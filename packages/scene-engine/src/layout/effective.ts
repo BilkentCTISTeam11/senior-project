@@ -66,6 +66,12 @@ export interface EffectiveRelation extends LayoutRelation {
    * and are not a `violation` (E9b.1 keeps them as a fallback), so it leaves the wall length to them. Never set by the model.
    */
   relaxWallPose?: true;
+  /**
+   * AI-14 F9b: a TV unit the model put `against` a wall, paired by `facing` (either way) with a seat that has a position of its own.
+   * Its wall samples start at, and its residual measures the distance to, the point of that wall the seat looks at (`aimAlong`);
+   * an order-only edge lets the seat go first unless the seat is deferred. Never a model field, never overrides one.
+   */
+  aim?: string;
 }
 
 /** Spec 3.2 offsets (metres). */
@@ -221,6 +227,29 @@ export function effectiveRelations(
     focal.pair = { rule: 'focal', target: relation.item, offsetM: 0 };
     focal.after = relation.item;
     rank.set(focal.item, RULE_RANK.focal!);
+  }
+
+  // AI-14 F9b (R1b extended): a TV unit against a named wall with a positioned seat it faces, or that faces it. The largest seat
+  // wins (`seatsFirst`); `centeredOn` a wall is a model position along the wall and is never re-aimed.
+  for (const relation of seatsFirst) {
+    const own = describe(relation.item);
+    if (!own) continue;
+    const partner = relation.facing;
+    let seatId: string | undefined, focalId: string | undefined;
+    if (isSeating(own) && partner !== undefined) [seatId, focalId] = [relation.item, partner];
+    else if (isFocal(own) && partner !== undefined) [seatId, focalId] = [partner, relation.item];
+    if (seatId === undefined || focalId === undefined) continue;
+    const seatInfo = describe(seatId),
+      focalInfo = describe(focalId);
+    const focal = out.get(focalId);
+    if (!seatInfo || !focalInfo || !isSeating(seatInfo) || !isFocal(focalInfo) || focalInfo.anchor !== 'FLOOR') continue;
+    if (!focal || focal.aim !== undefined || focal.pair || focal.against === undefined || focal.centeredOn?.type === 'wall')
+      continue;
+    // The seat must have a position of its own: a fixed scene item, or a request with a positional field (a free seat already
+    // follows the TV through the `front` pair above).
+    const seatRelation = out.get(seatId);
+    if (requests.has(seatId) ? !hasPositionalField(seatRelation) : !sceneItems.has(seatId)) continue;
+    focal.aim = seatId;
   }
 
   // A mutual order pair: the earlier table row waits, then the larger id waits (the smaller id is placed first).
@@ -553,6 +582,30 @@ export function pairGeometry(
     at(s.origin, s.along, s.half, s.along, 0),
   ]);
   return { points, segments };
+}
+
+/**
+ * AI-14 F9b: where along `wall` a TV unit aimed at a placed seat should stand: the point the seat's forward ray hits on that wall
+ * (when the wall's inside faces the seat), else the seat centre projected perpendicularly onto the wall, clamped to the wall.
+ * Undefined while the seat is not placed.
+ */
+export function aimAlong(
+  input: LayoutInput,
+  scene: SceneDocument,
+  seatId: string,
+  wall: { start: Vec2; dir: Vec2; inwardNormal: Vec2; length: number },
+): number | undefined {
+  const t = frameOf(input, scene, seatId);
+  if (!t) return undefined;
+  const alongOf = (p: Vec2) => (p[0] - wall.start[0]) * wall.dir[0] + (p[1] - wall.start[1]) * wall.dir[1];
+  const facingBack = wall.inwardNormal[0] * t.front[0] + wall.inwardNormal[1] * t.front[1];
+  if (facingBack < -1e-9) {
+    const distance =
+      ((t.centre[0] - wall.start[0]) * wall.inwardNormal[0] + (t.centre[1] - wall.start[1]) * wall.inwardNormal[1]) / -facingBack;
+    const along = alongOf(at(t.centre, t.front, distance, t.right, 0));
+    if (distance > 0 && along >= -1e-6 && along <= wall.length + 1e-6) return along;
+  }
+  return Math.max(0, Math.min(wall.length, alongOf(t.centre)));
 }
 
 /** Distance from a point to the kind-pair geometry (metres). */

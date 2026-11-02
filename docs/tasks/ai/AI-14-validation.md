@@ -58,3 +58,28 @@ z-top, z-nw; after loses only z-nw (largest inscribed rectangle 48 % of the quad
 - Suites: api 106 files / 1515 tests green; `tsc` api clean; scene-engine unchanged. Replay not affected (captures exclude the
   curtains dropped before the solve; review item 7); the eval `BriefIndex` re-plan of old captures may now see a smaller curtain
   count (only `--density`/`--importance` replays use it).
+
+## (5) F9b TV faces the seat (prompt + solver)
+
+- Solver (`effective.ts`, `candidates.ts`, `scoring.ts`, `solve.ts`): new code-only `EffectiveRelation.aim`. Set on a FLOOR TV unit
+  (`focal`) that has `against` (not `centeredOn` a wall, no `pair`) and is paired by `facing`, either way, with seating that has a
+  position of its own (a positional field, or a fixed scene item); the largest seat wins. Preferred point = the seat's forward ray
+  hitting the TV's wall (when that wall faces back), else the seat centre projected perpendicularly, clamped (`aimAlong`). It is
+  the first wall sample and a residual term (distance along the wall), so the midpoint cannot win on a later key. Order-only edge
+  TV -> seat (`aimEdge`), dropped while the seat is deferred (E10b); a failed seat releases it and leaves no aim point. A free seat
+  keeps the existing `front` pair (no aim); model fields are never rewritten; `relaxWallPose` untouched.
+- Prompt (relations prefix only): "Seating and the TV unit always face each other … TV unit against the wall opposite the sofa".
+  New pinned hash test for the relations prefix (`e1bb5d1e…`, includes the F9a compass line). Brief prefix/hash unchanged, so the
+  brief cache is unaffected; relations calls are not cached.
+- Tests: new `layout/ai14.test.ts` (7): sofa top wall in the left zone + TV bottom wall -> TV within 0.5 m of the sofa's x (without
+  facing: mid-wall 3.5 m, the old behaviour); seat-only facing suffices; `centeredOn` wall never re-aimed; a TV larger than its
+  seat waits for it; a free seat gets the `front` pair, no aim; TV places when its seat is unplaced; deferred seat drops the edge.
+- Suites: scene-engine 49 files / 873 tests; api 106 / 1516; `tsc` both clean. Dist rebuilt (`index.cjs` sha256 `41e1a6aec11cf719`).
+- Replay `--gate` ($0): `e10e-*` exit 0 — 476/486 byte-identical, deterministic 486/486, 1 item moved > 0.5 m, placed 3008 -> 3008,
+  unshippable regressed 0, essentials lost 0, curtain NO_FIT 10 -> 10, p95 205 -> 198 ms. `e9c0-*` exit 0 — placed 2992 -> 3017,
+  essentials lost 5 (identical to HEAD before F9b: the pre-existing capture drift), curtain NO_FIT 28 -> 9 (also 9 at HEAD).
+  The aim fires on 14 TV units in each corpus (TVs with `against`: e10e 70, e9c0 68): most captured TV relations either have a
+  free seat (already the `front` pair) or no `facing`, so the effect needs the new prompt rule (live run, part 7).
+- Owner room V1 (diagnosis: sofa `against 3, z-sw`, TV `against 2`, **no** `facing`): unchanged by construction (no aim without a
+  facing); the sofa falls into the corner on wall 2 itself, so no TV position on wall 2 could face it. Fix there is the prompt
+  (facing + "wall opposite") and F9a zones. Judge renders not produced in this step.

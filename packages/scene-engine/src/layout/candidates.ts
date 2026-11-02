@@ -13,7 +13,7 @@ import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf, productKind } from '../validation';
 import { alongWall, nearestMountWall, wallMountPoint } from '../wallMount';
-import { namedWallOf, pairGeometry, type EffectiveRelation } from './effective';
+import { aimAlong, namedWallOf, pairGeometry, type EffectiveRelation } from './effective';
 import type { LayoutRelations } from './relations';
 import type { LayoutInput, LayoutRequest } from './types';
 
@@ -468,7 +468,12 @@ function* generate(
         alongExtent * 2,
       );
       const projected = alongWall(wall, ...preferred);
+      // AI-14 F9b: a TV unit aimed at its placed seat tries the point the seat looks at first (clamped to the wall).
+      const aim = relation.aim === undefined ? undefined : aimAlong(input, scene, relation.aim, wall);
       const all = [
+        ...(aim !== undefined && wall.length + 1e-6 >= alongExtent * 2
+          ? [Math.max(alongExtent, Math.min(wall.length - alongExtent, aim))]
+          : []),
         ...(wallDefault ? [projected, wall.length / 2] : [wall.length / 2, projected]),
         ...(free !== null ? [free + alongExtent] : []),
         ...wallSamples(wall, alongExtent, projected),

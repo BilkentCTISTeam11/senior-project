@@ -2,7 +2,7 @@ import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { aabbOf, footprintCorners, placedItemRotationY } from '../geometry';
 import { pointInPolygon, polygonArea, wallsOf, type WallSegment } from '../polygon';
 import { footprintOf, productKind, type ProductDims, type ValidationResult } from '../validation';
-import { namedWallOf, pairDistance, pairGeometry, type EffectiveRelation } from './effective';
+import { aimAlong, namedWallOf, pairDistance, pairGeometry, type EffectiveRelation } from './effective';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
 
@@ -258,6 +258,9 @@ export function candidateScore(
     const fit = wallFit(item, dims, wall, polygon);
     if (r.against) residual += Math.abs(fit.gap) / scale;
     if (r.centeredOn?.type === 'wall') residual += Math.abs(fit.along - wall.length / 2) / scale;
+    // AI-14 F9b: an aimed TV unit measures its distance to the point its seat looks at (so a later key cannot pick the midpoint).
+    const aim = r.aim === undefined ? undefined : aimAlong(input, scene, r.aim, wall);
+    if (aim !== undefined) residual += Math.abs(fit.along - aim) / scale;
     if (item.anchor === 'FLOOR') {
       if (Math.abs(fit.gap) > WALL_FLUSH_M) explicit++;
       // AI-07 E9 no-loss retry: a relaxed blocker yields its named wall's length, so there its side-on poses rank first.

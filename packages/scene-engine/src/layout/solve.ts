@@ -210,6 +210,14 @@ function groupEnvelopes(
 }
 
 /** Pure bounded greedy proposal. Nothing is persisted, and original history is never inferred from a trial. */
+/**
+ * AI-14 F9b: the order-only edge of an aimed TV unit to its seat (`EffectiveRelation.aim`), dropped while the seat is deferred
+ * (E10b displacement), so a deferred seat never pushes the TV to the end of the solve.
+ */
+export function aimEdge(e: Pick<EffectiveRelation, 'aim'>, defer: ReadonlySet<string>): string[] {
+  return e.aim !== undefined && !defer.has(e.aim) ? [e.aim] : [];
+}
+
 export function solveLayout(input: LayoutInput): LayoutResult {
   return solveLayoutWith(input, USE_ZONE_OPTIONS, COMFORT_OPTIONS);
 }
@@ -1436,7 +1444,7 @@ function solveWith(
   /** Order-only edges of a request (E9b `after`, E9c `waits`). */
   const orderEdgesOf = (id: string): string[] => {
     const e = relationMap.get(id);
-    return e ? [...(e.after === undefined ? [] : [e.after]), ...(e.waits ?? [])] : [];
+    return e ? [...(e.after === undefined ? [] : [e.after]), ...(e.waits ?? []), ...aimEdge(e, defer)] : [];
   };
   const envelopes = groupEnvelopes(input, relationMap, requests);
   const structureShapes = (input.room.structures ?? []).map((st) => {
