@@ -88,7 +88,25 @@ describe('building element seed GLBs', () => {
   it('keeps the committed GLBs in sync with the generator', async () => {
     for (const model of buildingElementModels) {
       const generated = await io.writeBinary(model.build());
-      expect(Buffer.from(generated).equals(committed(model.file)), model.file).toBe(true);
+      expect(
+        Buffer.from(generated).equals(committed(model.file)),
+        `${model.file} is stale: run \`pnpm --filter @keyif/api generate:building-elements\` and commit the GLBs`,
+      ).toBe(true);
+    }
+  });
+
+  it('matches each product size declared in seed/catalog.json', () => {
+    const catalog = JSON.parse(
+      readFileSync(resolve(__dirname, '../../../../seed/catalog.json'), 'utf8'),
+    ) as {
+      products: { asset?: { file: string }; width: number; height: number; depth: number }[];
+    };
+    for (const model of buildingElementModels) {
+      const products = catalog.products.filter((p) => p.asset?.file === model.file);
+      expect(products.length, model.file).toBeGreaterThan(0);
+      for (const { width, height, depth } of products) {
+        expect({ width, height, depth }, model.file).toEqual(model.size);
+      }
     }
   });
 

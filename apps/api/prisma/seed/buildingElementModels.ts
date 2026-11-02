@@ -179,15 +179,22 @@ function addMesh(
     .createAccessor(`${name}-indices`, buffer)
     .setType('SCALAR')
     .setArray(geometry.indices);
-  const material = doc
-    .createMaterial(materialName)
-    .setBaseColorFactor(baseColor)
-    .setRoughnessFactor(opts?.roughness ?? 0.6)
-    .setMetallicFactor(opts?.metallic ?? 0.1)
-    .setDoubleSided(true);
-  if (opts?.alpha !== undefined) {
-    material.setAlphaMode('BLEND');
-    material.setAlpha(opts.alpha);
+  // One material per name within a model: every mesh naming it shares the same instance.
+  let material = doc
+    .getRoot()
+    .listMaterials()
+    .find((m) => m.getName() === materialName);
+  if (!material) {
+    material = doc
+      .createMaterial(materialName)
+      .setBaseColorFactor(baseColor)
+      .setRoughnessFactor(opts?.roughness ?? 0.6)
+      .setMetallicFactor(opts?.metallic ?? 0.1)
+      .setDoubleSided(true);
+    if (opts?.alpha !== undefined) {
+      material.setAlphaMode('BLEND');
+      material.setAlpha(opts.alpha);
+    }
   }
   const primitive = doc
     .createPrimitive()
@@ -201,7 +208,6 @@ function addMesh(
 const GLASS: Colour = [0.75, 0.86, 0.92, 1];
 /** Glass opacity: well under the editor's 0.9 "is glazing" threshold, so light and view pass. */
 export const GLASS_OPACITY = 0.3;
-const GLASS_THICKNESS = 0.008;
 /** How far a glass pane reaches into the bars around it, so no gap shows at its edges. */
 const GLASS_OVERLAP = 0.01;
 /** Window frame (kasa) face width. */
@@ -209,7 +215,11 @@ const FRAME_PROFILE = 0.06;
 /** Opening sash (kanat) face width, inside the frame. */
 const SASH_PROFILE = 0.045;
 
-/** A thin glass pane covering the `width` × `height` hole whose bottom-centre is `[x, y]`. */
+/**
+ * A glass pane covering the `width` × `height` hole whose bottom-centre is `[x, y]`: one
+ * double-sided quad in the z = 0 plane (not a closed box, whose two faces would stack the
+ * opacity), so a view through the pane crosses exactly one `GLASS_OPACITY` layer.
+ */
 function addGlass(
   doc: Document,
   buffer: ReturnType<Document['createBuffer']>,
@@ -218,11 +228,14 @@ function addGlass(
   height: number,
   [x, y]: [number, number],
 ) {
-  const geometry = boxAt(width + 2 * GLASS_OVERLAP, height + 2 * GLASS_OVERLAP, GLASS_THICKNESS, [
-    x,
-    y - GLASS_OVERLAP,
-    0,
-  ]);
+  const w = width / 2 + GLASS_OVERLAP;
+  const bottom = y - GLASS_OVERLAP;
+  const top = y + height + GLASS_OVERLAP;
+  const geometry: Geometry = {
+    positions: new Float32Array([x - w, bottom, 0, x + w, bottom, 0, x + w, top, 0, x - w, top, 0]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
+  };
   return addMesh(doc, buffer, name, geometry, 'Glass', GLASS, {
     alpha: GLASS_OPACITY,
     roughness: 0.05,
@@ -437,7 +450,8 @@ function buildWindowGrid(width: number, height: number, depth: number, colour: C
     doc,
     buffer,
     'GridH',
-    boxAt(innerW, barT, barDepth, [0, FRAME_PROFILE + innerH / 2 - barT / 2, 0]),
+    // 1 mm shallower than the vertical bars, so their crossings share no coplanar faces.
+    boxAt(innerW, barT, barDepth - 0.001, [0, FRAME_PROFILE + innerH / 2 - barT / 2, 0]),
     'Frame',
     colour,
   );
