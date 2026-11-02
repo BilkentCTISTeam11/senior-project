@@ -462,6 +462,10 @@ export function resolveFixtureLights(input: {
     // The placed yaw: a wall item faces the wall's inward normal whatever its stored rotation (as the editor draws it).
     const rotationY = placedItemRotationY(candidate.item, input.room.floorPolygon);
     const down = candidate.item.anchor === 'CEILING';
+    // A room-facing face sits at the body's mid-height (item.position.y is its bottom), without the ceiling offsetY.
+    const centre: [number, number, number] = down
+      ? candidate.position
+      : [candidate.position[0], candidate.item.position.y + height / 2, candidate.position[2]];
     // Local +Z of the placed item in world space: the facing of a wall/floor fixture (on a wall, the inward normal).
     const front: [number, number] = [Math.sin(rotationY), Math.cos(rotationY)];
     const aim = (position: [number, number, number]): [number, number, number] =>
@@ -480,7 +484,7 @@ export function resolveFixtureLights(input: {
     const facing = down ? ('down' as const) : ('room' as const);
     const length = Math.max(faceWidth, faceHeight);
     if (type === 'PANEL' || length < LINEAR_SPLIT_LENGTH)
-      return [cone(candidate.position, { width: faceWidth, height: faceHeight, rotationY, facing })];
+      return [cone(centre, { width: faceWidth, height: faceHeight, rotationY, facing })];
     // The long axis in world space: the item's local X (width), or its local Z (ceiling depth) / the vertical (wall height).
     const alongWidth = faceWidth >= faceHeight;
     const axis: [number, number, number] = alongWidth
@@ -489,7 +493,7 @@ export function resolveFixtureLights(input: {
         ? [Math.sin(rotationY), 0, Math.cos(rotationY)]
         : [0, 1, 0];
     const half = (sign: 1 | -1) => {
-      const [x, y, z] = candidate.position;
+      const [x, y, z] = centre;
       const shift = (sign * length) / 4;
       return {
         ...cone([x + axis[0] * shift, y + axis[1] * shift, z + axis[2] * shift], {

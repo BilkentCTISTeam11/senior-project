@@ -723,6 +723,20 @@ describe('CV2-16a PANEL and LINEAR lights, spot merge', () => {
     }
   });
 
+  it('a room-facing (WALL) PANEL face sits at the body\'s mid-height: a 60 cm panel hung at 1.4 m has its centre at 1.7 m', () => {
+    const wallDims = new Map([...dims, ['wall-panel', { ...ceilingDims('wall-panel', 'PANEL', 0.6, 0.04, 0.6), anchorType: 'WALL' as const }]]);
+    const [light] = resolveFixtureLights({
+      room,
+      scene: scene([fixture('wp', 'wall-panel', 3, 1.4, 0.02, 0)], { preset: 'DAYLIGHT', fixtureItemId: null }),
+      fixtures: wallDims,
+      defaults: { color: '#fff2d6', intensity: 10 },
+      budget: lightBudget('desktop'),
+    });
+    expect(light!.position[1]).toBeCloseTo(1.7);
+    expect(light!.target![1]).toBeCloseTo(1.7);
+    expect(light!.area).toMatchObject({ width: 0.6, height: 0.6, facing: 'room' });
+  });
+
   it('the capture fixture types are a subset of FixtureType (the capture schema is unchanged)', () => {
     const prisma = readFileSync(resolve(__dirname, '../../../apps/api/prisma/schema.prisma'), 'utf8');
     const values = prisma.match(/enum FixtureType\s*\{([^}]+)\}/)![1]!.trim().split(/\s+/);

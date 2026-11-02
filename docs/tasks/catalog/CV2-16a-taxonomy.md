@@ -171,7 +171,7 @@ New files in `packages/catalog-manifest/data/`, canonical JSON, each pinned by a
   LINEAR 0.6). `Lights.tsx` switches on `light.angle !== undefined`.
 - On a CEILING anchor the cone points straight down and the face is width × depth (`facing: 'down'`). On a WALL, FLOOR or SURFACE anchor
   the cone and the area light aim along the item's front from `placedItemRotationY(item, polygon)` (on a wall: the wall's inward normal,
-  facing the room) and the face is width × height (`facing: 'room'`); the split axis also uses `placedItemRotationY` (a wall LINEAR splits
+  facing the room) and the face is width × height (`facing: 'room'`), centred at the body's mid-height (`item.position.y + height/2`, no offsetY); the split axis also uses `placedItemRotationY` (a wall LINEAR splits
   along the wall, or vertically when it is taller than wide). Test: a WALL LINEAR (axis and facing).
 - PANEL = one spot, half-angle 60°. LINEAR = one spot (60°) at the centre when the long side < 1.2 m, else two at ±¼ length,
   each half intensity; **both halves are separate lights with the same `itemId`, keyed by slot index** (React key = slot). If the slot cut
@@ -187,7 +187,9 @@ New files in `packages/catalog-manifest/data/`, canonical JSON, each pinned by a
   `FIXTURE_GLOW_BY_CATEGORY` unchanged (troffer/batten tuning in 16c).
 - `RectAreaLight` (desktop, editor preference `lightQuality: 'standard' | 'high'`, default standard, kept in `localStorage` like
   `MeasurementPrefs`, `editor.store.ts:538`; not offered on touch). With `high`, a fixed set of `INTERIOR_SLOTS` `RectAreaLight`s is mounted
-  once (parked at intensity 0, like the point/spot pair), so toggling lights never adds or removes lights and never recompiles programs;
+  once (parked at intensity 0, like the point/spot pair), so toggling lights never adds or removes light objects (the light counts in the programs stay fixed; the shadow-caster counts can
+  still change and recompile: in `high` min(real point/spot lights, 2), and in both modes when a slot's shadow moves between its point and
+  spot light);
   a PANEL/LINEAR light in slot k drives rect k (its `area`: size and facing, no shadow) instead of its spot. The shadow such a slot does
   not use goes to the next real point/spot light (`shadowSlotsOf`; only slots with a real light, whose map renders every frame on desktop),
   and the Lamps list shows the same casters. `RectAreaLightUniformsLib.init()`

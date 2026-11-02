@@ -89,7 +89,9 @@ function initAreaUniformsOnce() {
 
 /**
  * A FIXED set of `INTERIOR_SLOTS` RectAreaLights, mounted once while `high` is on and parked at intensity 0 like the point/spot pair:
- * toggling lamps never adds or removes a light, so no shader program recompiles. Slot k drives rect k when its light has an area.
+ * toggling lamps never adds or removes a light object, so the light counts in the shader programs stay fixed. The shadow-caster
+ * counts can still change (and recompile): in `high` they are min(real point/spot lights, `interiorShadows`) (`shadowSlotsOf`), and in
+ * both modes a slot's shadow moves between its point and its spot light with the fixture type. Slot k drives rect k when its light has an area.
  * They light only MeshStandardMaterial/MeshPhysicalMaterial (every room and product material; see the material-types test), never cast
  * shadows, and face down.
  */
