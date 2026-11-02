@@ -3367,6 +3367,7 @@
         "TOO_MANY_SLOTS": "Planda çok fazla farklı ürün olduğu için çıkarıldı",
         "ROOM_FULL": "Oda dolu: bu ürün için yeterli boş alan kalmadı",
         "BED_HAS_HEADBOARD": "Yatağın kendi başlığı var: ayrı başlık eklenmedi",
+        "ONE_CURTAIN_PER_WINDOW": "Her pencereye bir perde: fazlası eklenmedi",
         "generic": "Yerleştirilemedi"
       },
       "unplacedCause": {

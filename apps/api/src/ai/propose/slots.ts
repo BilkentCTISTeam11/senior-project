@@ -89,7 +89,21 @@ export interface PlanInput {
   maxNewItems: number | null;
   /** AI-07 E10e-w: default `NAMED_ONLY`; `ALL` is for matching pre-E10e-w eval captures only. */
   openings?: OpeningPolicy;
+  /**
+   * AI-14 follow-up 2: the user's normalised brief. A planned curtain slot whose brief names curtains (`namesCurtains`) is named
+   * (so mustHave, owner decision "named brief items are mustHave") even when the model left `named` false. Absent (the eval's
+   * re-plans of old captures) = the model's flag only.
+   */
+  briefText?: string;
 }
+
+/**
+ * AI-14 follow-up 2: the brief names curtains (perde, tül, fon perde, stor perde, curtain/drape, Turkish suffixes allowed). Letter-
+ * bounded like `mentionsOpening`; `perdesiz` ("without curtains") is excluded. It only upgrades a curtain slot the model planned,
+ * it never adds one.
+ */
+const CURTAIN_WORDS = /(?<!\p{L})(?:perde(?!siz)\p{L}*|t[üu]l(?:ler|[üu])?(?!\p{L})|curtains?(?!\p{L})|drapes?(?!\p{L}))/iu;
+export const namesCurtains = (text: string): boolean => CURTAIN_WORDS.test(text);
 
 /**
  * The server's slot plan from the model's brief: categories are vocabulary-checked by the schema; here layers are derived from
@@ -144,12 +158,14 @@ export function planSlots(input: PlanInput): SlotPlan {
   const kept: Draft[] = [];
   const reject = (d: Draft, reason: UnplacedCode) => dropped.push({ category: d.category, layer: d.layer, reason });
   const namedOpeningsOnly = (input.openings ?? 'NAMED_ONLY') === 'NAMED_ONLY';
+  const curtainsNamed = input.briefText !== undefined && namesCurtains(input.briefText);
   let omittedOpenings = 0;
   for (const d of drafts) {
     // AI-07 E10e-w (owner decision 2026-11-01): a door/window product only when the user asked for it (named, after the merge).
     // Silent: before the cap, the quota, id minting and the expansion, so it takes no slot seat, id, query or budget share.
     if (namedOpeningsOnly && isOpeningCategory(d.category) && !d.named) { omittedOpenings += 1; continue; }
     if (d.category === 'perde' && !hasWindow) { reject(d, 'NO_WINDOW'); continue; }
+    if (d.category === 'perde' && curtainsNamed) { d.named = true; d.mustHave = true; }
     // AI-14 F10a (D3, review item 4): one curtain per window. Clamped here, before selection, so no query or budget share goes to a
     // curtain the code placement would drop; each extra is reported honestly (one entry per instance, never `WINDOW_FULL`).
     if (d.category === 'perde' && d.count > windowCount) {

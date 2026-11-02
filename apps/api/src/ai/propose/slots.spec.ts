@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { roomOpenings } from '@keyif/scene-engine';
 import { curtainWindows } from './code-placed';
 import { World } from './__fixtures__/world';
-import { MAX_BRIEF_SLOTS, normaliseShare, planSlots } from './slots';
+import { MAX_BRIEF_SLOTS, namesCurtains, normaliseShare, planSlots } from './slots';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES, isOpeningCategory } from './vocabulary';
 import { unitBudgets } from './budget';
 import type { Brief } from './stages/brief';
@@ -69,6 +69,23 @@ describe('planSlots', () => {
     const p = planSlots({ brief: brief([slot('perde', { count: 3 })]), room: owner, pinnedCategories: new Set(), maxNewItems: 20 });
     expect(p.slots[0]).toMatchObject({ category: 'perde', count: 2 });
     expect(p.dropped.map((d) => d.reason)).toEqual(['ONE_CURTAIN_PER_WINDOW']);
+  });
+  it('AI-14 follow-up 2: a brief that names curtains makes the planned curtain slot named + mustHave, so the item quota keeps it', () => {
+    const many = [slot('kanepe', { priority: 5, count: 3 }), slot('sehpa', { priority: 4, count: 4 }), slot('berjer', { priority: 4, count: 4 }), slot('perde', { priority: 1, count: 1 })];
+    const text = 'Perdeler bütün pencerelerde, tavana yakın kornişten tül ve fon perde.';
+    const named = planSlots({ brief: brief(many), room, pinnedCategories: new Set(), maxNewItems: 8, briefText: text });
+    expect(named.slots.find((s) => s.category === 'perde')).toMatchObject({ named: true, mustHave: true });
+    expect(named.dropped.filter((d) => d.category === 'perde')).toEqual([]);
+    // Unnamed: the model's flag only; the low-priority curtain is the first the quota removes.
+    const plain = planSlots({ brief: brief(many), room, pinnedCategories: new Set(), maxNewItems: 8, briefText: 'Sade bir salon, rahat koltuklar.' });
+    expect(plain.slots.some((s) => s.category === 'perde')).toBe(false);
+    expect(plain.dropped.find((d) => d.category === 'perde')).toMatchObject({ reason: 'QUOTA_ITEMS' });
+    // No text (eval re-plans of old captures): unchanged.
+    expect(planSlots({ brief: brief(many), room, pinnedCategories: new Set(), maxNewItems: 8 }).slots.some((s) => s.category === 'perde')).toBe(false);
+  });
+  it('AI-14 follow-up 2: namesCurtains reads Turkish suffixes and English, not perdesiz or unrelated words', () => {
+    for (const t of ['perde', 'Perdeler', 'perdeleri açık', 'tül perde', 'TÜL', 'linen curtains', 'heavy drapes']) expect(namesCurtains(t), t).toBe(true);
+    for (const t of ['perdesiz bir oda', 'tülay', 'tulumba', 'kapı ve pencere', 'curtainwall-free']) expect(namesCurtains(t), t).toBe(false);
   });
   it('expands door and window slots to one slot per matching opening, ids follow the base', () => {
     const p = plan(brief([slot('kanepe'), slot('kapi', { named: true }), slot('pencere', { named: true }), slot('hali')]));

@@ -421,6 +421,7 @@ export class ProposalPipeline {
       plan = planSlots({
         brief, room, pinnedCategories: new Set(input.pinned.map((p) => p.categorySlug)),
         maxNewItems: input.maxNewItems === null ? null : Math.max(0, input.maxNewItems - pinnedObjects),
+        briefText: input.brief,
       });
       try {
         this.ports.observe?.brief?.({ slots: plan.dropped.filter((d) => d.reason === 'TOO_MANY_SLOTS').length, ...cut.trimmed, openings: plan.omittedOpenings });
