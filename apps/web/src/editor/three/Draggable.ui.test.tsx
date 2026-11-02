@@ -263,6 +263,8 @@ it.each([
   expect(moved.wallIndex).toBe(0);
   expect(moved.position.x).not.toBe(2);
   expect(Math.round(moved.position.x * 1000)).toBeCloseTo(moved.position.x * 1000, 9);
+  // The regression guard: the scene-engine flush epsilon (WALL_FLUSH_EPSILON) alone would keep the
+  // ROOM_BOUNDARY assertion below green even with the old x/z rounding, so the exact offset is pinned here.
   expect(moved.position.z).toBe(depth / 2);
   fire(itemHandlers, 'onPointerUp', eventAt(target));
   expect(useEditorStore.getState().validation!.issues.map((i) => i.code)).not.toContain('ROOM_BOUNDARY');

@@ -110,6 +110,12 @@ export const CURTAIN_CATEGORIES = new Set(['perde']);
 const RUG_MAX_HEIGHT = 0.03;
 /** Metres: a wall item wider than its wall by more than this is `WALL_TOO_SHORT`. */
 export const WALL_LENGTH_EPSILON = 1e-6;
+/**
+ * Metres: how far a wall item's back face may sit inside its own wall line and still count as flush for the
+ * room-boundary check (millimetre rounding of stored positions, float noise on slanted walls). Deeper sinks are
+ * judged as they are (WALL_PENETRATION keeps its own, wider `wallTolerance`).
+ */
+export const WALL_FLUSH_EPSILON = 0.002;
 
 export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorType): ProductKind {
   const slug = dims.categorySlug ?? '';
@@ -415,14 +421,14 @@ export function validateScene(
     const itemWall = p.anchor === 'WALL' && p.item.wallIndex !== undefined ? walls[p.item.wallIndex] : undefined;
     const wallTooShort = itemWall !== undefined && p.dims.width > itemWall.length + WALL_LENGTH_EPSILON;
 
-    // Room boundary. A wall item's back face sinking into its OWN wall is judged by WALL_PENETRATION below
-    // (within `wallTolerance` it may touch); here the item is tested pulled flush onto that wall, so a back face a
-    // hair inside the wall line (the editor's millimetre rounding of a drag, float noise on a slanted wall) is not
-    // "outside the room". Its ends past the wall's ends or into a neighbouring wall are still caught.
+    // Room boundary. A wall item whose back face is at most WALL_FLUSH_EPSILON inside its OWN wall line (the
+    // editor's millimetre rounding of a stored position, float noise on a slanted wall) is tested pulled flush onto
+    // that wall, so it is not "outside the room". A deeper sink is tested as it stands; its ends past the wall's ends
+    // or into a neighbouring wall are always caught.
     let boundaryCorners = p.corners;
     if (itemWall) {
       const sink = p.dims.depth / 2 - signedDistanceToWall(p.fp.cx, p.fp.cz, itemWall.start, itemWall.inwardNormal);
-      if (sink > 0 && sink <= opt.wallTolerance) {
+      if (sink > 0 && sink <= WALL_FLUSH_EPSILON) {
         boundaryCorners = footprintCorners({
           ...p.fp,
           cx: p.fp.cx + itemWall.inwardNormal[0] * sink,

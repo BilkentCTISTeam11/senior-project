@@ -21,7 +21,13 @@ import {
 } from './geometry';
 import { wallsOf } from './polygon';
 import { previousAnchorsOf } from './anchors';
-import { productKind, type ProductDims, isCapturedFloorObstacle, validateScene } from './validation';
+import {
+  productKind,
+  type ProductDims,
+  isCapturedFloorObstacle,
+  validateScene,
+  WALL_FLUSH_EPSILON,
+} from './validation';
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -573,6 +579,86 @@ describe('placement validation (FR-DSN-26)', () => {
       { skipWalkway: true },
     );
     expect(sunk.issues.map((i) => i.code)).toEqual(expect.arrayContaining(['WALL_PENETRATION', 'ROOM_BOUNDARY']));
+  });
+
+  describe('wall item flush tolerance (WALL_FLUSH_EPSILON)', () => {
+    const depth = 0.19885903022605572;
+    const width = 0.6095999479293823;
+    const aplik = new Map(products).set('aplik', {
+      productId: 'aplik',
+      width,
+      depth,
+      height: 0.3,
+      anchorType: 'WALL',
+    });
+    const mm = (n: number) => Math.round(n * 1000) / 1000;
+    const onWall = (r: RoomDocument, wallIndex: number, x: number, z: number) =>
+      validateScene(
+        r,
+        scene([
+          item('a', 'aplik', x, z, { anchor: 'WALL', wallIndex, position: { x, y: 1.6, z } }),
+        ]),
+        aplik,
+        { skipWalkway: true },
+      );
+    const codes = (r: ReturnType<typeof validateScene>) =>
+      r.issues.map((i) => `${i.code}:${i.severity}`);
+
+    it('exports a millimetre-scale flush epsilon, far below the wall-penetration tolerance', () => {
+      expect(WALL_FLUSH_EPSILON).toBe(0.002);
+    });
+
+    it('accepts exact and millimetre-rounded positions on slanted walls', () => {
+      const a = Math.PI / 6;
+      const rot = ([x, z]: Vec2): Vec2 => [
+        x * Math.cos(a) - z * Math.sin(a),
+        x * Math.sin(a) + z * Math.cos(a),
+      ];
+      const slanted: RoomDocument = {
+        ...room,
+        openings: [],
+        floorPolygon: rectangularRoomPolygon(4, 3).map(rot),
+      };
+      // Several points along each wall, so the rounding lands inside the wall for some of them.
+      for (const wall of wallsOf(slanted.floorPolygon))
+        for (let t = 0.5; t <= wall.length - 0.5; t += 0.1371) {
+          const x = wall.start[0] + wall.dir[0] * t + (wall.inwardNormal[0] * depth) / 2;
+          const z = wall.start[1] + wall.dir[1] * t + (wall.inwardNormal[1] * depth) / 2;
+          expect(codes(onWall(slanted, wall.index, x, z))).toEqual([]);
+          expect(codes(onWall(slanted, wall.index, mm(x), mm(z)))).toEqual([]);
+        }
+    });
+
+    it('still blocks a 1 cm sink into the own wall (inside the 5 cm penetration tolerance)', () => {
+      const result = onWall(room, 0, 2, depth / 2 - 0.01);
+      expect(codes(result)).toContain('ROOM_BOUNDARY:BLOCK');
+      expect(result.issues.map((i) => i.code)).not.toContain('WALL_PENETRATION');
+    });
+
+    // L room: 4 x 2 lower arm plus a 2 x 2 upper arm on the left; reflex corner at (2, 2).
+    const lRoom: RoomDocument = {
+      ...room,
+      openings: [],
+      floorPolygon: [
+        [0, 0],
+        [4, 0],
+        [4, 2],
+        [2, 2],
+        [2, 4],
+        [0, 4],
+      ],
+    };
+
+    it('still blocks a nearly flush item in an L room whose end passes its wall end into the notch', () => {
+      // Wall 1 runs (4,0) -> (4,2); the item reaches z = 2.205, where x > 2 is outside the L.
+      const x = mm(4 - depth / 2);
+      expect(codes(onWall(lRoom, 1, x, 1.9))).toContain('ROOM_BOUNDARY:BLOCK');
+      // Wall 2 runs (4,2) -> (2,2) along the notch; past its reflex end (x < 2) is still the lower arm.
+      const z = mm(2 - depth / 2);
+      expect(codes(onWall(lRoom, 2, 2.2, z))).not.toContain('ROOM_BOUNDARY:BLOCK');
+      // The same item sunk 1 cm into wall 2 is tested as it stands and blocks.
+      expect(codes(onWall(lRoom, 2, 3, 2 - depth / 2 + 0.01))).toContain('ROOM_BOUNDARY:BLOCK');
+    });
   });
 
   it('blocks items outside the floor-to-ceiling range, including wall and ceiling products', () => {
