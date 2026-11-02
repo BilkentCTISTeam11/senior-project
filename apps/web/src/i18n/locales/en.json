@@ -2688,7 +2688,18 @@
       "polygon": "Draw a closed, non-intersecting room with at least three corners.",
       "openings": "Door and window width and position must fit on the selected wall."
     },
-    "captureSoon": "LiDAR room capture is coming to the phone app."
+    "captureSoon": "Room scans run in the Renoda app on a LiDAR iPhone.",
+    "scan": {
+      "room": "Scan a room",
+      "roomBody": "Scan one room with LiDAR.",
+      "home": "Scan a home",
+      "homeBody": "Scan every room of your home in one session.",
+      "note": "The scan opens in the Renoda app (needs a LiDAR iPhone). Once the scan is saved, the room appears in My rooms.",
+      "qrNote": "Scan with your LiDAR iPhone; the scan opens in the app.",
+      "qrLabel": "QR code: {{name}}",
+      "notOpened": "If the app didn't open, check that the Renoda app is installed.",
+      "list": "My rooms"
+    }
   },
   "editor": {
     "replaceAnchorRefused": "This product does not allow the current placement type",

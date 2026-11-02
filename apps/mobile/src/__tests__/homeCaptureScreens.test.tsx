@@ -1,5 +1,6 @@
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { AccessibilityInfo, Alert, StyleSheet } from 'react-native';
+import type * as ReactNative from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { ReactElement } from 'react';
@@ -18,6 +19,8 @@ import { rotateY } from '@keyif/scene-schema';
 import { deleteRoom } from '../rooms/rooms.api';
 import i18n, { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
 import * as announcer from '../ui/announce';
+import * as roomCapture from '../capture/capture';
+import { colors } from '../theme';
 
 let announceSpy: jest.SpyInstance;
 
@@ -133,6 +136,62 @@ describe('capture.tsx entry (§2.1)', () => {
     await act(async () => { await fireEvent.press(screen.getByTestId('capture-home-begin')); });
     await waitFor(() => expect(screen.getByText(i18n.t('capture.home.errors.BUSY'))).toBeTruthy());
     expect(router.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe('capture.tsx from a web link (P3-2i)', () => {
+  let focus: jest.SpyInstance;
+  let handle: jest.SpyInstance;
+  let startRoom: jest.SpyInstance;
+  beforeEach(() => {
+    focus = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+    handle = jest.spyOn(jest.requireActual<typeof ReactNative>('react-native'), 'findNodeHandle').mockReturnValue(321);
+    startRoom = jest.spyOn(roomCapture, 'startCapture');
+  });
+  afterEach(() => {
+    focus.mockRestore(); handle.mockRestore(); startRoom.mockRestore();
+    jest.mocked(useLocalSearchParams).mockReturnValue({});
+  });
+  const background = (element: { props: { style?: unknown } }) => (StyleSheet.flatten(element.props.style as never) as { backgroundColor?: string } | undefined)?.backgroundColor;
+
+  it.each([['home'], [['home', 'room']], [' home ']])('mode=%j points at "Evi tara" without starting a scan', async (mode) => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ mode });
+    const screen = await wrap(<Capture />);
+    expect(background(screen.getByTestId('capture-home-start'))).toBe(colors.emerald[500]);
+    expect(background(screen.getByTestId('capture-start'))).toBe(colors.white);
+    await waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+    expect(focus).toHaveBeenCalledWith(321);
+    expect(screen.queryByTestId('capture-home-intro')).toBeNull();
+    expect(startRoom).not.toHaveBeenCalled();
+    expect(homeCapture.startHomeCapture).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+  it('without consent keeps the home cue and targets the consent box first', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ mode: 'home' });
+    (useMe as jest.Mock).mockReturnValue(me(true, []));
+    const screen = await wrap(<Capture />);
+    await waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+    expect(handle.mock.calls.at(-1)?.[0]).toBeTruthy();
+    // Primary while disabled: the filled variant greys out instead of the white outline.
+    expect(background(screen.getByTestId('capture-home-start'))).toBe(colors.ink[100]);
+    expect(screen.getByTestId('capture-home-start').props.accessibilityState.disabled).toBe(true);
+    expect(homeCapture.startHomeCapture).not.toHaveBeenCalled();
+  });
+  it.each([[undefined], ['room'], ['Home'], ['homes']])('mode=%j keeps the room scan as the main action', async (mode) => {
+    jest.mocked(useLocalSearchParams).mockReturnValue(mode === undefined ? {} : { mode });
+    const screen = await wrap(<Capture />);
+    expect(background(screen.getByTestId('capture-start'))).toBe(colors.emerald[500]);
+    expect(background(screen.getByTestId('capture-home-start'))).toBe(colors.white);
+    expect(focus).not.toHaveBeenCalled();
+  });
+  it('mode=home changes nothing where home capture is unavailable', async () => {
+    jest.mocked(homeCapture.isHomeCaptureAvailable).mockReturnValue(false);
+    jest.mocked(useLocalSearchParams).mockReturnValue({ mode: 'home' });
+    const screen = await wrap(<Capture />);
+    expect(screen.queryByTestId('capture-home-start')).toBeNull();
+    expect(background(screen.getByTestId('capture-start'))).toBe(colors.emerald[500]);
+    expect(focus).not.toHaveBeenCalled();
   });
 });
 

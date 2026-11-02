@@ -2688,7 +2688,18 @@
       "polygon": "En az üç köşeli, kapalı ve kesişmeyen bir oda çiz.",
       "openings": "Kapı ve pencerelerin genişliği ile konumu seçilen duvara sığmalı."
     },
-    "captureSoon": "LiDAR ile oda taraması telefonda yakında."
+    "captureSoon": "Oda taraması LiDAR'lı iPhone'da Renoda uygulamasıyla yapılır.",
+    "scan": {
+      "room": "Odayı tara",
+      "roomBody": "Tek bir odayı LiDAR ile tara.",
+      "home": "Evi tara",
+      "homeBody": "Evin tüm odalarını tek oturumda tara.",
+      "note": "Tarama Renoda uygulamasında açılır (LiDAR'lı iPhone gerekir). Tarama kaydedilince oda Odalarım listesinde görünür.",
+      "qrNote": "LiDAR'lı iPhone'unla okut, tarama uygulamada açılır.",
+      "qrLabel": "QR kodu: {{name}}",
+      "notOpened": "Uygulama açılmadıysa Renoda uygulamasının yüklü olduğunu kontrol et.",
+      "list": "Odalarım"
+    }
   },
   "editor": {
     "replaceAnchorRefused": "Bu ürün mevcut yerleşim türüne uygun değil",

@@ -1,7 +1,7 @@
 import type { DetectorMode } from '../../capture/detectorClasses';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, findNodeHandle, Platform, Text, View } from 'react-native';
+import { AccessibilityInfo, findNodeHandle, InteractionManager, Platform, Text, View, type ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Box, ChevronRight, Compass, Eye, LayoutTemplate } from 'lucide-react-native';
 import { useMe } from '../../api/client';
@@ -18,6 +18,7 @@ import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { AppBar, Button, Card, Checkbox, Field, Screen, Spinner } from '../../ui';
 import { isHomeCaptureAvailable, newSessionId, startHomeCapture } from '../../capture/homeCapture';
 import { scheduleHomeUpload, useHomeCaptureStore } from '../../capture/homeUploader';
+import { captureLinkMode, captureReturnTo } from '../../capture/captureLink';
 import { ErrorText } from '../../ui/ErrorText';
 
 const probeSetups: CaptureProbeSetup[] = ['off', 'default', 'customSession', 'customSessionRerun'];
@@ -28,7 +29,7 @@ const tips = [
 ] as const;
 
 export default function Capture() {
-  const { place } = useLocalSearchParams<{ place?: string }>();
+  const { place, mode } = useLocalSearchParams<{ place?: string; mode?: string }>();
   const { t, i18n } = useTranslation();
   const status = useSession((s) => s.status);
   const me = useMe();
@@ -44,6 +45,12 @@ export default function Capture() {
   const homeIntroHeader = useRef<Text>(null);
   const homeStartButton = useRef<View>(null);
   const homeIntroSeen = useRef(false);
+  // P3-2i: a `mode=home` link points at "Evi tara" (or the consent box first); it never starts a scan by itself.
+  const homeCue = homeAvailable && captureLinkMode(mode) === 'home';
+  const scrollRef = useRef<ScrollView>(null);
+  const consentBox = useRef<View>(null);
+  const homeCueScrolled = useRef(false);
+  const homeCueFocused = useRef(false);
   // Focus follows the intro: its header when it opens, the "Evi tara" button when it closes.
   useEffect(() => {
     if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
@@ -56,6 +63,17 @@ export default function Capture() {
   const current = hasCurrentCaptureConsent(me.data?.consents, requiredVersion);
   const outdated = hasActiveCaptureConsent(me.data?.consents) && !current;
   const updateRequired = requiredVersion > CAPTURE_CONSENT_TEXT_VERSION;
+  const consentPending = !current && !updateRequired;
+  useEffect(() => {
+    if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
+    if (!homeCue || homeCueFocused.current || !me.data) return;
+    const handle = findNodeHandle(consentPending ? consentBox.current : homeStartButton.current);
+    if (handle == null) return;
+    homeCueFocused.current = true;
+    // After the deep-link push transition, or VoiceOver moves focus back to the header.
+    const task = InteractionManager.runAfterInteractions(() => AccessibilityInfo.setAccessibilityFocus(handle));
+    return () => task.cancel();
+  }, [homeCue, me.data, consentPending]);
   const newestActiveConsent = me.data?.consents.find((c) => c.type === 'CAPTURE' && c.withdrawnAt === null);
   const consentChanges: string[] = [];
   if (outdated && newestActiveConsent) {
@@ -69,7 +87,7 @@ export default function Capture() {
       <Redirect
         href={{
           pathname: '/auth/gate',
-          params: { feature: 'rooms', returnTo: `/rooms/capture${placementSearch(place)}` },
+          params: { feature: 'rooms', returnTo: captureReturnTo(mode, place) },
         }}
       />
     );
@@ -174,8 +192,19 @@ export default function Capture() {
       setBusy(false);
     }
   }
+  /** Scrolls the home cue's target into view once, when its layout is known (me.data has loaded by then). */
+  function scrollToHomeCue(target: View | null) {
+    if (!homeCue || homeCueScrolled.current || !target) return;
+    // Fabric's measureLayout needs a host instance, not a node handle; the target lives in the content container.
+    const inner = (scrollRef.current as unknown as { getInnerViewRef?: () => unknown } | null)?.getInnerViewRef?.();
+    if (!inner) return;
+    target.measureLayout(inner as never, (_x, y) => {
+      homeCueScrolled.current = true;
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - spacing[4]), animated: true });
+    }, () => {});
+  }
   return (
-    <Screen scroll>
+    <Screen scroll scrollRef={scrollRef}>
       <AppBar title={t('capture.title')} back safeArea={false} />
       <View style={{ gap: spacing[4] }}>
         {updateRequired ? (
@@ -218,16 +247,19 @@ export default function Capture() {
           </Button>
         ) : (
           <>
-            {!current && !updateRequired && (
-              <Checkbox
-                testID="capture-consent"
-                checked={accepted}
-                onChange={setAccepted}
-                label={t('capture.accept')}
-              />
+            {consentPending && (
+              <View ref={consentBox} collapsable={false} onLayout={() => scrollToHomeCue(consentBox.current)}>
+                <Checkbox
+                  testID="capture-consent"
+                  checked={accepted}
+                  onChange={setAccepted}
+                  label={t('capture.accept')}
+                />
+              </View>
             )}
             <Button
               testID="capture-start"
+              variant={homeCue ? 'secondary' : 'primary'}
               loading={busy}
               disabled={updateRequired || (!current && !accepted)}
               accessibilityHint={!current && !accepted ? t('capture.consentHint') : undefined}
@@ -241,7 +273,8 @@ export default function Capture() {
               <Button
                 ref={homeStartButton}
                 testID="capture-home-start"
-                variant="secondary"
+                variant={homeCue ? 'primary' : 'secondary'}
+                onLayout={consentPending ? undefined : () => scrollToHomeCue(homeStartButton.current)}
                 disabled={busy || updateRequired || (!current && !accepted)}
                 accessibilityHint={!current && !accepted ? t('capture.consentHint') : t('capture.home.startHint')}
                 onPress={openHomeIntro}

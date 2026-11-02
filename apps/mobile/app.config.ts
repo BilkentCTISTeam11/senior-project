@@ -9,7 +9,8 @@ const arAssetOrigin = assetUrl || (webUrl && new URL(webUrl).protocol === 'http:
 const config: ExpoConfig = {
   name: 'Renoda',
   slug: 'keyif',
-  scheme: 'keyif',
+  // P3-2i: 'renoda' for new links; 'keyif' stays as a legacy alias (Maestro flows, links already sent) until a cleanup.
+  scheme: ['renoda', 'keyif'],
   version: '0.1.0',
   userInterfaceStyle: 'light',
   ios: {
