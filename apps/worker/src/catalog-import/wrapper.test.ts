@@ -910,6 +910,7 @@ describe('--kind surface (CV2-16b1a)', () => {
   it('refuses generate, the scratch profile, --purge-objects, chunk flags and a kill switch without its target', async () => {
     const cases: [string[], RegExp][] = [
       [['generate', '--kind', 'surface', '--scratch', sc()], /unknown mode 'generate'/],
+      [['render', '--kind', 'surface', '--scratch', sc()], /unknown mode 'render'/],
       [['plan', '--kind', 'surface', '--profile', 'scratch'], /--profile is fixed to 'live'/],
       [
         ['rollback', '--kind', 'surface', ...writeArgs, '--wave', '--purge-objects'],

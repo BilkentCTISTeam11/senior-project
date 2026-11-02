@@ -120,3 +120,4 @@ CREATE INDEX catalog_source_textures_batch_idx ON catalog_source_textures(batch_
 --| ALTER TABLE catalog_source_products ADD CONSTRAINT catalog_source_products_check CHECK (product_key ~ ('^' || source || ':family:[a-f0-9]{32}$'));
 --| ALTER TABLE catalog_import_batches DROP CONSTRAINT catalog_import_batches_kind_check;
 --| ALTER TABLE catalog_import_batches ADD CONSTRAINT catalog_import_batches_kind_check CHECK (kind IN ('SEED','BULK_ABO','FAMILY_ATTACH','DEACTIVATE','REACTIVATE'));
+--| DELETE FROM _prisma_migrations WHERE migration_name = '20261102130000_catalog_surface_provenance';

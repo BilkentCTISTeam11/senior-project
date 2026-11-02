@@ -22,7 +22,6 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type pg from 'pg';
-import sharp from 'sharp';
 import { sha256, stableJson } from '@keyif/catalog-manifest';
 import { vendorId as vendorIdOf } from '@keyif/catalog-manifest/seed-import';
 import {
@@ -102,7 +101,10 @@ export interface NormalMap {
   height: number;
   channels: number;
 }
+/** sharp (libvips) is loaded only by the render path (generate / render), never by plan, apply or the kill switch. */
+const loadSharp = async () => (await import('sharp')).default;
 export async function readNormalMap(bytes: Buffer): Promise<NormalMap> {
+  const sharp = await loadSharp();
   const { data, info } = await sharp(bytes)
     .removeAlpha()
     .raw({ depth: 'uchar' })
@@ -129,6 +131,7 @@ export async function renderPaintThumbnail(hex: string, normal: NormalMap): Prom
       const p = (y * size + x) * 3;
       for (let c = 0; c < 3; c++) out[p + c] = Math.min(255, Math.round(rgb[c]! * f));
     }
+  const sharp = await loadSharp();
   return sharp(out, { raw: { width: size, height: size, channels: 3 } })
     .webp({ quality: 85, effort: 4, smartSubsample: false })
     .toBuffer();
@@ -215,6 +218,52 @@ export async function generateSurface(input: {
     verifyReportSha256,
     records: set.records.length,
     objects: objects.length,
+    bytes: objects.reduce((n, o) => n + o.bytes, 0),
+  };
+}
+/**
+ * `render --kind surface` (offline, verify-only; review item 7): re-renders every thumbnail of the pinned set from the palette and the
+ * committed shared map into `<scratch>/objects/` and compares each with the pinned sha. Nothing in the repository is written; a file
+ * that already exists must hold the same bytes; any other result is `surface_render_mismatch` (another machine's libwebp: use the Mac
+ * scratch copy, never a re-render, for the wave).
+ */
+export async function renderSurface(input: {
+  repoRoot: string;
+  scratch: string;
+  loaded?: LoadedSurfaceSet;
+}) {
+  const loaded = input.loaded ?? loadSurfaceSet();
+  const palette = loadPaintPalette();
+  const roughness = await readRegular(join(input.repoRoot, palette.sharedMap.roughnessPath));
+  if (sha256(roughness) !== palette.sharedMap.roughnessSha256)
+    throw new Error('surface_map_mismatch');
+  const normalBytes = await readRegular(join(input.repoRoot, palette.sharedMap.normalPath));
+  const { files } = await buildPaintSetWithThumbnails(palette, normalBytes);
+  const objects = surfaceUploadPlan(loaded.set);
+  const missing = objects.filter((o) => !files.has(o.sha256));
+  if (missing.length)
+    throw new Error('surface_render_mismatch', {
+      cause: { mismatched: missing.length, first: missing[0]!.key },
+    });
+  await ensurePrivateDir(join(input.scratch, 'objects'));
+  let written = 0;
+  for (const object of objects) {
+    const path = thumbnailFile(input.scratch, object);
+    const bytes = files.get(object.sha256)!;
+    if (existsSync(path)) {
+      if (!(await readRegular(path)).equals(bytes))
+        throw new Error('surface_object_exists_different');
+    } else {
+      await writeNewFile(path, bytes);
+      written++;
+    }
+  }
+  return {
+    ok: true,
+    setSha256: loaded.setSha256,
+    objects: objects.length,
+    matched: objects.length,
+    written,
     bytes: objects.reduce((n, o) => n + o.bytes, 0),
   };
 }

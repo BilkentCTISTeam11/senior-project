@@ -58,6 +58,8 @@ const MODES = [
   'verify',
   'stage',
   'generate',
+  // CV2-16b1a: `render --kind surface` only (verify-only thumbnail re-render).
+  'render',
   'snapshot',
   'plan',
   'upload',
@@ -225,10 +227,14 @@ export async function run(
   const kind = flags.get('--kind') ?? 'seed';
   if (kind !== 'seed' && kind !== 'attach' && kind !== 'bulk' && kind !== 'surface')
     throw new Error('invalid_arguments');
+  if (mode === 'render' && kind !== 'surface') throw new Error('invalid_arguments');
   if (kind === 'seed' && (flags.has('--max-chunks') || flags.has('--wave')))
     throw new Error('invalid_arguments');
   // CV2-05f3 (4.11): the restored-live-copy profile runs a fixed set of modes and flags, checked before any input is read.
   assertRehearsalInvocation(flags.get('--profile'), mode!, kind, flags.keys());
+  // CV2-16b1a: the throw-away `scratch` profile is the surface importer's only (seed, attach and bulk keep their reviewed profiles).
+  if (flags.get('--profile') === 'scratch' && kind !== 'surface')
+    throw new Error('unexpected_target');
   if (kind === 'attach') return runAttach(mode!, flags, env, deps);
   if (kind === 'bulk') return runBulk(mode!, flags, env, deps);
   // CV2-16b1a: the surface importer (paint W1a); `generate` here is the surface set's, never the seed's.

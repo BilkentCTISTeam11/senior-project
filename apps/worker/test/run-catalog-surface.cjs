@@ -9,7 +9,7 @@
  * env file) supplies only the local host and credentials (loopback, port 5432); the administrative connection goes to the maintenance database
  * `postgres` and issues CREATE/DROP of the scratch names only. It never connects to keyif, keyif_catalog, keyif_catalog_e2e, keyif_mobile*,
  * keyif_editor. Storage: the local MinIO bucket `keyif-catalog` (the 60 content-addressed thumbnails; nothing is deleted). Servers: the API on
- * 3101 (Redis DB 6) and the web dev server on 5274, both started here and stopped at the end; the Redis DB 6 keys this run created are removed.
+ * 3101 (Redis DB 6) and the web dev server on 5274, both started here and stopped at the end; the Redis DB 6 keys this run created under the API's own `bull:` prefix are removed.
  *
  * Phases
  *  M4    scratch A, SQL-built up to the migration before M4, with seed/bulk/family/object fixture rows: guards (unexpected CHECK names, a second
@@ -67,6 +67,8 @@ const urlFor = (database) => {
 const API_PORT = 3101;
 const WEB_PORT = 5274;
 const REDIS_URL = 'redis://localhost:6379/6';
+/** The only Redis keys the API writes here: BullMQ's default `bull:` prefix (rate limiting is off). Only new keys of it are removed. */
+const API_REDIS_PATTERN = 'bull:*';
 const PUBLIC_URL = 'http://localhost:9000/keyif-catalog';
 const M4 = '20261102130000_catalog_surface_provenance';
 const phases = new Set((input.CV216B_PHASES || 'M4,MAIN').split(','));
@@ -398,7 +400,19 @@ async function phaseM4(admin) {
       ],
       /surface rows exist/,
     );
+    // The inverse also forgets M4 in the migration history (a minimal stand-in table: this copy is SQL-built, not by Prisma).
+    await c.query('CREATE TABLE IF NOT EXISTS _prisma_migrations (migration_name text NOT NULL)');
+    await c.query('INSERT INTO _prisma_migrations (migration_name) VALUES ($1)', [M4]);
     await c.query(`BEGIN; ${inverseSql()} COMMIT;`);
+    must(
+      (
+        await c.query(
+          'SELECT count(*)::int AS n FROM _prisma_migrations WHERE migration_name = $1',
+          [M4],
+        )
+      ).rows[0].n === 0,
+      'the inverse left M4 in _prisma_migrations',
+    );
     const fp2 = await tableFingerprints(c);
     const defs2 = await constraintDefs(c);
     must(
@@ -714,7 +728,7 @@ async function phaseMain(admin) {
     ).rows[0];
     must(me.db === 'postgres' && me.su, 'Superuser on the maintenance database required');
     await redis.connect();
-    redisBefore = new Set(await redis.keys('*'));
+    redisBefore = new Set(await redis.keys(API_REDIS_PATTERN));
     if (phases.has('M4')) await phaseM4(admin);
     if (phases.has('MAIN')) await phaseMain(admin);
   } catch (error) {
@@ -731,7 +745,7 @@ async function phaseMain(admin) {
     }
     await admin.end();
     try {
-      const created = (await redis.keys('*')).filter((k) => !redisBefore.has(k));
+      const created = (await redis.keys(API_REDIS_PATTERN)).filter((k) => !redisBefore.has(k));
       if (created.length) await redis.del(...created);
       evidence.redisKeysRemoved = created.length;
       await redis.quit();

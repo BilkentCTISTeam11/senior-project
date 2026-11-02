@@ -480,3 +480,113 @@ describe('CV2-16b1a --kind surface CLI guards (§6)', () => {
     );
   });
 });
+
+describe('CV2-16b1a review: scratch profile limits', () => {
+  const env = {
+    DATABASE_URL: 'postgres://u:p@127.0.0.1:5432/keyif_cv216_scratch_0a1b2c3d',
+    CATALOG_IMPORT_SCRATCH_DB: 'keyif_cv216_scratch_0a1b2c3d',
+    S3_BUCKET: 'keyif-catalog',
+    ASSET_PUBLIC_URL: 'http://localhost:9000/keyif-catalog',
+  };
+  it.each([
+    ['plan'],
+    ['plan', '--kind', 'seed'],
+    ['plan', '--kind', 'bulk'],
+    ['plan', '--kind', 'attach'],
+    ['rollback', '--kind', 'bulk', '--wave', '--plan-sha256', 'a'.repeat(64), '--yes'],
+  ])('refuses --profile scratch for %s %s %s', async (...argv) => {
+    await expect(run([...argv, '--profile', 'scratch'], env)).rejects.toThrow('unexpected_target');
+  });
+  it('purge preconditions refuse the scratch profile for every kind', async () => {
+    const { assertPurgePreconditions } = await import('./rollback.js');
+    const target = resolveProfile(env, 'scratch');
+    const client = fakeClient([{ upload_plan_sha256: 'x' }]);
+    await expect(
+      assertPurgePreconditions(client, { bucket: 'keyif-catalog' } as never, target, 'b', []),
+    ).rejects.toThrow('purge_local_only');
+    expect(client.calls).toHaveLength(0);
+  });
+});
+
+describe('CV2-16b1a review: render --kind surface (verify-only)', () => {
+  it('re-renders into the scratch dir and matches the pinned shas without touching the repository', async () => {
+    const scratch = temp('render');
+    const setBefore = readFileSync(
+      join(repo, 'packages/catalog-manifest/data/surface-set-cv216-w1a.json'),
+      'utf8',
+    );
+    const srcBefore = readFileSync(
+      join(repo, 'packages/catalog-manifest/src/surface-import.ts'),
+      'utf8',
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    let code: number | string;
+    try {
+      code = await run(['render', '--kind', 'surface', '--scratch', scratch, '--repo', repo], {});
+    } catch (error) {
+      code = (error as Error).message;
+    }
+    if (code === 'surface_render_mismatch') return; // another platform's libwebp (no cross-architecture pin, §7)
+    expect(code).toBe(0);
+    expect(JSON.parse(String(log.mock.calls[0]![0]))).toMatchObject({
+      ok: true,
+      objects: 60,
+      matched: 60,
+      written: 60,
+    });
+    expect(
+      readFileSync(join(repo, 'packages/catalog-manifest/data/surface-set-cv216-w1a.json'), 'utf8'),
+    ).toBe(setBefore);
+    expect(
+      readFileSync(join(repo, 'packages/catalog-manifest/src/surface-import.ts'), 'utf8'),
+    ).toBe(srcBefore);
+    // A rerun is idempotent; a tampered object is refused.
+    expect(
+      await run(['render', '--kind', 'surface', '--scratch', scratch, '--repo', repo], {}),
+    ).toBe(0);
+    const first = surfaceUploadPlan(loadSurfaceSet().set)[0]!;
+    writeFileSync(join(scratch, 'objects', `${first.sha256}.webp`), 'x');
+    await expect(
+      run(['render', '--kind', 'surface', '--scratch', scratch, '--repo', repo], {}),
+    ).rejects.toThrow('surface_object_exists_different');
+  }, 60_000);
+  it('is a surface mode only and refuses a profile', async () => {
+    await expect(run(['render', '--kind', 'bulk', '--scratch', '/tmp'], {})).rejects.toThrow(
+      'invalid_arguments',
+    );
+    await expect(run(['render', '--scratch', '/tmp'], {})).rejects.toThrow('invalid_arguments');
+    await expect(
+      run(
+        [
+          'render',
+          '--kind',
+          'surface',
+          '--scratch',
+          '/tmp',
+          '--repo',
+          repo,
+          '--profile',
+          'scratch',
+        ],
+        {},
+      ),
+    ).rejects.toThrow('invalid_arguments');
+  });
+});
+
+describe('CV2-16b1a review: childReferenced ignores texture rows only for surface rollbacks', () => {
+  it('a seed/bulk rollback still sees a texture row on an image; a surface rollback ignores it', async () => {
+    const { childReferenced } = await import('./rollback.js');
+    const refs = {
+      product_images: [{ table: 'catalog_source_textures', column: 'product_image_id' }],
+    };
+    const client = {
+      query: async (sql: string) =>
+        sql.startsWith('SELECT id FROM')
+          ? { rows: [{ id: 'i1' }], rowCount: 1 }
+          : { rows: [{}], rowCount: 1 },
+    } as unknown as pg.Client;
+    expect(await childReferenced(client, refs, 'product_images', 'p1')).toBe(true);
+    expect(await childReferenced(client, refs, 'product_images', 'p1', true)).toBe(false);
+  });
+});

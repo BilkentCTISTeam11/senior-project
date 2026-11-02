@@ -3,6 +3,8 @@
  * seed, attach and bulk paths are untouched.
  *
  *   generate            Mac only, offline, paint only: thumbnails into `<scratch>/objects/`, the frozen set + its pin into `--repo`
+ *   render              Mac or anywhere, offline, verify-only: re-renders the thumbnails into `<scratch>/objects/` and compares them with the
+ *                       pinned shas (never rewrites the set or its pin)
  *   verify              offline: pins, schema, every object's bytes; writes `out/verify.json` (sha = pinned verify-report sha)
  *   snapshot | plan | report   read-only
  *   upload              object store only (no database)
@@ -20,6 +22,7 @@ import { publicVerifier } from './public-http.js';
 import {
   applySurface,
   generateSurface,
+  renderSurface,
   planSurface,
   reportSurface,
   snapshotSurface,
@@ -43,6 +46,7 @@ export interface SurfaceDeps {
 }
 export const SURFACE_MODES = [
   'generate',
+  'render',
   'verify',
   'snapshot',
   'plan',
@@ -53,7 +57,7 @@ export const SURFACE_MODES = [
   'deactivate',
   'reactivate',
 ];
-const OFFLINE = ['generate', 'verify'];
+const OFFLINE = ['generate', 'render', 'verify'];
 const SWITCH = ['rollback', 'deactivate', 'reactivate'];
 const print = (value: unknown) => console.log(JSON.stringify(value));
 
@@ -79,7 +83,7 @@ export async function runSurface(
   const only = (flag: string, ...modes: string[]) => {
     if (flags.has(flag) && !modes.includes(mode)) throw new Error('invalid_arguments');
   };
-  only('--repo', 'generate');
+  only('--repo', 'generate', 'render');
   only('--max-chunks', 'apply');
   only('--after-canary', 'apply');
   only('--upload-plan-sha256', 'upload');
@@ -116,6 +120,12 @@ export async function runSurface(
     )
       throw new Error('invalid_arguments');
     if (!scratch || !scratch.startsWith('/')) throw new Error('scratch_required');
+    if (mode === 'render') {
+      const repo = flags.get('--repo');
+      if (!repo || !repo.startsWith('/')) throw new Error('invalid_arguments');
+      print(await renderSurface({ repoRoot: repo, scratch, loaded: deps.surfaceSet }));
+      return 0;
+    }
     if (mode === 'generate') {
       // §6: generate never runs next to a live or rehearsal switch, nor in a production process (the wrapper refuses it too).
       if (

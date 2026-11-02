@@ -41,7 +41,8 @@ const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
     'product_surface_specs',
   ],
   assets_3d: ['catalog_source_models'],
-  product_images: ['catalog_source_images'],
+  // CV2-16b1a: the thumbnail provenance row of a surface image must show up in the scan too.
+  product_images: ['catalog_source_images', 'catalog_source_textures'],
   vendor_profiles: ['products', 'vendor_members', 'inquiry_threads'],
   users: ['designs', 'favorites', 'vendor_profiles'],
 };
@@ -106,6 +107,7 @@ export async function childReferenced(
   refs: ReferenceMap,
   table: 'assets_3d' | 'product_images',
   productId: string,
+  surface = false,
 ) {
   const ids = await client.query(`SELECT id FROM ${ident(table)} WHERE product_id=$1`, [productId]);
   for (const row of ids.rows)
@@ -113,8 +115,9 @@ export async function childReferenced(
       await referenced(client, refs, table, row.id, [
         'catalog_source_models',
         'catalog_source_images',
-        // CV2-16b1a: the thumbnail provenance row of a surface image (deleted by the surface rollback before the image).
-        'catalog_source_textures',
+        // CV2-16b1a: only a surface rollback ignores the thumbnail provenance row (it deletes it before the image); seed/bulk
+        // rollbacks keep exactly their old ignore list, so a texture row on one of their images retains the product.
+        ...(surface ? ['catalog_source_textures'] : []),
       ])
     )
       return true;
@@ -202,7 +205,7 @@ export async function rollback(
           ...(surface ? ['product_surface_specs'] : []),
         ])) ||
         (await childReferenced(client, refs, 'assets_3d', product.product_id)) ||
-        (await childReferenced(client, refs, 'product_images', product.product_id))
+        (await childReferenced(client, refs, 'product_images', product.product_id, surface))
       ) {
         retained.push(product.product_id);
         continue;
@@ -313,7 +316,8 @@ export async function assertPurgePreconditions(
   batchId: string,
   uploadPlan: readonly SeedObject[],
 ) {
-  if (isLiveClass(target.profile) || target.bucket !== store.bucket)
+  // CV2-16b1a: the throw-away `scratch` profile shares the local bucket with the developer's stacks; it never deletes objects.
+  if (isLiveClass(target.profile) || target.profile === 'scratch' || target.bucket !== store.bucket)
     throw new Error('purge_local_only');
   const row = (
     await client.query(
