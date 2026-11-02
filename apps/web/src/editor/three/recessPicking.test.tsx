@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { BoxGeometry, Group, Mesh, type MeshStandardMaterial, PerspectiveCamera, Raycaster, ShaderLib, Vector3, type Material } from 'three';
 import { recessCutoutsByHost } from '@keyif/scene-engine';
 import type { EditorProduct } from '../editor.api';
-import { mapMobileAssetUrls } from '../editor.api';
+import { mapEditorAssetUrls } from '../editor.api';
 import { dimsOf, recessRootGeometryMapOf, useEditorStore } from '../editor.store';
 import { assetOf, counter, gateOffSink, guestItem, hostItem, loadScene, room, sceneOf, sink, state, tap } from '../recessTestKit';
 import { onLampShadowRefresh } from './lampShadows';
@@ -15,6 +15,9 @@ import { recessRenderRefusedNow } from './recessRenderIssues';
 // CV2-09b2: real R3F tree and pointer dispatch (as surfaceGuestPicking.test.tsx), a stubbed renderer, procedural GLBs.
 const device = vi.hoisted(() => ({ touch: false }));
 const gltfLoads = vi.hoisted(() => [] as string[]);
+// CV2-15: urls whose load is still in flight (useGLTF suspends on them) and urls passed to useGLTF.preload.
+const pendingLoads = vi.hoisted(() => new Map<string, { promise: Promise<void>; resolve: () => void }>());
+const preloads = vi.hoisted(() => [] as string[]);
 vi.mock('../../lib/device', () => ({
   isTouchFirst: () => device.touch,
   deviceTier: () => (device.touch ? 'touch' : 'desktop'),
@@ -25,8 +28,10 @@ vi.mock('@react-three/drei', async () => {
   return {
     Edges: () => null,
     // A cached GLTF: the same scene object is returned for a url every time, like drei's useGLTF cache.
-    useGLTF: (url: string) => {
+    useGLTF: Object.assign((url: string) => {
       gltfLoads.push(url);
+      const pending = pendingLoads.get(url);
+      if (pending) throw pending.promise;
       const cached = cache.get(url);
       if (cached) return cached;
       const scene = new Group();
@@ -41,7 +46,7 @@ vi.mock('@react-three/drei', async () => {
       const loaded = { scene };
       cache.set(url, loaded);
       return loaded;
-    },
+    }, { preload: (url: string) => void preloads.push(url) }),
   };
 });
 vi.mock('react-i18next', async (original) => ({
@@ -150,6 +155,8 @@ beforeEach(() => {
   window.matchMedia ??= (() => ({ matches: false })) as unknown as typeof window.matchMedia;
   device.touch = false;
   gltfLoads.length = 0;
+  pendingLoads.clear();
+  preloads.length = 0;
   cache.clear();
   canvas = document.createElement('canvas');
   canvas.getBoundingClientRect = () => ({ ...SIZE, x: 0, y: 0, right: SIZE.width, bottom: SIZE.height }) as DOMRect;
@@ -215,7 +222,7 @@ describe('picking through an opening (C16)', () => {
 describe('model url (09b1 R8)', () => {
   it('touch tier: recess root and guest render the primary url; an ordinary item keeps its mobile derivative', async () => {
     device.touch = true;
-    const products = mapMobileAssetUrls([counter(), sink(), tap('tap')], 'touch');
+    const products = mapEditorAssetUrls([counter(), sink(), tap('tap')]);
     // The root's displayed `asset` was mapped to the derivative, the strict-current primary url never is.
     expect(products[0]!.asset!.glbUrl).toContain('.mobile.glb');
     expect(products[0]!.currentValidatedAsset!.glbUrl).not.toContain('.mobile.glb');
@@ -242,10 +249,64 @@ describe('model url (09b1 R8)', () => {
   });
 });
 
+describe('desktop recess root on the 1024 derivative (CV2-15)', () => {
+  const primary = 'https://cdn/counter-asset.glb';
+  const derivative = 'https://cdn/counter-asset.mobile.glb';
+  const pend = (url: string) => {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => (resolve = done));
+    pendingLoads.set(url, { promise, resolve });
+    return () => {
+      pendingLoads.delete(url);
+      resolve();
+    };
+  };
+  const geometryOf = (url: string) => meshesOf(cache.get(url)!.scene)[0]!.geometry;
+  // The drawn body: every mesh except the invisible pick-outline box a surface candidate gets.
+  const bodyOf = (group: Group) => meshesOf(group).filter((mesh) => !(mesh.material instanceof THREE.MeshBasicMaterial));
+
+  it('keeps the derivative on screen while the primary loads, preloads it at pick start, then shows the cut primary', async () => {
+    device.touch = false;
+    await mount(mapEditorAssetUrls([counter(), sink()]), [hostItem()]);
+    // A mapped root starts with the derivative.
+    expect(gltfLoads).toContain(derivative);
+    expect(gltfLoads).not.toContain(primary);
+    const host = groupAt(3, 0, 3);
+    expect(meshesOf(host)[0]!.geometry).toBe(geometryOf(derivative));
+
+    const release = pend(primary);
+    await act(async () => state().addItem(state().products.sink!));
+    expect(state().surfacePick?.preview?.parentItemId).toBe('host');
+    // The pick of a recess guest preloads the root's primary.
+    expect(preloads).toContain(primary);
+    // The preview made the root a participant: the primary is requested but pending.
+    expect(gltfLoads).toContain(primary);
+    // Still the derivative model, never the loading proxy box (whose geometry is not a cached GLTF's).
+    const shown = bodyOf(host);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]!.geometry).toBe(geometryOf(derivative));
+
+    await act(async () => release());
+    await act(async () => {});
+    const swapped = bodyOf(host);
+    expect(swapped).toHaveLength(1);
+    expect(swapped[0]!.geometry).toBe(geometryOf(primary));
+    // The swapped-in primary carries the preview opening.
+    expect(compiled(swapped[0]!.material as Material).uniforms.uRecessCount!.value).toBe(1);
+    expect(downHits(host, 3.02, 3.01)).toHaveLength(0);
+  });
+
+  it('an ordinary pick (no recess guest) preloads nothing', async () => {
+    await mount(mapEditorAssetUrls([counter(), tap('tap')]), [hostItem()]);
+    await act(async () => state().addItem(state().products.tap!));
+    expect(preloads).toEqual([]);
+  });
+});
+
 describe('gate off (S-01): the renderer draws nothing different', () => {
   it('no hook, no shadow material, no raycast override and legacy urls for a scene that would otherwise be recessed', async () => {
     device.touch = true;
-    const products = mapMobileAssetUrls([counter(), gateOffSink()], 'touch');
+    const products = mapEditorAssetUrls([counter(), gateOffSink()]);
     await mount(products);
     for (const mesh of meshesOf(groupAt(3, 0, 3))) {
       for (const material of [mesh.material].flat() as Material[]) {

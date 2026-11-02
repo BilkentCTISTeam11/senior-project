@@ -28,6 +28,8 @@ vi.mock('react', async (original) => ({
   useRef: (value: unknown) => ({ current: value }),
   useMemo: (compute: () => unknown) => compute(),
   useState: (value: unknown) => [typeof value === 'function' ? value() : value, vi.fn()],
+  useDeferredValue: (value: unknown) => value,
+  useEffect: vi.fn(),
 }));
 vi.mock('../editor.store', async (original) => {
   const actual = await original<typeof EditorStoreModule>();
