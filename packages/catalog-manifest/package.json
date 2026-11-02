@@ -48,12 +48,30 @@
       "import": "./dist/r4-freeze.js",
       "require": "./dist/r4-freeze.cjs",
       "default": "./dist/r4-freeze.js"
+    },
+    "./surface-spec": {
+      "types": "./dist/surface-spec.d.ts",
+      "import": "./dist/surface-spec.js",
+      "require": "./dist/surface-spec.cjs",
+      "default": "./dist/surface-spec.js"
+    },
+    "./surface-import": {
+      "types": "./dist/surface-import.d.ts",
+      "import": "./dist/surface-import.js",
+      "require": "./dist/surface-import.cjs",
+      "default": "./dist/surface-import.js"
     }
   },
   "typesVersions": {
     "*": {
       "cv216-overlays": [
         "./dist/cv216-overlays.d.ts"
+      ],
+      "surface-spec": [
+        "./dist/surface-spec.d.ts"
+      ],
+      "surface-import": [
+        "./dist/surface-import.d.ts"
       ]
     }
   },
