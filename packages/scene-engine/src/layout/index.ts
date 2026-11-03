@@ -31,7 +31,7 @@ export {
   type UseZoneShape,
 } from './useZones';
 export { pointRelationDistance } from './scoring';
-export { preferredFacingAngle, VIEWING_ANGLE_RAD, VIEWING_BAND } from './effective';
+export { AXIS_SNAP_RAD, axisSnapped, preferredFacingAngle, VIEWING_ANGLE_RAD, VIEWING_BAND } from './effective';
 export {
   floatingSeatRetarget,
   livingPairRetarget,

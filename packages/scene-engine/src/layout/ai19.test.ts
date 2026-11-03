@@ -5,7 +5,7 @@ import { emptyScene, RoomDocumentSchema, type PlacedItem, type RoomDocument } fr
 import { placedItemRotationY } from '../geometry';
 import type { ProductDims } from '../validation';
 import { groupCohesion } from './cohesion';
-import { PAIR_OFFSETS, preferredFacingAngle } from './effective';
+import { AXIS_SNAP_RAD, axisSnapped, PAIR_OFFSETS, preferredFacingAngle } from './effective';
 import type { LayoutRelations } from './relations';
 import { angleError } from './scoring';
 import { reseatedSeats, solveLayout } from './solve';
@@ -123,5 +123,43 @@ describe('AI-19 A: the reseat fallback is not vetoed by the re-seated seats\' ow
     expect(result.placed.some((i) => i.id === wardrobe)).toBe(true);
     expect(result.search.reseatFallback).toBe('kept');
     expect(result.validation.ok).toBe(true);
+  });
+});
+
+describe('AI-19 C: an exact facing angle near a room axis snaps square', () => {
+  const rect = inputOf(roomOf(6, 5), [], []);
+  it('snaps within AXIS_SNAP_RAD of a wall quarter turn, keeps a true diagonal, follows a rotated room', () => {
+    expect(deg(AXIS_SNAP_RAD)).toBeCloseTo(15, 9);
+    expect(angleError(axisSnapped(rect, (10 * Math.PI) / 180), 0)).toBeLessThan(1e-9);
+    expect(angleError(axisSnapped(rect, (100 * Math.PI) / 180), Math.PI / 2)).toBeLessThan(1e-9);
+    expect(axisSnapped(rect, (20 * Math.PI) / 180)).toBeCloseTo((20 * Math.PI) / 180, 12);
+    expect(axisSnapped(rect, Math.PI / 4)).toBeCloseTo(Math.PI / 4, 12);
+    // A room turned by 30°: 40° is 10° off its axis and snaps to 30°.
+    const c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6);
+    const turned = RoomDocumentSchema.parse({
+      schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', ceilingHeight: 2.8, openings: [],
+      floorPolygon: [[0, 0], [4 * c, -4 * s], [4 * c + 3 * s, -4 * s + 3 * c], [3 * s, 3 * c]],
+    });
+    expect(angleError(axisSnapped({ room: turned }, (40 * Math.PI) / 180), Math.PI / 6)).toBeLessThan(1e-9);
+  });
+
+  it('preferredFacingAngle without a seat/ring pair is the snapped exact angle', () => {
+    const tv: PlacedItem = { id: 'tv', productId: 'tv', variantId: null, assetVersion: 1, anchor: 'FLOOR', origin: 'AI', position: { x: 3.4, y: 0, z: 4.7 }, rotationY: Math.PI };
+    const scene = { ...emptyScene('ai19'), items: [tv] };
+    const sofa = PRODUCTS.find((p) => p.productId === 'sofa')!;
+    // From (3, 1.5) the TV is 7° off straight ahead (+Z): snapped to 0.
+    expect(angleError(preferredFacingAngle(rect, scene, { facing: 'tv' }, sofa, [3, 1.5])!, 0)).toBeLessThan(1e-9);
+  });
+
+  it('a free armchair facing a TV off its axis ends square to the room, and still within the viewing angle', () => {
+    const input = inputOf(roomOf(6, 5), ['tv', 'arm'], [
+      { item: 'tv', against: { wallIndex: 2 } },
+      { item: 'arm', centeredOn: { type: 'zone', zoneId: 'z' }, facing: 'tv' },
+    ], [{ id: 'z', polygon: [[3.2, 1.2], [4.2, 1.2], [4.2, 2.2], [3.2, 2.2]] }]);
+    const result = solveLayout(input);
+    const arm = at(result, 'arm'), tv = at(result, 'tv');
+    expect(offSquare(input, arm)).toBeLessThanOrEqual(0.5);
+    const exact = Math.atan2(tv.position.x - arm.position.x, tv.position.z - arm.position.z);
+    expect(deg(angleError(placedItemRotationY(arm, input.room.floorPolygon), exact))).toBeLessThanOrEqual(30);
   });
 });

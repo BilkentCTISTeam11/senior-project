@@ -629,11 +629,34 @@ export function pairGeometry(
 }
 
 /**
+ * AI-19 C (rev 2 item 3): an exact facing angle within this of a quarter turn of a room wall turns square to the room instead
+ * (below `VIEWING_ANGLE_RAD`, so a snapped seat still faces its TV).
+ */
+export const AXIS_SNAP_RAD = (15 * Math.PI) / 180;
+
+/** AI-19 C: `angle` snapped to the nearest quarter turn of any wall direction when that is within `AXIS_SNAP_RAD`, else `angle`. */
+export function axisSnapped(input: Pick<LayoutInput, 'room'>, angle: number): number {
+  let best = angle,
+    bestError = AXIS_SNAP_RAD + 1e-9;
+  for (const wall of wallsOf(input.room.floorPolygon)) {
+    const reference = Math.atan2(wall.dir[0], wall.dir[1]);
+    const delta = Math.atan2(Math.sin(angle - reference), Math.cos(angle - reference));
+    const snapped = reference + Math.round(delta / (Math.PI / 2)) * (Math.PI / 2);
+    const error = Math.abs(Math.atan2(Math.sin(angle - snapped), Math.cos(angle - snapped)));
+    if (error < bestError - 1e-9) {
+      best = snapped;
+      bestError = error;
+    }
+  }
+  return best;
+}
+
+/**
  * AI-19 A (rev 2 items 3-4): the angle a FLOOR item at `point` should turn to so that it faces its `facing` target the way an
  * interior architect places it. A seat around a table (`seat`) or an armchair around a coffee table (`ring`) whose pair target is
  * its `facing` target looks along the inward normal of the nearest edge of that target (square to the table: a long-side chair
  * looks across, an end chair along the axis), ties broken long side first, front before back. Otherwise the exact angle to the
- * target's centre. Undefined while the target is not placed. Used for the relation angle tried first, the `facing` tie-break key,
+ * target's centre, snapped square to the room within `AXIS_SNAP_RAD` (AI-19 C). Undefined while the target is not placed. Used for the relation angle tried first, the `facing` tie-break key,
  * the facing post-pass and the dining-seat / armchair cohesion predicates; the AI-18 F1/F3 violations, `viewingOf` and
  * `VIEWING_ANGLE_RAD` stay on the exact angle.
  */
@@ -648,7 +671,7 @@ export function preferredFacingAngle(
   if (!target) return undefined;
   const exact = Math.atan2(target.position.x - point[0], target.position.z - point[1]);
   const pair = relation.pair;
-  if (!pair || pair.target !== target.id || (pair.rule !== 'seat' && pair.rule !== 'ring')) return exact;
+  if (!pair || pair.target !== target.id || (pair.rule !== 'seat' && pair.rule !== 'ring')) return axisSnapped(input, exact);
   const t = frameOf(input, scene, pair.target);
   const geometry = pairGeometry(input, scene, pair, own);
   if (!t || !geometry || geometry.segments.length !== 4) return exact;
