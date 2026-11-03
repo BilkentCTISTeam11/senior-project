@@ -2262,6 +2262,9 @@ describe('AI-15 designer notes', () => {
     // Only closed-vocabulary categories the room does not have yet (the sofa is placed).
     expect(trusted.catalogueCategories).toEqual(['Lambader']);
     expect(trusted.room.walls.every((w) => 'fromM' in w && !('compass' in w))).toBe(true);
+    // The lighting preset arrives in plain words, never as its enum code.
+    expect(trusted.lighting).toBe('warm evening light');
+    expect(block(request, 0)).not.toMatch(/WARM_EVENING|COOL_WHITE|DAYLIGHT/);
     // Product names and prices never reach this prompt.
     expect(all).not.toMatch(/Kanepe (Konfor|Premium)|priceTry|58900/);
   });

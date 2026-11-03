@@ -64,6 +64,7 @@ describe('AI-15 designerNoteText', () => {
     'Bütçeye 2.500 TL bir lambader ekleyin.', 'Add a lamp for about $40.', 'A 1500 TRY rug would help.', '12.000 liralık halı alın.',
     '₺900 altında bir puf yeterli.', 'a1 kanepeyi o2 penceresinden uzaklaştırın.', 'z-centre alanını boş bırakın.', 'Duvar 2 boyunca raf ekleyin.',
     'Ürün 0190f1a2-7c3b-7d4e-8f00-1234567890ab çok iyi.', 'bkz www.mobilya.com', 'Ara 0532 123 45 67',
+    'COOL_WHITE aydınlatma yüzeyleri serin gösterir.',
   ])('drops %s and counts it', (text) => {
     const before = sanitizeStats.designerNotesDropped;
     expect(designerNoteText(text, 160)).toBeNull();

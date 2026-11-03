@@ -33,7 +33,7 @@ export const sanitizeStats = { notesDropped: 0, unmetDropped: 0, designerNotesDr
 /**
  * AI-15 designer notes may carry lengths (cm, m) and percentages, but never money, ids or the prompt's aliases: a currency word or
  * sign next to a number (or a thousands-grouped number, how prices are written), a UUID or long hex run, the item/opening/slot
- * aliases (a1, o2, s3, c1, v2, e4, p1), zone ids and numbered walls.
+ * aliases (a1, o2, s3, c1, v2, e4, p1), zone ids, numbered walls and enum codes (COOL_WHITE).
  */
 const CURRENCY = /(?:[₺$€£]\s*\d)|(?:\d[\d.,\s]*\s*(?:₺|tl\b|try\b|lira\b|usd\b|eur\b|dolar\b|euro\b|\$|€|£))/iu;
 const GROUPED_NUMBER = /\b\d{1,3}(?:[.,]\d{3})+\b/u;
@@ -41,7 +41,9 @@ const UUID_OR_HEX = /\b[0-9a-f]{8}-[0-9a-f]{4}-|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-
 const ALIAS = /(?<![\p{L}\p{N}])[aocsvep]\d{1,2}(?![\p{L}\p{N}])/iu;
 const ZONE_ID = /\bz-(?:left|right|top|bottom|nw|ne|sw|se|centre)\b/iu;
 const WALL_NUMBER = /\b(?:wall|duvar)\s*(?:#|no\.?\s*)?\d+(?![\d.,]*\s*(?:cm|mm|m)\b)/iu;
-const NOTE_FORBIDDEN = [CURRENCY, GROUPED_NUMBER, UUID_OR_HEX, ALIAS, ZONE_ID, WALL_NUMBER];
+/** A prompt enum leaking into the text (`COOL_WHITE`, `FULL_ROOM`): capitals joined by underscores. Case-sensitive on purpose. */
+const ENUM_CODE = /\b[A-Z]{2,}(?:_[A-Z0-9]+)+\b/u;
+const NOTE_FORBIDDEN = [CURRENCY, GROUPED_NUMBER, UUID_OR_HEX, ALIAS, ZONE_ID, WALL_NUMBER, ENUM_CODE];
 
 /** Cuts `text` to `max` code points at the last word boundary and marks the cut with an ellipsis. */
 export function clampAtWord(text: string, max: number): string {

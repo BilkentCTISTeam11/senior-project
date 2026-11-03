@@ -54,6 +54,9 @@ describe('AI-15 notes stage', () => {
     expect(notesPrefix).toMatch(/Name categories, never products/);
     expect(notesPrefix).toMatch(/Never mention prices/);
     expect(notesPrefix).toMatch(/never for PICK_ONLY/);
+    expect(notesPrefix).toMatch(/never state a measured distance/);
+    expect(notesPrefix).toMatch(/never assume an item that is not there/);
+    expect(notesPrefix).toMatch(/Never suggest anything in front of a window or a door/);
     expect(notesPrefix).toContain('UNTRUSTED_DATA_BEGIN');
   });
 });

@@ -62,9 +62,10 @@ export const notesPrefix = [
   '- Every note is about THIS room and THIS design only: concrete, specific and useful, one sentence of at most 140 characters, written in the language of "language" (tr = Turkish, en = English).',
   '- COLOR_LIGHT: colour, finish or lighting advice from the palette, the finishes, the lighting preset and the number, size and walls of the windows. Never claim a compass direction, orientation, sun or amount of daylight (north-facing, morning sun): the plan has no real heading.',
   '- LAYOUT: circulation, clearances and how the placed items relate to the doors, the windows and each other; lengths in cm or m are fine. Only when "mode" places items; never for PICK_ONLY.',
-  '- IDEA: at most one optional addition: a category from "catalogueCategories" that the room does not have yet, or a free action (rearranging, decluttering, a plant you already own). Name categories, never products, brands or shops.',
-  '- Refer to walls, items and openings in plain words (the window wall, the sofa, the entrance door), never by wall numbers, aliases (a1, o2, s3) or zone ids.',
-  '- Never mention prices, money, budgets, product names, brands, links or contact details. Never invent items that are not listed. Do not just repeat what the design already does.',
+  '- IDEA: at most one optional addition that suits the room type: a category from "catalogueCategories" that the room does not have yet, or a free action (rearranging, decluttering, a plant you already own). Write the category in plain lower-case words inside the sentence (never the word "category" or "kategori"). Name categories, never products, brands or shops. Never suggest anything in front of a window or a door.',
+  '- Refer to walls, items and openings in plain words (the window wall, the sofa, the entrance door), never by wall numbers, aliases (a1, o2, s3), zone ids or codes in capital letters.',
+  '- Mention only items, finishes and openings that are listed; never assume an item that is not there (no lamps unless a lamp is listed). You may recommend clearances (keep 90 cm free), but never state a measured distance between items.',
+  '- Never mention prices, money, budgets, product names, brands, links or contact details. Do not just repeat what the design already does.',
   '- Return {"notes":[]} when you have nothing useful to add.',
   UNTRUSTED_CLAUSE,
 ].join('\n');
@@ -75,6 +76,11 @@ const ZONE_ORDER = ['z-centre', 'z-nw', 'z-ne', 'z-sw', 'z-se', 'z-left', 'z-rig
 const ZONE_WORDS: Record<string, string> = {
   'z-centre': 'centre', 'z-nw': 'top-left', 'z-ne': 'top-right', 'z-sw': 'bottom-left', 'z-se': 'bottom-right',
   'z-left': 'left', 'z-right': 'right', 'z-top': 'top', 'z-bottom': 'bottom',
+};
+
+/** The lighting preset in plain words, so no enum code can reach a note. */
+const LIGHTING_WORDS: Record<string, string> = {
+  DAYLIGHT: 'neutral daylight-white light', WARM_EVENING: 'warm evening light', COOL_WHITE: 'cool white light', DIM: 'dim light',
 };
 
 export interface NotesInput {
@@ -135,7 +141,7 @@ export function notesMessage(input: NotesInput) {
       task: 'designer-notes', language: input.locale, mode: input.mode,
       ...(input.brief ? { roomType: input.brief.roomType, palette: { tone: input.brief.palette.tone, warmth: input.brief.palette.warmth, accents: [...input.brief.palette.accents] } } : {}),
       room: { ...summary, walls },
-      lightingPreset: core.scene.lighting.preset,
+      lighting: LIGHTING_WORDS[core.scene.lighting.preset] ?? 'standard light',
       finishes, items, unplaced, catalogueCategories: catalogue,
     },
     {
