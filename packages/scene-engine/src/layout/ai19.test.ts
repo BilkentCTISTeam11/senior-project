@@ -9,7 +9,7 @@ import { detectGroups, groupTypesOf } from './groups';
 import { BAR_STOOLS } from './kinds';
 import { AXIS_SNAP_RAD, axisSnapped, PAIR_OFFSETS, preferredFacingAngle } from './effective';
 import type { LayoutRelations } from './relations';
-import { angleError } from './scoring';
+import { angleError, curtainStripArea } from './scoring';
 import { reseatedSeats, solveLayout } from './solve';
 import { viewingOf } from './livingPair';
 import { effectiveRelations } from './effective';
@@ -259,12 +259,40 @@ describe('AI-19 H: a curtained window wins over the TV unit', () => {
     },
   });
 
-  it('with a curtain the TV moves along its wall out of the strip and the curtain is placed', () => {
-    const result = solveLayout(input(true));
+  it('with a curtain the TV leaves the strip (along the wall or standing out of it, still against the wall) and the curtain is placed', () => {
+    const i = input(true);
+    const result = solveLayout(i);
     expect(result.unplaced).toEqual([]);
     const tv = at(result, 'tv');
-    // Wall 2 runs x 6 -> 0: the strip is x 2.15..3.85 (window 2.3..3.7 widened to the centred 1.7 m curtain).
-    expect(tv.position.x + 0.9 <= 2.15 + 1e-6 || tv.position.x - 0.9 >= 3.85 - 1e-6).toBe(true);
+    // Wall 2 runs x 6 -> 0: the strip is x 2.15..3.85 (window 2.3..3.7 widened to the centred 1.7 m curtain), 0.255 m deep.
+    const along = tv.position.x + 0.9 <= 2.15 + 1e-6 || tv.position.x - 0.9 >= 3.85 - 1e-6;
+    const standsOut = tv.position.z <= 4 - 0.255 - 0.225 + 1e-3;
+    expect(along || standsOut).toBe(true);
+    expect(curtainStripArea(i, tv, PRODUCTS.find((p) => p.productId === 'tv')!, i.relations as LayoutRelations)).toBe(0);
+    // Not a violation: the stand-off still counts as against wall 2.
+    expect(tv.position.z).toBeGreaterThan(3.4);
+  });
+
+  it('ai18-h4 shape: a wall too short for the TV beside the curtain: the TV stands out of the strip under the window', () => {
+    // A 3.12 m wall with a 1.2 m window: the centred 1.69 m curtain leaves at most 0.78 m beside it for a 1.8 m TV unit.
+    const short = RoomDocumentSchema.parse({
+      ...roomOf(6, 3.12),
+      openings: [{ id: 'w', type: 'WINDOW', wallIndex: 1, offset: 0.9, width: 1.2, height: 1.4, sillHeight: 0.9, swing: 'NONE' }],
+    });
+    const i: LayoutInput = {
+      ...input(true),
+      room: short,
+      relations: { zones: [], items: [
+        { item: 'tv', against: { wallIndex: 1 }, centeredOn: { type: 'wall', wallIndex: 1 } },
+        { item: 'curtain', onWindow: 'w', onWindowAlign: 'centre' },
+      ] },
+    };
+    const result = solveLayout(i);
+    expect(result.unplaced).toEqual([]);
+    const tv = at(result, 'tv');
+    // Wall 1 is x = 6: the TV's back stands about the strip depth (0.255 m) off it.
+    expect(6 - tv.position.x - 0.225).toBeGreaterThan(0.24);
+    expect(6 - tv.position.x - 0.225).toBeLessThan(0.3);
   });
 
   it('without a curtain the TV keeps the wall centre (glare accepted, no penalty)', () => {

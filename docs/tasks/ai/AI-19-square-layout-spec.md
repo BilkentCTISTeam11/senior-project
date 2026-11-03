@@ -128,3 +128,10 @@ main seat's front slot), curtains placed on all curtained windows with a TV on t
 - Glare is accepted by the owner, so a TV under a window without a planned curtain is unchanged.
 - Validation: replay with step diff; metric `TV-wall curtains placed` (curtained windows on a wall with a TV) and the $0 ai18-h4
   re-solve (west curtain placed).
+- Amendment after the first $0 re-solve (before the second H commit): ai18-h4's west wall is 3.12 m with a 1.2 m window; the centred
+  1.69 m curtain leaves at most 0.78 m beside it, so moving along the wall cannot save the curtain. A first attempt (the TV yields its
+  named wall, `tvWallYields`) placed the curtain but sent the TV to the north wall with the sofa 0.9 m from it in front of the dining
+  group; reverted. Final rule, closer to the owner's words ("the TV may stay under the window, but the curtain strip wins: the TV
+  is pushed out of the strip"): a FLOOR TV's wall samples inside a strip are first tried standing off the wall by the strip's depth
+  (`curtainStandoff`, about 0.26 m; no wall snap), then flush; on its named wall that stand-off counts as `against` (no violation).
+  Its strip area is then 0, so it ranks before the flush pose; where a clear span exists the strip-free spans still come first.

@@ -251,11 +251,12 @@ async function main(): Promise<void> {
           if (rows) lines.push(`${arm.name} stool-without-host ${key} ${it.id}`);
         }
       }
-      // AI-19 H (rev 3): windows with a planned curtain (`onWindow`) on a wall where a FLOOR TV stands: curtain placed or not.
+      // AI-19 H (rev 3): windows with a planned curtain (`onWindow`) on a wall where a FLOOR TV stands (within 0.4 m, so a TV standing
+      // out of a curtain strip counts): curtain placed or not.
       const tvWalls = new Set(
         result.placed.filter((i) => describe(i.id)?.kinds.includes('focal')).flatMap((tv) => {
           const box = footprintCorners(footprintOf(tv, input.products.get(tv.productId)!, polygon));
-          return wallsOf(polygon).filter((w) => box.some(([x, z]) => Math.abs((x - w.start[0]) * w.inwardNormal[0] + (z - w.start[1]) * w.inwardNormal[1]) < 0.1)).map((w) => w.index);
+          return wallsOf(polygon).filter((w) => box.some(([x, z]) => Math.abs((x - w.start[0]) * w.inwardNormal[0] + (z - w.start[1]) * w.inwardNormal[1]) < 0.4)).map((w) => w.index);
         }),
       );
       for (const r of relations as { item: string; onWindow?: string }[]) {

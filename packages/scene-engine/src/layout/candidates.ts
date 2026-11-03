@@ -8,7 +8,7 @@ import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
 import { floorElevationAt } from '../raisedAreas';
 import { isRecessGuest, recessGeometry } from '../recessPlacement';
 import { snapFootprintToWalls } from '../snap';
-import { angleError, besidePoint, CURTAIN_STRIP_LARGE_M2, curtainStrips, f3Target, pointPinned, reachesWindow } from './scoring';
+import { angleError, besidePoint, CURTAIN_STRIP_LARGE_M2, curtainStandoff, curtainStrips, f3Target, pointPinned, reachesWindow } from './scoring';
 import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf, productKind } from '../validation';
@@ -540,6 +540,7 @@ function* generate(
       const kept = all.filter(inZone);
       return [kept.filter((a) => !inFront(a)), kept.filter(inFront)];
     };
+    const focalFloor = request.anchor === 'FLOOR' && layoutKinds(dims, 'FLOOR').includes('focal');
     // Rule E9b.1: every wall with the back to it first; the other angles of a named wall only as a fallback. A wall default
     // goes on to the free floor instead of turning side-on.
     const passes: Array<'wall' | 'other'> =
@@ -582,40 +583,45 @@ function* generate(
       for (const group of [0, 1])
         for (const { wall, probe, normalExtent, alongExtent, samples } of poses)
           for (const along of samples[group]!) {
-            if (full()) return;
-            const point = wallMountPoint(wall, along, {
-              width: alongExtent * 2,
-              depth: normalExtent * 2 + (request.anchor === 'FLOOR' ? 0.001 : 0),
-            });
-            let x = point.x,
-              z = point.z;
-            let y =
-              request.anchor === 'FLOOR'
-                ? floorElevationAt(input.room, x, z)
-                : defaultWallMountHeight(
-                    dims.categorySlug,
-                    dims.height,
-                    ceilingElevationAt(input.room, x, z),
-                  );
-            if (request.anchor === 'FLOOR') {
-              const snap = snapFootprintToWalls(
-                footprintOf({ ...probe, position: { x, y, z } }, dims, polygon),
-                polygon,
-                0.12,
-                {
-                  openings: input.room.openings,
-                  y,
-                  height: dims.height,
-                  heightMap: dims.heightMap,
-                },
-                structureFaces(input.room.structures ?? []),
-              );
-              x = snap.cx;
-              z = snap.cz;
-              y = floorElevationAt(input.room, x, z);
+            // AI-19 H: a FLOOR TV in front of a curtained window first stands out of the curtain strip (its back at the strip's
+            // depth: glare accepted, the curtain hangs behind it), then flush as before.
+            const standoff = group === 1 && focalFloor ? curtainStandoff(input, relations, wall, along, alongExtent) : 0;
+            for (const offset of standoff > 0 ? [standoff, 0] : [0]) {
+              if (full()) return;
+              const point = wallMountPoint(wall, along, {
+                width: alongExtent * 2,
+                depth: normalExtent * 2 + (request.anchor === 'FLOOR' ? 0.001 : 0) + offset * 2,
+              });
+              let x = point.x,
+                z = point.z;
+              let y =
+                request.anchor === 'FLOOR'
+                  ? floorElevationAt(input.room, x, z)
+                  : defaultWallMountHeight(
+                      dims.categorySlug,
+                      dims.height,
+                      ceilingElevationAt(input.room, x, z),
+                    );
+              if (request.anchor === 'FLOOR' && offset === 0) {
+                const snap = snapFootprintToWalls(
+                  footprintOf({ ...probe, position: { x, y, z } }, dims, polygon),
+                  polygon,
+                  0.12,
+                  {
+                    openings: input.room.openings,
+                    y,
+                    height: dims.height,
+                    heightMap: dims.heightMap,
+                  },
+                  structureFaces(input.room.structures ?? []),
+                );
+                x = snap.cx;
+                z = snap.cz;
+                y = floorElevationAt(input.room, x, z);
+              }
+              const candidate = unique({ item: { ...probe, position: { x, y, z } } });
+              if (candidate) yield candidate;
             }
-            const candidate = unique({ item: { ...probe, position: { x, y, z } } });
-            if (candidate) yield candidate;
           }
     }
     if (!wallDefault) return;

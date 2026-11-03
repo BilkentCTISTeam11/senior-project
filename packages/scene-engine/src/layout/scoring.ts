@@ -184,6 +184,25 @@ export function curtainStrips(input: LayoutInput, relations: LayoutRelations): C
   return strips;
 }
 
+/**
+ * AI-19 H: the depth of the deepest curtain strip of this solve on `wall` that an item centred at `along` with half width `half`
+ * overlaps (0 when none): how far a FLOOR TV may stand off its named wall in front of a curtained window and still be against it.
+ */
+export function curtainStandoff(
+  input: LayoutInput,
+  relations: LayoutRelations,
+  wall: WallSegment,
+  along: number,
+  half: number,
+): number {
+  return Math.max(
+    0,
+    ...curtainStrips(input, relations)
+      .filter((st) => st.wallIndex === wall.index && along + half > st.start + 1e-6 && along - half < st.end - 1e-6)
+      .map((st) => st.reach),
+  );
+}
+
 /** Depth of the strip in front of a window span that `windowFront` measures (metres). */
 export const WINDOW_FRONT_M = 0.4;
 
@@ -378,7 +397,10 @@ export function candidateScore(
     const aim = r.aim === undefined ? undefined : aimAlong(input, scene, r.aim, wall, dims.depth);
     if (aim !== undefined) residual += Math.abs(fit.along - aim) / scale;
     if (item.anchor === 'FLOOR') {
-      if (Math.abs(fit.gap) > WALL_FLUSH_M) explicit++;
+      // AI-19 H: a FLOOR TV standing just out of a curtain strip on its wall counts as against it (the curtain hangs behind it).
+      const standoff = layoutKinds(dims, 'FLOOR').includes('focal') ? curtainStandoff(input, relations, wall, fit.along, dims.width / 2) : 0;
+      const flush = Math.abs(fit.gap) <= WALL_FLUSH_M || (standoff > 0 && Math.abs(fit.gap - standoff) <= WALL_FLUSH_M);
+      if (!flush) explicit++;
       // AI-07 E9 no-loss retry: a relaxed blocker yields its named wall's length, so there its side-on poses rank first.
       if (r.relaxWallPose) {
         if (fit.angle <= WALL_ANGLE_RAD) missedDefault++;
