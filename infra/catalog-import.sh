@@ -42,7 +42,18 @@
 #   infra/catalog-import.sh deactivate|reactivate|rollback --kind surface --plan-sha256 SHA --ack 12HEX --yes (--batch ID | --wave)
 #     (with --wave the digest is the frozen set sha; with --batch it is that batch's plan sha)
 #
-# Rehearsal (spec 4.11): `--rehearsal` runs plan, report, apply, rollback, deactivate, reactivate or snapshot (`--kind bulk`, `attach` or `surface`) against the
+# Objects (CV2-16c1, docs/tasks/catalog/CV2-16c1-spot-product.md section 4 and runbook section 11): `--kind object` imports the pinned frozen object set
+# (16c1: two Renoda Stüdyo surface spots) with the surface rules: canary = the first record, then chunks of 25, the api RUNNING on this image for apply,
+# the object halt latch. `freeze` runs on the Mac only; `--profile scratch` and `--purge-objects` are never accepted here. The scratch directory holds
+# `objects/` (primary and mobile GLBs, the two renders) and `out/`.
+#   infra/catalog-import.sh verify     --kind object --scratch DIR                    (writes out/verify.json; its sha is the pinned verify-report sha)
+#   infra/catalog-import.sh plan       --kind object
+#   infra/catalog-import.sh upload     --kind object --scratch DIR --upload-plan-sha256 SHA --ack 12HEX --yes
+#   infra/catalog-import.sh apply      --kind object --plan-sha256 SHA --ack 12HEX --yes [--max-chunks 1 | --after-canary BATCHID]
+#   infra/catalog-import.sh report     --kind object
+#   infra/catalog-import.sh deactivate|reactivate|rollback --kind object --plan-sha256 SHA --ack 12HEX --yes (--batch ID | --wave)
+#
+# Rehearsal (spec 4.11): `--rehearsal` runs plan, report, apply, rollback, deactivate, reactivate or snapshot (`--kind bulk`, `attach`, `surface` or `object`) against the
 # RESTORED live copy `keyif_restore_rehearsal`: the database URL is the live one with only the database name replaced, the importer runs with the
 # `live-rehearsal` profile (CATALOG_IMPORT_REHEARSAL=1, never CATALOG_IMPORT_LIVE), and the object store is reached with the READ-ONLY R2 token of
 # ~/.config/renoda/r2-readonly.env (R2_RO_ACCESS_KEY_ID, R2_RO_SECRET_ACCESS_KEY; mode 0600). A missing file is a refusal, never a fallback to the
@@ -71,6 +82,7 @@ READ_ONLY_MODES=(self-check smoke verify)
 ATTACH_MODES=(plan upload apply report rollback deactivate reactivate)
 BULK_MODES=(verify stage snapshot plan upload apply report rollback deactivate reactivate)
 SURFACE_MODES=(verify snapshot plan upload apply report rollback deactivate reactivate)
+OBJECT_MODES=(verify snapshot plan upload apply report rollback deactivate reactivate)
 REHEARSAL_MODES=(plan report apply rollback deactivate reactivate snapshot)
 RO_TOKEN_FILE="${HOME:-/nonexistent}/.config/renoda/r2-readonly.env"
 # CV2-05v-6c capability probe, run INSIDE the api container (node is there; nothing else is needed). Exit 0: both capabilities are
@@ -189,7 +201,7 @@ main() {
 
   # `stage` is a Mac mode for the seed kind; the bulk kind stages on the server (offline), so it passes here and is checked against --kind below.
   if ! in_list "$mode" "${READ_ONLY_MODES[@]}" "${DB_MODES[@]}" stage; then
-    die "unknown mode '$mode' (generate, local-seed and cleanup-demo-objects run on the Mac, never here)"
+    die "unknown mode '$mode' (generate, freeze, local-seed and cleanup-demo-objects run on the Mac, never here)"
   fi
 
   # ---- argument allowlist: nothing the operator types reaches the importer unchecked ----
@@ -226,9 +238,9 @@ main() {
   [[ -z "$conditional" || "$conditional" == if-none-match || "$conditional" == head-then-put ]] \
     || die "--conditional must be if-none-match or head-then-put"
   [[ -z "$metadata" || "$metadata" == embedded ]] || die "--metadata only accepts 'embedded'"
-  [[ -z "$kind" || "$kind" == seed || "$kind" == attach || "$kind" == bulk || "$kind" == surface ]] || die "--kind must be seed, attach, bulk or surface"
+  [[ -z "$kind" || "$kind" == seed || "$kind" == attach || "$kind" == bulk || "$kind" == surface || "$kind" == object ]] || die "--kind must be seed, attach, bulk, surface or object"
   [[ -z "$max_chunks" || "$max_chunks" =~ ^[1-9][0-9]{0,3}$ ]] || die "--max-chunks must be a positive number"
-  if [[ "$kind" == bulk || "$kind" == surface ]]; then
+  if [[ "$kind" == bulk || "$kind" == surface || "$kind" == object ]]; then
     [[ -z "$wave" || "$wave" == __all__ ]] || die "--wave takes no value with --kind $kind (it means the whole wave)"
   else
     [[ -z "$wave" || "$wave" == seeded || "$wave" == new ]] || die "--wave must be seeded or new"
@@ -239,12 +251,12 @@ main() {
   [[ -z "$chunk_products" || ( "$kind" == bulk ) && ( "$mode" == plan || "$mode" == upload || "$mode" == apply || "$mode" == report ) ]] \
     || die "--chunk-products belongs to plan, upload, apply and report --kind bulk"
   [[ -z "$after_canary" || "$after_canary" =~ ^[a-f0-9-]{36}$ ]] || die "--after-canary must be a batch id (uuid)"
-  [[ -z "$after_canary" || ( ( "$kind" == attach || "$kind" == bulk || "$kind" == surface ) && "$mode" == apply ) ]] || die "--after-canary belongs to apply --kind attach, bulk or surface"
+  [[ -z "$after_canary" || ( ( "$kind" == attach || "$kind" == bulk || "$kind" == surface || "$kind" == object ) && "$mode" == apply ) ]] || die "--after-canary belongs to apply --kind attach, bulk, surface or object"
   if [[ "$kind" == attach ]]; then
     in_list "$mode" "${ATTACH_MODES[@]}" || die "--kind attach works with plan, upload, apply, report, rollback, deactivate and reactivate only"
     [[ -z "$metadata" ]] || die "--kind attach has no embedded metadata"
   fi
-  [[ -z "$max_chunks" || ( ( "$kind" == attach || "$kind" == bulk || "$kind" == surface ) && "$mode" == apply ) ]] || die "--max-chunks belongs to apply --kind attach, bulk or surface"
+  [[ -z "$max_chunks" || ( ( "$kind" == attach || "$kind" == bulk || "$kind" == surface || "$kind" == object ) && "$mode" == apply ) ]] || die "--max-chunks belongs to apply --kind attach, bulk, surface or object"
   if [[ "$kind" == bulk ]]; then
     in_list "$mode" "${BULK_MODES[@]}" || die "--kind bulk works with verify, stage, snapshot, plan, upload, apply, report, rollback, deactivate and reactivate only"
     [[ -z "$metadata" ]] || die "--kind bulk has no embedded metadata"
@@ -260,11 +272,20 @@ main() {
     if in_list "$mode" verify upload; then
       [[ -n "$scratch" ]] || die "$mode --kind surface needs --scratch (objects/ and out/)"
     fi
+  elif [[ "$kind" == object ]]; then
+    in_list "$mode" "${OBJECT_MODES[@]}" || die "--kind object works with verify, snapshot, plan, upload, apply, report, rollback, deactivate and reactivate only (freeze runs on the Mac)"
+    [[ -z "$metadata" ]] || die "--kind object has no embedded metadata"
+    if in_list "$mode" rollback deactivate reactivate; then
+      [[ -n "$wave" || -n "$batch" ]] || die "$mode --kind object needs --batch ID or --wave"
+    fi
+    if in_list "$mode" verify upload; then
+      [[ -n "$scratch" ]] || die "$mode --kind object needs --scratch (objects/ and out/)"
+    fi
   elif [[ "$mode" == stage ]]; then
     die "stage runs on the Mac for the seed kind (use --kind bulk to stage the wave-1 shards here)"
   fi
   if [[ -n "$wave" ]]; then
-    in_list "$mode" rollback deactivate reactivate && [[ "$kind" == attach || "$kind" == bulk || "$kind" == surface ]] || die "--wave belongs to deactivate, reactivate and rollback --kind attach, bulk or surface"
+    in_list "$mode" rollback deactivate reactivate && [[ "$kind" == attach || "$kind" == bulk || "$kind" == surface || "$kind" == object ]] || die "--wave belongs to deactivate, reactivate and rollback --kind attach, bulk, surface or object"
     [[ -z "$batch" ]] || die "--wave and --batch exclude each other (a batch has one wave)"
   fi
   if [[ -n "$metadata" && ( "$mode" == apply || "$mode" == upload ) ]]; then
@@ -280,7 +301,7 @@ main() {
     [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata$kind$max_chunks$wave$after_canary$chunk$chunk_products" && "$rehearsal" -eq 0 ]] || die "$mode takes no arguments"
   fi
   if [[ "$rehearsal" -eq 1 ]]; then
-    [[ "$kind" == bulk || "$kind" == attach || "$kind" == surface ]] || die "--rehearsal works with --kind bulk, attach or surface only"
+    [[ "$kind" == bulk || "$kind" == attach || "$kind" == surface || "$kind" == object ]] || die "--rehearsal works with --kind bulk, attach, surface or object only"
     in_list "$mode" "${REHEARSAL_MODES[@]}" || die "--rehearsal works with plan, report, apply, rollback, deactivate, reactivate and snapshot only (no upload, probe, verify or stage)"
   fi
 
@@ -312,8 +333,13 @@ main() {
     [[ "$scratch" != *[:,]* ]] || die "--scratch resolves to a path containing ':' or ','"
     mount=(-v "$scratch:/scratch:ro")
     # The bulk kind writes next to its inputs: `out/` (anchors.json, stage.json, upload-KKK.json) is the one writable part of the scratch directory.
-    if [[ "$kind" == bulk || "$kind" == surface ]] && in_list "$mode" verify stage upload; then
+    if [[ "$kind" == bulk || "$kind" == surface || "$kind" == object ]] && in_list "$mode" verify stage upload; then
       [[ -d "$scratch/out" && -w "$scratch/out" ]] || die "--kind $kind $mode needs a writable $scratch/out"
+      # The one read-write mount: never a symlink, and it must resolve to exactly $scratch/out (no write outside the scratch directory).
+      [[ ! -L "$scratch/out" ]] || die "$scratch/out must not be a symlink"
+      local out_real
+      out_real="$(cd "$scratch/out" && pwd -P)" || die "cannot resolve $scratch/out"
+      [[ "$out_real" == "$scratch/out" ]] || die "$scratch/out resolves outside $scratch ($out_real)"
       mount+=(-v "$scratch/out:/scratch/out:rw")
     fi
     args+=(--scratch /scratch)
@@ -393,7 +419,7 @@ main() {
   fi
   # CV2-05v-6c (finding A1): an attach writes ACTIVE products that become sibling cards the moment they exist, so the api that
   # collapses them must be serving first. Unlike every other mode, "api down" is a refusal here, and the probe fails closed.
-  if [[ ( "$kind" == bulk || "$kind" == surface ) && "$mode" == apply && "$rehearsal" -eq 0 ]]; then
+  if [[ ( "$kind" == bulk || "$kind" == surface || "$kind" == object ) && "$mode" == apply && "$rehearsal" -eq 0 ]]; then
     api_image_check "$image_id" "${compose[@]}"
   fi
   if [[ "$kind" == attach && "$mode" == apply && "$rehearsal" -eq 0 ]]; then

@@ -206,6 +206,15 @@ export const KIND_INSERT_COLUMNS = {
     'product_id',
     'record_sha256',
   ],
+  // CV2-16c1: the object path (`object.ts`) writes the same columns through its own sibling contract; `:surface` is unchanged.
+  'catalog_source_products:object': [
+    'id',
+    'batch_id',
+    'source',
+    'product_key',
+    'product_id',
+    'record_sha256',
+  ],
 } satisfies Record<string, readonly string[]>;
 export type KindContract = keyof typeof KIND_INSERT_COLUMNS;
 /** Timestamp sentinel: `timestamp without time zone` columns hold UTC, written from SQL (never a JS Date). */
