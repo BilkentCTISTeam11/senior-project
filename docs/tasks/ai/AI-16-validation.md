@@ -136,3 +136,41 @@ IDEAs still open with "Pencere önünü boş tutun/bırakın" (AI-15 open issue 
 4. **Second h4 curtain** is still `QUOTA_ITEMS` at `maxNewItems` 15 (owner decision on 15 vs 18-20 pending; not changed).
 5. **"Başka öner"** swap to a deeper sofa does not re-solve the pair (recorded in rev 2, out of scope).
 6. B lost one in-band pair on e10e (c01 L-room, back to its captured 36°) by no longer aiming at a perpendicular projection.
+
+## Review fixes (independent review, 2026-11-03)
+
+| commit | fix |
+|---|---|
+| `8ce2c594` | 1. `namesSofa`: between the qualifier and `koltu…` only up to two describing words (allow-list `SOFA_FILLERS`: bir, büyük, küçük, geniş, rahat, modern, şık, yeni, kumaş, deri, keten, kadife, koyu, açık + every word of `COLOUR_VOCABULARY`), replacing the free gap + exclusion list. `değil` joins `NEGATIONS_AFTER` (also for curtains). `koltuksuz/-süz/-sız/-siz` never counts. |
+| `dfd3e450` | 2. `MEASURE` lookbehind `(?<![\p{L}\p{N}.,\-–])`, each range side at most 5 digits (`\d(?:[.,]?\d){0,4}`); the currency check reads `toLocaleLowerCase('tr-TR')`. |
+| `b6bc0f2c` | 3. The re-targeted (paired) solve runs only with `runner.timeLeftMs() >= repairMinMs`; `solveMs` is the wall time of the kept solve only (matches the `LayoutCapture` comment). |
+| `1461f04e` | 4. `floatSeat` always sets the seat's `facing` to the TV. Option (a) measures free length over the span of the candidate wall that faces the seat wall (`wallFacing(w, seatWall)`): openings and fixed scene items count by their overlap with that span, requests named on the wall by their full width capped at the span. A WALL item mounted at or above the TV unit's height no longer takes free length (scene item: `position.y`; request: `defaultWallMountHeight(category, height, ceiling at the wall middle)`). Window-sill rule unchanged (owner decision pending). |
+| `13d3b913` | 5. `TV_RETARGETED` tr "TV ile koltuk karşılıklı yerleştirildi.", en "The TV unit and the sofa were placed facing each other."; relations prompt "the server keeps the sofa and the TV about 2 m apart (1.5-3.5 m)". Relations prefix hash `ee3a3a00…` -> `0c6934f1…`. |
+
+Not changed by instruction: window-sill rule, item quota 15, the open-issue-1 extension.
+
+New tests: slots table (positives "3 kişilik gri koltuk", "üçlü koltuk", "köşe kadife koltuk", "L açık gri koltuk", "büyük bir L koltuk";
+negatives "4 kişilik masa ve koltuk", "2 kişilik yatak ve koltuk", "köşe lambası ve koltuk", "köşe için bir koltuk", "köşe koltuk değil,
+tekli koltuk", "köşe koltuksuz bir salon", "KÖŞE KOLTUKSUZ", "3 kişilik tekli koltuk", "köşe berjer koltuk"; h1/h4 still true);
+sanitize drops "Ara 0532-123-4567 m", "Ara 0532-1234567 K", "500 LİRA", "500 TÜRK LİRASI", "500 LİRALIK" and keeps "2700-3000 K",
+"2.700 K", "2700–3000 K, 60 W"; pipeline: re-target skipped below `repairMinMs` (one solve, model layout, no warning), `solveMs` = 7
+for a kept re-target with 7 ms per run (was 14); livingPair: floating seat faces the TV, L-room span (a low window inside the facing
+span blocks (a), the same window outside it does not), WALL tablo above a 0.5 m unit does not block (a), above a 1.3 m unit it does.
+
+Note: the phone detector (`PHONE_RUN`) does not treat an en dash as a separator, so "0532–123–4567" is not a phone number for it;
+pre-existing, out of this fix's scope (a candidate follow-up).
+
+### Checks (HEAD `13d3b913`)
+
+- api `vitest run --testTimeout=120000`: **108 files / 1668 tests passed**; `tsc --noEmit` clean.
+- scene-engine `vitest run --testTimeout=90000`: **50 files / 898 passed**; `tsc` clean. Dist rebuilt: `index.cjs` sha256 `719c6cb46337c14b`.
+- web `vitest run`: **107 files / 1270 passed, 1 skipped**; `tsc -p tsconfig.app.json` clean.
+
+### Replay ($0, dist `719c6cb4`)
+
+- e10e `--gate`: **exit 0**; byte-identical 474/486, deterministic 486/486, moved > 0.5 m 1, placed 3008 -> 3010, essentials lost 0,
+  curtain NO_FIT 10 -> 8 (identical to the pre-fix numbers; A is outside `solveLayout`).
+- Seat-TV pairs (`ai16-tv-metrics.ts`, APPLY_A=1): 62 pairs; captured in band 28; B + A in band **51**; re-targets kept 22 / rejected 5;
+  angle p90 36.4° -> 10.2°; no free-standing TV. Same as before the fixes.
+- h4 $0 re-solve (`ai16-h4-resolve.ts`): output byte-identical to the earlier run; all four A rows in band (2.00 / 2.00 / 1.85 / 1.85 m, 0.0°),
+  `viewingOk` true, nothing unplaced.
