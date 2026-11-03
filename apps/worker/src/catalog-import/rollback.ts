@@ -59,6 +59,9 @@ const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
   assets_3d: ['catalog_source_models'],
   // CV2-16b1a: the thumbnail provenance row of a surface image must show up in the scan too.
   product_images: ['catalog_source_images', 'catalog_source_textures'],
+  // CV2-16b1b review item 4: the importer's own colourway rows are scanned like images (nothing references them today; a future FK
+  // to product_variants must keep the product instead of being deleted under it).
+  product_variants: [],
   vendor_profiles: ['products', 'vendor_members', 'inquiry_threads'],
   users: ['designs', 'favorites', 'vendor_profiles'],
 };
@@ -229,6 +232,8 @@ export async function rollback(
           ...(surface ? ['product_surface_specs', 'product_variants'] : []),
         ])) ||
         (surface && (await foreignVariant(client, product.product_id, ownVariants))) ||
+        (surface &&
+          (await ownVariantKept(client, refs, ownVariants, b.counts as SurfaceBatchCounts))) ||
         (await childReferenced(client, refs, 'assets_3d', product.product_id)) ||
         (await childReferenced(client, refs, 'product_images', product.product_id, surface))
       ) {
@@ -457,6 +462,29 @@ export async function ownSurfaceVariantIds(client: pg.Client, sourceProductId: s
     [sourceProductId],
   );
   return rows.rows.map((r) => surfaceVariantId(r.product_key as string, r.variant_key as string));
+}
+interface SurfaceBatchCounts {
+  variantFingerprints?: Record<string, string>;
+}
+/**
+ * An own variant that must not be deleted (decided before any write): any FK points at it (review item 4, every FK examined, like
+ * `childReferenced` for images), or its row differs from what this batch wrote (security review L6: an owner/admin edit of the value,
+ * SKU, name, availability, ...), or the batch recorded no fingerprint for it (fail closed). Any of these keeps the product.
+ */
+async function ownVariantKept(
+  client: pg.Client,
+  refs: ReferenceMap,
+  own: readonly string[],
+  counts: SurfaceBatchCounts | null,
+) {
+  if (!own.length) return false;
+  for (const id of own) if (await referenced(client, refs, 'product_variants', id, [])) return true;
+  const rows = await client.query(
+    'SELECT id, md5(to_jsonb(v)::text) AS h FROM product_variants v WHERE id = ANY($1::text[])',
+    [own],
+  );
+  const recorded = counts?.variantFingerprints ?? {};
+  return rows.rows.some((r) => recorded[r.id as string] !== r.h);
 }
 /** A variant of the product that the importer did not create (an owner/admin one): it keeps the product. */
 async function foreignVariant(client: pg.Client, productId: string, own: readonly string[]) {

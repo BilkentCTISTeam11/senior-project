@@ -421,6 +421,22 @@ describe('CV2-16b1b textured surfaces (W1b fixture set) on the scratch database'
       pid.variantIds.gri,
       base + key('color', 'gri'),
     ]);
+    // Review item 3: our own object, but the OTHER variant's colour map (wrong own key), also fails.
+    await db.query('UPDATE product_variants SET value=$2 WHERE id=$1', [
+      pid.variantIds.gri,
+      base + key('color', 'koyu'),
+    ]);
+    const wrongKey = last(await cli(['report', ...W1B, '--profile', 'scratch']));
+    expect(wrongKey).toMatchObject({ ok: false });
+    expect(wrongKey.problems).toContainEqual({
+      productKey: r.productKey,
+      problem: 'variant_value',
+    });
+    await db.query('UPDATE product_variants SET value=$2 WHERE id=$1', [
+      pid.variantIds.gri,
+      base + key('color', 'gri'),
+    ]);
+    expect(last(await cli(['report', ...W1B, '--profile', 'scratch']))).toMatchObject({ ok: true });
     // W1a is untouched by the W1b wave.
     expect(
       last(await cli(['plan', '--kind', 'surface', '--profile', 'scratch'], false)).counts.NOOP,
@@ -486,15 +502,46 @@ describe('CV2-16b1b textured surfaces (W1b fixture set) on the scratch database'
         }),
       ],
     );
+    const paper = surfaceIds(
+      loaded.set.records.find((r) => r.assetId === 'wallpaper-fixture-keten')!,
+    );
     const removedBefore = loaded.set.records
       .slice(0, 25)
       .map((r) => surfaceIds(r))
-      .filter((x) => x.productId !== keep.productId && x.productId !== tiles.productId);
+      .filter((x) => ![keep.productId, tiles.productId, paper.productId].includes(x.productId));
+    // The batch recorded the fingerprint of every variant it wrote (security review L6).
+    expect(
+      Object.keys(
+        (await one('SELECT counts FROM catalog_import_batches WHERE id=$1', [canaryId])).counts
+          .variantFingerprints,
+      ).sort(),
+    ).toEqual([keep, tiles, paper].flatMap((x) => Object.values(x.variantIds)).sort());
+    // Review item 4: any FK to one of our own variants keeps the product (a scratch-only table, dropped below).
+    await db.query(
+      'CREATE TABLE cv216b1b_variant_ref (variant_id text REFERENCES product_variants(id))',
+    );
+    await db.query('INSERT INTO cv216b1b_variant_ref VALUES ($1)', [paper.variantIds.gri]);
     const back = await switchCli('rollback', canaryPlan, ['--batch', canaryId]);
+    await db.query('DROP TABLE cv216b1b_variant_ref');
     expect(back.code, JSON.stringify(back)).toBe(3);
     const result = back.out.find((l) => l.batch)!.batch.result;
-    expect(result.removed).toHaveLength(23);
-    expect([...result.retained].sort()).toEqual([keep.productId, tiles.productId].sort());
+    expect(result.removed).toHaveLength(22);
+    expect([...result.retained].sort()).toEqual(
+      [keep.productId, tiles.productId, paper.productId].sort(),
+    );
+    // Security review L6: an admin edit of one of our own variants also keeps the product (rollback retry)...
+    await db.query("UPDATE product_variants SET name='Gri (admin)' WHERE id=$1", [
+      paper.variantIds.gri,
+    ]);
+    const edited = await switchCli('rollback', canaryPlan, ['--batch', canaryId]);
+    expect(edited.code, JSON.stringify(edited)).toBe(3);
+    expect(edited.out.find((l) => l.batch)!.batch.result.retained).toContain(paper.productId);
+    // ...and once the row is back to what the importer wrote, a retry removes it with its own variants.
+    await db.query("UPDATE product_variants SET name='Gri' WHERE id=$1", [paper.variantIds.gri]);
+    const retry = await switchCli('rollback', canaryPlan, ['--batch', canaryId]);
+    expect(retry.code, JSON.stringify(retry)).toBe(3);
+    expect(retry.out.find((l) => l.batch)!.batch.result.removed).toEqual([paper.productId]);
+    removedBefore.push(paper);
     // The retained products keep all their variants (own + foreign); the removed ones lost their own.
     expect(
       await n('SELECT count(*) AS n FROM product_variants WHERE product_id=$1', [keep.productId]),
@@ -515,7 +562,12 @@ describe('CV2-16b1b textured surfaces (W1b fixture set) on the scratch database'
     expect(
       (await one('SELECT status FROM catalog_import_batches WHERE id=$1', [canaryId])).status,
     ).toBe('APPLIED');
-    evidence.rollback = { removed: result.removed.length, retained: result.retained };
+    evidence.rollback = {
+      removed: result.removed.length + 1,
+      retained: [keep.productId, tiles.productId],
+      fkKept: paper.productId,
+      editKept: true,
+    };
     // Re-apply: the 23 come back in a new canary chunk.
     const p = await plan();
     expect(p.counts).toEqual({ CREATE: 23, NOOP: 4, CONFLICT: 0, BLOCK: 0 });

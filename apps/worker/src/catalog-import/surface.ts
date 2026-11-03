@@ -859,6 +859,27 @@ async function writeSurfaceChunk(
     });
     if (!verdict.ok) throw new Error('surface_not_ready', { cause: verdict.failures });
   }
+  // Security review L6: the whole-row fingerprint of every variant this chunk wrote; rollback keeps a product whose own variant was edited.
+  const ownVariantIds = creates.flatMap((row) =>
+    Object.values(surfaceIds(records.get(row.productKey)!).variantIds),
+  );
+  if (ownVariantIds.length) {
+    const rows = await client.query(
+      'SELECT id, md5(to_jsonb(v)::text) AS h FROM product_variants v WHERE id = ANY($1::text[]) ORDER BY id',
+      [ownVariantIds],
+    );
+    await client.query(
+      'UPDATE catalog_import_batches SET counts = counts || $2::jsonb WHERE id=$1',
+      [
+        batchId,
+        JSON.stringify({
+          variantFingerprints: Object.fromEntries(
+            rows.rows.map((r) => [r.id as string, r.h as string]),
+          ),
+        }),
+      ],
+    );
+  }
   if (created) {
     const fingerprint = await vendorFingerprint(client, created);
     await client.query(
@@ -1066,9 +1087,13 @@ export async function reportSurface(
     variantCount[record.productKey] = variants.length;
     if (variants.length !== (record.variants ?? []).length)
       problems.push({ productKey: record.productKey, problem: 'variants' });
+    // Review item 3: each variant's value must be the colour-map URL of ITS OWN key (not merely one of our objects).
+    const keyOfVariant = new Map(Object.entries(ids.variantIds).map(([k, id]) => [id, k]));
     for (const v of variants) {
-      const key = v.value.startsWith(publicBase) ? v.value.slice(publicBase.length) : null;
-      if (!key || !uploaded.has(key))
+      const own = keyOfVariant.get(v.id);
+      const expected = own ? variantColorUrl(record, own, publicBase) : null;
+      const key = expected?.slice(publicBase.length);
+      if (!expected || v.value !== expected || !key || !uploaded.has(key))
         problems.push({ productKey: record.productKey, problem: 'variant_value' });
       else variantKeys.add(key);
     }
