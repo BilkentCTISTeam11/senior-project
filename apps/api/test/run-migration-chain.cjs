@@ -321,12 +321,32 @@ async function s3(name) {
     await refused('thumbnail without its image', ["INSERT INTO catalog_source_textures (id, batch_id, source_product_id, slot, shared, sha256, object_key, source, asset_id, licence_id, licence_url, author, source_url, changes) VALUES ('chain-t2', 'chain-batch', 'chain-sp', 'thumbnail', false, repeat('a',64), 'k', 'renoda-paint', 'x', 'LicenseRef-Renoda', 'u', 'a', 'u', 'c')"], 'catalog_source_textures_thumbnail_check');
     await accepted('shared normal map row', ["INSERT INTO catalog_source_textures (id, batch_id, source_product_id, slot, shared, sha256, source, asset_id, licence_id, licence_url, author, source_url, changes) VALUES ('chain-t3', 'chain-batch', 'chain-sp', 'normal', true, repeat('a',64), 'ambientcg', 'x', 'CC0-1.0', 'u', 'a', 'u', 'c')"]);
     await refused('second normal map row', ["INSERT INTO catalog_source_textures (id, batch_id, source_product_id, slot, shared, sha256, source, asset_id, licence_id, licence_url, author, source_url, changes) VALUES ('chain-t4', 'chain-batch', 'chain-sp', 'normal', true, repeat('b',64), 'ambientcg', 'x', 'CC0-1.0', 'u', 'a', 'u', 'c')"], 'catalog_source_textures_slot_key');
-    // CV2-16c1 M5: renoda-blender object keys on a BULK_OBJECT batch.
+    // CV2-16c1 M5: renoda-blender object keys on a BULK_OBJECT batch. Each case brings its own OBJECT product (catalog_source_products.product_id
+    // is unique and chain-paint is still bound to the M4 row chain-sp at this point); refused cases roll everything back, the accepted ones
+    // remove their own rows in the same transaction.
     const OBATCH = "INSERT INTO catalog_import_batches (id, kind, status, profile, tool_commit, plan_sha256, upload_plan_sha256, manifests_sha256, registry_sha256, report_sha256, selection_sha256, counts) VALUES ('chain-obatch', 'BULK_OBJECT', 'APPLIED', 'scratch', 'abc1234', repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), '{}') ON CONFLICT (id) DO NOTHING";
-    const OSOURCE = (key) => `INSERT INTO catalog_source_products (id, batch_id, source, product_key, product_id) VALUES ('chain-osp', 'chain-obatch', 'renoda-blender', '${key}', 'chain-paint')`;
-    await refused('renoda-blender key in the family shape', [OBATCH, OSOURCE(`renoda-blender:family:${'a'.repeat(32)}`)], 'catalog_source_products_key_check');
-    await refused('renoda-blender key with an upper-case id', [OBATCH, OSOURCE('renoda-blender:Spot')], 'catalog_source_products_key_check');
-    await accepted('renoda-blender:x on a BULK_OBJECT batch', [OBATCH, OSOURCE('renoda-blender:x'), "DELETE FROM catalog_source_products WHERE id = 'chain-osp'", "DELETE FROM catalog_import_batches WHERE id = 'chain-obatch'"]);
+    const OSOURCE = (key, pid) => `INSERT INTO catalog_source_products (id, batch_id, source, product_key, product_id) VALUES ('chain-osp-${pid}', 'chain-obatch', 'renoda-blender', '${key}', '${pid}')`;
+    const OCLEAN = (pid) => [`DELETE FROM catalog_source_products WHERE id = 'chain-osp-${pid}'`, `DELETE FROM products WHERE id = '${pid}'`];
+    await refused('renoda-blender key in the family shape', [OBATCH, PRODUCT('chain-spot-a', 'OBJECT'), OSOURCE(`renoda-blender:family:${'a'.repeat(32)}`, 'chain-spot-a')], 'catalog_source_products_key_check');
+    await refused('renoda-blender key with an upper-case id', [OBATCH, PRODUCT('chain-spot-b', 'OBJECT'), OSOURCE('renoda-blender:Spot', 'chain-spot-b')], 'catalog_source_products_key_check');
+    await accepted('renoda-blender:x on a BULK_OBJECT batch', [OBATCH, PRODUCT('chain-spot-c', 'OBJECT'), OSOURCE('renoda-blender:x', 'chain-spot-c'), ...OCLEAN('chain-spot-c')]);
+    // CV2-16c1 rev 5 (folded into M5): catalog_source_families accepts renoda-blender (a size family on its anchor's source product), refuses
+    // another non-ABO source.
+    const FAMILY = (id, source, key, pid) => [
+      `INSERT INTO product_families (id, vendor_id) VALUES ('chain-fam-${id}', 'chain-vendor')`,
+      `INSERT INTO catalog_source_families (id, batch_id, source, product_key, family_id, anchor_product_id) VALUES ('chain-sf-${id}', 'chain-obatch', '${source}', '${key}', 'chain-fam-${id}', '${pid}')`,
+    ];
+    await accepted('renoda-blender size family on its anchor', [
+      OBATCH,
+      PRODUCT('chain-spot-d', 'OBJECT'),
+      OSOURCE('renoda-blender:spot-d', 'chain-spot-d'),
+      ...FAMILY('d', 'renoda-blender', 'renoda-blender:spot-d', 'chain-spot-d'),
+      "DELETE FROM catalog_source_families WHERE id = 'chain-sf-d'",
+      "DELETE FROM product_families WHERE id = 'chain-fam-d'",
+      ...OCLEAN('chain-spot-d'),
+    ]);
+    await refused('size family of a surface source', [OBATCH, PRODUCT('chain-spot-e', 'OBJECT'), OSOURCE('renoda-blender:spot-e', 'chain-spot-e'), ...FAMILY('e', 'renoda-paint', 'renoda-blender:spot-e', 'chain-spot-e')], 'catalog_source_families_source_check');
+    await accepted('remove the M5 batch again', ["DELETE FROM catalog_import_batches WHERE id = 'chain-obatch'"]);
     await accepted('remove the M4 rows again', ["DELETE FROM catalog_source_textures WHERE id = 'chain-t3'", "DELETE FROM catalog_source_products WHERE id = 'chain-sp'", "DELETE FROM catalog_import_batches WHERE id = 'chain-batch'"]);
     // content version: spec change +1, with a product column +2, no-op 0
     const version = async () => (await client.query("SELECT content_version AS v FROM products WHERE id = 'chain-surf'")).rows[0].v;
