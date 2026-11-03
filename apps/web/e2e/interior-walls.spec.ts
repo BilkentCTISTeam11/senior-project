@@ -4,6 +4,8 @@ const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
 
 /** A room (with the given structures) and an empty design on it, opened in the editor. */
 async function setup(page: Page, room: { openings?: unknown[]; structures?: unknown[]; structureOpenings?: unknown[] }) {
+  // The r3f/store modules are found through resource timing; the dev server loads more than the default 250 entries.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
   const registration = await page.request.post('/api/v1/auth/register', {
     data: { name: 'Opening Products Test', email: `opening-products-${stamp()}@test.local`, password: 'password123', privacyConsent: true },
   });

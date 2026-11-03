@@ -104,3 +104,63 @@ it('Ctrl/Cmd+D duplicates the selected item and keeps the browser bookmark short
   press({ ctrlKey: true });
   expect(duplicateItem).toHaveBeenCalledTimes(2);
 });
+
+it('58-C: Delete on a selected door/window asks to confirm; never with a sheet open; a wall, the floor or a structure say why; Esc deselects and announces', () => {
+  useEditorStore.setState({
+    readOnly: false,
+    dragging: false,
+    surfacePick: null,
+    deleteTarget: null,
+    wallPick: false,
+    cameraMode: 'ORBIT',
+    sheet: null,
+    selectedId: null,
+    selectedCapturedId: null,
+    selectedShell: { kind: 'opening', id: 'door' },
+    draftOpeningId: null,
+    openingRemoveRequest: null,
+    openingDeleteTarget: null,
+    placementNotice: null,
+    room: {
+      schemaVersion: 1,
+      source: 'CONFIGURATOR_RECT',
+      originClass: 'C',
+      floorPolygon: rectangularRoomPolygon(8, 8),
+      ceilingHeight: 3,
+      openings: [{ id: 'door', wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'NONE' }],
+      capturedObjects: [],
+      raisedAreas: [],
+      ceilingAreas: [],
+    },
+  });
+  const press = (key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key, cancelable: true, ...init });
+    editorKeydown(event, vi.fn());
+    return event;
+  };
+  // With a panel open the key belongs to the panel.
+  useEditorStore.setState({ sheet: 'catalog' });
+  press('Delete');
+  expect(useEditorStore.getState().openingDeleteTarget).toBeNull();
+  useEditorStore.setState({ sheet: null });
+  expect(press('Delete').defaultPrevented).toBe(true);
+  // Only the confirmation is asked for; nothing is removed yet, and the dialog then owns the keys.
+  expect(useEditorStore.getState()).toMatchObject({ openingDeleteTarget: 'door', openingRemoveRequest: null });
+  press('Escape');
+  expect(useEditorStore.getState().selectedShell).toEqual({ kind: 'opening', id: 'door' });
+  useEditorStore.getState().cancelRemoveOpening();
+  for (const [selectedShell, notice] of [
+    [{ kind: 'wall', index: 1 }, 'editor.shell.cannotDelete.wall'],
+    [{ kind: 'floor' }, 'editor.shell.cannotDelete.floor'],
+    [{ kind: 'structure', id: 'col' }, 'editor.shell.cannotDelete.structure'],
+  ] as const) {
+    useEditorStore.setState({ selectedShell, placementNotice: null });
+    press('Backspace');
+    press('r');
+    press('d', { ctrlKey: true });
+    expect(useEditorStore.getState()).toMatchObject({ openingDeleteTarget: null, selectedShell, placementNotice: notice });
+  }
+  press('Escape');
+  expect(useEditorStore.getState().selectedShell).toBeNull();
+  expect(useEditorStore.getState().shellNotice).toMatchObject({ key: 'editor.shell.deselected' });
+});

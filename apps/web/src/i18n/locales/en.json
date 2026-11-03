@@ -3262,7 +3262,31 @@
       "loadFailed": "Couldn't load the options.",
       "retry": "Try again",
       "swapping": "Switching…"
-    }
+    },
+    "shell": {
+      "toolbar": "Selection tools",
+      "deselect": "Deselect",
+      "settings": "Settings",
+      "material": "Material",
+      "addDoor": "Add door",
+      "addWindow": "Add window",
+      "swingInward": "Opens inward",
+      "swingOutward": "Opens outward",
+      "swingNone": "Does not open",
+      "selected": "{{name}} selected",
+      "floor": "Floor",
+      "deselected": "Selection cleared",
+      "removed": "{{name}} deleted",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteBody": "The door or window is removed from the room, and the room is saved right away.",
+      "cannotDelete": {
+        "wall": "A wall cannot be deleted.",
+        "floor": "The floor cannot be deleted.",
+        "structure": "Columns and interior walls are removed in the Columns & walls panel."
+      }
+    },
+    "itemToolbar": "Item tools",
+    "scanToolbar": "Scanned object tools"
   },
   "messages": {
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",

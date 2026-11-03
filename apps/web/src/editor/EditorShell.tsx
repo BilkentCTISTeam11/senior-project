@@ -22,6 +22,7 @@ import { recessGuestIdsOf } from './recessSelectors';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { useStructureMovePersister } from './useStructureMovePersister';
+import { useOpeningRemovePersister } from './useOpeningsPersist';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
@@ -46,6 +47,8 @@ export function EditorShell({
   const dirty = store.dirty;
   // 53-A: saves a column/interior wall dragged in 3D, and says why when it can't.
   const structureMoveError = useStructureMovePersister();
+  // 58-C: the shell toolbar's "Kaldır" / Delete on a door or window, and why a toolbar room change failed.
+  const shellActionError = useOpeningRemovePersister();
   useEffect(() => {
     if (!store.readOnly) return;
     const key = (event: KeyboardEvent) => {
@@ -99,6 +102,13 @@ export function EditorShell({
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
       </div>
 
+      {shellActionError && !structureMoveError && (
+        <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
+          <div role="alert" className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-medium text-white shadow-lg">
+            {shellActionError}
+          </div>
+        </div>
+      )}
       {structureMoveError && (
         <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
           <div role="alert" className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-medium text-white shadow-lg">

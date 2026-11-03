@@ -3260,7 +3260,31 @@
       "loadFailed": "Seçenekler yüklenemedi.",
       "retry": "Tekrar dene",
       "swapping": "Değiştiriliyor…"
-    }
+    },
+    "shell": {
+      "toolbar": "Seçim araçları",
+      "deselect": "Seçimi bırak",
+      "settings": "Ayarlar",
+      "material": "Malzeme",
+      "addDoor": "Kapı ekle",
+      "addWindow": "Pencere ekle",
+      "swingInward": "İçe açılır",
+      "swingOutward": "Dışa açılır",
+      "swingNone": "Açılmaz",
+      "selected": "{{name}} seçildi",
+      "floor": "Zemin",
+      "deselected": "Seçim bırakıldı",
+      "removed": "{{name}} silindi",
+      "deleteTitle": "{{name}} silinsin mi?",
+      "deleteBody": "Kapı ya da pencere odadan kaldırılır ve oda hemen kaydedilir.",
+      "cannotDelete": {
+        "wall": "Duvar silinemez.",
+        "floor": "Zemin silinemez.",
+        "structure": "Kolon ve iç duvarlar Kolon & duvar panelinden kaldırılır."
+      }
+    },
+    "itemToolbar": "Ürün araçları",
+    "scanToolbar": "Taranan nesne araçları"
   },
   "messages": {
     "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",

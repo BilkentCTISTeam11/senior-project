@@ -1,25 +1,17 @@
-/**
- * Task 58-C's canvas selection of the room shell. Declared here until the store owns it (58-C); the arc selector only
- * needs to know whether an opening is the one meant.
- */
-export type ShellSelection =
-  | { kind: 'opening'; id: string }
-  | { kind: 'wall'; index: number }
-  | { kind: 'floor' }
-  | { kind: 'structure'; id: string };
+import { type ShellSelection } from '../shellSelection';
 
 export interface ArcVisibilityInput {
-  /** The shell element under the pointer (58-C; absent until then). */
-  hoveredShell?: ShellSelection | null;
-  /** The selected shell element (58-C; absent until then). */
-  selectedShell?: ShellSelection | null;
+  /** The shell element under the mouse (58-C). */
+  hoveredShell: ShellSelection | null;
+  /** The selected shell element (58-C). */
+  selectedShell: ShellSelection | null;
   /** The opening whose card is active in the "Kapı & pencere" sheet. */
   activeOpeningId: string | null;
   /** The opening being placed or dragged. */
   draftOpeningId: string | null;
 }
 
-const isOpening = (shell: ShellSelection | null | undefined, id: string) =>
+const isOpening = (shell: ShellSelection | null, id: string) =>
   shell?.kind === 'opening' && shell.id === id;
 
 /**

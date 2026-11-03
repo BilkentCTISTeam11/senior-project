@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { arcVisible } from './doorArc';
 
-const idle = { activeOpeningId: null, draftOpeningId: null };
+const idle = { activeOpeningId: null, draftOpeningId: null, hoveredShell: null, selectedShell: null };
 
 describe('arcVisible (58-B)', () => {
   it('hides every arc when nothing points at the door', () => {

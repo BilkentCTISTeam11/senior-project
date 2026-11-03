@@ -1,4 +1,5 @@
 import { handleCapturedKey } from './capturedKeyboard';
+import { focusEditorMenu } from './capturedAccessibility';
 import { useEditorStore } from './editor.store';
 import { walkExitsOnKey, walkLock } from './three/walkLock';
 
@@ -23,7 +24,7 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   // A shared design is read-only: the viewer's own Escape handling lives in EditorShell.
   if (s.readOnly) return;
   if (s.surfacePick) return; // SurfacePlacementUI owns picker keys.
-  if (s.deleteTarget) return;
+  if (s.deleteTarget || s.openingDeleteTarget) return; // the confirmation dialog owns the keys
   if (s.wallPick && e.key === 'Escape') {
     e.preventDefault();
     s.cancelWallPick();
@@ -53,6 +54,12 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedId) {
     e.preventDefault();
     s.requestRemoveItem(s.selectedId);
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedShell && !s.sheet) {
+    // 58-C (S9): a door/window is removed after a confirmation, through its card's save path; a wall, the floor or
+    // a structure is never deleted here, and a short notice says so.
+    e.preventDefault();
+    if (s.selectedShell.kind === 'opening') s.askRemoveOpening(s.selectedShell.id);
+    else useEditorStore.setState({ placementNotice: `editor.shell.cannotDelete.${s.selectedShell.kind}` });
   } else if (
     e.key.toLowerCase() === 'r' &&
     s.selectedId &&
@@ -73,10 +80,14 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   } else if (
     e.key === 'Escape' &&
     !s.sheet &&
-    (s.selectedId || s.selectedCapturedId) &&
+    (s.selectedId || s.selectedCapturedId || s.selectedShell) &&
     !document.querySelector('[role="menu"]')
   ) {
     // No panel to close: Escape lets go of the selected item instead.
+    const inToolbar = Boolean((document.activeElement as HTMLElement | null)?.closest?.('[role="toolbar"]'));
     s.select(null);
+    s.announceShell('editor.shell.deselected');
+    // The toolbar that held focus is gone: keep focus on a stable control.
+    if (inToolbar) focusEditorMenu();
   }
 }

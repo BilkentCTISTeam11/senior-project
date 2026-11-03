@@ -21,6 +21,11 @@ describe('cursorFor', () => {
     ['handle over a selected scan', { hoveredHandle: 'height' as const, hoveredCapturedMovable: true }, 'ns-resize'],
     ['product hover wins over a captured proxy', { hoveredCaptured: true, hoveredItem: true }, 'move'],
     ['hovering a product', { hoveredItem: true }, 'move'],
+    // 58-C: a selectable door/window, wall, floor or structure.
+    ['hovering a shell element', { hoveredShell: true }, 'pointer'],
+    ['a product in front of a shell element', { hoveredShell: true, hoveredItem: true }, 'move'],
+    ['turning the camera over a shell element', { hoveredShell: true, orbiting: true }, ORBIT_CURSOR],
+    ['shell hover in a read-only view', { hoveredShell: true, editable: false }, 'auto'],
     ['hovering the height handle', { hoveredHandle: 'height' as const }, 'ns-resize'],
     ['hovering the sun handle', { hoveredHandle: 'sun' as const }, 'grab'],
     ['dragging an item', { dragging: true, hoveredItem: true }, 'grabbing'],

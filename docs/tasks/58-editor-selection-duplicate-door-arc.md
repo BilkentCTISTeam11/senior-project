@@ -317,3 +317,79 @@ All blocking and should-fix items are accepted.
 - **N2.** The `arcVisible` input `selectedShell` is optional until part C lands.
 - **N3.** `ItemOutline` is generalised to accept `{width, height, depth}` so openings can use it.
 - **N4.** `selectedShell` is added to the SceneContents invalidate deps.
+
+## Implementation notes C (2026-11-03)
+
+- **State.** `shellSelection.ts` holds `ShellSelection` (re-exported by the store; `doorArc.ts` now imports it and
+  its `hoveredShell`/`selectedShell` inputs are required), `selectionPatch`, `shellTargets`, `pruneShell`,
+  `shellHoverAllowed`/`shellClickAllowed`, `selectionToolbarVisible` and `shellLabel`. Store: `selectedShell`,
+  `hoveredShell`, `selectShell`, `setHoveredShell`, `openSheet(sheet, {target})`, `requestRemoveOpening` /
+  `finishRemoveOpening`, `shellActionError`, `openingPickerFor`. Every `selectedId`/`selectedCapturedId` writer goes
+  through `selectionPatch` (undo/redo through `keptSelection`). `setOrbiting(true)` and `setDragging(true)` drop the
+  hover; `setCameraMode('FLOOR_PLAN')` and `enterWalkthrough` clear the shell selection; `setRoom` prunes it.
+- **B3 sync.** `setWallTarget(n | structure:id)` moves a wall/structure selection, `'all'` clears it.
+  `setActiveOpening(id)` moves an opening selection; a card picked with nothing selected selects nothing (keeps the
+  58-B rule that closing the sheet hides the arc). `setActiveOpening(null)` clears the selection only while the
+  openings sheet is open (its unmount after closing keeps the canvas selection).
+- **Click (B2).** `three/clickGesture.ts`: pure `isClick` (≤ 8 px travel at any time, ≤ 450 ms press, one pointer),
+  canvas capture listeners installed once per canvas (`ClickGestureTracker` in Viewport) and `takeClick(e)`, which
+  consumes the click so only the frontmost handler acts. Used by every shell handler, the wall pick, the structure
+  pick and `onPointerMissed`. A non-mouse pointerup clears `hoveredShell`.
+- **Handlers.** `three/shellPointer.ts` `shellHandlers(target, {enabled, onSelect})`: hover for `pointerType ===
+  'mouse'` only, frontmost + `stopPropagation`, gated by `shellHoverAllowed`; click gated by `shellClickAllowed`,
+  frontmost and `takeClick`. RoomShell attaches them (only when editable: not read-only, walkthrough or plan) to the
+  floor and raised tops (replacing `deselectOnFloorClick`), wall inner meshes (wall pick keeps its own handlers and
+  priority), committed openings (one group per opening, interior-wall openings included; never the draft) and
+  structures (S5; the drag still wins on a drag). B1: room-wall opening groups get a group `raycast` that returns
+  `false` (three.js then skips every child) while the wall's shared fade (`shellFade.walls`) is below 0.5, and the
+  handlers check the same.
+- **Look.** Openings: generalised `ItemOutline` (`three/ItemOutline.tsx`), replacing the emerald `activeOpeningId`
+  wireframe (an active card also shows the selected outline). Walls: the inner-face rectangle drawn with drei `Line`
+  (decided from a screenshot: an `Edges` of the inner-face mesh also traced the triangulation's T-junctions round the
+  door). Floor: polygon `Line` at y = 0.005. Structures: `Edges` of their sides. All are leaf components with
+  boolean selectors, so RoomShell does not re-render on hover. Cursor: `pointer` over a hovered shell element.
+- **Toolbar.** `ShellSelectionToolbar` (in `FloatingSelectionToolbar`, same `selectionToolbarVisible` as the item
+  toolbar) + reusable `ShellSelectionActions`: name label; opening: Ürünle değiştir (opens the openings sheet with
+  that card's product picker expanded), door swing İçe/Dışa açılır/Açılmaz (`aria-pressed`, keeps the hinge side,
+  saved like the card), Kapıyı aç/kapat, Ayarlar, Kaldır; wall: Malzeme, Kapı ekle / Pencere ekle
+  (`addOpeningDraft` + openings sheet); floor: Malzeme; structure: Malzeme, Ayarlar; X "Seçimi kaldır" everywhere.
+- **Remove path.** The card's `persist` moved to `useOpeningsPersist.ts` and is shared; Kaldır and Delete set
+  `openingRemoveRequest`, which `useOpeningRemovePersister` (EditorShell) saves through that same `persist` (the card
+  has no confirmation). Failures show briefly (`shellActionError`).
+- **Keys / a11y.** Esc and Delete/Backspace per S9; the existing polite live region announces "Kapı 1 seçildi" etc.
+- **Captured picks.** Committed openings now take events, so they carry `userData.shellOpening`; a scan in front of
+  one still wins (frontmost). Only a draft opening keeps blocking a scan pick, as before.
+- **Tests.** Unit: `clickGesture.test.ts`, `shellSelection.test.ts` (pure rules, invariant across writers,
+  `openSheet`/sheet sync, prune, modes, hover drop, read-only), `shellPointer.test.tsx` (fake ThreeEvents incl.
+  faded-wall gate, frontmost, touch, orbit/drag/pick gates; RoomShell's opening/floor handlers), cursor, shortcut and
+  captured-pick cases. e2e `shell-selection.spec.ts` (desktop + mobile) with screenshots in `58-evidence/`.
+- **Deviations.** The floor e2e uses the 3D top view (TOP_3D), not TOP_DOWN: the flat view remounts its canvas,
+  which the loaded phone emulation was too slow to bring back. `interior-walls.spec.ts` now raises the resource
+  timing buffer (as the 58 specs do): the editor loads a few more dev modules and its r3f lookup fell past 250.
+  The click tracker resets on every primary press, so a lost touch release cannot block later clicks.
+- **Checks (2026-11-03).** lint, typecheck, vitest web 1196 + scene-engine 641 passed. e2e `--workers=1`:
+  shell-selection 3/3 (desktop 2, mobile 1; one desktop-only), duplicate-and-door-arc, hover-cursor, replace-item,
+  opening-products, opening-draft, interior-walls (desktop) all pass. Failing independently of this change (also on
+  the HEAD baseline, compared on a separate port, or stale): `openings.spec.ts:129` (known),
+  `room-openings.spec.ts:221/238` (they expect a save on blur; task 39 moved sizes to a button), and on the phone
+  project `editor.spec.ts:62` and `wall-selection.spec.ts:59` (90 s timeouts on the loaded machine; same on HEAD).
+  Desktop `editor:62` and `wall-selection:59/160` timed out under load once and pass on rerun.
+- **Review fixes (2026-11-03).**
+  - The toolbar's swing change and the removal never send an unconfirmed draft opening: `persist(…, {draft:
+    'keep'})` leaves the draft out of the PATCH, applies the result with `setRoom` and puts the draft back locally.
+    The cards keep `draft: 'confirm'`. `persist` without a room id reports an error.
+  - Removing a door/window (toolbar "Sil", or Delete/Backspace with no sheet open) asks first in the same modal as
+    the item's guest-removal confirmation (`ConfirmDeleteDialog`; `askRemoveOpening` / `confirmRemoveOpening`); the
+    draft is never offered. After the save the live region says "Kapı 1 silindi" and focus moves to the editor menu.
+    Delete on a wall, the floor or a structure shows a short notice instead.
+  - Swing and Sil share one busy state (a pending save or a removal in progress/confirming).
+  - `hideCaptured` clears the selection only when that scan was selected; `setActiveStructure` moves a structure
+    selection like `setActiveOpening`.
+  - X ("Seçimi bırak") and Esc announce "Seçim bırakıldı" and keep focus on the editor menu when the toolbar had it.
+  - Toolbars are `role="toolbar"` with a name (shell, item, scan); the swing buttons are a named group with a
+    visible pressed style; open/close keeps its flipping label without `aria-pressed`; "Kapı/Pencere ekle" icons carry
+    a small plus; an unavailable danger button is dimmed too.
+- **Keyboard.** Walls, doors/windows and structures are reached by keyboard through their sheets (wall chips,
+  opening and structure cards), not by tabbing through the canvas.
+- **Manual check still needed.** Mouse hover (yellow outline, pointer cursor, door arc on hover) cannot be driven by
+  Playwright in this setup; it is unit-tested only.

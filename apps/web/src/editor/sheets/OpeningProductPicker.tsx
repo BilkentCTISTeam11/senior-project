@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { productFitsOpening } from '@keyif/scene-engine';
 import { type RoomOpening } from '@keyif/scene-schema';
@@ -33,7 +33,11 @@ export function OpeningProductPicker({
   const products = useEditorStore((s) => s.products);
   const addProducts = useEditorStore((s) => s.addProducts);
   const setOpeningProduct = useEditorStore((s) => s.setOpeningProduct);
-  const [open, setOpen] = useState(false);
+  // 58-C: "Ürünle değiştir" on the shell toolbar opens the sheet with this picker already expanded.
+  const [open, setOpen] = useState(() => useEditorStore.getState().openingPickerFor === opening.id);
+  useEffect(() => {
+    if (useEditorStore.getState().openingPickerFor === opening.id) useEditorStore.setState({ openingPickerFor: null });
+  }, [opening.id]);
   const [busy, setBusy] = useState<string | null>(null);
   const current = scene ? resolveOpeningProduct(scene, opening, products) : null;
 

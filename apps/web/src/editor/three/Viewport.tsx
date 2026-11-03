@@ -8,6 +8,8 @@ import { sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
 import { clickClearsSelection } from './deselect';
+import { installClickGesture, takeClick } from './clickGesture';
+import { ShellSelectionToolbar } from '../ShellSelectionToolbar';
 import { cursorFor, ORBIT_CURSOR } from './cursors';
 import { RoomMeasurements, SpacingLines } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
@@ -48,6 +50,19 @@ export function PointerCaptureSafetyNet() {
   return null;
 }
 
+/** B2: the canvas's click-or-drag tracking (see clickGesture.ts); a tap also drops any shell hover (S4). */
+function ClickGestureTracker() {
+  const { gl } = useThree();
+  useEffect(
+    () =>
+      installClickGesture(gl.domElement, () => {
+        if (useEditorStore.getState().hoveredShell) useEditorStore.getState().setHoveredShell(null);
+      }),
+    [gl],
+  );
+  return null;
+}
+
 function CaptureView() {
   const { gl, scene, camera } = useThree();
   useEffect(() => registerCapture(() => new Promise<Blob>((resolve, reject) => {
@@ -83,6 +98,7 @@ function SceneContents() {
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
+  const selectedShell = useEditorStore((s) => s.selectedShell);
   const { invalidate } = useThree();
   useEffect(
     () => invalidate(),
@@ -95,6 +111,7 @@ function SceneContents() {
       structureDrafts,
       activeStructureId,
       activeOpeningId,
+      selectedShell,
       invalidate,
     ],
   );
@@ -124,6 +141,7 @@ function SceneContents() {
       <color attach="background" args={[sceneBackground(scene.lighting)]} />
       <CursorController editable={editable} mode={mode} />
       <PointerCaptureSafetyNet />
+      <ClickGestureTracker />
       <SurfacePicker />
       <CaptureView />
       <Lights room={room} scene={scene} products={products} />
@@ -179,6 +197,7 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
   const orbiting = useEditorStore((s) => s.orbiting);
   const hoveredItem = useEditorStore((s) => s.hoveredItemId !== null);
   const hoveredCaptured = useEditorStore((s) => s.hoveredCapturedId !== null);
+  const hoveredShell = useEditorStore((s) => s.hoveredShell !== null);
   const hoveredCapturedMovable = useEditorStore((s) => {
     if (!s.hoveredCapturedId || s.selectedCapturedId !== s.hoveredCapturedId) return false;
     const raw = s.room?.capturedObjects.find((object) => object.id === s.hoveredCapturedId);
@@ -192,11 +211,11 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
       ? orbiting ? (mode === 'TOP_DOWN' ? 'grabbing' : ORBIT_CURSOR) : hoveredWall !== null ? 'pointer' : 'auto'
       : cursorFor({
           editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
-          hoveredHandle, mode,
+          hoveredShell, hoveredHandle, mode,
         });
   }, [
     editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
-    hoveredHandle, hoveredWall, wallPick, mode,
+    hoveredShell, hoveredHandle, hoveredWall, wallPick, mode,
   ]);
   return null;
 }
@@ -251,17 +270,24 @@ export function Viewport() {
           camera.rotation.x = -MathUtils.degToRad(30);
           revealCanvas();
         }}
-        // A click that hits nothing interactive — a wall, the ceiling, the background — clears the
-        // selection; R3F only fires this for a click, never for an orbit/pan drag.
+        // A click that hits nothing interactive — the sky/background, the ground outside the room —
+        // clears every selection (task 58-C: a wall or the floor is now selected instead). B2: only a
+        // short, still, single-pointer press counts, never an orbit/pan drag.
         onPointerMissed={(event) => {
           const s = useEditorStore.getState();
-          if (!s.readOnly && (s.selectedId || s.selectedCapturedId) && clickClearsSelection(event, s))
+          if (
+            !s.readOnly &&
+            (s.selectedId || s.selectedCapturedId || s.selectedShell) &&
+            clickClearsSelection(event, s) &&
+            takeClick(event)
+          )
             s.select(null);
         }}
       >
         <SceneContents />
       </Canvas>
       <SelectedItemToolbar />
+      <ShellSelectionToolbar />
     </div>
   );
 }

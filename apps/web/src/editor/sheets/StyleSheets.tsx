@@ -1,6 +1,3 @@
-import { refreshRoom } from '../refreshRoom';
-import type { RoomView } from '../../rooms/rooms.api';
-import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Moon, Sun, Trash2 } from 'lucide-react';
@@ -16,16 +13,14 @@ import {
   validateOpeningResize,
   wallsOf,
 } from '@keyif/scene-engine';
-import { type MaterialRef, type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
-import { toErrorText } from '../../lib/errorText';
-import { isApiError } from '../../api/client';
+import { type MaterialRef, type RoomOpening } from '@keyif/scene-schema';
+import { type AnyOpening, inInteriorWall, useOpeningsPersist } from '../useOpeningsPersist';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { deviceTier } from '../../lib/device';
-import { type OpeningInput, type StructureOpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
 import { resolveLights, shadowSlotsOf } from '../three/fixtureLights';
 import { OpeningProductPicker } from './OpeningProductPicker';
 import {
@@ -392,42 +387,12 @@ interface SizeDraft {
   height: string;
   sillHeight: string;
 }
-/** A door/window in an outer wall, or in an interior wall (task 50-E). */
-type AnyOpening = RoomOpening | StructureOpening;
-const inInteriorWall = (o: AnyOpening): o is StructureOpening => 'structureId' in o;
-const inOuterWall = (o: AnyOpening): o is RoomOpening => !inInteriorWall(o);
 
 const sizeDraftOf = (o: Pick<AnyOpening, 'width' | 'height' | 'sillHeight'>): SizeDraft => ({
   width: cm(o.width),
   height: cm(o.height),
   sillHeight: cm(o.sillHeight),
 });
-
-function toStructureOpeningInput(o: StructureOpening): StructureOpeningInput {
-  return {
-    id: o.id,
-    structureId: o.structureId,
-    type: o.type,
-    width: o.width,
-    height: o.height,
-    sillHeight: o.sillHeight,
-    offset: o.offset,
-    swing: o.swing,
-  };
-}
-
-function toOpeningInput(o: RoomOpening): OpeningInput {
-  return {
-    id: o.id,
-    wallIndex: o.wallIndex,
-    type: o.type,
-    width: o.width,
-    height: o.height,
-    sillHeight: o.sillHeight,
-    offset: o.offset,
-    swing: o.swing,
-  };
-}
 
 const SWINGS = ['NONE', 'INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT', 'OUTWARD_RIGHT'] as const;
 
@@ -530,12 +495,10 @@ function CurtainRailControls({ window: o }: { window: RoomOpening }) {
  */
 function OpeningsTab() {
   const { t } = useTranslation();
-  const qc = useQueryClient();
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const roomId = useEditorStore((s) => s.roomId);
   const setOpeningFinish = useEditorStore((s) => s.setOpeningFinish);
-  const setRoom = useEditorStore((s) => s.setRoom);
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const setActiveOpening = useEditorStore((s) => s.setActiveOpening);
   const cards = useRef<Record<string, HTMLElement | null>>({});
@@ -545,12 +508,12 @@ function OpeningsTab() {
   useEffect(() => () => setActiveOpening(null), [setActiveOpening]);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
   const cancelOpeningDraft = useEditorStore((s) => s.cancelOpeningDraft);
-  const confirmOpeningDraft = useEditorStore((s) => s.confirmOpeningDraft);
   const resizeOpeningDraft = useEditorStore((s) => s.resizeOpeningDraft);
   const startWallPick = useEditorStore((s) => s.startWallPick);
   const products = useEditorStore((s) => s.products);
   const openingPickFailed = useEditorStore((s) => s.openingPickFailed);
-  const update = useUpdateRoom();
+  const { persist: persistOpenings, pending } = useOpeningsPersist();
+  const update = { isPending: pending };
   const [adding, setAdding] = useState(false);
   const [newType, setNewType] = useState<(typeof NEW_OPENING_TYPES)[number]>('DOOR');
   const [error, setError] = useState('');
@@ -585,52 +548,9 @@ function OpeningsTab() {
       ? t('editor.structures.wallN', { n: interiorWalls.findIndex((s) => s.id === o.structureId) + 1 })
       : t('editor.wallN', { n: o.wallIndex + 1 });
 
-  const persist = async (
-    openings: AnyOpening[],
-    onError: (message: string) => void = setError,
-  ): Promise<boolean> => {
+  const persist = (openings: AnyOpening[], onError: (message: string) => void = setError): Promise<boolean> => {
     setError('');
-    try {
-      // A drag can update the Zustand room before this panel's render catches up. The current
-      // draft is authoritative, including its last offset and any locally edited dimensions.
-      const current = useEditorStore.getState();
-      const draft = [...(current.room?.openings ?? []), ...(current.room?.structureOpenings ?? [])].find(
-        (o) => o.id === current.draftOpeningId,
-      );
-      const latestOpenings = openings.map((o) => (o.id === draft?.id ? draft : o));
-      const result = await update.mutateAsync({
-        id: roomId,
-        input: {
-          openings: latestOpenings.filter(inOuterWall).map(toOpeningInput),
-          structureOpenings: latestOpenings.filter(inInteriorWall).map(toStructureOpeningInput),
-          baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
-        },
-      });
-      qc.setQueryData(['room', roomId], result);
-      if (draft) confirmOpeningDraft(result.document);
-      else setRoom(result.document);
-      return true;
-    } catch (e) {
-      if (isApiError(e) && e.statusCode === 409) {
-        let cancelled: boolean;
-        try { cancelled = await refreshRoom(qc, roomId); } catch {
-          onError(`${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}`);
-          return false;
-        }
-        onError(`${toErrorText(t, e)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}`);
-        return false;
-      }
-      onError(
-        !isApiError(e)
-          ? t('common.error')
-          : e.code === 'STRUCTURE_INVALID' // the door/window would sit behind a column or wall (task 40)
-            ? t('editor.structures.blocksOpening')
-            : e.code === 'STRUCTURE_OPENING_INVALID' // task 50-E: junction, fit or overlap in an interior wall
-              ? t('editor.structureOpeningInvalid')
-              : e.message,
-      );
-      return false;
-    }
+    return persistOpenings(openings, onError);
   };
 
   // Width/height/sillHeight edit as cm strings, committed by the card's save button (or Enter).

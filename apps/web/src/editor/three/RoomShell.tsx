@@ -29,10 +29,15 @@ import {
   surfaceVisible,
   WALL_THICKNESS,
   wallsOf,
+  type WallSegment,
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
 import { resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
-import { clickClearsSelection } from './deselect';
+import { Line } from '@react-three/drei';
+import { takeClick } from './clickGesture';
+import { ItemOutline, ShellEdgesLine, HOVERED_OUTLINE_COLOR, SELECTED_OUTLINE_COLOR } from './ItemOutline';
+import { frontmost, shellHandlers } from './shellPointer';
+import { sameShell, type ShellSelection } from '../shellSelection';
 import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
 import { Model } from './PlacedItemMesh';
@@ -566,29 +571,22 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const wallBodyColor = (index: number): string => wallBodyColorOf(scene, products, index);
   const ceilingKey = resolveCeilingKey(scene.ceiling?.key);
   const readOnly = useEditorStore((s) => s.readOnly);
-  const select = useEditorStore((s) => s.select);
   const sheet = useEditorStore((s) => s.sheet);
   const wallPick = useEditorStore((s) => s.wallPick);
   const hoveredWall = useEditorStore((s) => s.hoveredWall);
   const setHoveredWall = useEditorStore((s) => s.setHoveredWall);
   const finishWallPick = useEditorStore((s) => s.finishWallPick);
-  const setWallTarget = useEditorStore((s) => s.setWallTarget);
-  // A click (not an orbit/pan drag) on the floor clears the selection. A click event reaches every
-  // mesh under the ray, so only act when the floor itself is the nearest hit — clicking an item that
-  // stands on the floor must keep that item selected.
-  const deselectOnFloorClick = (e: ThreeEvent<MouseEvent>) => {
-    if (readOnly || e.intersections[0]?.eventObject !== e.eventObject) return;
-    if (clickClearsSelection(e, { wallPick, cameraMode })) select(null);
-  };
+  // Task 58-C: the room shell takes hover and click selection in the editable 3D views only.
+  const fadeBase = cameraMode === 'DOLLHOUSE' ? 0.85 : 1;
+  const interactive = !readOnly && cameraMode !== 'WALKTHROUGH' && cameraMode !== 'FLOOR_PLAN';
+  const floorShell = shellHandlers({ kind: 'floor' });
   const [highlightedWall, setHighlightedWall] = useState<number | null>(null);
   const highlightTimer = useRef<number | null>(null);
   useEffect(() => () => {
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
   }, []);
-  const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
-  const setActiveStructure = useEditorStore((s) => s.setActiveStructure);
   // A column / interior wall is solid: a click on it never reaches what stands behind it. With the
   // structures panel open it picks that structure's card; otherwise it clears the selection like
   // a click on the floor.
@@ -652,69 +650,31 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     store.requestStructureMove(drag.id, store.structureDrafts);
   };
   const clickStructure = (id: string) => (e: ThreeEvent<MouseEvent>) => {
-    if (readOnly || e.intersections[0]?.eventObject !== e.eventObject) return;
+    if (readOnly) return;
+    // Task 58-C (S5): outside a pick, a click selects the column or interior wall (and points an open
+    // structures or wall sheet at it); a drag still moves it.
+    if (!pickingStructure) {
+      if (interactive) shellHandlers({ kind: 'structure', id }).onClick(e);
+      return;
+    }
+    if (!frontmost(e)) return;
     e.stopPropagation();
     // Task 50-E: picking a wall for a new door/window also takes an interior wall, at the clicked
     // point (a column is refused by the store, which says so in the pick prompt). 53-C: a wall
     // material pick takes either.
-    if (pickingStructure) {
-      const gesture = clickGesture.current;
-      if (!gesture || performance.now() - gesture.time > 450 ||
-        Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 8) return;
-      clickGesture.current = null;
+    {
+      if (!takeClick(e)) return;
       const s = room.structures?.find((x) => x.id === id);
       const axis = s ? interiorWallAxis(s) : null;
       finishStructurePick(
         id,
         axis ? (e.point.x - axis.start[0]) * axis.dir[0] + (e.point.z - axis.start[1]) * axis.dir[1] : undefined,
       );
-      return;
     }
-    if (sheet === 'structures') setActiveStructure(id);
-    else if (clickClearsSelection(e, { wallPick, cameraMode })) select(null);
   };
-  const { camera, gl } = useThree();
-  const clickGesture = useRef<{ x: number; y: number; time: number } | null>(null);
-  useEffect(() => {
-    const canvas = gl.domElement;
-    const pointers = new Map<number, { x: number; y: number; eligible: boolean }>();
-    const down = (event: PointerEvent) => {
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, eligible: true });
-      clickGesture.current = null;
-      if (pointers.size > 1) for (const pointer of pointers.values()) pointer.eligible = false;
-    };
-    const move = (event: PointerEvent) => {
-      const pointer = pointers.get(event.pointerId);
-      if (pointer && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 8)
-        pointer.eligible = false;
-    };
-    const up = (event: PointerEvent) => {
-      const pointer = pointers.get(event.pointerId);
-      clickGesture.current = pointer?.eligible && pointers.size === 1
-        ? { x: event.clientX, y: event.clientY, time: performance.now() }
-        : null;
-      pointers.delete(event.pointerId);
-    };
-    const cancel = (event: PointerEvent) => {
-      pointers.delete(event.pointerId);
-      clickGesture.current = null;
-    };
-    canvas.addEventListener('pointerdown', down, true);
-    canvas.addEventListener('pointermove', move, true);
-    canvas.addEventListener('pointerup', up, true);
-    canvas.addEventListener('pointercancel', cancel, true);
-    return () => {
-      canvas.removeEventListener('pointerdown', down, true);
-      canvas.removeEventListener('pointermove', move, true);
-      canvas.removeEventListener('pointerup', up, true);
-      canvas.removeEventListener('pointercancel', cancel, true);
-    };
-  }, [gl]);
-
-  const activateWall = (index: number, along?: number) => {
-    if (readOnly) return;
-    if (wallPick) finishWallPick(index, along);
-    else setWallTarget(index);
+  const { camera } = useThree();
+  // The wall sheet's short highlight of a wall picked in 3D (a pick, or a canvas selection with the sheet open).
+  const flashWall = (index: number) => {
     setHighlightedWall(index);
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
     highlightTimer.current = window.setTimeout(() => setHighlightedWall(null), 850);
@@ -842,11 +802,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         ref={floorMesh}
         geometry={floorGeo}
         receiveShadow
-        onClick={deselectOnFloorClick}
+        {...(interactive ? floorShell : {})}
       >
         <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} />
       </mesh>
       <SurfaceTransitionOverlay geometry={floorGeo} materialKey={scene.floor.key} />
+      <FloorOutline polygon={room.floorPolygon} />
       {/*
         Task 14: the floor slab's underside and perimeter edge — a flat, textureless colour (no
         SurfaceMaterial/texture map), matching how the wall body's own outer/cap faces are drawn.
@@ -867,7 +828,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             }}
             geometry={geo}
             receiveShadow
-            onClick={deselectOnFloorClick}
+            {...(interactive ? floorShell : {})}
           >
             <SurfaceMaterial product={floorSurface.product} variantId={scene.floor.variantId} materialKey={scene.floor.key} />
           </mesh>
@@ -1055,6 +1016,18 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         // The rest of the wall body — outer face, top, both ends, opening reveals — is one solid
         // colour: the wall's own.
         const bodyColor = wallBodyColor(index);
+        // B1: a wall faded below half opacity (and every door/window in it) takes no hover or click.
+        // Read from the shared fade (normalised to the mode's base), the same value the raycast gate above uses.
+        const wallSolid = () => (shellFade.walls[index] ?? 1) * fadeBase >= 0.5;
+        // Built per event (not during render): the wall sheet's flash touches a timer ref.
+        const wallShell = () =>
+          shellHandlers(
+            { kind: 'wall', index },
+            { enabled: wallSolid, onSelect: () => sheet === 'wall' && flashWall(index) },
+          );
+        // three.js (r159+) skips an object's children when its `raycast` returns `false`; the cast is needed because
+        // the typings declare `void`. So a faded wall's doors and windows are never hit (B1).
+        const openingGate = (() => (wallSolid() ? undefined : false)) as unknown as Group['raycast'];
         return (
           <group
             key={index}
@@ -1074,29 +1047,29 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               onPointerOver={wallPick ? (event) => {
                 event.stopPropagation();
                 if ((alphas.current[index] ?? 1) >= 0.5) setHoveredWall(index);
-              } : undefined}
+              } : interactive ? (event) => wallShell().onPointerOver(event) : undefined}
+              onPointerMove={!wallPick && interactive ? (event) => wallShell().onPointerMove(event) : undefined}
               onPointerOut={wallPick ? (event) => {
                 event.stopPropagation();
                 if (useEditorStore.getState().hoveredWall === index) setHoveredWall(null);
-              } : undefined}
-              onClick={!readOnly && (sheet === 'wall' || wallPick) ? (event) => {
-                const gesture = clickGesture.current;
-                if (!gesture || performance.now() - gesture.time > 450 ||
-                  Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 8) return;
-                clickGesture.current = null;
+              } : interactive ? () => wallShell().onPointerOut() : undefined}
+              onClick={readOnly ? undefined : wallPick ? (event) => {
+                if (!takeClick(event)) return;
                 event.stopPropagation();
                 // Where along the wall the click landed: a door/window pick places the new opening there.
                 const along = wall
                   ? (event.point.x - wall.start[0]) * wall.dir[0] + (event.point.z - wall.start[1]) * wall.dir[1]
                   : undefined;
-                activateWall(index, along);
-              } : undefined}
+                finishWallPick(index, along);
+                flashWall(index);
+              } : interactive ? (event) => wallShell().onClick(event) : undefined}
             >
               <SurfaceMaterial product={wallSurface.product} variantId={ref.variantId} materialKey={key} wall highlighted={
                 (sheet === 'wall' && highlightedWall === index) || (wallPick && hoveredWall === index)
               } />
             </mesh>
             <SurfaceTransitionOverlay geometry={inner} materialKey={key} wall />
+            {wall && <WallOutline wall={wall} height={room.ceilingHeight} index={index} />}
             {/*
               Every wall face is single-sided: a semi-transparent wall then reads as one solid body,
               never as a hollow box whose inside (the back of the outer face, the underside of the
@@ -1212,17 +1185,25 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                   const cz = wall.start[1] + wall.dir[1] * (o.offset + o.width / 2);
                   const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
                   const arc = doorArcs.get(o.id) ?? null;
+                  // B1: no shell handlers on the draft (DraggableOpening owns it).
+                  const handlers =
+                    interactive && o.id !== draftOpeningId
+                      ? shellHandlers({ kind: 'opening', id: o.id }, { enabled: wallSolid })
+                      : {};
                   return (
-                    <group key={o.id} userData={{ editorInteraction: 'opening' }}>
+                    <group key={o.id} userData={{ editorInteraction: 'opening', shellOpening: o.id !== draftOpeningId }} raycast={openingGate} {...handlers}>
                       {/* Local frame: x along the wall, z into the room (see OpeningMesh). */}
                       <group
                         position={[cx, o.sillHeight + o.height / 2, cz]}
                         rotation={[0, angle, 0]}
                       >
-                        {o.id === activeOpeningId && <mesh userData={{ openingHighlight: o.id }} raycast={() => null} renderOrder={10}>
-                          <boxGeometry args={[o.width + 0.08, o.height + 0.08, 0.04]} />
-                          <meshBasicMaterial color="#059669" wireframe depthTest={false} />
-                        </mesh>}
+                        {o.id !== draftOpeningId && (
+                          <OpeningOutline
+                            id={o.id}
+                            size={{ width: o.width + 0.04, height: o.height + 0.04, depth: WALL_THICKNESS + 0.04 }}
+                            position={[0, 0, -WALL_THICKNESS / 2]}
+                          />
+                        )}
                         {o.id === draftOpeningId ? (
                           <DraggableOpening
                             opening={o}
@@ -1266,6 +1247,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
           surface.product?.surface?.priceUnit === 'LITRE' && surface.product.surface.paintHex
             ? surface.product.surface.paintHex
             : materialByKey(ref.key).color;
+        const structureShell = shellHandlers({ kind: 'structure', id });
         return (
         <group key={`structure-${id}`}>
           <mesh
@@ -1273,14 +1255,19 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             receiveShadow
             onClick={clickStructure(id)}
             onPointerDown={structureDown(id)}
-            onPointerMove={structureMove}
+            onPointerMove={(event) => {
+              structureMove(event);
+              if (!pickingStructure && interactive) structureShell.onPointerMove(event);
+            }}
             onPointerUp={structureUp}
             onPointerCancel={structureUp}
             onPointerOver={pickingStructure ? (event) => {
               event.stopPropagation();
               setHoveredStructure(id);
-            } : undefined}
-            onPointerOut={pickingStructure ? () => setHoveredStructure((h) => (h === id ? null : h)) : undefined}
+            } : interactive ? structureShell.onPointerOver : undefined}
+            onPointerOut={pickingStructure
+              ? () => setHoveredStructure((h) => (h === id ? null : h))
+              : interactive ? structureShell.onPointerOut : undefined}
           >
             <SurfaceMaterial
               materialKey={ref.key}
@@ -1294,6 +1281,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             />
           </mesh>
           <SurfaceTransitionOverlay geometry={sides} materialKey={ref.key} />
+          <ShellOutline geometry={sides} shell={{ kind: 'structure', id }} />
           <mesh geometry={top} receiveShadow raycast={() => null}>
             <meshStandardMaterial color={topColor} roughness={0.9} />
           </mesh>
@@ -1318,17 +1306,30 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         const finish = resolveOpeningFinish(scene, o);
         const fitted = fittedOf(o);
         const along = o.offset + o.width / 2;
-        return interiorWallFaces(host).map((face, side) => {
+        // S5: one group per door/window (every face), selectable as a whole; never the draft (B1).
+        const handlers =
+          interactive && o.id !== draftOpeningId ? shellHandlers({ kind: 'opening', id: o.id }) : {};
+        return (
+          <group key={o.id} userData={{ editorInteraction: 'opening', shellOpening: o.id !== draftOpeningId }} {...handlers}>
+        {interiorWallFaces(host).map((face, side) => {
           const position: [number, number, number] = [
             face.start[0] + face.dir[0] * along,
             o.sillHeight + o.height / 2,
             face.start[1] + face.dir[1] * along,
           ];
           const rotation: [number, number, number] = [0, Math.atan2(face.inwardNormal[0], face.inwardNormal[1]), 0];
+          const outline = side === 0 && o.id !== draftOpeningId && (
+            <OpeningOutline
+              id={o.id}
+              size={{ width: o.width + 0.04, height: o.height + 0.04, depth: host.depth + 0.04 }}
+              position={[0, 0, -host.depth / 2]}
+            />
+          );
           if (fitted?.glbUrl && o.id !== draftOpeningId)
             return side === 0 ? (
               <group key={`${o.id}-product`} position={position} rotation={rotation}>
                 <OpeningProduct opening={o} finish={finish} url={fitted.glbUrl} depth={fitted.product.depth} wallThickness={host.depth} leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }} />
+                {outline}
               </group>
             ) : null;
           return (
@@ -1344,9 +1345,12 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
                   leaf={side === 0 ? { swing: o.swing, open: Boolean(openDoors[o.id]) } : { leaf: !openDoors[o.id] }}
                 />
               )}
+              {outline}
             </group>
           );
-        });
+        })}
+          </group>
+        );
       })}
       {/* Task 17: shadow-only occluders for the exterior sun — see `ShadowCaster` above. Deliberately
           siblings of the fading groups above, not children of them, so a faded wall or hidden
@@ -1467,4 +1471,96 @@ function ArcMesh({ openingId, points }: { openingId: string; points: [number, nu
       />
     </mesh>
   );
+}
+
+/** Task 58-C: whether a shell element is hovered / selected, as booleans so only this leaf re-renders on hover. */
+function useShellHighlight(shell: ShellSelection) {
+  const hovered = useEditorStore((s) => sameShell(s.hoveredShell, shell));
+  const selected = useEditorStore(
+    (s) => sameShell(s.selectedShell, shell) || (shell.kind === 'opening' && s.activeOpeningId === shell.id),
+  );
+  return { hovered, selected };
+}
+
+/** The item-style outline of a door/window (N3), replacing the active card's old emerald wireframe (B3). */
+function OpeningOutline({
+  id,
+  size,
+  position,
+}: {
+  id: string;
+  size: { width: number; height: number; depth: number };
+  position: [number, number, number];
+}) {
+  const { hovered, selected } = useShellHighlight({ kind: 'opening', id });
+  return hovered || selected ? (
+    <group name={`opening-outline-${id}`}>
+      <ItemOutline size={size} selected={selected} position={position} />
+    </group>
+  ) : null;
+}
+
+/** The outline of a column's or interior wall's sides (their boundary edges). */
+function ShellOutline({ geometry, shell }: { geometry: BufferGeometry; shell: ShellSelection }) {
+  const { hovered, selected } = useShellHighlight(shell);
+  return hovered || selected ? (
+    <mesh
+      geometry={geometry}
+      raycast={() => null}
+      name={`structure-outline-${shell.kind === 'structure' ? shell.id : ''}`}
+    >
+      <meshBasicMaterial visible={false} />
+      <ShellEdgesLine selected={selected} />
+    </mesh>
+  ) : null;
+}
+
+/**
+ * A room wall's outline: the rectangle of its inner face, a hair into the room. (An `Edges` of the inner-face mesh
+ * also traced the T-junctions of its triangulation round the openings, which read as stray lines.)
+ */
+function WallOutline({ wall, height, index }: { wall: WallSegment; height: number; index: number }) {
+  const { hovered, selected } = useShellHighlight({ kind: 'wall', index });
+  const points = useMemo(() => {
+    const inset = 0.006;
+    const at = (along: number, y: number): [number, number, number] => [
+      wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * inset,
+      y,
+      wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * inset,
+    ];
+    return [at(0, 0.005), at(wall.length, 0.005), at(wall.length, height - 0.005), at(0, height - 0.005), at(0, 0.005)];
+  }, [wall, height]);
+  return hovered || selected ? (
+    <Line
+      name={`wall-outline-${index}`}
+      points={points}
+      color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
+      lineWidth={selected ? 2.5 : 2}
+      depthTest={false}
+      transparent
+      renderOrder={20}
+      raycast={() => null}
+    />
+  ) : null;
+}
+
+/** The floor polygon's outline just above the floor, in the item colours. */
+function FloorOutline({ polygon }: { polygon: [number, number][] }) {
+  const { hovered, selected } = useShellHighlight({ kind: 'floor' });
+  const points = useMemo(
+    () => [...polygon, polygon[0]!].map(([x, z]) => [x, 0.005, z] as [number, number, number]),
+    [polygon],
+  );
+  return hovered || selected ? (
+    <Line
+      name="floor-outline"
+      points={points}
+      color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
+      lineWidth={selected ? 2.5 : 2}
+      depthTest={false}
+      transparent
+      renderOrder={20}
+      raycast={() => null}
+    />
+  ) : null;
 }

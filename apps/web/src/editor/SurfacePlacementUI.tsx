@@ -5,6 +5,7 @@ import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore } from './editor.store';
 import { selectRecessCutouts } from './recessSelectors';
+import { shellLabel } from './shellSelection';
 import { useRecessRenderRefused } from './three/recessRenderIssues';
 
 /** Shared notice and keyboard/touch affordances. Confirmation stays inside the WebView. */
@@ -51,6 +52,7 @@ export function SurfacePlacementUI() {
     return host ? s.products[host.productId]?.name : '';
   });
   const target = useEditorStore((s) => s.deleteTarget);
+  const openingTarget = useEditorStore((s) => s.openingDeleteTarget);
   // CV2-09b2: a saved scene with more than four openings on one host draws exactly the first four (decided in the
   // engine); say so, never imply all of them are visible.
   const overflow = useEditorStore((s) => {
@@ -144,17 +146,55 @@ export function SurfacePlacementUI() {
         )}
       </div>
       {target && <DeleteSurfaceConfirm key={target} target={target} />}
+      {openingTarget && <DeleteOpeningConfirm key={openingTarget} target={openingTarget} />}
     </>
   );
 }
 
 function DeleteSurfaceConfirm({ target }: { target: string }) {
   const { t } = useTranslation();
-  const id = useId();
-  const dialog = useRef<HTMLDivElement>(null);
   const count = useEditorStore(
     (s) => s.scene?.items.filter((i) => i.parentItemId === target).length ?? 0,
   );
+  return (
+    <ConfirmDeleteDialog
+      title={t('editor.surface.deleteTitle')}
+      body={t('editor.surface.deleteGuests', { count })}
+      onCancel={() => useEditorStore.getState().cancelRemoveItem()}
+      onConfirm={() => useEditorStore.getState().confirmRemoveItem()}
+    />
+  );
+}
+
+/** 58-C: the same confirmation before a door or window is removed from the room (toolbar "Sil" or Delete). */
+function DeleteOpeningConfirm({ target }: { target: string }) {
+  const { t } = useTranslation();
+  const name = useEditorStore((s) => shellLabel(t, s.room, { kind: 'opening', id: target }));
+  return (
+    <ConfirmDeleteDialog
+      title={t('editor.shell.deleteTitle', { name })}
+      body={t('editor.shell.deleteBody')}
+      onCancel={() => useEditorStore.getState().cancelRemoveOpening()}
+      onConfirm={() => useEditorStore.getState().confirmRemoveOpening()}
+    />
+  );
+}
+
+/** A small modal delete confirmation: focus starts on Cancel, Tab stays inside, Esc cancels, focus returns after. */
+function ConfirmDeleteDialog({
+  title,
+  body,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  body: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     dialog.current?.querySelector('button')?.focus();
@@ -171,7 +211,7 @@ function DeleteSurfaceConfirm({ target }: { target: string }) {
         className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl"
         onKeyDown={(e) => {
           e.stopPropagation();
-          if (e.key === 'Escape') useEditorStore.getState().cancelRemoveItem();
+          if (e.key === 'Escape') onCancel();
           if (e.key === 'Tab') {
             const buttons = dialog.current!.querySelectorAll('button');
             if (e.shiftKey && document.activeElement === buttons[0]) {
@@ -185,16 +225,16 @@ function DeleteSurfaceConfirm({ target }: { target: string }) {
         }}
       >
         <h2 id={id} className="font-semibold">
-          {t('editor.surface.deleteTitle')}
+          {title}
         </h2>
         <p id={`${id}-desc`} className="my-4 text-sm">
-          {t('editor.surface.deleteGuests', { count })}
+          {body}
         </p>
         <div className="flex justify-end gap-4">
-          <Button variant="secondary" onClick={() => useEditorStore.getState().cancelRemoveItem()}>
+          <Button variant="secondary" onClick={onCancel}>
             {t('common.cancel')}
           </Button>
-          <Button variant="danger" onClick={() => useEditorStore.getState().confirmRemoveItem()}>
+          <Button variant="danger" onClick={onConfirm}>
             {t('common.delete')}
           </Button>
         </div>

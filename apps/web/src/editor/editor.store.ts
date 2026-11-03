@@ -102,6 +102,9 @@ import {
   parseMeasurementPrefs,
 } from './measure';
 import { clampZoom, PLAN_ZOOM, type ZoomAtLimit, zoomLimitsOf } from './three/zoom';
+import { pruneShell, sameShell, selectionPatch, type ShellSelection, shellTargets } from './shellSelection';
+
+export type { ShellSelection } from './shellSelection';
 
 /** What the viewport is asked to do: re-frame, focus the selection, or one zoom step. */
 export type CameraRequestKind = 'reset' | 'focus' | 'zoomIn' | 'zoomOut';
@@ -190,6 +193,23 @@ export interface EditorState {
   surfaceValidationBaseline: PreviousSurfaceBindings;
   selectedId: string | null;
   selectedCapturedId: string | null;
+  /**
+   * Task 58-C: the selected door/window, room wall, floor or column/interior wall (canvas selection). At most one of
+   * `selectedId`, `selectedCapturedId` and this is set (`selectionPatch`). It stays set while a sheet is open.
+   */
+  selectedShell: ShellSelection | null;
+  /** The shell element under the mouse (never set by touch, while orbiting/dragging or in a pick mode). */
+  hoveredShell: ShellSelection | null;
+  /** An opening removal asked for from the shell toolbar or the Delete key; the page PATCHes the room (as the card does). */
+  openingRemoveRequest: string | null;
+  /** The door/window whose removal waits for the confirmation dialog (toolbar "Sil" or the Delete key). */
+  openingDeleteTarget: string | null;
+  /** A selection event for the live region that the selection itself no longer shows ("Seçim bırakıldı", "Kapı 1 silindi"). */
+  shellNotice: { key: string; name?: string; seq: number } | null;
+  /** Why the last shell toolbar room change (remove, swing) could not be saved; shown briefly. */
+  shellActionError: string | null;
+  /** "Ürünle değiştir" from the shell toolbar: the opening whose product picker opens with the openings sheet. */
+  openingPickerFor: string | null;
   capturedNotice: 'hidden' | null;
   hoveredCapturedId: string | null;
   /** Product the pointer is currently over (editable 3D modes only); drives the hover outline and
@@ -304,7 +324,24 @@ export interface EditorState {
   setElevationWall: (wall: number) => void;
   enterWalkthrough: () => void;
   exitWalkthrough: () => void;
-  openSheet: (sheet: Sheet) => void;
+  /**
+   * Opens a panel. B3: the wall target, active opening card and active structure card are derived from the shell
+   * selection (`target` selects that shell element first), so the wall sheet opens on the selected wall.
+   */
+  openSheet: (sheet: Sheet, options?: { target?: ShellSelection }) => void;
+  /**
+   * Task 58-C: selects a door/window, wall, floor or structure (clearing an item or scan selection) and points an open
+   * wall / openings / structures sheet at it. `null` clears the shell selection only.
+   */
+  selectShell: (selection: ShellSelection | null) => void;
+  setHoveredShell: (selection: ShellSelection | null) => void;
+  requestRemoveOpening: (id: string) => void;
+  finishRemoveOpening: (error?: string | null) => void;
+  /** 58-C: asks to confirm removing a door/window (the same confirmation pattern as removing an item). */
+  askRemoveOpening: (id: string) => void;
+  cancelRemoveOpening: () => void;
+  confirmRemoveOpening: () => void;
+  announceShell: (key: string, name?: string) => void;
   openCatalog: (branch?: string) => void;
   setWallTarget: (target: WallTarget) => void;
   startWallPick: (purpose?: WallPickPurpose) => void;
@@ -1652,7 +1689,7 @@ const state: EditorState = {
         ? s.items.map((i) => (i.id === guest.id ? supported : i))
         : [...s.items, supported],
     }));
-    set({ surfacePick: null, selectedId: guest.id, placementNotice: null });
+    set({ surfacePick: null, ...selectionPatch({ item: guest.id }), placementNotice: null });
     return true;
   },
   moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }, grabLift = 0) => {
@@ -1712,6 +1749,13 @@ const state: EditorState = {
   placementLimit: undefined,
   selectedId: null,
   selectedCapturedId: null,
+  selectedShell: null,
+  hoveredShell: null,
+  openingRemoveRequest: null,
+  openingDeleteTarget: null,
+  shellNotice: null,
+  shellActionError: null,
+  openingPickerFor: null,
   capturedNotice: null,
   hoveredCapturedId: null,
   hoveredItemId: null,
@@ -1784,8 +1828,13 @@ const state: EditorState = {
       room,
       scene,
       products: map,
-      selectedId: null,
-      selectedCapturedId: null,
+      ...selectionPatch(null),
+      hoveredShell: null,
+      openingRemoveRequest: null,
+      openingDeleteTarget: null,
+      shellNotice: null,
+      shellActionError: null,
+      openingPickerFor: null,
       capturedNotice: null,
       hoveredCapturedId: null,
       wallTarget: 'all',
@@ -1823,7 +1872,7 @@ const state: EditorState = {
         ...Object.fromEntries(products.map((p) => [p.id, p])),
       },
     })),
-  select: (id) => set({ selectedId: id, selectedCapturedId: null, capturedNotice: null, placementNotice: null }),
+  select: (id) => set({ ...selectionPatch({ item: id }), capturedNotice: null, placementNotice: null }),
   selectCaptured: (id) => {
     const { room, scene } = get();
     if (
@@ -1833,14 +1882,20 @@ const state: EditorState = {
         !effectiveCapturedObjects(room, scene).some((o) => o.id === id && o.visible))
     )
       return;
-    set({ selectedCapturedId: id, selectedId: null, capturedNotice: null });
+    set({ ...selectionPatch({ captured: id }), capturedNotice: null });
   },
   hideCaptured: (id, hidden) => {
     if (!get().room?.capturedObjects.some((o) => o.id === id)) return;
     const before = get().scene;
     get().commit((scene) => withCapturedEdit(scene, id, { hidden: hidden || undefined }));
     if (get().scene !== before) {
-      if (hidden) set({ selectedCapturedId: null, hoveredCapturedId: null, capturedNotice: 'hidden' });
+      if (hidden)
+        set((s) => ({
+          // Only the hidden scan lets go of its selection; another selection stays.
+          ...(s.selectedCapturedId === id ? selectionPatch(null) : {}),
+          hoveredCapturedId: null,
+          capturedNotice: 'hidden',
+        }));
       else set({ capturedNotice: null });
     }
   },
@@ -1946,18 +2001,20 @@ const state: EditorState = {
         replacedByItemId: item.id,
       }),
     );
-    set({ selectedId: item.id, selectedCapturedId: null, capturedNotice: null, hoveredCapturedId: null });
+    set({ ...selectionPatch({ item: item.id }), capturedNotice: null, hoveredCapturedId: null });
     return item.id;
   },
   setHoveredCaptured: (id) => set({ hoveredCapturedId: id }),
   setHoveredItem: (id) => set({ hoveredItemId: id }),
   setHoveredHandle: (handle) => set({ hoveredHandle: handle }),
-  setOrbiting: (orbiting) => set({ orbiting }),
+  // S4: turning the camera drops the shell hover, and none is set again until it stops.
+  setOrbiting: (orbiting) => set(orbiting ? { orbiting, hoveredShell: null } : { orbiting }),
   // FR-DSN-17: selection and scene untouched. Entering the plan starts at its default zoom.
+  // S9: the shell selection belongs to the 3D views; the plan and the tour drop it (items stay selected).
   setCameraMode: (mode) =>
     set(
       mode === 'FLOOR_PLAN'
-        ? { cameraMode: mode, surfacePick: null, ...planZoomState(1) }
+        ? { cameraMode: mode, surfacePick: null, ...planZoomState(1), selectedShell: null, hoveredShell: null }
         : { cameraMode: mode, surfacePick: null },
     ),
   setElevationWall: (wall) => set({ elevationWall: wall }),
@@ -1966,7 +2023,13 @@ const state: EditorState = {
     set((s) =>
       s.cameraMode === 'WALKTHROUGH'
         ? s
-        : { walkthroughReturn: s.cameraMode, cameraMode: 'WALKTHROUGH', surfacePick: null },
+        : {
+            walkthroughReturn: s.cameraMode,
+            cameraMode: 'WALKTHROUGH',
+            surfacePick: null,
+            selectedShell: null,
+            hoveredShell: null,
+          },
     ),
   exitWalkthrough: () =>
     set((s) =>
@@ -1977,22 +2040,67 @@ const state: EditorState = {
           }
         : s,
     ),
-  openSheet: (sheet) =>
+  openSheet: (sheet, options) =>
+    set((s) => {
+      const target = !s.readOnly && options?.target ? options.target : null;
+      const shell = target ?? s.selectedShell;
+      return {
+        placementNotice: null,
+        sheet: s.readOnly && sheet !== 'cost' ? null : sheet,
+        ...(sheet !== null ? { surfacePick: null } : {}),
+        catalogBranch: null,
+        catalogSession: s.catalogSession + (sheet === 'catalog' ? 1 : 0),
+        wallPick: false,
+        hoveredWall: null,
+        replaceTarget: null,
+        ...(target ? selectionPatch({ shell: target }) : {}),
+        ...(sheet !== 'openings' ? { activeOpeningId: null } : {}),
+        ...(sheet !== 'structures' ? { activeStructureId: null } : {}),
+        // B3: the wall sheet opens on the selected wall or structure, else on every wall.
+        ...(sheet === 'wall' ? { wallTarget: 'all' as const } : {}),
+        ...shellTargets(sheet, shell),
+      };
+    }),
+  selectShell: (selection) =>
     set((s) => ({
-      placementNotice: null,
-      sheet: s.readOnly && sheet !== 'cost' ? null : sheet,
-      ...(sheet !== null ? { surfacePick: null } : {}),
-      catalogBranch: null,
-      catalogSession: s.catalogSession + (sheet === 'catalog' ? 1 : 0),
-      wallPick: false,
-      hoveredWall: null,
-      replaceTarget: null,
-      ...(sheet !== 'openings' ? { activeOpeningId: null } : {}),
-      ...(sheet !== 'structures' ? { activeStructureId: null } : {}),
-      ...(sheet === 'wall' ? { wallTarget: 'all' } : {}),
+      ...(selection ? selectionPatch({ shell: selection }) : { selectedShell: null }),
+      ...(selection ? { capturedNotice: null, placementNotice: null } : {}),
+      // B3: with the wall, openings or structures sheet open, the canvas pick also moves that sheet's target.
+      ...(selection ? shellTargets(s.sheet, selection) : {}),
     })),
+  setHoveredShell: (hoveredShell) =>
+    set((s) => (sameShell(s.hoveredShell, hoveredShell) ? s : { hoveredShell })),
+  requestRemoveOpening: (id) => set({ openingRemoveRequest: id, shellActionError: null }),
+  finishRemoveOpening: (error = null) => set({ openingRemoveRequest: null, shellActionError: error }),
+  askRemoveOpening: (id) =>
+    set((s) =>
+      s.openingRemoveRequest || s.draftOpeningId === id || !s.room ||
+      ![...s.room.openings, ...(s.room.structureOpenings ?? [])].some((o) => o.id === id)
+        ? s
+        : { openingDeleteTarget: id },
+    ),
+  cancelRemoveOpening: () => set({ openingDeleteTarget: null }),
+  confirmRemoveOpening: () => {
+    const id = get().openingDeleteTarget;
+    set({ openingDeleteTarget: null });
+    if (id) get().requestRemoveOpening(id);
+  },
+  announceShell: (key, name) => set((s) => ({ shellNotice: { key, name, seq: (s.shellNotice?.seq ?? 0) + 1 } })),
   openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, sheet: 'catalog', catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceTarget: null, wallPick: false, hoveredWall: null })),
-  setWallTarget: (wallTarget) => set({ wallTarget }),
+  // B3: "Tüm duvarlar" lets go of a selected wall; a wall or structure chip moves a wall/structure selection along.
+  setWallTarget: (wallTarget) =>
+    set((s) => {
+      const structureId = structureTargetId(wallTarget);
+      const shell = s.selectedShell;
+      if (wallTarget === 'all')
+        return shell?.kind === 'wall' || shell?.kind === 'structure' ? { wallTarget, selectedShell: null } : { wallTarget };
+      if (shell?.kind !== 'wall' && shell?.kind !== 'structure') return { wallTarget };
+      return {
+        wallTarget,
+        selectedShell:
+          structureId !== null ? { kind: 'structure', id: structureId } : { kind: 'wall', index: wallTarget as number },
+      };
+    }),
   startWallPick: (purpose = { kind: 'material' }) => set((s) => ({
     sheet: null,
     wallPick: true,
@@ -2003,8 +2111,8 @@ const state: EditorState = {
     hoveredWall: null,
     hoveredItemId: null,
     hoveredHandle: null,
-    selectedId: null,
-    selectedCapturedId: null,
+    hoveredShell: null,
+    ...selectionPatch(null),
     cameraMode: s.cameraMode === 'FLOOR_PLAN' ? 'ORBIT' : s.cameraMode,
   })),
   cancelWallPick: () =>
@@ -2075,6 +2183,7 @@ const state: EditorState = {
         const guest = scene?.items.find((i) => i.id === get().selectedId);
         set({
           dragging: true,
+          hoveredShell: null,
           dragStartScene: scene,
           dragPointerId: pointerId ?? null,
           surfaceDragSpots:
@@ -2249,7 +2358,7 @@ const state: EditorState = {
       ...(wallIndex !== undefined ? { wallIndex } : {}),
     };
     get().commit((s) => ({ ...s, items: [...s.items, item] }));
-    set({ selectedId: id, selectedCapturedId: null, capturedNotice: null });
+    set({ ...selectionPatch({ item: id }), capturedNotice: null });
     return { ok: true, value: id };
   },
 
@@ -2366,7 +2475,7 @@ const state: EditorState = {
     // group at once, even though each item is independently movable/replaceable from then on.
     if (newProducts.length) get().addProducts(newProducts);
     get().commit((s) => ({ ...s, items: [...s.items, ...items] }));
-    set({ selectedId: items[0]?.id ?? null, selectedCapturedId: null });
+    set(selectionPatch({ item: items[0]?.id ?? null }));
     return { ok: true, value: items.map((i) => i.id) };
   },
   replaceItem: (itemId, product) => {
@@ -2514,7 +2623,7 @@ const state: EditorState = {
     });
     if (!copy) return refuse('NO_SPACE', 'editor.duplicateNoSpace');
     get().commit((s) => withDuplicate(s, item.id, copy));
-    set({ selectedId: copyId, selectedCapturedId: null, capturedNotice: null, hoveredItemId: null });
+    set({ ...selectionPatch({ item: copyId }), capturedNotice: null, hoveredItemId: null });
     return { ok: true, value: copyId };
   },
   moveItem: (id, position, wallIndex, options) =>
@@ -2749,7 +2858,7 @@ const state: EditorState = {
     });
     // The root and every removed guest: neither the selection nor the hover may point at a deleted child.
     const { selectedId, hoveredItemId } = get();
-    if (selectedId && removed.has(selectedId)) set({ selectedId: null });
+    if (selectedId && removed.has(selectedId)) set(selectionPatch(null));
     if (hoveredItemId && removed.has(hoveredItemId)) set({ hoveredItemId: null });
   },
   setVariant: (id, variantId) =>
@@ -3115,12 +3224,7 @@ const state: EditorState = {
       scene: prev,
       capturedNotice: null,
       ...(get().placementNotice?.startsWith('editor.family.') ? { placementNotice: null } : {}),
-      selectedId: prev.items.some((item) => item.id === get().selectedId) ? get().selectedId : null,
-      selectedCapturedId: effectiveCapturedObjects(room, prev).some(
-        (o) => o.id === get().selectedCapturedId && o.visible,
-      )
-        ? get().selectedCapturedId
-        : null,
+      ...keptSelection(get(), room, prev),
       surfacePick: null,
       past: past.slice(0, -1),
       future: [scene, ...get().future].slice(0, UNDO_DEPTH),
@@ -3135,12 +3239,7 @@ const state: EditorState = {
     set({
       scene: next,
       capturedNotice: null,
-      selectedId: next.items.some((item) => item.id === get().selectedId) ? get().selectedId : null,
-      selectedCapturedId: effectiveCapturedObjects(room, next).some(
-        (o) => o.id === get().selectedCapturedId && o.visible,
-      )
-        ? get().selectedCapturedId
-        : null,
+      ...keptSelection(get(), room, next),
       surfacePick: null,
       future: future.slice(1),
       past: [...get().past, scene].slice(-UNDO_DEPTH),
@@ -3204,6 +3303,9 @@ const state: EditorState = {
           scene && effectiveCapturedObjects(room, scene).some(
             (object) => object.id === s.selectedCapturedId && object.visible,
           ) ? s.selectedCapturedId : null,
+        // S9: a removed opening or a wall index past the new polygon is no longer selected or hovered.
+        selectedShell: pruneShell(room, s.selectedShell),
+        hoveredShell: pruneShell(room, s.hoveredShell),
         // Shrinking the polygon can remove the wall the elevation view was aimed at.
         elevationWall: Math.min(s.elevationWall, Math.max(0, room.floorPolygon.length - 1)),
         past: s.past.map(relevel),
@@ -3357,12 +3459,25 @@ const state: EditorState = {
   },
   clearDraftOpening: () => set({ draftOpeningId: null }),
   setStructureDrafts: (structureDrafts) => set({ structureDrafts }),
-  setActiveOpening: (activeOpeningId) => set({ activeOpeningId }),
+  // B3: a card picked while a door/window is selected moves the selection with it; letting go of the card inside the
+  // open sheet lets go of the selection. (The sheet's own unmount, after it closed, keeps the canvas selection.)
+  setActiveOpening: (activeOpeningId) =>
+    set((s) => {
+      if (s.selectedShell?.kind !== 'opening') return { activeOpeningId };
+      if (activeOpeningId) return { activeOpeningId, selectedShell: { kind: 'opening', id: activeOpeningId } };
+      return s.sheet === 'openings' ? { activeOpeningId, selectedShell: null } : { activeOpeningId };
+    }),
   requestStructureMove: (id, structures) =>
     set({ structureMove: { id, structures }, structureDrafts: structures, structureMoveError: null }),
   finishStructureMove: (error = null) =>
     set({ structureMove: null, structureDrafts: null, structureMoveError: error }),
-  setActiveStructure: (activeStructureId) => set({ activeStructureId }),
+  // B3: as `setActiveOpening`, a structure card picked while a structure is selected moves the selection with it.
+  setActiveStructure: (activeStructureId) =>
+    set((s) => {
+      if (s.selectedShell?.kind !== 'structure') return { activeStructureId };
+      if (activeStructureId) return { activeStructureId, selectedShell: { kind: 'structure', id: activeStructureId } };
+      return s.sheet === 'structures' ? { activeStructureId, selectedShell: null } : { activeStructureId };
+    }),
 };
   for (const [name, action] of Object.entries(state)) {
     if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
@@ -3370,6 +3485,22 @@ const state: EditorState = {
   }
   return state;
 });
+
+/** B3: after undo/redo the selection stays on what still exists in that scene, else it is cleared. */
+function keptSelection(
+  s: Pick<EditorState, 'selectedId' | 'selectedCapturedId' | 'selectedShell'>,
+  room: RoomDocument,
+  scene: SceneDocument,
+) {
+  if (s.selectedId) return selectionPatch(scene.items.some((item) => item.id === s.selectedId) ? { item: s.selectedId } : null);
+  if (s.selectedCapturedId)
+    return selectionPatch(
+      effectiveCapturedObjects(room, scene).some((o) => o.id === s.selectedCapturedId && o.visible)
+        ? { captured: s.selectedCapturedId }
+        : null,
+    );
+  return selectionPatch(s.selectedShell ? { shell: s.selectedShell } : null);
+}
 
 function normalizeAngle(a: number): number {
   const twoPi = Math.PI * 2;

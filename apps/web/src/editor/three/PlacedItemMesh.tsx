@@ -1,6 +1,8 @@
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { pointerRay } from './pointerRay';
-import { Edges, useGLTF } from '@react-three/drei';
+import { useGLTF } from '@react-three/drei';
+import { ItemOutline, SELECTED_OUTLINE_COLOR } from './ItemOutline';
+import { selectionToolbarVisible } from '../shellSelection';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -168,7 +170,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
       )}
       {(surfaceCandidate || ((props.selected || hovered) && props.editable)) && (
-        <ItemOutline product={props.product} selected={surfaceCandidate ? activeSurfaceHost : props.selected} />
+        <ItemOutline size={geometricSize(props.product)} selected={surfaceCandidate ? activeSurfaceHost : props.selected} />
       )}
       {showMeasurements && props.editable && (
         <ItemMeasurement
@@ -306,13 +308,10 @@ export function SelectedItemToolbar() {
   const selectedId = useEditorStore((s) => s.selectedId);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
-  const mode = useEditorStore((s) => s.cameraMode);
-  const sheet = useEditorStore((s) => s.sheet);
   const item = scene?.items.find((candidate) => candidate.id === selectedId);
   const product = item && products[item.productId];
-  const wallPick = useEditorStore((s) => s.wallPick);
-  const surfacePick = useEditorStore((s) => s.surfacePick);
-  return item && product && !sheet && !wallPick && !surfacePick && mode !== 'WALKTHROUGH' ? (
+  const visible = useEditorStore(selectionToolbarVisible);
+  return item && product && visible ? (
     <SelectionToolbar key={item.id} item={item} product={product} />
   ) : null;
 }
@@ -351,7 +350,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const lightState: 'lit' | 'glow' | 'off' = !lightOn ? 'off' : litIds.has(item.id) ? 'lit' : 'glow';
 
   return (
-    <FloatingSelectionToolbar>
+    <FloatingSelectionToolbar label={t('editor.itemToolbar')}>
       {item.anchor !== 'WALL' && (
         <>
           <ToolbarButton
@@ -730,7 +729,7 @@ function displayDegrees(radians: number): string {
 }
 
 /** Selection toolbar button: 32 px with a mouse, 44 px (WCAG 2.5.5) on touch-first or narrow screens, or when `large`. */
-function ToolbarButton({
+export function ToolbarButton({
   ref,
   label,
   onClick,
@@ -763,9 +762,12 @@ function ToolbarButton({
       title={unavailable ?? label}
       onClick={onClick}
       className={
-        danger
+        (danger
           ? `flex ${size} items-center justify-center rounded-md text-danger-600 hover:bg-danger-50`
-          : `flex ${size} items-center justify-center rounded-md text-ink-700 hover:bg-ink-100${unavailable ? ' opacity-50' : ''}`
+          : `flex ${size} items-center justify-center rounded-md text-ink-700 hover:bg-ink-100`) +
+        // A pressed toggle reads as pressed, not only to assistive technology.
+        (pressed ? ' bg-ink-200 ring-1 ring-inset ring-ink-400' : '') +
+        (unavailable ? ' opacity-50' : '')
       }
     >
       {children}
@@ -1066,34 +1068,6 @@ function SelectionRing({
         <planeGeometry args={[size.width + pad * 2, size.depth + pad * 2]} />
         <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} />
       </mesh>
-    </mesh>
-  );
-}
-
-/** Selected = red, hovered-only = yellow (no matching design token; a plain, high-contrast hex).
- * Independent of the SelectionRing floor fill: a blocked/warned item keeps its red/amber decal and,
- * once selected, this same red outline — the two layers never fight over one colour. */
-const SELECTED_OUTLINE_COLOR = '#b3261e';
-const HOVERED_OUTLINE_COLOR = '#eab308';
-
-function ItemOutline({ product, selected }: { product: EditorProduct; selected: boolean }) {
-  const size = geometricSize(product);
-  return (
-    <mesh position={[0, size.height / 2, 0]} raycast={() => null}>
-      <boxGeometry args={[size.width, size.height, size.depth]} />
-      <meshBasicMaterial visible={false} />
-      <Edges
-        color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
-        lineWidth={selected ? 2 : 1.5}
-        renderOrder={20}
-        depthTest={false}
-        depthWrite={false}
-        // drei's Line material defaults to opaque, which three.js draws in the opaque pass —
-        // *before* the fading walls' transparent pass, so a wall drawn afterwards paints right
-        // over this outline regardless of depthTest/renderOrder. Marking it transparent moves it
-        // into the same (later) pass, where renderOrder actually keeps it on top.
-        transparent
-      />
     </mesh>
   );
 }
