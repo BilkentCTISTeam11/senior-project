@@ -961,3 +961,5 @@ These use the model-bound branches (`OBJECT_BATCH_KINDS`, never mixed with anoth
 `rollback` deletes source images → model → source product → images → asset → product, and retains a spot used in a saved design (or with a
 favourite, inquiry, variant) — exit 3, batch stays APPLIED. R2 objects stay (`--purge-objects` refused). Code rollback: deactivate first; M5 stays (its
 `--|` inverse is for scratch and rehearsal copies only and refuses while any `renoda-blender` source product or `BULK_OBJECT` batch exists).
+Run the inverse as ONE transaction (`BEGIN;` + every `--|` line without its prefix + `COMMIT;` in a single `psql -v ON_ERROR_STOP=1` call): its
+last statement re-asserts the restored M4 CHECKs by conkey and RAISEs otherwise, which rolls the whole inverse back.

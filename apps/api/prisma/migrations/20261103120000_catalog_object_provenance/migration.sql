@@ -5,6 +5,38 @@
 -- pg_constraint by their columns (conkey, compared as a set) and must carry the M4 names; the postcondition asserts the result by name and conkey.
 SET LOCAL lock_timeout = '10s';   -- house pattern (20261102130000_catalog_surface_provenance)
 
+-- 1. Batch kinds: the one CHECK on {kind} found by conkey (no definition text match), name-checked, replaced; postcondition by conkey.
+DO $$
+DECLARE
+  kind_attnum smallint := (SELECT attnum FROM pg_attribute WHERE attrelid = 'catalog_import_batches'::regclass AND attname = 'kind');
+  kind_checks text[];
+BEGIN
+  SELECT array_agg(conname ORDER BY conname) INTO kind_checks FROM pg_constraint
+    WHERE conrelid = 'catalog_import_batches'::regclass AND contype = 'c' AND conkey && ARRAY[kind_attnum];
+  IF kind_checks IS DISTINCT FROM ARRAY['catalog_import_batches_kind_check']::text[] THEN
+    RAISE EXCEPTION 'expected exactly one kind CHECK on catalog_import_batches (catalog_import_batches_kind_check), found %', kind_checks;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'catalog_import_batches'::regclass AND contype = 'c'
+                   AND conname = 'catalog_import_batches_kind_check' AND conkey @> ARRAY[kind_attnum] AND conkey <@ ARRAY[kind_attnum]) THEN
+    RAISE EXCEPTION 'expected exactly one kind CHECK on catalog_import_batches: catalog_import_batches_kind_check is not on {kind} alone';
+  END IF;
+  ALTER TABLE catalog_import_batches DROP CONSTRAINT catalog_import_batches_kind_check;
+  ALTER TABLE catalog_import_batches ADD CONSTRAINT catalog_import_batches_kind_check
+    CHECK (kind IN ('SEED','BULK_ABO','FAMILY_ATTACH','BULK_SURFACE','BULK_OBJECT','DEACTIVATE','REACTIVATE'));
+  SELECT array_agg(conname ORDER BY conname) INTO kind_checks FROM pg_constraint
+    WHERE conrelid = 'catalog_import_batches'::regclass AND contype = 'c' AND conkey && ARRAY[kind_attnum];
+  IF kind_checks IS DISTINCT FROM ARRAY['catalog_import_batches_kind_check']::text[]
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'catalog_import_batches'::regclass AND contype = 'c'
+                      AND conname = 'catalog_import_batches_kind_check' AND conkey @> ARRAY[kind_attnum] AND conkey <@ ARRAY[kind_attnum]) THEN
+    RAISE EXCEPTION 'expected exactly one kind CHECK on catalog_import_batches after the replacement, found %', kind_checks;
+  END IF;
+END $$;
+
+-- 2. catalog_source_products accepts `renoda-blender` with the key `renoda-blender:<assetId>`. catalog_source_models / catalog_source_images
+-- need nothing new (no source or key CHECK on them). Constraint names are never guessed: the two CHECKs of catalog_source_products are found in
+-- pg_constraint by their columns (conkey, compared as a set) and must carry the M4 names; the postcondition asserts the result by name and conkey.
+SET LOCAL lock_timeout = '10s';   -- house pattern (20261102130000_catalog_surface_provenance)
+
 -- 1. Batch kinds: the full union, then exactly one kind CHECK.
 ALTER TABLE catalog_import_batches DROP CONSTRAINT IF EXISTS catalog_import_batches_kind_check;
 ALTER TABLE catalog_import_batches ADD CONSTRAINT catalog_import_batches_kind_check
@@ -66,7 +98,8 @@ BEGIN
   END IF;
 END $$;
 
--- Inverse (operator reset on a scratch or rehearsal copy only; refuses while any object row exists):
+-- Inverse (operator reset on a scratch or rehearsal copy only; refuses while any object row exists). Run every `--|` line in ONE
+-- BEGIN … COMMIT (runbook §11.6): the last statement re-asserts the restored CHECKs by conkey and RAISEs (rolling everything back) otherwise.
 --| DO $$ BEGIN IF EXISTS (SELECT 1 FROM catalog_source_products WHERE source = 'renoda-blender') OR EXISTS (SELECT 1 FROM catalog_import_batches WHERE kind = 'BULK_OBJECT') THEN RAISE EXCEPTION 'object rows exist: the M5 inverse refuses'; END IF; END $$;
 --| ALTER TABLE catalog_source_products DROP CONSTRAINT catalog_source_products_key_check;
 --| ALTER TABLE catalog_source_products DROP CONSTRAINT catalog_source_products_source_check;
@@ -74,4 +107,5 @@ END $$;
 --| ALTER TABLE catalog_source_products ADD CONSTRAINT catalog_source_products_key_check CHECK ((source IN ('abo','renoda-fixture','renoda-sam3d') AND product_key ~ ('^' || source || ':family:[a-f0-9]{32}$')) OR (source IN ('renoda-paint','ambientcg','polyhaven') AND product_key ~ ('^' || source || ':[a-z0-9-]{1,64}$')));
 --| ALTER TABLE catalog_import_batches DROP CONSTRAINT catalog_import_batches_kind_check;
 --| ALTER TABLE catalog_import_batches ADD CONSTRAINT catalog_import_batches_kind_check CHECK (kind IN ('SEED','BULK_ABO','FAMILY_ATTACH','BULK_SURFACE','DEACTIVATE','REACTIVATE'));
+--| DO $$ DECLARE src smallint := (SELECT attnum FROM pg_attribute WHERE attrelid = 'catalog_source_products'::regclass AND attname = 'source'); pk smallint := (SELECT attnum FROM pg_attribute WHERE attrelid = 'catalog_source_products'::regclass AND attname = 'product_key'); kd smallint := (SELECT attnum FROM pg_attribute WHERE attrelid = 'catalog_import_batches'::regclass AND attname = 'kind'); BEGIN IF (SELECT array_agg(conname::text ORDER BY conname) FROM pg_constraint WHERE conrelid = 'catalog_source_products'::regclass AND contype = 'c' AND conkey && ARRAY[src, pk]) IS DISTINCT FROM ARRAY['catalog_source_products_key_check', 'catalog_source_products_source_check']::text[] OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'catalog_source_products'::regclass AND conname = 'catalog_source_products_source_check' AND conkey @> ARRAY[src] AND conkey <@ ARRAY[src] AND pg_get_constraintdef(oid) NOT LIKE '%renoda-blender%') OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'catalog_source_products'::regclass AND conname = 'catalog_source_products_key_check' AND conkey @> ARRAY[src, pk] AND conkey <@ ARRAY[src, pk] AND pg_get_constraintdef(oid) NOT LIKE '%renoda-blender%') OR (SELECT array_agg(conname::text ORDER BY conname) FROM pg_constraint WHERE conrelid = 'catalog_import_batches'::regclass AND contype = 'c' AND conkey && ARRAY[kd]) IS DISTINCT FROM ARRAY['catalog_import_batches_kind_check']::text[] OR EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'catalog_import_batches'::regclass AND conname = 'catalog_import_batches_kind_check' AND pg_get_constraintdef(oid) LIKE '%BULK_OBJECT%') THEN RAISE EXCEPTION 'M5 inverse postcondition failed: the restored CHECKs are not the M4 set'; END IF; END $$;
 --| DELETE FROM _prisma_migrations WHERE migration_name = '20261103120000_catalog_object_provenance';

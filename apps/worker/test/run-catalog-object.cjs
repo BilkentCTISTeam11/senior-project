@@ -316,6 +316,27 @@ async function phaseM5(admin) {
       ],
       /postcondition failed/,
     );
+    guards.renamedKindCheck = await expectRaise(
+      c,
+      'kind CHECK under another name',
+      [
+        'ALTER TABLE catalog_import_batches RENAME CONSTRAINT catalog_import_batches_kind_check TO custom_kind_check',
+        m5,
+      ],
+      /expected exactly one kind CHECK/,
+    );
+    guards.inversePostcondition = await expectRaise(
+      c,
+      'inverse postcondition (mutated inverse: source CHECK keeps renoda-blender)',
+      [
+        m5,
+        inverseSql().replace(
+          "CHECK (source IN ('abo','renoda-fixture','renoda-sam3d','renoda-paint','ambientcg','polyhaven'));",
+          "CHECK (source IN ('abo','renoda-fixture','renoda-sam3d','renoda-paint','ambientcg','polyhaven','renoda-blender'));",
+        ),
+      ],
+      /M5 inverse postcondition failed/,
+    );
     guards.mutatedKindAssertion = await expectRaise(
       c,
       'kind assertion (mutated M5: a second kind CHECK)',
@@ -436,7 +457,7 @@ async function phaseM5(admin) {
       inverseRestores: true,
     };
     log(
-      `PASS M5: ${before.length} migrations SQL-built, ${Object.keys(fp0).length} tables, rows unchanged, 6 guards raise, inverse refuses with object rows, restores, succeeds after rollback`,
+      `PASS M5: ${before.length} migrations SQL-built, ${Object.keys(fp0).length} tables, rows unchanged, 8 guards raise, inverse refuses with object rows, restores, succeeds after rollback`,
     );
   } finally {
     await c.end();
