@@ -29,8 +29,7 @@ describe('DEFAULT_SPOT_PRODUCT_ID mirror', () => {
     expect(DEFAULT_SPOT_PRODUCT_ID).toBe(uuid5('object:renoda-blender:spot-slim-100:product'));
   });
 
-  // TODO(CV2-16c2): enable after 16c1 merges (`@keyif/catalog-manifest/object-import` does not exist on this branch yet).
-  it.skip('equals the canonical constant of @keyif/catalog-manifest/object-import', async () => {
+  it('equals the canonical constant of @keyif/catalog-manifest/object-import', async () => {
     const specifier = '@keyif/catalog-manifest/object-import';
     const canonical = (await import(/* @vite-ignore */ specifier)) as {
       DEFAULT_SPOT_PRODUCT_ID: string;
@@ -48,8 +47,7 @@ describe('DEFAULT_SPOT_PRODUCT_ID mirror', () => {
     expect(SPOT_LUMEN_BY_PRODUCT_ID[DEFAULT_SPOT_PRODUCT_ID]).toBe(1000);
   });
 
-  // TODO(CV2-16c2): enable after 16c1 merges (`OBJECT_LUMEN_BY_ASSET` of `@keyif/catalog-manifest/object-import`).
-  it.skip('equals the canonical per-size lumen map OBJECT_LUMEN_BY_ASSET', async () => {
+  it('equals the canonical per-size lumen map OBJECT_LUMEN_BY_ASSET', async () => {
     const specifier = '@keyif/catalog-manifest/object-import';
     const canonical = (await import(/* @vite-ignore */ specifier)) as {
       OBJECT_LUMEN_BY_ASSET: Record<string, number>;
