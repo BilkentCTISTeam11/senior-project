@@ -367,3 +367,13 @@ and `source`. Frames and crops stay in memory and are discarded.
 M9-1b (catalogue match) and M9-1c (generation) run as their own track after the CON-12 carve-out and KVKK review.
 Every step needs its own spec and the owner's go.
 
+
+### M9-1c generation trial and tiers (owner, 2026-11-04)
+- **Trial:** 10 of the owner's own items, the same inputs (3–4 masked views, measured box), run on
+  `fal-ai/sam-3/3d-objects`, TRELLIS 2, Hunyuan3D v3 Rapid and Tripo H3.1, compared side by side. It stays inside
+  the 100 TL cap. Each endpoint's price is confirmed before its first call. The Hunyuan licence (Tencent) is reviewed
+  before any production use. The trial starts after the CON-12 crop carve-out.
+- **Tiers:**
+  1. catalogue match;
+  2. otherwise, the nearest licence-clean library model, scaled into the box and tinted with the scanned colour;
+  3. otherwise, generation.
