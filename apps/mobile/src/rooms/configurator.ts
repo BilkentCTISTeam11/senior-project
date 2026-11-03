@@ -1,4 +1,4 @@
-import { ensureCounterClockwise, wallsOf } from '@keyif/scene-engine';
+import { ensureCounterClockwise, openingsOverlap, wallsOf } from '@keyif/scene-engine';
 import type { CapabilityClass, RoomDocument, RoomOpening, Vec2 } from '@keyif/scene-schema';
 import type { CaptureRoomInput } from '../capture/types';
 
@@ -54,6 +54,50 @@ const samePlan = (a: FreeformPlan, b: FreeformPlan) =>
  */
 export function canCarryOver(current: FreeformPlan, lastCarried: FreeformPlan | null): boolean {
   return current.points.length === 0 || (!!lastCarried && samePlan(current, lastCarried));
+}
+/** The quick (and Save) size rule: both sides 1–30 m. */
+export const dimensionsInRange = (width: number, depth: number) => width >= 1 && width <= 30 && depth >= 1 && depth <= 30;
+
+/** Directions of the walls of `rectangle(w, d)`: wall k runs along RECT_DIRS[k] (counter-clockwise). */
+const RECT_DIRS: Vec2[] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+const round2 = (value: number) => Math.round(value * 100) / 100;
+const round3 = (value: number) => Math.round(value * 1000) / 1000;
+
+/** The quick plan `freeformAsQuick` derives: rectangle size, mapped openings and how many openings did not fit. */
+export interface DerivedQuick { width: number; depth: number; openings: RoomOpening[]; dropped: number }
+
+/**
+ * The characteristic rectangle of a closed freeform plan (AI-13e): the axis-aligned bounding box, sides rounded to the
+ * two decimals the quick fields show. Each opening goes to the rectangle wall facing the same way as its own wall
+ * (largest dot product of wall directions, first on a tie; both polygons are counter-clockwise, so the outward side and
+ * the hinge side match and the swing is kept); its centre is projected on that wall and the offset clamped to it.
+ * Openings wider than their side, or overlapping one already placed there (the API rejects overlaps), are dropped and
+ * counted. `null` when the box is outside the quick 1–30 m range.
+ */
+export function freeformAsQuick(points: Vec2[], openings: RoomOpening[]): DerivedQuick | null {
+  if (points.length < 3) return null;
+  const xs = points.map(([x]) => x), zs = points.map(([, z]) => z);
+  const minX = Math.min(...xs), minZ = Math.min(...zs);
+  const width = round2(Math.max(...xs) - minX), depth = round2(Math.max(...zs) - minZ);
+  if (!dimensionsInRange(width, depth)) return null;
+  const walls = wallsOf(points), sides = wallsOf(rectangle(width, depth));
+  const kept: RoomOpening[] = [];
+  for (const opening of openings) {
+    const wall = walls[opening.wallIndex];
+    if (!wall || !(wall.length > 0)) continue;
+    const facing = RECT_DIRS.map(([x, z]) => x * wall.dir[0] + z * wall.dir[1]);
+    const side = facing.reduce((best, value, k) => value > facing[best]! + 1e-9 ? k : best, 0);
+    const target = sides[side]!;
+    if (opening.width > target.length + 1e-6) continue;
+    const along = opening.offset + opening.width / 2;
+    const centre: Vec2 = [wall.start[0] + wall.dir[0] * along - minX, wall.start[1] + wall.dir[1] * along - minZ];
+    const projected = (centre[0] - target.start[0]) * target.dir[0] + (centre[1] - target.start[1]) * target.dir[1];
+    // Rounded to millimetres, but never past the wall end (validateOpenings and the API allow no overhang).
+    const offset = Math.max(0, Math.min(round3(projected - opening.width / 2), Math.floor((target.length - opening.width) * 1000 + 1e-6) / 1000));
+    const placed = { ...opening, wallIndex: side, offset };
+    if (!kept.some((other) => other.wallIndex === side && openingsOverlap(other, placed))) kept.push(placed);
+  }
+  return { width, depth, openings: kept, dropped: openings.length - kept.length };
 }
 export function defaultOpening(polygon: Vec2[], wallIndex: number, type: 'DOOR' | 'WINDOW', id: string): RoomOpening | null {
   const wall = wallsOf(polygon)[wallIndex];

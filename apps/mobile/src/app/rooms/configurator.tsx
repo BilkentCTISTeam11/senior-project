@@ -11,7 +11,7 @@ import { useMe } from '../../api/client';
 import { aiConfiguratorPath, placementSearch } from '../../rooms/placement';
 import { useSession } from '../../auth/session';
 import { getCapabilityClass } from '../../capabilities';
-import { addCorner, applyWallLength, canCarryOver, defaultOpening, formatLength, invalidEdges, MAX_OPENINGS, parseLength, quickAsFreeform, rectangle, roomDocument, serverInvalidEdges, shortWalls, validateOpenings, type FreeformPlan } from '../../rooms/configurator';
+import { addCorner, applyWallLength, canCarryOver, defaultOpening, dimensionsInRange, formatLength, freeformAsQuick, invalidEdges, MAX_OPENINGS, parseLength, quickAsFreeform, rectangle, roomDocument, serverInvalidEdges, shortWalls, validateOpenings, type FreeformPlan } from '../../rooms/configurator';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
 import { OpeningEditors } from '../../rooms/OpeningEditors';
 import { createConfiguredRoom, createDesign, type AiRoomDraftResponse } from '../../rooms/rooms.api';
@@ -21,8 +21,10 @@ import { colors } from '../../theme';
 import { AppBar, Button, Card, Chip, Field, Screen } from '../../ui';
 
 type Mode = 'quick' | 'freeform';
-const dimensionsInRange = (width: number, depth: number) => width >= 1 && width <= 30 && depth >= 1 && depth <= 30;
-/** What the form looks like; the AI card asks before overwriting only when this differs from the last fill. */
+/**
+ * What the form holds; the AI card asks before overwriting only when this differs from the last fill. The mode is not
+ * part of it (AI-13e): both modes show the same room, so switching is not an edit.
+ */
 const formSignature = (values: unknown[]) => JSON.stringify(values);
 /** An empty or still-carried freeform plan is not the user's work, so it never makes the AI card ask before a draft. */
 const freeformSignature = (plan: FreeformPlan, carried: FreeformPlan | null) => canCarryOver(plan, carried) ? null : [plan.points, plan.closed, plan.openings];
@@ -68,9 +70,15 @@ export default function RoomConfigurator() {
   // AI-13d: the plan the last quick → freeform switch put into freeform; null when freeform is the user's own (or a
   // POLYGON draft's). While set, a quick draft's structures follow the freeform plan.
   const [carried, setCarried] = useState<FreeformPlan | null>(null);
-  // Quick holds the user's work (a quick draft, or edited size/openings): only then does Freeform start from it.
+  // AI-13e: the quick plan at the last carry (JSON). Unlike `carried` it survives Clear/Undo: quick unchanged since then
+  // holds nothing freeform did not get, so it may follow a new freeform drawing.
+  const [carriedQuick, setCarriedQuick] = useState<string | null>(null);
+  // Quick holds its own content (a quick draft, or edited size/openings). False for the untouched default and for a
+  // rectangle derived from the freeform plan (AI-13e): only then is quick re-derived from freeform.
   const [quickTouched, setQuickTouched] = useState(false);
-  const signature = formSignature([mode, name, widthText, depthText, ceilingText, quickOpenings, freeformSignature({ points, closed, openings: freeOpenings }, carried)]);
+  // AI-13e: quick shows the rectangle derived from the freeform plan; `dropped` openings did not fit it.
+  const [derived, setDerived] = useState<{ dropped: number } | null>(null);
+  const signature = formSignature([name, widthText, depthText, ceilingText, quickOpenings, freeformSignature({ points, closed, openings: freeOpenings }, carried)]);
   const [filledSignature, setFilledSignature] = useState(signature);
   const width = parseLength(widthText, locale);
   const depth = parseLength(depthText, locale);
@@ -126,43 +134,76 @@ export default function RoomConfigurator() {
     setSelected(wall);
     setLength(formatLength(wallsOf(points)[wall]!.length, locale));
   }
+  /** Quick shows the characteristic rectangle of a freeform plan (AI-13e); false when the plan has none in 1–30 m. */
+  function deriveQuick(plan: Vec2[], planOpenings: RoomOpening[]) {
+    const rect = freeformAsQuick(plan, planOpenings);
+    if (!rect) return false;
+    setWidth(formatLength(rect.width, locale)); setDepth(formatLength(rect.depth, locale)); setQuickOpenings(rect.openings);
+    setQuickTouched(false); setDerived({ dropped: rect.dropped });
+    return true;
+  }
   /**
-   * Quick → freeform shows the quick rectangle as a closed freeform plan (AI-13d) when quick holds the user's work (a
-   * draft or an edit) and freeform is empty or still the last carried plan; a user's own freeform drawing is kept and
-   * the untouched default keeps the empty drawing grid. Freeform → quick never infers a rectangle.
+   * Both modes show the room (AI-13d, AI-13e). Quick → freeform: while freeform is not the user's (empty or still the
+   * last carried plan) it becomes the quick rectangle, or empty when quick has no valid size. Freeform → quick: while
+   * quick holds nothing freeform does not already have (untouched default, a derived rectangle, or quick unchanged
+   * since it was carried) and freeform holds a closed valid plan that is not just the carried quick rectangle, quick
+   * becomes its bounding rectangle. A drawing or POLYGON draft in freeform is never replaced on a switch, and quick
+   * edits made after the last carry are never replaced on a switch.
    */
   function switchMode(next: Mode) {
     setError('');
     if (next === mode) return;
     setMode(next);
-    if (next !== 'freeform' || !quickTouched || !dimensionsInRange(width, depth) || !canCarryOver({ points, closed, openings: freeOpenings }, carried)) return;
-    const plan = quickAsFreeform(width, depth, quickOpenings);
-    setFreeform({ points: plan.points, closed: true }); setFreeOpenings(plan.openings); setCarried(plan);
+    const free = { points, closed, openings: freeOpenings };
+    if (next === 'quick') {
+      const quickInFreeform = !quickTouched || JSON.stringify(quickAsFreeform(width, depth, quickOpenings)) === carriedQuick;
+      // Freeform edited back to exactly the carried plan still refreshes a derived quick (identity map, no loop).
+      const fromFreeform = !canCarryOver(free, carried) || (!!carried && !!derived && !quickTouched);
+      if (quickInFreeform && closed && fromFreeform && validatePolygon(points).length === 0 && deriveQuick(points, freeOpenings)) setServerOpeningIds([]);
+      // Quick no longer shows the freeform plan (none to derive, or quick is the user's): the note would be stale.
+      else setDerived(null);
+      return;
+    }
+    if (!canCarryOver(free, carried)) return;
+    const plan = dimensionsInRange(width, depth) ? quickAsFreeform(width, depth, quickOpenings) : null;
+    if (!plan && !points.length) return;
+    setFreeform(plan ? { points: plan.points, closed: true } : { points: [], closed: false }); setFreeOpenings(plan?.openings ?? []); setCarried(plan);
+    setCarriedQuick(plan && JSON.stringify(plan));
     setTool('select'); setSelected(undefined); setLength('');
     setServerEdges([]); setServerPolygonInvalid(false); setServerOpeningIds([]);
   }
-  /** Fills the form from a draft. Nothing is saved; the draft's openings replace the default door entirely. */
+  /**
+   * Fills the form from a draft. Nothing is saved; the draft's openings replace the default door entirely. The other
+   * mode always follows the new room (AI-13e; the card already asked before overwriting any edit): a RECT draft drops
+   * freeform so the rectangle carries on the next switch, a POLYGON draft derives quick (kept only when the polygon
+   * has no rectangle in 1–30 m).
+   */
   function applyDraft(response: AiRoomDraftResponse) {
     const nextSerial = draftSerial + 1;
     const form = draftToForm(response, locale, nextSerial);
     const next = { width: widthText, depth: depthText, quick: quickOpenings, points, closed, free: freeOpenings };
     if (form.mode === 'quick') {
       next.width = form.widthText!; next.depth = form.depthText!; next.quick = form.openings;
-      // A freeform plan carried from the previous quick plan is not the user's: drop it so the new rectangle carries.
-      if (canCarryOver({ points, closed, openings: freeOpenings }, carried)) { next.points = []; next.closed = false; next.free = []; }
-      setQuickTouched(true);
+      next.points = []; next.closed = false; next.free = [];
+      setQuickTouched(true); setDerived(null);
     } else {
       next.points = form.points!; next.closed = true; next.free = form.openings;
+      const rect = freeformAsQuick(form.points!, form.openings);
+      if (rect) {
+        next.width = formatLength(rect.width, locale); next.depth = formatLength(rect.depth, locale); next.quick = rect.openings;
+        setQuickTouched(false);
+      }
+      setDerived(rect && { dropped: rect.dropped });
     }
     setMode(form.mode); setName(form.name); setCeiling(form.ceilingText);
     setWidth(next.width); setDepth(next.depth); setQuickOpenings(next.quick);
     setFreeform({ points: next.points, closed: next.closed }); setFreeOpenings(next.free);
-    setDraftStructures(form.structures); setCarried(null);
+    setDraftStructures(form.structures); setCarried(null); setCarriedQuick(null);
     setTool('select'); setSelected(undefined); setLength('');
     setServerEdges([]); setServerPolygonInvalid(false); setServerOpeningIds([]); setError('');
     setDirty(true);
     setDraftSerial(nextSerial);
-    setFilledSignature(formSignature([form.mode, form.name, next.width, next.depth, form.ceilingText, next.quick, freeformSignature({ points: next.points, closed: next.closed, openings: next.free }, null)]));
+    setFilledSignature(formSignature([form.name, next.width, next.depth, form.ceilingText, next.quick, freeformSignature({ points: next.points, closed: next.closed, openings: next.free }, null)]));
   }
   async function save() {
     if (saving.current || aiPending || (!createdRoom && !valid)) return;
@@ -228,6 +269,9 @@ export default function RoomConfigurator() {
           <View style={{ flex: 1 }}><Field testID="configurator-width" label={t('configurator.width')} keyboardType="decimal-pad" value={widthText} hint={Number.isFinite(width) ? undefined : t('configurator.numberHint')} onChangeText={(next) => { geometryChanged(); setQuickTouched(true); setWidth(next); }} onBlur={() => { if (Number.isFinite(width)) setWidth(formatLength(width, locale)); }} /></View>
           <View style={{ flex: 1 }}><Field testID="configurator-depth" label={t('configurator.depth')} keyboardType="decimal-pad" value={depthText} hint={Number.isFinite(depth) ? undefined : t('configurator.numberHint')} onChangeText={(next) => { geometryChanged(); setQuickTouched(true); setDepth(next); }} onBlur={() => { if (Number.isFinite(depth)) setDepth(formatLength(depth, locale)); }} /></View>
         </View>}
+        {mode === 'quick' && derived && !quickTouched && <Text testID="configurator-derived-note" style={{ color: colors.ink[700] }}>
+          {[t('configurator.derivedNote'), ...(derived.dropped > 0 ? [t('configurator.derivedDropped', { count: derived.dropped })] : [])].join(' ')}
+        </Text>}
         <Field testID="configurator-ceiling" label={t('configurator.ceiling')} keyboardType="decimal-pad" value={ceilingText} hint={Number.isFinite(ceiling) ? undefined : t('configurator.numberHint')} onChangeText={(next) => { change(); setCeiling(next); }} onBlur={() => { if (Number.isFinite(ceiling)) setCeiling(formatLength(ceiling, locale)); }} />
         {!basicsValid && <Text style={{ color: colors.danger }}>{t('configurator.basicsInvalid')}</Text>}
         {!dimensionsValid && <Text style={{ color: colors.danger }}>{t('configurator.dimensionsInvalid')}</Text>}
