@@ -3,7 +3,7 @@ import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiError, AiRefusalError } from '../ai.errors';
 import { AI_TOKEN_CAPS } from '../ai.types';
-import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf, type LayoutInput, type LayoutRequest, type LayoutResult } from '@keyif/scene-engine';
+import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf, type LayoutInput, type LayoutRelations, type LayoutRequest, type LayoutResult } from '@keyif/scene-engine';
 import { CODE_PLACED } from './code-placed';
 import { DENSITY_CAPS, densityCapFor, densityDrops, type DensityItem } from './density';
 import { FakeAi, FakeUsage, World, toCandidate, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
@@ -2407,6 +2407,84 @@ describe('AI-16 A: the seat-TV pair check before every solve', () => {
     const out = await pipeline.run(r.input({ startedAt: 0 }));
     expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(true);
     expect(captures[0]!.solveMs).toBe(7);
+  });
+});
+
+describe('AI-18 EXT: a wall-less seat outside the viewing band floats in front of its TV', () => {
+  /** Sofa in the left half (`zone` only, no wall) facing the TV against the right wall; the rest as `relationsResponder`. */
+  const zoneResponder: Responder = (request) => {
+    const trusted = JSON.parse((request.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string; category: string }[] };
+    const alias = (cat: string) => trusted.items.find((i) => i.category === cat)?.alias;
+    return {
+      relations: trusted.items.map((item) => item.category === 'kanepe' ? { item: item.alias, zone: 'z-left', facing: alias('tv-unitesi') }
+        : item.category === 'tv-unitesi' ? { item: item.alias, against: { wallIndex: 1 } }
+          : item.category === 'hali' ? { item: item.alias, under: [alias('kanepe')!] }
+            : item.category === 'perde' ? { item: item.alias, onWindow: 'o2' } : { item: item.alias }),
+    };
+  };
+  const isSofa = (input: LayoutInput, i: { productId: string }) => input.products.get(i.productId)?.categorySlug === 'kanepe';
+  /** The plain solve with its sofa turned half round: outside the viewing band (turned away), so EXT fires. */
+  const turnSofa = (input: LayoutInput, result: LayoutResult): LayoutResult => {
+    const turn = <T extends { productId: string; rotationY: number }>(i: T): T => (isSofa(input, i) ? { ...i, rotationY: i.rotationY + Math.PI } : i);
+    return { ...result, placed: result.placed.map(turn), scene: { ...result.scene, items: result.scene.items.map(turn) } };
+  };
+  const runWith = async (tamper: (call: number, input: LayoutInput, result: LayoutResult) => LayoutResult, options: Partial<typeof DEFAULT_OPTIONS> = {}) => {
+    const r = rig({ ...happy(), relations: zoneResponder });
+    const inputs: LayoutInput[] = [];
+    const captures: LayoutCapture[] = [];
+    const pipeline = new ProposalPipeline({
+      ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, model: r.usage.model, catalog: r.world.catalog,
+      layout: { run: async (input) => { inputs.push(input); return tamper(inputs.length, input, await inlineLayoutRunner.run(input)); } },
+      observe: { layout: (c) => captures.push(c) },
+    }, { ...DEFAULT_OPTIONS, notes: false, ...options });
+    const out = await pipeline.run(r.input());
+    const idOf = (cat: string) => out.slots.find((x) => x.category === cat)!.itemIds[0]!;
+    const relationOf = (input: LayoutInput, id: string) => (input.relations as LayoutRelations).items.find((i) => i.item === id);
+    return { out, inputs, captures, idOf, relationOf };
+  };
+
+  it('9: kept: the floated solve faces the TV in the band; TV_RETARGETED names seat and TV; the capture is the floated input', async () => {
+    const { out, inputs, captures, idOf, relationOf } = await runWith((call, input, result) => (call === 1 ? turnSofa(input, result) : result));
+    const sofa = idOf('kanepe'), tv = idOf('tv-unitesi');
+    expect(inputs).toHaveLength(2);
+    expect(relationOf(inputs[0]!, sofa)).toMatchObject({ zone: 'z-left', facing: tv });
+    expect(relationOf(inputs[1]!, sofa)).toEqual({ item: sofa, facing: tv });
+    expect(out.warnings.find((w) => w.code === 'TV_RETARGETED')!.itemIds.sort()).toEqual([sofa, tv].sort());
+    expect(relationOf(captures[0]!.input, sofa)).toEqual({ item: sofa, facing: tv });
+    const placedSofa = out.scene.items.find((i) => i.id === sofa)!;
+    const placedTv = out.scene.items.find((i) => i.id === tv)!;
+    // Facing the TV on the right wall (+x), in the band.
+    expect(Math.abs(Math.sin(placedSofa.rotationY) - 1)).toBeLessThan(1e-6);
+    const gap = placedTv.position.x - 0.4 / 2 - (placedSofa.position.x + 0.95 / 2);
+    expect(gap).toBeGreaterThanOrEqual(1.4);
+    expect(gap).toBeLessThanOrEqual(3.6);
+  });
+
+  it('10: rejected when the floated solve places fewer items, or is not in the band: the plain layout, no warning', async () => {
+    const drop = await runWith((call, input, result) => {
+      if (call === 1) return turnSofa(input, result);
+      const lost = result.placed.find((p) => input.products.get(p.productId)?.categorySlug === 'sehpa') ?? result.placed.find((p) => !isSofa(input, p))!;
+      return { ...result, status: 'PARTIAL', placed: result.placed.filter((p) => p !== lost), scene: { ...result.scene, items: result.scene.items.filter((i) => i.id !== lost.id) }, unplaced: [...result.unplaced, { itemId: lost.id, reason: 'NO_FIT', issueCodes: [] }] };
+    });
+    expect(drop.inputs).toHaveLength(2);
+    expect(drop.out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
+    expect(drop.relationOf(drop.captures[0]!.input, drop.idOf('kanepe'))).toMatchObject({ zone: 'z-left' });
+    const away = await runWith((call, input, result) => turnSofa(input, result));
+    expect(away.inputs).toHaveLength(2);
+    expect(away.out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
+    expect(away.relationOf(away.captures[0]!.input, away.idOf('kanepe'))).toMatchObject({ zone: 'z-left' });
+  });
+
+  it('11: skipped below the time floor: one solve, no warning', async () => {
+    const { out, inputs } = await runWith((call, input, result) => (call === 1 ? turnSofa(input, result) : result), { repairMinMs: DEFAULT_OPTIONS.deadlineMs + 1 });
+    expect(inputs).toHaveLength(1);
+    expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
+  });
+
+  it('no re-target when the plain solve already faces the TV in the band: one solve', async () => {
+    const { out, inputs } = await runWith((_call, _input, result) => result);
+    expect(inputs).toHaveLength(1);
+    expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
   });
 });
 

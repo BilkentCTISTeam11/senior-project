@@ -1,7 +1,7 @@
 import { spreadByPrice } from '../price-spread';
 import {
   CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
-  livingPairRetarget, roomOpenings, solveLayout, viewingOf, type LivingPairChange,
+  roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
@@ -29,6 +29,7 @@ import {
 } from './propose.types';
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from './room-summary';
 import { promptText, safeNote, unmetOf } from './sanitize';
+import { retargetSeats } from './seat-retarget';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
@@ -1093,21 +1094,19 @@ export class ProposalPipeline {
       // re-target both inputs are solved and the re-targeted one is kept only when every changed pair ends inside the viewing band
       // facing its TV (`viewingOf`) and the model's own does not place more (`keepLayoutSolve`: more placed items, never fewer
       // essentials), so the pair rule can never cost an item or leave a seat turned away. The kept input is what the eval captures.
-      // Review fix 3: the second solve is skipped when less than `repairMinMs` is left (the optional repair's own floor), and
-      // `solveMs` is the wall time of the kept solve only (as `LayoutCapture` says), not of both. AI-17 (rev 2 item 2): nor with
+      // AI-18 EXT (rev 2 item 6): then a wall-less seat the kept solve left outside the band floats in front of its TV (one more
+      // solve, kept only when every change is in the band, nothing placed or essential is lost and group cohesion improves);
+      // `retargetSeats` holds both rules (shared with the eval seat metrics).
+      // Review fix 3: an extra solve is skipped when less than `repairMinMs` is left (the optional repair's own floor), and
+      // `solveMs` is the wall time of the kept solve only (as `LayoutCapture` says), not of all. AI-17 (rev 2 item 2): nor with
       // less than one solve reserve left.
-      let chosen: typeof plain & { retargeted: LivingPairChange[] } = { ...plain, retargeted: [] };
       const parsed = LayoutRelationsSchema.safeParse(built.relations);
-      if (parsed.success && runner.timeLeftMs() >= Math.max(this.options.repairMinMs, this.solveReserveMs())) {
-        const locked = new Set(instances.filter((i) => i.moved).map((i) => i.requestId));
-        const pair = livingPairRetarget({ room, scene: input.working, products: catalog.dims, requests: built.requests, relations: parsed.data }, { locked });
-        if (pair.changes.length > 0) {
-          const pairInput: LayoutInput = { ...solverInput, relations: pair.relations };
-          const paired = await timed(pairInput);
-          const viewing = pair.changes.every((c) => viewingOf(pairInput, paired.result.scene, c.seat, c.tv)?.ok === true);
-          if (viewing && !keepLayoutSolve(plain, paired)) chosen = { ...paired, retargeted: pair.changes };
-        }
-      }
+      const chosen = await retargetSeats(plain, parsed.success ? parsed.data : undefined, {
+        solve: timed,
+        canSolve: () => runner.timeLeftMs() >= Math.max(this.options.repairMinMs, this.solveReserveMs()),
+        keep: (next, current) => keepLayoutSolve(next, current),
+        locked: new Set(instances.filter((i) => i.moved).map((i) => i.requestId)),
+      });
       return { ...chosen, built };
     };
     // A code relation that still yields a relation error (review M2e) is never neutralised (`{ item }` would hang a curtain on an
