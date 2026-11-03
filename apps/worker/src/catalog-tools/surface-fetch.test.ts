@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  AMBIENT_ZIP_HOSTS,
   allowList,
   buildReceipt,
   extractZipSafe,
@@ -117,6 +118,9 @@ const AMBIENT_ZIP = (id: string) =>
     { name: `${id}_2K-PNG_Roughness.png`, data: png(2048, 2048), deflate: true },
     { name: `${id}_2K-PNG_Displacement.tif`, data: Buffer.from('tif') },
     { name: `${id}.usda`, data: Buffer.from('#usda 1.0') },
+    { name: `${id}_2K-PNG.usdc`, data: Buffer.from('PXR-USDC') },
+    { name: `${id}_2K-PNG.blend`, data: Buffer.from('BLENDER-v') },
+    { name: `${id}_2K-PNG.tres`, data: Buffer.from('[gd_resource]') },
     { name: `${id}.mtlx`, data: Buffer.from('<materialx/>') },
     { name: `${id}_2K-PNG.html`, data: Buffer.from('<html></html>') },
     { name: 'license.txt', data: Buffer.from('CC0'), deflate: true },
@@ -386,7 +390,10 @@ describe('extractZipSafe', () => {
     expect(res.skipped).toEqual([
       'W1.mtlx',
       'W1.usda',
+      'W1_2K-PNG.blend',
       'W1_2K-PNG.html',
+      'W1_2K-PNG.tres',
+      'W1_2K-PNG.usdc',
       'W1_2K-PNG_Displacement.tif',
       'W1_2K-PNG_NormalDX.png',
     ]);
@@ -714,6 +721,52 @@ describe('security review L1-L4', () => {
       fetchSource({ selection: one, source: 'ambientcg', out, fetch: offsite, ...clock }),
     ).rejects.toThrow('redirect_host_refused');
     expect(asked.some((u) => u.includes('evil.example'))).toBe(false);
+  });
+
+  it("step 0: the zip (only) may follow ambientCG's 302 to its download CDN acg-download.struffelproductions.com", async () => {
+    expect(AMBIENT_ZIP_HOSTS).toEqual(['.ambientcg.com', 'acg-download.struffelproductions.com']);
+    const served = ambientServed();
+    const zipUrl = 'https://ambientcg.com/get?file=Tiles101_2K-JPG.zip';
+    const cdn =
+      'https://acg-download.struffelproductions.com/file/ambientCG-Web/download/Tiles101_x/Tiles101_2K-JPG.zip';
+    const seen: string[] = [];
+    const viaCdn =
+      (target: string, metaToo = false): FetchLike =>
+      async (url) => {
+        seen.push(url);
+        if (url === zipUrl || (metaToo && url === TILE_META)) return redirect(target);
+        const body = url === target ? served[zipUrl] : served[url];
+        return body === undefined
+          ? new Response('nope', { status: 404 })
+          : new Response(Buffer.isBuffer(body) ? body : JSON.stringify(body));
+      };
+    const [receipt] = await fetchSource({
+      selection: one,
+      source: 'ambientcg',
+      out,
+      fetch: viaCdn(cdn),
+      ...clock,
+    });
+    expect(receipt!.zipSha256).toBe(sha(served[zipUrl] as Buffer));
+    expect(seen).toContain(cdn);
+    await rm(join(out, 'ambientcg'), { recursive: true, force: true });
+    // A look-alike host is refused before it is requested.
+    const fake = 'https://acg-download.struffelproductions.com.evil.example/x.zip';
+    seen.length = 0;
+    await expect(
+      fetchSource({ selection: one, source: 'ambientcg', out, fetch: viaCdn(fake), ...clock }),
+    ).rejects.toThrow('redirect_host_refused');
+    expect(seen).not.toContain(fake);
+    // The metadata call never leaves ambientcg.com, CDN or not.
+    await expect(
+      fetchSource({
+        selection: one,
+        source: 'ambientcg',
+        out,
+        fetch: viaCdn(cdn, true),
+        ...clock,
+      }),
+    ).rejects.toThrow('redirect_host_refused');
   });
 
   it('L2: the body is streamed and the read aborted past the cap, whatever content-length says', async () => {

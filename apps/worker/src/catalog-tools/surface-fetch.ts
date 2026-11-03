@@ -97,6 +97,12 @@ function hostAllowed(url: string, hosts: readonly string[]): boolean {
   );
 }
 const AMBIENT_HOSTS = ['.ambientcg.com'];
+/**
+ * Step 0 (2026-11-03): `https://ambientcg.com/get?file=<id>_2K-PNG.zip` answers 302 to ambientCG's own download CDN
+ * `acg-download.struffelproductions.com` (Struffel Productions runs ambientCG). The zip request (and only it) may follow a redirect there;
+ * the metadata call and the download link itself stay on ambientcg.com.
+ */
+export const AMBIENT_ZIP_HOSTS = [...AMBIENT_HOSTS, 'acg-download.struffelproductions.com'];
 const POLYHAVEN_HOSTS = ['dl.polyhaven.org', '.polyhaven.com'];
 
 export const ambientMetaUrl = (id: string) =>
@@ -271,6 +277,10 @@ const fileRecord = (name: string, data: Uint8Array): FileRecord => {
 // ---------- safe ZIP ----------
 const ZIP_MAX_ENTRIES = 64;
 const ZIP_MAX_TOTAL = 128 * 1024 * 1024;
+/**
+ * Present in the zip but never extracted (listed as `skipped`) unless also in `ZIP_KEEP_EXT`. Step 0 (2026-11-03): the live ambientCG
+ * 2K-PNG zips also carry `.usdc`, `.blend` and `.tres` (USD, Blender, Godot material files); they are skipped, never written or opened.
+ */
 const ZIP_ALLOWED_EXT = new Set([
   'png',
   'jpg',
@@ -279,6 +289,9 @@ const ZIP_ALLOWED_EXT = new Set([
   'tiff',
   'exr',
   'usda',
+  'usdc',
+  'blend',
+  'tres',
   'mtlx',
   'txt',
   'json',
@@ -673,7 +686,7 @@ export async function fetchSource(o: FetchSourceOptions): Promise<Record<string,
       integrity = { assetIdChecked: assetId === entry.upstreamId };
       const pick = pickAmbientDownload(meta);
       physicalSize = ambientPhysicalSize(meta);
-      const zip = await http.get(pick.url, AMBIENT_HOSTS, ZIP_CAP);
+      const zip = await http.get(pick.url, AMBIENT_ZIP_HOSTS, ZIP_CAP);
       zipSha256 = sha256(zip);
       planZip(zip); // structure and image facts: refuse before anything is written
       await ensurePrivateDir(dir);
