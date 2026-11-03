@@ -1,6 +1,7 @@
-import type { Vec2 } from '@keyif/scene-schema';
+import type { SceneDocument, Vec2 } from '@keyif/scene-schema';
+import { footprintCorners, placedItemRotationY, polygonDistance } from '../geometry';
 import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
-import type { ProductDims } from '../validation';
+import { footprintOf, type ProductDims } from '../validation';
 import { namedWallOf, PAIR_OFFSETS, VIEWING_BAND } from './effective';
 import { layoutKinds } from './kinds';
 import type { LayoutRelation, LayoutRelations } from './relations';
@@ -279,3 +280,33 @@ export function livingPairRetarget(
   if (changes.length === 0) return { relations: input.relations, changes };
   return { relations: { ...input.relations, items: input.relations.items.map((r) => relations.get(r.item)!) }, changes };
 }
+
+/** The `groupCohesion` focal angle: the TV within 30° of the seat's front. */
+const VIEWING_ANGLE_RAD = (30 * Math.PI) / 180;
+
+/**
+ * AI-16 A: how a placed seat sees a placed TV unit: the edge gap of their footprints and the angle between the seat's front and the
+ * TV's centre; `ok` when the gap is in the viewing band (+-0.1 m) and the angle is at most 30° (the `groupCohesion` focal
+ * predicate). Undefined while either is not placed. The API keeps a re-targeted solve only when every changed pair is `ok`.
+ */
+export function viewingOf(
+  input: Pick<LayoutInput, 'room' | 'products'>,
+  scene: SceneDocument,
+  seatId: string,
+  tvId: string,
+): { gapM: number; angleRad: number; ok: boolean } | undefined {
+  const seat = scene.items.find((i) => i.id === seatId),
+    tv = scene.items.find((i) => i.id === tvId);
+  const seatDims = seat && input.products.get(seat.productId),
+    tvDims = tv && input.products.get(tv.productId);
+  if (!seat || !tv || !seatDims || !tvDims) return undefined;
+  const polygon = input.room.floorPolygon;
+  const gapM = polygonDistance(footprintCorners(footprintOf(seat, seatDims, polygon)), footprintCorners(footprintOf(tv, tvDims, polygon)));
+  const a = placedItemRotationY(seat, polygon);
+  const d: Vec2 = [tv.position.x - seat.position.x, tv.position.z - seat.position.z];
+  const angleRad = Math.abs(Math.atan2(d[0] * Math.cos(a) - d[1] * Math.sin(a), d[0] * Math.sin(a) + d[1] * Math.cos(a)));
+  const ok =
+    gapM >= VIEWING_BAND.minM - VIEWING_BAND.toleranceM && gapM <= VIEWING_BAND.maxM + VIEWING_BAND.toleranceM && angleRad <= VIEWING_ANGLE_RAD + 1e-9;
+  return { gapM, angleRad, ok };
+}
+

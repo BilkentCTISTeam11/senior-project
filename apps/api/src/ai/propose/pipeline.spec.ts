@@ -2337,6 +2337,18 @@ describe('AI-16 A: the seat-TV pair check before every solve', () => {
     expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
     expect(out.scene.items.find((i) => i.id === idOf('tv-unitesi'))!.position.x).toBeGreaterThan(4.5);
   });
+
+  it('never leaves a seat turned away: a re-targeted solve whose sofa does not face its TV in the band is not kept', async () => {
+    let call = 0;
+    const { out, idOf } = await runWith(3, 1, (input, result) => {
+      if (++call !== 2) return result;
+      // Same placements, the sofa turned 90° away from the TV.
+      const turn = (i: (typeof result.placed)[number]) => input.products.get(i.productId)?.categorySlug === 'kanepe' ? { ...i, rotationY: i.rotationY + Math.PI / 2 } : i;
+      return { ...result, placed: result.placed.map(turn), scene: { ...result.scene, items: result.scene.items.map(turn) } };
+    });
+    expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
+    expect(out.scene.items.find((i) => i.id === idOf('tv-unitesi'))!.position.x).toBeGreaterThan(4.5);
+  });
 });
 
 describe('AI-15 designer notes', () => {

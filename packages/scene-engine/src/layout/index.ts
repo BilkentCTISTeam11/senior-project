@@ -34,6 +34,7 @@ export { pointRelationDistance } from './scoring';
 export { VIEWING_BAND } from './effective';
 export {
   livingPairRetarget,
+  viewingOf,
   wallFacing,
   type LivingPairChange,
   type LivingPairOption,

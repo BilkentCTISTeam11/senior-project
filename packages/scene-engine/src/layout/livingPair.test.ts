@@ -3,7 +3,7 @@ import { emptyScene, RoomDocumentSchema, type PlacedItem, type RoomDocument } fr
 import type { ProductDims } from '../validation';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../geometry';
 import { footprintOf } from '../validation';
-import { livingPairRetarget } from './livingPair';
+import { livingPairRetarget, viewingOf } from './livingPair';
 import type { LayoutRelations } from './relations';
 import { solveLayout } from './solve';
 import type { LayoutInput, LayoutRequest } from './types';
@@ -181,5 +181,21 @@ describe('AI-16 A: livingPairRetarget', () => {
     ]));
     expect(out.changes).toHaveLength(1);
     expect(out.changes[0]!.option).not.toBe('a');
+  });
+
+  it('viewingOf: the edge gap and the angle off the seat\'s front; ok only inside the band and within 30°', () => {
+    const at = (id: string, x: number, z: number, rotationY: number): PlacedItem => ({ id, productId: id, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY, anchor: 'FLOOR', origin: 'AI' });
+    const input = inputOf(roomOf(7, 4.5), []);
+    const scene = (sofa: PlacedItem, tv: PlacedItem) => ({ ...emptyScene('v'), items: [sofa, tv] });
+    // Sofa facing +z at z 0.45, TV at z 4.275 facing -z: gap 4.275 - 0.225 - 0.9 = 3.15 m, straight ahead.
+    const facing = viewingOf(input, scene(at('sofa', 3.5, 0.45, 0), at('tv', 3.5, 4.275, Math.PI)), 'sofa', 'tv')!;
+    expect(facing.gapM).toBeCloseTo(3.15, 6);
+    expect(facing.angleRad).toBeCloseTo(0, 6);
+    expect(facing.ok).toBe(true);
+    // Turned 90° away: not ok, whatever the gap.
+    expect(viewingOf(input, scene(at('sofa', 3.5, 0.45, Math.PI / 2), at('tv', 3.5, 4.275, Math.PI)), 'sofa', 'tv')!.ok).toBe(false);
+    // Too close (gap 4.05 - 3.25 = 0.8 m): not ok.
+    expect(viewingOf(input, scene(at('sofa', 3.5, 2.8, 0), at('tv', 3.5, 4.275, Math.PI)), 'sofa', 'tv')!.ok).toBe(false);
+    expect(viewingOf(input, { ...emptyScene('v'), items: [] }, 'sofa', 'tv')).toBeUndefined();
   });
 });

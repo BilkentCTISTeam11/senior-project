@@ -1,7 +1,7 @@
 import { spreadByPrice } from '../price-spread';
 import {
   CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
-  livingPairRetarget, roomOpenings, solveLayout, type LivingPairChange,
+  livingPairRetarget, roomOpenings, solveLayout, viewingOf, type LivingPairChange,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
@@ -1041,8 +1041,9 @@ export class ProposalPipeline {
       const plain = { solverInput, result: await this.ports.layout.run(solverInput) };
       // AI-16 A (rev 2 item 7): the seat-TV pair check on the translated relations of every solve (first, repair-merged, neutral),
       // in code, before the solver; `solveLayout` itself never rewrites a model field. Moved instances are never edited. With a
-      // re-target both inputs are solved and the re-targeted one is kept unless the model's own places more (`keepLayoutSolve`:
-      // more placed items, never fewer essentials), so the pair rule can never cost an item. The kept input is what the eval captures.
+      // re-target both inputs are solved and the re-targeted one is kept only when every changed pair ends inside the viewing band
+      // facing its TV (`viewingOf`) and the model's own does not place more (`keepLayoutSolve`: more placed items, never fewer
+      // essentials), so the pair rule can never cost an item or leave a seat turned away. The kept input is what the eval captures.
       let chosen: typeof plain & { retargeted: LivingPairChange[] } = { ...plain, retargeted: [] };
       const parsed = LayoutRelationsSchema.safeParse(built.relations);
       if (parsed.success) {
@@ -1051,7 +1052,8 @@ export class ProposalPipeline {
         if (pair.changes.length > 0) {
           const pairInput: LayoutInput = { ...solverInput, relations: pair.relations };
           const paired = { solverInput: pairInput, result: await this.ports.layout.run(pairInput) };
-          if (!keepLayoutSolve(plain, paired)) chosen = { ...paired, retargeted: pair.changes };
+          const viewing = pair.changes.every((c) => viewingOf(pairInput, paired.result.scene, c.seat, c.tv)?.ok === true);
+          if (viewing && !keepLayoutSolve(plain, paired)) chosen = { ...paired, retargeted: pair.changes };
         }
       }
       return { ...chosen, built, solveMs: this.clock.now() - started };
