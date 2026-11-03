@@ -208,11 +208,11 @@ describe('CV2-16b1b generate --kind surface --set w1b', () => {
 });
 
 describe('CV2-16b1b --set CLI guards', () => {
-  it('W1b is refused while unpinned, before any connection; --set is a surface flag with w1a|w1b only', async () => {
+  it('W1b loads from its committed pins and is still refused before any connection; --set is a surface flag with w1a|w1b only', async () => {
     const env = { DATABASE_URL: 'postgresql://u@127.0.0.1:1/keyif_cv216_scratch_00000000' };
     await expect(
       run(['plan', '--kind', 'surface', '--set', 'w1b', '--profile', 'scratch'], env),
-    ).rejects.toThrow('surface_set_unpinned');
+    ).rejects.toThrow('unexpected_target'); // pinned set loads; the scratch profile refuses (no CATALOG_IMPORT_SCRATCH_DB)
     await expect(run(['plan', '--kind', 'surface', '--set', 'w1c'], env)).rejects.toThrow(
       'invalid_arguments',
     );
@@ -228,7 +228,8 @@ describe('CV2-16b1b --set CLI guards', () => {
         surfaceSet: fixture.loaded,
       }),
     ).rejects.toThrow('invalid_arguments');
-    // generate --set w1b needs an absolute --input; w1a refuses one; the selection is pinned (fail-closed).
+    // generate --set w1b needs an absolute --input; w1a refuses one; with the committed pins it needs a clean prepare report of the
+    // pinned selection before it writes anything.
     const scratch = temp('cli');
     await expect(
       run(
@@ -259,9 +260,9 @@ describe('CV2-16b1b --set CLI guards', () => {
         ],
         {},
       ),
-    ).rejects.toThrow('surface_selection_unpinned');
+    ).rejects.toThrow('surface_prepare_report_missing');
     await expect(
       run(['verify', '--kind', 'surface', '--set', 'w1b', '--scratch', scratch], {}),
-    ).rejects.toThrow('surface_set_unpinned');
+    ).rejects.toThrow('ENOENT'); // pinned: verify re-hashes every object and finds none in an empty scratch
   });
 });

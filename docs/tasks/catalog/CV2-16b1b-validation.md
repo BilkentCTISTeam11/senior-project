@@ -97,3 +97,30 @@ terrazzo-tiles (Poly Haven) failed `bytes_over_cap:color` at q85; with the step-
 colour map fits at q80: 351,478 bytes, sha256 `10bdec8f…39dd`; its `gri` colourway fits at q85. Re-derive of the 83-product selection: 0
 dropped, 0 near-duplicates; the colour, colourway and thumbnail shas of all 82 previously derived items are byte-identical to the rev 4.1
 run, so the step-down changed nothing that already fit.
+
+## 2. Owner signature and the frozen W1b set (2026-11-03)
+
+### 2.1 Owner signature
+The owner reviewed the sample sheet (names, tiers, prices, colourways), the compare sheets and the flagged items, and signed off on
+2026-11-03. Verbatim (relayed by the orchestrator):
+
+> "alternatifler de olsun, gördüklerimin hepsi çok güzel. terozza için image 400kb aşmış diyor o yüzden göremedim. yani hem alternatifler hem de diğeri olsun. üç konuyu da onaylıyorum. hepsi uygun"
+
+Meaning: all 20 flagged items approved (judged scales, fabric scans used as looks, approximate buckets); names, tiers, prices and
+colourways approved; both candidates of each compare group kept (rev 4.2; `cv2-16g/compare-surface-*.json` `outcome`). Signed selection:
+`data/surface-selection-w1b.json` sha256 `ab7778352dcb6972f563699ec09f938d8a5d5f9014cc853c18f59cbbf81ad875` (94 entries, 83 accepted
+products, 87 colourways, 11 rejected with reasons).
+
+### 2.2 Generate, verify, render (Mac, offline)
+- `generate --kind surface --set w1b --input ~/catalog-scratch/cv216-w1b/derive --scratch ~/catalog-scratch/cv216-w1b/set --repo <worktree>`:
+  83 records, 506 objects, 168,659,494 bytes; set `data/surface-set-cv216-w1b.json` sha256
+  `80de7dcb7901a51473699144588de84624e86ee686423837f032937d19d4c393`, verify-report sha256
+  `4eda892160c2fb7016924046f1688f0a0bc8e82fbdd150438e4c1aac90482531` (`SURFACE_SET_PINS.w1b`); integrity gaps none; AO skipped on 23
+  items (their zips carry no AO map).
+- `verify --kind surface --set w1b --scratch ~/catalog-scratch/cv216-w1b/set`: ok, same set and verify-report shas, 83 records, 506 objects,
+  168,659,494 bytes (every object re-hashed).
+- `render --kind surface --set w1b`: 170 thumbnails (83 products + 87 colourways) re-rendered from the encoded maps, 170 matched, 0
+  written.
+- Upload plan (offline, `surfaceUploadPlanSha256`): sha256 `3394fa5f18343d8754c1906ebf09e9db69bf70b2c2ad4e0593eb2cea0488fa4f`, 506 objects;
+  the server's `upload --upload-plan-sha256` must match it.
+- No upload, no plan against any database (`plan` reads a DB snapshot; it runs on the server in §10 step 4).

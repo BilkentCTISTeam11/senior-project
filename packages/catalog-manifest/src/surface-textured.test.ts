@@ -245,14 +245,30 @@ describe('CV2-16b1b pinned tables', () => {
   });
 });
 
-describe('CV2-16b1b placeholders are fail-closed', () => {
-  it('the W1b set, its pins and the selection are absent and refused', () => {
-    expect(SURFACE_SET_PINS.w1b).toEqual({ setSha256: null, verifyReportSha256: null });
-    expect(SURFACE_SET_W1B_BYTES).toBeNull();
-    expect(SURFACE_SELECTION_W1B_BYTES).toBeNull();
-    expect(SURFACE_SELECTION_PINS.w1b).toBeNull();
-    expect(code(() => loadNamedSurfaceSet('w1b'))).toBe('surface_set_unpinned');
-    expect(code(() => loadSurfaceSelection())).toBe('surface_selection_unpinned');
+describe('CV2-16b1b W1b pins are committed (frozen 2026-11-03, owner-signed)', () => {
+  it('the W1b set and selection load from their pins; tampered bytes are refused', () => {
+    expect(SURFACE_SET_PINS.w1b).toEqual({
+      setSha256: '80de7dcb7901a51473699144588de84624e86ee686423837f032937d19d4c393',
+      verifyReportSha256: '4eda892160c2fb7016924046f1688f0a0bc8e82fbdd150438e4c1aac90482531',
+    });
+    expect(SURFACE_SELECTION_PINS.w1b).toBe(
+      'ab7778352dcb6972f563699ec09f938d8a5d5f9014cc853c18f59cbbf81ad875',
+    );
+    expect(SURFACE_SET_W1B_BYTES).not.toBeNull();
+    expect(SURFACE_SELECTION_W1B_BYTES).not.toBeNull();
+    const set = loadNamedSurfaceSet('w1b');
+    expect(set.setSha256).toBe(SURFACE_SET_PINS.w1b.setSha256);
+    expect(set.set.records).toHaveLength(83);
+    expect(set.set.records.reduce((n, r) => n + (r.variants ?? []).length, 0)).toBe(87);
+    const selection = loadSurfaceSelection();
+    expect(selection.items.filter((i) => i.review.verdict === 'accept')).toHaveLength(83);
+    // Still fail-closed on any other bytes.
+    expect(code(() => loadSurfaceSelection(`${SURFACE_SELECTION_W1B_BYTES} `))).toBe(
+      'surface_selection_pin_mismatch',
+    );
+    expect(code(() => loadSurfaceSelection(SURFACE_SELECTION_W1B_BYTES, null))).toBe(
+      'surface_selection_unpinned',
+    );
     expect(loadNamedSurfaceSet('w1a').setSha256).toBe(SURFACE_SET_PINS.w1a.setSha256);
   });
 
@@ -263,7 +279,9 @@ describe('CV2-16b1b placeholders are fail-closed', () => {
     const pinned = pinSurfaceSetSource(source, a, b, 'w1b');
     expect(pinned).toContain(`w1b: { setSha256: '${a}', verifyReportSha256: '${b}' },`);
     expect(pinned).toContain(`w1a: { setSha256: '${SURFACE_SET_PINS.w1a.setSha256}'`);
-    expect(pinSurfaceSetSource(source, a, b, 'w1a')).toContain(`w1b: { setSha256: null`);
+    expect(pinSurfaceSetSource(source, a, b, 'w1a')).toContain(
+      `w1b: { setSha256: '${SURFACE_SET_PINS.w1b.setSha256}'`,
+    );
   });
 });
 

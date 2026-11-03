@@ -64,7 +64,7 @@ export const SURFACE_SET_PINS: Readonly<{ w1a: SurfaceSetPin; w1b: SurfaceSetPin
     // TODO(CV2-16b1b §10 step 3): null until the Mac fetch → derive → `generate --kind surface --set w1b` run writes and pins the set.
     // SURFACE_SET_PIN_W1B (the `generate --kind surface --set w1b` mode rewrites exactly the next line)
     // prettier-ignore
-    w1b: { setSha256: null, verifyReportSha256: null },
+    w1b: { setSha256: '80de7dcb7901a51473699144588de84624e86ee686423837f032937d19d4c393', verifyReportSha256: '4eda892160c2fb7016924046f1688f0a0bc8e82fbdd150438e4c1aac90482531' },
   },
 );
 

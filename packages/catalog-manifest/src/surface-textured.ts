@@ -286,7 +286,7 @@ export type SurfaceSelection = z.infer<typeof SurfaceSelectionSchema>;
  * it): every loader refuses (`surface_selection_unpinned`).
  */
 export const SURFACE_SELECTION_PINS: Readonly<{ w1b: string | null }> = Object.freeze({
-  w1b: null,
+  w1b: 'ab7778352dcb6972f563699ec09f938d8a5d5f9014cc853c18f59cbbf81ad875',
 });
 
 /**
