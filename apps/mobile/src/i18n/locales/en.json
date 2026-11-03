@@ -1429,7 +1429,8 @@
     "texture": "Texture",
     "texturesTitle": "Textures and materials",
     "textureSources": {
-      "ambientcg": "ambientCG"
+      "ambientcg": "ambientCG",
+      "polyhaven": "Poly Haven"
     },
     "title": "Licences and credits",
     "intro": "Models and photos in the catalogue come from open datasets and from generated 3D. Every credit below names the author, the licence and whether the original was changed.",

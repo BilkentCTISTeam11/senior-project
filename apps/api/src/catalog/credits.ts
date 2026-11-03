@@ -186,13 +186,19 @@ export function toModelCredit(row: ModelCreditRow, images: ImageCredit[]): Model
  * CV2-16b1a §8 (16h-min): texture sources that are credited on `/credits`, mirroring their rows in
  * `packages/catalog-manifest/data/sources-cv216.json` (a unit test asserts equality). The public attribution line is this
  * fixed text, never a stored free-text field. Renoda's own sources (`renoda-*`, e.g. the generated paint thumbnails) are
- * not credited; Poly Haven joins with its first rows (16b1c).
+ * not credited. Poly Haven joins in 16b1b; its rows store the asset's artist plus "Poly Haven" as `author`, which the
+ * per-product line shows next to this fixed site attribution.
  */
 export const TEXTURE_CREDIT_SOURCES = {
   ambientcg: {
     attribution: 'ambientCG (ambientcg.com) — CC0-1.0',
     licenceId: 'CC0-1.0',
     termsUrl: 'https://docs.ambientcg.com/license/',
+  },
+  polyhaven: {
+    attribution: 'Poly Haven (polyhaven.com) — CC0-1.0',
+    licenceId: 'CC0-1.0',
+    termsUrl: 'https://polyhaven.com/license',
   },
 } as const;
 export type TextureCreditSource = keyof typeof TEXTURE_CREDIT_SOURCES;

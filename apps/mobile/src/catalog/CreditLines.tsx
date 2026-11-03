@@ -36,10 +36,14 @@ export function ModelCreditView({ credit }: { credit: ModelCredit }) {
   </View>;
 }
 
+/** CV2-16b1b §4: the stored author (a Poly Haven artist) is named unless the fixed site attribution already starts with it (ambientCG). */
+export const showsTextureAuthor = (credit: Pick<TextureCredit, 'author' | 'attribution'>) =>
+  !!credit.author && !credit.attribution.startsWith(credit.author);
+
 /** CV2-16b1a: a texture source line (e.g. the ambientCG plaster relief of a paint). */
 export function TextureCreditView({ credit }: { credit: TextureCredit }) {
   const { t } = useTranslation();
-  return <Text testID="texture-credit" style={line}><Text style={label}>{t('credits.texture')}</Text>: {credit.attribution} · <CreditLink href={credit.licenceUrl} context={t('credits.texture')}>{credit.licenceName}</CreditLink> · <ChangeNote changes={credit.changes} />{isHttpUrl(credit.sourceUrl) && <> · <CreditLink href={credit.sourceUrl} context={t('credits.texture')}>{t('credits.source')}</CreditLink></>}</Text>;
+  return <Text testID="texture-credit" style={line}><Text style={label}>{t('credits.texture')}</Text>: {showsTextureAuthor(credit) && `${credit.author} · `}{credit.attribution} · <CreditLink href={credit.licenceUrl} context={t('credits.texture')}>{credit.licenceName}</CreditLink> · <ChangeNote changes={credit.changes} />{isHttpUrl(credit.sourceUrl) && <> · <CreditLink href={credit.sourceUrl} context={t('credits.texture')}>{t('credits.source')}</CreditLink></>}</Text>;
 }
 
 /** Native product-detail credits. Nothing renders for a product without import provenance. */

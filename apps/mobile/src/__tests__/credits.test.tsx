@@ -4,7 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import type * as ReactNative from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import CreditsScreen from '../app/credits';
-import { CreditLink, ProductCreditsSection } from '../catalog/CreditLines';
+import { CreditLink, ProductCreditsSection, showsTextureAuthor } from '../catalog/CreditLines';
 import { groupImageCredits, isHttpUrl, isUnmodified, textureSourceCredits } from '../catalog/credits';
 import { canInquire } from '../catalog/detail';
 import i18n from '../i18n';
@@ -155,6 +155,16 @@ it('credits a paint texture source once, even without a model (CV2-16b1a)', asyn
   expect(screen.getAllByText(/ambientCG \(ambientcg\.com\)/).length).toBeGreaterThan(0);
   expect(textureSourceCredits([plaster, { ...plaster, slot: 'roughness' }])).toEqual([plaster]);
   expect(textureSourceCredits(undefined)).toEqual([]);
+});
+
+it('a Poly Haven texture names the artist and the site; ambientCG is not repeated (CV2-16b1b)', async () => {
+  const ph: TextureCredit = { ...plaster, source: 'polyhaven', licenceUrl: 'https://polyhaven.com/license', author: 'Rob Tuytel / Poly Haven', attribution: 'Poly Haven (polyhaven.com) — CC0-1.0', sourceUrl: 'https://polyhaven.com/a/wood_floor' };
+  expect(showsTextureAuthor(ph)).toBe(true);
+  expect(showsTextureAuthor(plaster)).toBe(false);
+  useProductCredits.mockReturnValue({ data: { productSlug: 'parke', productName: 'Parke', models: [], textures: [ph] } satisfies ProductCredits });
+  const screen = await render(wrap(<ProductCreditsSection slug="parke" />));
+  expect(screen.getAllByText(/Rob Tuytel \/ Poly Haven · Poly Haven \(polyhaven\.com\)/).length).toBeGreaterThan(0);
+  expect(i18n.t('credits.textureSources.polyhaven')).toBe('Poly Haven');
 });
 
 it('shows "Dokular ve malzemeler" groups on the global screen and tolerates older payloads (CV2-16b1a)', async () => {
