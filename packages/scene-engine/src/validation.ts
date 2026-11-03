@@ -684,17 +684,16 @@ export function runGeometrySignatures(scene: Pick<SceneDocument, 'items' | 'kitc
   };
   const byId = new Map<string, SceneDocument['items'][number]>();
   for (const item of scene.items) if (!byId.has(item.id)) byId.set(item.id, item);
-  // Re-review r1: an issue that names no module (a span overlap) is keyed by the runs' frames **and** their extents, so
-  // members that push a run further into a softened overlap change the key.
-  const extent = new Map<string, [number, number]>();
+  // Re-review r1: an issue that names no module (a span overlap) is keyed by the runs' frames **and** their far end, so
+  // members that push a run further into a softened overlap change the key. 03b review m1: only the far end (the
+  // layout's extent is always [0, far]), so deleting a module at the fixed end keeps the key.
+  const far = new Map<string, number>();
   for (const item of byId.values())
-    if (item.runId !== undefined && item.runOffset !== undefined && item.config && item.slot === undefined) {
-      const [lo, hi] = extent.get(item.runId) ?? [Infinity, -Infinity];
-      extent.set(item.runId, [Math.min(lo, item.runOffset), Math.max(hi, item.runOffset + item.config.width)]);
-    }
+    if (item.runId !== undefined && item.runOffset !== undefined && item.config && item.slot === undefined)
+      far.set(item.runId, Math.max(far.get(item.runId) ?? -Infinity, item.runOffset + item.config.width));
   for (const runId of runs.keys()) {
-    const e = extent.get(runId);
-    out.set(`run:${runId}`, JSON.stringify([frameOf(runId), e ? [r4(e[0]), r4(e[1])] : null]));
+    const end = far.get(runId);
+    out.set(`run:${runId}`, JSON.stringify([frameOf(runId), end === undefined ? null : r4(end)]));
   }
   for (const item of byId.values()) {
     if (item.runId !== undefined) {

@@ -6,6 +6,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -23,6 +24,7 @@ import {
   applyRunPoses,
   customFurnitureBaselineOf,
   runGeometryBaselineOf,
+  RUN_ITEM_LIMIT,
   placementCount,
   templateCatalogOf,
   templateIssues,
@@ -129,6 +131,8 @@ export interface DesignDetail extends DesignSaveResult {
  */
 @Injectable()
 export class DesignsService {
+  private readonly logger = new Logger(DesignsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
@@ -230,6 +234,7 @@ export class DesignsService {
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
     await this.assertCustomFurniture(storedScene, submitted);
     this.assertItemCount(submitted);
+    this.assertRunItems(storedScene, submitted);
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options) serves the CONFIG_* checks
     // and the validation below.
     const catalogue = await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene });
@@ -377,6 +382,7 @@ export class DesignsService {
     this.assertSceneCapabilities(stored, parsed, capabilities);
     await this.assertCustomFurniture(stored, parsed);
     this.assertItemCount(parsed);
+    this.assertRunItems(stored, parsed);
     const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored });
     this.assertConfiguredItems(stored, parsed, catalogue);
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
@@ -432,18 +438,30 @@ export class DesignsService {
   }
 
   /**
-   * The public share's scene (CV3-03 §7): normalised with the room and the full catalogue, before any filter. A scene
-   * without runs is returned as it is (no catalogue load). Nothing is written; a pose that would not parse leaves the
-   * stored scene unchanged (the share must never fail on it).
+   * The public share's scene and cost (CV3-03 §7, 03b review m2 / security 3): one catalogue load and the room the caller
+   * already holds. Run poses are derived with the whole scene **before** the published-products filter, so the share
+   * shows what the owner sees; the cost is computed from the published products only, without a validation pass (the
+   * share shows no issues). A normalisation failure never fails the share: it is logged (design id and error class, no
+   * scene content) and the stored scene is shown.
    */
-  async normalisedForShare(scene: SceneDocument, roomDocument: unknown): Promise<SceneDocument> {
-    if (!scene.kitchenRuns?.length) return scene;
+  async shareView(
+    designId: string,
+    scene: SceneDocument,
+    roomDocument: unknown,
+    published: ReadonlySet<string>,
+  ): Promise<{ scene: SceneDocument; cost: CostSummary }> {
+    const room = RoomDocumentSchema.parse(roomDocument);
     const catalogue = await this.catalogFor(scene, undefined, { templates: true });
-    try {
-      return this.normalise(RoomDocumentSchema.parse(roomDocument), scene, catalogue);
-    } catch {
-      return scene;
-    }
+    let normalised = scene;
+    if (scene.kitchenRuns?.length)
+      try {
+        normalised = this.normalise(room, scene, catalogue);
+      } catch (error) {
+        this.logger.warn(`share of design ${designId}: run normalisation failed (${(error as Error)?.constructor?.name ?? 'Error'}); showing the stored poses`);
+      }
+    const priced = new Map([...catalogue.priced].filter(([id]) => published.has(id)));
+    const templates: TemplateCatalog = new Map([...catalogue.templates].filter(([id]) => published.has(id)));
+    return { scene: normalised, cost: summarizeCost(normalised, priced, room, templates) };
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -475,6 +493,27 @@ export class DesignsService {
         message: `A design can hold at most ${MAX_SCENE_ITEMS} items.`,
         details: { count: scene.items.length, limit: MAX_SCENE_ITEMS },
       });
+  }
+
+  /**
+   * CV3-03b security review 1: a run's member count is bounded before any engine work (normalisation, the baselines and
+   * the pairwise run checks), so a body near the item cap cannot make the server compare hundreds of members of one run.
+   * A run may keep what the stored scene already holds (the C1 count downgrade of `RUN_ITEM_LIMIT`), never more.
+   */
+  private assertRunItems(stored: SceneDocument, scene: SceneDocument): void {
+    const counts = (s: SceneDocument) => {
+      const byRun = new Map<string, number>();
+      for (const item of s.items) if (item.runId !== undefined && item.slot === undefined) byRun.set(item.runId, (byRun.get(item.runId) ?? 0) + 1);
+      return byRun;
+    };
+    const before = counts(stored);
+    for (const [runId, count] of counts(scene))
+      if (count > Math.max(RUN_ITEM_LIMIT, before.get(runId) ?? 0))
+        throw new UnprocessableEntityException({
+          code: 'RUN_ITEM_LIMIT',
+          message: `A kitchen run can hold at most ${RUN_ITEM_LIMIT} modules.`,
+          details: { runId, count, limit: RUN_ITEM_LIMIT },
+        });
   }
 
   /**

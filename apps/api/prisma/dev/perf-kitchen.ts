@@ -296,6 +296,17 @@ const PERF_HOSTS = ['localhost', '127.0.0.1'];
 const PERF_PORT = '5432';
 const PERF_DATABASE_PREFIX = 'keyif_cv3';
 
+/** Query parameters through which the Postgres driver would connect elsewhere than the URL's authority and path. */
+const CONNECTION_OVERRIDES = new Set(['host', 'hostaddr', 'port', 'db', 'database', 'dbname', 'service', 'options']);
+
+/** Host, port and database exactly as the `pg` driver (used by PrismaPg) resolves the URL. */
+function resolvedConnection(databaseUrl: string): { host: string; port: string; database: string } {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const ConnectionParameters = require('pg/lib/connection-parameters') as new (url: string) => { host: string; port: number; database: string };
+  const parsed = new ConnectionParameters(databaseUrl);
+  return { host: String(parsed.host), port: String(parsed.port), database: String(parsed.database) };
+}
+
 /**
  * Decides whether the dev seed creates the perf design: `skip` (with how to enable it) without `CV3_PERF_SEED=1`;
  * otherwise the password, or an error when PERF_PASSWORD is missing or the target is not a local `keyif_cv3*` database.
@@ -314,11 +325,20 @@ export function perfSeedGate(env: NodeJS.ProcessEnv, databaseUrl: string): { run
   } catch {
     throw new Error('perf design: DATABASE_URL does not parse');
   }
+  const refuse = (where: string) =>
+    new Error(`perf design: refused on ${where}; only ${PERF_DATABASE_PREFIX}* databases on localhost:${PERF_PORT} (nothing was written by this step)`);
+  // 03b security review 2: the driver lets query parameters override the authority (`?host=…&port=…`), so they are
+  // refused outright, and the gate checks what the driver itself resolves, not only the URL's own fields.
+  const overrides = [...url.searchParams.keys()].filter((key) => CONNECTION_OVERRIDES.has(key.toLowerCase()));
+  if (overrides.length) throw refuse(`a DATABASE_URL that overrides ${overrides.join(', ')} in its query`);
+  const resolved = resolvedConnection(databaseUrl);
   const database = url.pathname.replace(/^\//, '');
-  if (!PERF_HOSTS.includes(url.hostname) || (url.port || '5432') !== PERF_PORT || !database.startsWith(PERF_DATABASE_PREFIX))
-    throw new Error(
-      `perf design: refused on ${url.hostname}:${url.port || '5432'}/${database}; only ${PERF_DATABASE_PREFIX}* databases on localhost:${PERF_PORT} (nothing was written by this step)`,
-    );
+  const target = `${resolved.host}:${resolved.port}/${resolved.database}`;
+  if (
+    !PERF_HOSTS.includes(url.hostname) || (url.port || '5432') !== PERF_PORT || !database.startsWith(PERF_DATABASE_PREFIX) ||
+    !PERF_HOSTS.includes(resolved.host) || resolved.port !== PERF_PORT || resolved.database !== database
+  )
+    throw refuse(target);
   return { run: true, password };
 }
 

@@ -114,10 +114,7 @@ export class SharingService {
     });
     if (!share) throw missing();
     const storedScene = SceneDocumentSchema.parse(share.design.scene);
-    // CV3-03 §7 (m7): run poses are derived with the room and the whole scene **before** the published-products filter,
-    // so the share shows exactly what the owner sees (the WALL top uses every member, published or not).
-    const scene = await this.designs.normalisedForShare(storedScene, share.design.room.document);
-    const ids = [...new Set(scene.items.map((i) => i.productId))];
+    const ids = [...new Set(storedScene.items.map((i) => i.productId))];
     const published = await this.prisma.product.findMany({
       // takenDownAt: an admin takedown also removes the product from an already shared link (same rule as PUBLIC_WHERE).
       // CV3-01b §3.3 (third allow-list place): a platform template product of a non-DRAFT line, keyed on the binding.
@@ -128,7 +125,10 @@ export class SharingService {
       select: { id: true },
     });
     const publishedIds = new Set(published.map((p) => p.id));
-    const { cost } = await this.designs.evaluate(share.design.roomId, scene, scene, publishedIds);
+    // CV3-03 §7 (m7): run poses are derived with the room and the whole scene **before** the published-products filter,
+    // so the share shows exactly what the owner sees (the WALL top uses every member, published or not). One catalogue
+    // load, the room already read, cost only (03b review m2, security 3).
+    const { scene, cost } = await this.designs.shareView(share.designId, storedScene, share.design.room.document, publishedIds);
     // Published products only; a removed module takes its slot guests along and an emptied run goes too (CV3-01a).
     const shown = filterSceneItems(scene, (i) => publishedIds.has(i.productId));
     const products = await this.products.editorBatch(published.map((p) => p.id));

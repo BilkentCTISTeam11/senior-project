@@ -102,17 +102,22 @@ export function runIssues(layout: RunsLayout): PlacementIssue[] {
         continue;
       }
       const [wallRun, baseRun] = a.run.kind === 'WALL' ? [a, b] : [b, a];
-      for (const w of wallRun.members)
-        for (const t of baseRun.members) {
-          if (!isTall(t)) continue;
-          const [w0, w1] = alongInterval(wallRun.frame!, w.t0, w.t1);
-          const [t0, t1] = alongInterval(baseRun.frame!, t.t0, t.t1);
-          if (meets(w0, w1, t0, t1, RUN_EPS) && meets(bottomOf(w), bottomOf(w) + w.height, bottomOf(t), bottomOf(t) + t.height, RUN_EPS))
-            block({
-              code: 'RUN_STACK_CONFLICT', itemIds: [w.item.id, t.item.id], message: 'This wall unit runs into a tall unit.',
-              details: { runId: wallRun.run.id },
-            });
-        }
+      // Security review 1: at most one issue per wall unit (the first tall unit it runs into along the wall), so the
+      // response grows linearly with the members, never with their pairs.
+      const talls = baseRun.members
+        .filter(isTall)
+        .map((t) => ({ t, along: alongInterval(baseRun.frame!, t.t0, t.t1) }))
+        .sort((x, y) => x.along[0] - y.along[0] || (x.t.item.id < y.t.item.id ? -1 : 1));
+      for (const w of wallRun.members) {
+        const [w0, w1] = alongInterval(wallRun.frame!, w.t0, w.t1);
+        const hit = talls.find(({ t, along: [t0, t1] }) =>
+          meets(w0, w1, t0, t1, RUN_EPS) && meets(bottomOf(w), bottomOf(w) + w.height, bottomOf(t), bottomOf(t) + t.height, RUN_EPS));
+        if (hit)
+          block({
+            code: 'RUN_STACK_CONFLICT', itemIds: [w.item.id, hit.t.item.id], message: 'This wall unit runs into a tall unit.',
+            details: { runId: wallRun.run.id },
+          });
+      }
     }
 
   for (const c of layout.corners) {

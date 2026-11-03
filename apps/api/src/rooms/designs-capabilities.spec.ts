@@ -382,3 +382,27 @@ describe('CV3-03b server normalisation (§7)', () => {
     }
   });
 });
+
+describe('CV3-03b security review 1: the run size is bounded before any engine work', () => {
+  const member = (i: number): PlacedItem => item(`m${i}`, 1, { config, runId: 'r1', runOffset: 0 });
+  const crowded: SceneDocument = { ...kitchen, items: Array.from({ length: 400 }, (_, i) => member(i)) };
+
+  it('400 members of one run (the reviewer probe) are a 422 RUN_ITEM_LIMIT on save and check, before normalise', async () => {
+    const { service, update } = setup(plain, { template: true, custom: true });
+    const normalise = vi.spyOn(service, 'normalise');
+    const started = performance.now();
+    await expect(save(service, crowded, CV3)).rejects.toMatchObject({ response: { code: 'RUN_ITEM_LIMIT', details: { runId: 'r1', count: 400, limit: 60 } } });
+    expect(await codeOf(service.check('u', 'd', crowded, CV3))).toBe('422 RUN_ITEM_LIMIT');
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(normalise).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('61 members are refused; a run may keep the members the stored scene already holds (C1)', async () => {
+    const over: SceneDocument = { ...kitchen, items: Array.from({ length: 61 }, (_, i) => item(`m${i}`, 1, { config, runId: 'r1', runOffset: i * 0.45 })) };
+    expect(await codeOf(setup(plain, { template: true, custom: true }).service.check('u', 'd', over, CV3))).toBe('422 RUN_ITEM_LIMIT');
+    expect(await codeOf(setup(over, { template: true, custom: true }).service.check('u', 'd', over, CV3))).not.toBe('422 RUN_ITEM_LIMIT');
+    const grown: SceneDocument = { ...over, items: [...over.items, item('m61', 1, { config, runId: 'r1', runOffset: 61 * 0.45 })] };
+    expect(await codeOf(setup(over, { template: true, custom: true }).service.check('u', 'd', grown, CV3))).toBe('422 RUN_ITEM_LIMIT');
+  });
+});

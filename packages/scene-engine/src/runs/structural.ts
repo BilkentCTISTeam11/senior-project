@@ -71,7 +71,11 @@ export function runStructuralIssues(scene: Scene, templates: TemplateCatalog | n
         code: 'RUN_KIND_MISMATCH', itemIds: [item.id], message: 'This module does not belong in this kind of kitchen run.',
         details: { runId, moduleType, anchor: item.anchor },
       });
-    if (item.config) placed.set(runId, [...(placed.get(runId) ?? []), { item, t0: item.runOffset, t1: item.runOffset + item.config.width, moduleType }]);
+    if (item.config) {
+      const list = placed.get(runId) ?? [];
+      list.push({ item, t0: item.runOffset, t1: item.runOffset + item.config.width, moduleType });
+      placed.set(runId, list);
+    }
   }
 
   for (const run of runById.values()) {
@@ -90,16 +94,20 @@ export function runStructuralIssues(scene: Scene, templates: TemplateCatalog | n
         code: 'RUN_LINE_MIXED', itemIds: members.filter((m) => templates?.get(m.item.productId)).map((m) => m.item.id),
         message: 'All modules of a kitchen run must come from one line.', details: { runId },
       });
-    for (let i = 0; i < members.length; i++)
-      for (let j = i + 1; j < members.length; j++) {
-        const a = members[i]!, b = members[j]!;
-        const overlap = Math.min(a.t1, b.t1) - Math.max(a.t0, b.t0);
+    // Security review 1: a sweep over the t0-sorted members, each compared with the earlier member reaching furthest:
+    // at most one issue per member (deterministic, so the stored-scene baseline still matches).
+    let reach: Placed | undefined;
+    for (const m of members) {
+      if (reach) {
+        const overlap = Math.min(reach.t1, m.t1) - m.t0;
         if (overlap > RUN_EPS)
           issues.push({
-            code: 'RUN_MODULE_OVERLAP', itemIds: [a.item.id, b.item.id], message: 'Two modules of this kitchen run overlap.',
+            code: 'RUN_MODULE_OVERLAP', itemIds: [reach.item.id, m.item.id], message: 'Two modules of this kitchen run overlap.',
             details: { runId, overlap: Math.round(overlap * 1000) / 1000 },
           });
       }
+      if (!reach || m.t1 > reach.t1) reach = m;
+    }
     if (run.plinth && lines.size === 1) {
       const entry = members.map((m) => templates?.get(m.item.productId)).find((e) => e?.lineCarcassKnown);
       if (entry && Math.abs(run.plinth.height - runPlinthHeightOf(entry.lineCarcass)) > 1e-6)

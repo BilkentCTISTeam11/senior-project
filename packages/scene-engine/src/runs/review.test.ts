@@ -261,3 +261,41 @@ describe('m5: hand-computed layout checks (independent of the golden snapshots)'
     expect(out.items[0]!.position.z).toBeCloseTo(5.5, 12);
   });
 });
+
+describe('03b reviews: bounded issues and stable run keys', () => {
+  it('security 1: 400 members at offset 0 give linear issue lists, quickly', () => {
+    const room = rectRoom(30, 30);
+    const overlapping = faced(room, sceneOf(Array.from({ length: 400 }, (_, i) => member(`m${i}`, 'r1', 0)), [run('r1', 'w0')]));
+    let started = performance.now();
+    const one = validateScene(room, overlapping, dims, { skipWalkway: true, templates: T });
+    const elapsed = performance.now() - started;
+    expect(one.issues.filter((i) => i.code === 'RUN_MODULE_OVERLAP')).toHaveLength(399);
+    // Without the pairwise emission the probe returned 80,201 issues; the remaining quadratic source is the generic
+    // floor ITEM_OVERLAP, which is outside this branch (exempt here: one resolved run with derived poses).
+    expect(one.issues.length).toBeLessThan(1000);
+    expect(elapsed).toBeLessThan(2000);
+    const stacked = faced(room, sceneOf([
+      ...Array.from({ length: 200 }, (_, i) => member(`w${i}`, 'rw', 0, 'wall')),
+      ...Array.from({ length: 200 }, (_, i) => member(`t${i}`, 'rb', 0, 'tall')),
+    ], [run('rw', 'w0', { kind: 'WALL' }), run('rb', 'w0')]));
+    started = performance.now();
+    const two = validateScene(room, stacked, dims, { skipWalkway: true, templates: T });
+    expect(two.issues.filter((i) => i.code === 'RUN_STACK_CONFLICT')).toHaveLength(200);
+    expect(two.issues.filter((i) => i.code === 'RUN_MODULE_OVERLAP')).toHaveLength(398);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it('code m1: deleting the module at a run fixed end keeps a softened span overlap a WARNING', () => {
+    const room = rectRoom(4, 3);
+    const s0 = stored(room, [
+      ...[0, 0.6, 1.2].map((at, i) => member(`a${i}`, 'A', at)), ...[0, 0.6, 1.2].map((at, i) => member(`b${i}`, 'B', at)),
+    ], [run('A', 'w0'), run('B', 'w0', { fixedEnd: 'END' })]);
+    const shrunk = rectRoom(3.2, 3);
+    expect(codesOf(shrunk, s0, s0).filter((c) => c.startsWith('RUN_SPAN'))).toEqual(['RUN_SPAN_OVERLAP:WARNING']);
+    const deleted = { ...s0, items: s0.items.filter((i) => i.id !== 'b0') };
+    expect(codesOf(shrunk, deleted, s0).filter((c) => c.startsWith('RUN_SPAN'))).toEqual(['RUN_SPAN_OVERLAP:WARNING']);
+    // Growing the run at its far end still blocks (r1).
+    const grown = { ...s0, items: [...s0.items, member('a3', 'A', 1.8)] };
+    expect(codesOf(shrunk, grown, s0).filter((c) => c.startsWith('RUN_SPAN'))).toEqual(['RUN_SPAN_OVERLAP:BLOCK']);
+  });
+});

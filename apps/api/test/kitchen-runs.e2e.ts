@@ -24,6 +24,7 @@ describe('CV3-03b kitchen runs on the server', () => {
   let flagOn = true;
   let templates: Map<string, PerfTemplate>;
   let otherLineModule: string;
+  let otherLineWallUnit: string;
   let ordinary: string;
 
   async function purgePlatformOwner(): Promise<void> {
@@ -56,6 +57,14 @@ describe('CV3-03b kitchen runs on the server', () => {
       name: `İkinci alt ${stamp}`, moduleType: 'BASE', width: 0.6, height: 0.86, depth: 0.6,
       payload: {
         params: { width: { min: 0.3, max: 1.2, step: 0.05 }, height: { min: 0.86, max: 0.86 }, depth: { min: 0.6, max: 0.6 } },
+        options: {}, finishKinds: ['frontFinish'],
+      },
+    }).expect(201)).body.productId;
+    // …and one 0.9 m wall unit, taken down later to be an unpublished member of a shared run.
+    otherLineWallUnit = (await t.http().post(`${api}/admin/config-lines/${line.body.id}/templates`).set(admin).send({
+      name: `İkinci üst ${stamp}`, moduleType: 'WALL', width: 0.6, height: 0.9, depth: 0.35,
+      payload: {
+        params: { width: { min: 0.3, max: 1.2, step: 0.05 }, height: { min: 0.9, max: 0.9 }, depth: { min: 0.35, max: 0.35 } },
         options: {}, finishKinds: ['frontFinish'],
       },
     }).expect(201)).body.productId;
@@ -161,10 +170,14 @@ describe('CV3-03b kitchen runs on the server', () => {
     });
     expect(stored.items.every((i) => i.wallIndex === undefined)).toBe(true);
     expect(stored.kitchenRuns).toEqual(scene.kitchenRuns);
-    // `check` answers on the same normalised scene; a second save of the stored scene is unchanged.
-    expect((await d.check(scene)).body.validation.ok).toBe(true);
+    // `check` runs the same `normalise` as `save` (its re-parse refusal is proven by the unit poison test: through the
+    // API the engine's I9 guard never yields a bad pose, and `validateScene` derives poses itself, so no response field
+    // can tell a normalised check from a raw one). Here it agrees with the save.
+    expect((await d.check(scene)).body.validation).toEqual(saved.body.validation);
+    // The stored scene is a fixpoint: saving it again changes nothing but the version.
     const again = await d.put(stored);
     expect(again.status).toBe(200);
+    expect(again.body.version).toBe(saved.body.version + 1);
     expect(again.body.scene.items).toEqual(stored.items);
   });
 
@@ -233,7 +246,9 @@ describe('CV3-03b kitchen runs on the server', () => {
   it('no capability header is 409; flag off is 422', async () => {
     const d = await fresh();
     const scene = straight(2)(d);
-    expect((await d.put(scene, {})).status).toBe(409);
+    const before = await d.version();
+    const missing = await d.put(scene, {});
+    expect([missing.status, missing.body.code]).toEqual([409, 'SCENE_CAPABILITY_REQUIRED']);
     flagOn = false;
     try {
       const res = await d.put(scene);
@@ -241,22 +256,37 @@ describe('CV3-03b kitchen runs on the server', () => {
     } finally {
       flagOn = true;
     }
+    expect(await d.version()).toBe(before);
   });
 
   it('the public share normalises with the room before filtering, and keeps the runs', async () => {
     const d = await fresh();
-    const scene = straight(2)(d);
+    // Two base modules, a 0.72 m wall unit and a taller 0.9 m wall unit that will be unpublished.
+    const hidden: PlacedItem = {
+      ...module({ key: 'ust-dolap', run: 'w0', at: 1.2 }, 'hidden'), productId: otherLineWallUnit,
+      config: { templateRev: 1, width: 0.6, height: 0.9, depth: 0.35, options: {}, frontFinish: 'oak' },
+    };
+    const scene = d.scene(
+      [module({ key: 'alt-dolap', run: 'b0', at: 0 }, 'b0-0'), module({ key: 'alt-dolap', run: 'b0', at: 0.6 }, 'b0-1'), module({ key: 'ust-dolap', run: 'w0', at: 0 }, 'unit'), hidden],
+      [run('b0', d.walls[0]!), run('w0', d.walls[0]!, { kind: 'WALL' })],
+    );
+    await t.prisma.product.update({ where: { id: otherLineWallUnit }, data: { takenDownAt: new Date() } });
     // Written directly with the client's (wrong) cached poses, as a design saved before 03b would hold them.
     await t.prisma.design.update({ where: { id: d.id }, data: { scene: scene as unknown as Prisma.InputJsonValue, itemCount: scene.items.length } });
     const share = await t.http().post(`${api}/designs/${d.id}/shares`).set(d.as).send({}).expect(201);
     const pub = (await t.http().get(`${api}/public/shares/${share.body.token}`).expect(200)).body;
     expect(pub.design.scene.kitchenRuns).toEqual(scene.kitchenRuns);
     const shown = pub.design.scene.items as PlacedItem[];
-    expect(shown.map((i) => [i.position.y, i.rotationY])).toEqual([[0, 0], [0, 0]]);
-    shown.forEach((i, n) => {
+    expect(shown.map((i) => i.id)).toEqual(['b0-0', 'b0-1', 'unit']);
+    shown.filter((i) => i.anchor === 'FLOOR').forEach((i, n) => {
+      expect([i.position.y, i.rotationY]).toEqual([0, 0]);
       expect(i.position.x).toBeCloseTo(0.3 + n * 0.6, 9);
       expect(i.position.z).toBeCloseTo(0.3, 9);
     });
+    // m7: the wall run is top-aligned with the hidden 0.9 m unit (top 1.45 + 0.9), derived before the filter dropped it.
+    const unit = shown.find((i) => i.id === 'unit')!;
+    expect(unit.position.y).toBeCloseTo(1.45 + 0.9 - 0.72, 9);
+    expect(unit.wallIndex).toBe(0);
     // Nothing was written.
     expect(SceneDocumentSchema.parse((await t.prisma.design.findUniqueOrThrow({ where: { id: d.id } })).scene)).toEqual(scene);
   });
@@ -269,6 +299,8 @@ describe('CV3-03b kitchen runs on the server', () => {
     scene: (d: Design) => SceneDocument;
     edit: (d: Design) => Record<string, unknown>;
     codes: string[];
+    /** Hand-computed poses the re-save must store (re-derived for the edited room). */
+    derived?: (scene: SceneDocument) => void;
   };
   const W = (d: Awaited<ReturnType<typeof fresh>>, i: number) => d.walls[i]!;
   const cases: Case[] = [
@@ -280,6 +312,12 @@ describe('CV3-03b kitchen runs on the server', () => {
       ),
       edit: () => ({ floorPolygon: [[0, 0], [3.2, 0], [3.2, 3.2], [0, 3.2]] }),
       codes: ['CORNER_COLLISION', 'ROOM_BOUNDARY', 'RUN_OVERFLOW'],
+      // Wall 1 now stands at x = 3.2: its member is 0.3 m in from it, 0.6 + 0.3 m along.
+      derived: (s) => {
+        const b1 = s.items.find((i) => i.id === 'b1-0')!;
+        expect(b1.position.x).toBeCloseTo(2.9, 9);
+        expect(b1.position.z).toBeCloseTo(0.9, 9);
+      },
     },
     {
       label: 'dropped ceiling over a tall unit → VERTICAL_BOUNDARY, RUN_STACK_CONFLICT',
@@ -298,6 +336,8 @@ describe('CV3-03b kitchen runs on the server', () => {
       scene: straight(3),
       edit: () => ({ raisedAreas: [{ id: 'step', x: 0, z: 0, width: 0.9, depth: 3.2, elevation: 0.15 }] }),
       codes: ['STEP_STRADDLE'],
+      // Base members stand on the floor under their centre: the first two are on the step now.
+      derived: (s) => expect(s.items.map((i) => i.position.y)).toEqual([0.15, 0.15, 0]),
     },
     {
       label: 'door added in the span → OPENING_FRAME_COLLISION, DOOR_SWING, RUN_OPENING_CONFLICT',
@@ -368,7 +408,32 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(blocks(read.body.validation.issues)).toEqual([]);
     const resaved = await d.put(SceneDocumentSchema.parse(read.body.scene));
     expect(resaved.status, JSON.stringify(resaved.body).slice(0, 600)).toBe(200);
+    expect(resaved.body.version).toBe(read.body.version + 1);
+    c.derived?.(SceneDocumentSchema.parse((await t.prisma.design.findUniqueOrThrow({ where: { id: d.id } })).scene));
     for (const code of c.codes) expect(codes(resaved.body.validation.issues), code).toContain(`${code}:WARNING`);
+  });
+
+  it('a slot guest on a member moves with it across a room edit (stored as the server re-derives it)', async () => {
+    const d = await fresh();
+    // Stored at the poses the server derives in the 4 m room: member 0.6 m along wall 1, its guest inside it.
+    const host = { ...module({ key: 'alt-dolap', run: 'b1', at: 0.6 }, 'host'), position: { x: 3.7, y: 0, z: 0.9 }, rotationY: -Math.PI / 2 };
+    const guest: PlacedItem = {
+      id: 'guest', productId: ordinary, variantId: null, assetVersion: 1, position: { x: 3.65, y: 0.1, z: 0.95 }, rotationY: -Math.PI / 2,
+      anchor: 'FLOOR', origin: 'MANUAL', slot: { hostItemId: 'host', key: 'k' },
+    };
+    const scene = d.scene([host, guest], [run('b1', d.walls[1]!)]);
+    await t.prisma.design.update({ where: { id: d.id }, data: { scene: scene as unknown as Prisma.InputJsonValue, itemCount: 2 } });
+    await d.patch({ floorPolygon: [[0, 0], [3.6, 0], [3.6, 3.2], [0, 3.2]] });
+    const read = await d.get();
+    expect(blocks(read.body.validation.issues)).toEqual([]);
+    const resaved = await d.put(SceneDocumentSchema.parse(read.body.scene));
+    expect(resaved.status, JSON.stringify(resaved.body).slice(0, 600)).toBe(200);
+    const stored = SceneDocumentSchema.parse((await t.prisma.design.findUniqueOrThrow({ where: { id: d.id } })).scene);
+    const [h, g] = ['host', 'guest'].map((id) => stored.items.find((i) => i.id === id)!);
+    expect(h!.position.x).toBeCloseTo(3.3, 9);
+    expect(g!.position.x).toBeCloseTo(3.25, 9);
+    expect(g!.position.z).toBeCloseTo(0.95, 9);
+    expect(g!.position.y).toBe(0.1);
   });
 
   it('the same wall shrink followed by a changed member is a BLOCK', async () => {

@@ -454,6 +454,28 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
     e2e cannot provoke it).
   - The OpenAPI document and `@keyif/api-client` were regenerated; the scene is an untyped object there, so nothing
     changed.
+- **03b reviews ([code](CV3-03b-code-review.md), [API/security](CV3-03b-api-security-review.md)):**
+  - **Security 1 (fixed):**
+    - `save` and `check` refuse a run whose member count is above `max(RUN_ITEM_LIMIT, the stored count for that
+      run)`. This is 422 `RUN_ITEM_LIMIT`, raised before any engine work.
+    - `RUN_MODULE_OVERLAP` (a sweep) and `RUN_STACK_CONFLICT` (the first tall unit per wall unit) are emitted linearly.
+    - The issue-list caps for `check` and GET, and the quadratic `ITEM_OVERLAP`, predate this branch and are tracked
+      on `main` (ClickUp).
+  - **Security 2 (fixed):** the perf-seed gate refuses query-parameter connection overrides and checks the host, port
+    and database as the `pg` driver resolves them.
+  - **Security 3 / code m2 (fixed):** the share loads the catalogue once, uses the room it already holds, computes the
+    cost only (`shareView`), and logs a normalisation fallback with the design id.
+  - **Accepted (security 4):** in a share, a published WALL unit's derived height can reveal the height of a hidden
+    (unpublished) member of its run, because top alignment uses every known member (m7). Only one catalogue dimension
+    is exposed, in the owner's own scene.
+  - **Accepted (security 5):** with the flag off, members of stored runs can still be moved along their run
+    (`runOffset` is not part of the CV3 identity, m13), and the server re-derives their poses. Adding `runOffset` to a
+    non-CV3 item, or changing `inset`, `corners` or `fixedEnd`, is still flag-gated. The flag does not freeze stored
+    kitchens.
+  - **Note (security 6):** a stored 01a-shaped run is now a 500 on read. `main` never had one; local and e2e databases
+    seeded before 325f7983 need a reseed before use. The rollback floor is unchanged (§13).
+  - **Code m1 (fixed):** a run's key uses only its far end (`r4(max t1)`), so deleting a module at the fixed end keeps
+    a softened span overlap a WARNING.
 - **Rev 2.1 (review m8): ship 03a only together with 03b.** Until 03b, `validateScene` judges derived poses while
   `save` stores the client's cached poses. This is harmless while the flag is off, but 03a must not be deployed alone;
   the rollback floor is already the 03a commit (§13).

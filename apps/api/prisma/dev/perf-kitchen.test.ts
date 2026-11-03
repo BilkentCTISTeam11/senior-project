@@ -27,5 +27,15 @@ describe('perf design gate (dev seed, opt-in)', () => {
     ])
       expect(() => perfSeedGate(env, url), url).toThrow(/^perf design: (refused|DATABASE_URL)/);
     expect(() => perfSeedGate(env, 'postgresql://k:x@localhost:5433/keyif_cv3')).not.toThrow(/secret-pw/);
+    // 03b security review 2: query parameters the driver would honour over the authority are refused.
+    for (const url of [
+      'postgresql://k:x@localhost:5432/keyif_cv3x?host=live-db.internal&port=5432',
+      'postgresql://k:x@localhost:5432/keyif_cv3?port=5433',
+      'postgresql://k:x@localhost:5432/keyif_cv3?hostaddr=10.0.0.5',
+      'postgresql://k:x@localhost:5432/keyif_cv3?schema=public&HOST=db.example.com',
+      'postgresql://k:x@localhost:5432/keyif_cv3?dbname=keyif',
+    ])
+      expect(() => perfSeedGate(env, url), url).toThrow(/^perf design: refused/);
+    expect(perfSeedGate(env, 'postgresql://k:x@localhost:5432/keyif_cv3?schema=public')).toMatchObject({ run: true });
   });
 });
