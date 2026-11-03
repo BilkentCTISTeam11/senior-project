@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type * as ReactI18next from 'react-i18next';
 import type * as CreditsApi from '../../catalog/credits.api';
-import { textureSourceCredits } from '../../catalog/credits.api';
+import { textureLineParts, textureSourceCredits } from '../../catalog/credits.api';
 import type {
   CatalogCredits,
   ModelCredit,
@@ -14,7 +14,12 @@ import type {
   TextureCredit,
 } from '../../catalog/credits.api';
 import { CreditsPage } from '../../pages/CreditsPage';
-import { CreditLink, ModelCreditView, ProductCreditsSection } from './CreditLines';
+import {
+  CreditLink,
+  ModelCreditView,
+  ProductCreditsSection,
+  ProductTextureLine,
+} from './CreditLines';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -295,4 +300,53 @@ it('shows texture groups on the global page and keeps older payloads working (CV
 it('dedupes texture credits by source line', () => {
   expect(textureSourceCredits(undefined)).toEqual([]);
   expect(textureSourceCredits([plaster, { ...plaster, slot: 'roughness' }])).toEqual([plaster]);
+});
+
+const deck: TextureCredit = {
+  source: 'polyhaven',
+  slot: 'color',
+  licenceId: 'CC0-1.0',
+  licenceName: 'CC0 1.0',
+  licenceUrl: 'https://polyhaven.com/license',
+  author: 'Rob Tuytel / Poly Haven',
+  attribution: 'Poly Haven (polyhaven.com) — CC0-1.0',
+  sourceUrl: 'https://polyhaven.com/a/wood_floor_deck',
+  changes: 'resized to 1024 px, AO baked into colour, WebP',
+};
+
+it('names the Poly Haven artist and the site on the product credit line (CV2-16b1b)', async () => {
+  state.product = {
+    data: {
+      productSlug: 'parke',
+      productName: 'Parke',
+      models: [],
+      textures: [deck, { ...deck, slot: 'normal' }, plaster],
+    } satisfies ProductCredits,
+  };
+  const el = await mount(<ProductCreditsSection slug="parke" />);
+  const lines = [...el.querySelectorAll('[data-testid="texture-credit"]')].map(
+    (line) => line.textContent ?? '',
+  );
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toContain('Rob Tuytel / Poly Haven · Poly Haven (polyhaven.com) — CC0-1.0');
+  // ambientCG's author is the site itself: not repeated before its attribution.
+  expect(lines[1]).toContain('credits.texture: ambientCG (ambientcg.com) — CC0-1.0');
+});
+
+it('shows one short texture licence line on the product page, nothing without credited rows (CV2-16b1b)', async () => {
+  state.product = {
+    data: { productSlug: 'parke', productName: 'Parke', models: [], textures: [deck] },
+  };
+  const el = await mount(<ProductTextureLine slug="parke" />);
+  expect(el.querySelector('[data-testid="product-texture-line"]')?.textContent).toBe(
+    'credits.textureLine {"sources":"credits.textureSources.polyhaven","licence":"CC0"}',
+  );
+  state.product = { data: { productSlug: 'boya', productName: 'Boya', models: [] } };
+  const none = await mount(<ProductTextureLine slug="boya" />);
+  expect(none.querySelector('[data-testid="product-texture-line"]')).toBeNull();
+  expect(textureLineParts([plaster, { ...plaster, slot: 'roughness' }])).toEqual({
+    sources: ['ambientcg'],
+    licences: ['CC0'],
+  });
+  expect(textureLineParts([])).toBeNull();
 });

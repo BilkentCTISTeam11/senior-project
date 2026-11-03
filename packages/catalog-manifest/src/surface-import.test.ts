@@ -267,7 +267,7 @@ describe('CV2-16b1a planSurfaceImport (§4)', () => {
     sourceProducts: {},
     productIds: [],
     slugs: {},
-    categories: { boya: { id: 'c-boya', eligible: true } },
+    categories: { boya: { id: 'c-boya', eligible: true, allowedAnchors: ['WALL', 'CEILING'] } },
   });
   const bound = (snap: SurfaceSnapshot, over: Partial<Record<string, string | null>> = {}) => ({
     ...snap,
@@ -310,7 +310,7 @@ describe('CV2-16b1a planSurfaceImport (§4)', () => {
     const plan = planSurfaceImport(bound(empty()), loaded);
     expect(plan.counts).toEqual({ CREATE: 0, NOOP: 60, CONFLICT: 0, BLOCK: 0 });
     // NOOP even if the category later became ineligible or the vendor is no longer bound.
-    const hidden = bound({ ...empty(), categories: { boya: { id: 'c', eligible: false } } });
+    const hidden = bound({ ...empty(), categories: { boya: { id: 'c', eligible: false, allowedAnchors: ['WALL', 'CEILING'] } } });
     expect(planSurfaceImport(hidden, loaded).counts.NOOP).toBe(60);
   });
   it('CONFLICT: source_revision_changed, binding_inconsistent, id_taken, slug_taken', () => {
@@ -345,7 +345,7 @@ describe('CV2-16b1a planSurfaceImport (§4)', () => {
       class: 'BLOCK',
       code: 'vendor_unbound',
     });
-    expect(first({ ...empty(), categories: { boya: { id: 'c', eligible: false } } })).toMatchObject(
+    expect(first({ ...empty(), categories: { boya: { id: 'c', eligible: false, allowedAnchors: ['WALL', 'CEILING'] } } })).toMatchObject(
       {
         class: 'BLOCK',
         code: 'category_ineligible',

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "kind": "surface-compare",
+  "group": "terrazzo",
+  "rule": "screen failure loses; else owner pick; tie: smaller total bytes, then ambientCG",
+  "derive": {
+    "px": 1024,
+    "thumbnail": "512px, 1.2 m patch, fixed light"
+  },
+  "candidates": [
+    {
+      "key": "tiles109",
+      "source": "ambientcg",
+      "upstreamId": "Tiles109",
+      "failures": [],
+      "totalBytes": 1408800,
+      "thumbnailSha256": "4d23deda19eb540687260e1b9d5034589aa2d9d5e43f2039f50a439b7337ec6d"
+    },
+    {
+      "key": "terrazzo-tiles",
+      "source": "polyhaven",
+      "upstreamId": "terrazzo_tiles",
+      "failures": [],
+      "totalBytes": 1115074,
+      "thumbnailSha256": "6b4f601f4f3e50601dc7e6bd127ab7dda3fdf955491d68312fef008d996e3dee"
+    }
+  ],
+  "decision": {
+    "winner": "terrazzo-tiles",
+    "reason": "bytes"
+  },
+  "renders": "app-viewer 4 x 3 m renders (16g) are produced outside surface-derive.ts",
+  "outcome": {
+    "by": "owner",
+    "date": "2026-11-03",
+    "decision": "owner 2026-11-03: keep both",
+    "keep": [
+      "tiles109",
+      "terrazzo-tiles"
+    ],
+    "quote": "alternatifler de olsun, gördüklerimin hepsi çok güzel. terozza için image 400kb aşmış diyor o yüzden göremedim. yani hem alternatifler hem de diğeri olsun. üç konuyu da onaylıyorum. hepsi uygun",
+    "note": "Both candidates become separate products (spec rev 4.2); the tool decision above is the rule-based default only."
+  }
+}

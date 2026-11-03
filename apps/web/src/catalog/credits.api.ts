@@ -44,8 +44,8 @@ export interface ModelCredit {
   images: ImageCredit[];
 }
 
-/** CV2-16b1a: a credited texture source of a surface product (Renoda's own textures are not credited). */
-export type TextureCreditSource = 'ambientcg';
+/** CV2-16b1a: a credited texture source of a surface product (Renoda's own textures are not credited); Poly Haven 16b1b. */
+export type TextureCreditSource = 'ambientcg' | 'polyhaven';
 
 export interface TextureCredit {
   source: TextureCreditSource;
@@ -92,6 +92,21 @@ export function textureSourceCredits(
     if (!seen.has(key)) seen.set(key, texture);
   }
   return [...seen.values()];
+}
+
+/** CV2-16b1b: the short licence label of the product page's texture line ("CC0" for CC0-1.0). */
+const shortLicence = (texture: TextureCredit): string =>
+  texture.licenceId === 'CC0-1.0' ? 'CC0' : texture.licenceName;
+
+/** The distinct credited texture sources and licences of a product, for "Doku: Poly Haven, CC0". */
+export function textureLineParts(
+  textures: readonly TextureCredit[] | undefined,
+): { sources: TextureCreditSource[]; licences: string[] } | null {
+  if (!textures?.length) return null;
+  return {
+    sources: [...new Set(textures.map((texture) => texture.source))],
+    licences: [...new Set(textures.map(shortLicence))],
+  };
 }
 
 export interface CreditGroup {

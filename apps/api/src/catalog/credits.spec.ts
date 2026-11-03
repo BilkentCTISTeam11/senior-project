@@ -219,7 +219,7 @@ describe('texture credits (CV2-16b1a)', () => {
         termsUrl: row!.termsUrl,
       });
     }
-    expect(Object.keys(TEXTURE_CREDIT_SOURCES)).toEqual(['ambientcg']);
+    expect(Object.keys(TEXTURE_CREDIT_SOURCES)).toEqual(['ambientcg', 'polyhaven']);
   });
 
   it('credits an ambientCG row with the fixed attribution and safe URLs', () => {
@@ -245,8 +245,48 @@ describe('texture credits (CV2-16b1a)', () => {
     });
   });
 
+  it('credits a Poly Haven row (16b1b): the stored author names the artist, the attribution the site', () => {
+    const polyhaven: TextureCreditRow = {
+      source: 'polyhaven',
+      slot: 'color',
+      licence_id: 'CC0-1.0',
+      licence_url: 'https://polyhaven.com/license',
+      author: 'Rob Tuytel / Poly Haven',
+      source_url: 'https://polyhaven.com/a/wood_floor_deck',
+      changes: 'resized to 1024 px, AO baked into colour, WebP',
+    };
+    const credit = toTextureCredit(polyhaven);
+    expect(credit).toEqual({
+      source: 'polyhaven',
+      slot: 'color',
+      licenceId: 'CC0-1.0',
+      licenceName: 'CC0 1.0',
+      licenceUrl: 'https://polyhaven.com/license',
+      author: 'Rob Tuytel / Poly Haven',
+      attribution: 'Poly Haven (polyhaven.com) — CC0-1.0',
+      sourceUrl: 'https://polyhaven.com/a/wood_floor_deck',
+      changes: 'resized to 1024 px, AO baked into colour, WebP',
+    });
+    expect(credit!.author).toContain('Rob Tuytel');
+    expect(credit!.attribution).toContain('polyhaven.com');
+    expect(toTextureCredit({ ...polyhaven, licence_url: null })?.licenceUrl).toBe(
+      'https://polyhaven.com/license',
+    );
+    expect(toTextureCredit({ ...polyhaven, licence_id: 'CC-BY-4.0' })).toBeNull();
+    expect(
+      toTextureCreditGroup({ source: 'polyhaven', licence_id: 'CC0-1.0', product_count: 4n }),
+    ).toEqual({
+      source: 'polyhaven',
+      licenceId: 'CC0-1.0',
+      licenceName: 'CC0 1.0',
+      licenceUrl: 'https://polyhaven.com/license',
+      attribution: 'Poly Haven (polyhaven.com) — CC0-1.0',
+      productCount: 4,
+    });
+  });
+
   it('never credits Renoda rows, unknown sources or an unexpected licence', () => {
-    for (const source of ['renoda-paint', 'renoda-blender', 'polyhaven', 'abo', 'nope'])
+    for (const source of ['renoda-paint', 'renoda-blender', 'abo', 'nope'])
       expect(toTextureCredit({ ...texture, source }), source).toBeNull();
     expect(toTextureCredit({ ...texture, licence_id: 'CC-BY-4.0' })).toBeNull();
     expect(

@@ -41,6 +41,7 @@
 #   infra/catalog-import.sh report     --kind surface
 #   infra/catalog-import.sh deactivate|reactivate|rollback --kind surface --plan-sha256 SHA --ack 12HEX --yes (--batch ID | --wave)
 #     (with --wave the digest is the frozen set sha; with --batch it is that batch's plan sha)
+#   CV2-16b1b: every surface mode takes `--set w1a|w1b` (default w1a), passed through unchanged; W1b is the textured wave.
 #
 # Objects (CV2-16c1, docs/tasks/catalog/CV2-16c1-spot-product.md section 4 and runbook section 11): `--kind object` imports the pinned frozen object set
 # (16c1: two Renoda Stüdyo surface spots) with the surface rules: canary = the first record, then chunks of 25, the api RUNNING on this image for apply,
@@ -205,7 +206,7 @@ main() {
   fi
 
   # ---- argument allowlist: nothing the operator types reaches the importer unchecked ----
-  local scratch="" plan_sha="" upload_sha="" ack="" batch="" sample="" conditional="" yes=0 metadata="" kind="" max_chunks="" wave="" after_canary="" chunk="" chunk_products="" rehearsal=0
+  local scratch="" plan_sha="" upload_sha="" ack="" batch="" sample="" conditional="" yes=0 metadata="" kind="" set_name="" max_chunks="" wave="" after_canary="" chunk="" chunk_products="" rehearsal=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --scratch) need_value "$@"; scratch="$2"; shift 2 ;;
@@ -217,6 +218,7 @@ main() {
       --conditional) need_value "$@"; conditional="$2"; shift 2 ;;
       --metadata) need_value "$@"; metadata="$2"; shift 2 ;;
       --kind) need_value "$@"; kind="$2"; shift 2 ;;
+      --set) need_value "$@"; set_name="$2"; shift 2 ;;
       --max-chunks) need_value "$@"; max_chunks="$2"; shift 2 ;;
       # `--wave` takes seeded|new for attach and is a bare switch for bulk (the whole wave).
       --wave) if [[ $# -ge 2 && "$2" != --* ]]; then wave="$2"; shift 2; else wave=__all__; shift; fi ;;
@@ -240,6 +242,7 @@ main() {
   [[ -z "$metadata" || "$metadata" == embedded ]] || die "--metadata only accepts 'embedded'"
   [[ -z "$kind" || "$kind" == seed || "$kind" == attach || "$kind" == bulk || "$kind" == surface || "$kind" == object ]] || die "--kind must be seed, attach, bulk, surface or object"
   [[ -z "$max_chunks" || "$max_chunks" =~ ^[1-9][0-9]{0,3}$ ]] || die "--max-chunks must be a positive number"
+  [[ -z "$set_name" || "$kind" == surface ]] || die "--set belongs to --kind surface"
   if [[ "$kind" == bulk || "$kind" == surface || "$kind" == object ]]; then
     [[ -z "$wave" || "$wave" == __all__ ]] || die "--wave takes no value with --kind $kind (it means the whole wave)"
   else
@@ -266,6 +269,7 @@ main() {
   elif [[ "$kind" == surface ]]; then
     in_list "$mode" "${SURFACE_MODES[@]}" || die "--kind surface works with verify, snapshot, plan, upload, apply, report, rollback, deactivate and reactivate only (generate runs on the Mac)"
     [[ -z "$metadata" ]] || die "--kind surface has no embedded metadata"
+    [[ -z "$set_name" || "$set_name" == w1a || "$set_name" == w1b ]] || die "--set must be w1a or w1b"
     if in_list "$mode" rollback deactivate reactivate; then
       [[ -n "$wave" || -n "$batch" ]] || die "$mode --kind surface needs --batch ID or --wave"
     fi
@@ -355,6 +359,7 @@ main() {
   [[ -z "$conditional" ]] || args+=(--conditional "$conditional")
   [[ -z "$metadata" ]] || args+=(--metadata "$metadata")
   [[ -z "$kind" ]] || args+=(--kind "$kind")
+  [[ -z "$set_name" ]] || args+=(--set "$set_name")
   [[ -z "$max_chunks" ]] || args+=(--max-chunks "$max_chunks")
   if [[ "$wave" == __all__ ]]; then args+=(--wave); elif [[ -n "$wave" ]]; then args+=(--wave "$wave"); fi
   [[ -z "$after_canary" ]] || args+=(--after-canary "$after_canary")

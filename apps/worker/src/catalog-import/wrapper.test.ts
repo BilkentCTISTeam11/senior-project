@@ -257,6 +257,16 @@ describe('wave-2 flags', () => {
     ],
     ['--kind attach with snapshot', ['snapshot', '--kind', 'attach'], /--kind attach works with/],
     [
+      '--set outside the surface kind (CV2-16b1b)',
+      ['plan', '--kind', 'bulk', '--set', 'w1b', ...ok],
+      /--set belongs to --kind surface/,
+    ],
+    [
+      'an unknown surface set (CV2-16b1b)',
+      ['plan', '--kind', 'surface', '--set', 'w1c'],
+      /--set must be w1a or w1b/,
+    ],
+    [
       '--kind attach with probe',
       ['probe', '--kind', 'attach', '--plan-sha256', SHA, '--ack', ACK, '--yes'],
       /--kind attach works with/,
@@ -866,6 +876,10 @@ describe('--kind surface (CV2-16b1a)', () => {
     const plan = await surface('plan');
     expect(plan.code, plan.err).toBe(0);
     expect(plan.ran).toMatch(/importer plan --profile live .*--kind surface/);
+    // CV2-16b1b: `--set` is passed through unchanged.
+    const w1b = await surface('plan', ['--set', 'w1b']);
+    expect(w1b.code, w1b.err).toBe(0);
+    expect(w1b.ran).toMatch(/--kind surface --set w1b/);
     const canary = await surface('apply', [...writeArgs, '--max-chunks', '1']);
     expect(canary.code, canary.err).toBe(0);
     expect(canary.ran).toContain('--max-chunks 1');

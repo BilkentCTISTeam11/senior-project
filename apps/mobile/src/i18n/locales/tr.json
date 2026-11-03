@@ -1423,7 +1423,8 @@
     "texture": "Doku",
     "texturesTitle": "Dokular ve malzemeler",
     "textureSources": {
-      "ambientcg": "ambientCG"
+      "ambientcg": "ambientCG",
+      "polyhaven": "Poly Haven"
     },
     "title": "Lisanslar ve katkılar",
     "intro": "Katalogdaki modeller ve fotoğraflar açık veri kümelerinden ve üretilmiş 3B modellerden gelir. Aşağıdaki her kayıt yazarı, lisansı ve orijinalin değiştirilip değiştirilmediğini belirtir.",

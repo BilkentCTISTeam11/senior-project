@@ -6137,7 +6137,7 @@ export interface components {
             sourceUrl: string | null;
         };
         /** @enum {string} */
-        TextureCreditSource: "ambientcg";
+        TextureCreditSource: "ambientcg" | "polyhaven";
         ThreadDetailResponse: {
             messages: components["schemas"]["MessageResponse"][];
             thread: components["schemas"]["ThreadSummaryResponse"];

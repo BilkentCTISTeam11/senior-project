@@ -12,9 +12,10 @@
  *   rollback | deactivate | reactivate   per batch (`--batch`) or the whole wave (`--wave`); never `--purge-objects`
  */
 import {
-  loadSurfaceSet,
+  loadNamedSurfaceSet,
   surfaceUploadPlanSha256,
   type LoadedSurfaceSet,
+  type SurfaceSetName,
 } from '@keyif/catalog-manifest/surface-import';
 import type { HeadVerifier } from './apply.js';
 import { resolveProfile } from './profile.js';
@@ -22,6 +23,7 @@ import { publicVerifier } from './public-http.js';
 import {
   applySurface,
   generateSurface,
+  generateTexturedSurface,
   renderSurface,
   planSurface,
   reportSurface,
@@ -84,6 +86,14 @@ export async function runSurface(
     if (flags.has(flag) && !modes.includes(mode)) throw new Error('invalid_arguments');
   };
   only('--repo', 'generate', 'render');
+  // CV2-16b1b: `--input` is the derive directory of `generate --set w1b`.
+  only('--input', 'generate');
+  const setName = (flags.get('--set') ?? 'w1a') as SurfaceSetName;
+  if (setName !== 'w1a' && setName !== 'w1b') throw new Error('invalid_arguments');
+  // A test seam's set must be the named wave (never a W1a set acting as W1b or the reverse).
+  if (deps.surfaceSet && (deps.surfaceSet.name ?? 'w1a') !== setName)
+    throw new Error('invalid_arguments');
+  const pinned = () => deps.surfaceSet ?? loadNamedSurfaceSet(setName);
   only('--max-chunks', 'apply');
   only('--after-canary', 'apply');
   only('--upload-plan-sha256', 'upload');
@@ -123,7 +133,9 @@ export async function runSurface(
     if (mode === 'render') {
       const repo = flags.get('--repo');
       if (!repo || !repo.startsWith('/')) throw new Error('invalid_arguments');
-      print(await renderSurface({ repoRoot: repo, scratch, loaded: deps.surfaceSet }));
+      print(
+        await renderSurface({ repoRoot: repo, scratch, loaded: deps.surfaceSet, set: setName }),
+      );
       return 0;
     }
     if (mode === 'generate') {
@@ -136,15 +148,23 @@ export async function runSurface(
         throw new Error('unexpected_target');
       const repo = flags.get('--repo');
       if (!repo || !repo.startsWith('/')) throw new Error('invalid_arguments');
-      print({ ok: true, ...(await generateSurface({ repoRoot: repo, scratch })) });
+      const inputDir = flags.get('--input');
+      if (setName === 'w1b' ? !inputDir?.startsWith('/') : inputDir !== undefined)
+        throw new Error('invalid_arguments');
+      print({
+        ok: true,
+        ...(setName === 'w1b'
+          ? await generateTexturedSurface({ repoRoot: repo, scratch, input: inputDir! })
+          : await generateSurface({ repoRoot: repo, scratch })),
+      });
       return 0;
     }
-    print(await verifySurface(scratch, deps.surfaceSet ?? loadSurfaceSet()));
+    print(await verifySurface(scratch, pinned()));
     return 0;
   }
 
   // The pinned set is loaded before any connection: an unpinned or changed set never opens one.
-  const loaded = deps.surfaceSet ?? loadSurfaceSet();
+  const loaded = pinned();
   const digest = flags.get('--plan-sha256');
   const mutating = !['plan', 'report', 'snapshot'].includes(mode);
   const target = resolveProfile(env, flags.get('--profile') ?? '', {
@@ -204,7 +224,13 @@ export async function runSurface(
     }
     if (mode === 'report') {
       const { plan } = await planSurface(client, loaded);
-      const report = await reportSurface(client, connectStore(target, env), loaded, plan);
+      const report = await reportSurface(
+        client,
+        connectStore(target, env),
+        loaded,
+        plan,
+        target.publicUrl,
+      );
       print(report);
       return report.ok ? 0 : 2;
     }

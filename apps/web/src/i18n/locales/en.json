@@ -2444,8 +2444,10 @@
     },
     "texture": "Texture",
     "texturesTitle": "Textures and materials",
+    "textureLine": "Texture: {{sources}}, {{licence}}",
     "textureSources": {
-      "ambientcg": "ambientCG"
+      "ambientcg": "ambientCG",
+      "polyhaven": "Poly Haven"
     }
   },
   "health": {

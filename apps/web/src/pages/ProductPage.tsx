@@ -6,7 +6,7 @@ import { formatDims, formatPrice, priceUnitSuffix, useProduct } from '../catalog
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
 import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
 import { MediaViewer } from '../components/catalog/MediaViewer';
-import { ProductCreditsSection } from '../components/catalog/CreditLines';
+import { ProductCreditsSection, ProductTextureLine } from '../components/catalog/CreditLines';
 import { FamilyPicker } from '../components/catalog/FamilyPicker';
 import { ModelViewer } from '../components/catalog/ModelViewer';
 import { viewerTierUrls } from '../components/catalog/modelTier';
@@ -123,6 +123,9 @@ export function ProductPage() {
             <p className="mt-1 text-xs text-ink-500">
               {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
             </p>
+            {p.kind === 'SURFACE' && p.surface?.priceUnit === 'M2' && (
+              <ProductTextureLine slug={p.slug} />
+            )}
           </div>
 
           {family && (

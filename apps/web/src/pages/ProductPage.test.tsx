@@ -15,10 +15,15 @@ const scene = vi.hoisted(() => ({
   inquiry: true as boolean | undefined,
   noPrefs: false,
   kind: 'OBJECT' as 'OBJECT' | 'SURFACE',
+  priceUnit: 'M2' as 'M2' | 'LITRE',
+  textures: [] as CreditsApi.TextureCredit[],
 }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options ? `${key} ${JSON.stringify(options)}` : key,
+  }),
 }));
 vi.mock('../components/catalog/FavoriteButton', () => ({ FavoriteToggleButton: () => null }));
 vi.mock('../components/catalog/MediaViewer', () => ({ MediaViewer: () => null }));
@@ -45,6 +50,7 @@ vi.mock('../catalog/credits.api', async (importOriginal) => ({
           images: [],
         },
       ],
+      textures: scene.textures,
     },
   }),
 }));
@@ -58,6 +64,8 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
       slug: 'clock',
       name: 'Clock',
       kind: scene.kind,
+      surface: scene.kind === 'SURFACE' ? { priceUnit: scene.priceUnit } : null,
+      priceIndicative: scene.kind === 'SURFACE',
       description: '',
       price: 10,
       currency: 'TRY',
@@ -68,7 +76,13 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
       materials: [],
       colours: [],
       externalUrl: null,
-      images: [],
+      images:
+        scene.kind === 'SURFACE'
+          ? [
+              { id: 'i1', url: 'https://cdn.test/parke-512.webp' },
+              { id: 'i2', url: 'https://cdn.test/parke-variant-512.webp' },
+            ]
+          : [],
       variants: [],
       asset: null,
       isBundle: false,
@@ -170,4 +184,57 @@ it('keeps "place in room" for an object', async () => {
   scene.inquiry = true;
   const el = await mount();
   expect(el.textContent).toContain('catalog.placeInRoom');
+});
+
+it('shows "/m²", "Tahmini", the thumbnail gallery and one texture licence line for an M2 surface (CV2-16b1b)', async () => {
+  scene.kind = 'SURFACE';
+  scene.textures = [
+    {
+      source: 'polyhaven',
+      slot: 'color',
+      licenceId: 'CC0-1.0',
+      licenceName: 'CC0 1.0',
+      licenceUrl: 'https://polyhaven.com/license',
+      author: 'Rob Tuytel / Poly Haven',
+      attribution: 'Poly Haven (polyhaven.com) — CC0-1.0',
+      sourceUrl: 'https://polyhaven.com/a/wood_floor_deck',
+      changes: 'resized',
+    },
+  ];
+  try {
+    const el = await mount();
+    const price = el.querySelector('[data-testid="product-price"]')?.textContent ?? '';
+    expect(price).toContain('/m²');
+    expect(price).toContain('catalog.indicative');
+    const lines = el.querySelectorAll('[data-testid="product-texture-line"]');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.textContent).toBe(
+      'credits.textureLine {"sources":"credits.textureSources.polyhaven","licence":"CC0"}',
+    );
+    const gallery = [...el.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+    expect(gallery).toEqual(
+      expect.arrayContaining([
+        'https://cdn.test/parke-512.webp',
+        'https://cdn.test/parke-variant-512.webp',
+      ]),
+    );
+    // A litre-priced surface (paint) gets no texture line.
+    scene.priceUnit = 'LITRE';
+    const litre = await mount();
+    expect(litre.querySelector('[data-testid="product-texture-line"]')).toBeNull();
+  } finally {
+    scene.kind = 'OBJECT';
+    scene.priceUnit = 'M2';
+    scene.textures = [];
+  }
+});
+
+it('shows no texture line for a surface without credited textures', async () => {
+  scene.kind = 'SURFACE';
+  try {
+    const el = await mount();
+    expect(el.querySelector('[data-testid="product-texture-line"]')).toBeNull();
+  } finally {
+    scene.kind = 'OBJECT';
+  }
 });

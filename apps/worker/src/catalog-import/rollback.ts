@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import type pg from 'pg';
 import { sha256, stableJson } from '@keyif/catalog-manifest';
+import { surfaceVariantId } from '@keyif/catalog-manifest/surface-import';
 import type { SeedObject } from '@keyif/catalog-manifest/seed-import';
 import { transaction, insert, vendorFingerprint } from './apply.js';
 import { isLiveClass, type ImportTarget } from './profile.js';
@@ -58,6 +59,9 @@ const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
   assets_3d: ['catalog_source_models'],
   // CV2-16b1a: the thumbnail provenance row of a surface image must show up in the scan too.
   product_images: ['catalog_source_images', 'catalog_source_textures'],
+  // CV2-16b1b review item 4: the importer's own colourway rows are scanned like images (nothing references them today; a future FK
+  // to product_variants must keep the product instead of being deleted under it).
+  product_variants: [],
   vendor_profiles: ['products', 'vendor_members', 'inquiry_threads'],
   users: ['designs', 'favorites', 'vendor_profiles'],
 };
@@ -210,6 +214,9 @@ export async function rollback(
         continue;
       }
       const scene = { rowCount: inScenes.has(product.product_id) ? 1 : 0 };
+      // CV2-16b1b §6: a surface product's own colourways (ids derived from the DB, never from a set file) are ignored by the FK scan; any
+      // other variant (an owner/admin one) keeps the product, and a retained product keeps ALL its variants. Decided before any write.
+      const ownVariants = surface ? await ownSurfaceVariantIds(client, product.id) : [];
       // Ignored: only the importer's own provenance rows and the asset/image rows deleted below. Every
       // other FK (variants, favourites, reviews, bundles, requests, family membership, ...) keeps the product
       // (R2-1, F19). `catalog_source_models` is ignored here only because the retain rule above already kept
@@ -222,8 +229,11 @@ export async function rollback(
           'assets_3d',
           'product_images',
           // CV2-16b1a: a surface product's own spec row goes with it (ON DELETE CASCADE).
-          ...(surface ? ['product_surface_specs'] : []),
+          ...(surface ? ['product_surface_specs', 'product_variants'] : []),
         ])) ||
+        (surface && (await foreignVariant(client, product.product_id, ownVariants))) ||
+        (surface &&
+          (await ownVariantKept(client, refs, ownVariants, b.counts as SurfaceBatchCounts))) ||
         (await childReferenced(client, refs, 'assets_3d', product.product_id)) ||
         (await childReferenced(client, refs, 'product_images', product.product_id, surface))
       ) {
@@ -237,6 +247,11 @@ export async function rollback(
         await client.query('DELETE FROM catalog_source_textures WHERE source_product_id=$1', [
           product.id,
         ]);
+        if (ownVariants.length)
+          await client.query(
+            'DELETE FROM product_variants WHERE product_id=$1 AND id=ANY($2::text[])',
+            [product.product_id, ownVariants],
+          );
         await client.query('DELETE FROM catalog_source_products WHERE id=$1', [product.id]);
         await client.query('DELETE FROM product_images WHERE product_id=$1', [product.product_id]);
         await client.query('DELETE FROM products WHERE id=$1', [product.product_id]);
@@ -435,6 +450,49 @@ async function rollbackObjectFamilies(client: pg.Client, refs: ReferenceMap, bat
     detached,
     detachedDeactivated,
   };
+}
+/**
+ * CV2-16b1b §6: the importer's own variant ids of one surface source product, derived from the DB: `uuid5("surface:" || product_key ||
+ * ":variant:" || variant_key)` over the DISTINCT non-null `variant_key`s of its texture rows (a unit test asserts this equals the set's ids).
+ */
+export async function ownSurfaceVariantIds(client: pg.Client, sourceProductId: string) {
+  const rows = await client.query(
+    `SELECT DISTINCT sp.product_key, t.variant_key FROM catalog_source_textures t JOIN catalog_source_products sp ON sp.id = t.source_product_id
+      WHERE t.variant_key IS NOT NULL AND sp.id = $1 ORDER BY t.variant_key`,
+    [sourceProductId],
+  );
+  return rows.rows.map((r) => surfaceVariantId(r.product_key as string, r.variant_key as string));
+}
+interface SurfaceBatchCounts {
+  variantFingerprints?: Record<string, string>;
+}
+/**
+ * An own variant that must not be deleted (decided before any write): any FK points at it (review item 4, every FK examined, like
+ * `childReferenced` for images), or its row differs from what this batch wrote (security review L6: an owner/admin edit of the value,
+ * SKU, name, availability, ...), or the batch recorded no fingerprint for it (fail closed). Any of these keeps the product.
+ */
+async function ownVariantKept(
+  client: pg.Client,
+  refs: ReferenceMap,
+  own: readonly string[],
+  counts: SurfaceBatchCounts | null,
+) {
+  if (!own.length) return false;
+  for (const id of own) if (await referenced(client, refs, 'product_variants', id, [])) return true;
+  const rows = await client.query(
+    'SELECT id, md5(to_jsonb(v)::text) AS h FROM product_variants v WHERE id = ANY($1::text[])',
+    [own],
+  );
+  const recorded = counts?.variantFingerprints ?? {};
+  return rows.rows.some((r) => recorded[r.id as string] !== r.h);
+}
+/** A variant of the product that the importer did not create (an owner/admin one): it keeps the product. */
+async function foreignVariant(client: pg.Client, productId: string, own: readonly string[]) {
+  const row = await client.query(
+    'SELECT 1 FROM product_variants WHERE product_id = $1 AND id <> ALL($2::text[]) LIMIT 1',
+    [productId, own],
+  );
+  return !!row.rowCount;
 }
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 /**
