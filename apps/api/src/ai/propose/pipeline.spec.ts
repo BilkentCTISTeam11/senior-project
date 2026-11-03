@@ -1326,6 +1326,50 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     expect(out.unplaced.filter((u) => u.category === 'perde').map((u) => u.reason)).toEqual(['WINDOW_FULL']);
   });
 
+  // AI-16 E (AI-14 review B1/S3): a named curtain protects one instance on the budget side; a curtained window takes no new one.
+  const twoWindows = (r: Rig) => {
+    curtainWidth(r, 1.2);
+    windowAt(r, 0.5, 1.4);
+    r.world.room.openings.push({ id: 'window-b', wallIndex: 2, type: 'WINDOW', width: 1.4, height: 1.35, sillHeight: 0.9, offset: 3.2, swing: 'NONE' });
+  };
+  it('AI-16 B1: a band just below the sofa and two named curtains gives one curtain and an OVER_BUDGET row, not BUDGET_TOO_LOW', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(2)] }), selection: cheapest, relations: relationsResponder });
+    twoWindows(r);
+    const sofa = Math.min(...r.world.products.filter((x) => x.category === 'kanepe').map((x) => x.price));
+    const curtain = Math.min(...r.world.products.filter((x) => x.category === 'perde').map((x) => x.price));
+    const out = await r.pipeline.run(r.input({ brief: 'salon, perde olsun', priceBand: { min: 0, max: sofa + 2 * curtain - 1 } }));
+    expect(itemsOf(out, 'perde')).toHaveLength(1);
+    const overBudget = out.unplaced.filter((u) => u.category === 'perde');
+    expect(overBudget).toEqual([expect.objectContaining({ reason: 'OVER_BUDGET', itemId: null })]);
+    // A fresh server id, unique in the response, and its own UNPLACED slot row.
+    const ids = out.slots.map((x) => x.slotId);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(out.slots.find((x) => x.slotId === overBudget[0]!.slotId)).toMatchObject({ category: 'perde', status: 'UNPLACED' });
+    expect(out.band!.proposalTotal).toBe(sofa + curtain);
+    expect(out.addedTotalTry).toBe(sofa + curtain);
+    // Below the sofa plus ONE curtain the band is still impossible.
+    const tight = rig({ brief: () => briefOut({ slots: [kanepe, curtains(2)] }), selection: cheapest, relations: relationsResponder });
+    twoWindows(tight);
+    await expect(tight.pipeline.run(tight.input({ brief: 'salon, perde olsun', priceBand: { min: 0, max: sofa + curtain - 1 } }))).rejects.toMatchObject({ reason: 'BUDGET_TOO_LOW' });
+  });
+
+  it('AI-16 S3: with a user curtain on one of two windows, a named curtain asks for one curtain, hung on the bare window', async () => {
+    const r = rig({ brief: () => briefOut({ slots: [kanepe, curtains(1)] }), selection: cheapest, relations: relationsResponder });
+    twoWindows(r);
+    const wall = wallsOf(r.world.room.floorPolygon)[2]!;
+    const window = r.world.room.openings.find((o) => o.id === 'window-main')!;
+    const rail = railForWindow(window, wall, r.world.room.ceilingHeight, 'rail-user');
+    const at = curtainOnRail(rail, wall, rail.offset + rail.length / 2, 2.4);
+    const user = { id: 'user-curtain', productId: r.world.product('perde', 0).id, variantId: null, assetVersion: 2, position: { x: at.x, y: at.y, z: at.z }, rotationY: 0, anchor: 'WALL' as const, wallIndex: 2, origin: 'MANUAL' as const };
+    const scene: SceneDocument = { ...emptyScene(uuid(1)), curtainRails: [rail], items: [user] };
+    const out = await r.pipeline.run(r.input({ brief: 'salon, perde olsun', priceBand: { min: 0, max: 200_000 }, working: scene, stored: scene }));
+    const hung = itemsOf(out, 'perde');
+    expect(hung).toHaveLength(1);
+    // window-b centre 3.2 + 0.7 = 3.9 along wall 2 (x = 5.4 - along).
+    expect(hung[0]!.position.x).toBeCloseTo(5.4 - 3.9, 6);
+    expect(out.unplaced.filter((u) => u.category === 'perde')).toEqual([]);
+  });
+
   it('every code-placed WINDOW category is a curtain category (the routing and the curtain rules agree)', () => {
     for (const [category, kind] of Object.entries(CODE_PLACED)) if (kind === 'WINDOW') expect(CURTAIN_CATEGORIES.has(category)).toBe(true);
   });

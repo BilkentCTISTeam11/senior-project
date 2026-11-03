@@ -394,6 +394,14 @@ describe('AiProposeService.accept', () => {
     await h.service.accept('u1', designId, 'key-1');
     expect(h.prisma.interactionEvent.create.mock.calls[2]![0].data.metadata).toEqual({ designId, proposalId: 'r1', mode: 'FULL_ROOM', itemCount: 0, totalTry: 50 });
   });
+  it('AI-16 S5: without applied, the stored addedTotalTry (finishes priced by area) wins over the band and the slot sum', async () => {
+    const h = make();
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue({ ...receipt, proposalJson: { ...receipt.proposalJson, addedTotalTry: 4321.5 } });
+    await h.service.accept('u1', designId, 'key-1');
+    expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data.metadata).toMatchObject({ totalTry: 4321.5 });
+    await h.service.accept('u1', designId, 'key-1', { itemCount: 1, totalTry: 10 });
+    expect(h.prisma.interactionEvent.create.mock.calls[1]![0].data.metadata).toMatchObject({ totalTry: 10 });
+  });
   it('S3: a repeat accept with applied is still one event (the receipt id is the key; a unique violation is success)', async () => {
     const h = make();
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);

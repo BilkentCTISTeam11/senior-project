@@ -121,6 +121,10 @@ describe('planSlots', () => {
     it('the quota trims the extra curtains before it removes the mustHave sofa', () => {
       expect(curtainWindows(threeWindows)).toHaveLength(3);
       expect(run(4).slots.map((s) => [s.category, s.count])).toEqual([['kanepe', 1], ['perde', 3]]);
+      // AI-16 E (review B1, budget side): the budget keeps one of them; a single curtain needs no protected count.
+      expect(run(4).slots.find((s) => s.category === 'perde')!.protectedCount).toBe(1);
+      expect(run(4).slots.find((s) => s.category === 'kanepe')!.protectedCount).toBeUndefined();
+      expect(run(2).slots.find((s) => s.category === 'perde')!.protectedCount).toBeUndefined();
       const at3 = run(3);
       expect(at3.slots.map((s) => [s.category, s.count])).toEqual([['kanepe', 1], ['perde', 2]]);
       expect(at3.dropped.map((d) => [d.category, d.reason])).toEqual([['perde', 'QUOTA_ITEMS']]);

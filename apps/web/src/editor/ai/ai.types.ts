@@ -99,6 +99,8 @@ export interface AiProposal {
     belowMin: boolean;
     downgrades: { slotId: string; fromProductId: string; toProductId: string; savedTry: number }[];
   } | null;
+  /** AI-16 E (S5): what the proposal adds in TRY (finishes priced by area), also without a band; absent on older receipts. */
+  addedTotalTry?: number;
   slots: AiSlot[];
   unplaced: AiUnplaced[];
   warnings: { code: string; itemIds: string[] }[];

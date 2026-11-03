@@ -2,7 +2,7 @@ import { summarizeCost } from '@keyif/scene-engine';
 import { describe, expect, it } from 'vitest';
 import { World, toCandidate, uuid } from './__fixtures__/world';
 import {
-  choiceTotal, choicesByTotal, choicesOf, enforceBudget, minimumTotal, proposalTotal, scratchScene, surfaceAreaOf, surfaceUnitWindow, toPriced, unitBudgets, type Pick,
+  choiceTotal, choicesByTotal, choicesOf, enforceBudget, minimumTotal, proposalTotal, scratchScene, surfaceAreaOf, surfaceUnitWindow, toPriced, unitBudgets, unitPriceOf, type Pick,
 } from './budget';
 import type { PlanSlot } from './slots';
 import { DEFAULT_BUDGET_SHARE } from './vocabulary';
@@ -98,6 +98,23 @@ describe('enforceBudget', () => {
     expect(r.dropped.map((d) => d.slotId)).toEqual(['s2']);
     const impossible = enforceBudget(roomId, room, [cheapest[0]!], 100);
     expect(impossible).toMatchObject({ ok: false });
+  });
+  it('AI-16 B1: a protected count keeps one curtain; extra instances are trimmed (one entry each) before the budget fails', () => {
+    const sofa = { ...make('kanepe', { slotId: 's1', priority: 5, mustHave: true }), candidateIndex: 0 };
+    const curtains = { ...make('perde', { slotId: 's2', layer: 'TEXTILE', priority: 3, mustHave: true, named: true, count: 3, protectedCount: 1 }), candidateIndex: 0 };
+    const unit = unitPriceOf(curtains);
+    const all = proposalTotal(roomId, room, [sofa, curtains]).total;
+    const r = enforceBudget(roomId, room, [sofa, curtains], all - 2 * unit);
+    expect(r).toMatchObject({ ok: true, dropped: [], trimmed: [{ slotId: 's2' }, { slotId: 's2' }] });
+    if (r.ok) expect(r.picks.find((p) => p.slot.slotId === 's2')!.slot.count).toBe(1);
+    expect(enforceBudget(roomId, room, [sofa, curtains], all - 2 * unit - 1)).toMatchObject({ ok: false });
+    // minimumTotal prices only the protected instance; without protectedCount every instance counts.
+    expect(minimumTotal(roomId, room, [], [sofa, curtains])).toBe(all - 2 * unit);
+    expect(minimumTotal(roomId, room, [], [sofa, { ...curtains, slot: { ...curtains.slot, protectedCount: undefined } }])).toBe(all);
+    // A non-mustHave pick still goes first, whole.
+    const lamp = { ...make('lambader', { slotId: 's3', priority: 1 }), candidateIndex: 0 };
+    const withLamp = enforceBudget(roomId, room, [sofa, curtains, lamp], all - unit);
+    expect(withLamp).toMatchObject({ ok: true, dropped: [{ slotId: 's3' }], trimmed: [{ slotId: 's2' }] });
   });
   it('minimumTotal is pinned plus every mustHave slot at its cheapest', () => {
     const must = [make('kanepe', { slotId: 's1', mustHave: true }), make('tv-unitesi', { slotId: 's3', mustHave: true })];

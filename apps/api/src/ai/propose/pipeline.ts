@@ -15,7 +15,7 @@ import {
   candidateOf, enforceBudget, minimumTotal, proposalTotal, RELAXED_UNIT_FACTOR, surfaceAreaOf, surfaceUnitWindow, unitBudgets, unitPriceOf, variantIdOf,
   type Pick, type UnitBudget,
 } from './budget';
-import { codeRelations, isCodePlaced, type CodeRelation } from './code-placed';
+import { codeRelations, curtainedWindowIds, isCodePlaced, type CodeRelation } from './code-placed';
 import { compactFirst, compactPlan, type CompactPlan } from './compact';
 import { requestedFloorItems, ROOM_OVER_CAPACITY, roomCapacity } from './capacity';
 import { composeFinishes } from './compose';
@@ -338,6 +338,16 @@ export function conformRelations(
   return { ...parsed, relations, trimmed };
 }
 
+/** The next free `sN` number after the given server-minted slot ids (`s4`, `s4-o2`; pinned `p1` ignored). */
+export function nextSlotNumber(ids: Iterable<string>): number {
+  let max = 0;
+  for (const id of ids) {
+    const m = /^s(\d+)(?:-o\d+)?$/.exec(id);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return max + 1;
+}
+
 /** The orchestrator: stages and deterministic steps, no entitlement, lease-acquisition, limit or receipt logic (AI-07 reuses it). */
 export class ProposalPipeline {
   constructor(
@@ -417,6 +427,12 @@ export class ProposalPipeline {
         brief, room, pinnedCategories: new Set(input.pinned.map((p) => p.categorySlug)),
         maxNewItems: input.maxNewItems === null ? null : Math.max(0, input.maxNewItems - pinnedObjects),
         briefText: input.brief,
+        // AI-14 review S3 (AI-16 E): a named curtain asks for one curtain per window that is still bare. Same width test as the
+        // code placement (`arrangeAndSolve`); `moved` items exist only in PLACE_ONLY, which never plans slots.
+        curtainedWindowIds: curtainedWindowIds(room, working, (productId) => {
+          const d = baseCatalog.dims.get(productId);
+          return d && CURTAIN_CATEGORIES.has(d.categorySlug ?? '') ? d.width : null;
+        }),
       });
       try {
         this.ports.observe?.brief?.({ slots: plan.dropped.filter((d) => d.reason === 'TOO_MANY_SLOTS').length, ...cut.trimmed, openings: plan.omittedOpenings });
@@ -514,6 +530,14 @@ export class ProposalPipeline {
         const slot = affordable.find((p) => p.slot.slotId === d.slotId)!.slot;
         dropped.set(slot.slotId, { slotId: slot.slotId, category: slot.category, layer: slot.layer, reason: 'OVER_BUDGET' });
         rationale.delete(slot.slotId);
+      }
+      // AI-16 E (AI-14 review B1): each trimmed instance (an unprotected named curtain) is its own honest `OVER_BUDGET` row, with a
+      // fresh server id after every planned and dropped one (minted like the F10a extras in `planSlots`).
+      let nextId = nextSlotNumber([...plan.slots.map((x) => x.slotId), ...dropped.keys()]);
+      for (const t of settled.trimmed) {
+        const slot = affordable.find((p) => p.slot.slotId === t.slotId)!.slot;
+        const slotId = `s${nextId++}`;
+        dropped.set(slotId, { slotId, category: slot.category, layer: slot.layer, reason: 'OVER_BUDGET' });
       }
       picks = settled.picks;
       downgrades = settled.downgrades;
@@ -1234,6 +1258,8 @@ export class ProposalPipeline {
       scene: s.scene,
       aiItemIds: s.scene.items.filter((i) => placedSet.has(i.id)).map((i) => i.id),
       cost: s.evaluated.cost as unknown as ProposalCore['cost'],
+      // AI-14 review S5 (AI-16 E): the real added total (per m2/L finishes priced by `summarizeCost`), with or without a band.
+      addedTotalTry: s.addedTotal,
       band: input.priceBand ? {
         min: input.priceBand.min, max: input.priceBand.max, proposalTotal: s.addedTotal, withinMax: true,
         belowMin: s.addedTotal < input.priceBand.min, downgrades: s.downgrades,

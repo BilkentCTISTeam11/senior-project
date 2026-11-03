@@ -152,23 +152,29 @@ export const RELAXED_UNIT_FACTOR = 4;
 export interface Downgrade { slotId: string; fromProductId: string; toProductId: string; savedTry: number }
 
 export type BudgetOutcome =
-  | { ok: true; picks: Pick[]; downgrades: Downgrade[]; dropped: { slotId: string }[]; total: number }
+  | { ok: true; picks: Pick[]; downgrades: Downgrade[]; dropped: { slotId: string }[]; trimmed: { slotId: string }[]; total: number }
   | { ok: false; minimumTotal: number };
+
+/** AI-16 E (AI-14 review B1): instances of a slot the budget must keep; the rest of `count` may be trimmed one by one. */
+export const protectedOf = (slot: PlanSlot): number => Math.min(slot.count, slot.protectedCount ?? slot.count);
 
 /**
  * Deterministic budget enforcement (Haiku is never asked about money). While the total is above `max`: take the non-pinned
  * picks in order of lowest priority (ties: higher unit price, then slot id) and move the first one that still has a strictly
  * cheaper choice in its own list (by the slot's TRY total, see `choiceTotal`) to the next cheaper choice; `savedTry` is the
  * difference of those two totals. Only when every pick is at its cheapest choice is the
- * non-mustHave pick of lowest priority dropped (`OVER_BUDGET`). Nothing left to change is `ok: false`.
+ * non-mustHave pick of lowest priority dropped (`OVER_BUDGET`). AI-16 E (review B1): with no such pick left, one instance above a
+ * slot's `protectedCount` (a named curtain keeps one) is trimmed, lowest priority first, each reported in `trimmed` (the pick's
+ * `slot.count` goes down by one). Nothing left to change is `ok: false`.
  */
 export function enforceBudget(roomId: string, room: RoomDocument, input: readonly Pick[], max: number): BudgetOutcome {
   let picks = [...input];
   const downgrades: Downgrade[] = [];
   const dropped: { slotId: string }[] = [];
+  const trimmed: { slotId: string }[] = [];
   for (let guard = 0; guard < 500; guard++) {
     const { total } = proposalTotal(roomId, room, picks);
-    if (total <= max + 1e-9) return { ok: true, picks, downgrades, dropped, total };
+    if (total <= max + 1e-9) return { ok: true, picks, downgrades, dropped, trimmed, total };
     const order = picks.filter((p) => !p.pinned).sort((a, b) =>
       a.slot.priority - b.slot.priority || unitPriceOf(b) - unitPriceOf(a) || (a.slot.slotId < b.slot.slotId ? -1 : a.slot.slotId > b.slot.slotId ? 1 : 0));
     let changed = false;
@@ -196,15 +202,30 @@ export function enforceBudget(roomId: string, room: RoomDocument, input: readonl
         changed = true;
       }
     }
+    // 3. AI-16 E: trim one unprotected instance of a mustHave object slot (objects only; `instances` follows the count).
+    if (!changed) {
+      const victim = order.find((p) => p.slot.kind === 'OBJECT' && p.slot.openingId === undefined && (p.instances ?? p.slot.count) > protectedOf(p.slot));
+      if (victim) {
+        const count = (victim.instances ?? victim.slot.count) - 1;
+        const next: Pick = { ...victim, slot: { ...victim.slot, count }, ...(victim.instances !== undefined ? { instances: count } : {}) };
+        picks = picks.map((p) => (p === victim ? next : p));
+        trimmed.push({ slotId: victim.slot.slotId });
+        changed = true;
+      }
+    }
     if (!changed) return { ok: false, minimumTotal: total };
   }
   return { ok: false, minimumTotal: proposalTotal(roomId, room, picks).total };
 }
 
-/** Cheapest feasible total of pinned + every mustHave slot (each at its cheapest choice). */
+/**
+ * Cheapest feasible total of pinned + every mustHave slot (each at its cheapest choice). AI-16 E (review B1): an object slot counts
+ * only its protected instances (`protectedOf`); the others can be trimmed by `enforceBudget`.
+ */
 export function minimumTotal(roomId: string, room: RoomDocument, pinned: readonly Pick[], mustHave: readonly Pick[]): number {
   const cheapest = mustHave.filter((p) => p.candidates.length > 0).map((p) => {
-    const best = choicesOf(p.candidates).map((ch) => ({ ...p, candidateIndex: ch.candidateIndex, variantIndex: ch.variantIndex }))
+    const kept = p.slot.kind === 'OBJECT' && p.slot.openingId === undefined ? { instances: protectedOf(p.slot) } : {};
+    const best = choicesOf(p.candidates).map((ch) => ({ ...p, ...kept, candidateIndex: ch.candidateIndex, variantIndex: ch.variantIndex }))
       .map((pick) => ({ pick, cost: pickCost(roomId, room, pick) }))
       .sort((a, b) => a.cost - b.cost)[0]!;
     return best.pick;

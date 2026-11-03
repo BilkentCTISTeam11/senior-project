@@ -33,6 +33,11 @@ export interface PlanSlot {
   named: boolean;
   /** A user-pinned product: never asked, never downgraded. */
   pinnedProductId?: string;
+  /**
+   * AI-16 E (AI-14 review B1): instances the budget must keep (absent = all of `count`). A named curtain protects one: its further
+   * instances are trimmed by `enforceBudget` before the budget fails, each reported `OVER_BUDGET`.
+   */
+  protectedCount?: number;
   /** AI-07 E6d: the user's colour wish of a SURFACE slot (closed vocabulary, at most two; absent when none). */
   wishColours?: string[];
 }
@@ -252,7 +257,7 @@ export function planSlots(input: PlanInput): SlotPlan {
   const slots: PlanSlot[] = [];
   const expansions: { base: PlanSlot; kind: 'DOOR' | 'WINDOW' }[] = [];
   kept.forEach((d, i) => {
-    const slot: PlanSlot = { ...d, slotId: `s${i + 1}` };
+    const slot: PlanSlot = { ...d, slotId: `s${i + 1}`, ...(protectedCurtain(d) && d.count > 1 ? { protectedCount: 1 } : {}) };
     if (isOpeningCategory(d.category)) expansions.push({ base: slot, kind: d.layer === 'DOOR' ? 'DOOR' : 'WINDOW' });
     else slots.push(slot);
   });

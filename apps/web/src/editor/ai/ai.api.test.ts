@@ -103,6 +103,14 @@ describe('parseProposal (contract fixture)', () => {
     expect(old.slots.every((s) => s.target === undefined)).toBe(true);
   });
 
+  it('AI-16 S5: keeps the server addedTotalTry; an older receipt without it or a malformed value still parses', () => {
+    expect(typeof proposalOf().addedTotalTry).toBe('number');
+    const raw = clone(fixture.response) as unknown as Record<string, unknown>;
+    delete raw.addedTotalTry;
+    expect(parseProposal(raw)?.addedTotalTry).toBeUndefined();
+    expect(parseProposal({ ...clone(fixture.response), addedTotalTry: 'x' })?.addedTotalTry).toBeUndefined();
+  });
+
   it('keeps the NO_MATCH cause of an unplaced slot and still parses an entry without one (receipts stored before it)', () => {
     const full = proposalOf();
     // AI-07 E6f: the side window's NO_FIT row carries no cause (its detail is in `openingResizes`).

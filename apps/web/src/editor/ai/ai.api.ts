@@ -196,6 +196,8 @@ const ProposalGuard = z.object({
     .default([]),
   warnings: z.array(z.object({ code: z.string(), itemIds: z.array(z.string()).default([]) })).default([]),
   unlitFixtureItemIds: z.array(z.string()).default([]),
+  /** AI-16 E (S5): the server's added total; a malformed value is dropped, never the whole proposal. */
+  addedTotalTry: z.number().optional().catch(undefined),
   /** AI-07 E6e: display text only; a malformed list is dropped, never the whole proposal. */
   unmet: z.array(z.string()).optional().catch(undefined),
   /**

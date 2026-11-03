@@ -193,7 +193,7 @@ export class AiProposeService {
       await this.prisma.interactionEvent.create({
         data: {
           id: receipt.id, type: InteractionType.AI_ACCEPT, userId, productId: null,
-          metadata: { designId, proposalId: receipt.id, mode: p.mode, itemCount: applied?.itemCount ?? p.aiItemIds.length, totalTry: applied?.totalTry ?? p.band?.proposalTotal ?? addedTotalOf(p) },
+          metadata: { designId, proposalId: receipt.id, mode: p.mode, itemCount: applied?.itemCount ?? p.aiItemIds.length, totalTry: applied?.totalTry ?? p.addedTotalTry ?? p.band?.proposalTotal ?? addedTotalOf(p) },
         },
       });
     } catch (error) {
@@ -203,7 +203,10 @@ export class AiProposeService {
   }
 }
 
-/** AI-14 F8: what a proposal without a band adds (its priced slots; finishes and openings at their unit price x 1). */
+/**
+ * AI-14 F8: what a proposal without a band adds (its priced slots; finishes and openings at their unit price x 1). Only for receipts
+ * stored before `addedTotalTry` (AI-16 E): a per-m2/L finish is not priced by its area here.
+ */
 function addedTotalOf(p: { slots: { unitPrice: number | null; itemIds: string[]; status: string }[] }): number {
   return Math.round(p.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * (x.status === 'PLACED' || x.status === 'PICKED' ? Math.max(1, x.itemIds.length) : x.status === 'FINISH' ? 1 : 0), 0) * 100) / 100;
 }
