@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type pg from 'pg';
@@ -187,6 +187,9 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => {
   await db?.end();
+  // The runner's Playwright phase serves the same content-addressed objects to the browser (the local bucket does not publish catalog/*).
+  const keep = process.env.CV216C_OBJECTS_OUT;
+  if (keep && scratchDir) cpSync(join(scratchDir, 'objects'), keep, { recursive: true });
   for (const d of temps) rmSync(d, { recursive: true, force: true });
   console.info(`CV216C evidence ${JSON.stringify(evidence)}`);
 });

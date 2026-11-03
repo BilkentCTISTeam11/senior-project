@@ -188,42 +188,6 @@ const apiEnv = (database) => ({
   WORKER_CONCURRENCY: '1',
   WORKER_TMP_DIR: './tmp',
 });
-const importerEnv = (database) => ({
-  ...baseEnv(),
-  DATABASE_URL: urlFor(database),
-  CATALOG_IMPORT_SCRATCH_DB: database,
-  S3_ENDPOINT: input.S3_ENDPOINT || 'http://localhost:9000',
-  S3_REGION: 'auto',
-  S3_BUCKET: 'keyif-catalog',
-  S3_ACCESS_KEY_ID: input.S3_ACCESS_KEY_ID || '',
-  S3_SECRET_ACCESS_KEY: input.S3_SECRET_ACCESS_KEY || '',
-  S3_FORCE_PATH_STYLE: 'true',
-  ASSET_PUBLIC_URL: PUBLIC_URL,
-});
-function importer(database, args) {
-  const r = run(
-    'node',
-    [
-      '--import',
-      'tsx',
-      'src/catalog-import/cli.ts',
-      ...args,
-      '--kind',
-      'object',
-      '--profile',
-      'scratch',
-    ],
-    {
-      cwd: workerRoot,
-      env: importerEnv(database),
-    },
-  );
-  const lines = r.output
-    .split('\n')
-    .filter((l) => l.startsWith('{'))
-    .map((l) => JSON.parse(l));
-  return { status: r.status, lines, output: r.output };
-}
 async function waitFor(url, label, ms = 90_000) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
@@ -546,6 +510,7 @@ async function phaseMain(admin) {
         NODE_ENV: 'test',
         CV216C_DB_REVIEWED: '1',
         CV216C_SCRATCH_URL: scratchUrl,
+        CV216C_OBJECTS_OUT: join(out, 'objects'),
         CV216C_S3_ENDPOINT: input.S3_ENDPOINT || 'http://localhost:9000',
         CV216C_S3_ACCESS_KEY_ID: input.S3_ACCESS_KEY_ID || '',
         CV216C_S3_SECRET_ACCESS_KEY: input.S3_SECRET_ACCESS_KEY || '',
@@ -650,6 +615,7 @@ async function phaseMain(admin) {
           ...baseEnv(),
           E2E_BASE_URL: `http://localhost:${WEB_PORT}`,
           CV216C_STATE_DIR: out,
+          CV216C_OBJECTS_DIR: join(out, 'objects'),
           CV216C_SPOT_SLUGS: ours.map((p) => p.slug).join(','),
         },
       },
