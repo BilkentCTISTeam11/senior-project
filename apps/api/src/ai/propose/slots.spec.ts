@@ -326,6 +326,11 @@ describe('AI-16 D: a sofa named as "koltuk" becomes a kanepe slot', () => {
     ['kanepe, 2 koltuk', false], ['3 koltuk', false], ['köşeye bir koltuk', false], ['3 kişilik çalışma koltuğu', false], ['ikili oyuncu koltuğu', false],
     ['3+2+1 koltuk takımı', false], ['üçlü koltuk takımı', false], ['köşe koltuk olmasın', false], ['no l koltuk', false], ['6 kişilik yemek masası, koltuk', false],
     ['3 kişilik büyük rahat yumuşak koltuk', false], ['ergonomik koltuk', false], ['masaj koltuğu', false],
+    // Review fix 1: only describing words may stand between the qualifier and koltuk; değil negates; koltuksuz is "without".
+    ['3 kişilik gri koltuk', true], ['üçlü koltuk', true], ['köşe kadife koltuk', true], ['L açık gri koltuk', true], ['büyük bir L koltuk', true],
+    ['4 kişilik masa ve koltuk', false], ['2 kişilik yatak ve koltuk', false], ['köşe lambası ve koltuk', false], ['köşe için bir koltuk', false],
+    ['köşe koltuk değil, tekli koltuk', false], ['köşe koltuksuz bir salon', false], ['3 kişilik tekli koltuk', false], ['köşe berjer koltuk', false],
+    ['KÖŞE KOLTUKSUZ', false], ['3 kişilik çalışma koltuğu', false],
   ] as const)('%s -> %s', (t, expected) => {
     expect(namesSofa(t)).toBe(expected);
   });

@@ -4,7 +4,7 @@ import { curtainWindows } from './code-placed';
 import type { Brief } from './stages/brief';
 import type { UnplacedCause, UnplacedCode } from './propose.types';
 import {
-  BUDGET_KEYS, DEFAULT_BUDGET_SHARE, SURFACE_CATEGORIES, budgetKeyOf, isOpeningCategory, isSurfaceCategory, layerOf, type BudgetKey, type Layer,
+  BUDGET_KEYS, COLOUR_VOCABULARY, DEFAULT_BUDGET_SHARE, SURFACE_CATEGORIES, budgetKeyOf, isOpeningCategory, isSurfaceCategory, layerOf, type BudgetKey, type Layer,
 } from './vocabulary';
 
 export const MAX_BRIEF_ITEMS = 30;
@@ -116,7 +116,7 @@ export interface PlanInput {
  */
 const CURTAIN_WORDS = /(?<!\p{L})(?:perde(?!s[iı]z)\p{L}*|t[üu]l(?:ler\p{L}*|l[eüu]|den|[eüu])?(?!\p{L})|curta[iı]n(?:s|ed)?(?!\p{L})|drap(?:e|es|ed|ery|er[iı]es)(?!\p{L}))/gu;
 /** Compared with `ı` folded to `i` (so `OLMASIN`, `olmasin` and `WITHOUT` read the same as their lower-case forms). */
-const NEGATIONS_AFTER = new Set(['olmasin', 'olmamali', 'istemiyorum', 'istemiyoruz', 'istemem', 'istemeyiz', 'yok', 'hayir']);
+const NEGATIONS_AFTER = new Set(['olmasin', 'olmamali', 'istemiyorum', 'istemiyoruz', 'istemem', 'istemeyiz', 'yok', 'hayir', 'değil']);
 const NEGATIONS_BEFORE = new Set(['no', 'without', 'hayir']);
 const CLAUSE_END = /[,.;:!?\n]/u;
 const words = (s: string): string[] => (s.match(/\p{L}+/gu) ?? []).map((w) => w.replace(/ı/g, 'i'));
@@ -135,21 +135,31 @@ export const namesCurtains = (text: string): boolean => {
 
 /**
  * AI-16 D: the brief asks for a sofa in words the catalogue files under `kanepe` while saying "koltuk": a corner/L/U koltuk, a
- * 2/3/4-seat koltuk (`3 kişilik`, `3'lü`, `üçlü`, `iki kişilik`). Lower-cased with the Turkish locale; letter-bounded; at most two
- * words between the qualifier and `koltu…`; digits and iki/üç/dört need a seat suffix (`'li/lı/lu/lü`, `kişilik`), so "kanepe, 2
- * koltuk" (two armchairs) never counts. Never for a work/gaming/bean-bag/ergonomic/massage chair, a `koltuk takımı` (a set) or a
- * `3+2+1` set, and a mention negated in its clause (the curtain rule's words) does not count.
+ * 2/3/4-seat koltuk (`3 kişilik`, `3'lü`, `üçlü`, `iki kişilik`). Lower-cased with the Turkish locale; letter-bounded; digits and
+ * iki/üç/dört need a seat suffix (`'li/lı/lu/lü`, `kişilik`), so "kanepe, 2 koltuk" (two armchairs) never counts. Review fix 1: at
+ * most two words stand between the qualifier and `koltu…`, and only describing ones (`SOFA_FILLERS`: bir, size, comfort, style,
+ * material and the catalogue colour words), so "4 kişilik masa ve koltuk" or "köşe için bir koltuk" never counts, nor does a
+ * work/gaming/bean-bag/ergonomic/massage chair. Never for a `koltuk takımı` (a set), a `3+2+1` set or `koltuksuz` ("without a
+ * koltuk"), and a mention negated in its clause (the curtain rule's words, `değil` among them) does not count.
  */
 const SOFA_QUALIFIER = String.raw`(?:köşe|l|u|ikili|üçlü|dörtlü|(?:[234]|iki|üç|dört)\s*(?:['’]?\s*(?:li|lı|lu|lü)|kişilik))`;
-const SOFA_WORDS = new RegExp(String.raw`(?<![\p{L}\p{N}])${SOFA_QUALIFIER}(?!\p{L})((?:\s+\p{L}+){0,2}?)\s+koltu\p{L}*`, 'gu');
-const NOT_A_SOFA = new Set(['çalışma', 'oyuncu', 'armut', 'ergonomik', 'masaj', 'ofis', 'tekli', 'berjer']);
+const SOFA_FILLERS = [
+  ...new Set([
+    'bir', 'büyük', 'küçük', 'geniş', 'rahat', 'modern', 'şık', 'yeni', 'kumaş', 'deri', 'keten', 'kadife', 'koyu', 'açık',
+    ...COLOUR_VOCABULARY.flatMap((c) => c.toLocaleLowerCase('tr-TR').split(/[\s-]+/u)),
+  ]),
+].sort((a, b) => b.length - a.length);
+const SOFA_WORDS = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])${SOFA_QUALIFIER}(?!\p{L})(?:\s+(?:${SOFA_FILLERS.join('|')})(?!\p{L})){0,2}\s+(koltu\p{L}*)`,
+  'gu',
+);
+const WITHOUT_SUFFIX = /^koltuks[ıiuü]z/u;
 const SET_FORM = /\d\s*\+\s*\d/u;
 export const namesSofa = (text: string): boolean => {
   const t = text.toLocaleLowerCase('tr-TR');
   if (SET_FORM.test(t)) return false;
   for (const m of t.matchAll(SOFA_WORDS)) {
-    const between = (m[1] ?? '').match(/\p{L}+/gu) ?? [];
-    if (between.some((w) => NOT_A_SOFA.has(w))) continue;
+    if (WITHOUT_SUFFIX.test(m[1]!)) continue;
     const end = m.index + m[0].length;
     const after = t.slice(end).split(CLAUSE_END, 1)[0]!;
     const before = t.slice(0, m.index).split(CLAUSE_END).at(-1)!;
