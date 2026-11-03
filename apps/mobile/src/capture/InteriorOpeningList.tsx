@@ -1,15 +1,19 @@
 import type { StructureIssue, StructureOpeningIssue } from '@keyif/scene-engine';
 import { effectiveOpeningKind, type OpeningKind, type OpeningType, type RoomStructure, type StructureOpening } from '@keyif/scene-schema';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { formatLength } from '../rooms/configurator';
-import { colors, spacing } from '../theme';
+import { colors, radii, spacing } from '../theme';
 import { Button, Card, Chip, ChipRow } from '../ui';
 import { useAnnouncement } from '../ui/announce';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
+import { interiorWallNumbers } from './interiorWallEdits';
 import { OPENING_KINDS } from './openingEdits';
 
 interface InteriorOpening {
+  /** Present on the review document's openings; a row without one cannot be selected. */
+  id?: string;
   structureId: string;
   type: OpeningType;
   kind?: OpeningKind | null;
@@ -17,29 +21,86 @@ interface InteriorOpening {
   offset: number;
 }
 
+/** P3-2g-g C4: the interior wall or interior-wall opening tapped in the single-room list (the plan highlights it). */
+export interface InteriorSelection { kind: 'wall' | 'opening'; id: string }
+
+/**
+ * P3-2g-g C2: an interior wall's row, "İ1 · 1,85 m · 32 cm · açıklık yok" / "İ1 · 2,73 m · 10 cm · 3 açıklık", and its
+ * spoken form. Shared by the home sheet and the single-room review.
+ */
+function wallRowTexts(t: TFunction, language: string, n: number, wall: Pick<RoomStructure, 'width' | 'depth'>, count: number) {
+  const thickness = Math.round(wall.depth * 100);
+  const length = formatLength(wall.width, language);
+  return {
+    label: t(count ? 'capture.openings.interiorWallRow' : 'capture.openings.interiorWallRowPlain',
+      { n, length: t('configurator.metres', { value: length }), thickness, count }),
+    spoken: t(count ? 'capture.openings.interiorWallSpoken' : 'capture.openings.interiorWallSpokenPlain', { n, length, thickness, count }),
+  };
+}
+
+/** A tappable row whose text keeps its own testID (the text itself, as the read-only rows had). */
+function SelectableRow({ testID, textTestID, label, spoken, selected, onPress }: {
+  testID: string; textTestID: string; label: string; spoken?: string; selected: boolean; onPress: () => void;
+}) {
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={spoken ?? label} onPress={onPress}
+    style={({ pressed }) => [{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing[3], borderRadius: radii.md, borderWidth: 1,
+      borderColor: colors.ink[200], backgroundColor: colors.white, opacity: pressed ? 0.75 : 1 }, selected ? SELECTED_ROW : undefined]}>
+    <Text testID={textTestID} maxFontSizeMultiplier={MAX_FONT_SCALE}>{label}</Text>
+  </Pressable>;
+}
+
 /**
  * P3-2g §6.3: the read-only "Openings in interior walls" section under the outer list of the single-room capture
- * review. Hosts are numbered in `structures` order among those that carry an opening; rows are plain text (editing is
- * in the web editor). The plan stays hidden from VoiceOver, so these rows are its accessible path. The home review
- * uses `InteriorWallList` (P3-2g-f).
+ * review; rows are plain text otherwise (editing is in the home flow and the web editor). P3-2g-g C4/R12: it starts with
+ * one row per WALL structure, plain ones included, numbered with `interiorWallNumbers` so İn matches the home sheet;
+ * with `onSelect`, tapping a wall or an opening row selects it for the plan (again to clear). Walls in `removedIds`
+ * (plain walls the save leaves out, R7) are numbered after the saved ones, so İn matches the saved room, and end in
+ * "· kaldırılacak". The plan stays hidden from VoiceOver, so these rows are its accessible path. The home review uses
+ * `InteriorWallList` (P3-2g-f).
  */
-export function InteriorOpeningList({ structures, structureOpenings }: {
-  structures: readonly { id: string }[];
+export function InteriorOpeningList({ structures, structureOpenings, removedIds, selected = null, onSelect }: {
+  structures: readonly Pick<RoomStructure, 'id' | 'kind' | 'width' | 'depth'>[];
   structureOpenings: readonly InteriorOpening[] | undefined;
+  removedIds?: ReadonlySet<string>;
+  selected?: InteriorSelection | null;
+  onSelect?: (selection: InteriorSelection | null) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const hosts = structures.filter((structure) => structureOpenings?.some((opening) => opening.structureId === structure.id));
-  const rows = hosts.flatMap((host, n) => (structureOpenings ?? []).filter((opening) => opening.structureId === host.id)
-    .sort((a, b) => a.offset - b.offset)
-    .map((opening) => t('capture.openings.interiorRow', {
+  const removed = (id: string) => !!removedIds?.has(id);
+  const kept = structures.filter((structure) => !removed(structure.id));
+  const numbers = interiorWallNumbers(kept);
+  for (const structure of structures) if (structure.kind === 'WALL' && removed(structure.id)) numbers.set(structure.id, numbers.size + 1);
+  const walls = [...kept, ...structures.filter((structure) => removed(structure.id))].filter((structure) => structure.kind === 'WALL');
+  const openingsOf = (id: string) => (structureOpenings ?? []).filter((opening) => opening.structureId === id).sort((a, b) => a.offset - b.offset);
+  const rows = walls.flatMap((wall) => openingsOf(wall.id).map((opening) => ({
+    id: opening.id,
+    text: t('capture.openings.interiorRow', {
       kind: t(`capture.openings.kinds.${effectiveOpeningKind(opening)}`),
       width: t('configurator.metres', { value: formatLength(opening.width, i18n.language) }),
-      n: n + 1,
-    })));
-  if (!rows.length) return null;
+      n: numbers.get(wall.id),
+    }),
+  })));
+  if (!walls.length) return null;
+  const isSelected = (kind: InteriorSelection['kind'], id: string | undefined) => !!id && selected?.kind === kind && selected.id === id;
+  const toggle = (kind: InteriorSelection['kind'], id: string) => onSelect?.(isSelected(kind, id) ? null : { kind, id });
   return <Card testID="capture-interior-openings" style={{ gap: spacing[2] }}>
-    <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.interiorTitle')}</Text>
-    {rows.map((row, i) => <Text key={i} testID={`capture-interior-opening-${i}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{row}</Text>)}
+    <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.interiorWallsTitle')}</Text>
+    {walls.map((wall) => {
+      const n = numbers.get(wall.id)!;
+      const texts = wallRowTexts(t, i18n.language, n, wall, openingsOf(wall.id).length);
+      const { label, spoken } = removed(wall.id)
+        ? { label: t('capture.openings.interiorWallToRemove', { row: texts.label }), spoken: t('capture.openings.interiorWallToRemoveSpoken', { row: texts.spoken }) }
+        : texts;
+      return onSelect
+        ? <SelectableRow key={wall.id} testID={`capture-review-interior-wall-row-${n}`} textTestID={`capture-review-interior-wall-${n}`} label={label}
+          spoken={spoken} selected={isSelected('wall', wall.id)} onPress={() => toggle('wall', wall.id)} />
+        : <Text key={wall.id} testID={`capture-review-interior-wall-${n}`} accessibilityLabel={spoken} maxFontSizeMultiplier={MAX_FONT_SCALE}>{label}</Text>;
+    })}
+    {rows.length > 0 && <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.interiorTitle')}</Text>}
+    {rows.map((row, i) => onSelect && row.id
+      ? <SelectableRow key={row.id ?? i} testID={`capture-interior-opening-row-${i}`} textTestID={`capture-interior-opening-${i}`} label={row.text}
+        selected={isSelected('opening', row.id)} onPress={() => toggle('opening', row.id!)} />
+      : <Text key={row.id ?? i} testID={`capture-interior-opening-${i}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{row.text}</Text>)}
     <Text testID="capture-interior-openings-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.interiorNote')}</Text>
   </Card>;
 }
@@ -105,12 +166,12 @@ export function InteriorWallList({
       const openings = structureOpenings.filter((opening) => opening.structureId === wall.id).sort((a, b) => a.offset - b.offset);
       const selected = selectedWallId === wall.id;
       const issues = uniqueCodes(wallIssues.filter((issue) => issue.structureId === wall.id));
+      const texts = wallRowTexts(t, i18n.language, n, wall, openings.length);
       return <View key={wall.id} testID={`capture-interior-wall-${n}`} style={{ gap: spacing[2] }}>
         <Button testID={`capture-interior-wall-row-${n}`} block variant="secondary" disabled={!selectable} style={selected ? SELECTED_ROW : undefined}
-          accessibilityState={{ selected }}
-          accessibilityLabel={t('capture.openings.interiorWallSpoken', { n, length: formatLength(wall.width, i18n.language), count: openings.length })}
+          accessibilityState={{ selected }} accessibilityLabel={texts.spoken}
           onPress={() => onSelectWall(selected ? null : wall.id)}>
-          {t('capture.openings.interiorWallRow', { n, length: metres(wall.width), count: openings.length })}
+          {texts.label}
         </Button>
         {selected && <Button testID={`capture-interior-wall-remove-${n}`} block variant="dangerOutline" disabled={disabled}
           onPress={() => onRemoveWall(wall.id)}>{t('capture.openings.interiorWallRemove')}</Button>}

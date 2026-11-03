@@ -31,8 +31,10 @@ function DroppedDetails({ room }: { room: ReviewRoom }) {
     </Button>
     {expanded && (room.openingsDroppedItems.length ? room.openingsDroppedItems.map((item, n) => (
       <Text key={n} testID={`home-review-dropped-${room.index}-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>
-        {/* An unreadable size never shows a width. */}
-        {item.width === null || item.reason === 'INVALID_SIZE'
+        {/* An unreadable size never shows a width. P3-2g-g A3: an open-plan line reads as one sentence. */}
+        {item.reason === 'OPEN_PLAN' && item.width !== null
+          ? t('capture.home.review.droppedOpenPlan', { width: formatLength(item.width, i18n.language) })
+          : item.width === null || item.reason === 'INVALID_SIZE'
           ? t('capture.home.review.droppedItemNoWidth', { type: typeLabel(item.type), reason: t(`capture.home.review.droppedReasons.${item.reason}`) })
           : t('capture.home.review.droppedItem', { type: typeLabel(item.type), width: formatLength(item.width, i18n.language),
             reason: t(`capture.home.review.droppedReasons.${item.reason}`) })}

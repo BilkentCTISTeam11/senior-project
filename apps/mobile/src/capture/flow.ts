@@ -82,7 +82,16 @@ export function buildCapturePayload(state: CapturePayloadState, level = deriveLe
     ...(derived.ceilingAreas.length ? { ceilingAreas: derived.ceilingAreas } : {}),
     ...(level.savedArea ? { raisedAreas: [level.savedArea] } : {}),
   };
-  return { payload, convertedIds, interiorDropped: interior.dropped, hostIds: interior.structures.map((host) => host.id) };
+  const hostIds = interior.structures.map((host) => host.id);
+  return {
+    payload, convertedIds, interiorDropped: interior.dropped,
+    /** Every scanned interior wall sent (hosts and plain walls); the last fallback removes them all (§6.4). */
+    hostIds,
+    /** P3-2g-g R9: the plain walls sent (no structure opening); the first fallback removes only these. */
+    plainIds: hostIds.filter((id) => !interior.structureOpenings.some((opening) => opening.structureId === id)),
+    /** P3-2g-g R7: plain walls the re-check left out (an outer door or window was moved into them). */
+    wallsRemoved: interior.wallsRemoved,
+  };
 }
 
 /** P3-2g §6.1: as `captureOpeningInput`, for an interior-wall opening (a kind that does not fit is left out). */
@@ -116,6 +125,35 @@ export function isInteriorWallRejection(error: unknown): boolean {
 }
 
 /**
+ * P3-2g-g R9: the body without the plain interior walls (`plainIds`), keeping the hosts and their openings. Null when it
+ * sends none.
+ */
+export function withoutPlainWalls<T extends Pick<CaptureRoomInput, 'structures' | 'structureOpenings'>>(body: T, plainIds: readonly string[]): T | null {
+  const plain = new Set(plainIds);
+  if (!(body.structures ?? []).some((structure) => plain.has(structure.id))) return null;
+  const { structures, ...rest } = body;
+  const kept = (structures ?? []).filter((structure) => !plain.has(structure.id));
+  return { ...rest, ...(kept.length ? { structures: kept } : {}) } as T;
+}
+
+/**
+ * P3-2g-g R9: the bodies to retry, in order, after the API refused a body for its interior walls: first without the
+ * plain walls (when it sends any), then without every scanned interior wall and structure opening. Each comes with the
+ * openings it leaves out (`INTERIOR_WALL` / `API`), the scanned walls it still sends and the plain walls it leaves out.
+ */
+export function interiorWallRetries<T extends Pick<CaptureRoomInput, 'structures' | 'structureOpenings'>>(body: T, ids: { hostIds: readonly string[]; plainIds: readonly string[] }):
+  { body: T; dropped: DroppedOpening[]; wallsSent: number; plainRemoved: number }[] {
+  const sent = (candidate: T) => (candidate.structures ?? []).filter((structure) => ids.hostIds.includes(structure.id)).length;
+  const plainRemoved = (body.structures ?? []).filter((structure) => ids.plainIds.includes(structure.id)).length;
+  const plainless = withoutPlainWalls(body, ids.plainIds);
+  const bare = withoutInteriorWalls(plainless ?? body, ids.hostIds);
+  return [
+    ...(plainless ? [{ body: plainless, dropped: [], wallsSent: sent(plainless), plainRemoved }] : []),
+    ...(bare ? [{ body: bare.body, dropped: bare.dropped, wallsSent: 0, plainRemoved }] : []),
+  ];
+}
+
+/**
  * P3-2g §6.4: the body without the scanned interior walls (`hostIds`) and without every structure opening; object
  * structures are kept. `dropped` lists the removed openings as `INTERIOR_WALL` / `API`. Null when there is nothing to
  * remove (no retry).
@@ -132,9 +170,19 @@ export function withoutInteriorWalls<T extends Pick<CaptureRoomInput, 'structure
 
 /**
  * P3-2g: the stored scan warnings after interior-wall openings were left out at save: added to `OPENINGS_DROPPED`
- * (count and items, at most 20) and taken off `INTERIOR_OPENINGS`.
+ * (count and items, at most 20) and taken off `INTERIOR_OPENINGS`. P3-2g-g R8: with `walls`, `INTERIOR_WALLS_FOUND`
+ * is lowered to the scanned walls actually saved (`saved`), and the plain walls left out at save (`removed`: by the
+ * re-check, or by the API-refusal fallback) are reported as `INTERIOR_WALLS_REMOVED`.
  */
-export function warningsWithInteriorDrops(warnings: readonly CaptureWarning[], dropped: readonly DroppedOpening[]): CaptureWarning[] {
+export function warningsWithInteriorDrops(warnings: readonly CaptureWarning[], dropped: readonly DroppedOpening[],
+  walls?: { saved: number; removed: number }): CaptureWarning[] {
+  const next = withOpeningDrops(warnings, dropped);
+  if (!walls) return next;
+  const counted = next.flatMap((warning): CaptureWarning[] => warning.code !== 'INTERIOR_WALLS_FOUND' ? [warning]
+    : walls.saved > 0 ? [{ code: 'INTERIOR_WALLS_FOUND', params: { count: Math.min(warning.params.count, walls.saved) } }] : []);
+  return walls.removed > 0 ? [...counted, { code: 'INTERIOR_WALLS_REMOVED', params: { count: walls.removed } }] : counted;
+}
+function withOpeningDrops(warnings: readonly CaptureWarning[], dropped: readonly DroppedOpening[]): CaptureWarning[] {
   if (!dropped.length) return [...warnings];
   const existing = warnings.find((warning) => warning.code === 'OPENINGS_DROPPED');
   const items = [...(existing?.code === 'OPENINGS_DROPPED' ? existing.params.items ?? [] : []), ...dropped].slice(0, MAX_DROPPED_ITEMS);
@@ -173,31 +221,45 @@ export async function saveCapture(): Promise<string | null> {
   try {
     let roomId = state.roomId;
     if (!roomId) {
-      const { payload, convertedIds, interiorDropped, hostIds } = buildCapturePayload({ ...state, input: state.input }, level);
+      const { payload, convertedIds, interiorDropped, hostIds, plainIds, wallsRemoved } = buildCapturePayload({ ...state, input: state.input }, level);
       const body = {
         ...payload,
         name: state.name.trim(),
         ...(state.consent ? { consent: true, consentVersion: CAPTURE_CONSENT_TEXT_VERSION } : {}),
       };
       const dropped = [...interiorDropped];
-      let room: Awaited<ReturnType<typeof createCaptureRoom>>;
+      let wallsSent = hostIds.length;
+      let wallsLeftOut = wallsRemoved;
+      let room: Awaited<ReturnType<typeof createCaptureRoom>> | undefined;
       try {
         room = await createCaptureRoom(body);
       } catch (error) {
-        // P3-2g §6.4: retry once without the scanned interior walls and their openings.
-        const fallback = isInteriorWallRejection(error) ? withoutInteriorWalls(body, hostIds) : null;
-        if (!fallback) throw error;
+        // P3-2g §6.4, P3-2g-g R9: retry without the plain interior walls, then without every scanned interior wall
+        // and its openings; a refusal for anything else, or of the last retry, is thrown.
+        const retries = isInteriorWallRejection(error) ? interiorWallRetries(body, { hostIds, plainIds }) : [];
+        if (!retries.length) throw error;
         console.warn('capture save: interior walls refused, retrying without them', (error as ApiError).code);
-        dropped.push(...fallback.dropped);
-        room = await createCaptureRoom(fallback.body);
+        for (const [i, retry] of retries.entries()) {
+          try {
+            room = await createCaptureRoom(retry.body);
+            dropped.push(...retry.dropped);
+            wallsSent = retry.wallsSent;
+            wallsLeftOut += retry.plainRemoved;
+            break;
+          } catch (retryError) {
+            if (i === retries.length - 1 || !isInteriorWallRejection(retryError)) throw retryError;
+          }
+        }
       }
+      if (!room) return null;
       if (useCaptureStore.getState().input !== state.input) return null;
       roomId = room.id;
       useCaptureStore.setState({ roomId });
       if (dropped.length) toast.show(i18n.t('capture.openings.interiorDroppedToast', { count: dropped.length }));
       if (principalId) {
         void upsertCaptureSummary(principalId, {
-          roomId, savedAt: Date.now(), hints: state.hints, warnings: warningsWithInteriorDrops(state.warnings, dropped),
+          roomId, savedAt: Date.now(), hints: state.hints,
+          warnings: warningsWithInteriorDrops(state.warnings, dropped, { saved: wallsSent, removed: wallsLeftOut }),
           objects: state.input.capturedObjects.flatMap((object, index) => {
             if (convertedIds.includes(index)) return [];
             const attrs = state.meta?.objects[index]?.attributes;

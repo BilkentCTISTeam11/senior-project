@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import CaptureReview from '../app/rooms/capture-review';
 import { client, useMe } from '../api/client';
 import { useSession } from '../auth/session';
-import { buildCapturePayload, isInteriorWallRejection, saveCapture, warningsWithInteriorDrops, withoutInteriorWalls } from '../capture/flow';
+import { buildCapturePayload, interiorWallRetries, isInteriorWallRejection, saveCapture, warningsWithInteriorDrops, withoutInteriorWalls } from '../capture/flow';
 import { discardCapture, reviewCapture, useCaptureStore } from '../capture/store';
 import { readCaptureSummaries } from '../capture/summaryStorage';
 import type { CaptureRoomInput } from '../capture/types';
@@ -14,7 +14,7 @@ import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
 import { toast } from '../ui/Toast';
 import { ApiError } from '@keyif/api-client';
 import i18n from '../i18n';
-import { partitionScan } from '../test-utils/interiorWallScan';
+import { on, partitionScan, scan, wallFrom } from '../test-utils/interiorWallScan';
 
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn(), push: jest.fn(), back: jest.fn() },
@@ -205,5 +205,96 @@ describe('P3-2g §6.2–6.3 single-room review', () => {
     await act(() => { useCaptureStore.setState({ input: { ...input, openings: [{ ...door, offset: 0.2 }] } }); });
     expect(screen.queryByText(i18n.t('capture.openings.reasons.STRUCTURE'))).toBeNull();
     expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
+  });
+});
+
+describe('P3-2g-g plain interior walls in the single-room flow', () => {
+  /** The partition with its door (a host) and a plain wall from the south wall at x = 4. */
+  const hostAndPlain = () => {
+    const partition = wallFrom('partition', [0, 2], 0, 2.5);
+    return scan([partition, wallFrom('plain', [4, 0], -Math.PI / 2, 1.5)], [['doors', on('door', partition, 1.5)]]);
+  };
+  const plainOnly = () => scan([wallFrom('plain', [0, 2], 0, 2.5)], []);
+
+  it('the payload sends a plain wall without structure openings and names it in plainIds', () => {
+    reviewCapture(hostAndPlain(), true, 'Plain');
+    const { payload, hostIds, plainIds, wallsRemoved } = buildCapturePayload({ input: useCaptureStore.getState().input!, meta: null, level: null, saveColors: false });
+    expect(payload.structures!.map((structure) => structure.id)).toEqual(['w-0', 'w-1']);
+    expect(payload.structureOpenings!.map((opening) => opening.structureId)).toEqual(['w-0']);
+    expect(hostIds).toEqual(['w-0', 'w-1']);
+    expect(plainIds).toEqual(['w-1']);
+    expect(wallsRemoved).toBe(0);
+    // A room with only plain walls sends no structureOpenings key.
+    reviewCapture(plainOnly(), true, 'Plain');
+    const only = buildCapturePayload({ input: useCaptureStore.getState().input!, meta: null, level: null, saveColors: false });
+    expect(only.payload.structures).toHaveLength(1);
+    expect(only.payload).not.toHaveProperty('structureOpenings');
+  });
+
+  it('R7: an outer door moved into a plain wall does not block Save; the wall is left out and reported', async () => {
+    reviewCapture(plainOnly(), true, 'Plain');
+    const screen = await renderReview();
+    expect(screen.getByText(i18n.t('capture.warnings.INTERIOR_WALLS_FOUND', { count: 1 }))).toBeTruthy();
+    expect(screen.queryByTestId('capture-interior-walls-removed')).toBeNull();
+    const input = useCaptureStore.getState().input!;
+    await act(() => { useCaptureStore.setState({ input: { ...input, openings: [doorAtFoot(input)] }, openingEdited: [true], meta: { objects: [], openings: [{}] } }); });
+    expect(screen.queryByText(i18n.t('capture.openings.reasons.STRUCTURE'))).toBeNull();
+    expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
+    expect(screen.getByTestId('capture-interior-walls-removed').props.children).toBe('1 interior wall was removed because it clashed with a door or window.');
+    expect(i18n.getFixedT('tr')('capture.warnings.INTERIOR_WALLS_REMOVED', { count: 2 })).toBe('2 iç duvar kapı/pencere ile çakıştığı için kaldırıldı.');
+    expect(i18n.getFixedT('tr')('capture.warnings.INTERIOR_WALLS_FOUND', { count: 1 })).toBe('1 iç duvar bulundu.');
+    expect(i18n.t('capture.warnings.INTERIOR_WALLS_FOUND', { count: 3 })).toBe('3 interior walls found.');
+    expect(await saveCapture()).toBe('design');
+    expect(bodyOf(0)).not.toHaveProperty('structures');
+    const [summary] = await readCaptureSummaries('customer');
+    expect(summary!.warnings).toEqual([{ code: 'INTERIOR_WALLS_REMOVED', params: { count: 1 } }]);
+  });
+
+  it('R9: a refusal is retried first without the plain walls, keeping the host and its door', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    reviewCapture(hostAndPlain(), true, 'Plain');
+    (client.POST as jest.Mock).mockResolvedValueOnce(refused('STRUCTURE_INVALID')).mockResolvedValueOnce(created);
+    expect(await saveCapture()).toBe('design');
+    expect(client.POST).toHaveBeenCalledTimes(2);
+    expect(bodyOf(0).structures.map((structure: { id: string }) => structure.id)).toEqual(['w-0', 'w-1']);
+    expect(bodyOf(1).structures.map((structure: { id: string }) => structure.id)).toEqual(['w-0']);
+    expect(bodyOf(1).structureOpenings).toHaveLength(1);
+    const [summary] = await readCaptureSummaries('customer');
+    // The plain wall the fallback left out is reported.
+    expect(summary!.warnings).toEqual([
+      { code: 'INTERIOR_OPENINGS', params: { count: 1 } }, { code: 'INTERIOR_WALLS_FOUND', params: { count: 1 } },
+      { code: 'INTERIOR_WALLS_REMOVED', params: { count: 1 } },
+    ]);
+    warn.mockRestore();
+  });
+
+  it('R9: when that is refused too, the last retry sends no scanned interior wall; a third refusal is thrown', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    reviewCapture(hostAndPlain(), true, 'Plain');
+    (client.POST as jest.Mock).mockResolvedValueOnce(refused('STRUCTURE_INVALID')).mockResolvedValueOnce(refused('STRUCTURE_OPENING_INVALID'))
+      .mockResolvedValueOnce(created);
+    expect(await saveCapture()).toBe('design');
+    expect(client.POST).toHaveBeenCalledTimes(3);
+    expect(bodyOf(2)).not.toHaveProperty('structures');
+    expect(bodyOf(2)).not.toHaveProperty('structureOpenings');
+    const [summary] = await readCaptureSummaries('customer');
+    expect(summary!.warnings).toEqual([
+      { code: 'OPENINGS_DROPPED', params: { count: 1, items: [{ type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL', hostIssue: 'API' }] } },
+      { code: 'INTERIOR_WALLS_REMOVED', params: { count: 1 } },
+    ]);
+    jest.clearAllMocks();
+    useCaptureStore.setState({ roomId: null });
+    (client.POST as jest.Mock).mockResolvedValue(refused('STRUCTURE_INVALID'));
+    await expect(saveCapture()).rejects.toMatchObject({ code: 'STRUCTURE_INVALID' });
+    expect(client.POST).toHaveBeenCalledTimes(3);
+  });
+
+  it('interiorWallRetries: plain walls first when there are any; warnings lower the found count', () => {
+    const body = { structures: [{ id: 'w-0', kind: 'WALL' as const, shape: 'RECT' as const, x: 1, z: 1, width: 1, depth: 0.1, rotationY: 0 }], structureOpenings: [] };
+    expect(interiorWallRetries(body, { hostIds: ['w-0'], plainIds: ['w-0'] }).map((retry) => [retry.wallsSent, retry.plainRemoved])).toEqual([[0, 1]]);
+    expect(interiorWallRetries(body, { hostIds: [], plainIds: [] })).toEqual([]);
+    expect(warningsWithInteriorDrops([{ code: 'INTERIOR_WALLS_FOUND', params: { count: 3 } }], [], { saved: 2, removed: 1 }))
+      .toEqual([{ code: 'INTERIOR_WALLS_FOUND', params: { count: 2 } }, { code: 'INTERIOR_WALLS_REMOVED', params: { count: 1 } }]);
+    expect(warningsWithInteriorDrops([{ code: 'INTERIOR_WALLS_FOUND', params: { count: 3 } }], [], { saved: 0, removed: 0 })).toEqual([]);
   });
 });

@@ -277,3 +277,68 @@ walls.
 3. A2: pairing and open plan.
 4. B.
 5. C.
+
+## 11. Implementation notes (2026-11-04)
+
+**Commits**
+- Part D: 6f62fca3.
+- Parts A, B and C: one commit. They share the i18n files and `capture-review.tsx`.
+
+**R10 zoom**
+- Root cause: in RNGH 2.32 the plan's gestures refuse to run simultaneously with the non-RNGH `ScrollView` pan, so
+  the scroll view won two-finger gestures.
+- Fix: a `Gesture.Manual()` watcher reports a second finger, and `usePlanScrollLock` turns the sheet's scroll off.
+- Releases:
+  - the lock is released when fewer than two fingers remain, and on unmount;
+  - a cancel or an end also releases it, and the scroll lock does not get stuck.
+- The phone test is still needed.
+
+**Part A, choices beyond the spec**
+- **Second faces.** A plain piece is dropped as a second face only when all three hold:
+  - it is shorter than 80% of a parallel wall within 0.30 m;
+  - its overlap is ≥ 50% of the shorter wall;
+  - its overlap is ≥ 80% of its own length.
+
+  Otherwise it pairs with that wall.
+- **L corners.** A plain wall joins at an L corner within half its thickness. Plain walls are cut first at corners, so
+  a host keeps its geometry.
+- **Plain walls never take a host opening.** A plain wall that would cost a host an opening is refused. This also
+  covers open plan caused by a cut, which is committed only when no plain wall is involved.
+- **API fallback.** When the API refuses, plain walls are dropped first. They count towards
+  `INTERIOR_WALLS_REMOVED`.
+- **Not handled.** If the 20-opening limit empties a host, a plain wall may keep an end that was cut to that host.
+  This only happens with more than 20 interior openings.
+
+**Changed results on the owner's own fixtures**
+- **Open-plan scan, 2026-10-09:**
+  - the diagonal wall that is entirely passage (1.10 m) is now `OPEN_PLAN`;
+  - the kitchen line is 80% open, so it stays a wall;
+  - two plain walls were added.
+- **Ground floor, 2026-10-09:**
+  - the corridor wall grows from 6.717 to 6.767 m;
+  - a new plain wall of 1.80 m appears;
+  - no opening is lost.
+- **Salon, 2026-11-03:** five interior walls are kept: the thick wall (1.79 × 0.32 m), W3, W14, W16 and the W5 stub.
+  The kitchen line is `OPEN_PLAN`.
+
+**R13 walkway check**
+- With all kept walls, the salon fixture gives `WALKWAY_CLEARANCE` for 2 openings, because the check ignores
+  structure openings.
+- This is deferred to P3-2g-e.
+
+**B2 margin**
+- The margin is 0.04 m, not 0.02. The salon cabinet sits 0.201 m from the wall's centre line, against a 0.234 m
+  limit, and the fixture asserts both.
+
+**R7 scope**
+- R7 applies only to a fresh scan's `capture-review`.
+  - Walls that `recheckInteriorWalls` will drop are marked "kaldırılacak" in the list and numbered after the kept
+    walls.
+  - The notice is announced.
+- The home openings sheet never leaves a saved, added or converted wall out of its PATCH. A clash blocks Save at the
+  opening.
+
+**Checks**
+- Mobile jest: 103 suites; 1911 passed, 1 todo.
+- API `src/rooms`: 77 passed.
+- tsc and eslint: clean.

@@ -104,7 +104,7 @@ describe('P3-2g-f part B: "İç duvar ekle" in the openings sheet', () => {
     await fireEvent.press(screen.getByTestId('interior-wall-add-apply'));
     expect(screen.queryByTestId('interior-wall-add-sheet')).toBeNull();
     expect(screen.getByTestId('capture-interior-status').props.children).toBe('İç duvar 3 eklendi. Kaydetmeyi unutma.');
-    expect(screen.getByText('İ3 · 0,43 m · 0 açıklık')).toBeTruthy();
+    expect(screen.getByText('İ3 · 0,43 m · 10 cm · açıklık yok')).toBeTruthy();
     await act(async () => { await fireEvent.press(screen.getByTestId('home-openings-save')); });
     const [, , openings, , interior] = jest.mocked(saveRoomOpenings).mock.calls[0]!;
     expect(interior!.structureOpenings).toEqual([]);
@@ -127,7 +127,7 @@ describe('P3-2g-f part B: "İç duvar ekle" in the openings sheet', () => {
     };
     await addAt([8, 3], [8, 4.5]);
     await addAt([7, 3], [7, 4.5]);
-    expect(screen.getByText('İ3 · 1,50 m · 0 açıklık')).toBeTruthy();
+    expect(screen.getByText('İ3 · 1,50 m · 10 cm · açıklık yok')).toBeTruthy();
     expect(screen.getByTestId('capture-interior-wall-row-4')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('capture-interior-wall-row-3'));
     await fireEvent.press(screen.getByTestId('capture-interior-wall-remove-3'));

@@ -147,8 +147,11 @@ export class CaptureNormalizationError extends Error {
     this.name = 'CaptureNormalizationError';
   }
 }
-/** P3-2f7d: why `normalizeCapture` did not import a RoomPlan opening. */
-export const DROP_REASONS = ['TOO_SMALL', 'TOO_LARGE', 'INVALID_SIZE', 'NO_WALL', 'OFF_WALL', 'COVERED', 'LIMIT', 'INTERIOR_WALL'] as const;
+/**
+ * P3-2f7d: why `normalizeCapture` did not import a RoomPlan opening. P3-2g-g: `OPEN_PLAN`, an opening on a mostly-open
+ * line between two areas, which is not kept as a wall.
+ */
+export const DROP_REASONS = ['TOO_SMALL', 'TOO_LARGE', 'INVALID_SIZE', 'NO_WALL', 'OFF_WALL', 'COVERED', 'LIMIT', 'INTERIOR_WALL', 'OPEN_PLAN'] as const;
 export type DropReason = (typeof DROP_REASONS)[number];
 /**
  * P3-2g §4.8: why an opening on an interior (non-outline) RoomPlan wall could not be kept on that wall as an interior
@@ -181,6 +184,10 @@ export type CaptureWarning =
   | { code: 'OPENINGS_MERGED'; params: { count: number } }
   /** P3-2g §4.8: openings kept on interior walls (scanned partitions saved as structures). */
   | { code: 'INTERIOR_OPENINGS'; params: { count: number } }
+  /** P3-2g-g A5: interior walls kept (with or without openings). */
+  | { code: 'INTERIOR_WALLS_FOUND'; params: { count: number } }
+  /** P3-2g-g R7: plain interior walls left out at save because a door or window was moved into them. */
+  | { code: 'INTERIOR_WALLS_REMOVED'; params: { count: number } }
   | { code: 'SILLS_CLAMPED'; params: { count: number } }
   | { code: 'MARKS_DROPPED'; params: { count: number } }
   | { code: 'OBJECTS_DROPPED'; params: { count: number } };

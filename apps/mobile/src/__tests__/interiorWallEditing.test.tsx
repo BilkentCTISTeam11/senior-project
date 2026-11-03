@@ -138,16 +138,17 @@ describe('P3-2g-f part A: the "İç duvarlar" list of the openings sheet', () =>
 
   it('f1: one row per wall with its openings, labels on the plan, and a tapped row highlights its wall', async () => {
     const screen = await open();
-    expect(screen.getByText('İ1 · 2,73 m · 3 açıklık')).toBeTruthy();
-    expect(screen.getByText('İ2 · 1,03 m · 1 açıklık')).toBeTruthy();
-    expect(screen.getByTestId('capture-interior-wall-row-1').props.accessibilityLabel).toBe('İç duvar 1, 2,73 metre, 3 açıklık');
+    expect(screen.getByText('İ1 · 2,73 m · 10 cm · 3 açıklık')).toBeTruthy();
+    expect(screen.getByText('İ2 · 1,03 m · 10 cm · 1 açıklık')).toBeTruthy();
+    expect(screen.getByTestId('capture-interior-wall-row-1').props.accessibilityLabel).toBe('İç duvar 1, 2,73 metre, 10 santimetre kalınlıkta, 3 açıklık');
     expect(plan().structureLabels).toEqual({ [S1.id]: 'İ1', [S2.id]: 'İ2' });
     expect(plan().highlightStructureId).toBeUndefined();
     await fireEvent.press(screen.getByTestId('capture-interior-wall-row-2'));
     expect(plan().highlightStructureId).toBe(S2.id);
-    // An opening row highlights its host.
+    // P3-2g-g C1: an opening row selects that opening on the plan (the plan lightly highlights its host itself).
     await fireEvent.press(screen.getByTestId(`capture-interior-wall-opening-${fixture.structureOpenings[2]!.id}`));
-    expect(plan().highlightStructureId).toBe(S1.id);
+    expect(plan().highlightStructureId).toBeUndefined();
+    expect(plan().highlightStructureOpeningId).toBe(fixture.structureOpenings[2]!.id);
     expect(screen.queryByTestId('capture-interior-wall-remove-2')).toBeNull();
     // S1's two medium-confidence doors are to check, keyed by id; a row opens that opening.
     expect(screen.getByText('Kontrol edilecek açıklıklar (2)')).toBeTruthy();
@@ -162,7 +163,7 @@ describe('P3-2g-f part A: the "İç duvarlar" list of the openings sheet', () =>
     expect(screen.getByTestId('capture-interior-status').props.children).toBe('İç duvar 1 ve 3 açıklığı kaldırıldı');
     // The numbers stay while the sheet is open.
     expect(screen.queryByTestId('capture-interior-wall-row-1')).toBeNull();
-    expect(screen.getByText('İ2 · 1,03 m · 1 açıklık')).toBeTruthy();
+    expect(screen.getByText('İ2 · 1,03 m · 10 cm · 1 açıklık')).toBeTruthy();
     expect(plan().structures.map((s: RoomStructure) => s.id)).toEqual([S2.id]);
     await fireEvent.press(screen.getByTestId('capture-interior-wall-row-2'));
     await fireEvent.press(screen.getByTestId('capture-interior-wall-remove-2'));
@@ -186,7 +187,7 @@ describe('P3-2g-f part A: the "İç duvarlar" list of the openings sheet', () =>
     await fireEvent.press(screen.getByTestId(`capture-interior-wall-opening-${second.id}`));
     await fireEvent.press(screen.getByTestId('capture-interior-opening-remove'));
     expect(screen.getByTestId('capture-interior-status').props.children).toBe('İç duvar 1 üzerindeki açıklık kaldırıldı');
-    expect(screen.getByText('İ1 · 2,73 m · 2 açıklık')).toBeTruthy();
+    expect(screen.getByText('İ1 · 2,73 m · 10 cm · 2 açıklık')).toBeTruthy();
     await fireEvent.press(screen.getByTestId(`capture-interior-wall-opening-${first.id}`));
     await fireEvent.press(screen.getByTestId('capture-interior-opening-kind-SLIDING_DOOR'));
     expect(screen.getByTestId('capture-interior-opening-kind-SLIDING_DOOR').props.accessibilityState.selected).toBe(true);
@@ -264,7 +265,7 @@ describe('P3-2g-f part A: the "İç duvarlar" list of the openings sheet', () =>
     await waitFor(() => expect(screen.getByTestId('home-openings-error').props.children).toBe(i18n.t('capture.home.review.openingsConflict')));
     expect(fetchReviewRoom).toHaveBeenCalledTimes(2);
     // S1 is back, nothing is dirty, and the status of the lost removal is gone.
-    expect(screen.getByText('İ1 · 2,73 m · 3 açıklık')).toBeTruthy();
+    expect(screen.getByText('İ1 · 2,73 m · 10 cm · 3 açıklık')).toBeTruthy();
     expect(screen.queryByTestId('capture-interior-status')).toBeNull();
     expect(plan().structures.map((s: RoomStructure) => s.id)).toEqual([S1.id, S2.id]);
     expect(screen.getByTestId('home-openings-save').props.accessibilityState.disabled).toBe(true);

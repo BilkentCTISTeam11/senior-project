@@ -34,6 +34,8 @@ const warning = z.discriminatedUnion('code', [
   z.object({ code: z.literal('OPENINGS_DROPPED'), params: z.object({ count: number, items: z.array(droppedItem).max(MAX_DROPPED_ITEMS).optional() }) }),
   z.object({ code: z.literal('OPENINGS_MERGED'), params: count }),
   z.object({ code: z.literal('INTERIOR_OPENINGS'), params: count }),
+  z.object({ code: z.literal('INTERIOR_WALLS_FOUND'), params: count }),
+  z.object({ code: z.literal('INTERIOR_WALLS_REMOVED'), params: count }),
   z.object({ code: z.literal('SILLS_CLAMPED'), params: count }),
   z.object({ code: z.literal('OBJECTS_DROPPED'), params: count }),
   z.object({ code: z.literal('MARKS_DROPPED'), params: count }),

@@ -743,16 +743,16 @@ describe('P3-2g §6.3: interior-wall openings in the home review', () => {
     expect(props.structureOpenings).toEqual([expect.objectContaining({ id: 'so', structureId: 'h' })]);
     expect(props.structureLabels).toEqual({ h: 'İ1' });
     expect(screen.getByText('İç duvarlar')).toBeTruthy();
-    expect(screen.getByText('İ1 · 1,80 m · 1 açıklık')).toBeTruthy();
-    expect(screen.getByTestId('capture-interior-wall-row-1').props.accessibilityLabel).toBe('İç duvar 1, 1,80 metre, 1 açıklık');
+    expect(screen.getByText('İ1 · 1,80 m · 10 cm · 1 açıklık')).toBeTruthy();
+    expect(screen.getByTestId('capture-interior-wall-row-1').props.accessibilityLabel).toBe('İç duvar 1, 1,80 metre, 10 santimetre kalınlıkta, 1 açıklık');
     expect(screen.getByTestId('capture-interior-wall-opening-so').props.accessibilityLabel).toBe('Kapı · 0,90 m · iç duvar 1');
     // The low-confidence interior door is in "to check", its label ending in "iç duvar 1".
     expect(screen.getByTestId('capture-opening-check-interior-button-so').props.accessibilityLabel).toBe('Kapı · 0,90 m · iç duvar 1 · Düşük güven — bu açıklığı kontrol et');
     const en = i18n.getFixedT('en');
     expect(en('capture.openings.interiorWallsTitle')).toBe('Interior walls');
-    expect(en('capture.openings.interiorWallRow', { n: 1, length: '2.73 m', count: 3 })).toBe('W1 · 2.73 m · 3 openings');
-    expect(en('capture.openings.interiorWallRow', { n: 2, length: '1.03 m', count: 1 })).toBe('W2 · 1.03 m · 1 opening');
-    expect(en('capture.openings.interiorWallSpoken', { n: 1, length: '2.73', count: 3 })).toBe('Interior wall 1, 2.73 metres, 3 openings');
+    expect(en('capture.openings.interiorWallRow', { n: 1, length: '2.73 m', thickness: 10, count: 3 })).toBe('W1 · 2.73 m · 10 cm · 3 openings');
+    expect(en('capture.openings.interiorWallRow', { n: 2, length: '1.03 m', thickness: 10, count: 1 })).toBe('W2 · 1.03 m · 10 cm · 1 opening');
+    expect(en('capture.openings.interiorWallSpoken', { n: 1, length: '2.73', thickness: 10, count: 3 })).toBe('Interior wall 1, 2.73 metres, 10 centimetres thick, 3 openings');
     expect(en('capture.openings.interiorRow', { kind: 'Door', width: '0.79 m', n: 1 })).toBe('Door · 0.79 m · interior wall 1');
     // Rows are buttons now: tapping the wall selects it and the plan highlights it.
     await fireEvent.press(screen.getByTestId('capture-interior-wall-row-1'));
@@ -1033,6 +1033,21 @@ describe('P3-2f6f: dropped openings and neighbour doors', () => {
     await fireEvent.press(screen.getByTestId('home-review-dropped-toggle-0'));
     expect(screen.getByTestId('home-review-dropped-0-0').props.children).toBe('Pencere · 0,20 m · çok küçük (30 cm’den dar ya da alçak)');
     expect(screen.getByTestId('home-review-dropped-0-1').props.children).toBe('Pencere · ölçüsü okunamadı');
+    jest.mocked(useHome).mockReset().mockReturnValue({ data: undefined } as never);
+  });
+  it('P3-2g-g A3: an open-plan line reads as one sentence in the dropped list (TR, EN)', async () => {
+    const openPlan = { type: 'OPENING' as const, width: 2.72, reason: 'OPEN_PLAN' as const };
+    expect(droppedHintKey([openPlan])).toBe('openingsDroppedGeneric');
+    expect(i18n.getFixedT('en')('capture.home.review.droppedOpenPlan', { width: '2.72' })).toBe('Open-plan boundary not kept as a wall (2.72 m opening)');
+    jest.mocked(useLocalSearchParams).mockReturnValue({ session: SESSION });
+    jest.mocked(useHome).mockReturnValue({ data: pair() } as never);
+    const rooms = { 0: { captureKey: KEYS[0]!, state: 'saved' as const, roomId: 'r-a', spaceId: 'a', chip: 'bedroom' as const, openingsDropped: 1,
+      openingsDroppedItems: [openPlan] },
+    1: { captureKey: KEYS[1]!, state: 'saved' as const, roomId: 'r-b', spaceId: 'b', chip: 'bedroom' as const } };
+    useHomeCaptureStore.setState({ sessions: { [SESSION]: view({ layout: { ...view().layout!, rooms: view().layout!.rooms.slice(0, 2) } }, { rooms }) } });
+    const screen = await wrap(<HomeReview />);
+    await fireEvent.press(screen.getByTestId('home-review-dropped-toggle-0'));
+    expect(screen.getByTestId('home-review-dropped-0-0').props.children).toBe('Açık plan sınırı duvar sayılmadı (2,72 m geçiş)');
     jest.mocked(useHome).mockReset().mockReturnValue({ data: undefined } as never);
   });
   it('P3-2f7d: new badge texts; "Ayrıntıları göster" lists type, width and reason outside the grouped summary', async () => {

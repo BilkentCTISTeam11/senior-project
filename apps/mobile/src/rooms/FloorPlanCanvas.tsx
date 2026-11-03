@@ -47,7 +47,7 @@ const WallLengthLabel = memo(function WallLengthLabel({ start, end, inwardNormal
       fill={danger ? colors.danger : colors.ink[700]}>{text}</SvgText>
   </AnimatedGroup>;
 });
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], structureOpenings = [], structureLabels, onFreePoint, freeMarks = [], activeFreeMark, freeLength, ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss, spanHandles, onMultiTouch }: {
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightStructureOpeningId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], structureOpenings = [], structureLabels, onFreePoint, freeMarks = [], activeFreeMark, freeLength, ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss, spanHandles, onMultiTouch }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   /**
    * P3-2f6a (opt-in): a number badge per wall. P3-2f8a: the selected wall is drawn in dark ink at stroke 8 over a light
@@ -86,6 +86,11 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
   highlightOpeningId?: string;
   highlightObjectId?: string;
   highlightStructureId?: string;
+  /**
+   * P3-2g-g C1: an interior-wall opening drawn as selected: its span gets the copper halo and a copper stroke 2 wider, as
+   * a selected outer opening; its host wall is lightly highlighted (the halo only, unless it is `highlightStructureId`).
+   */
+  highlightStructureOpeningId?: string;
   highlightCeilingAreaId?: string;
   structures?: RoomDocument['structures'];
   /** P3-2g §6.3 (opt-in): doors/windows in interior walls, drawn over their host in `structures` (read-only). */
@@ -351,6 +356,8 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
   const dash = `${6 * k} ${4 * k}`;
   const haloEnds = wallNumbers && selectedWall !== undefined && !invalidEdges.includes(selectedWall) && walls[selectedWall] ? wallEnds[selectedWall] : undefined;
   const highlighted = (id: string) => id === highlightObjectId || !!highlightObjectIds?.includes(id);
+  const selectedOpeningHost = highlightStructureOpeningId
+    ? structureOpenings.find((opening) => opening.id === highlightStructureOpeningId)?.structureId : undefined;
   const polygonPoints = (corners: Vec2[]) => corners.map((p) => project(p).join(',')).join(' ');
   const badgeRadius = wallBadgeRadius(pt);
   const startWall = closed && wallStart !== undefined ? walls[wallStart] : undefined;
@@ -433,7 +440,7 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
               if (structure.kind !== 'WALL') return <Polygon key={structure.id} testID={`structure-footprint-${structure.id}`} points={points} fill={colors.ink[950]}
                 stroke={highlight ? colors.copper[600] : undefined} strokeWidth={highlight ? 4 * k : 0} />;
               return <G key={structure.id}>
-                {highlight && <Polygon testID={`structure-halo-${structure.id}`} points={points} fill={colors.copper[100]} stroke={colors.copper[100]}
+                {(highlight || structure.id === selectedOpeningHost) && <Polygon testID={`structure-halo-${structure.id}`} points={points} fill={colors.copper[100]} stroke={colors.copper[100]}
                   strokeWidth={14 * k} strokeLinejoin="round" />}
                 <Polygon testID={`structure-footprint-${structure.id}`} points={points} fill={colors.ink[700]}
                   stroke={highlight ? colors.copper[600] : colors.ink[950]} strokeWidth={highlight ? 4 * k : 1.5 * pt} />
@@ -454,10 +461,16 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
                 const angle = i * Math.PI / 32;
                 return project([hinge[0] + opening.width * (dir[0]! * Math.cos(angle) + sign * axis.normal[0] * Math.sin(angle)), hinge[1] + opening.width * (dir[1]! * Math.cos(angle) + sign * axis.normal[1] * Math.sin(angle))]);
               });
+              const gap = Math.max(8 * k, host.depth * scale + 2 * k);
+              const selected = opening.id === highlightStructureOpeningId;
               return <G key={`structure-opening-${opening.id}`}>
-                <Line x1={project(a)[0]} y1={project(a)[1]} x2={project(b)[0]} y2={project(b)[1]} stroke={colors.white} strokeWidth={Math.max(8 * k, host.depth * scale + 2 * k)} />
+                {/* P3-2g-g C1: the selected span's copper halo, 3 pt beyond the white gap on each side (14 on a 0.10 m wall). */}
+                {selected && <Line testID="floor-plan-structure-opening-selected" x1={project(a)[0]} y1={project(a)[1]} x2={project(b)[0]} y2={project(b)[1]}
+                  stroke={colors.copper[100]} strokeWidth={Math.max(14 * k, gap + 6 * k)} />}
+                <Line x1={project(a)[0]} y1={project(a)[1]} x2={project(b)[0]} y2={project(b)[1]} stroke={colors.white} strokeWidth={gap} />
                 <Line testID={`structure-opening-${opening.id}`} x1={project(a)[0]} y1={project(a)[1]} x2={project(b)[0]} y2={project(b)[1]}
-                  stroke={colors.copper[500]} strokeWidth={(opening.type === 'WINDOW' ? 5 : 2) * k} strokeDasharray={opening.type === 'OPENING' ? dash : undefined} />
+                  stroke={selected ? colors.copper[600] : colors.copper[500]} strokeWidth={((opening.type === 'WINDOW' ? 5 : 2) + (selected ? 2 : 0)) * k}
+                  strokeDasharray={opening.type === 'OPENING' ? dash : undefined} />
                 {opening.type === 'DOOR' && opening.swing !== 'NONE' && <Polyline points={[project(hinge), ...arc, project(hinge)].map((p) => p.join(',')).join(' ')} fill="none" stroke={colors.copper[600]} strokeWidth={2 * k} />}
               </G>;
             })}

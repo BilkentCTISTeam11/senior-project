@@ -127,3 +127,16 @@ describe('P3-2g: interior-wall drops and the INTERIOR_OPENINGS warning', () => {
     expect(JSON.stringify(stored)).not.toContain('FUTURE');
   });
 });
+
+describe('P3-2g-g: open plan and the interior-wall counts', () => {
+  it('an OPEN_PLAN item, INTERIOR_WALLS_FOUND and INTERIOR_WALLS_REMOVED round-trip (write, read, parse)', async () => {
+    const warnings: CaptureSummary['warnings'] = [
+      { code: 'OPENINGS_DROPPED', params: { count: 1, items: [{ type: 'OPENING', width: 2.72, reason: 'OPEN_PLAN' }] } },
+      { code: 'INTERIOR_WALLS_FOUND', params: { count: 5 } },
+      { code: 'INTERIOR_WALLS_REMOVED', params: { count: 1 } },
+    ];
+    await upsertCaptureSummary('a', { ...entry('room', 1), warnings });
+    expect(JSON.parse((await AsyncStorage.getItem(captureSummaryKey('a')))!)[0].warnings).toEqual(warnings);
+    expect((await readCaptureSummaries('a'))[0]?.warnings).toEqual(warnings);
+  });
+});

@@ -23,10 +23,12 @@ import { deriveRoomStructure } from '../../capture/structures';
 import { ObjectCorrections } from '../../capture/ObjectCorrections';
 import { hintThresholds } from '../../capture/hintThresholds';
 import { validateCapturedOpenings, validateOpeningsAgainstStructures } from '../../rooms/configurator';
-import { InteriorOpeningList } from '../../capture/InteriorOpeningList';
+import { InteriorOpeningList, type InteriorSelection } from '../../capture/InteriorOpeningList';
+import { recheckInteriorWalls } from '../../capture/interiorWalls';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
 import { placementSearch } from '../../rooms/placement';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
+import { useAnnouncement } from '../../ui/announce';
 import { announceError } from '../../ui/announceError';
 import { colors, spacing } from '../../theme';
 import { AppBar, Button, Card, Field, Screen, toast } from '../../ui';
@@ -38,16 +40,35 @@ export default function CaptureReview() {
   const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
   const [selectedObject, setSelectedObject] = useState<number | null>(null);
   const [addingOpening, setAddingOpening] = useState<AddState | null>(null);
-  const selectOpening = (index: number | null) => { setSelectedObject(null); setAddingOpening(null); setSelectedOpening(index); };
-  const selectObject = (index: number | null) => { setSelectedOpening(null); setAddingOpening(null); setSelectedObject(index); };
+  // P3-2g-g C4: the interior wall or interior-wall opening row tapped in `InteriorOpeningList`, highlighted on the plan.
+  const [selectedInterior, setSelectedInterior] = useState<InteriorSelection | null>(null);
+  const selectOpening = (index: number | null) => { setSelectedObject(null); setAddingOpening(null); setSelectedInterior(null); setSelectedOpening(index); };
+  const selectObject = (index: number | null) => { setSelectedOpening(null); setAddingOpening(null); setSelectedInterior(null); setSelectedObject(index); };
+  const selectInterior = (selection: InteriorSelection | null) => { setSelectedOpening(null); setSelectedObject(null); setAddingOpening(null); setSelectedInterior(selection); };
   const me = useMe();
   const [serverNeedsUpdate, setServerNeedsUpdate] = useState(false);
   const updateRequired = serverNeedsUpdate || captureConsentRequiredVersion(me.data) > CAPTURE_CONSENT_TEXT_VERSION;
   const ownerKey = useSession((state) => state.principal?.id);
   // P3-2g §6.2: an outer opening moved into a scanned interior wall (a host) blocks Save, as the API would refuse it.
+  // P3-2g-g R7: a plain interior wall (no openings) in its way does not block; the save leaves that wall out.
   const hosts: RoomStructure[] = input?.structures ?? [];
+  const openingHosts = hosts.filter((structure) => input?.structureOpenings?.some((opening) => opening.structureId === structure.id));
   const openingIssues = input ? [...validateCapturedOpenings(input.floorPolygon, input.openings, input.ceilingHeight),
-    ...validateOpeningsAgainstStructures(input.floorPolygon, input.openings, hosts)] : [];
+    ...validateOpeningsAgainstStructures(input.floorPolygon, input.openings, openingHosts)] : [];
+  // The plain walls the save will leave out (`recheckInteriorWalls` counts them in `wallsRemoved`): marked in the list,
+  // numbered after the saved ones, and the notice is spoken once.
+  const removedWallIds = useMemo(() => {
+    if (!input) return new Set<string>();
+    const kept = recheckInteriorWalls({
+      floorPolygon: input.floorPolygon, ceilingHeight: input.ceilingHeight, openings: input.openings,
+      structures: input.structures ?? [], structureOpenings: input.structureOpenings ?? [],
+    }).structures;
+    return new Set((input.structures ?? []).filter((structure) => !kept.some((candidate) => candidate.id === structure.id)
+      && !input.structureOpenings?.some((opening) => opening.structureId === structure.id)).map((structure) => structure.id));
+  }, [input]);
+  const wallsRemoved = removedWallIds.size;
+  const wallsRemovedNotice = wallsRemoved > 0 ? t('capture.warnings.INTERIOR_WALLS_REMOVED', { count: wallsRemoved }) : null;
+  useAnnouncement(wallsRemovedNotice);
   const blockingOpenings = openingIssues.filter((issue) => issue.blocking);
   const blockingReasons = [...new Set(blockingOpenings.map((issue) => t(`capture.openings.reasons.${issue.reason}`)))].join(' ');
   const openingSummary = blockingReasons ? t('capture.openings.invalidSummary', { reasons: blockingReasons }) : '';
@@ -136,7 +157,9 @@ export default function CaptureReview() {
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={planObjects}
           structures={document.structures} structureOpenings={document.structureOpenings} ceilingAreas={derived.ceilingAreas}
           raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={planWall} wallNumbers wallStart={openingWall}
-          highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}` : undefined}
+          highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}`
+            : selectedInterior?.kind === 'wall' ? selectedInterior.id : undefined}
+          highlightStructureOpeningId={selectedInterior?.kind === 'opening' ? selectedInterior.id : undefined}
           highlightCeilingAreaId={selectedObject !== null && derived.convertedIds.includes(selectedObject) && !derived.structures.some((structure) => structure.id === `s-${selectedObject}`) ? 'c-0' : undefined}
           highlightObjectId={selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
           highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined}
@@ -151,7 +174,8 @@ export default function CaptureReview() {
         <RoomColorsCard />
         <OpeningCorrections input={input} meta={meta} edited={openingEdited} disabled={!!roomId || saving}
           selected={selectedOpening} onSelect={selectOpening} issues={openingIssues} adding={addingOpening} onAdding={setAddingOpening} renderPicker="none" objects={planObjects} />
-        <InteriorOpeningList structures={hosts} structureOpenings={input.structureOpenings} />
+        <InteriorOpeningList structures={hosts} structureOpenings={document.structureOpenings} removedIds={removedWallIds}
+          selected={selectedInterior} onSelect={selectInterior} />
         <Text testID="capture-counts">
           {t('capture.counts', {
             walls: input.floorPolygon.length,
@@ -194,6 +218,8 @@ export default function CaptureReview() {
         {warnings.map((warning) => (
           <Text key={warning.code}>{t(`capture.warnings.${warning.code}`, warning.params)}</Text>
         ))}
+        {!!wallsRemovedNotice && <Text testID="capture-interior-walls-removed" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={{ color: colors.ink[700] }}>{wallsRemovedNotice}</Text>}
         <Field
           maxFontSizeMultiplier={MAX_FONT_SCALE}
           testID="capture-name"

@@ -22,7 +22,7 @@ import {
 } from '../capture/homeUploader';
 import { captureTransform, sampleScanV2 } from '../capture/sample';
 import i18n from '../i18n';
-import { partitionScan } from '../test-utils/interiorWallScan';
+import { on, partitionScan, scan, wallFrom } from '../test-utils/interiorWallScan';
 
 jest.mock('../capture/homeCapture', () => ({
   ...jest.requireActual('../capture/homeCapture'),
@@ -695,6 +695,24 @@ describe('P3-2g §6.4: interior walls refused by the API', () => {
     expect(ledger().rooms[0]).toMatchObject({ state: 'saved', openingsDroppedItems: [expect.objectContaining({ hostIssue: 'API' })] });
     expect(ledger().rooms[1]).toMatchObject({ state: 'failed', error: 'POLYGON_INVALID' });
     expect(ledger().rooms[1]).not.toHaveProperty('openingsDropped');
+  });
+  it('P3-2g-g R9: with a plain wall, the first retry leaves out only the plain wall; then every scanned wall', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const partition = wallFrom('partition', [0, 2], 0, 2.5);
+    seed([room(0, { scan: scan([partition, wallFrom('plain', [4, 0], -Math.PI / 2, 1.5)], [['doors', on('door', partition, 1.5)]]) })]);
+    jest.mocked(postCaptureHomeRoom)
+      .mockImplementationOnce(async () => { throw refused('STRUCTURE_INVALID'); })
+      .mockImplementationOnce(async () => { throw refused('STRUCTURE_INVALID'); });
+    await scheduleHomeUpload(OWNER, SESSION);
+    const [first, second, third] = bodies();
+    expect(first!.structures!.map((structure) => structure.id)).toEqual(['w-0', 'w-1']);
+    expect(second!.structures!.map((structure) => structure.id)).toEqual(['w-0']);
+    expect(second!.structureOpenings).toHaveLength(1);
+    expect(third).not.toHaveProperty('structures');
+    expect(third).not.toHaveProperty('structureOpenings');
+    // Only the last retry leaves an opening out.
+    expect(ledger().rooms[0]).toMatchObject({ state: 'saved', openingsDropped: 1,
+      openingsDroppedItems: [{ type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL', hostIssue: 'API' }] });
   });
   it('retries at most once: a second refusal fails the room', async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});

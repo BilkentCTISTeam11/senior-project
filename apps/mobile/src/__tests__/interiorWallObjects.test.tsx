@@ -153,7 +153,7 @@ describe('P3-2g-f part C: "Duvar olabilecek eşyalar" in the openings sheet', ()
     expect(plan().highlightObjectId).toBe(cabinet.id);
     await fireEvent.press(screen.getByTestId(`capture-wall-object-convert-${cabinet.id}`));
     expect(screen.getByTestId('capture-interior-status').props.children).toBe('Boy dolabı iç duvar 3 yapıldı ve gizlendi. Kaydetmeyi unutma.');
-    expect(screen.getByText('İ3 · 0,80 m · 0 açıklık')).toBeTruthy();
+    expect(screen.getByText('İ3 · 0,80 m · 23 cm · açıklık yok')).toBeTruthy();
     expect(plan().objects!.map((o: { id: string }) => o.id)).toEqual(['sofa']);
     expect(plan().highlightStructureId).toBe(plan().structures!.at(-1)!.id);
     expect(screen.getByText('Gizli')).toBeTruthy();
@@ -171,7 +171,7 @@ describe('P3-2g-f part C: "Duvar olabilecek eşyalar" in the openings sheet', ()
     await fireEvent.press(screen.getByTestId(`capture-wall-object-row-${cabinet.id}`));
     await fireEvent.press(screen.getByTestId(`capture-wall-object-show-${cabinet.id}`));
     expect(screen.getByTestId('capture-interior-status').props.children).toBe('Boy dolabı yeniden gösteriliyor. Ondan yapılan duvar kalır.');
-    expect(screen.getByText('İ3 · 0,80 m · 0 açıklık')).toBeTruthy();
+    expect(screen.getByText('İ3 · 0,80 m · 23 cm · açıklık yok')).toBeTruthy();
     const extra = (await save(screen))[4]!;
     expect(extra).not.toHaveProperty('capturedObjectVisibility');
     expect(extra.structures).toHaveLength(3);

@@ -1,5 +1,6 @@
 import { interiorWallAxis, validateStructureOpenings, validateStructures, wallAttachmentOf, wallsOf } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type RoomStructure, type StructureOpening, type Vec2, type Vec3 } from '@keyif/scene-schema';
+import { recheckInteriorWalls } from '../capture/interiorWalls';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { captureTransform } from '../capture/sample';
 import type { CaptureResultV1, CaptureResultV2, DroppedOpening } from '../capture/types';
@@ -125,18 +126,19 @@ describe('P3-2g §4 interior walls', () => {
     expect(structures[0]!.width).toBeCloseTo(2.5 - trim, 6);
   });
 
-  it('short walls: 2 cm shorter than its passage is clamped, 20 cm shorter is OFF_WALL', () => {
+  // P3-2g-g: doors, since a wall that is all passage is an open-plan line (R6).
+  it('short walls: 2 cm shorter than its door is clamped, 20 cm shorter is OFF_WALL', () => {
     const across = wallFrom('across', [3, 0], -Math.PI / 2, 4);
-    const clamped = run(scan([across], [['openings', on('passage', across, 2, 3.996 + 0.02)]]));
+    const clamped = run(scan([across], [['doors', on('door', across, 2, 3.996 + 0.02)]]));
     expect(clamped.structureOpenings[0]).toMatchObject({ width: expect.closeTo(3.996, 6), offset: 0 });
-    const lost = run(scan([across], [['openings', on('passage', across, 2, 3.996 + 0.2)]]));
+    const lost = run(scan([across], [['doors', on('door', across, 2, 3.996 + 0.2)]]));
     expect(lost.structures).toEqual([]);
-    expect(lost.items).toEqual([expect.objectContaining({ type: 'OPENING', reason: 'OFF_WALL', onBoundary: false })]);
+    expect(lost.items).toEqual([expect.objectContaining({ type: 'DOOR', reason: 'OFF_WALL', onBoundary: false })]);
   });
 
-  it('a free end is extended for a passage up to 10 cm wider than its wall', () => {
+  it('a free end is extended for a door up to 10 cm wider than its wall', () => {
     const wall = wallFrom('stub', [0, 2], 0, 1);
-    const { structures, structureOpenings } = run(scan([wall], [['openings', on('passage', wall, 0.5, 1.05)]]));
+    const { structures, structureOpenings } = run(scan([wall], [['doors', on('door', wall, 0.5, 1.05)]]));
     expect(structures[0]!.width).toBeCloseTo(1.05, 6);
     expect(structureOpenings[0]).toMatchObject({ width: 1.05, offset: expect.closeTo(0, 6) });
   });
@@ -144,7 +146,9 @@ describe('P3-2g §4 interior walls', () => {
   it.each([
     [0.12, 1, 0.12],
     [0.05, 1, 0.1],
-    [0.35, 2, 0.1],
+    // P3-2g-g R3: up to 0.50 m when the faces line up and their doors match.
+    [0.35, 1, 0.35],
+    [0.55, 2, 0.1],
   ])('face pairs %f m apart: %i host(s), depth %f', (gap, count, depth) => {
     const a = wallFrom('face-a', [0, 2], 0, 2.5);
     const b = wallFrom('face-b', [0, 2 + gap], 0, 2.5);
@@ -219,14 +223,14 @@ describe('P3-2g §4 interior walls', () => {
       .toEqual([{ type: 'DOOR', width: 0.9, reason: 'INTERIOR_WALL', hostIssue: 'OUTSIDE' }]);
   });
 
-  it('a free-end extension that would leave the room is refused: the passage is clamped instead', () => {
+  it('a free-end extension that would leave the room is refused: the door is clamped instead', () => {
     // 15° down towards the south wall, its free end 0.22 m (along the axis) before it, so not a near miss; 6 cm more
     // would put a corner outside.
     const angle = (15 * Math.PI) / 180;
     const length = 1 / Math.sin(angle) - 0.22;
     const wall = wallFrom('slope', [0, 1], angle, length);
     const trim = 0.05 / Math.tan((75 * Math.PI) / 180) + 0.002 / Math.sin((75 * Math.PI) / 180);
-    const { structures, structureOpenings } = run(scan([wall], [['openings', on('passage', wall, length / 2, length - trim + 0.06)]]));
+    const { structures, structureOpenings } = run(scan([wall], [['doors', on('door', wall, length / 2, length - trim + 0.06)]]));
     expect(structures[0]!.width).toBeCloseTo(length - trim, 6);
     expect(structureOpenings[0]).toMatchObject({ width: expect.closeTo(length - trim, 6), offset: 0 });
   });
@@ -338,7 +342,8 @@ describe('P3-2g §4 interior walls', () => {
   });
 
   it('21 openings: 20 kept and 1 LIMIT; a parentless one is NO_WALL', () => {
-    const walls = Array.from({ length: 7 }, (_, k) => wallFrom(`row-${k}`, [0.5, 0.5 + k * 0.5], 0, 5));
+    // 0.52 m apart, so no two rows are one thick wall (R3).
+    const walls = Array.from({ length: 7 }, (_, k) => wallFrom(`row-${k}`, [0.5, 0.5 + k * 0.52], 0, 5));
     const doors = walls.flatMap((wall) => [1, 2.5, 4].map((at) => ['doors', on(`${wall.identifier}-${at}`, wall, at)] as [Kind, ReturnType<typeof on>]));
     const { structureOpenings, items } = run(scan(walls, doors));
     expect(structureOpenings).toHaveLength(20);
@@ -374,5 +379,153 @@ describe('P3-2g §4 interior walls', () => {
     // A v1 scan has no RoomPlan confidence.
     const { captureConfidence: _confidence, ...withoutConfidence } = plain.structureOpenings[0]!;
     expect(old.structureOpenings).toEqual([withoutConfidence]);
+  });
+});
+
+describe('P3-2g-g plain interior walls', () => {
+  const widths = (structures: RoomStructure[]) => structures.map((structure) => structure.width);
+
+  it('a wall with no opening is kept as a plain wall, counted in INTERIOR_WALLS_FOUND', () => {
+    const wall = wallFrom('plain', [0, 2], 0, 2.5);
+    const { structures, structureOpenings, input, warning } = run(scan([wall], []));
+    expect(structures).toEqual([expect.objectContaining({ id: 'w-0', kind: 'WALL', depth: 0.1, width: expect.closeTo(2.498, 6), z: expect.closeTo(2, 9) })]);
+    expect(wallAttachmentOf(structures[0]!, input.floorPolygon)).not.toBeNull();
+    expect(structureOpenings).toEqual([]);
+    expect(warning('INTERIOR_WALLS_FOUND')).toEqual({ code: 'INTERIOR_WALLS_FOUND', params: { count: 1 } });
+    expect(warning('INTERIOR_OPENINGS')).toBeUndefined();
+    // The outline's own walls never become structures.
+    expect(run(scan([], [])).structures).toEqual([]);
+  });
+
+  it('two faces 0.32 m apart are one wall with the real thickness', () => {
+    const { structures } = run(scan([wallFrom('face-a', [0, 2], 0, 1.85), wallFrom('face-b', [0, 2.32], 0, 1.85)], []));
+    expect(structures).toEqual([expect.objectContaining({ depth: expect.closeTo(0.32, 9), z: expect.closeTo(2.16, 9), width: expect.closeTo(1.848, 6) })]);
+  });
+
+  it('faces 0.45 m apart whose ends do not line up stay two walls', () => {
+    const { structures } = run(scan([wallFrom('face-a', [0, 2], 0, 2.5), wallFrom('face-b', [0.3, 2.45], 0, 2.5)], []));
+    expect(structures).toHaveLength(2);
+    structures.forEach((structure) => expect(structure.depth).toBe(0.1));
+  });
+
+  it('a shorter plain wall that runs on past a host\'s end with a 0.20 m jog is paired with it, not dropped', () => {
+    const host = wallFrom('host', [0, 2], 0, 2.5);
+    const { structures } = run(scan([host, wallFrom('plain', [1.5, 2.2], 0, 1.8)], [['doors', on('door', host, 1)]]));
+    expect(structures).toHaveLength(1);
+    expect(Math.max(...span(structures[0]!).map((p) => p[0]))).toBeCloseTo(3.3, 6);
+    expect(structures[0]!.depth).toBeCloseTo(0.2, 9);
+  });
+
+  it('a short face next to a host is a second face of it and does not move it', () => {
+    const host = wallFrom('host', [0, 2], 0, 2.5);
+    const { structures } = run(scan([host, wallFrom('face', [1, 2.1], 0, 0.4)], [['doors', on('door', host, 1.5)]]));
+    expect(structures).toEqual([expect.objectContaining({ depth: 0.1, z: expect.closeTo(2, 9), width: expect.closeTo(2.498, 6) })]);
+  });
+
+  describe('open plan (R6)', () => {
+    // The 2026-11-03 kitchen line: a 3.02 m line, 2.72 m of it a passage starting 0.29 m from one end.
+    const base = () => room([[0, 0], [6, 0], [6, 3.02], [0, 3.02]]);
+    const line = (x: number, shift: number) => {
+      const wall = wallFrom('line', [x, 0], -Math.PI / 2, 3.02);
+      return run(scan([wall], [['openings', on('passage', wall, 0.29 + 1.36 + shift, 2.72, 2.18)]], base()));
+    };
+    it.each([[3, 0], [3.05, 0.05], [2.95, -0.05]])('a line at x %f with the passage moved %f m is left out as OPEN_PLAN', (x, shift) => {
+      const { structures, structureOpenings, items, warning } = line(x, shift);
+      expect(structures).toEqual([]);
+      expect(structureOpenings).toEqual([]);
+      expect(items).toEqual([{ type: 'OPENING', width: 2.72, reason: 'OPEN_PLAN' }]);
+      expect(warning('INTERIOR_WALLS_FOUND')).toBeUndefined();
+    });
+    it('a wall that is 97 % door plus passage (W14) is kept: it carries a door', () => {
+      const wall = wallFrom('w14', [0, 2], 0, 1.674);
+      const { structures, structureOpenings } = run(scan([wall], [
+        ['openings', on('passage', wall, 0.4, 0.79)], ['doors', on('door', wall, 0.79 + 0.38, 0.76, 2.37)],
+      ]));
+      expect(structures).toHaveLength(1);
+      expect(structureOpenings.map((opening) => opening.type)).toEqual(['OPENING', 'DOOR']);
+    });
+    it('a passage with a 0.5 m solid piece beside it is kept', () => {
+      const wall = wallFrom('line', [3, 0], -Math.PI / 2, 3.02);
+      const { structures, items } = run(scan([wall], [['openings', on('passage', wall, 0.5 + 1.25, 2.5, 2.18)]], base()));
+      expect(structures).toHaveLength(1);
+      expect(items).toEqual([]);
+    });
+  });
+
+  describe('refusals: openings always win (R5)', () => {
+    const a = wallFrom('a', [0, 2], 0, 6);
+    it('a plain wall that would meet a kept door (a new JUNCTION) is refused; the door is kept', () => {
+      const b = wallFrom('b', [3, 2], -Math.PI / 2, 2);
+      const { structures, structureOpenings } = run(scan([a, b], [['doors', on('a-door', a, 3.15 - 0.45)]]));
+      expect(structures).toHaveLength(1);
+      expect(Math.abs(Math.sin(structures[0]!.rotationY))).toBeLessThan(1e-6);
+      expect(structureOpenings).toEqual([expect.objectContaining({ type: 'DOOR', width: 0.9 })]);
+      // Not shifted: the door still ends 20 cm past x = 2.95.
+      const axis = interiorWallAxis(structures[0]!);
+      const ends = [structureOpenings[0]!.offset, structureOpenings[0]!.offset + 0.9].map((t) => axis.start[0] + axis.dir[0] * t);
+      expect(Math.max(...ends)).toBeCloseTo(3.15, 6);
+    });
+    it('a refused T partner restores the host end', () => {
+      const south = room().walls[0]!;
+      const host = wallFrom('host', [0, 2], 0, 3.87);
+      const plain = wallFrom('plain', [4, 0], -Math.PI / 2, 4);
+      // The plain wall's foot covers the outer door: refused (BLOCKS_OPENING), so the host's end is not moved to its face.
+      const refused = run(scan([host, plain], [['doors', on('outer', south, 4.05)], ['doors', on('door', host, 1.5)]]));
+      expect(widths(refused.structures)).toEqual([expect.closeTo(3.868, 6)]);
+      // Without the outer door the plain wall is kept and the host ends on its face (x 3.95).
+      const kept = run(scan([wallFrom('host', [0, 2], 0, 3.87), wallFrom('plain', [4, 0], -Math.PI / 2, 4)],
+        [['doors', on('door', wallFrom('host', [0, 2], 0, 3.87), 1.5)]]));
+      expect(kept.structures).toHaveLength(2);
+      expect(kept.structures[0]!.width).toBeCloseTo(3.948, 6);
+    });
+    it('a plain wall that would turn a host into an open-plan line (its end cut back to the plain face) is refused', () => {
+      // 3.0 m with a 2.5 m passage: 83 % open, a wall. Cut back 0.1 m to a plain wall's face it would be 86 % open.
+      const host = wallFrom('host', [0, 2], 0, 3);
+      const passage = ['openings', on('passage', host, 1.5, 2.5, 2.18)] as [Kind, ReturnType<typeof on>];
+      expect(run(scan([wallFrom('host', [0, 2], 0, 3)], [passage])).structures).toHaveLength(1);
+      const { structures, structureOpenings, items } = run(scan([host, wallFrom('plain', [2.95, 0], -Math.PI / 2, 4)], [passage]));
+      expect(items).toEqual([]);
+      expect(structureOpenings).toEqual([expect.objectContaining({ type: 'OPENING', width: 2.5 })]);
+      expect(widths(structures)).toEqual([expect.closeTo(2.998, 6)]);
+    });
+    it('MAX_STRUCTURES: hosts first, then plain walls longest first', () => {
+      const base = room([[0, 0], [12, 0], [12, 8], [0, 8]]);
+      const host = wallFrom('host', [11, 1], -Math.PI / 2, 4);
+      const plain = Array.from({ length: 20 }, (_, k) => wallFrom(`plain-${k}`, [1 + (k % 5) * 2, 1.5 + Math.floor(k / 5) * 1.5], 0, 1 + k * 0.01));
+      const { structures, structureOpenings } = run(scan([...plain, host], [['doors', on('door', host, 2)]], base));
+      expect(structures).toHaveLength(20);
+      expect(structureOpenings.map((opening) => opening.structureId)).toEqual(['w-0']);
+      const rest = widths(structures.slice(1));
+      expect(rest).toEqual([...rest].sort((x, y) => y - x));
+      // The shortest plain wall (1.00 m) is the one left out.
+      expect(Math.min(...rest)).toBeCloseTo(1.01, 6);
+    });
+  });
+
+  describe('left out (R1, R4)', () => {
+    it('a duplicate face 0.25 m from the outline is dropped; 0.35 m away it is a wall', () => {
+      expect(run(scan([wallFrom('dup', [0.25, 0], -Math.PI / 2, 4)], [])).structures).toEqual([]);
+      expect(run(scan([wallFrom('wall', [0.35, 0], -Math.PI / 2, 4)], [])).structures).toHaveLength(1);
+    });
+    it('a 1.0 m high railing is not a wall', () => {
+      expect(run(scan([wallFrom('rail', [2, 2], 0, 2, 1)], [])).structures).toEqual([]);
+    });
+    it('a 0.4 m stub with both ends free is dropped; one on the outline is kept', () => {
+      expect(run(scan([wallFrom('stub', [2, 2], 0, 0.4)], [])).structures).toEqual([]);
+      expect(widths(run(scan([wallFrom('stub', [0, 2], 0, 0.4)], [])).structures)).toEqual([expect.closeTo(0.398, 6)]);
+    });
+    it('a 0.4 m stub that ends in another wall (an L or T) is kept', () => {
+      const { structures } = run(scan([wallFrom('long', [2, 2], 0, 2), wallFrom('stub', [4, 1.6], -Math.PI / 2, 0.4)], []));
+      expect(structures).toHaveLength(2);
+    });
+  });
+
+  it('recheckInteriorWalls keeps a wall with no openings; one an outer door was moved into is removed and counted', () => {
+    const { input, structures } = run(scan([wallFrom('plain', [0, 2], 0, 2.5)], []));
+    const room = { floorPolygon: input.floorPolygon, ceilingHeight: input.ceilingHeight, openings: input.openings, structures, structureOpenings: [] };
+    expect(recheckInteriorWalls(room)).toEqual({ structures, structureOpenings: [], dropped: [], wallsRemoved: 0 });
+    const west = wallsOf(input.floorPolygon).find((wall) => wall.start[0] === 0 && wall.end[0] === 0)!;
+    const door = { type: 'DOOR' as const, wallIndex: west.index, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' as const, offset: Math.abs(2 - west.start[1]) - 0.45 };
+    expect(recheckInteriorWalls({ ...room, openings: [door] })).toEqual({ structures: [], structureOpenings: [], dropped: [], wallsRemoved: 1 });
   });
 });

@@ -360,6 +360,26 @@ it('P3-2g: a capture keeps structure-opening kind and confidence, with the remap
   expect(written.structureOpenings[0].id).not.toBe('so-0');
 });
 
+it('P3-2g-g: a capture with a plain WALL structure and no structureOpenings saves the wall', async () => {
+  tx.userConsent.findMany.mockResolvedValue([]);
+  tx.room.create.mockImplementation(async ({ data }) => ({ ...record, ...data }));
+  await service.createCaptureInTx(tx as never, 'owner', {
+    name: 'scan',
+    ceilingHeight: 3,
+    floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]],
+    openings: [],
+    capturedObjects: [],
+    consent: true,
+    consentVersion: 3,
+    structures: [{ ...hostWall, id: 'w-0' }],
+  });
+  const written = tx.room.create.mock.calls[0]?.[0].data.document;
+  expect(written.structures).toEqual([expect.objectContaining({ kind: 'WALL', width: 3, depth: 0.1 })]);
+  expect(written.structures[0].id).not.toBe('w-0');
+  expect(written.structureOpenings ?? []).toEqual([]);
+  expect(RoomDocumentSchema.safeParse(written).success).toBe(true);
+});
+
 it('P3-2g: a capture with an unknown structureId fails with STRUCTURE_OPENING_HOST before any write', async () => {
   tx.userConsent.findMany.mockResolvedValue([]);
   await expect(service.createCaptureInTx(tx as never, 'owner', {

@@ -23,6 +23,9 @@ import type { CaptureRoomInput, Confidence, DroppedOpening, HostIssue } from './
  * (a "host") and the opening a `structureOpening` on it. Pure; `normalizeCapture` calls it after the outer openings are
  * resolved and cut (§4.0), and `buildCapturePayload` re-checks the result against the current outer openings (§6.1).
  *
+ * P3-2g-g: every other RoomPlan wall that is not part of the floor outline is kept too, as a "plain" interior wall
+ * with no opening (`placeInteriorWalls`); a mostly-open line between two areas is left out as open plan.
+ *
  * Reanchoring (P3-2g §4.3, `reanchorStructures`): a host whose attached end was snapped exactly square to the outline
  * is read as attached by `wallAttachmentOf` and follows that wall when the room is resized. A host that was not
  * snapped (more than 3° off square, a fit failure, or no end on the outline) is free-standing for reanchoring and keeps
@@ -69,6 +72,11 @@ export interface InteriorWallsInput {
   /** The kept outer openings (they decide `STRUCTURE_BLOCKS_OPENING`). */
   openings: CaptureRoomInput['openings'];
   candidates: InteriorCandidate[];
+  /**
+   * P3-2g-g R1: the raw walls of the kept story that are not curved and reach 0.8 × the ceiling (railings and half walls
+   * never become walls). The parents of `candidates` may be among them; they are hosts, never plain walls.
+   */
+  walls?: InteriorParent[];
 }
 export interface InteriorWallsResult {
   structures: StructureInput[];
@@ -89,6 +97,20 @@ const SNAP_COS = Math.cos((3 * Math.PI) / 180);
 const PARALLEL_COS = Math.cos(Math.PI / 18);
 const PAIR_COS = Math.cos((5 * Math.PI) / 180);
 const PAIR_GAP = 0.3;
+/** P3-2g-g R3: a wider pair (a thick wall seen from both sides) only with these overlap and end rules. */
+const WIDE_PAIR_GAP = 0.5;
+const WIDE_PAIR_OVERLAP = 0.8;
+const WIDE_PAIR_ENDS = 0.15;
+/** P3-2g-g: a plain piece shorter than this share of a parallel wall ≤ 0.30 m away, and overlapping it by this share of
+ * itself, is a second face of it. */
+const FACE_SHARE = 0.8;
+/** P3-2g-g R4: a plain wall this close to a parallel outline edge is a second face of it. */
+const DUPLICATE_GAP = 0.3;
+/** P3-2g-g R4: a plain wall shorter than this with both ends free is a stub. */
+const STUB = 0.5;
+/** P3-2g-g R6: an open-plan line (OPENING cover and the longest solid piece). */
+const OPEN_PLAN_COVER = 0.85;
+const OPEN_PLAN_SOLID = 0.45;
 const MAX_TRIM = 0.1;
 const SHORT_WALL = 0.1;
 const MIN_SIZE = 0.3;
@@ -109,7 +131,7 @@ const unit = (v: Vec2): Vec2 | null => {
   return length > EPS ? [v[0] / length, v[1] / length] : null;
 };
 
-/** How a span end was found (§4.2–4.3). `edge`: on the outline (clipped or extended); `host`: on another host's face. */
+/** How a span end was found (§4.2–4.3). `edge`: on the outline (clipped or extended); `host`: on another interior wall's face. */
 export type EndKind = 'raw' | 'band' | 'edge' | 'host';
 interface SpanEnd { kind: EndKind; wall?: WallSegment }
 interface Member { candidate: InteriorCandidate; point: Vec2 }
@@ -124,6 +146,9 @@ interface Span {
   hiEnd: SpanEnd;
   depth: number;
   members: Member[];
+  /** P3-2g-g: the plain pieces in this span (none for a host alone), and those it met at a T. */
+  sources: Set<string>;
+  links: Set<string>;
 }
 
 function crossings(walls: readonly WallSegment[], origin: Vec2, dir: Vec2) {
@@ -225,7 +250,6 @@ export function trimOf(dir: Vec2, end: TrimEnd, depth: number): { extra: number;
   const extra = (depth / 2) * Math.abs(dot(dir, end.wall.dir)) / sin;
   return { extra, total: extra + END_INSET / sin };
 }
-
 interface PlacedOpening {
   candidate: InteriorCandidate;
   opening: StructureOpeningInput;
@@ -241,25 +265,166 @@ interface Host {
   endKind: EndKind;
   members: { candidate: InteriorCandidate; along: number }[];
   placed: PlacedOpening[];
+  /** P3-2g-g: a plain wall (no opening candidate), its plain pieces, and the plain pieces it met at a T. */
+  plain: boolean;
+  sources: Set<string>;
+  links: Set<string>;
 }
 
-/** §4 pipeline: candidates → span → merge → ends and square snap → short wall → sweep and size floor → validation. */
-export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, candidates }: InteriorWallsInput): InteriorWallsResult {
+/** P3-2g-g R2: a piece of a plain raw wall that lies inside the room and off the outline (one per clipped interval). */
+interface PlainPiece {
+  id: string;
+  key: string;
+  order: number;
+  origin: Vec2;
+  dir: Vec2;
+  lo: number;
+  hi: number;
+  loEnd: SpanEnd;
+  hiEnd: SpanEnd;
+}
+
+/**
+ * P3-2g-g R1, R2, R4: the plain walls' pieces. A raw wall that is the parent of an opening candidate is a host (or drops
+ * with its openings, as before) and is never a plain wall. The axis is cut at every outline crossing; the parts inside
+ * the room, less the parallel bands of the outline (the parts on it), are clipped as hosts are (`clipSpan`). A piece
+ * shorter than `MIN_WALL`, or a duplicate face of an outline edge (within 0.30 m, parallel within 5°, overlapping it by
+ * at least half the piece), is left out.
+ */
+function plainPieces(walls: readonly WallSegment[], polygon: Vec2[], parents: readonly InteriorParent[], hostKeys: ReadonlySet<string>, ceilingHeight: number): PlainPiece[] {
+  const pieces: PlainPiece[] = [];
+  const duplicate = (origin: Vec2, dir: Vec2, lo: number, hi: number) => walls.some((wall) => {
+    if (Math.abs(dot(dir, wall.dir)) < PAIR_COS) return false;
+    if (Math.abs(dot(sub(along(origin, dir, (lo + hi) / 2), wall.start), wall.inwardNormal)) > DUPLICATE_GAP + EPS) return false;
+    const ends = [lo, hi].map((t) => dot(sub(along(origin, dir, t), wall.start), wall.dir));
+    return Math.min(wall.length, Math.max(...ends)) - Math.max(0, Math.min(...ends)) >= 0.5 * (hi - lo) - EPS;
+  });
+  for (const parent of [...parents].sort((a, b) => a.order - b.order)) {
+    if (hostKeys.has(parent.key) || parent.curved || !(parent.length > 0) || parent.top < 0.8 * ceilingHeight - EPS) continue;
+    const { centre: origin, dir } = parent;
+    const rawLo = -parent.length / 2, rawHi = parent.length / 2;
+    const cuts = crossings(walls, origin, dir).map((hit) => hit.t).sort((a, b) => a - b)
+      .filter((t, i, all) => i === 0 || t - all[i - 1]! > 1e-6);
+    const parallel = bands(walls, origin, dir);
+    let n = 0;
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      // A raw end up to 0.15 m short of a crossing still reaches it (`clipSpan` extends it).
+      const from = Math.max(cuts[i]!, rawLo - NEAR_MISS), to = Math.min(cuts[i + 1]!, rawHi + NEAR_MISS);
+      if (to - from < MIN_WALL - EPS || !pointInPolygon(along(origin, dir, (cuts[i]! + cuts[i + 1]!) / 2), polygon)) continue;
+      let free: [number, number][] = [[from, to]];
+      for (const band of parallel) {
+        free = free.flatMap(([a, b]): [number, number][] => band.hi <= a || band.lo >= b ? [[a, b]]
+          : ([[a, Math.min(b, band.lo)], [Math.max(a, band.hi), b]] as [number, number][]).filter(([x, y]) => y - x > EPS));
+      }
+      for (const [a, b] of free) {
+        const t0 = (Math.max(a, rawLo) + Math.min(b, rawHi)) / 2;
+        if (Math.min(b, rawHi) - Math.max(a, rawLo) < MIN_WALL - EPS) continue;
+        const span = clipSpan(walls, origin, dir, rawLo, rawHi, t0);
+        if (!span || span === 'band' || span.hi - span.lo < MIN_WALL - EPS || duplicate(origin, dir, span.lo, span.hi)) continue;
+        pieces.push({ id: `${parent.key}#${n++}`, key: parent.key, order: parent.order, origin, dir, ...span });
+      }
+    }
+  }
+  return pieces;
+}
+
+interface PassInput {
+  polygon: Vec2[];
+  walls: WallSegment[];
+  ceilingHeight: number;
+  openings: CaptureRoomInput['openings'];
+  candidates: InteriorCandidate[];
+  pieces: PlainPiece[];
+  openPlanSlots: ReadonlySet<number>;
+}
+interface PassOutcome {
+  result: InteriorWallsResult;
+  /** The slots of the kept structure openings. */
+  kept: Set<number>;
+  /** Per candidate slot: the plain pieces its wall was merged with or met at a T (the culprits if it is lost). */
+  links: Map<number, Set<string>>;
+  /** Walls found open plan in this pass: their candidates, plain pieces, and plain pieces merged or met at a T. */
+  openPlan: { slots: number[]; pieces: string[]; linked: string[] }[];
+  /** Plain walls refused (their pieces): a failed fit, `validateStructures`, a new junction, the limit. */
+  refused: string[][];
+  /** Plain pieces left out after the T passes: under `MIN_WALL`, or a stub (R4). Not counted as refused. */
+  discarded: string[];
+}
+
+/**
+ * §4 pipeline (P3-2g-g: walls, not only hosts): candidates and plain pieces → spans → face pairs → ends and square snap
+ * → T ends → open plan → sweep and size floor → validation (hosts, then plain walls) → limits.
+ *
+ * Plain walls are decided after the hosts and never cost one of their openings (R5): a plain wall that is refused, or
+ * whose merge or T would lose an opening the hosts keep without plain walls, is left out and the pass is re-run without
+ * it, so the T ends made towards it are undone. An open-plan wall (R6) is re-run the same way, its openings dropped as
+ * `OPEN_PLAN`.
+ */
+export function placeInteriorWalls({ floorPolygon, ceilingHeight, openings, candidates, walls: parents = [] }: InteriorWallsInput): InteriorWallsResult {
   const polygon = ensureCounterClockwise(floorPolygon);
   const walls = wallsOf(polygon).filter((wall) => wall.length > 0);
+  const hostKeys = new Set(candidates.flatMap((candidate) => candidate.parent ? [candidate.parent.key] : []));
+  const pieces = plainPieces(walls, polygon, parents, hostKeys, ceilingHeight);
+  const excluded = new Set<string>();
+  const openPlanSlots = new Set<number>();
+  const run = (withPlain: boolean) => wallPass({
+    polygon, walls, ceilingHeight, openings, candidates, openPlanSlots,
+    pieces: withPlain ? pieces.filter((piece) => !excluded.has(piece.id)) : [],
+  });
+  const done = (outcome: PassOutcome): InteriorWallsResult => outcome.result;
+  const commitOpenPlan = (outcome: PassOutcome) => outcome.openPlan.forEach((wall) => {
+    wall.slots.forEach((slot) => openPlanSlots.add(slot));
+    wall.pieces.forEach((id) => excluded.add(id));
+  });
+  // The hosts alone first (their open-plan walls settled): the openings a plain wall may never cost.
+  let baseline = run(false);
+  for (let round = 0; baseline.openPlan.length && round <= candidates.length; round++) {
+    commitOpenPlan(baseline);
+    baseline = run(false);
+  }
+  if (!pieces.length) return done(baseline);
+  for (let round = 0; round <= 2 * pieces.length + candidates.length + 2; round++) {
+    const outcome = run(true);
+    // R5: a plain wall may not cost a host an opening. An opening the hosts alone keep is lost (or its wall turned open
+    // plan, which the hosts alone did not find, e.g. a host end cut back to a plain wall's face): the plain pieces that
+    // wall was merged with or met at a T are refused and the pass is re-run without them.
+    const culprits = new Set([
+      ...[...baseline.kept].filter((slot) => !outcome.kept.has(slot)).flatMap((slot) => [...(outcome.links.get(slot) ?? [])]),
+      ...outcome.openPlan.flatMap((wall) => wall.linked),
+    ]);
+    if (culprits.size) {
+      culprits.forEach((id) => excluded.add(id));
+      continue;
+    }
+    if (outcome.refused.length || outcome.discarded.length) {
+      [...outcome.refused.flat(), ...outcome.discarded].forEach((id) => excluded.add(id));
+      continue;
+    }
+    // Open plan with no plain wall involved is the hosts' own (normally already found by the baseline).
+    if (outcome.openPlan.length) { commitOpenPlan(outcome); continue; }
+    return done(outcome);
+  }
+  // Not reached in practice (every round leaves out at least one piece); the hosts alone are always valid.
+  return done(baseline);
+}
+
+function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces, openPlanSlots }: PassInput): PassOutcome {
   const drops = new Map<number, DroppedOpening>();
-  const drop = (candidate: InteriorCandidate, reason: 'NO_WALL' | 'OFF_WALL' | 'COVERED' | 'LIMIT' | HostIssue) => {
+  const drop = (candidate: InteriorCandidate, reason: 'NO_WALL' | 'OFF_WALL' | 'COVERED' | 'LIMIT' | 'OPEN_PLAN' | HostIssue) => {
     if (reason === 'NO_WALL') drops.set(candidate.slot, candidate.noWall);
     else if (reason === 'OFF_WALL') drops.set(candidate.slot, { ...candidate.noWall, reason: 'OFF_WALL' });
-    else if (reason === 'COVERED' || reason === 'LIMIT') drops.set(candidate.slot, { type: candidate.type, width: candidate.width, reason });
+    else if (reason === 'COVERED' || reason === 'LIMIT' || reason === 'OPEN_PLAN') drops.set(candidate.slot, { type: candidate.type, width: candidate.width, reason });
     else drops.set(candidate.slot, { type: candidate.type, width: candidate.width, reason: 'INTERIOR_WALL', hostIssue: reason });
   };
   let merged = 0;
   const sillClamped = new Set<InteriorCandidate>();
+  const refused: string[][] = [];
+  const discarded: string[] = [];
 
-  // §4.1 candidates and §4.2 spans, one per parent wall and span.
+  // §4.1 candidates and §4.2 spans, one per parent wall and span; then the plain pieces (P3-2g-g A1).
   const spans: Span[] = [];
   for (const candidate of candidates) {
+    if (openPlanSlots.has(candidate.slot)) { drop(candidate, 'OPEN_PLAN'); continue; }
     const parent = candidate.parent;
     if (!parent || !(parent.length > 0) || !pointInPolygon(candidate.centre, polygon)
       || walls.some((wall) => distancePointToSegment(candidate.centre, wall.start, wall.end) < EDGE_CLEARANCE - EPS)) {
@@ -275,50 +440,76 @@ export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, c
     const same = spans.find((other) => other.key === parent.key && Math.abs(other.lo - span.lo) < 1e-6 && Math.abs(other.hi - span.hi) < 1e-6);
     const member = { candidate, point: candidate.centre };
     if (same) same.members.push(member);
-    else spans.push({ key: parent.key, order: parent.order, origin: parent.centre, dir: parent.dir, ...span, depth: DEFAULT_DEPTH, members: [member] });
+    else spans.push({ key: parent.key, order: parent.order, origin: parent.centre, dir: parent.dir, ...span, depth: DEFAULT_DEPTH, members: [member], sources: new Set(), links: new Set() });
+  }
+  for (const piece of pieces) {
+    const { id, ...geometry } = piece;
+    spans.push({ ...geometry, depth: DEFAULT_DEPTH, members: [], sources: new Set([id]), links: new Set() });
   }
 
-  // §4.4 face pairs: two hosts parallel within 5°, ≤ 0.30 m apart and overlapping by ≥ 50 % of the shorter.
+  // §4.4 face pairs: two walls parallel within 5°, ≤ 0.30 m apart and overlapping by ≥ 50 % of the shorter. P3-2g-g R3:
+  // up to 0.50 m apart only when they overlap by ≥ 80 %, both ends line up within 0.15 m and each one's openings are
+  // matched on the other (a thick wall seen from both sides). A plain piece that would pair with a wall at least 1.25 ×
+  // its length, and lies mostly beside it, is a second face of that wall and is left out, so a short face never moves a
+  // longer wall.
   const midpoint = (span: Span) => along(span.origin, span.dir, (span.lo + span.hi) / 2);
-  const mergePair = (a: Span, b: Span): Span | null => {
+  const mergePair = (a: Span, b: Span): Span | 'a' | 'b' | null => {
     const cos = dot(a.dir, b.dir);
     if (Math.abs(cos) < PAIR_COS) return null;
     const bDir: Vec2 = cos < 0 ? [-b.dir[0], -b.dir[1]] : b.dir;
     const normal: Vec2 = [-a.dir[1], a.dir[0]];
     const gap = Math.abs(dot(sub(midpoint(b), a.origin), normal));
-    if (gap > PAIR_GAP + EPS) return null;
+    if (gap > WIDE_PAIR_GAP + EPS) return null;
     const ends = (span: Span, axisOrigin: Vec2, axisDir: Vec2) => [span.lo, span.hi]
       .map((t) => dot(sub(along(span.origin, span.dir, t), axisOrigin), axisDir)).sort((x, y) => x - y) as [number, number];
     const [bLo, bHi] = ends(b, a.origin, a.dir);
     const overlap = Math.min(a.hi, bHi) - Math.max(a.lo, bLo);
-    if (overlap < 0.5 * Math.min(a.hi - a.lo, b.hi - b.lo) - EPS) return null;
+    const shorter = Math.min(a.hi - a.lo, b.hi - b.lo);
+    if (gap <= PAIR_GAP + EPS) {
+      if (overlap < 0.5 * shorter - EPS) return null;
+      const aLength = a.hi - a.lo, bLength = b.hi - b.lo;
+      // Only when the plain piece lies mostly beside the other wall; one that runs on past its end is a pair.
+      if (!a.members.length && aLength < FACE_SHARE * bLength - EPS && overlap >= FACE_SHARE * aLength - EPS) return 'a';
+      if (!b.members.length && bLength < FACE_SHARE * aLength - EPS && overlap >= FACE_SHARE * bLength - EPS) return 'b';
+    } else if (overlap < WIDE_PAIR_OVERLAP * shorter - EPS || Math.abs(a.lo - bLo) > WIDE_PAIR_ENDS + EPS
+      || Math.abs(a.hi - bHi) > WIDE_PAIR_ENDS + EPS || !openingsMatch(a, b)) return null;
     const dir = unit([a.dir[0] + bDir[0], a.dir[1] + bDir[1]]);
     if (!dir) return null;
     const ma = midpoint(a), mb = midpoint(b);
     const origin: Vec2 = [(ma[0] + mb[0]) / 2, (ma[1] + mb[1]) / 2];
     const all = [...ends(a, origin, dir), ...ends(b, origin, dir)];
     const members = [...a.members, ...b.members];
-    const t0 = dot(sub(members[0]!.point, origin), dir);
-    const span = clipSpan(walls, origin, dir, Math.min(...all), Math.max(...all), t0);
+    // A host keeps its first opening as the reference point; a plain pair uses the middle of its overlap (R2).
+    const reference = members[0]?.point ?? along(a.origin, a.dir, (Math.max(a.lo, bLo) + Math.min(a.hi, bHi)) / 2);
+    const span = clipSpan(walls, origin, dir, Math.min(...all), Math.max(...all), dot(sub(reference, origin), dir));
     if (!span || span === 'band') return null;
-    return { key: a.key, order: Math.min(a.order, b.order), origin, dir, ...span, depth: gap < MIN_DEPTH ? DEFAULT_DEPTH : Math.min(gap, 0.5), members };
+    return {
+      key: a.key, order: Math.min(a.order, b.order), origin, dir, ...span, depth: gap < MIN_DEPTH ? DEFAULT_DEPTH : Math.min(gap, 0.5), members,
+      sources: new Set([...a.sources, ...b.sources]), links: new Set([...a.links, ...b.links]),
+    };
   };
   for (let changed = true; changed;) {
     changed = false;
     for (let i = 0; i < spans.length && !changed; i++)
       for (let j = i + 1; j < spans.length && !changed; j++) {
         const result = mergePair(spans[i]!, spans[j]!);
-        if (result) { spans.splice(j, 1); spans[i] = result; changed = true; }
+        if (result === 'a') spans.splice(i, 1);
+        else if (result === 'b') spans.splice(j, 1);
+        else if (result) { spans.splice(j, 1); spans[i] = result; }
+        changed = !!result;
       }
   }
 
-  // §4.3 near-miss extension to another host's face (a T): a free end ≤ 0.15 m short of it.
+  // §4.3 near-miss extension to another wall's face (a T): a free end ≤ 0.15 m short of it. A plain wall also meets a
+  // wall whose end it reaches within half its own thickness (an L corner).
   for (const span of spans) {
+    const tolerance = span.members.length ? 0 : span.depth / 2;
     for (const sign of [-1, 1] as const) {
       const end = sign < 0 ? span.loEnd : span.hiEnd;
       if (end.kind !== 'raw') continue;
       const at = sign < 0 ? span.lo : span.hi;
       let best: number | null = null;
+      let partner: Span | null = null;
       for (const other of spans) {
         if (other === span || Math.abs(dot(span.dir, other.dir)) >= PARALLEL_COS) continue;
         const normal: Vec2 = [-other.dir[1], other.dir[0]];
@@ -328,14 +519,18 @@ export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, c
           const t = dot(sub(face, span.origin), normal) / dn;
           const gap = sign * (t - at);
           const u = dot(sub(along(span.origin, span.dir, t), other.origin), other.dir);
-          if (gap > EPS && gap <= NEAR_MISS + EPS && u >= other.lo - EPS && u <= other.hi + EPS && (best === null || gap < sign * (best - at))) best = t;
+          if (gap > EPS && gap <= NEAR_MISS + EPS && u >= other.lo - tolerance - EPS && u <= other.hi + tolerance + EPS
+            && (best === null || gap < sign * (best - at))) { best = t; partner = other; }
         }
       }
       if (best !== null) {
         if (sign < 0) { span.lo = best; span.loEnd = { kind: 'host' }; } else { span.hi = best; span.hiEnd = { kind: 'host' }; }
+        partner!.sources.forEach((id) => span.links.add(id));
       }
     }
   }
+  const links = new Map<number, Set<string>>();
+  for (const span of spans) for (const { candidate } of span.members) links.set(candidate.slot, new Set([...span.sources, ...span.links]));
 
   // §4.3 ends: orientation from the attached end, the square snap, the corner trim and the 2 mm pull-in.
   const hosts: Host[] = [];
@@ -351,13 +546,16 @@ export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, c
       startEnd: fromHi ? span.hiEnd : span.loEnd,
       endEnd: fromHi ? span.loEnd : span.hiEnd,
     };
-    const fail = (issue: HostIssue) => span.members.forEach(({ candidate }) => drop(candidate, issue));
+    const fail = (issue: HostIssue) => {
+      if (span.members.length) span.members.forEach(({ candidate }) => drop(candidate, issue));
+      else refused.push([...span.sources]);
+    };
     const build = (g: typeof geo) => {
       const first = trimOf(g.dir, g.startEnd, span.depth), last = trimOf(g.dir, g.endEnd, span.depth);
       return { first, last, start: along(g.start, g.dir, first.total), length: g.length - first.total - last.total };
     };
     /**
-     * Square snap about one attached end: within 3° of square, the host turns about that end to exactly square; an
+     * Square snap about one attached end: within 3° of square, the wall turns about that end to exactly square; an
      * attached far end is re-clipped along the new axis. The orientation (from the start end) is kept.
      */
     const snapAt = (which: 'start' | 'end'): typeof geo | null => {
@@ -398,20 +596,24 @@ export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, c
       key: span.key, order: span.order, start: built.start, dir: geo.dir, length: built.length, depth: span.depth,
       startKind: geo.startEnd.kind, endKind: geo.endEnd.kind,
       members: span.members.map(({ candidate, point }) => ({ candidate, along: dot(sub(point, built.start), geo.dir) })),
-      placed: [],
+      placed: [], plain: !span.members.length, sources: span.sources, links: new Set(span.links),
     });
   }
 
-  // §4.3 T ends after the snap and trim: an end extended to another host's face is put back exactly on it (the snap
-  // and trim move it by a few mm), and a raw end that stops inside another host, or just through it (≤ 0.15 m past its
-  // far face), is cut back to its near face.
-  for (const host of hosts) {
+  // §4.3 T ends after the snap and trim: an end extended to another wall's face is put back exactly on it (the snap
+  // and trim move it by a few mm), and a raw end that stops inside another wall, or just through it (≤ 0.15 m past its
+  // far face), is cut back to its near face. P3-2g-g: plain walls first, so where a plain wall and a host overlap at a
+  // corner the plain wall is the one cut back; a plain wall also meets a wall whose end it reaches within half its own
+  // thickness (an L corner).
+  for (const host of [...hosts.filter((wall) => wall.plain), ...hosts.filter((wall) => !wall.plain)]) {
+    const tolerance = host.plain ? host.depth / 2 : 0;
     for (const side of ['start', 'end'] as const) {
       const kind = side === 'start' ? host.startKind : host.endKind;
       if (kind !== 'host' && kind !== 'raw') continue;
       const at = side === 'start' ? 0 : host.length;
       const sign = side === 'start' ? -1 : 1;
       let best: number | null = null;
+      let partner: Host | null = null;
       for (const other of hosts) {
         if (other === host || Math.abs(dot(host.dir, other.dir)) >= PARALLEL_COS) continue;
         const normal: Vec2 = [-other.dir[1], other.dir[0]];
@@ -420,13 +622,14 @@ export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, c
         const near = side === 'start' ? Math.max(...faces) : Math.min(...faces);
         const far = side === 'start' ? Math.min(...faces) : Math.max(...faces);
         const u = dot(sub(along(host.start, host.dir, near), other.start), other.dir);
-        if (u < -EPS || u > other.length + EPS) continue;
+        if (u < -tolerance - EPS || u > other.length + tolerance + EPS) continue;
         const fits = kind === 'host'
           ? Math.abs(near - at) <= NEAR_MISS + EPS
           : sign * (at - near) > EPS && sign * (at - far) <= NEAR_MISS + EPS;
-        if (fits && (best === null || Math.abs(near - at) < Math.abs(best - at))) best = near;
+        if (fits && (best === null || Math.abs(near - at) < Math.abs(best - at))) { best = near; partner = other; }
       }
       if (best === null) continue;
+      partner!.sources.forEach((id) => host.links.add(id));
       if (side === 'start') {
         const shift = best;
         host.start = along(host.start, host.dir, shift);
@@ -439,9 +642,13 @@ export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, c
       }
     }
   }
+  for (const host of hosts) for (const { candidate } of host.members) host.links.forEach((id) => links.get(candidate.slot)?.add(id));
   for (const host of [...hosts]) {
-    if (host.length >= MIN_WALL - EPS) continue;
-    host.members.forEach(({ candidate }) => drop(candidate, 'SIZE'));
+    // R4: a plain wall under 0.5 m with both ends free is a stub.
+    const stub = host.plain && host.length < STUB - EPS && host.startKind === 'raw' && host.endKind === 'raw';
+    if (host.length >= MIN_WALL - EPS && !stub) continue;
+    if (host.plain) discarded.push(...host.sources);
+    else host.members.forEach(({ candidate }) => drop(candidate, 'SIZE'));
     hosts.splice(hosts.indexOf(host), 1);
   }
 
@@ -502,9 +709,29 @@ export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, c
   };
   hosts.forEach(sweep);
 
+  // P3-2g-g R6 open plan, on the clipped span after the T passes: only OPENING candidates, which cover ≥ 85 % of it,
+  // with no solid piece of 0.45 m or more. Its openings drop as `OPEN_PLAN` and the wall is left out.
+  const openPlan: PassOutcome['openPlan'] = [];
+  for (const host of [...hosts]) {
+    if (host.plain || !host.placed.length || host.members.some(({ candidate }) => candidate.type !== 'OPENING')) continue;
+    const intervals = host.placed.map(({ opening }) => [clamp(opening.offset, 0, host.length), clamp(opening.offset + opening.width, 0, host.length)] as const)
+      .sort((a, b) => a[0] - b[0]);
+    let covered = 0, solid = 0, cursor = 0;
+    for (const [from, to] of intervals) {
+      solid = Math.max(solid, from - cursor);
+      covered += Math.max(0, to - Math.max(from, cursor));
+      cursor = Math.max(cursor, to);
+    }
+    solid = Math.max(solid, host.length - cursor);
+    if (covered < OPEN_PLAN_COVER * host.length - EPS || solid >= OPEN_PLAN_SOLID - EPS) continue;
+    openPlan.push({ slots: host.members.map(({ candidate }) => candidate.slot), pieces: [...host.sources], linked: [...host.sources, ...host.links] });
+    host.members.forEach(({ candidate }) => drop(candidate, 'OPEN_PLAN'));
+    hosts.splice(hosts.indexOf(host), 1);
+  }
+
   // §4.7 validation, one host at a time: the largest kept-opening area first, then raw-wall order.
   const area = (host: Host) => host.placed.reduce((sum, { opening }) => sum + opening.width * opening.height, 0);
-  const ordered = hosts.filter((host) => host.placed.length).sort((a, b) => area(b) - area(a) || a.order - b.order);
+  const ordered = hosts.filter((host) => !host.plain && host.placed.length).sort((a, b) => area(b) - area(a) || a.order - b.order);
   const outer = outerWithIds(openings);
   const accepted: { host: Host; structure: RoomStructure }[] = [];
   /** Shifts a door by up to 0.10 m out of the junctions (§4.7); false when no such place is free. */
@@ -576,6 +803,24 @@ export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, c
     if (host.placed.length) accepted.push({ host, structure });
   });
 
+  // P3-2g-g A1/R5: plain walls after every host, longest first. Refused, never shifted, when one fails
+  // `validateStructures`, meets a kept opening (a new junction) or would exceed `MAX_STRUCTURES`.
+  const plainAccepted: { host: Host; structure: RoomStructure }[] = [];
+  const hostOpenings = () => accepted.flatMap((entry) => entry.host.placed.map(({ opening }, i) =>
+    withDefaults({ ...opening, structureId: entry.structure.id }, `${entry.structure.id}-${i}`)));
+  hosts.filter((host) => host.plain).sort((a, b) => b.length - a.length || a.order - b.order).forEach((host, k) => {
+    if (accepted.length + plainAccepted.length >= MAX_STRUCTURES) { refused.push([...host.sources]); return; }
+    const structure = structureOf(host.start, host.dir, host.length, host.depth, `plain-${k}`);
+    const structures = [...accepted, ...plainAccepted].map((entry) => entry.structure).concat(structure);
+    const issue = validateStructures({ floorPolygon: polygon, openings: outer, structures })
+      .some((candidate) => candidate.structureId === structure.id);
+    if (issue || validateStructureOpenings({ ceilingHeight, structures, structureOpenings: hostOpenings() }).length) {
+      refused.push([...host.sources]);
+      return;
+    }
+    plainAccepted.push({ host, structure });
+  });
+
   // §4.7 limits: at most 20 structure openings, by area (the DTO maximum).
   const all = accepted.flatMap(({ host }) => host.placed.map((placed) => ({ host, placed })))
     .sort((a, b) => b.placed.opening.width * b.placed.opening.height - a.placed.opening.width * a.placed.opening.height || a.placed.candidate.slot - b.placed.candidate.slot);
@@ -583,7 +828,8 @@ export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, c
     drop(placed.candidate, 'LIMIT');
     host.placed = host.placed.filter((entry) => entry !== placed);
   }
-  const kept = accepted.filter(({ host }) => host.placed.length);
+  // Hosts first (their ids `w-0`…), then the plain walls, longest first (R15).
+  const kept = [...accepted.filter(({ host }) => host.placed.length), ...plainAccepted];
   const structures: StructureInput[] = [];
   const structureOpenings: StructureOpeningInput[] = [];
   kept.forEach(({ host, structure }, k) => {
@@ -593,13 +839,33 @@ export function placeInteriorOpenings({ floorPolygon, ceilingHeight, openings, c
       structureOpenings.push({ ...opening, id: `so-${structureOpenings.length}`, structureId: id });
   });
   const sillsClamped = kept.reduce((count, { host }) => count + host.placed.filter(({ candidate }) => sillClamped.has(candidate)).length, 0);
-  return { structures, structureOpenings, drops, merged, sillsClamped };
+  return {
+    result: { structures, structureOpenings, drops, merged, sillsClamped },
+    kept: new Set(kept.flatMap(({ host }) => host.placed.map(({ candidate }) => candidate.slot))),
+    links, openPlan, refused, discarded,
+  };
+}
+
+/** P3-2g-g R3: whether every opening one face carries is matched (overlapping by half the narrower) on the other. */
+function openingsMatch(a: Span, b: Span): boolean {
+  const intervals = (span: Span) => span.members.map(({ candidate, point }) => {
+    const t = dot(sub(point, a.origin), a.dir);
+    return [t - candidate.width / 2, t + candidate.width / 2] as const;
+  });
+  const covers = (xs: (readonly [number, number])[], ys: (readonly [number, number])[]) => xs.every(([lo, hi]) =>
+    ys.some(([otherLo, otherHi]) => Math.min(hi, otherHi) - Math.max(lo, otherLo) >= 0.5 * Math.min(hi - lo, otherHi - otherLo) - EPS));
+  const ia = intervals(a), ib = intervals(b);
+  return covers(ia, ib) && covers(ib, ia);
 }
 
 /**
  * §6.1 defence re-check (and §6.2's rule): the hosts and their openings against the current outer openings, one host
  * at a time in order. A failing host is left out with its openings; an opening that breaks a rule is left out. Both
  * come back as `INTERIOR_WALL` drops with the §4.7 `hostIssue`. A host left with no opening is removed.
+ *
+ * P3-2g-g A4, R7: a plain wall (one that came with no structure opening) is kept without openings. It is checked after
+ * the hosts; one that now fails (an outer door or window moved into it in the review) is left out and counted in
+ * `wallsRemoved`.
  */
 export function recheckInteriorWalls(room: {
   floorPolygon: Vec2[];
@@ -607,12 +873,13 @@ export function recheckInteriorWalls(room: {
   openings: CaptureRoomInput['openings'];
   structures: readonly StructureInput[];
   structureOpenings: readonly StructureOpeningInput[];
-}): { structures: StructureInput[]; structureOpenings: StructureOpeningInput[]; dropped: DroppedOpening[] } {
+}): { structures: StructureInput[]; structureOpenings: StructureOpeningInput[]; dropped: DroppedOpening[]; wallsRemoved: number } {
   const polygon = room.floorPolygon.map(([x, z]): Vec2 => [Math.round(x * 1000) / 1000, Math.round(z * 1000) / 1000]);
   const outer = outerWithIds(room.openings);
   const dropped: DroppedOpening[] = [];
   const dropAll = (list: readonly StructureOpeningInput[], issue: HostIssue) =>
     list.forEach((opening) => dropped.push({ type: opening.type, width: opening.width, reason: 'INTERIOR_WALL', hostIssue: issue }));
+  const isHost = (structure: StructureInput) => room.structureOpenings.some((opening) => opening.structureId === structure.id);
   // The ceiling may have been lowered in the review: an opening is clamped to it (as in §4.6), and drops as FIT only
   // when it would be under 0.3 m.
   const clamped = room.structureOpenings.flatMap((opening) => {
@@ -620,17 +887,19 @@ export function recheckInteriorWalls(room: {
     if (height < MIN_SIZE - EPS) { dropAll([opening], 'FIT'); return []; }
     return [height < opening.height ? { ...opening, height } : opening];
   });
-  const hosts: StructureInput[] = [];
-  for (const host of room.structures) {
-    const own = clamped.filter((opening) => opening.structureId === host.id);
-    const issue = validateStructures({ floorPolygon: polygon, openings: outer, structures: [...hosts, host] as RoomStructure[] })
-      .find((candidate) => candidate.structureId === host.id || (!candidate.structureId && hosts.length >= MAX_STRUCTURES));
-    if (issue) dropAll(own, issueOf(issue.code));
-    else hosts.push(host);
+  const kept: StructureInput[] = [];
+  let wallsRemoved = 0;
+  for (const structure of [...room.structures.filter(isHost), ...room.structures.filter((structure) => !isHost(structure))]) {
+    const own = clamped.filter((opening) => opening.structureId === structure.id);
+    const issue = validateStructures({ floorPolygon: polygon, openings: outer, structures: [...kept, structure] as RoomStructure[] })
+      .find((candidate) => candidate.structureId === structure.id || (!candidate.structureId && kept.length >= MAX_STRUCTURES));
+    if (!issue) kept.push(structure);
+    else if (isHost(structure)) dropAll(own, issueOf(issue.code));
+    else wallsRemoved++;
   }
-  let structureOpenings = clamped.filter((opening) => hosts.some((host) => host.id === opening.structureId));
+  let structureOpenings = clamped.filter((opening) => kept.some((structure) => structure.id === opening.structureId));
   const issues = validateStructureOpenings({
-    ceilingHeight: room.ceilingHeight, structures: hosts as RoomStructure[],
+    ceilingHeight: room.ceilingHeight, structures: kept as RoomStructure[],
     structureOpenings: structureOpenings.map((opening, i) => withDefaults(opening, `check-${i}`)),
   });
   const failing = new Map(issues.map((issue) => [issue.openingId, issue.code] as const));
@@ -640,9 +909,12 @@ export function recheckInteriorWalls(room: {
     return !code;
   });
   return {
-    structures: hosts.filter((host) => structureOpenings.some((opening) => opening.structureId === host.id)),
+    // The scan order is kept; a host left with no opening is removed (it is not retried as a plain wall, R5).
+    structures: room.structures.filter((structure) => kept.includes(structure)
+      && (!isHost(structure) || structureOpenings.some((opening) => opening.structureId === structure.id))),
     structureOpenings,
     dropped,
+    wallsRemoved,
   };
 }
 

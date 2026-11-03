@@ -32,7 +32,7 @@ import {
 import { normalizedColor, wallEdgeColors } from './colors';
 import { markSize, pickableCaptureKey } from './markDefaults';
 import { isHarmlessCover, resolveOpeningOverlaps } from './openingOverlaps';
-import { placeInteriorOpenings, type InteriorCandidate } from './interiorWalls';
+import { placeInteriorWalls, type InteriorCandidate, type InteriorParent } from './interiorWalls';
 
 const attributeValues: Record<keyof CaptureAttributes, readonly string[]> = {
   chairType: ['dining', 'stool', 'swivel', 'unidentified'],
@@ -332,6 +332,31 @@ export function normalizeCapture(raw: CaptureResult): {
     }
     return { edgeDistance: Math.round(edge.distance * 100) / 100, ...(angle !== undefined ? { angle } : {}), onBoundary };
   };
+  const story = (element: object) => 'story' in element ? element.story : undefined;
+  /** P3-2g §4.1: a raw wall in the room frame (centre, direction, length, top above the floor), if it has a size. */
+  const interiorParent = (parent: CaptureElement): InteriorParent | undefined => {
+    const parentDir = rotate({ x: parent.transform[0], y: 0, z: parent.transform[2] });
+    const parentMagnitude = Math.hypot(...parentDir);
+    const parentLength = parent.dimensions.x;
+    if (!(parentMagnitude > 0) || !finite(parentLength) || !(parentLength > 0)) return undefined;
+    const parentCentre = centre(parent);
+    const surface = parent as CaptureElement & { polygonCorners?: Vec3[]; curve?: unknown };
+    // §4.1: a stepped top (polygonCorners) counts at its lowest point above the wall's mid-height.
+    const tops = (surface.polygonCorners ?? []).map((corner) => corner?.y).filter((y): y is number => typeof y === 'number' && finite(y) && y > 0);
+    const top = tops.length ? Math.min(...tops) + parentCentre.y - floorY : parent.dimensions.y;
+    return {
+      key: parent.identifier, order: (raw.walls as CaptureElement[]).indexOf(parent), centre: project(parentCentre),
+      dir: [parentDir[0] / parentMagnitude, parentDir[1] / parentMagnitude], length: parentLength,
+      top: finite(top) ? top : 0, curved: !!surface.curve,
+    };
+  };
+  // P3-2g-g R1: every raw wall of the kept story that is not curved and reaches 0.8 × the ceiling may be a plain interior
+  // wall (the outline's own walls are clipped away in `placeInteriorWalls`); railings and half walls never are.
+  const interiorWalls = (raw.walls as CaptureElement[]).flatMap((wall) => {
+    if ((keptStory !== undefined && story(wall) !== keptStory) || wall.transform.length !== 16 || !wall.transform.every(finite)) return [];
+    const parent = interiorParent(wall);
+    return parent && !parent.curved && parent.top >= 0.8 * ceilingHeight - 1e-9 ? [parent] : [];
+  });
   const openingPairs: { opening: CaptureRoomInput['openings'][number]; meta: CaptureMeta['openings'][number] }[] = [];
   for (const [type, entries] of [
     ['DOOR', raw.doors],
@@ -393,24 +418,8 @@ export function normalizeCapture(raw: CaptureResult): {
           continue;
         }
         // P3-2g §4: a NO_WALL opening is an interior-wall candidate, decided after the outer cut.
-        const story = (element: object) => 'story' in element ? element.story : undefined;
-        const parentDir = parent ? rotate({ x: parent.transform[0], y: 0, z: parent.transform[2] }) : undefined;
-        const parentMagnitude = parentDir ? Math.hypot(...parentDir) : 0;
-        const parentLength = parent?.dimensions.x;
         const sameStory = keptStory === undefined || (story(entry) === keptStory && !!parent && story(parent) === keptStory);
-        let parentInfo: InteriorCandidate['parent'];
-        if (parent && parentDir && parentMagnitude > 0 && parentLength !== undefined && finite(parentLength) && parentLength > 0 && sameStory) {
-          const parentCentre = centre(parent);
-          const surface = parent as CaptureElement & { polygonCorners?: Vec3[]; curve?: unknown };
-          // §4.1: a stepped top (polygonCorners) counts at its lowest point above the wall's mid-height.
-          const tops = (surface.polygonCorners ?? []).map((corner) => corner?.y).filter((y): y is number => typeof y === 'number' && finite(y) && y > 0);
-          const top = tops.length ? Math.min(...tops) + parentCentre.y - floorY : parent.dimensions.y;
-          parentInfo = {
-            key: parent.identifier, order: (raw.walls as CaptureElement[]).indexOf(parent), centre: project(parentCentre),
-            dir: [parentDir[0] / parentMagnitude, parentDir[1] / parentMagnitude], length: parentLength,
-            top: finite(top) ? top : 0, curved: !!surface.curve,
-          };
-        }
+        const parentInfo = parent && sameStory ? interiorParent(parent) : undefined;
         interiorCandidates.push({
           slot: droppedOpenings.length, type, width, height, centre: [x, z], centreY: point.y - floorY,
           ...(raw.version === 2 && 'confidence' in entry ? { confidence: entry.confidence as InteriorCandidate['confidence'] } : {}),
@@ -529,9 +538,9 @@ export function normalizeCapture(raw: CaptureResult): {
   marksDropped += orderedOpenings.slice(20).filter((pair) => pair.meta.manual).length;
   for (const pair of orderedOpenings.slice(20)) if (!pair.meta.manual) dropOpening(pair.opening.type, pair.opening.width, 'LIMIT');
   const keptOpenings = orderedOpenings.slice(0, 20);
-  // P3-2g §4.0: interior-wall openings after the outer resolve and cut; the kept outer openings decide what a host blocks.
-  const interior = placeInteriorOpenings({
-    floorPolygon, ceilingHeight, openings: keptOpenings.map(({ opening }) => opening), candidates: interiorCandidates,
+  // P3-2g §4.0: interior walls after the outer resolve and cut; the kept outer openings decide what a wall blocks.
+  const interior = placeInteriorWalls({
+    floorPolygon, ceilingHeight, openings: keptOpenings.map(({ opening }) => opening), candidates: interiorCandidates, walls: interiorWalls,
   });
   for (const candidate of interiorCandidates) {
     const drop = interior.drops.get(candidate.slot);
@@ -597,6 +606,9 @@ export function normalizeCapture(raw: CaptureResult): {
     warnings.push({ code: 'OPENINGS_MERGED', params: { count: resolved.merged + interior.merged } });
   if (interior.structureOpenings.length)
     warnings.push({ code: 'INTERIOR_OPENINGS', params: { count: interior.structureOpenings.length } });
+  // P3-2g-g A5: the interior walls kept, with or without openings.
+  if (interior.structures.length)
+    warnings.push({ code: 'INTERIOR_WALLS_FOUND', params: { count: interior.structures.length } });
   if (objectsDropped) warnings.push({ code: 'OBJECTS_DROPPED', params: { count: objectsDropped } });
   if (sillsClamped) warnings.push({ code: 'SILLS_CLAMPED', params: { count: sillsClamped } });
   const surfaceColors = {
@@ -613,7 +625,7 @@ export function normalizeCapture(raw: CaptureResult): {
       && OpeningCaptureConfidenceSchema.safeParse(openingMeta.confidence).success
       ? { ...opening, captureConfidence: openingMeta.confidence } : opening),
     capturedObjects: capturedObjects.slice(0, 150),
-    // P3-2g: scanned interior walls (hosts, ids `w-k`) and their openings (`so-i`); the server replaces both ids.
+    // P3-2g: scanned interior walls (hosts, then plain walls; ids `w-k`) and their openings (`so-i`); the server replaces both ids.
     ...(interior.structures.length ? { structures: interior.structures, structureOpenings: interior.structureOpenings } : {}),
   };
   const classifications = classifyCapturedObjects(input.capturedObjects.map((object, index) => ({

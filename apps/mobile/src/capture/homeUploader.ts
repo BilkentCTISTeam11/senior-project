@@ -6,7 +6,7 @@ import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import { refreshRooms } from '../rooms/rooms.api';
-import { buildCapturePayload, isInteriorWallRejection, withoutInteriorWalls } from './flow';
+import { buildCapturePayload, interiorWallRetries, isInteriorWallRejection } from './flow';
 import { homeUploadGeneration, onHomeCapturesPurged, onHomeUploadsStopped, stopHomeUploads } from './homeCaptureControl';
 import {
   deleteHomeCapture,
@@ -672,14 +672,14 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
         continue;
       }
       let body: CaptureHomeRoomBody;
-      let hostIds: string[] = [];
+      let wallIds: { hostIds: string[]; plainIds: string[] } = { hostIds: [], plainIds: [] };
       try {
         const normalized = normalizeCapture(file.scan);
         const frame = normalized.meta.frame!;
         const dropped = normalized.warnings.find((warning) => warning.code === 'OPENINGS_DROPPED');
         const built = buildCapturePayload({ input: normalized.input, meta: normalized.meta, level: null, saveColors: false });
         const { payload } = built;
-        hostIds = built.hostIds;
+        wallIds = { hostIds: built.hostIds, plainIds: built.plainIds };
         // P3-2g §6.1: interior-wall openings the save re-check left out join the scan's drops.
         recordDrops(room, (dropped?.code === 'OPENINGS_DROPPED' ? dropped.params.count : 0) + built.interiorDropped.length,
           [...(dropped?.code === 'OPENINGS_DROPPED' ? dropped.params.items ?? [] : []), ...built.interiorDropped]);
@@ -720,16 +720,28 @@ async function runOnce(ownerKey: string, sessionId: string): Promise<void> {
         try {
           result = await postCaptureHomeRoom(body);
         } catch (error) {
-          // P3-2g §6.4: the API refused the interior walls (or does not know them yet): record their openings as
-          // dropped (`API`) before one retry without them; a second failure takes the usual paths below.
-          const fallback = isInteriorWallRejection(error) ? withoutInteriorWalls(body, hostIds) : null;
-          if (!fallback) throw error;
-          check();
+          // P3-2g §6.4, P3-2g-g R9: the API refused the interior walls (or does not know them yet): retry without the
+          // plain walls, then without every scanned interior wall. The openings a retry leaves out are recorded as
+          // dropped (`API`) before it is sent; a refusal of the last retry takes the usual paths below.
+          const retries = isInteriorWallRejection(error) ? interiorWallRetries(body, wallIds) : [];
+          if (!retries.length) throw error;
           console.warn('home capture upload: interior walls refused, retrying without them', (error as ApiError).code);
-          recordDrops(room, (room.openingsDropped ?? 0) + fallback.dropped.length, [...droppedItemsOf(room), ...fallback.dropped]);
-          await save();
-          body = fallback.body;
-          result = await postCaptureHomeRoom(body);
+          let posted: CaptureHomeRoomResult | undefined;
+          for (const [i, retry] of retries.entries()) {
+            check();
+            if (retry.dropped.length) {
+              recordDrops(room, (room.openingsDropped ?? 0) + retry.dropped.length, [...droppedItemsOf(room), ...retry.dropped]);
+              await save();
+            }
+            body = retry.body;
+            try {
+              posted = await postCaptureHomeRoom(body);
+              break;
+            } catch (retryError) {
+              if (i === retries.length - 1 || !isInteriorWallRejection(retryError)) throw retryError;
+            }
+          }
+          result = posted!;
         }
       } catch (error) {
         check();

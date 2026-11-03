@@ -451,13 +451,14 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   // A selected hidden candidate is drawn dashed on the main plan, so the row still finds it.
   const selectedObject = objects.find((object) => object.id === selectedObjectId);
   const mainPlanObjects = selectedObject && !selectedObject.visible ? [...planObjects, selectedObject] : planObjects;
-  const candidates: WallCandidateRow[] = objects.filter(isWallCandidate).map((object) => ({
+  // P3-2g-g B1–B3 (R14): appliances and objects built into a draft wall (scanned, added or converted) are no candidates.
+  const candidates: WallCandidateRow[] = objects.filter((object) => isWallCandidate(object, interior.structures)).map((object) => ({
     id: object.id, name: objectName(object), width: Math.max(object.width, object.depth), depth: Math.min(object.width, object.depth),
     height: object.height, hidden: !object.visible,
   }));
-  // P3-2g-f §3: the selected wall row, else the host of the selected opening row, is highlighted on the plan.
-  const highlightWall = selectedWallId
-    ?? interior.structureOpenings.find((opening) => opening.id === selectedInteriorId)?.structureId;
+  // P3-2g-f §3: the selected wall row is highlighted on the plan. P3-2g-g C1: a selected opening row gets the copper
+  // halo on its span, its host lightly highlighted (by the plan).
+  const highlightWall = selectedWallId ?? undefined;
   const structureLabels = Object.fromEntries([...numbers].map(([id, n]) => [id, t('capture.openings.interiorWallLabel', { n })]));
   // §12 item 6: interior-wall openings to check, a separate group keyed by id.
   const interiorToCheck: InteriorCheckRow[] = interiorOpeningsToCheck(interior.structureOpenings).map(({ id, level }) => {
@@ -482,7 +483,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
           <FloorPlanCanvas document={document} highlightOpeningId={highlight} objects={mainPlanObjects} highlightObjectId={selectedObjectId ?? undefined} wallNumbers
             zoomable onMultiTouch={planScroll.onMultiTouch}
             structures={interior.structures} structureOpenings={interior.structureOpenings} structureLabels={structureLabels}
-            highlightStructureId={highlightWall} selectedWall={planWall} wallStart={planWall}
+            highlightStructureId={highlightWall} highlightStructureOpeningId={selectedInteriorId ?? undefined} selectedWall={planWall} wallStart={planWall}
             onWall={adding && !adding.opening && !locked
               ? (wallIndex, along) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex, along, undefined, 'plan')) : undefined} />
         </View>

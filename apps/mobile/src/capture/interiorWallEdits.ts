@@ -321,12 +321,18 @@ const CROSS_MARGIN = 0.01;
 const ON_WALL_SIN = Math.sin((3 * Math.PI) / 180);
 const ON_WALL_OVERLAP = 0.02;
 
-/** True when the new wall lies along another wall, on top of it (within 3°, footprints touching, > 2 cm in common). */
-function lyingOn(a: RoomStructure, b: RoomStructure): boolean {
+type Bar = Pick<RoomStructure, 'x' | 'z' | 'width' | 'depth' | 'rotationY'>;
+
+/**
+ * True when `b` lies along wall `a`, on top of it: within 3°, centre lines closer than `(d1 + d2) / 2 + margin`
+ * (footprints touching when `margin` is 0), and more than 2 cm in common along `a`. P3-2g-g B2 uses it with a 4 cm
+ * margin for an object built into a wall.
+ */
+export function lyingOn(a: Bar, b: Bar, margin = 0): boolean {
   const p = interiorWallAxis(a), q = interiorWallAxis(b);
   if (Math.abs(cross(p.dir, q.dir)) > ON_WALL_SIN) return false;
   const mid = add(q.start, q.dir, q.length / 2);
-  if (Math.abs(cross(p.dir, sub(mid, p.start))) >= (p.thickness + q.thickness) / 2) return false;
+  if (Math.abs(cross(p.dir, sub(mid, p.start))) >= (p.thickness + q.thickness) / 2 + margin) return false;
   const u0 = dot(sub(q.start, p.start), p.dir), u1 = dot(sub(add(q.start, q.dir, q.length), p.start), p.dir);
   return Math.min(p.length, Math.max(u0, u1)) - Math.max(0, Math.min(u0, u1)) > ON_WALL_OVERLAP;
 }
@@ -386,16 +392,41 @@ export const WALL_CANDIDATE_CATEGORIES: readonly string[] = [
 ];
 type ObjectFootprint = Pick<CapturedObject, 'category' | 'width' | 'depth' | 'height' | 'position' | 'rotationY'>;
 
-/**
- * §6: a candidate category at least 1.5 m tall (base cabinets, islands and TV units stay out), or any footprint ≥ 0.6 m
- * long, ≤ 0.8 m deep and ≥ 1.8 m tall.
- */
-export function isWallCandidate(object: ObjectFootprint): boolean {
-  if (WALL_CANDIDATE_CATEGORIES.includes(object.category) && object.height >= 1.5 - 1e-9) return true;
-  return Math.max(object.width, object.depth) >= 0.6 - 1e-9 && Math.min(object.width, object.depth) <= 0.8 + 1e-9 && object.height >= 1.8 - 1e-9;
+const WALL_DEPTH = { min: 0.1, max: 0.5 } as const;
+/** P3-2g-g B2: an object's centre line may be this much further from a wall's than the two half depths and still lie on it. */
+const BUILT_IN_MARGIN = 0.04;
+
+/** P3-2g-g B2: the object's footprint as a bar (the longer side as its length, the depth as measured, never clamped). */
+function objectBar(object: ObjectFootprint): Bar {
+  const turned = object.depth > object.width;
+  return {
+    x: object.position.x, z: object.position.z, width: turned ? object.depth : object.width, depth: turned ? object.width : object.depth,
+    rotationY: object.rotationY + (turned ? Math.PI / 2 : 0),
+  };
 }
 
-const WALL_DEPTH = { min: 0.1, max: 0.5 } as const;
+/**
+ * P3-2g-g B2/B3 (R14): a visible object whose footprint lies on one of the room's draft WALL structures (scanned, added
+ * or made from an object) is built into that wall: a cabinet in the wall, kept as an object. A hidden object (already
+ * turned into a wall, or hidden before) is never "built in", so "Eşyayı geri getir" stays reachable.
+ */
+export function isBuiltIntoWall(object: ObjectFootprint & { visible?: boolean }, structures: readonly RoomStructure[]): boolean {
+  if (object.visible === false) return false;
+  const bar = objectBar(object);
+  return structures.some((structure) => structure.kind === 'WALL' && lyingOn(structure, bar, BUILT_IN_MARGIN));
+}
+
+/**
+ * §6: a candidate category at least 1.5 m tall (base cabinets, islands and TV units stay out), or any footprint ≥ 0.6 m
+ * long, ≥ 1.8 m tall and at most a wall's 0.50 m deep (P3-2g-g B1). Appliances never are (B1), nor an object built into
+ * one of `structures` (B2/B3, `isBuiltIntoWall`).
+ */
+export function isWallCandidate(object: ObjectFootprint & { visible?: boolean }, structures: readonly RoomStructure[] = []): boolean {
+  if (object.category === 'appliances' || object.category.startsWith('appliances.')) return false;
+  const shaped = (WALL_CANDIDATE_CATEGORIES.includes(object.category) && object.height >= 1.5 - 1e-9)
+    || (Math.max(object.width, object.depth) >= 0.6 - 1e-9 && Math.min(object.width, object.depth) <= WALL_DEPTH.max + 1e-9 && object.height >= 1.8 - 1e-9);
+  return shaped && !isBuiltIntoWall(object, structures);
+}
 const MAX_OBJECT_SHIFT = 0.05;
 const SHIFT_STEP = 0.01;
 /** Issues a 5 cm shift may cure (§12 item 1). */

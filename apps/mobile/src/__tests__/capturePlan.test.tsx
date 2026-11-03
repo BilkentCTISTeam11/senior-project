@@ -417,6 +417,37 @@ describe('P3-2g-f §3: interior walls on the plan', () => {
     const ids = testIds(screen);
     expect(ids.indexOf('structure-label-w-1')).toBeGreaterThan(ids.indexOf('structure-opening-so'));
   });
+  test('P3-2g-g C1: a selected interior opening gets the copper halo and a copper stroke 2 wider; its host is lightly highlighted', async () => {
+    const opening = { id: 'so', structureId: 'w-1', type: 'DOOR' as const, width: 0.8, height: 2, sillHeight: 0, offset: 0.6, swing: 'NONE' as const };
+    const thick = { ...wall, id: 'w-2', z: 2.5, depth: 0.32 };
+    const other = { ...opening, id: 'so-2', structureId: 'w-2', type: 'WINDOW' as const };
+    const props = { document, structures: [wall, column, thick], structureOpenings: [opening, other] };
+    const screen = await render(<FloorPlanCanvas {...props} />);
+    expect(screen.queryByTestId('floor-plan-structure-opening-selected')).toBeNull();
+    expect(screen.getByTestId('structure-opening-so').props.stroke).toEqual(color(colors.copper[500]));
+    await screen.rerender(<FloorPlanCanvas {...props} highlightStructureOpeningId="so" />);
+    const halo = screen.getByTestId('floor-plan-structure-opening-selected');
+    expect(halo.props.stroke).toEqual(color(colors.copper[100]));
+    // At least the 14 pt halo; 3 pt beyond the white gap (the wall depth + 2 pt) on each side.
+    const thinHalo = Number(halo.props.strokeWidth);
+    expect(thinHalo).toBeGreaterThanOrEqual(14);
+    const ids = testIds(screen);
+    expect(ids.indexOf('floor-plan-structure-opening-selected')).toBeLessThan(ids.indexOf('structure-opening-so'));
+    expect(screen.getByTestId('structure-opening-so').props.stroke).toEqual(color(colors.copper[600]));
+    expect(screen.getByTestId('structure-opening-so').props.strokeWidth).toBe(4);
+    // The host: the halo under it, its outline unchanged; another wall's opening is untouched.
+    expect(screen.getByTestId('structure-halo-w-1')).toBeTruthy();
+    expect(screen.getByTestId('structure-footprint-w-1').props.stroke).toEqual(color(colors.ink[950]));
+    expect(screen.queryByTestId('structure-halo-w-2')).toBeNull();
+    expect(screen.getByTestId('structure-opening-so-2').props.strokeWidth).toBe(5);
+    // On a 0.32 m wall the halo stays 3 pt wider than the white gap on each side.
+    await screen.rerender(<FloorPlanCanvas {...props} highlightStructureOpeningId="so-2" />);
+    const thickHalo = Number(screen.getByTestId('floor-plan-structure-opening-selected').props.strokeWidth);
+    expect(thickHalo - thinHalo).toBeCloseTo(((0.32 - 0.1) / 0.1) * (thinHalo - 8), 6);
+    expect(screen.getByTestId('structure-opening-so-2').props.strokeWidth).toBe(7);
+    expect(screen.getByTestId('structure-halo-w-2')).toBeTruthy();
+    expect(screen.queryByTestId('structure-halo-w-1')).toBeNull();
+  });
 });
 
 test('P3-2g §6.3: structure openings are drawn after the structure footprints, on their host, with an arc only for a known swing', async () => {
