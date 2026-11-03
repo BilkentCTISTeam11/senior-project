@@ -53,8 +53,10 @@ import {
   FIXTURE_IMAGE_DIGEST,
   FIXTURE_SPOTS,
   spotGlb,
+  unpinnedObjectImportSource,
   writeGenOutput,
 } from './testing/object-fixtures.js';
+import { loadCommittedObjectSet } from './object-cli.js';
 import { buildMobile, MOBILE_DERIVATION_BUDGET } from './derive-mobile.js';
 
 const repo = new URL('../../../../', import.meta.url).pathname;
@@ -74,6 +76,9 @@ function repoCopy() {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     copyFileSync(join(repo, rel), join(root, rel));
   }
+  // The committed source is pinned (real set, 2026-11-03): a test copy starts from the null placeholder.
+  const source = join(root, OBJECT_IMPORT_SOURCE_PATH);
+  writeFileSync(source, unpinnedObjectImportSource(readFileSync(source, 'utf8')));
   mkdirSync(dirname(join(root, OBJECT_SET_PATH)), { recursive: true });
   return root;
 }
@@ -163,7 +168,9 @@ describe('CV2-16c1 freeze and verify (§4, §7 step 1)', () => {
       });
     expect(await code(again)).toBe('pin_already_set');
     expect(readFileSync(sourcePath, 'utf8')).toBe(before);
-    const reset = readFileSync(join(repo, OBJECT_IMPORT_SOURCE_PATH), 'utf8');
+    const reset = unpinnedObjectImportSource(
+      readFileSync(join(repo, OBJECT_IMPORT_SOURCE_PATH), 'utf8'),
+    );
     writeFileSync(sourcePath, reset);
     expect(await code(again)).toBe('freeze_exists');
     expect(readFileSync(sourcePath, 'utf8')).toBe(reset);
@@ -439,15 +446,35 @@ describe('CV2-16c1 CLI guards (§4)', () => {
       'invalid_arguments',
     );
   });
-  it('an unpinned set stops every connected mode before any connection (object_set_unpinned)', async () => {
+  it('the committed set loads (real freeze, 2026-11-03); connected modes still need a valid profile before any connection', async () => {
     quiet();
+    const committed = loadCommittedObjectSet();
+    expect(committed.set.records).toHaveLength(9);
     for (const mode of ['plan', 'snapshot', 'report', 'apply'])
       expect(await code(() => run([mode, '--kind', 'object', '--profile', 'scratch'], {}))).toBe(
-        'object_set_unpinned',
+        'unexpected_target',
       );
-    expect(
-      await code(() => run(['verify', '--kind', 'object', '--scratch', '/tmp/none'], {})),
-    ).toBe('object_set_unpinned');
+  });
+  it('an unpinned view next to a pinned checkout source reports a stale build, otherwise plain object_set_unpinned', () => {
+    const unpinned = () => {
+      throw new Error('object_set_unpinned');
+    };
+    const pinnedSource = new URL(`file://${join(repo, OBJECT_IMPORT_SOURCE_PATH)}`);
+    expect(() => loadCommittedObjectSet(pinnedSource, unpinned)).toThrow(
+      'object_set_unpinned:stale_build',
+    );
+    const dir = temp('src');
+    const nullSource = join(dir, 'object-import.ts');
+    writeFileSync(
+      nullSource,
+      unpinnedObjectImportSource(readFileSync(join(repo, OBJECT_IMPORT_SOURCE_PATH), 'utf8')),
+    );
+    expect(() => loadCommittedObjectSet(new URL(`file://${nullSource}`), unpinned)).toThrow(
+      /^object_set_unpinned$/,
+    );
+    expect(() =>
+      loadCommittedObjectSet(new URL(`file://${join(dir, 'absent.ts')}`), unpinned),
+    ).toThrow(/^object_set_unpinned$/);
   });
   it('the scratch profile and the rehearsal profile accept the object kind', () => {
     expect(REHEARSAL_KINDS).toContain('object');

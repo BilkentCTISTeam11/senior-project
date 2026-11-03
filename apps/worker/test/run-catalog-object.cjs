@@ -20,6 +20,7 @@
  *  MAIN  scratch B, `prisma migrate deploy` + bootstrap: (1) the API e2e files in-process (object spot, credits), (2)
  *        test/catalog-object.db-check.ts (the importer through its CLI with a frozen fixture set), (3) API 3101 HTTP checks (asserts its
  *        database is the scratch one), (4) Playwright web 5274 → API 3101, desktop and mobile, when e2e/object-spot-cv216.spec.ts exists.
+ * CV216C_REAL_SCRATCH=<abs dir> runs MAIN against the REAL committed set (objects read from <dir>/objects, never written).
  * CV216C_PHASES=M5,MAIN (default both); CV216C_SKIP_PLAYWRIGHT=1 skips (4); CV216C_SKIP_API=1 runs only the DB-check of MAIN. Evidence goes to a
  * private 0700 directory.
  */
@@ -576,6 +577,9 @@ async function phaseMain(admin) {
         CV216C_DB_REVIEWED: '1',
         CV216C_SCRATCH_URL: scratchUrl,
         CV216C_OBJECTS_OUT: join(out, 'objects'),
+        // CV216C_REAL_SCRATCH=<the Mac scratch dir freeze wrote>: the DB-check imports the REAL committed set (its 36 objects copied
+        // from there, read-only); without it, a fixture set frozen into a temporary repository copy.
+        ...(input.CV216C_REAL_SCRATCH ? { CV216C_REAL_SCRATCH: input.CV216C_REAL_SCRATCH } : {}),
         CV216C_S3_ENDPOINT: input.S3_ENDPOINT || 'http://localhost:9000',
         CV216C_S3_ACCESS_KEY_ID: input.S3_ACCESS_KEY_ID || '',
         CV216C_S3_SECRET_ACCESS_KEY: input.S3_SECRET_ACCESS_KEY || '',
@@ -586,7 +590,9 @@ async function phaseMain(admin) {
   evidence.dbCheck = (check.output.match(/Tests\s+.*$/m) || [''])[0].trim();
   evidence.dbCheckEvidence = (check.output.match(/CV216C evidence (.*)$/m) || [])[1];
   must(check.status === 0, `DB-check failed (${evidence.dbCheck}); see ${out}/db-check.log`);
-  log(`PASS MAIN (2) importer DB-check: ${evidence.dbCheck}`);
+  log(
+    `PASS MAIN (2) importer DB-check (${input.CV216C_REAL_SCRATCH ? 'REAL committed set' : 'fixture set'}): ${evidence.dbCheck}`,
+  );
 
   if (skipApi) {
     log('SKIP MAIN (3)/(4) API and Playwright (CV216C_SKIP_API=1)');

@@ -182,3 +182,13 @@ export async function writeGenOutput(
     writeFileSync(join(dir, 'receipt.json'), `${JSON.stringify(body, null, 2)}\n`);
   }
 }
+
+/**
+ * `object-import.ts` source with the c1 pin line put back to the null placeholder: test repository copies start unfrozen even though the
+ * committed source is pinned (the real set, frozen 2026-11-03).
+ */
+export const unpinnedObjectImportSource = (source: string) =>
+  source.replace(
+    /c1: \{ setSha256: '[a-f0-9]{64}', verifyReportSha256: '[a-f0-9]{64}' \},/,
+    'c1: { setSha256: null, verifyReportSha256: null },',
+  );

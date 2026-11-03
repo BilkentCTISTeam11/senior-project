@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type pg from 'pg';
@@ -39,6 +47,7 @@ import { resolveProfile, type ImportTarget } from '../src/catalog-import/profile
 import { connectStore, connectTarget } from '../src/catalog-import/target.js';
 import {
   FIXTURE_IMAGE_DIGEST,
+  unpinnedObjectImportSource,
   writeGenOutput,
 } from '../src/catalog-import/testing/object-fixtures.js';
 
@@ -174,27 +183,41 @@ beforeAll(async () => {
       return { status: (error as Loose).$metadata?.httpStatusCode ?? 0, bytes: 0 };
     }
   };
-  // The fixture set: the real params and script, fixture outputs, the real `freeze` into a temporary repository copy.
-  const root = mkdtempSync(join(tmpdir(), 'cv216c-repo-'));
-  const gen = mkdtempSync(join(tmpdir(), 'cv216c-gen-'));
   scratchDir = mkdtempSync(join(tmpdir(), 'cv216c-scratch-'));
-  temps.push(root, gen, scratchDir);
-  for (const rel of [GENERATOR_PARAMS_PATH, GENERATOR_SCRIPT_PATH, OBJECT_IMPORT_SOURCE_PATH]) {
-    mkdirSync(dirname(join(root, rel)), { recursive: true });
-    copyFileSync(join(repo, rel), join(root, rel));
+  temps.push(scratchDir);
+  const real = process.env.CV216C_REAL_SCRATCH;
+  if (real) {
+    // The REAL committed set (ai-server run, frozen 2026-11-03): its 36 objects are copied from the Mac scratch directory `freeze` wrote
+    // (read-only use; this check never writes there).
+    expect(real.startsWith('/')).toBe(true);
+    loaded = loadObjectSet();
+    cpSync(join(real, 'objects'), join(scratchDir, 'objects'), { recursive: true });
+    mkdirSync(join(scratchDir, 'out'));
+  } else {
+    // The fixture set: the real params and script, fixture outputs, the real `freeze` into a temporary repository copy.
+    const root = mkdtempSync(join(tmpdir(), 'cv216c-repo-'));
+    const gen = mkdtempSync(join(tmpdir(), 'cv216c-gen-'));
+    temps.push(root, gen);
+    for (const rel of [GENERATOR_PARAMS_PATH, GENERATOR_SCRIPT_PATH, OBJECT_IMPORT_SOURCE_PATH]) {
+      mkdirSync(dirname(join(root, rel)), { recursive: true });
+      copyFileSync(join(repo, rel), join(root, rel));
+    }
+    const source = join(root, OBJECT_IMPORT_SOURCE_PATH);
+    writeFileSync(source, unpinnedObjectImportSource(readFileSync(source, 'utf8')));
+    mkdirSync(dirname(join(root, OBJECT_SET_PATH)), { recursive: true });
+    await writeGenOutput(gen, root);
+    const frozen = await freezeObject({
+      expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+      repoRoot: root,
+      scratch: scratchDir,
+      gen,
+    });
+    loaded = loadObjectSet(readFileSync(frozen.setPath, 'utf8'), {
+      setSha256: frozen.setSha256,
+      verifyReportSha256: frozen.verifyReportSha256,
+    });
   }
-  mkdirSync(dirname(join(root, OBJECT_SET_PATH)), { recursive: true });
-  await writeGenOutput(gen, root);
-  const frozen = await freezeObject({
-    expectedImageDigest: FIXTURE_IMAGE_DIGEST,
-    repoRoot: root,
-    scratch: scratchDir,
-    gen,
-  });
-  loaded = loadObjectSet(readFileSync(frozen.setPath, 'utf8'), {
-    setSha256: frozen.setSha256,
-    verifyReportSha256: frozen.verifyReportSha256,
-  });
+  evidence.real = !!real;
   evidence.set = { setSha256: loaded.setSha256, verifyReportSha256: loaded.verifyReportSha256 };
 }, 120_000);
 afterAll(async () => {

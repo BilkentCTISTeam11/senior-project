@@ -16,6 +16,7 @@ import {
   objectUploadPlanSha256,
   type LoadedObjectSet,
 } from '@keyif/catalog-manifest/object-import';
+import { existsSync, readFileSync } from 'node:fs';
 import type { HeadVerifier } from './apply.js';
 import {
   applyObject,
@@ -56,6 +57,35 @@ export const OBJECT_MODES = [
   'reactivate',
 ];
 const OFFLINE = ['freeze', 'verify'];
+/**
+ * The committed set as this process sees it. The worker imports `@keyif/catalog-manifest/object-import` from the package's BUILT `dist/`:
+ * after `freeze` + `generate-seed-data` on the Mac, a `dist/` built before them still embeds the null pin. When the checkout's source next
+ * to this file is already pinned, the refusal says so (`object_set_unpinned:stale_build`: run `pnpm --filter @keyif/catalog-manifest build`)
+ * instead of the plain `object_set_unpinned`. In an image without sources the plain code stays.
+ */
+export function loadCommittedObjectSet(
+  sourceUrl: URL = new URL(
+    '../../../../packages/catalog-manifest/src/object-import.ts',
+    import.meta.url,
+  ),
+  load: () => LoadedObjectSet = () => loadObjectSet(),
+): LoadedObjectSet {
+  try {
+    return load();
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== 'object_set_unpinned') throw error;
+    const source = (() => {
+      try {
+        return existsSync(sourceUrl) ? readFileSync(sourceUrl, 'utf8') : '';
+      } catch {
+        return '';
+      }
+    })();
+    if (/c1: \{ setSha256: '[a-f0-9]{64}', verifyReportSha256: '[a-f0-9]{64}' \},/.test(source))
+      throw new Error('object_set_unpinned:stale_build', { cause: error });
+    throw error;
+  }
+}
 const SWITCH = ['rollback', 'deactivate', 'reactivate'];
 const print = (value: unknown) => console.log(JSON.stringify(value));
 
@@ -130,15 +160,24 @@ export async function runObject(
       const gen = flags.get('--gen');
       if (!repo || !repo.startsWith('/') || !gen || !gen.startsWith('/'))
         throw new Error('invalid_arguments');
-      print({ ok: true, ...(await freezeObject({ repoRoot: repo, scratch, gen })) });
+      print({
+        ok: true,
+        ...(await freezeObject({ repoRoot: repo, scratch, gen })),
+        // The pin is in the source now; the embedded copy and the worker's view of it follow only after these two steps.
+        next: [
+          'node packages/catalog-manifest/scripts/generate-seed-data.mjs',
+          'pnpm --filter @keyif/catalog-manifest build',
+          'node --import tsx apps/worker/src/catalog-import/cli.ts verify --kind object --scratch <scratch>',
+        ],
+      });
       return 0;
     }
-    print(await verifyObject(scratch, deps.objectSet ?? loadObjectSet()));
+    print(await verifyObject(scratch, deps.objectSet ?? loadCommittedObjectSet()));
     return 0;
   }
 
   // The pinned set is loaded before any connection: an unpinned or changed set never opens one.
-  const loaded = deps.objectSet ?? loadObjectSet();
+  const loaded = deps.objectSet ?? loadCommittedObjectSet();
   const digest = flags.get('--plan-sha256');
   const mutating = !['plan', 'report', 'snapshot'].includes(mode);
   const target = resolveProfile(env, flags.get('--profile') ?? '', {
