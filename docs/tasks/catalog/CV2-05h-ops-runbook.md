@@ -911,7 +911,8 @@ c) **After `upload`, before any apply**: `curl -sI https://assets.renoda.app/<pr
 ```bash
 # ai-server, owner's pane (scp the reviewed script and params from the PR checkout first):
 mkdir -p ~/catalog-gen/cv216-16c1 && cd ~/catalog-gen/cv216-16c1   # holds gen_light.py and params-16c1.json, byte-equal to the repo
-docker run --rm --network none -v ~/catalog-gen/cv216-16c1:/work renoda/blender:4.2.3 blender -b --factory-startup -P /work/gen_light.py -- \
+docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v ~/catalog-gen/cv216-16c1:/work renoda/blender:4.2.3 \
+  blender -b --factory-startup --python-exit-code 1 -P /work/gen_light.py -- \
   --params /work/params-16c1.json --out /work/out --image-digest "$(docker image inspect -f '{{.Id}}' renoda/blender:4.2.3)"
 find out -type f -exec shasum -a 256 {} + | sort -k2      # compare with the same listing on the Mac after scp
 # Mac, in the PR checkout (offline):
@@ -920,8 +921,13 @@ node packages/catalog-manifest/scripts/generate-seed-data.mjs
 node --import tsx apps/worker/src/catalog-import/cli.ts verify --kind object --scratch ~/catalog-scratch/cv216-16c1   # out/verify.json, sha = the new pin
 ```
 
-Before `freeze`: the owner's pane reports `docker image inspect -f '{{.Id}}' renoda/blender:4.2.3`; that value is committed as
-`OBJECT_GENERATOR_IMAGE_DIGEST` in `object-import.ts` (a reviewed change; `freeze` refuses with `object_generator_digest_unpinned` while it is null).
+Both flags are required: without `--user "$(id -u):$(id -g)" -e HOME=/tmp` the container cannot write `/work/out` (owned by the operator), and
+without `--python-exit-code 1` Blender exits 0 even when `gen_light.py` raised (a failed run would look successful). (The usage line in
+`gen_light.py`'s docstring and spec §3 predate this; the command above is the one to run.)
+
+The image digest is pinned: `OBJECT_GENERATOR_IMAGE_DIGEST = sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163` in
+`object-import.ts`, read by the orchestrator from `docker image inspect -f '{{.Id}}' renoda/blender:4.2.3` on the ai-server on 2026-11-03. A rebuilt
+image is a reviewed change of that line; `freeze` refuses any other digest (and `object_generator_digest_unpinned` if it were empty).
 `freeze` refuses a receipt that does not name exactly that digest and Blender `4.2.3` (a local dry run with `--allow-other-blender` is refused),
 whose params/script shas differ from the repository files or whose outputs changed, params that do not parse (asset ids, unique, Blender), a pin
 that is already set (`pin_already_set`), an existing set and a different sample sheet already in `out/`. It re-measures every record (origin
@@ -972,7 +978,16 @@ These use the model-bound branches (`OBJECT_BATCH_KINDS`, never mixed with anoth
 sizes of the batch's family together). `rollback` handles each family first, all-or-nothing: if any of its sizes is used in a saved design (or has a
 favourite, inquiry, variant, …) the whole family is retained (exit 3, batch stays APPLIED, `familiesRetained`); otherwise source images → models →
 family provenance → members → family → source products → images → assets → products, of this batch's own products only (a member another batch
-created is detached, never deleted). R2 objects stay (`--purge-objects` refused). Code rollback: deactivate first; M5 stays (its
+created is detached, never deleted). A detached member is recorded in the batch row (`counts.rollback.detached`) and set INACTIVE in the same
+transaction, so it never shows as a standalone card. A family none of whose members this batch created, while their batches are still live, is
+retained (`familiesRetained`, exit 3).
+
+**Recovery after a detach** (the next `plan` shows the family as CONFLICT `family_member_blocked` and its other sizes as `family_blocked`; nothing of it
+is written): (1) `report` / SQL: find the detached product (`counts.rollback.detached` of the rolled-back batch) and the batch that owns it
+(`catalog_source_products.batch_id`); (2) if that product is unreferenced, `deactivate` then `rollback --batch <owning batch>` (it is removed; the
+family's sizes are then all CREATE again); (3) `plan` → the family is CREATE, `apply` its chunk (`--max-chunks 1` when it is chunk 0, else
+`--after-canary`); (4) `report` → all NOOP. If the detached product is referenced (a saved design, …) it stays INACTIVE and the family cannot be
+re-created by the importer: an owner decision (attach mode for object families is out of scope, spec §11.4). R2 objects stay (`--purge-objects` refused). Code rollback: deactivate first; M5 stays (its
 `--|` inverse is for scratch and rehearsal copies only and refuses while any `renoda-blender` source product, family row or `BULK_OBJECT` batch exists).
 Run the inverse as ONE transaction (`BEGIN;` + every `--|` line without its prefix + `COMMIT;` in a single `psql -v ON_ERROR_STOP=1` call): its
 last statement re-asserts the restored M4 CHECKs by conkey and RAISEs otherwise, which rolls the whole inverse back.
