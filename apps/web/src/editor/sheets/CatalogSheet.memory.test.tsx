@@ -127,14 +127,14 @@ it('restores the first visible card at its offset and the loaded pages after a r
   expect(scrollBox().scrollTop).toBe(1520);
 });
 
-it('refills pages dropped from the cache, at most five, before restoring (60-D)', async () => {
+it('refills pages dropped from the cache, at most ten, before restoring (60-D, raised for infinite scroll)', async () => {
   serve(1000);
-  writeCatalogScroll(allKey(), { anchorId: 'all-7-3', offset: 0, scrollTop: 9999, pages: 9 });
+  writeCatalogScroll(allKey(), { anchorId: 'all-12-3', offset: 0, scrollTop: 9999, pages: 13 });
   await mount();
   await flush();
-  expect(pagesRequested()).toEqual([1, 2, 3, 4, 5]);
-  expect(cardIds()).toHaveLength(200);
-  // all-7-3 is not loaded (page 7 > 5): the raw scrollTop is the fallback.
+  expect(pagesRequested()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  expect(cardIds()).toHaveLength(400);
+  // all-12-3 is not loaded (page 12 > 10): the raw scrollTop is the fallback.
   expect(scrollBox().scrollTop).toBe(9999);
 });
 
@@ -205,19 +205,19 @@ it('replace opens on equivalents of the category, ranked by size, and the tab sw
   expect(full.get('pageSize')).toBe('40');
 });
 
-it('loads a second page of 60 before ranking and offers the scoped full list beyond 120 (S7)', async () => {
+it('loads a second page of 60 before ranking; beyond 120 there is no cap, only "Daha fazla göster" (S7, 2026-11-03)', async () => {
   useEditorStore.setState({ scene: null, room: null });
   serve(130);
   await mount(replaceProps);
   expect(pagesRequested()).toEqual([1, 2]);
   expect(cardIds()).toHaveLength(120);
-  expect(host.textContent).toContain('catalog.equivalents.capped');
-  expect(host.textContent).not.toContain('catalog.showMore');
-  act(() => buttonByText('catalog.equivalents.showAll').click());
+  expect(host.textContent).not.toContain('catalog.equivalents.capped');
+  act(() => buttonByText('catalog.showMore').click());
   await flush();
-  const full = new URLSearchParams(String(vi.mocked(api).mock.lastCall![0]).split('?')[1]);
-  expect(full.get('category')).toBe('sofa');
-  expect(full.get('pageSize')).toBe('40');
+  expect(pagesRequested()).toEqual([1, 2, 3]);
+  expect(cardIds()).toHaveLength(130);
+  expect(host.textContent).toContain('catalog.equivalents.more');
+  expect(host.textContent).not.toContain('catalog.showMore');
 });
 
 it('breadcrumb resolves thin categories from the sparse tree; only public ones navigate (S8)', async () => {
@@ -341,4 +341,271 @@ it('equivalents search: debounced, keeps the previous ranking dimmed while loadi
   await flush();
   expect(host.textContent).toContain('catalog.equivalents.noMatch');
   expect(host.textContent).not.toContain('catalog.equivalents.empty');
+});
+
+// ---- Owner decision 2026-11-03: infinite scroll ----------------------------------------------------------------------
+
+/** A controllable IntersectionObserver: `intersect()` reports the sentinel in view to every live observer. */
+const observers = new Set<{ callback: IntersectionObserverCallback; options?: IntersectionObserverInit; target?: Element }>();
+function stubObserver() {
+  observers.clear();
+  vi.stubGlobal('IntersectionObserver', class {
+    entry: { callback: IntersectionObserverCallback; options?: IntersectionObserverInit; target?: Element };
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      this.entry = { callback, options };
+    }
+    observe(target: Element) { this.entry.target = target; observers.add(this.entry); }
+    disconnect() { observers.delete(this.entry); }
+    unobserve() { observers.delete(this.entry); }
+  });
+}
+function intersect(isIntersecting = true) {
+  act(() => {
+    for (const entry of [...observers]) {
+      entry.callback([{ isIntersecting, target: entry.target } as IntersectionObserverEntry], {} as IntersectionObserver);
+    }
+  });
+}
+/** Holds every request matching `predicate` until `release()`. */
+function hold(predicate: (params: URLSearchParams) => boolean) {
+  const serveImpl = vi.mocked(api).getMockImplementation()!;
+  const waiting: (() => void)[] = [];
+  vi.mocked(api).mockImplementation(((url: string) =>
+    predicate(new URLSearchParams(url.split('?')[1]))
+      ? new Promise<unknown>((done) => waiting.push(() => done(serveImpl(url))))
+      : serveImpl(url)) as typeof api);
+  return () => { for (const release of waiting.splice(0)) release(); };
+}
+
+it('the sentinel in the scroll box loads the next page once, never twice while it is fetching', async () => {
+  stubObserver();
+  serve(200);
+  await mount();
+  expect(pagesRequested()).toEqual([1]);
+  const [observer] = [...observers];
+  expect(observer?.options?.root).toBe(scrollBox());
+  expect(observer?.options?.rootMargin).toBe('0px 0px 100% 0px');
+  expect((observer?.target as HTMLElement).dataset.testid).toBe('catalog-load-sentinel');
+  const release = hold((params) => params.get('page') === '2');
+  intersect();
+  await flush();
+  intersect(); // still in view while page 2 loads: no observer is alive, nothing more is requested
+  expect(pagesRequested()).toEqual([1, 2]);
+  expect(observers.size).toBe(0);
+  act(() => buttonByText('common.loading').click()); // the fallback button is inert while loading
+  expect(pagesRequested()).toEqual([1, 2]);
+  release();
+  await flush();
+  expect(cardIds()).toHaveLength(80);
+  expect(statusText()).toContain('catalog.loadedMore');
+  // Out of view after the new cards: a fresh observer waits; scrolling near the end loads page 3.
+  intersect(false);
+  expect(pagesRequested()).toEqual([1, 2]);
+  intersect();
+  await flush();
+  expect(pagesRequested()).toEqual([1, 2, 3]);
+});
+
+it('auto-loading stops at the last page and after an error, which offers a retry', async () => {
+  stubObserver();
+  serve(80);
+  await mount();
+  intersect();
+  await flush();
+  expect(pagesRequested()).toEqual([1, 2]);
+  expect(observers.size).toBe(0); // no next page: nothing is observed
+  expect(host.textContent).not.toContain('catalog.showMore');
+
+  act(() => root.unmount());
+  root = createRoot(host);
+  client.clear();
+  vi.mocked(api).mockReset();
+  serve(200);
+  failOn((params) => params.get('page') === '2');
+  await mount();
+  intersect();
+  await flush();
+  expect(pagesRequested()).toEqual([1, 2]);
+  intersect();
+  await flush();
+  expect(pagesRequested()).toEqual([1, 2]); // no retry loop
+  expect(host.textContent).toContain('catalog.loadMoreError');
+  serve(200);
+  act(() => buttonByText('common.retry').click());
+  await flush();
+  expect(pagesRequested()).toEqual([1, 2, 2]);
+  expect(cardIds()).toHaveLength(80);
+});
+
+it('does not auto-load while a placeholder list is shown', async () => {
+  stubObserver();
+  mocks.tree = [node('decor')];
+  serve(200);
+  await mount();
+  const release = hold((params) => params.get('category') === 'decor');
+  act(() => buttonByText('decor').click());
+  intersect();
+  expect(pagesRequested()).toEqual([1, 1]);
+  release();
+  await flush();
+  expect(cardIds()[0]).toBe('decor-1-0');
+});
+
+it('scroll memory records pages loaded by scrolling and restores them after a remount', async () => {
+  stubObserver();
+  serve(400);
+  await mount();
+  intersect();
+  await flush();
+  intersect();
+  await flush();
+  expect(pagesRequested()).toEqual([1, 2, 3]);
+  scrollTo(5020); // card 100 (all-3-20) is the first visible one, 20 px above the box top
+  expect(readCatalogScroll(allKey())).toEqual({ anchorId: 'all-3-20', offset: -20, scrollTop: 5020, pages: 3 });
+  client.clear(); // pages dropped from the cache: the restore loads them again
+  await mount();
+  await flush();
+  expect(pagesRequested()).toEqual([1, 2, 3, 1, 2, 3]);
+  expect(scrollBox().scrollTop).toBe(5020);
+});
+
+it('equivalents: pages loaded by scrolling are appended after everything shown, ranked among themselves', async () => {
+  stubObserver();
+  useEditorStore.setState({ scene: null, room: null });
+  // Page 1/2: a far and a close card; page 3: a mid card that would rank before "far" globally, and a close one.
+  serve(300, (params) => {
+    const page = Number(params.get('page'));
+    if (page === 1) return [card('p1-far', [4, 1.8, 1.6]), card('p1-close', [2, 0.9, 0.8]), ...filler(1, 58)];
+    if (page === 2) return filler(2, 60);
+    if (page === 3) return [card('p3-mid', [2.4, 1, 0.9]), card('p3-close', [2.05, 0.9, 0.8])];
+    return [];
+  });
+  await mount(replaceProps);
+  expect(pagesRequested()).toEqual([1, 2]);
+  const before = cardIds();
+  expect(before[0]).toBe('p1-close');
+  intersect();
+  await flush();
+  expect(pagesRequested()).toEqual([1, 2, 3]);
+  const after = cardIds();
+  expect(after.slice(0, before.length)).toEqual(before);
+  expect(after.slice(before.length)).toEqual(['p3-close', 'p3-mid']);
+  expect(statusText()).toContain('catalog.loadedMore');
+});
+
+it('equivalents: a page 2 retried after a failure is appended, the first ranking does not move', async () => {
+  useEditorStore.setState({ scene: null, room: null });
+  serve(130);
+  failOn((params) => params.get('page') === '2');
+  await mount(replaceProps);
+  await flush();
+  const before = cardIds();
+  expect(before).toHaveLength(60);
+  expect(host.textContent).toContain('catalog.loadMoreError');
+  serve(130);
+  act(() => buttonByText('common.retry').click());
+  await flush();
+  const after = cardIds();
+  expect(after.slice(0, 60)).toEqual(before);
+  expect(after).toHaveLength(120);
+});
+
+/** Tall cards that are never similar in size to the sofa reference. */
+const filler = (page: number, count: number) =>
+  Array.from({ length: count }, (_, i) => card(`p${page}-x${String(i).padStart(2, '0')}`, [8, 8, 8]));
+
+// ---- Review fixes (infinite scroll) ---------------------------------------------------------------------------------
+
+it('a button load moves focus to the first new card and announces it; a restore refill is not announced', async () => {
+  serve(200);
+  writeCatalogScroll(allKey(), { anchorId: 'all-2-0', offset: 0, scrollTop: 0, pages: 2 });
+  await mount();
+  expect(cardIds()).toHaveLength(80); // refilled by the restore
+  expect(statusText()).not.toContain('catalog.loadedMore');
+  const button = buttonByText('catalog.showMore');
+  button.focus();
+  act(() => button.click());
+  await flush();
+  expect(cardIds()).toHaveLength(120);
+  expect(statusText()).toContain('catalog.loadedMore');
+  const firstNew = host.querySelector('[data-product-id="all-3-0"] button');
+  expect(document.activeElement).toBe(firstNew);
+  // One stable button: still the same element, label back to "Daha fazla göster".
+  expect(buttonByText('catalog.showMore')).toBe(button);
+});
+
+it('the button waits (aria-disabled) while a background refetch runs, so the click is not swallowed', async () => {
+  serve(200);
+  await mount();
+  const release = hold(() => true);
+  act(() => { void client.invalidateQueries(); });
+  await flush();
+  const button = buttonByText('catalog.showMore');
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  const before = pagesRequested().length;
+  act(() => button.click());
+  expect(pagesRequested().length).toBe(before);
+  release();
+  await flush();
+  expect(button.getAttribute('aria-disabled')).toBeNull();
+});
+
+it('a card repeated on a later page is shown once', async () => {
+  serve(80, (params) =>
+    params.get('page') === '2'
+      ? [card('all-1-0'), ...Array.from({ length: 39 }, (_, i) => card(`all-2-${i}`))]
+      : Array.from({ length: 40 }, (_, i) => card(`all-1-${i}`)),
+  );
+  await mount();
+  act(() => buttonByText('catalog.showMore').click());
+  await flush();
+  const ids = cardIds();
+  expect(ids).toHaveLength(79);
+  expect(new Set(ids).size).toBe(79);
+});
+
+it('no auto-load while the phone sheet is at small (content hidden)', async () => {
+  stubObserver();
+  serve(200);
+  useEditorStore.setState({ sheetSnap: 'small' });
+  await mount();
+  expect(observers.size).toBe(0);
+  intersect();
+  await flush();
+  expect(pagesRequested()).toEqual([1]);
+  act(() => useEditorStore.setState({ sheetSnap: 'half' }));
+  intersect();
+  await flush();
+  expect(pagesRequested()).toEqual([1, 2]);
+});
+
+it('equivalents: the dimmed list during a new search keeps the shown order (placeholder pages are not re-ranked)', async () => {
+  useEditorStore.setState({ scene: null, room: null });
+  // Page 2's close card would jump into "Benzer boyut" if page 2 were re-ranked with page 1.
+  serve(130, (params) =>
+    Number(params.get('page')) === 2
+      ? [card('p2-close', [2, 0.9, 0.8]), ...filler(2, 59)]
+      : params.get('q') ? [] : [card('p1-far', [4, 1.8, 1.6]), ...filler(1, 59)],
+  );
+  failOn((params) => params.get('page') === '2');
+  await mount(replaceProps);
+  await flush();
+  serve(130, (params) =>
+    Number(params.get('page')) === 2 ? [card('p2-close', [2, 0.9, 0.8]), ...filler(2, 59)] : [card('p1-far', [4, 1.8, 1.6]), ...filler(1, 59)],
+  );
+  act(() => buttonByText('common.retry').click());
+  await flush();
+  const shown = cardIds();
+  expect(shown.indexOf('p2-close')).toBeGreaterThanOrEqual(60); // appended, not merged
+  const release = hold(() => true);
+  const input = host.querySelector('input')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'yok');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => { await new Promise((done) => setTimeout(done, 300)); });
+  expect(host.querySelector('[data-testid="catalog-equivalents"]')?.getAttribute('aria-busy')).toBe('true');
+  expect(cardIds()).toEqual(shown);
+  release();
+  await flush();
 });

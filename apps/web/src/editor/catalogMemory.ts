@@ -23,8 +23,9 @@ export interface CatalogScroll {
   pages: number;
 }
 
-/** Restoring never loads more than this many pages (5 × 40 = 200 cards). */
-export const MAX_RESTORE_PAGES = 5;
+/** Restoring never loads more than this many pages (10 × 40 = 400 cards). Raised from 5 when pages started to load on
+ * scroll (owner decision 2026-11-03); beyond it the raw `scrollTop` is the fallback and scrolling loads the rest. */
+export const MAX_RESTORE_PAGES = 10;
 
 const nav = new Map<string, CatalogNav>();
 const scroll = new Map<string, CatalogScroll>();

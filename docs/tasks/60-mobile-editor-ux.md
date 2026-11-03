@@ -591,3 +591,291 @@ not a per-item stretched size, so a stretched radiator or worktop is compared at
   - Working tree: failed 3/3.
   - ad52f179: failed 2/3.
   - For the HEAD runs, only the changed `apps/web/src` files were checked out to ad52f179 for a moment, then restored from a tar backup.
+
+## Owner decision 2026-11-03: infinite scroll
+
+Owner: "When I scroll, it should bring more products." Applies to both catalogue lists of the editor sheet: the full
+list ("Tüm katalog" and the add-mode catalogue) and the "Benzer ürünler" equivalents view. It supersedes the S7 rule
+"no Daha fazla in the equivalents view" and the 120-family cap with its "closest of the first 120" footer.
+
+**Design**
+- `sheets/LoadMoreFooter.tsx`: a 1 px sentinel below the cards, observed by an `IntersectionObserver` whose root is the
+  sheet's scroll box (`Sheet.scrollRef`) with `rootMargin: 0px 0px 100% 0px` (one scroll-box height ahead). An observer
+  only exists while a fetch is allowed: a next page exists, nothing is fetching, the last page did not fail, and the
+  list is not placeholder data (keepPreviousData during a chip/search change). Each observer instance disconnects
+  itself before its single `fetchNextPage({ cancelRefetch: false })`, so a fetch is never doubled; when the fetch
+  settles (or the page count changes, which also covers a batched render that never showed `isFetching`) a new observer
+  re-checks, so loading continues until the sentinel is a screen out of view.
+- After a failed page the auto-load stops; the footer shows "Diğer ürünler yüklenemedi." and "Tekrar dene". Otherwise a
+  visible "Daha fazla göster" button stays as the keyboard / screen-reader / no-IntersectionObserver fallback; it is
+  `aria-disabled` (not `disabled`) while loading so focus is not lost.
+- "N ürün daha yüklendi" (`catalog.loadedMore_one/_other`) is announced in a polite status node: in the full list a new
+  sr-only `role="status"`, in the equivalents view the existing status node (it replaces the summary after a load).
+  The first non-zero count of a list (first page, first equivalents ranking) is not announced as an addition.
+
+**Equivalents ranking without reshuffling** (`rankEquivalentPages` in `equivalents.ts`)
+- The first batch (pages 1–2 of 60, auto-loaded as before) is ranked as a whole into "Benzer boyut" / "Aynı kategoride"
+  and rendered only once settled (S7 unchanged for the first screen).
+- Every later page is ranked **within itself** (its similar-size cards first, then the rest, same score) and appended
+  in page order in a third section "Daha fazla sonuç", after everything already shown. A card id already shown is
+  dropped (offset pagination can repeat a card if the catalogue changes between requests).
+- If page 2 failed, the list settles with page 1 as its first batch (remembered per search); a successful retry appends
+  page 2 as a continuation instead of reshuffling.
+- **Trade-off:** ranking is exact only inside the first 120 families; a better match on page 3+ appears lower than a
+  worse one from the first batch (in the continuation section, not merged into "Benzer boyut"). Appending into the
+  first groups was rejected: inserting into "Benzer boyut" would push "Aynı kategoride" down under the user's finger.
+  A server-side dimension filter or size sort on `GET /products` (§3.6, needs owner approval, §7 Q4) would make the
+  ranking global; it remains a separate API task.
+
+**Scroll memory (60-D) with auto-loaded pages**
+- Pages added by scrolling are recorded like "Daha fazla göster" pages (the page-count effect records them).
+- `MAX_RESTORE_PAGES` raised from 5 to **10** (400 cards), since scrolling reaches deeper lists; beyond it the raw
+  `scrollTop` is the fallback and the sentinel loads the rest. The restore loop uses `cancelRefetch: false` too, so it
+  and the sentinel share one in-flight request.
+- Nothing is recorded and nothing auto-loads while the list shows placeholder data (S9 unchanged).
+
+**Implementation notes**
+- Files: `sheets/LoadMoreFooter.tsx` (new: `useAutoLoadMore`, `useLoadedMoreCount`, `LoadMoreFooter`),
+  `sheets/CatalogSheet.tsx` (both lists use the footer; `useCatalogScrollMemory` returns `{ scrollRef, box }`),
+  `equivalents.ts` (`rankEquivalentPages`), `catalogMemory.ts` (cap 10), tr/en keys `catalog.loadedMore_*`,
+  `catalog.loadMoreError`, `catalog.equivalents.more`; `catalog.equivalents.capped` removed. No API change.
+- Tests: `equivalents.test.ts` (+1: continuation order, duplicate drop, short first batch); `CatalogSheet.memory.test.tsx`
+  (cap 10; the S7 test rewritten without the cap; +6: one fetch per sentinel and none while fetching, stop at end and
+  after an error with retry, no auto-load on placeholder data, memory records/restores auto pages, equivalents append
+  without moving shown cards, retried page 2 appended). Playwright `mobile-editor-ux.spec.ts` (mobile): the full
+  catalogue's listing is route-mocked to 5 pages of 40 cloned cards; CDP touch swipes alone load page 2, no page is
+  requested twice, and the status announces it. Evidence: `60-evidence/catalog-infinite-scroll-mobile.png`. The look
+  of `catalog-scroll-restored-mobile.png` did not change (only a 44 px button height), so it was not refreshed.
+
+## 60-F: customization panel restructure (z8tj1hub68)
+
+Owner requests 2026-11-03 (parent z8tj1hu4cd). Drafted against the working tree on `feature/editor-mobile-ux`, which
+still holds the uncommitted 58 Addendum D (ceiling selection) and 60 infinite-scroll work; 60-F starts only after both
+are committed, because it edits the same files (`ShellSelectionToolbar.tsx`, `shellSelection.ts`, e2e specs).
+
+### F.1 Current behaviour (verified)
+- **Ceiling has its own sheet.** `Sheet` union has `'ceiling'` (`editor.store.ts:131`); the Özelleştir menu lists it as
+  a tool (`chrome/ToolRail.tsx:28`); `EditorShell.tsx:317` mounts `RoomSheet` for it; `RoomTab`/`ROOM_TAB_LABEL`
+  (`sheets/StyleSheets.tsx:58-69`) and `RoomSheet` (`:1419`) render `CeilingTab` (`:368-384`): material only (wall
+  library + legacy ceiling swatch, `SurfacePicker target="CEILING"`). Addendum D's toolbar "Malzeme" calls
+  `openSheet('ceiling', { target: selection })` (`ShellSelectionToolbar.tsx:77-82`). No keyboard shortcut opens a
+  sheet (`editorShortcuts.ts` handles only Escape/Delete).
+- **Ceiling height and dropped ceiling are not in the ceiling sheet**: they are in `DimensionsTab` (`sheets/DimensionsTab.tsx:134,142-144,405+`),
+  saved through PATCH /rooms with "Ölçüleri kaydet" (`:596-611`). They stay there (room geometry, draft-then-save,
+  validated with floor/raised areas); F does not move them.
+- **Wall sheet targets.** `WallTarget = number | 'all' | 'structure:<id>'` (`editor.store.ts:115`); `WallTab`
+  (`StyleSheets.tsx:218-281`) renders "Duvar seç", chips Tüm duvarlar / Duvar n / Kolon n / İç duvar n, then one
+  `SurfacePicker target="WALL"` and `BaseboardSection` (`:279`). `openSheet('wall')` resets the target to `'all'`
+  (`editor.store.ts:2089`) and `shellTargets` maps a wall/structure selection to it (`shellSelection.ts:53-58`);
+  `setWallTarget` moves a wall/structure shell selection with the chip (`editor.store.ts:2124-2135`).
+- **Baseboard** lives in the wall sheet (`StyleSheets.tsx:284-365`; scene data, live commit with undo).
+- **"Odayı özelleştir"** is the menu item that opens sheet `'room'` (`ToolRail.tsx:128-139`), i.e. `DimensionsTab`, titled
+  "Ölçüler" (`StyleSheets.tsx:62`). `DimensionsTab` renders nothing without `room`/`roomId` (`DimensionsTab.tsx:155`).
+- **"Kütüphaneye dön"** (`sheets/SurfaceCatalog.tsx:74-85`): shown only while the *current surface* is a catalogue
+  product; a click both writes the fallback `{ key }` (drops the product) and switches the tab to Kütüphane. Why it
+  "works once, then disappears": after the click the surface has no `productId`, so the button is gone; going back to
+  Katalog does not bring it back until another product is applied. In the wall sheet the same `SurfacePicker`
+  instance is reused across chips, so the button also appears/vanishes per chip while the tab stays. It is a hidden
+  "remove product" that duplicates Kütüphane tab + swatch pick (a swatch pick writes `{ key }`, `editor.store.ts:2903-2913`, `:2962`).
+- **Surface catalogue memory (request 4): none.** Tab: local `useState` seeded from `current.productId`
+  (`SurfaceCatalog.tsx:25-27`); search: local (`:99`); library group chip: local (`StyleSheets.tsx:186`); no category
+  chips; no scroll memory (`useCatalogScrollMemory` is private to `CatalogSheet.tsx:644`); "Daha fazla" is a button,
+  not `LoadMoreFooter`. A pick only drops the phone sheet to small (`SurfaceCatalog.tsx:122`, `StyleSheets.tsx:135`;
+  owner confirmed: small, not close), which does not unmount, so state survives a pick; it is lost on close/reopen,
+  on switching rail tools and (after F2) on switching between wall and ceiling targets.
+
+### F.2 Target behaviour
+1. The menu has no "Tavan" tool. The wall sheet's chip row is Tüm duvarlar, Duvar 1…n, **Tavan**, Kolon/İç duvar n.
+   "Tavan" shows the ceiling picker (wall library + legacy swatch, Kütüphane/Katalog with `surfaceTarget=CEILING`).
+   Selecting the ceiling in 3D and tapping "Malzeme" opens the wall sheet on the Tavan chip; with the wall sheet open,
+   a canvas ceiling pick moves the chip to Tavan; choosing Tavan with a wall/structure selected moves the selection to
+   the ceiling (and Duvar n with the ceiling selected moves it to that wall), as walls do today.
+2. Baseboard (switch, height, thickness, colour) is in "Odayı özelleştir", in its own section below "Ölçüleri kaydet",
+   applied live with undo as today; it is no longer in the wall sheet.
+3. "Kütüphaneye dön" is gone. The Kütüphane/Katalog tabs only switch the list; picking a library swatch replaces a
+   catalogue product; the "no longer for sale" note stays.
+4. Per surface target (FLOOR / WALL / CEILING), for the browser-tab session like 60-D: the Kütüphane/Katalog tab,
+   the catalogue search, the library group chip and the scroll position are kept after a pick and restored on reopen.
+
+### F.3 Design
+- **Store/types.** `WallTarget` gains `'ceiling'`; `'ceiling'` leaves `Sheet`, `RoomTab`, `ROOM_TAB_LABEL`, `TOOLS`
+  and the `EditorShell` condition (type errors then list every leftover). `shellTargets('wall', {kind:'ceiling'})` →
+  `{ wallTarget: 'ceiling' }`. `setWallTarget` follows the selection for `wall | structure | ceiling` shells
+  (`'ceiling'` ↔ `{kind:'ceiling'}`; `'all'` still clears). Toolbar: `openSheet('wall', { target: selection })`.
+  `startWallPick` unchanged. No scene/schema/API change; designs are unaffected. *(Review B1: `setWallTarget` gets an
+  explicit `'ceiling'` branch before the `wallTarget as number` cast; `'all'` also clears a ceiling selection.)*
+- **WallTab.** Extract `CeilingTab`'s body into `CeilingPicker`, rendered when `target === 'ceiling'`; otherwise the
+  current wall/structure picker. Give the picker `key={surfaceTarget}` so WALL ↔ CEILING remounts it (fresh query,
+  memory-restored tab). "Duvar seç" stays (it picks walls). *(Owner Q1 + review S1: sheet title and menu item use a new
+  key `editor.wallsAndCeiling` "Duvar ve tavan" / "Walls and ceiling"; `editor.wall` stays for other uses. The `current`
+  / `apply` computation branches on `'ceiling'` first.)*
+- **Baseboard.** `RoomSheet` renders `<BaseboardSection />` after `<DimensionsTab />` for tab `'room'` (sibling, so it
+  shows even when `DimensionsTab` returns null), with a top border, its heading, and a short hint that it applies at
+  once (`editor.baseboardLiveHint`), so it is not read as part of the "Ölçüleri kaydet" draft. Room sheet title becomes
+  "Odayı özelleştir" (`editor.customizeRoom`) since it is no longer only dimensions (Q2).
+- **Return to library.** Delete `SurfaceCatalog.tsx:74-85` and `editor.surfaceProducts.returnToLibrary` (tr/en).
+- **Surface memory.** `catalogMemory.ts`: `surfaceNav: Map<'surface:'+target, { segment, q, group? }>` read as initial
+  state by `SurfacePicker`, `SurfaceCatalog` and `WallMaterialPicker` (group only for WALL/CEILING); remembered segment
+  wins over the `productId` default. Scroll: move `useCatalogScrollMemory` to `sheets/useCatalogScrollMemory.ts`
+  (unchanged logic), use it in `SurfaceCatalog` keyed by `catalogQueryKey({surface: target, q})` with
+  `data-product-id` on its cards; the library tab stores raw `scrollTop` per `surface-lib:<target>:<group>`. `RoomSheet`
+  passes a `scrollRef` to `Sheet` (prop exists, `Sheet.tsx:27,56`) down to the active picker. `resetCatalogMemory`
+  clears the new maps. *(Superseded in part by review B2/B3/S4: the hook takes the scroll box as a parameter instead of
+  owning the ref; the batch query must not blank the grid; the structures card picker opts out of scroll memory.)*
+- **i18n (tr/en).** Remove `editor.surfaceProducts.returnToLibrary`; add `editor.baseboardLiveHint`
+  ("Süpürgelik değişiklikleri hemen uygulanır." / "Baseboard changes apply immediately."). Chip reuses `editor.ceiling`.
+
+### F.4 Parts (one reviewable commit each)
+- **F1** Remove "Kütüphaneye dön" (+ unit/e2e migration).
+- **F2** Ceiling into the wall sheet: types, store, toolbar, rail, `WallTab`/`CeilingPicker`, tests/e2e below.
+- **F3** Baseboard to "Odayı özelleştir" + room sheet title.
+- **F4** Surface memory (tab/search/group, then scroll via the shared hook). *(Split by review S5 into F4a nav memory,
+  F4b batch fix + LoadMoreFooter auto-load (Q4), F4c scroll memory; F4b/F4c only after the 60 infinite-scroll commit.)*
+
+### F.5 Test migration and plan
+- **Migrate.** `SurfaceCatalog.test.tsx:110,124` (revert via library swatch, not the button);
+  `e2e/surface-products.spec.ts:153`; `ShellSelectionToolbar.test.tsx:96` (`sheet:'wall', wallTarget:'ceiling'`);
+  `sheetSnap.test.ts:76` (drop `'ceiling'`); `e2e/ceiling.spec.ts:43-52,120` and `e2e/panels.spec.ts:56` (Duvar →
+  Tavan chip); `e2e/wall-selection.spec.ts:297-308` (Tavan swatch check under the chip); `e2e/shell-selection.spec.ts:349-364`
+  (dialog "Duvar", Tavan chip `aria-pressed`); `e2e/baseboard.spec.ts:29-30` (open "Odayı özelleştir")
+  *(line numbers wrong and list incomplete: see review S2)*;
+  `e2e/ceiling-elevation.spec.ts:51,103`, `raised-floor.spec.ts:58`, `room-resize-host-pick.spec.ts:123` (title "Ölçüler"
+  → "Odayı özelleştir", only if Q2 is yes).
+- **Vitest new.** `shellSelection.test.ts`: `shellTargets('wall', ceiling)`; store: `setWallTarget('ceiling')` with a
+  wall selected selects the ceiling and back; `openSheet('wall', {target:{kind:'ceiling'}})`; WallTab: Tavan chip shows
+  the CEILING picker and `setCeiling` writes `scene.ceiling` (legacy key swatch visible), wall picks untouched;
+  RoomSheet `'room'`: baseboard section renders with and without `roomId`; SurfacePicker: no return button, switching
+  tabs never commits; memory: tab/search/group restored after unmount per target, WALL and CEILING independent, scroll
+  anchor restored (mirrors `CatalogSheet.memory.test.tsx`).
+- **Playwright (mobile 390×664 + desktop 1280 regression)**: menu has no "Tavan"; 3D ceiling → Malzeme → wall sheet on
+  Tavan, catalogue pick drops the sheet to small and the ceiling changes; baseboard toggled from "Odayı özelleştir",
+  undo works, wall sheet has no baseboard; surface Katalog tab + search + scroll survive a pick and a close/reopen.
+  Full `apps/web` vitest, typecheck, lint, and the touched e2e files on both projects (E2E ports per AGENTS.md).
+- **Evidence** under `docs/tasks/60-evidence/`: `wall-sheet-ceiling-chip-mobile.png`,
+  `customize-room-baseboard-mobile.png`, `surface-memory-restored-mobile.png`, plus desktop `wall-sheet-ceiling-chip-desktop.png`.
+
+### F.6 Risks
+- Discoverability: users who look for "Tavan" in the menu. Mitigation: chip label is plain "Tavan"; Q1 offers a
+  "Duvar ve tavan" title.
+- Mixed save models in the room sheet (draft dims vs live baseboard): separated section + hint; reviewer to check
+  that "Ölçüleri kaydet" never touches the scene and undo never touches the room.
+- Remounting the picker on WALL ↔ CEILING resets in-flight search unless memory (F4) lands; F2 alone loses it (acceptable).
+- Old links/state with `sheet: 'ceiling'`: none persisted (only measurement/quality prefs use localStorage,
+  `editor.store.ts:294-297`), so nothing to migrate.
+- Conflict with the uncommitted 58-D/60 infinite-scroll diff: start after those commits.
+
+### F.7 Open questions for the owner
+1. Wall sheet title and menu label: keep "Duvar", or rename to "Duvar ve tavan"? Chip position: after the room walls
+   (proposed) or last, after columns?
+2. Rename the room sheet title "Ölçüler" → "Odayı özelleştir" now that it holds baseboard too?
+3. Baseboard section position: below "Ölçüleri kaydet" (proposed) or at the top of the sheet?
+4. Should the surface catalogue also get infinite scroll (LoadMoreFooter) like the product catalogue, or keep its
+   "Daha fazla" button?
+
+**Review fixes (infinite scroll, 2026-11-03)**
+1. **One stable button.** The footer renders a single button whose label switches ("Daha fazla göster" / "Yükleniyor…"
+   / "Tekrar dene"); the error text is a sibling. After a button-triggered load, focus moves to the first new card's
+   button (`[data-product-id]` at the previous card count), so focus never falls to the body when the button goes away
+   on the last page.
+2. **Announcements only for user loads.** `useLoadMore` (replaces `useAutoLoadMore`/`useLoadedMoreCount`) marks a
+   pending load when the sentinel or the button triggers it and clears it when the new cards arrive (announce), the
+   list changes, or the fetch fails. A scroll-restore refill or a background refetch is never announced.
+3. The button is `aria-disabled` while anything fetches (also a background refetch, which would otherwise swallow the
+   click under `cancelRefetch: false`), and its action waits.
+4. The full list drops a card id repeated on a later page (`uniqueById`, the same first-wins rule as the equivalents).
+5. **Equivalents placeholder.** While a new search loads, the dimmed list is the last settled view (its pages and its
+   first-batch size), ranked exactly as shown; placeholder pages are not re-ranked with the new search's batch size.
+6. **No auto-load at small.** On a phone, while `sheetSnap === 'small'` (content hidden and inert) no observer exists.
+- Tests: `CatalogSheet.memory.test.tsx` +5 (button focus + announcement, restore refill not announced, aria-disabled
+  during a background refetch, repeated card shown once, no auto-load at small, stable dimmed equivalents).
+
+### 60-F owner decisions (2026-11-03)
+- Q1: the wall sheet and its menu entry become "Duvar ve tavan" / "Walls and ceiling"; chip order Duvar 1…n, Tavan, then columns/interior walls.
+- Q2: the room sheet title becomes "Odayı özelleştir" (same as the menu item); dimensions on top, skirting as its own section below "Ölçüleri kaydet".
+- Q3: skirting section sits below "Ölçüleri kaydet".
+- Q4: the surface catalogue (Katalog tab) also auto-loads on scroll, reusing LoadMoreFooter, with the button kept as keyboard fallback.
+- After a pick the sheet drops to small (confirmed again; not close).
+
+### 60-F architect review: resolutions
+
+Reviewed 2026-11-03 against the working tree (uncommitted 58-D ceiling selection + 60 infinite scroll present;
+`LoadMoreFooter.tsx` mid-edit, so only its exported `useLoadMore(query, root, listEnabled, listKey, shownCount)` /
+`LoadMoreFooter` contract is relied on). F.1 claims verified: `editor.store.ts:115,131,2089,2124-2135`,
+`ToolRail.tsx:28,128-139`, `EditorShell.tsx:317`, `StyleSheets.tsx:58-69,218-384,1419`, `ShellSelectionToolbar.tsx:77-82`,
+`SurfaceCatalog.tsx:25-27,74-85,99,122`, `shellSelection.ts:53-58`, `DimensionsTab.tsx:155,596-611`, store `:2903-2913,2962`.
+Entry points to sheet `'ceiling'` are exactly: `Sheet` union, `RoomTab`/`ROOM_TAB_LABEL`, `RoomSheet` switch, `TOOLS`,
+`EditorShell` condition, toolbar. Not entry points (checked): deep links (`useEditorDeepLink.ts:16-17` only
+`dimensions|openings|structures`), keyboard shortcuts, persisted state, sheetSnap defaults (no per-sheet table), viewer
+actions (`openSheet` maps to null in read-only), analytics (none in the editor).
+
+**Blockers**
+- **B1 `setWallTarget('ceiling')` would select a wall `NaN`.** `editor.store.ts:2134` casts any non-structure target to
+  `number`; with a wall selected, `'ceiling'` becomes `{kind:'wall', index:'ceiling'}`. Resolution: branch first —
+  `'ceiling'` → `selectedShell: {kind:'ceiling'}` when the current shell is wall/structure/ceiling; `'all'` clears a
+  wall/structure/**ceiling** selection; a number/structure target with a ceiling selected moves the selection (extend the
+  `shell?.kind` guard at `:2130` with `'ceiling'`). Same in `WallTab` (`StyleSheets.tsx:235-243`): check
+  `target === 'ceiling'` before `scene.walls.find(...)`/`setWall`, never fall through to `setWall(material, undefined)`
+  (that would repaint every wall).
+- **B2 Surface catalogue grid blanks on every page (fatal with Q4 auto-load).** `SurfaceCatalog.tsx:105-110` keys the
+  batch query by *all* ids; each new page gives a new key with no placeholder, so `full` is empty, every card returns
+  null, the grid collapses, the sentinel enters view and the next page loads → cascade through every page, and the
+  scroll position jumps. Resolution (F4b): one batch query per page (`useQueries`, key = that page's ids) or
+  `placeholderData: keepPreviousData` and render cards from the previous map; `useLoadMore` `listEnabled` also requires
+  the batch for the shown pages to be settled. `shownCount` = listing card count (not the filtered count), otherwise a
+  page whose products are all filtered out (unavailable / other target) leaves `pending` unresolved. Put
+  `data-product-id` on the card wrapper `div` (anchor + focus-after-button need it). Replace the bare "Daha fazla" button
+  (`:225-228`) with `LoadMoreFooter`; reuse `catalog.loadedMore_*`, `catalog.loadMoreError`.
+- **B3 The scroll hook cannot be "moved unchanged".** `useCatalogScrollMemory` *creates* the box ref
+  (`CatalogSheet.tsx:676-680`) that `CatalogSheet` passes to its own `Sheet`; a child picker cannot hand a ref up to
+  `RoomSheet`'s `Sheet`. Resolution: `RoomSheet` owns `const [box, setBox] = useState<HTMLDivElement|null>(null)`, passes
+  `scrollRef={setBox}` to `Sheet` and provides `box` via a small `SheetScrollBoxContext`; the moved hook takes
+  `box: HTMLElement | null` as a parameter (CatalogSheet adapts the same way). Logic otherwise unchanged.
+
+**Should-fix**
+- **S1 Q1 not reflected in the body.** New i18n key `editor.wallsAndCeiling` ("Duvar ve tavan" / "Walls and ceiling")
+  for `TOOLS` and `ROOM_TAB_LABEL.wall`; do not rename `editor.wall`. Every exact `'Duvar'` menu/dialog locator breaks.
+- **S2 Test migration list (complete, verified by grep).** Add: `shellSelection.test.ts:125-126` (drop `shellTargets
+  ('ceiling', …)`; `('wall', ceiling)` → `{wallTarget:'ceiling'}`); `e2e/editor.spec.ts:228` (keyboard order
+  Zemin → "Duvar ve tavan"); `e2e/interior-walls.spec.ts:111-112`; `e2e/wall-selection.spec.ts:53-54` and `:297-308`
+  (list becomes Zemin, Duvar ve tavan, Kapı & pencere, Aydınlatma; the "Sıcak beyaz" first-swatch check moves under the
+  Tavan chip); `e2e/surface-products.spec.ts:128` (`openPanel(page,'Duvar')` is exact) and `:153`;
+  `e2e/ceiling.spec.ts:43-52,119-121`; `e2e/panels.spec.ts:56`; `e2e/baseboard.spec.ts:58-59,106,150-151` (not 29-30;
+  open "Odayı özelleştir", scope to the baseboard section); `e2e/shell-selection.spec.ts:210,363-364`;
+  `e2e/mobile-editor-ux.spec.ts:241` (non-exact, passes but rename for clarity); title "Ölçüler":
+  `ceiling-elevation.spec.ts:51,103`, `raised-floor.spec.ts:58`, `room-resize-host-pick.spec.ts:123` (Q2 is yes).
+  Unit: `ShellSelectionToolbar.test.tsx:89-96`, `sheetSnap.test.ts:76`, `SurfaceCatalog.test.tsx:110,124`,
+  `Sheet.test.tsx:175` (wall tab: chip lookup by text still works; add a Tavan chip case). `RoomGeometryGuards.test.tsx`
+  tab `'room'` still finds the first `input[type=number]` (baseboard uses `range`) — keep, add no assertion change.
+- **S3 Two save models in one sheet.** Keep BaseboardSection a *sibling* after `DimensionsTab` (as designed) so the dims
+  draft and "Ölçüleri kaydet" never include it; it writes only `scene.baseboard` via `commit` (undo), dims write only the
+  room via PATCH. Add a vitest: toggling baseboard leaves the dims draft inputs untouched and `update` not called; dims
+  save leaves `past` length unchanged. Note: a baseboard colour pick goes through `Swatches` and drops the phone sheet to
+  small (`StyleSheets.tsx:135`) — consistent with the owner rule; the dims draft survives because small does not unmount
+  (assert in the test). Read-only: the room sheet never opens (`openSheet` → null), no extra gate needed.
+- **S4 Surface memory keys.** Nav: `surface:FLOOR`, `surface:WALL`, `surface:CEILING` — one per target, shared by all
+  wall chips (owner's request is per surface type; per wall would make the tab jump between chips). The structures card
+  picker (`StyleSheets.tsx:1421-1428`, rendered inside one expanded card of a multi-card sheet) uses `surface:STRUCTURE`
+  for nav and **no** scroll memory (restoring a sheet scroll there would move the card list). `WallMaterialPicker` gets a
+  `memoryKey` prop for its group chip (it does not know its target today). Library raw `scrollTop` is recorded only by a
+  component mounted with the library tab, so catalogue and library recorders never write the same key.
+- **S5 Part order.** F1 (independent) → F2 → F3 (independent of F2, may swap) → F4a nav memory → F4b batch fix +
+  auto-load → F4c scroll memory. F4b/F4c start only after the 60 infinite-scroll commit lands (shared `LoadMoreFooter`,
+  hook move touches `CatalogSheet.tsx`).
+
+**Nits**
+- **N1** "Kütüphaneye dön" removal loses nothing: it wrote `{ key: current.key }`, the same explicit material a library
+  swatch pick writes (`setFloor/setWall/setCeiling/setStructureMaterial`); structures keep their own reset
+  (`StructuresTab.tsx:452`). The exact pre-product fallback is not highlighted (current is `''` while a product is
+  applied) — acceptable; do not mark it pressed.
+- **N2** With many walls/columns the active Tavan chip can be off-screen in the `ChipRow` after "Malzeme"; scroll the
+  active chip into view on mount/target change (`block:'nearest', inline:'nearest'`), desktop and phone.
+- **N3** Opening "Duvar ve tavan" from the menu while the ceiling is selected lands on Tavan (via `shellTargets`) —
+  intended, matches walls; cover in the store test. Wall-pick mode cannot pick the ceiling (`shellClickAllowed`
+  excludes `wallPick`); "Duvar seç" label stays correct.
+- **N4** The "Review fixes (infinite scroll, 2026-11-03)" block currently sits inside 60-F after F.7; it belongs to the
+  infinite-scroll section — move it when that work is committed.
+- **N5** Desktop regression: add `wall-sheet-ceiling-chip-desktop.png` (already listed) and assert the floating card
+  height with the extra chip and the removed baseboard on the 1280 project.
+
+**Owner decision needed:** none blocking. Optional: whether the structures card picker should share the wall
+surface's Kütüphane/Katalog tab memory (proposed: separate key, S4).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { equivalenceScore, type EquivalentCandidate, isSimilarSize, rankEquivalents } from './equivalents';
+import { equivalenceScore, type EquivalentCandidate, isSimilarSize, rankEquivalentPages, rankEquivalents } from './equivalents';
 
 const reference = { categorySlug: 'sofa', width: 2, depth: 0.9, height: 0.8, price: 1000, anchorType: 'FLOOR' };
 const card = (id: string, scale: [number, number, number], extra: Partial<EquivalentCandidate> = {}): EquivalentCandidate => ({
@@ -65,5 +65,20 @@ describe('equivalents (60-E)', () => {
     expect(isSimilarSize(card('in', [1.24, 0.81, 1.2]), reference)).toBe(true);
     // One dimension out is enough to leave the group, even when the weighted mean is small.
     expect(isSimilarSize(card('out', [1, 1.3, 1]), reference)).toBe(false);
+  });
+
+  it('rankEquivalentPages keeps the first batch and appends each later page ranked within itself (2026-11-03)', () => {
+    const page1 = [card('a-far', [3, 3, 3]), card('a-same', [1, 1, 1])];
+    const page2 = [card('b-mid', [1.5, 1.5, 1.5])];
+    const page3 = [card('c-mid', [1.4, 1.4, 1.4]), card('c-same', [1.02, 1, 1]), card('a-same', [1, 1, 1])];
+    const first = rankEquivalentPages([page1, page2], 2, reference, 'FLOOR');
+    expect(first).toEqual({ similar: [page1[1]], rest: [page2[0], page1[0]], more: [] });
+    const later = rankEquivalentPages([page1, page2, page3], 2, reference, 'FLOOR');
+    // What was shown keeps its order; the new page's similar-size card first, then its rest; the repeat is dropped.
+    expect(later.similar).toEqual(first.similar);
+    expect(later.rest).toEqual(first.rest);
+    expect(later.more.map((c) => c.id)).toEqual(['c-same', 'c-mid']);
+    // A short first batch (page 2 failed and was retried later) appends page 2 too.
+    expect(rankEquivalentPages([page1, page2], 1, reference, 'FLOOR').more.map((c) => c.id)).toEqual(['b-mid']);
   });
 });

@@ -1,6 +1,7 @@
 /**
  * Task 60-E: rank a category's products by how close they are in size to the product being replaced. Pure and
- * client-side (§7 Q4: the API has no dimension filter or size sort; the sheet ranks the first ≤ 120 family cards).
+ * client-side (§7 Q4: the API has no dimension filter or size sort). The first batch (≤ 2 pages of 60) is ranked as a
+ * whole; pages loaded later by scrolling are ranked among themselves and appended (owner decision 2026-11-03).
  */
 
 /** What is being replaced: a placed item's product or a captured object's box. */
@@ -27,7 +28,7 @@ export interface EquivalentCandidate {
 
 /** Thin products (a rug's height, a frame's depth) are compared from 1 cm so their ratios don't explode. */
 export const EQUIV_EPSILON = 0.01;
-/** Pages of 60 the equivalents view loads before ranking (120 families). */
+/** Pages of 60 the equivalents view loads before its first ranking (120 families); later pages load on scroll. */
 export const EQUIV_PAGE_SIZE = 60;
 export const EQUIV_PAGES = 2;
 const WEIGHTS = { width: 1, depth: 0.6, height: 0.8 } as const;
@@ -88,4 +89,32 @@ export function rankEquivalents<T extends EquivalentCandidate>(
   const rest: T[] = [];
   for (const candidate of ranked) (isSimilarSize(candidate, reference) ? similar : rest).push(candidate);
   return { similar, rest };
+}
+
+/**
+ * Owner decision 2026-11-03 (infinite scroll): what is already on screen never moves. The first `firstBatchPages` pages
+ * are ranked together into "Benzer boyut" / "Aynı kategoride"; every later page is ranked within itself (its similar-size
+ * items first) and appended in page order to `more`, after everything shown before it. A card id seen on an earlier
+ * page is dropped (offset pagination can repeat a card when the catalogue changes between requests).
+ */
+export function rankEquivalentPages<T extends EquivalentCandidate>(
+  pages: readonly (readonly T[])[],
+  firstBatchPages: number,
+  reference: EquivalentReference,
+  anchor: string | undefined,
+): { similar: T[]; rest: T[]; more: T[] } {
+  const seen = new Set<string>();
+  const fresh = (items: readonly T[]) =>
+    items.filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
+  const first = rankEquivalents(fresh(pages.slice(0, firstBatchPages).flat()), reference, anchor);
+  const more: T[] = [];
+  for (const page of pages.slice(firstBatchPages)) {
+    const ranked = rankEquivalents(fresh(page), reference, anchor);
+    more.push(...ranked.similar, ...ranked.rest);
+  }
+  return { ...first, more };
 }

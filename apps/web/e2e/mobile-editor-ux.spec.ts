@@ -432,6 +432,50 @@ test('60-E: Değiştir opens on similar products with a category path; Tüm kata
     .toBe('Nisan Kadife Koltuk');
 });
 
+test('infinite scroll (2026-11-03): a touch scroll to the end of the catalogue loads more without a button', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone catalogue');
+  test.setTimeout(120_000);
+  // The local seed has ~36 placeable products: the full-catalogue listing (pageSize 40) is served as 5 pages of 40
+  // cards cloned from the real first page, so scrolling has something to load. Only listing requests are mocked.
+  const listings: number[] = [];
+  await page.route(/\/api\/v1\/products\?.*pageSize=40/, async (route) => {
+    const url = new URL(route.request().url());
+    const pageNo = Number(url.searchParams.get('page') ?? 1);
+    listings.push(pageNo);
+    url.searchParams.set('page', '1');
+    const real = await route.fetch({ url: url.toString() });
+    const body = (await real.json()) as { items: { id: string; slug: string; family: unknown }[] };
+    const items = Array.from({ length: 40 }, (_, i) => {
+      const source = body.items[i % body.items.length]!;
+      return { ...source, id: `${source.id}-p${pageNo}-${i}`, slug: `${source.slug}-p${pageNo}-${i}`, family: null };
+    });
+    await route.fulfill({ json: { ...body, items, page: pageNo, pageSize: 40, total: 200 } });
+  });
+  await setup(page);
+  const catalog = page.getByRole('dialog', { name: 'Katalog' });
+  await page.getByRole('button', { name: /Ürün ekle/ }).click();
+  await expect(catalog.locator('[data-product-id]')).toHaveCount(40);
+  expect(listings).toEqual([1]);
+  // The visible fallback button is there, but only finger scrolls are used.
+  await expect(catalog.getByRole('button', { name: 'Daha fazla göster' })).toBeVisible();
+  const box = (await catalog.locator('[data-sheet-content]').boundingBox())!;
+  const scrollBox = catalog.locator('[data-sheet-content]').locator('..');
+  // Stop swiping as soon as more cards arrived, or at the very end of the list.
+  const done = async () =>
+    (await catalog.locator('[data-product-id]').count()) > 40 ||
+    (await scrollBox.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 2));
+  const x = box.x + box.width / 2;
+  const viewport = page.viewportSize()!;
+  for (let i = 0; i < 40 && !(await done()); i++) {
+    await swipe(page, { x, y: viewport.height - 120 }, { x, y: viewport.height - 620 }, 10);
+  }
+  await expect.poll(() => catalog.locator('[data-product-id]').count(), { timeout: 10_000 }).toBeGreaterThan(40);
+  expect(listings.slice(0, 2)).toEqual([1, 2]);
+  expect(new Set(listings).size).toBe(listings.length); // never the same page twice
+  await expect(catalog.getByRole('status').filter({ hasText: 'ürün daha yüklendi' })).toHaveCount(1);
+  await page.screenshot({ path: evidence('catalog-infinite-scroll-mobile.png') });
+});
+
 test('desktop: the floating panels are unchanged', async ({ page, isMobile }) => {
   test.skip(isMobile, 'desktop evidence');
   test.setTimeout(90_000);

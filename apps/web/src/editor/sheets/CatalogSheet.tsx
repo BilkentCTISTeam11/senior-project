@@ -21,7 +21,8 @@ import {
   writeCatalogNav,
   writeCatalogScroll,
 } from '../catalogMemory';
-import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalents } from '../equivalents';
+import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalentPages } from '../equivalents';
+import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { Sheet } from './Sheet';
 
 interface Props {
@@ -49,6 +50,15 @@ type NavState = CatalogNav & { key: string };
 function navigationFor(key: string, branch: string | undefined): NavState {
   const remembered = readCatalogNav(key);
   return remembered ? { ...remembered, key } : { key, slug: branch, q: '', mountableOnly: false };
+}
+
+function uniqueById<T extends { id: string }>(items: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
 }
 
 function findPath(nodes: CategoryNode[], slug: string): CategoryNode[] | undefined {
@@ -150,7 +160,8 @@ export function CatalogSheet({
     p.id !== currentProductId &&
     (mode !== 'replace' || !p.isBundle) &&
     !(currentFamilyId && p.family?.id === currentFamilyId);
-  const items = allItems.filter(listable);
+  // Offset pagination can repeat a card when the catalogue changes between page requests: the first one wins.
+  const items = uniqueById(allItems.filter(listable));
   const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
@@ -162,11 +173,19 @@ export function CatalogSheet({
   // 60-D: the full list's scroll memory; any view or query change inside one mount starts at the top.
   // The key includes the mode: an add list and a replace list without an anchor are different entry points.
   const scrollKey = catalogQueryKey({ mode, ...query });
-  const scrollRef = useCatalogScrollMemory(
+  const { scrollRef, box: scrollBox } = useCatalogScrollMemory(
     scrollKey,
     products,
     !showSimilar,
     showSimilar ? `similar:${similarSearch}` : scrollKey,
+  );
+  // Owner decision 2026-11-03: the next page loads on scroll; "N ürün daha yüklendi" after a user-triggered load.
+  const loadMore = useLoadMore(
+    products,
+    scrollBox,
+    !showSimilar && Boolean(products.data) && !products.isPlaceholderData,
+    scrollKey,
+    showSimilar || products.isPlaceholderData ? 0 : items.length,
   );
   // After a breadcrumb or "Tüm kataloğu göster" the activated control is gone; focus goes to the "Tüm katalog" tab, or
   // without tabs (add mode) to the new current crumb.
@@ -453,6 +472,7 @@ export function CatalogSheet({
             listable={listable}
             renderCard={renderCard}
             onShowAll={(slug) => showAll(slug, true)}
+            scrollBox={scrollBox}
           />
         ) : (
           <>
@@ -465,16 +485,10 @@ export function CatalogSheet({
                 {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
               </p>
             )}
-            {products.hasNextPage && !products.isPlaceholderData && (
-              <button
-                type="button"
-                onClick={() => void products.fetchNextPage()}
-                disabled={products.isFetchingNextPage}
-                className="mt-3 h-10 w-full rounded-lg border border-ink-200 text-sm font-medium text-ink-700 transition-colors hover:bg-ink-50 disabled:opacity-50"
-              >
-                {products.isFetchingNextPage ? t('common.loading') : t('catalog.showMore')}
-              </button>
-            )}
+            <p role="status" className="sr-only">
+              {loadMore.added ? t('catalog.loadedMore', { count: loadMore.added }) : ''}
+            </p>
+            <LoadMoreFooter {...loadMore} />
           </>
         )}
       </div>
@@ -484,9 +498,10 @@ export function CatalogSheet({
 
 /**
  * 60-E: the reference category's products ranked by size similarity. It loads up to two pages of 60 and renders only
- * once they settled, so the order never reshuffles under the finger (S7); there is no "Daha fazla" here. While a new
- * search loads, the previous ranking stays visible (dimmed). A failed second page settles with the first; a failed
- * first page offers the full catalogue.
+ * once they settled, so the first ranking never reshuffles under the finger (S7). Later pages load on scroll (owner
+ * decision 2026-11-03) and are appended after everything shown, ranked among themselves, in a "more" section. While a
+ * new search loads, the previous ranking stays visible (dimmed). A failed second page settles with the first (it is then
+ * appended when the retry succeeds); a failed first page offers the full catalogue.
  */
 function EquivalentsList({
   reference,
@@ -495,6 +510,7 @@ function EquivalentsList({
   listable,
   renderCard,
   onShowAll,
+  scrollBox,
 }: {
   reference: EquivalentReference;
   anchor: string | undefined;
@@ -502,6 +518,7 @@ function EquivalentsList({
   listable: (card: ProductCard) => boolean;
   renderCard: (card: ProductCard) => ReactNode;
   onShowAll: (slug?: string | null) => void;
+  scrollBox: HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -518,20 +535,38 @@ function EquivalentsList({
   );
   const { hasNextPage, isFetching, fetchNextPage, isFetchNextPageError, isPlaceholderData } = equivalents;
   const pages = equivalents.data?.pages ?? [];
-  // A failed page 2 is not retried in a loop: the list settles with what it has.
-  const wantsMore =
-    !isPlaceholderData && pages.length > 0 && pages.length < EQUIV_PAGES && Boolean(hasNextPage) && !isFetchNextPageError;
+  // The first batch is ranked as a whole once it settled. When page 2 failed it settled with page 1 alone; a later
+  // retry then appends page 2 instead of reshuffling the shown ranking (remembered per search).
+  const [shortBatch, setShortBatch] = useState<string | null>(null);
+  const firstBatchPages = shortBatch === q ? 1 : EQUIV_PAGES;
+  const firstBatchReady =
+    pages.length >= firstBatchPages || !hasNextPage || (isFetchNextPageError && !equivalents.isFetchingNextPage);
+  if (!isPlaceholderData && pages.length > 0 && pages.length < EQUIV_PAGES && firstBatchReady && hasNextPage && shortBatch !== q) {
+    setShortBatch(q);
+  }
+  // Page 2 loads on its own (part of the first ranking); a failed one is not retried in a loop.
+  const wantsMore = !isPlaceholderData && pages.length > 0 && !firstBatchReady;
   useEffect(() => {
-    if (wantsMore && !isFetching) void fetchNextPage();
+    if (wantsMore && !isFetching) void fetchNextPage({ cancelRefetch: false });
   }, [wantsMore, isFetching, fetchNextPage]);
   const failed = equivalents.isError && !isFetchNextPageError && pages.length === 0;
-  const settled = pages.length > 0 && !wantsMore && !equivalents.isFetchingNextPage;
-  // Placeholder pages are the previous search's settled ranking: kept on screen, dimmed, until the new one settles.
+  const settled = pages.length > 0 && firstBatchReady;
+  // While a new search loads, the last settled view (its pages and first-batch size) stays on screen, dimmed. It is
+  // ranked exactly as it was shown, so the dimmed list never shuffles (placeholder pages are not re-ranked).
   const stale = isPlaceholderData;
-  const ranked = settled || stale
-    ? rankEquivalents(pages.flatMap((page) => page.items).filter(listable), reference, anchor)
+  const [lastSettled, setLastSettled] = useState<{ data: typeof equivalents.data; firstBatchPages: number } | null>(null);
+  if (settled && !stale && (lastSettled?.data !== equivalents.data || lastSettled?.firstBatchPages !== firstBatchPages)) {
+    setLastSettled({ data: equivalents.data, firstBatchPages });
+  }
+  const view = settled && !stale ? { data: equivalents.data, firstBatchPages } : stale ? lastSettled : null;
+  const ranked = view
+    ? rankEquivalentPages((view.data?.pages ?? []).map((page) => page.items.filter(listable)), view.firstBatchPages, reference, anchor)
     : null;
-  const empty = ranked !== null && ranked.similar.length === 0 && ranked.rest.length === 0;
+  const shown = ranked && settled && !stale ? ranked.similar.length + ranked.rest.length + ranked.more.length : 0;
+  const loadMore = useLoadMore(equivalents, scrollBox, settled && !stale, `similar:${q}`, shown);
+  const loadedMore = loadMore.added;
+  const empty =
+    ranked !== null && ranked.similar.length === 0 && ranked.rest.length === 0 && ranked.more.length === 0 && !hasNextPage;
   const emptyText = q ? t('catalog.equivalents.noMatch') : t('catalog.equivalents.empty');
   const announcement = failed
     ? t('common.error')
@@ -539,7 +574,9 @@ function EquivalentsList({
       ? t('common.loading')
       : empty
         ? emptyText
-        : t('catalog.equivalents.summary', { similar: ranked!.similar.length, rest: ranked!.rest.length });
+        : loadedMore
+          ? t('catalog.loadedMore', { count: loadedMore })
+          : t('catalog.equivalents.summary', { similar: ranked!.similar.length, rest: ranked!.rest.length });
   const showAllButton = (
     <button
       type="button"
@@ -549,7 +586,6 @@ function EquivalentsList({
       {t('catalog.equivalents.showAll')}
     </button>
   );
-  const total = settled ? (pages[0]?.total ?? 0) : 0;
   return (
     <div>
       <p role="status" className="sr-only">
@@ -598,20 +634,16 @@ function EquivalentsList({
               <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{ranked.rest.map(renderCard)}</div>
             </section>
           )}
-          {total > EQUIV_PAGE_SIZE * EQUIV_PAGES && (
-            <div className="mt-4">
-              <p className="mb-2 text-xs text-ink-500">
-                {t('catalog.equivalents.capped', { count: EQUIV_PAGE_SIZE * EQUIV_PAGES })}
-              </p>
-              <button
-                type="button"
-                onClick={() => onShowAll(reference.categorySlug)}
-                className="h-11 w-full rounded-lg border border-ink-200 text-sm font-medium text-ink-700 transition-colors hover:bg-ink-50"
-              >
-                {t('catalog.equivalents.showAll')}
-              </button>
-            </div>
+          {ranked.more.length > 0 && (
+            // Pages loaded by scrolling: ranked among themselves and appended, so nothing already shown moves.
+            <section aria-labelledby={`${headingId}-more`} className="mt-4">
+              <h3 id={`${headingId}-more`} className="mb-2 text-xs font-semibold text-ink-700">
+                {t('catalog.equivalents.more')}
+              </h3>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{ranked.more.map(renderCard)}</div>
+            </section>
           )}
+          <LoadMoreFooter {...loadMore} />
         </div>
       )}
     </div>
@@ -624,8 +656,9 @@ type InfiniteProducts = ReturnType<typeof useInfiniteProducts>;
  * 60-D: remembers the full list's scroll position per exact query (first visible card + its offset, `scrollTop` as a
  * fallback, loaded pages) and restores it once on mount: missing pages are loaded first (at most
  * MAX_RESTORE_PAGES), then the anchor card is put back at its offset. A user scroll before that cancels the restore.
- * Placeholder pages (keepPreviousData during a key change) are never recorded under the new key (S9); a query change
- * inside one mount scrolls to the top.
+ * Placeholder pages (keepPreviousData during a key change) are never recorded under the new key (S9), and the list
+ * does not auto-load while it shows them; a query change inside one mount scrolls to the top. Pages loaded by scrolling
+ * are recorded like any other (owner decision 2026-11-03).
  */
 function useCatalogScrollMemory(
   key: string,
@@ -695,7 +728,7 @@ function useCatalogScrollMemory(
   // The unmount write uses the key of the data actually shown (refs), while the DOM is still attached.
   useLayoutEffect(() => () => record(), [record]);
 
-  // "Daha fazla göster" without a scroll still updates the remembered page count.
+  // A page added by scrolling (or "Daha fazla göster") updates the remembered page count.
   useEffect(() => {
     if (shownPages > 0) record();
   }, [shownPages, record]);
@@ -724,7 +757,7 @@ function useCatalogScrollMemory(
   useEffect(() => {
     const restore = pending.current;
     if (!restore || restore.key !== key || shownPages === 0 || shownPages >= restore.pages) return;
-    if (hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage();
+    if (hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage({ cancelRefetch: false });
   }, [key, shownPages, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
 
   // Restore step 2: once the pages are there (or no more exist), put the anchor card back at its offset.
@@ -749,7 +782,7 @@ function useCatalogScrollMemory(
     }
   }, [key, shownPages, hasNextPage, isFetchNextPageError, isError, box]);
 
-  return scrollRef;
+  return { scrollRef, box };
 }
 
 /**
