@@ -18,7 +18,8 @@ export const USER_AGENT = 'Renoda-catalog-fetch/1.0 (+https://renoda.app/credits
 export const AMBIENTCG_ITEM_GAP_MS = 2_000;
 export const POLYHAVEN_REQUEST_GAP_MS = 10_000;
 const JSON_CAP = 8 * 1024 * 1024;
-const ZIP_CAP = 512 * 1024 * 1024;
+/** Security review L2: the 2K zips are well below this; anything larger is refused while streaming. */
+const ZIP_CAP = 128 * 1024 * 1024;
 const MAP_CAP = 128 * 1024 * 1024;
 
 export type SurfaceSource = 'ambientcg' | 'polyhaven';
@@ -255,16 +256,21 @@ export interface FileRecord {
   px: { w: number; h: number } | null;
 }
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg']);
-const fileRecord = (name: string, data: Uint8Array): FileRecord => ({
-  name,
-  sha256: sha256(data),
-  bytes: data.byteLength,
-  px: IMAGE_EXT.has(extOf(name)) ? imageSize(data) : null,
-});
+/** Security review L3: no fetched image may exceed this many pixels on a side (derive also decodes with this limit). */
+export const MAX_IMAGE_PX = 8192;
+/** The facts of one fetched file; an image without a readable header or above `MAX_IMAGE_PX` is refused before anything is written. */
+const fileRecord = (name: string, data: Uint8Array): FileRecord => {
+  const px = IMAGE_EXT.has(extOf(name)) ? imageSize(data) : null;
+  if (IMAGE_EXT.has(extOf(name))) {
+    if (!px) throw new Error('image_header_unreadable');
+    if (px.w > MAX_IMAGE_PX || px.h > MAX_IMAGE_PX) throw new Error('image_too_large');
+  }
+  return { name, sha256: sha256(data), bytes: data.byteLength, px };
+};
 
 // ---------- safe ZIP ----------
 const ZIP_MAX_ENTRIES = 64;
-const ZIP_MAX_TOTAL = 512 * 1024 * 1024;
+const ZIP_MAX_TOTAL = 128 * 1024 * 1024;
 const ZIP_ALLOWED_EXT = new Set([
   'png',
   'jpg',
@@ -418,6 +424,20 @@ export async function extractZipSafe(
   zipBytes: Uint8Array,
   destDir: string,
 ): Promise<{ files: FileRecord[]; skipped: string[] }> {
+  const { keep, skipped, files } = planZip(zipBytes);
+  for (const k of keep) {
+    const target = join(destDir, k.name);
+    if (k.name.includes('/')) await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    await writeNewFile(target, k.data);
+  }
+  return { files, skipped: skipped.sort() };
+}
+
+/**
+ * The pure pre-pass of `extractZipSafe`: the archive structure (`parseZipSafe`), the inflated kept files and their facts. An oversized or
+ * unreadable image refuses the whole archive here, so the caller can run it before creating the item directory.
+ */
+export function planZip(zipBytes: Uint8Array) {
   const entries = parseZipSafe(zipBytes);
   const b = Buffer.from(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
   const keep: { name: string; data: Buffer }[] = [];
@@ -426,14 +446,8 @@ export async function extractZipSafe(
     if (!ZIP_KEEP_EXT.has(extOf(e.name)) || isNormalDx(e.name)) skipped.push(e.name);
     else keep.push({ name: e.name, data: readZipEntry(b, e) });
   }
-  const files: FileRecord[] = [];
-  for (const k of keep) {
-    const target = join(destDir, k.name);
-    if (k.name.includes('/')) await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-    await writeNewFile(target, k.data);
-    files.push(fileRecord(k.name, k.data));
-  }
-  return { files, skipped: skipped.sort() };
+  const files: FileRecord[] = keep.map((k) => fileRecord(k.name, k.data));
+  return { keep, skipped: skipped.sort(), files };
 }
 
 // ---------- receipt ----------
@@ -449,6 +463,11 @@ export interface ReceiptInput {
   physicalSize: PhysicalSize;
   upstreamMetaSha256: string;
   authors?: string[];
+  /**
+   * Security review L4: what could be verified upstream. ambientCG: whether the metadata named the asset id we asked for; Poly Haven: the
+   * files whose md5 the files JSON did not give (unverified). The prepare report surfaces any gap.
+   */
+  integrity: { assetIdChecked: boolean } | { md5Unverified: string[] };
 }
 export function buildReceipt(i: ReceiptInput): Record<string, unknown> {
   return {
@@ -467,13 +486,14 @@ export function buildReceipt(i: ReceiptInput): Record<string, unknown> {
     upstreamMeta: { file: 'upstream-meta.json', sha256: i.upstreamMetaSha256 },
     ...(i.authors ? { authors: i.authors } : {}),
     ...(i.entry.variantOf ? { variantOf: i.entry.variantOf } : {}),
+    integrity: i.integrity,
   };
 }
 
 // ---------- I/O ----------
 export type FetchLike = (
   url: string,
-  init: { headers: Record<string, string>; redirect: 'follow' },
+  init: { headers: Record<string, string>; redirect: 'manual' },
 ) => Promise<Response>;
 export interface FetchDeps {
   fetch: FetchLike;
@@ -487,7 +507,13 @@ function sourceTermsUrl(source: SurfaceSource): string {
   return row.termsUrl;
 }
 
-/** Paced HTTP GET with a byte cap; `hosts` is re-checked against the final (redirected) URL. */
+/** At most this many redirects per request (security review L1). */
+export const MAX_REDIRECTS = 3;
+/**
+ * Paced HTTP GET with a byte cap. Redirects are followed by hand (`redirect: 'manual'`, at most `MAX_REDIRECTS` hops) and every
+ * `Location` is host-checked BEFORE it is requested (security review L1). The body is streamed and the read aborted as soon as it passes
+ * the cap (L2), whatever `content-length` claims.
+ */
 function makeClient(deps: FetchDeps, log?: string[]) {
   let last: number | null = null;
   return {
@@ -497,25 +523,53 @@ function makeClient(deps: FetchDeps, log?: string[]) {
       if (d > 0) await deps.sleep(d);
     },
     async get(url: string, hosts: readonly string[], cap: number): Promise<Buffer> {
-      if (!hostAllowed(url, hosts)) throw new Error('host_refused');
-      log?.push(url);
+      let current = url;
       try {
-        const res = await deps.fetch(url, {
-          headers: { 'User-Agent': USER_AGENT },
-          redirect: 'follow',
-        });
-        if (res.url && !hostAllowed(res.url, hosts)) throw new Error('redirect_host_refused');
-        if (!res.ok) throw new Error(`http_${res.status}`);
-        const len = Number(res.headers.get('content-length') ?? '0');
-        if (len > cap) throw new Error('download_too_large');
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length > cap) throw new Error('download_too_large');
-        return buf;
+        for (let hop = 0; ; hop++) {
+          if (!hostAllowed(current, hosts))
+            throw new Error(hop ? 'redirect_host_refused' : 'host_refused');
+          log?.push(current);
+          const res = await deps.fetch(current, {
+            headers: { 'User-Agent': USER_AGENT },
+            redirect: 'manual',
+          });
+          if (res.status >= 300 && res.status < 400) {
+            await res.body?.cancel().catch(() => undefined);
+            const location = res.headers.get('location');
+            if (!location) throw new Error('redirect_without_location');
+            if (hop >= MAX_REDIRECTS) throw new Error('too_many_redirects');
+            current = new URL(location, current).href;
+            continue;
+          }
+          if (!res.ok) throw new Error(`http_${res.status}`);
+          const len = Number(res.headers.get('content-length') ?? '0');
+          if (len > cap) throw new Error('download_too_large');
+          return await readCapped(res, cap);
+        }
       } finally {
         last = deps.now();
       }
     },
   };
+}
+
+/** Reads a response body chunk by chunk and aborts the stream as soon as it passes `cap` bytes. */
+async function readCapped(res: Response, cap: number): Promise<Buffer> {
+  if (!res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > cap) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error('download_too_large');
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks, total);
 }
 
 function parseJsonObject(buf: Buffer, code: string): Record<string, unknown> {
@@ -603,11 +657,12 @@ export async function fetchSource(o: FetchSourceOptions): Promise<Record<string,
   for (const entry of entries) {
     const dir = join(base, entry.key);
     let zipSha256: string | null = null;
-    let files: FileRecord[] = [];
+    let files: FileRecord[];
     let skipped: string[] = [];
     let physicalSize: PhysicalSize;
     let authors: string[] | undefined;
     let metaBytes: Buffer;
+    let integrity: ReceiptInput['integrity'];
     if (o.source === 'ambientcg') {
       await http.wait(AMBIENTCG_ITEM_GAP_MS);
       metaBytes = await http.get(ambientMetaUrl(entry.upstreamId), AMBIENT_HOSTS, JSON_CAP);
@@ -615,11 +670,12 @@ export async function fetchSource(o: FetchSourceOptions): Promise<Record<string,
       const assetId = ambientAsset(meta).assetId;
       if (assetId !== undefined && assetId !== entry.upstreamId)
         throw new Error('ambientcg_meta_id_mismatch');
+      integrity = { assetIdChecked: assetId === entry.upstreamId };
       const pick = pickAmbientDownload(meta);
       physicalSize = ambientPhysicalSize(meta);
       const zip = await http.get(pick.url, AMBIENT_HOSTS, ZIP_CAP);
       zipSha256 = sha256(zip);
-      parseZipSafe(zip); // refuse before anything is written
+      planZip(zip); // structure and image facts: refuse before anything is written
       await ensurePrivateDir(dir);
       await writeNewFile(join(dir, 'upstream-meta.json'), metaBytes);
       ({ files, skipped } = await extractZipSafe(zip, dir));
@@ -637,19 +693,21 @@ export async function fetchSource(o: FetchSourceOptions): Promise<Record<string,
       );
       const picks = pickPolyhavenFiles(filesJson);
       const maps: { name: string; data: Buffer }[] = [];
+      const md5Unverified: string[] = [];
       for (const f of picks) {
         await http.wait(POLYHAVEN_REQUEST_GAP_MS);
         const data = await http.get(f.url, POLYHAVEN_HOSTS, MAP_CAP);
+        const name = `${entry.upstreamId}_${f.suffix}_2k.${f.ext}`;
         if (f.md5 && createHash('md5').update(data).digest('hex') !== f.md5)
           throw new Error('polyhaven_md5_mismatch');
-        maps.push({ name: `${entry.upstreamId}_${f.suffix}_2k.${f.ext}`, data });
+        if (!f.md5) md5Unverified.push(name);
+        maps.push({ name, data });
       }
+      integrity = { md5Unverified: md5Unverified.sort() };
+      files = maps.map((m) => fileRecord(m.name, m.data));
       await ensurePrivateDir(dir);
       await writeNewFile(join(dir, 'upstream-meta.json'), metaBytes);
-      for (const m of maps) {
-        await writeNewFile(join(dir, m.name), m.data);
-        files.push(fileRecord(m.name, m.data));
-      }
+      for (const m of maps) await writeNewFile(join(dir, m.name), m.data);
     }
     const receipt = buildReceipt({
       source: o.source,
@@ -663,6 +721,7 @@ export async function fetchSource(o: FetchSourceOptions): Promise<Record<string,
       physicalSize,
       upstreamMetaSha256: sha256(metaBytes),
       ...(authors ? { authors } : {}),
+      integrity,
     });
     await writeNewFile(join(dir, 'receipt.json'), stableJson(receipt));
     receipts.push(receipt);

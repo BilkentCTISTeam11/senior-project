@@ -39,8 +39,8 @@ async function main(): Promise<void> {
   const out = values.out ?? join(homedir(), 'renoda-cv216/surfaces');
   if (!isAbsolute(out)) throw new Error('out_not_absolute');
   const deps: FetchDeps = {
-    // CV2-16b1b §3.1: the one hand-run Mac fetch; every URL is allow-listed and host-checked in surface-fetch.ts.
-    // eslint-disable-next-line no-restricted-globals -- reviewed exception, not part of the importer runtime
+    // CV2-16b1b §3.1: the one hand-run Mac fetch (outside catalog-import/, whose boundary test forbids network access); every URL is
+    // allow-listed and host-checked in surface-fetch.ts.
     fetch: (url, init) => fetch(url, init),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     now: () => Date.now(),

@@ -14,6 +14,8 @@ import {
   parseZipSafe,
   pickAmbientDownload,
   pickPolyhavenFiles,
+  MAX_IMAGE_PX,
+  MAX_REDIRECTS,
   USER_AGENT,
   type FetchLike,
 } from './surface-fetch.js';
@@ -418,6 +420,7 @@ describe('buildReceipt', () => {
       physicalSize: null,
       upstreamMetaSha256: 'M',
       authors: ['Rob'],
+      integrity: { md5Unverified: ['a'] },
     });
     expect(r).toMatchObject({
       url: 'https://polyhaven.com/a/u_1',
@@ -603,6 +606,13 @@ describe('fetchSource (Poly Haven)', () => {
     for (let i = 1; i < log.length; i++)
       expect(log[i]!.at - (log[i - 1]!.at + 50)).toBeGreaterThanOrEqual(10_000);
     expect(log.some((l) => l.url.includes('nor_dx'))).toBe(false);
+    // L4: the files JSON gave no md5, so every map is recorded as unverified (surfaced by the prepare report).
+    expect((r!.integrity as { md5Unverified: string[] }).md5Unverified).toEqual(
+      (r!.files as { name: string }[])
+        .map((f) => f.name)
+        .filter((n) => /\.(png|jpe?g)$/.test(n))
+        .sort(),
+    );
     expect(r).toMatchObject({
       key: 'deck',
       url: `https://polyhaven.com/a/${id}`,
@@ -651,5 +661,127 @@ describe('fetchTerms', () => {
     await expect(
       fetchTerms({ source: 'polyhaven', out: dir, fetch: f, ...clock }),
     ).rejects.toThrow();
+  });
+});
+
+describe('security review L1-L4', () => {
+  const redirect = (to: string) => new Response(null, { status: 302, headers: { location: to } });
+  const META =
+    'https://ambientcg.com/api/v2/full_json?id=WoodFloor051&include=downloadData,dimensionsData,tagData';
+  const one = { ...SELECTION, items: [SELECTION.items[3]!] };
+  const TILE_META =
+    'https://ambientcg.com/api/v2/full_json?id=Tiles101&include=downloadData,dimensionsData,tagData';
+
+  it('L1: follows at most 3 manual redirects inside the allow-listed hosts; a Location elsewhere is refused before it is requested', async () => {
+    expect(MAX_REDIRECTS).toBe(3);
+    const served = ambientServed();
+    const seen: string[] = [];
+    const via =
+      (hops: number, final: string): FetchLike =>
+      async (url, init) => {
+        seen.push(url);
+        expect(init.redirect).toBe('manual');
+        const m = /hop=(\d+)/.exec(url);
+        const n = m ? Number(m[1]) : 0;
+        if (url === TILE_META || m)
+          return n < hops
+            ? redirect(`https://ambientcg.com/r?hop=${n + 1}`)
+            : new Response(JSON.stringify(served[TILE_META]));
+        const body = served[url] ?? served[final];
+        return body === undefined
+          ? new Response('nope', { status: 404 })
+          : new Response(Buffer.isBuffer(body) ? body : JSON.stringify(body));
+      };
+    const ok = await fetchSource({
+      selection: one,
+      source: 'ambientcg',
+      out,
+      fetch: via(3, TILE_META),
+      ...clock,
+    });
+    expect(ok).toHaveLength(1);
+    expect(seen.filter((u) => u.includes('hop='))).toHaveLength(3);
+    await rm(join(out, 'ambientcg'), { recursive: true, force: true });
+    await expect(
+      fetchSource({ selection: one, source: 'ambientcg', out, fetch: via(4, TILE_META), ...clock }),
+    ).rejects.toThrow('too_many_redirects');
+    const asked: string[] = [];
+    const offsite: FetchLike = async (url) => {
+      asked.push(url);
+      return redirect('https://evil.example/x.zip');
+    };
+    await expect(
+      fetchSource({ selection: one, source: 'ambientcg', out, fetch: offsite, ...clock }),
+    ).rejects.toThrow('redirect_host_refused');
+    expect(asked.some((u) => u.includes('evil.example'))).toBe(false);
+  });
+
+  it('L2: the body is streamed and the read aborted past the cap, whatever content-length says', async () => {
+    let pulled = 0;
+    const huge: FetchLike = async () =>
+      new Response(
+        new ReadableStream({
+          pull(c) {
+            pulled++;
+            c.enqueue(new Uint8Array(1024 * 1024));
+            if (pulled > 200) c.close();
+          },
+        }),
+      );
+    await expect(
+      fetchSource({ selection: one, source: 'ambientcg', out, fetch: huge, ...clock }),
+    ).rejects.toThrow('download_too_large');
+    // The JSON cap (8 MB) stops the stream early instead of reading all 200 MB.
+    expect(pulled).toBeLessThan(20);
+  });
+
+  it(`L3: an image above ${MAX_IMAGE_PX} px (or with no readable header) refuses the item before anything is written`, async () => {
+    const served = ambientServed();
+    const zipUrl = 'https://ambientcg.com/get?file=Tiles101_2K-JPG.zip';
+    served[zipUrl] = zip([{ name: 'Tiles101_2K-JPG_Color.png', data: png(MAX_IMAGE_PX + 1, 8) }]);
+    await expect(
+      fetchSource({
+        selection: one,
+        source: 'ambientcg',
+        out,
+        fetch: fakeFetch(served, []),
+        ...clock,
+      }),
+    ).rejects.toThrow('image_too_large');
+    expect(await readdir(join(out, 'ambientcg')).catch(() => [])).toEqual([]);
+    served[zipUrl] = zip([{ name: 'Tiles101_2K-JPG_Color.png', data: Buffer.from('not a png') }]);
+    await expect(
+      fetchSource({
+        selection: one,
+        source: 'ambientcg',
+        out,
+        fetch: fakeFetch(served, []),
+        ...clock,
+      }),
+    ).rejects.toThrow('image_header_unreadable');
+  });
+
+  it('L4: the receipt records whether the ambientCG metadata named the asset id we asked for', async () => {
+    const [named] = await fetchSource({
+      selection: one,
+      source: 'ambientcg',
+      out,
+      fetch: fakeFetch(ambientServed(), []),
+      ...clock,
+    });
+    expect(named!.integrity).toEqual({ assetIdChecked: true });
+    await rm(join(out, 'ambientcg'), { recursive: true, force: true });
+    const served = ambientServed();
+    const meta = served[TILE_META] as { foundAssets: Record<string, unknown>[] };
+    delete meta.foundAssets[0]!.assetId;
+    const [unnamed] = await fetchSource({
+      selection: one,
+      source: 'ambientcg',
+      out,
+      fetch: fakeFetch(served, []),
+      ...clock,
+    });
+    expect(unnamed!.integrity).toEqual({ assetIdChecked: false });
+    void META;
   });
 });
