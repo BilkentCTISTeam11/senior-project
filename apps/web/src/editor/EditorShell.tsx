@@ -21,6 +21,7 @@ import { groupIssues, issueText } from './issues';
 import { recessGuestIdsOf } from './recessSelectors';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
+import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
 import { useOpeningRemovePersister } from './useOpeningsPersist';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
@@ -91,6 +92,28 @@ export function EditorShell({
   const replacingItem =
     store.replaceTarget?.kind === 'item'
       ? store.scene?.items.find((item) => item.id === store.replaceTarget?.id)
+      : undefined;
+
+  // 60-E: what "Değiştir" ranks equivalents against — the placed product, or the captured object's box in its branch.
+  const replacingProduct = replacingItem ? store.products[replacingItem.productId] : undefined;
+  const replaceReference: EquivalentReference | undefined = replacingCaptured
+    ? {
+        categorySlug: catalogCategoryForCaptureKey(
+          toCaptureKey(replacingCaptured.category, undefined, replacingCaptured.rawCategory),
+        ),
+        width: replacingCaptured.width,
+        depth: replacingCaptured.depth,
+        height: replacingCaptured.height,
+      }
+    : replacingProduct
+      ? {
+          categorySlug: replacingProduct.categorySlug,
+          width: replacingProduct.width,
+          depth: replacingProduct.depth,
+          height: replacingProduct.height,
+          price: replacingProduct.price,
+          anchorType: replacingProduct.anchorType,
+        }
       : undefined;
 
   const status = saving
@@ -283,6 +306,7 @@ export function EditorShell({
           allowsAnchor={
             replacingCaptured ? effectiveAnchor(replacingCaptured) : replacingItem?.anchor
           }
+          reference={replaceReference}
         />
       )}
       {!readOnly &&

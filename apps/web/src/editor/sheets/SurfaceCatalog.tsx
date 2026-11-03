@@ -58,7 +58,7 @@ export function SurfacePicker({
               tabs.current[next]?.focus();
             }}
             className={cn(
-              'min-h-11 flex-1 rounded-lg px-3 text-sm font-medium',
+              'min-h-11 flex-1 rounded-lg px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40',
               segment === value && 'bg-white shadow-sm',
             )}
           >

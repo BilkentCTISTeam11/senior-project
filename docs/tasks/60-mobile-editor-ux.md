@@ -197,7 +197,7 @@ family).
 r_i = ln(max(c_i, ε) / max(R_i, ε))  for i ∈ {width, depth, height}
 size = sqrt((1.0·r_w² + 0.6·r_d² + 0.8·r_h²) / 2.4)        // scale-free, symmetric (½× and 2× equal)
 score = size + (c.anchorType === A ? 0 : 0.15)   // A = the item's CURRENT anchor (N2), not R's primary one
-             + 0.05 · |ln(c.price / R.price)|               // tie-breaker only; skipped when either price is 0
+             + 0.05 · |ln(c.price / R.price)|               // light price term; skipped when either price is 0
 order: score asc, then card id asc (stable)
 group "Benzer boyut": max_i |r_i| ≤ ln(1.25) (every dim within ±25 %, N3); the rest under "Aynı kategoride"
 ```
@@ -275,7 +275,7 @@ agents per AGENTS.md; nothing pushed until the owner authorises.
   before.
 - Collapse: floor swatch, `SurfaceCatalog` pick (extend `SurfaceCatalog.test.tsx`), opening product pick →
   `sheetSnap === 'small'` on phone, unchanged on desktop; wall target chip does not collapse.
-- `equivalents.test.ts`: identical size first; 0.5× and 2× rank equal; anchor penalty; price tie-break; ε for zero
+- `equivalents.test.ts`: identical size first; 0.5× and 2× rank equal; anchor penalty; light price term; ε for zero
   depth; missing `categorySlug` → no equivalents mode.
 - `catalogMemory.test.ts` + `CatalogSheet.test.tsx`: nav restored per entry key; different rail branch starts fresh;
   replace opens on "Benzerleri" with ranked order and category request params; toggle shows full list; breadcrumb
@@ -502,3 +502,92 @@ Q6 stay at small, Q7 keep the user's view).
     recess) are untouched.
 11. The small valuetext is "Küçük (içerik gizli)" / "Small (content hidden)".
 12. Escape with focus on the handle closes the sheet (`editorShortcuts.test.tsx`).
+
+## Implementation notes D–E
+
+Implemented 2026-11-03 on `feature/editor-mobile-ux` on top of ad52f179 (uncommitted). Owner defaults: Q3 memory per
+browser tab until reload; Q4 client-side ranking only, no API change.
+
+- **60-D memory** `apps/web/src/editor/catalogMemory.ts`: two module `Map`s (`nav`, `scroll`) + `resetCatalogMemory()`.
+  `CatalogSheet` takes its initial sub-category, search and "Montelenebilir" from `nav[entryKey]` and writes back on
+  change; `catalogSession` stays the remount key (store comment unchanged in meaning: a reopen remounts, memory restores).
+  Scroll memory lives in `useCatalogScrollMemory` (CatalogSheet.tsx): rAF-throttled passive `scroll` listener on the
+  Sheet's `scrollRef` box records the first visible card (`data-product-id`), its offset, `scrollTop` and the page count;
+  also when the page count changes and on unmount (layout cleanup, DOM still attached, key/pages from refs of the data
+  actually shown). Nothing is recorded while `isPlaceholderData` (S9) or while a restore is pending. Restore runs once per
+  mount: `fetchNextPage` until the saved page count (cap `MAX_RESTORE_PAGES = 5`), then the anchor card is put back at its
+  offset (fallback `scrollTop`). `wheel`/`touchstart`/`pointerdown`/`keydown` on the box cancel a pending restore. Any
+  query or view change inside one mount scrolls to the top. `useInfiniteProducts(query, options)` gained an optional
+  second argument; the editor catalogue passes `staleTime 5 min`, `gcTime 30 min` (other callers unchanged).
+- **Deviation:** the replace entry key is `replace-all:<anchor>:<branch>`, not `replace-all:<anchor>`, so a captured
+  object's starting branch is never replaced by an item replace's remembered category.
+- **S10:** `CatalogSheet.test.tsx:100` was rewritten to "a new catalog session restores navigation per entry key; another
+  rail branch starts from its own memory". `:203` (new rail branch resets the chip) is unchanged and green.
+- **60-E** `apps/web/src/editor/equivalents.ts`: `equivalenceScore` / `isSimilarSize` / `rankEquivalents` exactly as §3.6
+  (ε 0.01 m, weights 1/0.6/0.8, anchor penalty against the item's current anchor with the product's primary anchor as
+  fallback (N2), light price term skipped at 0, `max_i |r_i| ≤ ln 1.25` grouping (N3), id tie order). EditorShell passes a
+  `reference` (placed product's dims/category/price/anchor, or the captured box with its capture branch).
+  CatalogSheet in replace mode with a reference category shows the tablist "Benzerleri | Tüm katalog" (SurfaceCatalog
+  pattern, arrow/Home/End keys). `EquivalentsList` queries the reference category with `allowsAnchor`, `pageSize 60`,
+  auto-loads page 2, shows a skeleton until settled (S7), groups "Benzer boyut" / "Aynı kategoride", has no "Daha fazla",
+  and above 120 shows a "closest of the first 120" footer with a button to the full list scoped to the category. Empty →
+  note + "Tüm kataloğu göster". The equivalents search is its own (fresh each open, not remembered); chips, Geri and
+  Montelenebilir show only in the full list. Without a reference category the sheet opens on today's list without tabs.
+- **Breadcrumb:** `<nav aria-label="Kategori yolu"><ol>` from the sparse tree (falls back to the public tree while it
+  loads); ancestors in the public tree are ≥ 44 px buttons that switch to "Tüm katalog" at that category; thin ancestors
+  are text; the last segment has `aria-current="page"`. `chipPath` (public) still drives chips and Geri (S8).
+- i18n: `catalog.breadcrumb`, `catalog.equivalents.*` (tr/en).
+- **Category sizes (S11), local API 3610 only, read-only** (`GET /api/v1/products?category=<slug>&kind=OBJECT&has3d=true&pageSize=1`,
+  129 tree nodes, 111 leaves): whole catalogue 36 OBJECT products with 3D; largest leaves `pencere` 3, `kapi` 3, `perde` 3;
+  largest branches `oturma-grubu` 7, `aydinlatma` 7; no leaf above 120 (the local DB is the small seed). The live
+  measurement S11 asks for (≈ 7,500 ABO import) was not done here (no live access in this task) and is still required
+  before deciding Q4.
+- **Tests:** `equivalents.test.ts` (6), `catalogMemory.test.ts` (3), `CatalogSheet.memory.test.tsx` (8: scroll restore
+  after remount, page refill capped at 5, user scroll cancels restore, placeholder not recorded + chip change to top,
+  equivalents request/order/tabs, page 2 + capped footer + scoped full list, sparse breadcrumb with public-only buttons,
+  no-category fallback). `capturedEdits.ui.test.tsx` now expects the second (options) argument and resets the memory.
+  Playwright `mobile-editor-ux.spec.ts`: two new mobile tests (60-D restore + add/delete + search memory; 60-E
+  equivalents, breadcrumb, tabs, swap). Evidence: `replace-equivalents-mobile.png`, `replace-full-catalog-mobile.png`,
+  `catalog-scroll-restored-mobile.png`.
+- **Checks (2026-11-03):** `pnpm lint` and `pnpm typecheck` are clean. Web vitest: 124 files, 1256 passed, 1 skipped.
+  `mobile-editor-ux` on mobile: 5/5 (3 A–C + 2 new). Desktop: catalog, catalog-shortcuts, replace-item, family-variants,
+  panels and mobile-editor-ux: 8 passed, 11 mobile-only skipped, plus catalog-shortcuts:3, which timed out at its 30 s
+  limit on the final "Geri" click three times in a row (in the combined run and twice alone). It then passed 4 times in a
+  row (9–16 s, once with `--timeout=90000`). Not verified against HEAD; it passed in the first desktop run of this code.
+
+### Review fixes D–E (code + web/editor review, 2026-11-03)
+
+1. **Fetch errors.** A failed page 2 is not retried in a loop: the equivalents settle with page 1, and the scroll
+   restore falls back to the saved `scrollTop` (`isFetchNextPageError` gates both). A failed first equivalents page shows
+   the error text and "Tüm kataloğu göster". A failed first page clears a pending restore.
+2. **Replace "Tüm katalog" scroll.** The restore is armed the first time the full list becomes active, not at mount, so
+   switching to that tab restores its scroll. The switch's scroll to the top cannot overwrite the stored entry while the
+   restore is pending.
+3. **Focus.** After a breadcrumb ancestor or "Tüm kataloğu göster", focus moves to the "Tüm katalog" tab (in add mode,
+   without tabs, to the new current crumb, `tabIndex=-1`).
+4. **Announcement.** A visually hidden `role="status"` node in the equivalents view says "Yükleniyor…", then
+   "Benzer boyut: N, Aynı kategoride: M ürün", the empty text or the error.
+5. A search with no match says "Aramanızla eşleşen ürün yok."; the search placeholder in that tab is "Benzerlerde ara".
+6. The equivalents search is debounced (250 ms, new `lib/useDebouncedValue.ts`). While a new search loads, the previous
+   ranking stays visible, dimmed and `aria-busy`.
+7. Breadcrumb: only the crumb buttons are 44 px tall, with 8 px side padding; the text segments are not.
+8. Section heading ids come from `useId`. The new tabs and the SurfaceCatalog tabs have a `focus-visible` ring.
+9. The tab label is "Benzer ürünler" ("Similar products").
+10. The price part of the score is called the "light price term" (code, test, this spec): 0.05 · |ln price ratio|.
+11. The scroll memory key includes the mode (`{ mode, ...query }`).
+12. Desktop panels are unchanged (the floor panel has no breadcrumb), so `panel-desktop-unchanged.png` and the other
+    A–C screenshots are kept as committed. The D–E screenshots were retaken.
+
+**Stretchable items:** replace ranks against the catalogue dimensions of the placed product (`products[productId]`),
+not a per-item stretched size, so a stretched radiator or worktop is compared at its catalogue size.
+
+
+**Checks after the review fixes (2026-11-03):**
+- `pnpm lint` and `pnpm typecheck` are clean. Web vitest: 124 files, 1262 passed, 1 skipped.
+- `mobile-editor-ux` on mobile: 5/5, plus 1 desktop-only test skipped.
+- Desktop (catalog, catalog-shortcuts, replace-item, family-variants, panels, mobile-editor-ux): 8 passed, 11 mobile-only skipped, and catalog-shortcuts:3 failed.
+- **catalog-shortcuts:3 is pre-existing.** It times out at 30 s on a chip click, and fails on HEAD too:
+  - It was run as `catalog.spec` + `catalog-shortcuts`, 3 times each.
+  - Working tree: failed 3/3.
+  - ad52f179: failed 2/3.
+  - For the HEAD runs, only the changed `apps/web/src` files were checked out to ad52f179 for a moment, then restored from a tar backup.

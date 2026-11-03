@@ -319,6 +319,119 @@ test('lighting opens at half with the sun handle above the sheet; a snap change 
   expect(Math.hypot(kept[0] - turned[0], kept[1] - turned[1], kept[2] - turned[2])).toBeLessThan(0.02);
 });
 
+/** The sheet's scroll box and the first catalogue card visible in it (top edge at or below the box top − 1 card). */
+const catalogScroll = (page: Page) =>
+  page.evaluate(() => {
+    const box = document.querySelector('[data-sheet-content]')!.parentElement!;
+    const top = box.getBoundingClientRect().top;
+    const first = [...box.querySelectorAll<HTMLElement>('[data-product-id]')].find(
+      (card) => card.getBoundingClientRect().bottom > top,
+    );
+    return {
+      scrollTop: box.scrollTop,
+      firstId: first?.dataset.productId ?? null,
+      offset: first ? Math.round(first.getBoundingClientRect().top - top) : null,
+    };
+  });
+
+test('60-D: the catalogue reopens on the same card and search, also after adding and deleting an item', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone catalogue memory');
+  test.setTimeout(120_000);
+  await setup(page);
+  const catalog = page.getByRole('dialog', { name: 'Katalog' });
+  const openCatalog = async () => {
+    await page.getByRole('button', { name: /Ürün ekle/ }).click();
+    await expect(catalog).toBeVisible();
+    await expect(catalog.locator('[data-product-id]').first()).toBeVisible();
+  };
+  await openCatalog();
+  expect(await snap(page)).toBe('full');
+  const cards = await catalog.locator('[data-product-id]').count();
+  expect(cards).toBeGreaterThan(12);
+  // A real finger scroll in the list (CDP touch), then a precise one to a mid-card offset.
+  const box = (await catalog.locator('[data-sheet-content]').boundingBox())!;
+  await swipe(page, { x: box.x + box.width / 2, y: box.y + 600 }, { x: box.x + box.width / 2, y: box.y + 150 }, 10);
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-sheet-content]')!.parentElement!;
+    el.scrollTop = Math.min(el.scrollTop + 900, el.scrollHeight - el.clientHeight - 10);
+  });
+  await page.waitForTimeout(300);
+  const before = await catalogScroll(page);
+  expect(before.scrollTop).toBeGreaterThan(400);
+  expect(before.firstId).not.toBeNull();
+  await catalog.getByRole('button', { name: 'Kapat', exact: true }).click();
+  await expect(catalog).toHaveCount(0);
+
+  await openCatalog();
+  await expect.poll(async () => (await catalogScroll(page)).firstId).toBe(before.firstId);
+  const restored = await catalogScroll(page);
+  expect(Math.abs(restored.offset! - before.offset!)).toBeLessThanOrEqual(2);
+  await page.screenshot({ path: evidence('catalog-scroll-restored-mobile.png') });
+
+  // Search is remembered with its own scroll; adding an item closes the sheet, deleting it keeps the memory.
+  await catalog.getByRole('searchbox').fill('Koltuk');
+  await expect(catalog.locator('[data-product-id]')).toHaveCount(4); // search is fuzzy: two armchairs + two near matches
+  await catalog.locator('[data-product-id]').filter({ hasText: 'İz Geniş Koltuk' }).locator('button').first().click();
+  await expect(catalog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Kaldır' }).click();
+  await expect.poll(() => inPage<number>(page, 'return store.getState().scene.items.length')).toBe(0);
+  await openCatalog();
+  await expect(catalog.getByRole('searchbox')).toHaveValue('Koltuk');
+  await expect(catalog.locator('[data-product-id]')).toHaveCount(4);
+  // A search change inside one open sheet starts that list at the top (memory restores on open only).
+  await catalog.getByRole('searchbox').fill('');
+  await expect.poll(() => catalog.locator('[data-product-id]').count()).toBe(cards);
+  expect((await catalogScroll(page)).scrollTop).toBe(0);
+});
+
+test('60-E: Değiştir opens on similar products with a category path; Tüm katalog and the path open the full list', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone replace sheet');
+  test.setTimeout(120_000);
+  await setup(page);
+  await page.getByRole('button', { name: /Ürün ekle/ }).click();
+  const catalog = page.getByRole('dialog', { name: 'Katalog' });
+  await catalog.getByRole('searchbox').fill('İz Geniş Koltuk');
+  await catalog.locator('[data-product-id]').filter({ hasText: 'İz Geniş Koltuk' }).locator('button').first().click();
+  await expect(catalog).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Değiştir' }).click();
+  const replace = page.getByRole('dialog', { name: 'Ürünü değiştir' });
+  await expect(replace).toBeVisible();
+  await expect(replace.getByRole('tab', { name: 'Benzer ürünler' })).toHaveAttribute('aria-selected', 'true');
+  const crumbs = replace.getByRole('navigation', { name: 'Kategori yolu' });
+  await expect(crumbs).toHaveText('Oturma › Koltuk');
+  await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Koltuk');
+  await expect(replace.getByRole('heading', { name: 'Benzer boyut' })).toBeVisible();
+  const equivalents = replace.locator('[data-product-id]');
+  // The only other armchair; the placed one and other categories are not listed.
+  await expect(equivalents).toHaveCount(1);
+  await expect(equivalents.first()).toContainText('Nisan Kadife Koltuk');
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: evidence('replace-equivalents-mobile.png') });
+
+  await replace.getByRole('tab', { name: 'Tüm katalog' }).click();
+  await expect(replace.getByRole('tab', { name: 'Tüm katalog' })).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => replace.locator('[data-product-id]').count()).toBeGreaterThan(10);
+  await expect(replace.getByRole('button', { name: 'Tümü' })).toBeVisible();
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: evidence('replace-full-catalog-mobile.png') });
+
+  // An ancestor segment of the path opens the full list at that category.
+  await replace.getByRole('tab', { name: 'Benzer ürünler' }).click();
+  await crumbs.getByRole('button', { name: 'Oturma' }).click();
+  await expect(replace.getByRole('tab', { name: 'Tüm katalog' })).toHaveAttribute('aria-selected', 'true');
+  await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Oturma');
+  await expect(replace.getByRole('button', { name: 'Kanepe', exact: true })).toBeVisible();
+
+  // Picking an equivalent swaps the product in place.
+  await replace.getByRole('tab', { name: 'Benzer ürünler' }).click();
+  await replace.locator('[data-product-id]').first().locator('button').first().click();
+  await expect(replace).toHaveCount(0);
+  await expect
+    .poll(() => inPage<string>(page, 'const s = store.getState(); return s.products[s.scene.items[0].productId].name'))
+    .toBe('Nisan Kadife Koltuk');
+});
+
 test('desktop: the floating panels are unchanged', async ({ page, isMobile }) => {
   test.skip(isMobile, 'desktop evidence');
   test.setTimeout(90_000);

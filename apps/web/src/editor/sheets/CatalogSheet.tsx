@@ -1,5 +1,6 @@
 import { focusEditorMenu } from '../capturedAccessibility';
-import { useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useTranslation } from 'react-i18next';
 import { BrickWall, ChevronLeft } from 'lucide-react';
 import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
@@ -10,6 +11,17 @@ import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catal
 import { cn } from '../../lib/cn';
 import { fetchProductsBatch } from '../editor.api';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
+import {
+  type CatalogNav,
+  catalogEntryKey,
+  catalogQueryKey,
+  MAX_RESTORE_PAGES,
+  readCatalogNav,
+  readCatalogScroll,
+  writeCatalogNav,
+  writeCatalogScroll,
+} from '../catalogMemory';
+import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalents } from '../equivalents';
 import { Sheet } from './Sheet';
 
 interface Props {
@@ -24,6 +36,35 @@ interface Props {
   /** Replace mode only: restrict results to products that allow this anchor (the item's current
    * one), so the swap stays placeable where the item is (CV2-07b D8). */
   allowsAnchor?: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
+  /** Replace mode only (60-E): what is being replaced. With a category the sheet opens on its size equivalents. */
+  reference?: EquivalentReference;
+}
+
+/** 60-D: the editor catalogue keeps its pages for a while, so a reopen restores them without a refetch burst. */
+const CATALOG_CACHE = { staleTime: 5 * 60_000, gcTime: 30 * 60_000 } as const;
+
+type NavState = CatalogNav & { key: string };
+
+/** The remembered navigation of an entry point, or a fresh one at its branch. */
+function navigationFor(key: string, branch: string | undefined): NavState {
+  const remembered = readCatalogNav(key);
+  return remembered ? { ...remembered, key } : { key, slug: branch, q: '', mountableOnly: false };
+}
+
+function findPath(nodes: CategoryNode[], slug: string): CategoryNode[] | undefined {
+  for (const node of nodes) {
+    if (node.slug === slug) return [node];
+    const childPath = findPath(node.children, slug);
+    if (childPath) return [node, ...childPath];
+  }
+}
+
+function collectSlugs(nodes: CategoryNode[], into = new Set<string>()): Set<string> {
+  for (const node of nodes) {
+    into.add(node.slug);
+    collectSlugs(node.children, into);
+  }
+  return into;
 }
 
 /** Screen 11 — in-editor catalog panel [UC-17 · FR-DSN-02/14 · FR-SUB-10]. Placement quota shown
@@ -35,40 +76,58 @@ export function CatalogSheet({
   mode = 'add',
   replaceTarget,
   allowsAnchor,
+  reference,
 }: Props) {
   const { t } = useTranslation();
-  const [q, setQ] = useState('');
-  // Keep only navigation identity; tree refreshes/localisation supply current display nodes. The
-  // "Montelenebilir" filter (CV2-07b D11) is part of it, so a new rail branch starts without it.
-  const [navigation, setNavigation] = useState({ branch, slug: branch, mountableOnly: false });
-  if (navigation.branch !== branch) setNavigation({ branch, slug: branch, mountableOnly: false });
-  const current = navigation.branch === branch;
-  const category = current ? navigation.slug : branch;
+  const tabsId = useId();
+  // 60-E: replacing something with a category opens on its equivalents; "Tüm katalog" is today's full list.
+  const equivalentsAvailable = mode === 'replace' && Boolean(reference?.categorySlug);
+  const [view, setView] = useState<'similar' | 'all'>(equivalentsAvailable ? 'similar' : 'all');
+  const showSimilar = equivalentsAvailable && view === 'similar';
+  // The equivalents search starts empty each time (the view is reference-specific and not remembered).
+  const [similarQ, setSimilarQ] = useState('');
+  // Ranking waits for the user to pause typing (each keystroke would otherwise be a request and a re-rank).
+  const similarSearch = useDebouncedValue(similarQ, 250);
+  // 60-D: navigation (sub-category, search, "Montelenebilir") is remembered per entry point for this tab. A new
+  // entry point (another rail branch) starts from its own memory or fresh, so the chip resets with it (U4).
+  const entryKey = catalogEntryKey(mode, branch, mode === 'replace' ? allowsAnchor : undefined);
+  const [navigationState, setNavigation] = useState<NavState>(() => navigationFor(entryKey, branch));
+  let navigation = navigationState;
+  if (navigationState.key !== entryKey) {
+    navigation = navigationFor(entryKey, branch);
+    setNavigation(navigation);
+  }
+  const category = navigation.slug;
+  const q = navigation.q;
   // Adding only; a replacement is already filtered by its anchor.
-  const mountableOnly = current && navigation.mountableOnly;
+  const mountableOnly = navigation.mountableOnly;
   const mountable = mode === 'add' && mountableOnly;
+  useEffect(() => {
+    writeCatalogNav(entryKey, { slug: category, q, mountableOnly });
+  }, [entryKey, category, q, mountableOnly]);
   const categories = useCategoryTree();
-  const findPath = (nodes: CategoryNode[]): CategoryNode[] | undefined => {
-    for (const node of nodes) {
-      if (node.slug === category) return [node];
-      const childPath = findPath(node.children);
-      if (childPath) return [node, ...childPath];
-    }
-  };
-  const path = category ? (findPath(categories.data ?? []) ?? []) : [];
+  // S8: chips and Geri follow the public tree; the breadcrumb is display-only and also resolves thin CV2-16a categories.
+  const sparseCategories = useCategoryTree({ sparse: true });
+  const path = category ? (findPath(categories.data ?? [], category) ?? []) : [];
   // Unknown/removed branches retain their query scope, but All/Back and fresh roots remain usable.
   const chipNodes = (path.at(-1)?.children ?? categories.data ?? [])
     .filter((node) => node.productCount !== 0 || node.slug === branch);
-  const navigate = (slug?: string) => setNavigation({ branch, slug, mountableOnly });
-  const products = useInfiniteProducts({
+  const navigate = (slug?: string) => setNavigation({ ...navigation, slug });
+  const crumbSlug = showSimilar ? reference?.categorySlug : category;
+  const crumbPath = crumbSlug
+    ? (findPath(sparseCategories.data ?? [], crumbSlug) ?? findPath(categories.data ?? [], crumbSlug) ?? [])
+    : [];
+  const publicSlugs = collectSlugs(categories.data ?? []);
+  const query = {
     q: q || undefined,
     category,
-    kind: 'OBJECT', // the object sheet lists placeable objects; surface finishes have their own material panels
+    kind: 'OBJECT' as const, // the object sheet lists placeable objects; surface finishes have their own material panels
     has3d: true, // only products with a 3D model can be placed in the editor
     allowsAnchor: mode === 'replace' ? allowsAnchor : undefined,
     mountable: mountable || undefined,
     pageSize: 40,
-  });
+  };
+  const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar });
   const addItem = useEditorStore((s) => s.addItem);
   const addBundle = useEditorStore((s) => s.addBundle);
   const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
@@ -87,12 +146,11 @@ export function CatalogSheet({
   const currentFamilyId = useEditorStore((s) =>
     currentProductId ? s.products[currentProductId]?.familyId : undefined,
   );
-  const items = allItems.filter(
-    (p) =>
-      p.id !== currentProductId &&
-      (mode !== 'replace' || !p.isBundle) &&
-      !(currentFamilyId && p.family?.id === currentFamilyId),
-  );
+  const listable = (p: ProductCard) =>
+    p.id !== currentProductId &&
+    (mode !== 'replace' || !p.isBundle) &&
+    !(currentFamilyId && p.family?.id === currentFamilyId);
+  const items = allItems.filter(listable);
   const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
@@ -101,6 +159,31 @@ export function CatalogSheet({
     (mode === 'add' || replaceTarget?.kind === 'captured') && limit !== null && itemCount >= limit;
   const [adding, setAdding] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // 60-D: the full list's scroll memory; any view or query change inside one mount starts at the top.
+  // The key includes the mode: an add list and a replace list without an anchor are different entry points.
+  const scrollKey = catalogQueryKey({ mode, ...query });
+  const scrollRef = useCatalogScrollMemory(
+    scrollKey,
+    products,
+    !showSimilar,
+    showSimilar ? `similar:${similarSearch}` : scrollKey,
+  );
+  // After a breadcrumb or "Tüm kataloğu göster" the activated control is gone; focus goes to the "Tüm katalog" tab, or
+  // without tabs (add mode) to the new current crumb.
+  const focusAfterShowAll = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusAfterShowAll.current) return;
+    focusAfterShowAll.current = false;
+    const target =
+      document.getElementById(`${tabsId}-all`) ?? document.getElementById(`${tabsId}-crumb-current`);
+    target?.focus();
+  });
+  /** Leaves the equivalents for the full list, optionally at a category (a breadcrumb, the "closest of 120" footer). */
+  const showAll = (slug?: string | null, moveFocus = false) => {
+    setView('all');
+    if (slug !== null) navigate(slug);
+    if (moveFocus) focusAfterShowAll.current = true;
+  };
 
   // `productId` is the card's product, or the member a swatch names: the sibling is fetched, rechecked and added itself.
   const add = async (productId: string) => {
@@ -157,40 +240,186 @@ export function CatalogSheet({
     }
   };
 
+  const renderCard = (p: ProductCard) => (
+    <div
+      key={p.id}
+      data-product-id={p.id}
+      className="flex flex-col overflow-hidden rounded-xl bg-white ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500"
+    >
+      <button
+        type="button"
+        disabled={atLimit || adding === p.id}
+        onClick={() => void add(p.id)}
+        className="flex flex-col text-left disabled:opacity-50"
+      >
+        <div className="relative aspect-[4/3] bg-ink-100">
+          {p.thumbnailUrl && (
+            <img
+              src={p.thumbnailUrl}
+              alt=""
+              className="size-full object-cover"
+              loading="lazy"
+            />
+          )}
+          <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
+            {p.has3d && (
+              <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
+                3D
+              </span>
+            )}
+            {p.anchorType === 'SURFACE' && (
+              <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
+                {t('catalog.surfaceBadge')}
+              </span>
+            )}
+            {p.mountable && (
+              <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                <BrickWall className="size-3" aria-hidden />
+                {t('catalog.mountableBadge')}
+              </span>
+            )}
+          </div>
+          {p.bundleItemCount > 0 && (
+            <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+              {t('catalog.bundleBadge', { count: p.bundleItemCount })}
+            </span>
+          )}
+        </div>
+        <div className="p-2">
+          <p className="line-clamp-2 text-[13px] font-medium leading-snug">{p.name}</p>
+          <p className="truncate text-xs text-ink-500">{p.vendor.companyName}</p>
+          <p className="mt-1 text-[13px] font-semibold">
+            {p.family && p.family.priceMin < p.family.priceMax
+              ? t('catalog.family.priceFrom', {
+                  price: formatPrice(p.family.priceMin, p.currency),
+                  suffix: trAblativeSuffix(p.family.priceMin),
+                })
+              : formatPrice(p.price, p.currency)}
+          </p>
+          <p className="text-[11px] text-ink-500">
+            {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}×{Math.round(p.height * 100)}{' '}
+            cm
+          </p>
+        </div>
+      </button>
+      <CatalogSwatches
+        card={p}
+        disabled={atLimit}
+        busyId={adding}
+        onPick={(swatch) => void add(swatch.productId)}
+      />
+    </div>
+  );
+
+  const views = ['similar', 'all'] as const;
   return (
-    <Sheet title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))} onClose={onClose}>
+    <Sheet
+      title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))}
+      onClose={onClose}
+      scrollRef={scrollRef}
+    >
+      {equivalentsAvailable && (
+        <div
+          role="tablist"
+          aria-label={t('catalog.equivalents.source')}
+          className="mb-3 flex rounded-xl bg-ink-200 p-1"
+        >
+          {views.map((value, index) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              id={`${tabsId}-${value}`}
+              aria-controls={`${tabsId}-panel`}
+              aria-selected={view === value}
+              tabIndex={view === value ? 0 : -1}
+              onClick={() => (value === 'all' ? showAll(null) : setView('similar'))}
+              onKeyDown={(event) => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                event.preventDefault();
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index;
+                if (views[next] === 'all') showAll(null);
+                else setView('similar');
+                document.getElementById(`${tabsId}-${views[next]}`)?.focus();
+              }}
+              className={cn(
+                'min-h-11 flex-1 rounded-lg px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40',
+                view === value && 'bg-white shadow-sm',
+              )}
+            >
+              {t(`catalog.equivalents.${value}`)}
+            </button>
+          ))}
+        </div>
+      )}
       <input
         type="search"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder={t('catalog.searchPlaceholder')}
+        value={showSimilar ? similarQ : q}
+        onChange={(e) =>
+          showSimilar ? setSimilarQ(e.target.value) : setNavigation({ ...navigation, q: e.target.value })
+        }
+        placeholder={showSimilar ? t('catalog.equivalents.searchPlaceholder') : t('catalog.searchPlaceholder')}
         aria-label={t('nav.search')}
         className="mb-3 h-10 w-full rounded-lg border border-ink-200 bg-white px-3 text-sm placeholder:text-ink-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
       />
-      {path.length > 0 && (
-        <p className="mb-2 truncate text-xs text-ink-500">{path.map((n) => n.name).join(' › ')}</p>
+      {crumbPath.length > 0 && (
+        // 60-E: the category path; ancestors open the full list there (only public categories are navigable, S8).
+        <nav aria-label={t('catalog.breadcrumb')} className="mb-2 text-xs text-ink-500">
+          <ol className="flex flex-wrap items-center gap-y-0.5">
+            {crumbPath.map((node, index) => {
+              const last = index === crumbPath.length - 1;
+              return (
+                <li key={node.id} className="flex items-center">
+                  {last ? (
+                    <span
+                      id={`${tabsId}-crumb-current`}
+                      tabIndex={-1}
+                      aria-current="page"
+                      className="font-medium text-ink-700 focus:outline-none"
+                    >
+                      {node.name}
+                    </span>
+                  ) : publicSlugs.has(node.slug) ? (
+                    <button
+                      type="button"
+                      onClick={() => showAll(node.slug, true)}
+                      className="min-h-11 rounded-md px-2 underline decoration-ink-300 underline-offset-2 hover:text-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+                    >
+                      {node.name}
+                    </button>
+                  ) : (
+                    <span>{node.name}</span>
+                  )}
+                  {!last && <span aria-hidden="true" className="px-1">{' › '}</span>}
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
       )}
-      <ChipRow className="mb-3 -mx-5 px-5">
-        <Chip active={!category} onClick={() => navigate()}>
-          {t('catalog.all')}
-        </Chip>
-        {category && (
-          <Chip onClick={() => navigate(path.at(-2)?.slug)}>
-            <ChevronLeft className="-ml-1 size-4" aria-hidden />
-            {t('catalog.back')}
+      {!showSimilar && (
+        <ChipRow className="mb-3 -mx-5 px-5">
+          <Chip active={!category} onClick={() => navigate()}>
+            {t('catalog.all')}
           </Chip>
-        )}
-        {chipNodes.map((c) => (
-          <Chip key={c.id} onClick={() => navigate(c.slug)}>
-            {c.name}
-          </Chip>
-        ))}
-      </ChipRow>
+          {category && (
+            <Chip onClick={() => navigate(path.at(-2)?.slug)}>
+              <ChevronLeft className="-ml-1 size-4" aria-hidden />
+              {t('catalog.back')}
+            </Chip>
+          )}
+          {chipNodes.map((c) => (
+            <Chip key={c.id} onClick={() => navigate(c.slug)}>
+              {c.name}
+            </Chip>
+          ))}
+        </ChipRow>
+      )}
       {mode === 'add' && (
         <div className="mb-3 flex">
           <Chip
             active={mountableOnly}
-            onClick={() => setNavigation({ branch, slug: category, mountableOnly: !mountableOnly })}
+            onClick={() => setNavigation({ ...navigation, mountableOnly: !mountableOnly })}
           >
             <BrickWall className="-ml-1 mr-1.5 size-4" aria-hidden />
             {t('catalog.mountable')}
@@ -211,97 +440,316 @@ export function CatalogSheet({
           {notice}
         </p>
       )}
-      {(products.isPending || products.isPlaceholderData) && (
-        <p className="text-ink-500">{t('common.loading')}</p>
-      )}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        {items.map((p) => (
-          <div
-            key={p.id}
-            className="flex flex-col overflow-hidden rounded-xl bg-white ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500"
-          >
-          <button
-            type="button"
-            disabled={atLimit || adding === p.id}
-            onClick={() => void add(p.id)}
-            className="flex flex-col text-left disabled:opacity-50"
-          >
-            <div className="relative aspect-[4/3] bg-ink-100">
-              {p.thumbnailUrl && (
-                <img
-                  src={p.thumbnailUrl}
-                  alt=""
-                  className="size-full object-cover"
-                  loading="lazy"
-                />
-              )}
-              <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
-                {p.has3d && (
-                  <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
-                    3D
-                  </span>
-                )}
-                {p.anchorType === 'SURFACE' && (
-                  <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
-                    {t('catalog.surfaceBadge')}
-                  </span>
-                )}
-                {p.mountable && (
-                  <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
-                    <BrickWall className="size-3" aria-hidden />
-                    {t('catalog.mountableBadge')}
-                  </span>
-                )}
-              </div>
-              {p.bundleItemCount > 0 && (
-                <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                  {t('catalog.bundleBadge', { count: p.bundleItemCount })}
-                </span>
-              )}
-            </div>
-            <div className="p-2">
-              <p className="line-clamp-2 text-[13px] font-medium leading-snug">{p.name}</p>
-              <p className="truncate text-xs text-ink-500">{p.vendor.companyName}</p>
-              <p className="mt-1 text-[13px] font-semibold">
-                {p.family && p.family.priceMin < p.family.priceMax
-                  ? t('catalog.family.priceFrom', {
-                      price: formatPrice(p.family.priceMin, p.currency),
-                      suffix: trAblativeSuffix(p.family.priceMin),
-                    })
-                  : formatPrice(p.price, p.currency)}
-              </p>
-              <p className="text-[11px] text-ink-500">
-                {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}×{Math.round(p.height * 100)}{' '}
-                cm
-              </p>
-            </div>
-          </button>
-          <CatalogSwatches
-            card={p}
-            disabled={atLimit}
-            busyId={adding}
-            onPick={(swatch) => void add(swatch.productId)}
+      <div
+        {...(equivalentsAvailable
+          ? { role: 'tabpanel', id: `${tabsId}-panel`, 'aria-labelledby': `${tabsId}-${view}` }
+          : {})}
+      >
+        {showSimilar && reference ? (
+          <EquivalentsList
+            reference={reference}
+            anchor={allowsAnchor}
+            q={similarSearch}
+            listable={listable}
+            renderCard={renderCard}
+            onShowAll={(slug) => showAll(slug, true)}
           />
-          </div>
-        ))}
+        ) : (
+          <>
+            {(products.isPending || products.isPlaceholderData) && (
+              <p className="text-ink-500">{t('common.loading')}</p>
+            )}
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{items.map(renderCard)}</div>
+            {products.data && !products.isPlaceholderData && items.length === 0 && (
+              <p className="text-ink-500">
+                {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
+              </p>
+            )}
+            {products.hasNextPage && !products.isPlaceholderData && (
+              <button
+                type="button"
+                onClick={() => void products.fetchNextPage()}
+                disabled={products.isFetchingNextPage}
+                className="mt-3 h-10 w-full rounded-lg border border-ink-200 text-sm font-medium text-ink-700 transition-colors hover:bg-ink-50 disabled:opacity-50"
+              >
+                {products.isFetchingNextPage ? t('common.loading') : t('catalog.showMore')}
+              </button>
+            )}
+          </>
+        )}
       </div>
-      {products.data && !products.isPlaceholderData && items.length === 0 && (
-        <p className="text-ink-500">
-          {mountable ? t('catalog.emptyMountable') : t('catalog.emptyNo3d')}
-        </p>
-      )}
-      {products.hasNextPage && !products.isPlaceholderData && (
-        <button
-          type="button"
-          onClick={() => void products.fetchNextPage()}
-          disabled={products.isFetchingNextPage}
-          className="mt-3 h-10 w-full rounded-lg border border-ink-200 text-sm font-medium text-ink-700 transition-colors hover:bg-ink-50 disabled:opacity-50"
-        >
-          {products.isFetchingNextPage ? t('common.loading') : t('catalog.showMore')}
-        </button>
-      )}
     </Sheet>
   );
+}
+
+/**
+ * 60-E: the reference category's products ranked by size similarity. It loads up to two pages of 60 and renders only
+ * once they settled, so the order never reshuffles under the finger (S7); there is no "Daha fazla" here. While a new
+ * search loads, the previous ranking stays visible (dimmed). A failed second page settles with the first; a failed
+ * first page offers the full catalogue.
+ */
+function EquivalentsList({
+  reference,
+  anchor,
+  q,
+  listable,
+  renderCard,
+  onShowAll,
+}: {
+  reference: EquivalentReference;
+  anchor: string | undefined;
+  q: string;
+  listable: (card: ProductCard) => boolean;
+  renderCard: (card: ProductCard) => ReactNode;
+  onShowAll: (slug?: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const equivalents = useInfiniteProducts(
+    {
+      q: q || undefined,
+      category: reference.categorySlug,
+      kind: 'OBJECT',
+      has3d: true,
+      allowsAnchor: anchor as 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE' | undefined,
+      pageSize: EQUIV_PAGE_SIZE,
+    },
+    CATALOG_CACHE,
+  );
+  const { hasNextPage, isFetching, fetchNextPage, isFetchNextPageError, isPlaceholderData } = equivalents;
+  const pages = equivalents.data?.pages ?? [];
+  // A failed page 2 is not retried in a loop: the list settles with what it has.
+  const wantsMore =
+    !isPlaceholderData && pages.length > 0 && pages.length < EQUIV_PAGES && Boolean(hasNextPage) && !isFetchNextPageError;
+  useEffect(() => {
+    if (wantsMore && !isFetching) void fetchNextPage();
+  }, [wantsMore, isFetching, fetchNextPage]);
+  const failed = equivalents.isError && !isFetchNextPageError && pages.length === 0;
+  const settled = pages.length > 0 && !wantsMore && !equivalents.isFetchingNextPage;
+  // Placeholder pages are the previous search's settled ranking: kept on screen, dimmed, until the new one settles.
+  const stale = isPlaceholderData;
+  const ranked = settled || stale
+    ? rankEquivalents(pages.flatMap((page) => page.items).filter(listable), reference, anchor)
+    : null;
+  const empty = ranked !== null && ranked.similar.length === 0 && ranked.rest.length === 0;
+  const emptyText = q ? t('catalog.equivalents.noMatch') : t('catalog.equivalents.empty');
+  const announcement = failed
+    ? t('common.error')
+    : !settled || stale
+      ? t('common.loading')
+      : empty
+        ? emptyText
+        : t('catalog.equivalents.summary', { similar: ranked!.similar.length, rest: ranked!.rest.length });
+  const showAllButton = (
+    <button
+      type="button"
+      onClick={() => onShowAll(null)}
+      className="h-11 w-full rounded-lg border border-ink-200 text-sm font-medium text-ink-700 transition-colors hover:bg-ink-50"
+    >
+      {t('catalog.equivalents.showAll')}
+    </button>
+  );
+  const total = settled ? (pages[0]?.total ?? 0) : 0;
+  return (
+    <div>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+      {failed ? (
+        <div>
+          <p className="mb-3 text-warning-600">{t('common.error')}</p>
+          {showAllButton}
+        </div>
+      ) : !ranked ? (
+        <div aria-busy="true">
+          <p className="mb-3 text-ink-500" aria-hidden="true">
+            {t('common.loading')}
+          </p>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3" aria-hidden="true">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="aspect-[4/5] animate-pulse rounded-xl bg-ink-100 motion-reduce:animate-none" />
+            ))}
+          </div>
+        </div>
+      ) : empty && !stale ? (
+        <div>
+          <p className="mb-3 text-ink-500">{emptyText}</p>
+          {showAllButton}
+        </div>
+      ) : (
+        <div
+          data-testid="catalog-equivalents"
+          aria-busy={stale || undefined}
+          className={cn('transition-opacity', stale && 'opacity-50 motion-reduce:transition-none')}
+        >
+          {ranked.similar.length > 0 && (
+            <section aria-labelledby={`${headingId}-similar`} className="mb-4">
+              <h3 id={`${headingId}-similar`} className="mb-2 text-xs font-semibold text-ink-700">
+                {t('catalog.equivalents.similarSize')}
+              </h3>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{ranked.similar.map(renderCard)}</div>
+            </section>
+          )}
+          {ranked.rest.length > 0 && (
+            <section aria-labelledby={`${headingId}-rest`}>
+              <h3 id={`${headingId}-rest`} className="mb-2 text-xs font-semibold text-ink-700">
+                {t('catalog.equivalents.sameCategory')}
+              </h3>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{ranked.rest.map(renderCard)}</div>
+            </section>
+          )}
+          {total > EQUIV_PAGE_SIZE * EQUIV_PAGES && (
+            <div className="mt-4">
+              <p className="mb-2 text-xs text-ink-500">
+                {t('catalog.equivalents.capped', { count: EQUIV_PAGE_SIZE * EQUIV_PAGES })}
+              </p>
+              <button
+                type="button"
+                onClick={() => onShowAll(reference.categorySlug)}
+                className="h-11 w-full rounded-lg border border-ink-200 text-sm font-medium text-ink-700 transition-colors hover:bg-ink-50"
+              >
+                {t('catalog.equivalents.showAll')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type InfiniteProducts = ReturnType<typeof useInfiniteProducts>;
+
+/**
+ * 60-D: remembers the full list's scroll position per exact query (first visible card + its offset, `scrollTop` as a
+ * fallback, loaded pages) and restores it once on mount: missing pages are loaded first (at most
+ * MAX_RESTORE_PAGES), then the anchor card is put back at its offset. A user scroll before that cancels the restore.
+ * Placeholder pages (keepPreviousData during a key change) are never recorded under the new key (S9); a query change
+ * inside one mount scrolls to the top.
+ */
+function useCatalogScrollMemory(
+  key: string,
+  products: InfiniteProducts,
+  active: boolean,
+  /** Changes whenever the shown list changes (view or query): the box then scrolls to the top. */
+  listKey: string,
+) {
+  const shownPages = active && products.data && !products.isPlaceholderData ? products.data.pages.length : 0;
+  // The restore still to do; null once done, cancelled by the user, or superseded by another query. It is armed the
+  // first time the list is active (replace mode may open on the equivalents and switch to "Tüm katalog" later).
+  const pending = useRef<{ key: string; anchorId: string | null; offset: number; scrollTop: number; pages: number } | null>(null);
+  const armed = useRef(false);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const scrollRef = useCallback((node: HTMLDivElement | null) => {
+    boxRef.current = node;
+    setBox(node);
+  }, []);
+  const latest = useRef({ key, shownPages });
+  useLayoutEffect(() => {
+    latest.current = { key, shownPages };
+  });
+
+  const record = useCallback(() => {
+    const { key: shownKey, shownPages: pagesNow } = latest.current;
+    const el = boxRef.current;
+    if (!el || pagesNow === 0 || pending.current) return;
+    const top = el.getBoundingClientRect().top;
+    let anchorId: string | null = null;
+    let offset = 0;
+    for (const card of el.querySelectorAll<HTMLElement>('[data-product-id]')) {
+      const rect = card.getBoundingClientRect();
+      if (rect.bottom > top) {
+        anchorId = card.dataset.productId ?? null;
+        offset = rect.top - top;
+        break;
+      }
+    }
+    writeCatalogScroll(shownKey, { anchorId, offset, scrollTop: el.scrollTop, pages: pagesNow });
+  }, []);
+
+  // Recording: rAF-throttled passive scroll listener; user intent (wheel, touch, pointer, keys) cancels a pending restore.
+  useEffect(() => {
+    if (!box) return;
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        record();
+      });
+    };
+    const cancelRestore = () => {
+      pending.current = null;
+    };
+    const intents = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    box.addEventListener('scroll', onScroll, { passive: true });
+    for (const type of intents) box.addEventListener(type, cancelRestore, { passive: true });
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      box.removeEventListener('scroll', onScroll);
+      for (const type of intents) box.removeEventListener(type, cancelRestore);
+    };
+  }, [box, record]);
+
+  // The unmount write uses the key of the data actually shown (refs), while the DOM is still attached.
+  useLayoutEffect(() => () => record(), [record]);
+
+  // "Daha fazla göster" without a scroll still updates the remembered page count.
+  useEffect(() => {
+    if (shownPages > 0) record();
+  }, [shownPages, record]);
+
+  // Another list inside one mount: back to the top, and an unfinished restore no longer applies.
+  const shownList = useRef(listKey);
+  useLayoutEffect(() => {
+    if (shownList.current === listKey) return;
+    shownList.current = listKey;
+    pending.current = null;
+    if (boxRef.current) boxRef.current.scrollTop = 0;
+  }, [listKey]);
+
+  // Arm once, when the list first becomes active (after the list-change effect above, so that switch's scroll to the
+  // top does not clear it, and before the scroll events it causes are recorded).
+  useLayoutEffect(() => {
+    if (armed.current || !active) return;
+    armed.current = true;
+    const saved = readCatalogScroll(key);
+    pending.current = saved ? { key, ...saved, pages: Math.min(saved.pages, MAX_RESTORE_PAGES) } : null;
+  }, [active, key]);
+
+  // Restore step 1: load the pages that were loaded before (react-query may have dropped them after gcTime). A failed
+  // page is not retried in a loop: step 2 then restores with what is there.
+  const { hasNextPage, isFetching, fetchNextPage, isFetchNextPageError, isError } = products;
+  useEffect(() => {
+    const restore = pending.current;
+    if (!restore || restore.key !== key || shownPages === 0 || shownPages >= restore.pages) return;
+    if (hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage();
+  }, [key, shownPages, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+
+  // Restore step 2: once the pages are there (or no more exist), put the anchor card back at its offset.
+  useLayoutEffect(() => {
+    const restore = pending.current;
+    const el = boxRef.current;
+    if (!restore || !el || restore.key !== key) return;
+    if (shownPages === 0) {
+      // The first page failed: nothing to restore into.
+      if (isError) pending.current = null;
+      return;
+    }
+    if (shownPages < restore.pages && hasNextPage && !isFetchNextPageError) return;
+    pending.current = null;
+    const anchor = restore.anchorId
+      ? [...el.querySelectorAll<HTMLElement>('[data-product-id]')].find((card) => card.dataset.productId === restore.anchorId)
+      : undefined;
+    if (anchor) {
+      el.scrollTop += anchor.getBoundingClientRect().top - el.getBoundingClientRect().top - restore.offset;
+    } else {
+      el.scrollTop = restore.scrollTop;
+    }
+  }, [key, shownPages, hasNextPage, isFetchNextPageError, isError, box]);
+
+  return scrollRef;
 }
 
 /**
