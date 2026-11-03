@@ -114,6 +114,11 @@ const ModelFactsSchema = z.strictObject({
   bytes: z.number().int().positive(),
   triangles: z.number().int().positive(),
 });
+const Vec3 = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+/** The primary also records its measured bounds (verified by `verify`): `assets_3d.bounds_*` and `derivation.measuredBounds` come from it. */
+const PrimaryFactsSchema = ModelFactsSchema.extend({
+  bounds: z.strictObject({ min: Vec3, max: Vec3 }),
+});
 export const ObjectImageSchema = z.strictObject({
   role: z.enum(['studio_render', 'room_render']),
   sha256: Sha,
@@ -143,7 +148,7 @@ export const ObjectRecordSchema = z.strictObject({
   fixtureType: z.string().min(1),
   dims: z.strictObject({ width: Metres, depth: Metres, height: Metres }),
   price: z.number().int().positive(),
-  primary: ModelFactsSchema,
+  primary: PrimaryFactsSchema,
   mobile: ModelFactsSchema,
   images: z
     .array(ObjectImageSchema)
@@ -281,7 +286,12 @@ export interface FrozenAssetFacts {
   assetId: string;
   listing: ObjectListing;
   dims: { width: number; depth: number; height: number };
-  primary: { sha256: string; bytes: number; triangles: number };
+  primary: {
+    sha256: string;
+    bytes: number;
+    triangles: number;
+    bounds: { min: [number, number, number]; max: [number, number, number] };
+  };
   mobile: { sha256: string; bytes: number; triangles: number };
   images: { role: 'studio_render' | 'room_render'; sha256: string; bytes: number }[];
   generator: { scriptSha256: string; paramsSha256: string; receiptSha256: string };
@@ -305,7 +315,10 @@ export function buildObjectRecord(facts: FrozenAssetFacts, source: Cv216Source):
     fixtureType: defaults.fixtureType,
     dims: { ...facts.dims },
     price: objectPrice(productKey, defaults.priceTry),
-    primary: { ...facts.primary },
+    primary: {
+      ...facts.primary,
+      bounds: { min: [...facts.primary.bounds.min], max: [...facts.primary.bounds.max] },
+    },
     mobile: { ...facts.mobile },
     images: facts.images.map((i) => ({
       role: i.role,
@@ -436,7 +449,7 @@ export interface ObjectMeasured {
 }
 /**
  * The verify rules of one record (§4), each failing code once, in check order:
- * bytes/shas (`primary_mismatch`, `mobile_mismatch`, `image_mismatch`), the gate's asset facts with `OBJECT_ORIGIN_RULES[source][mount]`
+ * bytes/shas/bounds (`primary_mismatch`, `mobile_mismatch`, `image_mismatch`), the gate's asset facts with `OBJECT_ORIGIN_RULES[source][mount]`
  * (missing rule → `origin_rule_missing`; off → `primary_origin` / `mobile_origin`), `dimensions_mismatch`, `mobile_derivation_mismatch`, the
  * Glow rule for SPOT/PANEL/LINEAR/LED_STRIP in both GLBs (`glow_missing`), and the names (`brand_name`, `name_length`, `description_length`).
  */
@@ -451,9 +464,13 @@ export function objectRecordViolations(
   };
   const same = (a: { sha256: string; bytes: number }, b: { sha256: string; bytes: number }) =>
     a.sha256 === b.sha256 && a.bytes === b.bytes;
+  const sameBounds = (['min', 'max'] as const).every((k) =>
+    measured.primary.bounds[k].every((n, i) => Math.abs(n - record.primary.bounds[k][i]!) <= 1e-9),
+  );
   if (
     !same(measured.primary, record.primary) ||
-    measured.primary.triangles !== record.primary.triangles
+    measured.primary.triangles !== record.primary.triangles ||
+    !sameBounds
   )
     fail('primary_mismatch');
   if (

@@ -30,7 +30,12 @@ export const SYNTHETIC_ASSETS: FrozenAssetFacts[] = [
       styleTags: ['modern', 'minimal'],
     },
     dims: { width: 0.1, depth: 0.1, height: 0.035 },
-    primary: { sha256: hex('p1'), bytes: 40_000, triangles: 900 },
+    primary: {
+      sha256: hex('p1'),
+      bytes: 40_000,
+      triangles: 900,
+      bounds: { min: [-0.05, 0, -0.05], max: [0.05, 0.035, 0.05] },
+    },
     mobile: { sha256: hex('m1'), bytes: 20_000, triangles: 900 },
     images: [
       { role: 'studio_render', sha256: hex('s1'), bytes: 30_000 },
@@ -55,7 +60,12 @@ export const SYNTHETIC_ASSETS: FrozenAssetFacts[] = [
       styleTags: ['modern', 'minimal'],
     },
     dims: { width: 0.09, depth: 0.09, height: 0.1 },
-    primary: { sha256: hex('p2'), bytes: 45_000, triangles: 1_100 },
+    primary: {
+      sha256: hex('p2'),
+      bytes: 45_000,
+      triangles: 1_100,
+      bounds: { min: [-0.045, 0, -0.045], max: [0.045, 0.1, 0.045] },
+    },
     mobile: { sha256: hex('m2'), bytes: 22_000, triangles: 1_100 },
     images: [
       { role: 'studio_render', sha256: hex('s2'), bytes: 31_000 },
@@ -82,8 +92,7 @@ export const syntheticLoadedObjectSet = (records?: ObjectRecord[]) =>
 
 /** Facts that pass every verify rule for `record`. */
 export function passingMeasured(record: ObjectRecord): ObjectMeasured {
-  const r = record.dims.width / 2;
-  const facts = (f: ObjectRecord['primary'], path: string): AssetFacts => ({
+  const facts = (f: ObjectRecord['mobile'], path: string): AssetFacts => ({
     path,
     sha256: f.sha256,
     bytes: f.bytes,
@@ -91,7 +100,7 @@ export function passingMeasured(record: ObjectRecord): ObjectMeasured {
     maxTexturePx: 0,
     unreadableTexture: false,
     pbr: { everyPrimitiveHasMaterial: true, unlit: false, materialCount: 2, primitiveCount: 2 },
-    bounds: { min: [-r, 0, -r], max: [r, record.dims.height, r] },
+    bounds: structuredClone(record.primary.bounds),
     origin: 'measured_bounds',
   });
   return {
