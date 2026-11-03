@@ -917,9 +917,14 @@ docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v ~/cata
 find out -type f -exec shasum -a 256 {} + | sort -k2      # compare with the same listing on the Mac after scp
 # Mac, in the PR checkout (offline):
 node --import tsx apps/worker/src/catalog-import/cli.ts freeze --kind object --repo "$PWD" --gen ~/catalog-gen/cv216-16c1/out --scratch ~/catalog-scratch/cv216-16c1
-node packages/catalog-manifest/scripts/generate-seed-data.mjs
+node packages/catalog-manifest/scripts/generate-seed-data.mjs           # embeds the set into src/object-data.ts
+pnpm --filter @keyif/catalog-manifest build                                # REQUIRED: the worker reads the package's built dist/
 node --import tsx apps/worker/src/catalog-import/cli.ts verify --kind object --scratch ~/catalog-scratch/cv216-16c1   # out/verify.json, sha = the new pin
 ```
+
+The build step matters: the worker CLI imports `@keyif/catalog-manifest/object-import` from the package's `dist/`; a `dist/` built before
+`freeze` still embeds the null pin, and `verify` then refuses with `object_set_unpinned:stale_build` (seen 2026-11-03 before this step was listed).
+`freeze` prints these follow-up commands in its `next` field.
 
 Both flags are required: without `--user "$(id -u):$(id -g)" -e HOME=/tmp` the container cannot write `/work/out` (owned by the operator), and
 without `--python-exit-code 1` Blender exits 0 even when `gen_light.py` raised (a failed run would look successful). (The usage line in
