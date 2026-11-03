@@ -235,3 +235,40 @@ describe('AI-19 G: a secondary seat facing the same TV flanks the main seat', ()
     expect(deg(armToTv)).toBeLessThanOrEqual(30);
   });
 });
+
+describe('AI-19 H: a curtained window wins over the TV unit', () => {
+  // 6 x 4 m; a window on the bottom wall (wall 2 runs x 6 -> 0) centred on it (along 2.3..3.7). The TV unit (1.8 x 0.45 m, below
+  // the sill, 0.81 m² < CURTAIN_STRIP_LARGE_M2) centred on that wall took the window span and the curtain was NO_FIT.
+  const windowed = RoomDocumentSchema.parse({
+    ...roomOf(6, 4),
+    openings: [{ id: 'w', type: 'WINDOW', wallIndex: 2, offset: 2.3, width: 1.4, height: 1.4, sillHeight: 0.9, swing: 'NONE' }],
+  });
+  const CURTAIN: ProductDims = { productId: 'curtain', categorySlug: 'perde', width: 1.7, depth: 0.07, height: 2.2, anchorType: 'WALL' };
+  const input = (withCurtain: boolean): LayoutInput => ({
+    room: windowed,
+    scene: emptyScene('ai19-h'),
+    products: new Map([...PRODUCTS.map((p) => [p.productId, p] as const), [CURTAIN.productId, CURTAIN]]),
+    fixtures: new Map(),
+    requests: [request('tv', 'tv'), ...(withCurtain ? [{ ...request('curtain', 'curtain'), anchor: 'WALL' as const }] : [])],
+    relations: {
+      items: [
+        { item: 'tv', against: { wallIndex: 2 }, centeredOn: { type: 'wall', wallIndex: 2 } },
+        ...(withCurtain ? [{ item: 'curtain', onWindow: 'w', onWindowAlign: 'centre' as const }] : []),
+      ],
+      zones: [],
+    },
+  });
+
+  it('with a curtain the TV moves along its wall out of the strip and the curtain is placed', () => {
+    const result = solveLayout(input(true));
+    expect(result.unplaced).toEqual([]);
+    const tv = at(result, 'tv');
+    // Wall 2 runs x 6 -> 0: the strip is x 2.15..3.85 (window 2.3..3.7 widened to the centred 1.7 m curtain).
+    expect(tv.position.x + 0.9 <= 2.15 + 1e-6 || tv.position.x - 0.9 >= 3.85 - 1e-6).toBe(true);
+  });
+
+  it('without a curtain the TV keeps the wall centre (glare accepted, no penalty)', () => {
+    const result = solveLayout(input(false));
+    expect(at(result, 'tv').position.x).toBeCloseTo(3, 6);
+  });
+});

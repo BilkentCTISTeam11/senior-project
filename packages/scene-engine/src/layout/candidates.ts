@@ -14,6 +14,7 @@ import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf, productKind } from '../validation';
 import { alongWall, nearestMountWall, wallMountPoint } from '../wallMount';
 import { aimAlong, namedWallOf, pairGeometry, preferredFacingAngle, wallFacePoint, type EffectiveRelation } from './effective';
+import { layoutKinds } from './kinds';
 import type { LayoutRelations } from './relations';
 import type { LayoutInput, LayoutRequest } from './types';
 
@@ -516,10 +517,11 @@ function* generate(
         (o) => o.type === 'WINDOW' && o.wallIndex === wall.index,
       );
       // AI-14 F10c: large furniture tries the positions clear of this wall's curtain strips first (rugs lie under curtains).
+      // AI-19 H: a FLOOR TV (focal) always yields a curtained window's strip, whatever its size and even centred on its wall.
       const strips =
         productKind(dims, 'FLOOR') === 'rug' ||
-        dims.width * dims.depth < CURTAIN_STRIP_LARGE_M2 ||
-        pointPinned(relation)
+        (!layoutKinds(dims, 'FLOOR').includes('focal') &&
+          (dims.width * dims.depth < CURTAIN_STRIP_LARGE_M2 || pointPinned(relation)))
           ? []
           : curtainStrips(input, relations).filter((st) => st.wallIndex === wall.index);
       const inFront = (along: number) => {

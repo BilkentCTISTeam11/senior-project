@@ -359,7 +359,10 @@ export function candidateScore(
   // take a curtain's span first. A smaller item, or one a model point relation fixes (review R1, like the E9d keys), only weighs
   // the strip area as metres in `residual`: it never trades its spot for the strip and pushes a later pinned item out.
   const strip = curtainStripArea(input, item, dims, relations);
-  const stripRanked = !pointPinned(r) && dims.width * dims.depth >= CURTAIN_STRIP_LARGE_M2;
+  // AI-19 H: a FLOOR TV (focal) ranks the strip whatever its size and pin: the curtain wins, the TV moves along its wall.
+  const stripRanked =
+    (item.anchor === 'FLOOR' && layoutKinds(dims, 'FLOOR').includes('focal')) ||
+    (!pointPinned(r) && dims.width * dims.depth >= CURTAIN_STRIP_LARGE_M2);
   if (!stripRanked) residual += strip / scale;
   const centre = relationCentre(input, scene, r, relations);
   if (centre) residual += distance(centre);
