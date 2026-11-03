@@ -538,6 +538,19 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
     (`touchGesture.ts`), and hover is not updated during one. Headless pinch bench (iPhone 13 emulation, 4× CPU
     throttle, 10 s): 123–164 store changes and 198–264 React commits → 24 and 80; main-thread script 6.0–6.5 s → 3.0 s;
     11–13 fps → 22–24 fps.
+- **03c phone round 2:**
+  - Every `IssueCode` has tr and en text under `editor.issues` (a window sill conflict has its own,
+    `RUN_OPENING_CONFLICT_WINDOW`). A test lists the codes as `satisfies Record<IssueCode, true>`, so a new engine code
+    fails typecheck until it is listed and translated.
+  - Hover: only a new hover is suppressed during a pinch. R3F reports leaving once, so a skipped out had left the
+    yellow hover outline on the module under the pinch's first finger until another item took the hover.
+  - A finger on a locked module holds one-finger orbit rotation until it lifts, as captured (draggable) furniture
+    always did. Before, a tap's few pixels of travel turned the camera, and damping carried the turn on after the lift.
+    Pinch dolly and pan are unaffected.
+  - The touch tracker starts over on the primary pointer (review S1). Hover-out is never gated (S2). There are
+    `Draggable` locked-tap tests (S3). CameraRig's flight runs at priority -1 (N1).
+  - The sun's map is no longer redrawn for view-only store changes: orbit start/end, hover, zoom limits, selection,
+    notices.
 - **Locks:** there is no duplicate action in the editor today. `addBundle`, and any other mutation of run content, is
   covered by the generic commit guard, so deleting is the only run edit until 05a. A run member's finish or variant
   change is not locked: it changes neither its place nor its size.

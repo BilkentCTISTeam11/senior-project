@@ -5,8 +5,8 @@ import { isMultiTouchGesture, resetTouchGestureForTests, watchTouchGesture } fro
 function target() {
   const t = new EventTarget();
   watchTouchGesture(t as unknown as Window);
-  const fire = (type: string, pointerId: number, pointerType = 'touch') =>
-    t.dispatchEvent(Object.assign(new Event(type), { pointerId, pointerType }));
+  const fire = (type: string, pointerId: number, pointerType = 'touch', isPrimary = false) =>
+    t.dispatchEvent(Object.assign(new Event(type), { pointerId, pointerType, isPrimary }));
   return fire;
 }
 
@@ -33,6 +33,19 @@ describe('touch gesture tracking (CV3-03c phone test)', () => {
     const fire = target();
     fire('pointerdown', 1, 'mouse');
     fire('pointerdown', 2, 'touch');
+    expect(isMultiTouchGesture()).toBe(false);
+  });
+
+  it('starts over on the first finger of a new gesture, even if a lift was never delivered (review S1)', () => {
+    const fire = target();
+    fire('pointerdown', 1, 'touch', true);
+    fire('pointerdown', 2);
+    expect(isMultiTouchGesture()).toBe(true);
+    // Neither lift arrives (the app went to the background mid-pinch). The next one-finger touch is a new gesture.
+    fire('pointerdown', 3, 'touch', true);
+    expect(isMultiTouchGesture()).toBe(false);
+    fire('pointerup', 3);
+    fire('pointerdown', 4, 'touch', true);
     expect(isMultiTouchGesture()).toBe(false);
   });
 });

@@ -93,6 +93,21 @@ describe('sun shadow on demand (CV3-02b review 3a)', () => {
     expect(await frames(10)).toBe(SUN_SHADOW_REFRESH_FRAMES);
   });
 
+  it('is not redrawn for view-only store changes: an orbit, hover, zoom limits, the selection, a notice (phone round 2)', async () => {
+    await mount();
+    await frames(SUN_SHADOW_REFRESH_FRAMES + 2);
+    await act(async () => useEditorStore.getState().setOrbiting(true));
+    await act(async () => useEditorStore.getState().setHoveredItem('chair'));
+    await act(async () => useEditorStore.getState().setZoomAtLimit({ in: true, out: false }));
+    await act(async () => useEditorStore.getState().select('chair'));
+    await act(async () => useEditorStore.setState((s) => ({ placementNotice: 'editor.run.locked', placementNoticeSeq: s.placementNoticeSeq + 1 })));
+    await act(async () => useEditorStore.getState().setOrbiting(false));
+    expect(await frames(10)).toBe(0);
+    // A view-only change made together with a real one still redraws.
+    await act(async () => useEditorStore.setState((s) => ({ orbiting: true, room: { ...s.room!, ceilingHeight: 2.7 } })));
+    expect(await frames(10)).toBe(SUN_SHADOW_REFRESH_FRAMES);
+  });
+
   it('redraws every frame while a drag is in progress, and settles after it', async () => {
     await mount();
     await frames(SUN_SHADOW_REFRESH_FRAMES + 2);

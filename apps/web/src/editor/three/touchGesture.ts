@@ -14,6 +14,9 @@ let installed = false;
 
 const onDown = (e: PointerEvent) => {
   if (e.pointerType !== 'touch') return;
+  // The primary pointer is the first finger of a new gesture: forget any finger whose lift was never delivered (a system
+  // gesture, the app going to the background, an overlay taking the touch), or the tracker would stay "multi" for good.
+  if (e.isPrimary) down.clear();
   if (down.size === 0) multi = false;
   down.add(e.pointerId);
   if (down.size > 1) multi = true;

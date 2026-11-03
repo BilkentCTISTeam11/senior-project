@@ -74,6 +74,12 @@ export function Lights({
  */
 export const SUN_SHADOW_REFRESH_FRAMES = 3;
 
+/** Editor store fields that change only the view or the UI around it, never what casts a shadow (see ExteriorLight). */
+export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
+  'orbiting', 'hoveredItemId', 'hoveredCapturedId', 'hoveredHandle', 'hoveredWall', 'zoomAtLimit', 'cameraRequest',
+  'selectedId', 'placementNotice', 'placementNoticeSeq',
+]);
+
 function ExteriorLight({
   room,
   exterior,
@@ -106,7 +112,16 @@ function ExteriorLight({
     const refresh = () => {
       pending.current = SUN_SHADOW_REFRESH_FRAMES;
     };
-    const offStore = useEditorStore.subscribe(refresh);
+    // Phone round 2: not for view-only changes (an orbit starting or ending, hover, zoom limits, the selection, a notice):
+    // they change nothing the sun's map holds, and a pinch, an orbit or a tap made one each. Anything that does show or
+    // hide a caster (a fade, a selected item kept half-visible) asks through `requestLampShadowRefresh` itself.
+    const offStore = useEditorStore.subscribe((state, previous) => {
+      for (const key in state)
+        if (state[key as keyof typeof state] !== previous[key as keyof typeof previous] && !VIEW_ONLY_KEYS.has(key)) {
+          refresh();
+          return;
+        }
+    });
     const offModels = onLampShadowRefresh(refresh);
     return () => {
       offStore();

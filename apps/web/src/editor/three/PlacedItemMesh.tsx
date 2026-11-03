@@ -1188,7 +1188,7 @@ export function Draggable({
     if (!touch || !hasCutouts || !box) return;
     return filterRecessRaycast(box, () => cutoutsRef.current, 'above');
   }, [touch, hasCutouts]);
-  const { camera, gl } = useThree();
+  const { camera, gl, controls } = useThree();
   // 54-E: an item fixed to a wall or the ceiling fades with that surface (floor furniture never
   // does). Re-applied every frame while faded, since a re-render resets declarative opacities.
   // The selected one stays at least half visible, so what is being edited is clear.
@@ -1219,8 +1219,10 @@ export function Draggable({
   // Frozen mid-drag (of this item, another item, or a handle) so the overlay does not jump around
   // while the pointer is busy elsewhere; only the frontmost item under the pointer gets it, via the
   // usual stopPropagation (a handle mounted over this same item stops its own event first).
-  // Not during a pinch either (CV3-03c phone test): its fingers sweep across the modules, and every hover change is a
-  // store change, a commit and an outline mounted or dropped mid-zoom.
+  // No new hover during a pinch either (CV3-03c phone test): its fingers sweep across the modules, and every hover change
+  // is a store change, a commit and an outline mounted mid-zoom. Leaving is never gated: R3F reports it once (it drops
+  // the object from its hovered set first), so a skipped out left the yellow outline on until another item took the
+  // hover (phone round 2).
   const onPointerOver = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     if (!editable || useEditorStore.getState().dragging || isMultiTouchGesture()) return;
@@ -1228,7 +1230,7 @@ export function Draggable({
   };
   const onPointerOut = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    if (!editable || useEditorStore.getState().dragging || isMultiTouchGesture()) return;
+    if (!editable || useEditorStore.getState().dragging) return;
     if (useEditorStore.getState().hoveredItemId === item.id) setHoveredItem(null);
   };
   const dragState = useRef<{
@@ -1263,6 +1265,7 @@ export function Draggable({
     // orbit controls zoom with. It is selected (and says it is locked) only when it lifts as a one-finger tap.
     if (locked && e.pointerType === 'touch') {
       lockedTap.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+      holdOrbitWhileDown(controls, e.pointerId);
       return;
     }
     select(item.id);
@@ -1458,6 +1461,27 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
 
 /** How far a finger may travel and still count as a tap on a locked run module (CSS px). */
 const TAP_SLOP_PX = 10;
+
+/**
+ * CV3-03c phone round 2: a finger on a locked module is not captured (it never drags), so the orbit controls took it: the
+ * few pixels every tap moves turned the camera, and damping carried the turn on after the lift, so each tap on a kitchen
+ * module nudged the view. A finger on furniture that drags is captured and never turns the camera; a locked module now
+ * behaves the same: one-finger rotation is off until that finger lifts or is cancelled. A second finger (pinch: dolly
+ * and pan) is not affected.
+ */
+function holdOrbitWhileDown(controls: unknown, pointerId: number) {
+  const orbit = controls as { enableRotate?: boolean } | null;
+  if (!orbit || orbit.enableRotate !== true) return;
+  orbit.enableRotate = false;
+  const end = (e: PointerEvent) => {
+    if (e.pointerId !== pointerId) return;
+    orbit.enableRotate = true;
+    window.removeEventListener('pointerup', end, true);
+    window.removeEventListener('pointercancel', end, true);
+  };
+  window.addEventListener('pointerup', end, true);
+  window.addEventListener('pointercancel', end, true);
+}
 
 /** CV3-03c review m1: a run member (or its slot guest) is locked until 05a. */
 const notifyRunLocked = () =>

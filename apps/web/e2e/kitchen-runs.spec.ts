@@ -195,6 +195,8 @@ test('run modules fade with their wall; free floor furniture stays; the save dec
   for (const [k, frame] of frames.out.entries())
     for (const [i, m] of frame.entries()) {
       expect(Math.abs(m.alpha - m.wall), `frame ${k}: member on wall ${i} follows its wall`).toBeLessThanOrEqual(0.02);
+      // This is the check that catches the phone-test bug: `opacity` was written every frame before the fix too, so the
+      // alpha comparison above passes either way; only the program shows whether that opacity is drawn (review N4).
       if (m.wall > 0.02 && m.wall < 1) expect(m.opaqueProgram, `frame ${k}: member on wall ${i} drawn OPAQUE mid-fade`).toBe(false);
     }
 
