@@ -224,9 +224,13 @@ const FreezeParamsSchema = z.looseObject({
           bodyDiameter: z.number().positive().max(0.5),
           bodyHeight: z.number().positive().max(0.5),
           glowDiameter: z.number().positive().max(0.5),
+          profile: z.enum(['slim', 'cylinder']),
         }),
         listing: ObjectListingSchema,
-        photometry: z.looseObject({ lumen: z.number().int().positive() }),
+        photometry: z.looseObject({
+          lumen: z.number().int().positive(),
+          watts: z.number().positive(),
+        }),
       }),
     )
     .min(1)
@@ -279,20 +283,31 @@ export async function freezeObject(input: {
   } catch (error) {
     throw new Error('object_params_invalid', { cause: error });
   }
-  // Rev 5 §11.10: the params are exactly the pinned size table (ids in order, Ø, height, glow Ø, lumen).
+  // Rev 5 §11.10: the params are exactly the pinned size table: the 7 columns of gen_light.py's SIZE_TABLE (id, profile, Ø, H, glow Ø,
+  // watts, lumen), in order.
   const mm = (m: number) => Math.round(m * 1000);
   if (
     stableJson(
       params.assets.map((a) => [
         a.assetId,
+        a.build.profile,
         mm(a.build.bodyDiameter),
         mm(a.build.bodyHeight),
         mm(a.build.glowDiameter),
+        a.photometry.watts,
         a.photometry.lumen,
       ]),
     ) !==
     stableJson(
-      OBJECT_SIZE_TABLE.map((r) => [r.assetId, r.diameterMm, r.heightMm, r.glowMm, r.lumen]),
+      OBJECT_SIZE_TABLE.map((r) => [
+        r.assetId,
+        r.profile,
+        r.diameterMm,
+        r.heightMm,
+        r.glowMm,
+        r.watts,
+        r.lumen,
+      ]),
     )
   )
     throw new Error('object_size_table_mismatch');

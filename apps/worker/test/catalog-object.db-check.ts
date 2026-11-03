@@ -709,20 +709,61 @@ describe('CV2-16c1 object importer on a scratch database', () => {
       selection_sha256: sha256('earlier-object'),
       counts: JSON.stringify({}),
     });
-    await db.query('UPDATE catalog_source_products SET batch_id=$1 WHERE id=$2', [
-      earlier,
-      slim100.sourceProductId,
-    ]);
-    await db.query('UPDATE catalog_source_models SET batch_id=$1 WHERE id=$2', [
-      earlier,
-      slim100.modelId,
-    ]);
+    // Security re-review #5: when EVERY member belongs to another, live batch, the family is retained (not this batch's to drop).
+    const slimAll = loaded.set.records.slice(0, 5).map((x) => objectIds(x));
+    const move = async (to: string, list: typeof slimAll) => {
+      for (const x of list) {
+        await db.query('UPDATE catalog_source_products SET batch_id=$1 WHERE id=$2', [
+          to,
+          x.sourceProductId,
+        ]);
+        await db.query('UPDATE catalog_source_models SET batch_id=$1 WHERE id=$2', [to, x.modelId]);
+      }
+    };
+    await move(earlier, slimAll);
+    const kept = await switchCli('rollback', slimBatch.plan_sha256, ['--batch', slimBatch.id]);
+    expect(kept.code, JSON.stringify(kept)).toBe(3);
+    const rk = kept.out.find((l) => l.batch)!.batch.result;
+    expect(rk).toMatchObject({
+      removed: [],
+      retained: [],
+      familiesRetained: [objectFamilyIds(SLIM).familyId],
+      familiesDetached: [],
+      detached: [],
+    });
+    expect(
+      await n('SELECT count(*) AS n FROM product_family_members WHERE family_id=$1', [
+        objectFamilyIds(SLIM).familyId,
+      ]),
+    ).toBe(5);
+    expect(await spotCount('ACTIVE')).toBe(9);
+    expect(
+      (await one('SELECT status FROM catalog_import_batches WHERE id=$1', [slimBatch.id])).status,
+    ).toBe('APPLIED');
+    // Back to: only spot-slim-100 belongs to the earlier batch.
+    await move(
+      slimBatch.id,
+      slimAll.filter((x) => x.productId !== slim100.productId),
+    );
     const back = await switchCli('rollback', slimBatch.plan_sha256, ['--batch', slimBatch.id]);
     expect(back.code, JSON.stringify(back)).toBe(0);
     const r = back.out.find((l) => l.batch)!.batch.result;
     expect(r.removed).toHaveLength(4);
     expect(r.removed).not.toContain(slim100.productId);
     expect(r.familiesDetached).toEqual([objectFamilyIds(SLIM).familyId]);
+    // Re-review #1: the detached foreign member is recorded and is no ACTIVE standalone card.
+    expect(r).toMatchObject({
+      detached: [slim100.productId],
+      detachedDeactivated: [slim100.productId],
+    });
+    expect((await one('SELECT status FROM products WHERE id=$1', [slim100.productId])).status).toBe(
+      'INACTIVE',
+    );
+    const after = await one('SELECT status,counts FROM catalog_import_batches WHERE id=$1', [
+      slimBatch.id,
+    ]);
+    expect(after.status).toBe('ROLLED_BACK');
+    expect(after.counts.rollback).toMatchObject({ detached: [slim100.productId] });
     expect(await n('SELECT count(*) AS n FROM products WHERE id=$1', [slim100.productId])).toBe(1);
     expect(
       await n('SELECT count(*) AS n FROM assets_3d WHERE product_id=$1', [slim100.productId]),
@@ -746,7 +787,7 @@ describe('CV2-16c1 object importer on a scratch database', () => {
         .map((a) => [`renoda-blender:${a}`, 'family_blocked'])
         .sort(),
     );
-    // Back to the full wave: the earlier batch is rolled back too (slim-100 unreferenced) and the slim family re-applied.
+    // Recovery (runbook §11.6): roll back the earlier batch (slim-100 is INACTIVE and unreferenced) and re-apply the slim family.
     const e = await switchCli('rollback', sha256('earlier-object'), ['--batch', earlier]);
     expect(e.code, JSON.stringify(e)).toBe(0);
     expect(await fingerprints(Object.keys(NOT_OBJECT), NOT_OBJECT)).toEqual(before);

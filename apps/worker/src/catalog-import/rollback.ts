@@ -286,9 +286,14 @@ export async function rollback(
           familiesRemoved: families.familiesRemoved,
           familiesDetached: families.familiesDetached,
           familiesRetained: families.familiesRetained,
+          detached: families.detached,
+          detachedDeactivated: families.detachedDeactivated,
         }
       : {};
-    if (retained.length)
+    // A retained family keeps the batch APPLIED even when it has no own product (security re-review #5). An object batch always records its
+    // family outcome (re-review #1: the detached product ids), also when it becomes ROLLED_BACK.
+    const keepApplied = retained.length > 0 || (families?.familiesRetained.length ?? 0) > 0;
+    if (keepApplied || families)
       await client.query(
         'UPDATE catalog_import_batches SET counts = counts || $2::jsonb WHERE id=$1',
         [
@@ -296,7 +301,7 @@ export async function rollback(
           JSON.stringify({ rollback: { removed, retained, anchorHasSiblings, ...familyResult } }),
         ],
       );
-    else
+    if (!keepApplied)
       await client.query(
         "UPDATE catalog_import_batches SET status='ROLLED_BACK',rolled_back_at=now() WHERE id=$1",
         [b.id],
@@ -310,7 +315,8 @@ export async function rollback(
  * if any own member is referenced (a saved scene, or any FK beyond the importer's provenance, the family rows, its asset and images — the
  * `attach-rollback.ts` ignore list — or a child reference of its asset/images) the whole family is retained. Otherwise: source images →
  * models → `catalog_source_families` → `product_family_members` (all members: a foreign one is detached) → `product_families` → source
- * products → images → assets → products of the own members.
+ * products → images → assets → products of the own members. A detached foreign member is recorded (`detached`) and set INACTIVE in the same
+ * transaction (`detachedDeactivated`). A family with no own member whose members' batches are all live is retained (security re-review #5).
  */
 async function rollbackObjectFamilies(client: pg.Client, refs: ReferenceMap, batchId: string) {
   const handled = new Set<string>();
@@ -319,6 +325,8 @@ async function rollbackObjectFamilies(client: pg.Client, refs: ReferenceMap, bat
   const familiesRemoved: string[] = [];
   const familiesDetached: string[] = [];
   const familiesRetained: string[] = [];
+  const detached: string[] = [];
+  const detachedDeactivated: string[] = [];
   const rows = await client.query(
     'SELECT id,family_id FROM catalog_source_families WHERE batch_id=$1 ORDER BY id FOR UPDATE',
     [batchId],
@@ -326,14 +334,37 @@ async function rollbackObjectFamilies(client: pg.Client, refs: ReferenceMap, bat
   for (const family of rows.rows) {
     const members = (
       await client.query(
-        `SELECT m.product_id,sp.id AS source_product_id,sp.batch_id FROM product_family_members m
+        `SELECT m.product_id,sp.id AS source_product_id,sp.batch_id,ob.status AS batch_status,
+                t.status,t.deleted_at,t.content_version,t.content_updated_at
+           FROM product_family_members m
            JOIN products t ON t.id=m.product_id LEFT JOIN catalog_source_products sp ON sp.product_id=m.product_id
+           LEFT JOIN catalog_import_batches ob ON ob.id=sp.batch_id
          WHERE m.family_id=$1 ORDER BY m.product_id FOR UPDATE OF t`,
         [family.family_id],
       )
-    ).rows as { product_id: string; source_product_id: string | null; batch_id: string | null }[];
+    ).rows as {
+      product_id: string;
+      source_product_id: string | null;
+      batch_id: string | null;
+      batch_status: string | null;
+      status: string;
+      deleted_at: unknown;
+      content_version: unknown;
+      content_updated_at: unknown;
+    }[];
     const own = members.filter((m) => m.batch_id === batchId);
-    const foreign = members.length - own.length;
+    const foreignMembers = members.filter((m) => m.batch_id !== batchId);
+    const foreign = foreignMembers.length;
+    // Security re-review #5: a family none of whose members this batch created, while every member's own batch is still live, is not
+    // this batch's to drop: it is retained (only its provenance row names this batch).
+    if (
+      !own.length &&
+      members.length &&
+      foreignMembers.every((m) => m.batch_id !== null && m.batch_status !== 'ROLLED_BACK')
+    ) {
+      familiesRetained.push(family.family_id as string);
+      continue;
+    }
     for (const m of own) handled.add(m.product_id);
     const ids = own.map((m) => m.product_id);
     const inScenes = await scenesReferencing(client, ids);
@@ -380,9 +411,30 @@ async function rollbackObjectFamilies(client: pg.Client, refs: ReferenceMap, bat
       await client.query('DELETE FROM products WHERE id=$1', [m.product_id]);
       removed.push(m.product_id);
     }
+    // Re-review #1: a detached foreign member is no family member any more; it must not stay an ACTIVE standalone card. It becomes INACTIVE
+    // here (status is not a content edit: the version columns are restored as `changeStatus` does) and is recorded.
+    for (const m of foreignMembers) {
+      detached.push(m.product_id);
+      if (m.status !== 'ACTIVE' || m.deleted_at !== null) continue;
+      await client.query("UPDATE products SET status='INACTIVE' WHERE id=$1", [m.product_id]);
+      await client.query(
+        'UPDATE products SET content_version=$2,content_updated_at=$3 WHERE id=$1',
+        [m.product_id, m.content_version, m.content_updated_at],
+      );
+      detachedDeactivated.push(m.product_id);
+    }
     (foreign ? familiesDetached : familiesRemoved).push(family.family_id as string);
   }
-  return { handled, removed, retained, familiesRemoved, familiesDetached, familiesRetained };
+  return {
+    handled,
+    removed,
+    retained,
+    familiesRemoved,
+    familiesDetached,
+    familiesRetained,
+    detached,
+    detachedDeactivated,
+  };
 }
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 /**

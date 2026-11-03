@@ -186,7 +186,9 @@ export async function runObject(
         summary: { batches: result.batches.length, halted: result.halted, cleared: result.cleared },
       });
       return result.batches.some(
-        (b) => Array.isArray(b.result.retained) && b.result.retained.length,
+        (b) =>
+          (Array.isArray(b.result.retained) && b.result.retained.length) ||
+          (Array.isArray(b.result.familiesRetained) && b.result.familiesRetained.length),
       )
         ? 3
         : 0;

@@ -22,6 +22,7 @@ import {
 import { inspectModelBuffer } from '../catalog/inspect-core.js';
 import {
   DEFAULT_SPOT_PRODUCT_ID,
+  OBJECT_GENERATOR_IMAGE_DIGEST,
   OBJECT_SIZE_TABLE,
   loadObjectSet,
   objectIds,
@@ -171,9 +172,16 @@ describe('CV2-16c1 freeze and verify (§4, §7 step 1)', () => {
     const root = repoCopy();
     const gen = temp('gen');
     await writeGenOutput(gen, root);
+    // The committed digest (ai-server, 2026-11-03) is not the fixture receipts' one; an empty override means "unpinned".
+    expect(OBJECT_GENERATOR_IMAGE_DIGEST).toMatch(/^sha256:[a-f0-9]{64}$/);
     expect(await code(() => freezeObject({ repoRoot: root, scratch: temp('s'), gen }))).toBe(
-      'object_generator_digest_unpinned',
+      'object_receipt_not_pinned_image',
     );
+    expect(
+      await code(() =>
+        freezeObject({ expectedImageDigest: '', repoRoot: root, scratch: temp('s'), gen }),
+      ),
+    ).toBe('object_generator_digest_unpinned');
     expect(
       await code(() =>
         freezeObject({
@@ -283,17 +291,25 @@ describe('CV2-16c1 freeze and verify (§4, §7 step 1)', () => {
     await writeGenOutput(gen, root);
     const params = join(root, GENERATOR_PARAMS_PATH);
     const good = readFileSync(params, 'utf8');
-    writeFileSync(params, good.replace('"lumen": 1000', '"lumen": 1100'));
-    expect(
-      await code(() =>
-        freezeObject({
-          expectedImageDigest: FIXTURE_IMAGE_DIGEST,
-          repoRoot: root,
-          scratch: temp('s'),
-          gen,
-        }),
-      ),
-    ).toBe('object_size_table_mismatch');
+    // Every column of gen_light.py's SIZE_TABLE counts: lumen, watts and profile.
+    for (const bad of [
+      good.replace('"lumen": 1000', '"lumen": 1100'),
+      good.replace('"watts": 12', '"watts": 13'),
+      good.replace('"profile": "slim"', '"profile": "cylinder"'),
+    ]) {
+      expect(bad).not.toBe(good);
+      writeFileSync(params, bad);
+      expect(
+        await code(() =>
+          freezeObject({
+            expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+            repoRoot: root,
+            scratch: temp('s'),
+            gen,
+          }),
+        ),
+      ).toBe('object_size_table_mismatch');
+    }
     writeFileSync(params, good);
   }, 60_000);
   it('the real mobile derivation keeps the Glow node, mesh and emissive (finding 7)', async () => {
