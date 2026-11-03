@@ -133,6 +133,24 @@ describe('AI-14 F9b: TV unit aimed at its positioned seat', () => {
     expect(at(result, 'tv').position.x).toBeCloseTo(3.5, 6);
   });
 
+  it('review nit: a seat positioned relative to the TV itself gets no aim edge back (no order cycle, no faceWall)', () => {
+    const input = inputOf(ARM, TV, [
+      { item: 'arm', centeredOn: { type: 'item', itemId: 'tv' } },
+      { item: 'tv', against: { wallIndex: 2 }, facing: 'arm' },
+    ]);
+    const effective = effectiveRelations(input, input.relations);
+    expect(effective.get('tv')?.aim).toBeUndefined();
+    expect(effective.get('arm')?.faceWall).toBeUndefined();
+    const result = solveTwice(input);
+    expect(result.unplaced).toEqual([]);
+    // The same seat against its own wall is still an aim target.
+    const own = inputOf(ARM, TV, [
+      { item: 'arm', against: { wallIndex: 0 }, facing: 'tv' },
+      { item: 'tv', against: { wallIndex: 2 }, facing: 'arm' },
+    ]);
+    expect(effectiveRelations(own, own.relations).get('tv')?.aim).toBe('arm');
+  });
+
   it('a deferred seat (E10b displacement) drops the order edge, so it never pushes the TV to the end', () => {
     expect(aimEdge({ aim: 'sofa' }, new Set())).toEqual(['sofa']);
     expect(aimEdge({ aim: 'sofa' }, new Set(['sofa']))).toEqual([]);

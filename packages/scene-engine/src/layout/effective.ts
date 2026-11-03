@@ -113,6 +113,11 @@ export const hasPositionalField = (r: LayoutRelation | undefined): boolean =>
     (v) => v !== undefined,
   );
 
+/** Items a relation is positioned relative to (`itemReferences` without the order-only `facing`). */
+const positionalItemRefs = (r: LayoutRelation): string[] =>
+  [r.onSurface, r.above, r.beside?.itemId, ...(r.under ?? []), r.centeredOn?.type === 'item' ? r.centeredOn.itemId : undefined]
+    .filter((id): id is string => id !== undefined);
+
 interface Described {
   dims: ProductDims;
   anchor: LayoutInput['requests'][number]['anchor'];
@@ -255,6 +260,9 @@ export function effectiveRelations(
     // follows the TV through the `front` pair above).
     const seatRelation = out.get(seatId);
     if (requests.has(seatId) ? !hasPositionalField(seatRelation) : !sceneItems.has(seatId)) continue;
+    // Review nit: a seat positioned relative to the TV itself (beside it, centred on it, ...) depends on the TV; an aim edge back
+    // would close an order cycle that only the solver's global `ignoreOrder` round could break.
+    if (seatRelation && positionalItemRefs(seatRelation).includes(focalId)) continue;
     focal.aim = seatId;
     if (seatRelation && requests.has(seatId)) seatRelation.faceWall = focal.against.wallIndex;
   }

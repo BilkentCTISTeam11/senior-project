@@ -8,7 +8,7 @@ import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
 import { floorElevationAt } from '../raisedAreas';
 import { isRecessGuest, recessGeometry } from '../recessPlacement';
 import { snapFootprintToWalls } from '../snap';
-import { angleError, besidePoint, CURTAIN_STRIP_LARGE_M2, curtainStrips, reachesWindow } from './scoring';
+import { angleError, besidePoint, CURTAIN_STRIP_LARGE_M2, curtainStrips, pointPinned, reachesWindow } from './scoring';
 import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf, productKind } from '../validation';
@@ -502,9 +502,7 @@ function* generate(
       const strips =
         productKind(dims, 'FLOOR') === 'rug' ||
         dims.width * dims.depth < CURTAIN_STRIP_LARGE_M2 ||
-        relation.beside !== undefined ||
-        relation.centeredOn?.type === 'wall' ||
-        relation.centeredOn?.type === 'item'
+        pointPinned(relation)
           ? []
           : curtainStrips(input, relations).filter((st) => st.wallIndex === wall.index);
       const inFront = (along: number) => {

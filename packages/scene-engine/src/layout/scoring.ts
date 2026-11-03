@@ -120,6 +120,13 @@ export const CURTAIN_STRIP_M = 0.15;
 /** AI-14 F10c: from this footprint (m²) an item counts as large furniture for the curtain strip (a 3-seat sofa, a bed, a dining table). */
 export const CURTAIN_STRIP_LARGE_M2 = 1.0;
 
+/**
+ * AI-14 F10c (review R1): a model point relation fixes the item's spot (beside, centred on a wall or an item, above, under), so
+ * it never trades that spot for a curtain strip: the candidate order keeps it and the residual only weighs the strip area.
+ */
+export const pointPinned = (r: Pick<LayoutRelation, 'beside' | 'centeredOn' | 'above' | 'under'>): boolean =>
+  !!(r.beside || r.centeredOn?.type === 'wall' || r.centeredOn?.type === 'item' || r.above || r.under);
+
 export interface CurtainStrip { wallIndex: number; start: number; end: number; reach: number }
 
 const stripCache = new WeakMap<LayoutRelations, WeakMap<LayoutInput, CurtainStrip[]>>();
@@ -327,9 +334,8 @@ export function candidateScore(
   // AI-14 F10c: large furniture (footprint >= `CURTAIN_STRIP_LARGE_M2`) ranks a curtain strip with `windowFront`, so it does not
   // take a curtain's span first. A smaller item, or one a model point relation fixes (review R1, like the E9d keys), only weighs
   // the strip area as metres in `residual`: it never trades its spot for the strip and pushes a later pinned item out.
-  const pointPinned = !!(r.beside || r.centeredOn?.type === 'wall' || r.centeredOn?.type === 'item' || r.above || r.under);
   const strip = curtainStripArea(input, item, dims, relations);
-  const stripRanked = !pointPinned && dims.width * dims.depth >= CURTAIN_STRIP_LARGE_M2;
+  const stripRanked = !pointPinned(r) && dims.width * dims.depth >= CURTAIN_STRIP_LARGE_M2;
   if (!stripRanked) residual += strip / scale;
   const centre = relationCentre(input, scene, r, relations);
   if (centre) residual += distance(centre);
