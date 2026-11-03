@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { newlyPlacedItems } from './place-events';
+import { DEFAULT_SPOT_PRODUCT_ID } from '@keyif/scene-engine';
+import { newlyPlacedItems, placeEventItems } from './place-events';
 
 const item = (id: string, productId: string, extra: Record<string, unknown> = {}) => ({ id, productId, ...extra });
 const known = new Set(['a', 'b', 'c']);
@@ -34,5 +35,21 @@ describe('newlyPlacedItems (FR-REC-06, CV2-05v-2c: (item id, product id) account
 
   it('keeps every item when one id is duplicated with different products (each pair is new)', () => {
     expect(newlyPlacedItems([], [item('x', 'a'), item('x', 'b')], known)).toHaveLength(2);
+  });
+});
+
+describe('placeEventItems (CV2-16c2: default spots log no PLACE event)', () => {
+  const spot = (id: string) => item(id, DEFAULT_SPOT_PRODUCT_ID);
+  const lighting = { preset: 'DAYLIGHT' as const, fixtureItemId: null, defaultSpotIds: ['s1', 's2'] };
+  const knownWithSpot = new Set([...known, DEFAULT_SPOT_PRODUCT_ID]);
+
+  it('skips listed default spots and logs everything else', () => {
+    const scene = { lighting, items: [spot('s1'), spot('s2'), item('x', 'a')] };
+    expect(placeEventItems([], scene, knownWithSpot)).toEqual([item('x', 'a')]);
+  });
+
+  it('logs a default-product item that is not listed, and a listed id swapped to another product', () => {
+    const scene = { lighting, items: [spot('s3'), item('s1', 'b')] };
+    expect(placeEventItems([spot('s1')], scene, knownWithSpot)).toEqual([spot('s3'), item('s1', 'b')]);
   });
 });

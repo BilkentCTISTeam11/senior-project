@@ -49,7 +49,7 @@ describe('plan definitions', () => {
     expect(plans.find((p) => p.code === 'user_free')).toMatchObject({
       roomQuota: 1,
       designQuota: 1,
-      placementQuota: 15,
+      placementQuota: 50,
     });
     expect(plans.find((p) => p.code === 'vendor_free')).toMatchObject({
       listingQuota: 10,

@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { countedPlacements } from '@keyif/scene-engine';
 import { RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
@@ -226,8 +227,9 @@ export class SharingService {
       const scene = SceneDocumentSchema.parse(invite.design.scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);
-      await this.entitlements.assertUser(userId, 'design.place', scene.items.length, tx);
       const document = RoomDocumentSchema.parse(invite.design.room.document);
+      // CV2-16c2: the copied design's default spots are exempt under the same room-based cap as a save.
+      await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, document), tx);
       const openingIds = new Map(document.openings.map((o) => [o.id, randomUUID()]));
       const room = await this.rooms.copyDocument(tx, userId, invite.design.room, openingIds);
       const design = await tx.design.create({

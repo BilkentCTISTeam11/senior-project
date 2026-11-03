@@ -1,3 +1,6 @@
+import { isDefaultSpot } from '@keyif/scene-engine';
+import { type SceneDocument } from '@keyif/scene-schema';
+
 /**
  * FR-REC-06 / CV2-05v-2c: which items of a saved scene count as "newly placed" (one PLACE interaction each).
  *
@@ -21,4 +24,20 @@ export function newlyPlacedItems<T extends PlacedItemRef>(
 ): T[] {
   const before = new Set(previous.map(pairKey));
   return next.filter((i) => !before.has(pairKey(i)) && knownProducts.has(i.productId));
+}
+
+/**
+ * CV2-16c2: the PLACE events of a save. The default ceiling spots placed automatically for a new room (listed in
+ * `lighting.defaultSpotIds` and still showing the default product) are not a user's choice, so they log no event.
+ */
+export function placeEventItems<T extends PlacedItemRef>(
+  previous: readonly PlacedItemRef[],
+  scene: Pick<SceneDocument, 'lighting'> & { items: readonly T[] },
+  knownProducts: { has(productId: string): boolean },
+): T[] {
+  return newlyPlacedItems(
+    previous,
+    scene.items.filter((item) => !isDefaultSpot(scene, item)),
+    knownProducts,
+  );
 }
