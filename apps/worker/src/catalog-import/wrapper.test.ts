@@ -1029,6 +1029,27 @@ describe('--kind object (CV2-16c1)', () => {
     expect((await object('verify', ['--scratch', sc()])).err).toMatch(/needs a writable/);
   });
 
+  it('refuses an out/ that is a symlink, also to a directory outside the scratch directory (S4)', async () => {
+    rmSync(join(sc(), 'out'), { recursive: true, force: true });
+    const outside = join(root, 'elsewhere');
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(outside, join(sc(), 'out'));
+    try {
+      for (const mode of ['verify', 'upload'] as const) {
+        const extra = mode === 'upload' ? ['--upload-plan-sha256', SHA, '--ack', ACK, '--yes'] : [];
+        const r = await object(mode, ['--scratch', sc(), ...extra]);
+        expect(r.code, mode).toBe(1);
+        expect(r.err).toMatch(/must not be a symlink/);
+        expect(r.ran).toBe('');
+      }
+      // The same guard protects the surface and bulk kinds (shared branch).
+      const surface = await wrapper(['verify', '--kind', 'surface', '--scratch', sc()]);
+      expect(surface.err).toMatch(/must not be a symlink/);
+    } finally {
+      rmSync(join(sc(), 'out'), { force: true });
+    }
+  });
+
   it('refuses freeze, the scratch profile, --purge-objects, chunk flags and a kill switch without its target', async () => {
     const cases: [string[], RegExp][] = [
       [['freeze', '--kind', 'object', '--scratch', sc()], /unknown mode 'freeze'/],

@@ -335,6 +335,11 @@ main() {
     # The bulk kind writes next to its inputs: `out/` (anchors.json, stage.json, upload-KKK.json) is the one writable part of the scratch directory.
     if [[ "$kind" == bulk || "$kind" == surface || "$kind" == object ]] && in_list "$mode" verify stage upload; then
       [[ -d "$scratch/out" && -w "$scratch/out" ]] || die "--kind $kind $mode needs a writable $scratch/out"
+      # The one read-write mount: never a symlink, and it must resolve to exactly $scratch/out (no write outside the scratch directory).
+      [[ ! -L "$scratch/out" ]] || die "$scratch/out must not be a symlink"
+      local out_real
+      out_real="$(cd "$scratch/out" && pwd -P)" || die "cannot resolve $scratch/out"
+      [[ "$out_real" == "$scratch/out" ]] || die "$scratch/out resolves outside $scratch ($out_real)"
       mount+=(-v "$scratch/out:/scratch/out:rw")
     fi
     args+=(--scratch /scratch)
