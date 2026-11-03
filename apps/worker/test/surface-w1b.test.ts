@@ -128,18 +128,22 @@ describe('CV2-16b1b generate --kind surface --set w1b', () => {
     );
     return root;
   };
-  it('writes the set, rewrites only the w1b pin, copies the objects and the sample sheet; refuses a second run', async () => {
+  it('writes the set, rewrites only the w1b pin, copies the objects, replaces an old sample sheet; refuses a second run', async () => {
     const root = fakeRepo();
     const input = temp('derive');
     writeSurfaceFixtureDerive(fixture, input);
     const scratch = temp('scratch');
+    // Review item 2: an old sheet in the scratch dir is replaced, never kept.
+    mkdirSync(join(scratch, 'out'), { recursive: true });
+    writeFileSync(join(scratch, 'out/sample-sheet.html'), 'OLD SHEET');
     const selection = fixtureSelection() as unknown as SurfaceSelection;
     const result = await generateTexturedSurface({ repoRoot: root, scratch, input, selection });
     expect(result).toMatchObject({
       records: 27,
       setSha256: fixture.loaded.setSha256,
       verifyReportSha256: fixture.loaded.verifyReportSha256,
-      dropped: [],
+      aoSkipped: [],
+      integrityGaps: [],
     });
     expect(
       readFileSync(join(root, 'packages/catalog-manifest/data/surface-set-cv216-w1b.json'), 'utf8'),
@@ -153,37 +157,53 @@ describe('CV2-16b1b generate --kind surface --set w1b', () => {
     for (const o of surfaceUploadPlan(fixture.loaded.set))
       expect(existsSync(join(scratch, 'objects', `${o.sha256}.webp`))).toBe(true);
     const sheet = readFileSync(join(scratch, 'out/sample-sheet.html'), 'utf8');
+    expect(sheet).not.toContain('OLD SHEET');
     expect(sheet).toContain('Meşe Parke Plank');
     await expect(
       generateTexturedSurface({ repoRoot: root, scratch, input, selection }),
     ).rejects.toThrow('generate_exists');
   }, 60_000);
-  it('an item the screens dropped (no derive.json) is listed; a changed object is refused before any write', async () => {
-    const input = temp('derive2');
-    writeSurfaceFixtureDerive(fixture, input);
-    const probe = fixture.loaded.set.records.find((r) => r.assetId === FIXTURE_PROBE_KEY)!;
+  it('review item 1: refuses without a clean prepare report of this selection, with a missing derive.json or a changed object', async () => {
     const selection = fixtureSelection() as unknown as SurfaceSelection;
-    // Drop a non-canary item.
-    const drop = selection.items.find((i) => i.key === 'bricks-fixture-beyaz')!;
-    rmSync(join(input, drop.source, drop.key, 'derive.json'));
-    const root = fakeRepo();
-    const r = await generateTexturedSurface({
-      repoRoot: root,
-      scratch: temp('s2'),
-      input,
-      selection,
-    });
-    expect(r.dropped).toEqual(['ambientcg:bricks-fixture-beyaz']);
-    expect(r.records).toBe(26);
-    const root2 = fakeRepo();
+    const refuses = async (
+      report: Record<string, unknown> | null,
+      code: string,
+      edit?: (dir: string) => void,
+    ) => {
+      const input = temp('derive-r');
+      writeSurfaceFixtureDerive(fixture, input, report ?? {});
+      if (report === null) rmSync(join(input, 'report.json'));
+      edit?.(input);
+      const root = fakeRepo();
+      await expect(
+        generateTexturedSurface({ repoRoot: root, scratch: temp('s-r'), input, selection }),
+      ).rejects.toThrow(code);
+      expect(
+        existsSync(join(root, 'packages/catalog-manifest/data/surface-set-cv216-w1b.json')),
+      ).toBe(false);
+    };
+    await refuses(null, 'surface_prepare_report_missing');
+    await refuses({ only: 'tiles-fixture-mozaik' }, 'surface_prepare_report_invalid');
+    await refuses({ selectionSha256: 'a'.repeat(64) }, 'surface_prepare_report_stale');
+    await refuses(
+      {
+        dropped: [{ key: 'bricks-fixture-beyaz', source: 'ambientcg', failures: ['not_tileable'] }],
+      },
+      'surface_prepare_dropped',
+    );
+    await refuses(
+      { nearDuplicates: [['b', 'near_duplicate:a']] },
+      'surface_prepare_near_duplicates',
+    );
+    await refuses({ setError: 'x' }, 'surface_prepare_set_error');
+    await refuses({}, 'surface_derive_missing', (dir) =>
+      rmSync(join(dir, 'ambientcg', 'bricks-fixture-beyaz', 'derive.json')),
+    );
+    const probe = fixture.loaded.set.records.find((r) => r.assetId === FIXTURE_PROBE_KEY)!;
     const color = probe.textures.find((t) => t.slot === 'color')!;
-    writeFileSync(join(input, 'objects', `${color.sha256}.webp`), Buffer.from('changed'));
-    await expect(
-      generateTexturedSurface({ repoRoot: root2, scratch: temp('s3'), input, selection }),
-    ).rejects.toThrow('surface_object_mismatch');
-    expect(
-      existsSync(join(root2, 'packages/catalog-manifest/data/surface-set-cv216-w1b.json')),
-    ).toBe(false);
+    await refuses({}, 'surface_object_mismatch', (dir) =>
+      writeFileSync(join(dir, 'objects', `${color.sha256}.webp`), Buffer.from('changed')),
+    );
   }, 60_000);
 });
 

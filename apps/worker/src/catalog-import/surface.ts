@@ -226,8 +226,7 @@ export async function generateSurface(input: {
   const temp = `${sourcePath}.${process.pid}.tmp`;
   await writeFile(temp, pinned, { flag: 'wx' });
   await rename(temp, sourcePath);
-  const sheet = join(input.scratch, 'out', 'sample-sheet.html');
-  if (!existsSync(sheet)) await writeNewFile(sheet, sampleSheet(set, palette));
+  await replaceFile(join(input.scratch, 'out', 'sample-sheet.html'), sampleSheet(set, palette));
   return {
     setPath,
     setSha256,
@@ -242,8 +241,10 @@ export async function generateSurface(input: {
  * (`surface-selection-w1b.json`; refused while unpinned) with the `derive.json` facts the prepare step wrote under
  * `<input>/<source>/<key>/`, into `packages/catalog-manifest/data/surface-set-cv216-w1b.json` (`generate_exists` guard), the rewritten
  * `w1b` pin line, the objects copied (sha-checked) from `<input>/objects/` into `<scratch>/objects/`, and `<scratch>/out/sample-sheet.html`
- * (thumbnail, name, leaf, size, tier, price, variant chips) for the owner's signature. An item without `derive.json` (dropped by a screen,
- * see the prepare report) is left out and listed. The set order puts a Poly Haven product and a product with variants into chunk 0.
+ * (thumbnail, name, leaf, size, tier, price, variant chips) for the owner's signature, always freshly written (an old sheet is never kept).
+ * Review item 1: the prepare report `<input>/report.json` must exist, be the whole-selection report of THIS selection, and show no dropped
+ * item, no near-duplicate and no set error; every accepted item needs its `derive.json`. The set order puts a Poly Haven product and a
+ * product with variants into chunk 0.
  */
 export async function generateTexturedSurface(input: {
   repoRoot: string;
@@ -251,17 +252,15 @@ export async function generateTexturedSurface(input: {
   input: string;
   /** Test seam: a selection instead of the pinned one. */
   selection?: SurfaceSelection;
-}): Promise<SurfaceGenerateResult & { dropped: string[] }> {
+}): Promise<SurfaceGenerateResult & { aoSkipped: string[]; integrityGaps: unknown[] }> {
   const selection = input.selection ?? loadSurfaceSelection();
+  const report = await preparedReport(input.input, sha256(stableJson(selection)));
   const derived: Record<string, DerivedSurfaceItem> = {};
   const items = [];
-  const dropped: string[] = [];
   for (const item of selection.items.filter((i) => i.review.verdict === 'accept')) {
     const path = join(input.input, item.source, item.key, 'derive.json');
-    if (!existsSync(path)) {
-      dropped.push(`${item.source}:${item.key}`);
-      continue;
-    }
+    if (!existsSync(path))
+      throw new Error('surface_derive_missing', { cause: `${item.source}:${item.key}` });
     derived[`${item.source}:${item.key}`] = JSON.parse(
       (await readRegular(path, 4 * 1024 * 1024)).toString('utf8'),
     ) as DerivedSurfaceItem;
@@ -320,8 +319,7 @@ export async function generateTexturedSurface(input: {
   const temp = `${sourcePath}.${process.pid}.tmp`;
   await writeFile(temp, pinned, { flag: 'wx' });
   await rename(temp, sourcePath);
-  const sheet = join(input.scratch, 'out', 'sample-sheet.html');
-  if (!existsSync(sheet)) await writeNewFile(sheet, surfaceSampleSheet(set));
+  await replaceFile(join(input.scratch, 'out', 'sample-sheet.html'), surfaceSampleSheet(set));
   return {
     setPath,
     setSha256,
@@ -329,8 +327,39 @@ export async function generateTexturedSurface(input: {
     records: set.records.length,
     objects: objects.length,
     bytes: objects.reduce((n, o) => n + o.bytes, 0),
-    dropped,
+    aoSkipped: report.aoSkipped,
+    integrityGaps: report.integrityGaps,
   };
+}
+/** The prepare report of a derive directory, refused unless it is the clean whole-selection report of `selectionSha256` (review item 1). */
+async function preparedReport(dir: string, selectionSha256: string) {
+  const path = join(dir, 'report.json');
+  if (!existsSync(path)) throw new Error('surface_prepare_report_missing');
+  const report = JSON.parse((await readRegular(path, 16 * 1024 * 1024)).toString('utf8')) as {
+    kind?: string;
+    selectionSha256?: string;
+    only?: string | null;
+    dropped?: unknown[];
+    nearDuplicates?: unknown[];
+    setError?: string | null;
+    aoSkipped?: string[];
+    integrityGaps?: unknown[];
+  };
+  if (report.kind !== 'surface-derive-report' || report.only !== null)
+    throw new Error('surface_prepare_report_invalid');
+  if (report.selectionSha256 !== selectionSha256) throw new Error('surface_prepare_report_stale');
+  if (!Array.isArray(report.dropped) || report.dropped.length)
+    throw new Error('surface_prepare_dropped', { cause: report.dropped });
+  if (!Array.isArray(report.nearDuplicates) || report.nearDuplicates.length)
+    throw new Error('surface_prepare_near_duplicates', { cause: report.nearDuplicates });
+  if (report.setError) throw new Error('surface_prepare_set_error', { cause: report.setError });
+  return { aoSkipped: report.aoSkipped ?? [], integrityGaps: report.integrityGaps ?? [] };
+}
+/** Review item 2: the sample sheet is always replaced (temp file + rename), never kept from an earlier run. */
+async function replaceFile(path: string, text: string) {
+  const temp = `${path}.${process.pid}.tmp`;
+  await writeFile(temp, text, { flag: 'wx', mode: 0o600 });
+  await rename(temp, path);
 }
 /**
  * `render --kind surface` (offline, verify-only; review item 7): re-renders every thumbnail of the pinned set from the palette and the

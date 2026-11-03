@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp, { type WebpOptions } from 'sharp';
+import { sha256, stableJson } from '@keyif/catalog-manifest';
 import {
   buildTexturedSet,
   computeSurfaceSetPin,
@@ -196,9 +197,35 @@ export function fixtureSelection(items: readonly FixtureItem[] = SURFACE_FIXTURE
     })),
   };
 }
-/** Writes a derive directory as `prepare` would: `<dir>/<source>/<key>/derive.json` and `<dir>/objects/`. */
-export function writeSurfaceFixtureDerive(fixture: SurfaceFixture, dir: string) {
+/**
+ * Writes a derive directory as `prepare` would: `<dir>/<source>/<key>/derive.json`, `<dir>/objects/` and a clean whole-selection
+ * `<dir>/report.json` for `fixtureSelection()` (`report` overrides fields, e.g. a dropped item).
+ */
+export function writeSurfaceFixtureDerive(
+  fixture: SurfaceFixture,
+  dir: string,
+  report: Record<string, unknown> = {},
+) {
   writeSurfaceFixtureObjects(fixture, dir);
+  writeFileSync(
+    join(dir, 'report.json'),
+    stableJson({
+      schemaVersion: 1,
+      kind: 'surface-derive-report',
+      selectionSha256: sha256(stableJson(fixtureSelection())),
+      only: null,
+      derived: [],
+      dropped: [],
+      nearDuplicates: [],
+      mergeCandidates: [],
+      aoSkipped: [],
+      integrityGaps: [],
+      sampleSheet: null,
+      setError: null,
+      ...report,
+    }),
+    { mode: 0o600 },
+  );
   for (const d of Object.values(fixture.derived)) {
     mkdirSync(join(dir, d.source, d.key), { recursive: true, mode: 0o700 });
     writeFileSync(join(dir, d.source, d.key, 'derive.json'), JSON.stringify(d), { mode: 0o600 });
