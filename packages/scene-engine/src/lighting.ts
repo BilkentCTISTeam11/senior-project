@@ -1,4 +1,5 @@
 import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { fixtureOn } from './defaultSpotProduct';
 import { placedItemRotationY } from './geometry';
 import { wallsOf } from './polygon';
 
@@ -412,7 +413,8 @@ export function resolveFixtureLights(input: {
     const dims = input.fixtures.get(item.productId);
     if (!dims || !isFixtureType(dims.fixtureType) || dims.fixtureType === 'NONE') return [];
     const override = fixtureOverrides.get(item.id);
-    if (override?.on === false) return [];
+    // CV2-16c2: the item's own switch and, for a default spot, the design-wide default-spots switch.
+    if (!fixtureOn(input.scene, item)) return [];
     const profile = FIXTURE_PROFILES[dims.fixtureType];
     const wall =
       item.wallIndex === undefined ? undefined : wallsOf(input.room.floorPolygon)[item.wallIndex];

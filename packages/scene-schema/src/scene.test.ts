@@ -98,6 +98,33 @@ describe('scene lighting fixtures', () => {
     ).toEqual({ azimuth: 135, elevation: 35, intensity: 1, colorTemp: 2700 });
   });
 
+  it('CV2-16c2: keeps default spot ids and the default-spots switch; absent stays absent; bounds hold', () => {
+    const parsed = parseSceneDocument(legacy);
+    expect('defaultSpotIds' in parsed.lighting).toBe(false);
+    expect('defaultSpotsOn' in parsed.lighting).toBe(false);
+    const withSpots = {
+      ...legacy,
+      lighting: { ...legacy.lighting, defaultSpotIds: ['a', 'dangling'], defaultSpotsOn: false },
+    };
+    expect(parseSceneDocument(withSpots)).toEqual(withSpots);
+    expect(() =>
+      parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, defaultSpotIds: [''] } }),
+    ).toThrow();
+    const ids = Array.from({ length: 65 }, (_, i) => `s${i}`);
+    expect(() =>
+      parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, defaultSpotIds: ids } }),
+    ).toThrow();
+    expect(
+      parseSceneDocument({
+        ...legacy,
+        lighting: { ...legacy.lighting, defaultSpotIds: ids.slice(0, 64) },
+      }).lighting.defaultSpotIds,
+    ).toHaveLength(64);
+    expect(() =>
+      parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, defaultSpotsOn: 'no' } }),
+    ).toThrow();
+  });
+
   it('rejects invalid exterior-light ranges', () => {
     for (const exterior of [
       { azimuth: -1, elevation: 30 },

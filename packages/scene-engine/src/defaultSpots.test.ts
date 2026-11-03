@@ -1,0 +1,623 @@
+import { describe, expect, it } from 'vitest';
+import {
+  parseRoomDocument,
+  parseSceneDocument,
+  type RoomDocument,
+  type SceneDocument,
+  type Vec2,
+} from '@keyif/scene-schema';
+import { ceilingElevationAt } from './ceilingAreas';
+import {
+  countedPlacements,
+  DEFAULT_SPOT_DIMS,
+  DEFAULT_SPOT_HARD_MAX,
+  DEFAULT_SPOT_PRODUCT_ID,
+  defaultLumenOf,
+  defaultSpotCap,
+  defaultSpotItemId,
+  defaultSpotLayout,
+  defaultSpotTarget,
+  estimateIlluminance,
+  FIXTURE_LUMEN_BY_TYPE,
+  FIXTURE_LUMEN_FALLBACK,
+  fixtureOn,
+  isDefaultSpot,
+  LOW_LIGHT_LUX,
+  type DefaultSpotLayout,
+} from './defaultSpots';
+import { distancePointToSegment } from './geometry';
+import { lightBudget, litIdsOf, resolveFixtureLights, type FixtureDims } from './lighting';
+import { pointInPolygon } from './polygon';
+import { structureCorners } from './structures';
+import { validateScene, type ProductDims } from './validation';
+
+const roomOf = (floorPolygon: Vec2[], extra: Partial<RoomDocument> = {}): RoomDocument =>
+  parseRoomDocument({
+    schemaVersion: 1,
+    source: 'TEMPLATE',
+    originClass: 'C',
+    floorPolygon,
+    ceilingHeight: 2.7,
+    ...extra,
+  });
+const rect = (w: number, d: number, extra: Partial<RoomDocument> = {}) =>
+  roomOf(
+    [
+      [0, 0],
+      [w, 0],
+      [w, d],
+      [0, d],
+    ],
+    extra,
+  );
+const L_SHAPE: Vec2[] = [
+  [0, 0],
+  [6, 0],
+  [6, 3],
+  [3, 3],
+  [3, 6],
+  [0, 6],
+];
+
+const spotProduct: FixtureDims = {
+  productId: DEFAULT_SPOT_PRODUCT_ID,
+  fixtureType: 'SPOT',
+  ...DEFAULT_SPOT_DIMS,
+  anchorType: 'CEILING',
+};
+const spotDims: ProductDims = {
+  productId: DEFAULT_SPOT_PRODUCT_ID,
+  ...DEFAULT_SPOT_DIMS,
+  anchorType: 'CEILING',
+  categorySlug: 'spot',
+};
+
+/** The scene `addDefaultSpots` builds from a layout (flush under the local ceiling, listed, switch on). */
+function sceneOf(
+  room: RoomDocument,
+  layout: DefaultSpotLayout,
+  prefix = '0192f0a1-7c3e-7000-8000-00000000abcd',
+): SceneDocument {
+  const items = layout.points.map(([x, z], i) => ({
+    id: defaultSpotItemId(prefix, i),
+    productId: DEFAULT_SPOT_PRODUCT_ID,
+    assetVersion: 1,
+    position: { x, y: ceilingElevationAt(room, x, z) - DEFAULT_SPOT_DIMS.height, z },
+    rotationY: 0,
+    anchor: 'CEILING' as const,
+  }));
+  return parseSceneDocument({
+    schemaVersion: 1,
+    roomId: 'room',
+    items,
+    lighting: {
+      preset: 'DAYLIGHT',
+      fixtureItemId: null,
+      fixtures: items.map((item) => ({ itemId: item.id, on: true, colorTemp: 3000 })),
+      defaultSpotIds: items.map((item) => item.id),
+      defaultSpotsOn: true,
+    },
+  });
+}
+const lightsOf = (room: RoomDocument, scene: SceneDocument) =>
+  resolveFixtureLights({
+    room,
+    scene,
+    fixtures: new Map([[DEFAULT_SPOT_PRODUCT_ID, spotProduct]]),
+    budget: lightBudget('desktop'),
+  });
+const distinct = (values: number[]) => [...new Set(values)].sort((a, b) => a - b);
+const pitches = (values: number[]) => {
+  const sorted = distinct(values);
+  return distinct(sorted.slice(1).map((v, i) => Math.round((v - sorted[i]!) * 100) / 100));
+};
+const wallDistance = (point: Vec2, polygon: readonly Vec2[]) =>
+  Math.min(
+    ...polygon.map((a, i) => distancePointToSegment(point, a, polygon[(i + 1) % polygon.length]!)),
+  );
+
+describe('defaultSpotLayout (CV2-16c2 §2.1)', () => {
+  // The spec's worked examples, pinned. 5×6 differs from the spec table's 0.6 m grid (1.2/1.27, not all lit after the greedy
+  // merge): the 0.4 m grid (1.3/1.4) with the same 20 spots is all lit, and all-lit wins (§2.1 step 5).
+  const table: {
+    w: number;
+    d: number;
+    target: number;
+    count: number;
+    lux: number;
+    xs: number[];
+    zs: number[];
+    allLit: boolean;
+  }[] = [
+    { w: 1.5, d: 1.5, target: 2, count: 1, lux: 178, xs: [], zs: [], allLit: true },
+    { w: 2, d: 2, target: 2, count: 2, lux: 200, xs: [], zs: [1.2], allLit: true },
+    { w: 3, d: 4, target: 6, count: 6, lux: 200, xs: [1.8], zs: [1.4], allLit: true },
+    { w: 4, d: 5, target: 10, count: 12, lux: 240, xs: [1.4], zs: [1.27], allLit: true },
+    { w: 5, d: 6, target: 15, count: 20, lux: 267, xs: [1.4], zs: [1.3], allLit: true },
+    { w: 8, d: 8, target: 32, count: 36, lux: 225, xs: [1.36], zs: [1.36], allLit: false },
+  ];
+  it.each(table)(
+    '$w×$d room: $count spots ≈$lux lx',
+    ({ w, d, target, count, lux, xs, zs, allLit }) => {
+      const layout = defaultSpotLayout(rect(w, d));
+      expect(layout.target).toBe(target);
+      expect(layout.points).toHaveLength(count);
+      expect(Math.round(layout.luxEstimate)).toBe(lux);
+      expect(layout.allLit).toBe(allLit);
+      expect(pitches(layout.points.map((p) => p[0]))).toEqual(xs);
+      expect(pitches(layout.points.map((p) => p[1]))).toEqual(zs);
+    },
+  );
+
+  it('pins the lux count N = ⌈A/2⌉ (1000 lm, UF 0.5, MF 0.8, 200 lx), clamped to 1…36', () => {
+    expect(defaultSpotTarget(0)).toBe(0);
+    expect(defaultSpotTarget(Number.NaN)).toBe(0);
+    expect(defaultSpotTarget(0.5)).toBe(1);
+    expect(defaultSpotTarget(12)).toBe(6);
+    expect(defaultSpotTarget(12.01)).toBe(7);
+    expect(defaultSpotTarget(500)).toBe(DEFAULT_SPOT_HARD_MAX);
+  });
+
+  it('places an L-shape inside the room, at least 0.6 m from every wall, all lit', () => {
+    const room = roomOf(L_SHAPE);
+    const layout = defaultSpotLayout(room);
+    expect(layout.points.length).toBeGreaterThanOrEqual(layout.target);
+    expect(layout.allLit).toBe(true);
+    for (const point of layout.points) {
+      expect(pointInPolygon(point, L_SHAPE)).toBe(true);
+      expect(wallDistance(point, L_SHAPE)).toBeGreaterThanOrEqual(0.6 - 1e-6);
+    }
+  });
+
+  it('follows a rotated room: same spot count and spacing, every spot inside', () => {
+    const plain = defaultSpotLayout(rect(4, 5));
+    const angle = Math.PI / 6;
+    const turn = ([x, z]: Vec2): Vec2 => [
+      x * Math.cos(angle) - z * Math.sin(angle),
+      x * Math.sin(angle) + z * Math.cos(angle),
+    ];
+    const polygon = rect(4, 5).floorPolygon.map(turn);
+    const rotated = defaultSpotLayout(roomOf(polygon));
+    expect(rotated.points).toHaveLength(plain.points.length);
+    const nearest = (points: Vec2[]) =>
+      points
+        .map((p, i) =>
+          Math.min(
+            ...points.filter((_, j) => j !== i).map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])),
+          ),
+        )
+        .map((v) => Math.round(v * 100));
+    expect(nearest(rotated.points).sort()).toEqual(nearest(plain.points).sort());
+    for (const point of rotated.points)
+      expect(wallDistance(point, polygon)).toBeGreaterThanOrEqual(0.6 - 0.002);
+  });
+
+  it('keeps every footprint off a dropped-ceiling edge (inside the dropped area is fine)', () => {
+    const area = { id: 'drop', x: 1.5, z: 1.5, width: 1.6, depth: 2.2, elevation: 0.3 };
+    const room = rect(4, 5, { ceilingAreas: [area] });
+    const layout = defaultSpotLayout(room);
+    expect(layout.points.length).toBeGreaterThan(0);
+    const edges: [Vec2, Vec2][] = [
+      [
+        [1.5, 1.5],
+        [3.1, 1.5],
+      ],
+      [
+        [3.1, 1.5],
+        [3.1, 3.7],
+      ],
+      [
+        [3.1, 3.7],
+        [1.5, 3.7],
+      ],
+      [
+        [1.5, 3.7],
+        [1.5, 1.5],
+      ],
+    ];
+    for (const point of layout.points)
+      for (const [a, b] of edges)
+        expect(distancePointToSegment(point, a, b)).toBeGreaterThanOrEqual(0.2 - 1e-6);
+    expect(
+      validateScene(room, sceneOf(room, layout), new Map([[DEFAULT_SPOT_PRODUCT_ID, spotDims]])).ok,
+    ).toBe(true);
+  });
+
+  it('shifts a spot along its row around a column, or drops it', () => {
+    const plain = defaultSpotLayout(rect(4, 5));
+    const [x, z] = plain.points[4]!;
+    const column = {
+      id: 'c1',
+      kind: 'COLUMN' as const,
+      shape: 'RECT' as const,
+      x,
+      z,
+      width: 0.3,
+      depth: 0.3,
+      rotationY: 0,
+    };
+    const room = rect(4, 5, { structures: [column] });
+    const layout = defaultSpotLayout(room);
+    const corners = structureCorners(column);
+    for (const point of layout.points) {
+      expect(pointInPolygon(point, corners)).toBe(false);
+      expect(wallDistance(point, corners)).toBeGreaterThanOrEqual(0.1 - 1e-6);
+    }
+    // The blocked spot moved 0.3 m along its row (0.15 + 0.05 + 0.05 clearance needs ≥ 0.25).
+    const moved = layout.points.filter(
+      (p) => !plain.points.some((q) => q[0] === p[0] && q[1] === p[1]),
+    );
+    expect(moved).toHaveLength(1);
+    expect(Math.round(Math.hypot(moved[0]![0] - x, moved[0]![1] - z) * 10) / 10).toBe(0.3);
+    expect(
+      validateScene(room, sceneOf(room, layout), new Map([[DEFAULT_SPOT_PRODUCT_ID, spotDims]])).ok,
+    ).toBe(true);
+    // A wide wall across the whole row cannot be dodged: those spots are dropped (the 0.4 m grid may then be chosen).
+    const wall = {
+      id: 'w1',
+      kind: 'WALL' as const,
+      shape: 'RECT' as const,
+      x: 2,
+      z,
+      width: 4,
+      depth: 0.1,
+      rotationY: 0,
+    };
+    const walled = defaultSpotLayout(rect(4, 5, { structures: [wall] }));
+    for (const point of walled.points) expect(Math.abs(point[1] - z)).toBeGreaterThan(0.1);
+  });
+
+  it.each(['INWARD_LEFT', 'INWARD_RIGHT'] as const)(
+    'keeps out of a %s door swing sector; an outward door changes nothing',
+    (swing) => {
+      const door = {
+        id: 'd1',
+        wallIndex: 0,
+        type: 'DOOR' as const,
+        width: 0.9,
+        height: 2.1,
+        offset: 0.2,
+        swing,
+      };
+      const room = rect(4, 5, { openings: [door] });
+      const layout = defaultSpotLayout(room);
+      const hinge: Vec2 = swing === 'INWARD_LEFT' ? [0.2, 0] : [1.1, 0];
+      const closed: Vec2 = swing === 'INWARD_LEFT' ? [1, 0] : [-1, 0];
+      for (const [x, z] of layout.points) {
+        const dx = x - hinge[0];
+        const dz = z - hinge[1];
+        const inSector =
+          Math.hypot(dx, dz) <= 0.9 + 0.1 + 0.05 && dx * closed[0] >= -0.15 && dz >= -0.15;
+        expect(inSector).toBe(false);
+      }
+      const outward = defaultSpotLayout(
+        rect(4, 5, {
+          openings: [{ ...door, swing: swing.replace('INWARD', 'OUTWARD') as 'OUTWARD_LEFT' }],
+        }),
+      );
+      expect(outward).toEqual(defaultSpotLayout(rect(4, 5)));
+    },
+  );
+
+  it('accepts beam footprints as obstacles (owner O2: empty until a beam type exists)', () => {
+    const plain = defaultSpotLayout(rect(4, 5));
+    expect(defaultSpotLayout(rect(4, 5), { ceilingObstacles: [] })).toEqual(plain);
+    const zRow = plain.points[0]![1];
+    const beam: Vec2[] = [
+      [0, zRow - 0.1],
+      [4, zRow - 0.1],
+      [4, zRow + 0.1],
+      [0, zRow + 0.1],
+    ];
+    const layout = defaultSpotLayout(rect(4, 5), { ceilingObstacles: [beam] });
+    for (const point of layout.points)
+      expect(Math.abs(point[1] - zRow)).toBeGreaterThanOrEqual(0.2 - 1e-6);
+  });
+
+  it('gives tiny rooms (≤ 3 m²) one to three spots; a room too small for any margin gets none', () => {
+    for (const [w, d] of [
+      [1, 1],
+      [1.5, 1.5],
+      [2, 1.5],
+      [1.2, 2.5],
+    ] as const) {
+      const count = defaultSpotLayout(rect(w, d)).points.length;
+      expect(count).toBeGreaterThanOrEqual(1);
+      expect(count).toBeLessThanOrEqual(3);
+    }
+    expect(defaultSpotLayout(rect(0.7, 0.7)).points).toEqual([]);
+  });
+
+  it('degenerate polygons give no spots and 0 lx, never NaN', () => {
+    const flat = defaultSpotLayout({
+      ...rect(4, 5),
+      floorPolygon: [
+        [0, 0],
+        [1, 0],
+        [2, 0],
+      ],
+    });
+    expect(flat).toEqual({ points: [], target: 0, luxEstimate: 0, allLit: true });
+  });
+
+  it('is deterministic', () => {
+    for (const room of [rect(5, 6), roomOf(L_SHAPE), rect(8, 8)])
+      expect(JSON.stringify(defaultSpotLayout(room))).toBe(JSON.stringify(defaultSpotLayout(room)));
+  });
+
+  const fixtures: [string, RoomDocument][] = [
+    ['1.5×1.5', rect(1.5, 1.5)],
+    ['2×2', rect(2, 2)],
+    ['3×4', rect(3, 4)],
+    ['4×5', rect(4, 5)],
+    ['5×6', rect(5, 6)],
+    ['L-shape', roomOf(L_SHAPE)],
+    [
+      '4×5 dropped area',
+      rect(4, 5, { ceilingAreas: [{ id: 'a', x: 1, z: 1, width: 2, depth: 2, elevation: 0.25 }] }),
+    ],
+    ['4×5 tray frame', rect(4, 5, { ceilingFrame: { width: 0.8, elevation: 0.2 } })],
+    ['8×8', rect(8, 8)],
+    ['12×12', rect(12, 12)],
+  ];
+  it.each(fixtures)('%s: every layout passes validateScene without a BLOCK', (_, room) => {
+    const layout = defaultSpotLayout(room);
+    const result = validateScene(
+      room,
+      sceneOf(room, layout),
+      new Map([[DEFAULT_SPOT_PRODUCT_ID, spotDims]]),
+    );
+    expect(result.issues.filter((issue) => issue.severity === 'BLOCK')).toEqual([]);
+  });
+
+  it.each(fixtures)(
+    '%s: `allLit` says exactly whether the real merge lights every spot',
+    (_, room) => {
+      const layout = defaultSpotLayout(room);
+      expect(litIdsOf(lightsOf(room, sceneOf(room, layout))).size === layout.points.length).toBe(
+        layout.allLit,
+      );
+    },
+  );
+
+  // A dropped-area shift breaks the grid's symmetry, so that fixture may fall back to `allLit: false` (checked just above).
+  it.each(fixtures.filter(([name]) => !['8×8', '12×12', '4×5 dropped area'].includes(name)))(
+    '%s (≤ 45 m²): all lit after the merge, also with a random id prefix',
+    (_, room) => {
+      const layout = defaultSpotLayout(room);
+      expect(layout.allLit).toBe(true);
+      for (const prefix of ['a', 'ffffffff-0000', '0192f0a1-7c3e-7000-8000-000000000001']) {
+        const scene = sceneOf(room, layout, prefix);
+        expect(litIdsOf(lightsOf(room, scene)).size).toBe(layout.points.length);
+      }
+    },
+  );
+
+  it.each([rect(8, 8), rect(12, 12)])(
+    'a room past 45 m² (%#) follows the lux count up to 36 spots on exactly 6 lights',
+    (room) => {
+      const layout = defaultSpotLayout(room);
+      expect(layout.points).toHaveLength(36);
+      expect(layout.allLit).toBe(false);
+      expect(lightsOf(room, sceneOf(room, layout))).toHaveLength(6);
+    },
+  );
+
+  it.each([
+    ['8×8', rect(8, 8)],
+    ['12×12', rect(12, 12)],
+  ])('%s: the layout incl. the merge simulation takes < 50 ms (median of 5)', (_, room) => {
+    const times = Array.from({ length: 5 }, () => {
+      const start = performance.now();
+      defaultSpotLayout(room);
+      return performance.now() - start;
+    }).sort((a, b) => a - b);
+    expect(times[2]!).toBeLessThan(50);
+  });
+});
+
+describe('countedPlacements / defaultSpotCap (§2.5)', () => {
+  const room = rect(4, 5);
+  const layout = defaultSpotLayout(room);
+  const base = sceneOf(room, layout);
+  const other = (id: string, productId = 'chair') => ({ ...base.items[0]!, id, productId });
+  it('the cap is the layout size', () => {
+    expect(defaultSpotCap(room)).toBe(12);
+    expect(defaultSpotCap(room)).toBe(12);
+  });
+  it('exempts listed default-product spots only, up to the cap; counts everything else', () => {
+    expect(countedPlacements(base, room)).toBe(0);
+    expect(
+      countedPlacements({ ...base, items: [...base.items, other('x'), other('y')] }, room),
+    ).toBe(2);
+    // An unlisted default-product item counts.
+    expect(
+      countedPlacements(
+        { ...base, items: [...base.items, other('z', DEFAULT_SPOT_PRODUCT_ID)] },
+        room,
+      ),
+    ).toBe(1);
+    // A listed id now showing another product counts.
+    const swapped = {
+      ...base,
+      items: base.items.map((item, i) => (i === 0 ? { ...item, productId: 'other' } : item)),
+    };
+    expect(countedPlacements(swapped, room)).toBe(1);
+    // Dangling ids are harmless.
+    expect(
+      countedPlacements(
+        {
+          ...base,
+          lighting: {
+            ...base.lighting,
+            defaultSpotIds: [...base.lighting.defaultSpotIds!, 'gone'],
+          },
+        },
+        room,
+      ),
+    ).toBe(0);
+    // Above the cap: the extra listed spots count.
+    const extra = Array.from({ length: 3 }, (_, i) => other(`extra-${i}`, DEFAULT_SPOT_PRODUCT_ID));
+    const over = {
+      ...base,
+      items: [...base.items, ...extra],
+      lighting: {
+        ...base.lighting,
+        defaultSpotIds: [...base.lighting.defaultSpotIds!, ...extra.map((e) => e.id)],
+      },
+    };
+    expect(countedPlacements(over, room)).toBe(3);
+    // No list, or no room: every item counts.
+    expect(
+      countedPlacements(
+        { ...base, lighting: { ...base.lighting, defaultSpotIds: undefined } },
+        room,
+      ),
+    ).toBe(12);
+    expect(countedPlacements(base, null)).toBe(12);
+  });
+});
+
+describe('fixtureOn / isDefaultSpot', () => {
+  const room = rect(3, 4);
+  const scene = sceneOf(room, defaultSpotLayout(room));
+  const spot = scene.items[0]!;
+  it('needs the list AND the default product', () => {
+    expect(isDefaultSpot(scene, spot)).toBe(true);
+    expect(isDefaultSpot(scene, { ...spot, productId: 'other' })).toBe(false);
+    expect(isDefaultSpot({ lighting: { ...scene.lighting, defaultSpotIds: [] } }, spot)).toBe(
+      false,
+    );
+  });
+  it('follows the item switch and, for a default spot, the default-spots switch', () => {
+    expect(fixtureOn(scene, spot)).toBe(true);
+    const off = { lighting: { ...scene.lighting, defaultSpotsOn: false } };
+    expect(fixtureOn(off, spot)).toBe(false);
+    expect(fixtureOn(off, { ...spot, productId: 'other' })).toBe(true);
+    const itemOff = {
+      lighting: { ...scene.lighting, fixtures: [{ itemId: spot.id, on: false, intensity: 1 }] },
+    };
+    expect(fixtureOn(itemOff, spot)).toBe(false);
+    // "All lamps on" only writes the per-item switch; the default-spots switch keeps them dark.
+    const allOn = {
+      lighting: {
+        ...scene.lighting,
+        defaultSpotsOn: false,
+        fixtures: [{ itemId: spot.id, on: true, intensity: 1 }],
+      },
+    };
+    expect(fixtureOn(allOn, spot)).toBe(false);
+  });
+  it('switched-off default spots give no light at all', () => {
+    expect(
+      lightsOf(room, { ...scene, lighting: { ...scene.lighting, defaultSpotsOn: false } }),
+    ).toEqual([]);
+  });
+});
+
+describe('estimateIlluminance (§2.6)', () => {
+  const room = rect(4, 5);
+  const scene = sceneOf(room, defaultSpotLayout(room));
+  const fixtures = new Map<string, Pick<FixtureDims, 'productId' | 'fixtureType'>>([
+    [DEFAULT_SPOT_PRODUCT_ID, spotProduct],
+    ['pendant', { productId: 'pendant', fixtureType: 'PENDANT' }],
+    ['future', { productId: 'future', fixtureType: 'HOLOGRAM' as FixtureDims['fixtureType'] }],
+    ['sofa', { productId: 'sofa', fixtureType: 'NONE' }],
+  ]);
+  it('sums lumen × intensity × UF × MF / A over the lamps that are on', () => {
+    expect(estimateIlluminance(room, scene, fixtures)).toBeCloseTo(240, 6);
+    const pendant = { ...scene.items[0]!, id: 'p', productId: 'pendant' };
+    const sofa = { ...scene.items[0]!, id: 's', productId: 'sofa' };
+    expect(estimateIlluminance(room, { ...scene, items: [pendant, sofa] }, fixtures)).toBeCloseTo(
+      (800 * 0.4) / 20,
+      6,
+    );
+  });
+  it('an off lamp, switched-off default spots and no lamps give 0', () => {
+    expect(
+      estimateIlluminance(
+        room,
+        { ...scene, lighting: { ...scene.lighting, defaultSpotsOn: false } },
+        fixtures,
+      ),
+    ).toBe(0);
+    const fixturesOff = scene.items.map((i) => ({ itemId: i.id, on: false, intensity: 1 }));
+    expect(
+      estimateIlluminance(
+        room,
+        { ...scene, lighting: { ...scene.lighting, fixtures: fixturesOff } },
+        fixtures,
+      ),
+    ).toBe(0);
+    expect(estimateIlluminance(room, { ...scene, items: [] }, fixtures)).toBe(0);
+    expect(estimateIlluminance(room, { ...scene, items: [] }, fixtures)).toBeLessThan(
+      LOW_LIGHT_LUX,
+    );
+  });
+  it('scales with the intensity override', () => {
+    const half = scene.items.map((i) => ({ itemId: i.id, on: true, intensity: 0.5 }));
+    expect(
+      estimateIlluminance(
+        room,
+        { ...scene, lighting: { ...scene.lighting, fixtures: half } },
+        fixtures,
+      ),
+    ).toBeCloseTo(120, 6);
+  });
+  it('an unknown emitting type counts with the fallback estimate; NONE never', () => {
+    expect(
+      defaultLumenOf({
+        productId: 'future',
+        fixtureType: 'HOLOGRAM' as FixtureDims['fixtureType'],
+      }),
+    ).toBe(FIXTURE_LUMEN_FALLBACK);
+    expect(defaultLumenOf({ productId: 'sofa', fixtureType: 'NONE' })).toBe(0);
+    const item = { ...scene.items[0]!, id: 'f', productId: 'future' };
+    expect(estimateIlluminance(room, { ...scene, items: [item] }, fixtures)).toBeCloseTo(
+      (500 * 0.4) / 20,
+      6,
+    );
+  });
+  it('area 0 or a degenerate polygon gives 0 lx, never NaN', () => {
+    expect(
+      estimateIlluminance(
+        {
+          floorPolygon: [
+            [0, 0],
+            [1, 0],
+            [2, 0],
+          ],
+        },
+        scene,
+        fixtures,
+      ),
+    ).toBe(0);
+    expect(
+      estimateIlluminance(
+        {
+          floorPolygon: [
+            [0, 0],
+            [1, 0],
+          ],
+        },
+        scene,
+        fixtures,
+      ),
+    ).toBe(0);
+  });
+  it('pins the internal lumen table (an estimate, never shown in a listing)', () => {
+    expect(FIXTURE_LUMEN_BY_TYPE).toEqual({
+      CHANDELIER: 1500,
+      PENDANT: 800,
+      SPOT: 500,
+      PANEL: 3000,
+      LINEAR: 1500,
+      LED_STRIP: 400,
+      FLOOR_LAMP: 800,
+      TABLE_LAMP: 400,
+      SCONCE: 400,
+    });
+    expect(defaultLumenOf(spotProduct)).toBe(1000);
+    expect(defaultLumenOf({ productId: 'x', fixtureType: 'SPOT' })).toBe(500);
+  });
+});
