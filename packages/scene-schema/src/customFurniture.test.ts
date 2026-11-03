@@ -13,13 +13,16 @@ const config = { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56 };
 const item = {
   id: 'i1', productId: 'p1', assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const,
 };
-const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w-1' }, start: 0, end: 2.4 };
+const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w-1' } };
 
 describe('CV3-01a scene fields', () => {
-  it('accepts a configured, run-owned and slotted item and defaults options and fixedEnd', () => {
-    const parsed = PlacedItemSchema.parse({ ...item, config, runId: 'r1', slot: { hostItemId: 'i0', key: 'oven' } });
+  it('accepts a configured, run-owned and slotted item and defaults options, fixedEnd and inset', () => {
+    const parsed = PlacedItemSchema.parse({ ...item, config, runId: 'r1', runOffset: 0.6, slot: { hostItemId: 'i0', key: 'oven' } });
     expect(parsed.config).toEqual({ ...config, options: {} });
-    expect(KitchenRunSchema.parse(run).fixedEnd).toBe('START');
+    expect(parsed.runOffset).toBe(0.6);
+    expect(KitchenRunSchema.parse(run)).toEqual({ ...run, fixedEnd: 'START', inset: 0 });
+    expect(KitchenRunSchema.parse({ ...run, fixedEnd: 'END', inset: 0.3, corners: { start: 'r2', end: 'r3' } }).corners).toEqual({ start: 'r2', end: 'r3' });
+    expect(KitchenRunSchema.parse({ ...run, corners: {} }).corners).toEqual({});
     expect(KitchenRunSchema.parse({ ...run, wall: { structureId: 's1', side: 'B' } }).wall).toEqual({ structureId: 's1', side: 'B' });
   });
 
@@ -29,6 +32,15 @@ describe('CV3-01a scene fields', () => {
     expect(scene.items[0]).not.toHaveProperty('config');
     expect(scene.items[0]).not.toHaveProperty('runId');
     expect(scene.items[0]).not.toHaveProperty('slot');
+    expect(scene.items[0]).not.toHaveProperty('runOffset');
+  });
+
+  it.each([
+    ['a negative offset', -0.01],
+    ['an offset over 30 m', 30.01],
+    ['a non-finite offset', Number.POSITIVE_INFINITY],
+  ])('rejects a run offset with %s', (_label, runOffset) => {
+    expect(PlacedItemSchema.safeParse({ ...item, runId: 'r1', runOffset }).success).toBe(false);
   });
 
   it.each([
@@ -66,15 +78,20 @@ describe('CV3-01a scene fields', () => {
   });
 
   it.each([
-    ['start not before end', { ...run, start: 2.4 }],
-    ['a negative start', { ...run, start: -0.1 }],
+    ['the 01a start/end shape (no legacy reader)', { ...run, start: 0, end: 2.4 }],
+    ['the 01a corner field', { ...run, corner: { runId: 'r2', at: 'END' } }],
+    ['a negative inset', { ...run, inset: -0.1 }],
+    ['an inset over 30 m', { ...run, inset: 30.5 }],
+    ['an unknown fixed end', { ...run, fixedEnd: 'MIDDLE' }],
+    ['an unknown corners key', { ...run, corners: { left: 'r2' } }],
+    ['an empty corner run id', { ...run, corners: { start: '' } }],
     ['an unknown kind', { ...run, kind: 'TALL' }],
     ['a wall ref with both forms', { ...run, wall: { wallId: 'w', structureId: 's', side: 'A' } }],
     ['an unknown side', { ...run, wall: { structureId: 's', side: 'C' } }],
     ['an unknown key (strict)', { ...run, colour: 'red' }],
     ['a plinth too high', { ...run, plinth: { height: 0.25, recess: 0.05, finish: 'oak' } }],
     ['a cornice without finish', { ...run, cornice: { height: 0.05 } }],
-    ['an extra corner key', { ...run, corner: { runId: 'r2', at: 'END', angle: 90 } }],
+    ['a corner run id over 64 chars', { ...run, corners: { end: 'x'.repeat(65) } }],
   ])('rejects a run with %s', (_label, value) => {
     expect(KitchenRunSchema.safeParse(value).success).toBe(false);
   });
@@ -91,7 +108,7 @@ describe('CV3-01a scene fields', () => {
     const scene = {
       ...emptyScene('room'),
       items: [{ ...item, runId: 'gone', slot: { hostItemId: 'gone', key: 'oven' } }],
-      kitchenRuns: [{ ...run, corner: { runId: 'gone', at: 'END' } }, { ...run }],
+      kitchenRuns: [{ ...run, corners: { end: 'gone' } }, { ...run }],
     };
     expect(SceneDocumentSchema.safeParse(scene).success).toBe(true);
   });
@@ -103,7 +120,7 @@ describe('CV3-01a scene capabilities', () => {
     expect(requiredSceneCapabilities(scene)).toEqual([]);
     expect(requiredSceneCapabilities({ ...scene, kitchenRuns: [] })).toEqual([]);
     expect(requiredSceneCapabilities({ ...scene, items: [PlacedItemSchema.parse(item)] })).toEqual([]);
-    for (const extra of [{ config: { ...config, options: {} } }, { runId: 'r1' }, { slot: { hostItemId: 'h', key: 'k' } }])
+    for (const extra of [{ config: { ...config, options: {} } }, { runId: 'r1' }, { slot: { hostItemId: 'h', key: 'k' } }, { runOffset: 0.4 }])
       expect(requiredSceneCapabilities({ ...scene, items: [{ ...PlacedItemSchema.parse(item), ...extra }] })).toEqual(['custom-furniture-v1']);
     expect(requiredSceneCapabilities({ ...scene, kitchenRuns: [KitchenRunSchema.parse(run)] })).toEqual(['custom-furniture-v1']);
   });

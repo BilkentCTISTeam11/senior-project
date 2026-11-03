@@ -15,6 +15,7 @@ import { DesignsService } from './designs.service';
 const room: RoomDocument = {
   schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(5, 4),
   ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
+  walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }],
 };
 const config = { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {} };
 const item = (id: string, x: number, extra: Partial<PlacedItem> = {}): PlacedItem => ({
@@ -24,8 +25,8 @@ const item = (id: string, x: number, extra: Partial<PlacedItem> = {}): PlacedIte
 const plain: SceneDocument = { ...emptyScene('room'), items: [item('sofa', 1)] };
 const kitchen: SceneDocument = {
   ...emptyScene('room'),
-  items: [item('m1', 1, { config, runId: 'r1' }), item('m2', 1.6, { config, runId: 'r1' })],
-  kitchenRuns: [{ id: 'r1', kind: 'BASE', wall: { wallId: 'w0' }, start: 0, end: 1.2, fixedEnd: 'START' }],
+  items: [item('m1', 1, { config, runId: 'r1', runOffset: 0.7 }), item('m2', 1.6, { config, runId: 'r1', runOffset: 1.3 })],
+  kitchenRuns: [{ id: 'r1', kind: 'BASE', wall: { wallId: 'w0' }, fixedEnd: 'START', inset: 0 }],
 };
 const CV3 = new Set(['custom-furniture-v1']);
 
@@ -212,7 +213,7 @@ describe('placement quota (§9: one kitchen run = one placement)', () => {
   });
 
   it('counts a run once and its modules and slotted appliances not at all', async () => {
-    const modules = Array.from({ length: 20 }, (_, i) => item(`m${i}`, 0.4 + (i % 7) * 0.6, { config, runId: 'r1' }));
+    const modules = Array.from({ length: 20 }, (_, i) => item(`m${i}`, 0.4 + (i % 7) * 0.6, { config: { ...config, width: 0.2 }, runId: 'r1', runOffset: i * 0.24 }));
     const big = { ...kitchen, items: [...modules, item('oven', 1, { slot: { hostItemId: 'm0', key: 'oven' } }), item('sofa', 4)] };
     const { service, assertUser } = setup(big);
     await save(service, big, CV3);
@@ -262,7 +263,7 @@ describe('configurable template products (CV3-01b §6.2)', () => {
 
 describe('template checks on save and check (CV3-01b §6.3, §6.4)', () => {
   const kitchenAt = (extra: Partial<NonNullable<PlacedItem['config']>> = {}, items: PlacedItem[] = []): SceneDocument => ({
-    ...kitchen, items: [item('m1', 1, { config: { ...config, ...extra }, runId: 'r1' }), ...items],
+    ...kitchen, items: [item('m1', 1, { config: { ...config, ...extra }, runId: 'r1', runOffset: 0.7 }), ...items],
   });
   const refusal = async (promise: Promise<unknown>) =>
     promise.then(
@@ -297,12 +298,12 @@ describe('template checks on save and check (CV3-01b §6.3, §6.4)', () => {
 
   it('the 422 details describe the refused item even when another item shares its id (review C5/S9)', async () => {
     const { service } = setup(plain, { template: true, custom: true });
-    const scene = { ...kitchen, items: [item('m1', 1, { config, runId: 'r1' }), item('m1', 2, { config: { ...config, width: 1.5 }, runId: 'r1' })] };
+    const scene = { ...kitchen, items: [item('m1', 1, { config, runId: 'r1', runOffset: 0.7 }), item('m1', 2, { config: { ...config, width: 1.5 }, runId: 'r1', runOffset: 1.4 })] };
     expect(await refusal(save(service, scene, CV3))).toMatchObject({
       code: 'CONFIG_INVALID', details: { itemIds: ['m1'], itemId: 'm1', reasons: [{ field: 'width', reason: 'out-of-range' }] },
     });
     const { service: stale } = setup(plain, { template: true, custom: true, currentRev: 2 });
-    const pinned = { ...kitchen, items: [item('m1', 1, { config: { ...config, templateRev: 2 }, runId: 'r1' }), item('m1', 2, { config, runId: 'r1' })] };
+    const pinned = { ...kitchen, items: [item('m1', 1, { config: { ...config, templateRev: 2 }, runId: 'r1', runOffset: 0.7 }), item('m1', 2, { config, runId: 'r1', runOffset: 1.4 })] };
     expect(await refusal(save(stale, pinned, CV3))).toMatchObject({ code: 'CONFIG_REVISION_STALE', details: { itemId: 'm1', currentRev: 2 } });
   });
 
@@ -330,11 +331,11 @@ describe('template checks on save and check (CV3-01b §6.3, §6.4)', () => {
     expect(await blocked(kitchenAt({}, [oven()]))).toBeNull();
     expect(await blocked(kitchenAt({}, [oven('dishwasher')]))).toEqual({ code: 'PLACEMENT_BLOCKED', issues: ['SLOT_KEY_UNKNOWN'] });
     expect(await blocked(kitchenAt({}, [oven('oven', 'fridge')]))).toEqual({ code: 'PLACEMENT_BLOCKED', issues: ['SLOT_GUEST_NOT_ACCEPTED'] });
-    expect(await blocked(kitchenAt({}, [item('m2', 2, { productId: 'oven', runId: 'r1' })]))).toEqual({
+    expect(await blocked(kitchenAt({}, [item('m2', 2, { productId: 'oven', runId: 'r1', runOffset: 1.4 })]))).toEqual({
       code: 'PLACEMENT_BLOCKED', issues: ['RUN_ITEM_UNCONFIGURED', 'RUN_MODULE_NOT_TEMPLATE'],
     });
     // Unchanged, they only warn (the existing downgrade).
-    const stored = kitchenAt({}, [oven('dishwasher'), item('m2', 2, { productId: 'oven', runId: 'r1' })]);
+    const stored = kitchenAt({}, [oven('dishwasher'), item('m2', 2, { productId: 'oven', runId: 'r1', runOffset: 1.4 })]);
     const saved = await save(setup(stored, { template: true }).service, stored, CV3);
     expect(saved.validation.issues.filter((i) => ['SLOT_KEY_UNKNOWN', 'RUN_MODULE_NOT_TEMPLATE'].includes(i.code)).map((i) => i.severity)).toEqual(['WARNING', 'WARNING']);
   });

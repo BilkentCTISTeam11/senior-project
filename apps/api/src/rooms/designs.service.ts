@@ -20,6 +20,7 @@ import {
   changedCustomFurniture,
   configReasonsOf,
   customFurnitureBaselineOf,
+  runGeometryBaselineOf,
   placementCount,
   templateCatalogOf,
   templateIssues,
@@ -652,7 +653,9 @@ export class DesignsService {
     const validation = validateScene(roomDoc, scene, dims, {
       previousAnchors: previousAnchorsOf(stored),
       previousSurfaceBindings: previousSurfaceBindingsOf(stored),
-      previousCustomFurniture: customFurnitureBaselineOf(stored, templates),
+      // CV3-03 §6.3: the stored scene's run geometry under the current room, so a room edit on unchanged run content
+      // only warns (`runGeometryBaselineOf`).
+      previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates), geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },
       templates,
     });
     const cost = summarizeCost(scene, priced, roomDoc, templates);

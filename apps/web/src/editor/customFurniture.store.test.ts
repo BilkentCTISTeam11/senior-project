@@ -26,7 +26,7 @@ const load = (items: PlacedItem[], kitchenRuns?: { id: string }[]) =>
     designId: 'd', roomId: 'r', name: 'D', version: 1, room,
     scene: {
       ...emptyScene('r'), items,
-      ...(kitchenRuns ? { kitchenRuns: kitchenRuns.map((r) => ({ ...r, kind: 'BASE' as const, wall: { wallId: 'w' }, start: 0, end: 2, fixedEnd: 'START' as const })) } : {}),
+      ...(kitchenRuns ? { kitchenRuns: kitchenRuns.map((r) => ({ ...r, kind: 'BASE' as const, wall: { wallId: 'w' }, fixedEnd: 'START' as const, inset: 0 })) } : {}),
     },
     products: [product('module'), product('sibling')],
   });

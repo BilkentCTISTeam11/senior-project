@@ -16,17 +16,22 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
   const path = '/api/v1';
   const CV3 = { 'X-Scene-Capabilities': 'custom-furniture-v1' };
   const config = { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {} };
-  const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w0' }, start: 0, end: 6, fixedEnd: 'START' as const };
+  // CV3-03 (ADR-03-1): runs are measured from a wall end by the room's stable wall ids; members carry `runOffset`.
+  const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w0' }, fixedEnd: 'START' as const, inset: 0 };
+  const wallIds = new Map<string, string[]>();
+  const runOn = (roomId: string, id: string, wall: number) => ({ ...run, id, wall: { wallId: wallIds.get(roomId)?.[wall] ?? `w${wall}` } });
   const item = (id: string, x: number, z: number, extra: Partial<PlacedItem> = {}): PlacedItem => ({
     id, productId, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY: 0, anchor: 'FLOOR',
     origin: 'MANUAL', ...extra,
   });
   const plain = (roomId: string) => SceneDocumentSchema.parse({ ...emptyScene(roomId), items: [item('sofa', 4, 4)] });
+  /** Up to 13 modules on wall 0 (run r1), the rest on wall 2 (run r2), side by side. */
   const kitchen = (roomId: string, modules = 2): SceneDocument =>
     SceneDocumentSchema.parse({
       ...emptyScene(roomId),
-      items: Array.from({ length: modules }, (_, i) => item(`m${i}`, 0.5 + (i % 10) * 0.6, 1 + Math.floor(i / 10), { config, runId: 'r1' })),
-      kitchenRuns: [run],
+      items: Array.from({ length: modules }, (_, i) =>
+        item(`m${i}`, 0.5 + (i % 10) * 0.6, 1 + Math.floor(i / 10), { config, runId: i < 13 ? 'r1' : 'r2', runOffset: (i < 13 ? i : i - 13) * 0.6 })),
+      kitchenRuns: modules > 13 ? [runOn(roomId, 'r1', 0), runOn(roomId, 'r2', 2)] : [runOn(roomId, 'r1', 0)],
     });
 
   /** A new free user with one room and one design whose stored scene is `stored` (written directly). */
@@ -35,6 +40,8 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
     users.push((await t.prisma.user.findUniqueOrThrow({ where: { email: user.email } })).id);
     const token = user.accessToken;
     const roomId = (await t.http().post(`${path}/rooms/rect`).set(bearer(token)).send({ name: 'Mutfak', width: 8, depth: 8, ceilingHeight: 2.7 }).expect(201)).body.id as string;
+    const roomDoc = (await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document as { walls?: { id: string }[] };
+    wallIds.set(roomId, (roomDoc.walls ?? []).map((w) => w.id));
     const id = (await t.http().post(`${path}/designs`).set(bearer(token)).send({ roomId, name: 'CV3' }).expect(201)).body.id as string;
     if (stored) {
       const scene = stored(roomId);
@@ -98,7 +105,8 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
     const moved = kitchen(d.roomId);
     moved.items[0]!.position.z = 2;
     const saved = await d.put(moved, CV3).expect(200);
-    expect(saved.body.scene.kitchenRuns).toEqual([run]);
+    expect(saved.body.scene.kitchenRuns).toEqual([runOn(d.roomId, 'r1', 0)]);
+    expect(saved.body.scene.items[0].runOffset).toBe(0);
     expect(saved.body.scene.items[0].config).toEqual(config);
     await d.check(moved, CV3).expect(201);
     const widened = kitchen(d.roomId);
@@ -108,8 +116,11 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
 
   it('check parses safely: an invalid scene is 400 SCENE_INVALID', async () => {
     const d = await fresh();
-    const res = await d.check({ ...emptyScene(d.roomId), kitchenRuns: [{ ...run, start: 7 }] }).expect(400);
+    const res = await d.check({ ...emptyScene(d.roomId), kitchenRuns: [{ ...run, inset: -1 }] }).expect(400);
     expect(res.body.code).toBe('SCENE_INVALID');
+    // The 01a run shape (start/end) has no reader any more (CV3-03 m1).
+    const legacy = await d.check({ ...emptyScene(d.roomId), kitchenRuns: [{ ...run, start: 0, end: 2 }] }).expect(400);
+    expect(legacy.body.code).toBe('SCENE_INVALID');
   });
 
   it('§9: a kitchen run counts as one placement on the free plan (15)', async () => {
@@ -167,12 +178,13 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
     const d = await fresh((roomId) => SceneDocumentSchema.parse({
       ...emptyScene(roomId),
       items: [
-        item('gone', 1, 1, { productId: randomUUID(), config, runId: 'r2' }),
+        item('gone', 1, 1, { productId: randomUUID(), config, runId: 'r2', runOffset: 0 }),
         item('oven', 1, 1, { slot: { hostItemId: 'gone', key: 'oven' } }),
-        item('kept', 3, 1, { config, runId: 'r1' }),
+        item('kept', 3, 1, { config, runId: 'r1', runOffset: 0 }),
         item('sofa', 5, 5),
       ],
-      kitchenRuns: [run, { ...run, id: 'r2' }],
+      // CV3-03: the dropped run's reciprocal corner entry goes with it.
+      kitchenRuns: [{ ...run, corners: { end: 'r2' } }, { ...run, id: 'r2', wall: { wallId: 'w1' }, corners: { start: 'r1' } }],
     }));
     const share = await t.http().post(`${path}/designs/${d.id}/shares`).set(bearer(d.token)).send({}).expect(201);
     const res = await t.http().get(`${path}/public/shares/${share.body.token}`).expect(200);

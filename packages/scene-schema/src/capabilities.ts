@@ -12,11 +12,16 @@ export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
 /** Request header carrying the client's comma-separated capability keys. */
 export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
 
-/** The capabilities a scene needs to be saved without loss. */
+/**
+ * The capabilities a scene needs to be saved without loss. CV3-03 (ADR-03-1): `custom-furniture-v1` means "round-trips the
+ * CV3 scene fields as of 03" (runs in the frame-independent shape, `runOffset`); any later CV3 field gets a new key.
+ */
 export function requiredSceneCapabilities(scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>): SceneCapability[] {
   const custom =
     (scene.kitchenRuns?.length ?? 0) > 0 ||
-    scene.items.some((item) => item.config !== undefined || item.runId !== undefined || item.slot !== undefined);
+    scene.items.some(
+      (item) => item.config !== undefined || item.runId !== undefined || item.slot !== undefined || item.runOffset !== undefined,
+    );
   return custom ? ['custom-furniture-v1'] : [];
 }
 

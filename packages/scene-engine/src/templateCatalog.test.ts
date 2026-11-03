@@ -16,6 +16,7 @@ import { CARCASS_DEFAULTS } from './carcass/constants';
 const room: RoomDocument = {
   schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(6, 6),
   ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
+  walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }],
 };
 const payload = (extra: Record<string, unknown> = {}) => ({
   params: { width: { min: 0.3, max: 1.2, step: 0.05 }, height: { min: 0.72, max: 0.72 }, depth: { min: 0.35, max: 0.6, step: 0.01 } },
@@ -44,7 +45,7 @@ const config = (extra: Partial<NonNullable<PlacedItem['config']>> = {}) => ({ te
 const item = (id: string, x: number, extra: Partial<PlacedItem> = {}): PlacedItem => ({
   id, productId: 'module', variantId: null, assetVersion: 1, position: { x, y: 0, z: 3 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', ...extra,
 });
-const run: KitchenRun = { id: 'r1', kind: 'BASE', wall: { wallId: 'w0' }, start: 0, end: 3, fixedEnd: 'START' };
+const run: KitchenRun = { id: 'r1', kind: 'BASE', wall: { wallId: 'w0' }, fixedEnd: 'START', inset: 0 };
 const scene = (items: PlacedItem[], kitchenRuns: KitchenRun[] = [run]): SceneDocument => ({ ...emptyScene('room'), items, kitchenRuns });
 const dims = new Map<string, ProductDims>([
   ['module', { productId: 'module', width: 0.6, depth: 0.56, height: 0.72, anchorType: 'FLOOR' }],
@@ -151,7 +152,7 @@ describe('CV3-01b configuredItemProblem (§6.3)', () => {
 });
 
 describe('CV3-01b templateIssues (§6.3, §6.4) and the unchanged downgrade', () => {
-  const host = (extra: Partial<PlacedItem> = {}) => item('h', 1, { config: config(), runId: 'r1', ...extra });
+  const host = (extra: Partial<PlacedItem> = {}) => item('h', 1, { config: config(), runId: 'r1', runOffset: 0.5, ...extra });
   const guest = (extra: Partial<PlacedItem> = {}) => item('g', 1, { productId: 'oven', slot: { hostItemId: 'h', key: 'oven' }, ...extra });
 
   it('a consistent kitchen has no issue', () => {

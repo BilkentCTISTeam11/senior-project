@@ -28,10 +28,13 @@ const room: RoomDocument = {
 const config = { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {} };
 const item = (id: string, extra: Partial<PlacedItem> = {}): PlacedItem => ({
   id, productId: 'module', variantId: null, assetVersion: 1, position: { x: 1 + Number(id.replace(/\D/g, '') || 0) * 0.7, y: 0, z: 3 },
-  rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', ...extra,
+  rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL',
+  // CV3-03: a run member has its offset along the run (distinct per numbered id, so members never overlap).
+  ...(extra.runId !== undefined && !('runOffset' in extra) ? { runOffset: Number(id.replace(/\D/g, '') || 0) * 0.7 } : {}),
+  ...extra,
 });
 const run = (id: string, extra: Partial<KitchenRun> = {}): KitchenRun => ({
-  id, kind: 'BASE', wall: { wallId: 'w0' }, start: 0, end: 2.4, fixedEnd: 'START', ...extra,
+  id, kind: 'BASE', wall: { wallId: 'w0' }, fixedEnd: 'START', inset: 0, ...extra,
 });
 const scene = (items: PlacedItem[], kitchenRuns?: KitchenRun[]): SceneDocument => ({
   ...emptyScene('room'), items, ...(kitchenRuns ? { kitchenRuns } : {}),
@@ -46,7 +49,7 @@ describe('CV3-01a custom-furniture cross-item rules', () => {
   it('a consistent kitchen has no issue', () => {
     const s = scene(
       [item('a1', { config, runId: 'r1' }), item('a2', { config, runId: 'r2' }), item('a3', { slot: { hostItemId: 'a1', key: 'oven' } })],
-      [run('r1', { corner: { runId: 'r2', at: 'END' } }), run('r2', { corner: { runId: 'r1', at: 'START' } })],
+      [run('r1', { corners: { end: 'r2' } }), run('r2', { corners: { start: 'r1' } })],
     );
     expect(codes(s)).toEqual([]);
     expect(validateScene(room, s, products, { skipWalkway: true }).issues.map((i) => i.code)).not.toContain('RUN_UNKNOWN');
@@ -64,7 +67,7 @@ describe('CV3-01a custom-furniture cross-item rules', () => {
         item('a7', { slot: { hostItemId: 'a1', key: 'oven' }, parentItemId: 'a1', anchor: 'SURFACE' }),
         item('a8', { slot: { hostItemId: 'a8', key: 'oven' } }),
       ],
-      [run('r1', { corner: { runId: 'r2', at: 'END' } }), run('r2'), run('r2')],
+      [run('r1', { corners: { end: 'r2' } }), run('r2'), run('r2')],
     );
     expect(codes(s)).toEqual([
       'RUN_DUPLICATE_ID:BLOCK:r2',
@@ -85,7 +88,7 @@ describe('CV3-01a custom-furniture cross-item rules', () => {
     const slotted = scene([
       item('h1', { config }), item('h2', { config, slot: { hostItemId: 'h1', key: 'a' } }), item('g', { slot: { hostItemId: 'h2', key: 'b' } }),
       item('d', { config }), item('d', { config }), item('g2', { slot: { hostItemId: 'd', key: 'b' } }),
-    ], [run('r1', { corner: { runId: 'r1', at: 'END' } })]);
+    ], [run('r1', { corners: { end: 'r1' } })]);
     expect(codes(slotted)).toEqual([
       'ITEM_DUPLICATE_ID:BLOCK:', 'CORNER_NOT_RECIPROCAL:BLOCK:r1', 'SLOT_HOST_INVALID:BLOCK:slotted-host',
       'SLOT_HOST_INVALID:BLOCK:ambiguous-host',
@@ -159,7 +162,7 @@ describe('CV3-01a filterSceneItems', () => {
   it('removes a corner that joined a dropped run', () => {
     const cornered = scene(
       [item('a1', { config, runId: 'r1' }), item('b1', { config, runId: 'r2' })],
-      [run('r1', { corner: { runId: 'r2', at: 'END' } }), run('r2', { corner: { runId: 'r1', at: 'START' } })],
+      [run('r1', { corners: { end: 'r2' } }), run('r2', { corners: { start: 'r1' } })],
     );
     const filtered = filterSceneItems(cornered, (i) => i.id !== 'b1');
     expect(filtered.kitchenRuns).toEqual([run('r1')]);
@@ -270,7 +273,7 @@ describe('CV3-01a changedCustomFurniture (feature-flag rule)', () => {
   it('new or changed configs, run membership, slots and runs are changes', () => {
     expect(ids(scene([item('a1', { config: { ...config, width: 0.9 }, runId: 'r1' })], [run('r1')]))).toEqual({ items: ['a1'], runs: [] });
     expect(ids(scene([item('a1', { config }), item('c1', { slot: { hostItemId: 'a1', key: 'oven' } })], [run('r1')]))).toEqual({ items: ['a1', 'c1'], runs: [] });
-    expect(ids(scene([item('a1', { config, runId: 'r1' })], [run('r1', { end: 3 }), run('r2')]))).toEqual({ items: [], runs: ['r1', 'r2'] });
+    expect(ids(scene([item('a1', { config, runId: 'r1' })], [run('r1', { inset: 0.5 }), run('r2')]))).toEqual({ items: [], runs: ['r1', 'r2'] });
   });
 });
 

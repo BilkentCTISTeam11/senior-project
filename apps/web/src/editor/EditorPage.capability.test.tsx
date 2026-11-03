@@ -108,7 +108,7 @@ describe('design writes declare the scene capabilities', () => {
 describe('EditorPage opens a design this build cannot save read-only (C-F10)', () => {
   it('loads read-only with the reload message and never saves', async () => {
     mocks.mutateAsync.mockReset();
-    const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w' }, start: 0, end: 2, fixedEnd: 'START' as const };
+    const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w' }, fixedEnd: 'START' as const, inset: 0 };
     useEditorStore.setState({ designId: null });
     mocks.design = { data: { id: 'd', roomId: 'r', name: 'Mutfak', version: 3, scene: { ...emptyScene('r'), kitchenRuns: [run] } } };
     mocks.room = { data: { id: 'r', document: roomDoc } };

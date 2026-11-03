@@ -283,6 +283,12 @@ const ConfigOptionsSchema = z
  */
 export const CONFIG_TEMPLATE_REV_MAX = 999_999_999;
 
+/**
+ * CV3-03 ADR-03-1: a run's length bound, metres. Runs, insets and member offsets are frame-independent: they never change
+ * when the room or a structure is edited, and every member pose is derived from them (`applyRunPoses`).
+ */
+export const RUN_MAX_M = 30;
+
 /** A configured module (CV3): its own size in metres within a template revision's ranges (checked by `resolveConfig`). */
 export const PlacedItemConfigSchema = z
   .object({
@@ -330,6 +336,11 @@ export const PlacedItemSchema = z.object({
   runId: z.string().min(1).max(64).optional(),
   /** CV3: the configured host slot this item sits in. */
   slot: PlacedItemSlotSchema.optional(),
+  /**
+   * CV3-03 (ADR-03-1): metres from the run's fixed end to this member's near edge. Frame-independent; the member's
+   * `position`, `rotationY` and `wallIndex` are a cache derived from it (`applyRunPoses`).
+   */
+  runOffset: z.number().min(0).max(RUN_MAX_M).optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
@@ -503,24 +514,33 @@ export const KitchenRunWallRefSchema = z.union([
 ]);
 export type KitchenRunWallRef = z.infer<typeof KitchenRunWallRefSchema>;
 
-/** CV3: a row of base or wall modules along one wall, `start`..`end` metres along it. */
+/**
+ * CV3 (ADR-03-1): a row of base or wall modules along one wall or interior-wall face. Only room-independent quantities are
+ * stored: the wall end the run is measured from (`fixedEnd`), its distance from that end (`inset`) and, per wall vertex,
+ * the run that meets this one there (`corners`). The span follows the members (`PlacedItem.runOffset`); there is no
+ * stored length. Replaces the 01a `start`/`end`/`corner` fields outright (never on `main`, no legacy reader).
+ */
 export const KitchenRunSchema = z
   .object({
     id: z.string().min(1).max(64),
     kind: z.enum(['BASE', 'WALL']),
     wall: KitchenRunWallRefSchema,
-    start: z.number().nonnegative(),
-    end: z.number().positive(),
+    /** The wall end the run is measured from. */
     fixedEnd: z.enum(['START', 'END']).default('START'),
-    corner: z.object({ runId: z.string().min(1).max(64), at: z.enum(['START', 'END']) }).strict().optional(),
+    /** Metres from that wall end to the run's fixed end. */
+    inset: z.number().min(0).max(RUN_MAX_M).default(0),
+    /** The run that meets this one at the wall's start / end vertex (reciprocity is a `validateScene` rule). */
+    corners: z
+      .object({ start: z.string().min(1).max(64).optional(), end: z.string().min(1).max(64).optional() })
+      .strict()
+      .optional(),
     plinth: z
       .object({ height: z.number().min(0.05).max(0.2), recess: z.number().min(0).max(0.1), finish: ConfigOptionIdSchema })
       .strict()
       .optional(),
     cornice: z.object({ height: z.number().min(0.02).max(0.2), finish: ConfigOptionIdSchema }).strict().optional(),
   })
-  .strict()
-  .refine((r) => r.start < r.end);
+  .strict();
 export type KitchenRun = z.infer<typeof KitchenRunSchema>;
 
 export const SceneDocumentSchema = z.object({

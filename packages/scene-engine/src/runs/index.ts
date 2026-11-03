@@ -1,0 +1,11 @@
+/** CV3-03 — the kitchen run engine (ADR-03-1): frames, layout and derived poses, corners, openings, operations, issues. */
+export * from './constants';
+export * from './types';
+export * from './sweep';
+export { alongInterval, fixedSideOf, freeSideOf, runFrame } from './frame';
+export { openingSpans } from './openings';
+export { blindSideOf, cornerSideOf, endMember, isCornerModule, resolveCorners } from './corners';
+export { applyRunPoses, deriveRuns, gapSuggestion, layoutRuns } from './layout';
+export * from './ops';
+export { runKindAccepts, runStructuralIssues } from './structural';
+export { RUN_GEOMETRIC_CODES, runIssues } from './issues';

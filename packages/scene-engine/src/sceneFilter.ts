@@ -20,9 +20,18 @@ export function filterSceneItems<S extends Pick<SceneDocument, 'items' | 'kitche
   }
   if (!scene.kitchenRuns) return { ...scene, items };
   const runs = new Set(items.flatMap((item) => (item.runId !== undefined ? [item.runId] : [])));
-  // A corner that joined a dropped run is removed with it.
+  // A corner entry that names a dropped run is removed with it (CV3-03: `corners.start` / `corners.end`).
   const kitchenRuns = scene.kitchenRuns
     .filter((run) => runs.has(run.id))
-    .map((run) => (run.corner && !runs.has(run.corner.runId) ? (({ corner: _corner, ...rest }) => rest)(run) : run));
+    .map((run) => {
+      if (!run.corners) return run;
+      const { start, end } = run.corners;
+      const keepStart = start !== undefined && runs.has(start);
+      const keepEnd = end !== undefined && runs.has(end);
+      if (keepStart === (start !== undefined) && keepEnd === (end !== undefined)) return run;
+      const { corners: _corners, ...rest } = run;
+      const corners = { ...(keepStart ? { start } : {}), ...(keepEnd ? { end } : {}) };
+      return Object.keys(corners).length ? { ...rest, corners } : rest;
+    });
   return { ...scene, items, kitchenRuns };
 }

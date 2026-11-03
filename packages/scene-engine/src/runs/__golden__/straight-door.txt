@@ -1,0 +1,13 @@
+a @3000,0,3000 r0 w-
+b @9000,0,3000 r0 w-
+c @16500,0,3000 r0 w-
+u1 @3000,14500,1750 r0 w0
+u2 @9000,14500,1750 r0 w0
+u3 @23000,14500,1750 r0 w0
+--
+OPENING_FRAME_COLLISION BLOCK [c] {}
+DOOR_SWING BLOCK [c] {}
+OPENING_FRAME_COLLISION BLOCK [u3] {}
+RUN_OPENING_CONFLICT BLOCK [c] {"runId":"r0","openingId":"d","kind":"door"}
+RUN_OPENING_CONFLICT BLOCK [u3] {"runId":"w","openingId":"d","kind":"door"}
+RUN_GAP WARNING [] {"runId":"w","t0":1.2,"width":0.8,"suggestion":"module"}

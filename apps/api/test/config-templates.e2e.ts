@@ -53,11 +53,17 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
   /** CV3-02a §4: a line leaves DRAFT only with all six carcass keys. */
   const carcassDefaults = { panelT: 0.018, backT: 0.008, plinthH: 0.1, worktopT: 0.04, toeRecess: 0.05, wallUnitBottom: 1.45 };
   const config = (extra: Record<string, unknown> = {}) => ({ templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {}, ...extra });
-  const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w0' }, start: 0, end: 4, fixedEnd: 'START' as const };
+  // CV3-03 (ADR-03-1): the run is on the room's first wall (by its stable id); a module's `runOffset` is its centre x − 1.
+  const wallIds = new Map<string, string>();
+  const run = (roomId: string) => ({ id: 'r1', kind: 'BASE' as const, wall: { wallId: wallIds.get(roomId) ?? 'w0' }, fixedEnd: 'START' as const, inset: 0 });
   const item = (id: string, x: number, extra: Partial<PlacedItem> = {}): PlacedItem => ({
     id, productId: moduleId, variantId: null, assetVersion: 1, position: { x, y: 0, z: 3 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL', ...extra,
   });
-  const kitchen = (roomId: string, items: PlacedItem[]): SceneDocument => SceneDocumentSchema.parse({ ...emptyScene(roomId), items, kitchenRuns: [run] });
+  const kitchen = (roomId: string, items: PlacedItem[]): SceneDocument => SceneDocumentSchema.parse({
+    ...emptyScene(roomId),
+    items: items.map((i) => (i.runId !== undefined && i.runOffset === undefined ? { ...i, runOffset: i.position.x - 1 } : i)),
+    kitchenRuns: [run(roomId)],
+  });
 
   async function purgePlatformOwner(): Promise<void> {
     const vendorIds = [...new Set([PLATFORM_LINE_OWNER.vendorId, ...(await t.prisma.platformVendor.findMany()).map((p) => p.vendorId)])];
@@ -73,6 +79,7 @@ describe('CV3-01b-2 configurable templates in the editor, save path, cost and sh
     emails.push(user.email);
     const as = bearer(user.accessToken);
     const roomId = (await t.http().post(`${api}/rooms/rect`).set(as).send({ name: 'Mutfak', width: 8, depth: 8, ceilingHeight: 2.7 }).expect(201)).body.id as string;
+    wallIds.set(roomId, ((await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document as { walls: { id: string }[] }).walls[0]!.id);
     const id = (await t.http().post(`${api}/designs`).set(as).send({ roomId, name: 'CV3' }).expect(201)).body.id as string;
     if (stored) {
       const scene = stored(roomId);

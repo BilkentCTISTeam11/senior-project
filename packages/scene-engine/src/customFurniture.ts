@@ -7,6 +7,7 @@
  */
 import type { KitchenRun, SceneDocument } from '@keyif/scene-schema';
 import { configuredItemProblem, formatConfigReasons, type TemplateCatalog } from './templateCatalog';
+import { runStructuralIssues } from './runs/structural';
 import type { PlacementIssue, ProductDims } from './validation';
 
 /** Run-owned items in one scene (Part F payload budget). */
@@ -27,6 +28,12 @@ export interface CustomFurnitureBaseline {
   identities: readonly string[];
   /** CV3-01b: the template catalogue the baseline belongs to; `validateScene` checks templates against it unless given one. */
   templates?: TemplateCatalog;
+  /**
+   * CV3-03 §6.3: the geometric baseline (`runGeometryBaselineOf`): issue keys of the run G codes and of the softened
+   * per-item codes of run members and their guests, computed for the stored scene under the current room. A key in it
+   * is a WARNING; without it every such issue keeps its BLOCK.
+   */
+  geometry?: ReadonlySet<string>;
 }
 
 /** An issue and, for a count limit, the key and count its downgrade compares. */
@@ -35,7 +42,8 @@ interface RawIssue {
   limit?: { key: string; count: number };
 }
 
-const issueKey = (issue: PlacementIssue) =>
+/** An issue's identity across two scenes: code, sorted item ids, run id and reason (the stored-scene baselines). */
+export const issueKey = (issue: Pick<PlacementIssue, 'code' | 'itemIds' | 'details'>): string =>
   [issue.code, [...issue.itemIds].sort().join(','), issue.details?.runId ?? '', issue.details?.reason ?? ''].join('|');
 
 type SlotStatus = 'valid' | 'duplicate' | (string & {});
@@ -73,7 +81,7 @@ function slotStatuses(scene: Scene): Map<Item, SlotStatus> {
   return statuses;
 }
 
-function rawIssues(scene: Scene): RawIssue[] {
+function rawIssues(scene: Scene, templates?: TemplateCatalog | null): RawIssue[] {
   const issues: RawIssue[] = [];
   const push = (issue: Omit<PlacementIssue, 'severity'>, limit?: RawIssue['limit']) =>
     issues.push({ issue: { ...issue, severity: 'BLOCK' }, ...(limit ? { limit } : {}) });
@@ -93,10 +101,16 @@ function rawIssues(scene: Scene): RawIssue[] {
   for (const [runId, count] of runIds)
     if (count > 1)
       push({ code: 'RUN_DUPLICATE_ID', itemIds: [], message: 'Two kitchen runs have the same id.', details: { runId } });
+  // CV3-03: `corners.start` names the run whose wall ends at this wall's start vertex, so it must name this run back in
+  // its `corners.end` (and the other way round).
   for (const run of runs) {
-    if (!run.corner) continue;
-    const other = runs.find((r) => r.id === run.corner!.runId);
-    if (run.corner.runId === run.id || other?.corner?.runId !== run.id)
+    const reciprocal = (['start', 'end'] as const).every((side) => {
+      const otherId = run.corners?.[side];
+      if (otherId === undefined) return true;
+      const other = runs.find((r) => r.id === otherId);
+      return otherId !== run.id && other?.corners?.[side === 'start' ? 'end' : 'start'] === run.id;
+    });
+    if (!reciprocal)
       push({
         code: 'CORNER_NOT_RECIPROCAL', itemIds: [],
         message: 'A kitchen corner must join two runs that point at each other.', details: { runId: run.id },
@@ -161,6 +175,8 @@ function rawIssues(scene: Scene): RawIssue[] {
       },
       { key: 'runItems', count: runItems },
     );
+  // CV3-03 §6.2: the structural run rules (scene and catalogue only).
+  for (const issue of runStructuralIssues(scene, templates)) push(issue);
   return issues;
 }
 
@@ -170,7 +186,7 @@ function rawIssues(scene: Scene): RawIssue[] {
  * and the template rules are then not run (pure structural callers only; the server and the editor always pass one).
  */
 export function customFurnitureBaselineOf(stored: Scene, templates: TemplateCatalog | null): CustomFurnitureBaseline {
-  const raw = rawIssues(stored);
+  const raw = rawIssues(stored, templates);
   return {
     issues: new Set(raw.filter((r) => !r.limit).map((r) => issueKey(r.issue))),
     counts: new Map(raw.flatMap((r) => (r.limit ? [[r.limit.key, r.limit.count] as const] : []))),
@@ -184,8 +200,12 @@ export function customFurnitureBaselineOf(stored: Scene, templates: TemplateCata
  * the run-item and slot limits. With a baseline, an issue the stored scene already had is a WARNING; for a count limit
  * that holds while the count is not above the stored one.
  */
-export function customFurnitureIssues(scene: Scene, baseline?: CustomFurnitureBaseline): PlacementIssue[] {
-  return rawIssues(scene).map(({ issue, limit }) => {
+export function customFurnitureIssues(
+  scene: Scene,
+  baseline?: CustomFurnitureBaseline,
+  templates: TemplateCatalog | null | undefined = baseline?.templates,
+): PlacementIssue[] {
+  return rawIssues(scene, templates).map(({ issue, limit }) => {
     const stored = limit && baseline?.counts.get(limit.key);
     const kept = limit
       ? stored !== undefined && limit.count <= stored
@@ -310,11 +330,14 @@ const stable = (value: unknown): string =>
       : v,
   );
 
-/** An item's CV3 identity: the product it is and its CV3 fields (moving it does not change it). */
+/**
+ * An item's CV3 identity: the product it is and its CV3 fields. Moving it does not change it, and neither does moving a
+ * module along its run (`runOffset`, CV3-03 m13: no template or flag "change").
+ */
 const customFieldsOf = (item: Item) =>
   stable([item.id, item.productId, item.variantId, item.config, item.runId, item.slot]);
 const hasCustomFields = (item: Item) =>
-  item.config !== undefined || item.runId !== undefined || item.slot !== undefined;
+  item.config !== undefined || item.runId !== undefined || item.slot !== undefined || item.runOffset !== undefined;
 
 /** The entries of `next` beyond what `previous` holds, counting each key as often as it occurs. */
 function surplus<T>(previous: readonly T[], next: readonly T[], key: (value: T) => string): T[] {

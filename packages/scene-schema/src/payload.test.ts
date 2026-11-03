@@ -20,7 +20,7 @@ function worstCase(): SceneDocument {
   const modules = Array.from({ length: 60 }, (_, i) => ({
     id: uuid(40_000 + i), productId: uuid(50_000 + i), variantId: null, assetVersion: 1,
     position: { x: float(i % 7), y: 0, z: float(1) }, rotationY: float(1), anchor: 'FLOOR' as const,
-    wallIndex: 2, origin: 'MANUAL' as const, runId: uuid(60_000 + (i % 8)),
+    wallIndex: 2, origin: 'MANUAL' as const, runId: uuid(60_000 + (i % 8)), runOffset: float(Math.floor(i / 8)),
     config: {
       templateRev: 12, width: float(0), height: float(0), depth: float(0),
       options: { doors: 2, hinge: 'left', softClose: true, shelves: 3, drawerCount: 4 },
@@ -29,7 +29,7 @@ function worstCase(): SceneDocument {
   }));
   const runs = Array.from({ length: 8 }, (_, i) => ({
     id: uuid(60_000 + i), kind: 'BASE' as const, wall: { wallId: uuid(80_000 + i) },
-    start: float(0), end: float(3), fixedEnd: 'START' as const, corner: { runId: uuid(60_000 + ((i + 1) % 8)), at: 'END' as const },
+    fixedEnd: 'START' as const, inset: float(0), corners: { start: uuid(60_000 + ((i + 7) % 8)), end: uuid(60_000 + ((i + 1) % 8)) },
     plinth: { height: 0.1, recess: 0.05, finish: 'plinth-oak' }, cornice: { height: 0.05, finish: 'cornice-oak' },
   }));
   // 4 built-ins in each of 15 modules: the scene-wide slot cap (60).

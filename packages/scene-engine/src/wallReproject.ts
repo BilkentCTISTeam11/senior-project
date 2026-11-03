@@ -165,8 +165,8 @@ export function reprojectWallItems(
   let changed = false;
 
   const items = scene.items.map((item): PlacedItem => {
-    // CV3: run-owned items move only with their run (03 reflow), never on their own.
-    if (item.runId) return item;
+    // CV3: run members and slot guests move only with their run (CV3-03 `applyRunPoses`, M2), never on their own.
+    if (item.runId !== undefined || item.slot !== undefined) return item;
     const dims = itemDims(item, products);
     if (!dims) return item;
 
@@ -261,7 +261,7 @@ export function repairDetachedWallItems(
   const walls = wallsOf(ensureCounterClockwise(room.floorPolygon));
   let changed = false;
   const items = scene.items.map((item): PlacedItem => {
-    if (item.anchor !== 'WALL' || item.runId) return item;
+    if (item.anchor !== 'WALL' || item.runId !== undefined || item.slot !== undefined) return item;
     const dims = itemDims(item, products);
     if (!dims) return item;
     const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];

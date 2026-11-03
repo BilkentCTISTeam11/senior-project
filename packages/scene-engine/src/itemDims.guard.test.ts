@@ -26,6 +26,13 @@ const SIZED = /effectiveProduct\(\s*[^,()]+,\s*[\w$.?()]*$/;
 const ALLOWED: [string, string, string, number?][] = [
   ["packages/scene-engine/src/cost.ts", "const p = products.get(item.productId);", "prices and vendors; a configured item takes its size from its config (CV3-01b §7)", 2],
   ["packages/scene-engine/src/cost.ts", "const template = templates?.get(item.productId);", "template line and module type (CV3-01b §7)"],
+  ["packages/scene-engine/src/runs/layout.ts", "const entry = templates?.get(item.productId);", "run member module type and line (CV3-03 §5.2); its size comes from its config"],
+  ["packages/scene-engine/src/runs/layout.ts", "const known = members.filter((m) => m.moduleType !== null && templates?.get(m.item.productId)?.lineCarcassKnown === true);", "line carcass known (CV3-03 m6)"],
+  ["packages/scene-engine/src/runs/layout.ts", "const bottom = templates!.get(known[0]!.item.productId)!.lineCarcass.wallUnitBottom;", "line wall-unit bottom (CV3-03 I5)"],
+  ["packages/scene-engine/src/runs/structural.ts", "const moduleType = templates?.get(item.productId)?.moduleType ?? null;", "run member module type (CV3-03 §6.2)"],
+  ["packages/scene-engine/src/runs/structural.ts", "const line = templates?.get(m.item.productId)?.lineId;", "run member line (RUN_LINE_MIXED)"],
+  ["packages/scene-engine/src/runs/structural.ts", "code: 'RUN_LINE_MIXED', itemIds: members.filter((m) => templates?.get(m.item.productId)).map((m) => m.item.id),", "members with a known line (RUN_LINE_MIXED)"],
+  ["packages/scene-engine/src/runs/structural.ts", "const entry = members.map((m) => templates?.get(m.item.productId)).find((e) => e?.lineCarcassKnown);", "line plinth height (RUN_PLINTH_MISMATCH)"],
   ["packages/scene-engine/src/customFurniture.ts", "const categoryId = products.get(item.productId)?.categoryId;", "slot guest category id (CV3-01b §6.4)"],
   ["packages/scene-engine/src/customFurniture.ts", "const slot = templates.get(host.productId)?.revisions.get(host.config!.templateRev)?.slots?.find((s) => s.key === item.slot!.key);", "host template slots (CV3-01b §6.4)"],
   ["packages/scene-engine/src/templateCatalog.ts", "const byRev = revisions.get(row.productId) ?? new Map<number, ConfigRevisionPayload>();", "template revisions (CV3-01b §6.1)"],
@@ -97,7 +104,7 @@ function sources(dir: string): string[] {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return entry.name === 'generated' ? [] : sources(path);
     return /\.tsx?$/.test(entry.name) && !/\.(test|spec)\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts') &&
-      entry.name !== 'recessTestKit.ts'
+      entry.name !== 'recessTestKit.ts' && !entry.name.endsWith('.testkit.ts')
       ? [path]
       : [];
   });
