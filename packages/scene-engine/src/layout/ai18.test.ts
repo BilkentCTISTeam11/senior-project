@@ -165,3 +165,46 @@ describe('AI-18 F1: candidateScore keys', () => {
     expect(score(pose((35 * Math.PI) / 180), wallFree, scene)[1]).toBe(FACING_VIOLATION_WEIGHT);
   });
 });
+
+describe('AI-18 F3: an armchair never turns its back to its coffee table', () => {
+  const room = roomOf(7, 5);
+  // The c15 shape: a side table the model put in a far corner zone and an armchair `beside` it, with no `facing`. The side table
+  // faces +z (towards the wall), so the armchair's neighbour rotation and its other first-pass quarter turn (90°) both turn its
+  // back to the coffee table in front of the sofa (before AI-18: 132° off).
+  const corner = { id: 'z-corner', polygon: [[4.5, 3.5], [6, 3.5], [6, 5], [4.5, 5]] as [number, number][] };
+  const groupInput = (arm: Partial<LayoutRelations['items'][number]> = {}) =>
+    inputOf(room, ['sofa', 'ct', 'side', 'arm2'], [
+      { item: 'sofa', against: { wallIndex: 0 }, centeredOn: { type: 'wall', wallIndex: 0 } },
+      { item: 'ct', facing: 'sofa' },
+      { item: 'side', centeredOn: { type: 'zone', zoneId: 'z-corner' } },
+      { item: 'arm2', beside: { itemId: 'side', side: 'right', gapM: 0.1 }, ...arm },
+    ], [corner]);
+
+  it('5: an armchair `beside` a side table gets notAwayFrom = the coffee table; one with a model `facing` does not', () => {
+    const input = groupInput();
+    expect(effectiveRelations(input, LayoutRelationsSchema.parse(input.relations)).get('arm2')?.notAwayFrom).toBe('ct');
+    const faced = groupInput({ facing: 'sofa' });
+    expect(effectiveRelations(faced, LayoutRelationsSchema.parse(faced.relations)).get('arm2')?.notAwayFrom).toBeUndefined();
+  });
+
+  it('5: placed beside its side table (< 0.1 m off the point), at most 90° off the coffee table', () => {
+    const input = groupInput();
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    const relations = LayoutRelationsSchema.parse(input.relations);
+    const arm = at(result, 'arm2');
+    expect(pointRelationDistance(input, result.scene, arm, relations.items[3]!, relations)).toBeLessThan(0.1);
+    expect(offDeg(input, arm, at(result, 'ct'))).toBeLessThanOrEqual(90);
+    // Square to its side table (a quarter turn of it), never the exact diagonal towards the table.
+    const quarter = (placedItemRotationY(arm, room.floorPolygon) - placedItemRotationY(at(result, 'side'), room.floorPolygon)) / (Math.PI / 2);
+    expect(Math.abs(quarter - Math.round(quarter))).toBeLessThan(1e-6);
+    expect(signature(solveLayout(reversed(input)))).toBe(signature(result));
+  });
+
+  it('5: an armchair with a model `facing` keeps it (F3 adds nothing): it faces the sofa', () => {
+    const input = groupInput({ facing: 'sofa' });
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    expect(offDeg(input, at(result, 'arm2'), at(result, 'sofa'))).toBeLessThanOrEqual(90);
+  });
+});

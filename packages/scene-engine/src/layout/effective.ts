@@ -78,6 +78,13 @@ export interface EffectiveRelation extends LayoutRelation {
    * Once the TV is placed, the ordinary `facing` towards it applies. Never a model field.
    */
   faceWall?: number;
+  /**
+   * AI-18 F3: an armchair of a seating group with a coffee table, whose relation has no `facing`, never turns its back (> 90°) to
+   * this coffee table: a `violation` key in `candidateScore` and one candidate angle, the quarter turn of its neighbour's rotation
+   * closest to facing the table (`candidates.ts`); no `facing` key, no exact angle, no order edge, no post-pass rotation (a real
+   * `facing` default swung a c15 armchair into the walkway). Set for model-positioned armchairs too. Never a model field.
+   */
+  notAwayFrom?: string;
 }
 
 /** Spec 3.2 offsets (metres). */
@@ -413,6 +420,8 @@ function groupDefaults(
         e.centeredOn?.type === 'zone' &&
         !hasPositionalBesideZone(e) &&
         ['coffee', 'armchair', 'seat', 'rug'].includes(member.role);
+      // AI-18 F3: set before the positional `continue` below, so a model-positioned armchair (`beside` a side table) gets it too.
+      if (member.role === 'armchair' && coffee !== undefined && e.facing === undefined) e.notAwayFrom = coffee;
       if (hasPositionalField(e) && !seatChain && !zoneOnly) continue;
       // A kind-pair position from the model's own `facing` (E9b) stays, except the generic `front` rule towards a non-group item
       // (itself a code default). Such a coffee table keeps the model's `facing` (e.g. towards a TV): harmless for a symmetric

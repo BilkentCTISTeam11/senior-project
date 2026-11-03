@@ -328,6 +328,16 @@ function* generate(
     const beside =
       relation.beside && scene.items.find((item) => item.id === relation.beside?.itemId);
     const first = beside ? [placedItemRotationY(beside, polygon)] : [];
+    // AI-18 F3: an armchair that must not turn its back to its coffee table also tries, right after its neighbour's rotation, the
+    // quarter turn of that rotation (of 0 without a neighbour) closest to facing the table: square to the neighbour, never the exact
+    // (diagonal) angle, so it does not swing into a walkway; the half-turn mirrors otherwise come only after the whole floor.
+    const awayFrom = relation.notAwayFrom === undefined ? undefined : scene.items.find((item) => item.id === relation.notAwayFrom);
+    if (awayFrom) {
+      const reference = first[0] ?? 0;
+      const towards = Math.atan2(awayFrom.position.x - point[0], awayFrom.position.z - point[1]);
+      const delta = Math.atan2(Math.sin(towards - reference), Math.cos(towards - reference));
+      first.push(reference + Math.round(delta / (Math.PI / 2)) * (Math.PI / 2));
+    }
     if (rugAlign) first.push(placedItemRotationY(rugAlign, polygon));
     if (facing) first.push(Math.atan2(facing.position.x - point[0], facing.position.z - point[1]));
     else if (relation.faceWall !== undefined && walls[relation.faceWall]) {

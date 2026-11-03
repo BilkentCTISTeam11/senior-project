@@ -322,8 +322,8 @@ export function curtainStripArea(input: LayoutInput, item: PlacedItem, dims: Pro
  * owns the walkway raster and the group exemptions, and passed in `soft`; they rank after `violation`, so neither ever moves an item
  * out of its named zone or off its named wall (R8).
  *
- * AI-18 F1 (rev 2 item 3): a seat turned away from what it faces (more than 30° off its TV or the TV's named wall, more than
- * 90° off another `facing` target) adds
+ * AI-18 F1/F3 (rev 2 item 3): a seat turned away from what it faces (more than 30° off its TV or the TV's named wall, more than
+ * 90° off another `facing` target, or an armchair more than 90° off its group's coffee table, `notAwayFrom`, F3) adds
  * `FACING_VIOLATION_WEIGHT` to `violation`, not only to the `facing` tie-break. So it outranks intrusion, window front, comfort and
  * residual: a seat may leave a model `beside` point (a residual) to face its target; it still never leaves a model zone or wall.
  * Being part of `violation`, it also widens a zone-bound seat's search (`ZONE_SEARCH_FACTOR` while its best pose has a violation), drops
@@ -414,6 +414,12 @@ export function candidateScore(
     const focal = target ? !!targetDims && layoutKinds(targetDims, target.anchor).includes('focal') : true;
     if (facing > (focal ? VIEWING_ANGLE_RAD : TURNED_AWAY_RAD) + 1e-6) missedDefault += FACING_VIOLATION_WEIGHT;
   }
+  // AI-18 F3: an armchair never turns its back to its group's coffee table (`notAwayFrom`): a `violation` key, not the `facing` key
+  // (its only other effect is one square candidate angle, `candidates.ts`).
+  const awayFrom =
+    !facingRanked || r.notAwayFrom === undefined || r.notAwayFrom === r.facing ? undefined : scene.items.find((i) => i.id === r.notAwayFrom);
+  if (awayFrom && angleError(placedItemRotationY(item, polygon), facingAngle(item, awayFrom)) > TURNED_AWAY_RAD + 1e-6)
+    missedDefault += FACING_VIOLATION_WEIGHT;
   // AI-14 follow-up 1: looking away from the TV's wall weighs in the residual too (1 m per radian), so the seat may leave its
   // exact zone point or neighbour spot to face the wall; it never outranks a violation or a lost member.
   if (facePoint) residual += facing / scale;
