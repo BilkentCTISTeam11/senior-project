@@ -229,3 +229,110 @@ wedge).**
 - `customFurnitureBaseline` initial state is cast to `EditorFurnitureBaseline`. That is harmless, because `saved` is
   optional and `withGeometry` returns the baseline unchanged without it.
 - i18n `editor.run.locked` exists in both tr and en.
+
+## Phone-test fix review (e9af29d1)
+
+Independent code review, 2026-11-03. Read-only. Checks run: `vitest run shellFade.test.ts touchGesture.test.ts`
+(7/7 pass), `tsc --noEmit` (clean), `eslint` on the touched files (clean). No Playwright, servers or DB.
+
+**Verdict: approve with suggestions.** No blockers. Both root causes are right and both fixes are minimal.
+
+### Verified
+
+- **needsUpdate on the flip.** The cause is right: in three r186, `transparent === false` compiles the `OPAQUE`
+  define, and `setProgram` does not re-key on `transparent` without a version bump. The material gets one version bump
+  when the fade starts and one when it ends. `WebGLRenderer` keeps both programs in the material's own `programs` map,
+  so later flips reuse them and nothing is compiled again.
+- **No cross-instance bleed.**
+  - GLB materials are cloned per instance (`Model` useMemo; the source GLTF materials are never touched).
+  - `ConfiguredItemMesh` creates the cabinet materials per component (`slotMaterials` in useMemo).
+  - Proxy materials are declarative and belong to their instance.
+  - Multi-material meshes are covered by the array loop.
+  - Overlay and outline materials are already `transparent`, so they never flip.
+  - The invisible touch hit box flips but is never drawn.
+- **Restore.** At alpha 1, `transparent` returns to `itemTransparent` with a second version bump, and `depthWrite`
+  returns to `itemDepthWrite`. `depthWrite` is render state, so it correctly needs no recompile.
+- **No per-frame churn.**
+  - A selected item stays at 0.5 or more, which is still transparent, so it does not flip.
+  - Wall alphas snap to their target within 0.005 (`RoomShell` fade loop), so they cannot hover around 1 and cause a
+    flip every frame.
+  - Ceiling ghosts sit at 0.3 and stay transparent.
+- **Priority -0.5 is safe.**
+  - In R3F 9.7.0, `subscribe` raises `internal.priority` only for `priority > 0`, so auto-render stays on.
+  - The canvas uses the default `frameloop` ("always"). drei 10.7.8 `OrbitControls` updates at -1, so the order
+    controls → shell → items holds.
+- **touchGesture.**
+  - It registers one capture listener set on the window, only once. That is a deliberate singleton, not a leak.
+  - Capture on the window runs before R3F's canvas handlers, so the second finger's `pointerdown` already reads
+    `multi`.
+  - It never calls `preventDefault`, so the passive flag does not matter.
+  - Both the tracker and `Draggable` handle `pointercancel`.
+  - Mouse and pen take the old path: select and notice on pointerdown. Desktop click-to-select on locked items is
+    unchanged.
+  - WKWebView (iOS 13+) delivers `pointerType: 'touch'`.
+- **Stale `lockedTap`.** If a finger lifts off the mesh, `lockedTap` is left behind, but it is harmless: iOS pointer
+  ids do not repeat, and the next touch-down overwrites it.
+
+### Findings
+
+**S1 🟡 A missed touch `pointerup` or `pointercancel` leaves the tracker in multi-touch mode for good.**
+
+- **Where:** `touchGesture.ts` `onDown`.
+- **Problem:** `multi` is reset only when `down.size === 0`. If a pointer id is never released, every later
+  one-finger touch makes `size > 1`. Locked modules then can no longer be selected by tap, and hover is off for the
+  rest of the session. Possible causes:
+  - a system gesture, or the app going to the background mid-touch, without a cancel
+  - an RN overlay taking the touch over the WebView
+- **Fix:** when `e.isPrimary` (the first finger of a new gesture), clear `down` and reset `multi` before adding.
+  Add a unit test for it.
+
+**S2 🟡 Hover can stay on an item after a pinch.**
+
+- **Where:** `PlacedItemMesh.tsx` `onPointerOut`.
+- **Problem:**
+  1. The first finger's `pointerover` sets the hover before the second finger lands.
+  2. During the pinch, and at its end, `onPointerOut` is skipped because `multi` stays true until the next gesture.
+     That includes R3F's `pointerleave` → out after the lift.
+  3. So the outline stays on that item until the next touch.
+- **Fix:** gate only `onPointerOver`. `onPointerOut` clears at most once per item, because `over` is already
+  blocked, so it adds no cost during a pinch.
+
+**S3 🟡 The new locked-tap path has no test.**
+
+- **Problem:** `touchGesture.test.ts` covers only the tracker. Nothing asserts what `Draggable` does with it:
+  - a one-finger tap of 10 px or less selects and raises one notice
+  - more than 10 px of movement, the first finger of a pinch, and `pointercancel` do none of that
+  - mouse and pen still select on pointerdown
+- **Fix:** add a small component or handler-level test (fake `ThreeEvent`s). Alternatively, add a Playwright touch
+  case in `kitchen-runs.spec.ts` that taps a locked member and checks `placementNoticeSeq` advances by exactly 1.
+
+**N1 💭 The shell fade now runs before CameraRig's flight loop and WalkthroughRig.**
+
+- **Where:** CameraRig's flight `useFrame` and WalkthroughRig both run at priority 0.
+- **Problem:** before this commit, CameraRig ran first by mount order. During a camera flight, the wall alpha is now
+  computed from the previous frame's pose, one frame late. Items still read the same `shellFade`, so items and walls
+  stay in step. The effect is negligible.
+- **Fix (optional):** move CameraRig's flight loop to -1 (or -0.75), so that "the camera moves, then the shell
+  fades" holds for every camera writer.
+
+**N2 💭 The first fade of each material kind compiles a new transparent program.**
+
+- **Problem:** the first time each distinct shader is faded (cabinet materials, GLB materials with
+  `customProgramCacheKey` recess hooks), a new transparent program is compiled. On a phone that can be a one-time
+  hitch at the start of the first wall fade.
+- **Fix (optional):** pre-warm with `gl.compileAsync` on a transparent clone if the owner still sees a stutter on the
+  first turn.
+
+**N3 💭 On a free (unlocked) item, the first finger of a pinch still selects and starts a drag.**
+
+- **Where:** `setPointerCapture` and `setDragging` on pointerdown.
+- **Problem:** this is the older behaviour and is outside this fix's scope. It is the same performance and intent
+  problem as on locked modules, and it can move furniture during a zoom.
+- **Fix:** worth a ClickUp follow-up rather than a change on this branch.
+
+**N4 💭 Only the OPAQUE-program check in the new e2e block catches the bug.**
+
+- **Problem:** in `kitchen-runs.spec.ts`, the per-frame "alpha follows wall" check would also pass without the fix,
+  because `opacity` was already written every frame. Only the `opaqueProgram` check tells the two apart. The claim in
+  the commit message holds through that check.
+- **Fix:** a one-line comment saying so would stop a later edit from dropping the check that matters.
