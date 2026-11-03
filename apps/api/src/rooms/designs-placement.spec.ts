@@ -37,7 +37,7 @@ const scene: SceneDocument = {
     },
   ],
 };
-const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false) => {
+const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false, roomDocument: RoomDocument = room) => {
   let stored = {
     id: 'd',
     roomId: 'room',
@@ -58,7 +58,7 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false)
         return stored;
       }),
     },
-    room: { findUniqueOrThrow: vi.fn(async () => ({ document: room })) },
+    room: { findUniqueOrThrow: vi.fn(async () => ({ document: roomDocument })) },
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async () =>
@@ -70,6 +70,7 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false)
           depth: 0.1,
           height: 0.7,
           anchorType: 'FLOOR',
+          fixtureType: id === 'tv' ? 'NONE' : 'SPOT',
           category: { slug: 'televizyon', placementRule: { allowedAnchors, carriesItems } },
           assets: [],
           name: 'TV',
@@ -144,5 +145,38 @@ describe('design cost vendors carry the inquiry flag (CV2-05g F15)', () => {
     const result = await service.get('u', 'd');
     expect(result.cost.vendors.length).toBeGreaterThan(0);
     for (const vendor of result.cost.vendors) expect(vendor).toMatchObject({ vendorId: 'v', acceptsInquiries: expected });
+  });
+});
+
+describe('room height change on save (task 61)', () => {
+  // The 0.7 m TV in a room whose ceiling is lower than the TV: it fits nowhere in the room.
+  const low: RoomDocument = { ...room, ceilingHeight: 0.6 };
+  const at = (y: number): SceneDocument => ({ ...scene, items: [{ ...scene.items[0]!, position: { ...scene.items[0]!.position, y } }] });
+
+  it('saves a design whose only problem is an item taller than the room (TOO_TALL_FOR_ROOM WARNING)', async () => {
+    const service = setup(['FLOOR', 'WALL'], false, false, low);
+    const saved = await service.save('u', 'd', { scene: at(0), baseVersion: 1 });
+    expect(saved.validation.ok).toBe(true);
+    expect(saved.validation.issues).toContainEqual(
+      expect.objectContaining({ code: 'TOO_TALL_FOR_ROOM', severity: 'WARNING' }),
+    );
+  });
+
+  it('still refuses VERTICAL_BOUNDARY (the same item lifted off its lowest position)', async () => {
+    const service = setup(['FLOOR', 'WALL'], false, false, low);
+    await expect(service.save('u', 'd', { scene: at(0.1), baseVersion: 1 })).rejects.toMatchObject({
+      response: { code: 'PLACEMENT_BLOCKED' },
+    });
+  });
+});
+
+describe('fixture type reaches the engine dims (task 61 review C2)', () => {
+  it('catalogFor passes the product row fixtureType, so the server tells flush fixtures from rod-hung ones like the web', async () => {
+    const { dims } = await setup(['FLOOR', 'WALL']).catalogFor({
+      ...scene,
+      items: [...scene.items, { ...scene.items[0]!, id: 'o', productId: 'other' }],
+    });
+    expect(dims.get('tv')?.fixtureType).toBe('NONE');
+    expect(dims.get('other')?.fixtureType).toBe('SPOT');
   });
 });

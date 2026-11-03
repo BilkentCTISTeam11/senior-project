@@ -33,6 +33,8 @@
 
   --color-success-600: #2f7a4f;
   --color-warning-600: #b7791f;
+  /* Task 61 review (A-B2): dark amber for text on a warning tint and for white-on-amber pills (>= 4.5:1). */
+  --color-warning-800: #7a4f10;
   --color-danger-600: #b3261e;
 
   --radius-card: 0.875rem;

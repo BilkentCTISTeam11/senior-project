@@ -42,7 +42,6 @@ import {
   type Footprint,
 } from './geometry';
 import { effectiveCapturedObjects } from './capturedEdits';
-import { ceilingElevationAt } from './ceilingAreas';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from './polygon';
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { structureCorners } from './structures';
@@ -51,6 +50,7 @@ import { walkwayClearance } from './walkway';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { CURTAIN_RAIL_STANDOFF, railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
+import { HEADROOM_BOTTOM, isHangingItem, localCeilingOver, tallerThanRoom } from './ceilingFit';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
 export const CAPTURED_FLOOR_TOUCH = 0.15;
@@ -76,6 +76,12 @@ export interface ProductDims {
   carriesItems?: boolean;
   /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
   categorySlug?: string;
+  /**
+   * Task 61 review (C2): the catalogue `fixtureType` (CHANDELIER, PENDANT, SPOT, LED_STRIP, PANEL, LINEAR, …). Tells a
+   * rod-hung ceiling item from a flush fixture for the headroom warnings; server and web set it from the product row
+   * through `productDimsOf`. Missing means a rod-hung item (the pre-61 default of `isHeightAdjustable`).
+   */
+  fixtureType?: string;
   heightMap?: HeightMap | null;
   /**
    * CV2-09a2 recess inputs, all server-derived from catalogue data (CV2-09a1) and never client authority.
@@ -151,6 +157,10 @@ export type IssueCode =
   | 'WALL_ITEM_DETACHED'
   | 'WALL_TOO_SHORT'
   | 'CURTAIN_NOT_ON_RAIL'
+  | 'TOO_TALL_FOR_ROOM'
+  | 'CEILING_ITEM_LOW'
+  | 'CEILING_ITEM_CLASH'
+  | 'OPENING_ABOVE_CEILING'
   | 'UNKNOWN_PRODUCT';
 
 export interface PlacementIssue {
@@ -333,6 +343,21 @@ export function validateScene(
     }
   }
 
+  // Task 61 (B1): items taller than the room allows anywhere (`tallerThanRoom`) that rest at their lowest
+  // legal y (their local floor; 0 for wall and ceiling items). Moving them cannot help, so poking through
+  // the ceiling is a TOO_TALL_FOR_ROOM WARNING for them; a SURFACE guest inherits it from its host.
+  const tooTall = new Set(
+    placed
+      .filter((p) => {
+        if (p.anchor === 'SURFACE' || !tallerThanRoom(room, p.dims.height)) return false;
+        const floor = p.anchor === 'FLOOR' ? floorElevationAt(room, p.fp.cx, p.fp.cz) : 0;
+        return Math.abs(p.item.position.y - floor) <= 1e-3;
+      })
+      .map((p) => p.id),
+  );
+  /** Items with a vertical issue: the headroom warnings below do not pile onto them. */
+  const verticalIssueIds = new Set<string>();
+
   const recessed: { id: string; hostId: string; corners: Vec2[] }[] = [];
   const seenItemIds = new Set<string>();
   for (const p of placed) {
@@ -457,10 +482,7 @@ export function validateScene(
     // straddles a dropped-ceiling area or the ceiling frame's lowered border can have its centre in
     // the full-height region while a corner sits under the lower one; the minimum keeps that corner
     // from silently poking through.
-    const localCeiling = Math.min(
-      ceilingElevationAt(room, p.fp.cx, p.fp.cz),
-      ...p.corners.map(([x, z]) => ceilingElevationAt(room, x, z)),
-    );
+    const localCeiling = localCeilingOver(room, p.item, p.dims);
     // 54-B: a recessed ceiling spot sits partly inside the ceiling slab, at most its thickness.
     const recess =
       p.anchor === 'CEILING'
@@ -469,16 +491,28 @@ export function validateScene(
             Math.max(0, scene.lighting.fixtures?.find((f) => f.itemId === p.id)?.recess ?? 0),
           )
         : 0;
-    if (
-      p.item.position.y < localFloor - 1e-6 ||
-      Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + recess + 1e-6
-    ) {
-      issues.push({
-        code: 'VERTICAL_BOUNDARY',
-        severity: 'BLOCK',
-        itemIds: [p.id],
-        message: 'Part of this item is below the floor or above the ceiling.',
-      });
+    const belowFloor = p.item.position.y < localFloor - 1e-6;
+    if (belowFloor || Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + recess + 1e-6) {
+      verticalIssueIds.add(p.id);
+      // Task 61 (D2/B1): a room edit made this item impossible to fit anywhere: a WARNING, so the design
+      // still saves. Fixable cases (a dropped area or frame, a raised area, below the floor) stay BLOCK.
+      const host = p.anchor === 'SURFACE' ? surfaceHosts.get(p.id) : undefined;
+      if (!belowFloor && (p.anchor === 'SURFACE' ? host !== undefined && tooTall.has(host) : tooTall.has(p.id))) {
+        issues.push({
+          code: 'TOO_TALL_FOR_ROOM',
+          severity: 'WARNING',
+          itemIds: [p.id],
+          message: 'This item is taller than the room.',
+          details: { heightCm: Math.round(p.dims.height * 100), ceilingCm: Math.round(room.ceilingHeight * 100) },
+        });
+      } else {
+        issues.push({
+          code: 'VERTICAL_BOUNDARY',
+          severity: 'BLOCK',
+          itemIds: [p.id],
+          message: 'Part of this item is below the floor or above the ceiling.',
+        });
+      }
     }
     if (
       p.anchor === 'FLOOR' &&
@@ -763,6 +797,57 @@ export function validateScene(
         });
       }
     }
+  }
+
+  // Task 61 (owner Q2): a hanging item over walkable floor keeps HEADROOM_BOTTOM of headroom; over a
+  // table or other furniture a low pendant is normal (WARNING only). One that reaches into a floor item
+  // below it is a CEILING_ITEM_CLASH (WARNING). Items already in a vertical issue are left to that one.
+  // Review C2: only rod-hung items (`isHangingItem`, from the product's `fixtureType`): a flush spot, panel,
+  // LED strip or linear light has no drop to shorten, so under a ceiling frame or over a podium it gets no
+  // permanent warning.
+  for (const p of placed) {
+    if (p.anchor !== 'CEILING' || verticalIssueIds.has(p.id)) continue;
+    if (!isHangingItem(p.item, { fixtureType: p.dims.fixtureType ?? 'NONE', categorySlug: p.dims.categorySlug })) continue;
+    const under = floorItems.filter(
+      (f) => productKind(f.dims, f.anchor) !== 'rug' && convexPolygonsOverlap(p.corners, f.corners),
+    );
+    const bottom = p.item.position.y - floorElevationAt(room, p.fp.cx, p.fp.cz);
+    if (under.length === 0 && bottom < HEADROOM_BOTTOM - 1e-6) {
+      issues.push({
+        code: 'CEILING_ITEM_LOW',
+        severity: 'WARNING',
+        itemIds: [p.id],
+        message: `This ceiling item hangs lower than ${HEADROOM_BOTTOM.toFixed(2)} m above the floor.`,
+        details: { bottomCm: Math.round(bottom * 100), minCm: Math.round(HEADROOM_BOTTOM * 100) },
+      });
+    }
+    for (const f of under) {
+      if (f.item.position.y + f.dims.height <= p.item.position.y + 1e-6) continue;
+      issues.push({
+        code: 'CEILING_ITEM_CLASH',
+        severity: 'WARNING',
+        itemIds: [p.id, f.id],
+        message: 'This ceiling item reaches into the item below it.',
+      });
+    }
+  }
+
+  // Task 61 (owner Q1, S3/N2): room-wall doors and windows whose head is above the room's ceiling height —
+  // the same rule as `isOpeningResizeSafe` (not the local ceiling, so a ceiling frame does not flag every
+  // door). One aggregated room-level WARNING; the renderer clips them at the ceiling.
+  const highOpenings = room.openings.filter((o) => o.sillHeight + o.height > room.ceilingHeight + 1e-6);
+  if (highOpenings.length > 0) {
+    issues.push({
+      code: 'OPENING_ABOVE_CEILING',
+      severity: 'WARNING',
+      itemIds: [],
+      message: `${highOpenings.length === 1 ? 'A door or window is' : `${highOpenings.length} doors or windows are`} taller than the ceiling.`,
+      details: {
+        count: highOpenings.length,
+        headCm: Math.round(Math.max(...highOpenings.map((o) => o.sillHeight + o.height)) * 100),
+        ceilingCm: Math.round(room.ceilingHeight * 100),
+      },
+    });
   }
 
   // Clearances (FR-DSN-19) for every placed item, incl. distance to captured objects.

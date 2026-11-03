@@ -47,6 +47,15 @@ import {
   isHeightAdjustable,
   nearestMountWall,
   pinFixedItems,
+  keepHangingDrops,
+  liftUnderCeiling,
+  localCeilingOver,
+  dropOf,
+  dropRange,
+  itemYForDrop,
+  isHangingItem,
+  snapDrop,
+  tallerThanRoom,
   pinnedHeight,
   interiorWallJunctions,
   offsetAtPoint,
@@ -64,6 +73,7 @@ import {
   recessOf,
   structureOpeningsOf,
   placedItemRotationY,
+  type PlacementIssue,
   type PreviousAnchors,
   previousAnchorsOf,
   previousSurfaceBindingsOf,
@@ -435,6 +445,12 @@ export interface EditorState {
     options?: { snap?: boolean },
   ) => void;
   setItemHeight: (id: string, y: number) => void;
+  /**
+   * Task 61-D: sets a hanging (CEILING, rod-hung) item's drop below the lowest local ceiling over it, in metres:
+   * clamped to `dropRange` (bottom never under HANG_MIN_BOTTOM), 1 cm steps, flush within 3 cm. Goes through
+   * `moveItem`, so a drag is one undo entry (`setDragging`) and a toolbar commit is one entry. No-op for any other item.
+   */
+  setItemDrop: (id: string, drop: number) => void;
   rotateItem: (id: string, deltaRadians: number) => void;
   setRotation: (id: string, radians: number) => void;
   removeItem: (id: string) => void;
@@ -774,6 +790,33 @@ export function recessRootGeometryMapOf(products: Record<string, EditorProduct>)
 }
 
 /**
+ * Task 61 (B4): how a scene follows a room edit, shared by `setRoom` (scene and every undo/redo entry) and the room
+ * form's impact preview (`roomChangeImpact`). Order: re-attach wall items (CV2-12b) -> keep hanging drops (D1/D4, only
+ * where the local ceiling changed) -> pin fixed items and normalise rails (57-D) -> hang curtains on their rods -> floor
+ * relevel -> carry guests (a room edit cannot be refused, so a recess guest that no longer fits keeps its carried pose).
+ * `oldRoom` null (nothing loaded yet) skips the steps that need the previous room. Pure.
+ */
+export function relevelForRoom(
+  oldRoom: RoomDocument | null,
+  newRoom: RoomDocument,
+  original: SceneDocument,
+  products: Record<string, EditorProduct>,
+): SceneDocument {
+  const attached = oldRoom ? reprojectWallItems(oldRoom, newRoom, original, dimsOf(products)) : original;
+  const kept = oldRoom ? keepHangingDrops(oldRoom, newRoom, attached, products) : attached;
+  const pinned = hangCurtains(pinFixedItems(newRoom, kept, products), newRoom, products);
+  const next = {
+    ...pinned,
+    items: pinned.items.map((item) =>
+      item.anchor === 'FLOOR'
+        ? { ...item, position: { ...item.position, y: floorElevationAt(newRoom, item.position.x, item.position.z) } }
+        : item,
+    ),
+  };
+  return carryAndRelevel(newRoom, products, original, next, false).scene!;
+}
+
+/**
  * The one editor entry to the shared validator. The baseline is the scene as loaded or last saved
  * (C1): an item kept with the same product and anchor after its category rule was narrowed is then
  * only a WARNING, exactly as on the server.
@@ -806,12 +849,8 @@ function lowestCeilingOver(
   size: { width: number; depth: number },
   rotationY: number,
 ): number {
-  return Math.min(
-    ceilingElevationAt(room, x, z),
-    ...footprintCorners({ cx: x, cz: z, width: size.width, depth: size.depth, rotationY }).map(
-      ([px, pz]) => ceilingElevationAt(room, px, pz),
-    ),
-  );
+  // Task 61: the one shared sampler (scene-engine `localCeilingOver`); a FLOOR anchor keeps `rotationY` as given.
+  return localCeilingOver(room, { position: { x, y: 0, z }, rotationY, anchor: 'FLOOR' }, size);
 }
 
 /** Metres: how far an item taken off its wall is first stepped into the room (D6). */
@@ -1138,9 +1177,28 @@ function newIssuesFor(
   itemId: string,
   severity: 'BLOCK' | 'WARNING',
 ): number {
+  return newIssuesWhere(before, after, itemId, (issue) => issue.severity === severity);
+}
+
+/** Task 61: issues with `code` that involve `itemId` and were not there before (e.g. a new TOO_TALL_FOR_ROOM). */
+function newIssuesWithCode(
+  before: ValidationResult,
+  after: ValidationResult | null,
+  itemId: string,
+  code: PlacementIssue['code'],
+): number {
+  return newIssuesWhere(before, after, itemId, (issue) => issue.code === code);
+}
+
+function newIssuesWhere(
+  before: ValidationResult,
+  after: ValidationResult | null,
+  itemId: string,
+  matches: (issue: PlacementIssue) => boolean,
+): number {
   const known = new Set(before.issues.map(issueKey));
   return (after?.issues ?? []).filter(
-    (issue) => issue.severity === severity && issue.itemIds.includes(itemId) && !known.has(issueKey(issue)),
+    (issue) => matches(issue) && issue.itemIds.includes(itemId) && !known.has(issueKey(issue)),
   ).length;
 }
 
@@ -1288,7 +1346,9 @@ export function findDuplicatePlacement(
     seen.add(key);
     if (overOriginal(candidate.position)) continue;
     const after = validate(withDuplicate(scene, item.id, candidate));
-    if (newIssuesFor(before, after, copyId, 'BLOCK') > 0) continue;
+    // Task 61 (S4): a copy that would be too tall for the room is refused like a new BLOCK.
+    if (newIssuesFor(before, after, copyId, 'BLOCK') > 0 || newIssuesWithCode(before, after, copyId, 'TOO_TALL_FOR_ROOM') > 0)
+      continue;
     const overlaps = after.issues.filter(
       (issue) => OVERLAP_CODES.has(issue.code) && issue.itemIds.includes(copyId) && !known.has(issueKey(issue)),
     );
@@ -1943,7 +2003,9 @@ const state: EditorState = {
     // wall) are put back flush; this is not an edit (not dirty, not undoable) and the baseline stays the saved scene.
     const attached = repairDetachedWallItems(room, saved, dimsOf(map));
     // 57-D: curtains back on their rail's rod line (the repair above may have pulled one flush).
-    const pinned = hangCurtains(pinFixedItems(room, attached, map), room, map);
+    // Task 61 (S5, owner Q4): a chandelier or wall item saved under a higher ceiling (another design of this room)
+    // goes flush with the ceiling when it pokes through; not dirty, not undoable, baselines from the saved scene.
+    const pinned = hangCurtains(liftUnderCeiling(room, pinFixedItems(room, attached, map), map), room, map);
     const snappedItems = pinned.items.map((item) => {
       if (item.anchor !== 'SURFACE') return item;
       const snapped = supportGuest(room, pinned.items, map, item);
@@ -2452,6 +2514,11 @@ const state: EditorState = {
     }
     const size = geometricSize(product);
     const anchor = product.anchorType;
+    // Task 61 (S4): a product taller than the room fits nowhere in it; refused like any new BLOCK used to be.
+    if (tallerThanRoom(room, size.height)) {
+      set({ placementNotice: 'editor.tooTallForRoom', placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return { ok: false, reason: 'editor.tooTallForRoom' };
+    }
     // 57-D: a curtain goes on a korniş or a rail and nowhere else.
     if (isCurtainProduct(product)) {
       const hung = anchor === 'WALL' ? curtainPlacement(room, scene, get().products, product, position) : null;
@@ -2554,6 +2621,15 @@ const state: EditorState = {
     // already filters this, but a bundle can't be placed with one of its pieces missing a model.
     if (bundleProduct.bundleMembers.some((m) => !m.product.asset?.glbUrl))
       return { ok: false, reason: 'editor.surface.bundleRefused' };
+    // Task 61 (S4): all or nothing, a member taller than the room refuses the whole bundle.
+    if (
+      bundleProduct.bundleMembers.some(
+        (m) => m.product.anchorType !== 'SURFACE' && tallerThanRoom(room, geometricSize(m.product).height),
+      )
+    ) {
+      set({ placementNotice: 'editor.tooTallForRoom', placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return { ok: false, reason: 'editor.tooTallForRoom' };
+    }
     // Members missing from the cache, and recess members re-hydrated from this authoritative batch (like `addItem`).
     // The queries below use a local map; the product cache changes only once the whole bundle is accepted.
     const newProducts = bundleProduct.bundleMembers
@@ -2695,6 +2771,14 @@ const state: EditorState = {
     if (!allowedAnchorsOf(product).includes(item.anchor))
       return { ok: false, reason: 'editor.replaceAnchorRefused' };
     const size = geometricSize(product);
+    // Task 61 (S4): no new too-tall item; one that already was too tall may be swapped for another (not new).
+    const current = products[item.productId];
+    if (
+      item.anchor !== 'SURFACE' &&
+      tallerThanRoom(room, size.height) &&
+      !(current && tallerThanRoom(room, geometricSize(current).height))
+    )
+      return { ok: false, reason: 'editor.tooTallForRoom' };
     // A wall item stays on its wall: back face flush for the new depth, inside the wall's ends for
     // the new width.
     let { x, z } = item.position;
@@ -2807,7 +2891,7 @@ const state: EditorState = {
     // Same-size swaps are silent; a new collision or boundary BLOCK, or a new WARNING, is announced and one tap undoes it.
     const after = get().validation;
     const notice =
-      newIssuesFor(before, after, itemId, 'BLOCK') > 0
+      newIssuesFor(before, after, itemId, 'BLOCK') > 0 || newIssuesWithCode(before, after, itemId, 'TOO_TALL_FOR_ROOM') > 0
         ? 'editor.family.sizeBlocked'
         : newIssuesFor(before, after, itemId, 'WARNING') > 0
           ? 'editor.family.sizeChanged'
@@ -2913,6 +2997,16 @@ const state: EditorState = {
             else curtainNotice = 'editor.curtainRail.needRail';
             if (onWall !== item.wallIndex && curtainsOnRailOf(s, room, item, product)) return s;
           }
+        }
+        // Task 61 (S2): a chandelier keeps its drop as it crosses a dropped-ceiling edge. Mid-drag the drop is read
+        // from the item as the drag started, so repeated crossings never accumulate; moves never shorten it (no D4).
+        if (
+          item && room && product && isHangingItem(item, product) &&
+          (position.x !== item.position.x || position.z !== item.position.z)
+        ) {
+          const start = get().dragging ? get().dragStartScene?.items.find((i) => i.id === id) : undefined;
+          const size = geometricSize(product);
+          position = { ...position, y: itemYForDrop(room, { ...item, position }, size, dropOf(room, start ?? item, size)) };
         }
         const pinned =
           item && room && product
@@ -3055,6 +3149,16 @@ const state: EditorState = {
     if (!Number.isFinite(height) || Math.abs(item.position.y - height) < 1e-6) return;
     get().moveItem(id, { ...item.position, y: height }, item.wallIndex);
   },
+  setItemDrop: (id, drop) => {
+    const { room, products } = get();
+    const item = get().scene?.items.find((i) => i.id === id);
+    const product = item && products[item.productId];
+    if (!room || !item || !product || !isHangingItem(item, product)) return;
+    const size = geometricSize(product);
+    const y = itemYForDrop(room, item, size, snapDrop(drop, dropRange(room, item, size).max));
+    if (!Number.isFinite(y) || Math.abs(item.position.y - y) < 1e-6) return;
+    get().moveItem(id, { ...item.position, y }, item.wallIndex);
+  },
   // WALL items face their wall; rotationY is ignored and must not create undo entries.
   rotateItem: (id, delta) => {
     const item = get().scene?.items.find((i) => i.id === id);
@@ -3067,6 +3171,14 @@ const state: EditorState = {
       return;
     let next = { ...item, rotationY: normalizeAngle(radians) };
     if (next.rotationY === item.rotationY) return;
+    // Task 61 review (N3): a chandelier keeps its drop when a turn moves a footprint corner under a dropped-ceiling
+    // edge (same `itemYForDrop` step as `moveItem`; mid-drag from the item as the drag started, so nothing accumulates).
+    const hangingProduct = products[item.productId];
+    if (hangingProduct && isHangingItem(item, hangingProduct)) {
+      const start = get().dragging ? get().dragStartScene?.items.find((i) => i.id === id) : undefined;
+      const size = geometricSize(hangingProduct);
+      next = { ...next, position: { ...next.position, y: itemYForDrop(room, next, size, dropOf(room, start ?? item, size)) } };
+    }
     if (item.anchor === 'SURFACE') {
       const supported = supportGuestDetailed(room, scene!.items, products, next);
       if (!supported.ok) {
@@ -3585,32 +3697,10 @@ const state: EditorState = {
   setName: (name) => set({ name, dirty: true }),
   setRoom: (room) =>
     set((s) => {
-      // Floor items follow the floor; spots and curtains follow the ceiling (task 43). CV2-12b: wall items (and
-      // floor items against a wall) follow their wall first, because the ceiling height under a dropped area depends
-      // on where the item is. Order: re-attach -> pin -> floor relevel -> carry guests.
-      const dims = s.room ? dimsOf(s.products) : null;
-      const relevel = (original: SceneDocument): SceneDocument => {
-        const attached = s.room && dims ? reprojectWallItems(s.room, room, original, dims) : original;
-        // 57-D: rails follow the ceiling, curtains their rail (and its standoff, which the reprojection flushes).
-        const pinned = hangCurtains(pinFixedItems(room, attached, s.products), room, s.products);
-        const next = {
-          ...pinned,
-          items: pinned.items.map((item) =>
-            item.anchor === 'FLOOR'
-              ? {
-                  ...item,
-                  position: {
-                    ...item.position,
-                    y: floorElevationAt(room, item.position.x, item.position.z),
-                  },
-                }
-              : item,
-          ),
-        };
-        // A recessed guest follows its root with the shared recess query; a room edit cannot be refused, so a guest
-        // that no longer fits keeps its carried pose and validation reports it.
-        return carryAndRelevel(room, s.products, original, next, false).scene!;
-      };
+      // Floor items follow the floor; spots and curtains follow the ceiling (task 43); wall items their wall
+      // (CV2-12b); chandeliers keep their drop (task 61). One shared pipeline: `relevelForRoom`. Task 61 (S1): the
+      // room is not in history, so the undo/redo entries are relevelled with the same rule.
+      const relevel = (original: SceneDocument): SceneDocument => relevelForRoom(s.room, room, original, s.products);
       const scene = s.scene ? relevel(s.scene) : null;
       return {
         room,

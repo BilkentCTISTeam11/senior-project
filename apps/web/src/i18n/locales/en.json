@@ -3129,7 +3129,12 @@
       "WALL_TOO_SHORT": "This item ({{width}} m) is wider than its wall ({{length}} m). It was kept; lengthen the wall or move the item to another wall.",
       "UNKNOWN_PRODUCT": "This product is no longer available.",
       "CURTAIN_NOT_ON_RAIL": "A curtain can only hang from a ceiling korniş or a wall rail. Add one from the window's card first.",
-      "CURTAIN_LEGACY_ANCHOR": "This curtain was saved before curtains had to hang from a korniş or a rail. Move it onto a ceiling korniş or a wall rail, or delete it."
+      "CURTAIN_LEGACY_ANCHOR": "This curtain was saved before curtains had to hang from a korniş or a rail. Move it onto a ceiling korniş or a wall rail, or delete it.",
+      "TOO_TALL_FOR_ROOM": "This item ({{heightCm}} cm) is taller than the room ({{ceilingCm}} cm). It was kept; raise the ceiling or choose a lower product.",
+      "CEILING_ITEM_LOW": "This ceiling item hangs {{bottomCm}} cm above the floor, lower than {{minCm}} cm; people may bump into it. Shorten its drop in the 'Drop' field of the selection toolbar, or drag the handle.",
+      "CEILING_ITEM_CLASH": "This ceiling item reaches into the furniture below it. Shorten its drop in the 'Drop' field of the selection toolbar or by dragging the handle, or move one of them.",
+      "OPENING_ABOVE_CEILING_one": "{{count}} door/window is taller than the ceiling ({{headCm}} cm, ceiling {{ceilingCm}} cm); it is cut at the ceiling.",
+      "OPENING_ABOVE_CEILING_other": "{{count}} doors/windows are taller than the ceiling (up to {{headCm}} cm, ceiling {{ceilingCm}} cm); they are cut at the ceiling."
     },
     "addLightingProduct": "Add lighting product",
     "surface": {
@@ -3326,6 +3331,32 @@
       "small": "Small (content hidden)",
       "half": "Half",
       "full": "Full"
+    },
+    "tooTallForRoom": "This product is taller than the room's ceiling and cannot be placed here.",
+    "roomHeight": {
+      "impactTitle": "With this change:",
+      "impactTooTall_one": "{{count}} product does not fit under the ceiling",
+      "impactTooTall_other": "{{count}} products do not fit under the ceiling",
+      "impactOpenings_one": "{{count}} door/window is taller than the ceiling",
+      "impactOpenings_other": "{{count}} doors/windows are taller than the ceiling",
+      "impactShortened_one": "the drop of {{count}} chandelier will be shortened",
+      "impactShortened_other": "the drops of {{count}} chandeliers will be shortened",
+      "impactLowered_one": "{{count}} wall item will be moved down",
+      "impactLowered_other": "{{count}} wall items will be moved down",
+      "impactRails_one": "{{count}} curtain rail will be lowered",
+      "impactRails_other": "{{count}} curtain rails will be lowered",
+      "impactBlocks_one": "{{count}} product blocks saving the design; you will need to move it after saving",
+      "impactBlocks_other": "{{count}} products block saving the design; you will need to move them after saving",
+      "saveAnyway": "Save anyway",
+      "cancelConfirm": "Cancel",
+      "armedMessage": "Not saved. {{summary}}. Press 'Save anyway' to apply these changes.",
+      "structureOpeningTooTall": "A door/window in an interior wall is taller than the new ceiling. To save, first lower that door/window or raise the ceiling.",
+      "dropWord": "Drop",
+      "dropLabel": "Drop (cm)",
+      "dropHint": "{{min}}–{{max}} cm",
+      "dropClamped": "The drop can be at most {{max}} cm; it was set to {{max}} cm",
+      "dropAdjusted": "Drop set to {{cm}} cm",
+      "dropReadout": "Drop {{cm}} cm"
     }
   },
   "messages": {

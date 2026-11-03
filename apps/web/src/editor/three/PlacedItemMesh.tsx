@@ -1,6 +1,6 @@
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { pointerRay } from './pointerRay';
-import { useGLTF } from '@react-three/drei';
+import { Html, useGLTF } from '@react-three/drei';
 import { ItemOutline, SELECTED_OUTLINE_COLOR } from './ItemOutline';
 import { selectionToolbarVisible } from '../shellSelection';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
@@ -20,6 +20,8 @@ import {
   clampPointToPolygon,
   floorElevationAt,
   geometricSize,
+  dropOf,
+  isHangingItem,
   isHeightAdjustable,
   isRecessGuest,
   maxRecess,
@@ -53,6 +55,16 @@ import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
+import { DropInput } from './DropInput';
+import {
+  HANDLE_LENGTH,
+  TOUCH_HANDLE_RADIUS,
+  dropCm,
+  dropForHandleY,
+  handleOffsetY,
+  touchProxySize,
+  worldPerPixel,
+} from './dropHandle';
 import { editorMetalness } from './editorMaterial';
 import { type GlassCandidate, isGlassMaterial } from './glassMaterial';
 import { useLitFixtureIds } from './fixtureLights';
@@ -370,9 +382,13 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         </>
       )}
       {(item.anchor === 'WALL' || item.anchor === 'CEILING') &&
-        isHeightAdjustable({ ...product, anchor: item.anchor }) && (
+        isHeightAdjustable({ ...product, anchor: item.anchor }) &&
+        (isHangingItem(item, product) ? (
+          // Task 61-D: a chandelier/pendant edits its drop below the ceiling, not its height from the floor.
+          <DropInput item={item} product={product} />
+        ) : (
           <HeightInput item={item} product={product} />
-        )}
+        ))}
       {(availableVariants(product).length > 0 || hasFamily(product)) && (
         <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
           <Palette className="size-4" />
@@ -536,7 +552,7 @@ function HeightInput({ item, product }: { item: PlacedItem; product: EditorProdu
   };
 
   return (
-    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700">
+    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700 focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/40">
       <input
         ref={input}
         type="number"
@@ -1153,13 +1169,65 @@ function SuspensionRod({
   );
 }
 
+const HANDLE_RADIUS = 0.065;
+
+/**
+ * Review A-S5: the invisible touch target of the orange handle, rescaled every frame from the camera distance, fov (or
+ * orthographic zoom) and the canvas height so it covers at least 44 CSS px in both directions at any zoom. Raycastable
+ * but invisible (S6): `visible={false}` would also hide it from the raycaster. Its own component keeps the handle
+ * hook-light (`surfacePickGuards.test.tsx`).
+ */
+function TouchHandleProxy(handlers: Record<string, (e: ThreeEvent<PointerEvent>) => void>) {
+  const mesh = useRef<Mesh>(null);
+  const point = useMemo(() => new Vector3(), []);
+  useFrame(({ camera, size }) => {
+    const target = mesh.current;
+    if (!target) return;
+    target.getWorldPosition(point);
+    const { radius, length } = touchProxySize(worldPerPixel(camera, point, size.height));
+    target.scale.set(radius, length, radius);
+  });
+  return (
+    <mesh ref={mesh} scale={[TOUCH_HANDLE_RADIUS, HANDLE_LENGTH, TOUCH_HANDLE_RADIUS]} userData={{ touchProxy: true }} {...handlers}>
+      <cylinderGeometry args={[1, 1, 1, 12]} />
+      <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+    </mesh>
+  );
+}
+const READOUT =
+  'pointer-events-none select-none whitespace-nowrap rounded-full bg-ink-950/85 px-2 py-0.5 text-[11px] font-semibold text-ink-50 shadow';
+
+/** Task 61-D: "Sarkma 30 cm" beside the handle while it is dragged. */
+function DropReadout({ cm }: { cm: number }) {
+  const { t } = useTranslation();
+  return (
+    <Html center zIndexRange={[5, 0]} pointerEvents="none" position={[0.22, 0, 0]}>
+      {/* aria-hidden: the toolbar's "Sarkma (cm)" field is the accessible value. */}
+      <div className={READOUT} data-testid="drop-readout" aria-hidden>
+        {t('editor.roomHeight.dropReadout', { cm })}
+      </div>
+    </Html>
+  );
+}
+
+/**
+ * The orange cylinder above a selected height-adjustable item. A WALL item: drag sets its height from the floor
+ * (`setItemHeight`). A chandelier/pendant (task 61-D): drag sets its **drop** below the ceiling (`setItemDrop`: 1 cm
+ * steps, flush within 3 cm, bottom never under 1 m), with a live "Sarkma N cm" readout. Down = lower item either way.
+ * One drag = one undo entry (`setDragging`). On touch screens an invisible wider cylinder of the same length makes it
+ * easy to grab without stealing the item's own gestures (it stops propagation only for presses on the handle itself).
+ */
 function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>) {
   const size = geometricSize(product);
   const { camera, gl } = useThree();
   const room = useEditorStore((s) => s.room);
   const setItemHeight = useEditorStore((s) => s.setItemHeight);
+  const setItemDrop = useEditorStore((s) => s.setItemDrop);
   const setDragging = useEditorStore((s) => s.setDragging);
   const setHoveredHandle = useEditorStore((s) => s.setHoveredHandle);
+  const hanging = isHangingItem(item, product);
+  const [active, setActive] = useState(false);
+  const coarse = useMemo(() => isTouchFirst(), []);
   const raycaster = useMemo(() => new Raycaster(), []);
   const drag = useRef<{
     plane: Plane;
@@ -1173,85 +1241,92 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
     if (!drag.current) return;
     e.stopPropagation();
     drag.current = null;
+    setActive(false);
     (e.target as Element).releasePointerCapture?.(e.pointerId);
     setDragging(false);
     // Pointer capture can suppress the native "out" this element would otherwise get on release.
     if (useEditorStore.getState().hoveredHandle === 'height') setHoveredHandle(null);
   };
 
+  const handlers = {
+    onPointerDown: (e: ThreeEvent<PointerEvent>) => {
+      if (useEditorStore.getState().surfacePick) return;
+      e.stopPropagation();
+      if (e.button !== 0 || !room) return;
+      const wall = item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
+      const normal =
+        item.anchor === 'WALL' && wall
+          ? new Vector3(wall.inwardNormal[0], 0, wall.inwardNormal[1])
+          : new Vector3(camera.position.x - item.position.x, 0, camera.position.z - item.position.z).normalize();
+      if (normal.lengthSq() < 1e-8) normal.set(0, 0, 1);
+      const plane = new Plane().setFromNormalAndCoplanarPoint(
+        normal,
+        // The plane is vertical, so any point on the item's axis works (the handle sits above or below it).
+        new Vector3(item.position.x, item.position.y + size.height / 2, item.position.z),
+      );
+      const hit = new Vector3();
+      const screenFallback = Math.abs(e.ray.direction.dot(normal)) < 0.02 || !e.ray.intersectPlane(plane, hit);
+      drag.current = {
+        plane,
+        offsetY: screenFallback ? 0 : item.position.y - hit.y,
+        startY: item.position.y,
+        startClientY: e.clientY,
+        screenFallback,
+      };
+      (e.target as Element).setPointerCapture?.(e.pointerId);
+      setDragging(true);
+      setActive(true);
+    },
+    onPointerMove: (e: ThreeEvent<PointerEvent>) => {
+      const state = drag.current;
+      if (!state || !room) return;
+      if (!useEditorStore.getState().dragging) {
+        drag.current = null;
+        setActive(false);
+        return;
+      }
+      e.stopPropagation();
+      const rect = gl.domElement.getBoundingClientRect();
+      const ndc = {
+        x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
+      };
+      raycaster.setFromCamera(ndc as never, camera);
+      const hit = new Vector3();
+      const y =
+        !state.screenFallback && raycaster.ray.intersectPlane(state.plane, hit)
+          ? hit.y + state.offsetY
+          : state.startY + ((state.startClientY - e.clientY) * room.ceilingHeight) / Math.max(1, rect.height);
+      if (hanging) setItemDrop(item.id, dropForHandleY(room, item, size, y));
+      else setItemHeight(item.id, y);
+    },
+    onPointerUp: finish,
+    onPointerCancel: finish,
+    onPointerOver: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation();
+      setHoveredHandle('height');
+    },
+    onPointerOut: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation();
+      if (useEditorStore.getState().hoveredHandle === 'height') setHoveredHandle(null);
+    },
+  };
+
+  // Review N5: a chandelier's handle hangs below it. Above a flush one it would sit inside the ceiling slab, where the
+  // ceiling mesh is nearer to the camera and takes the ray first; below, nothing of the room is in front of it.
   return (
-    <mesh
-      position={[0, size.height + 0.1, 0]}
-      renderOrder={10}
-      onPointerDown={(e) => {
-        if (useEditorStore.getState().surfacePick) return;
-        e.stopPropagation();
-        if (e.button !== 0 || !room) return;
-        const wall =
-          item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
-        const normal =
-          item.anchor === 'WALL' && wall
-            ? new Vector3(wall.inwardNormal[0], 0, wall.inwardNormal[1])
-            : new Vector3(
-                camera.position.x - item.position.x,
-                0,
-                camera.position.z - item.position.z,
-              ).normalize();
-        if (normal.lengthSq() < 1e-8) normal.set(0, 0, 1);
-        const plane = new Plane().setFromNormalAndCoplanarPoint(
-          normal,
-          new Vector3(item.position.x, item.position.y + size.height + 0.1, item.position.z),
-        );
-        const hit = new Vector3();
-        const screenFallback =
-          Math.abs(e.ray.direction.dot(normal)) < 0.02 || !e.ray.intersectPlane(plane, hit);
-        drag.current = {
-          plane,
-          offsetY: screenFallback ? 0 : item.position.y - hit.y,
-          startY: item.position.y,
-          startClientY: e.clientY,
-          screenFallback,
-        };
-        (e.target as Element).setPointerCapture?.(e.pointerId);
-        setDragging(true);
-      }}
-      onPointerMove={(e) => {
-        const state = drag.current;
-        if (!state || !room) return;
-        if (!useEditorStore.getState().dragging) {
-          drag.current = null;
-          return;
-        }
-        e.stopPropagation();
-        const rect = gl.domElement.getBoundingClientRect();
-        const ndc = {
-          x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
-          y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
-        };
-        raycaster.setFromCamera(ndc as never, camera);
-        const hit = new Vector3();
-        const y =
-          !state.screenFallback && raycaster.ray.intersectPlane(state.plane, hit)
-            ? hit.y + state.offsetY
-            : state.startY +
-              ((state.startClientY - e.clientY) * room.ceilingHeight) / Math.max(1, rect.height);
-        setItemHeight(item.id, y);
-      }}
-      onPointerUp={finish}
-      onPointerCancel={finish}
-      onPointerOver={(e) => {
-        e.stopPropagation();
-        setHoveredHandle('height');
-      }}
-      onPointerOut={(e) => {
-        e.stopPropagation();
-        if (useEditorStore.getState().hoveredHandle === 'height') setHoveredHandle(null);
-      }}
+    <group
+      position={[0, handleOffsetY(hanging, size.height), 0]}
+      userData={{ editorInteraction: 'handle', heightHandle: item.id, dropHandle: hanging }}
     >
-      <cylinderGeometry args={[0.065, 0.065, 0.16, 12]} />
-      {/* transparent: puts it in the same render pass as the fading walls so renderOrder can draw it on top. */}
-      <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} />
-    </mesh>
+      <mesh renderOrder={10} {...handlers}>
+        <cylinderGeometry args={[HANDLE_RADIUS, HANDLE_RADIUS, HANDLE_LENGTH, 12]} />
+        {/* transparent: puts it in the same render pass as the fading walls so renderOrder can draw it on top. */}
+        <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} />
+      </mesh>
+      {coarse && <TouchHandleProxy {...handlers} />}
+      {hanging && active && room && <DropReadout cm={dropCm(dropOf(room, item, size))} />}
+    </group>
   );
 }
 

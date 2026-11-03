@@ -236,3 +236,183 @@ in §1 hold within a few lines (WIP drift). Body updated where marked "rev 2".
   new ceiling are server-rejected today. Recommended: keep that rejection (the form tells the user to lower the
   opening first); alternative: relax `STRUCTURE_OPENING_FIT` to a warning and clip like room walls.
 
+
+## Implementation notes A/B/E/F (2026-11-03)
+
+**Engine (`packages/scene-engine/src/ceilingFit.ts`, exported from the package index).**
+- Constants `HANG_MIN_BOTTOM = 1.0`, `HEADROOM_BOTTOM = 1.9`, `DROP_SNAP = 0.01`, `FLUSH_SNAP = 0.03` (m).
+- `localCeilingOver(room, item, size)`: min over centre + 4 corners. The validator and the store's
+  `lowestCeilingOver` now both use it.
+- `dropOf(room, item, size)` (≥ 0), `itemYForDrop(room, item, size, drop)` (≥ 0).
+- For Part D: `dropRange(room, item, size) → { min: 0, max }` with
+  `max = max(0, localCeiling − height − (localFloor + HANG_MIN_BOTTOM))` (N3), and
+  `snapDrop(drop, max)` (clamp, 1 cm steps, flush within 3 cm, never rounds past `max`).
+- `isHangingItem(item, product)`: a CEILING item that `isHeightAdjustable` (not SPOT/LED_STRIP/PANEL/LINEAR).
+- `keepHangingDrops(oldRoom, newRoom, scene, products)`: D1/D4/B2 as specified. Shortening uses
+  `floor + min(1.90, oldBottom)` and applies uniformly, including over furniture: `min(…, oldBottom)` already keeps
+  a low pendant over a table at its old height, so no separate walkable-floor test is needed here.
+- `liftUnderCeiling(room, scene, products)`: load fallback (S5).
+- `tallerThanRoom(room, height)`: `height > ceilingHeight + 1e-6`.
+- Validation: `TOO_TALL_FOR_ROOM` (WARNING, `details {heightCm, ceilingCm}`), `CEILING_ITEM_LOW` (WARNING,
+  `details {bottomCm, minCm}`; bottom measured from `floorElevationAt`; skipped over any non-rug FLOOR item),
+  `CEILING_ITEM_CLASH` (WARNING, `itemIds [ceilingId, floorId]`, FLOOR items only), `OPENING_ABOVE_CEILING`
+  (one room-level WARNING, `itemIds []`, `details {count, headCm, ceilingCm}`). LOW/CLASH are not emitted for an item
+  that already has a vertical issue. LOW/CLASH apply only to rod-hung CEILING items (`isHangingItem`, from
+  `ProductDims.fixtureType`; corrected in the review fixes below: a flush fixture under a frame or over a podium can sit
+  below 1.90 m).
+
+**Web store (`apps/web/src/editor/editor.store.ts`).**
+- `relevelForRoom(oldRoom | null, newRoom, scene, products)` (exported, pure): re-attach → `keepHangingDrops` →
+  `pinFixedItems` → `hangCurtains` → floor relevel → `carryAndRelevel(…, false)`. `setRoom` uses it for the scene and
+  for every `past`/`future` entry (S1).
+- `load`: `liftUnderCeiling` after `pinFixedItems`, before `hangCurtains` (not dirty, `past` empty, baselines from the
+  saved scene).
+- `moveItem`: a hanging item whose x/z changes keeps its drop (mid-drag the drop is read from `dragStartScene`). A
+  height-only move (same x/z, e.g. `setItemHeight`/`setItemDrop`) keeps the requested y.
+- For Part D: **`setItemDrop(id, drop)`** (metres). Applies `snapDrop` with `dropRange(…).max` and goes through
+  `moveItem`, so a drag gives one undo entry (`setDragging`) and a toolbar commit one entry. No-op for anything that is
+  not `isHangingItem`. WALL items keep `setItemHeight`.
+- S4: `addItem` and `addBundle` refuse a product that is `tallerThanRoom` (non-SURFACE members) with reason and
+  `placementNotice` `editor.tooTallForRoom`. `replaceItem` refuses a too-tall replacement unless the current product
+  was already too tall. `findDuplicatePlacement` skips candidates with a new `TOO_TALL_FOR_ROOM`. `swapFamilyMember`
+  treats a new one as `sizeBlocked`. Existing too-tall items move freely.
+
+**For Part C (`apps/web/src/editor/roomChangeImpact.ts`).**
+`roomChangeImpact(oldRoom, newRoom, scene, products, { previousAnchors?, previousSurfaceBindings? })` returns
+`{ scene, tooTall: string[], openings: string[], shortened: string[], loweredWallItems: string[],
+railsLowered: string[], newIssues: PlacementIssue[], newBlocks: number }`. `tooTall` and `openings` hold only what
+is **new** with this edit (an item already too tall, or a door already above the old ceiling, does not count again).
+They are the "Yine de kaydet" triggers. Pass the store's `validationBaseline`/`surfaceValidationBaseline`. The impact
+validates with `skipWalkway`. It does not check interior-wall openings: C pre-checks those with
+`validateStructureOpenings({ ...room, ceilingHeight: draft })` (B3).
+
+**i18n (tr/en).** `editor.issues.{TOO_TALL_FOR_ROOM, CEILING_ITEM_LOW, CEILING_ITEM_CLASH, OPENING_ABOVE_CEILING}`,
+`editor.tooTallForRoom`, and ready for C/D: `editor.roomHeight.{impactTitle, impactTooTall, impactOpenings,
+impactShortened, impactLowered, impactRails, saveAnyway, structureOpeningTooTall, dropLabel, dropReadout}` (counts
+via `{{count}}`, readout via `{{cm}}`).
+
+**S7.** `blockedSaveReason(t, details)` in `issues.ts`: `EditorPage` shows the first BLOCK of the
+`PLACEMENT_BLOCKED` body, falling back to the generic text.
+
+**Deviations.**
+- B1: TOO_TALL uses `height > ceilingHeight` (the lowest floor in a room is always 0; raised areas are positive), not
+  `ceilingHeight − localFloor`. A tall item on a podium can be fixed by moving it off the podium, so it stays a BLOCK.
+  This matches B1's "no position in the room fits" and the existing raised-area test.
+- S5: `liftUnderCeiling` also lowers height-adjustable **WALL** items that poke through on load, not only
+  chandeliers. Otherwise a wall item in another design of a lowered room would stay a BLOCK that `setRoom` would
+  have clamped.
+- E: a curtain longer than its rod but shorter than `ceilingHeight` gets no issue (the spec's rev 2 note). A curtain
+  under a dropped area that is taller than its local ceiling but not taller than the room stays a BLOCK.
+- `Draggable.ui.test.tsx` "CEILING drag" now expects a chandelier dragged into a 0.5 m lower area to go down 0.5 m
+  (S2), where it used to keep its y.
+
+
+## Implementation notes C/D (2026-11-03)
+
+**C. Room form (`apps/web/src/editor/sheets/DimensionsTab.tsx`).**
+- `draftRoomOf` builds the draft room (ceiling, width/depth or wall lengths, raised/dropped area, frame). It returns
+  null for an unparseable or out-of-range draft, or for one that changes nothing (N1). An unchanged outline keeps the
+  room's own vertex order, so wall indices compare like for like. `roomChangeImpact` runs 250 ms after the last edit,
+  with the store's validation baselines.
+- `impactSummary` gives the line "Yeni yükseklikte: 1 ürün sığmıyor · 1 kapı/pencere tavandan yüksek · 1 avize
+  kısaltılacak · 1 duvar ürünü aşağı alınacak · N korniş/rail …". It sits in an always-mounted `role="status"
+  aria-live="polite"` region (a region mounted later is not reliably announced), with a bold text title and a warning
+  icon, so it is not colour only. The width, depth and ceiling fields and the save button reference it with
+  `aria-describedby`.
+- "Yine de kaydet": with new `tooTall` or `openings`, the first save click arms the confirm and the second saves (the
+  spec's two-step). Both the confirm and the preview are keyed to the exact draft, so any edit drops them. Save
+  recomputes the impact synchronously, so a click inside the debounce window still asks. Notices alone (a shortened
+  drop, a lowered wall item, a lowered rail) save in one click. After a save the success Alert appends the counts once.
+- B3: `structureOpeningsTooTall` reports a `validateStructureOpenings` `STRUCTURE_OPENING_FIT` that the draft ceiling
+  adds. It shows the live danger Alert "İç duvardaki kapı/pencere yeni tavana sığmıyor; önce yüksekliğini düşürün."
+  (described-by), disables the save button and never offers "Yine de kaydet". `save()` checks it again. A server
+  `STRUCTURE_OPENING_INVALID` maps to the same text.
+
+**D. Drop handle (`three/PlacedItemMesh.tsx`, `three/dropHandle.ts`, `three/DropInput.tsx`).**
+- `VerticalHeightHandle` keeps its mesh, colour, drag plane and screen fallback. For `isHangingItem` it converts the
+  target bottom y into a drop (`dropForHandleY` = local ceiling − height − y; down = longer drop) and calls
+  `setItemDrop`, which clamps, applies the 1 cm step and snaps flush within 3 cm. WALL items still call
+  `setItemHeight`. One drag = one undo entry (`setDragging`).
+- While dragging, a `DropReadout` drei `Html` label "Sarkma N cm" (`aria-hidden`) sits beside the handle. It is its
+  own component, so the handle stays hook-light for `surfacePickGuards.test.tsx`.
+- Touch (S6): on `isTouchFirst()` (`(hover: none), (pointer: coarse)`) a coaxial r = 0.14 m cylinder of the same 16 cm
+  length gets the same handlers. It is raycastable (`opacity 0`, `depthWrite false`) and stops propagation only for
+  presses on itself. The handle group is tagged `userData { editorInteraction: 'handle', heightHandle: id }`.
+- Toolbar: a hanging item shows `DropInput` ("Sarkma (cm)", `min 0`, `max` = `dropRange().max` in cm, `step 1`;
+  Enter/blur commit, Escape cancel) where wall items keep `HeightInput`.
+
+**Tests.** `sheets/DimensionsTab.roomHeight.test.tsx` (7), `three/dropHandle.test.ts` (5), `three/DropInput.ui.test.tsx`
+(4); shared fixtures `roomHeight.testFixtures.ts`. Playwright `e2e/room-height.spec.ts` (desktop + mobile; mobile drags
+with CDP touch). Evidence `docs/tasks/61-evidence/{285-before,200-form-warning,200-after,drop-handle-drag}-{desktop,mobile}.png`.
+
+**Deviations.**
+- E2E catalogue stand-ins (dev DB): the 218 cm "Arca" wardrobe for the 240 cm one (still taller than 200 cm) and a wall
+  painting (`tablo`, top at 2.70 m) for the AC. The dev DB has neither a 240 cm wardrobe nor an AC. No korniş in the
+  e2e. The desktop drop drag uses the default orbit view, because the elevation camera was too close to the
+  chandelier.
+- `impact.json` and a separate pills screenshot were not produced: `200-after-*.png` shows the warning pills.
+- The e2e's last step (server save of the 200 cm design) fails against the running API on 3610. That process started
+  11:33 and still loads the scene-engine dist from before Part A (rebuilt 12:36), so it returns the old
+  `VERTICAL_BOUNDARY` BLOCK for the too-tall wardrobe. Per the rules the API was not restarted. Everything before
+  that step passes on both projects.
+
+
+## Review fixes (2026-11-03)
+
+**Code review.**
+- **C1** `roomChangeImpact` also returns `blocked` (items of new BLOCKs). The summary shows "{{count}} ürün kaydı
+  engelliyor; kaydettikten sonra taşımanız gerekecek", and `needsConfirm` arms "Yine de kaydet" for new tooTall, openings
+  or BLOCKs. Tests: a 2.10 m wardrobe on a 15 cm podium, 285 → 220; an AC above the door, 285 → 235
+  (`OPENING_FRAME_COLLISION`; at 240 it lands at the door head and stays legal).
+- **C2** `ProductDims.fixtureType` (optional), set by the shared `productDimsOf`. The API's `catalogFor` passes the
+  product row's `fixtureType`, and the web passes `EditorProduct.fixtureType`. `CEILING_ITEM_LOW`/`CLASH` are emitted
+  only for `isHangingItem`, so SPOT, LED_STRIP, PANEL and LINEAR are skipped. A missing type counts as rod-hung (the
+  pre-61 default). Tests cover a ceiling frame, a podium, a cabinet below, the API dims, and the mapper.
+- **N1** The form clears `confirmedFor` on every draft-key change. This is done while rendering (React's "adjust state
+  on change" pattern), not in each onChange, so it also covers the add/remove/mode buttons. 200 → 201 → 200 does not
+  come back armed (test).
+- **N2** The preview effect subscribes to `products`, `validationBaseline` and `surfaceValidationBaseline` and depends
+  on them.
+- **N3** `setRotation` (and so `rotateItem`) keeps a hanging item's drop with `itemYForDrop`. During a drag it reads
+  the drop from `dragStartScene`. Test: a 45° turn under a dropped-area edge.
+- **N4** `DropInput` sets the native `max = max(range max, shown value)`, so the field is never `rangeOverflow`. The
+  hint shows the real range, and the next commit clamps (test).
+- **N5** The drop handle (and its touch proxy) of a hanging item now hangs 10 cm **below** the fixture
+  (`handleOffsetY`). Wall items keep it above. The editor canvas also uses `editorPointerEvents`, an R3F `filter`
+  (`handleHitsFirst`) that puts hits on a `heightHandle` group first. The handle is drawn on top
+  (`depthTest: false`), so it must also win the ray. Without the filter, the e2e press went to the 218 cm wardrobe in
+  front of it. A three.js raycast test checks a flush chandelier against an in-room camera and the ceiling plane.
+- **N6** `newIssuesFor` (severity) and `newIssuesWithCode` (code) share `newIssuesWhere`.
+- **N7** New test: `swapFamilyMember` reports `sizeBlocked` for a new TOO_TALL (a wall mirror re-mounted to a 2.10 m
+  floor sibling in a 2.00 m room). en uses `_one`/`_other` plurals. A comment explains `STRUCTURE_OPENING_INVALID`.
+
+**Accessibility.**
+- **A-B1** The armed message "Kaydedilmedi. {summary}. Bu değişiklikleri uygulamak için 'Yine de kaydet'e basın." sits in
+  the always-mounted polite `room-status` region. The save button gets an amber outline (`data-armed`) and an
+  `aria-describedby` pointing to the message. "Vazgeç" disarms and refocuses the save button. A second activation within
+  400 ms of arming is ignored.
+- **A-B2** New token `--color-warning-800: #7a4f10`, used for the impact-box text (the border, tint and icon stay
+  amber) and for the issue pills (white on #7a4f10 is about 7:1). `warning-600` is unchanged.
+- **A-B3** `focus-within` ring and border on the DropInput and HeightInput wrappers.
+- **A-S1** The interior-wall error appears in `room-status`, polite and not an alert, after 800 ms. The save guard
+  stays synchronous. Only the save-time error is `role="alert"`.
+- **A-S2** The preview box is not live and updates at 250 ms. A visually hidden polite `room-announce` node receives
+  the same line about 800 ms after the last edit.
+- **A-S3** The blocked save button uses `aria-disabled` (still focusable, `aria-disabled:opacity-50`) and covers every
+  disabled reason. A press, or Enter in a field, shows the interior-wall error at once and moves focus to the first
+  blocking error.
+- **A-S4** DropInput is a `<label>` with the visible word "Sarkma". The aria-label is "Sarkma (cm)". A visually hidden
+  "0–N cm" hint is linked with aria-describedby. A polite notice reads "Sarkma en fazla N cm olabilir; N cm yapıldı",
+  or "Sarkma N cm yapıldı" for a snap. The control does not render without a room. The `title` is gone.
+- **A-S5** The touch proxy is rescaled every frame (`worldPerPixel` from depth, fov or ortho zoom, and canvas height)
+  so it covers at least 44 CSS px across and along the handle. It never gets smaller than 14 cm × 16 cm.
+- **A-S6/A-S7** The new TR/EN copy is in place (no colour or pointer-only wording). `impactTitle` is now "Bu
+  değişiklikle:".
+- **A-N1** The save button is `h-11`.
+- **A-N2** The form is a `<form noValidate onSubmit>` with a submit button, and the other buttons are `type="button"`.
+  Enter saves or arms. Editor shortcuts already ignore keys typed in inputs. Enter in a free-form wall-length field
+  applies that length (as blur does) instead of saving the stale outline.
+
+**Evidence.** Playwright desktop and mobile pass, including the final server save. The API now loads the Part A engine.
+The PNGs in `61-evidence/` were refreshed, with new `200-armed-{desktop,mobile}.png`.
+

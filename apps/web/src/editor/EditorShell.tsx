@@ -258,7 +258,7 @@ export function EditorShell({
           warnings.slice(0, 2).map((i, k) => (
             <p
               key={`w${k}`}
-              className="rounded-full bg-warning-600 px-3 py-1 text-xs font-medium text-white shadow"
+              className="rounded-full bg-warning-800 px-3 py-1 text-xs font-medium text-white shadow"
             >
               {issueText(t, i, recessGuestIds)}
             </p>

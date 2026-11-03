@@ -1,27 +1,77 @@
 import { refreshRoom } from '../refreshRoom';
 import type { RoomView } from '../../rooms/rooms.api';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ensureCounterClockwise,
   polygonArea,
   validateCeilingAreas,
   validateRaisedAreas,
+  validateStructureOpenings,
   wallsOf,
   type CeilingAreaIssue,
   type RaisedAreaIssue,
   type StructureIssue,
 } from '@keyif/scene-engine';
-import { type CeilingFrame, type RaisedArea, type Vec2 } from '@keyif/scene-schema';
+import { type CeilingFrame, type RaisedArea, type RoomDocument, type Vec2 } from '@keyif/scene-schema';
+import { type TFunction } from 'i18next';
+import { AlertTriangle } from 'lucide-react';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
+import { cn } from '../../lib/cn';
 import { useUpdateRoom } from '../../rooms/rooms.api';
 import { useRoom } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { toErrorText } from '../../lib/errorText';
+import { roomChangeImpact, type RoomChangeImpact } from '../roomChangeImpact';
+
+/** Task 61-C (N1): the visible impact preview waits this long after the last keystroke. */
+const IMPACT_DEBOUNCE_MS = 250;
+/**
+ * Review A-S2/A-S1: screen readers hear the preview and the interior-wall error about this long after the last
+ * keystroke (through a separate visually hidden live node), so typing "200" is not read out three times.
+ */
+const ANNOUNCE_DEBOUNCE_MS = 800;
+/** Review A-B1: a second activation this soon after "Yine de kaydet" appeared is ignored (no double-tap bypass). */
+const ARM_GUARD_MS = 400;
+/** Event-time clock for the arm guard (only ever called from handlers). */
+const clock = () => Date.now();
+
+/** Task 61-C: the counts line of the impact preview ("2 ürün tavana sığmıyor · 1 kapı/pencere tavandan yüksek · …"). */
+export function impactSummary(t: TFunction, impact: RoomChangeImpact): string {
+  return [
+    ['impactTooTall', impact.tooTall.length],
+    ['impactOpenings', impact.openings.length],
+    // Review C1: new BLOCKs (the room saves, design autosave would not until they move).
+    ['impactBlocks', impact.blocked.length || impact.newBlocks],
+    ['impactShortened', impact.shortened.length],
+    ['impactLowered', impact.loweredWallItems.length],
+    ['impactRails', impact.railsLowered.length],
+  ]
+    .filter(([, count]) => (count as number) > 0)
+    .map(([key, count]) => t(`editor.roomHeight.${key as string}`, { count: count as number }))
+    .join(' · ');
+}
+
+/**
+ * 61-C "Yine de kaydet" triggers: new too-tall products, new doors/windows above the ceiling and (review C1) new BLOCKs.
+ * Notices alone (a shortened drop, a lowered wall item or rail) save in one click.
+ */
+export const needsConfirm = (impact: RoomChangeImpact | null): boolean =>
+  Boolean(impact && (impact.tooTall.length > 0 || impact.openings.length > 0 || impact.newBlocks > 0));
+
+/** Interior-wall doors/windows that the draft ceiling newly leaves too short (B3: the server rejects the room). */
+function structureOpeningsTooTall(room: RoomDocument, ceiling: number): boolean {
+  if (!room.structureOpenings?.length) return false;
+  const key = (i: { code: string; openingId?: string }) => `${i.code}|${i.openingId ?? ''}`;
+  const known = new Set(validateStructureOpenings(room).map(key));
+  return validateStructureOpenings({ ...room, ceilingHeight: ceiling }).some(
+    (issue) => issue.code === 'STRUCTURE_OPENING_FIT' && !known.has(key(issue)),
+  );
+}
 
 const cm = (m: number) => String(Math.round(m * 100));
 type AreaDraft = {
@@ -111,6 +161,77 @@ function withWallLength(polygon: Vec2[], index: number, length: number): Vec2[] 
   return next;
 }
 
+/** The rectangle a width/depth draft describes (same corner as the room), or null when out of range. */
+function rectPolygon(xs: number[], zs: number[], widthCm: string, depthCm: string): Vec2[] | null {
+  const w = Number(widthCm) / 100;
+  const d = Number(depthCm) / 100;
+  if (!Number.isFinite(w) || !Number.isFinite(d) || w < 1 || w > 30 || d < 1 || d > 30) return null;
+  const x0 = Math.min(...xs);
+  const z0 = Math.min(...zs);
+  return ensureCounterClockwise([
+    [x0, z0],
+    [x0 + w, z0],
+    [x0 + w, z0 + d],
+    [x0, z0 + d],
+  ]);
+}
+
+/**
+ * Task 61-C: the room as the form's draft describes it, for the live impact preview — null when the draft is not
+ * parseable / in range (N1) or changes nothing the design depends on. An unchanged outline keeps the room's own vertex
+ * order, so wall indices (and so wall items) are compared like for like.
+ */
+function draftRoomOf(
+  room: RoomDocument | null,
+  d: {
+    rect: boolean;
+    xs: number[];
+    zs: number[];
+    widthCm: string;
+    depthCm: string;
+    ceilingCm: string;
+    polygon: Vec2[];
+    areaDraft: AreaDraft | null;
+    ceilingDropDraft: CeilingDropDraft | null;
+  },
+): RoomDocument | null {
+  if (!room) return null;
+  const ceilingHeight = Number(d.ceilingCm) / 100;
+  if (d.ceilingCm.trim() === '' || !Number.isFinite(ceilingHeight) || ceilingHeight < 2 || ceilingHeight > 6) return null;
+  const outline = d.rect ? rectPolygon(d.xs, d.zs, d.widthCm, d.depthCm) : d.polygon;
+  if (!outline) return null;
+  const sameOutline =
+    outline.length === room.floorPolygon.length &&
+    outline.every((p) => room.floorPolygon.some((q) => Math.abs(p[0] - q[0]) < 1e-9 && Math.abs(p[1] - q[1]) < 1e-9));
+  const raised = d.areaDraft ? parseArea(d.areaDraft) : null;
+  if (d.areaDraft && !raised) return null;
+  const dropped = d.ceilingDropDraft?.mode === 'area' ? parseArea(d.ceilingDropDraft.area) : null;
+  if (d.ceilingDropDraft?.mode === 'area' && !dropped) return null;
+  const frame = d.ceilingDropDraft?.mode === 'frame' ? parseFrame(d.ceilingDropDraft.frame) : null;
+  if (d.ceilingDropDraft?.mode === 'frame' && !frame) return null;
+  const next: RoomDocument = {
+    ...room,
+    ceilingHeight,
+    floorPolygon: sameOutline ? room.floorPolygon : outline,
+    raisedAreas: raised ? [raised] : [],
+    ceilingAreas: dropped ? [dropped] : [],
+    ceilingFrame: frame ?? undefined,
+  };
+  const shape = (r: RoomDocument) =>
+    JSON.stringify([r.ceilingHeight, r.floorPolygon, r.raisedAreas, r.ceilingAreas, r.ceilingFrame ?? null]);
+  return shape(next) === shape(room) ? null : next;
+}
+
+/** Task 61-C: `roomChangeImpact` for the store's current room/design and a draft room (null without a design). */
+function computeImpact(draft: RoomDocument): RoomChangeImpact | null {
+  const s = useEditorStore.getState();
+  if (!s.room || !s.scene) return null;
+  return roomChangeImpact(s.room, draft, s.scene, s.products, {
+    previousAnchors: s.validationBaseline,
+    previousSurfaceBindings: s.surfaceValidationBaseline,
+  });
+}
+
 /**
  * "Ölçüler" tab of the room panel: rename the room, change width/depth (rectangles) or single wall
  * lengths (free-form), and the ceiling height. Saves through PATCH /rooms/:id and re-validates the scene.
@@ -151,26 +272,89 @@ export function DimensionsTab() {
     [],
   );
   const [saved, setSaved] = useState(false);
+  // Task 61-C: what the draft would do to the design, the "Yine de kaydet" confirm and the counts shown after save.
+  // Review N2: the preview re-runs when the design, its products or the validation baselines change.
+  const scene = useEditorStore((s) => s.scene);
+  const products = useEditorStore((s) => s.products);
+  const validationBaseline = useEditorStore((s) => s.validationBaseline);
+  const surfaceValidationBaseline = useEditorStore((s) => s.surfaceValidationBaseline);
+  // Both are keyed by the draft they were made for, so any edit of the draft drops them without an effect reset.
+  const [impactFor, setImpactFor] = useState<{ key: string; impact: RoomChangeImpact | null } | null>(null);
+  const [confirmedFor, setConfirmedFor] = useState<string | null>(null);
+  const [savedSummary, setSavedSummary] = useState('');
+  // Review A-S2: the debounced text of the visually hidden live node (the visible preview box is not live).
+  const [announcement, setAnnouncement] = useState('');
+  // Review A-S1: the interior-wall error is shown (politely) once the draft has settled, not on every keystroke.
+  const [structureShownFor, setStructureShownFor] = useState<string | null>(null);
+  // Review A-S3: a press of the blocked save button moves focus to the error that blocks it.
+  const [focusErrorTick, setFocusErrorTick] = useState(0);
+  const armedAt = useRef(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const impactId = useId();
+  const structureErrorId = useId();
+  const armedId = useId();
+
+  const draftRoom = draftRoomOf(room, {
+    rect,
+    xs,
+    zs,
+    widthCm,
+    depthCm,
+    ceilingCm,
+    polygon,
+    areaDraft,
+    ceilingDropDraft,
+  });
+  const draftKey = draftRoom ? JSON.stringify(draftRoom) : '';
+  const structureBlocked = Boolean(room && draftRoom && structureOpeningsTooTall(room, draftRoom.ceilingHeight));
+
+  // Review N1: every draft edit disarms "Yine de kaydet", so 200 -> 201 -> 200 does not come back armed. Done while
+  // rendering (React's "adjust state on a prop change" pattern), so it also covers the add/remove/mode buttons.
+  const [lastDraftKey, setLastDraftKey] = useState(draftKey);
+  if (lastDraftKey !== draftKey) {
+    setLastDraftKey(draftKey);
+    if (confirmedFor !== null) setConfirmedFor(null);
+  }
+
+  const impact = impactFor && draftKey && impactFor.key === draftKey ? impactFor.impact : null;
+  // A pending "Yine de kaydet" holds only for the exact draft it was asked for (61-C).
+  const confirming = draftKey !== '' && confirmedFor === draftKey;
+  const structureShown = structureBlocked && structureShownFor === draftKey;
+  useEffect(() => {
+    if (!draftRoom) return;
+    const timer = setTimeout(
+      () => setImpactFor({ key: draftKey, impact: computeImpact(draftRoom) }),
+      IMPACT_DEBOUNCE_MS,
+    );
+    return () => clearTimeout(timer);
+    // draftKey stands for draftRoom; design, product and baseline changes re-run it too (N2).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey, scene, room, products, validationBaseline, surfaceValidationBaseline]);
+
+  const impactText = impact ? impactSummary(t, impact) : '';
+  const impactLine = impactText ? `${t('editor.roomHeight.impactTitle')} ${impactText}` : '';
+  // A-S2: the preview box updates after 250 ms; the live node only once it has held still, ~800 ms after the edit.
+  useEffect(() => {
+    const timer = setTimeout(() => setAnnouncement(impactLine), ANNOUNCE_DEBOUNCE_MS - IMPACT_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [impactLine]);
+  // A-S1: the interior-wall error appears in the polite status region once the draft has settled.
+  useEffect(() => {
+    const timer = setTimeout(() => setStructureShownFor(structureBlocked ? draftKey : null), ANNOUNCE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [draftKey, structureBlocked]);
+  useEffect(() => {
+    if (focusErrorTick === 0) return;
+    const error = formRef.current?.querySelector<HTMLElement>('[data-room-error], [role="alert"]');
+    if (!error) return;
+    error.tabIndex = -1;
+    error.focus();
+  }, [focusErrorTick]);
 
   if (!room || !roomId) return null;
 
-  const nextPolygon = (): Vec2[] | null => {
-    if (rect) {
-      const w = Number(widthCm) / 100;
-      const d = Number(depthCm) / 100;
-      if (!Number.isFinite(w) || !Number.isFinite(d) || w < 1 || w > 30 || d < 1 || d > 30)
-        return null;
-      const x0 = Math.min(...xs);
-      const z0 = Math.min(...zs);
-      return ensureCounterClockwise([
-        [x0, z0],
-        [x0 + w, z0],
-        [x0 + w, z0 + d],
-        [x0, z0 + d],
-      ]);
-    }
-    return polygon;
-  };
+  const nextPolygon = (): Vec2[] | null => (rect ? rectPolygon(xs, zs, widthCm, depthCm) : polygon);
 
   const applyWall = (index: number) => {
     const length = Number(wallCm[index]) / 100;
@@ -181,6 +365,8 @@ export function DimensionsTab() {
   };
 
   const save = async () => {
+    // A-B1: a double tap must not arm and confirm in one go.
+    if (confirming && clock() - armedAt.current < ARM_GUARD_MS) return;
     setSaved(false);
     setFieldError('');
     setServerAreaIssues([]);
@@ -219,6 +405,21 @@ export function DimensionsTab() {
       ceilingFrame: frame ?? undefined,
     });
     if (ceilingAreaIssues.length > 0) return;
+    // 61-C (B3): an interior-wall door/window taller than the new ceiling is rejected by the server; no override.
+    if (structureOpeningsTooTall(room, ceiling)) {
+      setFieldError(t('editor.roomHeight.structureOpeningTooTall'));
+      return;
+    }
+    // 61-C: new too-tall products, doors/windows above the ceiling or (review C1) new BLOCKs need an explicit second
+    // click ("Yine de kaydet"). Recomputed here, so a click inside the preview's debounce window still sees the current
+    // draft.
+    const pending = draftRoom ? computeImpact(draftRoom) : null;
+    if (needsConfirm(pending) && !confirming) {
+      setImpactFor({ key: draftKey, impact: pending });
+      setConfirmedFor(draftKey);
+      armedAt.current = clock();
+      return;
+    }
     try {
       const result = await update.mutateAsync({
         id: roomId,
@@ -245,6 +446,8 @@ export function DimensionsTab() {
             : null,
       );
       setSaved(true);
+      setSavedSummary(pending ? impactSummary(t, pending) : '');
+      setConfirmedFor(null);
       setName(null);
     } catch (error) {
       if (isApiError(error) && error.statusCode === 409) {
@@ -284,6 +487,11 @@ export function DimensionsTab() {
         const details = error.details as CeilingAreaIssue[];
         setServerCeilingAreaIssues(details.filter((d) => !d.code.startsWith('CEILING_FRAME')));
         setServerFrameIssues(details.filter((d) => d.code.startsWith('CEILING_FRAME')));
+      } else if (isApiError(error) && error.code === 'STRUCTURE_OPENING_INVALID') {
+        // Review N7: this form only changes the outline, the ceiling and the raised/dropped areas, never an interior-wall
+        // opening, so a STRUCTURE_OPENING_INVALID here can only be the new ceiling cutting one (B3). Elsewhere the code
+        // has other causes and other copy.
+        setFieldError(t('editor.roomHeight.structureOpeningTooTall'));
       } else if (
         isApiError(error) &&
         error.code === 'STRUCTURE_INVALID' &&
@@ -340,8 +548,36 @@ export function DimensionsTab() {
     ...serverFrameIssues,
   ];
 
+  const describedBy =
+    [impactText ? impactId : null, structureShown ? structureErrorId : null].filter(Boolean).join(' ') || undefined;
+  const blocked = Boolean(
+    (areaDraft && (!parsedArea || raisedIssues.length > 0)) ||
+      (ceilingDropDraft?.mode === 'area' && !parsedCeilingArea) ||
+      (ceilingDropDraft?.mode === 'frame' && !parsedFrame) ||
+      combinedCeilingIssues.length > 0 ||
+      structureBlocked,
+  );
+  // A-S3: the save button stays focusable while blocked; a press (or Enter in a field) points at the reason instead.
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (update.isPending) return;
+    if (blocked) {
+      if (structureBlocked) setStructureShownFor(draftKey);
+      setFocusErrorTick((n) => n + 1);
+      return;
+    }
+    void save();
+  };
+  const disarm = () => {
+    setConfirmedFor(null);
+    saveRef.current?.focus();
+  };
+  const armedSummary = confirming && impact ? `${t('editor.roomHeight.impactTitle')} ${impactSummary(t, impact)}` : '';
+
   return (
-    <div className="space-y-4">
+    // A-N2: a real form, so Enter in a field saves (or arms the confirm). Editor shortcuts ignore keys typed into an
+    // input (`editorKeydown`). noValidate: the min/max hints must not raise native bubbles; the form validates itself.
+    <form ref={formRef} className="space-y-4" noValidate onSubmit={submit}>
       <p className="text-xs text-ink-500">{t('editor.dimensionsHint')}</p>
       <Field
         label={t('editor.roomNameLabel')}
@@ -360,6 +596,7 @@ export function DimensionsTab() {
             max="3000"
             value={widthCm}
             onChange={(e) => setWidthCm(e.target.value)}
+            aria-describedby={describedBy}
           />
           <Field
             label={t('rooms.fields.depth')}
@@ -369,6 +606,7 @@ export function DimensionsTab() {
             max="3000"
             value={depthCm}
             onChange={(e) => setDepthCm(e.target.value)}
+            aria-describedby={describedBy}
           />
         </div>
       ) : (
@@ -388,6 +626,13 @@ export function DimensionsTab() {
                   setWallCm((list) => list.map((v, k) => (k === i ? e.target.value : v)))
                 }
                 onBlur={() => applyWall(i)}
+                onKeyDown={(e) => {
+                  // A wall length is applied on blur; Enter applies it too instead of saving the stale outline.
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    applyWall(i);
+                  }
+                }}
               />
             ))}
           </div>
@@ -401,6 +646,7 @@ export function DimensionsTab() {
         max="600"
         value={ceilingCm}
         onChange={(e) => setCeilingCm(e.target.value)}
+        aria-describedby={describedBy}
       />
       <section
         className="min-w-0 space-y-3 border-t border-ink-200 pt-4"
@@ -409,6 +655,7 @@ export function DimensionsTab() {
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-ink-900">{t('editor.raisedArea.title')}</h3>
           <Button
+            type="button"
             size="sm"
             onClick={() => {
               setServerAreaIssues([]);
@@ -467,6 +714,7 @@ export function DimensionsTab() {
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-ink-900">{t('editor.ceilingArea.title')}</h3>
           <Button
+            type="button"
             size="sm"
             onClick={() => {
               setServerCeilingAreaIssues([]);
@@ -592,23 +840,86 @@ export function DimensionsTab() {
       <p className="text-sm text-ink-700">
         {t('editor.roomArea')} <strong>{area.toFixed(2)} m²</strong>
       </p>
-      {fieldError && <Alert tone="danger">{fieldError}</Alert>}
-      {saved && <Alert tone="success">{t('editor.dimensionsSaved')}</Alert>}
-      <Button
-        block
-        size="sm"
-        className="h-10 rounded-lg"
-        loading={update.isPending}
-        disabled={Boolean(
-          (areaDraft && (!parsedArea || raisedIssues.length > 0)) ||
-            (ceilingDropDraft?.mode === 'area' && !parsedCeilingArea) ||
-            (ceilingDropDraft?.mode === 'frame' && !parsedFrame) ||
-            combinedCeilingIssues.length > 0,
+      {/* 61-C: the visible preview (not live, A-S2: it updates 250 ms after each keystroke). Text title and icon, not colour only. */}
+      <div data-testid="room-impact" className="empty:hidden">
+        {impactText && (
+          <div
+            id={impactId}
+            className="flex gap-2 rounded-xl border border-warning-600/40 bg-warning-600/10 px-4 py-3 text-sm text-warning-800"
+          >
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-600" aria-hidden />
+            <p>
+              <strong className="font-semibold">{t('editor.roomHeight.impactTitle')}</strong> {impactText}
+            </p>
+          </div>
         )}
-        onClick={() => void save()}
-      >
-        {t('editor.applyDimensions')}
-      </Button>
-    </div>
+      </div>
+      {/* A-S2: always mounted and visually hidden; it gets the preview only once the draft has held still (~800 ms). */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only" data-testid="room-announce">
+        {announcement}
+      </div>
+      {/* A-B1/A-S1: always mounted polite region (a region mounted later is not reliably announced) for the armed
+          "Yine de kaydet" message and the settled interior-wall error. Only the save-time error below is an alert. */}
+      <div role="status" aria-live="polite" className="space-y-2" data-testid="room-status">
+        {structureShown && (
+          <p
+            id={structureErrorId}
+            data-room-error
+            className="rounded-xl border border-danger-600/30 bg-danger-600/10 px-4 py-3 text-sm text-danger-600"
+          >
+            {t('editor.roomHeight.structureOpeningTooTall')}
+          </p>
+        )}
+        {confirming && armedSummary && (
+          <p
+            id={armedId}
+            data-testid="room-armed"
+            className="rounded-xl border-2 border-warning-600 bg-warning-600/10 px-4 py-3 text-sm font-medium text-warning-800"
+          >
+            {t('editor.roomHeight.armedMessage', { summary: armedSummary })}
+          </p>
+        )}
+      </div>
+      {fieldError && <Alert tone="danger">{fieldError}</Alert>}
+      {saved && (
+        <Alert tone="success">
+          {t('editor.dimensionsSaved')}
+          {savedSummary && ` ${t('editor.roomHeight.impactTitle')} ${savedSummary}`}
+        </Alert>
+      )}
+      <div className="flex gap-2">
+        {confirming && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="h-11 shrink-0 rounded-lg"
+            data-testid="room-cancel-confirm"
+            onClick={disarm}
+          >
+            {t('editor.roomHeight.cancelConfirm')}
+          </Button>
+        )}
+        <Button
+          ref={saveRef}
+          type="submit"
+          block
+          size="sm"
+          variant={confirming ? 'secondary' : 'primary'}
+          // A-B1: the armed button looks different (amber outline), not only its label.
+          className={cn(
+            'h-11 rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
+            confirming && 'border-2 border-warning-600 bg-warning-600/10 text-warning-800 hover:bg-warning-600/20',
+          )}
+          loading={update.isPending}
+          aria-disabled={blocked ? true : undefined}
+          aria-describedby={[describedBy, confirming && armedSummary ? armedId : null].filter(Boolean).join(' ') || undefined}
+          data-testid="room-save"
+          data-armed={confirming ? 'true' : undefined}
+        >
+          {t(confirming ? 'editor.roomHeight.saveAnyway' : 'editor.applyDimensions')}
+        </Button>
+      </div>
+    </form>
   );
 }

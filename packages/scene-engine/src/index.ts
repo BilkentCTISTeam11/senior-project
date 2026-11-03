@@ -28,6 +28,7 @@ export * from './productDims';
 export * from './mountRules';
 export * from './wallMount';
 export * from './wallReproject';
+export * from './ceilingFit';
 
 export * from './surfaceSupport';
 export * from './surfaceBindings';

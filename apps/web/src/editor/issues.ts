@@ -56,3 +56,22 @@ export function groupIssues(
   }
   return result;
 }
+
+/**
+ * Task 61 (S7): the localised text of the first BLOCK in a `PLACEMENT_BLOCKED` response body
+ * (`details.issues`, the server's `blockedDetails`), or null when the body carries none, so the save error
+ * names the real problem instead of the generic "overlaps a wall, a door or another product".
+ */
+export function blockedSaveReason(t: TFunction, details: unknown): string | null {
+  const issues = (details as { issues?: unknown } | null | undefined)?.issues;
+  if (!Array.isArray(issues)) return null;
+  const block = issues.find(
+    (issue): issue is PlacementIssue =>
+      typeof issue === 'object' &&
+      issue !== null &&
+      (issue as PlacementIssue).severity === 'BLOCK' &&
+      typeof (issue as PlacementIssue).code === 'string' &&
+      Array.isArray((issue as PlacementIssue).itemIds),
+  );
+  return block ? issueText(t, { ...block, message: typeof block.message === 'string' ? block.message : '' }) : null;
+}

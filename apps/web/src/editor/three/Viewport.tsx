@@ -1,4 +1,5 @@
 import { selectEffectiveCapturedObjects } from '../capturedSelectors';
+import { editorPointerEvents } from './handlePriority';
 import { capturedPermissions } from '../capturedEdits';
 import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
@@ -258,6 +259,8 @@ export function Viewport() {
             : { fov: 50, position: [5, 4, 6], near: 0.05, far: 200 }
         }
         key={ortho ? 'ortho' : 'persp'}
+        // Task 61 review (N5): the always-on-top orange handle wins the raycast over nearer furniture or the ceiling.
+        events={editorPointerEvents}
         className="touch-none transition-opacity duration-[180ms]"
         style={{ opacity: canvasVisible || reducedMotion ? 1 : 0 }}
         // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).

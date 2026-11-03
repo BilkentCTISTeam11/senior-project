@@ -7,6 +7,7 @@ import { Alert } from '../components/ui/Alert';
 import { ToastViewport } from '../components/ui/Toast';
 import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
+import { blockedSaveReason } from './issues';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
@@ -85,7 +86,9 @@ export function EditorPage() {
     } catch (e) {
       if (isApiError(e) && e.code === 'VERSION_CONFLICT') setSaveError(t('editor.conflict'));
       else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
-        setSaveError(t('editor.blockedSave', { reason: t('apiErrors.PLACEMENT_BLOCKED') }));
+        setSaveError(
+          t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') }),
+        );
       else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED')
         navigate('/plans', { state: { reason: 'quota' } });
       else setSaveError(toErrorText(t, e));

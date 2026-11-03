@@ -3129,7 +3129,11 @@
       "WALL_TOO_SHORT": "Bu eşya ({{width}} m) bulunduğu duvardan ({{length}} m) geniş. Eşya silinmedi; duvarı uzatın veya eşyayı başka bir duvara taşıyın.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil.",
       "CURTAIN_NOT_ON_RAIL": "Perde yalnızca korniş (tavan) ya da raile (duvar) takılabilir. Önce pencerenin kartından birini ekleyin.",
-      "CURTAIN_LEGACY_ANCHOR": "Bu perde, perdelerin korniş ya da raile takılması zorunlu olmadan önce kaydedilmiş. Perdeyi bir kornişe (tavan) ya da raile (duvar) taşıyın veya silin."
+      "CURTAIN_LEGACY_ANCHOR": "Bu perde, perdelerin korniş ya da raile takılması zorunlu olmadan önce kaydedilmiş. Perdeyi bir kornişe (tavan) ya da raile (duvar) taşıyın veya silin.",
+      "TOO_TALL_FOR_ROOM": "Bu ürün ({{heightCm}} cm) odadan ({{ceilingCm}} cm) yüksek. Ürün silinmedi; tavanı yükseltin veya daha alçak bir ürün seçin.",
+      "CEILING_ITEM_LOW": "Bu tavan ürünü yerden {{bottomCm}} cm yüksekte, {{minCm}} cm'den alçak; başa çarpabilir. Seçim çubuğundaki 'Sarkma' alanından ya da tutamağı sürükleyerek kısaltın.",
+      "CEILING_ITEM_CLASH": "Bu tavan ürünü altındaki mobilyaya giriyor. Seçim çubuğundaki 'Sarkma' alanından ya da tutamağı sürükleyerek sarkmasını kısaltın veya ürünlerden birini taşıyın.",
+      "OPENING_ABOVE_CEILING": "{{count}} kapı/pencere tavandan yüksek (en yükseği {{headCm}} cm, tavan {{ceilingCm}} cm); tavanda kesiliyor."
     },
     "addLightingProduct": "Aydınlatma ürünü ekle",
     "surface": {
@@ -3324,6 +3328,26 @@
       "small": "Küçük (içerik gizli)",
       "half": "Yarım",
       "full": "Tam"
+    },
+    "tooTallForRoom": "Bu ürün odanın tavanından yüksek, buraya yerleştirilemez.",
+    "roomHeight": {
+      "impactTitle": "Bu değişiklikle:",
+      "impactTooTall": "{{count}} ürün tavana sığmıyor",
+      "impactOpenings": "{{count}} kapı/pencere tavandan yüksek",
+      "impactShortened": "{{count}} avizenin sarkması kısaltılacak",
+      "impactLowered": "{{count}} duvar ürünü aşağı alınacak",
+      "impactRails": "{{count}} korniş/ray aşağı alınacak",
+      "impactBlocks": "{{count}} ürün kaydı engelliyor; kaydettikten sonra taşımanız gerekecek",
+      "saveAnyway": "Yine de kaydet",
+      "cancelConfirm": "Vazgeç",
+      "armedMessage": "Kaydedilmedi. {{summary}}. Bu değişiklikleri uygulamak için 'Yine de kaydet'e basın.",
+      "structureOpeningTooTall": "İç duvardaki bir kapı/pencere yeni tavandan yüksek. Kaydetmek için önce o kapı/pencereyi alçaltın ya da tavanı yükseltin.",
+      "dropWord": "Sarkma",
+      "dropLabel": "Sarkma (cm)",
+      "dropHint": "{{min}}–{{max}} cm",
+      "dropClamped": "Sarkma en fazla {{max}} cm olabilir; {{max}} cm yapıldı",
+      "dropAdjusted": "Sarkma {{cm}} cm yapıldı",
+      "dropReadout": "Sarkma {{cm}} cm"
     }
   },
   "messages": {
