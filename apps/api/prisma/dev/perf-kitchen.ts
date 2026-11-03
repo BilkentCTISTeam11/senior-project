@@ -268,10 +268,17 @@ export function buildPerfKitchenScene(
 export const PERF_PARTITION = { id: 'perf-partition', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 2.0, width: 1.6, depth: 0.1, rotationY: 0 };
 export const PERF_PARTITION_RUNS = { base: 'perf-run-pb', wall: 'perf-run-pw' } as const;
 
-/** The partition's id in a room document (an interior wall at the partition's place), or null. */
-export function perfPartitionId(roomDocument: unknown): string | null {
-  const structures = RoomDocumentSchema.parse(roomDocument).structures ?? [];
-  return structures.find((s) => s.kind === 'WALL' && Math.abs(s.x - PERF_PARTITION.x) < 1e-6 && Math.abs(s.z - PERF_PARTITION.z) < 1e-6)?.id ?? null;
+/**
+ * The partition's id in a room document, or null (03d review n4: never by position, so a partition a developer moved or
+ * turned is still found). First the structure the stored perf design's partition run names, when the room still has it;
+ * else an interior wall of the partition's size (1.6 × 0.1 m).
+ */
+export function perfPartitionId(roomDocument: unknown, storedScene?: unknown): string | null {
+  const structures = (RoomDocumentSchema.parse(roomDocument).structures ?? []).filter((s) => s.kind === 'WALL');
+  const stored = SceneDocumentSchema.safeParse(storedScene);
+  const ref = stored.success ? stored.data.kitchenRuns?.find((r) => r.id === PERF_PARTITION_RUNS.base)?.wall : undefined;
+  if (ref && 'structureId' in ref && structures.some((s) => s.id === ref.structureId)) return ref.structureId;
+  return structures.find((s) => Math.abs(s.width - PERF_PARTITION.width) < 1e-6 && Math.abs(s.depth - PERF_PARTITION.depth) < 1e-6)?.id ?? null;
 }
 
 /**
@@ -410,14 +417,14 @@ export async function seedPerfKitchen(
   log(`perf lamp: ${lamp ? `${PERF_LAMP_SLUG} over the room centre` : `none (${PERF_LAMP_SLUG} is not seeded here)`}`);
   let roomDocument = (await prisma.room.findUniqueOrThrow({ where: { id: room.id }, select: { document: true } })).document;
   // CV3-03d: the partition is added to the room once (a room PATCH keeps every other structure, opening and wall id).
-  if (!perfPartitionId(roomDocument)) {
+  const stored = await prisma.design.findUniqueOrThrow({ where: { id: design.id }, select: { scene: true, version: true } });
+  if (!perfPartitionId(roomDocument, stored.scene)) {
     const current = RoomDocumentSchema.parse(roomDocument);
     await rooms.update(user.id, room.id, { structures: [...(current.structures ?? []), PERF_PARTITION] });
     roomDocument = (await prisma.room.findUniqueOrThrow({ where: { id: room.id }, select: { document: true } })).document;
     log(`perf room: ${room.id} partition added`);
   }
-  const built = buildPerfKitchenScene(room.id, await perfTemplates(prisma), lamp, perfWallIds(roomDocument), perfPartitionId(roomDocument));
-  const stored = await prisma.design.findUniqueOrThrow({ where: { id: design.id }, select: { scene: true, version: true } });
+  const built = buildPerfKitchenScene(room.id, await perfTemplates(prisma), lamp, perfWallIds(roomDocument), perfPartitionId(roomDocument, stored.scene));
   const { validation } = await designs.check(user.id, design.id, built, CAPABILITIES);
   const blocks = validation.issues.filter((i) => i.severity === 'BLOCK');
   log(`perf design check: ok=${validation.ok}, ${validation.issues.length} issues (${blocks.length} BLOCK)${validation.issues.length ? `: ${validation.issues.map((i) => `${i.code}:${i.severity}`).join(', ')}` : ''}`);

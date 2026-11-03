@@ -10,8 +10,12 @@ import { describe, expect, it } from 'vitest';
 
 const REPO = join(__dirname, '../../..');
 const ROOTS = ['packages/scene-engine/src', 'apps/web/src', 'apps/api/src'];
-/** An index access with an item's `wallIndex`: `[item.wallIndex]`, `[p.item.wallIndex!]`, `[i.wallIndex]`, … */
-const READ = /\[\s*(?:[\w$]+\.)*(?:item|i|guest|host|placed|it)!?\.wallIndex!?\s*\]/g;
+/**
+ * An index access with an item's `wallIndex`: `[item.wallIndex]`, `[p.item?.wallIndex!]`, `[member.wallIndex]`, …
+ * (03d review n2: optional chaining and more receiver names). A tripwire, not a proof: an index first copied into a
+ * local (`const at = item.wallIndex; walls[at]`) is not seen, so reviews still check new wall lookups.
+ */
+const READ = /\[\s*(?:[\w$]+\??\.)*(?:item|i|guest|host|placed|it|member|entry|sel|selected|target|m|p)!?\??\.wallIndex!?\s*\]/g;
 
 /** [file, trimmed line, why it is not a run member's wall, occurrences (default 1)]. */
 const ALLOWED: [string, string, string, number?][] = [
@@ -62,6 +66,8 @@ describe('CV3-03d item wall guard', () => {
     expect(hits('walls[item.wallIndex]')).toBe(1);
     expect(hits('walls[p.item.wallIndex]')).toBe(1);
     expect(hits('newWalls[item.wallIndex!]')).toBe(1);
+    expect(hits('walls[item?.wallIndex]')).toBe(1);
+    expect(hits('walls[member.wallIndex]')).toBe(1);
     expect(hits('walls[o.wallIndex]')).toBe(0); // an opening, not an item
   });
 });

@@ -442,9 +442,8 @@ describe('CV3-03b kitchen runs on the server', () => {
     const sid = (await d.room()).structures![0]!.id;
     const face = (id: string, kind: 'BASE' | 'WALL'): KitchenRun => ({ id, kind, wall: { structureId: sid, side: 'B' }, fixedEnd: 'START', inset: 0 });
     const scene = d.scene(
-      // A face run's members must face out of their face (§5.1 face-swapped compares their cached facing): −z here.
-      [module({ key: 'alt-dolap', run: 'pb', at: 0 }, 'p1'), module({ key: 'alt-dolap', run: 'pb', at: 0.6 }, 'p2'), module({ key: 'ust-dolap', run: 'pw', at: 0 }, 'p3')]
-        .map((i) => ({ ...i, rotationY: Math.PI })),
+      // 03d review m1: the client's rotation (0.4 here) does not matter for a new face run; the server derives it (−z).
+      [module({ key: 'alt-dolap', run: 'pb', at: 0 }, 'p1'), module({ key: 'alt-dolap', run: 'pb', at: 0.6 }, 'p2'), module({ key: 'ust-dolap', run: 'pw', at: 0 }, 'p3')],
       [face('pb', 'BASE'), face('pw', 'WALL')],
     );
     const saved = await d.put(scene);
@@ -457,6 +456,7 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(first.find((i) => i.id === 'p1')!.position.z).toBeCloseTo(1.65, 9);
     expect(first.find((i) => i.id === 'p3')!.position.y).toBeCloseTo(1.45, 9);
     expect(first.find((i) => i.id === 'p3')!.wallIndex).toBeUndefined();
+    expect(Math.cos(first.find((i) => i.id === 'p1')!.rotationY)).toBeCloseTo(-1, 9);
     // Moving the partition 0.3 m along x: an unchanged re-save stores the members 0.3 m along too.
     await d.patch({ structures: [{ id: sid, kind: 'WALL', shape: 'RECT', x: 2.3, z: 2.0, width: 1.6, depth: 0.1, rotationY: 0 }] });
     const moved = await d.put(SceneDocumentSchema.parse((await d.get()).body.scene));

@@ -730,7 +730,8 @@ export function validateScene(
   const opt = { ...DEFAULTS, ...options };
   const templates = opt.templates ?? opt.previousCustomFurniture?.templates;
   // CV3-03 §6.3 step 1: derive the run poses first (the server stores exactly these) and lay the runs out once.
-  const { scene, layout } = deriveRuns(room, input, products, templates);
+  // 03d review m1/m4: the stored members' poses are the memory (face-swap vote, detached poses), as on the server.
+  const { scene, layout } = deriveRuns(room, input, products, templates, input, opt.previousCustomFurniture?.runPoses);
   const polygon = ensureCounterClockwise(room.floorPolygon);
   const issues: PlacementIssue[] = [];
   const clearances: ItemClearance[] = [];

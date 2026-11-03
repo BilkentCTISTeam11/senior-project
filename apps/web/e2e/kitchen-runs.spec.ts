@@ -231,7 +231,11 @@ test('CV3-03d: a partition run renders on its face and never fades, while a room
          rotationY: facing[k], anchor: 'FLOOR', origin: 'MANUAL', runId: 'r' + k, runOffset: 0.4,
          config: { templateRev: 1, width: full.width, height: full.height, depth: full.depth, options: {} },
        }));
-       const scene = { ...st.scene, items, kitchenRuns: refs.map((wall, k) => ({ id: 'r' + k, kind: 'BASE', wall, fixedEnd: 'START', inset: 0 })) };
+       // 03d review m2: and a WALL run on face A, its unit hung top-aligned (bottom 1.45 m) and never faded.
+       items.push({ ...items[4], id: 'm6', runId: 'r6', anchor: 'WALL', rotationY: 0 });
+       const runs = refs.map((wall, k) => ({ id: 'r' + k, kind: 'BASE', wall, fixedEnd: 'START', inset: 0 }))
+         .concat([{ id: 'r6', kind: 'WALL', wall: refs[4], fixedEnd: 'START', inset: 0 }]);
+       const scene = { ...st.scene, items, kitchenRuns: runs };
        const templates = new Map([[full.id, {
          lineId: 'line', lineStatus: 'ACTIVE', moduleType: 'BASE', currentRev: 1, available: true, revisions: new Map(),
          lineOptions: { frontFinish: [], handle: [], carcass: [], worktop: [] },
@@ -239,17 +243,19 @@ test('CV3-03d: a partition run renders on its face and never fades, while a room
        }]]);
        st.load({ designId: st.designId, roomId: st.roomId, name: st.name, version: st.version, room: st.room, scene, products: [full], templates, customFurnitureEnabled: true });
        s.setState({ selectedId: null });
-       return s.getState().scene.items.map((i) => [i.id, Math.round(i.position.z * 100) / 100]);
+       return s.getState().scene.items.map((i) => [i.id, Math.round(i.position.z * 100) / 100, Math.round(i.position.y * 1000) / 1000, i.wallIndex ?? null]);
      });`,
     floor[0],
-  )) as [string, number][];
+  )) as [string, number, number, number | null][];
   const depth = floor[0]!.depth;
   // The face members stand out of their faces (z = 1.65 + d/2 on A, 1.55 − d/2 on B).
   expect(placed.find(([id]) => id === 'm4')![1]).toBeCloseTo(1.65 + depth / 2, 1);
   expect(placed.find(([id]) => id === 'm5')![1]).toBeCloseTo(1.55 - depth / 2, 1);
-  const ids = ['m0', 'm1', 'm2', 'm3', 'm4', 'm5'];
+  // The face WALL unit: bottom at the line's 1.45 m (top = 1.45 + its height, the run's tallest), no wall index.
+  expect(placed.find(([id]) => id === 'm6')!.slice(2)).toEqual([1.45, null]);
+  const ids = ['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6'];
   // Some room wall is faded in the default view; its member follows it, the partition members never fade.
   await expect.poll(async () => (await fadeOf(page, ids)).slice(0, 4).some((a) => a >= 0 && a < 1), { timeout: 15_000 }).toBe(true);
   const fades = await fadeOf(page, ids);
-  expect(fades.slice(4)).toEqual([1, 1]);
+  expect(fades.slice(4)).toEqual([1, 1, 1]);
 });

@@ -619,8 +619,14 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
 - **Seed:** `perf-kitchen.ts` adds a partition (`PERF_PARTITION`, 1.6 m, across the room 2 m from the back wall) with
   a room PATCH when it is missing, plus a base and a wall run of two modules each on its face B. The expected issues are
   unchanged (`CORNER_GAP` only).
-- **A face run's members must face out of their face.** `face-swapped` (§5.1) compares their cached facing, so a client
-  that adds a member to a face run sends the face's rotation; 05a's `buildPlacedItem` does this.
+- **Rev 2.1 (03d review m1, m4): the stored scene is the memory of every derivation** (`runMemoryOf`, carried in
+  `CustomFurnitureBaseline.runPoses` and passed by the server's `normalise`):
+  - only stored members vote on `face-swapped`, with their server-derived rotation. A new member never outvotes them,
+    and a brand-new face run attaches, so the server derives new members' rotation and the client need not send it;
+  - members of a detached run keep their stored poses, so a client cannot move them while the run is detached.
+- **Seed (review n4):** the partition is found by the structure the stored partition run names, else by its size,
+  never by position.
+- **Guard (review n2):** it is a tripwire, not a proof: an index first copied into a local is not seen.
 
 ## 10. Performance budget
 

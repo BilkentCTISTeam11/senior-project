@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { perfSeedGate } from './perf-kitchen';
+import { PERF_PARTITION_RUNS, perfPartitionId, perfSeedGate } from './perf-kitchen';
 
 describe('perf design gate (dev seed, opt-in)', () => {
   const local = 'postgresql://keyif:x@localhost:5432/keyif_cv3?schema=public';
@@ -37,5 +37,22 @@ describe('perf design gate (dev seed, opt-in)', () => {
     ])
       expect(() => perfSeedGate(env, url), url).toThrow(/^perf design: refused/);
     expect(perfSeedGate(env, 'postgresql://k:x@localhost:5432/keyif_cv3?schema=public')).toMatchObject({ run: true });
+  });
+});
+
+describe('perf partition lookup (CV3-03d review n4)', () => {
+  const room = (structures: unknown[]) => ({
+    schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [4, 0], [4, 3.2], [0, 3.2]], ceilingHeight: 2.6,
+    openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [], structures,
+  });
+  const moved = { id: 's-1', kind: 'WALL', shape: 'RECT', x: 2.7, z: 1.2, width: 1.6, depth: 0.1, rotationY: 1 };
+  const other = { id: 's-2', kind: 'WALL', shape: 'RECT', x: 1, z: 1, width: 1.6, depth: 0.1, rotationY: 0 };
+
+  it('prefers the structure the stored partition run names, and finds a moved or turned partition by its size', () => {
+    const stored = { schemaVersion: 1, roomId: 'r', items: [], kitchenRuns: [{ id: PERF_PARTITION_RUNS.base, kind: 'BASE', wall: { structureId: 's-2', side: 'B' } }] };
+    expect(perfPartitionId(room([moved, other]), stored)).toBe('s-2');
+    expect(perfPartitionId(room([moved]), stored)).toBe('s-1');
+    expect(perfPartitionId(room([moved]))).toBe('s-1');
+    expect(perfPartitionId(room([{ ...moved, width: 2 }]))).toBeNull();
   });
 });

@@ -6,7 +6,16 @@
 import type { KitchenRun, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { resolveWall } from '../wallIds';
 import { RUN_EPS } from './constants';
-import type { RunDetach, RunFrame, RunSide } from './types';
+import type { RunDetach, RunFrame, RunMemory, RunMemoryPose, RunSide } from './types';
+
+/** The stored run members' poses of `scene` (03d review m1/m4), to pass as the memory of the next derivation. */
+export function runMemoryOf(scene: Pick<SceneDocument, 'items'>): RunMemory {
+  const memory = new Map<string, RunMemoryPose>();
+  for (const item of scene.items)
+    if (item.runId !== undefined && item.slot === undefined && !memory.has(item.id))
+      memory.set(item.id, { position: item.position, rotationY: item.rotationY, ...(item.wallIndex !== undefined ? { wallIndex: item.wallIndex } : {}) });
+  return memory;
+}
 
 type FrameRoom = Pick<RoomDocument, 'floorPolygon' | 'walls' | 'structures'>;
 
@@ -34,7 +43,12 @@ export function runOwnedPredicate(scene: Pick<SceneDocument, 'items'>): (item: P
  * - `corner-moved`: a `corners` entry at the fixed end names a run no longer on the adjacent room wall (a wall split or
  *   a deleted vertex), so the run never jumps to a new vertex.
  */
-export function runFrame(room: FrameRoom, run: KitchenRun, scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>): RunFrame | { detached: RunDetach } {
+export function runFrame(
+  room: FrameRoom,
+  run: KitchenRun,
+  scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>,
+  memory?: RunMemory,
+): RunFrame | { detached: RunDetach } {
   const ref = run.wall;
   const resolved = resolveWall(room, ref);
   if (!resolved) {
@@ -50,11 +64,15 @@ export function runFrame(room: FrameRoom, run: KitchenRun, scene: Pick<SceneDocu
   if ('structureId' in ref) {
     let sx = 0;
     let sz = 0;
-    for (const item of scene.items)
-      if (isRunMemberItem(item, run.id) && Number.isFinite(item.rotationY)) {
-        sx += Math.sin(item.rotationY);
-        sz += Math.cos(item.rotationY);
-      }
+    // 03d review m1: with a memory (the stored scene), only stored members vote, with their stored (server-derived)
+    // rotation; a new member never outvotes them, and a brand-new run has no vote and attaches.
+    for (const item of scene.items) {
+      if (!isRunMemberItem(item, run.id)) continue;
+      const rotationY = memory ? memory.get(item.id)?.rotationY : item.rotationY;
+      if (rotationY === undefined || !Number.isFinite(rotationY)) continue;
+      sx += Math.sin(rotationY);
+      sz += Math.cos(rotationY);
+    }
     if (sx * wall.inwardNormal[0] + sz * wall.inwardNormal[1] < -1e-9) return { detached: 'face-swapped' };
   }
 

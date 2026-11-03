@@ -22,6 +22,7 @@ import {
   changedCustomFurniture,
   configReasonsOf,
   applyRunPoses,
+  runMemoryOf,
   customFurnitureBaselineOf,
   runGeometryBaselineOf,
   RUN_ITEM_LIMIT,
@@ -243,7 +244,7 @@ export class DesignsService {
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
     // CV3-03 §7: the server stores derived run poses (and the guests carried with them), never the client's cache.
-    const scene = this.normalise(roomDoc, submitted, catalogue);
+    const scene = this.normalise(roomDoc, submitted, catalogue, storedScene);
     const previous = surfaceReferences(SceneDocumentSchema.parse(design.scene), roomDoc);
     const refs = surfaceReferences(scene, roomDoc).filter((ref) => {
       const old = previous.find(
@@ -388,7 +389,7 @@ export class DesignsService {
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
     // CV3-03 §7: the same normalisation (and its re-parse) as a save, so check answers what a save would store.
-    const normalised = this.normalise(roomDoc, parsed, catalogue);
+    const normalised = this.normalise(roomDoc, parsed, catalogue, stored);
     const { validation, cost } = await this.evaluate(design.roomId, normalised, stored, undefined, catalogue, roomDoc);
     return { validation, cost };
   }
@@ -424,8 +425,15 @@ export class DesignsService {
    * relative to its own cached host poses. `runOffset`, `inset` and widths are never changed (no clamping). The result is
    * parsed again (M5): a pose the schema refuses (non-finite) is a 400 `SCENE_INVALID`, never a stored poison document.
    */
-  normalise(room: RoomDocument, scene: SceneDocument, catalogue: Pick<SceneCatalogue, 'dims' | 'templates'>): SceneDocument {
-    const derived = applyRunPoses(room, scene, catalogue.dims, catalogue.templates);
+  normalise(
+    room: RoomDocument,
+    scene: SceneDocument,
+    catalogue: Pick<SceneCatalogue, 'dims' | 'templates'>,
+    stored: SceneDocument = scene,
+  ): SceneDocument {
+    // 03d review m1/m4: the stored members are the memory: only their (server-derived) rotations decide a face swap, so a
+    // new member's rotation is derived here, never trusted; members of a detached run keep their stored poses.
+    const derived = applyRunPoses(room, scene, catalogue.dims, catalogue.templates, scene, runMemoryOf(stored));
     if (derived === scene) return scene;
     const reparsed = SceneDocumentSchema.safeParse(derived);
     if (!reparsed.success)

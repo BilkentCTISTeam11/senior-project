@@ -12,7 +12,7 @@ import { FILLER_RANGE, POSE_EPS, RUN_EPS } from './constants';
 import { resolveCorners } from './corners';
 import { fixedSideOf, freeSideOf, runFrame } from './frame';
 import { openingSpans } from './openings';
-import type { GapSuggestion, MemberPose, RunGap, RunLayout, RunMember, RunsLayout } from './types';
+import type { GapSuggestion, MemberPose, RunGap, RunLayout, RunMember, RunMemory, RunsLayout } from './types';
 
 type RunsRoom = Pick<
   RoomDocument,
@@ -29,8 +29,14 @@ export function gapSuggestion(width: number): GapSuggestion {
 const finitePose = (pose: MemberPose) =>
   Number.isFinite(pose.position.x) && Number.isFinite(pose.position.y) && Number.isFinite(pose.position.z) && Number.isFinite(pose.rotationY);
 
-function layoutRun(room: RunsRoom, scene: RunsScene, run: KitchenRun, templates: TemplateCatalog | null | undefined): RunLayout {
-  const resolved = runFrame(room, run, scene);
+function layoutRun(
+  room: RunsRoom,
+  scene: RunsScene,
+  run: KitchenRun,
+  templates: TemplateCatalog | null | undefined,
+  memory?: RunMemory,
+): RunLayout {
+  const resolved = runFrame(room, run, scene, memory);
   const frame = 'detached' in resolved ? null : resolved;
   let detach = 'detached' in resolved ? resolved.detached : undefined;
   const members: RunMember[] = [];
@@ -121,9 +127,9 @@ function layoutRun(room: RunsRoom, scene: RunsScene, run: KitchenRun, templates:
  * §5.2: every run's frame, members (by `t0`), extent, gaps and openings, the corners, the member index and the D10 fade
  * map. A run id that repeats is laid out once (the first; `RUN_DUPLICATE_ID` is structural).
  */
-export function layoutRuns(room: RunsRoom, scene: RunsScene, _dims?: Dims, templates?: TemplateCatalog | null): RunsLayout {
+export function layoutRuns(room: RunsRoom, scene: RunsScene, _dims?: Dims, templates?: TemplateCatalog | null, memory?: RunMemory): RunsLayout {
   const runs = new Map<string, RunLayout>();
-  for (const run of scene.kitchenRuns ?? []) if (!runs.has(run.id)) runs.set(run.id, layoutRun(room, scene, run, templates));
+  for (const run of scene.kitchenRuns ?? []) if (!runs.has(run.id)) runs.set(run.id, layoutRun(room, scene, run, templates, memory));
   const corners = resolveCorners(room, runs);
   const memberOf = new Map<string, string>();
   const fadeWall = new Map<string, number>();
@@ -178,11 +184,17 @@ export function deriveRuns<S extends RunsScene>(
   dims?: Dims,
   templates?: TemplateCatalog | null,
   before: RunsScene = scene,
+  memory?: RunMemory,
 ): { scene: S; layout: RunsLayout } {
-  const layout = layoutRuns(room, scene, dims, templates);
+  const layout = layoutRuns(room, scene, dims, templates, memory);
   if (!scene.kitchenRuns?.length) return { scene, layout };
   const poses = new Map<PlacedItem, MemberPose>();
-  for (const run of layout.runs.values()) for (const m of run.members) if (m.derived && m.pose) poses.set(m.item, m.pose);
+  for (const run of layout.runs.values())
+    for (const m of run.members) {
+      if (m.derived && m.pose) poses.set(m.item, m.pose);
+      // 03d review m4: a member of a detached run keeps its stored pose (the client cannot move it while detached).
+      else if (!run.frame && memory?.has(m.item.id)) poses.set(m.item, memory.get(m.item.id)!);
+    }
   if (!poses.size) return { scene, layout };
 
   let changed = false;
@@ -253,6 +265,7 @@ export function applyRunPoses<S extends RunsScene>(
   dims?: Dims,
   templates?: TemplateCatalog | null,
   before: RunsScene = scene,
+  memory?: RunMemory,
 ): S {
-  return deriveRuns(room, scene, dims, templates, before).scene;
+  return deriveRuns(room, scene, dims, templates, before, memory).scene;
 }

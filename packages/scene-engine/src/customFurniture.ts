@@ -8,6 +8,8 @@
 import type { KitchenRun, SceneDocument } from '@keyif/scene-schema';
 import { configuredItemProblem, formatConfigReasons, type TemplateCatalog } from './templateCatalog';
 import { runStructuralIssues } from './runs/structural';
+import { runMemoryOf } from './runs/frame';
+import type { RunMemory } from './runs/types';
 import type { PlacementIssue, ProductDims } from './validation';
 
 /** Run-owned items in one scene (Part F payload budget). */
@@ -34,6 +36,8 @@ export interface CustomFurnitureBaseline {
    * is a WARNING; without it every such issue keeps its BLOCK.
    */
   geometry?: ReadonlySet<string>;
+  /** CV3-03d review m1/m4: the stored run members' poses (`runMemoryOf`), the memory of every derivation. */
+  runPoses?: RunMemory;
 }
 
 /** An issue and, for a count limit, the key and count its downgrade compares. */
@@ -195,6 +199,7 @@ export function customFurnitureBaselineOf(stored: Scene, templates: TemplateCata
     issues: new Set(raw.filter((r) => !r.limit).map((r) => issueKey(r.issue))),
     counts: new Map(raw.flatMap((r) => (r.limit ? [[r.limit.key, r.limit.count] as const] : []))),
     identities: stored.items.map(customFieldsOf),
+    runPoses: runMemoryOf(stored),
     ...(templates ? { templates } : {}),
   };
 }

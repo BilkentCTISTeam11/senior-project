@@ -12,6 +12,7 @@ import {
   type CustomFurnitureBaseline,
   type ProductDims,
   itemWallSegment,
+  type RunMemory,
   type RunsLayout,
   type TemplateCatalog,
   type WallSegment,
@@ -125,8 +126,9 @@ export function deriveRunPoses(
   dims: ReadonlyMap<string, ProductDims>,
   templates: TemplateCatalog,
   before: SceneDocument = scene,
+  memory?: RunMemory,
 ): SceneDocument {
-  return scene.kitchenRuns?.length ? applyRunPoses(room, scene, dims, templates, before) : scene;
+  return scene.kitchenRuns?.length ? applyRunPoses(room, scene, dims, templates, before, memory) : scene;
 }
 
 /**
@@ -155,8 +157,11 @@ export function runCarriedGuests(scene: Pick<SceneDocument, 'items'>): Set<strin
 export interface RunFade {
   walls: ReadonlyMap<string, number>;
   roots: ReadonlyMap<string, string>;
-  /** The layout the map came from (03d: the wall resolver reads the run frames from it). */
-  layout: RunsLayout | null;
+  /**
+   * The run frames and membership the map came from: frames only (03d review n1). Its key leaves out member depth and
+   * height, so member poses here may be older than the scene; the wall resolver reads only frames and membership.
+   */
+  layout: Pick<RunsLayout, 'runs' | 'memberOf'> | null;
 }
 const EMPTY_FADE: RunFade = { walls: new Map(), roots: new Map(), layout: null };
 

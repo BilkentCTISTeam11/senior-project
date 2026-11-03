@@ -1977,7 +1977,8 @@ const state: EditorState = {
       return;
     }
     // …and the last step re-derives run poses, so a missed lock cannot desync the editor from the server (§7).
-    const next = deriveRunPoses(room, mutated, dimsOf(products), templates);
+    // 03d review m1/m4: the saved members are the memory (face-swap vote, detached poses), as on the server.
+    const next = deriveRunPoses(room, mutated, dimsOf(products), templates, mutated, get().customFurnitureBaseline.runPoses);
     const transient = options?.transient ?? false;
     const deferTouchValidation =
       dragging &&
@@ -3043,7 +3044,7 @@ const state: EditorState = {
           ),
         };
         // Run poses for the new room, carried from the pre-edit poses (M2), before the other guests are carried.
-        const next = deriveRunPoses(room, relevelled, dimsOf(s.products), s.templates, original);
+        const next = deriveRunPoses(room, relevelled, dimsOf(s.products), s.templates, original, s.customFurnitureBaseline.runPoses);
         // A recessed guest follows its root with the shared recess query; a room edit cannot be refused, so a guest
         // that no longer fits keeps its carried pose and validation reports it.
         return carryAndRelevel(room, s.products, original, next, false).scene!;

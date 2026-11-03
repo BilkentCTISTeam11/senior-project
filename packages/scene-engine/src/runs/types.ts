@@ -117,6 +117,18 @@ export interface CornerResolution {
   checked: boolean;
 }
 
+/**
+ * 03d review m1/m4: what the stored (server-normalised) scene says about its run members, by item id. Only these
+ * rotations vote on `face-swapped` (new members cannot outvote stored ones, and need not send a rotation), and members
+ * of a detached run keep these poses (a client cannot move them).
+ */
+export interface RunMemoryPose {
+  position: Vec3;
+  rotationY: number;
+  wallIndex?: number;
+}
+export type RunMemory = ReadonlyMap<string, RunMemoryPose>;
+
 export interface RunsLayout {
   runs: Map<string, RunLayout>;
   corners: CornerResolution[];

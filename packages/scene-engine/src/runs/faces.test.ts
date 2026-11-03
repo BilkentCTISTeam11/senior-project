@@ -4,6 +4,7 @@ import type { KitchenRun, RoomDocument, RoomStructure, SceneDocument } from '@ke
 import { customFurnitureBaselineOf } from '../customFurniture';
 import { runGeometryBaselineOf, validateScene } from '../validation';
 import { applyRunPoses, layoutRuns } from './layout';
+import { runMemoryOf } from './frame';
 import { itemWallSegment } from './walls';
 import { dims, faced, member, rectRoom, run, sceneOf, templates } from './runs.testkit';
 
@@ -61,6 +62,12 @@ describe('CV3-03d frames and poses on faces A and B', () => {
     expect(itemWallSegment(pose(s, 'wa'), room, layout)?.start).toEqual([1, 1.55]);
     expect(itemWallSegment({ id: 'free', wallIndex: 2 }, room, layout)?.index).toBe(2);
     expect(itemWallSegment(pose(s, 'wa'), room, null)).toBeNull();
+    // A member of a detached (wall-missing) run falls back to its own wall index, or to none.
+    const gone = roomWith(null);
+    const detached = layoutRuns(gone, s, dims, T);
+    expect(detached.runs.get('WA')!.detach).toBe('wall-missing');
+    expect(itemWallSegment({ ...pose(s, 'wa'), wallIndex: 1 }, gone, detached)?.index).toBe(1);
+    expect(itemWallSegment(pose(s, 'wa'), gone, detached)).toBeNull();
   });
 });
 
@@ -90,6 +97,53 @@ describe('CV3-03d structure edits re-derive; a π turn or a deletion detaches (s
     const blocked = codes(gone, stored).filter((c) => c.endsWith(':BLOCK'));
     expect(blocked).toEqual(expect.arrayContaining(['RUN_DETACHED:BLOCK', 'WALL_PENETRATION:BLOCK']));
     expect(codes(gone, stored, stored).filter((c) => c.endsWith(':BLOCK'))).toEqual([]);
+  });
+});
+
+describe('03d review: the stored scene decides face-swapped; detached members keep their stored poses', () => {
+  const room0 = roomWith(wall());
+  const stored = applyRunPoses(room0, kitchen(room0), dims, T);
+  const memory = runMemoryOf(stored);
+  const baseline = (s: SceneDocument, room: RoomDocument) => ({ ...customFurnitureBaselineOf(s, T), geometry: runGeometryBaselineOf(room, s, dims, T) });
+  const validate = (room: RoomDocument, s: SceneDocument, saved?: SceneDocument) =>
+    validateScene(room, s, dims, { skipWalkway: true, templates: T, ...(saved ? { previousCustomFurniture: baseline(saved, room) } : {}) })
+      .issues.filter((i) => !i.code.startsWith('CONFIG_')).map((i) => `${i.code}:${i.severity}:${i.itemIds.join(',')}`).sort();
+
+  it('m1: a new face run needs no rotation from the client: it attaches and the server derives it', () => {
+    const fresh = sceneOf([member('n1', 'N', 0, 'base', { rotationY: 0.4 })], [faceRun('N', 'B')]);
+    const out = applyRunPoses(room0, fresh, dims, T, fresh, runMemoryOf(sceneOf([], [])));
+    close(Math.cos(pose(out, 'n1').rotationY), -1);
+  });
+
+  it('m1: new members cannot outvote stored ones — after a π turn the run stays detached and its stored member stays put', () => {
+    const turned = roomWith(wall({ rotationY: Math.PI }));
+    // Two new members with the new face's rotation join run A (one stored member, a1).
+    const added = { ...stored, items: [...stored.items, member('x1', 'A', 0.8, 'base', { rotationY: 0 }), member('x2', 'A', 1.4, 'base', { rotationY: 0 })] };
+    expect(layoutRuns(turned, added, dims, T, memory).runs.get('A')!.detach).toBe('face-swapped');
+    expect(pose(applyRunPoses(turned, added, dims, T, added, memory), 'a1').position).toEqual(pose(stored, 'a1').position);
+    // m3: the new members of the detached run are new keys: BLOCK, without and with the stored baseline.
+    expect(validate(turned, added, stored)).toEqual(expect.arrayContaining(['RUN_DETACHED:BLOCK:x1', 'RUN_DETACHED:BLOCK:x2', 'RUN_DETACHED:WARNING:a1']));
+  });
+
+  it('m1: on an attached run, new members with a default rotation do not detach it (the stored members vote)', () => {
+    const added = { ...stored, items: [...stored.items, member('x1', 'B', 0.8, 'base', { rotationY: 0 }), member('x2', 'B', 1.4, 'base', { rotationY: 0 })] };
+    expect(layoutRuns(room0, added, dims, T, memory).runs.get('B')!.detach).toBeUndefined();
+    const out = applyRunPoses(room0, added, dims, T, added, memory);
+    close(Math.cos(pose(out, 'x1').rotationY), -1);
+    expect(validate(room0, out, stored).filter((c) => c.includes('BLOCK'))).toEqual([]);
+  });
+
+  it('m3: a new face-swapped run blocks without a baseline', () => {
+    const turned = roomWith(wall({ rotationY: Math.PI }));
+    expect(validate(turned, stored)).toEqual(expect.arrayContaining(['RUN_DETACHED:BLOCK:a1', 'RUN_DETACHED:BLOCK:b1']));
+  });
+
+  it('m4: a detached member moved by a client goes back to its stored pose', () => {
+    const gone = roomWith(null);
+    const moved = { ...stored, items: stored.items.map((i) => (i.id === 'wa' ? { ...i, position: { x: 3, y: 1, z: 2 } } : i)) };
+    const out = applyRunPoses(gone, moved, dims, T, moved, memory);
+    expect(pose(out, 'wa').position).toEqual(pose(stored, 'wa').position);
+    expect(validate(gone, moved, stored).filter((c) => c.includes('BLOCK'))).toEqual([]);
   });
 });
 

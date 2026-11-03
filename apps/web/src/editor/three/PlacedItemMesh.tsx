@@ -96,6 +96,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   );
   const activeSurfaceHost = useEditorStore((s) => s.surfacePick?.preview?.parentItemId === props.item.id);
   const room = useEditorStore((s) => s.room);
+  // 03d review n5: a locked run member offers no height handle (its height is the run's, until 05a).
+  const locked = useEditorStore((s) => isRunLocked(s.scene, props.item.id));
   const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
   // A per-item selector, not a prop from the scene loop: only this item re-renders when hover moves.
   const hovered = useEditorStore((s) => s.hoveredItemId === props.item.id);
@@ -189,6 +191,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
       {props.selected &&
         props.editable &&
         room &&
+        !locked &&
         (props.item.anchor === 'WALL' || props.item.anchor === 'CEILING') &&
         isHeightAdjustable({ ...props.product, anchor: props.item.anchor }) && (
           <VerticalHeightHandle item={props.item} product={props.product} />
