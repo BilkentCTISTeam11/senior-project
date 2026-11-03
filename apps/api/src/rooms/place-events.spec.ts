@@ -42,14 +42,23 @@ describe('placeEventItems (CV2-16c2: default spots log no PLACE event)', () => {
   const spot = (id: string) => item(id, DEFAULT_SPOT_PRODUCT_ID);
   const lighting = { preset: 'DAYLIGHT' as const, fixtureItemId: null, defaultSpotIds: ['s1', 's2'] };
   const knownWithSpot = new Set([...known, DEFAULT_SPOT_PRODUCT_ID]);
+  // 4 m² → cap ⌈4⌉ + 4 = 8; a 1 × 1 m room → cap 5.
+  const room = { floorPolygon: [[0, 0], [2, 0], [2, 2], [0, 2]] as [number, number][] };
+  const closet = { floorPolygon: [[0, 0], [1, 0], [1, 1], [0, 1]] as [number, number][] };
 
   it('skips listed default spots and logs everything else', () => {
     const scene = { lighting, items: [spot('s1'), spot('s2'), item('x', 'a')] };
-    expect(placeEventItems([], scene, knownWithSpot)).toEqual([item('x', 'a')]);
+    expect(placeEventItems([], scene, room, knownWithSpot)).toEqual([item('x', 'a')]);
   });
 
   it('logs a default-product item that is not listed, and a listed id swapped to another product', () => {
     const scene = { lighting, items: [spot('s3'), item('s1', 'b')] };
-    expect(placeEventItems([spot('s1')], scene, knownWithSpot)).toEqual([spot('s3'), item('s1', 'b')]);
+    expect(placeEventItems([spot('s1')], scene, room, knownWithSpot)).toEqual([spot('s3'), item('s1', 'b')]);
+  });
+
+  it('exempts only the first `cap` listed spots (scene order), as the quota does', () => {
+    const ids = Array.from({ length: 7 }, (_, i) => `d${i}`);
+    const scene = { lighting: { ...lighting, defaultSpotIds: ids }, items: ids.map(spot) };
+    expect(placeEventItems([], scene, closet, knownWithSpot).map((i) => i.id)).toEqual(['d5', 'd6']);
   });
 });

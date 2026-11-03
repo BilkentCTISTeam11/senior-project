@@ -449,7 +449,7 @@ export const SceneDocumentSchema = z.object({
        * item listed here AND still showing the default spot product is a default spot (switch, quota exemption). Dangling ids
        * are tolerated. Absent = none; an older client strips the key (the spots then count as ordinary items).
        */
-      defaultSpotIds: z.array(z.string().min(1)).max(64).optional(),
+      defaultSpotIds: z.array(z.string().min(1).max(64)).max(64).optional(),
       /** CV2-16c2: the "Varsayılan spotlar" switch; `false` keeps the default spots placed (and priced) but dark. Absent = on. */
       defaultSpotsOn: z.boolean().optional(),
     })

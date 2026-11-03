@@ -262,7 +262,7 @@ export class DesignsService {
     // FR-REC-06: log newly placed products (diff against the previous scene by (item id, product id), so a swap to a
     // family sibling under the same item id is a placement of the new product; CV2-05v-2c).
     // CV2-16c2: the automatically placed default spots are not a user's placement choice, so they log no PLACE event.
-    const newlyPlaced = placeEventItems(storedScene.items, scene, dims);
+    const newlyPlaced = placeEventItems(storedScene.items, scene, roomDoc, dims);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const row = await tx.design.update({

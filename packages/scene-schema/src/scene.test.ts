@@ -110,6 +110,12 @@ describe('scene lighting fixtures', () => {
     expect(() =>
       parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, defaultSpotIds: [''] } }),
     ).toThrow();
+    expect(() =>
+      parseSceneDocument({
+        ...legacy,
+        lighting: { ...legacy.lighting, defaultSpotIds: ['x'.repeat(65)] },
+      }),
+    ).toThrow();
     const ids = Array.from({ length: 65 }, (_, i) => `s${i}`);
     expect(() =>
       parseSceneDocument({ ...legacy, lighting: { ...legacy.lighting, defaultSpotIds: ids } }),

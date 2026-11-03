@@ -425,9 +425,21 @@ describe('countedPlacements / defaultSpotCap (§2.5)', () => {
   const layout = defaultSpotLayout(room);
   const base = sceneOf(room, layout);
   const other = (id: string, productId = 'chair') => ({ ...base.items[0]!, id, productId });
-  it('the cap is the layout size', () => {
-    expect(defaultSpotCap(room)).toBe(12);
-    expect(defaultSpotCap(room)).toBe(12);
+  it('the cap is a closed form of the floor area: clamp(⌈A⌉ + 4, 1, 36), 0 for a degenerate floor', () => {
+    expect(defaultSpotCap(room)).toBe(24);
+    expect(defaultSpotCap(rect(1, 1))).toBe(5);
+    expect(defaultSpotCap(rect(8, 8))).toBe(36);
+    expect(defaultSpotCap(rect(1000, 1000))).toBe(36);
+    expect(
+      defaultSpotCap({
+        floorPolygon: [
+          [0, 0],
+          [1, 0],
+          [2, 0],
+        ],
+      }),
+    ).toBe(0);
+    expect(defaultSpotCap({ floorPolygon: [] })).toBe(0);
   });
   it('exempts listed default-product spots only, up to the cap; counts everything else', () => {
     expect(countedPlacements(base, room)).toBe(0);
@@ -461,7 +473,10 @@ describe('countedPlacements / defaultSpotCap (§2.5)', () => {
       ),
     ).toBe(0);
     // Above the cap: the extra listed spots count.
-    const extra = Array.from({ length: 3 }, (_, i) => other(`extra-${i}`, DEFAULT_SPOT_PRODUCT_ID));
+    // 12 placed + 15 extra listed = 27 > cap 24: the last 3 in scene order count.
+    const extra = Array.from({ length: 15 }, (_, i) =>
+      other(`extra-${i}`, DEFAULT_SPOT_PRODUCT_ID),
+    );
     const over = {
       ...base,
       items: [...base.items, ...extra],
@@ -479,6 +494,91 @@ describe('countedPlacements / defaultSpotCap (§2.5)', () => {
       ),
     ).toBe(12);
     expect(countedPlacements(base, null)).toBe(12);
+  });
+});
+
+describe('the room-based cap bounds every layout (property, review 2026-11-03)', () => {
+  const turn =
+    (angle: number) =>
+    ([x, z]: Vec2): Vec2 => [
+      x * Math.cos(angle) - z * Math.sin(angle),
+      x * Math.sin(angle) + z * Math.cos(angle),
+    ];
+  const door = {
+    id: 'd',
+    wallIndex: 0,
+    type: 'DOOR' as const,
+    width: 0.9,
+    height: 2.1,
+    offset: 0.1,
+    swing: 'INWARD_LEFT' as const,
+  };
+  const rooms: [string, RoomDocument][] = [];
+  const sizes = [
+    1, 1.3, 1.7, 2.2, 2.9, 3.4, 4.1, 4.8, 5.5, 6.3, 7.1, 8, 9.2, 10.5, 12, 15, 22, 40, 80, 120,
+  ];
+  for (const w of sizes)
+    for (const d of sizes) {
+      if (d < w) continue;
+      const polygon = rect(w, d).floorPolygon;
+      rooms.push([`rect ${w}×${d}`, rect(w, d)]);
+      rooms.push([`rotated ${w}×${d}`, roomOf(polygon.map(turn(0.6)))]);
+      rooms.push([
+        `L ${w}×${d}`,
+        roomOf([
+          [0, 0],
+          [w, 0],
+          [w, d / 2],
+          [w / 2, d / 2],
+          [w / 2, d],
+          [0, d],
+        ]),
+      ]);
+      if (w >= 2)
+        rooms.push([
+          `features ${w}×${d}`,
+          rect(w, d, {
+            openings: [door],
+            ceilingAreas: [{ id: 'a', x: 0.9, z: 0.9, width: w / 3, depth: d / 3, elevation: 0.2 }],
+            structures: [
+              {
+                id: 'c',
+                kind: 'COLUMN',
+                shape: 'RECT',
+                x: w / 2,
+                z: d / 2,
+                width: 0.3,
+                depth: 0.3,
+                rotationY: 0,
+              },
+            ],
+          }),
+        ]);
+    }
+  // Thin rooms, the worst case per m² (one row ≈ 0.83 spots per m²).
+  for (const length of [3, 10, 20, 30, 40, 45, 48, 50, 52, 60, 90, 120])
+    rooms.push([`thin 0.8×${length}`, rect(0.8, length)]);
+  it(`holds for ${rooms.length} rooms from 1 m to 120 m`, () => {
+    const failures = rooms
+      .map(
+        ([name, room]) =>
+          [name, defaultSpotLayout(room).points.length, defaultSpotCap(room)] as const,
+      )
+      .filter(([, count, cap]) => count > cap);
+    expect(failures).toEqual([]);
+  });
+
+  it.each([
+    [200, 200],
+    [1000, 1000],
+    [0.8, 1000],
+  ])('a %s × %s m room computes its layout and cap in < 50 ms', (w, d) => {
+    const room = rect(w, d);
+    const start = performance.now();
+    const layout = defaultSpotLayout(room);
+    const cap = defaultSpotCap(room);
+    expect(performance.now() - start).toBeLessThan(50);
+    expect(layout.points.length).toBeLessThanOrEqual(cap);
   });
 });
 

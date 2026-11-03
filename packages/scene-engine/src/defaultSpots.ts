@@ -93,10 +93,19 @@ interface AxisOption {
 }
 
 /** Row counts along one axis of free extent `extent` (the inset bounding box). One centred row is always an option. */
-function axisOptions(extent: number): AxisOption[] {
+/**
+ * Bounded (review 2026-11-03, CPU): only pitches ≤ `maxPitch` and never more than `DEFAULT_SPOT_HARD_MAX` rows, so a 1 km room costs
+ * no more than a small one.
+ */
+function axisOptions(extent: number, maxPitch: number): AxisOption[] {
   const options: AxisOption[] = [{ n: 1, pitch: 0, strict: true, relaxed: true }];
   if (extent <= EPS) return options;
-  for (let n = 2; ; n += 1) {
+  const first = Number.isFinite(maxPitch) ? Math.max(2, Math.ceil(extent / maxPitch - EPS) + 1) : 2;
+  const last = Math.min(
+    DEFAULT_SPOT_HARD_MAX,
+    Math.floor(extent / DEFAULT_SPOT_PITCH_MIN + EPS) + 1,
+  );
+  for (let n = first; n <= last; n += 1) {
     const pitch = extent / (n - 1);
     if (pitch < DEFAULT_SPOT_PITCH_MIN - EPS) break;
     options.push({
@@ -178,7 +187,8 @@ function obstaclesOf(
     ring(obstacle, footprintRadius + structure);
   }
   // A door's swing sector, on the side its leaf opens (inward only: an outward leaf sweeps outside the room).
-  const walls = wallsOf(polygon);
+  // As `resolveFixtureLights` and the stored openings: the room's own polygon order.
+  const walls = wallsOf(room.floorPolygon);
   const doors: Obstacles['doors'] = [];
   for (const opening of room.openings ?? []) {
     if (opening.type !== 'DOOR' || !opening.swing.startsWith('INWARD')) continue;
@@ -234,6 +244,7 @@ function gridCandidates(
   obstacles: Obstacles,
   margin: number,
   accept: (x: AxisOption, z: AxisOption) => boolean,
+  maxPitch: number,
   marginIndex: number,
   orderBase: number,
 ): Candidate[] {
@@ -251,9 +262,10 @@ function gridCandidates(
       : Array.from({ length: option.n }, (_, i) => min + margin + i * option.pitch);
   const result: Candidate[] = [];
   let order = orderBase;
-  for (const ox of axisOptions(extentX)) {
-    for (const oz of axisOptions(extentZ)) {
-      if (!accept(ox, oz)) continue;
+  for (const ox of axisOptions(extentX, maxPitch)) {
+    for (const oz of axisOptions(extentZ, maxPitch)) {
+      // A grid of more than 36 points is never used: skipped before any point is built.
+      if (ox.n * oz.n > DEFAULT_SPOT_HARD_MAX || !accept(ox, oz)) continue;
       const points: Vec2[] = [];
       for (const z of rows(minZ, maxZ, oz)) {
         for (const x of rows(minX, maxX, ox)) {
@@ -327,6 +339,9 @@ function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
   return lit.size === points.length;
 }
 
+/** At most this many candidate grids get the merge simulation per tier (review 2026-11-03, CPU bound). */
+const MERGE_SIMULATIONS = 8;
+
 const byPreference = (a: Candidate, b: Candidate) =>
   a.points.length - b.points.length ||
   a.margin - b.margin ||
@@ -343,7 +358,8 @@ function select(
   candidates: Candidate[],
 ): { candidate: Candidate; allLit: boolean } {
   const sorted = [...candidates].sort(byPreference);
-  for (const candidate of sorted)
+  // The merge simulation is the costly step: only the most preferred few grids are simulated.
+  for (const candidate of sorted.slice(0, MERGE_SIMULATIONS))
     if (allSpotsLit(room, candidate.points)) return { candidate, allLit: true };
   const margin = Math.min(...sorted.map((c) => c.margin));
   return { candidate: sorted.find((c) => c.margin === margin)!, allLit: false };
@@ -390,12 +406,19 @@ export function defaultSpotLayout(
   const tier = (
     accept: (x: AxisOption, z: AxisOption) => boolean,
     keep: (c: Candidate) => boolean,
+    maxPitch: number,
   ) => {
     const reaching: Candidate[] = [];
     margins.forEach((margin, index) => {
-      const candidates = gridCandidates(frame, obstacles, margin, accept, index, order).filter(
-        keep,
-      );
+      const candidates = gridCandidates(
+        frame,
+        obstacles,
+        margin,
+        accept,
+        maxPitch,
+        index,
+        order,
+      ).filter(keep);
       order += 1000;
       all.push(...candidates);
       reaching.push(
@@ -410,12 +433,14 @@ export function defaultSpotLayout(
   const band = tier(
     (x, z) => (x.strict && z.strict) || (x.relaxed && z.relaxed),
     (c) => c.maxPitch <= DEFAULT_SPOT_PITCH_MAX + EPS || c.points.length <= 6,
+    DEFAULT_SPOT_PITCH_MAX_UNMERGED,
   );
   if (band) return band;
   // 2. Large rooms: no grid in the band reaches N within 36 spots, so the pitch widens (still ≥ 1.2 m).
   const wide = tier(
     () => true,
     (c) => c.points.length <= DEFAULT_SPOT_HARD_MAX,
+    Infinity,
   );
   if (wide) return wide;
   // 3. The geometry cannot reach N (tiny or narrow rooms): the largest count (ties: smaller max pitch, fewer columns, margin 0.6).
@@ -440,27 +465,50 @@ function finish(
   };
 }
 
-const capCache = new WeakMap<object, number>();
+/** Slack (spots) of the room-based cap over one spot per m² (review 2026-11-03). */
+export const DEFAULT_SPOT_CAP_SLACK = 4;
 
-/** How many default spots a room may hold quota-free: the size of its default layout (server and client agree by construction). */
-export function defaultSpotCap(room: RoomDocument): number {
-  const cached = capCache.get(room);
-  if (cached !== undefined) return cached;
-  const cap = defaultSpotLayout(room).points.length;
-  capCache.set(room, cap);
-  return cap;
+/**
+ * How many default spots a room may hold quota-free (§2.5, review 2026-11-03): a closed form of the floor area alone, O(polygon size),
+ * `clamp(⌈A⌉ + 4, 1, 36)` (0 for a degenerate floor). It never calls the layout (the server runs it on every save and share copy). A
+ * property test pins `defaultSpotLayout(room).points.length ≤ defaultSpotCap(room)` over rectangles, thin rooms, L-shapes, rotations,
+ * doors, dropped ceilings and columns from 1 m to 120 m: the layout overshoots N = ⌈A/2⌉ by the pitch band, and a 0.8 m wide room
+ * reaches ≈ 0.83 spots per m², so one per m² plus the slack bounds both. The slack also keeps small room edits from moving the cap
+ * below the spots already placed.
+ */
+export function defaultSpotCap(room: Pick<RoomDocument, 'floorPolygon'>): number {
+  const area = room.floorPolygon.length >= 3 ? polygonArea(room.floorPolygon) : 0;
+  if (!(area > EPS) || !Number.isFinite(area)) return 0;
+  return Math.max(
+    1,
+    Math.min(DEFAULT_SPOT_HARD_MAX, Math.ceil(area - 1e-9) + DEFAULT_SPOT_CAP_SLACK),
+  );
 }
 
-/** The number of placements that count toward the per-design limit: every item except up to `cap` default spots (§2.5). */
+/**
+ * The default spots that are exempt from the placement quota: the first `defaultSpotCap(room)` items, in scene order, that are listed
+ * in `defaultSpotIds` and still show the default product. `countedPlacements` and the PLACE-event skip use this one set.
+ */
+export function exemptDefaultSpotIds(
+  scene: Pick<SceneDocument, 'items' | 'lighting'>,
+  room: Pick<RoomDocument, 'floorPolygon'> | null | undefined,
+): Set<string> {
+  if (!room || !scene.lighting.defaultSpotIds?.length) return new Set();
+  const cap = defaultSpotCap(room);
+  const ids = new Set<string>();
+  for (const item of scene.items) {
+    if (ids.size >= cap) break;
+    if (isDefaultSpot(scene, item)) ids.add(item.id);
+  }
+  return ids;
+}
+
+/** The number of placements that count toward the per-design limit: every item except the exempt default spots (§2.5). */
 export function countedPlacements(
   scene: Pick<SceneDocument, 'items' | 'lighting'>,
-  room: RoomDocument | null | undefined,
+  room: Pick<RoomDocument, 'floorPolygon'> | null | undefined,
 ): number {
-  const total = scene.items.length;
-  if (!room || !scene.lighting.defaultSpotIds?.length) return total;
-  const exempt = scene.items.filter((item) => isDefaultSpot(scene, item)).length;
-  if (exempt === 0) return total;
-  return total - Math.min(defaultSpotCap(room), exempt);
+  return scene.items.length - exemptDefaultSpotIds(scene, room).size;
 }
 
 /** A product's lumen for the estimate: the default spot's own, else the internal per-type table, else the fallback. */
