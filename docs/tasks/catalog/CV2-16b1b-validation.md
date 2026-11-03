@@ -44,3 +44,24 @@ lossless-normal render, minimum of the two lights. Script: `~/catalog-scratch/cv
 q90 at a comparable SSIM), roughness stays 1-channel WebP lossless (34 % fewer bytes than PNG; decoded as RGB every pixel has R = G = B equal to
 the source grey, so three.js's `.g` read is exact). Written into `SURFACE_ENCODING.normal.decision`
 (`packages/catalog-manifest/src/surface-textured.ts`) and its test.
+
+### 1.3 Screen recalibration evidence (rev 4)
+First derive run with the rev 3 screens (66 fetched items): 21 derived, 41 `not_tileable`, 20 normal maps over 1.5 MB, 11 roughness maps
+over 600 KB, 2 repeats over 5 m (officeceiling005 13 m, officeceiling006 10 m). Seam metric at the wrap seam vs the same metric at interior
+cuts (w/3, w/2, 2w/3) of the same map (`seam-check.txt`, excerpt):
+
+| Item | seam | interior cuts |
+|---|---|---|
+| tiles071 (hex mosaic) | 0.1731 | 0.1626, 0.1603, 0.1592 |
+| tiles074 (marble checker) | 0.2368 | 0.2262, 0.2370, 0.2196 |
+| tiles109 (terrazzo tile) | 0.0995 | 0.1395, 0.1110, 0.1329 |
+| concrete045 (formwork) | 0.0772 | 0.0721, 0.0788, 0.0857 |
+| carpet016 | 0.0531 | 0.0540, 0.0519, 0.0549 |
+| woodfloor051 | 0.0602 | 0.0651, 0.0453, 0.0620 |
+| tiles107 (grout split across the edge) | 0.0120 | 0.0022, 0.0126, 0.0020 |
+| tiles106 | 0.0057 | 0.0006, 0.0069, 0.0005 |
+
+Encoded sizes with lossless normals over the 66 items: normal min/median/max 184/861/2580 KB, roughness 137/438/744 KB.
+The relative + step test without the percentile terms still flagged 14 items; their 2 × 2 tilings (seam in the centre) show no visible
+seam, because ambientCG aligns plank ends and tile joints with the map edge. The percentile terms (95th over every cut/boundary of the same
+axis) were added for that; the per-item numbers are logged in the prepare report (`tileability`).

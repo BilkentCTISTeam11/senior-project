@@ -41,8 +41,22 @@ export const UNTRUSTED_DECODE = Object.freeze({
 
 export const DERIVE_PX = SURFACE_ENCODING.px;
 /** §3.2 screens. */
-export const EDGE_DIFF_MAX = 0.04;
 export const EDGE_BORDER_PX = 4;
+/**
+ * §3.2 rev 4 tileability (recalibrated from the step-0 evidence: an absolute edge threshold measured texture contrast, not seams). Per
+ * axis, the wrap seam is compared with the same map: (1) relative — the mirrored-border metric at the seam against its median over
+ * `TILE_INTERIOR_CUTS` interior cuts; (2) step — the mean |Δ| across the seam against the mean |Δ| between neighbouring pixel columns/rows
+ * near it. An axis is a seam only if BOTH exceed `TILE_RATIO_MAX` × their reference (and the absolute floor `TILE_FLOOR`, below which a
+ * difference of linear luminance is invisible). Each reference is also raised to the `TILE_MODULE_PERCENTILE` of the same measure over
+ * every cut of the axis: ambientCG aligns plank and tile boundaries with the map edge, so a module boundary at the seam must be judged
+ * against the module boundaries inside the map, not against the (boundary-free) cuts beside it (step-0 run: 14 visually seamless items
+ * failed without it).
+ */
+export const TILE_RATIO_MAX = 1.5;
+export const TILE_INTERIOR_CUTS = 8;
+export const TILE_NEIGHBOUR_STEPS = 8;
+export const TILE_FLOOR = 0.005;
+export const TILE_MODULE_PERCENTILE = 0.95;
 export const REPEAT_MIN_M = 0.05;
 export const REPEAT_MAX_M = 5;
 export const SOURCE_MIN_PX = 2048;
@@ -173,6 +187,100 @@ export function edgeDifference(raw: Raw, border: number = EDGE_BORDER_PX): numbe
     for (let x = 0; x < w; x++)
       tb += Math.abs(linearLuminance(raw, k * w + x) - linearLuminance(raw, (h - 1 - k) * w + x));
   return Math.max(bx ? lr / (h * bx) : 0, by ? tb / (w * by) : 0);
+}
+
+type Axis = 'x' | 'y';
+/** Linear luminance at (u along `axis`, v across it), wrapping u. */
+const lumAt = (raw: Raw, axis: Axis, u: number, v: number) => {
+  const n = axis === 'x' ? raw.width : raw.height;
+  const uu = ((u % n) + n) % n;
+  return linearLuminance(raw, axis === 'x' ? v * raw.width + uu : uu * raw.width + v);
+};
+/** Mean |L(at − 1 − k) − L(at + k)|, k < border, over every line across `axis` (at = 0 is the wrap seam, as `edgeDifference`). */
+function mirroredAt(raw: Raw, axis: Axis, at: number, border = EDGE_BORDER_PX): number {
+  const m = axis === 'x' ? raw.height : raw.width;
+  const b = Math.min(border, Math.floor((axis === 'x' ? raw.width : raw.height) / 2));
+  let sum = 0;
+  for (let v = 0; v < m; v++)
+    for (let k = 0; k < b; k++)
+      sum += Math.abs(lumAt(raw, axis, at - 1 - k, v) - lumAt(raw, axis, at + k, v));
+  return b ? sum / (m * b) : 0;
+}
+/** Mean |L(at − 1) − L(at)| over every line across `axis`. */
+function stepAt(raw: Raw, axis: Axis, at: number): number {
+  const m = axis === 'x' ? raw.height : raw.width;
+  let sum = 0;
+  for (let v = 0; v < m; v++)
+    sum += Math.abs(lumAt(raw, axis, at - 1, v) - lumAt(raw, axis, at, v));
+  return sum / m;
+}
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const h = s.length >> 1;
+  return s.length % 2 ? s[h]! : (s[h - 1]! + s[h]!) / 2;
+};
+const r5 = (v: number) => Math.round(v * 1e5) / 1e5;
+const percentile = (xs: number[], p: number) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(p * s.length))]!;
+};
+export interface TileAxisScore {
+  seam: number;
+  interiorMedian: number;
+  /** `TILE_MODULE_PERCENTILE` of the mirrored metric over every interior cut. */
+  interiorHigh: number;
+  seamStep: number;
+  neighbourStep: number;
+  /** `TILE_MODULE_PERCENTILE` of the step over every interior column/row boundary. */
+  stepHigh: number;
+  relativeSeam: boolean;
+  stepSeam: boolean;
+}
+export interface TileScore {
+  x: TileAxisScore;
+  y: TileAxisScore;
+  /** True when on some axis BOTH tests say seam (`not_tileable`). */
+  seam: boolean;
+}
+/** §3.2 rev 4 tileability of a map (see `TILE_RATIO_MAX`); numbers rounded to 1e-5 for the prepare report. */
+export function tileability(raw: Raw): TileScore {
+  const axis = (a: Axis): TileAxisScore => {
+    const n = a === 'x' ? raw.width : raw.height;
+    const seam = mirroredAt(raw, a, 0);
+    const interiorMedian = median(
+      Array.from({ length: TILE_INTERIOR_CUTS }, (_, i) =>
+        mirroredAt(raw, a, Math.round(((i + 1) * n) / (TILE_INTERIOR_CUTS + 1))),
+      ),
+    );
+    const seamStep = stepAt(raw, a, 0);
+    const near: number[] = [];
+    for (let k = 1; k <= TILE_NEIGHBOUR_STEPS; k++)
+      near.push(stepAt(raw, a, k), stepAt(raw, a, n - k));
+    const neighbourStep = near.reduce((x, y) => x + y, 0) / near.length;
+    const all = Array.from({ length: n - 1 }, (_, i) => i + 1);
+    const interiorHigh = percentile(
+      all.map((at) => mirroredAt(raw, a, at)),
+      TILE_MODULE_PERCENTILE,
+    );
+    const stepHigh = percentile(
+      all.map((at) => stepAt(raw, a, at)),
+      TILE_MODULE_PERCENTILE,
+    );
+    return {
+      seam: r5(seam),
+      interiorMedian: r5(interiorMedian),
+      interiorHigh: r5(interiorHigh),
+      seamStep: r5(seamStep),
+      neighbourStep: r5(neighbourStep),
+      stepHigh: r5(stepHigh),
+      relativeSeam:
+        seam > Math.max(TILE_FLOOR, TILE_RATIO_MAX * Math.max(interiorMedian, interiorHigh)),
+      stepSeam: seamStep > Math.max(TILE_FLOOR, TILE_RATIO_MAX * Math.max(neighbourStep, stepHigh)),
+    };
+  };
+  const x = axis('x');
+  const y = axis('y');
+  return { x, y, seam: (x.relativeSeam && x.stepSeam) || (y.relativeSeam && y.stepSeam) };
 }
 
 /**
@@ -373,7 +481,8 @@ export interface ScreenInput {
   };
   /** Source map sizes per slot (AO included when present). */
   sourcePx: Record<string, { w: number; h: number }>;
-  edgeDiff: number;
+  /** §3.2 rev 4: true when `tileability` found a seam. */
+  tileSeam: boolean;
   normalMeanBlue: number;
   normalFileName: string;
   bytes: { color: number; normal: number; roughness: number };
@@ -389,7 +498,7 @@ export function screenItem(s: ScreenInput): string[] {
     if (Math.abs(s.repeat.x / s.repeat.y / (px.w / px.h) - 1) > SURFACE_ASPECT_TOLERANCE)
       out.push('aspect_mismatch');
   }
-  if (!(s.edgeDiff <= EDGE_DIFF_MAX)) out.push('not_tileable');
+  if (s.tileSeam) out.push('not_tileable');
   const same = (list: { w: number; h: number }[]) =>
     list.every((p) => p.w === list[0]!.w && p.h === list[0]!.h);
   const src = Object.values(s.sourcePx);
@@ -640,8 +749,10 @@ export type DeriveResult =
       aoBaked: boolean;
       /** Upstream checks that did not happen (security review L4), e.g. `asset_id_unchecked`, `md5_unverified:<file>`. */
       integrityGaps: string[];
+      /** §3.2 rev 4 tileability numbers of the product colour map (logged in the prepare report). */
+      tileability: TileScore;
     }
-  | { ok: false; key: string; source: string; failures: string[] };
+  | { ok: false; key: string; source: string; failures: string[]; tileability?: TileScore };
 
 /**
  * One fetched item → screened, encoded derivative (§3.2, §3.3). `variantDirs` maps each upstream-variant key of the selection item to
@@ -668,11 +779,13 @@ async function deriveItemOnce(o: {
   out: string;
 }): Promise<DeriveResult> {
   const sel = o.selectionItem;
+  const seen: { tile?: TileScore } = {};
   const fail = (failures: string[]): DeriveResult => ({
     ok: false,
     key: sel.key,
     source: sel.source,
     failures: [...new Set(failures)],
+    ...(seen.tile ? { tileability: seen.tile } : {}),
   });
   if (!(DERIVE_SOURCES as readonly string[]).includes(sel.source))
     return fail(['source_not_allowed']);
@@ -696,6 +809,8 @@ async function deriveItemOnce(o: {
       : null;
 
   const colour = await deriveColour(base);
+  const tile = tileability(colour.raw);
+  seen.tile = tile;
   const normalFile = base.files.normal!;
   const roughFile = base.files.roughness!;
   const normalRaw = await resizeMap(normalFile.bytes, DERIVE_PX);
@@ -713,7 +828,7 @@ async function deriveItemOnce(o: {
       repeat: physicalSize,
       derivedPx: { color: px(colour.raw), normal: px(normalRaw), roughness: px(roughRaw) },
       sourcePx,
-      edgeDiff: edgeDifference(colour.raw),
+      tileSeam: tile.seam,
       normalMeanBlue: normalStats(normalRaw).meanBlue,
       normalFileName: normalFile.name,
       bytes: {
@@ -771,7 +886,7 @@ async function deriveItemOnce(o: {
         vEnc.roughness.map.sha256 !== enc.roughness.map.sha256
       )
         failures.push(`variant_maps_not_shared:${v.key}`);
-      if (!(edgeDifference(c.raw) <= EDGE_DIFF_MAX)) failures.push(`not_tileable@${v.key}`);
+      if (tileability(c.raw).seam) failures.push(`not_tileable@${v.key}`);
       raw = c.raw;
       changes = colourChanges(c.aoBaked);
     } else {
@@ -828,6 +943,7 @@ async function deriveItemOnce(o: {
     path,
     aoBaked: colour.aoBaked,
     integrityGaps: integrityGaps(base.receipt),
+    tileability: tile,
   };
 }
 

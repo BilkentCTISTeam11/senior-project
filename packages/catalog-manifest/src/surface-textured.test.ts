@@ -220,7 +220,7 @@ describe('CV2-16b1b pinned tables', () => {
       normal: {
         format: 'webp',
         lossless: true,
-        capBytes: 1572864,
+        capBytes: 2883584,
         convention: 'opengl',
         decision:
           'lossless (step-0 2026-11-03, 10 samples: lit-render SSIM min 0.78162 with WebP q95 smartSubsample, 0.99322 with WebP nearLossless q95; < 0.995, so lossless)',
@@ -229,7 +229,7 @@ describe('CV2-16b1b pinned tables', () => {
         format: 'webp',
         lossless: true,
         greyscale: true,
-        capBytes: 614400,
+        capBytes: 819200,
         sampledChannel: 'g',
       },
       thumbnail: { format: 'webp', quality: 85, px: 512, patchMetres: 1.2 },

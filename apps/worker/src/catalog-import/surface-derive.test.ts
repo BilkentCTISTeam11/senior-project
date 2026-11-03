@@ -23,6 +23,11 @@ import {
   compareSheet,
   deriveItem,
   edgeDifference,
+  tileability,
+  TILE_FLOOR,
+  TILE_INTERIOR_CUTS,
+  TILE_MODULE_PERCENTILE,
+  TILE_RATIO_MAX,
   encodeMaps,
   meanLab,
   mergeUpstreamColourways,
@@ -82,7 +87,7 @@ const passing: ScreenInput = {
     normal: { w: 2048, h: 2048 },
     roughness: { w: 2048, h: 2048 },
   },
-  edgeDiff: 0.01,
+  tileSeam: false,
   normalMeanBlue: 0.98,
   normalFileName: 'WoodFloor001_2K-PNG_NormalGL.png',
   bytes: { color: 100_000, normal: 500_000, roughness: 100_000 },
@@ -95,10 +100,49 @@ describe('screens', () => {
   it('seam: a non-tileable gradient fails, a periodic pattern passes', () => {
     const gradient = rawOf(256, 256, 3, (x) => [x, x, x]);
     const periodic = tileable(256, 256, [180, 140, 100]);
-    expect(edgeDifference(gradient)).toBeGreaterThan(0.04);
-    expect(edgeDifference(periodic)).toBeLessThanOrEqual(0.04);
-    expect(screenItem({ ...passing, edgeDiff: edgeDifference(gradient) })).toEqual([
+    expect(tileability(gradient).seam).toBe(true);
+    expect(tileability(periodic).seam).toBe(false);
+    expect(screenItem({ ...passing, tileSeam: tileability(gradient).seam })).toEqual([
       'not_tileable',
+    ]);
+  });
+  it('rev 4 tileability: high-contrast seamless maps pass, a real seam fails, both tests must agree', () => {
+    // Seamless but high-contrast: wrapped hash noise (the old absolute 0.04 edge metric failed this).
+    const hash = (x: number, y: number) => ((x * 73856093) ^ (y * 19349663)) >>> 0;
+    const noise = rawOf(128, 128, 3, (x, y) => {
+      const v = 40 + (hash(x, y) % 180);
+      return [v, v, v];
+    });
+    expect(edgeDifference(noise)).toBeGreaterThan(0.04);
+    const n = tileability(noise);
+    expect(n.seam).toBe(false);
+    expect(n.x.interiorMedian).toBeGreaterThan(0.04);
+    // A grid whose 2 px grout is split across the wrap seam, as in the real tile maps (seamless).
+    const grid = rawOf(128, 128, 3, (x, y) =>
+      x % 32 === 0 || x % 32 === 31 || y % 32 === 0 || y % 32 === 31
+        ? [90, 90, 90]
+        : [240, 240, 240],
+    );
+    const g = tileability(grid);
+    expect(g.seam).toBe(false);
+    // Planks whose ends sit exactly on the wrap seam (as ambientCG aligns them): a boundary like every other boundary in the map.
+    const planks = rawOf(128, 128, 3, (x, y) => {
+      const v = 120 + ((Math.floor(x / 32) * 37 + Math.floor(y / 16) * 53) % 90) + (hash(x, y) % 6);
+      return [v, v, v];
+    });
+    expect(tileability(planks).seam).toBe(false);
+    // A photo with uneven light: fine grain plus a brightness ramp across x, so the wrap seam jumps by the whole ramp.
+    const split = rawOf(128, 128, 3, (x, y) => {
+      const v = 60 + (hash(x, y) % 16) + Math.round(x * 0.9);
+      return [v, v, v];
+    });
+    const sp = tileability(split);
+    expect(sp.x.relativeSeam && sp.x.stepSeam).toBe(true);
+    expect(sp.seam).toBe(true);
+    // Rounded numbers for the report.
+    expect(Number.isInteger(n.x.seam * 1e5)).toBe(true);
+    expect([TILE_RATIO_MAX, TILE_INTERIOR_CUTS, TILE_FLOOR, TILE_MODULE_PERCENTILE]).toEqual([
+      1.5, 8, 0.005, 0.95,
     ]);
   });
   it('aspect: repeat aspect against the map px aspect within 3%', () => {
@@ -154,7 +198,7 @@ describe('screens', () => {
         bytes: {
           color: 1,
           normal: SURFACE_ENCODING.normal.capBytes + 1,
-          roughness: 600 * 1024 + 1,
+          roughness: SURFACE_ENCODING.roughness.capBytes + 1,
         },
       }),
     ).toEqual(['bytes_over_cap:normal', 'bytes_over_cap:roughness']);

@@ -34,6 +34,7 @@ import {
   mergeUpstreamColourways,
   surfaceSampleSheet,
   type CompareCandidate,
+  type TileScore,
 } from './surface-derive.js';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -94,8 +95,10 @@ async function derive(o: { selection: string; input: string; out: string; only?:
     item: DerivedSurfaceItem;
     aoBaked: boolean;
     integrityGaps: string[];
+    tileability: TileScore;
   }[] = [];
-  const dropped: { key: string; source: string; failures: string[] }[] = [];
+  const dropped: { key: string; source: string; failures: string[]; tileability?: TileScore }[] =
+    [];
   for (const sel of items) {
     const itemDir = join(o.input, sel.source, sel.key);
     if (!existsSync(join(itemDir, 'receipt.json'))) {
@@ -119,8 +122,15 @@ async function derive(o: { selection: string; input: string; out: string; only?:
         item: res.item,
         aoBaked: res.aoBaked,
         integrityGaps: res.integrityGaps,
+        tileability: res.tileability,
       });
-    else dropped.push({ key: res.key, source: res.source, failures: res.failures });
+    else
+      dropped.push({
+        key: res.key,
+        source: res.source,
+        failures: res.failures,
+        ...(res.tileability ? { tileability: res.tileability } : {}),
+      });
     console.error(`${sel.source}/${sel.key}: ${res.ok ? 'ok' : res.failures.join(', ')}`);
   }
   const nearDuplicates = nearDuplicateViolations(derived, deltaE2000);

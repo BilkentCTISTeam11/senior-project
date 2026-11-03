@@ -1,6 +1,6 @@
 # CV2-16b1b — Textured surfaces wave 1 (ambientCG / Poly Haven CC0): parquet, tile, stone, wallpaper, carpet, concrete
 
-Status: SPEC rev 3 (2026-11-03): owner accepted all recommendations (§12). Rev 2: architect review (APPROVE WITH CHANGES) folded in, log §13. Docs only. Base `origin/main` 8fc13a6b (PR #63; 16b1a, 16c1, 16c2 merged).
+Status: SPEC rev 4 (2026-11-03): §3.2 screens recalibrated from the step-0 evidence (orchestrator decision, §13). Rev 3: owner accepted all recommendations (§12). Rev 2: architect review (APPROVE WITH CHANGES) folded in, log §13. Docs only. Base `origin/main` 8fc13a6b (PR #63; 16b1a, 16c1, 16c2 merged).
 Slice 1b of track 16b in `CV2-16-catalogue-completion-plan.md` (rev 2, §0a/0b/0b2, §16b, §16h, §16i). ClickUp z8tj1hu16q, z8tj1hpghm.
 Builds on `CV2-16b1a-surface-apply-paint.md` (`--kind surface`, frozen pinned set, `BULK_SURFACE`, `catalog_source_textures`, M4).
 Size L. Result: ~90 textured SURFACE products (and ~120 colourway variants) sold by Renoda Stüdyo. Each is priced per m² as "tahmini",
@@ -96,8 +96,15 @@ included in the design cost, open to quote requests, rendered at the true tile s
 ### 3.2 Derive and screen (`surface-derive.ts` in the worker, `sharp`, deterministic on one machine)
 - **Resize.** Each map is reduced to **1024 px** on its long side (Lanczos3). Non-square maps keep their aspect.
   `repeatWidth/Height` = the stated physical size in metres; the aspect must agree within 3%.
-- **Screens** (a failure drops the item, reported): repeat 0.05–5 m; edge difference (mean |left − right|, |top − bottom| on a 4 px
-  border, linear luminance) ≤ 0.04; equal px across slots; normal mean blue > 0.5; bytes within §3.3 caps; allow-listed source.
+- **Screens** (a failure drops the item, reported): repeat 0.05–5 m; tileability (below); equal px across slots; normal mean blue > 0.5;
+  bytes within §3.3 caps; allow-listed source.
+- **Tileability (rev 4).** Measured on the derived colour map, per axis, in linear luminance, against the same map (an absolute threshold
+  measured texture contrast, not seams: §13 rev 4). (1) Relative: the mirrored-border metric at the wrap seam (mean |L(−1−k) − L(k)|,
+  k < 4) against 1.5 × max(its median over 8 interior cuts, its 95th percentile over every cut). (2) Step: the mean |Δ| across the seam
+  against 1.5 × max(the mean |Δ| of the 16 neighbouring column/row boundaries beside it, the 95th percentile over every boundary). The
+  percentile terms judge a plank or tile boundary that ambientCG aligns with the map edge against the module boundaries inside the map.
+  Both references have an absolute floor of 0.005. An axis is a seam only if BOTH tests say seam; the item fails `not_tileable` if
+  either axis is a seam. The prepare report logs all numbers per item.
 - **Colourways (variants).**
   - **Upstream colourways.** Separate upstream ids whose normal and roughness maps are byte-identical after derive (sha equal) are merged
     as variants of the first id.
@@ -109,7 +116,7 @@ included in the design cost, open to quote requests, rendered at the true tile s
 
 ### 3.3 Encoding (one decision for the importer; vendor upload follows in 16f)
 - **Proposal.** Colour **WebP lossy q85** (sRGB); normal **WebP lossless** RGB; roughness **WebP lossless** greyscale. Caps: colour
-  ≤ 400 KB, normal ≤ 1.5 MB, roughness ≤ 600 KB.
+  ≤ 400 KB, normal ≤ 2.75 MB, roughness ≤ 800 KB (rev 4; were 1.5 MB / 600 KB; GPU memory is unchanged, only the download grows).
 - **Step 0 measurement** on 10 samples (2 per group) against JPEG q90 + PNG: byte totals, colour SSIM against the source, and the
   lit-render difference with a lossy normal (WebP q95).
 - **Rule pinned in advance.** If the q95-normal lit render (sharp `smartSubsample` + `nearLossless` variants both measured) has SSIM ≥
@@ -296,3 +303,4 @@ Optionally the batch `counts` also lists the own variant ids (audit only; rollba
 | 12 | Deploy credits + card before G-A1; canary with Poly Haven and variants | §10 |
 | Owner | Q3 decided (bake); new QA on material words | §12 |
 | Rev 3 | Owner 2026-11-03 accepted Q1–Q6 and QA as recommended | §12 now decisions |
+| Rev 4 | Screens recalibrated from step-0 evidence (orchestrator decision 2026-11-03). The absolute edge threshold 0.04 dropped 41 of 66 fetched items although every ambientCG map is published seamless: the same metric at interior cuts of the same maps was often above 0.04 (tiles071 0.16, tiles109 0.11–0.14, concrete045 0.07–0.09), and grids with a grout line split across the edge scored low inside but high at the edge (tiles107 0.012 vs 0.002). The first relative version (median of 8 cuts, 16 neighbour steps) still failed 14 visually seamless maps whose plank/tile boundaries sit on the edge (woodfloor046/047/048/049/052/053/057/032, tiles074/075/077/143/128a, concrete045; 2 × 2 tilings checked by eye), hence the 95th-percentile terms. With lossless normals 20 of 66 normals exceeded 1.5 MB (median 861 KB, max 2580 KB) and 11 roughness maps 600 KB (median 438 KB, max 744 KB). The 5 m repeat maximum stays; officeceiling005/006 (13 m, 10 m) are replaced. Evidence: `CV2-16b1b-validation.md` §1.3. | §3.2 tileability, §3.3 caps |

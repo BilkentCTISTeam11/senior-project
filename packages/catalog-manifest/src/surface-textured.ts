@@ -134,7 +134,8 @@ export function surfaceTierPrice(
 /**
  * §3.3: the one encoding of the importer (vendor upload follows in 16f). Rule pinned in advance: normals go lossy only if the q95 lit
  * render has SSIM ≥ 0.995 against the lossless one on every sample. Step 0 (2026-11-03, `CV2-16b1b-validation.md` §1) measured 10 samples:
- * neither q95 variant passed on every sample, so the normal map stays WebP lossless (`normal.decision`).
+ * neither q95 variant passed on every sample, so the normal map stays WebP lossless (`normal.decision`). Rev 4 caps (step-0 evidence):
+ * normal 2.75 MB, roughness 800 KB; GPU memory is unchanged, only the download grows.
  */
 export const SURFACE_ENCODING = Object.freeze({
   px: 1024,
@@ -143,7 +144,7 @@ export const SURFACE_ENCODING = Object.freeze({
   normal: Object.freeze({
     format: 'webp',
     lossless: true,
-    capBytes: 1536 * 1024,
+    capBytes: 2816 * 1024,
     convention: 'opengl',
     decision:
       'lossless (step-0 2026-11-03, 10 samples: lit-render SSIM min 0.78162 with WebP q95 smartSubsample, 0.99322 with WebP nearLossless q95; < 0.995, so lossless)',
@@ -152,7 +153,7 @@ export const SURFACE_ENCODING = Object.freeze({
     format: 'webp',
     lossless: true,
     greyscale: true,
-    capBytes: 600 * 1024,
+    capBytes: 800 * 1024,
     sampledChannel: 'g',
   }),
   thumbnail: Object.freeze({ format: 'webp', quality: 85, px: 512, patchMetres: 1.2 }),
