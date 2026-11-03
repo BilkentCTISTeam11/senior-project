@@ -82,3 +82,41 @@ it('warns in every lighting preset (daylight never counts)', async () => {
     expect(q('low-light-warning'), preset).not.toBeNull();
   }
 });
+
+it('owner O4: daylight through windows counts in day presets, not at night; the day warning says what is left after dark', async () => {
+  const windowed = {
+    ...room,
+    openings: [
+      {
+        id: 'w',
+        wallIndex: 0,
+        type: 'WINDOW' as const,
+        width: 3,
+        height: 1.5,
+        sillHeight: 0.9,
+        offset: 1,
+        swing: 'NONE' as const,
+      },
+    ],
+  };
+  // 4.5 m² of glazing on 36 m²: 10000 × 0.1 × 0.125 = 125 lx in DAYLIGHT (still low, with the no-sun hint).
+  loadScene(
+    { ...sceneOf([]), lighting: { preset: 'DAYLIGHT', fixtureItemId: null } },
+    [],
+    windowed,
+  );
+  await render();
+  expect(q('low-light-warning')?.textContent).toContain('editor.lowLight {"lux":125,"min":150}');
+  expect(q('low-light-warning')?.textContent).toContain('editor.lowLightNoSun {"lux":0}');
+  // Twice the glazing: 250 lx by day, no warning; the night switch removes the daylight and the warning returns.
+  loadScene({ ...sceneOf([]), lighting: { preset: 'DAYLIGHT', fixtureItemId: null } }, [], {
+    ...windowed,
+    openings: [...windowed.openings, { ...windowed.openings[0]!, id: 'w2', wallIndex: 2 }],
+  });
+  await render();
+  expect(q('low-light-warning')).toBeNull();
+  state().setExteriorLight({ mode: 'MOON', intensity: 0.1, colorTemp: 6500 }, { transient: false });
+  await render();
+  expect(q('low-light-warning')?.textContent).toContain('editor.lowLight {"lux":0,"min":150}');
+  expect(q('low-light-warning')?.textContent).not.toContain('lowLightNoSun');
+});

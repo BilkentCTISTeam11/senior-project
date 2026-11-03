@@ -1,30 +1,35 @@
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
-import { estimateIlluminance, isDefaultSpot, LOW_LIGHT_LUX } from '@keyif/scene-engine';
+import { estimateRoomIlluminance, isDefaultSpot, LOW_LIGHT_LUX } from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
 import { useEditorStore } from './editor.store';
 import { fixtureDimsOf } from './three/fixtureLights';
 
 /**
- * CV2-16c2 §2.6: the estimated artificial illuminance of the design (every emitting fixture that is on; daylight never counts) and
- * whether it is below `LOW_LIGHT_LUX`. Shown in every lighting preset, daytime included (owner O3).
+ * CV2-16c2 §2.6 as amended by owner O4: the room's current light = lamps that are on + daylight through the windows in the active
+ * preset (none at night), and whether it is below `LOW_LIGHT_LUX`. `luxNoSun` is the lamps alone (what is left after dark).
  */
-export function useLowLight(): { lux: number; low: boolean } {
+export function useLowLight(): { lux: number; luxNoSun: number; daylight: number; low: boolean } {
   const room = useEditorStore((s) => s.room);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
   return useMemo(() => {
-    if (!room || !scene) return { lux: 0, low: false };
-    const lux = estimateIlluminance(room, scene, fixtureDimsOf(products));
-    return { lux, low: lux < LOW_LIGHT_LUX };
+    if (!room || !scene) return { lux: 0, luxNoSun: 0, daylight: 0, low: false };
+    const estimate = estimateRoomIlluminance(room, scene, fixtureDimsOf(products));
+    return {
+      lux: estimate.lux,
+      luxNoSun: estimate.artificial,
+      daylight: estimate.daylight,
+      low: estimate.lux < LOW_LIGHT_LUX,
+    };
   }, [room, scene, products]);
 }
 
 /** The non-blocking low-light banner of the Lighting sheet. */
 export function LowLightBanner() {
   const { t } = useTranslation();
-  const { lux, low } = useLowLight();
+  const { lux, luxNoSun, daylight, low } = useLowLight();
   if (!low) return null;
   return (
     <div
@@ -33,7 +38,11 @@ export function LowLightBanner() {
       className="mb-3 flex items-start gap-2 rounded-xl border border-warning-600/30 bg-warning-600/10 px-3 py-2 text-sm text-warning-600"
     >
       <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <span>{t('editor.lowLight', { lux: Math.round(lux), min: LOW_LIGHT_LUX })}</span>
+      <span>
+        {t('editor.lowLight', { lux: Math.round(lux), min: LOW_LIGHT_LUX })}
+        {/* In daylight, say what is left after dark (owner O4). */}
+        {daylight > 0 && <> {t('editor.lowLightNoSun', { lux: Math.round(luxNoSun) })}</>}
+      </span>
     </div>
   );
 }

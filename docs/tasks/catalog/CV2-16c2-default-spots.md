@@ -1,6 +1,6 @@
 # CV2-16c2 — Default ceiling spots for rooms created from scratch
 
-Status: SPEC rev 4 (2026-11-03), docs only; owner answered the last open questions (O1–O3). Rev 3: architect re-review (R1–R8). Rev 1 + architect
+Status: SPEC rev 5 (2026-11-03): owner decision O4 (the low-light warning reads the room's current light, daylight included) and the implementation notes of §9. Rev 4: owner answered the last open questions (O1–O3). Rev 3: architect re-review (R1–R8). Rev 1 + architect
 review (all points re-checked against the code, review log §8) + owner answers of 2026-11-03 (§0). Base `origin/main` f0fbe09a. ClickUp z8tj1hu4d0. Depends on CV2-16c1 (the code ships
 inert without it). Size M–L.
 Result: a room created from a template or the configurator opens with lux-sized, switchable default spots that do not use the
@@ -15,8 +15,9 @@ placement quota; any design warns when its estimated light is low; the free plan
 - **User switch**: default spots can be switched off (stay placed and in the cost, emit nothing); state saved in the design. Users may
   move or delete them freely. `VITE_DEFAULT_SPOTS` is only an internal ops guard (placement off).
 - **Quota**: free plan 15 → **50** placements per design; default spots do not count (server-enforced, room-based cap); all else counts.
-- **Low-light warning**: artificial light only, from all emitting fixtures in the design; non-blocking below 150 lx; shown in every
-  lighting preset, daytime included (sunlight only enters through windows; the point is to judge the interior's artificial lighting).
+- **Low-light warning** (O4 supersedes the rev 4 "artificial only"): the room's CURRENT light = lamps that are on + daylight through
+  the windows in the active preset (none in evening/night presets or night mode); non-blocking below 150 lx; shown in every preset from
+  that value, so switching to night can make it appear; in daylight it also says what is left without the sun.
 - Rooms > ≈45 m² follow the lux count up to 36 spots. Beams: empty obstacle list until a beam type exists.
 - Spots count in the design cost. Listing shows dimensions + "tahmini" only (16c1).
 
@@ -134,11 +135,15 @@ list, so "off" removes both the light and the glow.
   `placementQuota` = 50 (AdminPlansPage → `PATCH /admin/plans/:id`, `admin-plans.controller.ts:190`), owner go, after the backup, in the same
   deploy window as the API; verified by the entitlements GET (`placementsPerDesign.limit` 50).
 
-### 2.6 Low-light warning
-Lighting sheet: non-blocking banner when `estimateIlluminance < 150` (artificial light only; daylight never counted):
-"Yapay aydınlatma yetersiz (≈{{lux}} lx; önerilen en az 150 lx). Lamba ekleyin veya açın." plus a dot on the Lighting tab button
-(desktop + mobile). Shown in **every** lighting preset (`DAYLIGHT`, `WARM_EVENING`, `COOL_WHITE`, `DIM`, `scene-schema/src/index.ts:318`)
-and exterior mode, daytime included (owner O3). Every design; i18n tr/en.
+### 2.6 Low-light warning (owner O4)
+`estimateRoomIlluminance(room, scene, fixtures)` = `estimateIlluminance` (lamps that are on, §2.1) + `estimateDaylight(room, lighting)`.
+Daylight: `E_ext × 0.1 × glazed area / floor area` (an average daylight factor of 0.1 per unit glazing-to-floor ratio, i.e. 20 % glazing →
+DF 2 %; the glazed area is every WINDOW of the outer walls, width × height; doors never count; orientation and direct sun are not
+modelled). `E_ext`: with the editable exterior light 10 000 lx × intensity × max(0.2, sin elevation), 0 in night (`MOON`) mode; without it
+per preset `DAYLIGHT` 10 000, `COOL_WHITE` 7 000, `WARM_EVENING` 0, `DIM` 0 (pinned internal estimates). No windows, night or a
+degenerate floor → 0 (never NaN). Lighting sheet: non-blocking banner when the total is `< 150`: "Aydınlatma yetersiz (≈{{lux}} lx;
+önerilen en az 150 lx). Lamba ekleyin veya açın." and, while daylight contributes, "Güneş olmadan ≈{{luxNoSun}} lx."; a dot on the
+Lighting tool and on the tools menu that holds it (desktop + mobile). Every preset, every design; i18n tr/en.
 
 ## 3. Changes by file
 | File | Change |
@@ -215,4 +220,30 @@ Per-product lumen in the renderer; recessed spots (04g); server-side placement.
 | R8 | Re-review | Perf evidence | §5 |
 | O1 | Owner 2026-11-03 | Rooms > ≈45 m² | follow the lux count up to 36 spots (6 merged lights, the rest glow); §0, §2.1 step 5 |
 | O2 | Owner 2026-11-03 | Beams | empty obstacle list until a beam type exists; a future beam type adds obstacles to the layout; §2.1 step 4 |
-| O3 | Owner 2026-11-03 | Low-light warning presets | all presets incl. daytime; artificial light only; copy "Yapay aydınlatma yetersiz (≈X lx)"; §2.6 |
+| O3 | Owner 2026-11-03 | Low-light warning presets | all presets incl. daytime; artificial light only; copy "Yapay aydınlatma yetersiz (≈X lx)"; §2.6 (superseded by O4) |
+| O4 | Owner 2026-11-03 (during implementation) | The warning should judge the room's current light | daylight through windows per active preset + lamps; night presets/mode have no daylight; copy "Aydınlatma yetersiz (≈X lx …)" + "Güneş olmadan ≈Y lx" by day; §0, §2.6, tests §4.1/§4.4 |
+
+## 9. Implementation notes (rev 5, branch feat/cv2-16c2-default-spots)
+- **Grid selection across margins.** The 0.6 m and 0.4 m grids of a tier are candidates together: the smallest all-lit count ≥ N wins
+  (ties: 0.6 m first, smaller max pitch, fewer columns); without an all-lit grid the 0.6 m one is kept when it reaches N. Reason: the 5×6
+  example's 0.6 m grid (1.2/1.27, 20 spots) is not all lit after the greedy merge, its 0.4 m grid (1.3/1.4, 20 spots) is. Pinned table:
+  1.5×1.5 → 1, 2×2 → 2, 3×4 → 6 (1.8/1.4), 4×5 → 12 (1.4/1.27), 5×6 → 20 (1.4/1.3, all lit), 8×8 → 36 (1.36, not all lit). A 6×7 room
+  (42 m²) gets 25 spots, not all lit (more than 24 cannot be all lit, as §2.1 says).
+- **Rooms past ≈80 m².** No grid inside the 1.5 m band reaches N within 36 spots there, so a second tier widens the pitch (≥ 1.2 m) to
+  spread 36 spots evenly (12×12 → 6×6 at 2.16 m, ≈100 lx, so the warning shows): O1's "follow the lux count up to 36".
+- **Deterministic merge.** Default spot ids share one random prefix plus a zero-padded index (`defaultSpotItemId`), so the CV2-16a merge's
+  id tie-break orders them as the layout simulation did: `allLit` holds for the placed spots (tested with several prefixes).
+- **Door sectors** use the room's outer-wall doors (inward swings); interior-wall doors are not obstacles.
+- **Deactivated spots stay priced in the owner's own views.** §1/§2.3 assumed the server prices only public rows; for objects it prices
+  every non-deleted row (`catalogFor`), web `CostSheet` matches it. Unpriced only in a public share (published products only). Not changed.
+- **Quota display.** The catalogue's "x / 50 ürün" shows counted placements. The bundle path keeps its existing gate (one free slot), now
+  on the counted value; the server still checks the whole save.
+- **Ops guard.** `VITE_DEFAULT_SPOTS` is a build ARG of `infra/docker/web.Dockerfile` (compose tunnel args, env examples).
+- **Free plan 50** also in `.env.example` and the CI env (`.github/workflows/ci.yml`), otherwise `sharing.e2e` (51 > 50) fails in CI.
+- **Canonical id test.** `DEFAULT_SPOT_PRODUCT_ID` = `9b0a658e-f766-579a-9ce0-09fc8bfebf02` (uuid5 in the seed namespace, node:crypto and
+  Python `uuid` agree); the API spec derives it again and holds a skipped import test of `@keyif/catalog-manifest/object-import` to
+  enable after 16c1 merges.
+- **Runner.** `apps/api/test/run-default-spots.cjs`: scratch DBs `keyif_cv216_scratch_<hex>` only, API 3101 / web 5274 / Redis 6,
+  API e2e, `sharing.e2e` on a CI-like scratch, Playwright desktop + mobile, then the INACTIVE phase.
+- **Not done here:** the §5 perf evidence (`?perf=1`, 8×8 with 36 spots on a phone viewport) and `CV2-16c2-validation.md` (needs the
+  16c1 asset and a manual run).

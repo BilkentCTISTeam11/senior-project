@@ -2773,7 +2773,8 @@
     "defaultSpotsAdded_one": "{{count}} tavan spotu eklendi",
     "defaultSpotsAdded_other": "{{count}} tavan spotu eklendi",
     "defaultSpotsUndo": "Kaldır",
-    "lowLight": "Yapay aydınlatma yetersiz (≈{{lux}} lx; önerilen en az {{min}} lx). Lamba ekleyin veya açın.",
+    "lowLight": "Aydınlatma yetersiz (≈{{lux}} lx; önerilen en az {{min}} lx). Lamba ekleyin veya açın.",
+    "lowLightNoSun": "Güneş olmadan ≈{{lux}} lx.",
     "lampPriorityHint": "Açık {{total}} lambadan en fazla {{slots}} ışık gerçek ışık verir; yakın spotlar tek ışıkta birleştirilir. Sıra: önce “Öncelikli gölge kaynağı” olarak seçtiğiniz lamba, sonra avize, sarkıt ve tavan lambası, spot ve panel armatür, lambader ve lineer armatür, masa lambası, aplik ve LED şerit; aynı türde odanın merkezine en yakın olan önce gelir. Işık almayanlar yalnızca parlar.",
     "lightState": {
       "lit": "ışık veriyor",

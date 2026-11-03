@@ -6,7 +6,13 @@ import { type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-s
 import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
 import { DEFAULT_SPOT_PRODUCT_ID, fixtureOn, isDefaultSpot } from './defaultSpotProduct';
 import { distancePointToSegment } from './geometry';
-import { lightBudget, litIdsOf, resolveFixtureLights, type FixtureDims } from './lighting';
+import {
+  lightBudget,
+  litIdsOf,
+  resolveExterior,
+  resolveFixtureLights,
+  type FixtureDims,
+} from './lighting';
 import { ensureCounterClockwise, pointInPolygon, polygonArea, wallsOf } from './polygon';
 import { structureCorners } from './structures';
 
@@ -486,4 +492,58 @@ export function estimateIlluminance(
     if (Number.isFinite(value) && value > 0) lumen += value;
   }
   return (lumen * UF * MF) / area;
+}
+
+/**
+ * Owner O4 (2026-11-03): the low-light warning reads the room's CURRENT light, daylight through the windows included. External
+ * horizontal illuminance (lx) the daylight estimate assumes per retired preset when the scene has no editable exterior light: a
+ * bright overcast sky for the day presets, none for the evening/night ones. An internal estimate, pinned by a test.
+ */
+export const EXTERNAL_DAYLIGHT_LUX: Readonly<Record<SceneDocument['lighting']['preset'], number>> =
+  Object.freeze({
+    DAYLIGHT: 10000,
+    COOL_WHITE: 7000,
+    WARM_EVENING: 0,
+    DIM: 0,
+  });
+/** Average daylight factor per unit of glazing-to-floor ratio: ratio 0.2 → DF 2 % (a common rule of thumb, glazing transmittance included). */
+export const DAYLIGHT_FACTOR_PER_GLAZING_RATIO = 0.1;
+
+/** The external illuminance now: the editable sun (none in night mode; its intensity and elevation scale it), else the preset's. */
+export function externalIlluminance(lighting: SceneDocument['lighting']): number {
+  if (!lighting.exterior) return EXTERNAL_DAYLIGHT_LUX[lighting.preset] ?? 0;
+  const exterior = resolveExterior(lighting);
+  if (exterior.mode === 'MOON') return 0;
+  const elevation = Math.max(0.2, Math.sin((exterior.elevation * Math.PI) / 180));
+  return EXTERNAL_DAYLIGHT_LUX.DAYLIGHT * exterior.intensity * elevation;
+}
+
+/**
+ * Estimated average daylight (lx) on the floor: `E_ext × 0.1 × glazed area / floor area`, the glazed area being every window of the
+ * room's outer walls (width × height). Orientation and direct sun are not modelled (a simple average). No windows, night or a
+ * degenerate floor give 0 (never NaN).
+ */
+export function estimateDaylight(
+  room: Pick<RoomDocument, 'floorPolygon' | 'openings'>,
+  lighting: SceneDocument['lighting'],
+): number {
+  const area = room.floorPolygon.length >= 3 ? polygonArea(room.floorPolygon) : 0;
+  if (!(area > EPS) || !Number.isFinite(area)) return 0;
+  const glazed = (room.openings ?? [])
+    .filter((o) => o.type === 'WINDOW')
+    .reduce((sum, o) => sum + Math.max(0, o.width) * Math.max(0, o.height), 0);
+  const lux = externalIlluminance(lighting) * DAYLIGHT_FACTOR_PER_GLAZING_RATIO * (glazed / area);
+  return Number.isFinite(lux) && lux > 0 ? lux : 0;
+}
+
+/** The room's current light for the warning (§2.6 as amended by O4): lamps that are on plus daylight in the active preset. */
+export function estimateRoomIlluminance(
+  room: Pick<RoomDocument, 'floorPolygon' | 'openings'>,
+  scene: Pick<SceneDocument, 'items' | 'lighting'>,
+  fixtures: ReadonlyMap<string, Pick<FixtureDims, 'productId' | 'fixtureType'>>,
+  lumenOf?: (product: Pick<FixtureDims, 'productId' | 'fixtureType'>) => number,
+): { lux: number; artificial: number; daylight: number } {
+  const artificial = estimateIlluminance(room, scene, fixtures, lumenOf);
+  const daylight = estimateDaylight(room, scene.lighting);
+  return { lux: artificial + daylight, artificial, daylight };
 }

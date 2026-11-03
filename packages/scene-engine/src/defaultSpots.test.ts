@@ -17,7 +17,11 @@ import {
   defaultSpotItemId,
   defaultSpotLayout,
   defaultSpotTarget,
+  estimateDaylight,
   estimateIlluminance,
+  estimateRoomIlluminance,
+  EXTERNAL_DAYLIGHT_LUX,
+  externalIlluminance,
   FIXTURE_LUMEN_BY_TYPE,
   FIXTURE_LUMEN_FALLBACK,
   fixtureOn,
@@ -619,5 +623,111 @@ describe('estimateIlluminance (§2.6)', () => {
     });
     expect(defaultLumenOf(spotProduct)).toBe(1000);
     expect(defaultLumenOf({ productId: 'x', fixtureType: 'SPOT' })).toBe(500);
+  });
+});
+
+describe('daylight and the room illuminance (owner O4)', () => {
+  const window = (width: number, height: number, wallIndex = 0) => ({
+    id: `w-${wallIndex}-${width}`,
+    wallIndex,
+    type: 'WINDOW' as const,
+    width,
+    height,
+    sillHeight: 0.9,
+    offset: 0.5,
+    swing: 'NONE' as const,
+  });
+  const door = {
+    id: 'd',
+    wallIndex: 1,
+    type: 'DOOR' as const,
+    width: 0.9,
+    height: 2.1,
+    sillHeight: 0,
+    offset: 0.5,
+    swing: 'NONE' as const,
+  };
+  const lighting = (preset: SceneDocument['lighting']['preset']) => ({
+    preset,
+    fixtureItemId: null,
+  });
+  const room = rect(4, 5, { openings: [window(2, 1.5), window(1, 1.5, 2), door] });
+
+  it('pins the external illuminance per preset and the editable sun (night = 0)', () => {
+    expect(EXTERNAL_DAYLIGHT_LUX).toEqual({
+      DAYLIGHT: 10000,
+      COOL_WHITE: 7000,
+      WARM_EVENING: 0,
+      DIM: 0,
+    });
+    expect(externalIlluminance(lighting('DAYLIGHT'))).toBe(10000);
+    expect(externalIlluminance(lighting('DIM'))).toBe(0);
+    const sun = {
+      ...lighting('DIM'),
+      exterior: { azimuth: 90, elevation: 90, intensity: 1, mode: 'SUN' as const },
+    };
+    expect(externalIlluminance(sun)).toBeCloseTo(10000, 6);
+    expect(
+      externalIlluminance({ ...sun, exterior: { ...sun.exterior, elevation: 30, intensity: 0.5 } }),
+    ).toBeCloseTo(2500, 6);
+    expect(
+      externalIlluminance({ ...sun, exterior: { ...sun.exterior, mode: 'MOON' as const } }),
+    ).toBe(0);
+  });
+
+  it('daylight = E_ext × 0.1 × window area / floor area; doors never count', () => {
+    // 4.5 m² of windows on a 20 m² floor: 10000 × 0.1 × 0.225 = 225 lx.
+    expect(estimateDaylight(room, lighting('DAYLIGHT'))).toBeCloseTo(225, 6);
+    expect(estimateDaylight(room, lighting('COOL_WHITE'))).toBeCloseTo(157.5, 6);
+  });
+
+  it('no daylight: no windows, a zero-size window, the night presets, a degenerate floor (0, never NaN)', () => {
+    expect(estimateDaylight(rect(4, 5, { openings: [door] }), lighting('DAYLIGHT'))).toBe(0);
+    expect(
+      estimateDaylight(
+        { floorPolygon: room.floorPolygon, openings: [{ ...window(2, 1.5), width: 0 }] },
+        lighting('DAYLIGHT'),
+      ),
+    ).toBe(0);
+    expect(estimateDaylight(room, lighting('WARM_EVENING'))).toBe(0);
+    expect(estimateDaylight(room, lighting('DIM'))).toBe(0);
+    expect(
+      estimateDaylight(
+        {
+          floorPolygon: [
+            [0, 0],
+            [1, 0],
+            [2, 0],
+          ],
+          openings: room.openings,
+        },
+        lighting('DAYLIGHT'),
+      ),
+    ).toBe(0);
+    expect(
+      estimateDaylight({ floorPolygon: [], openings: room.openings }, lighting('DAYLIGHT')),
+    ).toBe(0);
+  });
+
+  it('the room total adds lamps and daylight: spots removed, day is enough and night is not', () => {
+    const fixtures = new Map([[DEFAULT_SPOT_PRODUCT_ID, spotProduct]]);
+    const day = { items: [], lighting: lighting('DAYLIGHT') };
+    expect(estimateRoomIlluminance(room, day, fixtures)).toEqual({
+      lux: estimateDaylight(room, day.lighting),
+      artificial: 0,
+      daylight: estimateDaylight(room, day.lighting),
+    });
+    expect(estimateRoomIlluminance(room, day, fixtures).lux).toBeGreaterThanOrEqual(LOW_LIGHT_LUX);
+    expect(estimateRoomIlluminance(room, { ...day, lighting: lighting('DIM') }, fixtures).lux).toBe(
+      0,
+    );
+    const lit = sceneOf(room, defaultSpotLayout(room));
+    const total = estimateRoomIlluminance(
+      room,
+      { ...lit, lighting: { ...lit.lighting, preset: 'DAYLIGHT' } },
+      fixtures,
+    );
+    expect(total.artificial).toBeCloseTo(240, 6);
+    expect(total.lux).toBeCloseTo(240 + 225, 6);
   });
 });
