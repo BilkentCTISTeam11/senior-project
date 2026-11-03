@@ -1010,16 +1010,15 @@ export async function reportSurface(
       await client.query(
         `SELECT p.kind,p.status,
            (SELECT count(*) FROM product_surface_specs s WHERE s.product_id=p.id)::int AS specs,
-           (SELECT count(*) FROM product_images i WHERE i.product_id=p.id AND i.id=ANY($4::text[]))::int AS images,
-           (SELECT coalesce(jsonb_agg(jsonb_build_object('id',v.id,'value',v.value) ORDER BY v.sort_order),'[]') FROM product_variants v WHERE v.product_id=p.id AND v.id=ANY($5::text[])) AS variants,
+           (SELECT count(*) FROM product_images i WHERE i.product_id=p.id AND i.id=ANY($2::text[]))::int AS images,
+           (SELECT coalesce(jsonb_agg(jsonb_build_object('id',v.id,'value',v.value) ORDER BY v.sort_order),'[]') FROM product_variants v WHERE v.product_id=p.id AND v.id=ANY($4::text[])) AS variants,
            (SELECT sp.record_sha256 FROM catalog_source_products sp WHERE sp.product_id=p.id AND sp.product_key=$3) AS record_sha256,
            (SELECT count(*) FROM catalog_source_textures t JOIN catalog_source_products sp ON sp.id=t.source_product_id WHERE sp.product_id=p.id)::int AS textures
          FROM products p WHERE p.id=$1`,
         [
           ids.productId,
-          ids.imageId,
-          record.productKey,
           ids.images.map((i) => i.id),
+          record.productKey,
           Object.values(ids.variantIds),
         ],
       )
