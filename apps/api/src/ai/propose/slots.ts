@@ -21,6 +21,13 @@ export const MAX_BRIEF_SLOTS = 30;
 /** After the door/window expansion (AI-17: 40 -> 50 with the 30-slot cap, 30 + 2 x `MAX_OPENING_SLOTS` fits with room to spare). */
 export const MAX_EXPANDED_SLOTS = 50;
 export const MAX_OPENING_SLOTS = 6;
+/**
+ * AI-20a0 (owner 2026-11-03: 8+ dining chairs, several tables): most identical items one slot may hold, the brief's `count` enum
+ * (`SLOT_COUNTS`) and the duplicate-merge clamp. 16 covers a 12-14 seat dining or a 16 seat meeting table; a slot never splits
+ * across relations chunks (`CHUNK_MAX_ITEMS` 20), so 16 seats + table + rug still fit one. Totals stay bounded by
+ * `AI_MAX_NEW_ITEMS`, the plan quota, the capacity guide and the density cap. Merged instances over it are `QUOTA_ITEMS`.
+ */
+export const MAX_SLOT_COUNT = 16;
 
 export interface PlanSlot {
   slotId: string;
@@ -210,6 +217,8 @@ export function planSlots(input: PlanInput): SlotPlan {
   const merged = new Map<string, Draft>();
   const drafts: Draft[] = [];
   const dropped: Omit<DroppedSlot, 'slotId'>[] = [];
+  /** AI-20a0: merged object drafts whose summed count went over `MAX_SLOT_COUNT` (the uncapped sum). */
+  const requested = new Map<Draft, number>();
 
   for (const s of remapSofa(brief.slots, input.pinnedCategories, input.briefText)) {
     if (input.pinnedCategories.has(s.category)) continue;
@@ -234,7 +243,10 @@ export function planSlots(input: PlanInput): SlotPlan {
     const key = `${s.category}|${target ?? ''}|${accent}`;
     const existing = merged.get(key);
     if (existing) {
-      existing.count = Math.min(8, existing.count + (surface ? 0 : draft.count));
+      const sum = existing.count + (surface ? 0 : draft.count);
+      existing.count = Math.min(MAX_SLOT_COUNT, sum);
+      // AI-20a0: remember what the merge asked for; the overflow is reported after the room checks (the AI-20a0 overflow loop after `kept`).
+      if (sum > MAX_SLOT_COUNT) requested.set(existing, Math.max(requested.get(existing) ?? 0, sum));
       existing.priority = Math.max(existing.priority, draft.priority);
       existing.mustHave = existing.mustHave || draft.mustHave;
       existing.named = existing.named || draft.named;
@@ -275,6 +287,14 @@ export function planSlots(input: PlanInput): SlotPlan {
       d.accentWallIndex = wall;
     }
     kept.push(d);
+  }
+  // AI-20a0 (review 1-2): a merged count over `MAX_SLOT_COUNT` is reported one `QUOTA_ITEMS` row per instance (the
+  // `ONE_CURTAIN_PER_WINDOW` precedent), never cut silently. Only kept item slots: a curtain's count is re-derived from the windows
+  // above and a door/window count means nothing (expanded per opening), so neither gets rows.
+  for (const d of kept) {
+    const sum = requested.get(d);
+    if (sum === undefined || !isItemSlot(d) || d.category === 'perde') continue;
+    for (let k = MAX_SLOT_COUNT; k < sum; k++) reject(d, 'QUOTA_ITEMS');
   }
 
   // AI-07 E8: slot cap. mustHave first, then higher priority, then the model's order; the kept slots stay in the model's order.

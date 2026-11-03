@@ -3,12 +3,12 @@ import { roomOpenings, wallsOf } from '@keyif/scene-engine';
 import { emptyScene, type SceneDocument } from '@keyif/scene-schema';
 import { curtainedWindowIds, curtainWindows } from './code-placed';
 import { World } from './__fixtures__/world';
-import { AI_MAX_NEW_ITEMS, MAX_BRIEF_SLOTS, namesCurtains, namesSofa, normaliseShare, planSlots } from './slots';
+import { AI_MAX_NEW_ITEMS, MAX_BRIEF_SLOTS, MAX_SLOT_COUNT, namesCurtains, namesSofa, normaliseShare, planSlots } from './slots';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES, isOpeningCategory } from './vocabulary';
 import { unitBudgets } from './budget';
-import type { Brief } from './stages/brief';
+import { SLOT_COUNTS, type Brief } from './stages/brief';
 
 const room = new World().room;
 const slot = (category: string, over: Record<string, unknown> = {}) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false, named: false, colours: [] as string[], ...over });
@@ -220,6 +220,39 @@ describe('planSlots', () => {
     expect(items(fits)).toBe(50);
     expect(fits.dropped).toEqual([]);
     expect(items(plan(b, { max: 12 }))).toBe(12);
+  });
+  it('AI-20a0: a slot holds up to 16 identical items; merged instances over 16 are QUOTA_ITEMS rows, never cut silently', () => {
+    expect(MAX_SLOT_COUNT).toBe(16);
+    expect([...SLOT_COUNTS]).toEqual(Array.from({ length: MAX_SLOT_COUNT }, (_, i) => i + 1));
+    const twelve = plan(brief([slot('yemek-masasi', { mustHave: true }), slot('sandalye', { count: 12, mustHave: true })]), { max: null });
+    expect(twelve.slots.find((s) => s.category === 'sandalye')).toMatchObject({ count: 12 });
+    expect(twelve.dropped).toEqual([]);
+    const merged = plan(brief([slot('sandalye', { count: 10 }), slot('sandalye', { count: 10 })]), { max: null });
+    expect(merged.slots).toHaveLength(1);
+    expect(merged.slots[0]).toMatchObject({ category: 'sandalye', count: 16 });
+    expect(merged.dropped.map((d) => [d.category, d.reason])).toEqual(Array.from({ length: 4 }, () => ['sandalye', 'QUOTA_ITEMS']));
+    expect(new Set(merged.dropped.map((d) => d.slotId)).size).toBe(4);
+    // Order (review 2): room-check rejects in draft order, then the overflow rows, ids after the kept slots.
+    const noWindow = { ...room, openings: room.openings.filter((o) => o.type !== 'WINDOW') };
+    const ordered = planSlots({ brief: brief([slot('perde'), slot('sandalye', { count: 9 }), slot('sandalye', { count: 9 })]), room: noWindow, pinnedCategories: new Set(), maxNewItems: null });
+    expect(ordered.dropped.map((d) => [d.slotId, d.category, d.reason])).toEqual([['s2', 'perde', 'NO_WINDOW'], ['s3', 'sandalye', 'QUOTA_ITEMS'], ['s4', 'sandalye', 'QUOTA_ITEMS']]);
+  });
+  it('AI-20a0 (review 1): curtains and doors/windows over 16 get no QUOTA_ITEMS rows (their counts are re-derived per window / opening)', () => {
+    const windows = curtainWindows(room).length;
+    const curtains = plan(brief([slot('perde', { count: 10 }), slot('perde', { count: 10 })]), { max: null });
+    expect(curtains.dropped.every((d) => d.reason === 'ONE_CURTAIN_PER_WINDOW')).toBe(true);
+    expect(curtains.dropped).toHaveLength(16 - windows);
+    const doors = plan(brief([slot('kapi', { count: 10, named: true }), slot('kapi', { count: 10, named: true })]), { max: null });
+    expect(doors.dropped.filter((d) => d.reason === 'QUOTA_ITEMS')).toEqual([]);
+    const silent = plan(brief([slot('kapi', { count: 10 }), slot('kapi', { count: 10 })]), { max: null });
+    expect(silent.dropped).toEqual([]);
+  });
+  it('AI-20a0: several tables are one slot with a count (two coffee-table slots merge to count 2); the item budget still trims large counts', () => {
+    const p = plan(brief([slot('kanepe', { count: 2, mustHave: true }), slot('sehpa'), slot('sehpa'), slot('yemek-masasi', { count: 2 })]), { max: null });
+    expect(p.slots.map((s) => [s.category, s.count])).toEqual([['kanepe', 2], ['sehpa', 2], ['yemek-masasi', 2]]);
+    const trimmed = plan(brief([slot('sandalye', { count: 14, mustHave: true }), slot('yemek-masasi', { mustHave: true })]), { max: 10 });
+    expect(trimmed.slots.reduce((n, s) => n + s.count, 0)).toBe(10);
+    expect(trimmed.slots.find((s) => s.category === 'sandalye')!.count).toBe(9);
   });
   it('surfaces and openings do not count against the item quota', () => {
     const p = plan(brief([slot('parke', { surfaceTarget: 'FLOOR' }), slot('kapi', { named: true }), slot('kanepe', { mustHave: true })]), { max: 1 });

@@ -51,8 +51,13 @@ describe('provider schemas', () => {
     // summary rule and the OFF-TOPIC EXAMPLE (w3 hash aebd2352…; the brief cache is re-bought inside the F4 live budget). AI-16 D
     // glossed the seating names (kanepe 2/3/4 kişilik + köşe/L, koltuk tekli; AI-12 hash e86b9806…): cached briefs miss once.
     // AI-17: "maxNewItems is an upper limit, not a goal" (AI-16 hash 40bdde82…): cached briefs miss once.
+    // AI-20a0: count 1-16 with the several-tables example, existing categories planned again only for more, the named rule (AI-17
+    // hash 4b3c614c…): cached briefs miss once (owner accepted).
     // Update deliberately.
-    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('4b3c614cc2d7dbcbe15a95cce07a0c769f453dfdd5a191b84a740078b15920d7');
+    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('8012baf3151279a64c3727c22f52c576432871dc04daf780fc58db0efaf95de5');
+    expect(briefPrefix()).toContain('"count" is the number of identical items (1 to 16).');
+    expect(briefPrefix()).toContain('Never plan a category the user has pinned ("pinned"). Do not plan a category the user already has in the room ("existing"), except when the user explicitly asks for more of it or for an additional or larger table or seating group that needs more of it');
+    expect(briefPrefix()).toContain('Replacing, restyling or renewing an item never adds more of a category already in "existing".');
     expect(briefPrefix()).toContain('- "maxNewItems" is an upper limit, not a goal: plan only what this room and the user\'s wishes need; most rooms need far fewer.');
     expect(briefPrefix()).toContain('kanepe — Kanepe (2/3/4 kişilik, ikili/üçlü, köşe/L koltuk) — object — oturma-grubu');
     expect(briefPrefix()).toContain('koltuk — Koltuk (tekli) — object — oturma-grubu');
@@ -119,7 +124,10 @@ describe('brief schema', () => {
     expect(zod.safeParse({ ...ok, extra: 1 }).success).toBe(false);
     expect(zod.safeParse({ ...ok, slots: [{ ...ok.slots[0], category: 'kornis' }] }).success).toBe(false);
     expect(zod.safeParse({ ...ok, slots: [{ ...ok.slots[0], category: 'oturma-grubu' }] }).success).toBe(false);
-    expect(zod.safeParse({ ...ok, slots: [{ ...ok.slots[0], count: 9 }] }).success).toBe(false);
+    expect(zod.safeParse({ ...ok, slots: [{ ...ok.slots[0], count: 17 }] }).success).toBe(false);
+    expect(zod.safeParse({ ...ok, slots: [{ ...ok.slots[0], count: 0 }] }).success).toBe(false);
+    // AI-20a0: 9..16 are new members of the enum; 1..8 (every older brief) still parse.
+    for (const count of [1, 8, 9, 16]) expect(zod.safeParse({ ...ok, slots: [{ ...ok.slots[0], count }] }).success).toBe(true);
     expect(zod.safeParse({ ...ok, slots: [{ ...ok.slots[0], priority: 0 }] }).success).toBe(false);
     expect(zod.safeParse({ ...ok, slots: [{ ...ok.slots[0], slotId: 's1' }] }).success).toBe(false);
     expect(zod.safeParse({ ...ok, style: ['unknown'] }).success).toBe(false);
@@ -450,7 +458,7 @@ describe('relations: small sets and unusable codes (AI-07 E10c)', () => {
 });
 
 describe('AI-07 E10e-b brief prompt, EXAMPLE and block 1 capacity', () => {
-  const RULE = '- "named" is true for every object category the user explicitly asks to add (not one they already have in "existing" or "pinned", and not one they reject); a named item is always planned and is mustHave: true. Items you add on your own have named: false. "capacity.floorItems" is about how many floor-standing items the room holds comfortably; when the named and pinned items already reach it, add no floor-standing extras of your own.';
+  const RULE = '- "named" is true for every object category the user explicitly asks to add (including more of a category already in "existing" when the user asks for more of it; not one they only already have or have pinned, and not one they reject); a named item is always planned and is mustHave: true. Items you add on your own have named: false. "capacity.floorItems" is about how many floor-standing items the room holds comfortably; when the named and pinned items already reach it, add no floor-standing extras of your own.';
   it('the prefix carries the one new rule exactly once, and stays byte-stable', () => {
     const prefix = briefPrefix();
     expect(prefix.split(RULE)).toHaveLength(2);
