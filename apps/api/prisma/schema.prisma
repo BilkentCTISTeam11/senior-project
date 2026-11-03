@@ -1725,7 +1725,8 @@ model CatalogSourceProduct {
   productKey        String  @map("product_key")
   familyOriginalKey String? @map("family_original_key")
   productId         String  @unique @map("product_id")
-  /// CV2-16b1a: sha256 of the frozen surface record (NULL for the object sources); the surface plan's NOOP test.
+  /// CV2-16b1a: sha256 of the frozen surface record (CV2-16c1: also of the frozen object record of `renoda-blender`; NULL for the legacy
+  /// object sources); the surface/object plan's NOOP test.
   recordSha256      String? @map("record_sha256")
 
   batch   CatalogImportBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)

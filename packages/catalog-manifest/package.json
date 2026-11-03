@@ -60,6 +60,12 @@
       "import": "./dist/surface-import.js",
       "require": "./dist/surface-import.cjs",
       "default": "./dist/surface-import.js"
+    },
+    "./object-import": {
+      "types": "./dist/object-import.d.ts",
+      "import": "./dist/object-import.js",
+      "require": "./dist/object-import.cjs",
+      "default": "./dist/object-import.js"
     }
   },
   "typesVersions": {
@@ -72,6 +78,9 @@
       ],
       "surface-import": [
         "./dist/surface-import.d.ts"
+      ],
+      "object-import": [
+        "./dist/object-import.d.ts"
       ]
     }
   },

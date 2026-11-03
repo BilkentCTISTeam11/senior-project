@@ -141,7 +141,7 @@ export function resolveProfile(
 
 /**
  * `live-rehearsal` mode and flag allowlist (spec 4.11), checked before any input is read: `plan`, `report`, `apply`, `rollback` (without
- * `--purge-objects`), `deactivate`, `reactivate`, `snapshot`, with `--kind bulk`, `--kind attach` or (CV2-16b1a) `--kind surface`. Everything else is `unexpected_target`:
+ * `--purge-objects`), `deactivate`, `reactivate`, `snapshot`, with `--kind bulk`, `--kind attach`, (CV2-16b1a) `--kind surface` or (CV2-16c1) `--kind object`. Everything else is `unexpected_target`:
  * `upload`, `probe`, `local-seed`, `generate`, `stage`, `verify`, `cleanup-demo-objects`, `--purge-objects`, `--assets`, `--metadata`, the seed kind.
  * Other profiles are not restricted here.
  */
@@ -154,7 +154,12 @@ export const REHEARSAL_MODES: readonly string[] = Object.freeze([
   'reactivate',
   'snapshot',
 ]);
-export const REHEARSAL_KINDS: readonly string[] = Object.freeze(['bulk', 'attach', 'surface']);
+export const REHEARSAL_KINDS: readonly string[] = Object.freeze([
+  'bulk',
+  'attach',
+  'surface',
+  'object',
+]);
 export const REHEARSAL_REFUSED_FLAGS: readonly string[] = Object.freeze([
   '--purge-objects',
   '--assets',

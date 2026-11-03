@@ -31,6 +31,12 @@ export const SURFACE_LATCH: HaltLatch = Object.freeze({
   prefix: SURFACE_HALT_PREFIX,
   code: 'surface_halted',
 });
+/** CV2-16c1: the object wave's latch (`catalog_import.object_halted.<set>.<report>`, refusal code `object_halted`). */
+export const OBJECT_HALT_PREFIX = 'catalog_import.object_halted.';
+export const OBJECT_LATCH: HaltLatch = Object.freeze({
+  prefix: OBJECT_HALT_PREFIX,
+  code: 'object_halted',
+});
 export const haltKey = (wave: WaveIdentity, latch: HaltLatch = BULK_LATCH) =>
   `${latch.prefix}${wave.selectionSha256}.${wave.reportSha256}`;
 export const bulkHaltKey = (wave: WaveIdentity) => haltKey(wave, BULK_LATCH);

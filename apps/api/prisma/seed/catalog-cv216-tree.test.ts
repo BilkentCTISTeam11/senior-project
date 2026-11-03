@@ -148,13 +148,16 @@ describe('CV2-16a M2 catalog_cv216_tree (no database)', () => {
     const migrations = readdirSync(resolve(__dirname, '../migrations'))
       .filter((name) => /^\d/.test(name))
       .sort();
-    // M1 and M2 are adjacent; only the CV2-16b1a provenance migration (M4, no category row) may follow them.
+    // M1 and M2 are adjacent; only the provenance migrations (CV2-16b1a M4, CV2-16c1 M5; no category row) may follow them.
     const m1 = migrations.indexOf('20261102120000_catalog_cv216_fixture_enum');
     expect(migrations.slice(m1, m1 + 2)).toEqual([
       '20261102120000_catalog_cv216_fixture_enum',
       '20261102120100_catalog_cv216_tree',
     ]);
-    expect(migrations.slice(m1 + 2)).toEqual(['20261102130000_catalog_surface_provenance']);
+    expect(migrations.slice(m1 + 2)).toEqual([
+      '20261102130000_catalog_surface_provenance',
+      '20261103120000_catalog_object_provenance',
+    ]);
     // W0b (M3 retype) is a separate release: it is not in this migration chain.
     expect(migrations.some((m) => m.includes('cv216_fixture_retype'))).toBe(false);
   });

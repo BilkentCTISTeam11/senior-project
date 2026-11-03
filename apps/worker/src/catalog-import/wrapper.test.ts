@@ -248,7 +248,7 @@ describe('wave-2 flags', () => {
     [
       'an unknown kind',
       ['plan', '--kind', 'other', ...ok],
-      /--kind must be seed, attach, bulk or surface/,
+      /--kind must be seed, attach, bulk, surface or object/,
     ],
     [
       '--kind attach with verify',
@@ -274,7 +274,7 @@ describe('wave-2 flags', () => {
     [
       '--max-chunks on a plan',
       ['plan', '--kind', 'attach', '--max-chunks', '1', ...ok],
-      /--max-chunks belongs to apply --kind attach, bulk or surface/,
+      /--max-chunks belongs to apply --kind attach, bulk, surface or object/,
     ],
     [
       '--max-chunks on a seed apply',
@@ -318,7 +318,7 @@ describe('wave-2 flags', () => {
     [
       '--after-canary on a plan',
       ['plan', '--kind', 'attach', '--after-canary', CANARY, ...ok],
-      /--after-canary belongs to apply --kind attach, bulk or surface/,
+      /--after-canary belongs to apply --kind attach, bulk, surface or object/,
     ],
     [
       '--after-canary on a seed apply',
@@ -661,12 +661,12 @@ describe('--rehearsal: the restored live copy (CV2-05f3, spec 4.11)', () => {
       ['probe', 'bulk', [], /--kind bulk works with/],
       ['verify', 'bulk', [], /--rehearsal works with/],
       ['stage', 'bulk', [], /--rehearsal works with/],
-      ['plan', 'seed', [], /--rehearsal works with --kind bulk, attach or surface only/],
+      ['plan', 'seed', [], /--rehearsal works with --kind bulk, attach, surface or object only/],
       [
         'apply',
         'seed',
         ['--plan-sha256', SHA, '--ack', ACK, '--yes'],
-        /--rehearsal works with --kind bulk, attach or surface only/,
+        /--rehearsal works with --kind bulk, attach, surface or object only/,
       ],
     ];
     for (const [mode, kind, extra, text] of cases) {
@@ -963,6 +963,149 @@ describe('--kind surface (CV2-16b1a)', () => {
 
   it('the rehearsal accepts the surface kind for its fixed modes', async () => {
     const r = await surface('upload', [
+      '--rehearsal',
+      '--scratch',
+      sc(),
+      '--upload-plan-sha256',
+      SHA,
+      '--ack',
+      ACK,
+      '--yes',
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/--rehearsal works with plan, report/);
+  });
+});
+
+describe('--kind object (CV2-16c1)', () => {
+  const sc = () => join(root, 'scratch');
+  const object = (mode: string, extra: string[] = [], env: Record<string, string> = {}) =>
+    wrapper([mode, '--kind', 'object', ...extra], env);
+  const writeArgs = ['--plan-sha256', SHA, '--ack', ACK, '--yes'];
+
+  it('passes the object flags through with the bulk rules: canary, wave, batch, live profile', async () => {
+    mkdirSync(join(sc(), 'out'), { recursive: true });
+    const plan = await object('plan');
+    expect(plan.code, plan.err).toBe(0);
+    expect(plan.ran).toMatch(/importer plan --profile live .*--kind object/);
+    const canary = await object('apply', [...writeArgs, '--max-chunks', '1']);
+    expect(canary.code, canary.err).toBe(0);
+    expect(canary.ran).toContain('--max-chunks 1');
+    const rest = await object('apply', [...writeArgs, '--after-canary', CANARY]);
+    expect(rest.ran).toContain(`--after-canary ${CANARY}`);
+    const upload = await object('upload', [
+      '--scratch',
+      sc(),
+      '--upload-plan-sha256',
+      SHA,
+      '--ack',
+      ACK,
+      '--yes',
+    ]);
+    expect(upload.code, upload.err).toBe(0);
+    expect(upload.ran).toContain(`-v ${realpathSync(sc())}/out:/scratch/out:rw`);
+    const wave = await object('deactivate', [...writeArgs, '--wave']);
+    expect(wave.code, wave.err).toBe(0);
+    expect(wave.ran).toMatch(/--kind object --wave --yes/);
+    const one = await object('rollback', [...writeArgs, '--batch', CANARY]);
+    expect(one.ran).toContain(`--batch ${CANARY}`);
+  });
+
+  it('apply needs the api RUNNING on this image, as the bulk kind', async () => {
+    const r = await object('apply', writeArgs, { STUB_API_ID: '' });
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/it is down/);
+    expect(r.ran).toBe('');
+  });
+
+  it('verify runs offline with out/ the only writable part of the scratch directory', async () => {
+    mkdirSync(join(sc(), 'out'), { recursive: true });
+    const r = await object('verify', ['--scratch', sc()]);
+    expect(r.code, r.err).toBe(0);
+    expect(r.ran).toMatch(/^OFFLINE: run --rm --network none --read-only /m);
+    expect(r.ran).toContain(`-v ${realpathSync(sc())}/out:/scratch/out:rw`);
+    expect(r.ran).toMatch(/ verify --scratch \/scratch .*--kind object/);
+    rmSync(join(sc(), 'out'), { recursive: true, force: true });
+    expect((await object('verify', ['--scratch', sc()])).err).toMatch(/needs a writable/);
+  });
+
+  it('refuses an out/ that is a symlink, also to a directory outside the scratch directory (S4)', async () => {
+    rmSync(join(sc(), 'out'), { recursive: true, force: true });
+    const outside = join(root, 'elsewhere');
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(outside, join(sc(), 'out'));
+    try {
+      for (const mode of ['verify', 'upload'] as const) {
+        const extra = mode === 'upload' ? ['--upload-plan-sha256', SHA, '--ack', ACK, '--yes'] : [];
+        const r = await object(mode, ['--scratch', sc(), ...extra]);
+        expect(r.code, mode).toBe(1);
+        expect(r.err).toMatch(/must not be a symlink/);
+        expect(r.ran).toBe('');
+      }
+      // The same guard protects the surface and bulk kinds (shared branch).
+      const surface = await wrapper(['verify', '--kind', 'surface', '--scratch', sc()]);
+      expect(surface.err).toMatch(/must not be a symlink/);
+    } finally {
+      rmSync(join(sc(), 'out'), { force: true });
+    }
+  });
+
+  it('refuses freeze, the scratch profile, --purge-objects, chunk flags and a kill switch without its target', async () => {
+    const cases: [string[], RegExp][] = [
+      [['freeze', '--kind', 'object', '--scratch', sc()], /unknown mode 'freeze'/],
+      [['render', '--kind', 'object', '--scratch', sc()], /unknown mode 'render'/],
+      [['plan', '--kind', 'object', '--profile', 'scratch'], /--profile is fixed to 'live'/],
+      [
+        ['rollback', '--kind', 'object', ...writeArgs, '--wave', '--purge-objects'],
+        /unsupported argument '--purge-objects'/,
+      ],
+      [['stage', '--kind', 'object', '--scratch', sc()], /--kind object works with/],
+      [['probe', '--kind', 'object', ...writeArgs], /--kind object works with/],
+      [['plan', '--kind', 'object', '--chunk-products', '5'], /--chunk-products belongs to/],
+      [
+        [
+          'upload',
+          '--kind',
+          'object',
+          '--scratch',
+          sc(),
+          '--chunk',
+          '1',
+          '--upload-plan-sha256',
+          SHA,
+          '--ack',
+          ACK,
+          '--yes',
+        ],
+        /--chunk belongs to upload --kind bulk/,
+      ],
+      [
+        ['deactivate', '--kind', 'object', ...writeArgs],
+        /deactivate --kind object needs --batch ID or --wave/,
+      ],
+      [
+        ['deactivate', '--kind', 'object', '--wave', 'new', ...writeArgs],
+        /--wave takes no value with --kind object/,
+      ],
+      [
+        ['upload', '--kind', 'object', '--upload-plan-sha256', SHA, '--ack', ACK, '--yes'],
+        /upload --kind object needs --scratch/,
+      ],
+      [
+        ['plan', '--kind', 'object', '--metadata', 'embedded'],
+        /--kind object has no embedded metadata/,
+      ],
+    ];
+    for (const [args, text] of cases) {
+      const r = await wrapper(args);
+      expect(r.code, args.join(' ')).toBe(1);
+      expect(r.err, args.join(' ')).toMatch(text);
+      expect(r.ran).toBe('');
+    }
+  });
+
+  it('the rehearsal accepts the object kind for its fixed modes', async () => {
+    const r = await object('upload', [
       '--rehearsal',
       '--scratch',
       sc(),
