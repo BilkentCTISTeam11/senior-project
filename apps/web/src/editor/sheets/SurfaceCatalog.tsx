@@ -1,12 +1,15 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import { type MouseEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type MaterialRef } from '@keyif/scene-schema';
 import { formatPrice, useInfiniteProducts } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
+import { catalogQueryKey, readSurfaceNav, type SurfaceMemoryKey, writeSurfaceNav } from '../catalogMemory';
 import { fetchProductsBatch, type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { productSurfaceRef, resolveSurface, type SurfaceTarget } from '../surfaceProducts';
+import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
+import { useCatalogScrollMemory, useSheetScrollBox } from './useCatalogScrollMemory';
 
 interface Props {
   target: SurfaceTarget;
@@ -14,17 +17,34 @@ interface Props {
   onPick: (material: MaterialRef) => void;
 }
 
-/** Keep the existing library controls together; a catalog pick is one scene commit. */
+interface MemoryProps {
+  /** 60-F: what the tab, search and scroll are remembered under; defaults to `target`. */
+  memoryKey?: SurfaceMemoryKey;
+  /** 60-F (S4): false for a picker inside a card of a multi-card sheet, where restoring a scroll would move the cards. */
+  scrollMemory?: boolean;
+}
+
+/**
+ * Keep the existing library controls together; a catalog pick is one scene commit. The Kütüphane/Katalog tabs only
+ * switch the list (60-F: no "Kütüphaneye dön"; a library swatch pick replaces a catalogue product). The chosen tab is
+ * remembered per surface type for the browser-tab session; without a memory it opens where the current finish is.
+ */
 export function SurfacePicker({
   target,
   current,
   onPick,
+  memoryKey = target,
+  scrollMemory = true,
   children,
-}: Props & { children: ReactNode }) {
+}: Props & MemoryProps & { children: ReactNode }) {
   const { t } = useTranslation();
-  const [segment, setSegment] = useState<'library' | 'catalog'>(() =>
-    current.productId ? 'catalog' : 'library',
+  const [segment, setSegmentState] = useState<'library' | 'catalog'>(
+    () => readSurfaceNav(memoryKey).segment ?? (current.productId ? 'catalog' : 'library'),
   );
+  const setSegment = (value: 'library' | 'catalog') => {
+    setSegmentState(value);
+    writeSurfaceNav(memoryKey, { segment: value });
+  };
   const id = useId();
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const products = useEditorStore((s) => s.products);
@@ -66,54 +86,130 @@ export function SurfacePicker({
           </button>
         ))}
       </div>
+      {/* 60-F review: the tab may open on Kütüphane (remembered) while a catalogue product is applied: name it. */}
+      {segment === 'library' && resolved.product && (
+        <p data-testid="surface-current-product" className="mb-3 text-xs text-ink-600">
+          {t('editor.surfaceProducts.current', { name: resolved.product.name })}
+        </p>
+      )}
       {resolved.unavailable && (
         <p role="status" className="mb-3 text-xs text-warning-600">
           {t('editor.surfaceProducts.unavailable')}
         </p>
       )}
-      {current.productId && (
-        <button
-          type="button"
-          className="mb-3 min-h-11 text-sm font-medium text-emerald-700 underline"
-          onClick={() => {
-            onPick({ key: current.key });
-            setSegment('library');
-          }}
-        >
-          {t('editor.surfaceProducts.returnToLibrary')}
-        </button>
-      )}
       <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${segment}`}>
         {segment === 'library' ? (
           children
         ) : (
-          <SurfaceCatalog target={target} current={current} onPick={onPick} />
+          <SurfaceCatalog
+            target={target}
+            current={current}
+            onPick={onPick}
+            memoryKey={memoryKey}
+            scrollMemory={scrollMemory}
+          />
         )}
       </div>
     </div>
   );
 }
 
-function SurfaceCatalog({ target, current, onPick }: Props) {
+/** Same cache policy as the product catalogue (60-D): a reopen restores its pages without a refetch burst. */
+const SURFACE_CATALOG_CACHE = { staleTime: 5 * 60_000, gcTime: 30 * 60_000 } as const;
+
+function SurfaceCatalog({
+  target,
+  current,
+  onPick,
+  memoryKey,
+  scrollMemory,
+}: Props & Required<MemoryProps>) {
   const { t } = useTranslation();
-  const [q, setQ] = useState('');
-  const listing = useInfiniteProducts({
-    kind: 'SURFACE',
-    surfaceTarget: target,
-    q: q || undefined,
-    pageSize: 24,
+  const [q, setQState] = useState(() => readSurfaceNav(memoryKey).q ?? '');
+  const setQ = (value: string) => {
+    setQState(value);
+    writeSurfaceNav(memoryKey, { q: value });
+  };
+  const query = { kind: 'SURFACE', surfaceTarget: target, q: q || undefined, pageSize: 24 } as const;
+  const listing = useInfiniteProducts(query, SURFACE_CATALOG_CACHE);
+  const pages = listing.data?.pages ?? [];
+  // 60-F B2: one batch query per listing page, so a new page never re-keys (and blanks) the cards already shown.
+  const batches = useQueries({
+    queries: pages.map((page) => {
+      const ids = page.items.map((card) => card.id);
+      return {
+        queryKey: ['editor-surface-products', ids],
+        queryFn: () => fetchProductsBatch(ids),
+        enabled: ids.length > 0,
+        staleTime: 60_000,
+      };
+    }),
   });
-  const cards = listing.data?.pages.flatMap((page) => page.items) ?? [];
-  const ids = cards.map((card) => card.id);
-  const batch = useQuery({
-    queryKey: ['editor-surface-products', ids],
-    queryFn: () => fetchProductsBatch(ids),
-    enabled: ids.length > 0,
-    staleTime: 60_000,
-  });
+  // The last loaded products per page (in its listing order). A page whose ids changed on a background listing refetch
+  // keeps showing these until its new products arrive (a changed query key has no data of its own).
+  const [lastLoaded, setLastLoaded] = useState<Record<number, EditorProduct[]>>({});
+  const loadedPages = batches.map((batch) => (batch.isSuccess ? batch.data : undefined));
+  // Adjusted during render (no effect round-trip): remember each page's newest loaded products.
+  if (loadedPages.some((data, index) => data && lastLoaded[index] !== data)) {
+    const next = { ...lastLoaded };
+    loadedPages.forEach((data, index) => {
+      if (data) next[index] = data;
+    });
+    setLastLoaded(next);
+  }
+  const fallback = (index: number) => {
+    const batch = batches[index];
+    return batch && !batch.isSuccess && batch.isFetching ? lastLoaded[index] : undefined;
+  };
+  const cards = pages
+    .flatMap((page, index) => fallback(index)?.map((product) => ({ id: product.id })) ?? page.items)
+    .filter((card, index, all) => all.findIndex((c) => c.id === card.id) === index);
+  const batchPending = batches.some(
+    (batch) =>
+      (batch.isPending && batch.fetchStatus !== 'idle') || (batch.isError && batch.fetchStatus === 'fetching'),
+  );
+  const failedBatches = batches.filter((batch) => batch.isError && batch.fetchStatus === 'idle');
   const addProducts = useEditorStore((s) => s.addProducts);
   const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
-  const full = new Map(batch.data?.map((product) => [product.id, product]));
+  const full = new Map(
+    batches.flatMap((batch, index) => batch.data ?? fallback(index) ?? []).map((product) => [product.id, product]),
+  );
+  const shown = (product: EditorProduct | undefined): product is EditorProduct =>
+    Boolean(
+      product &&
+        product.available &&
+        product.kind === 'SURFACE' &&
+        product.surface?.targets.includes(target),
+    );
+  // Only cards whose products loaded and fit this surface are rendered (a failed page renders none of its cards).
+  const rendered = cards.filter((card) => shown(full.get(card.id)));
+  const box = useSheetScrollBox();
+  const scrollKey = catalogQueryKey({ surface: memoryKey, ...query });
+  const settled = Boolean(listing.data) && !listing.isPlaceholderData;
+  // 60-F: the list's scroll position is remembered per exact query, like the product catalogue (60-D).
+  useCatalogScrollMemory(scrollMemory ? box : null, scrollKey, listing, true, scrollKey, !batchPending);
+  // Q4: the next page loads on scroll. The product batch counts as part of the load: nothing auto-loads while one is in
+  // flight, and the added cards are counted (announced, the first one focused after the button) as rendered. A failed
+  // batch reads as a failed page: auto-load stops, and the footer's "Tekrar dene" refetches that batch.
+  const batchFailed = failedBatches.length > 0;
+  const fetchNextPage = ((options?: Parameters<typeof listing.fetchNextPage>[0]) =>
+    batchFailed
+      ? Promise.all(failedBatches.map((batch) => batch.refetch()))
+      : listing.fetchNextPage(options)) as unknown as typeof listing.fetchNextPage;
+  const loadMore = useLoadMore(
+    {
+      ...listing,
+      isFetching: listing.isFetching || batchPending,
+      isFetchingNextPage: listing.isFetchingNextPage || batchPending,
+      isFetchNextPageError: listing.isFetchNextPageError || batchFailed,
+      hasNextPage: listing.hasNextPage || batchFailed,
+      fetchNextPage,
+    },
+    box,
+    settled,
+    scrollKey,
+    settled && !batchPending ? rendered.length : 0,
+  );
   const pick = (event: MouseEvent, product: EditorProduct, variantId?: string) => {
     const sheet = useEditorStore.getState().sheet;
     addProducts([product]);
@@ -131,32 +227,26 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
         aria-label={t('editor.surfaceProducts.search')}
         className="mb-3 h-11 w-full rounded-lg border border-ink-200 bg-white px-3 text-sm"
       />
-      {(listing.isPending || (ids.length > 0 && batch.isPending)) && (
+      {(listing.isPending || (cards.length > 0 && full.size === 0 && batchPending)) && (
         <p role="status" className="text-sm text-ink-500">
           {t('common.loading')}
         </p>
       )}
-      {(listing.isError || batch.isError) && (
+      {(listing.isError || (batchFailed && rendered.length === 0)) && (
         <p role="alert" className="text-sm text-warning-600">
           {t('common.error')}
         </p>
       )}
       <div className="grid grid-cols-2 gap-3">
-        {cards.map((card) => {
-          const product = full.get(card.id);
-          const spec = product?.surface;
-          if (
-            !product ||
-            !product.available ||
-            product.kind !== 'SURFACE' ||
-            !spec?.targets.includes(target)
-          )
-            return null;
+        {rendered.map((card) => {
+          const product = full.get(card.id)!;
+          const spec = product.surface!;
           const selected = current.productId === product.id;
           const unit = spec.priceUnit === 'M2' ? 'm²' : 'L';
           return (
             <div
               key={product.id}
+              data-product-id={product.id}
               className={cn(
                 'min-w-0 overflow-hidden rounded-xl bg-white ring-2',
                 selected ? 'ring-emerald-500' : 'ring-ink-200',
@@ -222,16 +312,10 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
       {listing.data && cards.length === 0 && (
         <p className="text-sm text-ink-500">{t('editor.surfaceProducts.empty')}</p>
       )}
-      {listing.hasNextPage && (
-        <button
-          type="button"
-          onClick={() => void listing.fetchNextPage()}
-          disabled={listing.isFetchingNextPage}
-          className="mt-3 min-h-11 w-full rounded-lg border border-ink-200 text-sm font-medium disabled:opacity-50"
-        >
-          {listing.isFetchingNextPage ? t('common.loading') : t('catalog.showMore')}
-        </button>
-      )}
+      <LoadMoreFooter {...loadMore} />
+      <p role="status" className="sr-only">
+        {loadMore.added ? t('catalog.loadedMore', { count: loadMore.added }) : ''}
+      </p>
     </>
   );
 }

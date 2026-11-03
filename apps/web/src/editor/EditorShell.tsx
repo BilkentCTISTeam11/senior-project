@@ -314,7 +314,6 @@ export function EditorShell({
         (store.sheet === 'room' ||
           store.sheet === 'floor' ||
           store.sheet === 'wall' ||
-          store.sheet === 'ceiling' ||
           store.sheet === 'openings' ||
           store.sheet === 'structures' ||
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}

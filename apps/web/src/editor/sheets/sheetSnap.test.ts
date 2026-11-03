@@ -73,7 +73,7 @@ describe('defaultSnap', () => {
   it('opens the catalogue and cost full, every other panel half', () => {
     expect(defaultSnap('catalog')).toBe('full');
     expect(defaultSnap('cost')).toBe('full');
-    for (const sheet of ['lighting', 'floor', 'wall', 'ceiling', 'openings', 'structures', 'room', 'variant'] as Sheet[])
+    for (const sheet of ['lighting', 'floor', 'wall', 'openings', 'structures', 'room', 'variant'] as Sheet[])
       expect(defaultSnap(sheet)).toBe('half');
   });
 });

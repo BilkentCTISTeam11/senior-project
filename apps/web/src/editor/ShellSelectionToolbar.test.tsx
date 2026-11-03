@@ -86,12 +86,16 @@ it('a wall toolbar marks "Kapı ekle" with a plus so it differs from the door st
   expect(button('editor.shell.material')).not.toBeNull();
 });
 
-it('addendum D: a ceiling toolbar names the ceiling; Malzeme opens the ceiling sheet and keeps it selected', async () => {
+it('addendum D / 60-F: a ceiling toolbar names the ceiling; Malzeme opens the wall sheet on Tavan and keeps it selected', async () => {
   useEditorStore.getState().selectShell({ kind: 'ceiling' });
   await render();
   expect(host.querySelector('[data-testid="shell-selection-label"]')!.textContent).toBe('editor.shell.ceiling');
   expect(button('common.delete')).toBeNull();
   expect(button('editor.shell.deselect')).not.toBeNull();
   await act(async () => button('editor.shell.material')!.click());
-  expect(useEditorStore.getState()).toMatchObject({ sheet: 'ceiling', selectedShell: { kind: 'ceiling' } });
+  expect(useEditorStore.getState()).toMatchObject({
+    sheet: 'wall',
+    wallTarget: 'ceiling',
+    selectedShell: { kind: 'ceiling' },
+  });
 });

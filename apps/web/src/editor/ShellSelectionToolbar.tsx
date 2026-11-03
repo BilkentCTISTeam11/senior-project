@@ -75,8 +75,9 @@ export function ShellSelectionActions({ selection }: { selection: ShellSelection
         </ToolbarButton>
       )}
       {selection.kind === 'ceiling' && (
-        // Addendum D: one ceiling surface (areas and frame included), edited in the ceiling sheet.
-        <ToolbarButton label={t('editor.shell.material')} onClick={() => openSheet('ceiling', { target: selection })}>
+        // Addendum D / 60-F: one ceiling surface (areas and frame included), edited under the "Duvar ve tavan" sheet's
+        // Tavan chip.
+        <ToolbarButton label={t('editor.shell.material')} onClick={() => openSheet('wall', { target: selection })}>
           <Paintbrush className="size-4" aria-hidden />
         </ToolbarButton>
       )}

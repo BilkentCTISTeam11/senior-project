@@ -30,6 +30,24 @@ export const MAX_RESTORE_PAGES = 10;
 const nav = new Map<string, CatalogNav>();
 const scroll = new Map<string, CatalogScroll>();
 
+/**
+ * 60-F: the surface pickers (floor, wall, ceiling, structure finishes) remember, per surface type, the Kütüphane/Katalog
+ * tab, the catalogue search and the library group chip. One entry per type, shared by every wall chip (S4); the
+ * structure card picker has its own (`STRUCTURE`).
+ */
+export type SurfaceMemoryKey = 'FLOOR' | 'WALL' | 'CEILING' | 'STRUCTURE';
+
+export interface SurfaceNav {
+  segment?: 'library' | 'catalog';
+  q?: string;
+  /** The library group chip (wall library only); `undefined` is "Tümü". */
+  group?: string;
+}
+
+const surfaceNav = new Map<SurfaceMemoryKey, SurfaceNav>();
+/** Raw `scrollTop` of a surface library list, per `surface-lib:<target>:<group>`. */
+const surfaceLibraryScroll = new Map<string, number>();
+
 export function catalogEntryKey(
   mode: 'add' | 'replace',
   branch: string | undefined,
@@ -52,8 +70,23 @@ export const writeCatalogScroll = (key: string, value: CatalogScroll): void => {
   scroll.set(key, value);
 };
 
+export const readSurfaceNav = (key: SurfaceMemoryKey): SurfaceNav => surfaceNav.get(key) ?? {};
+/** Merges `patch` into the remembered state of `key`. */
+export const writeSurfaceNav = (key: SurfaceMemoryKey, patch: SurfaceNav): void => {
+  surfaceNav.set(key, { ...surfaceNav.get(key), ...patch });
+};
+
+export const surfaceLibraryScrollKey = (key: SurfaceMemoryKey, group: string | undefined): string =>
+  `surface-lib:${key}:${group ?? '*'}`;
+export const readSurfaceLibraryScroll = (key: string): number | undefined => surfaceLibraryScroll.get(key);
+export const writeSurfaceLibraryScroll = (key: string, scrollTop: number): void => {
+  surfaceLibraryScroll.set(key, scrollTop);
+};
+
 /** Tests only. */
 export function resetCatalogMemory(): void {
   nav.clear();
   scroll.clear();
+  surfaceNav.clear();
+  surfaceLibraryScroll.clear();
 }

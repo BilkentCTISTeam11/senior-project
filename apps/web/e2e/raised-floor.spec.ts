@@ -55,7 +55,7 @@ test('raised area and placed item level survive save and reload', async ({ page 
 
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Odayı özelleştir' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Ölçüler' });
+  const sheet = page.getByRole('dialog', { name: 'Odayı özelleştir' });
   // Scoped to this section: the dropped-ceiling area below (§15) reuses the same "Alan ekle" label.
   const raised = sheet.getByRole('region', { name: 'Yükseltilmiş alan' });
   await raised.getByRole('button', { name: 'Alan ekle' }).click();

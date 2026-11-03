@@ -122,8 +122,9 @@ describe('pure shell rules', () => {
     expect(shellTargets('openings', { kind: 'wall', index: 0 })).toEqual({ activeOpeningId: null });
     expect(shellTargets('structures', { kind: 'structure', id: 's' })).toEqual({ activeStructureId: 's' });
     expect(shellTargets('floor', { kind: 'opening', id: 'door' })).toEqual({});
-    expect(shellTargets('ceiling', { kind: 'ceiling' })).toEqual({});
-    expect(shellTargets('wall', { kind: 'ceiling' })).toEqual({});
+    // 60-F: the ceiling is the wall sheet's Tavan chip.
+    expect(shellTargets('wall', { kind: 'ceiling' })).toEqual({ wallTarget: 'ceiling' });
+    expect(shellTargets('floor', { kind: 'ceiling' })).toEqual({});
     expect(shellTargets(null, { kind: 'wall', index: 0 })).toEqual({});
   });
 
@@ -285,6 +286,43 @@ describe('store selection (B3)', () => {
     state().openSheet(null);
     state().setActiveOpening(null);
     expect(state().selectedShell).toEqual({ kind: 'opening', id: 'door' });
+  });
+
+  it('60-F: the Tavan chip follows the selection both ways and never selects a wall NaN (B1)', () => {
+    // N3: the menu's "Duvar ve tavan" with the ceiling selected lands on Tavan; the toolbar's Malzeme does the same.
+    state().selectShell({ kind: 'ceiling' });
+    state().openSheet('wall');
+    expect(state()).toMatchObject({ wallTarget: 'ceiling', selectedShell: { kind: 'ceiling' } });
+    state().openSheet(null);
+    state().select(null);
+    state().openSheet('wall', { target: { kind: 'ceiling' } });
+    expect(state()).toMatchObject({ sheet: 'wall', wallTarget: 'ceiling', selectedShell: { kind: 'ceiling' } });
+    // Duvar n with the ceiling selected moves the selection to that wall, and Tavan moves it back.
+    state().setWallTarget(2);
+    expect(state().selectedShell).toEqual({ kind: 'wall', index: 2 });
+    state().setWallTarget('ceiling');
+    expect(state()).toMatchObject({ wallTarget: 'ceiling', selectedShell: { kind: 'ceiling' } });
+    state().setWallTarget('structure:col');
+    expect(state().selectedShell).toEqual({ kind: 'structure', id: 'col' });
+    state().setWallTarget('ceiling');
+    expect(state().selectedShell).toEqual({ kind: 'ceiling' });
+    // A canvas ceiling pick with the sheet open moves the chip; "Tüm duvarlar" lets go of the ceiling.
+    state().selectShell({ kind: 'wall', index: 0 });
+    expect(state().wallTarget).toBe(0);
+    state().selectShell({ kind: 'ceiling' });
+    expect(state().wallTarget).toBe('ceiling');
+    state().setWallTarget('all');
+    expect(state()).toMatchObject({ wallTarget: 'all', selectedShell: null });
+    // Nothing selected: Tavan selects nothing.
+    state().setWallTarget('ceiling');
+    expect(state()).toMatchObject({ wallTarget: 'ceiling', selectedShell: null });
+    // A finished wall pick follows the same rule (review nit): a shell selection moves to the picked wall.
+    state().selectShell({ kind: 'ceiling' });
+    state().finishWallPick(3);
+    expect(state()).toMatchObject({ sheet: 'wall', wallTarget: 3, selectedShell: { kind: 'wall', index: 3 } });
+    state().selectShell(null);
+    state().finishWallPick(1);
+    expect(state()).toMatchObject({ wallTarget: 1, selectedShell: null });
   });
 
   it('prunes the selection and hover on a room change, clears them in the plan and the tour', () => {

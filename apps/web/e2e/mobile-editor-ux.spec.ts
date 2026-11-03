@@ -238,7 +238,7 @@ test('the canvas beside an open sheet orbits, and a wall tap retargets the wall 
   await page.mouse.click(at.x, at.y);
   await expect(page.getByTestId('shell-selection-label')).toHaveText('Duvar 1');
   await page.getByRole('button', { name: 'Malzeme' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Duvar' });
+  const sheet = page.getByRole('dialog', { name: 'Duvar ve tavan' });
   await expect(sheet).toBeVisible();
   expect(await inPage(page, 'return store.getState().wallTarget')).toBe(0);
 
@@ -474,6 +474,217 @@ test('infinite scroll (2026-11-03): a touch scroll to the end of the catalogue l
   expect(new Set(listings).size).toBe(listings.length); // never the same page twice
   await expect(catalog.getByRole('status').filter({ hasText: 'ürün daha yüklendi' })).toHaveCount(1);
   await page.screenshot({ path: evidence('catalog-infinite-scroll-mobile.png') });
+});
+
+/** A ceiling point between the camera and wall 0 in the elevation view that lands on the bare canvas. */
+async function ceilingOnCanvas(page: Page) {
+  await view(page, 'ELEVATION', 0);
+  await expect
+    .poll(() => inPage<boolean>(page, 'const c = root.scene.getObjectByName("shell-ceiling"); return Boolean(c && c.visible);'))
+    .toBe(true);
+  for (const z of [0.4, 0.7, 1, 1.3]) {
+    const p = await settledScreenOf(page, [3.2, 2.7, z]);
+    const onCanvas = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName === 'CANVAS' && y > 40, p);
+    if (onCanvas) return p;
+  }
+  throw new Error('no ceiling point on the canvas');
+}
+
+test('60-F: the 3D ceiling\'s Malzeme opens "Duvar ve tavan" on Tavan; a catalogue pick drops it to small', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone bottom sheet');
+  test.setTimeout(120_000);
+  await setup(page);
+  // The menu has no "Tavan" tool any more.
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Duvar ve tavan', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Tavan', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  const at = await ceilingOnCanvas(page);
+  await page.mouse.click(at.x, at.y);
+  await expect(page.getByTestId('shell-selection-label')).toHaveText('Tavan');
+  await page.getByRole('button', { name: 'Malzeme' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Duvar ve tavan' });
+  await expect(sheet).toBeVisible();
+  const chip = sheet.getByRole('button', { name: 'Tavan', exact: true });
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await expect(chip).toBeInViewport();
+  await expect(sheet.getByRole('switch', { name: 'Süpürgeliği aç/kapat' })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Kütüphaneye dön' })).toHaveCount(0);
+  expect(await inPage(page, 'const s = store.getState(); return [s.sheet, s.wallTarget, s.selectedShell?.kind];')).toEqual([
+    'wall',
+    'ceiling',
+    'ceiling',
+  ]);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: evidence('wall-sheet-ceiling-chip-mobile.png') });
+
+  // A catalogue finish (a real tap) goes to the ceiling and drops the sheet to small.
+  await sheet.getByRole('tab', { name: 'Katalog', exact: true }).click();
+  const card = sheet.locator('[data-product-id]').first();
+  await expect(card).toBeVisible();
+  const productId = await card.getAttribute('data-product-id');
+  const productName = (await card.locator('p').first().textContent())!.trim();
+  await card.locator('button').first().tap();
+  await expect.poll(() => inPage<string>(page, 'return store.getState().scene.ceiling?.productId ?? null')).toBe(productId);
+  await expect.poll(() => snap(page)).toBe('small');
+  expect(await inPage(page, 'return store.getState().scene.walls.length')).toBe(0);
+
+  // On Kütüphane (now remembered for the ceiling) the applied product is still named, also after a reopen.
+  await page.getByTestId('sheet-handle').focus();
+  await page.keyboard.press('ArrowUp');
+  await sheet.getByRole('tab', { name: 'Kütüphane', exact: true }).click();
+  await expect(sheet.getByTestId('surface-current-product')).toHaveText(`Uygulanan ürün: ${productName}`);
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+  await page.getByRole('button', { name: 'Malzeme' }).click();
+  await expect(sheet.getByRole('tab', { name: 'Kütüphane', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(sheet.getByTestId('surface-current-product')).toHaveText(`Uygulanan ürün: ${productName}`);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: evidence('ceiling-product-on-library-mobile.png') });
+});
+
+test('60-F: the baseboard is a live section of "Odayı özelleştir" below "Ölçüleri kaydet"; undo reverts it', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone bottom sheet');
+  test.setTimeout(120_000);
+  await setup(page);
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Odayı özelleştir', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Odayı özelleştir' });
+  await expect(sheet).toBeVisible();
+  const save = sheet.getByRole('button', { name: 'Ölçüleri kaydet' });
+  const section = sheet.getByTestId('baseboard-section');
+  await expect(section.getByText('Süpürgelik değişiklikleri hemen uygulanır.')).toBeAttached();
+  const toggle = section.getByRole('switch', { name: 'Süpürgeliği aç/kapat' });
+  await toggle.scrollIntoViewIfNeeded();
+  expect((await section.boundingBox())!.y).toBeGreaterThan((await save.boundingBox())!.y);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(() => inPage(page, 'return Boolean(store.getState().scene.baseboard)')).toBe(true);
+  // Nothing was sent for the room: the dimensions draft is untouched and still needs "Ölçüleri kaydet".
+  expect(await inPage(page, 'return store.getState().past.length')).toBe(1);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: evidence('customize-room-baseboard-mobile.png') });
+
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+  await page.getByRole('button', { name: 'Geri al', exact: true }).click();
+  await expect.poll(() => inPage(page, 'return store.getState().scene.baseboard ?? null')).toBeNull();
+
+  // The wall sheet no longer has it.
+  await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Duvar ve tavan', exact: true }).click();
+  const walls = page.getByRole('dialog', { name: 'Duvar ve tavan' });
+  await expect(walls).toBeVisible();
+  await expect(walls.getByRole('switch', { name: 'Süpürgeliği aç/kapat' })).toHaveCount(0);
+});
+
+test('60-F: the surface catalogue keeps its tab, search and scroll after a pick and a reopen, and loads on scroll', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone bottom sheet');
+  test.setTimeout(150_000);
+  // The local seed has five floor finishes: the floor listing is served as 5 pages of 24 cards cloned from the real
+  // first page (ids `<real>_p<page>_<i>`), and the batch maps those ids back to the real products.
+  const listings: number[] = [];
+  await page.route(/\/api\/v1\/products\?.*surfaceTarget=FLOOR/, async (route) => {
+    const url = new URL(route.request().url());
+    const pageNo = Number(url.searchParams.get('page') ?? 1);
+    listings.push(pageNo);
+    url.searchParams.set('page', '1');
+    const real = await route.fetch({ url: url.toString() });
+    const body = (await real.json()) as { items: { id: string; slug: string }[] };
+    const items = Array.from({ length: 24 }, (_, i) => {
+      const source = body.items[i % body.items.length]!;
+      return { ...source, id: `${source.id}_p${pageNo}_${i}`, slug: `${source.slug}-p${pageNo}-${i}` };
+    });
+    await route.fulfill({ json: { ...body, items, page: pageNo, pageSize: 24, total: 120 } });
+  });
+  await page.route(/\/api\/v1\/products\/batch\?/, async (route) => {
+    const url = new URL(route.request().url());
+    const ids = (url.searchParams.get('ids') ?? '').split(',');
+    if (!ids.some((id) => id.includes('_p'))) return route.continue();
+    url.searchParams.set('ids', [...new Set(ids.map((id) => id.split('_p')[0]))].join(','));
+    const real = await route.fetch({ url: url.toString() });
+    const products = (await real.json()) as { id: string; surface: { productId: string } | null }[];
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const json = ids.flatMap((id) => {
+      const source = byId.get(id.split('_p')[0]!);
+      return source ? [{ ...source, id, surface: source.surface && { ...source.surface, productId: id } }] : [];
+    });
+    await route.fulfill({ json });
+  });
+  await setup(page);
+  const openFloor = async () => {
+    await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Zemin', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Zemin' });
+    await expect(sheet).toBeVisible();
+    return sheet;
+  };
+  let sheet = await openFloor();
+  await sheet.getByRole('tab', { name: 'Katalog', exact: true }).click();
+  await sheet.getByRole('searchbox').fill('parke');
+  await expect(sheet.locator('[data-product-id]')).toHaveCount(24);
+  // Scrolling (finger swipes only) loads the next page without the button.
+  const scrollBox = sheet.locator('[data-sheet-content]').locator('..');
+  const box = (await sheet.locator('[data-sheet-content]').boundingBox())!;
+  const viewport = page.viewportSize()!;
+  const x = box.x + box.width / 2;
+  for (let i = 0; i < 30 && (await sheet.locator('[data-product-id]').count()) <= 24; i++)
+    await swipe(page, { x, y: viewport.height - 120 }, { x, y: viewport.height - 520 }, 10);
+  await expect.poll(() => sheet.locator('[data-product-id]').count(), { timeout: 10_000 }).toBeGreaterThan(24);
+  expect(listings.filter((p) => p === 2)).toHaveLength(1);
+  await expect(sheet.getByRole('status').filter({ hasText: 'ürün daha yüklendi' })).toHaveCount(1);
+  // Settle somewhere in the middle and pick the first card in view.
+  await swipe(page, { x, y: viewport.height - 200 }, { x, y: viewport.height - 420 }, 10);
+  await page.waitForTimeout(400);
+  const anchor = await scrollBox.evaluate((el) => {
+    const top = el.getBoundingClientRect().top;
+    const card = [...el.querySelectorAll<HTMLElement>('[data-product-id]')].find((c) => c.getBoundingClientRect().top >= top);
+    return { id: card!.dataset.productId!, offset: card!.getBoundingClientRect().top - top, scrollTop: el.scrollTop };
+  });
+  expect(anchor.scrollTop).toBeGreaterThan(300);
+  await sheet.locator(`[data-product-id="${anchor.id}"] button`).first().tap();
+  await expect.poll(() => snap(page)).toBe('small');
+  await expect.poll(() => inPage<string>(page, 'return store.getState().scene.floor.productId ?? null')).toBe(anchor.id);
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+  await expect(sheet).toHaveCount(0);
+
+  // Reopen: the Katalog tab, the search and the position are back.
+  sheet = await openFloor();
+  await expect(sheet.getByRole('tab', { name: 'Katalog', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(sheet.getByRole('searchbox')).toHaveValue('parke');
+  await expect
+    .poll(() =>
+      scrollBox.evaluate(
+        (el, id) => {
+          const card = el.querySelector<HTMLElement>(`[data-product-id="${id}"]`);
+          return card ? Math.round(card.getBoundingClientRect().top - el.getBoundingClientRect().top) : null;
+        },
+        anchor.id,
+      ),
+    )
+    .toBeCloseTo(anchor.offset, -1);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: evidence('surface-memory-restored-mobile.png') });
+});
+
+test('60-F desktop: "Duvar ve tavan" floats with the Tavan chip and no baseboard', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop evidence');
+  test.setTimeout(90_000);
+  await setup(page);
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Tavan', exact: true })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Duvar ve tavan', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Duvar ve tavan' });
+  await expect(sheet).toBeVisible();
+  await expect(page.getByTestId('sheet-handle')).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Tavan', exact: true }).click();
+  await expect(sheet.getByRole('button', { name: 'Sıcak beyaz' })).toBeVisible();
+  await expect(sheet.getByRole('switch', { name: 'Süpürgeliği aç/kapat' })).toHaveCount(0);
+  const box = (await panel(page).boundingBox())!;
+  expect(box.width).toBe(420);
+  // The floating card stays inside the viewport with the extra chip.
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: evidence('wall-sheet-ceiling-chip-desktop.png') });
 });
 
 test('desktop: the floating panels are unchanged', async ({ page, isMobile }) => {

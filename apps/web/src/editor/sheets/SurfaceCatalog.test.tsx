@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import i18n from '../../i18n';
+import { resetCatalogMemory } from '../catalogMemory';
 import { useEditorStore } from '../editor.store';
 import { oak, surfaceRoom, surfaceScene } from '../surfaceProducts.fixtures';
 import { SurfacePicker } from './SurfaceCatalog';
@@ -20,10 +21,14 @@ function Panel() {
   return (
     <SurfacePicker current={ref} target="FLOOR" onPick={useEditorStore.getState().setFloor}>
       <p>Library swatches</p>
+      <button type="button" onClick={() => useEditorStore.getState().setFloor('floor/oak-light')}>
+        Oak swatch
+      </button>
     </SurfacePicker>
   );
 }
 beforeEach(async () => {
+  resetCatalogMemory();
   await i18n.changeLanguage('tr');
   useEditorStore
     .getState()
@@ -107,13 +112,16 @@ it('has keyboard-operated tabs, filtered catalog cards, variant chips and one un
   await click('Koyu');
   expect(useEditorStore.getState().scene!.floor.variantId).toBe(oak.variants[0]!.id);
   expect(useEditorStore.getState().past).toHaveLength(2);
-  await click('Kütüphaneye dön');
+  // 60-F: no "Kütüphaneye dön"; the tabs only switch the list (no commit) and a library swatch replaces the product.
+  expect(container.textContent).not.toContain('Kütüphaneye dön');
+  await click('Kütüphane');
+  expect(container.textContent).toContain('Library swatches');
+  expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Kütüphane');
+  expect(useEditorStore.getState().scene!.floor.productId).toBe(oak.id);
+  expect(useEditorStore.getState().past).toHaveLength(2);
+  await click('Oak swatch');
   expect(useEditorStore.getState().scene!.floor).toEqual({ key: 'floor/oak-light' });
   expect(useEditorStore.getState().past).toHaveLength(3);
-  expect(container.textContent).toContain('Library swatches');
-  expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
-    'Kütüphane',
-  );
 });
 it('shows the unavailable note on an existing reference while preserving its fallback', async () => {
   act(() => {
@@ -121,7 +129,9 @@ it('shows the unavailable note on an existing reference while preserving its fal
     useEditorStore.getState().setFloor({ key: 'floor/oak-light', productId: oak.id });
   });
   expect(container.querySelector('[role="status"]')?.textContent).toBe('Ürün artık satışta değil');
-  await click('Kütüphaneye dön');
+  expect(container.textContent).not.toContain('Kütüphaneye dön');
+  await click('Kütüphane');
+  await click('Oak swatch');
   expect(container.querySelector('[role="status"]')).toBeNull();
   expect(useEditorStore.getState().scene!.floor.productId).toBeUndefined();
 });

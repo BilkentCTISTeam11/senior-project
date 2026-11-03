@@ -1,5 +1,5 @@
 import { focusEditorMenu } from '../capturedAccessibility';
-import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useTranslation } from 'react-i18next';
 import { BrickWall, ChevronLeft } from 'lucide-react';
@@ -11,19 +11,11 @@ import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catal
 import { cn } from '../../lib/cn';
 import { fetchProductsBatch } from '../editor.api';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
-import {
-  type CatalogNav,
-  catalogEntryKey,
-  catalogQueryKey,
-  MAX_RESTORE_PAGES,
-  readCatalogNav,
-  readCatalogScroll,
-  writeCatalogNav,
-  writeCatalogScroll,
-} from '../catalogMemory';
+import { type CatalogNav, catalogEntryKey, catalogQueryKey, readCatalogNav, writeCatalogNav } from '../catalogMemory';
 import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalentPages } from '../equivalents';
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { Sheet } from './Sheet';
+import { useCatalogScrollMemory } from './useCatalogScrollMemory';
 
 interface Props {
   onClose: () => void;
@@ -173,7 +165,9 @@ export function CatalogSheet({
   // 60-D: the full list's scroll memory; any view or query change inside one mount starts at the top.
   // The key includes the mode: an add list and a replace list without an anchor are different entry points.
   const scrollKey = catalogQueryKey({ mode, ...query });
-  const { scrollRef, box: scrollBox } = useCatalogScrollMemory(
+  const [scrollBox, scrollRef] = useState<HTMLDivElement | null>(null);
+  useCatalogScrollMemory(
+    scrollBox,
     scrollKey,
     products,
     !showSimilar,
@@ -648,141 +642,6 @@ function EquivalentsList({
       )}
     </div>
   );
-}
-
-type InfiniteProducts = ReturnType<typeof useInfiniteProducts>;
-
-/**
- * 60-D: remembers the full list's scroll position per exact query (first visible card + its offset, `scrollTop` as a
- * fallback, loaded pages) and restores it once on mount: missing pages are loaded first (at most
- * MAX_RESTORE_PAGES), then the anchor card is put back at its offset. A user scroll before that cancels the restore.
- * Placeholder pages (keepPreviousData during a key change) are never recorded under the new key (S9), and the list
- * does not auto-load while it shows them; a query change inside one mount scrolls to the top. Pages loaded by scrolling
- * are recorded like any other (owner decision 2026-11-03).
- */
-function useCatalogScrollMemory(
-  key: string,
-  products: InfiniteProducts,
-  active: boolean,
-  /** Changes whenever the shown list changes (view or query): the box then scrolls to the top. */
-  listKey: string,
-) {
-  const shownPages = active && products.data && !products.isPlaceholderData ? products.data.pages.length : 0;
-  // The restore still to do; null once done, cancelled by the user, or superseded by another query. It is armed the
-  // first time the list is active (replace mode may open on the equivalents and switch to "Tüm katalog" later).
-  const pending = useRef<{ key: string; anchorId: string | null; offset: number; scrollTop: number; pages: number } | null>(null);
-  const armed = useRef(false);
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  const [box, setBox] = useState<HTMLDivElement | null>(null);
-  const scrollRef = useCallback((node: HTMLDivElement | null) => {
-    boxRef.current = node;
-    setBox(node);
-  }, []);
-  const latest = useRef({ key, shownPages });
-  useLayoutEffect(() => {
-    latest.current = { key, shownPages };
-  });
-
-  const record = useCallback(() => {
-    const { key: shownKey, shownPages: pagesNow } = latest.current;
-    const el = boxRef.current;
-    if (!el || pagesNow === 0 || pending.current) return;
-    const top = el.getBoundingClientRect().top;
-    let anchorId: string | null = null;
-    let offset = 0;
-    for (const card of el.querySelectorAll<HTMLElement>('[data-product-id]')) {
-      const rect = card.getBoundingClientRect();
-      if (rect.bottom > top) {
-        anchorId = card.dataset.productId ?? null;
-        offset = rect.top - top;
-        break;
-      }
-    }
-    writeCatalogScroll(shownKey, { anchorId, offset, scrollTop: el.scrollTop, pages: pagesNow });
-  }, []);
-
-  // Recording: rAF-throttled passive scroll listener; user intent (wheel, touch, pointer, keys) cancels a pending restore.
-  useEffect(() => {
-    if (!box) return;
-    let frame = 0;
-    const onScroll = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        record();
-      });
-    };
-    const cancelRestore = () => {
-      pending.current = null;
-    };
-    const intents = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-    box.addEventListener('scroll', onScroll, { passive: true });
-    for (const type of intents) box.addEventListener(type, cancelRestore, { passive: true });
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      box.removeEventListener('scroll', onScroll);
-      for (const type of intents) box.removeEventListener(type, cancelRestore);
-    };
-  }, [box, record]);
-
-  // The unmount write uses the key of the data actually shown (refs), while the DOM is still attached.
-  useLayoutEffect(() => () => record(), [record]);
-
-  // A page added by scrolling (or "Daha fazla göster") updates the remembered page count.
-  useEffect(() => {
-    if (shownPages > 0) record();
-  }, [shownPages, record]);
-
-  // Another list inside one mount: back to the top, and an unfinished restore no longer applies.
-  const shownList = useRef(listKey);
-  useLayoutEffect(() => {
-    if (shownList.current === listKey) return;
-    shownList.current = listKey;
-    pending.current = null;
-    if (boxRef.current) boxRef.current.scrollTop = 0;
-  }, [listKey]);
-
-  // Arm once, when the list first becomes active (after the list-change effect above, so that switch's scroll to the
-  // top does not clear it, and before the scroll events it causes are recorded).
-  useLayoutEffect(() => {
-    if (armed.current || !active) return;
-    armed.current = true;
-    const saved = readCatalogScroll(key);
-    pending.current = saved ? { key, ...saved, pages: Math.min(saved.pages, MAX_RESTORE_PAGES) } : null;
-  }, [active, key]);
-
-  // Restore step 1: load the pages that were loaded before (react-query may have dropped them after gcTime). A failed
-  // page is not retried in a loop: step 2 then restores with what is there.
-  const { hasNextPage, isFetching, fetchNextPage, isFetchNextPageError, isError } = products;
-  useEffect(() => {
-    const restore = pending.current;
-    if (!restore || restore.key !== key || shownPages === 0 || shownPages >= restore.pages) return;
-    if (hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage({ cancelRefetch: false });
-  }, [key, shownPages, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
-
-  // Restore step 2: once the pages are there (or no more exist), put the anchor card back at its offset.
-  useLayoutEffect(() => {
-    const restore = pending.current;
-    const el = boxRef.current;
-    if (!restore || !el || restore.key !== key) return;
-    if (shownPages === 0) {
-      // The first page failed: nothing to restore into.
-      if (isError) pending.current = null;
-      return;
-    }
-    if (shownPages < restore.pages && hasNextPage && !isFetchNextPageError) return;
-    pending.current = null;
-    const anchor = restore.anchorId
-      ? [...el.querySelectorAll<HTMLElement>('[data-product-id]')].find((card) => card.dataset.productId === restore.anchorId)
-      : undefined;
-    if (anchor) {
-      el.scrollTop += anchor.getBoundingClientRect().top - el.getBoundingClientRect().top - restore.offset;
-    } else {
-      el.scrollTop = restore.scrollTop;
-    }
-  }, [key, shownPages, hasNextPage, isFetchNextPageError, isError, box]);
-
-  return { scrollRef, box };
 }
 
 /**

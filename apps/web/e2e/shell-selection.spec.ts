@@ -207,7 +207,7 @@ test('doors, windows, walls and the floor select with a click and show their too
   await expect(toolbarLabel).toHaveText('Duvar 1');
   if (!isMobile) await page.screenshot({ path: evidence('shell-wall-toolbar.png') });
   await page.getByRole('button', { name: 'Malzeme' }).click();
-  const wallSheet = page.getByRole('dialog', { name: 'Duvar' });
+  const wallSheet = page.getByRole('dialog', { name: 'Duvar ve tavan' });
   await expect(wallSheet).toBeVisible();
   await expect(wallSheet.getByRole('button', { name: 'Duvar 1', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(await shellState(page)).toMatchObject({ sheet: 'wall', wallTarget: 0, shell: { kind: 'wall', index: 0 } });
@@ -358,10 +358,12 @@ test('the ceiling selects with a click where it is visible, and never through a 
     expect((await shellState(page)).shell).toEqual({ kind: 'ceiling' });
   }
 
-  // "Malzeme" opens the ceiling sheet; the ceiling stays selected.
+  // 60-F: "Malzeme" opens "Duvar ve tavan" on its Tavan chip; the ceiling stays selected.
   await page.getByRole('button', { name: 'Malzeme' }).click();
-  await expect(page.getByRole('dialog', { name: 'Tavan' })).toBeVisible();
-  expect(await shellState(page)).toMatchObject({ sheet: 'ceiling', shell: { kind: 'ceiling' } });
+  const ceilingSheet = page.getByRole('dialog', { name: 'Duvar ve tavan' });
+  await expect(ceilingSheet).toBeVisible();
+  await expect(ceilingSheet.getByRole('button', { name: 'Tavan', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(await shellState(page)).toMatchObject({ sheet: 'wall', wallTarget: 'ceiling', shell: { kind: 'ceiling' } });
   await page.keyboard.press('Escape');
   await expect(toolbarLabel).toHaveText('Tavan');
   await page.getByRole('button', { name: 'Seçimi bırak' }).click();

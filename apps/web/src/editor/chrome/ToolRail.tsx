@@ -6,7 +6,6 @@ import {
   Lightbulb,
   type LucideIcon,
   Paintbrush,
-  PanelTop,
   Plus,
   Ruler,
   SlidersHorizontal,
@@ -24,8 +23,7 @@ type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog'>;
 
 const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
   { key: 'floor', Icon: LayoutGrid, labelKey: 'editor.floor' },
-  { key: 'wall', Icon: BrickWall, labelKey: 'editor.wall' },
-  { key: 'ceiling', Icon: PanelTop, labelKey: 'editor.ceiling' },
+  { key: 'wall', Icon: BrickWall, labelKey: 'editor.wallsAndCeiling' },
   { key: 'openings', Icon: DoorOpen, labelKey: 'editor.openings' },
   { key: 'structures', Icon: Columns3, labelKey: 'editor.structures.title' },
   { key: 'lighting', Icon: Lightbulb, labelKey: 'editor.lighting' },

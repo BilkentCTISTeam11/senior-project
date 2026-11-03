@@ -112,7 +112,8 @@ export type CameraRequestKind = 'reset' | 'focus' | 'zoomIn' | 'zoomOut';
 
 export type CameraMode =
   'ORBIT' | 'TOP_DOWN' | 'TOP_3D' | 'DOLLHOUSE' | 'ELEVATION' | 'FLOOR_PLAN' | 'WALKTHROUGH';
-export type WallTarget = number | 'all' | `structure:${string}`;
+/** 60-F: `'ceiling'` is the wall sheet's "Tavan" chip (the ceiling sheet was folded into "Duvar ve tavan"). */
+export type WallTarget = number | 'all' | 'ceiling' | `structure:${string}`;
 /** The structure id a wall-sheet target names, or null for a room wall / all walls. */
 export const structureTargetId = (target: WallTarget): string | null =>
   typeof target === 'string' && target.startsWith('structure:') ? target.slice('structure:'.length) : null;
@@ -128,7 +129,6 @@ export type Sheet =
   | 'room'
   | 'floor'
   | 'wall'
-  | 'ceiling'
   | 'openings'
   | 'structures'
   | 'lighting'
@@ -2120,19 +2120,22 @@ const state: EditorState = {
     if (!isWideViewport() && expected !== null && get().sheet === expected) set({ sheetSnap: 'small' });
   },
   openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceTarget: null, wallPick: false, hoveredWall: null })),
-  // B3: "Tüm duvarlar" lets go of a selected wall; a wall or structure chip moves a wall/structure selection along.
+  // B3: "Tüm duvarlar" lets go of a selected wall; a wall, Tavan or structure chip moves a wall/ceiling/structure
+  // selection along (60-F B1: the ceiling branch comes before the numeric wall index).
   setWallTarget: (wallTarget) =>
     set((s) => {
       const structureId = structureTargetId(wallTarget);
       const shell = s.selectedShell;
-      if (wallTarget === 'all')
-        return shell?.kind === 'wall' || shell?.kind === 'structure' ? { wallTarget, selectedShell: null } : { wallTarget };
-      if (shell?.kind !== 'wall' && shell?.kind !== 'structure') return { wallTarget };
-      return {
-        wallTarget,
-        selectedShell:
-          structureId !== null ? { kind: 'structure', id: structureId } : { kind: 'wall', index: wallTarget as number },
-      };
+      const follows = shell?.kind === 'wall' || shell?.kind === 'structure' || shell?.kind === 'ceiling';
+      if (wallTarget === 'all') return follows ? { wallTarget, selectedShell: null } : { wallTarget };
+      if (!follows) return { wallTarget };
+      const selectedShell: ShellSelection =
+        wallTarget === 'ceiling'
+          ? { kind: 'ceiling' }
+          : structureId !== null
+            ? { kind: 'structure', id: structureId }
+            : { kind: 'wall', index: wallTarget as number };
+      return { wallTarget, selectedShell };
     }),
   startWallPick: (purpose = { kind: 'material' }) => set((s) => ({
     sheet: null,
@@ -2174,7 +2177,19 @@ const state: EditorState = {
   finishWallPick: (index, along) => {
     const purpose = get().wallPickPurpose;
     if (purpose.kind === 'material') {
-      set((s) => ({ placementNotice: null, ...sheetPatch(s, 'wall'), wallPick: false, hoveredWall: null, wallTarget: index }));
+      // 60-F review: like the wall chips, a picked wall moves a wall/ceiling/structure shell selection along.
+      set((s) => {
+        const shell = s.selectedShell?.kind;
+        const follows = shell === 'wall' || shell === 'structure' || shell === 'ceiling';
+        return {
+          placementNotice: null,
+          ...sheetPatch(s, 'wall'),
+          wallPick: false,
+          hoveredWall: null,
+          wallTarget: index,
+          ...(follows ? { selectedShell: { kind: 'wall' as const, index } } : {}),
+        };
+      });
       return;
     }
     set({ wallPick: false, hoveredWall: null });

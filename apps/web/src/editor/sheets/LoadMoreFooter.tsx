@@ -75,7 +75,9 @@ export function useLoadMore(
   const focusIndex = announced?.listKey === listKey ? announced.focusIndex : null;
   useEffect(() => {
     if (focusIndex === null || !root) return;
-    const card = root.querySelectorAll<HTMLElement>('[data-product-id]')[focusIndex];
+    // Clamped: the surface catalogue counts listing cards, and a card it cannot show (sold out) has no element.
+    const cards = root.querySelectorAll<HTMLElement>('[data-product-id]');
+    const card = cards[Math.min(focusIndex, cards.length - 1)];
     card?.querySelector<HTMLElement>('button')?.focus();
   }, [announced, focusIndex, root]);
 

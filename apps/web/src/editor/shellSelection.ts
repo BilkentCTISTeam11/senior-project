@@ -54,6 +54,7 @@ export function shellTargets(sheet: Sheet, selection: ShellSelection | null): Sh
   if (sheet === 'wall') {
     if (selection?.kind === 'wall') return { wallTarget: selection.index };
     if (selection?.kind === 'structure') return { wallTarget: `structure:${selection.id}` };
+    if (selection?.kind === 'ceiling') return { wallTarget: 'ceiling' };
     return {};
   }
   if (sheet === 'openings') return { activeOpeningId: selection?.kind === 'opening' ? selection.id : null };

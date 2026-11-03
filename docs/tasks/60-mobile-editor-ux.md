@@ -879,3 +879,74 @@ actions (`openSheet` maps to null in read-only), analytics (none in the editor).
 
 **Owner decision needed:** none blocking. Optional: whether the structures card picker should share the wall
 surface's Kütüphane/Katalog tab memory (proposed: separate key, S4).
+
+### Implementation notes F (2026-11-03)
+
+Parts implemented in the review order F1 → F2 → F3 → F4a → F4b → F4c (uncommitted, one working tree).
+
+- **F1** `SurfaceCatalog.tsx`: "Kütüphaneye dön" and `editor.surfaceProducts.returnToLibrary` (tr/en) removed; the tabs only
+  switch the list. Unit/e2e now revert a product with a library swatch (N1: no pressed fallback).
+- **F2** `WallTarget` gains `'ceiling'`; `'ceiling'` left `Sheet`, `RoomTab`, `ROOM_TAB_LABEL`, `TOOLS`, `EditorShell`.
+  `shellTargets('wall', ceiling)` → `{ wallTarget: 'ceiling' }`; `setWallTarget` (B1) builds the selection with an explicit
+  ceiling branch before the numeric cast, follows wall/structure/ceiling shells, and `'all'` clears a ceiling selection
+  too. Toolbar "Malzeme" → `openSheet('wall', { target })`. `WallTab` checks `target === 'ceiling'` before any wall lookup
+  and renders `CeilingPicker` (former `CeilingTab`); WALL ↔ CEILING remounts the picker. Chip order: Tüm duvarlar,
+  Duvar 1…n, Tavan, columns/interior walls. New key `editor.wallsAndCeiling` for the menu item and title (S1). N2: the
+  existing `ChipRow` already scrolls the pressed chip into view on mount and change (asserted in e2e).
+- **F3** `RoomSheet` tab `'room'` renders `<BaseboardSection />` as a sibling after `DimensionsTab` (S3): its own
+  `<section data-testid="baseboard-section">` with a top border, an `h3`, and `editor.baseboardLiveHint`. Title
+  `editor.customizeRoom`. Removed from the wall sheet.
+- **F4a** `catalogMemory.ts`: `surfaceNav` per `FLOOR | WALL | CEILING | STRUCTURE` (S4) with segment / q / group; read as
+  initial state by `SurfacePicker`, `SurfaceCatalog`, `WallMaterialPicker` (`memoryKey` prop). The structures card picker
+  uses `STRUCTURE` and `scrollMemory={false}`. `resetCatalogMemory` clears the new maps.
+- **F4b** (B2) One batch query per listing page (`useQueries`, key = that page's ids), so a new page never blanks the
+  cards shown; cards carry `data-product-id` on the wrapper; the bare button became `LoadMoreFooter` + sr-only status
+  (`catalog.loadedMore_*`). *Deviation:* instead of putting "batch settled" into `listEnabled` (that would unmount the
+  footer — and a focused button — while a page's products load), the query passed to `useLoadMore` reports
+  `isFetching` while any batch is pending and `shownCount` is 0 until the batch settles; this blocks auto-load, keeps the
+  footer mounted and announces/focuses only rendered cards. `useLoadMore`'s focus index is clamped to the rendered cards
+  (a sold-out listing card renders nothing). Same cache policy as the product catalogue (5 / 30 min).
+- **F4c** (B3) `useCatalogScrollMemory` moved to `sheets/useCatalogScrollMemory.ts`, taking the box as a parameter
+  (CatalogSheet owns `useState` box; `RoomSheet` owns one and provides it via `SheetScrollBoxContext`). Additions: a
+  `ready` flag (the surface list waits for its batch before recording/restoring) and **restore once per scroll box**
+  (`WeakSet`): in the shared room-sheet box a tab or chip switch inside an open sheet keeps the place (the chip just
+  tapped stays in view); only a reopen restores. Library raw `scrollTop` per `surface-lib:<key>:<group>` via
+  `useLibraryScrollMemory`, mounted only with the library tab.
+- **Tests.** Vitest: new `CustomizationPanels.test.tsx` (6: Tavan chip/legacy swatch/ceiling-only writes, ceiling
+  catalogue pick, baseboard section + S3 isolation with/without room id, nav memory per type, B2 page load + scroll
+  restore, library scroll once per box); `shellSelection.test.ts` (+1 B1/N3 case, shellTargets updated);
+  `SurfaceCatalog.test.tsx`, `ShellSelectionToolbar.test.tsx`, `sheetSnap.test.ts` migrated. Playwright: S2 list migrated
+  (ceiling, panels, wall-selection, surface-products, baseboard, interior-walls, shell-selection, editor,
+  ceiling-elevation, raised-floor, room-resize-host-pick, mobile-editor-ux) plus 4 new tests in `mobile-editor-ux.spec.ts`
+  (3D ceiling → Malzeme → Tavan → catalogue pick → small; baseboard live section + undo; surface tab/search/scroll after
+  pick and reopen with route-mocked 5×24 floor pages; desktop floating card). Evidence: `60-evidence/
+  wall-sheet-ceiling-chip-mobile.png`, `customize-room-baseboard-mobile.png`, `surface-memory-restored-mobile.png`,
+  `wall-sheet-ceiling-chip-desktop.png`.
+- N4 (moving the infinite-scroll review block) not done: docs-only, left for the commit that edits that section.
+- **Checks (2026-11-03).** `pnpm lint`, `pnpm typecheck` clean; full web vitest 125 files / 1284 passed (1 skipped). Playwright on the
+  migrated + touched specs (12 files): desktop 24 passed / 10 skipped; mobile 22 passed / 8 skipped / 4 failed. The four
+  mobile failures fail identically on HEAD b3df1d42 (checked in a temporary detached worktree served on port 5699, no
+  stash): `baseboard:49` and `ceiling:57/61` and `surface-products:73` assert `aria-pressed` on a swatch/card right after a
+  pointer pick, when the 60-B small snap has made the content inert (out of the accessibility tree); `mobile-editor-ux:264`
+  (lighting reframe tolerance). Not caused by 60-F; left for a separate fix.
+
+### Review fixes F (2026-11-03)
+- **Tests after a pick (60-B).** `baseboard:49`, `ceiling:61` and `surface-products:73` check that a tap-pick dropped the
+  phone sheet to small (handle `aria-valuetext` "Küçük"), raise it with the handle, then read `aria-pressed`.
+- **Scroll memory per tool.** `RoomSheet` keys its `Sheet` by tool, so a tool switch gets a fresh box at the top and
+  restores that tool's memory. The box handed to pickers carries its tool, so a detached box is never used. A chip
+  switch inside one tool still keeps the place.
+- **Surface catalogue counts.** Only rendered cards count (loaded, available, matching the target). The button load
+  focuses the first new rendered card and the announcement gives the rendered delta. A failed page batch counts as a
+  failed page: an error, no auto-load, and "Tekrar dene" refetches only the failed batch. A page whose ids change on a
+  background refetch keeps its last loaded products until the new ones arrive (`useQueries` matches by key, so
+  `keepPreviousData` cannot do this).
+- **Nits.** `WallTab` branches on the ceiling first; the wall/structure path uses its own `WallSurfacePicker`. The
+  baseboard has no separator when the dimensions render nothing. `finishWallPick` moves a shell selection like the
+  chips (a guard: `startWallPick` clears the selection). Library tab names an applied catalogue product
+  (`editor.surfaceProducts.current`). Evidence: `60-evidence/ceiling-product-on-library-mobile.png`.
+- **Open: `mobile-editor-ux:264` (lighting, Q7) is flaky.** It also fails at ad52f179: 3 of 10 runs, with the same
+  values as on HEAD (2.73 / 2.40). The rig does not reframe: the snap effect sees `userMovedSinceFrame = true` and
+  `frame()` is not called. After the test swipe, `OrbitControls.update` alone moves the polar angle back from about
+  1.005 to the pre-swipe 0.963 on a damping-like curve. That sometimes starts only after the test's 400 ms stillness
+  window. Replacing the mouse tap with a touch tap does not change it. Root cause not yet found.

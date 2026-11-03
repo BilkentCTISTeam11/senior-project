@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Moon, Sun, Trash2 } from 'lucide-react';
 import {
@@ -52,17 +52,18 @@ import {
 import { DimensionsTab } from './DimensionsTab';
 import { StructuresTab } from './StructuresTab';
 import { SurfacePicker } from './SurfaceCatalog';
+import { SheetScrollBoxContext, useLibraryScrollMemory, useSheetScrollBox } from './useCatalogScrollMemory';
+import { readSurfaceNav, type SurfaceMemoryKey, surfaceLibraryScrollKey, writeSurfaceNav } from '../catalogMemory';
 import { Sheet } from './Sheet';
 import { cachedSurfacePreview, surfacePreviewUrl } from '../three/surfaceTextures';
 
-export type RoomTab =
-  'room' | 'floor' | 'wall' | 'ceiling' | 'openings' | 'structures' | 'lighting';
+export type RoomTab = 'room' | 'floor' | 'wall' | 'openings' | 'structures' | 'lighting';
 /** Panel title per tool: the rail already names the tool, so the panel repeats just that name. */
 const ROOM_TAB_LABEL: Record<RoomTab, string> = {
-  room: 'editor.dimensions',
+  // 60-F Q2: the room sheet holds dimensions and the baseboard, titled like its menu item.
+  room: 'editor.customizeRoom',
   floor: 'editor.floor',
-  wall: 'editor.wall',
-  ceiling: 'editor.ceiling',
+  wall: 'editor.wallsAndCeiling',
   openings: 'editor.openings',
   structures: 'editor.structures.title',
   lighting: 'editor.lighting',
@@ -168,24 +169,46 @@ function FloorTab() {
   const setFloor = useEditorStore((s) => s.setFloor);
   if (!current) return null;
   return <SurfacePicker target="FLOOR" current={current} onPick={setFloor}>
+    <LibraryScrollMemory memoryKey="FLOOR" />
     <Swatches items={FLOOR_MATERIALS} current={current.productId ? '' : current.key} onPick={setFloor} />
   </SurfacePicker>;
 }
 
+/** 60-F: records/restores the library tab's scroll (it is mounted only with that tab). */
+function LibraryScrollMemory({ memoryKey, group }: { memoryKey: SurfaceMemoryKey; group?: string }) {
+  useLibraryScrollMemory(useSheetScrollBox(), surfaceLibraryScrollKey(memoryKey, group));
+  return null;
+}
+
 const WALL_GROUPS: MaterialGroup[] = ['paint', 'brick', 'wallpaper'];
 
-/** Wall and ceiling share one picker; only the wall panel adds the per-surface target row. */
+/**
+ * Wall and ceiling share one picker; only the wall panel adds the per-surface target row. 60-F: the group chip is
+ * remembered per surface type (`memoryKey`), and so is the library scroll unless `scrollMemory` is off (S4).
+ */
 function WallMaterialPicker({
   current,
   onPick,
+  memoryKey,
+  scrollMemory = true,
 }: {
   current: string;
   onPick: (key: string) => void;
+  memoryKey: SurfaceMemoryKey;
+  scrollMemory?: boolean;
 }) {
   const { t } = useTranslation();
-  const [group, setGroup] = useState<MaterialGroup | undefined>();
+  const [group, setGroupState] = useState<MaterialGroup | undefined>(() => {
+    const saved = readSurfaceNav(memoryKey).group;
+    return WALL_GROUPS.find((g) => g === saved);
+  });
+  const setGroup = (value: MaterialGroup | undefined) => {
+    setGroupState(value);
+    writeSurfaceNav(memoryKey, { group: value });
+  };
   return (
     <>
+      {scrollMemory && <LibraryScrollMemory memoryKey={memoryKey} group={group} />}
       <ChipRow className="-mx-5 mb-3 px-5">
         <Chip active={group === undefined} onClick={() => setGroup(undefined)}>
           {t('editor.wallGroups.all')}
@@ -214,7 +237,10 @@ function WallMaterialPicker({
   );
 }
 
-/** FR-DSN-07: wall colour per wall or for all walls. */
+/**
+ * FR-DSN-07: wall colour per wall or for all walls. 60-F: the sheet is "Duvar ve tavan"; its Tavan chip (after the room
+ * walls, before columns and interior walls) shows the ceiling picker, which used to be a sheet of its own.
+ */
 function WallTab() {
   const { t } = useTranslation();
   const scene = useEditorStore((s) => s.scene);
@@ -229,8 +255,11 @@ function WallTab() {
   // 53-C: columns and interior walls are targets here too, numbered as in Kolon & duvar. Their
   // material is the same `structureFinishes` entry the structure card writes.
   const structures = room.structures ?? [];
-  const structureId = structureTargetId(target);
-  const current =
+  const ceiling = target === 'ceiling';
+  // 60-F B1: the ceiling target is checked before any wall lookup, so it never reaches `setWall(material, undefined)`
+  // (which would repaint every wall).
+  const structureId = ceiling ? null : structureTargetId(target);
+  const wallCurrent = (): MaterialRef =>
     structureId !== null
       ? structureSurfaceRef(scene, structureId)
       : target === 'all'
@@ -259,6 +288,9 @@ function WallTab() {
             {t('editor.wallN', { n: w.index + 1 })}
           </Chip>
         ))}
+        <Chip active={ceiling} onClick={() => setTarget('ceiling')}>
+          {t('editor.ceiling')}
+        </Chip>
         {structures.map((s) => (
           <Chip
             key={s.id}
@@ -271,10 +303,8 @@ function WallTab() {
           </Chip>
         ))}
       </ChipRow>
-      <SurfacePicker target="WALL" current={current} onPick={apply}>
-        <WallMaterialPicker current={current.productId ? '' : current.key} onPick={apply} />
-      </SurfacePicker>
-      <BaseboardSection />
+      {/* Keyed by surface target: WALL <-> CEILING remounts the picker (fresh query, its own remembered tab). */}
+      {ceiling ? <CeilingPicker key="CEILING" /> : <WallSurfacePicker current={wallCurrent()} onPick={apply} />}
     </>
   );
 }
@@ -283,6 +313,9 @@ function WallTab() {
  * unchanged. Colour is limited to the plain-paint wall materials, not a library of its own. */
 function BaseboardSection() {
   const { t } = useTranslation();
+  const headingId = useId();
+  // The separator belongs between the dimensions and this section; without a room id the dimensions render nothing.
+  const afterDimensions = useEditorStore((s) => Boolean(s.room && s.roomId));
   const baseboard = useEditorStore((s) => s.scene?.baseboard);
   const setBaseboardMaterial = useEditorStore((s) => s.setBaseboardMaterial);
   const setBaseboardHeight = useEditorStore((s) => s.setBaseboardHeight);
@@ -303,9 +336,16 @@ function BaseboardSection() {
     if (Number.isFinite(millimetres)) setBaseboardThickness(millimetres / 1000, { transient });
   };
   return (
-    <section className="mt-5 rounded-xl border border-ink-200 bg-ink-50 p-3">
+    // 60-F: its own section of "Odayı özelleştir", below "Ölçüleri kaydet"; applied at once (undo), not a draft.
+    <section
+      aria-labelledby={headingId}
+      data-testid="baseboard-section"
+      className={cn(afterDimensions && 'mt-6 border-t border-ink-200 pt-5')}
+    >
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-semibold">{t('editor.baseboard')}</p>
+        <h3 id={headingId} className="text-sm font-semibold">
+          {t('editor.baseboard')}
+        </h3>
         <button
           type="button"
           role="switch"
@@ -320,6 +360,7 @@ function BaseboardSection() {
           {on ? t('editor.on') : t('editor.off')}
         </button>
       </div>
+      <p className="mt-1 text-xs text-ink-500">{t('editor.baseboardLiveHint')}</p>
       {on && (
         <>
           <label className="mt-3 block text-xs font-medium text-ink-700">
@@ -364,8 +405,20 @@ function BaseboardSection() {
   );
 }
 
-/** New choices use the wall library; legacy ceiling keys remain visible and render unchanged. */
-function CeilingTab() {
+/** The wall/structure material picker of the "Duvar ve tavan" sheet (every wall chip shares its WALL memory). */
+function WallSurfacePicker({ current, onPick }: { current: MaterialRef; onPick: (material: string | MaterialRef) => void }) {
+  return (
+    <SurfacePicker target="WALL" current={current} onPick={onPick}>
+      <WallMaterialPicker memoryKey="WALL" current={current.productId ? '' : current.key} onPick={onPick} />
+    </SurfacePicker>
+  );
+}
+
+/**
+ * The ceiling's material (60-F: shown under the "Duvar ve tavan" sheet's Tavan chip). New choices use the wall library;
+ * legacy ceiling keys remain visible and render unchanged.
+ */
+function CeilingPicker() {
   const ceiling = useEditorStore((s) => s.scene?.ceiling);
   const key = resolveCeilingKey(ceiling?.key);
   const current = { ...ceiling, key };
@@ -378,7 +431,7 @@ function CeilingTab() {
           <Swatches items={[legacy]} current={current.productId ? '' : key} onPick={setCeiling} />
         </div>
       )}
-      <WallMaterialPicker current={current.productId ? '' : key} onPick={setCeiling} />
+      <WallMaterialPicker memoryKey="CEILING" current={current.productId ? '' : key} onPick={setCeiling} />
     </SurfacePicker>
   );
 }
@@ -1405,30 +1458,49 @@ function LightingTab() {
 }
 
 /**
- * Room panel: dimensions · floor · wall · openings · lighting, one section at a time. The rail's tools
- * open the matching section; the bottom-centre "Odayı özelleştir" button opens the dimensions.
+ * Room panel: one section at a time — "Odayı özelleştir" (dimensions + baseboard), floor, "Duvar ve tavan", openings,
+ * structures, lighting. The rail's tools open the matching section.
  */
 export function RoomSheet({ tab, onClose }: { tab: RoomTab; onClose: () => void }) {
   const { t } = useTranslation();
+  // 60-F B3: the sheet's scroll box, for the surface pickers' scroll memory and the catalogue's auto-load.
+  // Tagged with its tool: on a tool switch the old (detached) box is never handed to the new tool's pickers.
+  const [attached, setAttached] = useState<{ tab: RoomTab; el: HTMLDivElement } | null>(null);
+  const setBox = useCallback((el: HTMLDivElement | null) => setAttached(el ? { tab, el } : null), [tab]);
+  const box = attached?.tab === tab ? attached.el : null;
   return (
-    <Sheet title={t(ROOM_TAB_LABEL[tab])} onClose={onClose}>
-      <div role="tabpanel">
-        {tab === 'room' && <DimensionsTab />}
-        {tab === 'floor' && <FloorTab />}
-        {tab === 'wall' && <WallTab />}
-        {tab === 'ceiling' && <CeilingTab />}
-        {tab === 'openings' && <OpeningsTab />}
-        {tab === 'structures' && (
-          <StructuresTab
-            materialPicker={(current, onPick) => (
-              <SurfacePicker target="WALL" current={current} onPick={onPick}>
-                <WallMaterialPicker current={current.productId ? '' : current.key} onPick={onPick} />
-              </SurfacePicker>
-            )}
-          />
-        )}
-        {tab === 'lighting' && <LightingTab />}
-      </div>
+    // 60-F review: keyed by tool, so another tool starts in a fresh scroll box at the top and restores its own memory.
+    <Sheet key={tab} title={t(ROOM_TAB_LABEL[tab])} onClose={onClose} scrollRef={setBox}>
+      <SheetScrollBoxContext.Provider value={box}>
+        <div role="tabpanel">
+          {tab === 'room' && (
+            <>
+              <DimensionsTab />
+              {/* 60-F: a sibling of the dimensions, so their draft and "Ölçüleri kaydet" never include it (S3). */}
+              <BaseboardSection />
+            </>
+          )}
+          {tab === 'floor' && <FloorTab />}
+          {tab === 'wall' && <WallTab />}
+          {tab === 'openings' && <OpeningsTab />}
+          {tab === 'structures' && (
+            <StructuresTab
+              materialPicker={(current, onPick) => (
+                // S4: the card picker keeps its own tab/search/group memory and no scroll memory (it sits in one card).
+                <SurfacePicker target="WALL" memoryKey="STRUCTURE" scrollMemory={false} current={current} onPick={onPick}>
+                  <WallMaterialPicker
+                    memoryKey="STRUCTURE"
+                    scrollMemory={false}
+                    current={current.productId ? '' : current.key}
+                    onPick={onPick}
+                  />
+                </SurfacePicker>
+              )}
+            />
+          )}
+          {tab === 'lighting' && <LightingTab />}
+        </div>
+      </SheetScrollBoxContext.Provider>
     </Sheet>
   );
 }
