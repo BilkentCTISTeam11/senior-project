@@ -727,12 +727,27 @@ async function phaseMain(admin) {
       },
     );
     writeFileSync(join(out, 'playwright.log'), pw.output, { mode: 0o600 });
+    // Per-step durations written by the spec; a step above 120 s is flagged for investigation (spec header).
+    const durations = readdirSync(out)
+      .filter((f) => /^durations-.*\.json$/.test(f))
+      .map((f) => JSON.parse(readFileSync(join(out, f), 'utf8')));
+    const slowSteps = durations.flatMap((d) =>
+      d.steps
+        .filter((x) => x.ms > 120_000)
+        .map((x) => `${d.project}/${d.test}/${x.step} ${x.ms} ms`),
+    );
     evidence.playwright = {
       result: (pw.output.match(/\d+ passed.*$/m) || [''])[0],
       screenshots: readdirSync(out).filter((f) => f.endsWith('.png')),
+      durations,
+      slowSteps,
     };
+    if (slowSteps.length)
+      log(`WARN Playwright steps above 120 s (investigate): ${slowSteps.join('; ')}`);
     must(pw.status === 0, `Playwright failed; see ${out}/playwright.log`);
-    log(`PASS MAIN (4) Playwright: ${evidence.playwright.result}`);
+    log(
+      `PASS MAIN (4) Playwright: ${evidence.playwright.result}; max step ${Math.max(0, ...durations.flatMap((d) => d.steps.map((x) => x.ms)))} ms`,
+    );
   } finally {
     await db.end();
   }

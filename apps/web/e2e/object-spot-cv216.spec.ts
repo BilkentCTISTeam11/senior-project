@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 
 /**
  * CV2-16c1 §6.5: the imported Renoda Stüdyo spots in the editor (web 5274 → API 3101 on the runner's scratch database). Runs ONLY from
@@ -14,6 +14,10 @@ import { expect, test, type Page } from '@playwright/test';
  *  - the cost sheet lists each spot with its price and "Tahmini";
  *  - rev 4/5 size family: the editor catalogue shows the slim family as one card; picking its Ø150 swatch places Ø150 flush; the Seçenek
  *    sheet swaps it to Ø80 in place (same item, re-pinned to the new height) and the cost follows the new price.
+ *
+ * Timing: the file-level timeout (360 s, this file only) absorbs a machine shared with other suites. Every step's duration is written to
+ * `durations-<project>-<n>.json` in CV216C_STATE_DIR and collected into the runner's evidence; a single step above 120 s is not "slow CI",
+ * it is a finding to investigate (on an idle machine every step takes a few seconds).
  */
 const stateDir = process.env.CV216C_STATE_DIR ?? '';
 const objectsDir = process.env.CV216C_OBJECTS_DIR ?? '';
@@ -28,6 +32,24 @@ test.skip(
   'runs only from run-catalog-object.cjs',
 );
 const ROOM = { width: 4, depth: 3.6, ceilingHeight: 2.6 };
+/** Per-step durations of one test, written to the state directory for the runner's evidence. */
+function stepTimer(info: TestInfo, label: string) {
+  const steps: { step: string; ms: number }[] = [];
+  let last = Date.now();
+  return {
+    mark(step: string) {
+      const now = Date.now();
+      steps.push({ step, ms: now - last });
+      last = now;
+    },
+    write() {
+      writeFileSync(
+        join(stateDir, `durations-${info.project.name}-${label}.json`),
+        JSON.stringify({ test: info.title, project: info.project.name, steps }),
+      );
+    },
+  };
+}
 const MASTER = 'Tüm lambaları aç/kapat';
 
 interface Spot {
@@ -149,6 +171,7 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
   page,
 }, info) => {
   test.setTimeout(360_000);
+  const timer = stepTimer(info, 'lamps');
   const spots: Spot[] = [];
   for (const slug of slugs) {
     const r = await page.request.get(`/api/v1/products/${slug}`);
@@ -220,14 +243,17 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
     accessToken,
   );
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  timer.mark('setup');
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
+  timer.mark('editor');
   // Both spot models load (primary on desktop, mobile on a phone; either is one of the fixture GLBs).
   await expect.poll(() => new Set(glbs).size, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
   await frames(page);
   await page.waitForTimeout(1500);
 
   // Flush under the ceiling after the editor loaded and pinned them.
+  timer.mark('models');
   const placed = await storeItems(page);
   for (const s of spots) {
     const item = placed.find((i) => i.productId === s.id)!;
@@ -250,8 +276,15 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
   await master.click();
   await expect(master).toHaveAttribute('aria-pressed', 'false');
   await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
-  await frames(page);
-  await page.waitForTimeout(800);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  timer.mark('lamps-off');
+  // State wait (no fixed sleep): the viewport darkens once the switched-off lights are rendered.
+  await expect
+    .poll(async () => luminance(page, await page.screenshot({ timeout: 90_000 })), {
+      timeout: 60_000,
+    })
+    .toBeLessThan(lumOn);
+  timer.mark('darkened');
   const off = await page.screenshot({
     path: join(stateDir, `spots-off-${info.project.name}.png`),
     timeout: 90_000,
@@ -261,6 +294,7 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
     `spots luminance on/off ${lumOn.toFixed(2)} / ${lumOff.toFixed(2)} (${info.project.name})`,
   );
   expect(lumOff).toBeLessThan(lumOn);
+  timer.mark('luminance');
 
   // The cost: each spot with its price and "Tahmini".
   await page.getByTestId('running-total').click();
@@ -276,6 +310,8 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
     timeout: 90_000,
   });
 
+  timer.mark('cost');
+  timer.write();
   await page.request.delete(`/api/v1/designs/${designId}`, { headers });
   await page.request.delete(`/api/v1/rooms/${roomId}`, { headers });
 });
@@ -284,6 +320,7 @@ test('size family: pick Ø150 on the slim card, place it flush, swap to Ø80 in 
   page,
 }, info) => {
   test.setTimeout(360_000);
+  const timer = stepTimer(info, 'swap');
   const ø150 = slimSlugs['Ø150 mm']!;
   const ø80 = slimSlugs['Ø80 mm']!;
   expect(ø150 && ø80).toBeTruthy();
@@ -301,6 +338,7 @@ test('size family: pick Ø150 on the slim card, place it flush, swap to Ø80 in 
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
 
+  timer.mark('setup+editor');
   // The editor catalogue shows the slim family once; its Ø150 swatch adds that member.
   await page.getByRole('button', { name: /Ürün ekle/ }).click();
   const dialog = page.getByRole('dialog');
@@ -334,6 +372,7 @@ test('size family: pick Ø150 on the slim card, place it flush, swap to Ø80 in 
     timeout: 90_000,
   });
 
+  timer.mark('pick-150');
   // Swap to Ø80 in place: the same item, re-pinned flush to the new height.
   await page.getByRole('button', { name: 'Seçenek', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Seçenek' });
@@ -356,6 +395,7 @@ test('size family: pick Ø150 on the slim card, place it flush, swap to Ø80 in 
   expect(items[0]!.productId).toBe(small.id);
   expect(items[0]!.position.y + small.height).toBeCloseTo(ROOM.ceilingHeight, 3);
 
+  timer.mark('swap-80');
   // The cost follows the new member's price ("Tahmini").
   await page.getByTestId('running-total').click();
   const cost = page.getByRole('dialog', { name: 'Maliyet özeti' });
@@ -368,6 +408,8 @@ test('size family: pick Ø150 on the slim card, place it flush, swap to Ø80 in 
     path: join(stateDir, `swap-80-${info.project.name}.png`),
     timeout: 90_000,
   });
+  timer.mark('cost');
+  timer.write();
   await page.request.delete(`/api/v1/designs/${designId}`, { headers });
   await page.request.delete(`/api/v1/rooms/${roomId}`, { headers });
 });
