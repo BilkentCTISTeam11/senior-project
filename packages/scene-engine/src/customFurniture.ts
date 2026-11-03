@@ -367,8 +367,17 @@ export function changedCustomFurniture(
   templateProductIds: ReadonlySet<string> = new Set(),
 ): { items: Item[]; runs: KitchenRun[] } {
   const custom = (item: Item) => hasCustomFields(item) || templateProductIds.has(item.productId);
+  // CV3-03c review M1: a `corners` entry that names a run the submitted scene no longer has is dropped from both sides
+  // before comparing, so deleting a run (which prunes its partner's entry, m10) stays a removal, never a change.
+  const present = new Set((scene.kitchenRuns ?? []).map((run) => run.id));
+  const pruned = (run: KitchenRun): KitchenRun => {
+    if (!run.corners) return run;
+    const { corners, ...rest } = run;
+    const kept = Object.fromEntries(Object.entries(corners).filter(([, id]) => id !== undefined && present.has(id)));
+    return Object.keys(kept).length ? { ...rest, corners: kept } : rest;
+  };
   return {
     items: surplus(stored.items.filter(custom), scene.items.filter(custom), customFieldsOf),
-    runs: surplus(stored.kitchenRuns ?? [], scene.kitchenRuns ?? [], stable),
+    runs: surplus((stored.kitchenRuns ?? []).map(pruned), (scene.kitchenRuns ?? []).map(pruned), stable),
   };
 }

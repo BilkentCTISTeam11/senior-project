@@ -517,7 +517,17 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
   - `deriveRunPoses`;
   - the guests the engine already carries (`runCarriedGuests`, skipped by `carryAndRelevel`);
   - the geometric baseline (`withGeometry`, memoised on the saved scene, the room and the catalogue);
-  - the D10 map (`runFadeWalls`, memoised on the scene and room objects).
+  - the D10 map (`runFade`: the wall each item follows and each guest's run member), memoised on the room, the runs
+    and the run-related items (review m6), so an unrelated edit never re-lays the runs.
+- **03c review fixes:**
+  - Server (M1): `changedCustomFurniture` drops `corners` entries naming runs absent from the submitted scene before
+    comparing, so with the flag off, deleting a whole linked run still saves. The editor refuses a variant change of a
+    CV3 item while the flag is off, with a notice.
+  - Locked members are not dragged; one notice per gesture (m1). The toolbar hides rotate, height and mount, and drops
+    the family swap for them; Replace is unavailable.
+  - Delete takes everything built into or standing on a removed item, transitively, and asks first when more than the
+    item goes or a run is emptied (m4, m5).
+  - Guests of a selected run module stay as visible as it (m8).
 - **Locks:** there is no duplicate action in the editor today. `addBundle`, and any other mutation of run content, is
   covered by the generic commit guard, so deleting is the only run edit until 05a. A run member's finish or variant
   change is not locked: it changes neither its place nor its size.

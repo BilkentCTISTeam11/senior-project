@@ -289,3 +289,14 @@ describe('CV3-01b changedCustomFurniture with template products (§6.2)', () => 
     expect(changedCustomFurniture(stored, scene([...stored.items, item('t2')])).items).toEqual([]);
   });
 });
+
+describe('CV3-03c review M1: deleting a linked run is not a change of its partner', () => {
+  it('a partner that only lost the corner entry naming a removed run is unchanged', () => {
+    const stored = scene([item('a1', { config, runId: 'r1' }), item('b1', { config, runId: 'r2' })], [run('r1', { corners: { end: 'r2' } }), run('r2', { corners: { start: 'r1' } })]);
+    const deleted = scene([item('a1', { config, runId: 'r1' })], [run('r1')]);
+    expect(changedCustomFurniture(stored, deleted)).toEqual({ items: [], runs: [] });
+    // Unlinking two runs that both stay is still a change.
+    const unlinked = scene(stored.items, [run('r1'), run('r2', { corners: { start: 'r1' } })]);
+    expect(changedCustomFurniture(stored, unlinked).runs.map((r) => r.id)).toEqual(['r1']);
+  });
+});

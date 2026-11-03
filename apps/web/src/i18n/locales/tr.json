@@ -2697,7 +2697,8 @@
   "editor": {
     "replaceAnchorRefused": "Bu ürün mevcut yerleşim türüne uygun değil",
     "customFurniture": {
-      "swapRefused": "Ölçüye göre yapılan modüller şimdilik değiştirilemez veya taşınamaz."
+      "swapRefused": "Ölçüye göre yapılan modüller şimdilik değiştirilemez veya taşınamaz.",
+      "disabled": "Özel mobilya şu an kapalı: bu modül değiştirilemez."
     },
     "addProduct": "Ürün ekle",
     "no3dModel": "Bu ürünün 3D modeli olmadığı için odaya eklenemez.",
@@ -3262,7 +3263,8 @@
       "swapping": "Değiştiriliyor…"
     },
     "run": {
-      "locked": "Mutfak dizisindeki modüller şimdilik yalnızca silinebilir."
+      "locked": "Mutfak dizisindeki modüller şimdilik yalnızca silinebilir.",
+      "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek."
     }
   },
   "messages": {

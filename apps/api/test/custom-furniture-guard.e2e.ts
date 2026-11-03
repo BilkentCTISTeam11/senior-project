@@ -114,6 +114,34 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
     expect((await d.put(widened, CV3, saved.body.version).expect(422)).body.code).toBe('FEATURE_DISABLED');
   });
 
+  it('flag off: deleting the last module of a linked run saves (CV3-03c review M1: the partner corner prune is no change)', async () => {
+    const linked = (roomId: string) =>
+      SceneDocumentSchema.parse({
+        ...emptyScene(roomId),
+        items: [
+          item('a0', 0.3, 0.3, { config, runId: 'ra', runOffset: 0 }), item('a1', 0.9, 0.3, { config, runId: 'ra', runOffset: 0.6 }),
+          item('b0', 7.7, 0.9, { config, runId: 'rb', runOffset: 0.6, rotationY: -Math.PI / 2 }),
+        ],
+        kitchenRuns: [{ ...runOn(roomId, 'ra', 0), corners: { end: 'rb' } }, { ...runOn(roomId, 'rb', 1), corners: { start: 'ra' } }],
+      });
+    const d = await fresh(linked);
+    const stored = linked(d.roomId);
+    // What the editor sends after deleting b0: run rb is gone and ra lost its `corners.end`.
+    const deleted = SceneDocumentSchema.parse({
+      ...stored,
+      items: stored.items.filter((i) => i.id !== 'b0'),
+      kitchenRuns: [runOn(d.roomId, 'ra', 0)],
+    });
+    const before = await d.version();
+    const res = await d.put(deleted, CV3, before);
+    expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(200);
+    expect(res.body.scene.kitchenRuns).toEqual([runOn(d.roomId, 'ra', 0)]);
+    // Unlinking two runs that both stay is still new content: refused with the flag off.
+    const d2 = await fresh(linked);
+    const unlinked = SceneDocumentSchema.parse({ ...linked(d2.roomId), kitchenRuns: [runOn(d2.roomId, 'ra', 0), { ...runOn(d2.roomId, 'rb', 1), corners: { start: 'ra' } }] });
+    expect((await d2.put(unlinked, CV3).expect(422)).body.code).toBe('FEATURE_DISABLED');
+  });
+
   it('check parses safely: an invalid scene is 400 SCENE_INVALID', async () => {
     const d = await fresh();
     const res = await d.check({ ...emptyScene(d.roomId), kitchenRuns: [{ ...run, inset: -1 }] }).expect(400);

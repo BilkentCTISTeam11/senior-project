@@ -2,14 +2,17 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { applyRunPoses, layoutRuns } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { dimsOf, useEditorStore } from './editor.store';
-import { changesRunContent, isRunLocked, runCarriedGuests, runFadeWalls, RUN_LOCKED } from './runs';
+import { changesRunContent, isRunLocked, runCarriedGuests, runFade, runFadeWalls, RUN_LOCKED } from './runs';
 import { itemFadeAlpha } from './three/shellFade';
 import { lineCatalog, lineProducts, PERF_RUNS_ROOM, perfRunsScene } from './three/cabinetTestKit';
 import { product } from './recessTestKit';
 
 /** CV3-03c (§8, §11): the editor store with kitchen runs. */
 const templates = lineCatalog();
-const products = [...lineProducts(), product('oven', { width: 0.5, depth: 0.5, height: 0.5 }), product('vase', { anchorType: 'SURFACE', width: 0.1, depth: 0.1, height: 0.2 })];
+const products = [
+  ...lineProducts(), product('oven', { width: 0.5, depth: 0.5, height: 0.5 }), product('vase', { anchorType: 'SURFACE', width: 0.1, depth: 0.1, height: 0.2 }),
+  product('tray', { width: 1, depth: 1, height: 0.5, carriesItems: true }),
+];
 const dims = dimsOf(Object.fromEntries(products.map((p) => [p.id, p])));
 const PERF = perfRunsScene();
 /** The first base member of the back wall run (B0) after the L corner, and the first member of the right base run (B1). */
@@ -157,5 +160,119 @@ describe('D10 fade map (§8.6)', () => {
     expect(itemFadeAlpha({ anchor: 'WALL', wallIndex: 3 }, fade)).toBe(0.5);
     expect(itemFadeAlpha({ anchor: 'WALL', wallIndex: 3 }, fade, 0)).toBe(0.2);
     expect(itemFadeAlpha({ anchor: 'FLOOR' }, { walls: [], ceiling: 1 }, 2)).toBe(1);
+  });
+});
+
+describe('CV3-03c review', () => {
+  const codes = () => s().validation!.issues.filter((i) => /^(RUN_|ROOM_BOUNDARY|CORNER_)/.test(i.code)).map((i) => `${i.code}:${i.severity}:${i.itemIds.join(',')}`).sort();
+
+  it('m7: severities match the server after a room edit; a changed member blocks; markSaved moves the baseline', async () => {
+    const { customFurnitureBaselineOf, runGeometryBaselineOf, validateScene } = await import('@keyif/scene-engine');
+    const saved = applyRunPoses(PERF_RUNS_ROOM, PERF, dims, templates);
+    load(saved);
+    // Wall 1 comes 0.2 m in: the blind corner (to 3.94 m) now reaches past the 3.8 m back wall.
+    const narrower: RoomDocument = { ...PERF_RUNS_ROOM, floorPolygon: [[0, 0], [3.8, 0], [3.8, 3.2], [0, 3.2]] };
+    s().setRoom(narrower);
+    expect(codes()).toEqual(expect.arrayContaining(['RUN_OVERFLOW:WARNING:perf-06', 'ROOM_BOUNDARY:WARNING:perf-06']));
+    expect(codes().filter((c) => c.includes(':BLOCK:'))).toEqual([]);
+    // The server's view of the same request (§7 evaluate: the stored scene's baselines under the current room).
+    const server = validateScene(narrower, s().scene!, dims, {
+      templates,
+      previousCustomFurniture: { ...customFurnitureBaselineOf(saved, templates), geometry: runGeometryBaselineOf(narrower, saved, dims, templates) },
+    });
+    const mine = (issues: { code: string; severity: string; itemIds: string[] }[]) => issues.map((i) => `${i.code}:${i.severity}:${i.itemIds.join(',')}`).sort();
+    expect(mine(s().validation!.issues)).toEqual(mine(server.issues));
+    // A changed member (moved 5 cm along its run) is a new state: BLOCK.
+    const moved = { ...s().scene!, items: s().scene!.items.map((i) => (i.id === 'perf-06' ? { ...i, runOffset: 2.99 } : i)) };
+    useEditorStore.setState({ scene: moved });
+    s().setFloor('floor/walnut');
+    expect(codes()).toEqual(expect.arrayContaining(['RUN_OVERFLOW:BLOCK:perf-06']));
+    // After a save of that scene, it is the baseline: the same issues only warn.
+    s().markSaved(5, s().scene!);
+    expect(s().customFurnitureBaseline.saved).toBe(s().scene);
+    expect(codes().filter((c) => c.includes(':BLOCK:'))).toEqual([]);
+  });
+
+  it('m7: the height of a wall unit in a run is locked, with the notice on every call', () => {
+    load(stored());
+    const unit = 'perf-19'; // ust-dolap on wall 0 (W0)
+    expect(pose(s().scene, unit).anchor).toBe('WALL');
+    for (let k = 0; k < 3; k++) {
+      s().clearPlacementNotice();
+      s().setItemHeight(unit, 1 + k * 0.1);
+      expect(s().placementNotice).toBe(RUN_LOCKED);
+    }
+    expect(s().dirty).toBe(false);
+  });
+
+  it('m7: deleting the only member of a run, then undo and redo, restores and removes the run and the partner corner', () => {
+    load(stored());
+    const corners = () => s().scene!.kitchenRuns!.find((r) => r.id === 'perf-run-w0')!.corners;
+    expect(corners()).toEqual({ start: 'perf-run-w3', end: 'perf-run-w1' });
+    s().removeItem('perf-24'); // the wall corner unit, the only member of W1
+    expect(s().scene!.kitchenRuns!.map((r) => r.id)).not.toContain('perf-run-w1');
+    expect(corners()).toEqual({ start: 'perf-run-w3' });
+    s().undo();
+    expect(s().scene!.kitchenRuns!.map((r) => r.id)).toContain('perf-run-w1');
+    expect(corners()).toEqual({ start: 'perf-run-w3', end: 'perf-run-w1' });
+    s().redo();
+    expect(s().scene!.kitchenRuns!.map((r) => r.id)).not.toContain('perf-run-w1');
+    expect(corners()).toEqual({ start: 'perf-run-w3' });
+  });
+
+  it('m2: an existing item gaining run fields, or a run removed under its members, is run content', () => {
+    const base = stored();
+    expect(changesRunContent(base, { ...base, items: base.items.map((i) => (i.id === 'stool' ? { ...i, runOffset: 1 } : i)) })).toBe(true);
+    expect(changesRunContent(base, { ...base, items: base.items.map((i) => (i.id === 'stool' ? { ...i, runId: 'perf-run-b0' } : i)) })).toBe(true);
+    expect(changesRunContent(base, { ...base, kitchenRuns: base.kitchenRuns!.filter((r) => r.id !== 'perf-run-b1') })).toBe(true);
+  });
+
+  it('m3: placeSurface reports a refused commit and keeps the lock notice', () => {
+    const base = stored();
+    const tray: PlacedItem = { id: 'trayItem', productId: 'tray', variantId: null, assetVersion: 1, position: { x: 2, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' };
+    // A SURFACE item built into a member (slot guest of B1): run-owned, so moving it onto the tray is refused.
+    const builtIn: PlacedItem = { ...pose(base, 'vase'), id: 'builtIn', slot: { hostItemId: B1, key: 'shelf' } };
+    load({ ...base, items: [...base.items, tray, builtIn] });
+    const before = s().scene;
+    useEditorStore.setState({
+      surfacePick: { guest: builtIn, spots: [], hostIds: new Set(['trayItem']), index: 0, preview: { ...builtIn, parentItemId: 'trayItem', position: { x: 2, y: 0.5, z: 2 } }, reason: null, hint: null },
+    });
+    expect(s().placeSurface()).toBe(false);
+    expect(s().scene).toBe(before);
+    expect(s().placementNotice).toBe(RUN_LOCKED);
+    expect(s().surfacePick).not.toBeNull();
+  });
+
+  it('m4/m5: deleting a member takes guests built into it and the items on those; it asks first', () => {
+    const base = stored();
+    const onOven: PlacedItem = { id: 'cup', productId: 'vase', variantId: null, assetVersion: 1, position: { x: 3.7, y: 0.65, z: 0.9 }, rotationY: 0, anchor: 'SURFACE', origin: 'MANUAL', parentItemId: 'oven' };
+    load({ ...base, items: [...base.items, onOven] });
+    s().requestRemoveItem(B1);
+    expect(s().deleteTarget).toBe(B1);
+    s().confirmRemoveItem();
+    expect(s().scene!.items.map((i) => i.id)).not.toEqual(expect.arrayContaining(['oven']));
+    for (const id of [B1, 'oven', 'vase', 'cup']) expect(s().scene!.items.map((i) => i.id)).not.toContain(id);
+  });
+
+  it('M1: with custom furniture off, a variant change of a CV3 item is refused with a notice (the server would refuse it)', () => {
+    load(stored());
+    useEditorStore.setState({ customFurnitureEnabled: false });
+    const before = s().scene;
+    s().setVariant(B0, 'variant-2');
+    expect(s().scene).toBe(before);
+    expect(s().placementNotice).toBe('editor.customFurniture.disabled');
+    useEditorStore.setState({ customFurnitureEnabled: true });
+    s().setVariant(B0, 'variant-2');
+    expect(pose(s().scene, B0).variantId).toBe('variant-2');
+  });
+
+  it('m6/m8: the fade map ignores unrelated edits and names each guest’s run member', () => {
+    const scene = stored();
+    const first = runFade(PERF_RUNS_ROOM, scene, templates);
+    const moved = { ...scene, items: scene.items.map((i) => (i.id === 'stool' ? { ...i, position: { x: 1, y: 0, z: 1 } } : i)) };
+    expect(runFade(PERF_RUNS_ROOM, moved, templates)).toBe(first);
+    expect(first.roots.get('oven')).toBe(B1);
+    expect(first.roots.get('vase')).toBe(B1);
+    expect(first.roots.has(B1)).toBe(false);
   });
 });

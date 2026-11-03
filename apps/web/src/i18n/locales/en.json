@@ -2697,7 +2697,8 @@
   "editor": {
     "replaceAnchorRefused": "This product does not allow the current placement type",
     "customFurniture": {
-      "swapRefused": "Made-to-measure modules cannot be swapped or remounted yet."
+      "swapRefused": "Made-to-measure modules cannot be swapped or remounted yet.",
+      "disabled": "Custom furniture is turned off: this module cannot be changed."
     },
     "addProduct": "Add product",
     "no3dModel": "This product has no 3D model, so it can't be added to a room.",
@@ -3264,7 +3265,8 @@
       "swapping": "Switching…"
     },
     "run": {
-      "locked": "Modules of a kitchen run can only be deleted for now."
+      "locked": "Modules of a kitchen run can only be deleted for now.",
+      "deleteRun": "This is the last module of its kitchen run: the run is deleted too."
     }
   },
   "messages": {

@@ -79,7 +79,8 @@ test('run modules fade with their wall; free floor furniture stays; the save dec
   expect(floor.length).toBeGreaterThan(0);
   await setup(page);
   await expect.poll(() => r3f(page)).toBe(true);
-  // One run on each room wall (by its stable id), one member each; a free floor item in the middle.
+  // One run on each room wall (by its stable id), one member each; a free floor item in the middle. The member product
+  // is given a BASE template entry, so the engine derives the members' poses (on their walls) when the store loads them.
   await store(
     page,
     `const product = arg;
@@ -94,27 +95,44 @@ test('run modules fade with their wall; free floor furniture stays; the save dec
        const free = { id: 'free', productId: full.id, variantId: null, assetVersion: full.asset?.version ?? 1, position: { x: 2, y: 0, z: 1.6 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' };
        const scene = { ...st.scene, items: [0, 1, 2, 3].map(member).concat([free]),
          kitchenRuns: [0, 1, 2, 3].map((wall) => ({ id: 'r' + wall, kind: 'BASE', wall: { wallId: walls[wall] }, fixedEnd: 'START', inset: 0 })) };
+       const templates = new Map([[full.id, {
+         lineId: 'line', lineStatus: 'ACTIVE', moduleType: 'BASE', currentRev: 1, available: true, revisions: new Map(),
+         lineOptions: { frontFinish: [], handle: [], carcass: [], worktop: [] },
+         lineCarcass: { panelT: 0.018, backT: 0.008, plinthH: 0.1, worktopT: 0.04, toeRecess: 0.05, wallUnitBottom: 1.45 }, lineCarcassKnown: true,
+       }]]);
        st.load({ designId: st.designId, roomId: st.roomId, name: st.name, version: st.version, room: st.room, scene, products: [full],
-         templates: st.templates, customFurnitureEnabled: true });
-       // The members stand at their cached poses (no template here): move them onto their walls so they are visible.
-       const placed = s.getState().scene.items.map((i) => {
-         if (!i.runId) return i;
-         const w = Number(i.runId.slice(1));
-         const pos = [{ x: 0.7, z: 0.4 }, { x: 3.6, z: 0.7 }, { x: 3.3, z: 2.8 }, { x: 0.4, z: 2.5 }][w];
-         return { ...i, position: { x: pos.x, y: 0, z: pos.z } };
-       });
-       s.setState({ scene: { ...s.getState().scene, items: placed }, selectedId: null });
-       return s.getState().readOnly;
+         templates, customFurnitureEnabled: true });
+       s.setState({ selectedId: null });
+       return s.getState().scene.items.filter((i) => i.runId).map((i) => [i.id, i.position.x, i.position.z, i.rotationY]);
      });`,
     floor[0],
   );
   const ids = ['m0', 'm1', 'm2', 'm3', 'free'];
-  // The default orbit view looks in over the near wall: that wall fades, and its run's member with it. The free floor
-  // item never fades, and members of walls that stay opaque stay at 1.
-  await expect.poll(async () => (await fadeOf(page, ids)).some((a, i) => i < 4 && a >= 0 && a < 1), { timeout: 15_000 }).toBe(true);
+  // Derived poses: each member stands 0.4 m + half its width along its wall, against it, facing into the room.
+  // (Facing as a unit vector, so ±π compare equal.)
+  const derived = (await store(
+    page,
+    'return s.getState().scene.items.filter((i) => i.runId).map((i) => [i.id, Math.round(Math.sin(i.rotationY)) + 0, Math.round(Math.cos(i.rotationY)) + 0])',
+  )) as [string, number, number][];
+  expect(derived).toEqual([['m0', 0, 1], ['m1', -1, 0], ['m2', 0, -1], ['m3', 1, 0]]);
+  // Each member's fade equals its own wall's fade (D10); the free floor item never fades.
+  const wallFades = () =>
+    page.evaluate(async () => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { shellFade } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/three/shellFade.ts'))!);
+      return [0, 1, 2, 3].map((i) => Math.round((shellFade.walls[i] ?? 1) * 100) / 100);
+    });
+  await expect.poll(async () => (await wallFades()).some((a) => a < 1), { timeout: 15_000 }).toBe(true);
+  await expect
+    .poll(async () => {
+      const [walls, fades] = [await wallFades(), await fadeOf(page, ids)];
+      return { members: fades.slice(0, 4), walls, free: fades[4] };
+    }, { timeout: 15_000 })
+    .toEqual(expect.objectContaining({ free: 1 }));
+  const walls = await wallFades();
   const fades = await fadeOf(page, ids);
+  for (let i = 0; i < 4; i++) expect(Math.abs(fades[i]! - walls[i]!), `member on wall ${i}`).toBeLessThanOrEqual(0.02);
   expect(fades[4]).toBe(1);
-  expect(fades.slice(0, 4).filter((a) => a === 1).length).toBeGreaterThan(0);
   // A design write declares the capability (the header is what is under test, not the save's outcome).
   const request = page.waitForRequest((r) => r.method() === 'PUT' && /\/api\/v1\/designs\//.test(r.url()));
   await store(page, 's.getState().setFloor("floor/walnut")');

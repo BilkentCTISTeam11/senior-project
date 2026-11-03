@@ -59,7 +59,7 @@ import {
   syncEmissiveTint,
 } from './fixtureEmission';
 import { applyItemFade, itemFadeAlpha, shellFade } from './shellFade';
-import { runFadeWalls } from '../runs';
+import { isRunLocked, RUN_LOCKED, runFade } from '../runs';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
 
 interface Props {
@@ -262,6 +262,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
     [dragging, item, room, scene, products],
   );
   const isFixture = product.fixtureType !== 'NONE';
+  // CV3-03c review m1: a run member or its slot guest keeps only what 05a does not own (variant, light, delete).
+  const locked = isRunLocked(scene, item.id);
   const lightOn = scene?.lighting.fixtures?.find((fixture) => fixture.itemId === item.id)?.on ?? true;
   // CV2-14d: the bulb says whether this lamp really lights the room, only glows (outside the light slots) or is off.
   const litIds = useLitFixtureIds(room, scene, products);
@@ -269,7 +271,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
 
   return (
     <FloatingSelectionToolbar>
-      {item.anchor !== 'WALL' && (
+      {item.anchor !== 'WALL' && !locked && (
         <>
           <ToolbarButton
             label={t('editor.rotateLeft')}
@@ -286,11 +288,11 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           <RotationAngleInput item={item} />
         </>
       )}
-      {(item.anchor === 'WALL' || item.anchor === 'CEILING') &&
+      {(item.anchor === 'WALL' || item.anchor === 'CEILING') && !locked &&
         isHeightAdjustable({ ...product, anchor: item.anchor }) && (
           <HeightInput item={item} product={product} />
         )}
-      {(availableVariants(product).length > 0 || hasFamily(product)) && (
+      {(availableVariants(product).length > 0 || (!locked && hasFamily(product))) && (
         <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
           <Palette className="size-4" />
         </ToolbarButton>
@@ -318,7 +320,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         <SpotRecessInput item={item} product={product} scene={scene} />
       )}
       {/* At the end, so it stays put when the rotate controls hide on the wall (U3). */}
-      <MountSwitch item={item} product={product} />
+      {!locked && <MountSwitch item={item} product={product} />}
       {item.anchor === 'SURFACE' && (
         <ToolbarButton
           large
@@ -333,7 +335,11 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           <MoveUpRight className="size-4" aria-hidden />
         </ToolbarButton>
       )}
-      <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
+      <ToolbarButton
+        label={t('editor.replace')}
+        unavailable={locked ? t(RUN_LOCKED) : undefined}
+        onClick={() => (locked ? useEditorStore.setState({ placementNotice: RUN_LOCKED }) : startReplace(item.id))}
+      >
         <Repeat2 className="size-4" />
       </ToolbarButton>
       <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
@@ -1187,12 +1193,17 @@ export function Draggable({
   // The selected one stays at least half visible, so what is being edited is clear.
   const faded = useRef(1);
   // CV3-03 D10: a run module (and its guests) fades with its run's room wall.
-  const fadeWall = useEditorStore((s) => runFadeWalls(s.room, s.scene, s.templates).get(item.id));
+  const fadeWall = useEditorStore((s) => runFade(s.room, s.scene, s.templates).walls.get(item.id));
+  // Review m8: a guest of the selected run module stays as visible as its host.
+  const hostSelected = useEditorStore((s) => {
+    const root = runFade(s.room, s.scene, s.templates).roots.get(item.id);
+    return root !== undefined && s.selectedId === root;
+  });
   useFrame(() => {
     const g = group.current;
     if (!g) return;
     const base = itemFadeAlpha(item, shellFade, fadeWall);
-    const alpha = selected ? Math.max(0.5, base) : base;
+    const alpha = selected || hostSelected ? Math.max(0.5, base) : base;
     if (alpha === 1 && faded.current === 1) return;
     faded.current = alpha;
     applyItemFade(g, alpha);
@@ -1243,6 +1254,11 @@ export function Draggable({
     if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection
     select(item.id);
     if (e.button !== 0) return;
+    // CV3-03c review m1: a run member (or its slot guest) is locked until 05a; say so once per gesture, never drag it.
+    if (isRunLocked(useEditorStore.getState().scene, item.id)) {
+      useEditorStore.setState((s) => ({ placementNotice: RUN_LOCKED, placementNoticeSeq: s.placementNoticeSeq + 1 }));
+      return;
+    }
     // The grab plane is the physical host top for a recessed guest (its own y is the derived base, C20); the move
     // ray uses the same top planes (`rayPlanesOf`), so the grabbed point stays under the cursor.
     const y = item.anchor !== 'SURFACE' ? (item.anchor === 'WALL' ? item.position.y : e.point.y) : surfaceGrabPlaneY(item, useEditorStore.getState().products);

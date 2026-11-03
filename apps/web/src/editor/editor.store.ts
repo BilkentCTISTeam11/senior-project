@@ -21,7 +21,6 @@ import {
   capturedEditFor,
   effectiveCapturedObjects,
   carryGuests,
-  filterSceneItems,
   runOwnedPredicate,
   clampSurfaceGuest,
   itemSurfaceSupport,
@@ -97,6 +96,7 @@ import {
 import { buildPlacedItem } from './buildPlacedItem';
 import {
   changesRunContent,
+  removalPlan,
   deriveRunPoses,
   editorFurnitureBaseline,
   isRunLocked,
@@ -1480,12 +1480,15 @@ const state: EditorState = {
       return false;
     }
     const supported = result.item;
+    const before = get().scene;
     get().commit((s) => ({
       ...s,
       items: s.items.some((i) => i.id === guest.id)
         ? s.items.map((i) => (i.id === guest.id ? supported : i))
         : [...s.items, supported],
     }));
+    // Review m3: a refused commit (a run lock) keeps its notice and the pick.
+    if (get().scene === before) return false;
     set({ surfacePick: null, selectedId: guest.id, placementNotice: null });
     return true;
   },
@@ -1518,7 +1521,10 @@ const state: EditorState = {
   },
   requestRemoveItem: (id) => {
     if (get().surfacePick) return;
-    if (get().scene?.items.some((i) => i.parentItemId === id)) set({ deleteTarget: id });
+    const scene = get().scene;
+    // Review m5: confirm whenever more than the item goes (guests on it or built into it, or an emptied run).
+    const plan = scene ? removalPlan(scene, id) : null;
+    if (plan && (plan.removed.size > 1 || plan.runsRemoved.length)) set({ deleteTarget: id });
     else get().removeItem(id);
   },
   cancelRemoveItem: () => set({ deleteTarget: null }),
@@ -2203,7 +2209,10 @@ const state: EditorState = {
     // One commit for every member: a single undo step removes (or redoing restores) the whole
     // group at once, even though each item is independently movable/replaceable from then on.
     if (newProducts.length) get().addProducts(newProducts);
+    const before = get().scene;
     get().commit((s) => ({ ...s, items: [...s.items, ...items] }));
+    // Review m3: nothing was added when the commit was refused.
+    if (get().scene === before) return { ok: false, reason: get().placementNotice ?? 'editor.surface.bundleRefused' };
     set({ selectedId: items[0]?.id ?? null, selectedCapturedId: null });
     return { ok: true, value: items.map((i) => i.id) };
   },
@@ -2553,17 +2562,13 @@ const state: EditorState = {
     get().commit((s) => ({ ...s, items: rotatedItems }));
   },
   removeItem: (id) => {
-    const direct = new Set(
-      (get().scene?.items ?? []).filter((i) => i.id === id || i.parentItemId === id).map((i) => i.id),
-    );
-    direct.add(id);
-    // CV3-03 §8.5 (m10): slot guests go with their host, and a run left empty goes with the partner's corner entry.
     const current = get().scene;
-    const filtered = current ? filterSceneItems(current, (i) => !direct.has(i.id)) : null;
-    const kept = new Set(filtered?.items.map((i) => i.id) ?? []);
-    const removed = new Set((current?.items ?? []).filter((i) => !kept.has(i.id)).map((i) => i.id));
+    if (!current) return;
+    // CV3-03 §8.5 (m10) and review m4: guests on or in a removed item go too (transitively), and a run left empty goes
+    // with the partner's corner entry.
+    const { removed, scene: pruned } = removalPlan(current, id);
     get().commit((s) => {
-      let next: SceneDocument = s.kitchenRuns ? { ...s, kitchenRuns: filterSceneItems(s, (i) => !removed.has(i.id)).kitchenRuns } : s;
+      let next: SceneDocument = s.kitchenRuns ? { ...s, kitchenRuns: pruned.kitchenRuns } : s;
       for (const edit of s.capturedEdits ?? []) {
         if (edit.replacedByItemId && removed.has(edit.replacedByItemId))
           next = withCapturedEdit(next, edit.capturedId, { replacedByItemId: undefined });
@@ -2587,11 +2592,19 @@ const state: EditorState = {
     if (selectedId && removed.has(selectedId)) set({ selectedId: null });
     if (hoveredItemId && removed.has(hoveredItemId)) set({ hoveredItemId: null });
   },
-  setVariant: (id, variantId) =>
+  setVariant: (id, variantId) => {
+    // Review M1: a variant is part of a CV3 item's identity, so with custom furniture off the server would refuse the
+    // save (FEATURE_DISABLED) forever; refuse it here with a clear notice instead.
+    const item = get().scene?.items.find((i) => i.id === id);
+    if (item && isCustomFurnitureItem(item) && !get().customFurnitureEnabled && item.variantId !== variantId) {
+      set({ placementNotice: 'editor.customFurniture.disabled', placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return;
+    }
     get().commit((s) => ({
       ...s,
       items: s.items.map((i) => (i.id === id ? { ...i, variantId } : i)),
-    })),
+    }));
+  },
   setFloor: (material) => get().commit((s) => ({ ...s, floor: typeof material === 'string' ? { key: material } : { ...material } })),
   setWall: (material, wallIndex) =>
     get().commit((s) =>
