@@ -1,10 +1,12 @@
 # CV2-16c1 — Renoda Stüdyo ceiling spots (Blender, CC0) and the object import kind
 
-Status: SPEC rev 3 (2026-11-03), docs only; architect re-review approved (no further 16c1 changes). Rev 1 + architect review (APPROVE WITH CHANGES; every point re-checked against the code,
+Status: SPEC rev 4 (2026-11-03): owner amendment — standard sizes as family variants, §11 (supersedes the 2-product scope of §2/§8 and
+the band price rule). Rev 3: architect re-review approved. Rev 1 + architect review (APPROVE WITH CHANGES; every point re-checked against the code,
 review log §10) + owner answers of 2026-11-03 (§0). Base `origin/main` f0fbe09a (PR #60, 16b1a merged).
 ClickUp z8tj1hu4d0 (default spots), z8tj1hu16n (ceiling lighting); z8tj1hrf0t (recessed spot) is **not** in this slice.
 Slice 1 of track 16c (`CV2-16-catalogue-completion-plan.md` §16c, origin paragraph amended by this spec). Size M. Prerequisite of 16c2.
-Result: 2 sellable SPOT products of Renoda Stüdyo in `spot`, priced "tahmini", in the design cost, lit with a `Glow` mesh.
+Result (rev 4): 9 sellable SPOT products of Renoda Stüdyo in `spot` shown as **2 catalogue cards** (slim Ø80–200, cylinder Ø60–110) with
+a size picker, each size priced "tahmini", in the design cost, lit with a `Glow` mesh.
 
 ## 0. Decisions in force
 - Owner 2026-11-03 (z8tj1hu4d0): spots Blender-generated CC0 on the ai-server, sold as Renoda Stüdyo, price "tahmini"; the 16c2 default
@@ -35,7 +37,7 @@ Result: 2 sellable SPOT products of Renoda Stüdyo in `spot`, priced "tahmini", 
 | 04g (ceiling recess host) behind `RECESS_ENABLED` (off), not started | `CV2-04-openings-and-legacy-products.md:185-192`; `products.service.ts:341` |
 | Live `spot` holds 0 products | owner, z8tj1hu4d0 |
 
-## 2. Products (2, surface-mounted; recessed waits for 04g)
+## 2. Products (surface-mounted; recessed waits for 04g; rev 4 sizes and prices in §11)
 A recessed spot needs 04g's ceiling cut-out (CV2-04 §6); 54-B only sinks a body into the slab, so it cannot back a "gömme spot".
 **Surface spots go first**; L4 stays with 04g → 16e5.
 
@@ -149,12 +151,12 @@ A recessed spot needs 04g's ceiling cut-out (CV2-04 §6); 54-B only sinks a body
   16c2 §5). R2 objects stay; code rollback deactivates first, M5 stays.
 
 ## 8. Acceptance
-Two ACTIVE OBJECT products by Renoda Stüdyo in `spot` (SPOT, CEILING, "tahmini"), each with primary + mobile GLB carrying `Glow`, two WebP
+(Rev 4: nine products in two families, §11.8.) Two ACTIVE OBJECT products by Renoda Stüdyo in `spot` (SPOT, CEILING, "tahmini"), each with primary + mobile GLB carrying `Glow`, two WebP
 images, source product, model and source-image rows; they place flush, light the room, glow when on, add to the cost; re-plan NOOP;
 kill switch and rollback proven on the rehearsal copy; `CV2-16c1-validation.md` with day and evening screenshots.
 
 ## 9. Open questions for the owner
-None. (Photometrics decided 2026-11-03: listing shows dimensions + "tahmini" only; W/lm/K/CRI are an internal note in the generator
+None for rev 3; rev 4 questions are in §11.9. (Photometrics decided 2026-11-03: listing shows dimensions + "tahmini" only; W/lm/K/CRI are an internal note in the generator
 params and `DEFAULT_SPOT_PHOTOMETRY`, and the lumen still feeds 16c2's placement count and low-light estimate.)
 
 ## 10. Review log
@@ -169,3 +171,107 @@ params and `DEFAULT_SPOT_PHOTOMETRY`, and the lumen still feeds 16c2's placement
 | 13 | Architect | Extra tests | §6 |
 | — | Owner 2026-11-03 | Default = slim Ø100 | §0, §2, §4 constants |
 | — | Owner 2026-11-03 | Listing = dimensions + "tahmini"; photometrics internal (still feed the lux estimate) | §2, §9 |
+| R4 | Owner 2026-11-03 | Standard sizes (slim 5, cylinder 4) as variants of one card per family; recessed stays 04g | §11: families via 05v tables (not `ProductVariant`, which shares dims), M5b widens `catalog_source_families` source, family-first all-or-nothing rollback, `spot-slim-100` id kept for 16c2 |
+
+## 11. Rev 4 amendment (owner, 2026-11-03): standard sizes as size variants of one card per family
+
+### 11.1 Decisions
+- Standard sizes, not free-form: slim surface spot Ø80/100/120/150/200; cylinder spot Ø60/75/90/110. Each size has its own price
+  ("tahmini") and internal lumen. Sizes are **variants of one card per family** (2 cards); the owner chose to add family support to
+  `--kind object` first rather than ship separate cards. Recessed spot stays with 04g.
+- **`spot-slim-100` keeps its assetId, productKey and id** (`uuid5("object:renoda-blender:spot-slim-100:product")`,
+  `object-import.ts:108-113`), 1000 lm: 16c2's `DEFAULT_SPOT_PRODUCT_ID`, cap and lux formula stay valid. `spot-cyl-90` also keeps its key.
+
+### 11.2 Verified facts (wt-16c1 at 1f0588c3; main unchanged for these files)
+| Fact | Where |
+|---|---|
+| Size options cannot be `ProductVariant`s: variants share the product's fixed dims and asset (FR-VND-06; types MATERIAL/COLOUR/FINISH only) | `apps/api/prisma/schema.prisma:598-603,743-747,776-798` |
+| Families (05v-1): each member an ordinary Product (own asset, images, dims, price); `product_family_members` PK = product, `axis` (incl. `SIZE`), unique `(family_id, label)`, one default (partial unique index), sort order; DB triggers: OBJECT-only, no bundle, same vendor | `schema.prisma:687-741`; `migrations/20261029110000_product_families/migration.sql:59-68,111-141` |
+| Catalogue cards collapse a family to its default member (`DISTINCT ON (gid) … is_default DESC, member_order`); picker axes incl. SIZE; >40 visible members → treated as no family | `apps/api/src/catalog/product-families.query.ts:395-470`; `product-families.ts:16-25,113` |
+| Import provenance of a family: `catalog_source_families` `{batch_id, source, product_key, family_id, anchor_product_id}`, composite FK to the anchor's `catalog_source_products(source, product_key, product_id)`, all RESTRICT; **source CHECK = `('abo')` only** | `migrations/20261030090000_catalog_family_provenance/migration.sql:41-64` |
+| ABO pattern (attach): `product_families` + anchor member (default, sort 0) + `catalog_source_families` in one transaction | `apps/worker/src/catalog-import/attach.ts:345-370`; insert contracts `apply.ts:150-160` |
+| Attach rollback removes members then the family in this order: members' source images → models → images → assets → products; `catalog_source_families` → `product_family_members` → `product_families` | `attach-rollback.ts:68-135` |
+| The seed/object rollback retains every anchor that has a `catalog_source_families` row (`anchorsWithSiblings`), and family membership is a non-ignored FK, so the current `BULK_OBJECT` rollback would **retain all family members** | `rollback.ts:155-170,195-230` |
+| `changeStatus` for `BULK_OBJECT` binds every model row of the batch → all members switch together | `rollback.ts:426-432` |
+| Editor size swap: `swapFamilyMember` → in-place `replaceItem`, which re-pins CEILING items with `pinnedHeight` (new height) | `apps/web/src/editor/editor.store.ts:823-830,2274-2290,2209-2217` |
+| Current price rule is hash-based per key (not monotone in size) | `packages/catalog-manifest/src/object-import.ts:295-300,352` |
+
+### 11.3 Sizes, heights, lumen, price (internal photometry; listing = dimensions + "tahmini")
+| assetId | Ø × H mm | Glow Ø mm | W / lm (3000 K) | price TRY | default |
+|---|---|---|---|---|---|
+| `spot-slim-80` | 80 × 30 | 66 | 8 / 700 | 200 | |
+| `spot-slim-100` | 100 × 35 | 84 | 12 / 1000 | 250 | ✓ (16c2 default) |
+| `spot-slim-120` | 120 × 35 | 102 | 16 / 1400 | 350 | |
+| `spot-slim-150` | 150 × 40 | 130 | 22 / 2000 | 550 | |
+| `spot-slim-200` | 200 × 45 | 176 | 30 / 3000 | 800 | |
+| `spot-cyl-60` | 60 × 80 | 40 | 5 / 400 | 100 | |
+| `spot-cyl-75` | 75 × 90 | 50 | 7 / 600 | 150 | |
+| `spot-cyl-90` | 90 × 100 | 60 | 9 / 800 | 200 | ✓ |
+| `spot-cyl-110` | 110 × 120 | 75 | 13 / 1200 | 300 | |
+Heights follow common surface downlight / cylinder ranges (Appendix D: Ø 55–100 × H 80–200 for cylinders; slim panels 30–45 mm).
+Price rule replaces the hash rule: `objectPrice = round50(100 + 700·(lumen − 400)/(3000 − 400))`, clamped to the `spot` band 100–800
+(pinned constants; monotone in size). Names per member: "Sıva Üstü İnce LED Spot Ø<D>" / "Sıva Üstü Silindir LED Spot Ø<D>" (unique slugs);
+description states that size. Labels `Ø<D> mm`, axis `SIZE`, sort by diameter.
+
+### 11.4 Manifest and plan (`object-import.ts`)
+- Records stay **one per size** (unchanged schema, `price` from the new rule, `photometry` internal in params only). New set block
+  `families: [{familyKey, axis: 'SIZE', anchorAssetId, members: [{assetId, label, sortOrder}]}]` (strict): `renoda-blender:spot-slim`
+  (anchor `spot-slim-100`) and `renoda-blender:spot-cyl` (anchor `spot-cyl-90`). Ids: `familyId = uuid5("object-family:<familyKey>")`,
+  `catalog_source_families.id = uuid5("object-family:<familyKey>:source")`; the family row's `product_key` is the **anchor's** product key
+  (composite FK). The family block is part of `setSha256`.
+- `verify` per variant: as today (origin, `Glow`, dims vs record, mobile, names). Per family: every member a record of the set; labels
+  unique, ≤ 40 chars; exactly one anchor = default; same category, anchor type, fixture type, vendor, source; ≤ `FAMILY_MAX_MEMBERS`;
+  axis `SIZE`, no colour hex; diameters strictly increasing with `sortOrder`; prices non-decreasing.
+- `planObjectImport`: records as today. Families: NOOP when the `catalog_source_families` row for `(source, anchor key)` exists with the
+  expected family id and the family's members equal the expected `{product_id, label, axis, is_default, sort_order}` set; CREATE when
+  no such row and none of the member products is in any family; else CONFLICT `family_drift` (owner/admin edits win; reported, skipped).
+  A family CREATE requires all its members CREATE or NOOP-bound; a CONFLICT/BLOCK member blocks its family (`family_member_blocked`).
+  Adding a size later = new set + `family_drift` today; a later "attach to object family" mode is out of scope.
+
+### 11.5 Worker (`object.ts`)
+- Chunking by family: a family and all its member records are in one chunk transaction; chunk 0 (canary) = the slim family (5 products).
+- Apply order per family: member records as today (products, assets, images, source products, models, source images), then
+  `product_families` (vendor `renoda-studyo`), `product_family_members` (anchor default), `catalog_source_families` (attach.ts pattern).
+- **Rollback** (`--kind object`): a new family-first step in `rollbackObject` before the generic loop: per `catalog_source_families` row of
+  the batch, **all-or-nothing**: if any member is referenced (scene, favourite, inquiry, variant, review, bundle, or any FK other than the
+  importer's own rows and its family rows), retain the whole family (reported `familyRetained`); else delete, in order: source images →
+  models → `catalog_source_families` → `product_family_members` → `product_families` → source products → product images → assets →
+  products. Standalone records keep the existing model branch. The batch is `ROLLED_BACK` only when nothing is left.
+- `changeStatus`: unchanged (all members of the batch switch together); report counts per family.
+- Migration **M5b** `20261103180000_catalog_object_families` (new, not an edit of M5, so DBs that already ran M5 keep a valid checksum):
+  `catalog_source_families_source_check` → `source IN ('abo','renoda-blender')` (found by name + `conkey`, RAISE otherwise, postcondition);
+  inverse refuses while a `renoda-blender` family row exists. No other schema change (families, members, provenance tables exist).
+
+### 11.6 Generator, listing, credits, editor
+- `params-16c1.json`: one asset per size (9), each with `build` (bodyDiameter, bodyHeight, glowDiameter, chamfer/reflector per profile)
+  and internal `photometry`; `gen_light.py` unchanged apart from param validation (`--check-params` asserts the size table). The earlier
+  server run is discarded; nothing was frozen. 18 renders (studio + room per size).
+- Listing: one card per family (default member's images and price "tahmini"), size chips on the product page and card picker via the
+  05v family read; search and category counts follow the collapse. Credits: unchanged (Renoda CC0 not credited).
+- Editor: the size picker swaps in place; the spot re-pins to the new height (`replaceItem`); a default spot swapped to another size
+  leaves `defaultSpotIds` (16c2 §2.4) and becomes an ordinary counted item — intended.
+
+### 11.7 Changes by file (rev 4)
+| File | Change |
+|---|---|
+| `packages/catalog-manifest/src/object-import.ts` (+ test) | families block, ids, size price rule, family verify/plan |
+| `tools/catalog-cv216/blender/params-16c1.json`, `gen_light.py` (`--check-params`), `test_gen_light.py` | 9 sizes |
+| `apps/worker/src/catalog-import/object.ts` (+ tests), `rollback.ts` | family chunking, inserts, family rollback |
+| `apps/api/prisma/migrations/20261103180000_catalog_object_families/migration.sql`, S3 row contract | M5b |
+| `docs/tasks/catalog/CV2-05h-ops-runbook.md` §11 | counts (9 products, 2 families, 36 objects), family checks |
+
+### 11.8 Tests and acceptance
+- Unit: size table and price rule pinned; family schema/verify refusals (two defaults, duplicate label, mixed category, unsorted sizes);
+  plan: family CREATE, NOOP, `family_drift` after a label edit / removed member, `family_member_blocked`; `DEFAULT_SPOT_PRODUCT_ID`
+  unchanged; per-size GLB verify (origin, `Glow`, dims) for all 9.
+- Runner (scratch DB with seed + bulk + ABO family present): plan 9 CREATE + 2 families → canary (slim family) → after-canary → report →
+  plan all NOOP → deactivate/reactivate `--wave` (9 switch) → rollback with one member in a saved design → whole family retained,
+  other family removed completely (no FK RESTRICT) → re-apply. M5b: inverse refused with a family row; ABO family rows untouched.
+- API e2e: listing shows 2 cards; family read returns 5/4 SIZE members with labels; detail per member own dims and price.
+- Playwright (desktop + mobile): pick Ø150 on the card picker → place → flush under the ceiling; swap to Ø80 in the editor → re-pinned,
+  cost changes to the new price.
+- Acceptance: 9 ACTIVE products in two SIZE families, 2 cards with pickers, prices per §11.3, re-plan NOOP, family rollback rehearsed.
+
+### 11.9 Open questions for the owner
+1. Prices per size (§11.3, 100–800 TRY by lumen) — confirm on the signed sample sheet (recommended: as listed).
+2. Default sizes shown on the cards: slim Ø100 (fixed by 16c2) and cylinder Ø90 (recommended) — or Ø75 for the cylinder?
