@@ -841,7 +841,7 @@ infra/catalog-import.sh report --kind surface                    # ok = 60 NOOP,
 | `registry_sha256` | `seed-import-defaults-cv216.json` sha |
 | `upload_plan_sha256` | sha of the thumbnail object list |
 | `metadata_sha256` | `paint-palette-cv216.json` sha |
-| `counts` | `{create, noop, conflict, canary, chunk, chunks}` (+ `vendorFingerprints` only when the batch created the vendor, never on live) |
+| `counts` | `{create, families, noop, conflict, canary, chunk, chunks}` (`families` = the family key of this batch; + `vendorFingerprints` only when the batch created the vendor, never on live) |
 
 The wave identity does not move when `sources-cv216.json` grows. Provenance: `catalog_source_products` (with `record_sha256`, the plan's NOOP test) and
 three `catalog_source_textures` rows per product (`normal`/`roughness` shared ambientCG CC0, `thumbnail` the object).
@@ -862,11 +862,13 @@ batch keeps the vendor. Code rollback: deactivate first; M4 stays (its `--|` inv
 
 ## 11. Objects 16c1: the Renoda Stüdyo surface spots (`--kind object`, CV2-16c1; **untested on the server**)
 
-Spec: `CV2-16c1-spot-product.md` (§3 the generator, §4 the importer, §7 the wave). 2 OBJECT products of `renoda-studyo` in `spot` (SPOT, CEILING,
-PIECE, priced "tahmini"): `Sıva Üstü İnce LED Spot Ø100` (`renoda-blender:spot-slim-100`, the 16c2 default spot) and `Sıva Üstü Silindir LED Spot Ø90`
-(`renoda-blender:spot-cyl-90`). Per product 4 objects (primary GLB, mobile GLB, studio and room WebP, about 8 objects and < 2 MB in all) under
-`catalog/objects/renoda-blender/<assetId>/<sha256>.<ext>`. Every command is `infra/catalog-import.sh <mode> --kind object ...` with the surface rules: the
-profile is forced (`live`, or `live-rehearsal` with `--rehearsal`), the canary is the FIRST record alone, then chunks of 25, `apply` needs the api
+Spec: `CV2-16c1-spot-product.md` rev 5 (§3 the generator, §4 the importer, §7 the wave, §11 sizes and families, §11.10 normative). 9 OBJECT
+products of `renoda-studyo` in `spot` (SPOT, CEILING, PIECE, priced "tahmini" by the pinned size table) in **2 SIZE families shown as 2 cards**: the
+slim family `renoda-blender:spot-slim` (Ø80/100/120/150/200, default Ø100 = `renoda-blender:spot-slim-100`, the 16c2 default spot) and the cylinder
+family `renoda-blender:spot-cyl` (Ø60/75/90/110, default Ø90). Per product 4 objects (primary GLB, mobile GLB, studio and room WebP; 36 objects in
+all) under `catalog/objects/renoda-blender/<assetId>/<sha256>.<ext>`. Every command is `infra/catalog-import.sh <mode> --kind object ...` with the
+surface rules: the profile is forced (`live`, or `live-rehearsal` with `--rehearsal`), **one chunk = one batch per family** (chunk 0, the canary, is the
+slim family; then the cylinder family), `apply` needs the api
 RUNNING on this image, the object latch (`object_halted`). The wrapper refuses `freeze`, `--profile scratch` and `--purge-objects`. The input is the
 frozen set committed and pinned in the image (`object-set-cv216-16c1.json`, `OBJECT_SET_PINS.c1`); the scratch directory carries only `objects/` and
 `out/`. **Until step 1 has run, `OBJECT_SET_PINS.c1` is null and every mode stops with `object_set_unpinned`.**
@@ -877,13 +879,15 @@ frozen set committed and pinned in the image (`object-set-cv216-16c1.json`, `OBJ
 |---|---|---|
 | 1 | | ai-server (owner's pane, no sudo, `--network none`): `gen_light.py` → scp `out/` to the Mac, `shasum -a 256` on both sides; Mac: `freeze`, `generate-seed-data`, `verify`; owner signs `out/sample-sheet.html`; set + pin go into the PR |
 | 2 | G-D1 | PR (M5 `20261103120000_catalog_object_provenance`, worker, wrapper, data) after 16b1a M4 is live; backup, restore rehearsal, `migrate deploy` rehearsal with the M5 fingerprint check (11.2) |
-| 3 | G-P | server: `verify`, `plan` (2 CREATE, vendor `bound`) — plan only |
+| 3 | G-P | server: `verify`, `plan` (9 CREATE + 2 family CREATE, vendor `bound`) — plan only |
 | 4 | G-R1 | `upload`, then the public HEAD fact (11.2 c) and `report`'s object check |
-| 5 | G-B1 | fresh dump, restore into `keyif_restore_rehearsal`; rehearsal: `plan`, `apply --max-chunks 1`, `apply --after-canary`, `report`, `deactivate --wave`, `reactivate --wave`, **`rollback --wave`**; drop the copy |
-| 6 | G-A1 | fresh dump, `apply --max-chunks 1` (canary = the Ø100 spot), phone check (place it, flush, lamp row, glow, "Tahmini"), `plan`, `apply --after-canary BATCHID`, `report` (2 NOOP, ok); 16-0 audit: `spot` ≥ 2 |
+| 5 | G-B1 | fresh dump, restore into `keyif_restore_rehearsal`; rehearsal: `plan`, `apply --max-chunks 1`, `apply --after-canary`, `report`, `deactivate --wave`, `reactivate --wave`, **`deactivate` then `rollback` per family batch** (`--batch`); drop the copy |
+| 6 | G-A1 | fresh dump, `apply --max-chunks 1` (canary = the slim family, 5 sizes), phone check (2 cards, size picker, place Ø100, flush, lamp row, glow, swap a size, "Tahmini"), `plan`, `apply --after-canary BATCHID` (cylinder family), `report` (9 NOOP + 2 family NOOP, ok); 16-0 audit: `spot` ≥ 2 cards |
 
-**Rollback window (spec §7).** Once 16c2 ships, every new room's saved scene references the default spot and `rollback` retains it (`scenesReferencing`):
-rollback is rehearsed (step 5) and the wave accepted (step 6) **before 16c2 deploys**; afterwards the kill switch is `deactivate` (and 16c2's own switch).
+**Rollback window (spec §7, rev 5).** Once 16c2 ships, every new room's saved scene references the default spot. A family rollback is all-or-nothing,
+so the **slim family is then retain-only**; rollback in practice = `rollback --batch <cylinder family batch>` + `deactivate --batch <slim family batch>`.
+Rollback is rehearsed (step 5) and the wave accepted (step 6) **before 16c2 deploys**. **Always `deactivate` first**: a retained family's members
+otherwise stay ACTIVE.
 
 ### 11.2 Facts
 
@@ -897,7 +901,8 @@ c exec -T postgres psql -U "$POSTGRES_USER" -d keyif -At -c "SELECT c.status, p.
 #   expect ACTIVE|ACTIVE|<anchors including CEILING> (a HIDDEN spot or parent is BLOCK category_hidden)
 ```
 
-b) `plan` reports no CONFLICT (no collision with the two product ids and slugs) and vendor `bound` (the 05b SEED binding).
+b) `plan` reports no CONFLICT (no collision with the nine product ids and slugs, no family drift) and vendor `bound` (the 05b SEED binding).
+   After M5: `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='catalog_source_families_source_check'` → `source IN ('abo','renoda-blender')`.
 c) **After `upload`, before any apply**: `curl -sI https://assets.renoda.app/<primaryKey of the Ø100 record>` → 200, the GLB length,
 `content-type: model/gltf-binary` (the local dev bucket does not publish `catalog/*`; R2 serves the whole bucket).
 
@@ -928,11 +933,11 @@ and the unit test that expects the TODO placeholder (`object-import.test.ts`, "t
 
 ```bash
 infra/catalog-import.sh verify --kind object --scratch DIR       # out/ writable; prints setSha256, verifyReportSha256 (pinned), originRules
-infra/catalog-import.sh plan   --kind object                     # planSha256, uploadPlanSha256, counts (2 CREATE), vendor state
+infra/catalog-import.sh plan   --kind object                     # planSha256, uploadPlanSha256, counts (9 CREATE), familyCounts (2 CREATE), families per chunk
 infra/catalog-import.sh upload --kind object --scratch DIR --upload-plan-sha256 U --ack 12HEX --yes
-infra/catalog-import.sh apply  --kind object --plan-sha256 P --ack 12HEX --yes --max-chunks 1             # the canary (first record)
+infra/catalog-import.sh apply  --kind object --plan-sha256 P --ack 12HEX --yes --max-chunks 1             # the canary (the slim family)
 infra/catalog-import.sh apply  --kind object --plan-sha256 P2 --ack 12HEX --yes --after-canary BATCHID   # P2 = plan after the canary
-infra/catalog-import.sh report --kind object                     # ok = 2 NOOP, rows (asset, 2 images, model with all required columns, 2 source images), objects
+infra/catalog-import.sh report --kind object                     # ok = 9 NOOP + 2 family NOOP, rows, families (members, anchor default), objects
 ```
 
 ### 11.5 `BULK_OBJECT` batch rows (columns repurposed for this kind)
@@ -950,7 +955,10 @@ infra/catalog-import.sh report --kind object                     # ok = 2 NOOP, 
 Provenance per product: `catalog_source_products` (`record_sha256`, contract `catalog_source_products:object`), one `catalog_source_models` row
 (`model_key` = product key, licence CC0-1.0, author Renoda, `scale_evidence generator_params:<sha>`, `derivation {generator, originRule, measuredBounds,
 receiptSha256, mobile}`) and one `catalog_source_images` row per render (CC0, Renoda, `https://renoda.app/credits`). Renoda's own CC0 output is not
-credited: `/credits` groups, items and total stay unchanged.
+credited: `/credits` groups, items and total stay unchanged. Per family (in the family's batch): `product_families`, one `product_family_members` row per
+size (axis `SIZE`, label `Ø<D> mm`, anchor default, sort by diameter) and one `catalog_source_families` row (source `renoda-blender`, the anchor's key).
+Plan rules: a family is created only together with all its members; an INACTIVE member is not drift; any other change to a family (label, member,
+membership) is `family_drift` and nothing of that family is written.
 
 ### 11.6 Kill switch and rollback
 
@@ -960,9 +968,11 @@ infra/catalog-import.sh deactivate|reactivate|rollback --kind object --plan-sha2
 ```
 
 `deactivate --wave` / `rollback --wave` set the object latch first; `reactivate --wave` clears it (also after a `rollback --wave`, before a re-apply).
-These use the model-bound branches (`OBJECT_BATCH_KINDS`, never mixed with another kind): `changeStatus` binds through `catalog_source_models`;
-`rollback` deletes source images → model → source product → images → asset → product, and retains a spot used in a saved design (or with a
-favourite, inquiry, variant) — exit 3, batch stays APPLIED. R2 objects stay (`--purge-objects` refused). Code rollback: deactivate first; M5 stays (its
-`--|` inverse is for scratch and rehearsal copies only and refuses while any `renoda-blender` source product or `BULK_OBJECT` batch exists).
+These use the model-bound branches (`OBJECT_BATCH_KINDS`, never mixed with another kind): `changeStatus` binds through `catalog_source_models` (all
+sizes of the batch's family together). `rollback` handles each family first, all-or-nothing: if any of its sizes is used in a saved design (or has a
+favourite, inquiry, variant, …) the whole family is retained (exit 3, batch stays APPLIED, `familiesRetained`); otherwise source images → models →
+family provenance → members → family → source products → images → assets → products, of this batch's own products only (a member another batch
+created is detached, never deleted). R2 objects stay (`--purge-objects` refused). Code rollback: deactivate first; M5 stays (its
+`--|` inverse is for scratch and rehearsal copies only and refuses while any `renoda-blender` source product, family row or `BULK_OBJECT` batch exists).
 Run the inverse as ONE transaction (`BEGIN;` + every `--|` line without its prefix + `COMMIT;` in a single `psql -v ON_ERROR_STOP=1` call): its
 last statement re-asserts the restored M4 CHECKs by conkey and RAISEs otherwise, which rolls the whole inverse back.
