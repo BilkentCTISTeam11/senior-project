@@ -2478,8 +2478,9 @@
     "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
     "modelHd": "HD",
     "modelHdLoading": "HD yükleniyor…",
-    "modelHdLabel": "HD – yüksek ayrıntılı modeli yükle",
+    "modelHdLabel": "HD – yüksek ayrıntılı model",
     "modelHdDone": "Yüksek ayrıntılı model yüklendi",
+    "modelHdOff": "Standart model gösteriliyor",
     "anchor": "Yerleşim",
     "anchors": {
       "FLOOR": "zemin",

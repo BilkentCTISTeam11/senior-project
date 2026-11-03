@@ -93,3 +93,35 @@ export function stepFitMeasure(m: FitMeasure, now: number, distance: number): vo
   if (now - m.since < SETTLE_DELAY_S || prev === null || !(prev > 0)) return;
   if (Math.abs(distance - prev) / prev < SETTLE_EPSILON) m.fitted = distance;
 }
+
+/**
+ * CV2-15c: the HD preference. 'auto' follows the desktop close-up; once the user presses the HD toggle their choice
+ * ('user-on' / 'user-off') wins and zooming never changes it again.
+ */
+export type HdMode = 'auto' | 'user-on' | 'user-off';
+
+export interface HdState {
+  mode: HdMode;
+  /** A close-up was seen while in 'auto'. */
+  closeUp: boolean;
+}
+
+export type HdEvent = 'closeUp' | 'toggle';
+
+export const INITIAL_HD_STATE: HdState = { mode: 'auto', closeUp: false };
+
+export function wantsHd(state: HdState): boolean {
+  return state.mode === 'user-on' || (state.mode === 'auto' && state.closeUp);
+}
+
+/** The close-up trigger only acts until the user has pressed the toggle. */
+export function autoUpgradeArmed(state: HdState): boolean {
+  return state.mode === 'auto';
+}
+
+export function hdReducer(state: HdState, event: HdEvent): HdState {
+  if (event === 'closeUp') {
+    return state.mode === 'auto' && !state.closeUp ? { ...state, closeUp: true } : state;
+  }
+  return { ...state, mode: wantsHd(state) ? 'user-off' : 'user-on' };
+}

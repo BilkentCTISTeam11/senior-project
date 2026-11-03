@@ -70,6 +70,7 @@ Unit (`modelTier.test.ts`): reducer — auto + closeUp wants HD; toggle from aut
 auto close-up → user-off; closeUp in user-off and user-on is a no-op; user-off → toggle → user-on; armed only in auto.
 
 Unit (`ProductViewerCanvas.test.tsx`, existing jsdom R3F mock):
+
 - after the swap the button stays, `aria-pressed="true"`; pressing it mounts the derivative hidden while the 2048 model
   stays visible (no `loading-box`), then after one frame shows the derivative, unmounts the 2048 group, reports tier
   `low`, disposes the 2048 geometry/material/textures once and clears only `HIGH`; `aria-pressed="false"`.
