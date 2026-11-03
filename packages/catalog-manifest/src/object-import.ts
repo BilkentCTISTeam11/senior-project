@@ -82,12 +82,17 @@ export const OBJECT_GENERATOR_SCRIPT = 'gen_light.py';
 export const OBJECT_GENERATOR_BLENDER = '4.2.3';
 export const OBJECT_GENERATOR_IMAGE = 'renoda/blender:4.2.3';
 /**
- * The image digest (`docker image inspect -f '{{.Id}}' renoda/blender:4.2.3` on the ai-server, runbook §11.3) every receipt must name.
- * TODO(CV2-16c1 §7 step 1): null until the owner's pane reports it; `freeze` refuses while it is null (`object_generator_digest_unpinned`).
+ * The image digest every receipt must name: `docker image inspect -f '{{.Id}}' renoda/blender:4.2.3` on the ai-server, read by the orchestrator
+ * on 2026-11-03 (runbook §11.3). A rebuilt image is a reviewed change of this line; `freeze` refuses any other digest.
  */
-// OBJECT_GENERATOR_IMAGE_DIGEST (set in the same reviewed change as the server digest; `freeze` never rewrites it)
+// OBJECT_GENERATOR_IMAGE_DIGEST (reviewed change only; `freeze` never rewrites it)
 // prettier-ignore
-export const OBJECT_GENERATOR_IMAGE_DIGEST: string | null = null;
+export const OBJECT_GENERATOR_IMAGE_DIGEST: string | null = 'sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163';
+/** Rev 5 re-review: the pinned family order (set order = canary first): the slim family is always `families[0]`. */
+export const OBJECT_FAMILY_ORDER = Object.freeze([
+  'renoda-blender:spot-slim',
+  'renoda-blender:spot-cyl',
+] as const);
 const IMAGE_DIGEST = /^sha256:[a-f0-9]{64}$/;
 /** Same rounding step as the pinned seed defaults (`priceRoundingTry`). */
 export const OBJECT_PRICE_STEP_TRY = 50;
@@ -475,6 +480,11 @@ export function objectFamilyViolation(set: Pick<ObjectSet, 'records' | 'families
       if (!(ordered[i]!.r.dims.width > ordered[i - 1]!.r.dims.width)) return 'size_order';
       if (ordered[i]!.r.price < ordered[i - 1]!.r.price) return 'price_order';
     }
+    // Every member is a pinned size (re-review #3).
+    for (const m of f.members) {
+      const row = objectSizeRow(m.assetId);
+      if (!row || row.familyKey !== f.familyKey) return 'member_not_pinned';
+    }
   }
   return null;
 }
@@ -617,6 +627,14 @@ function assertSetShape(set: ObjectSet) {
     slugs.add(slug);
     if (objectReceiptViolation(r)) throw new Error('object_receipt_mismatch');
   }
+  // Re-review #4: families in the pinned order, the slim family first (its batch is the canary).
+  const order = set.families.map((f) => f.familyKey);
+  const pinned = OBJECT_FAMILY_ORDER.filter((k) => order.includes(k));
+  if (
+    stableJson(order) !== stableJson(pinned) ||
+    (order.length > 0 && order[0] !== OBJECT_FAMILY_ORDER[0])
+  )
+    throw new Error('object_family_invalid:order');
   const family = objectFamilyViolation(set);
   if (family) throw new Error(`object_family_invalid:${family}`);
 }
@@ -928,11 +946,13 @@ export function staticObjectBlock(
     !Number.isInteger(record.price) ||
     record.price % OBJECT_PRICE_STEP_TRY !== 0 ||
     record.price < defaults.priceTry.min ||
-    record.price > defaults.priceTry.max ||
-    (objectSizeRow(record.assetId) !== undefined &&
-      objectSizeRow(record.assetId)!.price !== record.price)
+    record.price > defaults.priceTry.max
   )
     return 'price_invalid';
+  // Re-review #3: a spot_surface record must be a pinned size; its price is the table's.
+  const size = objectSizeRow(record.assetId);
+  if (!size) return 'size_not_pinned';
+  if (size.price !== record.price) return 'price_invalid';
   if (objectNameViolations(record).length) return 'name_invalid';
   return null;
 }

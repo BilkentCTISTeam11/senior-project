@@ -14,6 +14,7 @@ import {
   buildObjectSet,
   loadObjectSet,
   loadObjectSetUnpinned,
+  OBJECT_GENERATOR_IMAGE_DIGEST,
   OBJECT_LUMEN_BY_ASSET,
   OBJECT_PRICE_RULE,
   OBJECT_SIZE_TABLE,
@@ -252,6 +253,11 @@ describe('CV2-16c1 rev 4/5 sizes, prices and lumens (§11.3, §11.10 items 6-7)'
     expect([0, 400, 3000, 9999].map(objectPrice)).toEqual([100, 100, 800, 800]);
     expect(Object.isFrozen(OBJECT_SIZE_TABLE) && Object.isFrozen(OBJECT_PRICE_RULE)).toBe(true);
   });
+  it('pins the generator image digest (ai-server, 2026-11-03)', () => {
+    expect(OBJECT_GENERATOR_IMAGE_DIGEST).toBe(
+      'sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163',
+    );
+  });
   it('exports the per-size lumen map; the default spot keeps 1000 lm (16c2)', () => {
     expect(OBJECT_LUMEN_BY_ASSET).toEqual({
       'spot-slim-80': 700,
@@ -322,6 +328,19 @@ describe('CV2-16c1 rev 4/5 families (§11.4, §11.10)', () => {
     pricey[0]!.price = 800;
     expect(fam(() => undefined, pricey)).toBe('price_order');
     expect(fam((f) => (f[0]!.familyKey = 'renoda-paint:spot-slim'))).toBe('mixed');
+    // Re-review #3: a member outside the pinned table (or pinned to the other family) is refused.
+    const unpinned = structuredClone(records);
+    unpinned[0]!.assetId = 'spot-slim-90';
+    expect(fam((f) => (f[0]!.members[0]!.assetId = 'spot-slim-90'), unpinned)).toBe(
+      'member_not_pinned',
+    );
+    // Re-review #4: the slim family first, families in the pinned order.
+    expect(code(() => syntheticLoadedObjectSet(records, [...loaded.set.families].reverse()))).toBe(
+      'object_family_invalid:order',
+    );
+    expect(code(() => syntheticLoadedObjectSet(records, [loaded.set.families[1]!]))).toBe(
+      'object_family_invalid:order',
+    );
     // The loader refuses such a set.
     const bad = structuredClone(loaded.set.families);
     bad[0]!.members[1]!.label = 'Ø80 mm';
@@ -635,6 +654,15 @@ describe('CV2-16c1 plan (§4)', () => {
       code: 'licence_mismatch',
     });
     expect(cls(resealed((r) => (r[0]!.price = 125)))).toMatchObject({ code: 'price_invalid' });
+    expect(cls(resealed((r) => (r[0]!.price = 300)))).toMatchObject({ code: 'price_invalid' });
+    const off = resealed((r) => {
+      r[0]!.assetId = 'spot-slim-90';
+      r[0]!.productKey = 'renoda-blender:spot-slim-90';
+      r[0]!.generator.receipt.assetId = 'spot-slim-90';
+      r[0]!.generator.receipt.outputs[0]!.path = 'spot-slim-90.glb';
+      r[0]!.generator.receiptSha256 = objectReceiptSha256(r[0]!.generator.receipt);
+    });
+    expect(cls(off)).toMatchObject({ class: 'BLOCK', code: 'size_not_pinned' });
     expect(cls(resealed((r) => (r[0]!.categorySlug = 'boya')))).toMatchObject({
       code: 'category_not_object_leaf',
     });
