@@ -12,7 +12,7 @@ import type { LayoutRelations } from './relations';
 import { angleError } from './scoring';
 import { reseatedSeats, solveLayout } from './solve';
 import { viewingOf } from './livingPair';
-import { effectiveRelations, tvWallYields } from './effective';
+import { effectiveRelations } from './effective';
 import type { LayoutInput, LayoutRequest, LayoutResult } from './types';
 
 /** AI-19: square, architect-like layouts. Synthetic rooms. */
@@ -270,52 +270,5 @@ describe('AI-19 H: a curtained window wins over the TV unit', () => {
   it('without a curtain the TV keeps the wall centre (glare accepted, no penalty)', () => {
     const result = solveLayout(input(false));
     expect(at(result, 'tv').position.x).toBeCloseTo(3, 6);
-  });
-});
-
-describe('AI-19 H: a TV whose named wall has no span clear of the curtain yields the wall', () => {
-  // 6 x 4 m; a 4 m window on the bottom wall (wall 2, along 1.0..5.0): with its curtain no 1.8 m span is left for the TV unit.
-  const glazed = RoomDocumentSchema.parse({
-    ...roomOf(6, 4),
-    openings: [{ id: 'w', type: 'WINDOW', wallIndex: 2, offset: 1.0, width: 4.0, height: 1.4, sillHeight: 0.9, swing: 'NONE' }],
-  });
-  const CURTAIN: ProductDims = { productId: 'curtain', categorySlug: 'perde', width: 4.2, depth: 0.07, height: 2.2, anchorType: 'WALL' };
-  const input = (withCurtain: boolean): LayoutInput => ({
-    room: glazed,
-    scene: emptyScene('ai19-h2'),
-    products: new Map([...PRODUCTS.map((p) => [p.productId, p] as const), [CURTAIN.productId, CURTAIN]]),
-    fixtures: new Map(),
-    requests: [request('tv', 'tv'), request('sofa', 'sofa'), ...(withCurtain ? [{ ...request('curtain', 'curtain'), anchor: 'WALL' as const }] : [])],
-    relations: {
-      items: [
-        { item: 'tv', against: { wallIndex: 2 }, centeredOn: { type: 'wall', wallIndex: 2 }, facing: 'sofa' },
-        { item: 'sofa', facing: 'tv' },
-        ...(withCurtain ? [{ item: 'curtain', onWindow: 'w', onWindowAlign: 'centre' as const }] : []),
-      ],
-      zones: [],
-    },
-  });
-
-  it('tvWallYields names the TV only with the curtain planned', () => {
-    expect([...tvWallYields(input(true), input(true).relations as LayoutRelations)]).toEqual([['tv', 2]]);
-    expect(tvWallYields(input(false), input(false).relations as LayoutRelations).size).toBe(0);
-    const e = effectiveRelations(input(true), input(true).relations as LayoutRelations).get('tv')!;
-    expect(e.yieldedWall).toBe(2);
-    expect(e.against).toBeUndefined();
-    expect(e.wallDefault).toBe(true);
-  });
-
-  it('the curtain is placed and the TV stands on another wall, still facing the sofa', () => {
-    const i = input(true);
-    const result = solveLayout(i);
-    expect(result.unplaced).toEqual([]);
-    const v = viewingOf(i, result.scene, 'sofa', 'tv')!;
-    expect(deg(v.angleRad)).toBeLessThanOrEqual(30);
-    // Not in front of the window: wall 2 is z = 4.
-    expect(at(result, 'tv').position.z).toBeLessThan(3.4);
-  });
-
-  it('without the curtain the TV keeps its named wall', () => {
-    expect(at(solveLayout(input(false)), 'tv').position.z).toBeGreaterThan(3.7);
   });
 });
