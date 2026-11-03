@@ -263,3 +263,61 @@ export function detectGroups(
     ),
   }));
 }
+
+/** AI-17b: one functional group a category can take part in, as its anchor or with a member role. */
+export interface GroupTypeOf {
+  type: GroupType;
+  role: GroupRole | 'anchor';
+}
+
+/**
+ * AI-17b (rev 2 required change 2): the groups of `detectGroups` a category can join, read from the same tables (sofas, armchairs,
+ * seating members, dining tables, desks, beds, nightstands, seats, rugs, TVs, pendants), per category slug only: a FLOOR item is
+ * assumed (a pendant hangs from the CEILING), no capacities and no edges. Ordered seating, dining, bed, desk. The API groups the
+ * items of one proposal into parallel relations requests with it, so a seat and its TV, a table and its chairs or a bed and its
+ * nightstands share a request. Empty for a category no group knows.
+ */
+export function groupTypesOf(slug: string): GroupTypeOf[] {
+  const kinds = layoutKinds({ categorySlug: slug, height: 0, depth: 1 }, 'FLOOR');
+  const seat = kinds.includes('tuckingSeat') || kinds.includes('solidSeat');
+  const rug = kinds.includes('rug');
+  const pendant = PENDANTS.has(slug);
+  const out: GroupTypeOf[] = [];
+  const seating: GroupRole | 'anchor' | undefined = SOFAS.has(slug)
+    ? 'anchor'
+    : ARMCHAIRS.has(slug) || SEATING_MEMBERS.has(slug)
+      ? 'armchair'
+      : slug === 'sehpa'
+        ? 'coffee'
+        : kinds.includes('focal')
+          ? 'focal'
+          : slug === 'yan-sehpa'
+            ? 'side'
+            : rug
+              ? 'rug'
+              : pendant
+                ? 'pendant'
+                : undefined;
+  if (seating) out.push({ type: 'seating', role: seating });
+  const dining: GroupRole | 'anchor' | undefined = DINING_TABLES.has(slug)
+    ? 'anchor'
+    : seat
+      ? 'seat'
+      : rug
+        ? 'rug'
+        : pendant
+          ? 'pendant'
+          : undefined;
+  if (dining) out.push({ type: 'dining', role: dining });
+  const bed: GroupRole | 'anchor' | undefined = kinds.includes('bed')
+    ? 'anchor'
+    : slug === 'komodin'
+      ? 'nightstand'
+      : rug
+        ? 'rug'
+        : undefined;
+  if (bed) out.push({ type: 'bed', role: bed });
+  const desk: GroupRole | 'anchor' | undefined = DESKS.has(slug) ? 'anchor' : seat ? 'seat' : undefined;
+  if (desk) out.push({ type: 'desk', role: desk });
+  return out;
+}
