@@ -95,7 +95,7 @@ describe('issue texts (CV3-03c phone round 2)', () => {
   const resolve = (locale: Record<string, unknown>, key: string) =>
     key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], locale);
   // The extra keys issueText picks for sub-kinds.
-  const keys = [...Object.keys(ISSUE_CODES), 'CHAIR_UNDER_TABLE', 'RUN_OPENING_CONFLICT_WINDOW'].map((code) => `editor.issues.${code}`);
+  const keys = [...Object.keys(ISSUE_CODES), 'CHAIR_UNDER_TABLE', 'RUN_OPENING_CONFLICT_WINDOW', 'SLOT_LIMIT_DESIGN'].map((code) => `editor.issues.${code}`);
 
   it.each([['tr', tr], ['en', en]] as const)('every engine issue code has a %s text', (_, locale) => {
     const missing = keys.filter((key) => typeof resolve(locale, key) !== 'string' || !(resolve(locale, key) as string).trim());
@@ -114,5 +114,13 @@ describe('issue texts (CV3-03c phone round 2)', () => {
     };
     expect(issueText(t, sill)).toContain('editor.issues.RUN_OPENING_CONFLICT_WINDOW|');
     expect(issueText(t, { ...sill, details: { ...sill.details, kind: 'door' } })).toContain('editor.issues.RUN_OPENING_CONFLICT|');
+  });
+
+  it('tells the per-module built-in limit from the design-wide one (review R2-N1)', () => {
+    const limit = (itemIds: string[]): PlacementIssue => ({
+      code: 'SLOT_LIMIT', severity: 'BLOCK', itemIds, message: 'limit', details: { count: 5, limit: 4 },
+    });
+    expect(issueText(t, limit(['host']))).toBe('editor.issues.SLOT_LIMIT|limit');
+    expect(issueText(t, limit([]))).toBe('editor.issues.SLOT_LIMIT_DESIGN|limit');
   });
 });

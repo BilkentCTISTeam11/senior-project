@@ -19,7 +19,10 @@ export function issueText(
       ? 'editor.issues.CHAIR_UNDER_TABLE'
       : issue.code === 'RUN_OPENING_CONFLICT' && issue.details?.kind === 'window'
         ? 'editor.issues.RUN_OPENING_CONFLICT_WINDOW'
-        : `editor.issues.${issue.code}`);
+        : // The design-wide built-in limit names no item; the per-module one names its host.
+          issue.code === 'SLOT_LIMIT' && issue.itemIds.length === 0
+          ? 'editor.issues.SLOT_LIMIT_DESIGN'
+          : `editor.issues.${issue.code}`);
   return t(key, { ...issue.details, defaultValue: issue.message });
 }
 

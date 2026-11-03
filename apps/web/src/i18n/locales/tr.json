@@ -3118,7 +3118,7 @@
       "RUN_DUPLICATE_ID": "İki mutfak dizisinin kimliği aynı.",
       "RUN_ITEM_LIMIT": "Bir tasarımda en fazla {{limit}} mutfak modülü olabilir.",
       "SLOT_DUPLICATE": "Bu yerde zaten bir gömme eşya var.",
-      "SLOT_LIMIT": "Burada en fazla {{limit}} gömme eşya olabilir.",
+      "SLOT_LIMIT": "Bir modülde en fazla {{limit}} gömme eşya olabilir.",
       "ITEM_DUPLICATE_ID": "İki eşyanın kimliği aynı.",
       "CONFIG_REQUIRED": "Ayarlanabilir bir modülün ölçüsü ve seçenekleri seçilmeli.",
       "CONFIG_TEMPLATE_UNKNOWN": "Bu modülün şablonu bulunamadı.",
@@ -3144,7 +3144,7 @@
       "RUN_OVERFLOW": "Bu modül duvarın sonunu aşıyor.",
       "RUN_SPAN_OVERLAP": "Bu duvardaki iki mutfak dizisi çakışıyor.",
       "RUN_OPENING_CONFLICT": "Bu mutfak dizisi bir kapının önünden geçiyor.",
-      "RUN_OPENING_CONFLICT_WINDOW": "Pencere denizliği burada tezgahtan daha alçak.",
+      "RUN_OPENING_CONFLICT_WINDOW": "Pencere denizliği burada tezgâhtan daha alçak.",
       "WALL_UNIT_OVER_WINDOW": "Bu modül bir pencereyi kapatıyor.",
       "RUN_STACK_CONFLICT": "Bu üst dolap bir boy dolabına çarpıyor.",
       "CORNER_MISMATCH": "Bu mutfak köşesi odanın köşesine uymuyor.",
@@ -3152,7 +3152,8 @@
       "BLIND_CORNER_CLEARANCE": "Kapağı açılabilsin diye kör köşe modülünü köşeden biraz daha uzaklaştırın.",
       "RUN_GAP": "Bu mutfak dizisinde {{width}} m boşluk var.",
       "CORNER_GAP": "Bu mutfak köşesinde {{gap}} m boşluk var.",
-      "CORNER_DEAD": "Bu modülün bir kısmı köşenin arkasında kalıyor."
+      "CORNER_DEAD": "Bu modülün bir kısmı köşenin arkasında kalıyor.",
+      "SLOT_LIMIT_DESIGN": "Bir tasarımda en fazla {{limit}} gömme eşya olabilir."
     },
     "addLightingProduct": "Aydınlatma ürünü ekle",
     "surface": {

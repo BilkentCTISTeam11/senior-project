@@ -137,3 +137,25 @@ it('holds one-finger rotation while a finger is on the locked module, so a tap n
   finger('pointerup', 9, true);
   expect(orbit.controls.enableRotate).toBe(false);
 });
+
+it("a lost lift does not keep rotation off: the next gesture's first finger ends the hold (review R2-S1)", () => {
+  orbit.controls.enableRotate = true;
+  finger('pointerdown', 10, true);
+  act(() => handlers.onPointerDown(event(10, 'touch')));
+  expect(orbit.controls.enableRotate).toBe(false);
+  // Neither pointerup nor pointercancel arrives for finger 10. A second finger of the same gesture keeps the hold...
+  finger('pointerdown', 11, false);
+  expect(orbit.controls.enableRotate).toBe(false);
+  // ...the first finger of the next gesture (on the floor) ends it.
+  finger('pointerdown', 12, true);
+  expect(orbit.controls.enableRotate).toBe(true);
+  finger('pointerup', 12, true);
+  // Another lost lift; the next gesture starts on a locked module: the stale hold ends, a new one holds for its finger.
+  finger('pointerdown', 14, true);
+  act(() => handlers.onPointerDown(event(14, 'touch')));
+  finger('pointerdown', 13, true);
+  act(() => handlers.onPointerDown(event(13, 'touch')));
+  expect(orbit.controls.enableRotate).toBe(false);
+  finger('pointerup', 13, true);
+  expect(orbit.controls.enableRotate).toBe(true);
+});

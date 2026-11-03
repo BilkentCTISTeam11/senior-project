@@ -1473,14 +1473,24 @@ function holdOrbitWhileDown(controls: unknown, pointerId: number) {
   const orbit = controls as { enableRotate?: boolean } | null;
   if (!orbit || orbit.enableRotate !== true) return;
   orbit.enableRotate = false;
-  const end = (e: PointerEvent) => {
-    if (e.pointerId !== pointerId) return;
+  const release = () => {
     orbit.enableRotate = true;
     window.removeEventListener('pointerup', end, true);
     window.removeEventListener('pointercancel', end, true);
+    window.removeEventListener('pointerdown', next, true);
+  };
+  const end = (e: PointerEvent) => {
+    if (e.pointerId === pointerId) release();
+  };
+  // Review R2-S1: a lift that never arrives (a system gesture, the app going to the background, an overlay taking the
+  // touch) must not leave rotation off for good. The first finger of the next gesture ends the hold before the orbit
+  // controls see it (capture on the window); a locked module under it starts a new one.
+  const next = (e: PointerEvent) => {
+    if (e.pointerType === 'touch' && e.isPrimary && e.pointerId !== pointerId) release();
   };
   window.addEventListener('pointerup', end, true);
   window.addEventListener('pointercancel', end, true);
+  window.addEventListener('pointerdown', next, true);
 }
 
 /** CV3-03c review m1: a run member (or its slot guest) is locked until 05a. */

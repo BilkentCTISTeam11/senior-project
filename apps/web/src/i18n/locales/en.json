@@ -3118,7 +3118,7 @@
       "RUN_DUPLICATE_ID": "Two kitchen runs have the same id.",
       "RUN_ITEM_LIMIT": "A design can hold at most {{limit}} kitchen modules.",
       "SLOT_DUPLICATE": "This place already holds a built-in item.",
-      "SLOT_LIMIT": "At most {{limit}} built-in items are allowed here.",
+      "SLOT_LIMIT": "A module can hold at most {{limit}} built-in items.",
       "ITEM_DUPLICATE_ID": "Two items have the same id.",
       "CONFIG_REQUIRED": "A configurable module needs its size and options.",
       "CONFIG_TEMPLATE_UNKNOWN": "This module refers to a template that does not exist.",
@@ -3152,7 +3152,8 @@
       "BLIND_CORNER_CLEARANCE": "Pull the blind corner module further out so its door opens.",
       "RUN_GAP": "There is a {{width}} m gap in this kitchen run.",
       "CORNER_GAP": "There is a {{gap}} m gap at this kitchen corner.",
-      "CORNER_DEAD": "Part of this module is hidden behind the corner."
+      "CORNER_DEAD": "Part of this module is hidden behind the corner.",
+      "SLOT_LIMIT_DESIGN": "A design can hold at most {{limit}} built-in items."
     },
     "addLightingProduct": "Add lighting product",
     "surface": {
