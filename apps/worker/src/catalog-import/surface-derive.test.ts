@@ -29,6 +29,8 @@ import {
   TILE_FLOOR,
   TILE_PERCENTILE,
   TILE_RATIO_MAX,
+  COLOR_QUALITIES,
+  encodeColour,
   encodeMaps,
   meanLab,
   mergeUpstreamColourways,
@@ -272,6 +274,37 @@ describe('screens', () => {
       'normal_not_opengl',
     ]);
   });
+  it('rev 4.2 colour step-down: q85 when it fits (byte-identical), else q80/q75/q70, over the cap only past q70', async () => {
+    expect(COLOR_QUALITIES).toEqual([85, 80, 75, 70]);
+    const W = 1024;
+    const h = (x: number, y: number) => ((x * 73856093) ^ (y * 19349663)) >>> 0;
+    const noise = (base: number, amp: number) => {
+      const data = Buffer.alloc(W * W * 3);
+      for (let i = 0; i < data.length; i++)
+        data[i] = base + (h(i % (W * 3), Math.floor(i / (W * 3))) % amp);
+      return { data, width: W, height: W, channels: 3 };
+    };
+    // Fits at q85: byte-identical to the plain q85 encode.
+    const calm = noise(100, 30);
+    const fit = await encodeColour(calm);
+    const plain = await sharp(calm.data, { raw: { width: W, height: W, channels: 3 } })
+      .webp({ quality: 85, lossless: false, smartSubsample: false, effort: 4 })
+      .toBuffer();
+    expect(fit.quality).toBe(85);
+    expect(fit.buffer.equals(plain)).toBe(true);
+    // Over the cap at q85, fits after stepping down.
+    const busy = await encodeColour(noise(60, 100));
+    expect(busy.quality).toBeLessThan(85);
+    expect(busy.quality).toBeGreaterThanOrEqual(70);
+    expect(busy.map.bytes).toBeLessThanOrEqual(SURFACE_ENCODING.color.capBytes);
+    // Still over the cap at the q70 floor: returned at q70, and the bytes screen fails it.
+    const wild = await encodeColour(noise(60, 160));
+    expect(wild.quality).toBe(70);
+    expect(wild.map.bytes).toBeGreaterThan(SURFACE_ENCODING.color.capBytes);
+    expect(screenItem({ ...passing, bytes: { ...passing.bytes, color: wild.map.bytes } })).toEqual([
+      'bytes_over_cap:color',
+    ]);
+  }, 60_000);
   it('bytes caps: exactly the cap passes, cap + 1 fails (binary units)', () => {
     expect(SURFACE_ENCODING.normal.capBytes).toBe(2816 * 1024);
     expect(SURFACE_ENCODING.roughness.capBytes).toBe(800 * 1024);

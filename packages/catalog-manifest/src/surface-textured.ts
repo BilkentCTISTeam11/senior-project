@@ -140,7 +140,15 @@ export function surfaceTierPrice(
 export const SURFACE_ENCODING = Object.freeze({
   px: 1024,
   resize: 'lanczos3',
-  color: Object.freeze({ format: 'webp', lossless: false, quality: 85, capBytes: 400 * 1024 }),
+  /** Rev 4.2: a colour map over the cap at q85 is re-encoded at q80, q75, q70 (the floor) and fails only if still over the cap at q70. */
+  color: Object.freeze({
+    format: 'webp',
+    lossless: false,
+    quality: 85,
+    qualityStep: 5,
+    qualityFloor: 70,
+    capBytes: 400 * 1024,
+  }),
   normal: Object.freeze({
     format: 'webp',
     lossless: true,

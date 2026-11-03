@@ -216,7 +216,14 @@ describe('CV2-16b1b pinned tables', () => {
     expect(SURFACE_ENCODING).toEqual({
       px: 1024,
       resize: 'lanczos3',
-      color: { format: 'webp', lossless: false, quality: 85, capBytes: 409600 },
+      color: {
+        format: 'webp',
+        lossless: false,
+        quality: 85,
+        qualityStep: 5,
+        qualityFloor: 70,
+        capBytes: 409600,
+      },
       normal: {
         format: 'webp',
         lossless: true,

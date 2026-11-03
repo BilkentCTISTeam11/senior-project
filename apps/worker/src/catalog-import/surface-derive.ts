@@ -433,24 +433,42 @@ const mapFacts = (buffer: Buffer, raw: Raw): DerivedMap => ({
   width: raw.width,
   height: raw.height,
 });
-async function encodeColour(raw: Raw): Promise<EncodedMap> {
+/** The colour qualities tried in order (rev 4.2): q85, then down in steps of 5 to the q70 floor while the map is over the cap. */
+export const COLOR_QUALITIES: readonly number[] = Object.freeze(
+  Array.from(
+    {
+      length:
+        Math.floor(
+          (SURFACE_ENCODING.color.quality - SURFACE_ENCODING.color.qualityFloor) /
+            SURFACE_ENCODING.color.qualityStep,
+        ) + 1,
+    },
+    (_, i) => SURFACE_ENCODING.color.quality - i * SURFACE_ENCODING.color.qualityStep,
+  ),
+);
+/**
+ * §3.3 colour: WebP lossy at q85; when that is over `capBytes`, re-encoded at the next lower quality of `COLOR_QUALITIES` until it fits.
+ * A map under the cap at q85 is byte-identical to the plain q85 encode. If even the q70 floor is over the cap, the q70 result is returned
+ * and the bytes screen fails the item (`bytes_over_cap:color`).
+ */
+export async function encodeColour(raw: Raw): Promise<EncodedMap & { quality: number }> {
   if (raw.channels !== 3) throw new Error('colour_needs_rgb');
   const sharp = await loadSharp();
-  const buffer = await sharp(raw.data, {
-    raw: { width: raw.width, height: raw.height, channels: 3 },
-  })
-    .webp({
-      quality: SURFACE_ENCODING.color.quality,
-      lossless: false,
-      smartSubsample: false,
-      effort: 4,
+  let last: (EncodedMap & { quality: number }) | null = null;
+  for (const quality of COLOR_QUALITIES) {
+    const buffer = await sharp(raw.data, {
+      raw: { width: raw.width, height: raw.height, channels: 3 },
     })
-    .toBuffer();
-  return { buffer, map: mapFacts(buffer, raw) };
+      .webp({ quality, lossless: false, smartSubsample: false, effort: 4 })
+      .toBuffer();
+    last = { buffer, map: mapFacts(buffer, raw), quality };
+    if (buffer.length <= SURFACE_ENCODING.color.capBytes) break;
+  }
+  return last!;
 }
 /** §3.3 `SURFACE_ENCODING`: colour WebP q85 lossy, normal WebP lossless RGB, roughness WebP lossless greyscale (R = G = B). */
 export async function encodeMaps(maps: { color: Raw; normal: Raw; roughness: Raw }): Promise<{
-  color: EncodedMap;
+  color: EncodedMap & { quality: number };
   normal: EncodedMap;
   roughness: EncodedMap;
 }> {
@@ -758,6 +776,8 @@ export type DeriveResult =
       integrityGaps: string[];
       /** §3.2 rev 4 tileability numbers of the product colour map (logged in the prepare report). */
       tileability: TileScore;
+      /** Rev 4.2: the WebP quality of each colour map that needed the step-down below q85 (product key and variant keys). */
+      colorQualityStepDown: Record<string, number>;
     }
   | { ok: false; key: string; source: string; failures: string[]; tileability?: TileScore };
 
@@ -852,6 +872,8 @@ async function deriveItemOnce(o: {
 
   // Variants (selection order): upstream colourways must share normal + roughness by sha; recolours share them by construction.
   const objects: Buffer[] = [enc.color.buffer, enc.normal.buffer, enc.roughness.buffer];
+  const stepDown: Record<string, number> = {};
+  if (enc.color.quality !== SURFACE_ENCODING.color.quality) stepDown[sel.key] = enc.color.quality;
   // Thumbnails are rendered from the ENCODED maps as they will be served (decoded again), so `render --kind surface --set w1b` can re-derive
   // them from the uploaded objects alone and compare shas (the normal map is lossless, so it decodes to `normalRaw`).
   const thumbnail = await renderTexturedThumbnail({
@@ -903,6 +925,7 @@ async function deriveItemOnce(o: {
       recolourSiblings.push({ key: v.key, lab: meanLab(raw) });
     }
     const vColour = await encodeColour(raw);
+    if (vColour.quality !== SURFACE_ENCODING.color.quality) stepDown[v.key] = vColour.quality;
     if (vColour.map.bytes > SURFACE_ENCODING.color.capBytes)
       failures.push(`bytes_over_cap:color@${v.key}`);
     const vThumb = await renderTexturedThumbnail({
@@ -952,6 +975,7 @@ async function deriveItemOnce(o: {
     aoBaked: colour.aoBaked,
     integrityGaps: integrityGaps(base.receipt),
     tileability: tile,
+    colorQualityStepDown: stepDown,
   };
 }
 

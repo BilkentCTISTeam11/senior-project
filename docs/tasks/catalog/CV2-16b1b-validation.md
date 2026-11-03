@@ -90,3 +90,10 @@ Known limit (spec §3.2): a pattern misaligned at the edge with even brightness 
 0.207 vs ~0.043, band ratio 0.004; diagonal stripes step 0.159 vs ~0.011, band ratio 0.03); mitigated by seamless sources, resize-only
 derive and the owner's visual check on the sample sheet; a step-only override was rejected because joint-on-edge maps also have large
 step ratios.
+
+### 1.5 Rev 4.2: owner keeps both compare candidates; colour step-down
+Owner sign-off 2026-11-03 keeps both candidates of the four compare groups (records in `cv2-16g/compare-surface-*.json`, `outcome`).
+terrazzo-tiles (Poly Haven) failed `bytes_over_cap:color` at q85; with the step-down (q85 → q80 → q75 → q70 floor, cap 400 KiB unchanged) its
+colour map fits at q80: 351,478 bytes, sha256 `10bdec8f…39dd`; its `gri` colourway fits at q85. Re-derive of the 83-product selection: 0
+dropped, 0 near-duplicates; the colour, colourway and thumbnail shas of all 82 previously derived items are byte-identical to the rev 4.1
+run, so the step-down changed nothing that already fit.

@@ -96,6 +96,7 @@ async function derive(o: { selection: string; input: string; out: string; only?:
     aoBaked: boolean;
     integrityGaps: string[];
     tileability: TileScore;
+    colorQualityStepDown: Record<string, number>;
   }[] = [];
   const dropped: { key: string; source: string; failures: string[]; tileability?: TileScore }[] =
     [];
@@ -123,6 +124,7 @@ async function derive(o: { selection: string; input: string; out: string; only?:
         aoBaked: res.aoBaked,
         integrityGaps: res.integrityGaps,
         tileability: res.tileability,
+        colorQualityStepDown: res.colorQualityStepDown,
       });
     else
       dropped.push({
@@ -162,6 +164,12 @@ async function derive(o: { selection: string; input: string; out: string; only?:
     mergeCandidates,
     // Review item 5: items without an AO map (colour not darkened); security review L4: upstream checks that did not happen.
     aoSkipped: derived.filter((d) => !d.aoBaked).map((d) => `${d.source}:${d.key}`),
+    // Rev 4.2: colour maps re-encoded below q85 to fit the cap (`<source>:<item>` → { mapKey: quality }).
+    colorStepDown: Object.fromEntries(
+      derived
+        .filter((d) => Object.keys(d.colorQualityStepDown).length)
+        .map((d) => [`${d.source}:${d.key}`, d.colorQualityStepDown]),
+    ),
     integrityGaps: derived
       .filter((d) => d.integrityGaps.length)
       .map((d) => ({ key: `${d.source}:${d.key}`, gaps: d.integrityGaps })),
