@@ -1,6 +1,6 @@
-import { validatePolygon } from '@keyif/scene-engine';
+import { signedArea, validatePolygon, wallsOf } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
-import { addCorner, applyWallLength, defaultOpening, formatLength, invalidEdges, openingInput, parseLength, rectangle, roomDocument, serverInvalidEdges, shortWalls, snapPoint, validateOpenings, wallAtPoint } from '../rooms/configurator';
+import { addCorner, applyWallLength, canCarryOver, defaultOpening, formatLength, invalidEdges, openingInput, parseLength, quickAsFreeform, rectangle, roomDocument, serverInvalidEdges, shortWalls, snapPoint, validateOpenings, wallAtPoint } from '../rooms/configurator';
 
 const rect = rectangle(4.2, 3.6);
 const door = defaultOpening(rect, 0, 'DOOR', 'door')!;
@@ -65,4 +65,32 @@ test('builds schema-compatible previews and warns only on walls shorter than 1m'
 test('wall hit testing uses distance to a segment rather than its infinite line', () => {
   expect(wallAtPoint(rect, [2, 0.1], 0.2)).toBe(0);
   expect(wallAtPoint(rect, [20, 0], 0.2)).toBeUndefined();
+});
+
+describe('AI-13d quick → freeform carry-over', () => {
+  const door: RoomOpening = { id: 'ai-open-1-1', wallIndex: 1, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 0.4, swing: 'INWARD_RIGHT' };
+  const window: RoomOpening = { id: 'quick-window', wallIndex: 2, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1, swing: 'NONE' };
+  test('the rectangle is counter-clockwise and every opening keeps its wall, offset and swing', () => {
+    const plan = quickAsFreeform(5, 4, [door, window]);
+    expect(plan.closed).toBe(true);
+    expect(plan.points).toEqual(rectangle(5, 4));
+    expect(signedArea(plan.points)).toBeGreaterThan(0);
+    expect(validatePolygon(plan.points)).toEqual([]);
+    expect(plan.openings).toEqual([door, window]);
+    expect(plan.openings[0]).not.toBe(door);
+    // Same wall geometry: wall 1 runs (5,0) → (5,4) with the room on its left.
+    expect(wallsOf(plan.points)[1]).toMatchObject({ start: [5, 0], end: [5, 4], inwardNormal: [-1, 0] });
+    expect(validateOpenings(plan.points, plan.openings)).toEqual([]);
+  });
+  test('carries over only into an empty freeform or the unchanged last carried plan', () => {
+    const carried = quickAsFreeform(5, 4, [door]);
+    expect(canCarryOver({ points: [], closed: false, openings: [] }, null)).toBe(true);
+    expect(canCarryOver({ points: [], closed: false, openings: [] }, carried)).toBe(true);
+    expect(canCarryOver(quickAsFreeform(5, 4, [door]), carried)).toBe(true);
+    expect(canCarryOver(quickAsFreeform(5, 4, [door]), null)).toBe(false);
+    expect(canCarryOver({ ...carried, points: [[0, 0], [4.5, 0], [5, 4], [0, 4]] }, carried)).toBe(false);
+    expect(canCarryOver({ ...carried, openings: [{ ...door, offset: 1 }] }, carried)).toBe(false);
+    expect(canCarryOver({ ...carried, closed: false }, carried)).toBe(false);
+    expect(canCarryOver({ points: [[1, 1], [4, 1]], closed: false, openings: [] }, null)).toBe(false);
+  });
 });

@@ -31,6 +31,30 @@ export function applyWallLength(points: Vec2[], edge: number, length: number): V
   return next;
 }
 export const rectangle = (width: number, depth: number): Vec2[] => [[0, 0], [width, 0], [width, depth], [0, depth]];
+
+/** The freeform plan state the configurator keeps (`closed` once the first corner is tapped again). */
+export interface FreeformPlan { points: Vec2[]; closed: boolean; openings: RoomOpening[] }
+
+/**
+ * The quick rectangle as a closed freeform plan (AI-13d). `rectangle` is already counter-clockwise (signed area
+ * w·d > 0) and freeform wall i is the same edge points[i] → points[i + 1], so every opening keeps its wall index,
+ * offset and hinge side unchanged. Openings are copied with their ids (AI openings stay AI openings).
+ */
+export function quickAsFreeform(width: number, depth: number, openings: RoomOpening[]): FreeformPlan {
+  return { points: rectangle(width, depth), closed: true, openings: openings.map((opening) => ({ ...opening })) };
+}
+
+// JSON comparison is stable: carried openings are spread copies, and edits replace whole objects with the same key order.
+const samePlan = (a: FreeformPlan, b: FreeformPlan) =>
+  a.closed === b.closed && JSON.stringify(a.points) === JSON.stringify(b.points) && JSON.stringify(a.openings) === JSON.stringify(b.openings);
+
+/**
+ * Whether switching to freeform may replace the freeform plan with the quick one: only while freeform is empty or
+ * still exactly the plan the last carry-over put there. A user's own drawing (or a POLYGON draft) is never replaced.
+ */
+export function canCarryOver(current: FreeformPlan, lastCarried: FreeformPlan | null): boolean {
+  return current.points.length === 0 || (!!lastCarried && samePlan(current, lastCarried));
+}
 export function defaultOpening(polygon: Vec2[], wallIndex: number, type: 'DOOR' | 'WINDOW', id: string): RoomOpening | null {
   const wall = wallsOf(polygon)[wallIndex];
   if (!wall) return null;

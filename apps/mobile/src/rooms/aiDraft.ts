@@ -125,15 +125,20 @@ const samePolygon = (a: readonly Vec2[], b: readonly Vec2[]) =>
  * The draft's structures against the room as it is now: carried along (`reanchorStructures`) and checked again
  * (`validateStructures`). A structure that no longer fits is left out and counted in `dropped`; `hidden` counts
  * structures not applied because the mode changed or the room is not closed. Always derived from the untouched draft.
+ * `carriedFromQuick` (AI-13d): the freeform plan descends from the quick rectangle, so a quick draft's structures
+ * apply in freeform too (and a freeform draft's do not).
  */
 export function currentStructures(
   base: DraftStructures | null,
   mode: ConfiguratorMode,
   polygon: Vec2[] | null,
   openings: RoomOpening[],
+  carriedFromQuick = false,
 ): { items: RoomStructure[]; dropped: number; hidden: number } {
   if (!base || base.items.length === 0) return { items: [], dropped: 0, hidden: 0 };
-  if (base.mode !== mode || !polygon || polygon.length < 3) return { items: [], dropped: 0, hidden: base.items.length };
+  // A carried plan is the quick rectangle: only a quick draft's structures belong on it, never a POLYGON draft's.
+  const applies = carriedFromQuick && mode === 'freeform' ? base.mode === 'quick' : base.mode === mode;
+  if (!applies || !polygon || polygon.length < 3) return { items: [], dropped: 0, hidden: base.items.length };
   const moved = samePolygon(base.polygon, polygon) ? base.items : reanchorStructures(base.items, base.polygon, polygon);
   const issues = validateStructures({ floorPolygon: polygon, openings, structures: moved });
   if (issues.length === 0) return { items: moved, dropped: 0, hidden: 0 };

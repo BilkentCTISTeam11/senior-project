@@ -27,6 +27,9 @@ test('mode switching keeps dimensions and openings and disables Save for an open
   await fireEvent.changeText(screen.getByTestId('configurator-width'), '5,2');
   await fireEvent.press(screen.getByTestId('configurator-window'));
   await fireEvent.press(screen.getByTestId('configurator-mode-freeform'));
+  // AI-13d: the edited quick plan carries over; Clear starts a drawing from scratch.
+  expect(canvasProps().closed).toBe(true);
+  await fireEvent.press(screen.getByText('Clear'));
   expect(screen.getByTestId('polygon-error')).toBeTruthy();
   expect(screen.getByTestId('configurator-save').props.accessibilityState.disabled).toBe(true);
   await fireEvent.press(screen.getByTestId('configurator-mode-quick'));
@@ -339,6 +342,162 @@ describe('AI room draft (AI-13)', () => {
     await fireEvent.press(screen.getByTestId('configurator-mode-freeform'));
     expect(widthField(screen)).toBe('0.80');
     expect(heightField(screen)).toBe('2.00');
+  });
+
+  // AI-13d: freeform shows the current quick plan. (`describe` is shadowed by the draft helper in this block.)
+  const freeformChip = (screen: Awaited<ReturnType<typeof renderScreen>>) => fireEvent.press(screen.getByTestId('configurator-mode-freeform'));
+  const quickChip = (screen: Awaited<ReturnType<typeof renderScreen>>) => fireEvent.press(screen.getByTestId('configurator-mode-quick'));
+
+  test('AI-13d: a RECT draft opens in freeform as the closed rectangle with its openings and column, and saves as freeform', async () => {
+    (draftRoom as jest.Mock).mockResolvedValueOnce(rectDraft);
+    const screen = await renderScreen();
+    await describe(screen);
+    await waitFor(() => expect(screen.getByTestId('configurator-name').props.value).toBe('Salon'));
+    await freeformChip(screen);
+    expect(canvasProps().freeform).toBe(true);
+    expect(canvasProps().closed).toBe(true);
+    expect(canvasProps().document.floorPolygon).toEqual([[0, 0], [5, 0], [5, 4], [0, 4]]);
+    expect(canvasProps().document.openings).toEqual([expect.objectContaining({ id: 'ai-open-1-1', wallIndex: 2, offset: 0.5 }), expect.objectContaining({ id: 'ai-open-1-2', wallIndex: 2, offset: 3 })]);
+    expect(screen.queryByTestId('polygon-error')).toBeNull();
+    expect(screen.queryByTestId('ai-room-draft-hidden')).toBeNull();
+    expect(screen.getByTestId('configurator-save').props.accessibilityState.disabled).toBe(false);
+    await fireEvent.press(screen.getByTestId('configurator-save'));
+    await waitFor(() => expect(createConfiguredRoom).toHaveBeenCalled());
+    expect((createConfiguredRoom as jest.Mock).mock.calls[0][0]).toMatchObject({ mode: 'freeform', floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]], structures: [column],
+      openings: [expect.objectContaining({ id: 'ai-open-1-1' }), expect.objectContaining({ id: 'ai-open-1-2' })] });
+  });
+
+  test('AI-13d: an untouched carried plan follows quick edits; an edited one is kept', async () => {
+    const screen = await renderScreen();
+    // The untouched default keeps the empty drawing grid.
+    await freeformChip(screen);
+    expect(canvasProps().document.floorPolygon).toEqual([]);
+    await quickChip(screen);
+    await fireEvent.changeText(screen.getByTestId('configurator-depth'), '3,5');
+    await freeformChip(screen);
+    expect(canvasProps().document.floorPolygon).toEqual([[0, 0], [4.2, 0], [4.2, 3.5], [0, 3.5]]);
+    expect(canvasProps().document.openings).toEqual([expect.objectContaining({ id: 'quick-door', wallIndex: 0, offset: 0.9 })]);
+    await quickChip(screen);
+    await fireEvent.changeText(screen.getByTestId('configurator-width'), '6');
+    await freeformChip(screen);
+    expect(canvasProps().document.floorPolygon).toEqual([[0, 0], [6, 0], [6, 3.5], [0, 3.5]]);
+    // Resize wall 2 in freeform: the plan is now the user's and survives further quick edits.
+    await act(() => canvasProps().onWall(1));
+    await fireEvent.changeText(screen.getByTestId('wall-length'), '3');
+    await fireEvent.press(screen.getByText('Apply'));
+    const edited = canvasProps().document.floorPolygon;
+    expect(edited).not.toEqual([[0, 0], [6, 0], [6, 3.5], [0, 3.5]]);
+    await quickChip(screen);
+    await fireEvent.changeText(screen.getByTestId('configurator-width'), '7');
+    await freeformChip(screen);
+    expect(canvasProps().document.floorPolygon).toEqual(edited);
+  });
+
+  test('AI-13d: a POLYGON draft is never replaced by the quick rectangle', async () => {
+    (draftRoom as jest.Mock).mockResolvedValueOnce(polygonDraft);
+    const screen = await renderScreen();
+    await describe(screen, '9.73 x 5.70 hall');
+    await waitFor(() => expect(canvasProps().freeform).toBe(true));
+    await quickChip(screen);
+    await freeformChip(screen);
+    expect(canvasProps().document.floorPolygon).toEqual(polygon);
+    expect(canvasProps().document.openings).toHaveLength(5);
+  });
+
+  test.each(['width', 'depth'])('AI-13d: an invalid quick %s does not carry over', async (field) => {
+    const screen = await renderScreen();
+    await fireEvent.changeText(screen.getByTestId(`configurator-${field}`), '0,5');
+    await freeformChip(screen);
+    expect(canvasProps().document.floorPolygon).toEqual([]);
+    expect(canvasProps().closed).toBe(false);
+  });
+
+  test('AI-13d: a second RECT draft replaces the rectangle the first one carried into freeform', async () => {
+    const second = { ...rectDraft, draft: { kind: 'RECT', body: { ...rectDraft.draft.body, width: 6, depth: 3, openings: [window(0, 1)], structures: [] } } };
+    (draftRoom as jest.Mock).mockResolvedValueOnce(rectDraft).mockResolvedValueOnce(second);
+    const screen = await renderScreen();
+    await describe(screen);
+    await waitFor(() => expect(screen.getByTestId('configurator-width').props.value).toBe('5.00'));
+    await freeformChip(screen);
+    await quickChip(screen);
+    // Nothing was edited: going to freeform and back is not a change the card asks about.
+    await fireEvent.press(screen.getByTestId('ai-room-draft-submit'));
+    expect(screen.queryByTestId('ai-room-draft-overwrite')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('configurator-width').props.value).toBe('6.00'));
+    await freeformChip(screen);
+    expect(canvasProps().document.floorPolygon).toEqual([[0, 0], [6, 0], [6, 3], [0, 3]]);
+    expect(canvasProps().document.openings).toEqual([expect.objectContaining({ id: 'ai-open-2-1', wallIndex: 0, offset: 1 })]);
+  });
+
+  test('AI-13d: undo to an empty plan ends the lineage: a redrawn room does not get the quick draft column', async () => {
+    (draftRoom as jest.Mock).mockResolvedValueOnce(rectDraft);
+    const screen = await renderScreen();
+    await describe(screen);
+    await waitFor(() => expect(screen.getByTestId('configurator-width').props.value).toBe('5.00'));
+    await freeformChip(screen);
+    for (let i = 0; i < 5; i++) await fireEvent.press(screen.getByText('Undo point'));
+    await draw([[0, 0], [5, 0], [5, 4], [0, 4], [0, 0]]);
+    expect(canvasProps().closed).toBe(true);
+    expect(screen.getByTestId('ai-room-draft-hidden')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('configurator-save'));
+    await waitFor(() => expect(createConfiguredRoom).toHaveBeenCalled());
+    expect((createConfiguredRoom as jest.Mock).mock.calls[0][0]).toMatchObject({ mode: 'freeform', structures: [] });
+  });
+
+  test('AI-13d: editing an opening in quick counts as quick work and carries over', async () => {
+    const screen = await renderScreen();
+    await fireEvent.changeText(screen.getByLabelText('Opening width (m)'), '0,8');
+    await freeformChip(screen);
+    expect(canvasProps().closed).toBe(true);
+    expect(canvasProps().document.openings).toEqual([expect.objectContaining({ id: 'quick-door', width: 0.8 })]);
+  });
+
+  test('AI-13d: undo to an empty plan carries the quick plan again', async () => {
+    const screen = await renderScreen();
+    await fireEvent.changeText(screen.getByTestId('configurator-width'), '5');
+    await freeformChip(screen);
+    for (let i = 0; i < 5; i++) await fireEvent.press(screen.getByText('Undo point'));
+    expect(canvasProps().document.floorPolygon).toEqual([]);
+    await quickChip(screen);
+    await freeformChip(screen);
+    expect(canvasProps().document.floorPolygon).toEqual([[0, 0], [5, 0], [5, 3.6], [0, 3.6]]);
+  });
+
+  test('AI-13d: a wall resize on a carried draft keeps fitting AI openings, drops other openings and keeps the column', async () => {
+    const withDoor = { ...rectDraft, draft: { kind: 'RECT', body: { ...rectDraft.draft.body, openings: [window(2, 0.5)] } } };
+    (draftRoom as jest.Mock).mockResolvedValueOnce(withDoor);
+    const screen = await renderScreen();
+    await describe(screen);
+    await waitFor(() => expect(screen.getByTestId('configurator-width').props.value).toBe('5.00'));
+    await fireEvent.press(screen.getByText('Add door'));
+    await freeformChip(screen);
+    expect(canvasProps().document.openings).toHaveLength(2);
+    // Wall 2 (5,0) → (5,4) shortened to 3 m moves corner 2 to (5,3).
+    await act(() => canvasProps().onWall(1));
+    await fireEvent.changeText(screen.getByTestId('wall-length'), '3');
+    await fireEvent.press(screen.getByText('Apply'));
+    expect(canvasProps().document.openings.map((o: { id: string }) => o.id)).toEqual(['ai-open-1-1']);
+    await fireEvent.press(screen.getByTestId('configurator-save'));
+    await waitFor(() => expect(createConfiguredRoom).toHaveBeenCalled());
+    const sent = (createConfiguredRoom as jest.Mock).mock.calls[0][0];
+    expect(sent.mode).toBe('freeform');
+    expect(sent.floorPolygon).toEqual([[0, 0], [5, 0], [5, 3], [0, 4]]);
+    expect(sent.structures).toEqual([column]);
+  });
+
+  test('AI-13d: Clear ends the carried plan: the quick draft column is hidden on a redrawn room', async () => {
+    (draftRoom as jest.Mock).mockResolvedValueOnce(rectDraft);
+    const screen = await renderScreen();
+    await describe(screen);
+    await waitFor(() => expect(screen.getByTestId('configurator-name').props.value).toBe('Salon'));
+    await freeformChip(screen);
+    await fireEvent.press(screen.getByText('Clear'));
+    await draw([[0, 0], [5, 0], [5, 4], [0, 4], [0, 0]]);
+    expect(canvasProps().closed).toBe(true);
+    expect(screen.getByTestId('ai-room-draft-hidden')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('configurator-save'));
+    await waitFor(() => expect(createConfiguredRoom).toHaveBeenCalled());
+    expect((createConfiguredRoom as jest.Mock).mock.calls[0][0]).toMatchObject({ mode: 'freeform', structures: [] });
   });
 
   test('submitting dismisses the keyboard', async () => {

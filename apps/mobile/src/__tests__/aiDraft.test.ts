@@ -96,6 +96,16 @@ describe('structures', () => {
     expect(currentStructures(null, 'freeform', square, [])).toEqual({ items: [], dropped: 0, hidden: 0 });
   });
 
+  it('applies quick structures in freeform only while the freeform plan was carried over from quick (AI-13d)', () => {
+    const quick = { ...base, mode: 'quick' as const };
+    expect(currentStructures(quick, 'freeform', square, [])).toEqual({ items: [], dropped: 0, hidden: 2 });
+    expect(currentStructures(quick, 'freeform', square, [], true)).toEqual({ items: base.items, dropped: 0, hidden: 0 });
+    expect(currentStructures(quick, 'freeform', null, [], true)).toEqual({ items: [], dropped: 0, hidden: 2 });
+    // The flag never lets a freeform draft's structures into quick mode or onto a carried rectangle.
+    expect(currentStructures(base, 'quick', square, [], true)).toEqual({ items: [], dropped: 0, hidden: 2 });
+    expect(currentStructures(base, 'freeform', square, [], true)).toEqual({ items: [], dropped: 0, hidden: 2 });
+  });
+
   it('drops a structure that no longer fits after the room shrinks', () => {
     const smaller: Vec2[] = [[0, 0], [2, 0], [2, 4], [0, 4]];
     const result = currentStructures(base, 'freeform', smaller, []);
