@@ -71,10 +71,14 @@ export function serverZones(room: RoomDocument): { id: string; polygon: [number,
 const ceil2 = (n: number): number => Math.ceil(n * 100 - 1e-6) / 100 + 0; // + 0: never -0
 const floor2 = (n: number): number => Math.floor(n * 100 + 1e-6) / 100 + 0;
 
+/** Above this many polygon vertices the candidate edges are the box edges plus the 1/12 grid only (review S2: a 128-gon took 3.5 s). */
+const EXACT_MAX_VERTICES = 24;
+
 /**
  * The largest axis-aligned rectangle `[x0, z0, x1, z1]` inside `polygon` and the box, of area at least `minArea`, else null.
- * Candidate edges are the box edges and the polygon's vertex coordinates inside the box (exact for rectilinear rooms) plus a
- * 1/12 grid of the box when an edge is diagonal. Pure and bounded (at most ~40 candidates per axis).
+ * Candidate edges per axis are the box edges, the polygon's vertex coordinates inside the box (exact for rectilinear rooms) and
+ * a 1/12 grid of the box when an edge is diagonal: at most 2 + 24 + 11 = 37. A polygon with more than `EXACT_MAX_VERTICES`
+ * vertices uses the box edges and the grid only (13 per axis), an approximation that keeps the search fast. Pure.
  */
 function largestInscribedRect(
   polygon: readonly Vec2[], bx0: number, bz0: number, bx1: number, bz1: number, minArea: number,
@@ -84,9 +88,10 @@ function largestInscribedRect(
     const q = polygon[(i + 1) % n]!;
     return Math.abs(p[0] - q[0]) > 1e-6 && Math.abs(p[1] - q[1]) > 1e-6;
   });
+  const exact = n <= EXACT_MAX_VERTICES;
   const axis = (lo: number, hi: number, k: 0 | 1): number[] => {
-    const v = [lo, hi, ...polygon.map((p) => p[k]).filter((c) => c > lo + 1e-6 && c < hi - 1e-6)];
-    if (diagonal) for (let i = 1; i < 12; i++) v.push(lo + ((hi - lo) * i) / 12);
+    const v = [lo, hi, ...(exact ? polygon.map((p) => p[k]).filter((c) => c > lo + 1e-6 && c < hi - 1e-6) : [])];
+    if (diagonal || !exact) for (let i = 1; i < 12; i++) v.push(lo + ((hi - lo) * i) / 12);
     return [...new Set(v.map((c) => Math.round(c * 1e6) / 1e6))].sort((a, b) => a - b);
   };
   const xs = axis(bx0, bx1, 0);

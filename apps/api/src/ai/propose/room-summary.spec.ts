@@ -41,6 +41,19 @@ describe('AI-14 F9a serverZones', () => {
     }
   });
 
+  it('review S2: a 128-gon (round room) is fast (box edges + 1/12 grid above 24 vertices) and its zones stay inside', () => {
+    const circle = room(Array.from({ length: 128 }, (_, i) => {
+      const a = (2 * Math.PI * i) / 128;
+      return [Math.round((3 + 3 * Math.cos(a)) * 1000) / 1000, Math.round((3 + 3 * Math.sin(a)) * 1000) / 1000] as Vec2;
+    }));
+    serverZones(circle); // warm-up
+    const t = performance.now();
+    const zones = serverZones(circle);
+    expect(performance.now() - t).toBeLessThan(100);
+    expect(zones.length).toBeGreaterThan(0);
+    for (const z of zones) expect(footprintInsidePolygon(z.polygon, circle.floorPolygon)).toBe(true);
+  });
+
   it('a diagonal (triangle-like) room no longer ends with zero zones', () => {
     const tri = room([[0, 0], [6, 0], [6, 5], [2, 5]]);
     expect(ids(tri).length).toBeGreaterThan(0);
