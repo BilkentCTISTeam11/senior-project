@@ -8,7 +8,7 @@ import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
 import { floorElevationAt } from '../raisedAreas';
 import { isRecessGuest, recessGeometry } from '../recessPlacement';
 import { snapFootprintToWalls } from '../snap';
-import { angleError, besidePoint, CURTAIN_STRIP_LARGE_M2, curtainStrips, pointPinned, reachesWindow } from './scoring';
+import { angleError, besidePoint, CURTAIN_STRIP_LARGE_M2, curtainStrips, f3Target, pointPinned, reachesWindow } from './scoring';
 import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf, productKind } from '../validation';
@@ -331,7 +331,8 @@ function* generate(
     // AI-18 F3: an armchair that must not turn its back to its coffee table also tries, right after its neighbour's rotation, the
     // quarter turn of that rotation (of 0 without a neighbour) closest to facing the table: square to the neighbour, never the exact
     // (diagonal) angle, so it does not swing into a walkway; the half-turn mirrors otherwise come only after the whole floor.
-    const awayFrom = relation.notAwayFrom === undefined ? undefined : scene.items.find((item) => item.id === relation.notAwayFrom);
+    const awayId = f3Target(relation);
+    const awayFrom = awayId === undefined ? undefined : scene.items.find((item) => item.id === awayId);
     if (awayFrom) {
       const reference = first[0] ?? 0;
       const towards = Math.atan2(awayFrom.position.x - point[0], awayFrom.position.z - point[1]);

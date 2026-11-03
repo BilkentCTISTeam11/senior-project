@@ -115,7 +115,7 @@ export const WALL_FLUSH_M = 0.02;
 export const WALL_ANGLE_RAD = (10 * Math.PI) / 180;
 /**
  * A broken model field outweighs a missed code default (an item has at most one wall default; a seat, never wall-hugging, at most
- * one facing default, `FACING_VIOLATION_WEIGHT`, and none in the no-loss retry where a side-on pose is a default too).
+ * facing default, `FACING_VIOLATION_WEIGHT` counted once for F1 and F3 together, and none in the no-loss retry).
  */
 export const EXPLICIT_VIOLATION_WEIGHT = 2;
 /**
@@ -125,6 +125,12 @@ export const EXPLICIT_VIOLATION_WEIGHT = 2;
 export const FACING_VIOLATION_WEIGHT = 1;
 /** AI-18 F1/F3: a seat turned more than this from a non-TV target (a sofa, a coffee table) has its back to it. */
 export const TURNED_AWAY_RAD = Math.PI / 2;
+/**
+ * AI-18 F3: the coffee table an armchair must not turn its back to, when F3 applies: not in the no-loss retry (`relaxWallPose`) and
+ * not when it is also the armchair's `facing` (the ring default: F1's 90° rule covers it). Shared by the score and the candidates.
+ */
+export const f3Target = (r: Pick<EffectiveRelation, 'notAwayFrom' | 'facing' | 'relaxWallPose'>, ranked = !r.relaxWallPose): string | undefined =>
+  ranked && r.notAwayFrom !== undefined && r.notAwayFrom !== r.facing ? r.notAwayFrom : undefined;
 /** AI-14 F10c: the minimum depth of a curtain strip in front of its wall (metres). */
 export const CURTAIN_STRIP_M = 0.15;
 
@@ -408,18 +414,21 @@ export function candidateScore(
   // AI-18 F1: a FLOOR seat turned away from what it faces misses a code default: more than 30° (`VIEWING_ANGLE_RAD`) off a placed
   // TV, or off the TV's named wall while the TV is not placed yet (`faceWall`); more than 90° off any other placed target. Not in
   // the no-loss retry (`relaxWallPose`): there a side-on pose on the named wall must keep ranking first, as before AI-18.
+  // (A wall-anchored `televizyon` is not `focal`, so a seat facing it gets the 90° rule.)
   const facingRanked = item.anchor === 'FLOOR' && !r.relaxWallPose;
+  let turnedAway = false;
   if ((target || facePoint) && facingRanked && layoutKinds(dims, 'FLOOR').includes('seating')) {
     const targetDims = target && input.products.get(target.productId);
     const focal = target ? !!targetDims && layoutKinds(targetDims, target.anchor).includes('focal') : true;
-    if (facing > (focal ? VIEWING_ANGLE_RAD : TURNED_AWAY_RAD) + 1e-6) missedDefault += FACING_VIOLATION_WEIGHT;
+    turnedAway = facing > (focal ? VIEWING_ANGLE_RAD : TURNED_AWAY_RAD) + 1e-6;
   }
   // AI-18 F3: an armchair never turns its back to its group's coffee table (`notAwayFrom`): a `violation` key, not the `facing` key
   // (its only other effect is one square candidate angle, `candidates.ts`).
-  const awayFrom =
-    !facingRanked || r.notAwayFrom === undefined || r.notAwayFrom === r.facing ? undefined : scene.items.find((i) => i.id === r.notAwayFrom);
-  if (awayFrom && angleError(placedItemRotationY(item, polygon), facingAngle(item, awayFrom)) > TURNED_AWAY_RAD + 1e-6)
-    missedDefault += FACING_VIOLATION_WEIGHT;
+  const awayFrom = f3Target(r, facingRanked) === undefined ? undefined : scene.items.find((i) => i.id === r.notAwayFrom);
+  if (awayFrom && angleError(placedItemRotationY(item, polygon), facingAngle(item, awayFrom)) > TURNED_AWAY_RAD + 1e-6) turnedAway = true;
+  // Review M1: F1 and F3 together (an armchair with `faceWall` and `notAwayFrom`) count once, so a seat's facing defaults never
+  // reach `EXPLICIT_VIOLATION_WEIGHT` and never tie with leaving a model zone.
+  if (turnedAway) missedDefault += FACING_VIOLATION_WEIGHT;
   // AI-14 follow-up 1: looking away from the TV's wall weighs in the residual too (1 m per radian), so the seat may leave its
   // exact zone point or neighbour spot to face the wall; it never outranks a violation or a lost member.
   if (facePoint) residual += facing / scale;

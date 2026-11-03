@@ -1842,7 +1842,8 @@ function solveWith(
       const retryTransaction = retrySoft.some((r) => promote.has(r.itemId));
       let accepted = retryTransaction ? undefined : attempt(envelope);
       // The envelope is a preference only: a pose it admits that carries a `violation` (a model relation broken, side-on to a
-      // named wall or outside a zone, or a missed default wall) is dropped, so the envelope never outranks intent.
+      // named wall or outside a zone, a missed default wall, or AI-18 a seat turned away from what it faces) is dropped, so the
+      // envelope never outranks intent. An unavoidable facing violation therefore always takes the transaction path (accepted).
       if (accepted && envelope && (lastScore?.[1] ?? 0) > 0) accepted = undefined;
       let softPlaced: string[] = [];
       if (!accepted && (envelope || retryTransaction)) {

@@ -14,39 +14,43 @@ const result = (placed: string[]): LayoutResult => ({
   placed: placed.map((id) => ({ id })), scene: { ...emptyScene('s'), items: [] },
 } as unknown as LayoutResult);
 const solveOf = (tag: string, placed = ['sofa', 'tv'], essential = false): SeatSolve => ({ solverInput: input(tag, essential), result: result(placed) });
-const change = (option: LivingPairChange['option']): LivingPairChange => ({ tv: 'tv', seat: 'sofa', option, tvWall: { from: 0, to: 0 } });
+const change = (option: LivingPairChange['option'], seat = 'sofa'): LivingPairChange => ({ tv: 'tv', seat, option, tvWall: { from: 0, to: 0 } });
 
 interface Stub {
   pair?: LivingPairChange[];
   ext?: LivingPairChange[];
-  /** Viewing ok per relations tag. */
+  /** Viewing ok per relations tag, or per `tag/seat`. */
   ok: Record<string, boolean>;
   /** Satisfied cohesion predicates per relations tag. */
   cohesion: Record<string, number>;
   /** Placed items per relations tag. */
   placed?: Record<string, string[]>;
 }
-function run(stub: Stub, options: { canSolve?: boolean; noFloat?: boolean; essential?: boolean } = {}) {
+function run(stub: Stub, options: { canSolve?: boolean | (() => boolean); noFloat?: boolean; essential?: boolean } = {}) {
   const tagOf = (i: LayoutInput) => String((i.relations as LayoutRelations).items[0]!.item);
   const engine: SeatRetargetEngine = {
     livingPairRetarget: ((_: unknown) => ({ relations: relations('A'), changes: stub.pair ?? [] })) as never,
     floatingSeatRetarget: options.noFloat ? undefined : (((i: LayoutInput) => ({ relations: relations(`${tagOf(i)}+E`), changes: stub.ext ?? [] })) as never),
-    viewingOf: ((i: LayoutInput) => ({ gapM: 2, angleRad: 0, ok: stub.ok[tagOf(i)] ?? false })) as never,
-    groupCohesion: ((i: LayoutInput) => ({ groups: 1, predicates: 4, satisfied: stub.cohesion[tagOf(i)] ?? 0, meanShare: 0 })) as never,
+    viewingOf: ((i: LayoutInput, _scene: unknown, seat: string) => ({ gapM: 2, angleRad: 0, ok: stub.ok[`${tagOf(i)}/${seat}`] ?? stub.ok[tagOf(i)] ?? false })) as never,
+    groupCohesion: ((i: LayoutInput, _scene: unknown, judged: { item: string }[]) => {
+      cohesionArgs.push(`${tagOf(i)}:${judged[0]!.item}`);
+      return { groups: 1, predicates: 4, satisfied: stub.cohesion[tagOf(i)] ?? 0, meanShare: 0 };
+    }) as never,
   };
   const solved: string[] = [];
+  const cohesionArgs: string[] = [];
   const log: SeatRetargetLog = {};
   const promise = retargetSeats(solveOf('plain', ['sofa', 'tv'], options.essential), relations('plain'), {
     solve: async (i) => {
       solved.push(tagOf(i));
       return { solverInput: { ...i, requests: input('x', options.essential).requests }, result: result(stub.placed?.[tagOf(i)] ?? ['sofa', 'tv']) };
     },
-    canSolve: () => options.canSolve ?? true,
+    canSolve: typeof options.canSolve === 'function' ? options.canSolve : () => (options.canSolve as boolean | undefined) ?? true,
     keep: (next, current) => next.result.placed.length > current.result.placed.length,
     locked: new Set(),
     engine,
   }, log);
-  return promise.then((out) => ({ out, solved, log, tag: tagOf(out.solverInput) }));
+  return promise.then((out) => ({ out, solved, log, cohesionArgs, tag: tagOf(out.solverInput) }));
 }
 
 describe('AI-18 retargetSeats', () => {
@@ -63,6 +67,23 @@ describe('AI-18 retargetSeats', () => {
     expect(kept.solved).toEqual(['A', 'A+E']);
     expect(kept.out.retargeted.map((c) => c.option)).toEqual(['c', 'e']);
     expect(kept.log).toEqual({ a: 'kept', ext: 'kept' });
+    // Cohesion is judged with the kept input's relations (the A relations) on both scenes.
+    expect(kept.cohesionArgs.sort()).toEqual(['A+E:A', 'A:A']);
+  });
+
+  it('review S3: EXT rejected when the kept A pair is no longer in the band on the floated solve', async () => {
+    const out = await run({ pair: [change('c')], ext: [change('e', 'arm')], ok: { A: true, 'A+E/arm': true, 'A+E/sofa': false }, cohesion: { 'A+E': 4 } });
+    expect(out.tag).toBe('A');
+    expect(out.out.retargeted.map((c) => c.option)).toEqual(['c']);
+    expect(out.log).toEqual({ a: 'kept', ext: 'rejected' });
+  });
+
+  it('review S3: the time floor is asked before each extra solve (A runs, then no time for EXT)', async () => {
+    let asked = 0;
+    const out = await run({ pair: [change('c')], ext: [change('e')], ok: { A: true, 'A+E': true }, cohesion: { 'A+E': 4 } }, { canSolve: () => ++asked === 1 });
+    expect(asked).toBe(2);
+    expect(out.solved).toEqual(['A']);
+    expect(out.log).toEqual({ a: 'kept' });
   });
 
   it('EXT rejected when cohesion does not strictly increase, an item is lost, or it is not in the band', async () => {

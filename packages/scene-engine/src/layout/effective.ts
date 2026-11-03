@@ -82,7 +82,10 @@ export interface EffectiveRelation extends LayoutRelation {
    * AI-18 F3: an armchair of a seating group with a coffee table, whose relation has no `facing`, never turns its back (> 90°) to
    * this coffee table: a `violation` key in `candidateScore` and one candidate angle, the quarter turn of its neighbour's rotation
    * closest to facing the table (`candidates.ts`); no `facing` key, no exact angle, no order edge, no post-pass rotation (a real
-   * `facing` default swung a c15 armchair into the walkway). Set for model-positioned armchairs too. Never a model field.
+   * `facing` default swung a c15 armchair into the walkway). Set for model-positioned armchairs too, but not for a member whose
+   * model zone does not overlap its anchor's (E9c keeps those out of the group defaults). Inert while the coffee table is not placed
+   * yet (no order edge: an armchair placed before its coffee table, e.g. one with its own zone, is not covered). Not applied with
+   * `relaxWallPose` or when it equals `facing` (`f3Target`). Never a model field.
    */
   notAwayFrom?: string;
 }

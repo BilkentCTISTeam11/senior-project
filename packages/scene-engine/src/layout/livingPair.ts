@@ -13,7 +13,8 @@ import type { LayoutInput } from './types';
 /**
  * AI-16 A (rev 2 items 2-8): which re-target a seat-TV pair took. `a`: the TV moved to an opposite wall inside the viewing band,
  * the seat stays. `b`: the TV moved onto the seat's wall, the seat floats in front of it. `c`: the TV keeps its wall, the seat
- * floats in front of it. `d`: the TV left its wall and stands free (the solver's `focal` rule places it in the band).
+ * floats in front of it. `d`: the TV left its wall and stands free (the solver's `focal` rule places it in the band). AI-18 `e`
+ * (`floatingSeatRetarget`, after a solve): a wall-less seat outside the band drops its zone and floats in front of its TV.
  */
 export type LivingPairOption = 'a' | 'b' | 'c' | 'd' | 'e';
 
@@ -360,7 +361,8 @@ export function floatingSeatRetarget(
   for (const { tv, seat } of pairs) {
     if (seatUse.get(seat)! > 1 || locked(seat)) continue;
     const seatRelation = relations.get(seat);
-    if (!seatRelation || namedWallOf(seatRelation) !== undefined) continue;
+    // A named wall (`against`, `centeredOn` a wall) is a positional field: the check below leaves it to `livingPairRetarget`.
+    if (!seatRelation) continue;
     const zones = zoneIds(seatRelation);
     if (zones.length === 0) continue;
     const floated: LayoutRelation = { ...seatRelation };
@@ -373,7 +375,7 @@ export function floatingSeatRetarget(
     const group = groups.find((g) => g.type === 'seating' && g.anchor === seat);
     for (const member of group?.members ?? []) {
       const r = relations.get(member.id);
-      if (!r || locked(member.id) || member.role === 'focal' || namedWallOf(r) !== undefined) continue;
+      if (!r || locked(member.id) || member.role === 'focal') continue;
       const own = zoneIds(r);
       if (own.length === 0 || !own.every((z) => zones.includes(z))) continue;
       const rest: LayoutRelation = { ...r };

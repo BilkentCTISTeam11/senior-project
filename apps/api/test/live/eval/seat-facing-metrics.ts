@@ -24,6 +24,11 @@ import { deserialiseLayoutInput, loadCorpus } from './layout-capture';
  * 3.5 m of the main seat) turned more than 90° from both the TV and the coffee table near the main seat (else the seat-TV
  * midpoint), placed, re-target decisions, solve time. `--rows` lists every pair over 30° or diagonal and every turned-away
  * secondary seat. Ids and numbers only.
+ *
+ * Caveats (review S6): the re-targets run on the captured input, which is the input the live pipeline kept, so a capture whose
+ * live A or EXT was already kept has nothing left to re-target: the A/EXT counts are not live decision rates. Captures do not
+ * record moved instances, so nothing is locked (PLACE_ONLY inputs may differ). `secondary` counts every FLOOR seating item,
+ * poufs included (rotation-free, so they can inflate `secAway`).
  */
 type Engine = SeatRetargetEngine & { solveLayout: (input: LayoutInput) => LayoutResult };
 
@@ -98,7 +103,9 @@ async function main(): Promise<void> {
       };
       const items = new Map(result.scene.items.map((i) => [i.id, i]));
       const relations = (input.relations as { items: { item: string; facing?: string }[] }).items;
-      const tvs = input.requests.filter((r) => r.anchor === 'FLOOR' && describe(r.itemId)?.kinds.includes('focal')).map((r) => r.itemId);
+      // Every FLOOR TV, requested or already in the scene (as `livingPairRetarget` pairs them).
+      const tvs = [...new Set([...input.requests, ...input.scene.items].filter((r) => r.anchor === 'FLOOR').map((r) => ('itemId' in r ? r.itemId : r.id)))]
+        .filter((id) => describe(id)?.kinds.includes('focal')).sort();
       for (const tv of tvs) {
         const partners = [...new Set(relations.flatMap((r) => (r.item === tv && r.facing ? [r.facing] : r.facing === tv ? [r.item] : [])))]
           .filter((id) => describe(id)?.kinds.includes('seating'));

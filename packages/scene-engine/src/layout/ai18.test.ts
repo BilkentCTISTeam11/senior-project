@@ -98,7 +98,7 @@ describe('AI-18 F1: a seat turned away from what it faces is a violation', () =>
     expect(offDeg(input, sofa, at(result, 'tv'))).toBeGreaterThan(30);
   });
 
-  it('1b: a seat with a model `beside` point and a TV to face turns to the TV and stays within one grid step of the point', () => {
+  it('1b (regression guard, also true before AI-18): a seat with a model `beside` point and a TV to face faces it within one grid step of the point', () => {
     // The sofa against the top wall faces the TV across the room; the armchair beside it (right, 0.3 m) faces the TV too.
     const input = inputOf(roomOf(7, 5), ['sofa', 'tv', 'arm'], [
       { item: 'sofa', against: { wallIndex: 0 }, centeredOn: { type: 'wall', wallIndex: 0 }, facing: 'tv' },
@@ -113,15 +113,46 @@ describe('AI-18 F1: a seat turned away from what it faces is a violation', () =>
     expect(offDeg(input, arm, at(result, 'tv'))).toBeLessThanOrEqual(30);
   });
 
-  it('4: a berjer facing a sofa (not a TV) is never placed more than 90° off it', () => {
-    const input = inputOf(roomOf(6, 5), ['sofa', 'arm', 'side'], [
+  it('4: an armchair `facing` a sofa (not a TV) is never placed more than 90° off it (before AI-18: 122°)', () => {
+    // The c15 shape: a side table in a far corner zone, the armchair `beside` it, `facing` the sofa (so F1's 90° rule, not F3).
+    const corner = { id: 'z-corner', polygon: [[4.5, 3.5], [6, 3.5], [6, 5], [4.5, 5]] as [number, number][] };
+    const input = inputOf(roomOf(7, 5), ['sofa', 'ct', 'side', 'arm2'], [
       { item: 'sofa', against: { wallIndex: 0 }, centeredOn: { type: 'wall', wallIndex: 0 } },
-      { item: 'side', against: { wallIndex: 1 } },
-      { item: 'arm', beside: { itemId: 'side', side: 'left', gapM: 0.1 }, facing: 'sofa' },
-    ]);
+      { item: 'ct', facing: 'sofa' },
+      { item: 'side', centeredOn: { type: 'zone', zoneId: 'z-corner' } },
+      { item: 'arm2', beside: { itemId: 'side', side: 'right', gapM: 0.1 }, facing: 'sofa' },
+    ], [corner]);
     const result = solveLayout(input);
     expect(result.unplaced).toEqual([]);
-    expect(offDeg(input, at(result, 'arm'), at(result, 'sofa'))).toBeLessThanOrEqual(90);
+    expect(offDeg(input, at(result, 'arm2'), at(result, 'sofa'))).toBeLessThanOrEqual(90);
+  });
+
+  it('review M1: F1 (faceWall) and F3 together count once, below leaving a model zone', () => {
+    // An armchair `beside` a side table in a corner zone, no `facing`; the TV `against` wall 3 faces it (F9b: faceWall 3) and the
+    // group's coffee table gives it notAwayFrom. Turned away from both inside its zone must still beat facing both outside it.
+    const corner = { id: 'z-corner', polygon: [[4.5, 3.5], [6, 3.5], [6, 5], [4.5, 5]] as [number, number][] };
+    const input = inputOf(roomOf(7, 5), ['sofa', 'ct', 'side', 'arm2', 'tv'], [
+      { item: 'sofa', against: { wallIndex: 0 }, centeredOn: { type: 'wall', wallIndex: 0 } },
+      { item: 'ct', facing: 'sofa' },
+      { item: 'side', centeredOn: { type: 'zone', zoneId: 'z-corner' } },
+      { item: 'arm2', beside: { itemId: 'side', side: 'right', gapM: 0.1 }, zone: 'z-corner' },
+      { item: 'tv', against: { wallIndex: 3 }, facing: 'arm2' },
+    ], [corner]);
+    const relations = LayoutRelationsSchema.parse(input.relations);
+    const effective = effectiveRelations(input, relations).get('arm2')!;
+    expect(effective.faceWall).toBe(3);
+    expect(effective.notAwayFrom).toBe('ct');
+    const ct: PlacedItem = { id: 'ct', productId: 'ct', variantId: null, assetVersion: 1, position: { x: 3.5, y: 0, z: 1.65 }, rotationY: Math.PI, anchor: 'FLOOR', origin: 'AI' };
+    const arm = (x: number, z: number, rotationY: number): PlacedItem => ({ ...ct, id: 'arm2', productId: 'arm2', position: { x, y: 0, z }, rotationY });
+    const score = (item: PlacedItem) =>
+      candidateScore(input, { ...emptyScene('ai18'), items: [ct, item] }, item, effective, relations, { ok: true, issues: [], clearances: [] } as never, 0);
+    // In the zone, facing east (+x): away from the TV wall (west) and from the coffee table: one facing default only.
+    const inside = score(arm(5.5, 4.2, Math.PI / 2));
+    expect(inside[1]).toBe(FACING_VIOLATION_WEIGHT);
+    // Outside the zone, facing west towards the TV wall and the coffee table: the zone is broken (explicit).
+    const outside = score(arm(4.0, 2.0, -Math.PI / 2));
+    expect(outside[1]).toBe(2);
+    expect(inside[1]!).toBeLessThan(outside[1]!);
   });
 });
 
@@ -263,6 +294,29 @@ describe('AI-18 EXT: floatingSeatRetarget', () => {
       relations: { ...base.relations, items: base.relations.items.filter((r) => r.item !== 'sofa') },
     };
     expect(retarget(sceneSeat, solved).changes).toEqual([]);
+  });
+
+  it('review S4: a locked member and a member with another zone keep theirs; a seat zoned only by `centeredOn` floats; no TV placed, no change', () => {
+    const solved = solveLayout(h4Input()).scene;
+    // The coffee table locked: the sofa still floats, the coffee table keeps its zone.
+    const locked = retarget(h4Input(), solved, new Set(['ct']));
+    expect(locked.changes[0]).toMatchObject({ option: 'e', seat: 'sofa' });
+    expect(locked.changes[0]!.membersZoneDropped).toBeUndefined();
+    // A coffee table also zoned in z-centre (not a subset of the sofa's zones) keeps its zones.
+    const base = h4Input();
+    const other: LayoutInput = {
+      ...base,
+      relations: { ...base.relations, items: base.relations.items.map((r) => (r.item === 'ct' ? { item: 'ct', centeredOn: { type: 'zone' as const, zoneId: 'z-bottom' }, zone: 'z-centre' } : r)) },
+    };
+    const kept = retarget(other, solved);
+    expect(kept.changes[0]!.membersZoneDropped).toBeUndefined();
+    expect(kept.relations.items.find((r) => r.item === 'ct')).toMatchObject({ zone: 'z-centre' });
+    // The seat zoned only by `centeredOn` a zone floats too.
+    const centred = retarget(h4Input({ zone: undefined, centeredOn: { type: 'zone', zoneId: 'z-bottom' } }), solved);
+    expect(centred.changes[0]).toMatchObject({ option: 'e', seatZoneDropped: true });
+    expect(centred.relations.items.find((r) => r.item === 'sofa')).toEqual({ item: 'sofa', facing: 'tv' });
+    // No TV in the solved scene: `viewingOf` cannot judge, nothing changes.
+    expect(retarget(h4Input(), { ...solved, items: solved.items.filter((i) => i.id !== 'tv') }).changes).toEqual([]);
   });
 
   it('7e: a seat chosen by two TVs is skipped', () => {
