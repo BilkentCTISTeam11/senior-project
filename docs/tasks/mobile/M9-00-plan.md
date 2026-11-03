@@ -380,3 +380,17 @@ Every step needs its own spec and the owner's go.
   3. otherwise, generation.
 - **No per-room cap and no opt-in default (owner, 2026-11-04).** Generation runs for every item left over after
   tiers 1–2. Cost is controlled by the tiers and, during the trial, by the 100 TL cap.
+
+### No-generation options (owner, 2026-11-04)
+- **Tried:**
+  - parametric models (item rebuilt from the measured box and a few parameters; the CV3 kitchen engine is the
+    reference);
+  - a kit of parts;
+  - stretchable models (Katalog v2 end caps + middle slice).
+
+  Parts kits and stretching apply only to some products.
+- **Rejected:**
+  - Object Capture: it needs a 360° walk-around;
+  - photo billboards;
+  - user-supplied product links. The goal is that the scan itself gathers what is needed.
+- **The coloured smart box** is the last fallback. It overlaps tier 2.
