@@ -1037,26 +1037,32 @@ export class ProposalPipeline {
         room, scene: input.working, products: catalog.dims, fixtures: catalog.fixtures, requests: built.requests,
         relations: built.relations, allowMoveManual: input.mode === 'PLACE_ONLY' && input.allowMoveManual, deviceTier: 'touch',
       };
-      const started = this.clock.now();
-      const plain = { solverInput, result: await this.ports.layout.run(solverInput) };
+      const timed = async (layoutInput: LayoutInput) => {
+        const started = this.clock.now();
+        const result = await this.ports.layout.run(layoutInput);
+        return { solverInput: layoutInput, result, solveMs: this.clock.now() - started };
+      };
+      const plain = await timed(solverInput);
       // AI-16 A (rev 2 item 7): the seat-TV pair check on the translated relations of every solve (first, repair-merged, neutral),
       // in code, before the solver; `solveLayout` itself never rewrites a model field. Moved instances are never edited. With a
       // re-target both inputs are solved and the re-targeted one is kept only when every changed pair ends inside the viewing band
       // facing its TV (`viewingOf`) and the model's own does not place more (`keepLayoutSolve`: more placed items, never fewer
       // essentials), so the pair rule can never cost an item or leave a seat turned away. The kept input is what the eval captures.
+      // Review fix 3: the second solve is skipped when less than `repairMinMs` is left (the optional repair's own floor), and
+      // `solveMs` is the wall time of the kept solve only (as `LayoutCapture` says), not of both.
       let chosen: typeof plain & { retargeted: LivingPairChange[] } = { ...plain, retargeted: [] };
       const parsed = LayoutRelationsSchema.safeParse(built.relations);
-      if (parsed.success) {
+      if (parsed.success && runner.timeLeftMs() >= this.options.repairMinMs) {
         const locked = new Set(instances.filter((i) => i.moved).map((i) => i.requestId));
         const pair = livingPairRetarget({ room, scene: input.working, products: catalog.dims, requests: built.requests, relations: parsed.data }, { locked });
         if (pair.changes.length > 0) {
           const pairInput: LayoutInput = { ...solverInput, relations: pair.relations };
-          const paired = { solverInput: pairInput, result: await this.ports.layout.run(pairInput) };
+          const paired = await timed(pairInput);
           const viewing = pair.changes.every((c) => viewingOf(pairInput, paired.result.scene, c.seat, c.tv)?.ok === true);
           if (viewing && !keepLayoutSolve(plain, paired)) chosen = { ...paired, retargeted: pair.changes };
         }
       }
-      return { ...chosen, built, solveMs: this.clock.now() - started };
+      return { ...chosen, built };
     };
     // A code relation that still yields a relation error (review M2e) is never neutralised (`{ item }` would hang a curtain on an
     // arbitrary wall without a rail): that item leaves every later solve and stays unplaced with its error, and the rest is

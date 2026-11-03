@@ -2286,7 +2286,7 @@ describe('AI-16 A: the seat-TV pair check before every solve', () => {
             : item.category === 'perde' ? { item: item.alias, onWindow: 'o2' } : { item: item.alias }),
     };
   };
-  const runWith = async (sofaWall: number, tvWall: number, tamper?: (input: LayoutInput, result: LayoutResult) => LayoutResult) => {
+  const runWith = async (sofaWall: number, tvWall: number, tamper?: (input: LayoutInput, result: LayoutResult) => LayoutResult, options: Partial<typeof DEFAULT_OPTIONS> = {}) => {
     const r = rig({ ...happy(), relations: pairResponder(sofaWall, tvWall) });
     const inputs: LayoutInput[] = [];
     const captures: LayoutCapture[] = [];
@@ -2294,7 +2294,7 @@ describe('AI-16 A: the seat-TV pair check before every solve', () => {
       ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, model: r.usage.model, catalog: r.world.catalog,
       layout: { run: async (input) => { inputs.push(input); const res = await inlineLayoutRunner.run(input); return tamper ? tamper(input, res) : res; } },
       observe: { layout: (c) => captures.push(c) },
-    }, { ...DEFAULT_OPTIONS, notes: false });
+    }, { ...DEFAULT_OPTIONS, notes: false, ...options });
     const out = await pipeline.run(r.input());
     const idOf = (cat: string) => out.slots.find((x) => x.category === cat)!.itemIds[0]!;
     const item = (cat: string) => out.scene.items.find((i) => i.id === idOf(cat))!;
@@ -2348,6 +2348,29 @@ describe('AI-16 A: the seat-TV pair check before every solve', () => {
     });
     expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
     expect(out.scene.items.find((i) => i.id === idOf('tv-unitesi'))!.position.x).toBeGreaterThan(4.5);
+  });
+  it('review fix 3: with less than repairMinMs left the re-targeted solve is skipped: one solve, the model\'s layout, no warning', async () => {
+    // A repair floor above the whole deadline: the pair check never has the time for its second solve.
+    const { out, inputs, captures, idOf } = await runWith(3, 1, undefined, { repairMinMs: DEFAULT_OPTIONS.deadlineMs + 1 });
+    expect(inputs).toHaveLength(1);
+    expect(tvAgainst(inputs[0]!, idOf('tv-unitesi'))).toBe(1);
+    expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
+    expect(captures).toHaveLength(1);
+  });
+
+  it('review fix 3: solveMs is the wall time of the kept solve only', async () => {
+    // Each layout run costs 7 ms on the pipeline clock; a kept re-target reports 7, not 14.
+    let now = 0;
+    const r = rig({ ...happy(), relations: pairResponder(3, 1) });
+    const captures: LayoutCapture[] = [];
+    const pipeline = new ProposalPipeline({
+      ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, model: r.usage.model, catalog: r.world.catalog,
+      layout: { run: async (input) => { now += 7; return inlineLayoutRunner.run(input); } },
+      observe: { layout: (c) => captures.push(c) },
+    }, { ...DEFAULT_OPTIONS, notes: false }, { now: () => now, signal: (ms) => AbortSignal.timeout(Math.max(1, ms)) });
+    const out = await pipeline.run(r.input({ startedAt: 0 }));
+    expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(true);
+    expect(captures[0]!.solveMs).toBe(7);
   });
 });
 
