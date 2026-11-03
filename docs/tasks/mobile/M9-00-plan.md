@@ -394,3 +394,28 @@ Every step needs its own spec and the owner's go.
   - photo billboards;
   - user-supplied product links. The goal is that the scan itself gathers what is needed.
 - **The coloured smart box** is the last fallback. It overlaps tier 2.
+
+### Similarity score and calibration (proposed, 2026-11-04)
+One combined score drives catalogue matching, parametric fitting and generation QA. It has five signals:
+
+| Signal | Measures | Source |
+|---|---|---|
+| Category | Same kind of item | detector, RoomPlan or the "Bu ne?" prompt |
+| Size | Box vs product dimensions (e.g. ±15 %) | scan and product data |
+| Colour and material | Colour distance (ΔE) | scanned colour sample and product texture |
+| Appearance | Cosine similarity of image embeddings | DINOv2 or SigLIP (both Apache-2.0); item crop vs multi-view product renders |
+| Silhouette | Mask overlap (IoU) at the captured pose | product render vs item mask |
+
+- **Calibration.** The raw score is not a percentage.
+  1. For 50–100 of the owner's items, show the top candidates on a review page.
+  2. The owner labels each pair "aynı / benzer / farklı".
+  3. Set the threshold so that "90 %" means the owner agrees with 90 % of the matches the system accepts.
+  4. Re-calibrate later with corrections from the team and from users.
+- **Uses of the score:**
+  - catalogue match (tier 1);
+  - parametric fitting: choose the parameters that maximise the score, i.e. analysis by synthesis;
+  - generation QA: render the generated GLB at the captured pose and compare it with the crop; reject outputs
+    below the threshold.
+- **CON-12.** If the embedding runs on the phone (spike S2), only vectors leave the device. That may be enough for
+  appearance matching. Silhouette and generation need the mask or crop. The carve-out decides which data may leave
+  the phone: vectors only, or crops too.
