@@ -238,6 +238,9 @@ export async function run(
     throw new Error('invalid_arguments');
   if (mode === 'render' && kind !== 'surface') throw new Error('invalid_arguments');
   if (mode === 'freeze' && kind !== 'object') throw new Error('invalid_arguments');
+  // CV2-16b1b: the surface wave selector and the derive input of `generate --set w1b` belong to the surface kind only.
+  if (kind !== 'surface' && (flags.has('--set') || flags.has('--input')))
+    throw new Error('invalid_arguments');
   if (kind === 'seed' && (flags.has('--max-chunks') || flags.has('--wave')))
     throw new Error('invalid_arguments');
   // CV2-05f3 (4.11): the restored-live-copy profile runs a fixed set of modes and flags, checked before any input is read.

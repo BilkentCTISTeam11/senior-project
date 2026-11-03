@@ -206,6 +206,21 @@ export const KIND_INSERT_COLUMNS = {
     'product_id',
     'record_sha256',
   ],
+  // CV2-16b1b: the colourways of a textured surface (MATERIAL, value = the variant colour-map URL, priceDelta 0, stock fields NULL).
+  'product_variants:surface': [
+    'id',
+    'product_id',
+    'name',
+    'type',
+    'value',
+    'price_delta',
+    'available',
+    'sort_order',
+    'sku',
+    'stock',
+    'min_stock',
+    'lead_time_days',
+  ],
   // CV2-16c1: the object path (`object.ts`) writes the same columns through its own sibling contract; `:surface` is unchanged.
   'catalog_source_products:object': [
     'id',
@@ -226,7 +241,8 @@ export type ImportTable =
   | 'catalog_import_vendors'
   | 'catalog_source_products'
   | 'catalog_source_families'
-  | 'catalog_source_images';
+  | 'catalog_source_images'
+  | 'product_variants';
 /** The table a per-kind contract key writes (`<table>:<kind>`). */
 const tableOfContract = (key: KindContract) => key.slice(0, key.indexOf(':')) as ImportTable;
 const quoteIdent = (value: string) => `"${value.replace(/"/g, '""')}"`;

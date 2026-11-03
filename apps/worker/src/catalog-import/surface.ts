@@ -34,15 +34,29 @@ import {
   PAINT_THUMBNAIL_PX,
   SURFACE_INPUT_SHAS,
   buildPaintSet,
+  buildTexturedSet,
+  computeSurfaceSetPin,
+  loadNamedSurfaceSet,
   loadPaintPalette,
+  loadSurfaceSelection,
+  type SurfaceSetName,
+  surfaceCanaryProblem,
+  type DerivedSurfaceItem,
+  type SurfaceSelection,
   loadSurfaceSet,
   pinSurfaceSetSource,
   planSurfaceImport,
   serializeSurfaceSet,
   serializeVerifyReport,
+  specWithUrls,
   surfaceChunkWork,
   surfaceIds,
+  surfaceRecordObjects,
+  surfaceTextureKey,
   surfaceUploadPlan,
+  surfaceVariantSku,
+  textureIdKey,
+  variantColorUrl,
   surfaceVendorDefaults,
   surfaceVerifyReport,
   type LoadedSurfaceSet,
@@ -51,6 +65,7 @@ import {
   type SurfacePlan,
   type SurfacePlanRecord,
   type SurfaceRecord,
+  type SurfaceSet,
   type SurfaceSnapshot,
   type SurfaceVendorState,
 } from '@keyif/catalog-manifest/surface-import';
@@ -72,6 +87,7 @@ import {
   type WaveIdentity,
 } from './bulk-latch.js';
 import { ensurePrivateDir, readRegular, writeNewFile } from './fsutil.js';
+import { decodeRgb, renderTexturedThumbnail, surfaceSampleSheet } from './surface-derive.js';
 import type { ImportTarget } from './profile.js';
 import {
   batch as loadBatch,
@@ -222,6 +238,101 @@ export async function generateSurface(input: {
   };
 }
 /**
+ * `generate --kind surface --set w1b --input <derive dir>` (CV2-16b1b §6, Mac only, offline): the accepted items of the pinned selection
+ * (`surface-selection-w1b.json`; refused while unpinned) with the `derive.json` facts the prepare step wrote under
+ * `<input>/<source>/<key>/`, into `packages/catalog-manifest/data/surface-set-cv216-w1b.json` (`generate_exists` guard), the rewritten
+ * `w1b` pin line, the objects copied (sha-checked) from `<input>/objects/` into `<scratch>/objects/`, and `<scratch>/out/sample-sheet.html`
+ * (thumbnail, name, leaf, size, tier, price, variant chips) for the owner's signature. An item without `derive.json` (dropped by a screen,
+ * see the prepare report) is left out and listed. The set order puts a Poly Haven product and a product with variants into chunk 0.
+ */
+export async function generateTexturedSurface(input: {
+  repoRoot: string;
+  scratch: string;
+  input: string;
+  /** Test seam: a selection instead of the pinned one. */
+  selection?: SurfaceSelection;
+}): Promise<SurfaceGenerateResult & { dropped: string[] }> {
+  const selection = input.selection ?? loadSurfaceSelection();
+  const derived: Record<string, DerivedSurfaceItem> = {};
+  const items = [];
+  const dropped: string[] = [];
+  for (const item of selection.items.filter((i) => i.review.verdict === 'accept')) {
+    const path = join(input.input, item.source, item.key, 'derive.json');
+    if (!existsSync(path)) {
+      dropped.push(`${item.source}:${item.key}`);
+      continue;
+    }
+    derived[`${item.source}:${item.key}`] = JSON.parse(
+      (await readRegular(path, 4 * 1024 * 1024)).toString('utf8'),
+    ) as DerivedSurfaceItem;
+    items.push({
+      key: item.key,
+      source: item.source,
+      leaf: item.leaf,
+      tier: item.tier,
+      nameTr: item.nameTr,
+      materials: [...item.materials],
+      colours: [...item.colours],
+      styleTags: [...item.styleTags],
+      targets: [...item.targets],
+      variants: (item.variants ?? []).map((v) => ({
+        key: v.key,
+        nameTr: v.nameTr,
+        colours: [...v.colours],
+      })),
+    });
+  }
+  const set = buildTexturedSet(items, derived);
+  const canary = surfaceCanaryProblem(set);
+  if (canary) throw new Error(`surface_${canary}`);
+  const text = serializeSurfaceSet(set);
+  const { setSha256, verifyReportSha256 } = computeSurfaceSetPin(text);
+  const pkg = join(input.repoRoot, 'packages', 'catalog-manifest');
+  const sourcePath = join(pkg, 'src', 'surface-import.ts');
+  const pinned = pinSurfaceSetSource(
+    await readFile(sourcePath, 'utf8'),
+    setSha256,
+    verifyReportSha256,
+    'w1b',
+  );
+  const setPath = join(pkg, 'data', 'surface-set-cv216-w1b.json');
+  if (existsSync(setPath)) throw new Error('generate_exists');
+  // Every object must exist in the derive output with its sha and length before anything is written.
+  const objects = surfaceUploadPlan(set);
+  const files = new Map<string, Buffer>();
+  for (const object of objects) {
+    const bytes = await readRegular(thumbnailFile(input.input, object), 16 * 1024 * 1024);
+    if (bytes.length !== object.bytes || sha256(bytes) !== object.sha256)
+      throw new Error('surface_object_mismatch');
+    files.set(object.key, bytes);
+  }
+  await ensurePrivateDir(join(input.scratch, 'objects'));
+  await ensurePrivateDir(join(input.scratch, 'out'));
+  for (const object of objects) {
+    const path = thumbnailFile(input.scratch, object);
+    const bytes = files.get(object.key)!;
+    if (existsSync(path)) {
+      if (!(await readRegular(path, 16 * 1024 * 1024)).equals(bytes))
+        throw new Error('surface_object_exists_different');
+    } else await writeNewFile(path, bytes);
+  }
+  await writeNewFile(setPath, text);
+  const temp = `${sourcePath}.${process.pid}.tmp`;
+  await writeFile(temp, pinned, { flag: 'wx' });
+  await rename(temp, sourcePath);
+  const sheet = join(input.scratch, 'out', 'sample-sheet.html');
+  if (!existsSync(sheet)) await writeNewFile(sheet, surfaceSampleSheet(set));
+  return {
+    setPath,
+    setSha256,
+    verifyReportSha256,
+    records: set.records.length,
+    objects: objects.length,
+    bytes: objects.reduce((n, o) => n + o.bytes, 0),
+    dropped,
+  };
+}
+/**
  * `render --kind surface` (offline, verify-only; review item 7): re-renders every thumbnail of the pinned set from the palette and the
  * committed shared map into `<scratch>/objects/` and compares each with the pinned sha. Nothing in the repository is written; a file
  * that already exists must hold the same bytes; any other result is `surface_render_mismatch` (another machine's libwebp: use the Mac
@@ -231,7 +342,10 @@ export async function renderSurface(input: {
   repoRoot: string;
   scratch: string;
   loaded?: LoadedSurfaceSet;
+  set?: SurfaceSetName;
 }) {
+  if (input.set === 'w1b')
+    return renderTexturedSurface(input.scratch, input.loaded ?? loadNamedSurfaceSet('w1b'));
   const loaded = input.loaded ?? loadSurfaceSet();
   const palette = loadPaintPalette();
   const roughness = await readRegular(join(input.repoRoot, palette.sharedMap.roughnessPath));
@@ -266,6 +380,48 @@ export async function renderSurface(input: {
     written,
     bytes: objects.reduce((n, o) => n + o.bytes, 0),
   };
+}
+/**
+ * `render --kind surface --set w1b` (CV2-16b1b §6, offline, verify-only): every product and variant thumbnail of the pinned set is re-derived
+ * from the set's own colour and normal map objects in `<scratch>/objects/` (decoded exactly as the derive step does) and compared with its pinned
+ * sha. Nothing is written; another machine's libvips/libwebp is `surface_render_mismatch` (the wave uses the Mac copy, never a re-render).
+ */
+async function renderTexturedSurface(scratch: string, loaded: LoadedSurfaceSet) {
+  const read = async (record: SurfaceRecord, t: SurfaceRecord['textures'][number]) => {
+    const key = surfaceTextureKey(record, t)!;
+    const data = await readRegular(
+      join(scratch, 'objects', `${t.sha256}.${key.slice(key.lastIndexOf('.') + 1)}`),
+      16 * 1024 * 1024,
+    );
+    if (sha256(data) !== t.sha256) throw new Error('surface_object_mismatch');
+    return decodeRgb(data);
+  };
+  let matched = 0;
+  const mismatched: string[] = [];
+  for (const record of loaded.set.records) {
+    const spec = record.spec as { repeatWidth: number; repeatHeight: number };
+    const normal = await read(
+      record,
+      record.textures.find((t) => t.slot === 'normal' && !t.variantKey)!,
+    );
+    for (const key of [undefined, ...(record.variants ?? []).map((v) => v.key)]) {
+      const color = record.textures.find((t) => t.slot === 'color' && t.variantKey === key)!;
+      const thumb = record.textures.find((t) => t.slot === 'thumbnail' && t.variantKey === key)!;
+      const webp = await renderTexturedThumbnail({
+        colorRaw: await read(record, color),
+        normalRaw: normal,
+        repeatWidth: spec.repeatWidth,
+        repeatHeight: spec.repeatHeight,
+      });
+      if (sha256(webp) === thumb.sha256) matched++;
+      else mismatched.push(`${record.productKey}${key ? `:${key}` : ''}`);
+    }
+  }
+  if (mismatched.length)
+    throw new Error('surface_render_mismatch', {
+      cause: { mismatched: mismatched.length, first: mismatched[0] },
+    });
+  return { ok: true, setSha256: loaded.setSha256, matched, written: 0 };
 }
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** One printable page: 60 swatches with name, code and price, for the owner's signature before G-R1. */
@@ -372,12 +528,21 @@ export async function snapshotSurface(
     [ids.map((i) => i.productId), ids.map((i) => i.slug)],
   );
   const wanted = new Set(ids.map((i) => i.productId));
-  const categories: Record<string, { id: string; eligible: boolean }> = {};
+  const categories: Record<string, SurfaceSnapshot['categories'][string]> = {};
   for (const slug of [...new Set(loaded.set.records.map((r) => r.categorySlug))].sort()) {
     const row = await client.query(`SELECT id FROM categories WHERE slug=$1${lock}`, [slug]);
     if (!row.rowCount) continue;
     const id = row.rows[0].id as string;
-    categories[slug] = { id, eligible: await categoryEligible(client, id) };
+    // CV2-16b1b §6: the live placement rule of the leaf (`targets_outside_leaf` re-checked on the target).
+    const rule = await client.query(
+      `SELECT allowed_anchors::text[] AS a FROM category_placement_rules WHERE category_id=$1${lock}`,
+      [id],
+    );
+    categories[slug] = {
+      id,
+      eligible: await categoryEligible(client, id),
+      allowedAnchors: (rule.rows[0]?.a as string[] | null | undefined) ?? null,
+    };
   }
   return {
     vendor: { slug: vendorSlug, state, vendorProfileId },
@@ -537,7 +702,7 @@ export async function applySurface(
     );
     if (!canary.rowCount) throw new Error('canary_unacknowledged');
   }
-  const byKey = new Map(surfaceUploadPlan(loaded.set).map((o) => [o.key, o]));
+  const recordsByKey = new Map(loaded.set.records.map((r) => [r.productKey, r]));
   // Hashing is slow: before any transaction, and only when the plan will create the vendor.
   const passwordHash =
     early.vendor.state === 'absent' && todo.length ? await randomUnusablePasswordHash() : null;
@@ -551,12 +716,14 @@ export async function applySurface(
     if (!input.verifyPublicObject) throw new Error('public_object_preflight_unavailable');
     const started = Date.now();
     const work = surfaceChunkWork(early, chunk);
-    // Outside the lock and before BEGIN: no network I/O while the advisory lock is held.
-    await preflightObjects(
-      work.map((r) => byKey.get(r.thumbnailKey)!),
-      input.target.publicUrl,
-      input.verifyPublicObject,
+    // Outside the lock and before BEGIN: no network I/O while the advisory lock is held. CV2-16b1b: every object of a CREATE record
+    // (thumbnails, colour/normal/roughness maps, variant maps), so a missing map never becomes a published URL.
+    const objects = new Map(
+      work
+        .flatMap((r) => surfaceRecordObjects(recordsByKey.get(r.productKey)!))
+        .map((o) => [o.key, o]),
     );
+    await preflightObjects([...objects.values()], input.target.publicUrl, input.verifyPublicObject);
     const keys = new Set(early.records.filter((r) => r.chunk === chunk).map((r) => r.productKey));
     const expectedVendor = vendorState;
     const written = await transaction(client, input.target, async () => {
@@ -588,7 +755,8 @@ async function writeSurfaceChunk(
   const members = plan.records.filter((r) => r.chunk === chunk);
   const creates = members.filter((r) => r.class === 'CREATE');
   const batchId = randomUUID();
-  const url = (key: string) => `${target.publicUrl.replace(/\/$/, '')}/${key}`;
+  const base = `${target.publicUrl.replace(/\/$/, '')}/`;
+  const url = (key: string) => `${base}${key}`;
   await insert(client, 'catalog_import_batches', {
     id: batchId,
     kind: 'BULK_SURFACE',
@@ -609,6 +777,13 @@ async function writeSurfaceChunk(
       canary: chunk === 0,
       chunk,
       chunks: plan.chunks,
+      // CV2-16b1b (audit only; rollback never reads it, it derives the own variant ids from the DB).
+      variants: creates.reduce(
+        (n, row) =>
+          n +
+          (loaded.set.records.find((r) => r.productKey === row.productKey)!.variants?.length ?? 0),
+        0,
+      ),
     }),
   });
   let vendorId = snapshot.vendor.vendorProfileId;
@@ -638,6 +813,8 @@ async function writeSurfaceChunk(
       vendorId,
       categoryId: snapshot.categories[records.get(row.productKey)!.categorySlug]!.id,
       url,
+      base,
+      set: loaded.set,
       omitSpec: input.faults?.omitSpec === true,
     });
   await input.faults?.beforeReadiness?.(client);
@@ -646,7 +823,7 @@ async function writeSurfaceChunk(
     const record = records.get(row.productKey)!;
     const eligible = await categoryEligible(client, snapshot.categories[record.categorySlug]!.id);
     const verdict = surfaceReadiness({
-      spec: record.spec,
+      spec: specWithUrls(record, base),
       price: record.price,
       categoryEligible: eligible,
       active: true,
@@ -672,6 +849,8 @@ async function insertSurfaceRecord(
     vendorId: string;
     categoryId: string;
     url: (key: string) => string;
+    base: string;
+    set: Pick<SurfaceSet, 'records'>;
     omitSpec: boolean;
   },
 ) {
@@ -679,7 +858,8 @@ async function insertSurfaceRecord(
   const ids = surfaceIds(r);
   if (ids.productId !== c.planRecord.productId || ids.imageId !== c.planRecord.imageId)
     throw new Error('plan_stale');
-  const spec = r.spec as {
+  // CV2-16b1b §6: the spec holds no URLs; they come from the record's texture rows under the target's public base.
+  const spec = specWithUrls(r, c.base) as {
     targets: ('FLOOR' | 'WALL' | 'CEILING')[];
     priceUnit: 'M2' | 'LITRE';
     repeatWidth: number;
@@ -729,16 +909,37 @@ async function insertSurfaceRecord(
       coverage_m2_per_litre: spec.coverageM2PerLitre ?? null,
       coats: spec.coats ?? 2,
     });
-  const image = r.images[0]!;
-  await insert(client, 'product_images', {
-    id: ids.imageId,
-    product_id: ids.productId,
-    url: c.url(ids.thumbnailKey),
-    object_key: ids.thumbnailKey,
-    width: image.width,
-    height: image.height,
-    sort_order: 0,
-  });
+  // The product thumbnail (0), then one per variant in variant order (the product page gallery).
+  for (const [i, image] of r.images.entries())
+    await insert(client, 'product_images', {
+      id: ids.images[i]!.id,
+      product_id: ids.productId,
+      url: c.url(ids.images[i]!.key),
+      object_key: ids.images[i]!.key,
+      width: image.width,
+      height: image.height,
+      sort_order: i,
+    });
+  for (const v of r.variants ?? [])
+    await insert(
+      client,
+      'product_variants',
+      {
+        id: ids.variantIds[v.key],
+        product_id: ids.productId,
+        name: v.nameTr,
+        type: 'MATERIAL',
+        value: variantColorUrl(r, v.key, c.base),
+        price_delta: 0,
+        available: true,
+        sort_order: v.sortOrder,
+        sku: surfaceVariantSku(c.set, r, v.key),
+        stock: null,
+        min_stock: null,
+        lead_time_days: null,
+      },
+      'product_variants:surface',
+    );
   await insert(
     client,
     'catalog_source_products',
@@ -753,21 +954,20 @@ async function insertSurfaceRecord(
     'catalog_source_products:surface',
   );
   for (const t of r.textures) {
-    const objectKey = t.shared
-      ? null
-      : t.slot === 'thumbnail'
-        ? ids.thumbnailKey
-        : `catalog/surfaces/${r.source}/${r.assetId}/${t.sha256}.${t.ext}`;
+    const objectKey = surfaceTextureKey(r, t);
+    const image =
+      t.slot === 'thumbnail' ? ids.images.find((i) => i.sha256 === t.sha256) : undefined;
+    if (t.slot === 'thumbnail' && !image) throw new Error('surface_thumbnail_image_missing');
     await insert(client, 'catalog_source_textures', {
-      id: ids.textureIds[t.slot],
+      id: ids.textureIds[textureIdKey(t)],
       batch_id: c.batchId,
       source_product_id: ids.sourceProductId,
       slot: t.slot,
-      variant_key: null,
+      variant_key: t.variantKey ?? null,
       shared: t.shared,
       sha256: t.sha256,
       object_key: objectKey,
-      product_image_id: t.slot === 'thumbnail' ? ids.imageId : null,
+      product_image_id: image?.id ?? null,
       source: t.source,
       asset_id: t.assetId,
       licence_id: t.licence.id,
@@ -796,20 +996,32 @@ export async function reportSurface(
   store: ObjectStore,
   loaded: LoadedSurfaceSet,
   plan: SurfacePlan,
+  publicUrl: string,
 ) {
   const problems: { productKey: string; problem: string }[] = [];
   const status: Record<string, number> = {};
+  const publicBase = `${publicUrl.replace(/\/$/, '')}/`;
+  const uploaded = new Map(surfaceUploadPlan(loaded.set).map((o) => [o.key, o]));
+  const variantCount: Record<string, number> = {};
+  const variantKeys = new Set<string>();
   for (const record of loaded.set.records) {
     const ids = surfaceIds(record);
     const row = (
       await client.query(
         `SELECT p.kind,p.status,
            (SELECT count(*) FROM product_surface_specs s WHERE s.product_id=p.id)::int AS specs,
-           (SELECT count(*) FROM product_images i WHERE i.product_id=p.id AND i.id=$2)::int AS images,
+           (SELECT count(*) FROM product_images i WHERE i.product_id=p.id AND i.id=ANY($4::text[]))::int AS images,
+           (SELECT coalesce(jsonb_agg(jsonb_build_object('id',v.id,'value',v.value) ORDER BY v.sort_order),'[]') FROM product_variants v WHERE v.product_id=p.id AND v.id=ANY($5::text[])) AS variants,
            (SELECT sp.record_sha256 FROM catalog_source_products sp WHERE sp.product_id=p.id AND sp.product_key=$3) AS record_sha256,
            (SELECT count(*) FROM catalog_source_textures t JOIN catalog_source_products sp ON sp.id=t.source_product_id WHERE sp.product_id=p.id)::int AS textures
          FROM products p WHERE p.id=$1`,
-        [ids.productId, ids.imageId, record.productKey],
+        [
+          ids.productId,
+          ids.imageId,
+          record.productKey,
+          ids.images.map((i) => i.id),
+          Object.values(ids.variantIds),
+        ],
       )
     ).rows[0];
     if (!row) {
@@ -819,7 +1031,19 @@ export async function reportSurface(
     status[row.status] = (status[row.status] ?? 0) + 1;
     if (row.kind !== 'SURFACE') problems.push({ productKey: record.productKey, problem: 'kind' });
     if (row.specs !== 1) problems.push({ productKey: record.productKey, problem: 'spec' });
-    if (row.images !== 1) problems.push({ productKey: record.productKey, problem: 'image' });
+    if (row.images !== record.images.length)
+      problems.push({ productKey: record.productKey, problem: 'image' });
+    // CV2-16b1b: every own variant exists and its value is the colour-map URL of this target (HEAD-checked below).
+    const variants = row.variants as { id: string; value: string }[];
+    variantCount[record.productKey] = variants.length;
+    if (variants.length !== (record.variants ?? []).length)
+      problems.push({ productKey: record.productKey, problem: 'variants' });
+    for (const v of variants) {
+      const key = v.value.startsWith(publicBase) ? v.value.slice(publicBase.length) : null;
+      if (!key || !uploaded.has(key))
+        problems.push({ productKey: record.productKey, problem: 'variant_value' });
+      else variantKeys.add(key);
+    }
     if (row.textures !== record.textures.length)
       problems.push({ productKey: record.productKey, problem: 'textures' });
     if (
@@ -828,7 +1052,9 @@ export async function reportSurface(
     )
       problems.push({ productKey: record.productKey, problem: 'record_sha256' });
   }
-  const objects = surfaceUploadPlan(loaded.set);
+  // Every object of the set (thumbnails and all texture maps, variant colour maps included) is HEAD-checked; the variant values point
+  // at a subset of them (`variantValuesChecked`).
+  const objects = [...uploaded.values()];
   let missing = 0;
   for (const object of objects) if ((await headObject(store, object)) !== 'equal') missing++;
   return {
@@ -837,6 +1063,9 @@ export async function reportSurface(
     status,
     objects: objects.length,
     objectsNotEqual: missing,
+    variants: Object.values(variantCount).reduce((a, b) => a + b, 0),
+    variantValuesChecked: variantKeys.size,
+    variantsPerProduct: Object.fromEntries(Object.entries(variantCount).filter(([, n]) => n > 0)),
     problems: problems.slice(0, 200),
   };
 }
