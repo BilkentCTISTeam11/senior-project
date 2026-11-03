@@ -108,6 +108,12 @@ included in the design cost, open to quote requests, rendered at the true tile s
   (2) **Step:** the mean |Δ| across the seam against 1.5 × max(the mean |Δ| of the 16 neighbouring column/row boundaries beside it, the
   95th percentile over every boundary), with an absolute floor of 0.005.
   A map under 2 px on a side fails closed (`map_too_small`). The prepare report logs every number per item and axis.
+- **Known limit (rev 4.1).** The both-agree rule cannot catch a pattern that is misaligned at the edge while the brightness stays even:
+  the step test sees it, the band test does not. Reviewer probes: bricks with misaligned courses (step 0.207 vs a reference of ~0.043,
+  band ratio 0.004) and diagonal stripes (step 0.159 vs ~0.011, band ratio 0.03) both pass. Mitigations: the sources publish seamless
+  maps; derive only resizes and never crops; the owner checks every item visually on the sample sheet before freeze. A step-only override
+  was considered and rejected, because joint-on-edge maps also have large step ratios. A unit test pins this behaviour as a documented
+  limit.
 - **Colourways (variants).**
   - **Upstream colourways.** Separate upstream ids whose normal and roughness maps are byte-identical after derive (sha equal) are merged
     as variants of the first id.

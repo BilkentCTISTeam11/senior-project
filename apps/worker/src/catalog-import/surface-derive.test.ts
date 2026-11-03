@@ -217,6 +217,19 @@ describe('screens', () => {
       TILE_PERCENTILE,
     ]).toEqual([32, 2, 0.002, 1.5, 0.005, 0.95]);
   });
+  it('known limit (spec §3.2): a pattern misaligned at the edge with even brightness is NOT caught (seam=false)', () => {
+    // Running-bond bricks whose courses do not line up across the wrap seam: the step test sees it, the band test cannot.
+    const bricks = rawOf(N, N, 3, (x, y) => {
+      const row = Math.floor(y / 32);
+      const shift = (row % 2) * 64 + (x >= N - 40 ? 23 : 0);
+      const mortar = y % 32 < 3 || (x + shift) % 128 < 3;
+      return grey((mortar ? 70 : 160) + (hash(x, y) % 8));
+    });
+    const t = tileability(bricks);
+    expect(t.x.stepSeam).toBe(true);
+    expect(t.x.bandSeam).toBe(false);
+    expect(t.seam).toBe(false);
+  });
   it('aspect: repeat aspect against the map px aspect within 3%', () => {
     expect(screenItem({ ...passing, repeat: { x: 1, y: 0.5 } })).toEqual(['aspect_mismatch']);
     const wide = { w: 1024, h: 512 };

@@ -86,3 +86,7 @@ rev 4 percentile terms were added for: band ratio x / y — woodfloor032 0.091/0
 seamless in a 2 × 2 tiling) and 2.821 (tatami-mat x, likewise); largest where the step test also says seam: 1.752 (granite-tile x).
 Changes against rev 4: woodfloor052 and tiles074 (rev 4 false positives, already replaced in the selection) now pass; no item that passed
 rev 4 fails.
+Known limit (spec §3.2): a pattern misaligned at the edge with even brightness passes (reviewer probes: misaligned brick courses step
+0.207 vs ~0.043, band ratio 0.004; diagonal stripes step 0.159 vs ~0.011, band ratio 0.03); mitigated by seamless sources, resize-only
+derive and the owner's visual check on the sample sheet; a step-only override was rejected because joint-on-edge maps also have large
+step ratios.
