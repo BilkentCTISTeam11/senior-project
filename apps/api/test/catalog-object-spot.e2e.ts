@@ -36,13 +36,13 @@ describe('catalog object spot (CV2-16c1)', () => {
   const credits = async () => (await t.http().get('/api/v1/credits').expect(200)).body;
   /** Public model rows: all of them (the pre-16c1 `/credits` count) and those of a non-credited source. */
   const modelRowCounts = async () => {
-    const [row] = await t.prisma.$queryRaw<{ all: bigint; other: bigint }[]>`
-      SELECT count(*)::bigint AS all,
-             count(*) FILTER (WHERE sp.source NOT IN ('abo','renoda-fixture','renoda-sam3d'))::bigint AS other
+    const [row] = await t.prisma.$queryRaw<{ all_rows: bigint; other_rows: bigint }[]>`
+      SELECT count(*)::bigint AS all_rows,
+             count(*) FILTER (WHERE sp.source NOT IN ('abo','renoda-fixture','renoda-sam3d'))::bigint AS other_rows
       FROM catalog_source_models sm JOIN catalog_source_products sp ON sp.id = sm.source_product_id
       JOIN products p ON p.id = sm.product_id JOIN vendor_profiles v ON v.id = p.vendor_id
       WHERE p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND v.status = 'APPROVED'`;
-    return { all: Number(row!.all), other: Number(row!.other) };
+    return { all: Number(row!.all_rows), other: Number(row!.other_rows) };
   };
   let beforeCounts: { all: number; other: number };
   let before: { groups: unknown; total: number; items: unknown };
