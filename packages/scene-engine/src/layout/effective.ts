@@ -629,6 +629,52 @@ export function pairGeometry(
 }
 
 /**
+ * AI-19 A (rev 2 items 3-4): the angle a FLOOR item at `point` should turn to so that it faces its `facing` target the way an
+ * interior architect places it. A seat around a table (`seat`) or an armchair around a coffee table (`ring`) whose pair target is
+ * its `facing` target looks along the inward normal of the nearest edge of that target (square to the table: a long-side chair
+ * looks across, an end chair along the axis), ties broken long side first, front before back. Otherwise the exact angle to the
+ * target's centre. Undefined while the target is not placed. Used for the relation angle tried first, the `facing` tie-break key,
+ * the facing post-pass and the dining-seat / armchair cohesion predicates; the AI-18 F1/F3 violations, `viewingOf` and
+ * `VIEWING_ANGLE_RAD` stay on the exact angle.
+ */
+export function preferredFacingAngle(
+  input: LayoutInput,
+  scene: SceneDocument,
+  relation: { facing?: string; pair?: EffectivePair },
+  own: ProductDims,
+  point: Vec2,
+): number | undefined {
+  const target = relation.facing === undefined ? undefined : scene.items.find((i) => i.id === relation.facing);
+  if (!target) return undefined;
+  const exact = Math.atan2(target.position.x - point[0], target.position.z - point[1]);
+  const pair = relation.pair;
+  if (!pair || pair.target !== target.id || (pair.rule !== 'seat' && pair.rule !== 'ring')) return exact;
+  const t = frameOf(input, scene, pair.target);
+  const geometry = pairGeometry(input, scene, pair, own);
+  if (!t || !geometry || geometry.segments.length !== 4) return exact;
+  // `pairGeometry` segments: front, back, right, left; each side's inward normal points back at the target.
+  const normals: Vec2[] = [
+    [-t.front[0], -t.front[1]],
+    [t.front[0], t.front[1]],
+    [-t.right[0], -t.right[1]],
+    [t.right[0], t.right[1]],
+  ];
+  const order = t.hw >= t.hd - 1e-9 ? [0, 1, 2, 3] : [2, 3, 0, 1];
+  let best = order[0]!,
+    bestDistance = Infinity;
+  for (const k of order) {
+    const [a, b] = geometry.segments[k]!;
+    const d = distancePointToSegment(point, a, b);
+    if (d < bestDistance - 1e-6) {
+      best = k;
+      bestDistance = d;
+    }
+  }
+  const n = normals[best]!;
+  return Math.atan2(n[0], n[1]);
+}
+
+/**
  * AI-14 F9b: where along `wall` a TV unit aimed at a placed seat should stand: the point the seat's forward ray hits on that wall,
  * else the seat centre projected perpendicularly onto the wall, clamped to the wall. Undefined while the seat is not placed.
  * AI-16 B: also undefined (no aim: the TV takes its ordinary wall samples) when the wall does not face back at the seat (its inward

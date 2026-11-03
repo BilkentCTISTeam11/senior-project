@@ -29,7 +29,7 @@ import {
 import { createWalkwayGrid, walkwayClearance } from '../walkway';
 import { layoutCandidates, type LayoutCandidate } from './candidates';
 import { hasImportance, importanceOf } from './importance';
-import { effectiveRelations, GROUP_OPTIONS, namedWallOf, type EffectiveRelation, type GroupOptions } from './effective';
+import { effectiveRelations, GROUP_OPTIONS, namedWallOf, preferredFacingAngle, type EffectiveRelation, type GroupOptions } from './effective';
 import {
   dependenciesOf,
   LayoutRelationsSchema,
@@ -517,7 +517,12 @@ export function deferredFor(
  * Exported for tests only.
  */
 export function keepReseatFallback(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
-  if (keepWithImportance(input, first, candidate)) return true;
+  // AI-19 A: the seats `first` re-seated ignored their model `beside` point there on purpose, so their drift in `first` is no
+  // reference: the fallback, which restores the `beside` chain, is not vetoed by their pinned drift (c34|3: square chairs drift
+  // less than diagonal ones, which turned the wardrobe-saving fallback down).
+  const reseated = reseatedSeatIds(input);
+  const notReseated = (id: string) => !reseated.has(id);
+  if (keepWithImportance(input, first, candidate, notReseated)) return true;
   if (hasImportance(input) && !essentialTradeOk(input, first, candidate)) return false;
   if (candidate.placed.length < first.placed.length || !keepsRoots(input, candidate, first)) return false;
   const roots = rootsOf(input);
@@ -525,16 +530,21 @@ export function keepReseatFallback(input: LayoutInput, first: LayoutResult, cand
   return (
     count(candidate) > count(first) &&
     namedSideOn(input, candidate) - namedSideOn(input, first) <= 1 &&
-    !pinnedDrift(input, candidate, first, true)
+    !pinnedDrift(input, candidate, first, true, notReseated)
   );
 }
 
 /** Seats that `reseatBesideChains` re-seats in this input: a model `beside` chain that the effective relations turned into a seat slot. */
 export function reseatedSeats(input: LayoutInput): number {
+  return reseatedSeatIds(input).size;
+}
+
+/** The seats themselves (`reseatedSeats`). */
+function reseatedSeatIds(input: LayoutInput): Set<string> {
   const parsed = LayoutRelationsSchema.safeParse(input.relations);
-  if (!parsed.success || !GROUP_OPTIONS.reseatBesideChains) return 0;
+  if (!parsed.success || !GROUP_OPTIONS.reseatBesideChains) return new Set();
   const effective = effectiveRelations(input, parsed.data);
-  return parsed.data.items.filter((r) => r.beside && effective.get(r.item)?.pair?.rule === 'seat').length;
+  return new Set(parsed.data.items.filter((r) => r.beside && effective.get(r.item)?.pair?.rule === 'seat').map((r) => r.item));
 }
 
 /** Whether `result` leaves a FLOOR request outside every functional group unplaced `NO_FIT` / `WALKWAY_BLOCKED`. */
@@ -554,7 +564,13 @@ function hasRoomlessStandalone(input: LayoutInput, result: LayoutResult): boolea
  * extra items, places every root `first` places and leaves no model point-relation item unplaced or further than `pinnedDriftM`
  * from its point. Pure. Exported for tests only (not in the package index).
  */
-export function keepNoLossRetry(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
+export function keepNoLossRetry(
+  input: LayoutInput,
+  first: LayoutResult,
+  candidate: LayoutResult,
+  /** AI-19 A: items whose pinned drift is judged (default all; the reseat fallback leaves its re-seated seats out). */
+  drifts: (itemId: string) => boolean = () => true,
+): boolean {
   const firstIds = new Set(first.placed.map((i) => i.id));
   const ids = new Set(candidate.placed.map((i) => i.id));
   const dropped = [...firstIds].filter((id) => !ids.has(id)).length;
@@ -566,7 +582,7 @@ export function keepNoLossRetry(input: LayoutInput, first: LayoutResult, candida
     // Review finding 3: at most one more item side-on to its named wall than the retry places extra items.
     namedSideOn(input, candidate) - namedSideOn(input, first) <= gain + 1 &&
     keepsRoots(input, candidate, first) &&
-    !pinnedDrift(input, candidate, first, true)
+    !pinnedDrift(input, candidate, first, true, drifts)
   );
 }
 
@@ -584,18 +600,24 @@ export function keepNoLossRetry(input: LayoutInput, first: LayoutResult, candida
  * Without importance it is `keepNoLossRetry`. Pure. The keep rule of every E10b retry (spec 4.4) and of the API's repair and
  * neutral rounds (finding 5).
  */
-export function keepWithImportance(input: LayoutInput, first: LayoutResult, candidate: LayoutResult): boolean {
-  if (!hasImportance(input)) return keepNoLossRetry(input, first, candidate);
+export function keepWithImportance(
+  input: LayoutInput,
+  first: LayoutResult,
+  candidate: LayoutResult,
+  /** AI-19 A: items whose pinned drift is judged (default all; the reseat fallback leaves its re-seated seats out). */
+  drifts: (itemId: string) => boolean = () => true,
+): boolean {
+  if (!hasImportance(input)) return keepNoLossRetry(input, first, candidate, drifts);
   if (!essentialTradeOk(input, first, candidate)) return false;
   const importance = importanceOf(input);
   const essential = (id: string) => importance.get(id)?.essential === true;
   const essentialPlaced = (r: LayoutResult) => r.placed.filter((i) => essential(i.id)).length;
-  if (essentialPlaced(candidate) <= essentialPlaced(first)) return keepNoLossRetry(input, first, candidate);
+  if (essentialPlaced(candidate) <= essentialPlaced(first)) return keepNoLossRetry(input, first, candidate, drifts);
   const firstIds = new Set(first.placed.map((i) => i.id));
   const added = candidate.placed.filter((i) => !firstIds.has(i.id)).length;
   return (
     namedSideOn(input, candidate) - namedSideOn(input, first) <= added + 1 &&
-    !pinnedDrift(input, candidate, first, true, essential)
+    !pinnedDrift(input, candidate, first, true, (id) => essential(id) && drifts(id))
   );
 }
 
@@ -1947,7 +1969,9 @@ function solveWith(
     const itemDims = input.products.get(item.productId);
     if (relation.wallDefault && itemDims && backToSomeWall(item, itemDims, polygon)) continue;
     count(item.id, scene, true);
-    const rotated = { ...item, rotationY: facingAngle(item, target) };
+    // AI-19 A: the preferred (square) facing angle; the exact angle to the target's centre without a seat/ring pair.
+    const preferred = itemDims && preferredFacingAngle(input, scene, relation, itemDims, [item.position.x, item.position.z]);
+    const rotated = { ...item, rotationY: preferred ?? facingAngle(item, target) };
     const trial = { ...scene, items: scene.items.map((i) => (i.id === item.id ? rotated : i)) };
     if (admissible(evaluate(trial, true))) {
       scene = trial;

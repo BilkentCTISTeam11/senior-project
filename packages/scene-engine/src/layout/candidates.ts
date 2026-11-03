@@ -13,7 +13,7 @@ import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf, productKind } from '../validation';
 import { alongWall, nearestMountWall, wallMountPoint } from '../wallMount';
-import { aimAlong, namedWallOf, pairGeometry, wallFacePoint, type EffectiveRelation } from './effective';
+import { aimAlong, namedWallOf, pairGeometry, preferredFacingAngle, wallFacePoint, type EffectiveRelation } from './effective';
 import type { LayoutRelations } from './relations';
 import type { LayoutInput, LayoutRequest } from './types';
 
@@ -340,7 +340,13 @@ function* generate(
       first.push(reference + Math.round(delta / (Math.PI / 2)) * (Math.PI / 2));
     }
     if (rugAlign) first.push(placedItemRotationY(rugAlign, polygon));
-    if (facing) first.push(Math.atan2(facing.position.x - point[0], facing.position.z - point[1]));
+    if (facing) {
+      // AI-19 A: square to the facing target first (a seat or ring armchair looks along its nearest table edge's normal), then the
+      // exact angle to the target's centre.
+      const preferred = preferredFacingAngle(input, scene, relation, dims!, point);
+      if (preferred !== undefined) first.push(preferred);
+      first.push(Math.atan2(facing.position.x - point[0], facing.position.z - point[1]));
+    }
     else if (relation.faceWall !== undefined && walls[relation.faceWall]) {
       // AI-14 follow-up 1: the TV is not placed yet; turn towards its named wall.
       const target = wallFacePoint(point, walls[relation.faceWall]!);

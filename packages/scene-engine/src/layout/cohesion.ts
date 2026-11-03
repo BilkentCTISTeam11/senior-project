@@ -2,7 +2,7 @@ import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../geometry';
 import { polygonArea, signedArea } from '../polygon';
 import { footprintOf, productKind, type ProductDims } from '../validation';
-import { pairDistance, pairGeometry, PAIR_OFFSETS, VIEWING_ANGLE_RAD } from './effective';
+import { pairDistance, pairGeometry, PAIR_OFFSETS, preferredFacingAngle, VIEWING_ANGLE_RAD } from './effective';
 import { detectGroups } from './groups';
 import type { LayoutRelation } from './relations';
 import { angleError, backToSomeWall } from './scoring';
@@ -132,9 +132,19 @@ export function groupCohesion(
               share(m.item, anchor) >= COHESION_LIMITS.rugSofaShare,
           );
         } else if (m.role === 'armchair' && coffee) {
+          // AI-19 A: facing the coffee table square (its nearest edge's normal), as the solver prefers it.
+          const own = dimsOf(m.item);
+          const preferred = preferredFacingAngle(
+            input as LayoutInput,
+            scene,
+            { facing: coffee.id, pair: { rule: 'ring', target: coffee.id, offsetM: PAIR_OFFSETS.coffeeGap + own.depth / 2 } },
+            own,
+            centre(m.item),
+          );
           judge(
             gap(m.item, coffee) <= COHESION_LIMITS.armchairReachM &&
-              towards(m.item, centre(coffee)) <= COHESION_LIMITS.armchairAngleRad,
+              Math.min(towards(m.item, centre(coffee)), preferred === undefined ? Infinity : angleError(placedItemRotationY(m.item, polygon), preferred)) <=
+                COHESION_LIMITS.armchairAngleRad,
           );
         } else if (m.role === 'pendant' && coffee) {
           judge(
@@ -153,20 +163,19 @@ export function groupCohesion(
           const tucks =
             productKind(seatDims, 'FLOOR') === 'chair' &&
             productKind(tableDims, 'FLOOR') === 'table';
-          const geometry = pairGeometry(
-            input as LayoutInput,
-            scene,
-            {
-              rule: 'seat',
-              target: anchor.id,
-              offsetM: tucks ? PAIR_OFFSETS.tuck : seatDims.depth / 2 + PAIR_OFFSETS.solidSeatGap,
-            },
-            seatDims,
-          );
+          const pair = {
+            rule: 'seat' as const,
+            target: anchor.id,
+            offsetM: tucks ? PAIR_OFFSETS.tuck : seatDims.depth / 2 + PAIR_OFFSETS.solidSeatGap,
+          };
+          const geometry = pairGeometry(input as LayoutInput, scene, pair, seatDims);
+          // AI-19 A: a seat faces its table square (the nearest edge's normal), as the solver prefers it; the centre angle also counts.
+          const preferred = preferredFacingAngle(input as LayoutInput, scene, { facing: anchor.id, pair }, seatDims, centre(m.item));
+          const square = preferred === undefined ? Infinity : angleError(placedItemRotationY(m.item, polygon), preferred);
           judge(
             !!geometry &&
               pairDistance(centre(m.item), geometry) <= COHESION_LIMITS.seatToleranceM &&
-              towards(m.item, centre(anchor)) <= COHESION_LIMITS.seatAngleRad,
+              Math.min(towards(m.item, centre(anchor)), square) <= COHESION_LIMITS.seatAngleRad,
           );
         } else if (m.role === 'pendant') {
           judge(

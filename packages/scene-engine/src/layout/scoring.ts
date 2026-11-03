@@ -3,7 +3,7 @@ import { CURTAIN_RAIL_STANDOFF, railAt, railForWindow, windowRailSpan } from '..
 import { aabbOf, footprintCorners, placedItemRotationY } from '../geometry';
 import { pointInPolygon, polygonArea, wallsOf, type WallSegment } from '../polygon';
 import { footprintOf, productKind, type ProductDims, type ValidationResult } from '../validation';
-import { aimAlong, namedWallOf, pairDistance, pairGeometry, VIEWING_ANGLE_RAD, wallFacePoint, type EffectiveRelation } from './effective';
+import { aimAlong, namedWallOf, pairDistance, pairGeometry, preferredFacingAngle, VIEWING_ANGLE_RAD, wallFacePoint, type EffectiveRelation } from './effective';
 import { layoutKinds } from './kinds';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
@@ -406,8 +406,12 @@ export function candidateScore(
   const target = scene.items.find((i) => i.id === r.facing);
   const faceWall = !target && r.faceWall !== undefined ? wallsOf(polygon)[r.faceWall] : undefined;
   const facePoint = faceWall ? wallFacePoint([item.position.x, item.position.z], faceWall) : undefined;
+  const rotation = placedItemRotationY(item, polygon);
+  // AI-18 F1 judges the exact angle to the target's centre; AI-19 A: the `facing` tie-break key measures the preferred (square) one.
+  const exactFacing = target ? angleError(rotation, facingAngle(item, target)) : 0;
+  const preferred = target ? preferredFacingAngle(input, scene, r, dims, [item.position.x, item.position.z]) : undefined;
   const facing = target
-    ? angleError(placedItemRotationY(item, polygon), facingAngle(item, target))
+    ? angleError(rotation, preferred ?? facingAngle(item, target))
     : facePoint // AI-14 follow-up 1: towards the TV's named wall until the TV is placed
       ? angleError(placedItemRotationY(item, polygon), Math.atan2(facePoint[0] - item.position.x, facePoint[1] - item.position.z))
       : 0;
@@ -420,7 +424,7 @@ export function candidateScore(
   if ((target || facePoint) && facingRanked && layoutKinds(dims, 'FLOOR').includes('seating')) {
     const targetDims = target && input.products.get(target.productId);
     const focal = target ? !!targetDims && layoutKinds(targetDims, target.anchor).includes('focal') : true;
-    turnedAway = facing > (focal ? VIEWING_ANGLE_RAD : TURNED_AWAY_RAD) + 1e-6;
+    turnedAway = (target ? exactFacing : facing) > (focal ? VIEWING_ANGLE_RAD : TURNED_AWAY_RAD) + 1e-6;
   }
   // AI-18 F3: an armchair never turns its back to its group's coffee table (`notAwayFrom`): a `violation` key, not the `facing` key
   // (its only other effect is one square candidate angle, `candidates.ts`).
