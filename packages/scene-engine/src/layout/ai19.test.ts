@@ -325,25 +325,6 @@ describe('AI-19 H: a curtained window wins over the TV unit', () => {
   });
 });
 
-describe('AI-19 (rev 2 item 12): a coffee table centred on its own sofa stands in front of it', () => {
-  it('the model `centeredOn` the sofa yields to the group default: in front of the sofa, never behind it (live ai19-h4b shape)', () => {
-    const input = inputOf(roomOf(9.73, 5.7), ['sofa', 'ct', 'tv'], [
-      { item: 'sofa', facing: 'tv', zone: 'z' },
-      { item: 'ct', centeredOn: { type: 'item', itemId: 'sofa' } },
-      { item: 'tv', against: { wallIndex: 2 }, facing: 'sofa', zone: 'z' },
-    ], [{ id: 'z', polygon: [[0, 2.85], [4.87, 2.85], [4.87, 5.7], [0, 5.7]] }]);
-    const e = effectiveRelations(input, input.relations as LayoutRelations).get('ct')!;
-    expect(e.centeredOn).toBeUndefined();
-    expect(e.pair).toMatchObject({ rule: 'front', target: 'sofa' });
-    const result = solveLayout(input);
-    expect(result.unplaced).toEqual([]);
-    const sofa = at(result, 'sofa'), ct = at(result, 'ct');
-    const a = placedItemRotationY(sofa, input.room.floorPolygon);
-    const local = (ct.position.x - sofa.position.x) * Math.sin(a) + (ct.position.z - sofa.position.z) * Math.cos(a);
-    expect(local).toBeGreaterThan(0.45 + 0.3);
-  });
-});
-
 describe('AI-19 review: G guards and H limits', () => {
   it('no flank when the main seat is positioned against the secondary seat (cycle guard), nor for a second sofa', () => {
     const zones: LayoutRelations['zones'] = [{ id: 'z', polygon: [[0, 0], [5, 0], [5, 5], [0, 5]] }];

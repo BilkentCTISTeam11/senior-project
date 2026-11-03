@@ -463,14 +463,7 @@ function groupDefaults(
         ['coffee', 'armchair', 'seat', 'rug'].includes(member.role);
       // AI-18 F3: set before the positional `continue` below, so a model-positioned armchair (`beside` a side table) gets it too.
       if (member.role === 'armchair' && coffee !== undefined && e.facing === undefined) e.notAwayFrom = coffee;
-      // AI-19 (rev 2 item 12): a coffee table the model put `centeredOn` its own sofa cannot stand there (it would overlap it); the
-      // nearest free spot was often behind the sofa. Its only positional field yields to the group default (in front of the sofa).
-      const onAnchor =
-        member.role === 'coffee' &&
-        e.centeredOn?.type === 'item' &&
-        e.centeredOn.itemId === group.anchor &&
-        [e.against, e.beside, e.under, e.onWindow, e.above, e.onSurface].every((v) => v === undefined);
-      if (hasPositionalField(e) && !seatChain && !zoneOnly && !onAnchor) continue;
+      if (hasPositionalField(e) && !seatChain && !zoneOnly) continue;
       // A kind-pair position from the model's own `facing` (E9b) stays, except the generic `front` rule towards a non-group item
       // (itself a code default). Such a coffee table keeps the model's `facing` (e.g. towards a TV): harmless for a symmetric
       // table, and deliberate (S-E9c-2).
@@ -481,7 +474,6 @@ function groupDefaults(
         continue;
       const apply = () => {
         if (seatChain) delete e.beside;
-        if (onAnchor) delete e.centeredOn;
         if (zoneOnly && e.centeredOn?.type === 'zone') {
           e.zone ??= e.centeredOn.zoneId;
           delete e.centeredOn;
