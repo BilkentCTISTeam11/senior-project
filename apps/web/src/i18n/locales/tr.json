@@ -3481,7 +3481,7 @@
       "repairSkipped": "Yerleşim iyileştirmesi atlandı; bazı ürünler yerleşemedi.",
       "warnings": {
         "ROOM_OVER_CAPACITY": "Oda bu kadar eşya için küçük; yerleşim kalabalık görünebilir.",
-        "TV_RETARGETED": "TV koltuğun karşısına alındı."
+        "TV_RETARGETED": "TV ile koltuk karşılıklı yerleştirildi."
       },
       "quotaItems": "Planında bu tasarım için en fazla {{limit}} ürün var; {{n}} ürünü çıkar.",
       "totals": {

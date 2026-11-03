@@ -519,8 +519,8 @@ describe('review', () => {
     });
     expect(q('[data-testid="ai-tv-retargeted"]')!.textContent).toBe('editor.ai.warnings.TV_RETARGETED');
     expect(q('[data-testid="ai-tv-retargeted"]')!.getAttribute('role')).toBe('note');
-    expect(tr.editor.ai.warnings.TV_RETARGETED).toBe('TV koltuğun karşısına alındı.');
-    expect(en.editor.ai.warnings.TV_RETARGETED).toBe('The TV unit was placed across from the sofa.');
+    expect(tr.editor.ai.warnings.TV_RETARGETED).toBe('TV ile koltuk karşılıklı yerleştirildi.');
+    expect(en.editor.ai.warnings.TV_RETARGETED).toBe('The TV unit and the sofa were placed facing each other.');
   });
 
   it('AI-16 A: without the warning no TV line renders', async () => {
