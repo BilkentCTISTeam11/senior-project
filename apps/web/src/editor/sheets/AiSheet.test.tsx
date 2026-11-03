@@ -512,6 +512,23 @@ describe('review', () => {
     expect(q('[data-testid="ai-over-capacity"]')).toBeNull();
   });
 
+  it('AI-16 A: TV_RETARGETED shows one neutral line in both locales; without it none renders', async () => {
+    render();
+    await toReview((p) => {
+      (p as unknown as { warnings: { code: string; itemIds: string[] }[] }).warnings = [{ code: 'TV_RETARGETED', itemIds: ['a', 'b'] }];
+    });
+    expect(q('[data-testid="ai-tv-retargeted"]')!.textContent).toBe('editor.ai.warnings.TV_RETARGETED');
+    expect(q('[data-testid="ai-tv-retargeted"]')!.getAttribute('role')).toBe('note');
+    expect(tr.editor.ai.warnings.TV_RETARGETED).toBe('TV koltuğun karşısına alındı.');
+    expect(en.editor.ai.warnings.TV_RETARGETED).toBe('The TV unit was placed across from the sofa.');
+  });
+
+  it('AI-16 A: without the warning no TV line renders', async () => {
+    render();
+    await toReview();
+    expect(q('[data-testid="ai-tv-retargeted"]')).toBeNull();
+  });
+
   it('AI-07 E9g: a BED_HAS_HEADBOARD instance shows its own reason; both locales carry the text', async () => {
     render();
     await toReview((p) => {

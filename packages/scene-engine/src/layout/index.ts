@@ -31,3 +31,11 @@ export {
   type UseZoneShape,
 } from './useZones';
 export { pointRelationDistance } from './scoring';
+export { VIEWING_BAND } from './effective';
+export {
+  livingPairRetarget,
+  wallFacing,
+  type LivingPairChange,
+  type LivingPairOption,
+  type LivingPairOptions,
+} from './livingPair';

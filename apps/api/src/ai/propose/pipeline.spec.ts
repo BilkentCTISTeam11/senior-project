@@ -2274,6 +2274,71 @@ describe('AI-07 E10e-b ROOM_OVER_CAPACITY warning and the capacity guide', () =>
 });
 
 
+describe('AI-16 A: the seat-TV pair check before every solve', () => {
+  /** Sofa against `sofaWall` facing the TV, TV against `tvWall`; the rest as `relationsResponder`. */
+  const pairResponder = (sofaWall: number, tvWall: number): Responder => (request) => {
+    const trusted = JSON.parse((request.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string; category: string }[] };
+    const alias = (cat: string) => trusted.items.find((i) => i.category === cat)?.alias;
+    return {
+      relations: trusted.items.map((item) => item.category === 'kanepe' ? { item: item.alias, against: { wallIndex: sofaWall }, facing: alias('tv-unitesi') }
+        : item.category === 'tv-unitesi' ? { item: item.alias, against: { wallIndex: tvWall } }
+          : item.category === 'hali' ? { item: item.alias, under: [alias('kanepe')!] }
+            : item.category === 'perde' ? { item: item.alias, onWindow: 'o2' } : { item: item.alias }),
+    };
+  };
+  const runWith = async (sofaWall: number, tvWall: number, tamper?: (input: LayoutInput, result: LayoutResult) => LayoutResult) => {
+    const r = rig({ ...happy(), relations: pairResponder(sofaWall, tvWall) });
+    const inputs: LayoutInput[] = [];
+    const captures: LayoutCapture[] = [];
+    const pipeline = new ProposalPipeline({
+      ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, model: r.usage.model, catalog: r.world.catalog,
+      layout: { run: async (input) => { inputs.push(input); const res = await inlineLayoutRunner.run(input); return tamper ? tamper(input, res) : res; } },
+      observe: { layout: (c) => captures.push(c) },
+    }, { ...DEFAULT_OPTIONS, notes: false });
+    const out = await pipeline.run(r.input());
+    const idOf = (cat: string) => out.slots.find((x) => x.category === cat)!.itemIds[0]!;
+    const item = (cat: string) => out.scene.items.find((i) => i.id === idOf(cat))!;
+    return { out, inputs, captures, idOf, item };
+  };
+  const tvAgainst = (input: LayoutInput, tv: string) => (input.relations as { items: { item: string; against?: { wallIndex: number } }[] }).items.find((i) => i.item === tv)?.against?.wallIndex;
+
+  it('a valid pair (TV across, in the band) is solved once and gets no warning', async () => {
+    // The 4.2 m deep living room: sofa on the top wall, TV on the bottom one: edge gap 4.2 - 0.95 - 0.4 = 2.85 m.
+    const { out, inputs } = await runWith(0, 2);
+    expect(inputs).toHaveLength(1);
+    expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
+  });
+
+  it('a TV 5.4 m across the room moves onto the sofa\'s wall, the sofa floats in front of it; TV_RETARGETED names both', async () => {
+    const { out, inputs, captures, idOf, item } = await runWith(3, 1);
+    const tv = idOf('tv-unitesi'), sofa = idOf('kanepe');
+    expect(inputs).toHaveLength(2);
+    expect(tvAgainst(inputs[0]!, tv)).toBe(1);
+    expect(tvAgainst(inputs[1]!, tv)).toBe(3);
+    expect(out.warnings.find((w) => w.code === 'TV_RETARGETED')!.itemIds.sort()).toEqual([sofa, tv].sort());
+    // The capture is the solve the proposal used: the re-targeted input.
+    expect(tvAgainst(captures[0]!.input, tv)).toBe(3);
+    expect(item('tv-unitesi').position.x).toBeLessThan(0.5);
+    const gap = item('kanepe').position.x - 0.95 / 2 - (item('tv-unitesi').position.x + 0.4 / 2);
+    expect(gap).toBeGreaterThanOrEqual(1.5);
+    expect(gap).toBeLessThanOrEqual(3.5);
+    expect(out.unplaced.filter((u) => u.itemId !== null)).toEqual([]);
+  });
+
+  it('never costs an item: when the re-targeted solve places less, the model\'s own layout is kept and nothing is reported', async () => {
+    let call = 0;
+    const { out, inputs, idOf } = await runWith(3, 1, (input, result) => {
+      // The second solve of the first round is the re-targeted one: it "loses" the sofa.
+      if (++call !== 2) return result;
+      const lost = result.placed.find((p) => input.products.get(p.productId)?.categorySlug === 'kanepe')!;
+      return { ...result, status: 'PARTIAL', placed: result.placed.filter((p) => p !== lost), scene: { ...result.scene, items: result.scene.items.filter((i) => i.id !== lost.id) }, unplaced: [...result.unplaced, { itemId: lost.id, reason: 'NO_FIT', issueCodes: [] }] };
+    });
+    expect(inputs).toHaveLength(2);
+    expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
+    expect(out.scene.items.find((i) => i.id === idOf('tv-unitesi'))!.position.x).toBeGreaterThan(4.5);
+  });
+});
+
 describe('AI-15 designer notes', () => {
   const notesOn = { notes: true } as const;
   const block = (request: { messages: readonly { content: readonly unknown[] }[] }, i: 0 | 1) => (request.messages[0]!.content[i] as { text: string }).text;

@@ -1,7 +1,7 @@
 import { spreadByPrice } from '../price-spread';
 import {
   CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
-  roomOpenings, solveLayout,
+  livingPairRetarget, roomOpenings, solveLayout, type LivingPairChange,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
@@ -338,6 +338,13 @@ export function conformRelations(
   return { ...parsed, relations, trimmed };
 }
 
+/**
+ * AI-16 A: the response warning when the final layout used the seat-TV pair re-target (the TV moved to face the seat, or the seat
+ * floats in front of the TV). Display only (web locale `editor.ai.warnings.TV_RETARGETED`); `itemIds` are the TV and its seat.
+ * The repair prompt still shows the model's own relations, not the re-targeted ones (accepted, rev 2 item 9).
+ */
+export const TV_RETARGETED = 'TV_RETARGETED';
+
 /** The next free `sN` number after the given server-minted slot ids (`s4`, `s4-o2`; pinned `p1` ignored). */
 export function nextSlotNumber(ids: Iterable<string>): number {
   let max = 0;
@@ -553,6 +560,7 @@ export class ProposalPipeline {
     const preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[] = [];
     let repairSkipped = false;
     let relationLog: RelationLog = { dropped: [], trimmed: [] };
+    let tvRetargeted: string[] = [];
 
     if (mode === 'PICK_ONLY') {
       if (picks.length === 0) throw new AiProposalFailedException('NOTHING_PLACED');
@@ -568,6 +576,7 @@ export class ProposalPipeline {
         result = solved.result;
         repairSkipped = solved.repairSkipped;
         relationLog = solved.relationLog;
+        tvRetargeted = solved.tvRetargeted;
         if (result.status === 'BASELINE_BLOCKED') throw new AiProposalFailedException('BASELINE_BLOCKED');
         placedIds = result.placed.map((i) => i.id);
         scene = composeFinishes({ scene: result.scene, picks: surfaceAndOpening, brief: briefFinish, fixtures: catalog.fixtures });
@@ -611,7 +620,7 @@ export class ProposalPipeline {
 
     const core = this.respond({
       input, brief, scene, picks, finalPicks, rationale, dropped, plan, downgrades, placedIds, placedBySlot, result, instanceOf,
-      preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity,
+      preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity, tvRetargeted,
     });
     // ── AI-15 designer notes (optional, after the finished proposal; never fails it) ────────────────────────────────────
     if (this.options.notes === false) return core;
@@ -909,7 +918,7 @@ export class ProposalPipeline {
   private async arrangeAndSolve(
     runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
     brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
-  ): Promise<{ result: LayoutResult; repairSkipped: boolean; relationLog: RelationLog }> {
+  ): Promise<{ result: LayoutResult; repairSkipped: boolean; relationLog: RelationLog; tvRetargeted: string[] }> {
     const { room } = input;
     const zones = serverZones(room);
     const openings = openingAliases(room);
@@ -1029,8 +1038,23 @@ export class ProposalPipeline {
         relations: built.relations, allowMoveManual: input.mode === 'PLACE_ONLY' && input.allowMoveManual, deviceTier: 'touch',
       };
       const started = this.clock.now();
-      const result = await this.ports.layout.run(solverInput);
-      return { result, solverInput, built, solveMs: this.clock.now() - started };
+      const plain = { solverInput, result: await this.ports.layout.run(solverInput) };
+      // AI-16 A (rev 2 item 7): the seat-TV pair check on the translated relations of every solve (first, repair-merged, neutral),
+      // in code, before the solver; `solveLayout` itself never rewrites a model field. Moved instances are never edited. With a
+      // re-target both inputs are solved and the re-targeted one is kept unless the model's own places more (`keepLayoutSolve`:
+      // more placed items, never fewer essentials), so the pair rule can never cost an item. The kept input is what the eval captures.
+      let chosen: typeof plain & { retargeted: LivingPairChange[] } = { ...plain, retargeted: [] };
+      const parsed = LayoutRelationsSchema.safeParse(built.relations);
+      if (parsed.success) {
+        const locked = new Set(instances.filter((i) => i.moved).map((i) => i.requestId));
+        const pair = livingPairRetarget({ room, scene: input.working, products: catalog.dims, requests: built.requests, relations: parsed.data }, { locked });
+        if (pair.changes.length > 0) {
+          const pairInput: LayoutInput = { ...solverInput, relations: pair.relations };
+          const paired = { solverInput: pairInput, result: await this.ports.layout.run(pairInput) };
+          if (!keepLayoutSolve(plain, paired)) chosen = { ...paired, retargeted: pair.changes };
+        }
+      }
+      return { ...chosen, built, solveMs: this.clock.now() - started };
     };
     // A code relation that still yields a relation error (review M2e) is never neutralised (`{ item }` would hang a curtain on an
     // arbitrary wall without a rail): that item leaves every later solve and stays unplaced with its error, and the rest is
@@ -1100,6 +1124,8 @@ export class ProposalPipeline {
     const requestIds = (aliases: Iterable<string | null>) => [...new Set([...aliases].flatMap((a) => (a && map.alias.has(a) ? [map.alias.get(a)!] : [])))];
     return {
       result: best.result, repairSkipped,
+      // AI-16 A (rev 2 item 9): the warning follows the final best solve only; the pair ids are the TV and its seat.
+      tvRetargeted: [...new Set(best.retargeted.flatMap((c) => [c.tv, c.seat]))],
       // A DUPLICATE drop is left out: the item's first relation was applied, so nothing of it was discarded.
       relationLog: {
         dropped: requestIds(logs.flatMap((l) => l.dropped.filter((d) => d.code !== 'DUPLICATE').map((d) => d.item))),
@@ -1202,6 +1228,7 @@ export class ProposalPipeline {
     addedTotal: number;
     openingResizes: OpeningResize[];
     overCapacity: boolean;
+    tvRetargeted: string[];
   }): ProposalCore {
     const { input, brief } = s;
     const mode = input.mode;
@@ -1242,6 +1269,7 @@ export class ProposalPipeline {
     const warnings: ProposalCore['warnings'] = s.evaluated.validation.issues.filter((i) => i.severity === 'WARNING').slice(0, 20).map((i) => ({ code: i.code, itemIds: [...i.itemIds] }));
     if (s.repairSkipped) warnings.push({ code: 'REPAIR_SKIPPED', itemIds: [] });
     if (s.overCapacity) warnings.push({ code: ROOM_OVER_CAPACITY, itemIds: [] });
+    if (s.tvRetargeted.length > 0) warnings.push({ code: TV_RETARGETED, itemIds: s.tvRetargeted.slice(0, 20) });
     // AI-07 E6b diagnostics: request ids whose relation the tolerant parser discarded or trimmed (capped; not a metric source).
     if (s.relationLog.dropped.length > 0) warnings.push({ code: 'RELATION_DROPPED', itemIds: s.relationLog.dropped.slice(0, 20) });
     if (s.relationLog.trimmed.length > 0) warnings.push({ code: 'RELATION_TRIMMED', itemIds: s.relationLog.trimmed.slice(0, 20) });
