@@ -528,6 +528,16 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
   - Delete takes everything built into or standing on a removed item, transitively, and asks first when more than the
     item goes or a run is emptied (m4, m5).
   - Guests of a selected run module stay as visible as it (m8).
+- **03c phone-test fixes:**
+  - Run modules (and every wall/ceiling item, 54-E) now fade *with* the wall: `applyItemFade` recompiles a material when
+    its `transparent` flag flips (fade start and end only). three bakes an opaque material's alpha to 1 (`OPAQUE`), so
+    before, an item stayed solid through the fade and vanished at its end. RoomShell's fade loop runs at
+    `SHELL_FADE_PRIORITY` (-0.5): after the orbit controls, before the items, so both use the same frame's alpha.
+  - Pinch zoom over the kitchen: a finger on a locked module no longer selects it and raises the lock notice on
+    `pointerdown`; with touch that happens on a one-finger tap (≤ 10 px), never in a two-finger gesture
+    (`touchGesture.ts`), and hover is not updated during one. Headless pinch bench (iPhone 13 emulation, 4× CPU
+    throttle, 10 s): 123–164 store changes and 198–264 React commits → 24 and 80; main-thread script 6.0–6.5 s → 3.0 s;
+    11–13 fps → 22–24 fps.
 - **Locks:** there is no duplicate action in the editor today. `addBundle`, and any other mutation of run content, is
   covered by the generic commit guard, so deleting is the only run edit until 05a. A run member's finish or variant
   change is not locked: it changes neither its place nor its size.

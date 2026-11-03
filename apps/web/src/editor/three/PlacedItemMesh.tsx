@@ -60,6 +60,7 @@ import {
 } from './fixtureEmission';
 import { applyItemFade, itemFadeAlpha, shellFade } from './shellFade';
 import { isRunLocked, RUN_LOCKED, runFade } from '../runs';
+import { isMultiTouchGesture, watchTouchGesture } from './touchGesture';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
 
 interface Props {
@@ -1218,14 +1219,16 @@ export function Draggable({
   // Frozen mid-drag (of this item, another item, or a handle) so the overlay does not jump around
   // while the pointer is busy elsewhere; only the frontmost item under the pointer gets it, via the
   // usual stopPropagation (a handle mounted over this same item stops its own event first).
+  // Not during a pinch either (CV3-03c phone test): its fingers sweep across the modules, and every hover change is a
+  // store change, a commit and an outline mounted or dropped mid-zoom.
   const onPointerOver = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    if (!editable || useEditorStore.getState().dragging) return;
+    if (!editable || useEditorStore.getState().dragging || isMultiTouchGesture()) return;
     setHoveredItem(item.id);
   };
   const onPointerOut = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    if (!editable || useEditorStore.getState().dragging) return;
+    if (!editable || useEditorStore.getState().dragging || isMultiTouchGesture()) return;
     if (useEditorStore.getState().hoveredItemId === item.id) setHoveredItem(null);
   };
   const dragState = useRef<{
@@ -1239,6 +1242,9 @@ export function Draggable({
     alongOffset: number;
   } | null>(null);
   const raycaster = useMemo(() => new Raycaster(), []);
+  /** A finger down on a locked run module: selected (with the lock notice) when it lifts as a one-finger tap. */
+  const lockedTap = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  useEffect(watchTouchGesture, []);
 
   useEffect(() => useEditorStore.subscribe((store) => {
     const current = dragState.current;
@@ -1252,11 +1258,18 @@ export function Draggable({
     e.stopPropagation();
     if (useEditorStore.getState().dragging) return;
     if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection
+    const locked = isRunLocked(useEditorStore.getState().scene, item.id);
+    // CV3-03c phone test: a locked module is never dragged, so a finger on it may be the first of a pinch, which the
+    // orbit controls zoom with. It is selected (and says it is locked) only when it lifts as a one-finger tap.
+    if (locked && e.pointerType === 'touch') {
+      lockedTap.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+      return;
+    }
     select(item.id);
     if (e.button !== 0) return;
     // CV3-03c review m1: a run member (or its slot guest) is locked until 05a; say so once per gesture, never drag it.
-    if (isRunLocked(useEditorStore.getState().scene, item.id)) {
-      useEditorStore.setState((s) => ({ placementNotice: RUN_LOCKED, placementNoticeSeq: s.placementNoticeSeq + 1 }));
+    if (locked) {
+      notifyRunLocked();
       return;
     }
     // The grab plane is the physical host top for a recessed guest (its own y is the derived base, C20); the move
@@ -1377,7 +1390,21 @@ export function Draggable({
     });
   };
 
+  const onPointerCancel = (e: ThreeEvent<PointerEvent>) => {
+    if (lockedTap.current?.pointerId === e.pointerId) lockedTap.current = null;
+    onPointerUp(e);
+  };
+
   const onPointerUp = (e: ThreeEvent<PointerEvent>) => {
+    const tap = lockedTap.current;
+    if (tap && tap.pointerId === e.pointerId) {
+      lockedTap.current = null;
+      if (isMultiTouchGesture() || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP_SLOP_PX) return;
+      e.stopPropagation();
+      select(item.id);
+      notifyRunLocked();
+      return;
+    }
     if (!dragState.current || dragState.current.pointerId !== e.pointerId) return;
     e.stopPropagation();
     dragState.current = null;
@@ -1409,7 +1436,7 @@ export function Draggable({
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerCancel={onPointerCancel}
       onPointerOver={onPointerOver}
       onPointerOut={onPointerOut}
       onClick={(event) => {
@@ -1428,3 +1455,10 @@ export function Draggable({
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
+
+/** How far a finger may travel and still count as a tap on a locked run module (CSS px). */
+const TAP_SLOP_PX = 10;
+
+/** CV3-03c review m1: a run member (or its slot guest) is locked until 05a. */
+const notifyRunLocked = () =>
+  useEditorStore.setState((s) => ({ placementNotice: RUN_LOCKED, placementNoticeSeq: s.placementNoticeSeq + 1 }));

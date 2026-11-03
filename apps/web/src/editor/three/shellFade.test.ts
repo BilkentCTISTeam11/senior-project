@@ -66,4 +66,24 @@ describe('items fade with their surface (54-E)', () => {
     expect(refreshes).toBe(2);
     off();
   });
+
+  it('recompiles a material only when it turns transparent or back, never per frame (CV3-03c phone test)', () => {
+    // three bakes an opaque material's alpha to 1 (`OPAQUE`): without a new program the item stays solid while it fades.
+    const material = new MeshStandardMaterial();
+    const glass = new MeshStandardMaterial({ opacity: 0.3, transparent: true });
+    const group = new Group();
+    group.add(new Mesh(new BoxGeometry(1, 1, 1), material), new Mesh(new BoxGeometry(1, 1, 1), glass));
+    const versions = () => [material.version, glass.version];
+    const [v0, g0] = versions();
+    applyItemFade(group, 0.9);
+    expect(versions()).toEqual([v0! + 1, g0]);
+    applyItemFade(group, 0.5);
+    applyItemFade(group, 0.1);
+    applyItemFade(group, 0);
+    expect(versions()).toEqual([v0! + 1, g0]);
+    applyItemFade(group, 1);
+    expect(versions()).toEqual([v0! + 2, g0]);
+    applyItemFade(group, 1);
+    expect(versions()).toEqual([v0! + 2, g0]);
+  });
 });

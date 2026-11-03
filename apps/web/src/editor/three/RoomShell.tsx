@@ -37,7 +37,7 @@ import { OpeningMesh } from './OpeningMesh';
 import { Model } from './PlacedItemMesh';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
-import { shellFade } from './shellFade';
+import { SHELL_FADE_PRIORITY, shellFade } from './shellFade';
 import { resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
@@ -827,7 +827,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       cornerAlphas.current[k] = a;
       applyAlpha(group, a);
     });
-  });
+  }, SHELL_FADE_PRIORITY);
 
   return (
     <group>

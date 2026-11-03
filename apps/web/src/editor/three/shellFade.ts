@@ -9,6 +9,13 @@ import { requestLampShadowRefresh } from './lampShadows';
 export const shellFade: { walls: number[]; ceiling: number } = { walls: [], ceiling: 1 };
 
 /**
+ * The `useFrame` priority of RoomShell's fade loop: after the orbit controls (-1) move the camera, before the items (0),
+ * so an item reads the alpha its wall shows in the same frame and the two fade in step (CV3-03c phone test). Never above
+ * 0: a positive priority takes over rendering.
+ */
+export const SHELL_FADE_PRIORITY = -0.5;
+
+/**
  * How far a ceiling item fades at most. The default 3D view looks in from above the ceiling, and
  * ceiling lights must stay editable from there (52-A drags them from that view). So they fade to
  * a ghost that can still be grabbed, while a wall item goes with its wall: turning the camera
@@ -69,7 +76,14 @@ export function applyItemFade(group: Group, alpha: number): void {
         material.userData.itemDepthWrite = material.depthWrite;
       }
       material.opacity = material.userData.itemOpacity * alpha;
-      material.transparent = alpha < 1 || Boolean(material.userData.itemTransparent);
+      const transparent = alpha < 1 || Boolean(material.userData.itemTransparent);
+      // three bakes an opaque material's alpha to 1 in its compiled program (`OPAQUE`), so a flag change alone would leave
+      // the item solid until it vanishes at the end of the fade (CV3-03c phone test). Recompile on the flip only: once as
+      // the fade starts, once as it ends (three caches both programs), never per frame.
+      if (material.transparent !== transparent) {
+        material.transparent = transparent;
+        material.needsUpdate = true;
+      }
       // Back at full alpha a material writes depth exactly as it did (see-through glass never does, CV3-02b review 4).
       const ownDepthWrite = material.userData.itemDepthWrite ?? true;
       material.depthWrite = alpha >= 1 ? ownDepthWrite : ownDepthWrite && alpha > 0.5;

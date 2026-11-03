@@ -2,6 +2,20 @@ import { expect, test, type Page } from '@playwright/test';
 import { keepModuleEntries } from './moduleEntries';
 
 test.beforeEach(keepModuleEntries);
+// Keeps each shader's source, so the test can tell whether a material's current program still bakes alpha to 1 (`OPAQUE`).
+test.beforeEach(({ page }) =>
+  page.addInitScript(() => {
+    const sources = new WeakMap<WebGLShader, string>();
+    (window as unknown as { __shaderSources: WeakMap<WebGLShader, string> }).__shaderSources = sources;
+    for (const proto of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
+      const original = proto.shaderSource;
+      proto.shaderSource = function (shader: WebGLShader, source: string) {
+        sources.set(shader, source);
+        return original.call(this, shader, source);
+      };
+    }
+  }),
+);
 
 /**
  * CV3-03c (§8.6, §11): kitchen-run modules fade with their run's room wall (D10) while free floor furniture stays, and a
@@ -133,6 +147,57 @@ test('run modules fade with their wall; free floor furniture stays; the save dec
   const fades = await fadeOf(page, ids);
   for (let i = 0; i < 4; i++) expect(Math.abs(fades[i]! - walls[i]!), `member on wall ${i}`).toBeLessThanOrEqual(0.02);
   expect(fades[4]).toBe(1);
+
+  // Phone test: the members fade WITH the wall transition, not after it. Turn the camera a quarter round the room, so
+  // one faded wall comes back and another goes, and read every member and its wall after each frame (in one task per
+  // frame, so both are from the same rendered frame): mid-way, a member is part-way too, at its wall's alpha, and drawn
+  // with a program that honours its opacity (not `OPAQUE`, which kept it solid until it popped out at the end).
+  const frames = (await page.evaluate(async (ids) => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+    const { shellFade } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/three/shellFade.ts'))!);
+    const { scene, gl, camera, controls } = _roots.get(document.querySelector('canvas')).store.getState();
+    const sources = (window as unknown as { __shaderSources: WeakMap<WebGLShader, string> }).__shaderSources;
+    type Mat = { opacity: number; userData: { itemOpacity?: number } };
+    const read = () =>
+      ids.map((id: string, wall: number) => {
+        let alpha = 1;
+        let opaqueProgram = false;
+        scene.getObjectByName(`placed-item-${id}`)?.traverse((o: { isMesh?: boolean; material?: Mat | Mat[] }) => {
+          if (!o.isMesh || !o.material) return;
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+            if (!m?.userData.itemOpacity) continue;
+            alpha = Math.min(alpha, m.opacity / m.userData.itemOpacity);
+            const program = gl.properties.get(m).currentProgram as { fragmentShader?: WebGLShader } | undefined;
+            if (program?.fragmentShader && sources.get(program.fragmentShader)?.includes('#define OPAQUE')) opaqueProgram = true;
+          }
+        });
+        return { wall: (shellFade.walls[wall] as number | undefined) ?? 1, alpha, opaqueProgram };
+      });
+    const start = read().map((m) => m.wall);
+    const t = controls.target;
+    const [dx, dz] = [camera.position.x - t.x, camera.position.z - t.z];
+    camera.position.set(t.x - dz, camera.position.y, t.z + dx);
+    controls.update();
+    const out = [];
+    for (let k = 0; k < 120; k++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const frame = read();
+      out.push(frame);
+      // Settled on the new side: every wall fully shown or gone, and not as before.
+      if (frame.every((m) => m.wall === 0 || m.wall === 1) && frame.some((m, i) => m.wall !== start[i])) break;
+    }
+    return { start, out };
+  }, ids.slice(0, 4))) as { start: number[]; out: { wall: number; alpha: number; opaqueProgram: boolean }[][] };
+  const last = frames.out.at(-1)!;
+  expect(last.map((m) => m.wall), 'a quarter turn changes which walls are faded').not.toEqual(frames.start);
+  expect(frames.out.some((f) => f.some((m) => m.wall > 0.02 && m.wall < 0.98)), 'some frame is mid-transition').toBe(true);
+  for (const [k, frame] of frames.out.entries())
+    for (const [i, m] of frame.entries()) {
+      expect(Math.abs(m.alpha - m.wall), `frame ${k}: member on wall ${i} follows its wall`).toBeLessThanOrEqual(0.02);
+      if (m.wall > 0.02 && m.wall < 1) expect(m.opaqueProgram, `frame ${k}: member on wall ${i} drawn OPAQUE mid-fade`).toBe(false);
+    }
+
   // A design write declares the capability (the header is what is under test, not the save's outcome).
   const request = page.waitForRequest((r) => r.method() === 'PUT' && /\/api\/v1\/designs\//.test(r.url()));
   await store(page, 's.getState().setFloor("floor/walnut")');
