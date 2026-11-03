@@ -92,6 +92,8 @@ async function derive(o: { selection: string; input: string; out: string; only?:
     phash: string;
     totalBytes: number;
     item: DerivedSurfaceItem;
+    aoBaked: boolean;
+    integrityGaps: string[];
   }[] = [];
   const dropped: { key: string; source: string; failures: string[] }[] = [];
   for (const sel of items) {
@@ -115,6 +117,8 @@ async function derive(o: { selection: string; input: string; out: string; only?:
         phash: res.phash,
         totalBytes: res.totalBytes,
         item: res.item,
+        aoBaked: res.aoBaked,
+        integrityGaps: res.integrityGaps,
       });
     else dropped.push({ key: res.key, source: res.source, failures: res.failures });
     console.error(`${sel.source}/${sel.key}: ${res.ok ? 'ok' : res.failures.join(', ')}`);
@@ -146,6 +150,11 @@ async function derive(o: { selection: string; input: string; out: string; only?:
     dropped,
     nearDuplicates,
     mergeCandidates,
+    // Review item 5: items without an AO map (colour not darkened); security review L4: upstream checks that did not happen.
+    aoSkipped: derived.filter((d) => !d.aoBaked).map((d) => `${d.source}:${d.key}`),
+    integrityGaps: derived
+      .filter((d) => d.integrityGaps.length)
+      .map((d) => ({ key: `${d.source}:${d.key}`, gaps: d.integrityGaps })),
     sampleSheet: sampleSheet ? 'sheets/sample-sheet.html' : null,
     setError,
   };

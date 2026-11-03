@@ -33,6 +33,8 @@ import {
   refuseDxNormal,
   renderTexturedThumbnail,
   resizeMap,
+  integrityGaps,
+  UNTRUSTED_DECODE,
   screenItem,
   surfaceSampleSheet,
   type CompareCandidate,
@@ -576,6 +578,53 @@ describe('deriveItem', () => {
     expect(res.failures).toEqual(['aspect_mismatch', 'source_too_small']);
     expect(existsSync(join(out, 'ambientcg', 'small', 'derive.json'))).toBe(false);
     expect(existsSync(join(out, 'objects'))).toBe(false);
+    // Review item 1: a derive.json an earlier (passing) run left behind is removed when the item now fails.
+    await mkdir(join(out, 'ambientcg', 'small'), { recursive: true });
+    await writeFile(join(out, 'ambientcg', 'small', 'derive.json'), '{"stale":true}');
+    const again = await deriveItem({
+      itemDir,
+      selectionItem: selectionItem({
+        key: 'small',
+        upstreamId: 'Tiles901',
+        variants: [],
+        physicalSize: { x: 0.6, y: 0.3, unit: 'm' },
+        scaleEvidence: 'measured',
+        scaleNote: 'tile pitch',
+      }),
+      out,
+    });
+    expect(again.ok).toBe(false);
+    expect(existsSync(join(out, 'ambientcg', 'small', 'derive.json'))).toBe(false);
+  });
+
+  it('security review L3/L4: untrusted decodes are bounded; integrity gaps come from the receipt', async () => {
+    expect(UNTRUSTED_DECODE).toEqual({ limitInputPixels: 8192 * 8192, failOn: 'error' });
+    const big = await sharp({
+      create: { width: 8200, height: 8200, channels: 3, background: { r: 1, g: 2, b: 3 } },
+    })
+      .png({ compressionLevel: 1 })
+      .toBuffer();
+    await expect(resizeMap(big)).rejects.toThrow(/pixel limit|exceeds/i);
+    const truncated = (await png(flatNormal(64, 64))).subarray(0, 60);
+    await expect(resizeMap(truncated)).rejects.toThrow();
+    const base = {
+      source: 'ambientcg',
+      upstreamId: 'X',
+      key: 'x',
+      url: 'https://ambientcg.com/view?id=X',
+      zipSha256: null,
+      files: [],
+      licence: 'CC0-1.0',
+      physicalSize: null,
+    } as const;
+    expect(integrityGaps({ ...base })).toEqual(['integrity_unknown']);
+    expect(integrityGaps({ ...base, integrity: { assetIdChecked: true } })).toEqual([]);
+    expect(integrityGaps({ ...base, integrity: { assetIdChecked: false } })).toEqual([
+      'asset_id_unchecked',
+    ]);
+    expect(integrityGaps({ ...base, integrity: { md5Unverified: ['a.png'] } })).toEqual([
+      'md5_unverified:a.png',
+    ]);
   });
 
   it('refuses an upstream variant whose normal or roughness differ', async () => {

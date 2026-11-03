@@ -10,6 +10,7 @@
  *    compare record and a thumbnail contact sheet.
  */
 import { createHash } from 'node:crypto';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stableJson } from '@keyif/catalog-manifest';
 import {
@@ -29,6 +30,14 @@ import { ensurePrivateDir, readRegular, writeNewFile } from './fsutil.js';
 
 /** sharp (libvips) is loaded lazily, as in `surface.ts`. */
 const loadSharp = async () => (await import('sharp')).default;
+/**
+ * Security review L3: every decode of a downloaded (untrusted) image is bounded to 8192 × 8192 input pixels and fails on any decoder
+ * error instead of returning a partly decoded image (the fetch step already refuses headers above 8192 px).
+ */
+export const UNTRUSTED_DECODE = Object.freeze({
+  limitInputPixels: 8192 * 8192,
+  failOn: 'error' as const,
+});
 
 export const DERIVE_PX = SURFACE_ENCODING.px;
 /** §3.2 screens. */
@@ -94,7 +103,7 @@ function labTo8(L: number, a: number, b: number, out: number[]): void {
 /** An encoded map back to 8-bit RGB raw pixels (the thumbnail input; `render --set w1b` decodes the served objects the same way). */
 export async function decodeRgb(bytes: Uint8Array): Promise<Raw> {
   const sharp = (await import('sharp')).default;
-  const { data, info } = await sharp(bytes)
+  const { data, info } = await sharp(bytes, UNTRUSTED_DECODE)
     .removeAlpha()
     .toColourspace('srgb')
     .raw({ depth: 'uchar' })
@@ -114,12 +123,14 @@ export async function resizeMap(
   opts: { channels?: 1 | 3 } = {},
 ): Promise<Raw> {
   const sharp = await loadSharp();
-  const meta = await sharp(bytes).metadata();
+  const meta = await sharp(bytes, UNTRUSTED_DECODE).metadata();
   if (!meta.width || !meta.height) throw new Error('map_unreadable');
   const long = Math.max(meta.width, meta.height);
   const width = Math.max(1, Math.round((meta.width * px) / long));
   const height = Math.max(1, Math.round((meta.height * px) / long));
-  let pipe = sharp(bytes).removeAlpha().resize(width, height, { kernel: 'lanczos3', fit: 'fill' });
+  let pipe = sharp(bytes, UNTRUSTED_DECODE)
+    .removeAlpha()
+    .resize(width, height, { kernel: 'lanczos3', fit: 'fill' });
   pipe = opts.channels === 1 ? pipe.toColourspace('b-w') : pipe.toColourspace('srgb');
   const { data, info } = await pipe.raw({ depth: 'uchar' }).toBuffer({ resolveWithObject: true });
   return { data, width: info.width, height: info.height, channels: info.channels };
@@ -127,7 +138,7 @@ export async function resizeMap(
 
 /** Pixel size of an encoded image (sharp metadata). */
 export async function imagePx(bytes: Uint8Array): Promise<{ w: number; h: number }> {
-  const meta = await (await loadSharp())(bytes).metadata();
+  const meta = await (await loadSharp())(bytes, UNTRUSTED_DECODE).metadata();
   if (!meta.width || !meta.height) throw new Error('map_unreadable');
   return { w: meta.width, h: meta.height };
 }
@@ -164,7 +175,12 @@ export function edgeDifference(raw: Raw, border: number = EDGE_BORDER_PX): numbe
   return Math.max(bx ? lr / (h * bx) : 0, by ? tb / (w * by) : 0);
 }
 
-/** §3.1 AO baked into colour: `colour × (1 − 0.5·(1 − AO))` per channel (AO greyscale 0..1, first channel). Same size required. */
+/**
+ * §3.1 AO baked into colour: `colour × (1 − 0.5·(1 − AO))` per channel (AO greyscale 0..1, first channel). Same size required.
+ * The product is taken on the 8-bit sRGB-ENCODED values, not in linear light: a deliberate, cheap approximation (at most half darkening,
+ * so the error stays small) that every derive run applies identically; items without an AO map are listed as `aoSkipped` in the prepare
+ * report.
+ */
 export function bakeAo(colorRaw: Raw, aoRaw: Raw): Raw {
   if (colorRaw.width !== aoRaw.width || colorRaw.height !== aoRaw.height)
     throw new Error('ao_size_mismatch');
@@ -402,7 +418,7 @@ const PATCH_M = SURFACE_ENCODING.thumbnail.patchMetres;
 /**
  * §3.2 thumbnail: 512 × 512 WebP q85 of a 1.2 m × 1.2 m patch. Thumbnail pixel (x, y) is at metres (x/512·1.2, y/512·1.2); the colour
  * and normal maps repeat every `repeatWidth` × `repeatHeight` metres (uv = metres mod repeat, nearest texel). Each pixel averages s × s
- * sub-samples at (x + i/s, y + j/s), s = ceil(texels per pixel) clamped to 1..4 (no aliasing of fine maps), each shaded like
+ * pixel-centred sub-samples at (x + (i + ½)/s, y + (j + ½)/s), s = ceil(texels per pixel) clamped to 1..4 (no aliasing of fine maps), each shaded like
  * `renderPaintThumbnail`: colour × (0.85 + 0.15·max(0, n·l)). Plain arithmetic + libwebp with fixed options: same input, same bytes.
  */
 export async function renderTexturedThumbnail(o: {
@@ -427,11 +443,11 @@ export async function renderTexturedThumbnail(o: {
     for (let x = 0; x < THUMB_PX; x++) {
       acc[0] = acc[1] = acc[2] = 0;
       for (let j = 0; j < s; j++) {
-        const v = wrap((y + j / s) * metresPerPx, rh);
+        const v = wrap((y + (j + 0.5) / s) * metresPerPx, rh);
         const cy = Math.min(col.height - 1, Math.floor(v * col.height));
         const ny = Math.min(nor.height - 1, Math.floor(v * nor.height));
         for (let i = 0; i < s; i++) {
-          const u = wrap((x + i / s) * metresPerPx, rw);
+          const u = wrap((x + (i + 0.5) / s) * metresPerPx, rw);
           const cx = Math.min(col.width - 1, Math.floor(u * col.width));
           const nx = Math.min(nor.width - 1, Math.floor(u * nor.width));
           const no = (ny * nor.width + nx) * nor.channels;
@@ -504,8 +520,23 @@ const ReceiptSchema = z.object({
     .nullable(),
   authors: z.array(z.string().min(1)).optional(),
   variantOf: z.string().optional(),
+  /** Security review L4 (absent on receipts of an older fetch: reported as `integrity_unknown`). */
+  integrity: z
+    .union([
+      z.object({ assetIdChecked: z.boolean() }),
+      z.object({ md5Unverified: z.array(z.string()) }),
+    ])
+    .optional(),
 });
 export type SurfaceReceipt = z.infer<typeof ReceiptSchema>;
+
+/** The upstream checks a receipt says did not happen (security review L4). */
+export function integrityGaps(receipt: SurfaceReceipt): string[] {
+  const i = receipt.integrity;
+  if (!i) return ['integrity_unknown'];
+  if ('assetIdChecked' in i) return i.assetIdChecked ? [] : ['asset_id_unchecked'];
+  return i.md5Unverified.map((f) => `md5_unverified:${f}`);
+}
 
 /** Map slots by file name: ambientCG `_Color`/`_NormalGL`/`_Roughness`/`_AmbientOcclusion`, Poly Haven `_diff_`/`_nor_gl_`/`_rough_`/`_ao_`. */
 const SLOT_PATTERNS = {
@@ -605,14 +636,32 @@ export type DeriveResult =
       /** colour + normal + roughness bytes (§3.4 tie-break). */
       totalBytes: number;
       path: string;
+      /** False when the item had no AO map (the prepare report lists it under `aoSkipped`). */
+      aoBaked: boolean;
+      /** Upstream checks that did not happen (security review L4), e.g. `asset_id_unchecked`, `md5_unverified:<file>`. */
+      integrityGaps: string[];
     }
   | { ok: false; key: string; source: string; failures: string[] };
 
 /**
  * One fetched item → screened, encoded derivative (§3.2, §3.3). `variantDirs` maps each upstream-variant key of the selection item to
- * its fetched directory. Screen failures return `{ ok: false }` (nothing written); integrity problems (receipt or file sha) throw.
+ * its fetched directory. Screen failures return `{ ok: false }`, and a `derive.json` an earlier run left for the item is removed, so a
+ * later `generate` can never pick up a stale derivative (review item 1); integrity problems (receipt or file sha) throw.
  */
 export async function deriveItem(o: {
+  itemDir: string;
+  selectionItem: SurfaceSelectionItem;
+  variantDirs?: Readonly<Record<string, string>>;
+  out: string;
+}): Promise<DeriveResult> {
+  const result = await deriveItemOnce(o);
+  if (!result.ok)
+    await rm(join(o.out, o.selectionItem.source, o.selectionItem.key, 'derive.json'), {
+      force: true,
+    });
+  return result;
+}
+async function deriveItemOnce(o: {
   itemDir: string;
   selectionItem: SurfaceSelectionItem;
   variantDirs?: Readonly<Record<string, string>>;
@@ -777,6 +826,8 @@ export async function deriveItem(o: {
     phash: perceptualHash(colour.raw),
     totalBytes: enc.color.map.bytes + enc.normal.map.bytes + enc.roughness.map.bytes,
     path,
+    aoBaked: colour.aoBaked,
+    integrityGaps: integrityGaps(base.receipt),
   };
 }
 
