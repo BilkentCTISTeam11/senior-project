@@ -96,6 +96,7 @@ export const UNPLACED_WORDS: Readonly<Record<UnplacedCode, string>> = {
   OVER_BUDGET: 'over the budget', STALE_PRODUCT: 'product no longer available', QUOTA_ITEMS: 'over the item limit', WINDOW_FULL: 'the window already has a curtain',
   TOO_MANY_SLOTS: 'too many different items asked', ROOM_FULL: 'the room is full', BED_HAS_HEADBOARD: 'the bed has its own headboard',
   ONE_CURTAIN_PER_WINDOW: 'one curtain per window',
+  HOST_MISSING: 'no counter or bar table for the bar stools',
 };
 
 export interface NotesInput {

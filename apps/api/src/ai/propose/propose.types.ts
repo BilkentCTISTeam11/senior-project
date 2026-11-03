@@ -23,6 +23,9 @@ export const UNPLACED_CODES = [
   'BED_HAS_HEADBOARD',
   // AI-14 F10a (owner decision D3): one curtain per window; curtains the brief asked beyond the room's window count are not planned.
   'ONE_CURTAIN_PER_WINDOW',
+  // AI-19 B: a bar stool with no counter, island or bar table in the plan or the room (a generic stool only next to a seated dining
+  // table); never sent to A5.
+  'HOST_MISSING',
 ] as const;
 export type UnplacedCode = (typeof UNPLACED_CODES)[number];
 

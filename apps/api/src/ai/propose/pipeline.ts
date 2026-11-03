@@ -1,6 +1,6 @@
 import { spreadByPrice } from '../price-spread';
 import {
-  CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
+  BAR_STOOLS, CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
   roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
@@ -290,6 +290,36 @@ const BED_CATEGORIES: ReadonlySet<string> = new Set(LAYOUT_KIND_SLUGS.bed.filter
 /** AI-07 E9g (review findings 1, 6): a headboard slot the user did not pin, while the plan or the room has a bed, yields first. */
 const yieldsToBed = (slot: PlanSlot, hasBed: boolean): boolean =>
   hasBed && slot.category === HEADBOARD_CATEGORY && slot.pinnedProductId === undefined;
+
+/**
+ * AI-19 B (rev 2 items 6-7): what a bar stool stands at. Orchestrator default (owner may override): a counter, a kitchen island, a
+ * bar table, or a placed kitchen-cabinet run. Slugs not (yet) in the category tree are harmless.
+ */
+export const STOOL_HOSTS: ReadonlySet<string> = new Set(['tezgah', 'mutfak-adasi', 'ada', 'bar-masasi', 'mutfak-dolabi']);
+const DINING_TABLE_CATEGORIES: ReadonlySet<string> = new Set(['yemek-masasi', 'toplanti-masasi']);
+/** Seats of a dining table other than stools. */
+const DINING_SEAT_CATEGORIES: ReadonlySet<string> = new Set(['sandalye', 'misafir-sandalyesi']);
+
+/**
+ * AI-19 B: the bar-stool instances to leave out as `HOST_MISSING`, pre-solve (after the density and headboard drops): only when no
+ * host survived as an instance or stands in the room (`roomCategories`). A `bar-taburesi` always needs a host; a generic `tabure`
+ * only when a dining table (instance or room) already has seats of another category (else it stays a generic stool). Never a
+ * pinned or moved instance. Pure.
+ */
+export function stoolsWithoutHost(
+  instances: readonly { requestId: string; category: string; userPinned: boolean; moved?: unknown }[],
+  roomCategories: ReadonlySet<string>,
+): Set<string> {
+  const present = new Set([...roomCategories, ...instances.map((i) => i.category)]);
+  const has = (set: ReadonlySet<string>) => [...set].some((c) => present.has(c));
+  if (has(STOOL_HOSTS)) return new Set();
+  const diningSeated = has(DINING_TABLE_CATEGORIES) && has(DINING_SEAT_CATEGORIES);
+  return new Set(
+    instances
+      .filter((i) => !i.userPinned && !i.moved && BAR_STOOLS.has(i.category) && (i.category !== 'tabure' || diningSeated))
+      .map((i) => i.requestId),
+  );
+}
 
 /**
  * AI-07 E10a1 (spec 3.1, 4.2.2): the importance a solver request carries. A moved item keeps `priority: 0, keep: true` on its
@@ -1007,6 +1037,14 @@ export class ProposalPipeline {
       preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'BED_HAS_HEADBOARD', issueCodes: [] });
     }
     instances = instances.filter((i) => !headboards.has(i.requestId));
+    // AI-19 B: bar stools without a counter, island or bar table (none survived, none in the room) leave as honest `HOST_MISSING`,
+    // like `BED_HAS_HEADBOARD`: never sent to A5 or the solver, priced nowhere.
+    const roomCategories = new Set(input.working.items.map((it) => catalog.dims.get(it.productId)?.categorySlug ?? ''));
+    const hostless = stoolsWithoutHost(instances, roomCategories);
+    for (const inst of instances.filter((i) => hostless.has(i.requestId))) {
+      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'HOST_MISSING', issueCodes: [] });
+    }
+    instances = instances.filter((i) => !hostless.has(i.requestId));
     const codeIds = new Set(codePlaced.map((i) => i.requestId));
     const a5Instances = instances.filter((i) => !isCodePlaced(i.category));
     const sets: TolerantSets = {

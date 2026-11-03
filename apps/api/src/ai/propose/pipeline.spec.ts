@@ -1824,6 +1824,50 @@ describe('AI-07 E9e: density cap and ROOM_FULL', () => {
   });
 });
 
+describe('AI-19 B: bar stools without a counter, island or bar table leave as HOST_MISSING', () => {
+  const cheapest = selectionResponder((_s, rows) => ({ choice: [...rows].sort((a, b) => a.priceTry - b.priceTry)[0]!.c }));
+  const slot = (category: string, priority: number, mustHave: boolean, count = 1) => ({ category, surfaceTarget: 'NONE', count, priority, mustHave, named: false });
+  const add = (r: Rig, n: number, name: string, category: string, price: number, dims: [number, number, number]): WorldProduct => {
+    const p: WorldProduct = {
+      id: uuid(n), name, category, kind: 'OBJECT', price, dims, anchor: 'FLOOR', allowed: ['FLOOR'], assetVersion: 2,
+      tags: { style: ['modern'], colour: ['gri'], material: ['ahşap'] },
+    };
+    r.world.products.push(p);
+    r.world.byId.set(p.id, p);
+    return p;
+  };
+  const dining = (slots: ReturnType<typeof slot>[]) => {
+    const r = rig({
+      brief: () => briefOut({ roomType: 'DINING', slots }), selection: cheapest, relations: relationsResponder, 'layout-repair': () => ({ relations: [] }),
+    });
+    add(r, 910, 'Masa', 'yemek-masasi', 10_000, [1.6, 0.9, 0.75]);
+    add(r, 911, 'Sandalye', 'sandalye', 1_000, [0.45, 0.5, 0.9]);
+    const stool = add(r, 912, 'Tabure', 'tabure', 900, [0.4, 0.4, 0.75]);
+    add(r, 913, 'Tezgah', 'tezgah', 5_000, [1.2, 0.6, 0.9]);
+    return { r, stool };
+  };
+  const run = (r: Rig) => r.pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+
+  it('stools next to a seated dining table without a host: HOST_MISSING, never sent to A5, not placed or priced', async () => {
+    const { r, stool } = dining([slot('yemek-masasi', 5, true), slot('sandalye', 5, true, 2), slot('tabure', 3, false, 2)]);
+    const out = await run(r);
+    const hostless = out.unplaced.filter((u) => u.reason === 'HOST_MISSING');
+    expect(hostless.map((u) => u.category)).toEqual(['tabure', 'tabure']);
+    expect(out.scene.items.some((i) => i.productId === stool.id)).toBe(false);
+    expect(out.cost.lines.some((l) => l.productId === stool.id)).toBe(false);
+    const a5 = r.ai.calls.filter((c) => c.feature === 'relations')
+      .flatMap((c) => (JSON.parse((c.request.messages[0]!.content[0] as { text: string }).text) as { items: { category: string }[] }).items.map((i) => i.category));
+    expect(a5).not.toContain('tabure');
+    expect(ProposalResponseSchema.shape.unplaced.safeParse(out.unplaced).success).toBe(true);
+  });
+
+  it('with a counter in the plan the stools stay', async () => {
+    const { r } = dining([slot('yemek-masasi', 5, true), slot('sandalye', 5, true, 2), slot('tabure', 3, false, 2), slot('tezgah', 4, true)]);
+    const out = await run(r);
+    expect(out.unplaced.some((u) => u.reason === 'HOST_MISSING')).toBe(false);
+  });
+});
+
 describe('AI-07 E9g: a separate headboard with a bed (owner decision 6a)', () => {
   const cheapest = selectionResponder((_s, rows) => ({ choice: [...rows].sort((a, b) => a.priceTry - b.priceTry)[0]!.c }));
   const slot = (category: string, priority: number, mustHave: boolean) => ({ category, surfaceTarget: 'NONE', count: 1, priority, mustHave, named: false });
