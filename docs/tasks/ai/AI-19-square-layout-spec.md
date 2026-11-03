@@ -128,3 +128,11 @@ main seat's front slot), curtains placed on all curtained windows with a TV on t
 - Glare is accepted by the owner, so a TV under a window without a planned curtain is unchanged.
 - Validation: replay with step diff; metric `TV-wall curtains placed` (curtained windows on a wall with a TV) and the $0 ai18-h4
   re-solve (west curtain placed).
+- Amendment after the first $0 re-solve (still before the H2 code): ai18-h4's west wall is 3.12 m with a 1.2 m window; the centred
+  1.69 m curtain leaves at most 0.78 m clear, so the strip ranking alone cannot save the curtain. As the spec asks ("if impossible,
+  prefer a TV wall without a curtained window"), `tvWallYields` (effective.ts): a FLOOR TV request whose model named wall has no span
+  clear of this solve's curtain strips as wide as the TV yields that wall (`against` / `centeredOn` wall removed from its effective
+  relation, `yieldedWall` set): it becomes a free TV (wall default; strip spans of every wall rank last), it is placed first (no
+  R1b/E9b focal pair) and its seats follow it through the E9b `front` pair (`viewGap`). Only with a planned curtain on that wall;
+  this is the one place the solver drops a model wall, and only for the curtain the plan carries. The curtain strips moved to
+  `curtainStrip.ts` (no import cycle).

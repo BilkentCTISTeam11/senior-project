@@ -4,6 +4,7 @@ import { pointInPolygon, wallsOf } from '../polygon';
 import { footprintOf, productKind, type ProductDims } from '../validation';
 import { detectGroups, ROLE_ORDER, type GroupRole } from './groups';
 import { BAR_STOOLS, layoutKinds, type LayoutKind } from './kinds';
+import { curtainStrips } from './curtainStrip';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
 
@@ -89,6 +90,11 @@ export interface EffectiveRelation extends LayoutRelation {
    * `relaxWallPose` or when it equals `facing` (`f3Target`). Never a model field.
    */
   notAwayFrom?: string;
+  /**
+   * AI-19 H: the model's named wall of a FLOOR TV that yielded it to a planned curtain (no span of that wall clear of the curtain
+   * strips is as wide as the TV). The TV is then placed as a free TV (wall default, R1b), strip-free walls first. Never a model field.
+   */
+  yieldedWall?: number;
 }
 
 /** Spec 3.2 offsets (metres). */
@@ -164,9 +170,21 @@ export const namedWallOf = (r: LayoutRelation): number | undefined =>
  */
 export function effectiveRelations(
   input: LayoutInput,
-  relations: LayoutRelations,
+  modelRelations: LayoutRelations,
   options: GroupOptions = GROUP_OPTIONS,
 ): Map<string, EffectiveRelation> {
+  // AI-19 H: a TV unit whose named wall has no span clear of a planned curtain yields that wall (it is then a free TV).
+  const yielded = tvWallYields(input, modelRelations);
+  const relations: LayoutRelations = yielded.size
+    ? {
+        ...modelRelations,
+        items: modelRelations.items.map((r) => {
+          if (!yielded.has(r.item)) return r;
+          const { against: _against, ...rest } = r;
+          return rest.centeredOn?.type === 'wall' ? (({ centeredOn: _c, ...x }) => x)(rest) : rest;
+        }),
+      }
+    : modelRelations;
   const requests = new Map(input.requests.map((r) => [r.itemId, r]));
   const sceneItems = new Map(input.scene.items.map((i) => [i.id, i]));
   const describe = (id: string): Described | undefined => {
@@ -226,13 +244,14 @@ export function effectiveRelations(
     } else if (ARMCHAIRS.has(own.slug) && COFFEE_TABLES.has(target.slug)) {
       pair = { rule: 'ring', target: id, offsetM: PAIR_OFFSETS.coffeeGap + own.dims.depth / 2 };
       ruleRank = RULE_RANK.ring!;
-    } else if (isFocal(own) && isSeating(target)) {
+    } else if (isFocal(own) && isSeating(target) && !yielded.has(relation.item)) {
+      // AI-19 H: a TV that yielded its wall to a curtain goes first (strip-free wall), and its seat follows it (below).
       pair = { rule: 'focal', target: id, offsetM: 0 };
       ruleRank = RULE_RANK.focal!;
     } else if (isSeating(own) && isFocal(target)) {
       // A free TV unit is placed relative to the seat instead (R1b, below); a placed one sets the viewing distance.
       const targetRelation = out.get(id);
-      if (targetRelation && free(targetRelation)) continue;
+      if (targetRelation && free(targetRelation) && !yielded.has(id)) continue;
       pair = { rule: 'front', target: id, offsetM: PAIR_OFFSETS.viewGap + own.dims.depth / 2 };
       ruleRank = RULE_RANK.focal!;
     } else if (!wallKind && !isFocal(own) && !isSeating(target) && area(own) <= area(target)) {
@@ -261,7 +280,7 @@ export function effectiveRelations(
     const focal = out.get(relation.facing);
     const focalInfo = describe(relation.facing);
     if (!seat || !isSeating(seat) || !focal || !focalInfo || !isFocal(focalInfo)) continue;
-    if (!free(focal) || focal.pair) continue;
+    if (!free(focal) || focal.pair || yielded.has(relation.facing)) continue;
     focal.pair = { rule: 'focal', target: relation.item, offsetM: 0 };
     focal.after = relation.item;
     rank.set(focal.item, RULE_RANK.focal!);
@@ -326,6 +345,11 @@ export function effectiveRelations(
     }
   }
 
+  for (const [id, wall] of yielded) {
+    const e = out.get(id);
+    if (e) e.yieldedWall = wall;
+  }
+
   // A mutual order pair: the earlier table row waits, then the larger id waits (the smaller id is placed first).
   for (const [id, effective] of [...out].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const other = effective.after === undefined ? undefined : out.get(effective.after);
@@ -335,6 +359,39 @@ export function effectiveRelations(
     const iWait = mine !== theirs ? mine < theirs : id > other.item;
     if (iWait) delete other.after;
     else delete effective.after;
+  }
+  return out;
+}
+
+/**
+ * AI-19 H (rev 3): FLOOR TV requests whose model named wall (`against`, else `centeredOn` a wall) cannot hold them outside this
+ * solve's curtain strips: the longest span of the wall clear of every strip on it is narrower than the TV. The curtain then wins and
+ * the TV yields the wall (id -> wall index). Pure; empty without a planned curtain.
+ */
+export function tvWallYields(input: LayoutInput, relations: LayoutRelations): Map<string, number> {
+  const out = new Map<string, number>();
+  const strips = curtainStrips(input, relations);
+  if (!strips.length) return out;
+  const walls = wallsOf(input.room.floorPolygon);
+  for (const r of relations.items) {
+    const request = input.requests.find((q) => q.itemId === r.item);
+    const dims = request && input.products.get(request.productId);
+    const index = namedWallOf(r);
+    const wall = index === undefined ? undefined : walls[index];
+    if (!request || request.anchor !== 'FLOOR' || !dims || !wall || !layoutKinds(dims, 'FLOOR').includes('focal')) continue;
+    const blocked = strips
+      .filter((st) => st.wallIndex === wall.index)
+      .map((st) => [Math.max(0, st.start), Math.min(wall.length, st.end)] as const)
+      .sort((a, b) => a[0] - b[0]);
+    if (!blocked.length) continue;
+    let longest = 0,
+      from = 0;
+    for (const [a, b] of blocked) {
+      longest = Math.max(longest, a - from);
+      from = Math.max(from, b);
+    }
+    longest = Math.max(longest, wall.length - from);
+    if (longest + 1e-6 < dims.width) out.set(r.item, wall.index);
   }
   return out;
 }
