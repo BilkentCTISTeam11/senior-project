@@ -1,6 +1,6 @@
 # CV2-16c2 — Default ceiling spots for rooms created from scratch
 
-Status: SPEC rev 3 (2026-11-03), docs only. Rev 2 + architect re-review (approve with changes, R1–R8 folded in). Rev 1 + architect
+Status: SPEC rev 4 (2026-11-03), docs only; owner answered the last open questions (O1–O3). Rev 3: architect re-review (R1–R8). Rev 1 + architect
 review (all points re-checked against the code, review log §8) + owner answers of 2026-11-03 (§0). Base `origin/main` f0fbe09a. ClickUp z8tj1hu4d0. Depends on CV2-16c1 (the code ships
 inert without it). Size M–L.
 Result: a room created from a template or the configurator opens with lux-sized, switchable default spots that do not use the
@@ -15,7 +15,9 @@ placement quota; any design warns when its estimated light is low; the free plan
 - **User switch**: default spots can be switched off (stay placed and in the cost, emit nothing); state saved in the design. Users may
   move or delete them freely. `VITE_DEFAULT_SPOTS` is only an internal ops guard (placement off).
 - **Quota**: free plan 15 → **50** placements per design; default spots do not count (server-enforced, room-based cap); all else counts.
-- **Low-light warning**: estimate from all emitting fixtures in the design; non-blocking warning below 150 lx.
+- **Low-light warning**: artificial light only, from all emitting fixtures in the design; non-blocking below 150 lx; shown in every
+  lighting preset, daytime included (sunlight only enters through windows; the point is to judge the interior's artificial lighting).
+- Rooms > ≈45 m² follow the lux count up to 36 spots. Beams: empty obstacle list until a beam type exists.
 - Spots count in the design cost. Listing shows dimensions + "tahmini" only (16c1).
 
 ## 1. Verified facts (f0fbe09a)
@@ -57,9 +59,9 @@ Constants: `DEFAULT_SPOT_PRODUCT_ID` (literal, §2.3), `DEFAULT_SPOT_DIMS {0.1, 
    If no candidate reaches N with margin 0.6, retry with 0.4.
 4. Obstacles per point (footprint radius 0.05): no footprint across a `ceilingAreas`/`ceilingFrame` edge (+0.15; inside a dropped area
    is fine), none over a structure (+0.05, the `STRUCTURE_COLLISION` test), none in a DOOR swing sector (radius leaf width + 0.1, side from
-   `swing`); beams: optional `ceilingObstacles` input, empty today. Blocked → shift ±0.1/0.2/0.3 along its row, else drop.
+   `swing`); beams: optional `ceilingObstacles` input, empty today (owner O2: a future beam type adds its footprints here). Blocked → shift ±0.1/0.2/0.3 along its row, else drop.
 5. Select: run the CV2-16a merge on each candidate (`resolveFixtureLights` with synthetic SPOT fixtures, desktop budget) → `allLit`.
-   Smallest count ≥ N among all-lit candidates; if none, smallest count ≥ N (≤ 36) with `allLit: false` (open question 1); if geometry
+   Smallest count ≥ N among all-lit candidates; if none, smallest count ≥ N (≤ 36) with `allLit: false` (owner O1); if geometry
    cannot reach N, the largest count. Ties: smaller max pitch, then fewer columns. Deterministic, row-major order.
 6. `luxEstimate = count·lumen·UF·MF / A`.
 
@@ -133,10 +135,10 @@ list, so "off" removes both the light and the glow.
   deploy window as the API; verified by the entitlements GET (`placementsPerDesign.limit` 50).
 
 ### 2.6 Low-light warning
-Lighting sheet: non-blocking banner when `estimateIlluminance < 150`: "Oda loş görünebilir: tahmini aydınlık ≈{{lux}} lx (önerilen en
-az 150 lx). Lamba ekleyin veya açın." plus a dot on the Lighting tab button (desktop + mobile); every design; i18n tr/en.
-Recommended (open question 3): shown only in an evening/night look — preset `WARM_EVENING` or `DIM` (`scene-schema/src/index.ts:318`) or
-exterior `mode: 'MOON'` (`:351`) — because daylight hides lamps anyway.
+Lighting sheet: non-blocking banner when `estimateIlluminance < 150` (artificial light only; daylight never counted):
+"Yapay aydınlatma yetersiz (≈{{lux}} lx; önerilen en az 150 lx). Lamba ekleyin veya açın." plus a dot on the Lighting tab button
+(desktop + mobile). Shown in **every** lighting preset (`DAYLIGHT`, `WARM_EVENING`, `COOL_WHITE`, `DIM`, `scene-schema/src/index.ts:318`)
+and exterior mode, daytime included (owner O3). Every design; i18n tr/en.
 
 ## 3. Changes by file
 | File | Change |
@@ -170,7 +172,7 @@ exterior `mode: 'MOON'` (`:351`) — because daylight hides lamps anyway.
    `QUOTA_EXCEEDED` (pins §5).
 4. **Playwright** (desktop + mobile, web 5274 → API 3101, `keyif_catalog_e2e` + `fixtures/default-spot.sql`, Redis 6): template → N
    spots, Lamps rows, cost N × price, no warning; reload → still N; switch off → no light/glow, warning, cost unchanged; on → warning gone;
-   delete all spots → warning; undo → gone; shortcut; quick rect and freeform; `newRoom` + `place`; capture room with `?newRoom=1` → 0;
+   delete all spots → warning "Yapay aydınlatma yetersiz" in both `DAYLIGHT` and `DIM` presets; undo → gone; shortcut; quick rect and freeform; `newRoom` + `place`; capture room with `?newRoom=1` → 0;
    RoomsPage new design → 0; product INACTIVE → 0, no error UI; plan copy shows 50 on web Plans page and catalogue; mobile account copy
    test shows 50.
 
@@ -185,11 +187,7 @@ exterior `mode: 'MOON'` (`:351`) — because daylight hides lamps anyway.
   in `CV2-16c2-validation.md`.
 
 ## 6. Open questions for the owner
-1. Large rooms (> ≈45 m²): follow the lux count up to 36 spots, where only 6 merged lights render and the rest glow (recommended: the
-   count hits the lux target, and render light is capped at 6 anyway), or cap at the largest count where every spot really lights
-   (≈24, lower lux)?
-2. Beams: the room model has none, so the rule uses an empty obstacle list until beams exist. OK (recommended)?
-3. Low-light warning only in evening/night looks (`WARM_EVENING`, `DIM`, exterior moon), not in daylight (recommended), or always?
+None (answered 2026-11-03, review log O1–O3).
 
 ## 7. Out of scope
 Per-product lumen in the renderer; recessed spots (04g); server-side placement.
@@ -197,7 +195,7 @@ Per-product lumen in the renderer; recessed spots (04g); server-side placement.
 ## 8. Review log
 | # | Source | Finding | Resolution |
 |---|---|---|---|
-| 4 | Architect (B) | Pitch ≤1.5 on the pairing axis, merge-compatible, tiny rooms, re-derived examples, all-lit test | §2.1 steps 3/5, table, §4.1. Partial disagreement: rooms > ≈45 m² cannot be all-lit within 6 lights, so they are tested for 6 lights; open question 1 |
+| 4 | Architect (B) | Pitch ≤1.5 on the pairing axis, merge-compatible, tiny rooms, re-derived examples, all-lit test | §2.1 steps 3/5, table, §4.1. Partial disagreement: rooms > ≈45 m² cannot be all-lit within 6 lights, so they are tested for 6 lights; owner O1 |
 | 5 | Architect (B) | Intent race with `?place=` | §2.2 single consumer, one strip, snapshot guard; quota reservation dropped (spots are exempt now) |
 | 6 | Architect (B) | `defaultSpotIds` semantics and pruning | §2.4, §2.5 |
 | 7 | Architect (B) | Mobile route, returnTo, remount | §2.2, §4.2 |
@@ -213,5 +211,8 @@ Per-product lumen in the renderer; recessed spots (04g); server-side placement.
 | R4 | Re-review | Source allow-list in `countedPlacements`; time bound | accepted without allow-list (§2.5); benchmark §4.1 |
 | R5 | Re-review | Rollback note wrong (51 > 50) | §5 revert together + API test §4.3 |
 | R6 | Re-review | Off spots priced; master switch | §2.4, §4.2 |
-| R7 | Re-review | Lumen table estimate; 0 lx; evening-only warning | §2.1, §2.6, §4.1, open question 3 |
+| R7 | Re-review | Lumen table estimate; 0 lx; evening-only warning | §2.1, §4.1; warning presets decided by owner O3 (§2.6) |
 | R8 | Re-review | Perf evidence | §5 |
+| O1 | Owner 2026-11-03 | Rooms > ≈45 m² | follow the lux count up to 36 spots (6 merged lights, the rest glow); §0, §2.1 step 5 |
+| O2 | Owner 2026-11-03 | Beams | empty obstacle list until a beam type exists; a future beam type adds obstacles to the layout; §2.1 step 4 |
+| O3 | Owner 2026-11-03 | Low-light warning presets | all presets incl. daytime; artificial light only; copy "Yapay aydınlatma yetersiz (≈X lx)"; §2.6 |
