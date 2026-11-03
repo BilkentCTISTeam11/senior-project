@@ -10,20 +10,20 @@ LEGEND: k=kanepe, t=tv-unitesi
 .DDDD.............
 ..................
 ..................
-...............kkk
-t..............kkk
-t..............kkk
-t..............kkk
-t..............kkk
-t..............kkk
-t..............kkk
-...............kkk
+.......kkk........
+.......kkk.......t
+.......kkk.......t
+.......kkk.......t
+.......kkk.......t
+.......kkk.......t
+.......kkk.......t
+.......kkk........
 ..................
 ..................
 .....WWWWWWWWW....
 ITEMS:
-- kanepe "Kanepe Konfor" 58900 TRY 2.2x0.95x0.85 m at (4.9,2.1) rot -90 deg, wall E 0 m, facing W, against; near tv-unitesi 4.7
-- tv-unitesi "TV Ünitesi Sade" 14900 TRY 1.6x0.4x0.5 m at (0.2,2.1) rot 90 deg, wall W 0 m, facing E, against; near kanepe 4.7
+- kanepe "Kanepe Konfor" 58900 TRY 2.2x0.95x0.85 m at (2.5,2.1) rot 90 deg, wall N 1 m, facing E, free; near tv-unitesi 2.7
+- tv-unitesi "TV Ünitesi Sade" 14900 TRY 1.6x0.4x0.5 m at (5.2,2.1) rot -90 deg, wall E 0 m, facing W, against; near kanepe 2.7
 UNPLACED:
 - hali OVER_BUDGET
 - perde OVER_BUDGET"

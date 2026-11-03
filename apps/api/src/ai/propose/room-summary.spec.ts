@@ -80,4 +80,17 @@ describe('AI-14 F9a roomSummary', () => {
     expect(brief.walls[0]).not.toHaveProperty('fromM');
     expect(Object.keys(brief.walls[0]!)).toEqual(['i', 'lengthM', 'position', 'openings']);
   });
+
+  it('AI-16 C: only { plan, opposite } (the relations call) carries each wall\'s opposite walls with the distance (0.1 m)', () => {
+    const relations = roomSummary(RECT, { plan: true, opposite: true });
+    expect(relations.walls.map((w) => w.opposite)).toEqual([[{ i: 2, distM: 4 }], [{ i: 3, distM: 5 }], [{ i: 0, distM: 4 }], [{ i: 1, distM: 5 }]]);
+    expect(roomSummary(RECT, { plan: true }).walls[0]).not.toHaveProperty('opposite');
+    expect(roomSummary(RECT, { opposite: true }).walls[0]).not.toHaveProperty('opposite');
+    // The owner room: the west window wall (3, x 0, z 2.58..5.7) looks across at the east wall (1) 9.73 m away only; the south
+    // wall (2) faces the north wall (0) and the recess walls (4, 6) over their own overlaps.
+    const owner = roomSummary(OWNER, { plan: true, opposite: true });
+    expect(owner.walls[3]!.opposite).toEqual([{ i: 1, distM: 9.7 }]);
+    expect(owner.walls[2]!.opposite!.map((o) => o.i).sort()).toEqual([0, 4, 6]);
+  });
 });
+

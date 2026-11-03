@@ -61,7 +61,12 @@ describe('AI-14: the relations prefix is pinned', () => {
   it('carries the compass line (F9a) and the seating/TV facing rule (F9b); relations calls are not in the eval brief cache. Update deliberately.', () => {
     expect(relationsPrefix).toContain('north = top of the plan');
     expect(relationsPrefix).toContain('Seating and the TV unit always face each other');
-    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('e1bb5d1e5a996d949d8c42acdbbc28b6be512caedb2bc5ec0bb9594b79b19ead');
+    // AI-16 C: the TV wall is chosen first; the sofa floats in front of it unless a wall in the TV wall's "opposite" list is 3-5 m
+    // away; never a TV beside the sofa or across another area (AI-14 hash e1bb5d1e…).
+    expect(relationsPrefix).toContain('Choose the TV wall first');
+    expect(relationsPrefix).toContain('"opposite" list about 3-5 m away');
+    expect(relationsPrefix).toContain('Never put the TV unit on a wall beside the sofa or across another area (dining, kitchen)');
+    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('ee3a3a00a00d21dbe654302a467a1fa2a6adb78a71a754ac1ed34d1fe92c9b72');
   });
 });
 

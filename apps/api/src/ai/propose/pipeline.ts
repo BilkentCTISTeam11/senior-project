@@ -1012,7 +1012,7 @@ export class ProposalPipeline {
         feature: 'relations', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 3200,
         systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
         messages: relationsMessage({
-          style: brief?.style ?? [], room: roomSummary(room, { plan: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
+          style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
           fixed: fixed.map((f) => existingItemRow(f, catalog.dims)), items: rows, brief: input.brief,
         }),
         parse,

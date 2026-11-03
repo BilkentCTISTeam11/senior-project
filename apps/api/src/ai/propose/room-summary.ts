@@ -1,5 +1,5 @@
 import {
-  ceilingArea, floorArea, footprintInsidePolygon, pointInPolygon, polygonArea, roomOpenings, structureFootprint, wallsOf,
+  ceilingArea, floorArea, footprintInsidePolygon, pointInPolygon, polygonArea, roomOpenings, structureFootprint, wallFacing, wallsOf,
   type ProductDims,
 } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
@@ -153,8 +153,16 @@ const COMPASS: Record<WallPosition, Compass> = { top: 'north', right: 'east', bo
  * Compact, number-only room view for the prompts. No ids: openings and zones are aliases. `plan` (AI-14 F9a; the relations stage
  * only) adds each wall's endpoints and compass side; the brief stage keeps the plain view so its cache key keeps hitting.
  */
-export function roomSummary(room: RoomDocument, opts: { plan?: boolean } = {}) {
+export function roomSummary(room: RoomDocument, opts: { plan?: boolean; opposite?: boolean } = {}) {
   const walls = wallsOf(room.floorPolygon);
+  // AI-16 C (relations stage only, rev 2 item 10): the walls each wall looks across at (inward normals opposite, overlapping) and
+  // their distance from the middle of the overlap, so the model can pick a TV wall the sofa faces 3-5 m away. Never in the brief
+  // (its cache key) or the notes summary.
+  const oppositeOf = (w: (typeof walls)[number]) => walls.flatMap((o) => {
+    if (o.index === w.index) return [];
+    const f = wallFacing(w, o);
+    return f ? [{ i: o.index, distM: Math.round(f.distance * 10) / 10 }] : [];
+  });
   const aliases = openingAliases(room);
   const box = bbox(room.floorPolygon);
   return {
@@ -171,6 +179,7 @@ export function roomSummary(room: RoomDocument, opts: { plan?: boolean } = {}) {
         compass: COMPASS[wallPosition(w.inwardNormal)],
         fromM: [r2(w.start[0]), r2(w.start[1])], toM: [r2(w.end[0]), r2(w.end[1])],
       } : {}),
+      ...(opts.plan && opts.opposite ? { opposite: oppositeOf(w) } : {}),
       openings: aliases.filter((a) => a.wallIndex === w.index).map((a) => {
         const o = room.openings.find((x) => x.id === a.id)!;
         return { o: a.alias, type: a.type, offsetM: r2(o.offset), widthM: r2(o.width), sillM: r2(o.sillHeight), heightM: r2(o.height) };
