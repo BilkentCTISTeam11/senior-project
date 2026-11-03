@@ -2444,8 +2444,10 @@
     },
     "texture": "Doku",
     "texturesTitle": "Dokular ve malzemeler",
+    "textureLine": "Doku: {{sources}}, {{licence}}",
     "textureSources": {
-      "ambientcg": "ambientCG"
+      "ambientcg": "ambientCG",
+      "polyhaven": "Poly Haven"
     }
   },
   "health": {

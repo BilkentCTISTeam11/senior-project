@@ -151,6 +151,9 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
             return null;
           const selected = current.productId === product.id;
           const unit = spec.priceUnit === 'M2' ? 'm²' : 'L';
+          // CV2-16b1b: the 512 px card thumbnail, never the 1K colour map unless there is no thumbnail.
+          const cardImage =
+            spec.priceUnit === 'M2' ? (product.thumbnailUrl ?? spec.colorMapUrl) : null;
           return (
             <div
               key={product.id}
@@ -165,10 +168,11 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
                 onClick={() => pick(product)}
                 className="w-full text-left"
               >
-                {spec.priceUnit === 'M2' && spec.colorMapUrl ? (
+                {cardImage ? (
                   <img
-                    src={spec.colorMapUrl}
+                    src={cardImage}
                     alt=""
+                    data-testid="surface-card-thumb"
                     loading="lazy"
                     className="aspect-square w-full object-cover"
                   />
