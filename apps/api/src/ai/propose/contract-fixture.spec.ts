@@ -46,3 +46,15 @@ describe('AI-06 contract fixture (web tests read it)', () => {
     expect(resize.variantId).toBeNull();
   });
 });
+
+describe('AI-15 contract fixture carries designer notes', () => {
+  it('has the three scripted notes, one per kind, inside the contract bounds, and their call in usage.stages', async () => {
+    const { response } = await buildContractFixture();
+    expect(response.notes?.map((n) => n.kind)).toEqual(['COLOR_LIGHT', 'LAYOUT', 'IDEA']);
+    expect(response.notes!.every((n) => n.text.length > 0 && n.text.length <= 160)).toBe(true);
+    expect(response.usage.stages.at(-1)).toMatchObject({ feature: 'notes', outcome: 'success' });
+    const { notes: _notes, ...withoutNotes } = response;
+    expect(ProposalResponseSchema.safeParse(withoutNotes).success).toBe(true);
+    expect(ProposalResponseSchema.safeParse({ ...response, notes: [...response.notes!, ...response.notes!] }).success).toBe(false);
+  });
+});

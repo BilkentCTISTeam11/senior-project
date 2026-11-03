@@ -29,3 +29,11 @@ describe('proposalInputHash', () => {
     expect(proposalInputHash({ ...base, scene: { a: 1 } })).toBe(proposalInputHash({ ...base, scene: { a: 1 } }));
   });
 });
+
+describe('AI-15 locale in the input hash', () => {
+  it('tr (the default) hashes exactly as before; en is its own request', () => {
+    const h = proposalInputHash(base);
+    expect(proposalInputHash({ ...base, locale: 'tr' })).toBe(h);
+    expect(proposalInputHash({ ...base, locale: 'en' })).not.toBe(h);
+  });
+});

@@ -37,9 +37,11 @@ import {
 import {
   selectionMessage, selectionParser, selectionPrefix, selectionProvider, type Selection, type SelectionSlotInfo,
 } from './stages/selection';
+import { notesMessage, notesParser, notesPrefix, notesProvider, type DesignerNote, type NoteLocale } from './stages/notes';
 import {
-  DEFAULT_OPTIONS, realClock, StageRunner, type Clock, type PipelineOptions, type StagePorts,
+  DEFAULT_OPTIONS, NOTES_CALL_MS, NOTES_MIN_MS, realClock, StageRunner, type Clock, type PipelineOptions, type StagePorts,
 } from './stage-runner';
+import { AI_TOKEN_CAPS } from '../ai.types';
 import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
 
 /** Seam over the pure solver; inline in v1, a worker thread later (the worst case bounds the event loop near 3 s). */
@@ -127,6 +129,10 @@ export interface PipelineInput {
   styles: readonly string[];
   /** The save rules repeated on the finished scene (`assertProductRules` + the `design.place` quota); throws on a violation. */
   finalChecks?: (scene: SceneDocument) => Promise<void>;
+  /** AI-15: the language of the designer notes (default `tr`). */
+  locale?: NoteLocale;
+  /** AI-15: catalogue category slugs with at least one live product (an IDEA note may name one); none = no IDEA categories. */
+  catalogueCategories?: readonly string[];
 }
 
 const CANDIDATE_LIMIT = 8;
@@ -579,10 +585,42 @@ export class ProposalPipeline {
     // AI-07 E6f: suggestions only; nothing here touches the room, the scene or the totals.
     const openingResizes = await this.suggestResizes(plan.slots, dropped, resizeOptions, budgets, room, added.total, band ? band.max : Number.POSITIVE_INFINITY);
 
-    return this.respond({
+    const core = this.respond({
       input, brief, scene, picks, finalPicks, rationale, dropped, plan, downgrades, placedIds, placedBySlot, result, instanceOf,
       preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity,
     });
+    // ── AI-15 designer notes (optional, after the finished proposal; never fails it) ────────────────────────────────────
+    if (this.options.notes === false) return core;
+    const notes = await this.designerNotes(runner, input, brief, core, evaluated.dims, picks);
+    return notes.length > 0 ? { ...core, notes } : core;
+  }
+
+  /**
+   * AI-15: one best-effort Haiku call over the finished proposal (parsed brief fields, plan-view room, placed categories by wall and
+   * area, unplaced reasons, catalogue categories; never the user's text). Own time floor and cap, no retry, outside `maxCalls`;
+   * anything going wrong means no notes.
+   */
+  private async designerNotes(
+    runner: StageRunner, input: PipelineInput, brief: Brief | null, core: ProposalCore, dims: ReadonlyMap<string, ProductDims>, picks: readonly Pick[],
+  ): Promise<DesignerNote[]> {
+    try {
+      const colours = (target: 'FLOOR' | 'WALL') => picks.filter((p) => p.slot.kind === 'SURFACE' && p.slot.surfaceTarget === target)
+        .flatMap((p) => candidateOf(p).colour).map((t) => promptText(t, 40)).filter(Boolean).slice(0, 6);
+      const notes = await runner.runBestEffort({
+        feature: 'notes', effort: 'low', firstMaxTokens: AI_TOKEN_CAPS.notes, typicalInputTokens: 2000,
+        systemPrefix: notesPrefix, schema: notesProvider.schema as Record<string, unknown>,
+        messages: notesMessage({
+          mode: input.mode, locale: input.locale ?? 'tr', room: input.room, core, dims,
+          brief: brief ? { roomType: brief.roomType, style: brief.style, palette: brief.palette } : null,
+          finishColours: { floor: colours('FLOOR'), wall: colours('WALL') },
+          catalogueCategories: input.catalogueCategories ?? [],
+        }),
+        parse: notesParser(input.mode),
+      }, { minMs: this.options.notesMinMs ?? NOTES_MIN_MS, capMs: this.options.notesCallMs ?? NOTES_CALL_MS });
+      return notes ?? [];
+    } catch {
+      return [];
+    }
   }
 
   // ── A3 ────────────────────────────────────────────────────────────────────────────────────────────────────────────

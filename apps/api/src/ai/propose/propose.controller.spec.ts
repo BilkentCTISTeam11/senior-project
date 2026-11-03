@@ -89,4 +89,9 @@ describe('ProposeDto brief (AI-12 F6)', () => {
     await expect(body(ProposeDto, { ...ok, brief: 'salon', priceBand: { max: 50_000 } })).rejects.toMatchObject({ status: 400 });
     await expect(body(ProposeDto, { ...ok, brief: 'salon', priceBand: { min: 0 } })).rejects.toMatchObject({ status: 400 });
   });
+  it('AI-15: locale is optional and only tr or en', async () => {
+    expect((await body(ProposeDto, { ...ok, brief: 'salon' })).locale).toBeUndefined();
+    expect((await body(ProposeDto, { ...ok, brief: 'salon', locale: 'en' })).locale).toBe('en');
+    await expect(body(ProposeDto, { ...ok, brief: 'salon', locale: 'de' })).rejects.toMatchObject({ status: 400 });
+  });
 });

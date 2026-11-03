@@ -30,7 +30,15 @@ export interface PipelineOptions {
   graceMs?: number;
   /** AI-07 E10e-c: compact-first A3 in tight FULL_ROOM proposals (default on; `false` is the eval's "off" arm only). */
   compactSelection?: boolean;
+  /** AI-15: ask for designer notes after the proposal is finished (default on; unit specs that count calls turn it off). */
+  notes?: boolean;
+  /** AI-15: the notes call does not start with fewer ms left (default `NOTES_MIN_MS`). */
+  notesMinMs?: number;
+  /** AI-15: wall-time cap of the notes call (default `NOTES_CALL_MS`), never more than what is left. */
+  notesCallMs?: number;
 }
+export const NOTES_MIN_MS = 6_000;
+export const NOTES_CALL_MS = 8_000;
 export const DEFAULT_GRACE_MS = 2_000;
 export const DEFAULT_OPTIONS: PipelineOptions = {
   deadlineMs: 60_000, stageMinMs: 10_000, repairMinMs: 20_000, candidatePhaseMs: 5_000, costCapMicroUsd: 20_000, maxCalls: 5,
@@ -103,6 +111,32 @@ export class StageRunner {
 
   private worstCase(typicalInputTokens: number, maxTokens: number): number {
     return Number(aiCostMicroUsd(this.ports.model, { inputTokens: Math.ceil(typicalInputTokens * 1.5), outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: 0 }));
+  }
+
+  /**
+   * AI-15: one best-effort call (the designer notes). Never retried, never counted against `maxCalls`, skipped (null) when the
+   * proposal was cut off, when less than `minMs` is left or the cost cap would be crossed; its wall time is `min(capMs, left)`. Any
+   * error, `AiError` or not, gives null: an optional extra never fails a finished proposal.
+   */
+  async runBestEffort<T>(spec: Omit<StageSpec<T>, 'retryMaxTokens' | 'retryEffort'>, limits: { minMs: number; capMs: number }): Promise<T | null> {
+    try {
+      if (this.cancelled) return null;
+      const left = this.timeLeftMs();
+      if (left < limits.minMs) return null;
+      if ((await this.spentMicroUsd()) + this.worstCase(spec.typicalInputTokens, spec.firstMaxTokens) > this.options.costCapMicroUsd) return null;
+      if (this.cancelled) return null;
+      const ms = Math.min(limits.capMs, this.timeLeftMs());
+      if (ms <= 0) return null;
+      const result = await this.ports.ai.generate({
+        feature: spec.feature, userId: this.ctx.userId, operationId: this.ctx.operationId, lease: this.ctx.lease,
+        systemPrefix: spec.systemPrefix, schema: spec.schema, messages: spec.messages, effort: spec.effort, maxTokens: spec.firstMaxTokens, parse: spec.parse,
+        signal: this.clock.signal(ms), timeoutMs: ms,
+      });
+      if (this.cancelled || this.timeLeftMs() < -this.graceMs) return null;
+      return result.data;
+    } catch {
+      return null;
+    }
   }
 
   async run<T>(spec: StageSpec<T>): Promise<T>;

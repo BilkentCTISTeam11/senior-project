@@ -72,8 +72,9 @@ export class AiProposeService {
       sent = parsed.data;
     }
     const pinnedIds = [...(dto.pinnedProductIds ?? [])];
+    const locale = dto.locale ?? 'tr';
     const inputHash = proposalInputHash({
-      designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds,
+      designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds, locale,
     });
     const identity = { requestKey: dto.requestKey, inputHash };
 
@@ -133,7 +134,7 @@ export class AiProposeService {
       const input: PipelineInput = {
         roomId: design.roomId, userId, designId, baseVersion: dto.baseVersion, operationId, lease, startedAt,
         mode: dto.mode, brief, priceBand, allowMoveManual, pinned,
-        room, working, stored, maxNewItems, styles: await this.styles.styles(),
+        room, working, stored, maxNewItems, styles: await this.styles.styles(), locale, catalogueCategories: await this.styles.categories(),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
           await this.entitlements.assertUser(userId, 'design.place', scene.items.length);

@@ -12,6 +12,8 @@ export const AI_TOKEN_CAPS = {
   relations: 6144,
   'layout-repair': 3072,
   'capture-judge': 1024,
+  // AI-15: designer notes, one best-effort call after the proposal is finished (no retry, so first = cap).
+  notes: 512,
 } as const;
 
 export type AiFeature = keyof typeof AI_TOKEN_CAPS;

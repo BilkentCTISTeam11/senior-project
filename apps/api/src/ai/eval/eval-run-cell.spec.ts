@@ -156,11 +156,13 @@ describe('runCell in propose mode over the World', () => {
     expect(c.score).toBeLessThanOrEqual(1);
     expect(c.coverage.essentialCoverage).toBeGreaterThan(0);
     expect(c.proposalTotal).toBeLessThanOrEqual(90_000);
-    expect(c.calls).toBe(3);
+    expect(c.calls).toBe(4);
     expect(c.costUsd).toBeGreaterThan(0);
     expect(c.tokenCostUsd).toBeGreaterThan(0);
     expect(c.latencyMs).toBeGreaterThanOrEqual(0);
-    expect(c.stageCosts.map((s) => s.feature)).toEqual(['brief', 'selection', 'relations']);
+    // AI-15: the designer notes are the fourth call; the cell records their count and kinds (codes only, never the text).
+    expect(c.stageCosts.map((s) => s.feature)).toEqual(['brief', 'selection', 'relations', 'notes']);
+    expect(c.notes).toEqual({ count: 3, kinds: { COLOR_LIGHT: 1, IDEA: 1, LAYOUT: 1 } });
     expect(c.expectMet).toBeNull();
     expect(out.seen.brief).toEqual({ effort: 'low', maxTokens: 3072 });
     expect(out.seen.selection!.maxTokens).toBe(4096);

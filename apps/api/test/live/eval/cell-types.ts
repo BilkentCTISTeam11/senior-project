@@ -105,5 +105,7 @@ export interface CellResult {
   };
   /** AI-07 E9a: absent on cells written before it and on cells whose pipeline never solved. */
   layout?: CellLayout;
+  /** AI-15: the designer notes of an OK cell, as a count and a kind histogram (the text goes only to the judge render). Absent before. */
+  notes?: { count: number; kinds: Record<string, number> };
   finishedAt: string;
 }

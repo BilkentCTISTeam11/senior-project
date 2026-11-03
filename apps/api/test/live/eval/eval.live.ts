@@ -165,6 +165,8 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
       rooms, candidates, products, catalog: designs as never, cache: new FileBriefCache(join(outRoot(), 'brief-cache')),
       wantRender: (spec) => plan.mode === 'propose' && (spec.brief.split === 'validation' || spec.brief.split === 'hard'),
       captureLayout: plan.captureLayout,
+      // AI-15: the categories a designer note's IDEA may name, as the production service derives them (live products only).
+      catalogueCategories: [...new Set(fixture!.products.filter((p) => p.status === 'ACTIVE').map((p) => p.category))].sort(),
       // AI-07 E10e-c: `AI_EVAL_CACHE_ONLY=1` never builds a path to the provider (a $0 run); `AI_EVAL_COMPACT=off` is the off arm.
       cacheOnly: process.env.AI_EVAL_CACHE_ONLY === '1',
       ...(process.env.AI_EVAL_COMPACT === 'off' ? { options: { ...DEFAULT_OPTIONS, compactSelection: false } } : {}),
@@ -190,6 +192,11 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
       if (out.layoutCapture) writeCapture(plan.dir, out.layoutCapture);
       appendFileSync(cellsFile, `${JSON.stringify(out.cell)}\n`);
       if (out.render) writeFileSync(join(plan.dir, 'renders', `${out.cell.cellKey}.txt`), out.render);
+      // AI-15: the designer notes' text, for hand judging only (never in cells.jsonl, never scored).
+      if (out.core?.notes?.length) {
+        mkdirSync(join(plan.dir, 'notes'), { recursive: true });
+        writeFileSync(join(plan.dir, 'notes', `${out.cell.cellKey}.json`), `${JSON.stringify({ briefId: out.cell.briefId, templateKey: out.cell.templateKey, notes: out.core.notes }, null, 2)}\n`);
+      }
       state.spent += out.cell.costUsd;
       state.done.add(key);
       Object.assign(state.seen, out.seen);

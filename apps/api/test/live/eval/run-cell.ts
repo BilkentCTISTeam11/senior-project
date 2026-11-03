@@ -54,6 +54,8 @@ export interface CellContext {
   now?: () => number;
   /** Pipeline options (tests shorten the candidate phase); the harness itself always uses the production defaults. */
   options?: PipelineOptions;
+  /** AI-15: catalogue categories with a live product, passed to the pipeline like the production service does (absent: none). */
+  catalogueCategories?: readonly string[];
   /** AI-07 E9a (`AI_EVAL_CAPTURE_LAYOUT=1`): also return the cell's layout capture for `layout-replay.ts`; never changes the cell. */
   captureLayout?: boolean;
   /**
@@ -136,6 +138,7 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     core = await pipeline.run({
       roomId, userId, designId: `eval-${cellKey.slice(0, 12)}`, baseVersion: 1, operationId, lease, startedAt: started, mode: 'FULL_ROOM',
       brief: brief.text, priceBand: brief.band, allowMoveManual: false, pinned: [], room, working: scene, stored: scene, maxNewItems: MAX_NEW_ITEMS, styles: DEFAULT_STYLE_VOCABULARY,
+      ...(ctx.catalogueCategories ? { catalogueCategories: ctx.catalogueCategories } : {}),
     });
   } catch (error) {
     failure = describeError(error);
@@ -223,6 +226,7 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
     ...(relationsRecorder.briefTrim ? { briefTrim: { ...relationsRecorder.briefTrim } } : {}), ...(layout ? { layout } : {}),
     ...(densitySeen ? { density: densitySeen as DensityStats } : {}),
     ...(compactSeen ? { candidateFootprints: candidateFootprints(compactSeen) } : {}),
+    ...(core ? { notes: { count: core.notes?.length ?? 0, kinds: histogram((core.notes ?? []).map((n) => n.kind)) } } : {}),
     finishedAt: new Date().toISOString(),
   };
 

@@ -4,6 +4,7 @@ import {
   ArrayMaxSize, ArrayUnique, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
 import { PROPOSE_MODES, type ProposeMode } from './propose.types';
+import { NOTE_LOCALES, type NoteLocale } from './stages/notes';
 
 export class PriceBandDto {
   @ApiProperty({ description: 'TRY, advisory lower bound' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) min!: number;
@@ -32,6 +33,8 @@ export class ProposeDto {
 
   @ApiPropertyOptional({ description: 'The editor\'s current SceneDocument; absent means the saved scene.' })
   @IsOptional() @IsObject() scene?: Record<string, unknown>;
+  @ApiPropertyOptional({ enum: NOTE_LOCALES, description: 'AI-15: language of the designer notes (the UI language); default tr.' })
+  @IsOptional() @IsIn(NOTE_LOCALES) locale?: NoteLocale;
 }
 
 export class AppliedDto {

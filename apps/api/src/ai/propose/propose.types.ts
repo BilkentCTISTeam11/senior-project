@@ -55,6 +55,12 @@ const CostSummarySchema = z.object({
   unpriced: z.array(z.string()),
 }).strict();
 
+/** AI-15 designer notes: kinds, text bound and the contract's count bound (the pipeline sends at most three). */
+export const NOTE_KINDS = ['COLOR_LIGHT', 'LAYOUT', 'IDEA'] as const;
+export type NoteKind = (typeof NOTE_KINDS)[number];
+export const NOTE_MAX_CHARS = 160;
+export const CONTRACT_MAX_NOTES = 4;
+
 /** At most one suggestion per opening slot (`MAX_OPENING_SLOTS`). */
 export const MAX_OPENING_RESIZES = 6;
 const OpeningSpanSchema = z.object({ width: z.number(), height: z.number(), offset: z.number() }).strict();
@@ -106,6 +112,11 @@ export const ProposalResponseSchema = z.object({
    * (the base product and price). The room changes only when the user approves it in the editor; optional for older receipts.
    */
   openingResizes: z.array(OpeningResizeSchema).max(MAX_OPENING_RESIZES).optional(),
+  /**
+   * AI-15: up to three short designer notes about this room and design (model text, sanitised by `designerNoteText`); absent when
+   * the notes call was skipped, failed or had nothing to say. The bound leaves room for one later server-made kind.
+   */
+  notes: z.array(z.object({ kind: z.enum(NOTE_KINDS), text: z.string().min(1).max(NOTE_MAX_CHARS) }).strict()).max(CONTRACT_MAX_NOTES).optional(),
   usage: z.object({
     replayed: z.boolean(), calls: z.number(), inputTokens: z.number(), outputTokens: z.number(), cacheReadTokens: z.number(),
     cacheWriteTokens: z.number(), costMicroUsd: z.string(), durationMs: z.number(),

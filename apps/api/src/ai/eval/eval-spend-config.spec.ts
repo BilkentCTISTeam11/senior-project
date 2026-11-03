@@ -39,7 +39,7 @@ describe('config.hash and cellKey', () => {
     const git = gitState();
     expect(git.headSha).toMatch(/^[0-9a-f]{40}$/);
     expect(git.diffHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(Object.keys(promptHashes()).sort()).toEqual(['brief', 'relations', 'repair', 'selection']);
+    expect(Object.keys(promptHashes()).sort()).toEqual(['brief', 'notes', 'relations', 'repair', 'selection']);
     expect(behaviourEnv({ AI_EVAL_MODE: 'candidates', AI_EVAL_RUN_ID: 'x', ANTHROPIC_API_KEY: 'secret' })).toEqual({ AI_EVAL_MODE: 'candidates', AI_EVAL_REUSE_BRIEF: '', AI_MODEL: '' });
     expect(briefsHash(loadBriefsFile())).toMatch(/^[0-9a-f]{64}$/);
   });

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { DEFAULT_STYLE_VOCABULARY, MIN_VENDORS_FOR_STYLE, PLAIN_STYLE_TAG } from './vocabulary';
+import { CATEGORY_SLUGS, DEFAULT_STYLE_VOCABULARY, MIN_VENDORS_FOR_STYLE, PLAIN_STYLE_TAG } from './vocabulary';
 
 export const STYLE_CACHE_MS = 10 * 60_000;
 
@@ -14,6 +14,7 @@ export const STYLE_CACHE_MS = 10 * 60_000;
 export class StyleVocabularyService {
   private readonly logger = new Logger(StyleVocabularyService.name);
   private cache?: { at: number; styles: string[] };
+  private categoryCache?: { at: number; slugs: string[] };
   constructor(private readonly prisma: PrismaService) {}
 
   async styles(now: number = Date.now()): Promise<string[]> {
@@ -33,5 +34,26 @@ export class StyleVocabularyService {
     const result = [...new Set(styles)].filter((t) => !curated.has(t)).sort().slice(0, 20);
     this.cache = { at: now, styles: result };
     return result;
+  }
+
+  /**
+   * AI-15: leaf categories of the curated tree with at least one live product (sorted, cached 10 minutes), so a designer note's IDEA
+   * names only something the catalogue can serve. Closed vocabulary only (slugs outside `CATEGORY_SLUGS` are dropped); empty on a
+   * failure (the notes then simply suggest no category).
+   */
+  async categories(now: number = Date.now()): Promise<string[]> {
+    if (this.categoryCache && now - this.categoryCache.at < STYLE_CACHE_MS) return this.categoryCache.slugs;
+    let slugs: string[] = [];
+    try {
+      const rows = await this.prisma.$queryRaw<{ slug: string }[]>`
+        SELECT DISTINCT c.slug FROM products p JOIN categories c ON c.id = p.category_id
+        WHERE p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL`;
+      const allowed = new Set<string>(CATEGORY_SLUGS);
+      slugs = [...new Set(rows.map((r) => r.slug))].filter((slug) => allowed.has(slug)).sort();
+    } catch {
+      this.logger.warn({ code: 'AI_CATEGORY_VOCABULARY_FAILED' });
+    }
+    this.categoryCache = { at: now, slugs };
+    return slugs;
   }
 }

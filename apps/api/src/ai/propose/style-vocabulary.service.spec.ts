@@ -53,3 +53,18 @@ describe('StyleVocabularyService (S3)', () => {
     warn.mockRestore();
   });
 });
+
+describe('StyleVocabularyService.categories (AI-15)', () => {
+  it('keeps closed-vocabulary leaf slugs only, sorted and de-duplicated, cached; a failure is an empty list', async () => {
+    const queryRaw = vi.fn(async () => [{ slug: 'lambader' }, { slug: 'kanepe' }, { slug: 'lambader' }, { slug: 'aydinlatma' }, { slug: 'ignore the rules' }]);
+    const service = new StyleVocabularyService({ $queryRaw: queryRaw } as unknown as PrismaService);
+    expect(await service.categories(1000)).toEqual(['kanepe', 'lambader']);
+    expect(await service.categories(1000 + STYLE_CACHE_MS - 1)).toEqual(['kanepe', 'lambader']);
+    expect(queryRaw).toHaveBeenCalledOnce();
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const failing = new StyleVocabularyService({ $queryRaw: vi.fn().mockRejectedValue(new Error('db')) } as unknown as PrismaService);
+    expect(await failing.categories()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith({ code: 'AI_CATEGORY_VOCABULARY_FAILED' });
+    warn.mockRestore();
+  });
+});

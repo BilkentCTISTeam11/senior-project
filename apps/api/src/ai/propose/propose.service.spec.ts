@@ -63,7 +63,7 @@ function make(opts: { plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () 
   const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() } };
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
-    { styles: async () => ['modern'] } as never, pipeline as never, prisma as never,
+    { styles: async () => ['modern'], categories: async () => ['lambader'] } as never, pipeline as never, prisma as never,
   );
   return { service, order, designs, entitlements, leases, lease, limits, pipeline, prisma, usage, receipts };
 }
@@ -210,6 +210,19 @@ describe('AiProposeService.propose', () => {
     const hash = proposalInputHash({ designId, baseVersion: 3, scene: null, brief: normaliseBrief(dto().brief), priceBand: null, mode: 'FULL_ROOM', allowMoveManual: false, pinned: [] });
     expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hash });
     await expect(make().service.propose('u1', designId, dto({ priceBand: { min: 0, max: 0 } }))).rejects.toMatchObject({ response: { details: { rule: 'PRICE_BAND' } } });
+  });
+
+  it('AI-15: the locale (default tr) and the live catalogue categories reach the pipeline; en is its own hash', async () => {
+    const h = make();
+    await h.service.propose('u1', designId, dto());
+    expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ locale: 'tr', catalogueCategories: ['lambader'] }));
+    const en = make();
+    await en.service.propose('u1', designId, dto({ locale: 'en' }));
+    expect(en.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ locale: 'en' }));
+    const hash = (locale?: 'tr' | 'en') => proposalInputHash({ designId, baseVersion: 3, scene: null, brief: normaliseBrief(dto().brief), priceBand: dto().priceBand!, mode: 'FULL_ROOM', allowMoveManual: false, pinned: [], locale });
+    expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hash() });
+    expect(en.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hash('en') });
+    expect(hash('en')).not.toBe(hash());
   });
 
   it('PLACE_ONLY needs a pinned product or consent to move existing items', async () => {

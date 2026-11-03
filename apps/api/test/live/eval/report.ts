@@ -165,6 +165,22 @@ export function renderReport(r: RunResults, expected?: number): string {
     ])), '');
   }
 
+  const noted = r.cells.filter((c) => !c.excluded && c.notes !== undefined);
+  if (noted.length > 0) {
+    // AI-15: counts and kinds only; the note text is written per cell to notes/<cellKey>.json for hand judging.
+    const rows = noted.flatMap((c) => c.stageCosts.filter((s) => s.feature === 'notes'));
+    const kinds: Record<string, number> = {};
+    for (const c of noted) for (const [k, v] of Object.entries(c.notes!.kinds)) kinds[k] = (kinds[k] ?? 0) + v;
+    out.push('## Designer notes (AI-15)', '');
+    out.push(table(['quantity', 'value'], [
+      ['cells with notes / cells with a proposal', `${noted.filter((c) => c.notes!.count > 0).length} / ${noted.length}`],
+      ['notes (sum)', noted.reduce((n, c) => n + c.notes!.count, 0)], ['kinds', hist(kinds)],
+      ['notes calls by outcome', hist(rows.reduce<Record<string, number>>((h, s) => ({ ...h, [s.outcome]: (h[s.outcome] ?? 0) + 1 }), {}))],
+      ['notes cost total / mean USD', `${f(rows.reduce((n, s) => n + s.costUsd, 0), 5)} / ${f(rows.length ? rows.reduce((n, s) => n + s.costUsd, 0) / rows.length : 0, 5)}`],
+      ['notes ms mean', f(rows.length ? rows.reduce((n, s) => n + s.durationMs, 0) / rows.length : 0, 0)],
+    ]), '');
+  }
+
   const lay = a.layout;
   if (lay && lay.cells > 0) {
     out.push('## Layout (AI-07 E9a, code-scored)', '');

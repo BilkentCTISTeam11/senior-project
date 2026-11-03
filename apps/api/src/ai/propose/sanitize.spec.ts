@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasContactLike, promptText, safeNote, sanitizeStats, stripContactLike, unmetOf } from './sanitize';
+import { clampAtWord, designerNoteText, hasContactLike, promptText, safeNote, sanitizeStats, stripContactLike, unmetOf } from './sanitize';
 
 describe('contact-like text', () => {
   it.each([
@@ -50,5 +50,38 @@ describe('AI-07 E6e unmetOf', () => {
     expect(of(['x'.repeat(80)])[0]).toHaveLength(60);
     expect(unmetOf(null, [])).toEqual([]);
     expect(unmetOf({}, [])).toEqual([]);
+  });
+});
+
+describe('AI-15 designerNoteText', () => {
+  it.each([
+    'Kapı önünde en az 90 cm geçiş bırakın.', 'Keep 1.2 m between the sofa and the TV unit.', 'Halı kanepenin %60\'ını kaplasın.',
+    'Pencere duvarını açık tutun, ışık 2700K sıcak beyaz olsun.', 'Use two wall lights on the bed wall.',
+  ])('keeps %s', (text) => {
+    expect(designerNoteText(text, 160)).toBe(text);
+  });
+  it.each([
+    'Bütçeye 2.500 TL bir lambader ekleyin.', 'Add a lamp for about $40.', 'A 1500 TRY rug would help.', '12.000 liralık halı alın.',
+    '₺900 altında bir puf yeterli.', 'a1 kanepeyi o2 penceresinden uzaklaştırın.', 'z-centre alanını boş bırakın.', 'Duvar 2 boyunca raf ekleyin.',
+    'Ürün 0190f1a2-7c3b-7d4e-8f00-1234567890ab çok iyi.', 'bkz www.mobilya.com', 'Ara 0532 123 45 67',
+  ])('drops %s and counts it', (text) => {
+    const before = sanitizeStats.designerNotesDropped;
+    expect(designerNoteText(text, 160)).toBeNull();
+    expect(sanitizeStats.designerNotesDropped).toBe(before + 1);
+  });
+  it('a numbered wall with a length is not an id', () => {
+    expect(designerNoteText('Wall 3 m long: keep it clear.', 160)).toBe('Wall 3 m long: keep it clear.');
+  });
+  it('truncates at a word instead of rejecting, and ignores empty input without counting', () => {
+    const long = 'Sıcak beyaz ışık ve açık tonlu duvarlar '.repeat(8).trim();
+    const out = designerNoteText(long, 160)!;
+    expect(Array.from(out).length).toBeLessThanOrEqual(160);
+    expect(out.endsWith('…')).toBe(true);
+    expect(out).not.toMatch(/\s…$/);
+    const before = sanitizeStats.designerNotesDropped;
+    expect(designerNoteText('   ', 160)).toBeNull();
+    expect(designerNoteText(undefined, 160)).toBeNull();
+    expect(sanitizeStats.designerNotesDropped).toBe(before);
+    expect(clampAtWord('kısa', 160)).toBe('kısa');
   });
 });

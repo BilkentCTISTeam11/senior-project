@@ -221,6 +221,18 @@ export class FakeUsage {
 export type Responder = (request: AiRequest<unknown>, callIndex: number) => unknown | AiError | Promise<unknown | AiError>;
 
 /**
+ * AI-15: the scripted designer-notes answer. `FakeAi` uses it whenever a test gives no `notes` responder, so a pipeline with notes on
+ * never fails on a missing script. One note per kind; the pipeline sanitises and filters them like a real answer.
+ */
+export const notesResponder: Responder = () => ({
+  notes: [
+    { kind: 'COLOR_LIGHT', text: 'Açık duvarlar ve sıcak beyaz ışık odayı daha geniş gösterir; tavan armatürünü loş ayarda kullanın.' },
+    { kind: 'LAYOUT', text: 'Kanepe ile orta sehpa arasında 45 cm, kapı önünde en az 90 cm geçiş bırakın.' },
+    { kind: 'IDEA', text: 'Okuma köşesi için kanepenin yanına bir lambader eklenebilir.' },
+  ],
+});
+
+/**
  * Stands in for `AiClient.generate`: runs the request's own `parse` on the scripted JSON (so the real schemas are exercised),
  * records the ledger row like the client would, and checks the invariants the real client enforces.
  */
@@ -235,7 +247,7 @@ export class FakeAi {
     this.calls.push({ feature: request.feature, request: request as AiRequest<unknown> });
     const index = this.counts.get(request.feature) ?? 0;
     this.counts.set(request.feature, index + 1);
-    const responder = this.responders[request.feature];
+    const responder = this.responders[request.feature] ?? (request.feature === 'notes' ? notesResponder : undefined);
     if (!responder) throw new Error(`no responder for ${request.feature}`);
     const out = await responder(request as AiRequest<unknown>, index);
     if (out instanceof AiError) {

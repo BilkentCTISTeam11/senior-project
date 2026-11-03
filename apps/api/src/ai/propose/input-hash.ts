@@ -24,6 +24,8 @@ export interface ProposalHashInput {
   mode: string;
   allowMoveManual: boolean;
   pinned: readonly string[];
+  /** AI-15: the notes language; `tr` (the default) hashes exactly as before, so earlier receipts still replay. */
+  locale?: 'tr' | 'en';
 }
 
 /**
@@ -41,6 +43,7 @@ export function proposalInputHash(input: ProposalHashInput): string {
     mode: input.mode,
     allowMoveManual: input.allowMoveManual,
     pinned: [...input.pinned].sort(),
+    ...(input.locale && input.locale !== 'tr' ? { locale: input.locale } : {}),
   };
   return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }

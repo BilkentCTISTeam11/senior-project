@@ -1524,15 +1524,29 @@
         }
       }
     ],
+    "notes": [
+      {
+        "kind": "COLOR_LIGHT",
+        "text": "Açık duvarlar ve sıcak beyaz ışık odayı daha geniş gösterir; tavan armatürünü loş ayarda kullanın."
+      },
+      {
+        "kind": "LAYOUT",
+        "text": "Kanepe ile orta sehpa arasında 45 cm, kapı önünde en az 90 cm geçiş bırakın."
+      },
+      {
+        "kind": "IDEA",
+        "text": "Okuma köşesi için kanepenin yanına bir lambader eklenebilir."
+      }
+    ],
     "usage": {
       "replayed": false,
-      "calls": 3,
-      "inputTokens": 9000,
-      "outputTokens": 2400,
+      "calls": 4,
+      "inputTokens": 12000,
+      "outputTokens": 3200,
       "cacheReadTokens": 0,
       "cacheWriteTokens": 0,
-      "costMicroUsd": "2100",
-      "durationMs": 15,
+      "costMicroUsd": "2800",
+      "durationMs": 20,
       "stages": [
         {
           "feature": "brief",
@@ -1550,6 +1564,13 @@
         },
         {
           "feature": "relations",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        },
+        {
+          "feature": "notes",
           "outcome": "success",
           "inputTokens": 3000,
           "outputTokens": 800,
@@ -2113,15 +2134,29 @@
         }
       }
     ],
+    "notes": [
+      {
+        "kind": "COLOR_LIGHT",
+        "text": "Açık duvarlar ve sıcak beyaz ışık odayı daha geniş gösterir; tavan armatürünü loş ayarda kullanın."
+      },
+      {
+        "kind": "LAYOUT",
+        "text": "Kanepe ile orta sehpa arasında 45 cm, kapı önünde en az 90 cm geçiş bırakın."
+      },
+      {
+        "kind": "IDEA",
+        "text": "Okuma köşesi için kanepenin yanına bir lambader eklenebilir."
+      }
+    ],
     "usage": {
       "replayed": false,
-      "calls": 3,
-      "inputTokens": 9000,
-      "outputTokens": 2400,
+      "calls": 4,
+      "inputTokens": 12000,
+      "outputTokens": 3200,
       "cacheReadTokens": 0,
       "cacheWriteTokens": 0,
-      "costMicroUsd": "2100",
-      "durationMs": 15,
+      "costMicroUsd": "2800",
+      "durationMs": 20,
       "stages": [
         {
           "feature": "brief",
@@ -2139,6 +2174,13 @@
         },
         {
           "feature": "relations",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        },
+        {
+          "feature": "notes",
           "outcome": "success",
           "inputTokens": 3000,
           "outputTokens": 800,
@@ -2695,15 +2737,29 @@
         }
       }
     ],
+    "notes": [
+      {
+        "kind": "COLOR_LIGHT",
+        "text": "Açık duvarlar ve sıcak beyaz ışık odayı daha geniş gösterir; tavan armatürünü loş ayarda kullanın."
+      },
+      {
+        "kind": "LAYOUT",
+        "text": "Kanepe ile orta sehpa arasında 45 cm, kapı önünde en az 90 cm geçiş bırakın."
+      },
+      {
+        "kind": "IDEA",
+        "text": "Okuma köşesi için kanepenin yanına bir lambader eklenebilir."
+      }
+    ],
     "usage": {
       "replayed": false,
-      "calls": 3,
-      "inputTokens": 9000,
-      "outputTokens": 2400,
+      "calls": 4,
+      "inputTokens": 12000,
+      "outputTokens": 3200,
       "cacheReadTokens": 0,
       "cacheWriteTokens": 0,
-      "costMicroUsd": "2100",
-      "durationMs": 15,
+      "costMicroUsd": "2800",
+      "durationMs": 20,
       "stages": [
         {
           "feature": "brief",
@@ -2721,6 +2777,13 @@
         },
         {
           "feature": "relations",
+          "outcome": "success",
+          "inputTokens": 3000,
+          "outputTokens": 800,
+          "costMicroUsd": "700"
+        },
+        {
+          "feature": "notes",
           "outcome": "success",
           "inputTokens": 3000,
           "outputTokens": 800,

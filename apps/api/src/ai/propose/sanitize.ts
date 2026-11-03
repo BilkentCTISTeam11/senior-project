@@ -28,7 +28,44 @@ export function stripContactLike(text: string): string {
 }
 
 /** Counter only (never the text), read by tests and by an operator log line. */
-export const sanitizeStats = { notesDropped: 0, unmetDropped: 0 };
+export const sanitizeStats = { notesDropped: 0, unmetDropped: 0, designerNotesDropped: 0 };
+
+/**
+ * AI-15 designer notes may carry lengths (cm, m) and percentages, but never money, ids or the prompt's aliases: a currency word or
+ * sign next to a number (or a thousands-grouped number, how prices are written), a UUID or long hex run, the item/opening/slot
+ * aliases (a1, o2, s3, c1, v2, e4, p1), zone ids and numbered walls.
+ */
+const CURRENCY = /(?:[₺$€£]\s*\d)|(?:\d[\d.,\s]*\s*(?:₺|tl\b|try\b|lira\b|usd\b|eur\b|dolar\b|euro\b|\$|€|£))/iu;
+const GROUPED_NUMBER = /\b\d{1,3}(?:[.,]\d{3})+\b/u;
+const UUID_OR_HEX = /\b[0-9a-f]{8}-[0-9a-f]{4}-|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b/iu;
+const ALIAS = /(?<![\p{L}\p{N}])[aocsvep]\d{1,2}(?![\p{L}\p{N}])/iu;
+const ZONE_ID = /\bz-(?:left|right|top|bottom|nw|ne|sw|se|centre)\b/iu;
+const WALL_NUMBER = /\b(?:wall|duvar)\s*(?:#|no\.?\s*)?\d+(?![\d.,]*\s*(?:cm|mm|m)\b)/iu;
+const NOTE_FORBIDDEN = [CURRENCY, GROUPED_NUMBER, UUID_OR_HEX, ALIAS, ZONE_ID, WALL_NUMBER];
+
+/** Cuts `text` to `max` code points at the last word boundary and marks the cut with an ellipsis. */
+export function clampAtWord(text: string, max: number): string {
+  const points = Array.from(text);
+  if (points.length <= max) return text;
+  const head = points.slice(0, max - 1).join('');
+  const cut = head.lastIndexOf(' ');
+  return `${(cut >= max / 2 ? head.slice(0, cut) : head).replace(/[\s,;:.-]+$/u, '')}…`;
+}
+
+/**
+ * A model-written designer note for the user's screen: normalised; contact-like text, currency amounts, ids and aliases drop it (null,
+ * counted in `designerNotesDropped`, never logged); an over-long note is cut at a word (truncate, never reject).
+ */
+export function designerNoteText(value: string | null | undefined, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const clean = displayText(value, max * 4);
+  if (clean === '') return null;
+  if (hasContactLike(clean) || NOTE_FORBIDDEN.some((re) => re.test(clean))) {
+    sanitizeStats.designerNotesDropped += 1;
+    return null;
+  }
+  return clampAtWord(clean, max);
+}
 
 /**
  * A short model-written note the user may see: normalised, clamped and refused (null) when it holds anything contact-like or

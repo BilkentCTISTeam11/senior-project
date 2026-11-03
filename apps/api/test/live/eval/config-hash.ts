@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { briefPrefix } from '../../../src/ai/propose/stages/brief';
 import { relationsPrefix, repairPrefix } from '../../../src/ai/propose/stages/relations';
+import { notesPrefix } from '../../../src/ai/propose/stages/notes';
 import { selectionPrefix } from '../../../src/ai/propose/stages/selection';
 import { hashOf, sha256 } from './hash';
 
@@ -36,6 +37,7 @@ export const cellKeyOf = (p: { briefId: string; templateKey: string; configHash:
 export function promptHashes(): Record<string, string> {
   return {
     brief: sha256(briefPrefix()), selection: sha256(selectionPrefix), relations: sha256(relationsPrefix), repair: sha256(repairPrefix),
+    notes: sha256(notesPrefix),
   };
 }
 
