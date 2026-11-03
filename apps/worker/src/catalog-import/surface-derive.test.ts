@@ -21,6 +21,8 @@ import {
   compareDecision,
   compareRecord,
   compareSheet,
+  decodeRgb,
+  DERIVE_PX,
   deriveItem,
   tileability,
   TILE_BAND_FLOOR,
@@ -593,13 +595,15 @@ async function writeFetched(
     px: number;
     variantOf?: string;
     physical?: boolean;
+    /** Replaces the smooth tileable colour map (rev 4.2 step-down fixture). */
+    colour?: Raw;
   },
 ) {
   const dir = join(root, 'ambientcg', o.key);
   await mkdir(dir, { recursive: true });
   const prefix = `${o.upstreamId}_2K-PNG`;
   const maps: [string, Buffer][] = [
-    [`${prefix}_Color.png`, await png(tileable(o.px, o.px, o.rgb))],
+    [`${prefix}_Color.png`, await png(o.colour ?? tileable(o.px, o.px, o.rgb))],
     [
       `${prefix}_NormalGL.png`,
       await png(rawOf(o.px, o.px, 3, (x) => [128 + Math.round(20 * wave(x, 64)), 128, 250])),
@@ -634,6 +638,64 @@ async function writeFetched(
   await writeFile(join(dir, 'receipt.json'), stableJson(receipt));
   return dir;
 }
+
+describe('deriveItem rev 4.2 step-down', () => {
+  it('a recoloured variant of a stepped-down product is made from the source colour, not from the stepped-down encode', async () => {
+    const tmp = await mkdtemp(join(tmpdir(), 'surface-stepdown-'));
+    try {
+      // Seamless (period 128 px divides 2048) high-entropy colour: over the 400 KiB cap at q85 after the 1024 px resize.
+      const h = (x: number, y: number) => ((x * 73856093) ^ (y * 19349663)) >>> 0;
+      const colour = rawOf(2048, 2048, 3, (x, y) => {
+        // 2 × 2 source blocks, so the noise survives the 2048 → 1024 resize.
+        const n = h(Math.floor(x / 2) % 64, Math.floor(y / 2) % 64);
+        return [90 + (n % 140), 60 + ((n >>> 8) % 120), 30 + ((n >>> 16) % 90)];
+      });
+      const itemDir = await writeFetched(join(tmp, 'in'), {
+        key: 'busy',
+        upstreamId: 'Tiles901',
+        rgb: [0, 0, 0],
+        px: 2048,
+        colour,
+      });
+      const v = {
+        key: 'yesil',
+        nameTr: 'Yeşil',
+        colours: ['yeşil'],
+        kind: 'recolour' as const,
+        hueShiftDeg: 120,
+        chromaScale: 1,
+      };
+      const res = await deriveItem({
+        itemDir,
+        selectionItem: selectionItem({ key: 'busy', upstreamId: 'Tiles901', variants: [v] }),
+        out: join(tmp, 'out'),
+      });
+      if (!res.ok) throw new Error(res.failures.join(','));
+      // The product colour map stepped down below q85 …
+      expect(res.colorQualityStepDown.busy).toBeLessThan(SURFACE_ENCODING.color.quality);
+      expect(res.item.maps.color.bytes).toBeLessThanOrEqual(SURFACE_ENCODING.color.capBytes);
+      // … and the variant equals encodeColour(recolour(source colour raw, v)), the source raw being the 1024 px resize with AO baked.
+      const src = await resizeMap(await png(colour), DERIVE_PX);
+      const ao = await resizeMap(await png(rawOf(2048, 2048, 1, () => [230])), DERIVE_PX, {
+        channels: 1,
+      });
+      const expected = await encodeColour(recolour(bakeAo(src, ao), v));
+      expect(res.item.variants[0]!.color.sha256).toBe(expected.map.sha256);
+      // Not from the stepped-down encode: recolouring its decode gives a different map.
+      const fromEncoded = await encodeColour(
+        recolour(
+          await decodeRgb(
+            await readFile(join(tmp, 'out', 'objects', `${res.item.maps.color.sha256}.webp`)),
+          ),
+          v,
+        ),
+      );
+      expect(fromEncoded.map.sha256).not.toBe(expected.map.sha256);
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
 
 describe('deriveItem', () => {
   let tmp: string;
