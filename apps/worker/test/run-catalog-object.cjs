@@ -125,7 +125,7 @@ async function tableFingerprints(c, overrides = {}) {
 const constraintDefs = async (c) =>
   (
     await c.query(
-      "SELECT conrelid::regclass::text AS t, conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid::regclass::text IN ('catalog_source_products','catalog_import_batches') ORDER BY 1,2",
+      "SELECT conrelid::regclass::text AS t, conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid::regclass::text IN ('catalog_source_products','catalog_import_batches','catalog_source_families') ORDER BY 1,2",
     )
   ).rows;
 async function expectRaise(c, label, statements, pattern) {
@@ -325,6 +325,15 @@ async function phaseM5(admin) {
       ],
       /expected exactly one kind CHECK/,
     );
+    guards.familyCheckRenamed = await expectRaise(
+      c,
+      'family source CHECK under another name',
+      [
+        'ALTER TABLE catalog_source_families RENAME CONSTRAINT catalog_source_families_source_check TO custom_family_check',
+        m5,
+      ],
+      /catalog_source_families: expected exactly/,
+    );
     guards.inversePostcondition = await expectRaise(
       c,
       'inverse postcondition (mutated inverse: source CHECK keeps renoda-blender)',
@@ -380,6 +389,7 @@ async function phaseM5(admin) {
       JSON.stringify(changedDefs.map((d) => d.conname).sort()) ===
         JSON.stringify([
           'catalog_import_batches_kind_check',
+          'catalog_source_families_source_check',
           'catalog_source_products_key_check',
           'catalog_source_products_source_check',
         ]),
@@ -391,6 +401,17 @@ async function phaseM5(admin) {
       "INSERT INTO products (id,vendor_id,category_id,name,slug,price,width,depth,height,status,updated_at) SELECT 'p-obj','v1',id,'Spot','spot-x',100,0.1,0.1,0.035,'ACTIVE',now() FROM categories WHERE slug='spot'",
       "INSERT INTO catalog_source_products (id,batch_id,source,product_key,product_id,record_sha256) VALUES ('sp-obj','b-obj','renoda-blender','renoda-blender:spot-slim-100','p-obj',repeat('a',64))",
     ];
+    // Rev 5: a renoda-blender size family is accepted now and also stops the inverse.
+    const familyRows = [
+      "INSERT INTO product_families (id,vendor_id) VALUES ('f-obj','v1')",
+      "INSERT INTO catalog_source_families (id,batch_id,source,product_key,family_id,anchor_product_id) VALUES ('sf-obj','b-obj','renoda-blender','renoda-blender:spot-slim-100','f-obj','p-obj')",
+    ];
+    const refusalFamily = await expectRaise(
+      c,
+      'inverse with an object family row',
+      [...objectRows, ...familyRows, inverseSql()],
+      /object rows exist/,
+    );
     const refusal = await expectRaise(
       c,
       'inverse with an object row',
@@ -423,6 +444,16 @@ async function phaseM5(admin) {
       JSON.stringify(await constraintDefs(c)) === JSON.stringify(defs0),
       'the inverse did not restore the pre-M5 constraints',
     );
+    // Pre-M5 again: a renoda-blender family row is refused by the restored ('abo') CHECK.
+    const familyBeforeM5 = await expectRaise(
+      c,
+      'renoda-blender family before M5',
+      [
+        "INSERT INTO product_families (id,vendor_id) VALUES ('f-x','v1')",
+        "INSERT INTO catalog_source_families (id,batch_id,source,product_key,family_id,anchor_product_id) VALUES ('sf-x','b-att','renoda-blender','renoda-blender:x','f-x','p-bulk')",
+      ],
+      /catalog_source_families_source_check/,
+    );
     await c.query(`BEGIN; ${m5} COMMIT;`);
     must(
       JSON.stringify(await constraintDefs(c)) === JSON.stringify(defs1),
@@ -453,11 +484,12 @@ async function phaseM5(admin) {
           d.t === 'catalog_source_products' || d.conname === 'catalog_import_batches_kind_check',
       ),
       guards,
-      inverseRefusals: [refusal, refusalBatchOnly],
+      inverseRefusals: [refusal, refusalBatchOnly, refusalFamily],
+      familyRefusedWithoutM5: familyBeforeM5,
       inverseRestores: true,
     };
     log(
-      `PASS M5: ${before.length} migrations SQL-built, ${Object.keys(fp0).length} tables, rows unchanged, 8 guards raise, inverse refuses with object rows, restores, succeeds after rollback`,
+      `PASS M5: ${before.length} migrations SQL-built, ${Object.keys(fp0).length} tables, rows unchanged, 9 guards raise, inverse refuses with object rows, restores, succeeds after rollback`,
     );
   } finally {
     await c.end();
