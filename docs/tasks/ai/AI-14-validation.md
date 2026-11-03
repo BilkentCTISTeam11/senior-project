@@ -204,3 +204,51 @@ results: scene-engine 879/879 with `--testTimeout=60000` before the residual ter
 - Suites at the end: api 106 files / 1527 tests (`--testTimeout=60000`), web AI 289/289, scene-engine 877/880: the 3 failures are
   the two `performance.test` wall-clock bounds (32 s / 24 s against 15 s) and `noLoss` c34|3 at its 30 s timeout — all three under
   the load above; c34|3 alone passes in 8 s, and none of the three inputs has a TV, a curtain or `faceWall` (plain c34 solve 393 ms).
+
+## Review fixes (independent review of d0d50e90..6866ad08, 2026-11-03)
+
+- **B1 named curtain protected for one instance** (`slots.ts`): the quota's trim loop now trims a named curtain's extra instances
+  (2..windows) like any count, before any mustHave slot is removed, each reported `QUOTA_ITEMS` (own slot id); the remove loop
+  trims a protected slot before removing it and takes the single protected curtain last. Repro (3 windows, `kanepe` mustHave +
+  `perde`, "salon, perde olsun"): quota 4 -> sofa + 3 curtains; 3 -> sofa + 2 (+1 `QUOTA_ITEMS`); 2 -> sofa + 1 (+2); 1 -> the one
+  curtain (+2, sofa `QUOTA_ITEMS`); 0 -> nothing. Before: quota 3 kept perde x3 and dropped the sofa, quota 1-2 gave an empty plan.
+  The h4 slot list at quota 15 now keeps 1 curtain (+1 `QUOTA_ITEMS` on a 2-window room) instead of 2 — follow-up 2's "perde count
+  2 kept" no longer holds by design.
+  **Budget side not done (needs `pipeline.ts`, AI-15 area):** "only one curtain instance counts toward `minimumTotal` / is undroppable
+  in `enforceBudget`; extra instances droppable with an honest reason" needs the pipeline to report a trimmed instance. `respond()`
+  reports unplaced by slot id and `settled.dropped` marks the whole slot `OVER_BUDGET`, while `buildInstances` builds
+  `pick.slot.count` instances, so a budget trim done inside `budget.ts` alone would either mis-report the whole slot or drop an
+  instance silently. Proposed: `PlanSlot.protectedCount` (1 for a named curtain) used by `minimumTotal`; `enforceBudget` step 2
+  trims an over-protected count (pick with `slot: { ...slot, count: count - 1 }`) before failing and returns `trimmed: {slotId}[]`;
+  the pipeline adds one `OVER_BUDGET` dropped entry with a fresh slot id per trimmed instance. Until then a band below N curtains'
+  cost gives `BUDGET_TOO_LOW` as before (no regression, no new silent loss).
+- **S3 already-curtained windows** (`slots.ts`, `code-placed.ts`): new `curtainedWindowIds(room, scene, curtainWidth)` with the exact
+  test `codeRelations` uses to call a window full (now shared: `windowSpan`/`curtainOver`); `PlanInput.curtainedWindowIds` makes a
+  named curtain ask one per bare window (at least one). **Not wired**: `planSlots` is called in `pipeline.ts` (AI-15 area); the
+  one-line wiring is `curtainedWindowIds: curtainedWindowIds(room, working, (id) => { const d = baseCatalog.dims.get(id); return d &&
+  CURTAIN_CATEGORIES.has(d.categorySlug ?? '') ? d.width : null; })` (`baseCatalog` already holds the working scene's products and
+  is built before `planSlots`; with `allowMoveManual` a moved curtain should be left out of `working.items` there, as `codeRelations`
+  does with `fixed`). Absent = every window bare (today's behaviour).
+- **S4 `namesCurtains`**: lower-cases with `tr-TR` (`PERDESİZ`/`PERDESIZ` negative; English accepts the dotless `ı` that `I` becomes);
+  tül forms tülle/tülden/tüle/tüllü/tüller/tülü; drapery/draperies/curtained; a mention with a negation in its clause (3 words after:
+  olmasın, olmamalı, istemiyorum/istemiyoruz, istemem/istemeyiz, yok, hayır; 2 words before: no, without, hayır) does not count. Table
+  test: 21 positive, 19 negative rows.
+- **S1 SPREAD pages** (`candidate-query.service.ts`): page 1 gives `total`; `spreadPages(total)` reads all pages up to 5, else 5 pages
+  at `round(k (P-1) / 4) + 1` (first and last included, deduped). 480 rows -> pages 1 3 5 6 8, the dearest row is reachable; still
+  <= 5 list + 10 batch queries per slot; deterministic (price, created_at DESC, id).
+- **S2 inscribed rectangle** (`room-summary.ts`): above 24 polygon vertices the candidate edges are the box edges + 1/12 grid only.
+  `serverZones` of the 39 eval rooms (hard incl. h4 + hard-suite; max 8 vertices) byte-identical before/after (sha256 `703ded5c…`);
+  a 128-gon is under 100 ms (test). Doc comment fixed.
+- **Nits** (scene-engine): `aimEdge` moved above the `solveLayout` JSDoc; `effectiveRelations` gives a TV no aim (and its seat no
+  `faceWall`) when the seat's positional fields reference the TV (`centeredOn`/`beside`/`above`/`under`/`onSurface`), so no order
+  cycle forces the global `ignoreOrder` round (test fails without the fix); one `pointPinned` helper in `scoring.ts` used by the
+  residual and by the curtain-strip candidate order (the candidate side gains `above`/`under`, which never meet a >= 1 m2 wall/against
+  item in practice; replay identical below).
+- Not done by instruction: S5 (receipt `totalTry` fallback) and the neutral candidate order.
+- Checks: targeted specs green (slots 34, candidate-query 68, room-summary 7, ai14 15). api `tsc` clean, scene-engine `tsc` clean.
+  api `vitest run --testTimeout=90000` 108 files / 1577 passed + 1 failed: `pipeline.spec > repair > is skipped when fewer than
+  REPAIR_MIN_MS remain` (wall-clock, loaded machine; passes alone and in a rerun of pipeline/slots/budget specs 202/202).
+  scene-engine 49 files / 881/881. Dist rebuilt: `index.cjs` sha256 `daada4135a67d673`.
+- Replay `layout-replay e10e-ta e10e-tb e10e-v e10e-hs --gate` ($0): exit 0 — 470/486 byte-identical, deterministic 486/486, 2 items
+  moved > 0.5 m, placed 3008 -> 3010, curtain NO_FIT 10 -> 8, unshippable regressed 0, essentials lost 0: the same numbers as after
+  follow-ups 1/2/4 (dist `f14492d3…`), i.e. the scene-engine nits change nothing on the corpus.
