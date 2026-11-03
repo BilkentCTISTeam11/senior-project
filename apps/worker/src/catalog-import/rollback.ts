@@ -22,8 +22,23 @@ export const ATTACH_BATCH_KINDS = ['FAMILY_ATTACH'] as const;
  * `catalog_source_textures`). Always passed explicitly to `batch`, `rollback` and `changeStatus`; never a default.
  */
 export const SURFACE_BATCH_KINDS = ['BULK_SURFACE'] as const;
-export type BatchKind = 'SEED' | 'BULK_ABO' | 'FAMILY_ATTACH' | 'BULK_SURFACE';
+/**
+ * CV2-16c1: batch kinds that created CV2-16 OBJECT products (`--kind object`). They are model-bound like seed/bulk (one model row per
+ * product), so `rollback` takes the model delete order with the retain rule and `changeStatus` binds via `catalog_source_models`.
+ * Always passed explicitly; never mixed with another kind (`invalid_arguments`).
+ */
+export const OBJECT_BATCH_KINDS = ['BULK_OBJECT'] as const;
+export type BatchKind = 'SEED' | 'BULK_ABO' | 'FAMILY_ATTACH' | 'BULK_SURFACE' | 'BULK_OBJECT';
 const isSurfaceKinds = (kinds: readonly BatchKind[]) => kinds.includes('BULK_SURFACE');
+/**
+ * The surface and object kinds are always passed alone: a mixed list (e.g. BULK_OBJECT + BULK_SURFACE) would make one batch row take the
+ * other kind's delete order or binding (CV2-16c1 §4).
+ */
+export function assertKindSet(kinds: readonly BatchKind[]) {
+  for (const single of ['BULK_SURFACE', 'BULK_OBJECT'] as const)
+    if (kinds.includes(single) && kinds.some((k) => k !== single))
+      throw new Error('invalid_arguments');
+}
 
 /** Tables that must always show up in the discovered FK set; a smaller set aborts before any delete. */
 const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
@@ -163,8 +178,8 @@ export async function rollback(
   input: BatchMutation,
   kinds: readonly BatchKind[] = SEED_BATCH_KINDS,
 ) {
+  assertKindSet(kinds);
   const surface = isSurfaceKinds(kinds);
-  if (surface && kinds.some((k) => k !== 'BULK_SURFACE')) throw new Error('invalid_arguments');
   return transaction(client, input.target, async () => {
     const b = await batch(client, input, kinds);
     if (b.status === 'ROLLED_BACK') return { removed: [], retained: [], anchorHasSiblings: [] };
@@ -402,13 +417,15 @@ export async function changeStatus(
   kind: 'DEACTIVATE' | 'REACTIVATE',
   kinds: readonly BatchKind[] = SEED_BATCH_KINDS,
 ) {
+  assertKindSet(kinds);
   return transaction(client, input.target, async () => {
     const b = await batch(client, input, kinds);
     // Guarded on the provenance rows, not on the batch status: a batch that still has products (a partial
     // rollback) keeps its kill switch. The bound products are the products of the batch's model rows
     // (CV2-05v-6a): identical to the source products' for a seed batch (one model per product), and the siblings
     // (never their anchor) for an attach batch.
-    // CV2-16b1a: a surface batch has no model rows; its products are bound through its source products.
+    // CV2-16b1a: a surface batch has no model rows; its products are bound through its source products. CV2-16c1: an object batch has
+    // one model row per product, so it takes the model binding like seed/bulk.
     const bound = await client.query(
       isSurfaceKinds(kinds)
         ? 'SELECT product_id FROM catalog_source_products WHERE batch_id=$1 ORDER BY product_id'

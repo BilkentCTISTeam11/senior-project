@@ -18,6 +18,7 @@ import { runAttach } from './attach-cli.js';
 import type { AttachDeps } from './attach-inputs.js';
 import { runBulk } from './bulk-cli.js';
 import type { BulkDeps } from './bulk-set.js';
+import { runObject, type ObjectDeps } from './object-cli.js';
 import { runSurface, type SurfaceDeps } from './surface-cli.js';
 import {
   openBundle,
@@ -42,7 +43,7 @@ import { connectStore, connectTarget } from './target.js';
 import { probeConditionalPut, uploadObjects, type ConditionalMode } from './upload.js';
 
 /** Code-level seams for tests (never reachable from argv): the metadata and the mirror source. */
-export interface CliDeps extends AttachDeps, BulkDeps, SurfaceDeps {
+export interface CliDeps extends AttachDeps, BulkDeps, SurfaceDeps, ObjectDeps {
   metadata?: LoadedSeedMetadata;
   mirrorSource?: MirrorSource;
   /** Synthetic pins and embedded data for synthetic bundles (the CLI itself always uses the reviewed pins). */
@@ -60,6 +61,8 @@ const MODES = [
   'generate',
   // CV2-16b1a: `render --kind surface` only (verify-only thumbnail re-render).
   'render',
+  // CV2-16c1: `freeze --kind object` only (Mac: the generator output becomes the frozen set).
+  'freeze',
   'snapshot',
   'plan',
   'upload',
@@ -225,20 +228,30 @@ export async function run(
 
   // ---- CV2-05v-6c: `--kind attach` is its own path; the seed path below is unchanged ----
   const kind = flags.get('--kind') ?? 'seed';
-  if (kind !== 'seed' && kind !== 'attach' && kind !== 'bulk' && kind !== 'surface')
+  if (
+    kind !== 'seed' &&
+    kind !== 'attach' &&
+    kind !== 'bulk' &&
+    kind !== 'surface' &&
+    kind !== 'object'
+  )
     throw new Error('invalid_arguments');
   if (mode === 'render' && kind !== 'surface') throw new Error('invalid_arguments');
+  if (mode === 'freeze' && kind !== 'object') throw new Error('invalid_arguments');
   if (kind === 'seed' && (flags.has('--max-chunks') || flags.has('--wave')))
     throw new Error('invalid_arguments');
   // CV2-05f3 (4.11): the restored-live-copy profile runs a fixed set of modes and flags, checked before any input is read.
   assertRehearsalInvocation(flags.get('--profile'), mode!, kind, flags.keys());
-  // CV2-16b1a: the throw-away `scratch` profile is the surface importer's only (seed, attach and bulk keep their reviewed profiles).
-  if (flags.get('--profile') === 'scratch' && kind !== 'surface')
+  // CV2-16b1a: the throw-away `scratch` profile is the surface and (CV2-16c1) object importers' only (seed, attach and bulk keep their
+  // reviewed profiles).
+  if (flags.get('--profile') === 'scratch' && kind !== 'surface' && kind !== 'object')
     throw new Error('unexpected_target');
   if (kind === 'attach') return runAttach(mode!, flags, env, deps);
   if (kind === 'bulk') return runBulk(mode!, flags, env, deps);
   // CV2-16b1a: the surface importer (paint W1a); `generate` here is the surface set's, never the seed's.
   if (kind === 'surface') return runSurface(mode!, flags, env, deps);
+  // CV2-16c1: the object importer (16c spots); `freeze` is its Mac-only mode.
+  if (kind === 'object') return runObject(mode!, flags, env, deps);
 
   // ---- modes that never open a database connection ----
   if (mode === 'verify' || mode === 'stage' || mode === 'generate') {
@@ -511,6 +524,9 @@ const CODE_PREFIXES = [
   'surface_',
   'palette_',
   'generate_',
+  // CV2-16c1 (`object_` is listed above)
+  'freeze_',
+  'origin_',
 ];
 export function cliFailure(error: unknown): { code: string; exitCode: number } {
   const message = error instanceof Error ? error.message : '';
