@@ -3,6 +3,7 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { newRoomEditorSearch } from '../../editor/bridge';
 import { placementSearch } from '../../rooms/placement';
 import { useSession } from '../../auth/session';
 import { filterTemplates, templateCategory, templateDimensions } from '../../rooms/model';
@@ -28,7 +29,8 @@ export default function Templates() {
     try {
       const room = await createFromTemplate(selected.templateKey);
       const design = await createDesign(room.id, room.name);
-      router.replace(`/editor/${design.id}${placementSearch(place)}`);
+      // CV2-16c2: the new room opens with its default ceiling spots.
+      router.replace(`/editor/${design.id}${newRoomEditorSearch(place)}`);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') router.push({ pathname: '/plans', params: { reason: 'quota' } });
       else toast.show(t('common.error'));

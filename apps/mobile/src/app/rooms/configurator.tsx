@@ -8,6 +8,7 @@ import { Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, View
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMe } from '../../api/client';
+import { newRoomEditorSearch } from '../../editor/bridge';
 import { placementSearch } from '../../rooms/placement';
 import { useSession } from '../../auth/session';
 import { getCapabilityClass } from '../../capabilities';
@@ -109,7 +110,8 @@ export default function RoomConfigurator() {
       // A design failure can be retried without creating a second room or consuming quota twice.
       setCreatedRoom(room);
       const design = await createDesign(room.id, room.name);
-      setDestination(`/editor/${design.id}${placementSearch(place)}`);
+      // CV2-16c2: the new room opens with its default ceiling spots.
+      setDestination(`/editor/${design.id}${newRoomEditorSearch(place)}`);
     } catch (value) {
       if (value instanceof ApiError && value.code === 'QUOTA_EXCEEDED') { setDestination('/plans?reason=quota'); return; }
       if (value instanceof ApiError && value.code === 'POLYGON_INVALID') {
