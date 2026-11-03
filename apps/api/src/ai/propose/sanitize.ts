@@ -59,8 +59,16 @@ const WALL_NUMBER = /\b(?:wall|duvar)\s*(?:#|no\.?\s*)?\d+(?![\d.,]*\s*(?:cm|mm|
 /** A prompt enum leaking into the text (`COOL_WHITE`, `FULL_ROOM`): capitals joined by underscores. Case-sensitive on purpose. */
 const ENUM_CODE = /\b[A-Z]{2,}(?:_[A-Z0-9]+)+\b/u;
 const NOTE_FORBIDDEN = [GROUPED_NUMBER, UUID_OR_HEX, ALIAS, ZONE_ID, WALL_NUMBER, ENUM_CODE];
-/** A number or a number range followed by a unit (AI-16 F2). Case-insensitive, so "2700k" and "60 w" count too. */
-const MEASURE = /(?<![\p{L}\p{N}])\d[\d.,]*(?:\s*[-–]\s*\d[\d.,]*)?\s*(?:K|cm|mm|m²|m2|m|%|lm|lux|W)(?![\p{L}\p{N}])/giu;
+/**
+ * A number or a number range followed by a unit (AI-16 F2). Case-insensitive, so "2700k" and "60 w" count too. Review fix 2: it
+ * never starts after a digit, letter, separator or dash, and each side holds at most five digits, so the tail of a dashed phone
+ * number ("0532-123-4567 m", "0532-1234567 K") is never removed and the phone check still sees it.
+ */
+const MEASURE_NUMBER = String.raw`\d(?:[.,]?\d){0,4}`;
+const MEASURE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}.,\-–])${MEASURE_NUMBER}(?:\s*[-–]\s*${MEASURE_NUMBER})?\s*(?:K|cm|mm|m²|m2|m|%|lm|lux|W)(?![\p{L}\p{N}])`,
+  'giu',
+);
 /** An E14/E27 lamp base, only when a socket word follows (review item 16): "E27 duylu", "E14 ampul". */
 const LAMP_BASE = /(?<![\p{L}\p{N}])e(?:14|27)\s+(?:duy|duylu|ampul|soket|lamba)\p{L}*/giu;
 
@@ -85,7 +93,8 @@ export function designerNoteText(value: string | null | undefined, max: number):
   // number and alias checks read the text, so a colour temperature is not mistaken for a phone number, a price or an alias. The
   // currency check still reads the whole note.
   const probe = clean.replace(MEASURE, ' ').replace(LAMP_BASE, ' ');
-  if (contactLike(clean, probe) || CURRENCY.test(clean) || NOTE_FORBIDDEN.some((re) => re.test(probe))) {
+  // Review fix 2: the currency check reads the Turkish lower case ("500 LİRA": `İ` has no simple case fold under the `i` flag).
+  if (contactLike(clean, probe) || CURRENCY.test(clean.toLocaleLowerCase('tr-TR')) || NOTE_FORBIDDEN.some((re) => re.test(probe))) {
     sanitizeStats.designerNotesDropped += 1;
     return null;
   }

@@ -82,11 +82,15 @@ describe('AI-15 designerNoteText', () => {
   it.each([
     'Işık rengi 2700-3000 K arası sıcak beyaz olsun.', 'Akşam için 2.700 K ışık seçin.', 'E27 duylu bir sarkıt ekleyin.',
     'Tavana 60 W eşdeğeri sıcak bir ampul yeter.', 'Halı 160-230 cm olsun.', 'Try 2 wall lights on the bed wall.',
-    'Pencere önünde 1,2-1,5 m boşluk bırakın.',
+    'Pencere önünde 1,2-1,5 m boşluk bırakın.', '2700-3000 K', '2.700 K', 'Işık 2700–3000 K, 60 W yeter.',
   ])('F2 keeps %s', (text) => {
     expect(designerNoteText(text, 160)).toBe(text);
   });
-  it.each(['E27 ile ışığı artırın.', 'Ara 0532 123 45 67 m', '2700 3000 4000 numaralı ürün.'])('F2 still drops %s', (text) => {
+  it.each([
+    'E27 ile ışığı artırın.', 'Ara 0532 123 45 67 m', '2700 3000 4000 numaralı ürün.',
+    // Review fix 2: a dashed phone number ending in a unit-like letter, and upper-case Turkish currency words.
+    'Ara 0532-123-4567 m', 'Ara 0532-1234567 K', '500 LİRA bir puf.', '500 TÜRK LİRASI bir halı.', '500 LİRALIK halı.',
+  ])('F2 still drops %s', (text) => {
     expect(designerNoteText(text, 160)).toBeNull();
   });
   it('a numbered wall with a length is not an id', () => {
