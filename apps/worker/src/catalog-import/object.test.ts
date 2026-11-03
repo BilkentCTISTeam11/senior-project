@@ -12,9 +12,17 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
-import { sha256 } from '@keyif/catalog-manifest';
+import {
+  assetFactsViolations,
+  boundsSize,
+  DEFAULT_LIMITS,
+  dimsMatch,
+  sha256,
+} from '@keyif/catalog-manifest';
+import { inspectModelBuffer } from '../catalog/inspect-core.js';
 import {
   DEFAULT_SPOT_PRODUCT_ID,
+  OBJECT_SIZE_TABLE,
   loadObjectSet,
   objectIds,
   objectUploadPlan,
@@ -111,10 +119,14 @@ describe('CV2-16c1 Glow facts', () => {
 describe('CV2-16c1 freeze and verify (§4, §7 step 1)', () => {
   it('freezes the generator output: the set, the rewritten pin, the objects and the sample sheet; verify passes', async () => {
     const { result, loaded, scratch } = await frozen();
-    expect(result.records).toBe(2);
-    expect(result.objects).toBe(8);
+    expect(result.records).toBe(9);
+    expect(result.objects).toBe(36);
+    expect(loaded.set.families.map((f) => [f.familyKey, f.members.length])).toEqual([
+      ['renoda-blender:spot-slim', 5],
+      ['renoda-blender:spot-cyl', 4],
+    ]);
     expect(loaded.setSha256).toBe(result.setSha256);
-    const [slim] = loaded.set.records;
+    const slim = loaded.set.records.find((r) => r.assetId === 'spot-slim-100')!;
     expect(slim).toMatchObject({
       productKey: 'renoda-blender:spot-slim-100',
       fixtureType: 'SPOT',
@@ -128,7 +140,7 @@ describe('CV2-16c1 freeze and verify (§4, §7 step 1)', () => {
       );
     expect(readFileSync(join(scratch, 'out/sample-sheet.html'), 'utf8')).toMatch(/tahmini/);
     const verified = await verifyObject(scratch, loaded);
-    expect(verified).toMatchObject({ ok: true, records: 2, objects: 8 });
+    expect(verified).toMatchObject({ ok: true, records: 9, objects: 36 });
     const report = readFileSync(join(scratch, 'out/verify.json'), 'utf8');
     expect(sha256(report)).toBe(loaded.verifyReportSha256);
     // Idempotent verify; a tampered object is refused.
@@ -236,6 +248,54 @@ describe('CV2-16c1 freeze and verify (§4, §7 step 1)', () => {
     expect(readFileSync(join(root, OBJECT_IMPORT_SOURCE_PATH), 'utf8')).toBe(sourceBefore);
     expect(existsSync(join(root, OBJECT_SET_PATH))).toBe(false);
   }, 60_000);
+  it('per size (all 9): primary and mobile are bottom-centre, carry Glow and match the table dims (rev 5 item 9)', async () => {
+    for (const spot of FIXTURE_SPOTS) {
+      const row = OBJECT_SIZE_TABLE.find((r) => r.assetId === spot.assetId)!;
+      const primary = await spotGlb(spot.shape);
+      const mobile = await buildMobile(primary, MOBILE_DERIVATION_BUDGET);
+      for (const [role, buffer] of [
+        ['primary', primary],
+        ['mobile', mobile],
+      ] as const) {
+        const facts = await inspectModelBuffer(buffer, `${spot.assetId}.${role}.glb`);
+        expect(
+          assetFactsViolations(facts, role, 'bottom-centre', DEFAULT_LIMITS),
+          spot.assetId,
+        ).toEqual([]);
+        expect(await glowFacts(buffer)).toEqual({ node: true, maxEmissive: 1 });
+        expect(
+          dimsMatch(
+            boundsSize(facts),
+            {
+              width: row.diameterMm / 1000,
+              depth: row.diameterMm / 1000,
+              height: row.heightMm / 1000,
+            },
+            DEFAULT_LIMITS,
+          ),
+        ).toBe(true);
+      }
+    }
+  }, 120_000);
+  it('freeze refuses params that differ from the pinned size table', async () => {
+    const root = repoCopy();
+    const gen = temp('gen');
+    await writeGenOutput(gen, root);
+    const params = join(root, GENERATOR_PARAMS_PATH);
+    const good = readFileSync(params, 'utf8');
+    writeFileSync(params, good.replace('"lumen": 1000', '"lumen": 1100'));
+    expect(
+      await code(() =>
+        freezeObject({
+          expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+          repoRoot: root,
+          scratch: temp('s'),
+          gen,
+        }),
+      ),
+    ).toBe('object_size_table_mismatch');
+    writeFileSync(params, good);
+  }, 60_000);
   it('the real mobile derivation keeps the Glow node, mesh and emissive (finding 7)', async () => {
     for (const spot of FIXTURE_SPOTS) {
       const mobile = await buildMobile(await spotGlb(spot.shape), MOBILE_DERIVATION_BUDGET);
@@ -292,7 +352,7 @@ describe('CV2-16c1 freeze and verify (§4, §7 step 1)', () => {
       const gen = temp('bad');
       await writeGenOutput(gen, root, [
         { ...FIXTURE_SPOTS[0]!, shape: { ...FIXTURE_SPOTS[0]!.shape, ...shape } },
-        FIXTURE_SPOTS[1]!,
+        ...FIXTURE_SPOTS.slice(1),
       ]);
       try {
         await freezeObject({

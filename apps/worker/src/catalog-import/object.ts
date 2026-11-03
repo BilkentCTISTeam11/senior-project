@@ -34,6 +34,7 @@ import {
   OBJECT_GENERATOR_IMAGE,
   OBJECT_GENERATOR_IMAGE_DIGEST,
   OBJECT_INPUT_SHAS,
+  OBJECT_SIZE_TABLE,
   OBJECT_ORIGIN_RULES,
   ObjectListingSchema,
   ObjectReceiptSchema,
@@ -41,7 +42,9 @@ import {
   buildObjectSet,
   loadObjectSet,
   loadObjectSetUnpinned,
+  objectChunkFamilies,
   objectChunkWork,
+  objectFamilyIds,
   objectIds,
   objectRecordViolations,
   objectUploadPlan,
@@ -54,7 +57,9 @@ import {
   type LoadedObjectSet,
   type ObjectGlowFacts,
   type ObjectMeasured,
+  type ObjectFamilyMemberRow,
   type ObjectPlan,
+  type ObjectPlanFamily,
   type ObjectPlanRecord,
   type ObjectRecord,
   type ObjectSnapshot,
@@ -218,8 +223,10 @@ const FreezeParamsSchema = z.looseObject({
         build: z.looseObject({
           bodyDiameter: z.number().positive().max(0.5),
           bodyHeight: z.number().positive().max(0.5),
+          glowDiameter: z.number().positive().max(0.5),
         }),
         listing: ObjectListingSchema,
+        photometry: z.looseObject({ lumen: z.number().int().positive() }),
       }),
     )
     .min(1)
@@ -272,6 +279,23 @@ export async function freezeObject(input: {
   } catch (error) {
     throw new Error('object_params_invalid', { cause: error });
   }
+  // Rev 5 §11.10: the params are exactly the pinned size table (ids in order, Ø, height, glow Ø, lumen).
+  const mm = (m: number) => Math.round(m * 1000);
+  if (
+    stableJson(
+      params.assets.map((a) => [
+        a.assetId,
+        mm(a.build.bodyDiameter),
+        mm(a.build.bodyHeight),
+        mm(a.build.glowDiameter),
+        a.photometry.lumen,
+      ]),
+    ) !==
+    stableJson(
+      OBJECT_SIZE_TABLE.map((r) => [r.assetId, r.diameterMm, r.heightMm, r.glowMm, r.lumen]),
+    )
+  )
+    throw new Error('object_size_table_mismatch');
   const source = cv216Sources().find((s) => s.id === 'renoda-blender');
   if (!source) throw new Error('object_source_missing');
   const files = new Map<string, Buffer>();
@@ -531,6 +555,71 @@ export async function snapshotObject(
     productIds: products.rows.filter((r) => wanted.has(r.id)).map((r) => r.id as string),
     slugs: Object.fromEntries(products.rows.map((r) => [r.slug as string, r.id as string])),
     categories,
+    ...(await snapshotFamilies(
+      client,
+      loaded,
+      ids.map((i) => i.productId),
+      lock,
+      options.only,
+    )),
+  };
+}
+/**
+ * Rev 4/5: the `catalog_source_families` row of each planned family (by source and the anchor's product key), the members of the family it
+ * names (status never read), and the family of every planned product that is a member of any family.
+ */
+async function snapshotFamilies(
+  client: pg.Client,
+  loaded: Pick<LoadedObjectSet, 'set'>,
+  productIds: string[],
+  lock: string,
+  only?: ReadonlySet<string>,
+): Promise<Pick<ObjectSnapshot, 'families' | 'memberFamilies'>> {
+  const byAsset = new Map(loaded.set.records.map((r) => [r.assetId, r]));
+  const families: Record<string, ObjectSnapshot['families'][string]> = {};
+  for (const family of loaded.set.families) {
+    if (only && !family.members.some((m) => only.has(byAsset.get(m.assetId)!.productKey))) continue;
+    const anchor = byAsset.get(family.anchorAssetId)!;
+    const row = (
+      await client.query(
+        `SELECT id,family_id,anchor_product_id FROM catalog_source_families WHERE source=$1 AND product_key=$2${lock}`,
+        [anchor.source, anchor.productKey],
+      )
+    ).rows[0];
+    const members: ObjectFamilyMemberRow[] = row
+      ? (
+          await client.query(
+            `SELECT product_id,label,axis,is_default,sort_order FROM product_family_members WHERE family_id=$1 ORDER BY product_id${lock}`,
+            [row.family_id],
+          )
+        ).rows.map((m) => ({
+          productId: m.product_id as string,
+          label: m.label as string,
+          axis: m.axis as string,
+          isDefault: m.is_default as boolean,
+          sortOrder: m.sort_order as number,
+        }))
+      : [];
+    families[family.familyKey] = {
+      source: row
+        ? {
+            id: row.id as string,
+            familyId: row.family_id as string,
+            anchorProductId: row.anchor_product_id as string,
+          }
+        : null,
+      members,
+    };
+  }
+  const memberships = await client.query(
+    `SELECT product_id,family_id FROM product_family_members WHERE product_id=ANY($1::text[]) ORDER BY product_id${lock}`,
+    [productIds],
+  );
+  return {
+    families,
+    memberFamilies: Object.fromEntries(
+      memberships.rows.map((r) => [r.product_id as string, r.family_id as string]),
+    ),
   };
 }
 export interface ObjectPlanned {
@@ -555,7 +644,15 @@ export function objectSummary(planned: ObjectPlanned) {
     uploadPlanSha256: plan.uploadPlanSha256,
     vendor: plan.vendor,
     counts: plan.counts,
+    familyCounts: plan.familyCounts,
     chunks: plan.chunks,
+    families: plan.families.map((f) => ({
+      familyKey: f.familyKey,
+      class: f.class,
+      code: f.code,
+      chunk: f.chunk,
+      members: f.members.length,
+    })),
     issues: plan.records
       .filter((r) => r.class === 'CONFLICT' || r.class === 'BLOCK')
       .map((r) => ({ productKey: r.productKey, class: r.class, code: r.code })),
@@ -616,6 +713,7 @@ export interface ObjectChunkResult {
   batchId: string;
   canary: boolean;
   created: number;
+  families: string[];
   ms: number;
 }
 export interface ObjectApplyResult {
@@ -624,7 +722,11 @@ export interface ObjectApplyResult {
   counts: ObjectPlan['counts'];
 }
 const sliceOf = (plan: ObjectPlan, chunk: number, vendorState: ObjectVendorState) =>
-  stableJson({ vendor: vendorState, records: plan.records.filter((r) => r.chunk === chunk) });
+  stableJson({
+    vendor: vendorState,
+    records: plan.records.filter((r) => r.chunk === chunk),
+    families: plan.families.filter((f) => f.chunk === chunk),
+  });
 /** The generator params sha of the set (one params file per set; `metadata_sha256` of its batches). */
 export function setParamsSha256(loaded: Pick<LoadedObjectSet, 'set'>) {
   const shas = new Set(loaded.set.records.map((r) => r.generator.paramsSha256));
@@ -650,7 +752,7 @@ export async function applyObject(
   if (early.planSha256 !== input.planSha256) throw new Error('plan_stale');
   if (early.counts.BLOCK) throw new Error('plan_blocked');
   const withWork = Array.from({ length: early.chunks }, (_, k) => k).filter(
-    (k) => objectChunkWork(early, k).length > 0,
+    (k) => objectChunkWork(early, k).length > 0 || objectChunkFamilies(early, k).length > 0,
   );
   const todo = withWork.slice(0, input.maxChunks ?? withWork.length);
   await assertBulkNotHalted(client, wave, OBJECT_LATCH);
@@ -731,6 +833,7 @@ async function writeObjectChunk(
     metadata_sha256: setParamsSha256(loaded),
     counts: JSON.stringify({
       create: creates.length,
+      families: objectChunkFamilies(plan, chunk).map((f) => f.familyKey),
       noop: members.filter((r) => r.class === 'NOOP').length,
       conflict: members.filter((r) => r.class === 'CONFLICT').length,
       canary: chunk === 0,
@@ -768,6 +871,9 @@ async function writeObjectChunk(
       url,
     });
   }
+  // Rev 4/5: the chunk's families after their members (attach.ts pattern): family, members (anchor default), provenance row.
+  const familyWork = objectChunkFamilies(plan, chunk);
+  for (const family of familyWork) await insertObjectFamily(client, family, batchId, vendorId);
   await input.faults?.afterInserts?.(client);
   if (created) {
     const fingerprint = await vendorFingerprint(client, created);
@@ -776,7 +882,41 @@ async function writeObjectChunk(
       [batchId, JSON.stringify({ vendorFingerprints: { [created]: fingerprint } })],
     );
   }
-  return { index: chunk, batchId, canary: chunk === 0, created: creates.length };
+  return {
+    index: chunk,
+    batchId,
+    canary: chunk === 0,
+    created: creates.length,
+    families: familyWork.map((f) => f.familyKey),
+  };
+}
+async function insertObjectFamily(
+  client: pg.Client,
+  family: ObjectPlanFamily,
+  batchId: string,
+  vendorId: string,
+) {
+  const ids = objectFamilyIds(family.familyKey);
+  if (ids.familyId !== family.familyId) throw new Error('plan_stale');
+  await insert(client, 'product_families', { id: family.familyId, vendor_id: vendorId });
+  for (const m of family.members)
+    await insert(client, 'product_family_members', {
+      product_id: m.productId,
+      family_id: family.familyId,
+      label: m.label,
+      axis: m.axis,
+      colour_hex: null,
+      is_default: m.isDefault,
+      sort_order: m.sortOrder,
+    });
+  await insert(client, 'catalog_source_families', {
+    id: family.sourceFamilyId,
+    batch_id: batchId,
+    source: family.anchorProductKey.slice(0, family.anchorProductKey.indexOf(':')),
+    product_key: family.anchorProductKey,
+    family_id: family.familyId,
+    anchor_product_id: family.anchorProductId,
+  });
 }
 
 /** The licence block of the model row (verbatim JSON; credits never read it for this source). */
@@ -1015,12 +1155,33 @@ export async function reportObject(
     if (nullColumns.length) p(`model_null:${nullColumns.join(',')}`);
     rows.push({ productKey: record.productKey, ...row, modelNullColumns: nullColumns });
   }
+  const families: Record<string, unknown>[] = [];
+  for (const f of plan.families) {
+    const row = (
+      await client.query(
+        `SELECT sf.batch_id,(SELECT count(*) FROM product_family_members m WHERE m.family_id=sf.family_id)::int AS members,
+                (SELECT count(*) FROM product_family_members m WHERE m.family_id=sf.family_id AND m.is_default AND m.product_id=sf.anchor_product_id)::int AS anchor_default
+           FROM catalog_source_families sf WHERE sf.id=$1 AND sf.family_id=$2`,
+        [f.sourceFamilyId, f.familyId],
+      )
+    ).rows[0];
+    if (!row) problems.push({ productKey: f.familyKey, problem: 'family_missing' });
+    else if (row.members !== f.members.length || row.anchor_default !== 1)
+      problems.push({ productKey: f.familyKey, problem: 'family_members' });
+    families.push({ familyKey: f.familyKey, class: f.class, ...(row ?? {}) });
+  }
   const objects = objectUploadPlan(loaded.set);
   let missing = 0;
   for (const object of objects) if ((await headObject(store, object)) !== 'equal') missing++;
   return {
-    ok: !problems.length && !missing && plan.counts.NOOP === plan.records.length,
+    ok:
+      !problems.length &&
+      !missing &&
+      plan.counts.NOOP === plan.records.length &&
+      plan.familyCounts.NOOP === plan.families.length,
     counts: plan.counts,
+    familyCounts: plan.familyCounts,
+    families,
     status,
     rows,
     objects: objects.length,

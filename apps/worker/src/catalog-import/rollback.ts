@@ -180,16 +180,20 @@ export async function rollback(
 ) {
   assertKindSet(kinds);
   const surface = isSurfaceKinds(kinds);
+  const object = kinds.includes('BULK_OBJECT');
   return transaction(client, input.target, async () => {
     const b = await batch(client, input, kinds);
     if (b.status === 'ROLLED_BACK') return { removed: [], retained: [], anchorHasSiblings: [] };
     const refs = await loadReferences(client);
+    // CV2-16c1 rev 5 §11.10 item 3: the size families of an object batch first, before `anchorsWithSiblings`; every member id handled
+    // there (removed or retained) is left out of the generic loop below.
+    const families = object ? await rollbackObjectFamilies(client, refs, input.batchId) : null;
     const products = await client.query(
       'SELECT p.id,p.product_id FROM catalog_source_products p JOIN products t ON t.id=p.product_id WHERE p.batch_id=$1 ORDER BY p.product_id FOR UPDATE OF t',
       [input.batchId],
     );
-    const removed: string[] = [],
-      retained: string[] = [],
+    const removed: string[] = [...(families?.removed ?? [])],
+      retained: string[] = [...(families?.retained ?? [])],
       anchorHasSiblings: string[] = [];
     // Retain rule (CV2-05v-6a): decided for the whole batch before the first delete below.
     const withSiblings = await anchorsWithSiblings(client, input.batchId);
@@ -199,6 +203,7 @@ export async function rollback(
       products.rows.map((p) => p.product_id as string),
     );
     for (const product of products.rows) {
+      if (families?.handled.has(product.product_id)) continue;
       if (withSiblings.has(product.product_id)) {
         retained.push(product.product_id);
         anchorHasSiblings.push(product.product_id);
@@ -276,18 +281,108 @@ export async function rollback(
       await client.query('DELETE FROM vendor_profiles WHERE id=$1', [v.vendor_profile_id]);
       await client.query('DELETE FROM users WHERE id=$1', [v.user_id]);
     }
+    const familyResult = families
+      ? {
+          familiesRemoved: families.familiesRemoved,
+          familiesDetached: families.familiesDetached,
+          familiesRetained: families.familiesRetained,
+        }
+      : {};
     if (retained.length)
       await client.query(
         'UPDATE catalog_import_batches SET counts = counts || $2::jsonb WHERE id=$1',
-        [b.id, JSON.stringify({ rollback: { removed, retained, anchorHasSiblings } })],
+        [
+          b.id,
+          JSON.stringify({ rollback: { removed, retained, anchorHasSiblings, ...familyResult } }),
+        ],
       );
     else
       await client.query(
         "UPDATE catalog_import_batches SET status='ROLLED_BACK',rolled_back_at=now() WHERE id=$1",
         [b.id],
       );
-    return { removed, retained, anchorHasSiblings };
+    return { removed, retained, anchorHasSiblings, ...familyResult };
   });
+}
+/**
+ * CV2-16c1 rev 5 §11.10 items 1 and 3: the family-first step of an object batch's rollback. Per `catalog_source_families` row of the batch,
+ * all-or-nothing over its OWN members (members whose `catalog_source_products.batch_id` is this batch; a foreign member is never deleted):
+ * if any own member is referenced (a saved scene, or any FK beyond the importer's provenance, the family rows, its asset and images — the
+ * `attach-rollback.ts` ignore list — or a child reference of its asset/images) the whole family is retained. Otherwise: source images →
+ * models → `catalog_source_families` → `product_family_members` (all members: a foreign one is detached) → `product_families` → source
+ * products → images → assets → products of the own members.
+ */
+async function rollbackObjectFamilies(client: pg.Client, refs: ReferenceMap, batchId: string) {
+  const handled = new Set<string>();
+  const removed: string[] = [];
+  const retained: string[] = [];
+  const familiesRemoved: string[] = [];
+  const familiesDetached: string[] = [];
+  const familiesRetained: string[] = [];
+  const rows = await client.query(
+    'SELECT id,family_id FROM catalog_source_families WHERE batch_id=$1 ORDER BY id FOR UPDATE',
+    [batchId],
+  );
+  for (const family of rows.rows) {
+    const members = (
+      await client.query(
+        `SELECT m.product_id,sp.id AS source_product_id,sp.batch_id FROM product_family_members m
+           JOIN products t ON t.id=m.product_id LEFT JOIN catalog_source_products sp ON sp.product_id=m.product_id
+         WHERE m.family_id=$1 ORDER BY m.product_id FOR UPDATE OF t`,
+        [family.family_id],
+      )
+    ).rows as { product_id: string; source_product_id: string | null; batch_id: string | null }[];
+    const own = members.filter((m) => m.batch_id === batchId);
+    const foreign = members.length - own.length;
+    for (const m of own) handled.add(m.product_id);
+    const ids = own.map((m) => m.product_id);
+    const inScenes = await scenesReferencing(client, ids);
+    let keep = false;
+    for (const id of ids)
+      if (
+        inScenes.has(id) ||
+        (await referenced(client, refs, 'products', id, [
+          'catalog_source_products',
+          'catalog_source_models',
+          'catalog_source_families',
+          'product_family_members',
+          'assets_3d',
+          'product_images',
+        ])) ||
+        (await childReferenced(client, refs, 'assets_3d', id)) ||
+        (await childReferenced(client, refs, 'product_images', id))
+      ) {
+        keep = true;
+        break;
+      }
+    if (keep) {
+      retained.push(...ids);
+      familiesRetained.push(family.family_id as string);
+      continue;
+    }
+    for (const m of own) {
+      await client.query(
+        'DELETE FROM catalog_source_images WHERE source_model_id IN (SELECT id FROM catalog_source_models WHERE source_product_id=$1 AND product_id=$2)',
+        [m.source_product_id, m.product_id],
+      );
+      await client.query(
+        'DELETE FROM catalog_source_models WHERE source_product_id=$1 AND product_id=$2',
+        [m.source_product_id, m.product_id],
+      );
+    }
+    await client.query('DELETE FROM catalog_source_families WHERE id=$1', [family.id]);
+    await client.query('DELETE FROM product_family_members WHERE family_id=$1', [family.family_id]);
+    await client.query('DELETE FROM product_families WHERE id=$1', [family.family_id]);
+    for (const m of own) {
+      await client.query('DELETE FROM catalog_source_products WHERE id=$1', [m.source_product_id]);
+      await client.query('DELETE FROM product_images WHERE product_id=$1', [m.product_id]);
+      await client.query('DELETE FROM assets_3d WHERE product_id=$1', [m.product_id]);
+      await client.query('DELETE FROM products WHERE id=$1', [m.product_id]);
+      removed.push(m.product_id);
+    }
+    (foreign ? familiesDetached : familiesRemoved).push(family.family_id as string);
+  }
+  return { handled, removed, retained, familiesRemoved, familiesDetached, familiesRetained };
 }
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 /**

@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Document } from '@gltf-transform/core';
 import sharp from 'sharp';
+import { OBJECT_SIZE_TABLE } from '@keyif/catalog-manifest/object-import';
 import { writeGlb } from '../../glb.js';
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
@@ -134,17 +135,16 @@ export interface GenAsset {
   assetId: string;
   shape: SpotShape;
 }
-/** The two 16c1 spots with the dimensions of `params-16c1.json`. */
-export const FIXTURE_SPOTS: GenAsset[] = [
-  {
-    assetId: 'spot-slim-100',
-    shape: { diameter: 0.1, height: 0.035, glowDiameter: 0.084, glowY: 0.0005 },
+/** The nine 16c1 sizes with the dimensions of `params-16c1.json` (= `OBJECT_SIZE_TABLE`). */
+export const FIXTURE_SPOTS: GenAsset[] = OBJECT_SIZE_TABLE.map((row) => ({
+  assetId: row.assetId,
+  shape: {
+    diameter: row.diameterMm / 1000,
+    height: row.heightMm / 1000,
+    glowDiameter: row.glowMm / 1000,
+    glowY: row.profile === 'slim' ? 0.0005 : 0.01,
   },
-  {
-    assetId: 'spot-cyl-90',
-    shape: { diameter: 0.09, height: 0.1, glowDiameter: 0.06, glowY: 0.01 },
-  },
-];
+}));
 /**
  * Writes `<gen>/<assetId>/{<assetId>.glb, studio.webp, lit.webp, receipt.json}` like the server run, with the params/script shas of `repoRoot`.
  * `receipt` overrides receipt fields (e.g. a local dry run's Blender version).
