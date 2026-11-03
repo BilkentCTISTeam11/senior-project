@@ -3310,6 +3310,33 @@
         "elapsed": "Geçen süre: yaklaşık {{s}} sn",
         "closePanel": "Paneli kapat, arka planda sürsün"
       },
+      "suggestions": {
+        "applied": "{{count}} mevcut eşya değişikliği de uygulandı.",
+        "hint": "Bunlar varsayılan olarak kapalı; yalnızca açtığınız öneriler uygulanır.",
+        "item": "Eşya",
+        "unsafe": "Açtığınız bir öneri başka bir eşyayla çakışıyor veya geçişi daraltıyor. O öneriyi kapatın.",
+        "totalLine": "Bunun {{amount}} kadarı mevcut eşya değişikliği.",
+        "action": {
+          "MOVE": "Yerini değiştir (önizlemede görün)",
+          "SWAP": "{{to}} ile değiştir",
+          "REMOVE": "Kaldır"
+        },
+        "reason": {
+          "STYLE": "Stil",
+          "COLOUR": "Renk",
+          "SIZE": "Boyut",
+          "FLOW": "Geçiş",
+          "FUNCTION": "Kullanım",
+          "DUPLICATE": "Fazlalık",
+          "OTHER": "Öneri"
+        },
+        "disabled": {
+          "drift": "Tasarım öneriden sonra değişti; bu öneri artık uygulanamaz.",
+          "changed": "Bu eşya öneriden sonra değişti.",
+          "product": "Önerilen ürün artık mevcut değil.",
+          "swap": "Önerilen ürün bu eşyanın yerine sığmıyor."
+        }
+      },
       "groups": {
         "floor": "Zemin",
         "walls": "Duvarlar",
@@ -3322,6 +3349,7 @@
         "textiles": "Tekstil ve dekor",
         "curtains": "Perdeler",
         "moved": "Taşınan ürünlerin",
+        "suggestions": "Mevcut eşyalar için öneriler",
         "picked": "Seçildi, yerleştirilmedi",
         "unplaced": "Eklenemeyenler",
         "finishes": "Kaplamalar"

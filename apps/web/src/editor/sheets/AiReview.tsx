@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
-import { createContext, useContext, useId, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../../catalog/catalog.api';
 import { useCategoryNameBySlug } from '../../catalog/categories.api';
@@ -63,6 +63,7 @@ function useReviewFigures() {
   const room = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);
   const validation = useEditorStore((s) => s.validation);
+  const suggestionUnsafe = useAiStore((s) => s.suggestionUnsafe);
   const me = usePlacementLimit();
   return useMemo(() => {
     const merged = previewScene ?? scene;
@@ -76,8 +77,15 @@ function useReviewFigures() {
     const finishes = finishCosts({ rows, selection, merged, room, current, next, products });
     // AI-14 F8 (D1): a request without a price range has no band: total only, no budget bar.
     const bandMax = proposal.band?.max ?? null;
-    return { merged, current, next, added, blocks, warnings, overQuota, limit: me, bandMax, selection, finishes };
-  }, [previewScene, previewValidation, scene, room, products, validation, me, proposal, review, selection]);
+    // AI-20b (D3): the part of `added` that approved existing-item suggestions make (signed; `added` already includes it).
+    const suggestionRows = review?.groups.find((g) => g.key === 'suggestions')?.rows ?? [];
+    const suggestionDelta = Math.round(suggestionRows.reduce((sum, row) => sum + (rowTotal(row, selection) ?? 0), 0));
+    const suggestionsOn = suggestionRows.some((row) => isRowOn(row, selection));
+    // AI-20b (architect review 4, web review 1): computed by the store against the same selection without the suggestions, so a
+    // walkway warning (no item ids) counts too and an issue of the new items alone never does.
+    const unsafeSuggestion = suggestionUnsafe;
+    return { merged, current, next, added, blocks, warnings, overQuota, limit: me, bandMax, selection, finishes, suggestionDelta, suggestionsOn, unsafeSuggestion };
+  }, [previewScene, previewValidation, suggestionUnsafe, scene, room, products, validation, me, proposal, review, selection]);
 }
 
 function usePlacementLimit(): number | null {
@@ -293,6 +301,93 @@ function RowView({ row }: { row: ReviewRow }) {
   );
 }
 
+/** AI-20b: a signed TRY amount ("+₺1.200" / "−₺900"). */
+function signedPrice(amount: number): string {
+  if (amount === 0) return formatPrice(0);
+  return `${amount > 0 ? '+' : '−'}${formatPrice(Math.abs(amount))}`;
+}
+
+/**
+ * AI-20b: one existing-item suggestion. Off by default; a disabled row (the item changed, the product is gone, the swap no longer
+ * fits) shows why and cannot be turned on. Hovering or focusing it highlights the item in the 3D preview. Plain text only.
+ */
+function SuggestionRowView({ row }: { row: ReviewRow }) {
+  const { t } = useTranslation();
+  const selection = useAiStore((s) => s.selection);
+  const setSelection = useAiStore((s) => s.setSelection);
+  const products = useEditorStore((s) => s.products);
+  const setHoveredItem = useEditorStore((s) => s.setHoveredItem);
+  const categoryName = useCategoryNameBySlug();
+  const s = row.suggestion!;
+  const on = isRowOn(row, selection);
+  const disabled = row.disabledReason !== undefined;
+  const current = products[s.from.productId];
+  const swapTo = s.swap ? products[s.swap.productId] : undefined;
+  const name = current?.name ?? categoryName(current?.categorySlug) ?? t('editor.ai.suggestions.item');
+  const action =
+    s.action === 'SWAP'
+      ? t('editor.ai.suggestions.action.SWAP', { to: swapTo?.name ?? '' })
+      : t(`editor.ai.suggestions.action.${s.action}`);
+  const highlight = (value: boolean) => setHoveredItem(value ? s.itemId : null);
+  const failed = useAiStore((st) => st.previewErrorSuggestion === row.id);
+  const reasonId = useId();
+  // Web review 3: a row unmounted by Apply / Discard / Close never leaves its item highlighted in the editor.
+  useEffect(() => () => {
+    if (useEditorStore.getState().hoveredItemId === s.itemId) useEditorStore.getState().setHoveredItem(null);
+  }, [s.itemId]);
+  const reason = failed ? 'editor.ai.suggestions.disabled.swap' : row.disabledReason;
+  return (
+    <li
+      data-testid={`ai-review-row-${row.id}`}
+      className="rounded-xl bg-white p-2.5 ring-1 ring-ink-200"
+      onPointerEnter={() => highlight(true)}
+      onPointerLeave={() => highlight(false)}
+      onFocus={() => highlight(true)}
+      onBlur={() => highlight(false)}
+    >
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={`${name}: ${action}`}
+          aria-disabled={disabled || undefined}
+          aria-describedby={reason ? reasonId : undefined}
+          data-testid={`ai-switch-${row.id}`}
+          onClick={() => {
+            // Web review 5: a disabled row stays focusable (aria-disabled) and its click does nothing.
+            if (!disabled) setSelection(setRowOn(selection, row, !on));
+          }}
+          className={cn('flex min-h-11 min-w-11 shrink-0 items-center justify-center', disabled && 'opacity-40')}
+        >
+          <span className={cn('relative block h-7 w-12 rounded-full transition-colors', on ? 'bg-emerald-500' : 'bg-ink-300')}>
+            <span className={cn('absolute top-0.5 size-6 rounded-full bg-white shadow transition-all', on ? 'left-[22px]' : 'left-0.5')} />
+          </span>
+        </button>
+        <span className="size-10 shrink-0 overflow-hidden rounded-md bg-ink-100">
+          {(swapTo ?? current)?.thumbnailUrl && <img src={(swapTo ?? current)!.thumbnailUrl!} alt="" className="size-full object-cover" />}
+        </span>
+        <div className={cn('min-w-0 flex-1', !on && 'opacity-60')}>
+          <p className="truncate text-sm font-medium text-ink-950">{name}</p>
+          <p className="truncate text-xs text-ink-700" data-testid={`ai-suggestion-action-${row.id}`}>{action}</p>
+        </div>
+        <div className="shrink-0 text-right text-xs font-medium text-ink-700" data-testid={`ai-row-total-${row.id}`}>
+          {s.action === 'MOVE' ? null : signedPrice(s.priceDeltaTry)}
+        </div>
+      </div>
+      <div className="mt-1.5 space-y-1 pl-14">
+        <span className="rounded-full bg-ink-100 px-2 py-0.5 text-[11px] font-medium text-ink-700">
+          {t(`editor.ai.suggestions.reason.${s.reason}`, { defaultValue: t('editor.ai.suggestions.reason.OTHER') })}
+        </span>
+        {s.note && <p className="text-xs text-ink-500">{s.note}</p>}
+        {reason && (
+          <p id={reasonId} className="text-xs text-warning-600" data-testid={`ai-suggestion-disabled-${row.id}`}>{t(reason)}</p>
+        )}
+      </div>
+    </li>
+  );
+}
+
 /**
  * AI-15 "Tasarımcı notları": up to 4 short, server-sanitised notes about this room, open by default and collapsible. Plain React text
  * nodes only (never HTML); hidden when the proposal has none. A code-only swap keeps them; "Yeniden öner" brings new ones.
@@ -338,28 +433,34 @@ function GroupView({ groupKey, rows }: { groupKey: GroupKey; rows: ReviewRow[] }
   const setSelection = useAiStore((s) => s.setSelection);
   const finishes = useContext(FinishCostsContext);
   const products = useEditorStore((s) => s.products);
-  const allOn = rows.every((row) => isRowOn(row, selection));
+  // Web review nit: disabled suggestion rows never count, and a group with nothing to toggle shows no button.
+  const enabled = rows.filter((row) => row.disabledReason === undefined);
+  const allOn = enabled.length > 0 && enabled.every((row) => isRowOn(row, selection));
   const subtotal = rows.reduce(
     (sum, row) => sum + (rowTotal(row, selection, finishes, swappedPriceOf(row, products, selection)) ?? 0),
     0,
   );
+  const suggestions = groupKey === 'suggestions';
   return (
     <section aria-label={t(`editor.ai.groups.${groupKey}`)} data-testid={`ai-group-${groupKey}`}>
       <div className="mb-1.5 flex min-h-11 items-center gap-2">
         <h3 className="flex-1 text-sm font-semibold text-ink-950">{t(`editor.ai.groups.${groupKey}`)}</h3>
-        {subtotal > 0 && <span className="text-xs text-ink-500" data-testid={`ai-group-total-${groupKey}`}>{formatPrice(subtotal)}</span>}
-        <button
-          type="button"
-          className="min-h-11 px-1 text-xs font-medium text-emerald-600"
-          onClick={() => setSelection(setGroupOn(selection, rows, !allOn))}
-        >
-          {allOn ? t('editor.ai.groupOff') : t('editor.ai.groupOn')}
-        </button>
+        {suggestions
+          ? subtotal !== 0 && <span className="text-xs text-ink-500" data-testid={`ai-group-total-${groupKey}`}>{signedPrice(subtotal)}</span>
+          : subtotal > 0 && <span className="text-xs text-ink-500" data-testid={`ai-group-total-${groupKey}`}>{formatPrice(subtotal)}</span>}
+        {enabled.length > 0 && (
+          <button
+            type="button"
+            className="min-h-11 px-1 text-xs font-medium text-emerald-600"
+            onClick={() => setSelection(setGroupOn(selection, rows, !allOn))}
+          >
+            {allOn ? t('editor.ai.groupOff') : t('editor.ai.groupOn')}
+          </button>
+        )}
       </div>
+      {suggestions && <p className="mb-1.5 text-xs text-ink-500">{t('editor.ai.suggestions.hint')}</p>}
       <ul className="space-y-2">
-        {rows.map((row) => (
-          <RowView key={row.id} row={row} />
-        ))}
+        {rows.map((row) => (row.kind === 'suggestion' ? <SuggestionRowView key={row.id} row={row} /> : <RowView key={row.id} row={row} />))}
       </ul>
     </section>
   );
@@ -440,11 +541,11 @@ function ReviewBody() {
   const [confirm, setConfirm] = useState<'discard' | 'again' | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
 
-  const { added, bandMax, blocks, warnings, overQuota, next, finishes } = figures;
+  const { added, bandMax, blocks, warnings, overQuota, next, finishes, suggestionDelta, suggestionsOn, unsafeSuggestion } = figures;
   const overBudget = bandMax !== null && added > bandMax;
   const noneSelected = previewScene === null;
   const pendingValidation = previewScene !== null && previewValidation === null;
-  const canApply = !noneSelected && !previewError && !pendingValidation && blocks.length === 0 && overQuota === 0;
+  const canApply = !noneSelected && !previewError && !pendingValidation && blocks.length === 0 && overQuota === 0 && !unsafeSuggestion;
   const progress = bandMax !== null && bandMax > 0 ? Math.min(100, Math.max(0, (added / bandMax) * 100)) : 0;
   const hasUnpriced = proposal.slots.some((s) => s.status !== 'UNPLACED' && s.productId && s.unitPrice === null);
   const repairSkipped = proposal.warnings.some((w) => w.code === 'REPAIR_SKIPPED') && proposal.unplaced.length > 0;
@@ -469,7 +570,9 @@ function ReviewBody() {
       return;
     }
     const applied = useAiStore.getState().applied;
-    showToast(t('editor.ai.applied', { items: applied?.itemCount ?? 0, finishes: applied?.finishCount ?? 0 }));
+    const main = t('editor.ai.applied', { items: applied?.itemCount ?? 0, finishes: applied?.finishCount ?? 0 });
+    // AI-20b (web review 2): approved changes to existing items are named, never hidden behind "0 ürün".
+    showToast(applied?.suggestionCount ? `${main} ${t('editor.ai.suggestions.applied', { count: applied.suggestionCount })}` : main);
   };
 
   return (
@@ -574,6 +677,11 @@ function ReviewBody() {
           {issueText(t as never, issue)}
         </Alert>
       ))}
+      {unsafeSuggestion && (
+        <div data-testid="ai-suggestion-unsafe">
+          <Alert tone="danger">{t('editor.ai.suggestions.unsafe')}</Alert>
+        </div>
+      )}
       {overQuota > 0 && (
         <Alert tone="danger">{t('editor.ai.quotaItems', { limit: figures.limit, n: overQuota })}</Alert>
       )}
@@ -591,6 +699,11 @@ function ReviewBody() {
             <div className="h-1.5 overflow-hidden rounded-full bg-ink-200" aria-hidden data-testid="ai-budget-bar">
               <div className={cn('h-full', overBudget ? 'bg-warning-600' : 'bg-emerald-500')} style={{ width: `${progress}%` }} />
             </div>
+          )}
+          {suggestionsOn && (
+            <p className="text-xs text-ink-700" data-testid="ai-suggestions-total">
+              {t('editor.ai.suggestions.totalLine', { amount: signedPrice(suggestionDelta) })}
+            </p>
           )}
           <p className="text-xs text-ink-500">
             {t('editor.ai.totals.design', { total: formatPrice(next.total, next.currency) })} · {t('editor.ai.totals.footnote')}

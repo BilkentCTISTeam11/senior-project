@@ -836,6 +836,44 @@ describe('review', () => {
   });
 });
 
+describe('AI-20b existing-item suggestions', () => {
+  const from = { productId: '00000000-0000-4000-8000-000000000073', position: { x: 4.6, y: 0, z: 3.4 }, rotationY: 0 };
+  const remove = { id: 'x1', itemId: 'item-user-1', action: 'REMOVE', reason: 'FLOW', note: 'Geçişi daraltıyor.', from, priceDeltaTry: -17_500 };
+  // Onto the new sofa's spot: an overlap (a WARNING the solver treats as unsafe).
+  const clash = { id: 'x2', itemId: 'item-user-1', action: 'MOVE', reason: 'FLOW', note: null, from, to: { position: { x: 3.62, y: 0, z: 1.7 }, rotationY: 0 }, priceDeltaTry: 0 };
+  const withSuggestions = (p: RawProposal) => { (p as unknown as Record<string, unknown>).existingSuggestions = [remove, clash]; };
+
+  it('rows render off with the note as plain text; turning one on adds the signed "existing items" line to the footer', async () => {
+    render();
+    await toReview(withSuggestions);
+    expect(q('[data-testid="ai-group-suggestions"]')).toBeTruthy();
+    expect(q('[data-testid="ai-switch-x1"]')!.getAttribute('aria-checked')).toBe('false');
+    expect(q('[data-testid="ai-review-row-x1"]')!.textContent).toContain('Geçişi daraltıyor.');
+    expect(q('[data-testid="ai-suggestions-total"]')).toBeNull();
+    const before = q('[data-testid="ai-total"]')!.textContent;
+    click(q('[data-testid="ai-switch-x1"]'));
+    await flush();
+    expect(q('[data-testid="ai-switch-x1"]')!.getAttribute('aria-checked')).toBe('true');
+    expect(q('[data-testid="ai-suggestions-total"]')).toBeTruthy();
+    expect(q('[data-testid="ai-total"]')!.textContent).not.toBe(before);
+    expect(q('[data-testid="ai-row-total-x1"]')!.textContent).toContain('−');
+  });
+
+  it('architect review 4: a suggestion that makes an unsafe overlap disables "Uygula"', async () => {
+    render();
+    await toReview(withSuggestions);
+    click(q('[data-testid="ai-switch-x2"]'));
+    await flush();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(q('[data-testid="ai-suggestion-unsafe"]')).toBeTruthy();
+    expect(ai().suggestionUnsafe).toBe(true);
+    expect((q('[data-testid="ai-apply"]') as HTMLButtonElement).disabled).toBe(true);
+    click(q('[data-testid="ai-switch-x2"]'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(q('[data-testid="ai-suggestion-unsafe"]')).toBeNull();
+  });
+});
+
 describe('AI-07 E6f opening suggestion', () => {
   const resize = () => (fixture.response as unknown as { openingResizes: { slotId: string; openingId: string; productId: string }[] }).openingResizes[0]!;
   const roomView = (over: Record<string, unknown> = {}) => ({

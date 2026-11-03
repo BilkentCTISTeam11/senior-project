@@ -82,6 +82,22 @@ export interface AiOpeningResize {
   to: AiOpeningSpan;
 }
 
+/**
+ * AI-20a/b: a change to an EXISTING item the user may approve in the review (off by default). Never part of `scene` or the band
+ * total; `priceDeltaTry` is what it adds to (negative: takes from) the design total. `from` is the item when the proposal was made.
+ */
+export interface AiSuggestion {
+  id: string;
+  itemId: string;
+  action: 'MOVE' | 'SWAP' | 'REMOVE';
+  reason: string;
+  note: string | null;
+  from: { productId: string; position: { x: number; y: number; z: number }; rotationY: number };
+  to?: { position: { x: number; y: number; z: number }; rotationY: number };
+  swap?: { productId: string; variantId: null; unitPrice: number };
+  priceDeltaTry: number;
+}
+
 export interface AiProposal {
   proposalId: string;
   replayed: boolean;
@@ -111,6 +127,8 @@ export interface AiProposal {
   openingResizes?: AiOpeningResize[];
   /** AI-15: up to 4 short designer notes (server-sanitised model text, plain text only); absent when there are none. */
   notes?: AiDesignerNote[];
+  /** AI-20a: suggestions about existing items; absent when there are none (and on older receipts). */
+  existingSuggestions?: AiSuggestion[];
   allowance: { remaining: number };
 }
 
@@ -131,6 +149,8 @@ export interface AiSelection {
   skipBaseboard: boolean;
   skipLightPreset: boolean;
   swaps: Readonly<Record<string, { productId: string }>>;
+  /** AI-20b: the existing-item suggestions the user approved (ids). Empty by default: nothing ever adds to it but a toggle. */
+  acceptedSuggestions: ReadonlySet<string>;
 }
 
 export const ALL_SELECTED: AiSelection = {
@@ -139,6 +159,7 @@ export const ALL_SELECTED: AiSelection = {
   skipBaseboard: false,
   skipLightPreset: false,
   swaps: {},
+  acceptedSuggestions: new Set(),
 };
 
 /** What the merge needs to know about the request that produced the proposal. */
@@ -181,5 +202,6 @@ export interface AlternativesResponse {
 
 export interface AcceptRequest {
   requestKey: string;
-  applied?: { itemCount: number; totalTry: number };
+  /** AI-20b: `totalTry` includes the approved suggestions (may be negative); the suggestion counts are optional. */
+  applied?: { itemCount: number; totalTry: number; suggestionsOffered?: number; suggestionsAccepted?: number };
 }

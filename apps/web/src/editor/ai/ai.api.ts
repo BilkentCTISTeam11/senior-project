@@ -8,6 +8,7 @@ import {
   type AiMode,
   type AiNoteLocale,
   type AiProposal,
+  type AiSuggestion,
   type AlternativesRequest,
   type AlternativesResponse,
   type ProposeBody,
@@ -126,6 +127,7 @@ export function sameBody(a: ProposeBody, b: ProposeBody): boolean {
 }
 
 /** AI-07 E6f: an opening's size and offset in a suggestion. */
+const Vec3Guard = z.object({ x: z.number(), y: z.number(), z: z.number() });
 const OpeningSpanGuard = z.object({ width: z.number().positive(), height: z.number().positive(), offset: z.number().nonnegative() });
 
 /** Lenient guard for the response (an older server's receipt must never crash the panel): a bad shape gives `null`. */
@@ -232,6 +234,31 @@ const ProposalGuard = z.object({
     )
     .optional()
     .catch(undefined),
+  /** AI-20a: a malformed list is dropped (no suggestion rows), never the whole proposal; unknown actions are left out. */
+  existingSuggestions: z
+    .array(
+      z.object({
+        id: z.string(),
+        itemId: z.string(),
+        action: z.string(),
+        reason: z.string(),
+        note: z.string().nullable().catch(null),
+        from: z.object({ productId: z.string(), position: Vec3Guard, rotationY: z.number() }),
+        to: z.object({ position: Vec3Guard, rotationY: z.number() }).optional(),
+        swap: z.object({ productId: z.string(), variantId: z.null().catch(null), unitPrice: z.number() }).optional(),
+        priceDeltaTry: z.number(),
+      }),
+    )
+    .optional()
+    .catch(undefined)
+    .transform((list) => {
+      const kept = (list ?? [])
+        .filter((s): s is AiSuggestion => (
+          (s.action === 'REMOVE') || (s.action === 'MOVE' && s.to !== undefined) || (s.action === 'SWAP' && s.swap !== undefined)
+        ))
+        .map((s) => ({ ...s, note: s.note === null ? null : Array.from(s.note.trim()).slice(0, 120).join('') || null }));
+      return kept.length > 0 ? kept : undefined;
+    }),
   allowance: z.object({ remaining: z.number() }),
 });
 

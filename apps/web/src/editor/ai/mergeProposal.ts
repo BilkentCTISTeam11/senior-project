@@ -10,7 +10,7 @@ import { isCurtain, type PlacementIssue, type ValidationResult, wallsOf } from '
 import { type EditorProduct } from '../editor.api';
 import { computeReplacement, hangCurtains, railCarrying } from '../editor.store';
 import { productSurfaceRef } from '../surfaceProducts';
-import { type AiMergeContext, type AiProposal, type AiSelection, FINISHES_SLOT_ID } from './ai.types';
+import { type AiMergeContext, type AiProposal, type AiSelection, type AiSuggestion, FINISHES_SLOT_ID } from './ai.types';
 
 export class AiMergeError extends Error {
   readonly code: 'SWAP_FAILED' | 'PRODUCT_MISSING';
@@ -58,6 +58,76 @@ const upsertWall = (walls: readonly WallFinish[], entry: WallFinish): WallFinish
   ...walls.filter((w) => w.wallIndex !== entry.wallIndex),
   entry,
 ];
+
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+
+/**
+ * AI-20b: why an existing-item suggestion can no longer apply to `current` (an i18n key), or null when it can: the item is gone,
+ * its product or pose changed since the request, it carries a guest now, or (SWAP) the product is missing, unavailable or cannot
+ * replace the item where it stands (`computeReplacement`, the pure core of "Değiştir"). Pure.
+ */
+export function suggestionProblem(
+  s: AiSuggestion,
+  current: SceneDocument,
+  room: RoomDocument,
+  products: Record<string, EditorProduct>,
+): string | null {
+  const item = current.items.find((i) => i.id === s.itemId);
+  if (
+    !item ||
+    item.productId !== s.from.productId ||
+    !near(item.position.x, s.from.position.x) ||
+    !near(item.position.y, s.from.position.y) ||
+    !near(item.position.z, s.from.position.z) ||
+    !near(item.rotationY, s.from.rotationY) ||
+    current.items.some((i) => i.parentItemId === s.itemId)
+  )
+    return 'editor.ai.suggestions.disabled.changed';
+  if (s.action === 'SWAP') {
+    const product = s.swap ? products[s.swap.productId] : undefined;
+    if (!product || product.available === false) return 'editor.ai.suggestions.disabled.product';
+    if (!computeReplacement(room, current, products, s.itemId, product).ok) return 'editor.ai.suggestions.disabled.swap';
+  }
+  if (s.action === 'MOVE' && !s.to) return 'editor.ai.suggestions.disabled.changed';
+  return null;
+}
+
+/**
+ * AI-20b: the approved, still-usable suggestions applied to `scene`, in the order REMOVE, SWAP, MOVE (spec 3). A swap that the
+ * scene built so far refuses throws `SWAP_FAILED` (the preview shows it), never a silent skip of something the user approved.
+ */
+function applySuggestions(
+  scene: SceneDocument,
+  current: SceneDocument,
+  proposal: AiProposal,
+  selection: AiSelection,
+  room: RoomDocument,
+  products: Record<string, EditorProduct>,
+): SceneDocument {
+  const accepted = (proposal.existingSuggestions ?? []).filter(
+    (s) => selection.acceptedSuggestions?.has(s.id) && suggestionProblem(s, current, room, products) === null,
+  );
+  if (accepted.length === 0) return scene;
+  const removed = new Set(accepted.filter((s) => s.action === 'REMOVE').map((s) => s.itemId));
+  let next: SceneDocument = removed.size > 0 ? { ...scene, items: scene.items.filter((i) => !removed.has(i.id)) } : scene;
+  for (const s of accepted.filter((x) => x.action === 'SWAP')) {
+    const result = computeReplacement(room, next, products, s.itemId, products[s.swap!.productId]!);
+    // Web review 4: the message names the suggestion, so the review can mark its row.
+    if (!result.ok) throw new AiMergeError('SWAP_FAILED', `suggestion:${s.id}`);
+    next = result.value;
+  }
+  const moves = new Map(accepted.filter((s) => s.action === 'MOVE').map((s) => [s.itemId, s.to!]));
+  if (moves.size > 0) {
+    next = {
+      ...next,
+      items: next.items.map((i) => {
+        const to = moves.get(i.id);
+        return to ? { ...i, position: { ...to.position }, rotationY: to.rotationY } : i;
+      }),
+    };
+  }
+  return next;
+}
 
 /** The part of the proposal the user still wants, merged onto `current` (see AI-06 section 5). Pure; returns `current` itself when nothing differs. */
 export function mergeAiProposal(input: MergeInput): SceneDocument {
@@ -130,6 +200,8 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
       scene = result.value;
     }
   }
+  // 3b (AI-20b): approved existing-item suggestions, merged into the same scene (one commit, one undo).
+  scene = applySuggestions(scene, current, proposal, selection, room, products);
   items = scene.items;
 
   // 4: finishes, copied verbatim from the proposal (a swap only replaces the product).

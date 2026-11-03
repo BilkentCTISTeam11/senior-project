@@ -33,6 +33,11 @@ export function AiApplied({ onClose }: { onClose: () => void }) {
       <p className="text-[15px] font-medium text-ink-950">
         {t('editor.ai.applied', { items: applied.itemCount, finishes: applied.finishCount })}
       </p>
+      {applied.suggestionCount > 0 && (
+        <p className="text-sm text-ink-700" data-testid="ai-applied-suggestions">
+          {t('editor.ai.suggestions.applied', { count: applied.suggestionCount })}
+        </p>
+      )}
       {canUndo && (
         <Button type="button" variant="secondary" className="min-h-11" onClick={undo} data-testid="ai-undo">
           {t('editor.ai.undo')}

@@ -144,6 +144,31 @@ test('pending, review, toggling, preview banner, Uygula (one undo step) and the 
   await expect(running).not.toHaveText(applied!);
 });
 
+test('AI-20b: an existing-item suggestion row renders off; one whose item is not in this design is disabled with its reason', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { designId, roomId } = await setup(page);
+  await mockAi(page, designId, roomId);
+  // Registered after `mockAi`: Playwright tries the newest route first.
+  // The e2e design has no items, so a suggestion about the fixture's user table cannot apply here (the drift rule).
+  const from = { productId: TABLE_ALT, position: { x: 4.6, y: 0, z: 3.4 }, rotationY: 0 };
+  await page.route(`**/api/v1/designs/${designId}/ai/propose`, async (route) => {
+    await route.fulfill({ json: { ...proposalFor(designId, roomId), existingSuggestions: [
+      { id: 'x1', itemId: 'item-user-1', action: 'REMOVE', reason: 'FLOW', note: 'Geçişi daraltıyor.', from, priceDeltaTry: -17500 },
+    ] } });
+  });
+  await openAndPropose(page, designId);
+  await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('ai-group-suggestions')).toBeVisible();
+  const toggle = page.getByTestId('ai-switch-x1');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(toggle).toHaveAttribute('aria-disabled', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('ai-suggestion-disabled-x1')).toContainText('değişti');
+  await expect(page.getByTestId('ai-review-row-x1')).toContainText('Geçişi daraltıyor.');
+  await expect(page.getByTestId('ai-suggestions-total')).toHaveCount(0);
+});
+
 test('"Başka öner" shows a card for the table and choosing it changes the total', async ({ page }) => {
   test.setTimeout(120_000);
   const { designId, roomId } = await setup(page);

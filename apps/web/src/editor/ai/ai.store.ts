@@ -24,20 +24,23 @@ import {
   submitBlockers,
 } from './ai.api';
 import {
+  type AcceptRequest,
   type AiProposal,
   type AiSelection,
   type ProposeBody,
 } from './ai.types';
 import { aiErrorView, classifyAiError, type AiErrorClass } from './aiErrors';
 import {
+  acceptedSuggestionItems,
   buildReview,
   initialSelection,
   type ReviewModel,
   type ReviewRow,
   setSwap,
+  UNSAFE_WARNING_CODES,
 } from './aiReview';
 import { deleteResume, readResume, type ResumeEntry, writeResume } from './aiResume';
-import { AiMergeError, mergeAiProposal, newBlockIssues, sameJson } from './mergeProposal';
+import { AiMergeError, mergeAiProposal, newBlockIssues, newWarningIssues, sameJson } from './mergeProposal';
 import i18n from '../../i18n';
 
 /** AI-15: the designer notes come in the UI language (anything but English is Turkish, the server default). */
@@ -94,6 +97,8 @@ export interface AppliedInfo {
   finishCount: number;
   itemIds: string[];
   totalTry: number;
+  /** AI-20b (web review 2): approved existing-item suggestions applied in the same commit (never hidden in "0 ürün"). */
+  suggestionCount: number;
   /** PICK_ONLY object rows, offered with "Ekle" after the apply. */
   picked: ReviewRow[];
   /** The scene right after the apply commit; "Geri al" shows only while it is still the current one. */
@@ -118,6 +123,13 @@ export interface AiState {
   selection: AiSelection;
   previewScene: SceneDocument | null;
   previewValidation: ValidationResult | null;
+  /**
+   * AI-20b (architect review 4, web review 1): the approved existing-item suggestions add an unsafe issue (an overlap, a door or
+   * walkway clearance; a walkway warning names no item) that the same selection without them does not have. Blocks "Uygula".
+   */
+  suggestionUnsafe: boolean;
+  /** AI-20b (web review 4): the suggestion whose swap failed on the merged scene (its row shows why), else null. */
+  previewErrorSuggestion: string | null;
   previewError: 'swap' | 'products' | null;
   /** The scene changed after the request was built (a resumed request). */
   drift: boolean;
@@ -177,7 +189,7 @@ const editor = () => useEditorStore.getState();
 function initialState(designId: string | null): Pick<
   AiState,
   | 'designId' | 'phase' | 'form' | 'request' | 'pendingNote' | 'pendingSince' | 'error' | 'proposal' | 'replayedNote' | 'productsStatus'
-  | 'review' | 'selection' | 'previewScene' | 'previewValidation' | 'previewError' | 'drift' | 'resume' | 'resolvedKey' | 'resumeBlocked'
+  | 'review' | 'selection' | 'previewScene' | 'previewValidation' | 'suggestionUnsafe' | 'previewErrorSuggestion' | 'previewError' | 'drift' | 'resume' | 'resolvedKey' | 'resumeBlocked'
   | 'applied' | 'alts'
 > {
   return {
@@ -192,9 +204,11 @@ function initialState(designId: string | null): Pick<
     replayedNote: false,
     productsStatus: 'idle',
     review: null,
-    selection: { removedSlots: new Set(), removedItems: new Set(), skipBaseboard: false, skipLightPreset: false, swaps: {} },
+    selection: { removedSlots: new Set(), removedItems: new Set(), skipBaseboard: false, skipLightPreset: false, swaps: {}, acceptedSuggestions: new Set() },
     previewScene: null,
     previewValidation: null,
+    suggestionUnsafe: false,
+    previewErrorSuggestion: null,
     previewError: null,
     drift: false,
     resume: null,
@@ -350,6 +364,8 @@ export const useAiStore = create<AiState>()((set, get) => {
     for (const d of proposal.band?.downgrades ?? []) ids.add(d.toProductId);
     // AI-07 E6f: the suggested door/window products (named in the review and the applied card).
     for (const r of proposal.openingResizes ?? []) ids.add(r.productId);
+    // AI-20b: the products existing-item suggestions swap in (named and trial-swapped in the review).
+    for (const s of proposal.existingSuggestions ?? []) if (s.swap) ids.add(s.swap.productId);
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const products = await Promise.race([
@@ -376,13 +392,15 @@ export const useAiStore = create<AiState>()((set, get) => {
     const { proposal, request } = get();
     const { scene, room, products } = editor();
     if (!proposal || !scene || !room) return set({ productsStatus: 'error' });
-    const review = buildReview({ proposal, current: scene, room, allowMove: allowMoveOf(request), products });
     const baseline = request?.body.scene ?? null;
+    const drift = baseline ? !sameJson(baseline, scene) : false;
+    // AI-20b (architect review 4): with drift every existing-item suggestion row is disabled (the server checked the request scene).
+    const review = buildReview({ proposal, current: scene, room, allowMove: allowMoveOf(request), products, drift });
     set({
       productsStatus: 'ready',
       review,
       selection: initialSelection(review, { current: scene, products, baseline }),
-      drift: baseline ? !sameJson(baseline, scene) : false,
+      drift,
     });
     recomputePreview();
   };
@@ -409,6 +427,21 @@ export const useAiStore = create<AiState>()((set, get) => {
     return room ? validateEditorScene(room, merged, products, validationBaseline, surfaceValidationBaseline) : null;
   };
 
+  /** The same selection without suggestions, validated: what the approved suggestions alone add must be safe. */
+  const suggestionsUnsafe = (selection: AiSelection, withThem: ValidationResult): boolean => {
+    if (selection.acceptedSuggestions.size === 0) return false;
+    let base: SceneDocument | null;
+    try {
+      base = mergeWith({ ...selection, acceptedSuggestions: new Set() });
+    } catch {
+      return false;
+    }
+    const scene = editor().scene;
+    const baseValidation = base === null || base === scene ? editor().validation : validate(base);
+    const fresh = [...newBlockIssues(baseValidation, withThem), ...newWarningIssues(baseValidation, withThem)];
+    return fresh.some((issue) => issue.severity === 'BLOCK' || UNSAFE_WARNING_CODES.has(issue.code));
+  };
+
   const recomputePreview = () => {
     if (validationTimer) clearTimeout(validationTimer);
     validationTimer = null;
@@ -418,22 +451,23 @@ export const useAiStore = create<AiState>()((set, get) => {
     try {
       merged = mergeWith(selection);
     } catch (error) {
-      set({ previewScene: null, previewValidation: null, previewError: error instanceof AiMergeError && error.code === 'PRODUCT_MISSING' ? 'products' : 'swap' });
+      const failed = error instanceof AiMergeError && error.message.startsWith('suggestion:') ? error.message.slice('suggestion:'.length) : null;
+      set({ previewScene: null, previewValidation: null, suggestionUnsafe: false, previewErrorSuggestion: failed, previewError: error instanceof AiMergeError && error.code === 'PRODUCT_MISSING' ? 'products' : 'swap' });
       editor().setAiPreview(null, null);
       return;
     }
     if (merged === null || merged === editor().scene) {
-      set({ previewScene: null, previewValidation: null, previewError: null });
+      set({ previewScene: null, previewValidation: null, suggestionUnsafe: false, previewErrorSuggestion: null, previewError: null });
       editor().setAiPreview(null, null);
       return;
     }
     const scene: SceneDocument = merged;
-    set({ previewScene: scene, previewError: null });
+    set({ previewScene: scene, previewError: null, previewErrorSuggestion: null });
     const run = () => {
       validationTimer = null;
       if (get().previewScene !== scene) return;
       const validation = validate(scene);
-      set({ previewValidation: validation });
+      set({ previewValidation: validation, suggestionUnsafe: validation ? suggestionsUnsafe(selection, validation) : false });
       editor().setAiPreview(scene, validation);
     };
     // Validation is the heavy part (the walkway check): phones wait for the toggling to settle.
@@ -627,7 +661,10 @@ export const useAiStore = create<AiState>()((set, get) => {
       });
       if (!result.ok) return result;
       const after = editor();
-      const totalTry = Math.max(0, Math.round(costOf(after.scene!, after.products, after.room).total - before));
+      // AI-20b (D3): approved removals and cheaper swaps make the change negative; it is reported as it is (architect review 6).
+      const totalTry = Math.round(costOf(after.scene!, after.products, after.room).total - before);
+      const offered = proposal.existingSuggestions?.length ?? 0;
+      const acceptedCount = acceptedSuggestionItems(review, selection).size;
       set({
         phase: 'applied',
         productsStatus: 'idle',
@@ -639,13 +676,21 @@ export const useAiStore = create<AiState>()((set, get) => {
           finishCount: result.value.finishCount,
           itemIds: result.value.itemIds,
           totalTry,
+          suggestionCount: acceptedCount,
           picked: review?.picked ?? [],
           scene: after.scene!,
         },
       });
       deleteResume(userId(), proposal.designId);
       set({ resume: null });
-      fireAccept(proposal.designId, { requestKey: request?.requestKey ?? '', applied: { itemCount: Math.min(200, result.value.itemIds.length), totalTry } });
+      fireAccept(proposal.designId, {
+        requestKey: request?.requestKey ?? '',
+        applied: {
+          itemCount: Math.min(200, result.value.itemIds.length),
+          totalTry,
+          ...(offered > 0 ? { suggestionsOffered: Math.min(200, offered), suggestionsAccepted: Math.min(200, acceptedCount) } : {}),
+        },
+      });
       return { ok: true };
     },
 
@@ -773,7 +818,7 @@ export const useAiStore = create<AiState>()((set, get) => {
 });
 
 /** Fire-and-forget `AI_ACCEPT`; one retry after 5 s on a network error or 5xx. A failure never touches the editor. */
-function fireAccept(designId: string, body: { requestKey: string; applied: { itemCount: number; totalTry: number } }) {
+function fireAccept(designId: string, body: { requestKey: string; applied: NonNullable<AcceptRequest['applied']> }) {
   if (!body.requestKey) return;
   const attempt = async (retry: boolean) => {
     try {

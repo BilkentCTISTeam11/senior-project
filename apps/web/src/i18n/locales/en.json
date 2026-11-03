@@ -3312,6 +3312,33 @@
         "elapsed": "Elapsed: about {{s}} s",
         "closePanel": "Close the panel and keep working in the background"
       },
+      "suggestions": {
+        "applied": "{{count}} change(s) to existing items were applied too.",
+        "hint": "These are off by default; only the suggestions you turn on are applied.",
+        "item": "Item",
+        "unsafe": "A suggestion you turned on overlaps another item or narrows a walkway. Turn that suggestion off.",
+        "totalLine": "{{amount}} of this comes from changes to existing items.",
+        "action": {
+          "MOVE": "Move it (see the preview)",
+          "SWAP": "Replace with {{to}}",
+          "REMOVE": "Remove"
+        },
+        "reason": {
+          "STYLE": "Style",
+          "COLOUR": "Colour",
+          "SIZE": "Size",
+          "FLOW": "Circulation",
+          "FUNCTION": "Use",
+          "DUPLICATE": "Duplicate",
+          "OTHER": "Suggestion"
+        },
+        "disabled": {
+          "drift": "The design changed after the proposal; this suggestion can no longer be applied.",
+          "changed": "This item changed after the proposal.",
+          "product": "The suggested product is no longer available.",
+          "swap": "The suggested product does not fit where this item stands."
+        }
+      },
       "groups": {
         "floor": "Floor",
         "walls": "Walls",
@@ -3324,6 +3351,7 @@
         "textiles": "Textiles and decor",
         "curtains": "Curtains",
         "moved": "Your moved items",
+        "suggestions": "Suggestions for your existing items",
         "picked": "Chosen, not placed",
         "unplaced": "Could not be added",
         "finishes": "Finishes"

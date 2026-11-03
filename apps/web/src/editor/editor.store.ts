@@ -1624,10 +1624,14 @@ const state: EditorState = {
     set({ aiPhase: 'idle', aiPreview: null, aiPreviewValidation: null, selectedId: null });
     // ONE commit: one `past` entry, so one undo() restores the previous scene exactly.
     get().commit(() => merged);
-    // New and moved items are the AI items that are not the very same object as before.
+    // New and moved items are the AI items that are not the very same object as before. AI-20b (architect review 6): an existing
+    // item changed by an approved suggestion is not an applied item (suggestions are counted on their own).
     const previous = new Map(scene.items.map((item) => [item.id, item]));
+    const suggested = new Set(
+      (proposal.existingSuggestions ?? []).filter((s) => selection.acceptedSuggestions?.has(s.id)).map((s) => s.itemId),
+    );
     const itemIds = merged.items
-      .filter((item) => item.origin === 'AI' && previous.get(item.id) !== item)
+      .filter((item) => item.origin === 'AI' && previous.get(item.id) !== item && !suggested.has(item.id))
       .map((item) => item.id);
     return { ok: true, value: { itemIds, finishCount: countFinishChanges(scene, merged) } };
   },

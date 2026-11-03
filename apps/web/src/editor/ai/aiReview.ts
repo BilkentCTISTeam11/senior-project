@@ -1,8 +1,8 @@
 import { type CostSummary, type SurfaceCostLine, wallArea } from '@keyif/scene-engine';
 import { type MaterialRef, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
-import { sameJson } from './mergeProposal';
-import { type AiProposal, type AiSelection, type AiSlot, type AiUnplaced, FINISHES_SLOT_ID } from './ai.types';
+import { sameJson, suggestionProblem } from './mergeProposal';
+import { type AiProposal, type AiSelection, type AiSlot, type AiSuggestion, type AiUnplaced, FINISHES_SLOT_ID } from './ai.types';
 
 export type GroupKey =
   | 'floor'
@@ -16,6 +16,7 @@ export type GroupKey =
   | 'textiles'
   | 'curtains'
   | 'moved'
+  | 'suggestions'
   | 'finishes';
 
 /** Owner's order. */
@@ -31,10 +32,11 @@ export const GROUP_ORDER: GroupKey[] = [
   'textiles',
   'curtains',
   'moved',
+  'suggestions',
   'finishes',
 ];
 
-export type RowKind = 'slot' | 'baseboard' | 'lightPreset' | 'moved' | 'finishes';
+export type RowKind = 'slot' | 'baseboard' | 'lightPreset' | 'moved' | 'suggestion' | 'finishes';
 
 export interface ReviewRow {
   /** Stable id (used in `data-testid="ai-review-row-<id>"`): the slot id, or a derived-row name. */
@@ -56,6 +58,10 @@ export interface ReviewRow {
   wall?: number | 'all';
   openingType?: 'DOOR' | 'WINDOW';
   openingWall?: number;
+  /** AI-20b: the existing-item suggestion of a `suggestion` row. */
+  suggestion?: AiSuggestion;
+  /** AI-20b: why the row cannot be turned on (an i18n key); absent = it can. */
+  disabledReason?: string;
 }
 
 export interface ReviewModel {
@@ -87,10 +93,15 @@ export interface ReviewInput {
   /** The request was `PLACE_ONLY` with consent: its moved items get a group. */
   allowMove: boolean;
   products: Record<string, EditorProduct>;
+  /**
+   * AI-20b (architect review 4): the editor scene differs from the scene the request carried. The server's subset guarantee holds
+   * for that scene only, so every suggestion row is disabled.
+   */
+  drift?: boolean;
 }
 
 /** The layers of the review (pure). */
-export function buildReview({ proposal, current, room, allowMove, products }: ReviewInput): ReviewModel {
+export function buildReview({ proposal, current, room, allowMove, products, drift = false }: ReviewInput): ReviewModel {
   const groups = new Map<GroupKey, ReviewRow[]>();
   const add = (row: ReviewRow) => groups.set(row.group, [...(groups.get(row.group) ?? []), row]);
   const picked: ReviewRow[] = [];
@@ -204,11 +215,43 @@ export function buildReview({ proposal, current, room, allowMove, products }: Re
     }
   }
 
+  // AI-20b: one row per existing-item suggestion, off by default; a row that can no longer apply is disabled with its reason.
+  for (const suggestion of proposal.existingSuggestions ?? []) {
+    const problem = drift ? 'editor.ai.suggestions.disabled.drift' : room ? suggestionProblem(suggestion, current, room, products) : 'editor.ai.suggestions.disabled.changed';
+    add({
+      id: suggestion.id,
+      kind: 'suggestion',
+      group: 'suggestions',
+      productId: suggestion.action === 'SWAP' ? suggestion.swap!.productId : suggestion.from.productId,
+      itemIds: [suggestion.itemId],
+      quantity: 1,
+      unitPrice: suggestion.action === 'SWAP' ? suggestion.swap!.unitPrice : null,
+      pinned: false,
+      swappable: false,
+      suggestion,
+      ...(problem ? { disabledReason: problem } : {}),
+    });
+  }
+
   return {
     groups: GROUP_ORDER.filter((key) => (groups.get(key)?.length ?? 0) > 0).map((key) => ({ key, rows: groups.get(key)! })),
     picked,
     unplaced: proposal.unplaced,
   };
+}
+
+/**
+ * AI-20b (architect review 4): validation codes the layout solver treats as unsafe although `validateScene` reports them as
+ * warnings (`unsafeCodes` in scene-engine `layout/solve.ts`). A new one that names an approved suggestion's item blocks "Uygula".
+ */
+export const UNSAFE_WARNING_CODES: ReadonlySet<string> = new Set([
+  'DOOR_SWING', 'DOOR_CLEARANCE', 'ITEM_OVERLAP', 'CAPTURED_OVERLAP', 'WALKWAY_CLEARANCE', 'WALL_TOO_SHORT', 'CURTAIN_NOT_ON_WINDOW',
+]);
+
+/** Item ids of the approved, usable suggestions. */
+export function acceptedSuggestionItems(review: ReviewModel | null, selection: AiSelection): Set<string> {
+  const rows = review?.groups.find((g) => g.key === 'suggestions')?.rows ?? [];
+  return new Set(rows.filter((row) => isRowOn(row, selection)).map((row) => row.itemIds[0]!));
 }
 
 /** Selection with everything on, except products that cannot be saved and moved items the user changed since the request. */
@@ -228,7 +271,8 @@ export function initialSelection(
       }
     }
   }
-  return { removedSlots, removedItems, skipBaseboard: false, skipLightPreset: false, swaps: {} };
+  // AI-20b (owner R2): every existing-item suggestion starts off; only the user's toggle adds one.
+  return { removedSlots, removedItems, skipBaseboard: false, skipLightPreset: false, swaps: {}, acceptedSuggestions: new Set() };
 }
 
 export function isRowOn(row: ReviewRow, selection: AiSelection): boolean {
@@ -239,6 +283,8 @@ export function isRowOn(row: ReviewRow, selection: AiSelection): boolean {
       return !selection.skipLightPreset;
     case 'moved':
       return !selection.removedItems.has(row.itemIds[0]!);
+    case 'suggestion':
+      return row.disabledReason === undefined && selection.acceptedSuggestions.has(row.id);
     case 'finishes':
       return !selection.removedSlots.has(FINISHES_SLOT_ID);
     default:
@@ -260,6 +306,13 @@ export function setRowOn(selection: AiSelection, row: ReviewRow, on: boolean): A
       if (on) removedItems.delete(row.itemIds[0]!);
       else removedItems.add(row.itemIds[0]!);
       return { ...selection, removedItems };
+    }
+    case 'suggestion': {
+      if (on && row.disabledReason !== undefined) return selection;
+      const acceptedSuggestions = new Set(selection.acceptedSuggestions);
+      if (on) acceptedSuggestions.add(row.id);
+      else acceptedSuggestions.delete(row.id);
+      return { ...selection, acceptedSuggestions };
     }
     default: {
       const removedSlots = new Set(selection.removedSlots);
@@ -300,7 +353,7 @@ export function setSwap(selection: AiSelection, row: ReviewRow, productId: strin
 
 /** Number of items a row will add / move under this selection. */
 export function keptItemCount(row: ReviewRow, selection: AiSelection): number {
-  if (!isRowOn(row, selection)) return 0;
+  if (row.kind === 'suggestion' || !isRowOn(row, selection)) return 0;
   return row.itemIds.filter((id) => !selection.removedItems.has(id)).length;
 }
 
@@ -418,6 +471,8 @@ export function rowTotal(
 ): number | null {
   if (row.kind === 'moved') return 0; // moving an item costs nothing
   if (!isRowOn(row, selection)) return 0;
+  // AI-20b (D3): an approved suggestion adds its price change (negative for a removal or a cheaper swap).
+  if (row.kind === 'suggestion') return row.suggestion?.priceDeltaTry ?? 0;
   if (finishes && isSurfaceFinishRow(row)) return finishes.get(row.id)?.total ?? null;
   const unitPrice = swappedPrice ?? row.unitPrice;
   if (unitPrice === null) return null;

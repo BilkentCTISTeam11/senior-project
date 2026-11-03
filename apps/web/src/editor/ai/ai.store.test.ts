@@ -95,6 +95,39 @@ describe('success path', () => {
     expect(localStorage.getItem(resumeStorageKey('u1', 'design-1'))).toBeNull();
   });
 
+  it('AI-20b: approved existing-item suggestions apply in the SAME commit; one undo restores the exact scene; accept counts them', async () => {
+    const from = { productId: '00000000-0000-4000-8000-000000000073', position: { x: 4.6, y: 0, z: 3.4 }, rotationY: 0 };
+    const suggestions = [
+      { id: 'x1', itemId: 'item-user-1', action: 'REMOVE', reason: 'FLOW', note: 'Geçişi daraltıyor.', from, priceDeltaTry: -17_500 },
+      { id: 'x2', itemId: 'item-user-1', action: 'MOVE', reason: 'FLOW', note: null, from, to: { position: { x: 1, y: 0, z: 3.6 }, rotationY: 0 }, priceDeltaTry: 0 },
+    ];
+    apiMock.mockImplementation(async (path) => (String(path).endsWith('/accept') ? { ok: true } : proposalJson({ existingSuggestions: suggestions })));
+    fillForm();
+    ai().submit();
+    await settle();
+    const before = structuredClone(editor().scene);
+    expect(ai().selection.acceptedSuggestions.size).toBe(0);
+    // Only the removal, and none of the new items: the applied total is negative (the sehpa leaves the design).
+    const rows = ai().review!.groups.flatMap((g) => g.rows);
+    ai().setSelection({
+      ...ai().selection,
+      removedSlots: new Set(rows.filter((r) => r.kind === 'slot').map((r) => r.id)),
+      skipBaseboard: true, skipLightPreset: true,
+      acceptedSuggestions: new Set(['x1']),
+    });
+    expect(ai().applySelected().ok).toBe(true);
+    expect(editor().past).toHaveLength(1);
+    expect(editor().scene!.items.some((i) => i.id === 'item-user-1')).toBe(false);
+    expect(ai().applied!.itemIds).toEqual([]);
+    expect(ai().applied!.suggestionCount).toBe(1);
+    await settle();
+    const accept = apiMock.mock.calls.find(([path]) => String(path).endsWith('/accept'))!;
+    expect((accept[1] as { body: { applied: Record<string, number> } }).body.applied).toMatchObject({ itemCount: 0, suggestionsOffered: 2, suggestionsAccepted: 1 });
+    expect((accept[1] as { body: { applied: { totalTry: number } } }).body.applied.totalTry).toBeLessThan(0);
+    editor().undo();
+    expect(editor().scene).toEqual(before);
+  });
+
   it('accept retries once after 5 s on a 5xx and never blocks the editor', async () => {
     let accepts = 0;
     apiMock.mockImplementation(async (path) => {
