@@ -40,23 +40,26 @@ export const UNTRUSTED_DECODE = Object.freeze({
 });
 
 export const DERIVE_PX = SURFACE_ENCODING.px;
-/** §3.2 screens. */
-export const EDGE_BORDER_PX = 4;
 /**
- * §3.2 rev 4 tileability (recalibrated from the step-0 evidence: an absolute edge threshold measured texture contrast, not seams). Per
- * axis, the wrap seam is compared with the same map: (1) relative — the mirrored-border metric at the seam against its median over
- * `TILE_INTERIOR_CUTS` interior cuts; (2) step — the mean |Δ| across the seam against the mean |Δ| between neighbouring pixel columns/rows
- * near it. An axis is a seam only if BOTH exceed `TILE_RATIO_MAX` × their reference (and the absolute floor `TILE_FLOOR`, below which a
- * difference of linear luminance is invisible). Each reference is also raised to the `TILE_MODULE_PERCENTILE` of the same measure over
- * every cut of the axis: ambientCG aligns plank and tile boundaries with the map edge, so a module boundary at the seam must be judged
- * against the module boundaries inside the map, not against the (boundary-free) cuts beside it (step-0 run: 14 visually seamless items
- * failed without it).
+ * §3.2 tileability (rev 4.1, recalibrated from the step-0 evidence and review). Per axis, the wrap seam is compared with the same map in
+ * linear luminance, by two tests that must BOTH say seam:
+ *  - band: the difference of the mean of the `TILE_BAND_PX` columns (rows) before and after the seam, divided by the
+ *    `TILE_PERCENTILE` of the same quantity over every cut whose bands do not overlap the seam (reference floored at
+ *    `TILE_BAND_FLOOR`); a ratio above
+ *    `TILE_BAND_RATIO_MAX` says seam. Uneven lighting or a cropped photo shifts the band means across the seam; a plank end or a grout
+ *    joint on the edge does not, so a joint aligned with the map edge (as ambientCG lays out its planks and tiles) passes.
+ *  - step: the mean |Δ| across the seam against `TILE_RATIO_MAX` × max(the mean |Δ| of the `TILE_NEIGHBOUR_STEPS` × 2 boundaries beside
+ *    it, the `TILE_PERCENTILE` of the step over every boundary), floored at `TILE_FLOOR`.
+ * Either axis being a seam fails the item. A map under 2 px on a side fails closed (`map_too_small`).
  */
+export const TILE_BAND_PX = 32;
+export const TILE_BAND_RATIO_MAX = 2;
+/** About 2/3 of one 8-bit level at mid grey (sRGB 120 → 121 is 0.0031 in linear luminance): a sub-level band shift never counts. */
+export const TILE_BAND_FLOOR = 0.002;
 export const TILE_RATIO_MAX = 1.5;
-export const TILE_INTERIOR_CUTS = 8;
 export const TILE_NEIGHBOUR_STEPS = 8;
 export const TILE_FLOOR = 0.005;
-export const TILE_MODULE_PERCENTILE = 0.95;
+export const TILE_PERCENTILE = 0.95;
 export const REPEAT_MIN_M = 0.05;
 export const REPEAT_MAX_M = 5;
 export const SOURCE_MIN_PX = 2048;
@@ -169,26 +172,6 @@ const linearLuminance = (raw: Raw, i: number) => {
   );
 };
 
-/**
- * §3.2 tileability: over a 4 px border, the mean |left − right| and |top − bottom| of linear luminance, the pixel pairs mirrored about
- * the wrap seam (column k against column w − 1 − k, so each pair sits at the same distance from the seam); the max of the two. ≤ 0.04
- * passes.
- */
-export function edgeDifference(raw: Raw, border: number = EDGE_BORDER_PX): number {
-  const { width: w, height: h } = raw;
-  const bx = Math.min(border, Math.floor(w / 2));
-  const by = Math.min(border, Math.floor(h / 2));
-  let lr = 0;
-  for (let y = 0; y < h; y++)
-    for (let k = 0; k < bx; k++)
-      lr += Math.abs(linearLuminance(raw, y * w + k) - linearLuminance(raw, y * w + (w - 1 - k)));
-  let tb = 0;
-  for (let k = 0; k < by; k++)
-    for (let x = 0; x < w; x++)
-      tb += Math.abs(linearLuminance(raw, k * w + x) - linearLuminance(raw, (h - 1 - k) * w + x));
-  return Math.max(bx ? lr / (h * bx) : 0, by ? tb / (w * by) : 0);
-}
-
 type Axis = 'x' | 'y';
 /** Linear luminance at (u along `axis`, v across it), wrapping u. */
 const lumAt = (raw: Raw, axis: Axis, u: number, v: number) => {
@@ -196,16 +179,6 @@ const lumAt = (raw: Raw, axis: Axis, u: number, v: number) => {
   const uu = ((u % n) + n) % n;
   return linearLuminance(raw, axis === 'x' ? v * raw.width + uu : uu * raw.width + v);
 };
-/** Mean |L(at − 1 − k) − L(at + k)|, k < border, over every line across `axis` (at = 0 is the wrap seam, as `edgeDifference`). */
-function mirroredAt(raw: Raw, axis: Axis, at: number, border = EDGE_BORDER_PX): number {
-  const m = axis === 'x' ? raw.height : raw.width;
-  const b = Math.min(border, Math.floor((axis === 'x' ? raw.width : raw.height) / 2));
-  let sum = 0;
-  for (let v = 0; v < m; v++)
-    for (let k = 0; k < b; k++)
-      sum += Math.abs(lumAt(raw, axis, at - 1 - k, v) - lumAt(raw, axis, at + k, v));
-  return b ? sum / (m * b) : 0;
-}
 /** Mean |L(at − 1) − L(at)| over every line across `axis`. */
 function stepAt(raw: Raw, axis: Axis, at: number): number {
   const m = axis === 'x' ? raw.height : raw.width;
@@ -214,26 +187,45 @@ function stepAt(raw: Raw, axis: Axis, at: number): number {
     sum += Math.abs(lumAt(raw, axis, at - 1, v) - lumAt(raw, axis, at, v));
   return sum / m;
 }
-const median = (xs: number[]) => {
-  const s = [...xs].sort((a, b) => a - b);
-  const h = s.length >> 1;
-  return s.length % 2 ? s[h]! : (s[h - 1]! + s[h]!) / 2;
-};
+/** |mean of the `width` line means before cut `at` − mean of the `width` after it|, wrapping (prefix sums over a tripled profile). */
+function bandProfile(raw: Raw, axis: Axis): { width: number; at: (at: number) => number } {
+  const n = axis === 'x' ? raw.width : raw.height;
+  const m = axis === 'x' ? raw.height : raw.width;
+  const width = Math.min(TILE_BAND_PX, Math.floor(n / 2));
+  const means = new Float64Array(n);
+  for (let u = 0; u < n; u++) {
+    let s = 0;
+    for (let v = 0; v < m; v++) s += lumAt(raw, axis, u, v);
+    means[u] = s / m;
+  }
+  const pre = new Float64Array(3 * n + 1);
+  for (let i = 0; i < 3 * n; i++) pre[i + 1] = pre[i]! + means[i % n]!;
+  // Cut `at` (0..n−1) sits between u = at − 1 and u = at; shifted by n so both bands stay inside the tripled range.
+  return {
+    width,
+    at: (at) => {
+      const c = at + n;
+      const before = (pre[c]! - pre[c - width]!) / width;
+      const after = (pre[c + width]! - pre[c]!) / width;
+      return Math.abs(before - after);
+    },
+  };
+}
 const r5 = (v: number) => Math.round(v * 1e5) / 1e5;
 const percentile = (xs: number[], p: number) => {
   const s = [...xs].sort((a, b) => a - b);
   return s[Math.min(s.length - 1, Math.floor(p * s.length))]!;
 };
 export interface TileAxisScore {
-  seam: number;
-  interiorMedian: number;
-  /** `TILE_MODULE_PERCENTILE` of the mirrored metric over every interior cut. */
-  interiorHigh: number;
+  /** Band-mean difference across the seam, its `TILE_PERCENTILE` over every cut, and their ratio (reference floored). */
+  band: number;
+  bandHigh: number;
+  bandRatio: number;
+  bandSeam: boolean;
   seamStep: number;
   neighbourStep: number;
-  /** `TILE_MODULE_PERCENTILE` of the step over every interior column/row boundary. */
+  /** `TILE_PERCENTILE` of the step over every interior column/row boundary. */
   stepHigh: number;
-  relativeSeam: boolean;
   stepSeam: boolean;
 }
 export interface TileScore {
@@ -241,46 +233,58 @@ export interface TileScore {
   y: TileAxisScore;
   /** True when on some axis BOTH tests say seam (`not_tileable`). */
   seam: boolean;
+  /** Set when the map could not be measured (fail closed). */
+  reason?: 'map_too_small';
 }
-/** §3.2 rev 4 tileability of a map (see `TILE_RATIO_MAX`); numbers rounded to 1e-5 for the prepare report. */
+/** §3.2 tileability of a map (see `TILE_BAND_RATIO_MAX`); numbers rounded to 1e-5 for the prepare report. */
 export function tileability(raw: Raw): TileScore {
   const axis = (a: Axis): TileAxisScore => {
     const n = a === 'x' ? raw.width : raw.height;
-    const seam = mirroredAt(raw, a, 0);
-    const interiorMedian = median(
-      Array.from({ length: TILE_INTERIOR_CUTS }, (_, i) =>
-        mirroredAt(raw, a, Math.round(((i + 1) * n) / (TILE_INTERIOR_CUTS + 1))),
-      ),
-    );
+    const all = Array.from({ length: n - 1 }, (_, i) => i + 1);
+    const profile = bandProfile(raw, a);
+    const band = profile.at(0);
+    // The reference cuts are those whose bands do not overlap the seam (|cut| ≥ band width); otherwise a seam jump would raise its
+    // own reference.
+    const clear = Array.from({ length: n - 2 * profile.width + 1 }, (_, i) => i + profile.width);
+    const bandHigh = percentile(clear.map(profile.at), TILE_PERCENTILE);
+    const bandRatio = band / Math.max(TILE_BAND_FLOOR, bandHigh);
     const seamStep = stepAt(raw, a, 0);
     const near: number[] = [];
     for (let k = 1; k <= TILE_NEIGHBOUR_STEPS; k++)
       near.push(stepAt(raw, a, k), stepAt(raw, a, n - k));
     const neighbourStep = near.reduce((x, y) => x + y, 0) / near.length;
-    const all = Array.from({ length: n - 1 }, (_, i) => i + 1);
-    const interiorHigh = percentile(
-      all.map((at) => mirroredAt(raw, a, at)),
-      TILE_MODULE_PERCENTILE,
-    );
     const stepHigh = percentile(
       all.map((at) => stepAt(raw, a, at)),
-      TILE_MODULE_PERCENTILE,
+      TILE_PERCENTILE,
     );
     return {
-      seam: r5(seam),
-      interiorMedian: r5(interiorMedian),
-      interiorHigh: r5(interiorHigh),
+      band: r5(band),
+      bandHigh: r5(bandHigh),
+      bandRatio: Math.round(bandRatio * 1000) / 1000,
+      bandSeam: bandRatio > TILE_BAND_RATIO_MAX,
       seamStep: r5(seamStep),
       neighbourStep: r5(neighbourStep),
       stepHigh: r5(stepHigh),
-      relativeSeam:
-        seam > Math.max(TILE_FLOOR, TILE_RATIO_MAX * Math.max(interiorMedian, interiorHigh)),
       stepSeam: seamStep > Math.max(TILE_FLOOR, TILE_RATIO_MAX * Math.max(neighbourStep, stepHigh)),
     };
   };
+  if (raw.width < 2 || raw.height < 2) {
+    // Fail closed: a 1 px wide or tall map has no interior to compare the seam with.
+    const none: TileAxisScore = {
+      band: 0,
+      bandHigh: 0,
+      bandRatio: 0,
+      bandSeam: true,
+      seamStep: 0,
+      neighbourStep: 0,
+      stepHigh: 0,
+      stepSeam: true,
+    };
+    return { x: none, y: none, seam: true, reason: 'map_too_small' };
+  }
   const x = axis('x');
   const y = axis('y');
-  return { x, y, seam: (x.relativeSeam && x.stepSeam) || (y.relativeSeam && y.stepSeam) };
+  return { x, y, seam: (x.bandSeam && x.stepSeam) || (y.bandSeam && y.stepSeam) };
 }
 
 /**
@@ -483,6 +487,8 @@ export interface ScreenInput {
   sourcePx: Record<string, { w: number; h: number }>;
   /** §3.2 rev 4: true when `tileability` found a seam. */
   tileSeam: boolean;
+  /** Why tileability could not be measured (`map_too_small`), reported next to `not_tileable`. */
+  tileReason?: string;
   normalMeanBlue: number;
   normalFileName: string;
   bytes: { color: number; normal: number; roughness: number };
@@ -499,6 +505,7 @@ export function screenItem(s: ScreenInput): string[] {
       out.push('aspect_mismatch');
   }
   if (s.tileSeam) out.push('not_tileable');
+  if (s.tileReason) out.push(s.tileReason);
   const same = (list: { w: number; h: number }[]) =>
     list.every((p) => p.w === list[0]!.w && p.h === list[0]!.h);
   const src = Object.values(s.sourcePx);
@@ -829,6 +836,7 @@ async function deriveItemOnce(o: {
       derivedPx: { color: px(colour.raw), normal: px(normalRaw), roughness: px(roughRaw) },
       sourcePx,
       tileSeam: tile.seam,
+      ...(tile.reason ? { tileReason: tile.reason } : {}),
       normalMeanBlue: normalStats(normalRaw).meanBlue,
       normalFileName: normalFile.name,
       bytes: {

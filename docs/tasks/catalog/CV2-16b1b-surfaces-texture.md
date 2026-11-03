@@ -1,6 +1,6 @@
 # CV2-16b1b — Textured surfaces wave 1 (ambientCG / Poly Haven CC0): parquet, tile, stone, wallpaper, carpet, concrete
 
-Status: SPEC rev 4 (2026-11-03): §3.2 screens recalibrated from the step-0 evidence (orchestrator decision, §13). Rev 3: owner accepted all recommendations (§12). Rev 2: architect review (APPROVE WITH CHANGES) folded in, log §13. Docs only. Base `origin/main` 8fc13a6b (PR #63; 16b1a, 16c1, 16c2 merged).
+Status: SPEC rev 4.1 (2026-11-03): §3.2 tileability is a band-mean test plus a step test after review (§13). Rev 4: screens recalibrated from the step-0 evidence (orchestrator decision). Rev 3: owner accepted all recommendations (§12). Rev 2: architect review (APPROVE WITH CHANGES) folded in, log §13. Docs only. Base `origin/main` 8fc13a6b (PR #63; 16b1a, 16c1, 16c2 merged).
 Slice 1b of track 16b in `CV2-16-catalogue-completion-plan.md` (rev 2, §0a/0b/0b2, §16b, §16h, §16i). ClickUp z8tj1hu16q, z8tj1hpghm.
 Builds on `CV2-16b1a-surface-apply-paint.md` (`--kind surface`, frozen pinned set, `BULK_SURFACE`, `catalog_source_textures`, M4).
 Size L. Result: ~90 textured SURFACE products (and ~120 colourway variants) sold by Renoda Stüdyo. Each is priced per m² as "tahmini",
@@ -98,13 +98,16 @@ included in the design cost, open to quote requests, rendered at the true tile s
   `repeatWidth/Height` = the stated physical size in metres; the aspect must agree within 3%.
 - **Screens** (a failure drops the item, reported): repeat 0.05–5 m; tileability (below); equal px across slots; normal mean blue > 0.5;
   bytes within §3.3 caps; allow-listed source.
-- **Tileability (rev 4).** Measured on the derived colour map, per axis, in linear luminance, against the same map (an absolute threshold
-  measured texture contrast, not seams: §13 rev 4). (1) Relative: the mirrored-border metric at the wrap seam (mean |L(−1−k) − L(k)|,
-  k < 4) against 1.5 × max(its median over 8 interior cuts, its 95th percentile over every cut). (2) Step: the mean |Δ| across the seam
-  against 1.5 × max(the mean |Δ| of the 16 neighbouring column/row boundaries beside it, the 95th percentile over every boundary). The
-  percentile terms judge a plank or tile boundary that ambientCG aligns with the map edge against the module boundaries inside the map.
-  Both references have an absolute floor of 0.005. An axis is a seam only if BOTH tests say seam; the item fails `not_tileable` if
-  either axis is a seam. The prepare report logs all numbers per item.
+- **Tileability (rev 4.1).** Measured on the derived colour map in linear luminance, on both axes, against the same map (an absolute
+  threshold measured texture contrast, not seams: §13 rev 4). An axis is a seam only if BOTH tests say seam; either axis being a seam
+  fails the item (`not_tileable`).
+  (1) **Band:** |mean of the 32 columns (rows) before the seam − mean of the 32 after it|, divided by the 95th percentile of the same
+  quantity over every cut whose bands do not overlap the seam; that reference has an absolute floor of 0.002 (about 2/3 of one 8-bit
+  level at mid grey), so flat or near-flat maps never divide by ~0. A ratio above 2 says seam. Uneven light or a cropped photo shifts
+  the band means across the seam; a plank end or grout joint that ambientCG aligns with the map edge does not.
+  (2) **Step:** the mean |Δ| across the seam against 1.5 × max(the mean |Δ| of the 16 neighbouring column/row boundaries beside it, the
+  95th percentile over every boundary), with an absolute floor of 0.005.
+  A map under 2 px on a side fails closed (`map_too_small`). The prepare report logs every number per item and axis.
 - **Colourways (variants).**
   - **Upstream colourways.** Separate upstream ids whose normal and roughness maps are byte-identical after derive (sha equal) are merged
     as variants of the first id.
@@ -116,7 +119,8 @@ included in the design cost, open to quote requests, rendered at the true tile s
 
 ### 3.3 Encoding (one decision for the importer; vendor upload follows in 16f)
 - **Proposal.** Colour **WebP lossy q85** (sRGB); normal **WebP lossless** RGB; roughness **WebP lossless** greyscale. Caps: colour
-  ≤ 400 KB, normal ≤ 2.75 MB, roughness ≤ 800 KB (rev 4; were 1.5 MB / 600 KB; GPU memory is unchanged, only the download grows).
+  ≤ 400 KiB, normal ≤ 2.75 MiB (2816 KiB), roughness ≤ 800 KiB (rev 4; were 1.5 MiB / 600 KiB; GPU memory is unchanged, only the
+  download grows). All caps are binary units: 1 KiB = 1024 bytes; a map exactly at the cap passes, one byte more fails.
 - **Step 0 measurement** on 10 samples (2 per group) against JPEG q90 + PNG: byte totals, colour SSIM against the source, and the
   lit-render difference with a lossy normal (WebP q95).
 - **Rule pinned in advance.** If the q95-normal lit render (sharp `smartSubsample` + `nearLossless` variants both measured) has SSIM ≥
@@ -304,3 +308,4 @@ Optionally the batch `counts` also lists the own variant ids (audit only; rollba
 | Owner | Q3 decided (bake); new QA on material words | §12 |
 | Rev 3 | Owner 2026-11-03 accepted Q1–Q6 and QA as recommended | §12 now decisions |
 | Rev 4 | Screens recalibrated from step-0 evidence (orchestrator decision 2026-11-03). The absolute edge threshold 0.04 dropped 41 of 66 fetched items although every ambientCG map is published seamless: the same metric at interior cuts of the same maps was often above 0.04 (tiles071 0.16, tiles109 0.11–0.14, concrete045 0.07–0.09), and grids with a grout line split across the edge scored low inside but high at the edge (tiles107 0.012 vs 0.002). The first relative version (median of 8 cuts, 16 neighbour steps) still failed 14 visually seamless maps whose plank/tile boundaries sit on the edge (woodfloor046/047/048/049/052/053/057/032, tiles074/075/077/143/128a, concrete045; 2 × 2 tilings checked by eye), hence the 95th-percentile terms. With lossless normals 20 of 66 normals exceeded 1.5 MB (median 861 KB, max 2580 KB) and 11 roughness maps 600 KB (median 438 KB, max 744 KB). The 5 m repeat maximum stays; officeceiling005/006 (13 m, 10 m) are replaced. Evidence: `CV2-16b1b-validation.md` §1.3. | §3.2 tileability, §3.3 caps |
+| Rev 4.1 | Band-mean test replaces the mirrored relative test after review (grout+ramp blind spot). Code review of rev 4 showed that on gridded maps the 4 px mirrored border is raised to grout contrast by its 95th-percentile term, so a 64 px grout grid with a 20-level brightness ramp passed (relative 0.377 vs 1.5 × 0.281; the step test alone said seam, 0.465 vs 0.058). Making the raise conditional on a joint-like seam step broke 12 of the 14 visually seamless ambientCG maps again (their edge joints are rarer than 5 % of the columns). The band-mean test (32 px, ratio > 2, reference floor 0.002, reference cuts not overlapping the seam) AND the step test now decide. Reviewer probes (1024 px, `probe2.ts`): grout grid with ramp 20/40/60 levels → band ratio 3.33/4.96/6.17, planks → 6.21/10.70/13.77, all seams; seamless noise passes. Real maps (all 97 fetched, both axes): no seam; the 14 joint-on-edge maps have band ratios 0.007–1.239 (max woodfloor057 x); the largest ratio of any passing axis is 2.909 (granite-tile y, step test clear, seamless in a 2 × 2 tiling), the largest where the step test also says seam is 1.752 (granite-tile x). | §3.2 tileability, §3.3 binary caps |

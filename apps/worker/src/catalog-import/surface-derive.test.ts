@@ -22,11 +22,12 @@ import {
   compareRecord,
   compareSheet,
   deriveItem,
-  edgeDifference,
   tileability,
+  TILE_BAND_FLOOR,
+  TILE_BAND_PX,
+  TILE_BAND_RATIO_MAX,
   TILE_FLOOR,
-  TILE_INTERIOR_CUTS,
-  TILE_MODULE_PERCENTILE,
+  TILE_PERCENTILE,
   TILE_RATIO_MAX,
   encodeMaps,
   meanLab,
@@ -98,7 +99,11 @@ describe('screens', () => {
     expect(screenItem(passing)).toEqual([]);
   });
   it('seam: a non-tileable gradient fails, a periodic pattern passes', () => {
-    const gradient = rawOf(256, 256, 3, (x) => [x, x, x]);
+    // Uneven light across a small map (a 100-level ramp; a full 0–255 ramp in 256 px would make every cut a 'seam' to the band test).
+    const gradient = rawOf(256, 256, 3, (x) => {
+      const v = 80 + Math.round(x * 0.4);
+      return [v, v, v];
+    });
     const periodic = tileable(256, 256, [180, 140, 100]);
     expect(tileability(gradient).seam).toBe(true);
     expect(tileability(periodic).seam).toBe(false);
@@ -106,44 +111,111 @@ describe('screens', () => {
       'not_tileable',
     ]);
   });
-  it('rev 4 tileability: high-contrast seamless maps pass, a real seam fails, both tests must agree', () => {
-    // Seamless but high-contrast: wrapped hash noise (the old absolute 0.04 edge metric failed this).
-    const hash = (x: number, y: number) => ((x * 73856093) ^ (y * 19349663)) >>> 0;
-    const noise = rawOf(128, 128, 3, (x, y) => {
-      const v = 40 + (hash(x, y) % 180);
-      return [v, v, v];
-    });
-    expect(edgeDifference(noise)).toBeGreaterThan(0.04);
-    const n = tileability(noise);
-    expect(n.seam).toBe(false);
-    expect(n.x.interiorMedian).toBeGreaterThan(0.04);
-    // A grid whose 2 px grout is split across the wrap seam, as in the real tile maps (seamless).
-    const grid = rawOf(128, 128, 3, (x, y) =>
-      x % 32 === 0 || x % 32 === 31 || y % 32 === 0 || y % 32 === 31
-        ? [90, 90, 90]
-        : [240, 240, 240],
+  // Fixtures in the layout of the real ambientCG maps and the reviewer's probe: 1024 px like a derived map, joints (grout, plank ends) ON
+  // the wrap edge.
+  const hash = (x: number, y: number) => ((x * 73856093) ^ (y * 19349663)) >>> 0;
+  const grey = (v: number) => {
+    const g = Math.max(0, Math.min(255, Math.round(v)));
+    return [g, g, g];
+  };
+  const N = 1024;
+  const grout = (ramp: number) =>
+    rawOf(N, N, 3, (x, y) =>
+      grey((x % 64 < 3 || y % 64 < 3 ? 60 : 170) + (x * ramp) / N + (hash(x, y) % 8)),
     );
-    const g = tileability(grid);
-    expect(g.seam).toBe(false);
-    // Planks whose ends sit exactly on the wrap seam (as ambientCG aligns them): a boundary like every other boundary in the map.
-    const planks = rawOf(128, 128, 3, (x, y) => {
-      const v = 120 + ((Math.floor(x / 32) * 37 + Math.floor(y / 16) * 53) % 90) + (hash(x, y) % 6);
-      return [v, v, v];
+  const planks = (ramp: number) =>
+    rawOf(N, N, 3, (x, y) =>
+      grey(
+        110 +
+          ((Math.floor(x / 128) * 37 + Math.floor(y / 32) * 53) % 60) +
+          (x * ramp) / N +
+          (hash(x, y) % 8),
+      ),
+    );
+  it('rev 4.1 tileability: joints on the wrap edge pass; seamless high-contrast noise passes', () => {
+    for (const map of [grout(0), planks(0)]) {
+      const t = tileability(map);
+      expect(t.seam).toBe(false);
+      // The edge is a joint: the step test alone would call it a seam (the joint is rarer than 5% of the columns) …
+      expect(t.x.stepSeam).toBe(true);
+      // … but the band means on both sides match.
+      expect(t.x.bandSeam).toBe(false);
+    }
+    const noise = rawOf(128, 128, 3, (x, y) => grey(40 + (hash(x, y) % 180)));
+    expect(tileability(noise).seam).toBe(false);
+  });
+  it('rev 4.1: a lighting ramp across the seam fails on a grout grid and on planks', () => {
+    // The reviewer's smallest probe jump (20 levels across the map).
+    for (const map of [grout(20), planks(20)]) {
+      const t = tileability(map);
+      expect(t.x.bandRatio).toBeGreaterThan(TILE_BAND_RATIO_MAX);
+      expect(t.x.stepSeam).toBe(true);
+      expect(t.seam).toBe(true);
+    }
+    // A ramp along y fails on the y axis alone (either axis fails the item).
+    const yRamp = rawOf(N, N, 3, (x, y) => grey(120 + (y * 20) / N + (hash(x, y) % 8)));
+    const ty = tileability(yRamp);
+    expect(ty.x.bandSeam).toBe(false);
+    expect(ty.y.bandSeam && ty.y.stepSeam).toBe(true);
+    expect(ty.seam).toBe(true);
+  });
+  it('rev 4.1: one test alone is not a seam; floors; maps under 2 px fail closed', () => {
+    // Step alone: the grout grid with a grout line on the edge (a joint): big step, no band shift.
+    const l = tileability(grout(0));
+    expect(l.x.stepSeam).toBe(true);
+    expect(l.x.bandSeam).toBe(false);
+    expect(l.seam).toBe(false);
+    // Band alone: uneven light (a 100-level ramp across x) whose jump is blended over 24 px around the seam: the band means differ,
+    // but no single boundary step stands out from its neighbours.
+    const ramp = (x: number) => 80 + (100 * x) / N;
+    const soft = rawOf(N, N, 3, (x, y) => {
+      const d = x < 12 ? x + 12 : x >= N - 12 ? x - (N - 12) : -1;
+      const v = d < 0 ? ramp(x) : ramp(N - 12) + ((ramp(12) - ramp(N - 12)) * d) / 24;
+      return grey(v + (hash(x, y) % 4));
     });
-    expect(tileability(planks).seam).toBe(false);
-    // A photo with uneven light: fine grain plus a brightness ramp across x, so the wrap seam jumps by the whole ramp.
-    const split = rawOf(128, 128, 3, (x, y) => {
-      const v = 60 + (hash(x, y) % 16) + Math.round(x * 0.9);
-      return [v, v, v];
-    });
-    const sp = tileability(split);
-    expect(sp.x.relativeSeam && sp.x.stepSeam).toBe(true);
-    expect(sp.seam).toBe(true);
-    // Rounded numbers for the report.
-    expect(Number.isInteger(n.x.seam * 1e5)).toBe(true);
-    expect([TILE_RATIO_MAX, TILE_INTERIOR_CUTS, TILE_FLOOR, TILE_MODULE_PERCENTILE]).toEqual([
-      1.5, 8, 0.005, 0.95,
+    const so = tileability(soft);
+    expect(so.x.bandSeam).toBe(true);
+    expect(so.x.stepSeam).toBe(false);
+    expect(so.seam).toBe(false);
+    // Floors: a flat map whose only change is a 1-level jump at the seam stays under both floors.
+    const faint = rawOf(128, 128, 3, (x) => grey(x < 64 ? 120 : 121));
+    const f = tileability(rawOf(128, 128, 3, (x) => grey(x === 0 ? 121 : 120)));
+    expect(f.x.seamStep).toBeLessThan(TILE_FLOOR);
+    expect(f.x.stepSeam).toBe(false);
+    expect(f.x.bandHigh).toBeLessThan(TILE_BAND_FLOOR);
+    expect(f.x.bandRatio).toBeLessThanOrEqual(TILE_BAND_RATIO_MAX);
+    expect(f.seam).toBe(false);
+    expect(tileability(faint).seam).toBe(false);
+    // A completely flat map: the band reference is the floor, no division by zero.
+    const flat = tileability(rawOf(64, 64, 3, () => grey(100)));
+    expect(flat.x.bandRatio).toBe(0);
+    expect(flat.seam).toBe(false);
+    // Fail closed.
+    for (const [w, h] of [
+      [1, 4],
+      [4, 1],
+    ] as const) {
+      expect(tileability(rawOf(w, h, 3, () => grey(100)))).toMatchObject({
+        seam: true,
+        reason: 'map_too_small',
+      });
+    }
+    expect(screenItem({ ...passing, tileSeam: true, tileReason: 'map_too_small' })).toEqual([
+      'not_tileable',
+      'map_too_small',
     ]);
+    // Rounded report numbers and the pinned constants.
+    const t = tileability(planks(0));
+    for (const v of [t.x.band, t.x.bandHigh, t.y.seamStep, t.y.stepHigh, t.x.neighbourStep])
+      expect(Math.abs(v * 1e5 - Math.round(v * 1e5))).toBeLessThan(1e-6);
+    expect([
+      TILE_BAND_PX,
+      TILE_BAND_RATIO_MAX,
+      TILE_BAND_FLOOR,
+      TILE_RATIO_MAX,
+      TILE_FLOOR,
+      TILE_PERCENTILE,
+    ]).toEqual([32, 2, 0.002, 1.5, 0.005, 0.95]);
   });
   it('aspect: repeat aspect against the map px aspect within 3%', () => {
     expect(screenItem({ ...passing, repeat: { x: 1, y: 0.5 } })).toEqual(['aspect_mismatch']);
@@ -185,6 +257,22 @@ describe('screens', () => {
     const inverted = rawOf(16, 16, 3, () => [128, 128, 60]);
     expect(screenItem({ ...passing, normalMeanBlue: normalStats(inverted).meanBlue })).toEqual([
       'normal_not_opengl',
+    ]);
+  });
+  it('bytes caps: exactly the cap passes, cap + 1 fails (binary units)', () => {
+    expect(SURFACE_ENCODING.normal.capBytes).toBe(2816 * 1024);
+    expect(SURFACE_ENCODING.roughness.capBytes).toBe(800 * 1024);
+    const at = {
+      color: SURFACE_ENCODING.color.capBytes,
+      normal: SURFACE_ENCODING.normal.capBytes,
+      roughness: SURFACE_ENCODING.roughness.capBytes,
+    };
+    expect(screenItem({ ...passing, bytes: at })).toEqual([]);
+    expect(screenItem({ ...passing, bytes: { ...at, normal: at.normal + 1 } })).toEqual([
+      'bytes_over_cap:normal',
+    ]);
+    expect(screenItem({ ...passing, bytes: { ...at, roughness: at.roughness + 1 } })).toEqual([
+      'bytes_over_cap:roughness',
     ]);
   });
   it('bytes caps per slot', () => {

@@ -65,3 +65,24 @@ Encoded sizes with lossless normals over the 66 items: normal min/median/max 184
 The relative + step test without the percentile terms still flagged 14 items; their 2 × 2 tilings (seam in the centre) show no visible
 seam, because ambientCG aligns plank ends and tile joints with the map edge. The percentile terms (95th over every cut/boundary of the same
 axis) were added for that; the per-item numbers are logged in the prepare report (`tileability`).
+
+### 1.4 Rev 4.1: band-mean test (after code review)
+The rev 4 relative test was blind to a lighting seam on a grout grid: on gridded maps its 95th-percentile term rose to grout contrast
+(reviewer probe, 1024 px, 64 px tiles, 20-level ramp: relative 0.377 vs 1.5 × 0.281 → no seam, step 0.465 vs 0.058 → seam; both-agree →
+pass). The rev 4.1 tileability replaces it with a band-mean test (spec §3.2): |mean of 32 columns before − 32 after the seam| over the 95th
+percentile of the same over every cut not overlapping the seam (floor 0.002, about 2/3 of one 8-bit level at mid grey), ratio > 2, AND the
+step test; both axes; maps under 2 px fail closed. Caps are binary (normal 2.75 MiB = 2816 KiB, roughness 800 KiB, colour 400 KiB).
+
+| Probe (1024 px) | band ratio x | result |
+|---|---|---|
+| grout 64 px + ramp 20 / 40 / 60 levels | 3.33 / 4.96 / 6.17 | seam |
+| planks 128 px + ramp 20 / 40 / 60 levels | 6.21 / 10.70 / 13.77 | seam |
+| seamless hash noise | — | no seam |
+
+All 97 fetched maps, both axes (`~/catalog-scratch/cv216-w1b/work/tile-band.txt`): no seam. The 14 joint-on-edge ambientCG maps that the
+rev 4 percentile terms were added for: band ratio x / y — woodfloor032 0.091/0.04, 045 0.208/0.186, 046 1.228/0.007, 047 0.161/0.218,
+048 0.125/0.072, 049 0.379/0.461, 052 1.041/0.701, 053 0.54/0.659, 057 1.239/0.837; tiles074 0.773/0.293, tiles075 0.753/0.025, tiles143
+0.257/0.42, tiles128a 0.028/0.012; concrete045 0.204/0.58. Largest ratio on any passing axis: 2.909 (granite-tile y, step test clear,
+seamless in a 2 × 2 tiling) and 2.821 (tatami-mat x, likewise); largest where the step test also says seam: 1.752 (granite-tile x).
+Changes against rev 4: woodfloor052 and tiles074 (rev 4 false positives, already replaced in the selection) now pass; no item that passed
+rev 4 fails.
