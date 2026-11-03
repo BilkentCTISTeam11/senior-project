@@ -74,7 +74,7 @@ describe('planSlots', () => {
     const many = [slot('kanepe', { priority: 5, count: 3 }), slot('sehpa', { priority: 4, count: 4 }), slot('berjer', { priority: 4, count: 4 }), slot('perde', { priority: 1, count: 1 })];
     const text = 'Perdeler bütün pencerelerde, tavana yakın kornişten tül ve fon perde.';
     const named = planSlots({ brief: brief(many), room, pinnedCategories: new Set(), maxNewItems: 8, briefText: text });
-    expect(named.slots.find((s) => s.category === 'perde')).toMatchObject({ named: true, mustHave: true });
+    expect(named.slots.find((s) => s.category === 'perde')).toMatchObject({ named: true, mustHave: true, count: curtainWindows(room).length });
     expect(named.dropped.filter((d) => d.category === 'perde')).toEqual([]);
     // Unnamed: the model's flag only; the low-priority curtain is the first the quota removes.
     const plain = planSlots({ brief: brief(many), room, pinnedCategories: new Set(), maxNewItems: 8, briefText: 'Sade bir salon, rahat koltuklar.' });
@@ -82,6 +82,19 @@ describe('planSlots', () => {
     expect(plain.dropped.find((d) => d.category === 'perde')).toMatchObject({ reason: 'QUOTA_ITEMS' });
     // No text (eval re-plans of old captures): unchanged.
     expect(planSlots({ brief: brief(many), room, pinnedCategories: new Set(), maxNewItems: 8 }).slots.some((s) => s.category === 'perde')).toBe(false);
+  });
+  it('AI-14 follow-up 2 (h4 brief): every slot mustHave and over the quota: the named curtains (one per window) are taken last', () => {
+    // The live h4 brief: 21 slots, all mustHave, the curtain (count 1) late in the list; maxNewItems 15.
+    const h4 = ['koltuk', 'berjer', 'sehpa', 'hali', 'tv-unitesi', 'yemek-masasi', 'sandalye', 'tabure', 'mutfak-dolabi', 'buzdolabi', 'firin', 'ocak', 'davlumbaz', 'bulasik-makinesi', 'avize-sarkit', 'lambader', 'perde', 'ayakkabilik-portmanto', 'led-serit']
+      .map((c) => slot(c, { mustHave: true, named: true, count: c === 'sandalye' ? 6 : c === 'tabure' ? 2 : 1, priority: 4 }));
+    const text = 'Perdeler bütün pencerelerde, tavana yakın kornişten tül ve fon perde.';
+    const p = planSlots({ brief: brief(h4), room, pinnedCategories: new Set(), maxNewItems: 15, briefText: text });
+    expect(p.slots.find((s) => s.category === 'perde')).toMatchObject({ count: curtainWindows(room).length });
+    expect(p.dropped.filter((d) => d.category === 'perde')).toEqual([]);
+    expect(p.slots.filter((s) => s.kind === 'OBJECT' && !s.openingId).reduce((n, s) => n + s.count, 0)).toBeLessThanOrEqual(15);
+    // Without the text the curtain is one of the slots the quota removes from the end of the list (the live h4 result).
+    const before = planSlots({ brief: brief(h4), room, pinnedCategories: new Set(), maxNewItems: 15 });
+    expect(before.dropped.find((d) => d.category === 'perde')).toMatchObject({ reason: 'QUOTA_ITEMS' });
   });
   it('AI-14 follow-up 2: namesCurtains reads Turkish suffixes and English, not perdesiz or unrelated words', () => {
     for (const t of ['perde', 'Perdeler', 'perdeleri açık', 'tül perde', 'TÜL', 'linen curtains', 'heavy drapes']) expect(namesCurtains(t), t).toBe(true);

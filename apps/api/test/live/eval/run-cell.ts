@@ -149,7 +149,8 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   // The plan is deterministic from the brief the pipeline used, so it is rebuilt here rather than taken on trust. `replay.brief` is
   // the parsed (untrimmed) brief: it goes through the pipeline's own `trimBrief` and `planSlots` (slot cap, AI-07 E8 review R1).
   const plan: SlotPlan = replay.brief
-    ? planSlots({ brief: trimBrief(replay.brief).brief, room, pinnedCategories: new Set(), maxNewItems: MAX_NEW_ITEMS })
+    // AI-14 follow-up 2: the same brief text the pipeline got, so named curtains are planned the same way.
+    ? planSlots({ brief: trimBrief(replay.brief).brief, room, pinnedCategories: new Set(), maxNewItems: MAX_NEW_ITEMS, briefText: brief.text })
     : EMPTY_PLAN;
   const eligible = new Set(plan.slots.filter((s) => (recorder.forSlot(s.slotId).at(-1)?.result.candidates.length ?? 0) > 0).map((s) => s.slotId));
   const rows = ctx.mode === 'candidates' ? rowsFromCandidates(plan, eligible) : rowsFromCore(plan, core);

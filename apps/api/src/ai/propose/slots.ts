@@ -165,7 +165,8 @@ export function planSlots(input: PlanInput): SlotPlan {
     // Silent: before the cap, the quota, id minting and the expansion, so it takes no slot seat, id, query or budget share.
     if (namedOpeningsOnly && isOpeningCategory(d.category) && !d.named) { omittedOpenings += 1; continue; }
     if (d.category === 'perde' && !hasWindow) { reject(d, 'NO_WINDOW'); continue; }
-    if (d.category === 'perde' && curtainsNamed) { d.named = true; d.mustHave = true; }
+    // AI-14 follow-up 2 (D3 "curtains on every window"): named curtains are mustHave, one per window, and the item quota takes them last.
+    if (d.category === 'perde' && curtainsNamed) { d.named = true; d.mustHave = true; d.count = windowCount; }
     // AI-14 F10a (D3, review item 4): one curtain per window. Clamped here, before selection, so no query or budget share goes to a
     // curtain the code placement would drop; each extra is reported honestly (one entry per instance, never `WINDOW_FULL`).
     if (d.category === 'perde' && d.count > windowCount) {
@@ -190,7 +191,8 @@ export function planSlots(input: PlanInput): SlotPlan {
     for (const d of cut) reject(d, 'TOO_MANY_SLOTS');
   }
 
-  // Item quota: remove the lowest-priority non-mustHave object slots first, then trim mustHave counts.
+  const protectedCurtain = (x: Draft) => x.category === 'perde' && curtainsNamed;
+  // Item quota: remove the lowest-priority non-mustHave object slots first, then trim mustHave counts (named curtains last).
   const itemBudget = Math.min(MAX_BRIEF_ITEMS, input.maxNewItems ?? MAX_BRIEF_ITEMS);
   const itemCount = () => kept.filter(isItemSlot).reduce((n, s) => n + s.count, 0);
   const byWorst = () => kept.map((s, i) => ({ s, i })).filter(({ s }) => isItemSlot(s) && !s.mustHave)
@@ -202,12 +204,12 @@ export function planSlots(input: PlanInput): SlotPlan {
     reject(worst.s, 'QUOTA_ITEMS');
   }
   while (itemCount() > itemBudget) {
-    const widest = kept.filter((s) => isItemSlot(s) && s.count > 1).sort((a, b) => b.count - a.count)[0];
+    const widest = kept.filter((s) => isItemSlot(s) && s.count > 1 && !protectedCurtain(s)).sort((a, b) => b.count - a.count)[0];
     if (!widest) break;
     widest.count -= 1;
   }
   while (itemCount() > itemBudget) {
-    const last = [...kept].reverse().find(isItemSlot);
+    const last = [...kept].reverse().find((x) => isItemSlot(x) && !protectedCurtain(x)) ?? [...kept].reverse().find(isItemSlot);
     if (!last) break;
     kept.splice(kept.indexOf(last), 1);
     reject(last, 'QUOTA_ITEMS');
