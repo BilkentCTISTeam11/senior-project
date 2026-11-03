@@ -48,7 +48,7 @@ export interface ObjectSetPin {
 export const OBJECT_SET_PINS: Readonly<{ c1: ObjectSetPin }> = Object.freeze({
   // OBJECT_SET_PIN (the `freeze --kind object` mode rewrites exactly the next line)
   // prettier-ignore
-  c1: { setSha256: null, verifyReportSha256: null },
+  c1: { setSha256: '85328db11fe18f4c9f5f844c255a77c777be0c00bd2c30c6d04e642633510f1d', verifyReportSha256: '2c03a6304b610ab4878f12f110c92f511b00076ba2d9c48751b9d23ee667a22f' },
 });
 
 /* -------------------------------------------------------------- constants */

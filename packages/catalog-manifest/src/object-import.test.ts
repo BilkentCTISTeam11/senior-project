@@ -51,6 +51,7 @@ import {
 } from './testing/object-synthetic';
 import { uuid5 } from './uuid5';
 
+const file = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 const code = (work: () => unknown) => {
   try {
     work();
@@ -449,11 +450,39 @@ describe('CV2-16c1 rev 4/5 families (§11.4, §11.10)', () => {
 });
 
 describe('CV2-16c1 frozen set and pins (§4)', () => {
-  it('the c1 pin is a TODO placeholder until the server run: the embedded set is null and loading refuses', () => {
-    // TODO(CV2-16c1 §7 step 1): flip this test when `freeze` has written the set and the pin.
-    expect(OBJECT_SET_PINS.c1).toEqual({ setSha256: null, verifyReportSha256: null });
-    expect(OBJECT_SET_C1_BYTES).toBeNull();
-    expect(code(() => loadObjectSet())).toBe('object_set_unpinned');
+  it('the c1 pin is the real frozen set (ai-server run, freeze 2026-11-03): embedded, loadable, 9 sizes in 2 families', () => {
+    expect(OBJECT_SET_PINS.c1).toEqual({
+      setSha256: '85328db11fe18f4c9f5f844c255a77c777be0c00bd2c30c6d04e642633510f1d',
+      verifyReportSha256: '2c03a6304b610ab4878f12f110c92f511b00076ba2d9c48751b9d23ee667a22f',
+    });
+    expect(OBJECT_SET_C1_BYTES).toBe(file('data/object-set-cv216-16c1.json'));
+    expect(sha256(OBJECT_SET_C1_BYTES!)).toBe(OBJECT_SET_PINS.c1.setSha256);
+    const real = loadObjectSet();
+    expect(real.verifyReportSha256).toBe(OBJECT_SET_PINS.c1.verifyReportSha256);
+    expect(real.set.records.map((r) => r.assetId)).toEqual(OBJECT_SIZE_TABLE.map((r) => r.assetId));
+    expect(real.set.families.map((f) => [f.familyKey, f.anchorAssetId, f.members.length])).toEqual([
+      [SLIM, 'spot-slim-100', 5],
+      [CYL, 'spot-cyl-90', 4],
+    ]);
+    for (const r of real.set.records) {
+      const row = OBJECT_SIZE_TABLE.find((x) => x.assetId === r.assetId)!;
+      expect(r.price, r.assetId).toBe(row.price);
+      expect(r.dims).toEqual({
+        width: row.diameterMm / 1000,
+        depth: row.diameterMm / 1000,
+        height: row.heightMm / 1000,
+      });
+      expect(r.generator.imageDigest).toBe(OBJECT_GENERATOR_IMAGE_DIGEST);
+      expect(r.generator.receipt.blender).toBe('4.2.3');
+      expect(objectReceiptViolation(r)).toBeNull();
+    }
+    // Every record plans (no static BLOCK) and the default spot keeps its 16c2 id.
+    const plan = planObjectImport(emptySnapshot(), real);
+    expect(plan.counts).toEqual({ CREATE: 9, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
+    expect(plan.familyCounts.CREATE).toBe(2);
+    expect(
+      objectIds(real.set.records.find((r) => r.assetId === DEFAULT_SPOT_ASSET_ID)!).productId,
+    ).toBe(DEFAULT_SPOT_PRODUCT_ID);
   });
   it('a pinned set loads; a changed, re-formatted or mis-pinned set is refused', () => {
     const bytes = syntheticObjectSetBytes();
