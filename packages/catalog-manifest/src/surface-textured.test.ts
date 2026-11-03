@@ -102,6 +102,23 @@ describe('CV2-16b1b W1a stays byte-stable', () => {
   });
 });
 
+describe('CV2-16b1b security review L5', () => {
+  it('record and texture source ids are short slugs; every W1a record still parses unchanged', () => {
+    const r = loadSurfaceSet().set.records[0]!;
+    expect(SurfaceRecordSchema.parse(r)).toEqual(r);
+    for (const bad of ['Ambientcg', 'ambient/cg', '../x', 'a'.repeat(41), '']) {
+      expect(SurfaceRecordSchema.safeParse({ ...r, source: bad }).success, bad).toBe(false);
+      expect(
+        SurfaceRecordSchema.safeParse({
+          ...r,
+          textures: [{ ...r.textures[0]!, source: bad }, ...r.textures.slice(1)],
+        }).success,
+        bad,
+      ).toBe(false);
+    }
+  });
+});
+
 describe('CV2-16b1b pinned tables', () => {
   it('SURFACE_LEAF_TARGETS equals the placement rules of migration 20261102120100', () => {
     const sql = file(

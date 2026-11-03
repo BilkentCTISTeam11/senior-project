@@ -135,6 +135,11 @@ export const PAINT_COATS = 2;
 
 const Sha = z.string().regex(/^[a-f0-9]{64}$/);
 const AssetId = z.string().regex(/^[a-z0-9-]{1,64}$/);
+/**
+ * Security review L5: a source id is a short slug (the sources-cv216.json ids and the legacy ones); a regex only narrows what parses, so
+ * the W1a set re-parses to the same values and its pins stay valid.
+ */
+const SourceId = z.string().regex(/^[a-z0-9-]{1,40}$/);
 /** CV2-16b1b: a colourway key (`variantKey` of a texture row, `key` of a variant). */
 const VariantKey = z.string().regex(/^[a-z0-9-]{1,32}$/);
 export const TextureLicenceSchema = z.strictObject({
@@ -151,7 +156,7 @@ export const SurfaceTextureSchema = z.strictObject({
   sha256: Sha,
   bytes: z.number().int().positive().optional(),
   ext: z.enum(['webp', 'png', 'jpg']).optional(),
-  source: z.string().min(1),
+  source: SourceId,
   assetId: AssetId,
   licence: TextureLicenceSchema,
   /**
@@ -175,7 +180,7 @@ export const SurfaceImageSchema = z.strictObject({
   format: z.literal('webp'),
 });
 export const SurfaceRecordSchema = z.strictObject({
-  source: z.string().min(1),
+  source: SourceId,
   assetId: AssetId,
   productKey: z.string().min(1).max(130),
   categorySlug: z.string().regex(/^[a-z0-9-]{1,80}$/),
