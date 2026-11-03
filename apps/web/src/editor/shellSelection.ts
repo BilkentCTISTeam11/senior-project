@@ -9,6 +9,8 @@ export type ShellSelection =
   | { kind: 'opening'; id: string }
   | { kind: 'wall'; index: number }
   | { kind: 'floor' }
+  /** Addendum D: the ceiling, its dropped-ceiling areas and its frame (one surface, one material). */
+  | { kind: 'ceiling' }
   | { kind: 'structure'; id: string };
 
 export const sameShell = (a: ShellSelection | null | undefined, b: ShellSelection | null | undefined): boolean => {
@@ -65,6 +67,7 @@ export function pruneShell(room: RoomDocument | null, selection: ShellSelection 
   if (!selection || !room) return null;
   switch (selection.kind) {
     case 'floor':
+    case 'ceiling':
       return selection;
     case 'wall':
       return selection.index >= 0 && selection.index < room.floorPolygon.length ? selection : null;
@@ -111,11 +114,13 @@ export function selectionToolbarVisible(s: {
   return !s.sheet && !s.wallPick && !s.surfacePick && s.cameraMode !== 'WALKTHROUGH';
 }
 
-/** The visible name of a shell element ("Kapı 2", "Duvar 3", "Zemin", "İç duvar 1"), also used to announce it. */
+/** The visible name of a shell element ("Kapı 2", "Duvar 3", "Zemin", "Tavan", "İç duvar 1"), also used to announce it. */
 export function shellLabel(t: (key: string, options?: Record<string, unknown>) => string, room: RoomDocument | null, selection: ShellSelection): string {
   switch (selection.kind) {
     case 'floor':
       return t('editor.shell.floor');
+    case 'ceiling':
+      return t('editor.shell.ceiling');
     case 'wall':
       return t('editor.wallN', { n: selection.index + 1 });
     case 'structure': {

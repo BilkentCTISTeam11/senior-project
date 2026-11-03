@@ -580,6 +580,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
   const fadeBase = cameraMode === 'DOLLHOUSE' ? 0.85 : 1;
   const interactive = !readOnly && cameraMode !== 'WALKTHROUGH' && cameraMode !== 'FLOOR_PLAN';
   const floorShell = shellHandlers({ kind: 'floor' });
+  // Addendum D: the ceiling (its dropped areas and frame included) is one selectable surface, hit only while it is
+  // actually shown (from below; faded out from above, a click falls through to what is behind it).
+  const ceilingPick = interactive
+    ? { raycast: ceilingRaycast, ...shellHandlers({ kind: 'ceiling' }, { enabled: ceilingSolid }) }
+    : { raycast: () => null };
   const [highlightedWall, setHighlightedWall] = useState<number | null>(null);
   const highlightTimer = useRef<number | null>(null);
   useEffect(() => () => {
@@ -808,6 +813,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       </mesh>
       <SurfaceTransitionOverlay geometry={floorGeo} materialKey={scene.floor.key} />
       <FloorOutline polygon={room.floorPolygon} />
+      <CeilingOutline polygon={room.floorPolygon} height={room.ceilingHeight} />
       {/*
         Task 14: the floor slab's underside and perimeter edge — a flat, textureless colour (no
         SurfaceMaterial/texture map), matching how the wall body's own outer/cap faces are drawn.
@@ -859,7 +865,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             }}
             geometry={geo}
             receiveShadow
-            raycast={() => null}
+            {...ceilingPick}
           >
             <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
@@ -874,7 +880,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             }}
             geometry={geo}
             receiveShadow
-            raycast={() => null}
+            {...ceilingPick}
           >
             <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
@@ -891,7 +897,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             }}
             geometry={geo}
             receiveShadow
-            raycast={() => null}
+            {...ceilingPick}
           >
             <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
@@ -906,7 +912,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
             }}
             geometry={geo}
             receiveShadow
-            raycast={() => null}
+            {...ceilingPick}
           >
             <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
@@ -915,10 +921,11 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ))}
       <mesh
         ref={ceilingMesh}
+        name="shell-ceiling"
         geometry={floorGeo}
         position={[0, room.ceilingHeight, 0]}
         receiveShadow
-        raycast={() => null}
+        {...ceilingPick}
       >
         {ceilingKey === DEFAULT_CEILING_KEY && !ceilingSurface.product ? (
           // Drawn flat, as before this was selectable: the paint texture would add roller noise and
@@ -1541,6 +1548,53 @@ function WallOutline({ wall, height, index }: { wall: WallSegment; height: numbe
       renderOrder={20}
       raycast={() => null}
     />
+  ) : null;
+}
+
+/** Addendum D: the ceiling takes clicks and hover only while at least half shown (`shellFade.ceiling`). */
+export const ceilingSolid = () => shellFade.ceiling >= 0.5;
+
+/** How far behind its true distance a ceiling hit is reported, so a flush/recessed ceiling spot wins the tie. */
+export const CEILING_HIT_BIAS = 1e-3;
+
+/**
+ * The ceiling meshes' raycast: no hit while the ceiling is faded out (three.js raycasts invisible meshes too). A hit is
+ * pushed back by `CEILING_HIT_BIAS`, so an item whose face lies in the ceiling plane is always the frontmost.
+ */
+function ceilingRaycast(this: Mesh, ...args: Parameters<Mesh['raycast']>): void {
+  if (!ceilingSolid()) return;
+  const hits = args[1];
+  const before = hits.length;
+  Mesh.prototype.raycast.apply(this, args);
+  for (let i = before; i < hits.length; i++) hits[i]!.distance += CEILING_HIT_BIAS;
+}
+
+/**
+ * Addendum D: the ceiling polygon's outline just below the ceiling, in the item colours. Hidden while the ceiling is
+ * faded out, so a selected ceiling leaves no floating line in a view from above.
+ */
+function CeilingOutline({ polygon, height }: { polygon: [number, number][]; height: number }) {
+  const { hovered, selected } = useShellHighlight({ kind: 'ceiling' });
+  const group = useRef<Group | null>(null);
+  const points = useMemo(
+    () => [...polygon, polygon[0]!].map(([x, z]) => [x, height - 0.005, z] as [number, number, number]),
+    [polygon, height],
+  );
+  useFrame(() => {
+    if (group.current) group.current.visible = ceilingSolid();
+  });
+  return hovered || selected ? (
+    <group ref={group} name="ceiling-outline">
+      <Line
+        points={points}
+        color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
+        lineWidth={selected ? 2.5 : 2}
+        depthTest={false}
+        transparent
+        renderOrder={20}
+        raycast={() => null}
+      />
+    </group>
   ) : null;
 }
 

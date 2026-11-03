@@ -2461,6 +2461,9 @@
     "empty": "Bu seçimde ürün yok.",
     "emptyNo3d": "Bu seçimde 3D modeli olan ürün yok. Satıcı 3D model yükleyince burada görünecek.",
     "showMore": "Daha fazla göster",
+    "loadedMore_one": "{{count}} ürün daha yüklendi",
+    "loadedMore_other": "{{count}} ürün daha yüklendi",
+    "loadMoreError": "Diğer ürünler yüklenemedi.",
     "back": "Geri",
     "notFound": "Ürün bulunamadı.",
     "noPhoto": "Fotoğraf yok",
@@ -2480,7 +2483,7 @@
       "sameCategory": "Aynı kategoride",
       "empty": "Bu kategoride benzer ürün yok.",
       "showAll": "Tüm kataloğu göster",
-      "capped": "Bu kategorinin ilk {{count}} ürününden en yakınlar gösteriliyor."
+      "more": "Daha fazla sonuç"
     },
     "mountableBadge": "Duvara monte",
     "emptyMountable": "Bu seçimde duvara monte edilebilen ürün yok.",
@@ -3287,6 +3290,7 @@
       "swingNone": "Açılmaz",
       "selected": "{{name}} seçildi",
       "floor": "Zemin",
+      "ceiling": "Tavan",
       "deselected": "Seçim bırakıldı",
       "removed": "{{name}} silindi",
       "deleteTitle": "{{name}} silinsin mi?",
@@ -3294,6 +3298,7 @@
       "cannotDelete": {
         "wall": "Duvar silinemez.",
         "floor": "Zemin silinemez.",
+        "ceiling": "Tavan silinemez.",
         "structure": "Kolon ve iç duvarlar Kolon & duvar panelinden kaldırılır."
       }
     },

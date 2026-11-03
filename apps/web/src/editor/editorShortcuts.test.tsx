@@ -158,6 +158,7 @@ it('58-C: Delete on a selected door/window asks to confirm; never with a sheet o
   for (const [selectedShell, notice] of [
     [{ kind: 'wall', index: 1 }, 'editor.shell.cannotDelete.wall'],
     [{ kind: 'floor' }, 'editor.shell.cannotDelete.floor'],
+    [{ kind: 'ceiling' }, 'editor.shell.cannotDelete.ceiling'],
     [{ kind: 'structure', id: 'col' }, 'editor.shell.cannotDelete.structure'],
   ] as const) {
     useEditorStore.setState({ selectedShell, placementNotice: null });

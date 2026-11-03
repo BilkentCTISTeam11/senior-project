@@ -2461,6 +2461,9 @@
     "empty": "No products for this selection.",
     "emptyNo3d": "No products with a 3D model for this selection. It'll show up here once a vendor uploads one.",
     "showMore": "Show more",
+    "loadedMore_one": "{{count}} more product loaded",
+    "loadedMore_other": "{{count}} more products loaded",
+    "loadMoreError": "More products could not be loaded.",
     "back": "Back",
     "notFound": "Product not found.",
     "noPhoto": "No photo",
@@ -2480,7 +2483,7 @@
       "sameCategory": "Same category",
       "empty": "No similar products in this category.",
       "showAll": "Show the full catalogue",
-      "capped": "Showing the closest of this category's first {{count}} products."
+      "more": "More results"
     },
     "mountableBadge": "Wall-mount",
     "emptyMountable": "No wall-mountable products for this selection.",
@@ -3289,6 +3292,7 @@
       "swingNone": "Does not open",
       "selected": "{{name}} selected",
       "floor": "Floor",
+      "ceiling": "Ceiling",
       "deselected": "Selection cleared",
       "removed": "{{name}} deleted",
       "deleteTitle": "Delete {{name}}?",
@@ -3296,6 +3300,7 @@
       "cannotDelete": {
         "wall": "A wall cannot be deleted.",
         "floor": "The floor cannot be deleted.",
+        "ceiling": "The ceiling cannot be deleted.",
         "structure": "Columns and interior walls are removed in the Columns & walls panel."
       }
     },

@@ -393,3 +393,70 @@ All blocking and should-fix items are accepted.
   opening and structure cards), not by tabbing through the canvas.
 - **Manual check still needed.** Mouse hover (yellow outline, pointer cursor, door arc on hover) cannot be driven by
   Playwright in this setup; it is unit-tested only.
+
+## Addendum D: ceiling selection (owner decision 2026-11-03)
+
+Owner: "the ceiling must be hoverable and click-selectable like a wall." This extends part C.
+
+- **Target.** A new `ShellSelection` kind `{kind:'ceiling'}`. There is one ceiling target: the flat ceiling, the
+  dropped-ceiling areas (top and riser) and the whole-room ceiling frame (top and riser) all select it. They share
+  one material (`scene.ceiling`), and the ceiling sheet (`CeilingTab`) edits that single surface; areas have no
+  material or settings of their own in the editor, so separate targets would open the same sheet.
+- **Rules.** `sameShell` (kind only), `pruneShell` (always kept, like the floor), `shellTargets` (no target fields:
+  the ceiling sheet has none), `shellLabel` → "Tavan" / "Ceiling" (`editor.shell.ceiling`). Selection, mutual
+  exclusion, Esc, X and the live-region announcement ("Tavan seçildi", "Seçim bırakıldı") reuse part C unchanged.
+- **Pickable only when visible.** The ceiling meshes get the shell handlers only when the view is editable (not
+  read-only, walkthrough or plan, as part C), and a `raycast` gate: they are hit only while the ceiling's shared fade
+  (`shellFade.ceiling`, the `surfaceVisible` hysteresis + damp) is at least 0.5. From a camera above the ceiling
+  (default 3D, dollhouse, top views) the ceiling is faded out and not hit, so clicks fall through to what is behind
+  and a click on nothing still reaches `onPointerMissed`. A visible ceiling that is clicked is a hit, so
+  `onPointerMissed` does not fire for it (r3f only calls it when no handler object was hit). The handlers also check
+  the same fade (`enabled`), like a faded wall (B1).
+- **Frontmost.** The usual `frontmost` + `takeClick` rule: a ceiling light, an item, an opening or a wall in front
+  wins; the ceiling never acts on a click another handler took.
+- **Rims.** The wall-top rims (`shell-roof-band`, `shell-roof-corner`) and the ceiling's shadow casters stay
+  `raycast={() => null}`: they are wall/roof caps seen from outside, never the ceiling.
+- **Look.** Hover/selected outline: the floor polygon at `ceilingHeight − 0.005`, in the item colours (yellow /
+  red), drawn like `FloorOutline`. It is hidden while the ceiling is faded, so a selected ceiling does not leave a
+  floating line in a top view.
+- **Toolbar.** Label "Tavan"; "Malzeme" opens the ceiling sheet (`openSheet('ceiling', {target: {kind:'ceiling'}})`);
+  X "Seçimi bırak". Delete/Backspace shows the polite notice "Tavan silinemez." / "The ceiling cannot be deleted."
+  (`editor.shell.cannotDelete.ceiling`), as for walls.
+- **Touch.** No hover; a tap passing `isClick` selects; a drag orbits.
+- **Tests.** Unit: the pure rules for `ceiling`, the ceiling raycast gate and handlers in RoomShell (visible vs
+  faded, read-only), the toolbar's Malzeme, the Delete notice. e2e (desktop + mobile): from the wall elevation view
+  (an eye-level camera inside the room, where the ceiling is visible) a click on the ceiling shows the "Tavan"
+  toolbar and Malzeme opens the ceiling sheet; from the 3D top view (ceiling faded) a click at the same room point
+  selects the floor, not the ceiling.
+
+### Implementation notes D (2026-11-03)
+
+- **Rules.** `shellSelection.ts`: kind `ceiling` in `ShellSelection`, `pruneShell` and `shellLabel`; `sameShell` and
+  `shellTargets` needed no change (kind-only equality; the ceiling sheet has no target field). The Delete notice key
+  comes from the existing `editor.shell.cannotDelete.${kind}` path in `editorShortcuts.ts`.
+- **RoomShell.** One `ceilingPick` prop set spread on the flat ceiling (now named `shell-ceiling`), the dropped-area
+  tops and risers and the frame tops and risers: when interactive, `raycast = ceilingRaycast` (calls
+  `Mesh.prototype.raycast` only while `ceilingSolid()`, i.e. `shellFade.ceiling >= 0.5`) plus
+  `shellHandlers({kind:'ceiling'}, {enabled: ceilingSolid})`; otherwise `raycast={() => null}` as before. A hidden
+  ceiling therefore never appears in r3f's intersections, so `onPointerMissed` and the floor behind keep working. The
+  wall-top rims (`shell-roof-band`, `shell-roof-corner`) and shadow casters are unchanged (`raycast={() => null}`).
+- **Look.** `CeilingOutline`: the polygon `Line` at `ceilingHeight − 0.005` in a group named `ceiling-outline`, whose
+  `visible` follows `ceilingSolid()` per frame. Dropped areas are not outlined separately (one target). The outline
+  follows the floor polygon at full ceiling height, so over a perimeter dropped area or ceiling frame it floats above
+  the lowered surface (review 2026-11-03: accepted).
+- **Ties.** A flush or recessed ceiling spot whose face lies exactly in the ceiling plane would tie with the ceiling.
+  `ceilingRaycast` adds `CEILING_HIT_BIAS` (1 mm) to every ceiling hit's distance, so the item is always frontmost.
+- **Toolbar.** `ShellSelectionActions`: label "Tavan", Malzeme → `openSheet('ceiling', {target: {kind:'ceiling'}})`,
+  X. No Sil button (like walls and the floor).
+- **i18n.** `editor.shell.ceiling` ("Tavan" / "Ceiling"), `editor.shell.cannotDelete.ceiling` ("Tavan silinemez." /
+  "The ceiling cannot be deleted.").
+- **Tests.** Unit: `shellSelection.test.ts` (sameShell, targets, prune, label), `shellPointer.test.tsx` (every ceiling
+  part shares the gate and selects `{kind:'ceiling'}`; the gate skips the raycast below 0.5 fade; a faded click
+  selects nothing; a lamp in front wins; hover; no events read-only / walkthrough), `ShellSelectionToolbar.test.tsx`
+  (label, no Sil, Malzeme opens the ceiling sheet and keeps the selection), `editorShortcuts.test.tsx` (Delete
+  notice). e2e `shell-selection.spec.ts` "the ceiling selects…" (desktop + mobile): ELEVATION of wall 0 (ceiling
+  visible) → click a ceiling point found on the bare canvas → "Tavan" toolbar, live region "Tavan seçildi", outline;
+  Delete notice (desktop); Malzeme opens the "Tavan" sheet; X; then TOP_3D (ceiling faded) → a click on a ceiling
+  point selects the floor. Evidence: `58-evidence/shell-ceiling-toolbar.png` (desktop only). `shell-floor-toolbar.png` was dropped (and its
+  e2e screenshot line removed) to keep the folder at 8 PNGs: the floor toolbar is the wall toolbar's Malzeme + X.
+- **Manual check.** Mouse hover on the ceiling (yellow outline, pointer cursor) is unit-tested only, as in part C.

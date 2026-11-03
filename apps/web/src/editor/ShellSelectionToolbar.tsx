@@ -21,8 +21,8 @@ import { allOpeningsOf, useOpeningsPersist } from './useOpeningsPersist';
 import { focusEditorMenu } from './capturedAccessibility';
 
 /**
- * Task 58-C (S10): the floating toolbar of a selected door/window, wall, floor or structure. Same shell and hiding
- * rules as the item toolbar (`selectionToolbarVisible`); its content is `ShellSelectionActions`.
+ * Task 58-C (S10): the floating toolbar of a selected door/window, wall, floor, ceiling (addendum D) or structure.
+ * Same shell and hiding rules as the item toolbar (`selectionToolbarVisible`); its content is `ShellSelectionActions`.
  */
 export function ShellSelectionToolbar() {
   const selection = useEditorStore((s) => s.selectedShell);
@@ -71,6 +71,12 @@ export function ShellSelectionActions({ selection }: { selection: ShellSelection
       {selection.kind === 'wall' && <WallActions index={selection.index} />}
       {selection.kind === 'floor' && (
         <ToolbarButton label={t('editor.shell.material')} onClick={() => openSheet('floor')}>
+          <Paintbrush className="size-4" aria-hidden />
+        </ToolbarButton>
+      )}
+      {selection.kind === 'ceiling' && (
+        // Addendum D: one ceiling surface (areas and frame included), edited in the ceiling sheet.
+        <ToolbarButton label={t('editor.shell.material')} onClick={() => openSheet('ceiling', { target: selection })}>
           <Paintbrush className="size-4" aria-hidden />
         </ToolbarButton>
       )}

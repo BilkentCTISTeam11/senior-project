@@ -108,6 +108,8 @@ describe('pure shell rules', () => {
     expect(sameShell({ kind: 'wall', index: 1 }, { kind: 'wall', index: 2 })).toBe(false);
     expect(sameShell({ kind: 'opening', id: 'a' }, { kind: 'structure', id: 'a' })).toBe(false);
     expect(sameShell({ kind: 'floor' }, { kind: 'floor' })).toBe(true);
+    expect(sameShell({ kind: 'ceiling' }, { kind: 'ceiling' })).toBe(true);
+    expect(sameShell({ kind: 'ceiling' }, { kind: 'floor' })).toBe(false);
     expect(sameShell(null, null)).toBe(true);
     expect(sameShell(null, { kind: 'floor' })).toBe(false);
   });
@@ -120,6 +122,8 @@ describe('pure shell rules', () => {
     expect(shellTargets('openings', { kind: 'wall', index: 0 })).toEqual({ activeOpeningId: null });
     expect(shellTargets('structures', { kind: 'structure', id: 's' })).toEqual({ activeStructureId: 's' });
     expect(shellTargets('floor', { kind: 'opening', id: 'door' })).toEqual({});
+    expect(shellTargets('ceiling', { kind: 'ceiling' })).toEqual({});
+    expect(shellTargets('wall', { kind: 'ceiling' })).toEqual({});
     expect(shellTargets(null, { kind: 'wall', index: 0 })).toEqual({});
   });
 
@@ -132,6 +136,7 @@ describe('pure shell rules', () => {
     expect(pruneShell(room, { kind: 'structure', id: 'gone' })).toBeNull();
     expect(pruneShell(room, { kind: 'floor' })).toEqual({ kind: 'floor' });
     expect(pruneShell(null, { kind: 'floor' })).toBeNull();
+    expect(pruneShell(room, { kind: 'ceiling' })).toEqual({ kind: 'ceiling' });
   });
 
   it('gates hover on orbit, drag, pick modes and editability; a click ignores only the orbit flag', () => {
@@ -174,6 +179,7 @@ describe('pure shell rules', () => {
     expect(shellLabel(t, room, { kind: 'opening', id: 'window' })).toBe('editor.openingTypes.WINDOW 1');
     expect(shellLabel(t, room, { kind: 'wall', index: 2 })).toBe('editor.wallN{"n":3}');
     expect(shellLabel(t, room, { kind: 'floor' })).toBe('editor.shell.floor');
+    expect(shellLabel(t, room, { kind: 'ceiling' })).toBe('editor.shell.ceiling');
     expect(shellLabel(t, room, { kind: 'structure', id: 'col' })).toBe('editor.structures.columnN{"n":1}');
   });
 });

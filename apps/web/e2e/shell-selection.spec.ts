@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * Task 58-C: doors, windows, walls and the floor are selected by a click (not a drag), each with a small floating
+ * Task 58-C: doors, windows, walls, the floor and (addendum D) the ceiling are selected by a click (not a drag), each with a small floating
  * toolbar; a click on nothing, Esc or the toolbar X lets go. Canvas clicks use fixed views (a wall elevation for walls
  * and openings, the 3D top view for the floor) and the screen point of a fixed room coordinate, projected through the
  * live camera once it has settled. r3f hover is not synthesised by Playwright (see hover-cursor.spec.ts): hover is
@@ -240,7 +240,6 @@ test('doors, windows, walls and the floor select with a click and show their too
   await page.mouse.click(at.x, at.y);
   await expect(toolbarLabel).toHaveText('Zemin');
   expect(await shellState(page)).toMatchObject({ shell: { kind: 'floor' }, selectedId: null });
-  if (!isMobile) await page.screenshot({ path: evidence('shell-floor-toolbar.png') });
   await page.getByRole('button', { name: 'Malzeme' }).click();
   await expect(page.getByRole('dialog', { name: 'Zemin' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -315,4 +314,64 @@ test('Delete on a selected door removes it through the card’s path; the toolba
   await expect(sheet).toBeVisible();
   await expect(sheet.getByTestId('opening-card').first()).toContainText('Pencere');
   expect(await inPage<string | null>(page, 'return store.getState().draftOpeningId')).not.toBeNull();
+});
+
+/**
+ * Addendum D: the ceiling is selected like a wall, but only where it is shown. The wall elevation is an eye-level
+ * camera inside the room, so the ceiling above the far wall is visible there; from the 3D top view the ceiling is
+ * faded out and the same room point falls through to the floor.
+ */
+test('the ceiling selects with a click where it is visible, and never through a faded ceiling', async ({ page, isMobile }) => {
+  test.setTimeout(120_000);
+  await setup(page);
+  const toolbarLabel = page.getByTestId('shell-selection-label');
+  const ceilingShown = () =>
+    inPage<boolean>(page, 'const c = root.scene.getObjectByName("shell-ceiling"); return Boolean(c && c.visible);');
+
+  await view(page, 'ELEVATION', 0);
+  await expect.poll(ceilingShown).toBe(true);
+  // A ceiling point between the camera and wall 0 that lands on the bare canvas (no chrome over it).
+  let at: { x: number; y: number } | null = null;
+  for (const z of [0.4, 0.7, 1, 1.3]) {
+    const p = await settledScreenOf(page, [3.2, 2.7, z]);
+    const onCanvas = await page.evaluate(
+      ({ x, y }) => document.elementFromPoint(x, y)?.tagName === 'CANVAS' && y > 40,
+      p,
+    );
+    if (onCanvas) {
+      at = p;
+      break;
+    }
+  }
+  expect(at).not.toBeNull();
+  await page.mouse.click(at!.x, at!.y);
+  await expect(toolbarLabel).toHaveText('Tavan');
+  expect((await shellState(page)).shell).toEqual({ kind: 'ceiling' });
+  await expect(page.getByRole('status').filter({ hasText: 'Tavan seçildi' })).toHaveCount(1);
+  await expect.poll(() => inPage<boolean>(page, 'return Boolean(root.scene.getObjectByName("ceiling-outline"))')).toBe(true);
+  if (!isMobile) await page.screenshot({ path: evidence('shell-ceiling-toolbar.png') });
+
+  if (!isMobile) {
+    // Delete never removes the ceiling; a short notice says so.
+    await page.keyboard.press('Delete');
+    await expect(page.getByText('Tavan silinemez.')).toBeVisible();
+    expect((await shellState(page)).shell).toEqual({ kind: 'ceiling' });
+  }
+
+  // "Malzeme" opens the ceiling sheet; the ceiling stays selected.
+  await page.getByRole('button', { name: 'Malzeme' }).click();
+  await expect(page.getByRole('dialog', { name: 'Tavan' })).toBeVisible();
+  expect(await shellState(page)).toMatchObject({ sheet: 'ceiling', shell: { kind: 'ceiling' } });
+  await page.keyboard.press('Escape');
+  await expect(toolbarLabel).toHaveText('Tavan');
+  await page.getByRole('button', { name: 'Seçimi bırak' }).click();
+  await expect(toolbarLabel).toHaveCount(0);
+
+  // From above, the ceiling is faded out: a click on a ceiling point reaches the floor under it.
+  await view(page, 'TOP_3D');
+  await expect.poll(ceilingShown).toBe(false);
+  const through = await settledScreenOf(page, [3.1, 2.7, 2.6]);
+  await page.mouse.click(through.x, through.y);
+  await expect(toolbarLabel).toHaveText('Zemin');
+  expect((await shellState(page)).shell).toEqual({ kind: 'floor' });
 });

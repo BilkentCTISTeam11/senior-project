@@ -6,6 +6,7 @@ import { recordClickForTest } from './clickGesture';
 import { RoomShell } from './RoomShell';
 import { shellFade } from './shellFade';
 import { shellHandlers } from './shellPointer';
+import { Mesh } from 'three';
 import type * as ReactModule from 'react';
 import type * as EditorStoreModule from '../editor.store';
 
@@ -94,6 +95,7 @@ beforeEach(() => {
 afterEach(() => {
   recordClickForTest(null);
   shellFade.walls.length = 0;
+  shellFade.ceiling = 1;
 });
 
 describe('shellHandlers', () => {
@@ -233,5 +235,70 @@ describe('RoomShell shell handlers', () => {
       return 'geometry' in p && !('onPointerDown' in p) && typeof p.onClick === 'function';
     });
     expect(readOnlyFloors).toHaveLength(0);
+  });
+});
+
+describe('RoomShell ceiling (addendum D)', () => {
+  const ceilingRoom: RoomDocument = {
+    ...room,
+    ceilingAreas: [{ id: 'drop', x: 2, z: 2, width: 1.5, depth: 1.5, elevation: 0.3 }],
+    ceilingFrame: { width: 0.4, elevation: 0.2 },
+  };
+  // Every ceiling part shares the flat ceiling's raycast gate.
+  const ceilingMeshes = (tree: ReactNode) => {
+    const gate = (findAll(tree, (e) => (e.props as Props).name === 'shell-ceiling')[0]!.props as Props).raycast;
+    return findAll(tree, (e) => (e.props as Props).raycast === gate).map((e) => e.props as Props);
+  };
+
+  it('the ceiling, its dropped area and riser select one ceiling, only while the ceiling is shown', () => {
+    const meshes = ceilingMeshes(RoomShell({ room: ceilingRoom, scene }));
+    // The flat ceiling, the dropped area's top and riser and the frame's top and riser: one ceiling.
+    expect(meshes.length).toBeGreaterThanOrEqual(5);
+    for (const mesh of meshes) expect(typeof mesh.onClick).toBe('function');
+    const flat = meshes.find((p) => p.name === 'shell-ceiling')!;
+    expect(flat).toBeDefined();
+
+    // Shown: the raycast hits (three's Mesh raycast runs); faded: it never does, so a click falls through.
+    const hit = vi
+      .spyOn(Mesh.prototype, 'raycast')
+      .mockImplementation((_raycaster, hits) => void hits.push({ distance: 2 } as never));
+    const raycast = flat.raycast as (raycaster: unknown, hits: { distance: number }[]) => void;
+    // A flush ceiling spot whose face is in the ceiling plane ties at 2 m: the ceiling's hit is pushed behind it.
+    const hits = [{ distance: 2 }];
+    raycast.call({}, {}, hits);
+    expect(hit).toHaveBeenCalledTimes(1);
+    expect(hits[0]!.distance).toBe(2);
+    expect(hits[1]!.distance).toBeGreaterThan(2);
+    shellFade.ceiling = 0.3;
+    raycast.call({}, {}, []);
+    expect(hit).toHaveBeenCalledTimes(1);
+    hit.mockRestore();
+
+    // A click on the faded ceiling selects nothing; once shown, any ceiling part selects the ceiling.
+    recordClickForTest({ x: 40, y: 40 });
+    (flat.onClick as (e: unknown) => void)(event());
+    expect(state().selectedShell).toBeNull();
+    shellFade.ceiling = 1;
+    (meshes[0]!.onClick as (e: unknown) => void)(event({}, { id: 'ceiling-lamp' })); // a lamp in front wins
+    expect(state().selectedShell).toBeNull();
+    for (const mesh of meshes) {
+      state().select(null);
+      recordClickForTest({ x: 40, y: 40 });
+      (mesh.onClick as (e: unknown) => void)(event());
+      expect(state()).toMatchObject({ selectedShell: { kind: 'ceiling' }, selectedId: null });
+    }
+    (flat.onPointerOver as (e: unknown) => void)(event());
+    expect(state().hoveredShell).toEqual({ kind: 'ceiling' });
+  });
+
+  it('takes no events in a read-only view or the walkthrough', () => {
+    for (const patch of [{ readOnly: true }, { cameraMode: 'WALKTHROUGH' }]) {
+      useEditorStore.setState(patch as never);
+      const tree = RoomShell({ room: ceilingRoom, scene });
+      const flat = findAll(tree, (e) => (e.props as Props).name === 'shell-ceiling')[0]!.props as Props;
+      expect(flat.onClick).toBeUndefined();
+      expect((flat.raycast as () => unknown)()).toBeNull();
+      useEditorStore.setState({ readOnly: false, cameraMode: 'ORBIT' });
+    }
   });
 });
