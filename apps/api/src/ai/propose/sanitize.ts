@@ -15,9 +15,14 @@ const PHONE_RUN = /\+?\d[\d\s().-]*\d/g;
 const digits = (run: string): number => run.replace(/\D/g, '').length;
 const phoneRuns = (text: string): string[] => (text.match(PHONE_RUN) ?? []).filter((run) => digits(run) >= 7);
 
+/** True when `text` contains anything contact-like. `phoneText` (default `text`) is the text the phone-run check reads. */
+function contactLike(text: string, phoneText: string): boolean {
+  return [EMAIL, URL_SCHEME, WWW, DOMAIN, HANDLE].some((re) => { re.lastIndex = 0; return re.test(text); }) || phoneRuns(phoneText).length > 0;
+}
+
 /** True when `text` contains anything contact-like. */
 export function hasContactLike(text: string): boolean {
-  return [EMAIL, URL_SCHEME, WWW, DOMAIN, HANDLE].some((re) => { re.lastIndex = 0; return re.test(text); }) || phoneRuns(text).length > 0;
+  return contactLike(text, text);
 }
 
 /** Removes contact-like substrings (vendor product names that go into a prompt). Never throws, never returns undefined. */
@@ -35,7 +40,17 @@ export const sanitizeStats = { notesDropped: 0, unmetDropped: 0, designerNotesDr
  * sign next to a number (or a thousands-grouped number, how prices are written), a UUID or long hex run, the item/opening/slot
  * aliases (a1, o2, s3, c1, v2, e4, p1), zone ids, numbered walls and enum codes (COOL_WHITE).
  */
-const CURRENCY = /(?:[₺$€£]\s*\d)|(?:\d[\d.,\s]*\s*(?:₺|tl\b|try\b|lira\b|usd\b|eur\b|dolar\b|euro\b|\$|€|£))/iu;
+// AI-16 F1: a currency word may carry a Turkish suffix (liralık, dolarlık, euro'luk, türk lirası); a code (tl, ytl, try, usd, eur)
+// must not run on into a letter (`\b` is ASCII-only, so "TLlik"/"tl'ık" needed `(?!\p{L})`); a code may also come first ("TL 500").
+// `try` is not taken as a prefix: "Try 2 lamps" is plain English.
+const CURRENCY = new RegExp(
+  [
+    '(?:[₺$€£]\\s*\\d)',
+    '(?:\\d[\\d.,\\s]*\\s*(?:₺|\\$|€|£|(?:y?tl|try|usd|eur)(?!\\p{L})|(?:lira|dolar|euro|avro)\\p{L}*|türk\\s+liras\\p{L}*))',
+    '(?:(?<!\\p{L})(?:y?tl|usd|eur)\\s*\\d)',
+  ].join('|'),
+  'iu',
+);
 const GROUPED_NUMBER = /\b\d{1,3}(?:[.,]\d{3})+\b/u;
 const UUID_OR_HEX = /\b[0-9a-f]{8}-[0-9a-f]{4}-|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b/iu;
 const ALIAS = /(?<![\p{L}\p{N}])[aocsvep]\d{1,2}(?![\p{L}\p{N}])/iu;
@@ -43,7 +58,11 @@ const ZONE_ID = /\bz-(?:left|right|top|bottom|nw|ne|sw|se|centre)\b/iu;
 const WALL_NUMBER = /\b(?:wall|duvar)\s*(?:#|no\.?\s*)?\d+(?![\d.,]*\s*(?:cm|mm|m)\b)/iu;
 /** A prompt enum leaking into the text (`COOL_WHITE`, `FULL_ROOM`): capitals joined by underscores. Case-sensitive on purpose. */
 const ENUM_CODE = /\b[A-Z]{2,}(?:_[A-Z0-9]+)+\b/u;
-const NOTE_FORBIDDEN = [CURRENCY, GROUPED_NUMBER, UUID_OR_HEX, ALIAS, ZONE_ID, WALL_NUMBER, ENUM_CODE];
+const NOTE_FORBIDDEN = [GROUPED_NUMBER, UUID_OR_HEX, ALIAS, ZONE_ID, WALL_NUMBER, ENUM_CODE];
+/** A number or a number range followed by a unit (AI-16 F2). Case-insensitive, so "2700k" and "60 w" count too. */
+const MEASURE = /(?<![\p{L}\p{N}])\d[\d.,]*(?:\s*[-–]\s*\d[\d.,]*)?\s*(?:K|cm|mm|m²|m2|m|%|lm|lux|W)(?![\p{L}\p{N}])/giu;
+/** An E14/E27 lamp base, only when a socket word follows (review item 16): "E27 duylu", "E14 ampul". */
+const LAMP_BASE = /(?<![\p{L}\p{N}])e(?:14|27)\s+(?:duy|duylu|ampul|soket|lamba)\p{L}*/giu;
 
 /** Cuts `text` to `max` code points at the last word boundary and marks the cut with an ellipsis. */
 export function clampAtWord(text: string, max: number): string {
@@ -62,7 +81,11 @@ export function designerNoteText(value: string | null | undefined, max: number):
   if (typeof value !== 'string') return null;
   const clean = displayText(value, max * 4);
   if (clean === '') return null;
-  if (hasContactLike(clean) || NOTE_FORBIDDEN.some((re) => re.test(clean))) {
+  // AI-16 F2: measures ("2700-3000 K", "2.700 K", "60 W") and lamp bases ("E27 duylu") are removed before the phone, grouped-
+  // number and alias checks read the text, so a colour temperature is not mistaken for a phone number, a price or an alias. The
+  // currency check still reads the whole note.
+  const probe = clean.replace(MEASURE, ' ').replace(LAMP_BASE, ' ');
+  if (contactLike(clean, probe) || CURRENCY.test(clean) || NOTE_FORBIDDEN.some((re) => re.test(probe))) {
     sanitizeStats.designerNotesDropped += 1;
     return null;
   }

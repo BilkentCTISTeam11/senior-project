@@ -227,7 +227,8 @@ export type Responder = (request: AiRequest<unknown>, callIndex: number) => unkn
 export const notesResponder: Responder = () => ({
   notes: [
     { kind: 'COLOR_LIGHT', text: 'Açık duvarlar ve sıcak beyaz ışık odayı daha geniş gösterir; tavan armatürünü loş ayarda kullanın.' },
-    { kind: 'LAYOUT', text: 'Kanepe ile orta sehpa arasında 45 cm, kapı önünde en az 90 cm geçiş bırakın.' },
+    // AI-16 F6: a clearance advice, never a measured distance between items (the notes prompt forbids those).
+    { kind: 'LAYOUT', text: 'Kanepe ile orta sehpa arasında rahat bir geçiş, kapı önünde en az 90 cm boşluk bırakın.' },
     { kind: 'IDEA', text: 'Okuma köşesi için kanepenin yanına bir lambader eklenebilir.' },
   ],
 });

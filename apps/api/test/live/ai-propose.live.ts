@@ -131,7 +131,8 @@ describeLive('live Haiku: one FULL_ROOM proposal', () => {
       ...out.scene.openings.map((o) => o.productId),
     ].filter((id): id is string => !!id);
     for (const id of written) expect(world.shown.has(id)).toBe(true);
-    expect(ledger.calls).toBeLessThanOrEqual(5);
+    // AI-16 F3: the best-effort notes call is outside `maxCalls`; only the pipeline's own stages count against 5.
+    expect(ledger.rows.filter((r) => r.feature !== 'notes').length).toBeLessThanOrEqual(5);
     expect(Number(ledger.costMicroUsd)).toBeLessThan(20_000);
     // A total above 0.01 USD or a slow stage is a finding for tuning token budgets and deadlines, not a failure.
     if (totalUsd > 0.01) process.stdout.write('finding: proposal cost above 0.01 USD\n');

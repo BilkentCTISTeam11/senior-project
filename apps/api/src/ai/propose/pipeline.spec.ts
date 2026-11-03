@@ -2241,7 +2241,7 @@ describe('AI-15 designer notes', () => {
     expect(out.notes?.map((n) => n.kind)).toEqual(['COLOR_LIGHT', 'LAYOUT', 'IDEA']);
     expect(ProposalResponseSchema.shape.notes.safeParse(out.notes).success).toBe(true);
     const call = r.ai.calls.at(-1)!.request;
-    expect(call.maxTokens).toBe(512);
+    expect(call.maxTokens).toBe(768);
     expect(call.effort).toBe('low');
     expect(call.timeoutMs).toBeLessThanOrEqual(8_000);
   });

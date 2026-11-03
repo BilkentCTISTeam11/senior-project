@@ -2,7 +2,7 @@ import { pointInPolygon, type ProductDims } from '@keyif/scene-engine';
 import type { RoomDocument } from '@keyif/scene-schema';
 import { z } from 'zod';
 import { providerSchema } from '../../provider-schema';
-import { NOTE_KINDS, NOTE_MAX_CHARS, type NoteKind, type ProposalCore, type ProposeMode } from '../propose.types';
+import { NOTE_KINDS, NOTE_MAX_CHARS, type NoteKind, type ProposalCore, type ProposeMode, type UnplacedCode } from '../propose.types';
 import { roomSummary, serverZones } from '../room-summary';
 import { designerNoteText } from '../sanitize';
 import { CATEGORY_SLUGS, categoryNameTr } from '../vocabulary';
@@ -83,6 +83,21 @@ const LIGHTING_WORDS: Record<string, string> = {
   DAYLIGHT: 'neutral daylight-white light', WARM_EVENING: 'warm evening light', COOL_WHITE: 'cool white light', DIM: 'dim light',
 };
 
+/**
+ * AI-16 F5: why an item is not in the design, in plain words. An enum code would invite the model to echo it (the sanitiser then
+ * drops the whole note); every `UnplacedCode` has a phrase, an unknown one reads "not added".
+ */
+export const UNPLACED_WORDS: Readonly<Record<UnplacedCode, string>> = {
+  INVALID_RELATION: 'its placement could not be read', UNKNOWN_PRODUCT: 'product no longer available', ANCHOR_NOT_ALLOWED: 'cannot be mounted there',
+  FIXED_ITEM: 'an existing item is in the way', DEPENDENCY_UNPLACED: 'the item it goes with was not placed', DEPENDENCY_CYCLE: 'its placement could not be resolved',
+  NO_SUPPORT: 'nothing to stand on', NO_WINDOW: 'no free window', NO_WALL: 'no free wall', NO_FIT: 'no room left for it', BLOCKED: 'no room left for it',
+  WALKWAY_BLOCKED: 'it would block a walkway', SEARCH_LIMIT: 'no room left for it', BASELINE_BLOCKED: 'the room is already blocked there',
+  NO_MATCH: 'no suitable product found', NO_USABLE_ASSET: 'no suitable product found', NOT_SELECTED: 'not chosen for this design',
+  OVER_BUDGET: 'over the budget', STALE_PRODUCT: 'product no longer available', QUOTA_ITEMS: 'over the item limit', WINDOW_FULL: 'the window already has a curtain',
+  TOO_MANY_SLOTS: 'too many different items asked', ROOM_FULL: 'the room is full', BED_HAS_HEADBOARD: 'the bed has its own headboard',
+  ONE_CURTAIN_PER_WINDOW: 'one curtain per window',
+};
+
 export interface NotesInput {
   mode: ProposeMode;
   locale: NoteLocale;
@@ -132,7 +147,7 @@ export function notesMessage(input: NotesInput) {
     category: categoryNameTr(s.category),
     target: s.target?.openingId ? 'opening' : s.target?.accentWallIndex !== undefined ? `accent wall ${s.target.accentWallIndex}` : (s.target?.surfaceTarget ?? 'surface').toLowerCase(),
   }));
-  const unplaced = [...new Map(core.unplaced.map((u) => [`${u.category}|${u.reason}`, { category: categoryNameTr(u.category), reason: u.reason }])).values()].slice(0, 12);
+  const unplaced = [...new Map(core.unplaced.map((u) => [`${u.category}|${u.reason}`, { category: categoryNameTr(u.category), reason: UNPLACED_WORDS[u.reason] ?? 'not added' }])).values()].slice(0, 12);
   const present = new Set([...core.slots.filter((s) => s.status !== 'UNPLACED').map((s) => s.category), ...[...input.dims.values()].flatMap((d) => (d.categorySlug ? [d.categorySlug] : []))]);
   const allowed = new Set<string>(CATEGORY_SLUGS);
   const catalogue = input.catalogueCategories.filter((slug) => allowed.has(slug) && !present.has(slug)).map(categoryNameTr).slice(0, 60);

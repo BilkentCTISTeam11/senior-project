@@ -12,8 +12,9 @@ export const AI_TOKEN_CAPS = {
   relations: 6144,
   'layout-repair': 3072,
   'capture-judge': 1024,
-  // AI-15: designer notes, one best-effort call after the proposal is finished (no retry, so first = cap).
-  notes: 512,
+  // AI-15: designer notes, one best-effort call after the proposal is finished (no retry, so first = cap). AI-16 F4: 512 -> 768
+  // (1/14 live calls truncated at 512); the runner's worst-case check rises from 556 to 684 micro-USD, far below the 0.02 USD cap.
+  notes: 768,
 } as const;
 
 export type AiFeature = keyof typeof AI_TOKEN_CAPS;

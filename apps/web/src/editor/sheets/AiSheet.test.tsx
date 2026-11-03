@@ -576,7 +576,7 @@ describe('review', () => {
     expect(q('[data-testid="ai-group-unmet"]')).toBeNull();
   });
 
-  it('AI-15: "Tasarımcı notları" sits under the title, open, with kind labels and plain-text bullets; it collapses', async () => {
+  it('AI-15/16: "Tasarımcı notları" sits under the title after the alerts, open, with kind labels and plain-text bullets; it collapses', async () => {
     render();
     await toReview((p) => {
       (p as unknown as { notes: { kind: string; text: string }[] }).notes[2]!.text = '<b>Bir lambader</b> eklenebilir.';
@@ -585,10 +585,17 @@ describe('review', () => {
     expect(block).toBeTruthy();
     const header = q('[data-testid="ai-review"] header')!;
     expect(header.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // AI-16 F6: the downgrade alert (the fixture has downgrades) comes before the notes.
+    const downgradeAlert = [...host.querySelectorAll('div')].find((el) => (el.textContent ?? '').startsWith('editor.ai.downgrades'))!;
+    expect(downgradeAlert).toBeTruthy();
+    expect(downgradeAlert.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(block.compareDocumentPosition(q('[data-testid="ai-group-furniture"]') ?? q('[data-testid^="ai-group-"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const toggle = block.querySelector('button')!;
     expect(toggle.textContent).toContain('editor.ai.notes.title');
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const list = block.querySelector('ul')!;
+    expect(list.id).not.toBe('');
+    expect(toggle.getAttribute('aria-controls')).toBe(list.id);
     const items = [...block.querySelectorAll('[data-testid="ai-designer-note"]')].map((li) => li.textContent);
     expect(items).toEqual([
       `editor.ai.notes.kind.COLOR_LIGHT: ${proposalOf().notes![0]!.text}`,
@@ -598,7 +605,8 @@ describe('review', () => {
     expect(block.querySelector('b')).toBeNull();
     click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(block.querySelectorAll('[data-testid="ai-designer-note"]')).toHaveLength(0);
+    expect(list.hidden).toBe(true);
+    expect(toggle.getAttribute('aria-controls')).toBe(list.id);
   });
 
   it('AI-15: no notes, no block', async () => {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_OPTIONAL_PARAMS, MAX_UNION_PARAMS } from '../../provider-schema';
-import { ProposalResponseSchema } from '../propose.types';
-import { MAX_NOTES, notesParser, notesPrefix, notesProvider } from './notes';
+import { ProposalResponseSchema, UNPLACED_CODES, type ProposalCore } from '../propose.types';
+import { livingRoom } from '../__fixtures__/world';
+import { MAX_NOTES, notesMessage, notesParser, notesPrefix, notesProvider, UNPLACED_WORDS } from './notes';
 
 const note = (kind: string, text: string) => ({ kind, text });
 
@@ -58,5 +59,24 @@ describe('AI-15 notes stage', () => {
     expect(notesPrefix).toMatch(/never assume an item that is not there/);
     expect(notesPrefix).toMatch(/Never suggest anything in front of a window or a door/);
     expect(notesPrefix).toContain('UNTRUSTED_DATA_BEGIN');
+  });
+
+  it('AI-16 F5: unplaced reasons reach the prompt as plain words, never as enum codes', () => {
+    for (const code of UNPLACED_CODES) expect(UNPLACED_WORDS[code]).toMatch(/^[a-z][a-z ]+$/);
+    const core = {
+      scene: { items: [], lighting: { preset: 'DAYLIGHT' } }, aiItemIds: [], slots: [],
+      unplaced: [
+        { slotId: 's1', itemId: null, category: 'perde', reason: 'ONE_CURTAIN_PER_WINDOW', issueCodes: [] },
+        { slotId: 's2', itemId: null, category: 'kanepe', reason: 'NO_FIT', issueCodes: [] },
+      ],
+    } as unknown as ProposalCore;
+    const message = notesMessage({
+      mode: 'FULL_ROOM', locale: 'tr', room: livingRoom(), core, brief: null, dims: new Map(), finishColours: { floor: [], wall: [] }, catalogueCategories: [],
+    });
+    const trusted = (message[0]!.content[0] as { text: string }).text;
+    expect(JSON.parse(trusted).unplaced).toEqual([
+      { category: 'Perde', reason: 'one curtain per window' }, { category: 'Kanepe', reason: 'no room left for it' },
+    ]);
+    expect(JSON.stringify(JSON.parse(trusted).unplaced)).not.toMatch(/[A-Z]{2,}_/);
   });
 });

@@ -70,6 +70,25 @@ describe('AI-15 designerNoteText', () => {
     expect(designerNoteText(text, 160)).toBeNull();
     expect(sanitizeStats.designerNotesDropped).toBe(before + 1);
   });
+  // AI-16 F1: suffixed currency words, codes running on into a letter, and the code-first form.
+  it.each([
+    '500 liralık bir puf yeterli.', '40 dolarlık lamba alın.', "30 euro'luk vazo.", '30 avroluk vazo.', '500 Türk lirası bir halı.',
+    '500TL’lik bir halı.', '500 YTL yeter.', 'TL 500 ile bir puf alın.', 'EUR 40 lamp.', 'USD 40 lamp.',
+    '1500 tl, uygun.',
+  ])('F1 drops the currency form %s', (text) => {
+    expect(designerNoteText(text, 160)).toBeNull();
+  });
+  // AI-16 F2: measures and socket bases stay; a bare alias-like E27 and a real phone number still drop.
+  it.each([
+    'Işık rengi 2700-3000 K arası sıcak beyaz olsun.', 'Akşam için 2.700 K ışık seçin.', 'E27 duylu bir sarkıt ekleyin.',
+    'Tavana 60 W eşdeğeri sıcak bir ampul yeter.', 'Halı 160-230 cm olsun.', 'Try 2 wall lights on the bed wall.',
+    'Pencere önünde 1,2-1,5 m boşluk bırakın.',
+  ])('F2 keeps %s', (text) => {
+    expect(designerNoteText(text, 160)).toBe(text);
+  });
+  it.each(['E27 ile ışığı artırın.', 'Ara 0532 123 45 67 m', '2700 3000 4000 numaralı ürün.'])('F2 still drops %s', (text) => {
+    expect(designerNoteText(text, 160)).toBeNull();
+  });
   it('a numbered wall with a length is not an id', () => {
     expect(designerNoteText('Wall 3 m long: keep it clear.', 160)).toBe('Wall 3 m long: keep it clear.');
   });

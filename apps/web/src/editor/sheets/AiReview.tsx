@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useContext, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../../catalog/catalog.api';
 import { useMe } from '../../auth/auth.api';
@@ -297,6 +297,7 @@ function RowView({ row }: { row: ReviewRow }) {
 function DesignerNotes({ notes }: { notes: readonly AiDesignerNote[] | undefined }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(true);
+  const listId = useId();
   const shown = (notes ?? []).filter((n) => n.text.trim() !== '').slice(0, 4);
   if (shown.length === 0) return null;
   return (
@@ -305,25 +306,25 @@ function DesignerNotes({ notes }: { notes: readonly AiDesignerNote[] | undefined
         type="button"
         className="flex min-h-11 w-full items-center gap-1.5 text-left text-sm font-semibold text-ink-950"
         aria-expanded={open}
+        aria-controls={listId}
         onClick={() => setOpen((v) => !v)}
       >
         {open ? <ChevronDown className="size-4 shrink-0" aria-hidden /> : <ChevronRight className="size-4 shrink-0" aria-hidden />}
         <span className="flex-1">{t('editor.ai.notes.title')}</span>
         <span className="text-xs font-normal text-ink-500">{shown.length}</span>
       </button>
-      {open && (
-        <ul className="space-y-1.5 pb-1 pl-1">
-          {shown.map((note, index) => (
-            <li key={index} className="flex gap-2 text-sm text-ink-700" data-testid="ai-designer-note">
-              <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-emerald-600" />
-              <span>
-                <span className="font-medium text-emerald-700">{t(`editor.ai.notes.kind.${note.kind}`)}: </span>
-                {note.text}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {/* AI-16 F6: the list stays in the DOM (hidden when collapsed), so `aria-controls` always names an element. */}
+      <ul id={listId} hidden={!open} className="space-y-1.5 pb-1 pl-1">
+        {shown.map((note, index) => (
+          <li key={index} className="flex gap-2 text-sm text-ink-700" data-testid="ai-designer-note">
+            <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-emerald-600" />
+            <span>
+              <span className="font-medium text-emerald-700">{t(`editor.ai.notes.kind.${note.kind}`)}: </span>
+              {note.text}
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -488,8 +489,6 @@ function ReviewBody() {
         )}
       </header>
 
-      <DesignerNotes notes={proposal.notes} />
-
       {replayed && <Alert tone="info">{t('editor.ai.resume.replayed')}</Alert>}
       {drift && <Alert tone="warning">{t('editor.ai.resume.drift')}</Alert>}
       {previewError && <Alert tone="danger">{t(previewError === 'products' ? 'editor.ai.productsMissing' : 'editor.ai.swapFailed')}</Alert>}
@@ -497,6 +496,9 @@ function ReviewBody() {
       {downgrades.length > 0 && (
         <Alert tone="info">{t('editor.ai.downgrades', { count: downgrades.length, names: downgrades.join(', ') })}</Alert>
       )}
+
+      {/* AI-16 F6: the alerts (resume, drift, budget) come first; the optional notes follow them. */}
+      <DesignerNotes notes={proposal.notes} />
 
       <FinishCostsContext.Provider value={finishes}>
         {review.groups.map((group) => (
