@@ -1,6 +1,7 @@
 import { focusEditorMenu } from '../capturedAccessibility';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { countedPlacements } from '@keyif/scene-engine';
 import { BrickWall, ChevronLeft } from 'lucide-react';
 import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
@@ -93,7 +94,8 @@ export function CatalogSheet({
       (mode !== 'replace' || !p.isBundle) &&
       !(currentFamilyId && p.family?.id === currentFamilyId),
   );
-  const itemCount = useEditorStore((s) => s.scene?.items.length ?? 0);
+  // CV2-16c2: the counted placements (default spots up to the room's cap are free), as the server counts them.
+  const itemCount = useEditorStore((s) => (s.scene ? countedPlacements(s.scene, s.room) : 0));
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
   // Captured replacement adds a scene item; placed-item replacement keeps the count.
@@ -117,7 +119,7 @@ export function CatalogSheet({
       if (
         (mode === 'add' || replaceTarget?.kind === 'captured') &&
         limit !== null &&
-        (latest.scene?.items.length ?? 0) >= limit
+        (latest.scene ? countedPlacements(latest.scene, latest.room) : 0) >= limit
       ) {
         setNotice(t('editor.placementLimit'));
         return;

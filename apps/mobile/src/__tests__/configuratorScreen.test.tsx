@@ -34,7 +34,7 @@ test('mode switching keeps dimensions and openings and disables Save for an open
 test('saves room then design and replaces editor route', async () => {
   const screen = await renderScreen();
   await fireEvent.press(screen.getByTestId('configurator-save'));
-  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?newRoom=1'));
   expect(createConfiguredRoom).toHaveBeenCalledWith(expect.objectContaining({ mode: 'quick', width: 4.2, depth: 3.6 }));
   expect(createDesign).toHaveBeenCalledWith('room', 'My room');
 });
@@ -63,7 +63,7 @@ test('network failure keeps form and a failed design retries the existing room',
   await fireEvent.press(screen.getByTestId('configurator-save'));
   await waitFor(() => expect(screen.getByText(i18n.t('configurator.retryDesign'))).toBeTruthy());
   await fireEvent.press(screen.getByTestId('configurator-save'));
-  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?newRoom=1'));
   expect(createConfiguredRoom).toHaveBeenCalledTimes(2);
   expect(createDesign).toHaveBeenCalledTimes(2);
 });
@@ -105,7 +105,7 @@ test('short walls require confirmation before either API mutation', async () => 
   expect(createConfiguredRoom).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByTestId('configurator-save'));
   await fireEvent.press(screen.getByText('Continue'));
-  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?newRoom=1'));
 });
 test('server polygon issues highlight walls until geometry changes', async () => {
   (createConfiguredRoom as jest.Mock).mockRejectedValueOnce(new ApiError(400, 'POLYGON_INVALID', 'invalid', [{ edgeA: 0, edgeB: 2 }]));
@@ -123,6 +123,6 @@ test('forwards placement intent after creating a configured room', async () => {
   (useLocalSearchParams as jest.Mock).mockReturnValue({ place: '0192f0a1-7c3e-7000-8000-000000000000' });
   const screen = await renderScreen();
   await fireEvent.press(screen.getByTestId('configurator-save'));
-  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?place=0192f0a1-7c3e-7000-8000-000000000000'));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?newRoom=1&place=0192f0a1-7c3e-7000-8000-000000000000'));
   (useLocalSearchParams as jest.Mock).mockReturnValue({});
 });
