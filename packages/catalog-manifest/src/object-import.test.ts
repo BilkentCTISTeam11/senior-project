@@ -14,7 +14,16 @@ import {
   buildObjectSet,
   loadObjectSet,
   loadObjectSetUnpinned,
-  objectChunkOf,
+  OBJECT_LUMEN_BY_ASSET,
+  OBJECT_PRICE_RULE,
+  OBJECT_SIZE_TABLE,
+  expectedFamilyMembers,
+  objectChunkFamilies,
+  objectChunkMap,
+  objectFamiliesOf,
+  objectFamilyIds,
+  objectFamilyViolation,
+  objectListingFor,
   objectReceiptSha256,
   objectReceiptViolation,
   objectSlug,
@@ -28,6 +37,7 @@ import {
   pinObjectSetSource,
   planObjectImport,
   serializeObjectSet,
+  type ObjectFamily,
   type ObjectRecord,
   type ObjectSnapshot,
 } from './object-import';
@@ -50,26 +60,63 @@ const code = (work: () => unknown) => {
 };
 const records = syntheticObjectRecords();
 const loaded = syntheticLoadedObjectSet();
+/** slim-80, slim-100 (default), …, cyl-90 (default), cyl-110: set order is the size table's. */
+const slim100 = records[1]!;
+const cyl90 = records[7]!;
+const SLIM = 'renoda-blender:spot-slim';
+const CYL = 'renoda-blender:spot-cyl';
 const emptySnapshot = (over: Partial<ObjectSnapshot> = {}): ObjectSnapshot => ({
   vendor: { slug: 'renoda-studyo', state: 'bound', vendorProfileId: 'v1' },
   sourceProducts: {},
   productIds: [],
   slugs: {},
   categories: { spot: { id: 'c-spot', visible: true } },
+  families: {},
+  memberFamilies: {},
   ...over,
 });
+/** A mutated copy WITHOUT families (record-level rules only). */
 const resealed = (mutate: (r: ObjectRecord[]) => void) => {
   const copy = structuredClone(records);
   mutate(copy);
-  return syntheticLoadedObjectSet(copy);
+  return syntheticLoadedObjectSet(copy, []);
 };
+const allBound = () =>
+  Object.fromEntries(
+    records.map((r) => [
+      r.productKey,
+      { id: 'sp', productId: objectIds(r).productId, recordSha256: objectRecordSha256(r) },
+    ]),
+  );
+const familyOf = (key: string) => loaded.set.families.find((f) => f.familyKey === key)!;
+const boundFamilies = (): ObjectSnapshot['families'] =>
+  Object.fromEntries(
+    loaded.set.families.map((f) => [
+      f.familyKey,
+      {
+        source: {
+          id: objectFamilyIds(f.familyKey).sourceFamilyId,
+          familyId: objectFamilyIds(f.familyKey).familyId,
+          anchorProductId: objectIds(records.find((r) => r.assetId === f.anchorAssetId)!).productId,
+        },
+        members: expectedFamilyMembers(f, records),
+      },
+    ]),
+  );
+const memberFamiliesAll = () =>
+  Object.fromEntries(
+    loaded.set.families.flatMap((f) =>
+      expectedFamilyMembers(f, records).map((m) => [
+        m.productId,
+        objectFamilyIds(f.familyKey).familyId,
+      ]),
+    ),
+  );
 
 describe('CV2-16c1 object records (§2, §4)', () => {
-  it('builds the two spots as SPOT/CEILING/PIECE records of renoda-blender in spot, priced by the band rule', () => {
-    expect(records.map((r) => r.productKey)).toEqual([
-      'renoda-blender:spot-slim-100',
-      'renoda-blender:spot-cyl-90',
-    ]);
+  it('builds the nine sizes as SPOT/CEILING/PIECE records of renoda-blender in spot, priced by the pinned size table', () => {
+    expect(records.map((r) => r.assetId)).toEqual(OBJECT_SIZE_TABLE.map((r) => r.assetId));
+    expect(records).toHaveLength(9);
     const band = cv216Defaults('spot');
     expect(band).toEqual({
       fixtureType: 'SPOT',
@@ -83,7 +130,7 @@ describe('CV2-16c1 object records (§2, §4)', () => {
         'CEILING',
         'SPOT',
       ]);
-      expect(r.price).toBe(objectPrice(r.productKey, band.priceTry));
+      expect(r.price).toBe(OBJECT_SIZE_TABLE.find((x) => x.assetId === r.assetId)!.price);
       expect(r.price % 50).toBe(0);
       expect(r.price).toBeGreaterThanOrEqual(100);
       expect(r.price).toBeLessThanOrEqual(800);
@@ -107,14 +154,14 @@ describe('CV2-16c1 object records (§2, §4)', () => {
     );
   });
   it('ids are uuid5 of object:<productKey>:…; the default spot id is the 16c2 constant', () => {
-    const ids = objectIds(records[0]!);
+    const ids = objectIds(slim100);
     expect(ids.productId).toBe(uuid5('object:renoda-blender:spot-slim-100:product'));
     expect(ids.assetId).toBe(uuid5('object:renoda-blender:spot-slim-100:asset'));
     expect(ids.sourceProductId).toBe(uuid5('object:renoda-blender:spot-slim-100:source'));
     expect(ids.modelId).toBe(uuid5('object:renoda-blender:spot-slim-100:model'));
-    expect(ids.slug).toBe(objectSlug(records[0]!.nameTr, records[0]!.productKey));
+    expect(ids.slug).toBe(objectSlug(slim100.nameTr, slim100.productKey));
     expect(ids.primaryKey).toBe(
-      `catalog/objects/renoda-blender/spot-slim-100/${records[0]!.primary.sha256}.glb`,
+      `catalog/objects/renoda-blender/spot-slim-100/${slim100.primary.sha256}.glb`,
     );
     expect(DEFAULT_SPOT_ASSET_ID).toBe('spot-slim-100');
     expect(DEFAULT_SPOT_PRODUCT_ID).toBe(ids.productId);
@@ -125,7 +172,10 @@ describe('CV2-16c1 object records (§2, §4)', () => {
     expect(objectSlug(name, 'renoda-blender:spot-slim-100')).toMatch(
       /^siva-ustu-ince-led-spot-100-[a-f0-9]{8}$/,
     );
-    expect(objectIds(records[0]!).slug).toMatch(/^siva-ustu-ince-led-spot-100-[a-f0-9]{8}$/);
+    expect(objectIds(slim100).slug).toMatch(/^siva-ustu-ince-led-spot-100-[a-f0-9]{8}$/);
+    // Unique slugs and names per member.
+    expect(new Set(records.map((r) => objectIds(r).slug)).size).toBe(9);
+    expect(new Set(records.map((r) => r.nameTr)).size).toBe(9);
     // seedSlug itself is unchanged (seed and surface slugs keep their bytes).
     expect(seedSlug(name, 'renoda-blender:spot-slim-100')).toMatch(/^s-va-ustu-/);
   });
@@ -157,10 +207,225 @@ describe('CV2-16c1 object records (§2, §4)', () => {
   });
   it('the upload plan has 4 objects per record, sorted and content-typed', () => {
     const plan = objectUploadPlan(loaded.set);
-    expect(plan).toHaveLength(8);
+    expect(plan).toHaveLength(36);
     expect([...plan].map((o) => o.key)).toEqual([...plan.map((o) => o.key)].sort());
-    expect(plan.filter((o) => o.contentType === 'model/gltf-binary')).toHaveLength(4);
-    expect(plan.filter((o) => o.contentType === 'image/webp')).toHaveLength(4);
+    expect(plan.filter((o) => o.contentType === 'model/gltf-binary')).toHaveLength(18);
+    expect(plan.filter((o) => o.contentType === 'image/webp')).toHaveLength(18);
+  });
+});
+
+describe('CV2-16c1 rev 4/5 sizes, prices and lumens (§11.3, §11.10 items 6-7)', () => {
+  it('pins the price rule constants and the full size table', () => {
+    expect(OBJECT_PRICE_RULE).toEqual({
+      base: 100,
+      span: 700,
+      lumenMin: 400,
+      lumenMax: 3000,
+      step: 50,
+      min: 100,
+      max: 800,
+    });
+    expect(
+      OBJECT_SIZE_TABLE.map((r) => [
+        r.assetId,
+        r.familyKey,
+        r.diameterMm,
+        r.heightMm,
+        r.glowMm,
+        r.watts,
+        r.lumen,
+        r.price,
+        r.isDefault,
+      ]),
+    ).toEqual([
+      ['spot-slim-80', SLIM, 80, 30, 66, 8, 700, 200, false],
+      ['spot-slim-100', SLIM, 100, 35, 84, 12, 1000, 250, true],
+      ['spot-slim-120', SLIM, 120, 35, 102, 16, 1400, 350, false],
+      ['spot-slim-150', SLIM, 150, 40, 130, 22, 2000, 550, false],
+      ['spot-slim-200', SLIM, 200, 45, 176, 30, 3000, 800, false],
+      ['spot-cyl-60', CYL, 60, 80, 40, 5, 400, 100, false],
+      ['spot-cyl-75', CYL, 75, 90, 50, 7, 600, 150, false],
+      ['spot-cyl-90', CYL, 90, 100, 60, 9, 800, 200, true],
+      ['spot-cyl-110', CYL, 110, 120, 75, 13, 1200, 300, false],
+    ]);
+    for (const r of OBJECT_SIZE_TABLE) expect(r.price, r.assetId).toBe(objectPrice(r.lumen));
+    expect([0, 400, 3000, 9999].map(objectPrice)).toEqual([100, 100, 800, 800]);
+    expect(Object.isFrozen(OBJECT_SIZE_TABLE) && Object.isFrozen(OBJECT_PRICE_RULE)).toBe(true);
+  });
+  it('exports the per-size lumen map; the default spot keeps 1000 lm (16c2)', () => {
+    expect(OBJECT_LUMEN_BY_ASSET).toEqual({
+      'spot-slim-80': 700,
+      'spot-slim-100': 1000,
+      'spot-slim-120': 1400,
+      'spot-slim-150': 2000,
+      'spot-slim-200': 3000,
+      'spot-cyl-60': 400,
+      'spot-cyl-75': 600,
+      'spot-cyl-90': 800,
+      'spot-cyl-110': 1200,
+    });
+    expect(OBJECT_LUMEN_BY_ASSET[DEFAULT_SPOT_ASSET_ID]).toBe(DEFAULT_SPOT_PHOTOMETRY.lumen);
+  });
+  it('listing per size: unique names, the size in the description, no photometrics', () => {
+    const l = objectListingFor(OBJECT_SIZE_TABLE[3]!);
+    expect(l.nameTr).toBe('Sıva Üstü İnce LED Spot Ø150');
+    expect(l.descriptionTr).toContain('Ø 150 × 40 mm');
+    expect(objectListingFor(OBJECT_SIZE_TABLE[8]!).nameTr).toBe('Sıva Üstü Silindir LED Spot Ø110');
+  });
+});
+
+describe('CV2-16c1 rev 4/5 families (§11.4, §11.10)', () => {
+  it('two SIZE families from the table: slim (5, anchor Ø100) then cylinder (4, anchor Ø90), labels Ø<D> mm, by diameter', () => {
+    expect(
+      loaded.set.families.map((f) => [f.familyKey, f.anchorAssetId, f.members.length]),
+    ).toEqual([
+      [SLIM, 'spot-slim-100', 5],
+      [CYL, 'spot-cyl-90', 4],
+    ]);
+    expect(familyOf(SLIM).members.map((m) => [m.label, m.sortOrder])).toEqual([
+      ['Ø80 mm', 0],
+      ['Ø100 mm', 1],
+      ['Ø120 mm', 2],
+      ['Ø150 mm', 3],
+      ['Ø200 mm', 4],
+    ]);
+    expect(objectFamilyIds(SLIM)).toEqual({
+      familyId: uuid5(`object-family:${SLIM}`),
+      sourceFamilyId: uuid5(`object-family:${SLIM}:source`),
+    });
+    const report = objectVerifyReport(loaded.set, loaded.setSha256);
+    expect(report.families.map((f) => f.members)).toEqual([5, 4]);
+    expect(report.priceRule).toEqual(OBJECT_PRICE_RULE);
+    expect(objectFamiliesOf([records[0]!])).toEqual([]);
+  });
+  it('family verify refusals: two defaults/anchor outside, duplicate label, mixed category, unsorted sizes, prices, member twice', () => {
+    const fam = (mutate: (f: ObjectFamily[]) => void, recs = records) => {
+      const f = structuredClone(loaded.set.families);
+      mutate(f);
+      return objectFamilyViolation({ records: recs, families: f });
+    };
+    expect(fam(() => undefined)).toBeNull();
+    expect(fam((f) => (f[0]!.anchorAssetId = 'spot-cyl-90'))).toBe('anchor_not_member');
+    expect(fam((f) => (f[0]!.members[1]!.label = 'Ø80 mm'))).toBe('label_duplicate');
+    expect(fam((f) => (f[0]!.members[0]!.sortOrder = 9))).toBe('size_order');
+    expect(fam((f) => (f[0]!.members[0]!.sortOrder = 1))).toBe('sort_duplicate');
+    expect(
+      fam((f) => f[1]!.members.push({ assetId: 'spot-slim-80', label: 'x', sortOrder: 9 })),
+    ).toBe('member_twice');
+    expect(fam((f) => f[0]!.members.push({ assetId: 'nope', label: 'y', sortOrder: 9 }))).toBe(
+      'member_missing',
+    );
+    const mixed = structuredClone(records);
+    mixed[2]!.categorySlug = 'ray-spot';
+    expect(fam(() => undefined, mixed)).toBe('mixed');
+    const pricey = structuredClone(records);
+    pricey[0]!.price = 800;
+    expect(fam(() => undefined, pricey)).toBe('price_order');
+    expect(fam((f) => (f[0]!.familyKey = 'renoda-paint:spot-slim'))).toBe('mixed');
+    // The loader refuses such a set.
+    const bad = structuredClone(loaded.set.families);
+    bad[0]!.members[1]!.label = 'Ø80 mm';
+    expect(code(() => syntheticLoadedObjectSet(records, bad))).toBe(
+      'object_family_invalid:label_duplicate',
+    );
+  });
+  it('chunks: one per family (slim = canary, chunk 0), loose records after them in chunks of 25', () => {
+    expect(objectChunkMap(loaded.set).chunks).toBe(2);
+    const plan = planObjectImport(emptySnapshot(), loaded);
+    expect(plan.records.map((r) => r.chunk)).toEqual([0, 0, 0, 0, 0, 1, 1, 1, 1]);
+    expect(plan.families.map((f) => [f.familyKey, f.chunk, f.class])).toEqual([
+      [SLIM, 0, 'CREATE'],
+      [CYL, 1, 'CREATE'],
+    ]);
+    expect(objectChunkFamilies(plan, 0).map((f) => f.familyKey)).toEqual([SLIM]);
+    const loose = syntheticLoadedObjectSet(records, []);
+    expect(planObjectImport(emptySnapshot(), loose).records.map((r) => r.chunk)).toEqual([
+      0, 1, 1, 1, 1, 1, 1, 1, 1,
+    ]);
+  });
+  it('family NOOP when the row and the member set match; an INACTIVE member is not drift (status is never compared)', () => {
+    const plan = planObjectImport(
+      emptySnapshot({
+        sourceProducts: allBound(),
+        productIds: records.map((r) => objectIds(r).productId),
+        families: boundFamilies(),
+        memberFamilies: memberFamiliesAll(),
+      }),
+      loaded,
+    );
+    expect(plan.counts.NOOP).toBe(9);
+    expect(plan.familyCounts).toEqual({ CREATE: 0, NOOP: 2, CONFLICT: 0, BLOCK: 0 });
+  });
+  it('family_drift after a label edit or a removed member; members of a drifted family are never written', () => {
+    const drifted = boundFamilies();
+    (drifted[SLIM]!.members as { label: string }[])[0]!.label = 'Küçük';
+    const plan = planObjectImport(
+      emptySnapshot({
+        sourceProducts: allBound(),
+        productIds: records.map((r) => objectIds(r).productId),
+        families: drifted,
+        memberFamilies: memberFamiliesAll(),
+      }),
+      loaded,
+    );
+    expect(plan.families[0]).toMatchObject({ class: 'CONFLICT', code: 'family_drift' });
+    expect(plan.families[1]).toMatchObject({ class: 'NOOP' });
+    // A removed member (product gone): its record is CREATE, the family drifts, the record is not written.
+    const removed = boundFamilies();
+    (removed[SLIM] as { members: unknown[] }).members = removed[SLIM]!.members.slice(1);
+    const bound = allBound();
+    delete bound[records[0]!.productKey];
+    const p2 = planObjectImport(
+      emptySnapshot({
+        sourceProducts: bound,
+        productIds: records.slice(1).map((r) => objectIds(r).productId),
+        families: removed,
+        memberFamilies: memberFamiliesAll(),
+      }),
+      loaded,
+    );
+    expect(p2.families[0]).toMatchObject({ class: 'CONFLICT', code: 'family_drift' });
+    expect(p2.records[0]).toMatchObject({ class: 'CONFLICT', code: 'family_blocked' });
+    // A member already in some other family, no row of ours: drift.
+    const p3 = planObjectImport(
+      emptySnapshot({ memberFamilies: { [objectIds(cyl90).productId]: 'foreign-family' } }),
+      loaded,
+    );
+    expect(p3.families[1]).toMatchObject({ class: 'CONFLICT', code: 'family_drift' });
+    expect(p3.records.slice(5).every((r) => r.code === 'family_blocked')).toBe(true);
+    expect(p3.families[0]).toMatchObject({ class: 'CREATE' });
+  });
+  it('family_member_blocked unless EVERY member is CREATE: one member NOOP (earlier batch) or CONFLICT blocks the whole family', () => {
+    const one = slim100;
+    const p = planObjectImport(
+      emptySnapshot({
+        sourceProducts: {
+          [one.productKey]: {
+            id: 'sp',
+            productId: objectIds(one).productId,
+            recordSha256: objectRecordSha256(one),
+          },
+        },
+        productIds: [objectIds(one).productId],
+      }),
+      loaded,
+    );
+    expect(p.families[0]).toMatchObject({ class: 'CONFLICT', code: 'family_member_blocked' });
+    expect(p.records.slice(0, 5).map((r) => [r.class, r.code])).toEqual([
+      ['CONFLICT', 'family_blocked'],
+      ['NOOP', null],
+      ['CONFLICT', 'family_blocked'],
+      ['CONFLICT', 'family_blocked'],
+      ['CONFLICT', 'family_blocked'],
+    ]);
+    expect(p.families[1]).toMatchObject({ class: 'CREATE' });
+    expect(objectChunkFamilies(p, 0)).toEqual([]);
+    const slug = planObjectImport(
+      emptySnapshot({ slugs: { [objectIds(cyl90).slug]: 'manual' } }),
+      loaded,
+    );
+    expect(slug.families[1]).toMatchObject({ class: 'CONFLICT', code: 'family_member_blocked' });
+    expect(slug.records[7]).toMatchObject({ class: 'CONFLICT', code: 'slug_taken' });
   });
 });
 
@@ -174,7 +439,7 @@ describe('CV2-16c1 frozen set and pins (§4)', () => {
   it('a pinned set loads; a changed, re-formatted or mis-pinned set is refused', () => {
     const bytes = syntheticObjectSetBytes();
     const pin = { setSha256: loaded.setSha256, verifyReportSha256: loaded.verifyReportSha256 };
-    expect(loadObjectSet(bytes, pin).set.records).toHaveLength(2);
+    expect(loadObjectSet(bytes, pin).set.records).toHaveLength(9);
     expect(code(() => loadObjectSet(bytes.replace('Ø100', 'Ø101'), pin))).toBe(
       'object_set_pin_mismatch',
     );
@@ -220,8 +485,10 @@ describe('CV2-16c1 frozen set and pins (§4)', () => {
 });
 
 describe('CV2-16c1 verify rules (§4, §6.1)', () => {
-  const r = records[0]!;
-  it('passing facts give no violation', () => {
+  const r = slim100;
+  it('passing facts give no violation (every size)', () => {
+    for (const x of records)
+      expect(objectRecordViolations(x, passingMeasured(x)), x.assetId).toEqual([]);
     expect(objectRecordViolations(r, passingMeasured(r))).toEqual([]);
   });
   it('origin off by more than 5 mm → primary_origin', () => {
@@ -264,26 +531,24 @@ describe('CV2-16c1 verify rules (§4, §6.1)', () => {
 });
 
 describe('CV2-16c1 plan (§4)', () => {
-  it('2 CREATE on an empty target; canary chunk 0 is the first record alone', () => {
+  it('9 CREATE + 2 family CREATE on an empty target; deterministic', () => {
     const plan = planObjectImport(emptySnapshot(), loaded);
-    expect(plan.counts).toEqual({ CREATE: 2, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
-    expect(plan.records.map((r) => r.chunk)).toEqual([0, 1]);
+    expect(plan.counts).toEqual({ CREATE: 9, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
+    expect(plan.familyCounts).toEqual({ CREATE: 2, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
     expect(plan.chunks).toBe(2);
-    expect([0, 1, 25, 26].map(objectChunkOf)).toEqual([0, 1, 1, 2]);
     expect(planObjectImport(emptySnapshot(), loaded).planSha256).toBe(plan.planSha256);
   });
   it('NOOP by record_sha256 only (an edited live price changes nothing)', () => {
-    const sourceProducts = Object.fromEntries(
-      records.map((r) => [
-        r.productKey,
-        { id: 'sp', productId: objectIds(r).productId, recordSha256: objectRecordSha256(r) },
-      ]),
-    );
     const plan = planObjectImport(
-      emptySnapshot({ sourceProducts, productIds: records.map((r) => objectIds(r).productId) }),
+      emptySnapshot({
+        sourceProducts: allBound(),
+        productIds: records.map((r) => objectIds(r).productId),
+        families: boundFamilies(),
+        memberFamilies: memberFamiliesAll(),
+      }),
       loaded,
     );
-    expect(plan.counts.NOOP).toBe(2);
+    expect(plan.counts.NOOP).toBe(9);
   });
   it('CONFLICT: a manual product holding the slug; a foreign source-product binding; a changed revision; a taken id', () => {
     const ids = objectIds(records[0]!);

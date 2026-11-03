@@ -29,23 +29,28 @@ class ParamsTest(unittest.TestCase):
 
     def test_committed_params_are_valid(self):
         p = gen.validate_params(params())
-        self.assertEqual([a["assetId"] for a in p["assets"]], ["spot-slim-100", "spot-cyl-90"])
+        self.assertEqual([a["assetId"] for a in p["assets"]], [row[0] for row in gen.SIZE_TABLE])
+        self.assertEqual(len(p["assets"]), 9)
         self.assertEqual(p["blender"], "4.2.3")
         self.assertEqual(p["licence"]["id"], "CC0-1.0")
 
     def test_spec_dimensions_and_photometry(self):
-        slim, cyl = params()["assets"]
+        assets = {a["assetId"]: a for a in params()["assets"]}
+        slim, cyl = assets["spot-slim-100"], assets["spot-cyl-90"]
         self.assertEqual((slim["build"]["bodyDiameter"], slim["build"]["bodyHeight"]), (0.1, 0.035))
         self.assertEqual((slim["build"]["glowDiameter"], slim["build"]["glowY"], slim["build"]["chamfer"]), (0.084, 0.0005, 0.004))
         self.assertEqual(slim["photometry"], {"watts": 12, "lumen": 1000, "colorTemp": 3000, "beamDeg": 100, "cri": 80})
         self.assertEqual((cyl["build"]["bodyDiameter"], cyl["build"]["bodyHeight"]), (0.09, 0.1))
         self.assertEqual((cyl["build"]["glowDiameter"], cyl["build"]["glowY"]), (0.06, 0.01))
         self.assertEqual(cyl["photometry"]["lumen"], 800)
-        for asset in (slim, cyl):
+        self.assertEqual(assets["spot-slim-200"]["build"]["bodyDiameter"], 0.2)
+        self.assertEqual(assets["spot-cyl-110"]["photometry"]["lumen"], 1200)
+        for asset in assets.values():
             self.assertEqual(asset["build"]["segments"], 32)
             listing = asset["listing"]
             # Listing = dimensions + "tahmini"; photometrics stay internal (owner 2026-11-03).
             self.assertIn("Fiyat tahminidir", listing["descriptionTr"])
+            self.assertIn(f"Ø{round(asset['build']['bodyDiameter'] * 1000)}", listing["nameTr"])
             for token in ("lm", "lümen", " W", "K,", "CRI"):
                 self.assertNotIn(token, listing["nameTr"] + listing["descriptionTr"])
 
@@ -65,11 +70,14 @@ class ParamsTest(unittest.TestCase):
         self.refuse(lambda p: p["assets"][0]["build"].update(glowDiameter=0.2), "glow must fit")
         self.refuse(lambda p: p.update(maxTriangles=300), "over maxTriangles")
         self.refuse(lambda p: p["glow"].update(factor=0.5), "0.8 Glow rule")
-        self.refuse(lambda p: p["assets"][1].update(assetId="spot-slim-100"), "duplicate")
+        self.refuse(lambda p: p["assets"][2].update(assetId="spot-slim-100"), "duplicate")
         self.refuse(lambda p: p["assets"][0]["listing"].update(mount="wall"), "ceiling spot")
         self.refuse(lambda p: p["assets"][0]["build"].update(reflector=True), "reflector belongs")
         self.refuse(lambda p: p["licence"].update(author="Someone"), "licence")
         self.refuse(lambda p: p["assets"][0]["photometry"].update(lumen=True), "integer expected")
+        self.refuse(lambda p: p["assets"][1]["photometry"].update(lumen=1100), "SIZE_TABLE")
+        self.refuse(lambda p: p["assets"].pop(), "SIZE_TABLE")
+        self.refuse(lambda p: p["assets"][0]["build"].update(bodyHeight=0.031), "SIZE_TABLE")
 
     def test_check_params_cli(self):
         ok = subprocess.run([sys.executable, str(HERE / "gen_light.py"), "--check-params", "--params", str(PARAMS)], capture_output=True, text=True)

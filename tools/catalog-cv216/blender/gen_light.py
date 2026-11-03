@@ -35,6 +35,19 @@ KINDS = ("spot_surface",)
 PROFILES = ("slim", "cylinder")
 ASSET_ID_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-")
 IMAGE_DIGEST_PREFIX = "sha256:"
+# Rev 4 §11.3 (CV2-16c1): the standard sizes, pinned like `OBJECT_SIZE_TABLE` in `object-import.ts` (same rows; `freeze` checks the params
+# against that table too). (assetId, profile, Ø mm, H mm, glow Ø mm, W, lm).
+SIZE_TABLE = (
+    ("spot-slim-80", "slim", 80, 30, 66, 8, 700),
+    ("spot-slim-100", "slim", 100, 35, 84, 12, 1000),
+    ("spot-slim-120", "slim", 120, 35, 102, 16, 1400),
+    ("spot-slim-150", "slim", 150, 40, 130, 22, 2000),
+    ("spot-slim-200", "slim", 200, 45, 176, 30, 3000),
+    ("spot-cyl-60", "cylinder", 60, 80, 40, 5, 400),
+    ("spot-cyl-75", "cylinder", 75, 90, 50, 7, 600),
+    ("spot-cyl-90", "cylinder", 90, 100, 60, 9, 800),
+    ("spot-cyl-110", "cylinder", 110, 120, 75, 13, 1200),
+)
 
 
 class ParamsError(ValueError):
@@ -177,6 +190,20 @@ def validate_params(params):
         _int(photometry["colorTemp"], f"{where}.photometry.colorTemp", 2200, 6500)
         _num(photometry["beamDeg"], f"{where}.photometry.beamDeg", 10, 160)
         _int(photometry["cri"], f"{where}.photometry.cri", 60, 100)
+    got = tuple(
+        (
+            a["assetId"],
+            a["build"]["profile"],
+            round(a["build"]["bodyDiameter"] * 1000),
+            round(a["build"]["bodyHeight"] * 1000),
+            round(a["build"]["glowDiameter"] * 1000),
+            a["photometry"]["watts"],
+            a["photometry"]["lumen"],
+        )
+        for a in assets
+    )
+    if got != SIZE_TABLE:
+        raise ParamsError("assets: the sizes differ from the pinned SIZE_TABLE (rev 4 §11.3)")
     return params
 
 

@@ -58,10 +58,10 @@ export const OBJECT_VENDOR_SLUG = 'renoda-studyo';
 /** The object sources of 16c: exactly the source list of migration M5 beyond the legacy and surface sources. */
 export const OBJECT_SOURCES = Object.freeze(['renoda-blender'] as const);
 export type ObjectSource = (typeof OBJECT_SOURCES)[number];
-/** Chunk 0 (the canary) is the first record alone; then chunks of 25 in set order (§6.2 "canary, chunk size 1"). */
+/** Records outside any family go in chunks of 25 after the family chunks (rev 5 §11.10 item 5: one chunk = one batch per family). */
 export const OBJECT_CHUNK_RECORDS = 25;
-export const objectChunkOf = (index: number) =>
-  index === 0 ? 0 : 1 + Math.floor((index - 1) / OBJECT_CHUNK_RECORDS);
+/** Rev 4/5: a family has at most this many members (the 05v read treats > 40 visible members as no family). */
+export const OBJECT_FAMILY_MAX_MEMBERS = 40;
 export const OBJECT_MOUNTS = Object.freeze(['floor', 'wall', 'ceiling'] as const);
 export type ObjectMount = (typeof OBJECT_MOUNTS)[number];
 /**
@@ -111,6 +111,93 @@ export const DEFAULT_SPOT_PRODUCT_KEY = `renoda-blender:${DEFAULT_SPOT_ASSET_ID}
 export const DEFAULT_SPOT_PRODUCT_ID = uuid5(`object:${DEFAULT_SPOT_PRODUCT_KEY}:product`);
 /** Internal photometry of the default spot: the lux input of 16c2 (the renderer does not read lumens; listing never shows it). */
 export const DEFAULT_SPOT_PHOTOMETRY = Object.freeze({ lumen: 1000, colorTemp: 3000 });
+
+/**
+ * Rev 4 §11.3 / rev 5 §11.10 item 6: the price rule, pinned. `price = round50(base + span·(lumen − lumenMin)/(lumenMax − lumenMin))`, clamped to
+ * [min, max] (the `spot` band). Monotone in size. Pending the owner's signed sample sheet (§11.9): a change is one edit here plus its test.
+ */
+export const OBJECT_PRICE_RULE = Object.freeze({
+  base: 100,
+  span: 700,
+  lumenMin: 400,
+  lumenMax: 3000,
+  step: 50,
+  min: 100,
+  max: 800,
+});
+/** The price of a size by its internal lumen (the pinned rule). */
+export function objectPrice(lumen: number): number {
+  const r = OBJECT_PRICE_RULE;
+  const raw = r.base + (r.span * (lumen - r.lumenMin)) / (r.lumenMax - r.lumenMin);
+  return Math.min(r.max, Math.max(r.min, Math.round(raw / r.step) * r.step));
+}
+export interface ObjectSizeRow {
+  assetId: string;
+  familyKey: string;
+  profile: 'slim' | 'cylinder';
+  diameterMm: number;
+  heightMm: number;
+  glowMm: number;
+  watts: number;
+  lumen: number;
+  price: number;
+  isDefault: boolean;
+}
+const sizeRow = (
+  assetId: string,
+  profile: 'slim' | 'cylinder',
+  [diameterMm, heightMm, glowMm, watts, lumen, price]: number[],
+  isDefault = false,
+): ObjectSizeRow =>
+  Object.freeze({
+    assetId,
+    familyKey: `renoda-blender:spot-${profile === 'slim' ? 'slim' : 'cyl'}`,
+    profile,
+    diameterMm: diameterMm!,
+    heightMm: heightMm!,
+    glowMm: glowMm!,
+    watts: watts!,
+    lumen: lumen!,
+    price: price!,
+    isDefault,
+  });
+/**
+ * Rev 4 §11.3: the standard sizes (internal photometry; the listing shows dimensions + "tahmini" only). Family order = set order: the slim
+ * family first (its batch is the canary), then the cylinder family; members by diameter. Defaults: slim Ø100 (16c2), cylinder Ø90 (pending
+ * owner confirmation, §11.9).
+ */
+export const OBJECT_SIZE_TABLE: readonly ObjectSizeRow[] = Object.freeze([
+  sizeRow('spot-slim-80', 'slim', [80, 30, 66, 8, 700, 200]),
+  sizeRow('spot-slim-100', 'slim', [100, 35, 84, 12, 1000, 250], true),
+  sizeRow('spot-slim-120', 'slim', [120, 35, 102, 16, 1400, 350]),
+  sizeRow('spot-slim-150', 'slim', [150, 40, 130, 22, 2000, 550]),
+  sizeRow('spot-slim-200', 'slim', [200, 45, 176, 30, 3000, 800]),
+  sizeRow('spot-cyl-60', 'cylinder', [60, 80, 40, 5, 400, 100]),
+  sizeRow('spot-cyl-75', 'cylinder', [75, 90, 50, 7, 600, 150]),
+  sizeRow('spot-cyl-90', 'cylinder', [90, 100, 60, 9, 800, 200], true),
+  sizeRow('spot-cyl-110', 'cylinder', [110, 120, 75, 13, 1200, 300]),
+]);
+export const objectSizeRow = (assetId: string) =>
+  OBJECT_SIZE_TABLE.find((r) => r.assetId === assetId);
+/** Rev 5 §11.10 item 7: assetId → internal lumen (16c2's `lumenOf` reads it later; the renderer does not). */
+export const OBJECT_LUMEN_BY_ASSET: Readonly<Record<string, number>> = Object.freeze(
+  Object.fromEntries(OBJECT_SIZE_TABLE.map((r) => [r.assetId, r.lumen])),
+);
+/** The listing of a size (rev 4 §11.3): unique names per member, description states that size; photometrics never shown. */
+export function objectListingFor(row: ObjectSizeRow) {
+  const kind = row.profile === 'slim' ? 'İnce' : 'Silindir';
+  return {
+    categorySlug: 'spot',
+    mount: 'ceiling' as const,
+    nameTr: `Sıva Üstü ${kind} LED Spot Ø${row.diameterMm}`,
+    descriptionTr: `Sıva üstü LED spot, Ø ${row.diameterMm} × ${row.heightMm} mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.`,
+    materials: ['alüminyum' as const],
+    colours: ['beyaz' as const],
+    styleTags: ['modern' as const, 'minimal' as const],
+  };
+}
+/** The family label of a size (`Ø<D> mm`). */
+export const objectSizeLabel = (row: Pick<ObjectSizeRow, 'diameterMm'>) => `Ø${row.diameterMm} mm`;
 
 /* ---------------------------------------------------------------- schemas */
 
@@ -202,10 +289,28 @@ export const ObjectRecordSchema = z.strictObject({
   }),
 });
 export type ObjectRecord = z.infer<typeof ObjectRecordSchema>;
+/** Rev 4 §11.4: one SIZE family per card; `product_key` of its provenance row is the anchor's. */
+export const ObjectFamilySchema = z.strictObject({
+  familyKey: z.string().regex(/^[a-z0-9-]{1,40}:[a-z0-9-]{1,64}$/),
+  axis: z.literal('SIZE'),
+  anchorAssetId: AssetId,
+  members: z
+    .array(
+      z.strictObject({
+        assetId: AssetId,
+        label: z.string().min(1).max(40),
+        sortOrder: z.number().int().min(0).max(999),
+      }),
+    )
+    .min(2)
+    .max(OBJECT_FAMILY_MAX_MEMBERS),
+});
+export type ObjectFamily = z.infer<typeof ObjectFamilySchema>;
 export const ObjectSetSchema = z.strictObject({
   schemaVersion: z.literal(1),
   setId: z.literal(OBJECT_SET_ID_C1),
   vendorSlug: z.literal(OBJECT_VENDOR_SLUG),
+  families: z.array(ObjectFamilySchema).max(50),
   records: z.array(ObjectRecordSchema).min(1).max(500),
 });
 export type ObjectSet = z.infer<typeof ObjectSetSchema>;
@@ -292,16 +397,86 @@ const pickFacts = (f: { sha256: string; bytes: number }) => ({ sha256: f.sha256,
 export const objectUploadPlanSha256 = (set: Pick<ObjectSet, 'records'>) =>
   sha256(stableJson(objectUploadPlan(set)));
 
-/* ---------------------------------------------------------------- price */
+/* --------------------------------------------------------------- families */
 
-/** The CV2-16 band rule (`seedProductDefaults`, `bulk-import.ts`): `round50(min + (max − min)·h)`, h = first 32 bits of sha256(productKey). */
-export function objectPrice(productKey: string, band: { min: number; max: number }): number {
-  const h = Buffer.from(sha256(productKey).slice(0, 8), 'hex').readUInt32BE(0) / 2 ** 32;
-  const raw = band.min + (band.max - band.min) * h;
-  return Math.min(
-    band.max,
-    Math.max(band.min, Math.round(raw / OBJECT_PRICE_STEP_TRY) * OBJECT_PRICE_STEP_TRY),
-  );
+export interface ObjectFamilyIds {
+  familyId: string;
+  sourceFamilyId: string;
+}
+/** `familyId = uuid5("object-family:<familyKey>")`, its provenance row `uuid5("object-family:<familyKey>:source")`. */
+export const objectFamilyIds = (familyKey: string): ObjectFamilyIds => ({
+  familyId: uuid5(`object-family:${familyKey}`),
+  sourceFamilyId: uuid5(`object-family:${familyKey}:source`),
+});
+/** The families block `freeze` writes: from `OBJECT_SIZE_TABLE`, members of the set only, by diameter, labels `Ø<D> mm`. */
+export function objectFamiliesOf(
+  records: readonly Pick<ObjectRecord, 'assetId'>[],
+): ObjectFamily[] {
+  const present = new Set(records.map((r) => r.assetId));
+  const keys = [...new Set(OBJECT_SIZE_TABLE.map((r) => r.familyKey))];
+  return keys
+    .map((familyKey) => {
+      const rows = OBJECT_SIZE_TABLE.filter(
+        (r) => r.familyKey === familyKey && present.has(r.assetId),
+      ).sort((x, y) => x.diameterMm - y.diameterMm);
+      const anchor = rows.find((r) => r.isDefault);
+      return rows.length >= 2 && anchor
+        ? {
+            familyKey,
+            axis: 'SIZE' as const,
+            anchorAssetId: anchor.assetId,
+            members: rows.map((r, i) => ({
+              assetId: r.assetId,
+              label: objectSizeLabel(r),
+              sortOrder: i,
+            })),
+          }
+        : null;
+    })
+    .filter((f): f is ObjectFamily => f !== null);
+}
+/**
+ * Rev 4 §11.4 family verify (pure): every member a record of the set and in one family only; labels unique; the anchor a member; same
+ * source, category, anchor type and fixture type; the family key's source = the members' source; sort orders unique and diameters strictly
+ * increasing with them; prices non-decreasing. Returns the first failing code or null.
+ */
+export function objectFamilyViolation(set: Pick<ObjectSet, 'records' | 'families'>): string | null {
+  const byAsset = new Map(set.records.map((r) => [r.assetId, r]));
+  const seen = new Set<string>();
+  const keys = new Set<string>();
+  for (const f of set.families) {
+    if (keys.has(f.familyKey)) return 'family_duplicate';
+    keys.add(f.familyKey);
+    const members = f.members.map((m) => byAsset.get(m.assetId));
+    if (members.some((m) => !m)) return 'member_missing';
+    for (const m of f.members) {
+      if (seen.has(m.assetId)) return 'member_twice';
+      seen.add(m.assetId);
+    }
+    if (new Set(f.members.map((m) => m.label)).size !== f.members.length) return 'label_duplicate';
+    if (!f.members.some((m) => m.assetId === f.anchorAssetId)) return 'anchor_not_member';
+    const first = members[0]!;
+    if (
+      members.some(
+        (m) =>
+          m!.source !== first.source ||
+          m!.categorySlug !== first.categorySlug ||
+          m!.anchorType !== first.anchorType ||
+          m!.fixtureType !== first.fixtureType,
+      ) ||
+      !f.familyKey.startsWith(`${first.source}:`)
+    )
+      return 'mixed';
+    const ordered = f.members
+      .map((m) => ({ sort: m.sortOrder, r: byAsset.get(m.assetId)! }))
+      .sort((x, y) => x.sort - y.sort);
+    if (new Set(ordered.map((o) => o.sort)).size !== ordered.length) return 'sort_duplicate';
+    for (let i = 1; i < ordered.length; i++) {
+      if (!(ordered[i]!.r.dims.width > ordered[i - 1]!.r.dims.width)) return 'size_order';
+      if (ordered[i]!.r.price < ordered[i - 1]!.r.price) return 'price_order';
+    }
+  }
+  return null;
 }
 
 /* ---------------------------------------------------------------- freeze */
@@ -331,6 +506,11 @@ export interface FrozenAssetFacts {
   images: { role: 'studio_render' | 'room_render'; sha256: string; bytes: number }[];
   generator: { receipt: ObjectReceipt };
 }
+const sizePrice = (assetId: string) => {
+  const row = objectSizeRow(assetId);
+  if (!row) throw new Error('object_size_unknown');
+  return row.price;
+};
 /** The record `freeze` writes for one generated asset (pure; the worker measures the facts). */
 export function buildObjectRecord(facts: FrozenAssetFacts, source: Cv216Source): ObjectRecord {
   const productKey = `${source.id}:${facts.assetId}`;
@@ -349,7 +529,7 @@ export function buildObjectRecord(facts: FrozenAssetFacts, source: Cv216Source):
     anchorType: facts.listing.mount.toUpperCase(),
     fixtureType: defaults.fixtureType,
     dims: { ...facts.dims },
-    price: objectPrice(productKey, defaults.priceTry),
+    price: sizePrice(facts.assetId),
     primary: {
       ...facts.primary,
       bounds: { min: [...facts.primary.bounds.min], max: [...facts.primary.bounds.max] },
@@ -375,11 +555,15 @@ export function buildObjectRecord(facts: FrozenAssetFacts, source: Cv216Source):
     licence: { id: source.licenceId, url: source.termsUrl, attribution: source.attribution },
   });
 }
-export function buildObjectSet(records: ObjectRecord[]): ObjectSet {
+export function buildObjectSet(
+  records: ObjectRecord[],
+  families: ObjectFamily[] = objectFamiliesOf(records),
+): ObjectSet {
   return ObjectSetSchema.parse({
     schemaVersion: 1,
     setId: OBJECT_SET_ID_C1,
     vendorSlug: OBJECT_VENDOR_SLUG,
+    families,
     records,
   });
 }
@@ -388,7 +572,10 @@ export const serializeObjectSet = (set: ObjectSet) => stableJson(set);
 /* ------------------------------------------------------------ frozen set */
 
 /** The deterministic content of `out/verify.json` (no time, no path); its sha is the pinned `verifyReportSha256`. */
-export function objectVerifyReport(set: Pick<ObjectSet, 'setId' | 'records'>, setSha256: string) {
+export function objectVerifyReport(
+  set: Pick<ObjectSet, 'setId' | 'records' | 'families'>,
+  setSha256: string,
+) {
   const objects = objectUploadPlan(set);
   return {
     schemaVersion: 1 as const,
@@ -397,6 +584,12 @@ export function objectVerifyReport(set: Pick<ObjectSet, 'setId' | 'records'>, se
     records: set.records.length,
     originRules: OBJECT_ORIGIN_RULES,
     glowRule: { fixtureTypes: GLOW_FIXTURE_TYPES, minEmissive: GLOW_MIN_EMISSIVE },
+    priceRule: OBJECT_PRICE_RULE,
+    families: set.families.map((f) => ({
+      familyKey: f.familyKey,
+      ...objectFamilyIds(f.familyKey),
+      members: f.members.length,
+    })),
     objects,
     uploadPlanSha256: sha256(stableJson(objects)),
   };
@@ -424,6 +617,8 @@ function assertSetShape(set: ObjectSet) {
     slugs.add(slug);
     if (objectReceiptViolation(r)) throw new Error('object_receipt_mismatch');
   }
+  const family = objectFamilyViolation(set);
+  if (family) throw new Error(`object_family_invalid:${family}`);
 }
 /**
  * The embedded receipt must hash to `receiptSha256` and agree with the record: asset id, params/script shas, image digest, and its three
@@ -597,6 +792,28 @@ export interface ObjectSnapshot {
   slugs: Readonly<Record<string, string>>;
   /** Category slug → id and whether it (and its parent) are ACTIVE; absent = no such category. */
   categories: Readonly<Record<string, { id: string; visible: boolean }>>;
+  /**
+   * Rev 4/5: per planned family key, its `catalog_source_families` row (by source + anchor product key) and the members of the family it
+   * names. Member `status` is never part of it (an INACTIVE member is not drift).
+   */
+  families: Readonly<
+    Record<
+      string,
+      {
+        source: { id: string; familyId: string; anchorProductId: string } | null;
+        members: readonly ObjectFamilyMemberRow[];
+      }
+    >
+  >;
+  /** Product id → family id, for every planned product that is a member of any family. */
+  memberFamilies: Readonly<Record<string, string>>;
+}
+export interface ObjectFamilyMemberRow {
+  productId: string;
+  label: string;
+  axis: string;
+  isDefault: boolean;
+  sortOrder: number;
 }
 export type ObjectPlanClass = 'CREATE' | 'NOOP' | 'CONFLICT' | 'BLOCK';
 export interface ObjectPlanRecord {
@@ -608,17 +825,66 @@ export interface ObjectPlanRecord {
   slug: string;
   recordSha256: string;
 }
+export interface ObjectPlanFamily {
+  familyKey: string;
+  class: ObjectPlanClass;
+  code: string | null;
+  chunk: number;
+  familyId: string;
+  sourceFamilyId: string;
+  anchorProductId: string;
+  anchorProductKey: string;
+  members: ObjectFamilyMemberRow[];
+}
 export interface ObjectPlan {
   setId: string;
   setSha256: string;
   verifyReportSha256: string;
   vendor: { slug: string; state: ObjectVendorState };
   records: ObjectPlanRecord[];
+  families: ObjectPlanFamily[];
   chunks: number;
   counts: Record<ObjectPlanClass, number>;
+  familyCounts: Record<ObjectPlanClass, number>;
   uploadPlanSha256: string;
   planSha256: string;
 }
+/**
+ * Rev 5 §11.10 item 5: chunk k = family k (set order; chunk 0, the canary, is the first family); records outside any family follow in chunks
+ * of 25. Without families, chunk 0 is the first record alone (rev 3).
+ */
+export function objectChunkMap(set: Pick<ObjectSet, 'records' | 'families'>) {
+  const chunkOf = new Map<string, number>();
+  set.families.forEach((f, k) => f.members.forEach((m) => chunkOf.set(m.assetId, k)));
+  const loose = set.records.filter((r) => !chunkOf.has(r.assetId));
+  const base = set.families.length;
+  loose.forEach((r, i) => {
+    const chunk = base
+      ? base + Math.floor(i / OBJECT_CHUNK_RECORDS)
+      : i === 0
+        ? 0
+        : 1 + Math.floor((i - 1) / OBJECT_CHUNK_RECORDS);
+    chunkOf.set(r.assetId, chunk);
+  });
+  const chunks = Math.max(-1, ...chunkOf.values()) + 1;
+  return { chunkOf, chunks };
+}
+/** The member rows a family is expected to have (the anchor is the default). */
+export function expectedFamilyMembers(
+  family: ObjectFamily,
+  records: readonly ObjectRecord[],
+): ObjectFamilyMemberRow[] {
+  const byAsset = new Map(records.map((r) => [r.assetId, r]));
+  return family.members.map((m) => ({
+    productId: objectIds(byAsset.get(m.assetId)!).productId,
+    label: m.label,
+    axis: family.axis,
+    isDefault: m.assetId === family.anchorAssetId,
+    sortOrder: m.sortOrder,
+  }));
+}
+const memberSetKey = (rows: readonly ObjectFamilyMemberRow[]) =>
+  stableJson([...rows].sort((a, b) => (a.productId < b.productId ? -1 : 1)));
 
 /** The record-only BLOCK codes (independent of the target): `null` when the record may be planned. */
 export function staticObjectBlock(
@@ -662,7 +928,9 @@ export function staticObjectBlock(
     !Number.isInteger(record.price) ||
     record.price % OBJECT_PRICE_STEP_TRY !== 0 ||
     record.price < defaults.priceTry.min ||
-    record.price > defaults.priceTry.max
+    record.price > defaults.priceTry.max ||
+    (objectSizeRow(record.assetId) !== undefined &&
+      objectSizeRow(record.assetId)!.price !== record.price)
   )
     return 'price_invalid';
   if (objectNameViolations(record).length) return 'name_invalid';
@@ -672,7 +940,7 @@ export function staticObjectBlock(
 /**
  * The pure plan (§4, as 16b1a): per record in set order a static BLOCK; else the binding of its source product decides NOOP (same product,
  * same `record_sha256`) or CONFLICT (`binding_inconsistent`, `source_revision_changed`); else the target BLOCKs (`vendor_unbound`,
- * `category_hidden`); else `id_taken` / `slug_taken`; else CREATE. Chunk 0 (the canary) is the first record, then chunks of 25.
+ * `category_hidden`); else `id_taken` / `slug_taken`; else CREATE. Then the families (rev 5 §11.10 item 1). Chunks: `objectChunkMap`.
  */
 export function planObjectImport(
   snapshot: ObjectSnapshot,
@@ -686,14 +954,15 @@ export function planObjectImport(
     vendorSlug: set.vendorSlug,
   };
   const existing = new Set(snapshot.productIds);
-  const records: ObjectPlanRecord[] = set.records.map((record, i) => {
+  const { chunkOf, chunks } = objectChunkMap(set);
+  const records: ObjectPlanRecord[] = set.records.map((record) => {
     const ids = objectIds(record);
     const sha = objectRecordSha256(record);
     const out = (cls: ObjectPlanClass, code: string | null): ObjectPlanRecord => ({
       productKey: record.productKey,
       class: cls,
       code,
-      chunk: objectChunkOf(i),
+      chunk: chunkOf.get(record.assetId)!,
       productId: ids.productId,
       slug: ids.slug,
       recordSha256: sha,
@@ -713,16 +982,69 @@ export function planObjectImport(
     if (holder !== undefined && holder !== ids.productId) return out('CONFLICT', 'slug_taken');
     return out('CREATE', null);
   });
+  // Rev 5 §11.10 item 1: families, all-or-nothing.
+  const byKey = new Map(records.map((r) => [r.productKey, r]));
+  const byAsset = new Map(set.records.map((r) => [r.assetId, r]));
+  const families: ObjectPlanFamily[] = set.families.map((family) => {
+    const ids = objectFamilyIds(family.familyKey);
+    const anchor = byAsset.get(family.anchorAssetId)!;
+    const expected = expectedFamilyMembers(family, set.records);
+    const memberPlans = family.members.map((m) => byKey.get(byAsset.get(m.assetId)!.productKey)!);
+    const state = snapshot.families[family.familyKey];
+    const out = (cls: ObjectPlanClass, code: string | null): ObjectPlanFamily => ({
+      familyKey: family.familyKey,
+      class: cls,
+      code,
+      chunk: chunkOf.get(family.anchorAssetId)!,
+      ...ids,
+      anchorProductId: objectIds(anchor).productId,
+      anchorProductKey: anchor.productKey,
+      members: expected,
+    });
+    if (state?.source) {
+      if (
+        state.source.familyId === ids.familyId &&
+        state.source.anchorProductId === objectIds(anchor).productId &&
+        memberSetKey(state.members) === memberSetKey(expected)
+      )
+        return out('NOOP', null);
+      return out('CONFLICT', 'family_drift');
+    }
+    if (expected.some((m) => snapshot.memberFamilies[m.productId] !== undefined))
+      return out('CONFLICT', 'family_drift');
+    if (memberPlans.every((r) => r.class === 'CREATE')) return out('CREATE', null);
+    return out('CONFLICT', 'family_member_blocked');
+  });
+  // A family that is not written writes none of its members (nothing of it is created piecemeal).
+  for (const f of families) {
+    if (f.class === 'CREATE' || f.class === 'NOOP') continue;
+    for (const m of f.members) {
+      const r = records.find((x) => x.productId === m.productId)!;
+      if (r.class === 'CREATE') {
+        r.class = 'CONFLICT';
+        r.code = 'family_blocked';
+      }
+    }
+  }
   const counts: Record<ObjectPlanClass, number> = { CREATE: 0, NOOP: 0, CONFLICT: 0, BLOCK: 0 };
   for (const r of records) counts[r.class]++;
+  const familyCounts: Record<ObjectPlanClass, number> = {
+    CREATE: 0,
+    NOOP: 0,
+    CONFLICT: 0,
+    BLOCK: 0,
+  };
+  for (const f of families) familyCounts[f.class]++;
   const body = {
     setId: set.setId,
     setSha256: loaded.setSha256,
     verifyReportSha256: loaded.verifyReportSha256,
     vendor: { slug: snapshot.vendor.slug, state: snapshot.vendor.state },
     records,
-    chunks: objectChunkOf(set.records.length - 1) + 1,
+    families,
+    chunks,
     counts,
+    familyCounts,
     uploadPlanSha256: objectUploadPlanSha256(set),
   };
   return { ...body, planSha256: sha256(stableJson(body)) };
@@ -730,6 +1052,9 @@ export function planObjectImport(
 /** The records of one chunk that write (CREATE). */
 export const objectChunkWork = (plan: ObjectPlan, chunk: number) =>
   plan.records.filter((r) => r.chunk === chunk && r.class === 'CREATE');
+/** The families of one chunk that write (CREATE). */
+export const objectChunkFamilies = (plan: ObjectPlan, chunk: number) =>
+  plan.families.filter((f) => f.chunk === chunk && f.class === 'CREATE');
 
 /** Raw-bytes sha256 of the inputs a `BULK_OBJECT` batch row records (column repurposing as `BULK_SURFACE`). */
 export const OBJECT_INPUT_SHAS = Object.freeze({
