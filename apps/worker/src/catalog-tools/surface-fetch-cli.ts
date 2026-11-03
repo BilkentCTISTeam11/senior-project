@@ -1,4 +1,5 @@
 /**
+ * Lives outside `catalog-import/` on purpose: the importer never touches the network (`boundary.test.ts`); this hand-run Mac fetch does.
  * CV2-16b1b §3.1 fetch CLI (run by hand on the Mac through `tools/catalog-cv216/surfaces/fetch.mjs`).
  *   --source ambientcg|polyhaven  [--selection <abs json>] [--out <abs dir>] [--only <key>] [--terms-only]
  * `--terms-only` records the source's terms page (both sources when `--source` is omitted) and fetches nothing else.

@@ -12,7 +12,7 @@ import { inflateRawSync } from 'node:zlib';
 import { stableJson } from '@keyif/catalog-manifest';
 import { cv216Sources } from '@keyif/catalog-manifest/cv216-overlays';
 import { z } from 'zod';
-import { ensurePrivateDir, readRegular, writeNewFile } from './fsutil.js';
+import { ensurePrivateDir, readRegular, writeNewFile } from '../catalog-import/fsutil.js';
 
 export const USER_AGENT = 'Renoda-catalog-fetch/1.0 (+https://renoda.app/credits)';
 export const AMBIENTCG_ITEM_GAP_MS = 2_000;
