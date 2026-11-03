@@ -105,7 +105,11 @@ export interface CompactStats {
  * solver input, its result and the wall time of that one `layout.run`. Reported once per proposal, never per solve attempt; the
  * pipeline itself never writes it anywhere.
  */
-export interface LayoutCapture { input: LayoutInput; result: LayoutResult; solveMs: number }
+export interface LayoutCapture {
+  input: LayoutInput; result: LayoutResult; solveMs: number;
+  /** AI-19 F: the proposal's operation id (the dev/phone capture stores only its hash). */
+  operationId?: string;
+}
 
 /** AI-07 E9e: counts only (no ids, no user text), so a live run can report its `ROOM_FULL` rate. */
 export interface DensityStats { before: number; after: number; cap: number; dropped: number }
@@ -1173,7 +1177,7 @@ export class ProposalPipeline {
     }
     // `best` is final from here on: nothing below may change its input or result in place (the eval corpus captures them).
     try {
-      this.ports.observe?.layout?.({ input: best.solverInput, result: best.result, solveMs: best.solveMs });
+      this.ports.observe?.layout?.({ input: best.solverInput, result: best.result, solveMs: best.solveMs, operationId: input.operationId });
     } catch { /* an observer never fails a proposal */ }
     const requestIds = (aliases: Iterable<string | null>) => [...new Set([...aliases].flatMap((a) => (a && map.alias.has(a) ? [map.alias.get(a)!] : [])))];
     return {

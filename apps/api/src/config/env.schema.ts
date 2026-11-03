@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
+import { layoutCaptureDirError } from './layout-capture-dir';
 
 const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
@@ -54,6 +55,11 @@ export const envSchema = z.object({
   AI_DRAFT_DAILY_LIMIT: z.coerce.number().int().min(1).default(20),
   /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiMonthlyCostCapCents` column decides. Accepted so an old .env still boots. */
   AI_USER_MONTHLY_BUDGET_USD: z.unknown().optional(),
+  /**
+   * AI-19 F: development aid, empty = off. An absolute directory outside any git checkout where the API writes the solver input of
+   * each proposal's kept solve (ids and numbers only, newest 50 kept), so a phone run can be re-solved at $0. Refused in production.
+   */
+  AI_CAPTURE_LAYOUT_DIR: z.string().optional().default(''),
 
   PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(3),
   PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(3),
@@ -88,6 +94,8 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     const issues = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
+  const captureError = layoutCaptureDirError(result.data.AI_CAPTURE_LAYOUT_DIR, result.data.NODE_ENV);
+  if (captureError) throw new Error(`Invalid environment configuration:\n  AI_CAPTURE_LAYOUT_DIR: ${captureError}`);
   const deprecated = deprecatedAiEnvWarning(raw);
   if (deprecated) new Logger('Config').warn(deprecated);
   return result.data;

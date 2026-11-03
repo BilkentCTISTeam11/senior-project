@@ -29,6 +29,12 @@ export class AppConfigService {
     };
   }
 
+  /** AI-19 F: the dev/phone layout-capture directory (validated by `validateEnv`), or null when off. */
+  get layoutCaptureDir(): string | null {
+    const dir = this.get('AI_CAPTURE_LAYOUT_DIR');
+    return dir && !this.isProduction ? dir : null;
+  }
+
   get isTest(): boolean {
     return this.get('NODE_ENV') === 'test';
   }

@@ -1,7 +1,8 @@
-import { hasImportance, type FixtureDims, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims } from '@keyif/scene-engine';
+import { hasImportance, type LayoutInput, type LayoutRequest, type LayoutResult } from '@keyif/scene-engine';
 import { SceneDocumentSchema } from '@keyif/scene-schema';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { SerialisedLayoutInput } from '../../../src/ai/propose/layout-capture-serialise';
 import type { ProposalCore } from '../../../src/ai/propose/propose.types';
 import type { CellResult } from './cell-types';
 import type { RenderNames, RenderProduct } from './render-proposal';
@@ -23,11 +24,8 @@ export type LayoutCaptureVersion = 1 | 2;
 export const LAYOUT_INPUTS_DIR = 'layout-inputs';
 export const MANIFEST_FILE = 'manifest.json';
 
-/** `LayoutInput` with its two `Map`s as id-sorted entry arrays; every `ProductDims`/`FixtureDims` field is kept (heightMap, recess, support). */
-export type SerialisedLayoutInput = Omit<LayoutInput, 'products' | 'fixtures'> & {
-  products: [string, ProductDims][];
-  fixtures: [string, FixtureDims][];
-};
+/** AI-19 F (rev 2 item 11): the serialiser lives in `src` (the dev/phone layout capture uses it too); re-exported here. */
+export { deserialiseLayoutInput, serialiseLayoutInput, type SerialisedLayoutInput } from '../../../src/ai/propose/layout-capture-serialise';
 
 /** What `renderProposalText` needs besides the scene: the core without the solver's part of the scene, and the names. */
 export interface CapturedProposal {
@@ -75,15 +73,6 @@ export interface CorpusManifest {
 
 const byKey = <T>(entries: Iterable<[string, T]>): [string, T][] => [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
-/** A detached JSON copy (no shared references with the live pipeline objects). */
-export function serialiseLayoutInput(input: LayoutInput): SerialisedLayoutInput {
-  const { products, fixtures, ...rest } = input;
-  return JSON.parse(JSON.stringify({ ...rest, products: byKey(products), fixtures: byKey(fixtures) })) as SerialisedLayoutInput;
-}
-
-export function deserialiseLayoutInput(input: SerialisedLayoutInput): LayoutInput {
-  return { ...input, products: new Map(input.products), fixtures: new Map(input.fixtures) };
-}
 
 /** Request id to slot and category: placed ids from the slots, the rest from the unplaced list. */
 export function requestSlotsOf(core: ProposalCore): CapturedProposal['requestSlots'] {

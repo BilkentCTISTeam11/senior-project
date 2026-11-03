@@ -1134,6 +1134,7 @@ describe('repair', () => {
       expect(seen[0]!.result.placed.map((i) => i.id).sort()).toEqual([...out.aiItemIds].sort());
       expect(seen[0]!.result.search.total).toBeGreaterThan(0);
       expect(seen[0]!.solveMs).toBeGreaterThanOrEqual(0);
+      expect(seen[0]!.operationId).toBe('prop-0123456789ab');
       expect(seen[0]!.input.requests.map((r) => r.itemId).sort()).toEqual(seen[0]!.result.placed.map((i) => i.id).concat(seen[0]!.result.unplaced.map((u) => u.itemId)).sort());
       const thrown = await run(() => { throw new Error('observer'); });
       expect(thrown.out.aiItemIds).toEqual(out.aiItemIds);

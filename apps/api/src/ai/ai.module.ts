@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import { CatalogModule } from '../catalog/catalog.module';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -11,6 +11,7 @@ import { AiUserThrottlerGuard } from './ai-throttle.guard';
 import { AiUsageService } from './ai-usage.service';
 import { AiUserLimitsService } from './ai-user-limits.service';
 import { CandidateQueryService } from './candidate-query.service';
+import { createLayoutCaptureObserver } from './propose/layout-capture-observer';
 import { inlineLayoutRunner, ProposalPipeline } from './propose/pipeline';
 import { AiAlternativesService } from './propose/alternatives.service';
 import { AiProposeController } from './propose/propose.controller';
@@ -32,13 +33,22 @@ import { RoomDraftService } from './room-draft/room-draft.service';
       useFactory: (
         ai: AiClient, usage: AiUsageService, candidates: CandidateQueryService, designs: DesignsService,
         products: ProductsService, config: AppConfigService,
-      ) => new ProposalPipeline({
+      ) => {
+        // AI-19 F: env-gated dev/phone layout capture (off by default, refused in production by `validateEnv`).
+        const captureDir = config.layoutCaptureDir;
+        const logger = new Logger('AiLayoutCapture');
+        const capture = captureDir
+          ? createLayoutCaptureObserver(captureDir, { onError: (e) => logger.warn(`layout capture failed: ${e instanceof Error ? e.message : String(e)}`) })
+          : undefined;
+        return new ProposalPipeline({
         ai, usage, candidates, products, layout: inlineLayoutRunner, model: config.ai.model,
+        ...(capture ? { observe: { layout: (c) => capture.layout(c) } } : {}),
         catalog: {
           catalogForProductIds: (ids) => designs.catalogForProductIds(ids),
           evaluate: (roomId, scene, stored) => designs.evaluate(roomId, scene, stored),
         },
-      }),
+        });
+      },
     },
   ],
   exports: [AiClient, AiLeaseService, AiUsageService, CandidateQueryService, AiUserLimitsService],
