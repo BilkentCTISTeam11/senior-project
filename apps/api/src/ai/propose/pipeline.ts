@@ -433,8 +433,9 @@ export class ProposalPipeline {
     if (mode !== 'PLACE_ONLY') {
       const stage = briefStage(input.styles);
       const parsed = await runner.run({
-        // AI-07 E8: long slot lists truncated at 2048 in ~7% of hard prompts; the retry stays at the 'brief' cap.
-        feature: 'brief', effort: 'low', firstMaxTokens: 3072, retryMaxTokens: 4096, typicalInputTokens: 2800,
+        // AI-07 E8: long slot lists truncated at 2048 in ~7% of hard prompts; AI-18 3.4: 3072 truncated an AI-17 h4 brief (3,318
+        // tokens), so the first attempt is 4096. The retry stays at the 'brief' cap.
+        feature: 'brief', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: AI_TOKEN_CAPS.brief, typicalInputTokens: 2800,
         systemPrefix: briefPrefix(), schema: stage.provider.schema as Record<string, unknown>,
         messages: briefMessage({
           mode, priceBand: input.priceBand, maxNewItems: input.maxNewItems, room: roomSummary(room), brief: input.brief,

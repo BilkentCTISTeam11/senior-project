@@ -5,8 +5,9 @@ import type { AiLease } from './ai-lease.service';
  * its one truncation retry sends, so the retry really is a different request.
  */
 export const AI_TOKEN_CAPS = {
-  // AI-07 E8: the brief's first attempt is 3072 (long slot lists truncated at 2048); the truncation retry needs a larger cap.
-  brief: 4096,
+  // AI-07 E8: the brief's first attempt was 3072 (long slot lists truncated at 2048). AI-18 3.4: first 4096, retry 6144 (an
+  // AI-17 h4 brief with the 50-item ceiling wrote 3,318 tokens and paid a retry); the cap is the retry and stays above the first.
+  brief: 6144,
   room: 4096,
   // AI-17 (rev 2 item 5): up to 30 slots; the first attempt scales with the slot count (`selectionTokens`), the retry is the cap.
   selection: 8192,

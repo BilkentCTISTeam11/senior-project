@@ -2,6 +2,7 @@ import { SceneDocumentSchema, emptyScene, type SceneDocument } from '@keyif/scen
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiError, AiRefusalError } from '../ai.errors';
+import { AI_TOKEN_CAPS } from '../ai.types';
 import { CURTAIN_CATEGORIES, curtainOnRail, railForWindow, wallsOf, type LayoutInput, type LayoutRequest, type LayoutResult } from '@keyif/scene-engine';
 import { CODE_PLACED } from './code-placed';
 import { DENSITY_CAPS, densityCapFor, densityDrops, type DensityItem } from './density';
@@ -873,7 +874,7 @@ describe('retry, failure and time policy', () => {
     expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'brief', 'selection']);
   });
 
-  it('an AI_MAX_TOKENS retry sends a larger maxTokens (A1 3072 -> 4096, A4 4096 -> 8192 (AI-17), A5 4096 -> 6144 and effort low)', async () => {
+  it('an AI_MAX_TOKENS retry sends a larger maxTokens (A1 4096 -> 6144 (AI-18), A4 4096 -> 8192 (AI-17), A5 4096 -> 6144 and effort low)', async () => {
     let a1 = 0; let a4 = 0; let a5 = 0;
     const base = happy();
     const r = rig({
@@ -884,7 +885,8 @@ describe('retry, failure and time policy', () => {
     // Only one retry exists per proposal: the second truncation (A4) is RETRIES_EXHAUSTED, the A1 retry is the sent one.
     await expect(r.pipeline.run(r.input())).rejects.toMatchObject({ reason: 'RETRIES_EXHAUSTED' });
     const briefs = r.ai.calls.filter((c) => c.feature === 'brief');
-    expect(briefs.map((c) => c.request.maxTokens)).toEqual([3072, 4096]);
+    expect(briefs.map((c) => c.request.maxTokens)).toEqual([4096, 6144]);
+    expect(AI_TOKEN_CAPS.brief).toBe(6144);
 
     const only4 = rig({ ...happy(), selection: ((n) => (req: Parameters<Responder>[0], i: number) => (n++ === 0 ? new AiErrorTruncated() : happy().selection!(req, i)))(0) });
     await only4.pipeline.run(only4.input());
