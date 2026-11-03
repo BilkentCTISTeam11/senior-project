@@ -378,3 +378,5 @@ Every step needs its own spec and the owner's go.
   1. catalogue match;
   2. otherwise, the nearest licence-clean library model, scaled into the box and tinted with the scanned colour;
   3. otherwise, generation.
+- **No per-room cap and no opt-in default (owner, 2026-11-04).** Generation runs for every item left over after
+  tiers 1–2. Cost is controlled by the tiers and, during the trial, by the 100 TL cap.
