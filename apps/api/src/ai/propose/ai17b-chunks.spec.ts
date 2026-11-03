@@ -16,8 +16,8 @@ describe('AI-17b relations message and parser', () => {
   const base = { style: ['modern'], room: { walls: 4 }, zones: [], fixed: [], items: [{ alias: 'a1', slot: 's1', category: 'kanepe', anchor: 'FLOOR', allowedAnchors: ['FLOOR'], sizeM: [2, 1, 0.8] }], brief: 'salon' };
   const trusted = (m: ReturnType<typeof relationsMessage>) => JSON.parse((m[0]!.content[0] as { text: string }).text) as Record<string, unknown>;
 
-  it('the prefix is unchanged by AI-17b (hash pin, shared by chunked and unchunked requests)', () => {
-    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('0c6934f15b47b481084f85fb5215335b117228f9e1ffcbccdfc6d63982595569');
+  it('the prefix is unchanged by AI-17b (hash pin, shared by chunked and unchunked requests; AI-19 D added the living/dining rule)', () => {
+    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('d21034fa41c4e49d52740931a577a1d3b04677e93bf933413866a00e11b7c90e');
   });
 
   it('an unchunked request is byte-identical to the pre-AI-17b one (no part key)', () => {
