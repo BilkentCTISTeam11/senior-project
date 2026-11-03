@@ -894,7 +894,7 @@ c exec -T postgres psql -U "$POSTGRES_USER" -d keyif -At -c "SELECT conname, con
 #   before M5: catalog_source_products_key_check, _record_sha256_check, _source_check (the M4 set; M5 refuses anything else)
 #   after M5:  the same three names; source and key CHECKs now include renoda-blender (key ^renoda-blender:[a-z0-9-]{1,64}$)
 c exec -T postgres psql -U "$POSTGRES_USER" -d keyif -At -c "SELECT c.status, p.status, r.allowed_anchors FROM categories c JOIN categories p ON p.id=c.parent_id LEFT JOIN category_placement_rules r ON r.category_id=c.id WHERE c.slug='spot'"
-#   expect ACTIVE|ACTIVE|{CEILING} (a HIDDEN spot or parent is BLOCK category_hidden)
+#   expect ACTIVE|ACTIVE|<anchors including CEILING> (a HIDDEN spot or parent is BLOCK category_hidden)
 ```
 
 b) `plan` reports no CONFLICT (no collision with the two product ids and slugs) and vendor `bound` (the 05b SEED binding).
