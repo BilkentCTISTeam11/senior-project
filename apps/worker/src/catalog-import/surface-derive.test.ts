@@ -1,0 +1,612 @@
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { stableJson } from '@keyif/catalog-manifest';
+import {
+  SURFACE_ENCODING,
+  buildTexturedSet,
+  deltaE2000,
+  hashDistance,
+  nearDuplicateViolations,
+  type DerivedSurfaceItem,
+  type SurfaceSelectionItem,
+  type SurfaceSet,
+} from '@keyif/catalog-manifest/surface-import';
+import {
+  bakeAo,
+  compareDecision,
+  compareRecord,
+  compareSheet,
+  deriveItem,
+  edgeDifference,
+  encodeMaps,
+  meanLab,
+  mergeUpstreamColourways,
+  normalStats,
+  perceptualHash,
+  recolour,
+  recolourViolations,
+  refuseDxNormal,
+  renderTexturedThumbnail,
+  resizeMap,
+  screenItem,
+  surfaceSampleSheet,
+  type CompareCandidate,
+  type Raw,
+  type ScreenInput,
+} from './surface-derive.js';
+
+const sha = (b: Uint8Array | string) => createHash('sha256').update(b).digest('hex');
+
+// ---------- synthetic maps ----------
+function rawOf(w: number, h: number, channels: 1 | 3, px: (x: number, y: number) => number[]): Raw {
+  const data = Buffer.alloc(w * h * channels);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const v = px(x, y);
+      for (let c = 0; c < channels; c++) data[(y * w + x) * channels + c] = v[c]!;
+    }
+  return { data, width: w, height: h, channels };
+}
+/** A tileable pattern: cosines symmetric about the wrap seam (period divides the size). */
+const wave = (x: number, period: number) => Math.cos((2 * Math.PI * (x + 0.5)) / period);
+const tileable = (w: number, h: number, rgb: number[], period = 64) =>
+  rawOf(w, h, 3, (x, y) => {
+    const k = 0.85 + 0.075 * wave(x, period) + 0.075 * wave(y, period);
+    return rgb.map((c) => Math.round(c * k));
+  });
+const flatNormal = (w: number, h: number) => rawOf(w, h, 3, () => [128, 128, 255]);
+const png = (raw: Raw) =>
+  sharp(raw.data, {
+    raw: { width: raw.width, height: raw.height, channels: raw.channels as 1 | 3 },
+  })
+    .png({ compressionLevel: 1 })
+    .toBuffer();
+
+const passing: ScreenInput = {
+  source: 'ambientcg',
+  repeat: { x: 1, y: 1 },
+  derivedPx: {
+    color: { w: 1024, h: 1024 },
+    normal: { w: 1024, h: 1024 },
+    roughness: { w: 1024, h: 1024 },
+  },
+  sourcePx: {
+    color: { w: 2048, h: 2048 },
+    normal: { w: 2048, h: 2048 },
+    roughness: { w: 2048, h: 2048 },
+  },
+  edgeDiff: 0.01,
+  normalMeanBlue: 0.98,
+  normalFileName: 'WoodFloor001_2K-PNG_NormalGL.png',
+  bytes: { color: 100_000, normal: 500_000, roughness: 100_000 },
+};
+
+describe('screens', () => {
+  it('passes a clean item', () => {
+    expect(screenItem(passing)).toEqual([]);
+  });
+  it('seam: a non-tileable gradient fails, a periodic pattern passes', () => {
+    const gradient = rawOf(256, 256, 3, (x) => [x, x, x]);
+    const periodic = tileable(256, 256, [180, 140, 100]);
+    expect(edgeDifference(gradient)).toBeGreaterThan(0.04);
+    expect(edgeDifference(periodic)).toBeLessThanOrEqual(0.04);
+    expect(screenItem({ ...passing, edgeDiff: edgeDifference(gradient) })).toEqual([
+      'not_tileable',
+    ]);
+  });
+  it('aspect: repeat aspect against the map px aspect within 3%', () => {
+    expect(screenItem({ ...passing, repeat: { x: 1, y: 0.5 } })).toEqual(['aspect_mismatch']);
+    const wide = { w: 1024, h: 512 };
+    expect(
+      screenItem({
+        ...passing,
+        repeat: { x: 1, y: 0.51 },
+        derivedPx: { color: wide, normal: wide, roughness: wide },
+        sourcePx: { color: { w: 2048, h: 1024 } },
+      }),
+    ).toEqual([]);
+    expect(screenItem({ ...passing, repeat: { x: 1, y: 0.96 } })).toEqual(['aspect_mismatch']);
+  });
+  it('repeat range, sources, source size and equal px', () => {
+    expect(screenItem({ ...passing, repeat: { x: 0.04, y: 0.04 } })).toEqual([
+      'repeat_out_of_range',
+    ]);
+    expect(screenItem({ ...passing, repeat: { x: 5.5, y: 5.5 } })).toEqual(['repeat_out_of_range']);
+    expect(screenItem({ ...passing, repeat: null })).toEqual(['repeat_out_of_range']);
+    expect(screenItem({ ...passing, source: 'texturehaven' })).toEqual(['source_not_allowed']);
+    const small = { w: 1024, h: 1024 };
+    expect(
+      screenItem({ ...passing, sourcePx: { color: small, normal: small, roughness: small } }),
+    ).toEqual(['source_too_small']);
+    expect(
+      screenItem({ ...passing, sourcePx: { ...passing.sourcePx, ao: { w: 4096, h: 4096 } } }),
+    ).toEqual(['px_unequal']);
+  });
+  it('DX normals are refused by name and by mean blue', () => {
+    expect(refuseDxNormal('WoodFloor001_2K-PNG_NormalDX.png')).toBe(true);
+    expect(refuseDxNormal('oak_nor_dx_2k.png')).toBe(true);
+    expect(refuseDxNormal('oak_nor_gl_2k.png')).toBe(false);
+    expect(refuseDxNormal('WoodFloor001_2K-PNG_NormalGL.png')).toBe(false);
+    expect(screenItem({ ...passing, normalFileName: 'X_2K-PNG_NormalDX.png' })).toEqual([
+      'normal_not_opengl',
+    ]);
+    expect(normalStats(flatNormal(16, 16)).meanBlue).toBe(1);
+    const inverted = rawOf(16, 16, 3, () => [128, 128, 60]);
+    expect(screenItem({ ...passing, normalMeanBlue: normalStats(inverted).meanBlue })).toEqual([
+      'normal_not_opengl',
+    ]);
+  });
+  it('bytes caps per slot', () => {
+    const cap = SURFACE_ENCODING.color.capBytes;
+    expect(screenItem({ ...passing, bytes: { ...passing.bytes, color: cap + 1 } })).toEqual([
+      'bytes_over_cap:color',
+    ]);
+    expect(
+      screenItem({
+        ...passing,
+        bytes: {
+          color: 1,
+          normal: SURFACE_ENCODING.normal.capBytes + 1,
+          roughness: 600 * 1024 + 1,
+        },
+      }),
+    ).toEqual(['bytes_over_cap:normal', 'bytes_over_cap:roughness']);
+  });
+});
+
+describe('maps', () => {
+  it('resizes the long side to 1024 with Lanczos3, aspect kept, grey or RGB', async () => {
+    const src = await png(tileable(2048, 1024, [200, 150, 100]));
+    const rgb = await resizeMap(src);
+    expect([rgb.width, rgb.height, rgb.channels]).toEqual([1024, 512, 3]);
+    const grey = await resizeMap(src, 256, { channels: 1 });
+    expect([grey.width, grey.height, grey.channels]).toEqual([256, 128, 1]);
+  });
+  it('bakes AO as colour × (1 − 0.5·(1 − AO))', () => {
+    const colour = rawOf(3, 1, 3, () => [200, 100, 10]);
+    const ao = rawOf(3, 1, 1, (x) => [[0, 255, 128][x]!]);
+    const baked = bakeAo(colour, ao);
+    expect([...baked.data]).toEqual([100, 50, 5, 200, 100, 10, 150, 75, 8]);
+  });
+  it('recolour keeps L and shifts the hue; siblings need ΔE2000 ≥ 8', () => {
+    const base = tileable(64, 64, [170, 110, 70]);
+    const shifted = recolour(base, { hueShiftDeg: 120, chromaScale: 1 });
+    const [l0] = meanLab(base);
+    const [l1] = meanLab(shifted);
+    expect(Math.abs(l0 - l1)).toBeLessThan(0.5);
+    const same = recolour(base, { hueShiftDeg: 0, chromaScale: 1 });
+    expect(Math.max(...same.data.map((v, i) => Math.abs(v - base.data[i]!)))).toBeLessThanOrEqual(
+      1,
+    );
+    const near = recolour(base, { hueShiftDeg: 3, chromaScale: 1 });
+    expect(deltaE2000(meanLab(base), meanLab(shifted))).toBeGreaterThan(8);
+    expect(
+      recolourViolations([
+        { key: 'oak', lab: meanLab(base) },
+        { key: 'green', lab: meanLab(shifted) },
+        { key: 'near', lab: meanLab(near) },
+      ]),
+    ).toEqual([['near', 'recolour_too_close:oak']]);
+  });
+  it('encodes per SURFACE_ENCODING; roughness is single-channel and decodes R = G = B', async () => {
+    const color = tileable(64, 64, [200, 150, 100]);
+    const normal = flatNormal(64, 64);
+    const roughness = rawOf(64, 64, 1, (x, y) => [(x * 3 + y * 5) % 256]);
+    const enc = await encodeMaps({ color, normal, roughness });
+    for (const slot of ['color', 'normal', 'roughness'] as const) {
+      expect((await sharp(enc[slot].buffer).metadata()).format).toBe('webp');
+      expect(enc[slot].map).toEqual({
+        sha256: sha(enc[slot].buffer),
+        bytes: enc[slot].buffer.length,
+        width: 64,
+        height: 64,
+      });
+    }
+    const decoded = await sharp(enc.roughness.buffer).raw().toBuffer({ resolveWithObject: true });
+    for (let i = 0; i < 64 * 64; i++) {
+      const o = i * decoded.info.channels;
+      expect(decoded.data[o]).toBe(roughness.data[i]);
+      expect(decoded.data[o + 1]).toBe(roughness.data[i]);
+      expect(decoded.data[o + 2]).toBe(roughness.data[i]);
+    }
+    const n = await sharp(enc.normal.buffer).raw().toBuffer();
+    expect(n.equals(normal.data)).toBe(true); // lossless
+  });
+  it('dHash and the near-duplicate rule', () => {
+    const a = tileable(128, 128, [200, 150, 100]);
+    const stripes = rawOf(128, 128, 3, (x) => (x % 32 < 16 ? [40, 40, 40] : [220, 220, 220]));
+    const ha = perceptualHash(a);
+    expect(ha).toMatch(/^[0-9a-f]{16}$/);
+    expect(perceptualHash(a)).toBe(ha);
+    expect(hashDistance(ha, perceptualHash(stripes))).toBeGreaterThanOrEqual(10);
+    const items = [
+      { key: 'a', leaf: 'parke', lab: meanLab(a), phash: ha },
+      { key: 'a2', leaf: 'parke', lab: meanLab(a), phash: ha },
+      { key: 'a3', leaf: 'fayans', lab: meanLab(a), phash: ha },
+      {
+        key: 's',
+        leaf: 'parke',
+        lab: meanLab(stripes),
+        phash: perceptualHash(stripes),
+      },
+    ];
+    expect(nearDuplicateViolations(items, deltaE2000)).toEqual([['a2', 'near_duplicate:a']]);
+  });
+});
+
+describe('thumbnail', () => {
+  const countTransitions = async (webp: Buffer) => {
+    const { data, info } = await sharp(webp).raw().toBuffer({ resolveWithObject: true });
+    expect([info.width, info.height]).toEqual([512, 512]);
+    let n = 0;
+    const row = 256;
+    for (let x = 1; x < 512; x++) {
+      const a = data[(row * 512 + x - 1) * info.channels]! > 128;
+      const b = data[(row * 512 + x) * info.channels]! > 128;
+      if (a !== b) n++;
+    }
+    return n;
+  };
+  // One dark/light period per repeat: half dark, half light.
+  const stripes = rawOf(1024, 1024, 3, (x) => (x < 512 ? [30, 30, 30] : [230, 230, 230]));
+  it('is byte-identical on a second run', async () => {
+    const o = {
+      colorRaw: stripes,
+      normalRaw: flatNormal(64, 64),
+      repeatWidth: 0.3,
+      repeatHeight: 0.3,
+    };
+    const a = await renderTexturedThumbnail(o);
+    const b = await renderTexturedThumbnail(o);
+    expect(a.equals(b)).toBe(true);
+    expect((await sharp(a).metadata()).format).toBe('webp');
+  });
+  it('tiles the colour map at its true repeat over 1.2 m', async () => {
+    // 1.2 / 0.3 = 4 periods → boundaries at 0.15, 0.3, … 1.05 m → 7 transitions; 1.2 / 0.6 = 2 periods → 3.
+    const normal = flatNormal(64, 64);
+    expect(
+      await countTransitions(
+        await renderTexturedThumbnail({
+          colorRaw: stripes,
+          normalRaw: normal,
+          repeatWidth: 0.3,
+          repeatHeight: 0.3,
+        }),
+      ),
+    ).toBe(7);
+    expect(
+      await countTransitions(
+        await renderTexturedThumbnail({
+          colorRaw: stripes,
+          normalRaw: normal,
+          repeatWidth: 0.6,
+          repeatHeight: 0.6,
+        }),
+      ),
+    ).toBe(3);
+  });
+});
+
+describe('colourways and compare', () => {
+  const d = (key: string, n: string, r: string) =>
+    ({
+      key,
+      maps: {
+        color: { sha256: sha(key), bytes: 1, width: 1, height: 1 },
+        normal: { sha256: n, bytes: 1, width: 1, height: 1 },
+        roughness: { sha256: r, bytes: 1, width: 1, height: 1 },
+      },
+    }) as Pick<DerivedSurfaceItem, 'key' | 'maps'>;
+  it('merges upstream ids whose normal and roughness shas are equal into the first', () => {
+    expect(
+      mergeUpstreamColourways([
+        d('a', 'n1', 'r1'),
+        d('b', 'n2', 'r1'),
+        d('c', 'n1', 'r1'),
+        d('e', 'n1', 'r1'),
+      ]),
+    ).toEqual([{ base: 'a', variants: ['c', 'e'] }]);
+  });
+  const c = (
+    key: string,
+    source: string,
+    totalBytes: number,
+    failures: string[] = [],
+  ): CompareCandidate => ({
+    key,
+    source,
+    failures,
+    totalBytes,
+    thumbnailSha256: sha(key),
+  });
+  it('decides: screen failure loses, then owner, then bytes, then ambientCG', () => {
+    expect(
+      compareDecision(c('a', 'polyhaven', 1, ['not_tileable']), c('b', 'ambientcg', 9)),
+    ).toEqual({
+      winner: 'b',
+      reason: 'screen',
+    });
+    expect(compareDecision(c('a', 'polyhaven', 1, ['x']), c('b', 'ambientcg', 9, ['y']))).toEqual({
+      winner: null,
+      reason: 'both_failed',
+    });
+    expect(compareDecision(c('a', 'polyhaven', 9), c('b', 'ambientcg', 1), 'a')).toEqual({
+      winner: 'a',
+      reason: 'owner',
+    });
+    expect(() => compareDecision(c('a', 'polyhaven', 9), c('b', 'ambientcg', 1), 'z')).toThrow(
+      'compare_owner_unknown',
+    );
+    expect(compareDecision(c('a', 'ambientcg', 9), c('b', 'polyhaven', 1))).toEqual({
+      winner: 'b',
+      reason: 'bytes',
+    });
+    expect(compareDecision(c('a', 'polyhaven', 5), c('b', 'ambientcg', 5))).toEqual({
+      winner: 'b',
+      reason: 'source',
+    });
+  });
+  it('writes the record and an escaped contact sheet', () => {
+    const a = c('oak-<a>', 'ambientcg', 5);
+    const b = c('oak-b', 'polyhaven', 6, ['not_tileable']);
+    const decision = compareDecision(a, b);
+    const record = compareRecord('oak-plank', a, b, decision);
+    expect(record.group).toBe('oak-plank');
+    expect(record.decision).toEqual({ winner: 'oak-<a>', reason: 'screen' });
+    expect(record.candidates.map((x) => x.key)).toEqual(['oak-<a>', 'oak-b']);
+    const html = compareSheet([{ group: 'oak-plank', a, b, decision }]);
+    expect(html).toContain('oak-&lt;a&gt;');
+    expect(html).not.toContain('oak-<a>');
+    expect(html).toContain(`../objects/${sha('oak-b')}.webp`);
+    expect(html.match(/width="256" height="256"/g)).toHaveLength(2);
+  });
+});
+
+// ---------- end to end ----------
+const selectionItem = (over: Partial<SurfaceSelectionItem> = {}): SurfaceSelectionItem => ({
+  key: 'test-oak',
+  source: 'ambientcg',
+  upstreamId: 'WoodFloor901',
+  leaf: 'parke',
+  bucket: 'plank-medium',
+  tier: 'mese-plank',
+  nameTr: 'Meşe Parke <Doğal> & "Mat"',
+  materials: ['meşe'],
+  colours: ['kahverengi'],
+  styleTags: ['doğal'],
+  targets: ['FLOOR'],
+  tags: ['wood', 'floor'],
+  physicalSize: { x: 1, y: 1, unit: 'm' },
+  scaleEvidence: 'stated',
+  variants: [
+    {
+      key: 'koyu',
+      nameTr: 'Koyu',
+      colours: ['kahverengi'],
+      kind: 'upstream',
+      upstreamId: 'WoodFloor902',
+    },
+    {
+      key: 'yesil',
+      nameTr: 'Yeşil',
+      colours: ['yeşil'],
+      kind: 'recolour',
+      hueShiftDeg: 120,
+      chromaScale: 1,
+    },
+  ],
+  review: { by: 'test', verdict: 'accept', note: '' },
+  ...over,
+});
+
+async function writeFetched(
+  root: string,
+  o: {
+    key: string;
+    upstreamId: string;
+    rgb: number[];
+    px: number;
+    variantOf?: string;
+    physical?: boolean;
+  },
+) {
+  const dir = join(root, 'ambientcg', o.key);
+  await mkdir(dir, { recursive: true });
+  const prefix = `${o.upstreamId}_2K-PNG`;
+  const maps: [string, Buffer][] = [
+    [`${prefix}_Color.png`, await png(tileable(o.px, o.px, o.rgb))],
+    [
+      `${prefix}_NormalGL.png`,
+      await png(rawOf(o.px, o.px, 3, (x) => [128 + Math.round(20 * wave(x, 64)), 128, 250])),
+    ],
+    [
+      `${prefix}_Roughness.png`,
+      await png(rawOf(o.px, o.px, 1, (x, y) => [140 + Math.round(30 * wave(y, 128))])),
+    ],
+    [`${prefix}_AmbientOcclusion.png`, await png(rawOf(o.px, o.px, 1, () => [230]))],
+  ];
+  const files = [];
+  for (const [name, data] of maps) {
+    await writeFile(join(dir, name), data);
+    files.push({ name, sha256: sha(data), bytes: data.length, px: { w: o.px, h: o.px } });
+  }
+  const receipt = {
+    source: 'ambientcg',
+    upstreamId: o.upstreamId,
+    key: o.key,
+    url: `https://ambientcg.com/view?id=${o.upstreamId}`,
+    fetchedAt: '2026-11-03T00:00:00.000Z',
+    zipSha256: sha(o.upstreamId),
+    files,
+    skipped: [`${prefix}_NormalDX.png`],
+    licence: 'CC0-1.0',
+    termsUrl: 'https://docs.ambientcg.com/license/',
+    termsPageSha256: sha('terms'),
+    physicalSize: o.physical === false ? null : { x: 1, y: 1, unit: 'm', evidence: 'stated' },
+    upstreamMeta: { file: 'upstream-meta.json', sha256: sha('meta') },
+    ...(o.variantOf ? { variantOf: o.variantOf } : {}),
+  };
+  await writeFile(join(dir, 'receipt.json'), stableJson(receipt));
+  return dir;
+}
+
+describe('deriveItem', () => {
+  let tmp: string;
+  let set: SurfaceSet;
+  let item: DerivedSurfaceItem;
+  beforeAll(async () => {
+    tmp = await mkdtemp(join(tmpdir(), 'surface-derive-'));
+  });
+  afterAll(async () => {
+    await rm(tmp, { recursive: true, force: true });
+  });
+
+  it('derives, writes derive.json + objects, and the set builds from it', async () => {
+    const fetchRoot = join(tmp, 'in');
+    const out = join(tmp, 'out');
+    const itemDir = await writeFetched(fetchRoot, {
+      key: 'test-oak',
+      upstreamId: 'WoodFloor901',
+      rgb: [170, 115, 70],
+      px: 2048,
+    });
+    const darkDir = await writeFetched(fetchRoot, {
+      key: 'koyu',
+      upstreamId: 'WoodFloor902',
+      rgb: [90, 60, 40],
+      px: 2048,
+      variantOf: 'test-oak',
+    });
+    const sel = selectionItem();
+    const args = { itemDir, selectionItem: sel, variantDirs: { koyu: darkDir }, out };
+    const res = await deriveItem(args);
+    if (!res.ok) throw new Error(res.failures.join(','));
+    item = res.item;
+    const onDisk = JSON.parse(
+      await readFile(join(out, 'ambientcg', 'test-oak', 'derive.json'), 'utf8'),
+    );
+    expect(onDisk).toEqual(item);
+    expect(item.colorChanges).toBe('resized to 1024 px, AO baked into colour, WebP');
+    expect(item.physicalSize).toEqual({ x: 1, y: 1, unit: 'm', evidence: 'stated' });
+    expect(item.maps.color).toMatchObject({ width: 1024, height: 1024 });
+    expect(item.variants.map((v) => [v.key, v.changes])).toEqual([
+      ['koyu', 'resized to 1024 px, AO baked into colour, WebP'],
+      [
+        'yesil',
+        'resized to 1024 px, AO baked into colour, WebP, recoloured (Lab hue/chroma shift)',
+      ],
+    ]);
+    for (const s of [
+      item.maps.color.sha256,
+      item.maps.normal.sha256,
+      item.maps.roughness.sha256,
+      item.thumbnail.sha256,
+      ...item.variants.flatMap((v) => [v.color.sha256, v.thumbnail.sha256]),
+    ]) {
+      const bytes = await readFile(join(out, 'objects', `${s}.webp`));
+      expect(sha(bytes)).toBe(s);
+    }
+    // Deterministic: a second run into the same root writes byte-equal files (no conflict).
+    const again = await deriveItem(args);
+    expect(again.ok && again.item).toEqual(item);
+
+    set = buildTexturedSet(
+      [
+        {
+          ...sel,
+          variants: sel.variants!.map((v) => ({
+            key: v.key,
+            nameTr: v.nameTr,
+            colours: v.colours,
+          })),
+        },
+      ],
+      {
+        'ambientcg:test-oak': item,
+      },
+    );
+    expect(set.records).toHaveLength(1);
+    expect(set.records[0]!.variants!.map((v) => v.key)).toEqual(['koyu', 'yesil']);
+    expect(set.records[0]!.spec).toMatchObject({ repeatWidth: 1, repeatHeight: 1 });
+  }, 60_000);
+
+  it('the sample sheet lists thumbnails, price, variants and escapes text', () => {
+    const html = surfaceSampleSheet(set);
+    const r = set.records[0]!;
+    expect(html).toContain('Meşe Parke &lt;Doğal&gt; &amp; &quot;Mat&quot;');
+    expect(html).not.toContain('<Doğal>');
+    expect(html).toContain(`../objects/${r.images[0]!.sha256}.webp`);
+    expect(html).toContain(`../objects/${r.images[2]!.sha256}.webp`);
+    expect(html).toContain('TL/m² (tahmini)');
+    expect(html).toContain('meşe plank');
+    expect(html).toContain('1 m × 1 m');
+    expect(html).toContain('Yeşil');
+    expect(html).toContain('İmza');
+  });
+
+  it('drops an item that fails a screen and writes nothing', async () => {
+    const fetchRoot = join(tmp, 'in-small');
+    const out = join(tmp, 'out-small');
+    const itemDir = await writeFetched(fetchRoot, {
+      key: 'small',
+      upstreamId: 'Tiles901',
+      rgb: [200, 200, 200],
+      px: 512,
+      physical: false,
+    });
+    const res = await deriveItem({
+      itemDir,
+      selectionItem: selectionItem({
+        key: 'small',
+        upstreamId: 'Tiles901',
+        variants: [],
+        physicalSize: { x: 0.6, y: 0.3, unit: 'm' },
+        scaleEvidence: 'measured',
+        scaleNote: 'tile pitch',
+      }),
+      out,
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.failures).toEqual(['aspect_mismatch', 'source_too_small']);
+    expect(existsSync(join(out, 'ambientcg', 'small', 'derive.json'))).toBe(false);
+    expect(existsSync(join(out, 'objects'))).toBe(false);
+  });
+
+  it('refuses an upstream variant whose normal or roughness differ', async () => {
+    const fetchRoot = join(tmp, 'in-var');
+    const out = join(tmp, 'out-var');
+    const itemDir = await writeFetched(fetchRoot, {
+      key: 'test-oak',
+      upstreamId: 'WoodFloor901',
+      rgb: [170, 115, 70],
+      px: 2048,
+    });
+    const darkDir = await writeFetched(fetchRoot, {
+      key: 'koyu',
+      upstreamId: 'WoodFloor902',
+      rgb: [90, 60, 40],
+      px: 2048,
+    });
+    // Replace the variant's roughness with a different map (and fix its receipt).
+    const rName = 'WoodFloor902_2K-PNG_Roughness.png';
+    const other = await png(rawOf(2048, 2048, 1, () => [90]));
+    await writeFile(join(darkDir, rName), other);
+    const receipt = JSON.parse(await readFile(join(darkDir, 'receipt.json'), 'utf8'));
+    for (const f of receipt.files)
+      if (f.name === rName) Object.assign(f, { sha256: sha(other), bytes: other.length });
+    await writeFile(join(darkDir, 'receipt.json'), stableJson(receipt));
+    const res = await deriveItem({
+      itemDir,
+      selectionItem: selectionItem({ variants: [selectionItem().variants![0]!] }),
+      variantDirs: { koyu: darkDir },
+      out,
+    });
+    expect(res.ok ? [] : res.failures).toEqual(['variant_maps_not_shared:koyu']);
+  }, 60_000);
+});
