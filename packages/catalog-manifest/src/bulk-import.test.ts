@@ -1500,5 +1500,7 @@ describe('scale: 5,000 synthetic anchors', () => {
     );
     expect(plan.chunks.every((c) => c.products <= BULK_CHUNK_PRODUCTS || c.index === 0)).toBe(true);
     expect(createHash('sha256').update(stableJson(plan)).digest('hex')).toHaveLength(64);
-  });
+    // Explicit test timeout: the 5,000-anchor setup plus the plan (bounded to 30 s by the assertion above) exceeds vitest's 5 s default on a
+    // busy CI runner; the time, memory and size assertions above are the real bounds and stay unchanged.
+  }, 60_000);
 });
