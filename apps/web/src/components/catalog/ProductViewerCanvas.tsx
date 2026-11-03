@@ -233,10 +233,13 @@ export function useUpgradeLifecycle(
     if (!disposed.current) started.current = true;
   }, []);
   const setLoaded = useCallback((scene: Object3D) => {
-    // Only a scene that is still wanted is recorded. A load that resolves after disposal or release is never mounted
-    // (the high subtree is gone and its cache entry was cleared), so nothing references it and it is garbage-collected
+    // Only called by a mounted HighTier, so the scene is wanted: record it and (re-)arm the cycle so it is disposed even
+    // if a release ran between the "on" press and this load. After the final disposal nothing is recorded: such a
+    // scene is never mounted (the high subtree is gone and its cache entry was cleared), so it is garbage-collected
     // without ever having been uploaded to the GPU.
-    if (!disposed.current && started.current) loaded.current = scene;
+    if (disposed.current) return;
+    started.current = true;
+    loaded.current = scene;
   }, []);
   return useMemo(
     () => ({ markStarted, setLoaded, alive, release, disposeNow }),
@@ -475,7 +478,8 @@ function TieredViewer({
   }, [highShown]);
 
   // Once the primary is unmounted (switched off, failed), free it and its cache entry; a later "on" loads it again.
-  useEffect(() => {
+  // A layout effect runs inside the commit that unmounted it, so no click (and its markStarted) can land in between.
+  useLayoutEffect(() => {
     if (!highMounted) life.release();
   }, [highMounted, life]);
 
@@ -509,7 +513,9 @@ function TieredViewer({
       setReady(true);
       callbacks.current.onReady();
     }
-    // Switching back: the derivative has drawn its first (hidden) frame, so show it and drop the primary in one commit.
+    // Switching back: the derivative is mounted (hidden) beside the primary. It never flickers because its GLTF stays
+    // resident (never cleared or disposed), so it mounts without suspending; now show it and drop the primary in one
+    // commit.
     if (!wantRef.current) setShown('low');
   }, []);
   const prewarmed = useCallback(() => {

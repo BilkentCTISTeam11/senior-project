@@ -359,6 +359,56 @@ describe('ProductViewerCanvas HD toggle (CV2-15c)', () => {
     expect(pressed()).toBe('true');
   });
 
+  it('with auto-upgrade armed, on then off before any close-up: zooming in never re-enables HD', async () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const { camera, controls } = r3f.state;
+    controls.minDistance = 0.7;
+    camera.position.set(0, 0, 3);
+    await render(viewer({ autoUpgrade: true }));
+    await frames(1);
+    await pressHd();
+    await completeUpgrade();
+    expect(calls.tiers).toEqual(['low', 'high']);
+    await pressHd();
+    await frames(1);
+    expect(calls.tiers).toEqual(['low', 'high', 'low']);
+    const requests = r3f.gltfRequests.filter((u) => u === HIGH).length;
+    // Settle the fit (no close-up so far: the trigger has never fired), then zoom well past the threshold.
+    for (let i = 0; i < 6; i++) {
+      now += 100;
+      await frames(1);
+    }
+    camera.position.set(0, 0, 0.8);
+    now += 16;
+    await frames(3);
+    await settle();
+    expect(r3f.gltfRequests.filter((u) => u === HIGH).length).toBe(requests);
+    expect(pressed()).toBe('false');
+    expect(calls.tiers.at(-1)).toBe('low');
+    expect(highGroup()).toBeNull();
+  });
+
+  it('a lost context after on then off takes the recover path', async () => {
+    await render(viewer());
+    await frames(1);
+    await pressHd();
+    await completeUpgrade();
+    await pressHd();
+    await frames(1);
+    expect(r3f.clear).toHaveBeenCalledTimes(1);
+    const lost = new Event('webglcontextlost', { cancelable: true });
+    await act(async () => r3f.state.gl.domElement.dispatchEvent(lost));
+    expect(lost.defaultPrevented).toBe(true);
+    expect(calls.error).not.toHaveBeenCalled();
+    expect(hdButton()).toBeNull();
+    expect(calls.tiers.at(-1)).toBe('low');
+    expect(primitives()).toBe(1);
+    await unmount();
+    expect(high.geometryDispose).toHaveBeenCalledTimes(1);
+    expect(r3f.clear).toHaveBeenCalledTimes(1);
+  });
+
   it('a user "on" before any close-up is not undone by zooming', async () => {
     let now = 1000;
     vi.spyOn(performance, 'now').mockImplementation(() => now);
@@ -591,6 +641,61 @@ describe('ProductViewerCanvas modal environment and accessibility', () => {
     );
     expect(container.querySelector('[role="alert"]')?.textContent).toBe('productPreview.error');
     expect(container.querySelector('[data-testid="r3f-canvas"]')).toBeNull();
+  });
+});
+
+describe('useUpgradeLifecycle release cycles (CV2-15c)', () => {
+  it('a scene loaded after a release (an "on" racing the release) is still disposed on unmount', async () => {
+    const clear = vi.fn();
+    const first = fakeGltf();
+    const second = fakeGltf();
+    let life: UpgradeLifecycle | null = null;
+    function Probe() {
+      const value = useUpgradeLifecycle(HIGH, clear);
+      useEffect(() => {
+        life = value;
+      }, [value]);
+      return null;
+    }
+    await render(<Probe />);
+    act(() => {
+      life!.markStarted();
+      life!.setLoaded(first.gltf.scene as Object3D);
+      // The user pressed "on" (markStarted) before this release ran: the started flag is reset here.
+      life!.markStarted();
+      life!.release();
+    });
+    expect(first.geometryDispose).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledTimes(1);
+    // The new HighTier mounts and records its scene without another markStarted.
+    act(() => life!.setLoaded(second.gltf.scene as Object3D));
+    await unmount();
+    expect(second.geometryDispose).toHaveBeenCalledTimes(1);
+    expect(second.textureDispose).toHaveBeenCalledTimes(2);
+    expect(clear).toHaveBeenCalledTimes(2);
+    expect(first.geometryDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing is recorded after the final disposal', async () => {
+    const clear = vi.fn();
+    const late = fakeGltf();
+    let life: UpgradeLifecycle | null = null;
+    function Probe() {
+      const value = useUpgradeLifecycle(HIGH, clear);
+      useEffect(() => {
+        life = value;
+      }, [value]);
+      return null;
+    }
+    await render(<Probe />);
+    act(() => life!.markStarted());
+    const kept = life!;
+    await unmount();
+    expect(clear).toHaveBeenCalledTimes(1);
+    kept.setLoaded(late.gltf.scene as Object3D);
+    kept.release();
+    expect(late.geometryDispose).not.toHaveBeenCalled();
+    expect(clear).toHaveBeenCalledTimes(1);
   });
 });
 

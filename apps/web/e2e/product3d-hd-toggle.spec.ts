@@ -126,7 +126,7 @@ test('HD toggles on and off and on again without errors', async ({ page }) => {
   await press(page, hd);
   await expect(main).toHaveAttribute('data-model-tier', 'high');
   await expect(hd).toHaveAttribute('aria-pressed', 'true');
-  expect(glbs.filter((g) => g === 'low')).toEqual(['low']);
+  expect(glbs).toEqual(['low', 'primary', 'primary']);
   expect(errors).toEqual([]);
 });
 

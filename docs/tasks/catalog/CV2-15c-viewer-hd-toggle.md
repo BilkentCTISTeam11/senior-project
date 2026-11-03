@@ -47,12 +47,19 @@ re-enables HD after an explicit "off"; only the button does.
   false meanwhile) and the derivative unmounts in the same commit.
 - Down (new, no flicker): when `want` turns false while `highShown`, the derivative mounts **hidden** beside the still
   visible 2048 model (`ProductModel` gets a `visible` flag on a wrapping group; the Suspense fallback box is shown only
-  when no model is visible). Its first frame (`onReady`) sets `shown = 'low'`: in one commit the derivative becomes
-  visible and `HighTier` unmounts. No camera re-fit (`fit` stays false once ready).
-- Release: an effect fires when `HighTier` is no longer mounted and calls the new `life.release()`: disposes the 2048
-  GLTF's geometries, materials and textures (each once) and clears its `useGLTF` cache entry. The lifecycle is re-armed:
-  a later "on" calls `markStarted()` and loads again. Unmount (`disposeNow`, deferred, StrictMode-safe) and context
-  loss keep their semantics; `disposeNow` = mark disposed + `release()`, so nothing is disposed twice.
+  when no model is visible). It is flicker-free because the derivative's GLTF stays resident (its `useGLTF` entry is
+  never cleared and its resources never disposed), so it mounts without suspending. Its first frame (`onReady`) sets
+  `shown = 'low'`: in one commit the derivative becomes visible and `HighTier` unmounts. No camera re-fit (`fit` stays
+  false once ready).
+- Release: a **layout** effect fires in the commit that unmounted `HighTier` and calls the new `life.release()`:
+  disposes the 2048 GLTF's geometries, materials and textures (each once) and clears its `useGLTF` cache entry. Being
+  part of that commit, no "on" click can land between the unmount and the release. `setLoaded` (only called by a mounted
+  `HighTier`) re-arms the cycle as well, so a scene loaded after a release is always recorded and disposed later. A
+  later "on" calls `markStarted()` and loads again. Unmount (`disposeNow`, deferred, StrictMode-safe) keeps its
+  semantics; `disposeNow` = mark disposed + `release()`, so nothing is disposed twice.
+- Context loss: any upgrade requested at least once in this viewer (`everUpgraded`), including on → off, takes the
+  recover path: `preventDefault`, `disposeNow` (a no-op if the off already released the primary), `upgradeOff` (button
+  hidden, stays on the derivative). Only a viewer that never requested HD reports the loss as an error.
 - `CloseUpTrigger enabled = autoUpgrade && upgrade && !upgradeOff && autoUpgradeArmed(hd)`; it dispatches `closeUp`.
 - HD button: rendered when `upgrade && ready && !upgradeOff` (stays after the swap). `aria-pressed = want`. While a
   transition is in flight (`want !== highShown`) it is `aria-disabled`/`aria-busy` and presses are ignored (as before;
@@ -76,6 +83,10 @@ Unit (`ProductViewerCanvas.test.tsx`, existing jsdom R3F mock):
   `low`, disposes the 2048 geometry/material/textures once and clears only `HIGH`; `aria-pressed="false"`.
 - on again → loads, swaps, `high`; unmount afterwards disposes the second cycle once (no double dispose).
 - desktop auto-upgrade, then off, then zoom closer again → no new 2048 request; pressing the button → upgrade.
+- desktop with auto-upgrade armed: press on, then off **before any close-up**, then zoom in → no new 2048 request,
+  `aria-pressed="false"` (the close-up trigger never fired, so only the user-off gate stops it).
+- lifecycle: a scene recorded after a release (no new `markStarted`) is still disposed on unmount.
+- context loss after on → off recovers (default prevented, no error, button hidden, the primary cleared once).
 - existing failure, lifecycle, StrictMode, context-loss and focus tests keep passing (focus tests move to the failure
   path since the button no longer disappears after a swap).
 
