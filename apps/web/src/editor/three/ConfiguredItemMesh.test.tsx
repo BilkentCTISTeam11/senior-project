@@ -9,7 +9,7 @@ import { useEditorStore } from '../editor.store';
 import { configuredModulePlan, ConfiguredItemMesh } from './ConfiguredItemMesh';
 import { PlacedItemMesh } from './PlacedItemMesh';
 import { shellFade } from './shellFade';
-import { lineCatalog, lineProducts, PERF_ROOM, perfScene, productIdOf } from './cabinetTestKit';
+import { lineCatalog, lineProducts, PERF_ROOM, PERF_RUNS_ROOM, perfRunsScene, perfScene, productIdOf } from './cabinetTestKit';
 
 // CV3-02 §9/§12: configured modules in a real R3F tree with a stubbed renderer (as fixtureGlow.test.tsx).
 vi.mock('../../lib/device', () => ({ isTouchFirst: () => false, deviceTier: () => 'desktop' }));
@@ -55,9 +55,9 @@ function Items() {
   ));
 }
 
-function load(scene: SceneDocument, templates: TemplateCatalog = lineCatalog()) {
+function load(scene: SceneDocument, templates: TemplateCatalog = lineCatalog(), room = PERF_ROOM) {
   useEditorStore.setState({ cameraMode: 'ORBIT', sheet: null });
-  useEditorStore.getState().load({ designId: 'd', roomId: 'perf-room', name: 'D', version: 1, room: PERF_ROOM, scene, products: lineProducts(), templates });
+  useEditorStore.getState().load({ designId: 'd', roomId: 'perf-room', name: 'D', version: 1, room, scene, products: lineProducts(), templates });
   useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false } });
 }
 
@@ -72,8 +72,8 @@ async function mount(children: React.ReactNode) {
   });
   await act(async () => root!.render(children));
 }
-const mountScene = async (scene: SceneDocument, templates?: TemplateCatalog) => {
-  load(scene, templates);
+const mountScene = async (scene: SceneDocument, templates?: TemplateCatalog, room?: typeof PERF_ROOM) => {
+  load(scene, templates, room);
   await mount(<Items />);
 };
 
@@ -133,6 +133,32 @@ describe('CV3-02 §10 perf scene smoke', () => {
     expect(meshes.reduce((sum, mesh) => sum + triangles(mesh), 0)).toBeLessThanOrEqual(15_000);
     // Slot meshes are the only meshes of a configured module (the ring and outline show only when selected or hovered).
     for (const group of groups) expect(meshesOf(group)).toEqual(slotMeshes(group));
+  });
+});
+
+describe('CV3-03 §10 perf scene with real runs', () => {
+  const totals = (scene: SceneDocument) => {
+    const meshes = scene.items.flatMap((item) => slotMeshes(itemGroup(item.id)));
+    return { meshes: meshes.length, tris: meshes.reduce((sum, mesh) => sum + triangles(mesh), 0) };
+  };
+
+  it('the six-run kitchen draws the same modules as the 02 baseline (meshes equal, tris within 1 %) and fades with its walls', async () => {
+    await mountScene(PERF);
+    const baseline = totals(PERF);
+    await act(async () => root!.unmount());
+    const runs = perfRunsScene();
+    await mountScene(runs, undefined, PERF_RUNS_ROOM);
+    const derived = totals(runs);
+    expect(derived.meshes).toBeLessThanOrEqual(100);
+    expect(derived.meshes).toBe(baseline.meshes);
+    expect(Math.abs(derived.tris - baseline.tris) / baseline.tris).toBeLessThanOrEqual(0.01);
+    // D10: wall 0 fades; its base members (floor-anchored) fade with it, the right-wall run does not.
+    shellFade.walls = [0.3, 1, 1, 1];
+    await act(async () => advance(performance.now()));
+    const back = slotMeshes(itemGroup('perf-02'));
+    const right = slotMeshes(itemGroup('perf-11'));
+    expect(back.every((mesh) => materialOf(mesh).opacity < 1)).toBe(true);
+    expect(right.some((mesh) => materialOf(mesh).opacity < 1 && !materialOf(mesh).userData.glass)).toBe(false);
   });
 });
 

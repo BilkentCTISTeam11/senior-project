@@ -58,7 +58,8 @@ import {
   prepareFixturePart,
   syncEmissiveTint,
 } from './fixtureEmission';
-import { applyItemFade, itemFadeAlpha } from './shellFade';
+import { applyItemFade, itemFadeAlpha, shellFade } from './shellFade';
+import { runFadeWalls } from '../runs';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
 
 interface Props {
@@ -1185,10 +1186,13 @@ export function Draggable({
   // does). Re-applied every frame while faded, since a re-render resets declarative opacities.
   // The selected one stays at least half visible, so what is being edited is clear.
   const faded = useRef(1);
+  // CV3-03 D10: a run module (and its guests) fades with its run's room wall.
+  const fadeWall = useEditorStore((s) => runFadeWalls(s.room, s.scene, s.templates).get(item.id));
   useFrame(() => {
     const g = group.current;
     if (!g) return;
-    const alpha = selected ? Math.max(0.5, itemFadeAlpha(item)) : itemFadeAlpha(item);
+    const base = itemFadeAlpha(item, shellFade, fadeWall);
+    const alpha = selected ? Math.max(0.5, base) : base;
     if (alpha === 1 && faded.current === 1) return;
     faded.current = alpha;
     applyItemFade(g, alpha);

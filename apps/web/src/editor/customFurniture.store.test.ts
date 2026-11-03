@@ -36,19 +36,21 @@ describe('configured items are not swapped or remounted (C-F3)', () => {
     ['config', { config }],
     ['runId', { config, runId: 'r1' }],
     ['slot', { slot: { hostItemId: 'host', key: 'oven' } }],
-  ])('refuses replace, family swap and remount for an item with %s', (_label, extra) => {
+  ])('refuses replace, family swap and remount for an item with %s', (label, extra) => {
+    // CV3-03c: a run member is locked first (`editor.run.locked`); other CV3 items keep the swap refusal.
+    const reason = label === 'runId' ? 'editor.run.locked' : 'editor.customFurniture.swapRefused';
     load([item('host', { config, position: { x: 1, y: 0, z: 1.5 } }), item('m', extra)], [{ id: 'r1' }]);
     const before = useEditorStore.getState().scene;
     const sibling = useEditorStore.getState().products.sibling!;
-    expect(useEditorStore.getState().replaceItem('m', sibling)).toEqual({ ok: false, reason: 'editor.customFurniture.swapRefused' });
+    expect(useEditorStore.getState().replaceItem('m', sibling)).toEqual({ ok: false, reason });
     expect(familySwapRefusal({ room, scene: before! }, 'm', sibling, useEditorStore.getState().products.module)).toBe(
       'editor.customFurniture.swapRefused',
     );
     expect(useEditorStore.getState().swapFamilyMember('m', sibling, useEditorStore.getState().products.module)).toMatchObject({
-      ok: false, reason: 'editor.customFurniture.swapRefused',
+      ok: false, reason,
     });
     expect(useEditorStore.getState().setItemAnchor('m', 'WALL')).toBe(false);
-    expect(useEditorStore.getState().placementNotice).toBe('editor.customFurniture.swapRefused');
+    expect(useEditorStore.getState().placementNotice).toBe(reason);
     expect(useEditorStore.getState().scene).toBe(before);
   });
 

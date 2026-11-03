@@ -3262,6 +3262,9 @@
       "loadFailed": "Couldn't load the options.",
       "retry": "Try again",
       "swapping": "Switching…"
+    },
+    "run": {
+      "locked": "Modules of a kitchen run can only be deleted for now."
     }
   },
   "messages": {

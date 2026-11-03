@@ -511,6 +511,18 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
 7. **Rendering:** `inRun: false`; no run meshes in 03.
 8. **Validation baseline:** the editor uses the same S and geometric baselines as the server, so severities match.
 
+**As implemented (03c):**
+- **Module:** `apps/web/src/editor/runs.ts` holds:
+  - the locks (`isRunLocked`) and the generic commit guard (`changesRunContent`);
+  - `deriveRunPoses`;
+  - the guests the engine already carries (`runCarriedGuests`, skipped by `carryAndRelevel`);
+  - the geometric baseline (`withGeometry`, memoised on the saved scene, the room and the catalogue);
+  - the D10 map (`runFadeWalls`, memoised on the scene and room objects).
+- **Locks:** there is no duplicate action in the editor today. `addBundle`, and any other mutation of run content, is
+  covered by the generic commit guard, so deleting is the only run edit until 05a. A run member's finish or variant
+  change is not locked: it changes neither its place nor its size.
+- **Share:** `SharePage` loads the server-normalised scene through `load`, which derives the same poses again.
+
 ## 9. Interior-wall runs (03d, O2)
 
 1. **Engine: mount frame.**

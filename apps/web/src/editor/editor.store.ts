@@ -21,6 +21,8 @@ import {
   capturedEditFor,
   effectiveCapturedObjects,
   carryGuests,
+  filterSceneItems,
+  runOwnedPredicate,
   clampSurfaceGuest,
   itemSurfaceSupport,
   surfaceGuestBase,
@@ -77,7 +79,6 @@ import {
   effectiveProduct,
   placementCount,
   customFurnitureBaselineOf,
-  type CustomFurnitureBaseline,
   type TemplateCatalog,
   resolveExterior,
   snapFootprintToWalls,
@@ -94,6 +95,16 @@ import {
   repairDetachedWallItems,
 } from '@keyif/scene-engine';
 import { buildPlacedItem } from './buildPlacedItem';
+import {
+  changesRunContent,
+  deriveRunPoses,
+  editorFurnitureBaseline,
+  isRunLocked,
+  runCarriedGuests,
+  RUN_LOCKED,
+  withGeometry,
+  type EditorFurnitureBaseline,
+} from './runs';
 import { capturedPermissions, clampCapturedMove, withCapturedEdit } from './capturedEdits';
 import { type EditorProduct } from './editor.api';
 import { isPickerMember } from '../catalog/family';
@@ -191,7 +202,7 @@ export interface EditorState {
   validationBaseline: PreviousAnchors;
   surfaceValidationBaseline: PreviousSurfaceBindings;
   /** CV3-01a: the loaded or last saved scene's custom-furniture issues, which stay WARNINGs (as on the server). */
-  customFurnitureBaseline: CustomFurnitureBaseline;
+  customFurnitureBaseline: EditorFurnitureBaseline;
   /** CV3-01b §6.1: the template catalogue of the loaded design (from the §5 reads); the baseline carries it too. */
   templates: TemplateCatalog;
   /** CV3-01a Part E `features.customFurniture`: the cost panel lists configured modules only while it is on. */
@@ -607,15 +618,17 @@ export function validateEditorScene(
   products: Record<string, EditorProduct>,
   baseline: PreviousAnchors,
   surfaceBaseline: PreviousSurfaceBindings,
-  customBaseline: CustomFurnitureBaseline,
+  customBaseline: EditorFurnitureBaseline,
   options: ValidationOptions = {},
 ): ValidationResult {
-  return validateScene(room, scene, dimsOf(products), {
+  const dims = dimsOf(products);
+  return validateScene(room, scene, dims, {
     recessRootGeometry: recessRootGeometryMapOf(products),
     ...options,
     previousAnchors: baseline,
     previousSurfaceBindings: surfaceBaseline,
-    previousCustomFurniture: customBaseline,
+    // CV3-03 §8.8: the server's S baseline plus the geometric one (the saved scene under the current room, memoised).
+    previousCustomFurniture: withGeometry(customBaseline, room, dims),
     // CV3-01b-2 review C3: the editor always runs the template rules (an empty catalogue when the design has none).
     templates: customBaseline.templates ?? new Map(),
   });
@@ -1284,13 +1297,20 @@ function carryAndRelevel(
   after: SceneDocument,
   refuse: boolean,
 ): { scene: SceneDocument | null; failure: string | null } {
-  const carried = carryGuests(before, after, room);
+  // CV3-03 rev 2.1 I6: guests of run members were already carried by `applyRunPoses`; carrying them again would move
+  // them twice, so they keep the pose `after` gives them.
+  const runCarried = runCarriedGuests(after);
+  const rigid = carryGuests(before, after, room);
+  const afterById = new Map(after.items.map((i) => [i.id, i] as const));
+  const carried = runCarried.size
+    ? { ...rigid, items: rigid.items.map((i) => (runCarried.has(i.id) ? afterById.get(i.id) ?? i : i)) }
+    : rigid;
   const dims = dimsOf(products);
   const previous = new Map(before.items.map((item) => [item.id, item]));
   let items = carried.items;
   let failure: string | null = null;
   for (const guest of carried.items) {
-    if (guest.anchor !== 'SURFACE' || !guest.parentItemId || !isRecessGuest(itemDims(guest, dims))) continue;
+    if (guest.anchor !== 'SURFACE' || !guest.parentItemId || runCarried.has(guest.id) || !isRecessGuest(itemDims(guest, dims))) continue;
     const host = items.find((i) => i.id === guest.parentItemId);
     if (!host || previous.get(host.id) === host) continue; // the root did not change
     const result = supportGuestDetailed(room, items, products, guest);
@@ -1516,7 +1536,7 @@ const state: EditorState = {
   products: {},
   validationBaseline: new Map(),
   surfaceValidationBaseline: new Map(),
-  customFurnitureBaseline: customFurnitureBaselineOf({ items: [] }, new Map()),
+  customFurnitureBaseline: customFurnitureBaselineOf({ items: [] }, new Map()) as EditorFurnitureBaseline,
   templates: new Map(),
   customFurnitureEnabled: false,
   selectedId: null,
@@ -1565,7 +1585,8 @@ const state: EditorState = {
     // CV2-12b: the previous room is unknown here, so only wall items that are detached from their wall (or have no
     // wall) are put back flush; this is not an edit (not dirty, not undoable) and the baseline stays the saved scene.
     const attached = repairDetachedWallItems(room, saved, dimsOf(map));
-    const pinned = pinFixedItems(room, attached, map);
+    // CV3-03 §8.2: run poses are derived (and their guests carried) as the server stores them; not an edit either.
+    const pinned = deriveRunPoses(room, pinFixedItems(room, attached, map), dimsOf(map), templates);
     const snappedItems = pinned.items.map((item) => {
       if (item.anchor !== 'SURFACE') return item;
       const snapped = supportGuest(room, pinned.items, map, item);
@@ -1578,7 +1599,7 @@ const state: EditorState = {
       : pinned;
     const validationBaseline = previousAnchorsOf(saved);
     const surfaceValidationBaseline = previousSurfaceBindingsOf(saved);
-    const customFurnitureBaseline = customFurnitureBaselineOf(saved, templates);
+    const customFurnitureBaseline = editorFurnitureBaseline(saved, templates);
     set({
       surfacePick: null,
       placementNotice: null,
@@ -1940,10 +1961,17 @@ const state: EditorState = {
   },
 
   commit: (mutate, options) => {
-    const { scene, room, products, past, dragging } = get();
+    const { scene, room, products, past, dragging, templates } = get();
     if (!scene || !room) return;
-    const next = mutate(scene);
-    if (next === scene) return;
+    const mutated = mutate(scene);
+    if (mutated === scene) return;
+    // CV3-03 §8.5 (m9): until 05a run content changes only by deletion; any other mutation of it is refused.
+    if (changesRunContent(scene, mutated)) {
+      set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return;
+    }
+    // …and the last step re-derives run poses, so a missed lock cannot desync the editor from the server (§7).
+    const next = deriveRunPoses(room, mutated, dimsOf(products), templates);
     const transient = options?.transient ?? false;
     const deferTouchValidation =
       dragging &&
@@ -2184,6 +2212,7 @@ const state: EditorState = {
     if (!room || !scene) return { ok: false, reason: 'editor.surface.replaceRefused' };
     const item = scene.items.find((i) => i.id === itemId);
     if (!item) return { ok: false, reason: 'editor.surface.replaceRefused' };
+    if (isRunLocked(scene, itemId)) return { ok: false, reason: RUN_LOCKED };
     if (isCustomFurnitureItem(item)) return { ok: false, reason: CUSTOM_SWAP_REFUSED };
     // The swap keeps the item where it is, so the new product must allow that placement (D8).
     if (!allowedAnchorsOf(product).includes(item.anchor))
@@ -2274,6 +2303,7 @@ const state: EditorState = {
     const { room, scene, products } = get();
     if (!room || !scene) return { ok: false, reason: 'editor.family.swapFailed' };
     const item = scene.items.find((i) => i.id === itemId);
+    if (isRunLocked(scene, itemId)) return { ok: false, reason: RUN_LOCKED };
     const current = freshCurrent ?? (item ? products[item.productId] : undefined);
     const refusal = familySwapRefusal({ room, scene }, itemId, product, current);
     if (refusal || !item) return { ok: false, reason: refusal ?? 'editor.family.swapFailed' };
@@ -2304,7 +2334,9 @@ const state: EditorState = {
     return result;
   },
   moveItem: (id, position, wallIndex, options) =>
-    get().commit(
+    isRunLocked(get().scene, id)
+      ? set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 })
+      : get().commit(
       (s) => {
         const item = s.items.find((i) => i.id === id);
         const room = get().room;
@@ -2409,6 +2441,10 @@ const state: EditorState = {
   setItemAnchor: (itemId, anchor) => {
     const { room, scene, products, dragging } = get();
     if (!room || !scene || dragging) return false;
+    if (isRunLocked(scene, itemId)) {
+      set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return false;
+    }
     const item = scene.items.find((i) => i.id === itemId);
     const product = item && effectiveProduct(item, products[item.productId]);
     if (!item || !product || item.anchor === anchor) return false;
@@ -2485,6 +2521,10 @@ const state: EditorState = {
   },
   setRotation: (id, radians) => {
     const { room, scene, products, surfacePick } = get();
+    if (isRunLocked(scene, id)) {
+      set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return;
+    }
     const item = scene?.items.find((i) => i.id === id);
     if (!item || !room || item.anchor === 'WALL' || surfacePick || !Number.isFinite(radians))
       return;
@@ -2513,12 +2553,17 @@ const state: EditorState = {
     get().commit((s) => ({ ...s, items: rotatedItems }));
   },
   removeItem: (id) => {
-    const removed = new Set(
+    const direct = new Set(
       (get().scene?.items ?? []).filter((i) => i.id === id || i.parentItemId === id).map((i) => i.id),
     );
-    removed.add(id);
+    direct.add(id);
+    // CV3-03 §8.5 (m10): slot guests go with their host, and a run left empty goes with the partner's corner entry.
+    const current = get().scene;
+    const filtered = current ? filterSceneItems(current, (i) => !direct.has(i.id)) : null;
+    const kept = new Set(filtered?.items.map((i) => i.id) ?? []);
+    const removed = new Set((current?.items ?? []).filter((i) => !kept.has(i.id)).map((i) => i.id));
     get().commit((s) => {
-      let next = s;
+      let next: SceneDocument = s.kitchenRuns ? { ...s, kitchenRuns: filterSceneItems(s, (i) => !removed.has(i.id)).kitchenRuns } : s;
       for (const edit of s.capturedEdits ?? []) {
         if (edit.replacedByItemId && removed.has(edit.replacedByItemId))
           next = withCapturedEdit(next, edit.capturedId, { replacedByItemId: undefined });
@@ -2943,7 +2988,7 @@ const state: EditorState = {
       // The server compares the next save with what it stored now, so the editor does too.
       const validationBaseline = previousAnchorsOf(savedScene ?? s.scene ?? { items: [] });
       const surfaceValidationBaseline = savedScene ? previousSurfaceBindingsOf(savedScene) : s.surfaceValidationBaseline;
-      const customFurnitureBaseline = savedScene ? customFurnitureBaselineOf(savedScene, s.templates) : s.customFurnitureBaseline;
+      const customFurnitureBaseline = savedScene ? editorFurnitureBaseline(savedScene, s.templates) : s.customFurnitureBaseline;
       return {
         version,
         // Anything changed since the request left (a move, a replace, the name) is not on the server yet.
@@ -2968,10 +3013,12 @@ const state: EditorState = {
       const relevel = (original: SceneDocument): SceneDocument => {
         const attached = s.room && dims ? reprojectWallItems(s.room, room, original, dims) : original;
         const pinned = pinFixedItems(room, attached, s.products);
-        const next = {
+        // CV3-03 §8.3–8.4: run members and their slot guests are skipped here (the engine derives them below).
+        const runOwned = runOwnedPredicate(pinned);
+        const relevelled = {
           ...pinned,
           items: pinned.items.map((item) =>
-            item.anchor === 'FLOOR'
+            item.anchor === 'FLOOR' && !runOwned(item)
               ? {
                   ...item,
                   position: {
@@ -2982,6 +3029,8 @@ const state: EditorState = {
               : item,
           ),
         };
+        // Run poses for the new room, carried from the pre-edit poses (M2), before the other guests are carried.
+        const next = deriveRunPoses(room, relevelled, dimsOf(s.products), s.templates, original);
         // A recessed guest follows its root with the shared recess query; a room edit cannot be refused, so a guest
         // that no longer fits keeps its carried pose and validation reports it.
         return carryAndRelevel(room, s.products, original, next, false).scene!;

@@ -98,15 +98,15 @@ describe('EditorPage SCENE_CAPABILITY_REQUIRED', () => {
 });
 
 describe('design writes declare the scene capabilities', () => {
-  it('sends X-Scene-Capabilities, empty in 01a', async () => {
+  it('sends X-Scene-Capabilities: custom-furniture-v1 since 03c', async () => {
     const { SUPPORTED_SCENE_CAPABILITIES, sceneCapabilityHeaders } = await vi.importActual<typeof EditorApi>('./editor.api');
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual([]);
-    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': '' });
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1']);
+    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1' });
   });
 });
 
-describe('EditorPage opens a design this build cannot save read-only (C-F10)', () => {
-  it('loads read-only with the reload message and never saves', async () => {
+describe('EditorPage opens a CV3 design editable since 03c (C-F10 read-only stays for later keys)', () => {
+  it('loads a kitchen-run design editable, with no reload message', async () => {
     mocks.mutateAsync.mockReset();
     const run = { id: 'r1', kind: 'BASE' as const, wall: { wallId: 'w' }, fixedEnd: 'START' as const, inset: 0 };
     useEditorStore.setState({ designId: null });
@@ -119,10 +119,8 @@ describe('EditorPage opens a design this build cannot save read-only (C-F10)', (
     const state = useEditorStore.getState();
     expect(state.designId).toBe('d');
     expect(state.scene!.kitchenRuns).toHaveLength(1);
-    expect(state.readOnly).toBe(true);
-    expect(mocks.shell.props!.saveError).toBe('apiErrors.SCENE_CAPABILITY_REQUIRED');
-    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
-    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+    expect(state.readOnly).toBe(false);
+    expect(mocks.shell.props!.saveError ?? null).not.toBe('apiErrors.SCENE_CAPABILITY_REQUIRED');
     act(() => root.unmount());
   });
 });

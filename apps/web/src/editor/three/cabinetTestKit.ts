@@ -159,3 +159,35 @@ export function perfModule([seedKey, wall, from, width, height, depth, extra = {
 }
 
 export const perfScene = (): SceneDocument => ({ ...emptyScene('perf-room'), items: PERF_MODULES.map(perfModule) });
+
+/** The perf room with its stable wall ids (CV3-01a), as the server stores it. */
+export const PERF_RUNS_ROOM: RoomDocument = { ...PERF_ROOM, walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }] };
+
+/**
+ * CV3-03 §7 dev seed (`perf-kitchen.ts` `PERF_RUNS`, copied): the same 25 modules as members of six runs — BASE and WALL
+ * on walls 3 (END-fixed at vertex 0), 0 and 1 — with the L corner at vertex 0 and the blind corner at vertex 1. Each
+ * member's `runOffset` is its `from`; poses are the old cache (the engine derives them).
+ */
+export function perfRunsScene(): SceneDocument {
+  const runId = (hung: boolean | undefined, wall: Wall) => `perf-run-${hung ? 'w' : 'b'}${wall}`;
+  const items = PERF_MODULES.map((mod, i) => ({ ...perfModule(mod, i), runId: runId(mod[6]?.hung, mod[1]), runOffset: m(mod[2]) }));
+  const run = (hung: boolean, wall: Wall, fixedEnd: 'START' | 'END', corners: { start?: [boolean, Wall]; end?: [boolean, Wall] }) => ({
+    id: runId(hung, wall), kind: hung ? ('WALL' as const) : ('BASE' as const), wall: { wallId: `w${wall}` }, fixedEnd, inset: 0,
+    corners: {
+      ...(corners.start ? { start: runId(...corners.start) } : {}),
+      ...(corners.end ? { end: runId(...corners.end) } : {}),
+    },
+  });
+  return {
+    ...emptyScene('perf-room'),
+    items,
+    kitchenRuns: [
+      run(false, 3, 'END', { end: [false, 0] }),
+      run(false, 0, 'START', { start: [false, 3], end: [false, 1] }),
+      run(false, 1, 'START', { start: [false, 0] }),
+      run(true, 3, 'END', { end: [true, 0] }),
+      run(true, 0, 'START', { start: [true, 3], end: [true, 1] }),
+      run(true, 1, 'START', { start: [true, 0] }),
+    ],
+  };
+}
