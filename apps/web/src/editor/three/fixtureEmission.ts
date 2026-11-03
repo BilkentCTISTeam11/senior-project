@@ -32,6 +32,8 @@ export interface FixturePart {
   authoredIntensity: number;
   /** A non-Glow part of a model that has a Glow mesh: left completely alone (the Glow mesh carries the light). */
   inert: boolean;
+  /** Task 57-B: never casts a shadow, on or off (glass, or a model whose shadow comes from elsewhere). */
+  shadowless?: boolean;
 }
 
 export function isEmissiveMaterial(material: unknown): material is EmissiveMaterial {
@@ -106,8 +108,9 @@ export function applyFixtureEmission(
 ): { shadowChanged: boolean } {
   let shadowChanged = false;
   for (const part of parts) {
-    if (part.mesh.castShadow === emission.on) {
-      part.mesh.castShadow = !emission.on;
+    const casts = !emission.on && !part.shadowless;
+    if (part.mesh.castShadow !== casts) {
+      part.mesh.castShadow = casts;
       shadowChanged = true;
     }
     const material = part.material;

@@ -95,3 +95,15 @@ export function wallBodyColorOf(
   const paint = product?.surface?.priceUnit === 'LITRE' ? product.surface.paintHex : null;
   return paint ?? materialByKey(ref.key).color;
 }
+
+/**
+ * 57-C: the solid colour of the ceiling slab's cut (the rim's top and room-facing face), resolved
+ * like the ceiling plane: a vendor ceiling paint gives its own colour, otherwise (no product, or a
+ * textured / unusable one) the resolved ceiling key's library colour.
+ */
+export function ceilingColorOf(scene: SceneDocument, products: Record<string, EditorProduct>): string {
+  const ref = surfaceRef(scene, 'CEILING');
+  const product = resolveSurface(ref, products, 'CEILING').product;
+  const paint = product?.surface?.priceUnit === 'LITRE' ? product.surface.paintHex : null;
+  return paint ?? materialByKey(ref.key).color;
+}

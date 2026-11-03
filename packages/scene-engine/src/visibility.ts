@@ -50,6 +50,19 @@ export function surfaceVisible(
   return previous;
 }
 
+/**
+ * Task 57-C: whether the room's ceiling (the plane at `ceilingHeight`, dropped areas and the
+ * ceiling frame) should be drawn. Hysteresis is kept only on the way back in: the ceiling returns
+ * once the camera is `SHOW_ABOVE` below it. Above the ceiling it is hidden at once, with no margin,
+ * because a plane at `h` seen from just above reads as a ledge 10 cm under the slab rim's top
+ * (`h + CEILING_EDGE_THICKNESS`).
+ */
+export function ceilingVisible(cameraY: number, ceilingY: number, previous: boolean): boolean {
+  if (cameraY > ceilingY) return false;
+  if (cameraY < ceilingY - SHOW_ABOVE) return true;
+  return previous;
+}
+
 /** Camera height, as a fraction of ceiling height, at and below which the wall-length badges fade fully out. */
 const WALL_LABEL_HIDDEN_BELOW = 0.4;
 /** Fraction of ceiling height at and above which the wall-length badges are fully shown. */

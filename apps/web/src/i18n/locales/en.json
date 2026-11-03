@@ -3128,7 +3128,8 @@
       "WALL_ITEM_DETACHED": "This wall item is {{gap}} m away from its wall; mount it on the wall again.",
       "WALL_TOO_SHORT": "This item ({{width}} m) is wider than its wall ({{length}} m). It was kept; lengthen the wall or move the item to another wall.",
       "UNKNOWN_PRODUCT": "This product is no longer available.",
-      "CURTAIN_NOT_ON_RAIL": "A curtain can only hang from a curtain rail. Add one from the window's card first."
+      "CURTAIN_NOT_ON_RAIL": "A curtain can only hang from a ceiling korniş or a wall rail. Add one from the window's card first.",
+      "CURTAIN_LEGACY_ANCHOR": "This curtain was saved before curtains had to hang from a korniş or a rail. Move it onto a ceiling korniş or a wall rail, or delete it."
     },
     "addLightingProduct": "Add lighting product",
     "surface": {
@@ -3202,10 +3203,22 @@
     "structureOpeningInvalid": "The door or window doesn't fit in this interior wall here, or it meets another wall or a column. Move or resize it.",
     "spotRecess": "Recess into ceiling (cm)",
     "curtainRail": {
-      "add": "Add curtain rail",
-      "remove": "Remove curtain rail",
-      "length": "Rail length (cm)",
-      "has": "This window has a curtain rail."
+      "addCeiling": "Add korniş (ceiling)",
+      "addWall": "Add rail (wall)",
+      "mount": "Curtain mount",
+      "mountCeiling": "Korniş (ceiling)",
+      "mountWall": "Rail (wall)",
+      "lengthCeiling": "Korniş length (cm)",
+      "lengthWall": "Rail length (cm)",
+      "height": "Rail height (cm)",
+      "removeCeiling": "Remove korniş",
+      "removeWall": "Remove rail",
+      "confirmRemove_one": "The curtain on it will be removed too.",
+      "confirmRemove_other": "The {{count}} curtains on it will be removed too.",
+      "confirm": "Remove",
+      "has": "This window has a korniş or a rail.",
+      "needRail": "A curtain can only hang from a korniş or a rail. Add a ceiling korniş or a wall rail from the window's card first.",
+      "only": "A curtain can only hang from a korniş or a rail, never on the floor, the ceiling or anywhere else."
     },
     "doorSwing": {
       "title": "Opens",

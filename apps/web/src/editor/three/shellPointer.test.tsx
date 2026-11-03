@@ -18,6 +18,8 @@ vi.mock('react', async (original) => ({
   useState: (value: unknown) => [typeof value === 'function' ? value() : value, vi.fn()],
   useEffect: vi.fn(),
   useLayoutEffect: vi.fn(),
+  // 57-B's `useOpeningGlass` reads its store with this hook; outside a render, return the snapshot.
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
 }));
 vi.mock('../editor.store', async (original) => {
   const actual = await original<typeof EditorStoreModule>();

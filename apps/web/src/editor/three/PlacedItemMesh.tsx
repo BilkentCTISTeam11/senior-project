@@ -7,7 +7,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
   alongWall,
@@ -54,6 +54,7 @@ import { ceilingDragTarget } from './ceilingDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
 import { editorMetalness } from './editorMaterial';
+import { type GlassCandidate, isGlassMaterial } from './glassMaterial';
 import { useLitFixtureIds } from './fixtureLights';
 import {
   applyFixtureEmission,
@@ -805,6 +806,22 @@ function variantColour(p: Props): string | null {
   return v && v.type === 'COLOUR' && /^#([0-9a-f]{3}){1,2}$/i.test(v.value) ? v.value : null;
 }
 
+/** Task 57-B: a loaded model's glass, as `Model`'s `onGlass` reports it. */
+export interface ModelGlass {
+  /** Union bounds (x, y) of the glass meshes in the model's parent frame, or null without glass. */
+  bounds: { minX: number; maxX: number; minY: number; maxY: number } | null;
+}
+
+function modelGlass(root: Object3D, glassMeshes: readonly Object3D[]): ModelGlass {
+  if (!glassMeshes.length) return { bounds: null };
+  // Detached from the scene graph here, so the root's world matrix is its own transform in its parent.
+  root.updateMatrixWorld(true);
+  const box = new Box3();
+  for (const mesh of glassMeshes) box.expandByObject(mesh);
+  if (box.isEmpty()) return { bounds: null };
+  return { bounds: { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y } };
+}
+
 export function Model({
   url,
   variantValue,
@@ -814,6 +831,8 @@ export function Model({
   touch,
   cutouts,
   onUnsupported,
+  castShadows = true,
+  onGlass,
 }: {
   url: string;
   variantValue: string | null;
@@ -826,6 +845,16 @@ export function Model({
   cutouts: readonly RecessCutout[];
   /** A host material the opening cannot be cut into: the caller shows its proxy instead of an uncut model. */
   onUnsupported?: (url: string) => void;
+  /**
+   * Task 57-B: false makes no mesh of the model cast a shadow (a fitted door/window product, whose sun shadow comes from
+   * a frame stand-in instead). Glass meshes (`isGlassMaterial`) never cast one either way.
+   */
+  castShadows?: boolean;
+  /**
+   * Task 57-B: reports the loaded model's glass: the union x/y bounds of its glass meshes in the frame the model is
+   * placed in (null bounds without glass), and null again once it unloads.
+   */
+  onGlass?: (glass: ModelGlass | null) => void;
 }) {
   const gltf = useGLTF(url);
   // Clone per instance so the same product placed twice never shares mutable tint materials.
@@ -842,6 +871,7 @@ export function Model({
     // `clone` stays shared and makes the host unsupported for recess).
     const owned: Material[] = [];
     let shared = 0;
+    const glassMeshes: Object3D[] = [];
     cloned.traverse((o) => {
       const mesh = o as unknown as {
         isMesh?: boolean;
@@ -851,8 +881,14 @@ export function Model({
         receiveShadow?: boolean;
       };
       if (mesh.isMesh) {
-        // castShadow and emission are set by the layout effect below (CV2-14b), so a toggle never re-clones the model.
-        mesh.castShadow = true;
+        // Task 57-B: glass lets the sun through, so it casts no shadow.
+        const glass = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((material) =>
+          isGlassMaterial(material as GlassCandidate | undefined, mesh.name),
+        );
+        if (glass) glassMeshes.push(o);
+        const shadowless = glass || !castShadows;
+        // A fixture's castShadow is then driven by the layout effect below (CV2-14b), so a toggle never re-clones the model.
+        mesh.castShadow = !shadowless;
         mesh.receiveShadow = true;
         // A mesh literally named "Glow" (SPOT/LED_STRIP GLBs generated for task 11) is this
         // fixture's own light-emitting part: dim it to dark when the fixture is switched off,
@@ -873,15 +909,16 @@ export function Model({
           else shared++;
           if (!isGlow && next?.color) tints.push({ material: next as { color: Color }, original: next.color.clone() });
           // A fixture records every mesh; a non-fixture model only its Glow mesh, which stays dark (it is never `on`).
-          if (fixture || isGlow) parts.push(prepareFixturePart(mesh as { castShadow: boolean }, next, { isGlow, modelHasGlow }));
+          if (fixture || isGlow)
+            parts.push({ ...prepareFixturePart(mesh as { castShadow: boolean }, next, { isGlow, modelHasGlow }), shadowless });
           return next ?? material;
         };
         if (Array.isArray(source)) (mesh as unknown as { material: unknown }).material = source.map(clone);
         else if (source) (mesh as unknown as { material: unknown }).material = clone(source);
       }
     });
-    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow };
-  }, [gltf.scene, fixture, touch]);
+    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass: modelGlass(cloned, glassMeshes) };
+  }, [gltf.scene, fixture, touch, castShadows]);
   const emissionRef = useRef(emission);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
@@ -900,6 +937,11 @@ export function Model({
     onGlowModel?.(fixture ? model.hasGlow : null);
     return () => onGlowModel?.(null);
   }, [model, fixture, onGlowModel]);
+
+  useEffect(() => {
+    onGlass?.(model.glass);
+    return () => onGlass?.(null);
+  }, [model, onGlass]);
 
   useLayoutEffect(() => {
     const target = model.tints.map(({ original }) => (variantValue ? new Color(variantValue) : original.clone()));

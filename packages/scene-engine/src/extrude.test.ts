@@ -9,7 +9,7 @@ import {
   WALL_THICKNESS,
 } from './extrude';
 import { offsetPolygon } from './offset';
-import { polygonArea, wallsOf } from './polygon';
+import { pointInPolygon, polygonArea, wallsOf } from './polygon';
 
 /** Sum of a mesh's triangle areas in 3D — used to check a wall face's cut-out size, not just its winding. */
 function meshArea(mesh: { positions: Float32Array; indices: Uint32Array }): number {
@@ -764,6 +764,74 @@ describe('extrudeRoom floor/ceiling slab (§14)', () => {
     }
     // As thick as the floor slab.
     expect(CEILING_EDGE_THICKNESS).toBe(WALL_THICKNESS);
+  });
+
+  // Task 57-C: the rim (bands + convex corner pieces) is one continuous ring all round the room,
+  // bays and L shapes included: its tops cover exactly the outer polygon minus the room (no gap at a
+  // reflex corner, no overlap), and every piece spans exactly [h, h + CEILING_EDGE_THICKNESS].
+  const bay: Vec2[] = [
+    [0, 0],
+    [8, 0],
+    [8, 2],
+    [9, 2],
+    [9, 4],
+    [8, 4],
+    [8, 6],
+    [0, 6],
+  ];
+  const bigL: Vec2[] = [
+    [0, 0],
+    [8, 0],
+    [8, 3],
+    [3, 3],
+    [3, 6],
+    [0, 6],
+  ];
+  it.each([
+    ['bay', bay],
+    ['L', bigL],
+    ['small L', lShape],
+  ])('57-C: the slab rim is a continuous ring at [h, h + 0.1] round a %s room', (_, poly) => {
+    const h = 2.7;
+    const geometry = extrudeRoom(room(poly));
+    // Each rim piece: one wall's band (top + inner face + outer edge + ends) or one convex
+    // corner (top + two outer edges).
+    const rimPieces = [
+      ...geometry.roofBands.map((b) => [b.mesh, b.side]),
+      ...geometry.corners.map((c) => [c.roof, c.roofPrevSide, c.roofNextSide]),
+    ];
+    const rimTop =
+      geometry.roofBands.reduce((s, b) => s + topArea(b.mesh, ROOF_Y), 0) +
+      geometry.corners.reduce((s, c) => s + topArea(c.roof, ROOF_Y), 0);
+    const ring = polygonArea(offsetPolygon(poly, WALL_THICKNESS)) - polygonArea(poly);
+    expect(Math.abs(rimTop - ring)).toBeLessThan(1e-4);
+    // Sum = union only if the tops do not overlap; with every top triangle inside the ring (outside
+    // the room, inside the outer polygon) and the areas equal, the tops tile the ring with no gap.
+    const outer = offsetPolygon(poly, WALL_THICKNESS);
+    for (const mesh of [...geometry.roofBands.map((b) => b.mesh), ...geometry.corners.map((c) => c.roof)]) {
+      for (let t = 0; t < mesh.indices.length; t += 3) {
+        const tri = [mesh.indices[t]!, mesh.indices[t + 1]!, mesh.indices[t + 2]!];
+        if (!tri.every((i) => Math.abs(mesh.positions[i * 3 + 1]! - ROOF_Y) < 1e-6)) continue;
+        const c: Vec2 = [
+          tri.reduce((s, i) => s + mesh.positions[i * 3]!, 0) / 3,
+          tri.reduce((s, i) => s + mesh.positions[i * 3 + 2]!, 0) / 3,
+        ];
+        expect(pointInPolygon(c, poly)).toBe(false);
+        expect(pointInPolygon(c, outer)).toBe(true);
+      }
+    }
+    for (const piece of rimPieces) {
+      let min = Infinity;
+      let max = -Infinity;
+      for (const mesh of piece)
+        for (let i = 1; i < mesh.positions.length; i += 3) {
+          min = Math.min(min, mesh.positions[i]!);
+          max = Math.max(max, mesh.positions[i]!);
+        }
+      expect(min).toBeCloseTo(h, 6);
+      expect(max).toBeCloseTo(h + CEILING_EDGE_THICKNESS, 6);
+    }
+    expect(CEILING_EDGE_THICKNESS).toBeCloseTo(0.1, 9);
   });
 
   it.each([[rectangle], [lShape]])('winds every roof piece toward its declared normals for %#', (poly) => {

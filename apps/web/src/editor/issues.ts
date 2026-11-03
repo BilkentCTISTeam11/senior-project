@@ -17,7 +17,9 @@ export function issueText(
     recessKey ??
     (issue.code === 'ITEM_OVERLAP' && issue.details?.kind === 'chair-under-table'
       ? 'editor.issues.CHAIR_UNDER_TABLE'
-      : `editor.issues.${issue.code}`);
+      : issue.code === 'CURTAIN_NOT_ON_RAIL' && issue.details?.reason === 'legacy-anchor'
+        ? 'editor.issues.CURTAIN_LEGACY_ANCHOR'
+        : `editor.issues.${issue.code}`);
   return t(key, { ...issue.details, defaultValue: issue.message });
 }
 
