@@ -1,5 +1,5 @@
 import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { fixtureOn } from './defaultSpotProduct';
+import { fixtureOn, lumenScale } from './defaultSpotProduct';
 import { placedItemRotationY } from './geometry';
 import { wallsOf } from './polygon';
 
@@ -445,10 +445,12 @@ export function resolveFixtureLights(input: {
         candidate.override?.colorTemp === undefined
           ? (input.defaults?.color ?? DEFAULT_FIXTURE_COLOR)
           : kelvinToHex(candidate.override.colorTemp),
+      // CV2-16c2 §11: a mapped spot size scales with its lumen (Ø100 = ×1); every other product is exactly as before.
       intensity:
         (input.defaults?.intensity ?? DEFAULT_FIXTURE_INTENSITY) *
         candidate.profile.gain *
-        (candidate.override?.intensity ?? 1),
+        (candidate.override?.intensity ?? 1) *
+        lumenScale(candidate.item.productId, type),
       distance: candidate.profile.distance,
     };
     if (type === 'SPOT')

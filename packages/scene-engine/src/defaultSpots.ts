@@ -4,7 +4,12 @@
  */
 import { type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
 import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
-import { DEFAULT_SPOT_PRODUCT_ID, fixtureOn, isDefaultSpot } from './defaultSpotProduct';
+import {
+  DEFAULT_SPOT_PRODUCT_ID,
+  fixtureOn,
+  isDefaultSpot,
+  SPOT_LUMEN_BY_PRODUCT_ID,
+} from './defaultSpotProduct';
 import { distancePointToSegment } from './geometry';
 import {
   lightBudget,
@@ -16,7 +21,17 @@ import {
 import { ensureCounterClockwise, pointInPolygon, polygonArea, wallsOf } from './polygon';
 import { structureCorners } from './structures';
 
-export { DEFAULT_SPOT_PRODUCT_ID, fixtureOn, isDefaultSpot } from './defaultSpotProduct';
+export {
+  DEFAULT_SPOT_PRODUCT_ID,
+  fixtureOn,
+  isDefaultSpot,
+  LUMEN_SCALE_MAX,
+  LUMEN_SCALE_MIN,
+  lumenScale,
+  RENDER_REFERENCE_LUMEN,
+  SPOT_ASSET_BY_PRODUCT_ID,
+  SPOT_LUMEN_BY_PRODUCT_ID,
+} from './defaultSpotProduct';
 
 /** The slim Ø100 surface spot (CV2-16c1 `spot-slim-100`): Ø 100 × H 35 mm. */
 export const DEFAULT_SPOT_DIMS = Object.freeze({ width: 0.1, depth: 0.1, height: 0.035 });
@@ -513,6 +528,9 @@ export function countedPlacements(
 
 /** A product's lumen for the estimate: the default spot's own, else the internal per-type table, else the fallback. */
 export function defaultLumenOf(product: Pick<FixtureDims, 'productId' | 'fixtureType'>): number {
+  // §11: a mapped spot size counts its own lumen (a Ø200 swap = 3000 lm); the default Ø100 is 1000 lm.
+  const mapped = SPOT_LUMEN_BY_PRODUCT_ID[product.productId];
+  if (mapped !== undefined) return mapped;
   if (product.productId === DEFAULT_SPOT_PRODUCT_ID) return DEFAULT_SPOT_LUMEN;
   if (product.fixtureType === 'NONE') return 0;
   return FIXTURE_LUMEN_BY_TYPE[product.fixtureType] ?? FIXTURE_LUMEN_FALLBACK;

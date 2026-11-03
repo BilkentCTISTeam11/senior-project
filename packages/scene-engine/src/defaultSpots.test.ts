@@ -18,6 +18,8 @@ import {
   defaultSpotLayout,
   defaultSpotTarget,
   estimateDaylight,
+  lumenScale,
+  SPOT_LUMEN_BY_PRODUCT_ID,
   estimateIlluminance,
   estimateRoomIlluminance,
   EXTERNAL_DAYLIGHT_LUX,
@@ -829,5 +831,99 @@ describe('daylight and the room illuminance (owner O4)', () => {
     );
     expect(total.artificial).toBeCloseTo(240, 6);
     expect(total.lux).toBeCloseTo(240 + 225, 6);
+  });
+});
+
+describe('lumen-scaled brightness and dimming (owner O5, §11)', () => {
+  const SLIM_200 = 'db583ed9-dc35-5cbe-9d34-e1e1e2e68952';
+  const CYL_60 = '51e3d502-1188-5284-9d92-4c668ebf7bfd';
+  const SLIM_80 = 'e7adf2f0-225a-5aa4-bd86-5cafb49776d9';
+  const room = rect(4, 5);
+  const spotDimsOf = (productId: string): FixtureDims => ({ ...spotProduct, productId });
+  const fixtures = new Map(
+    [DEFAULT_SPOT_PRODUCT_ID, SLIM_200, CYL_60, SLIM_80, 'vendor-spot'].map(
+      (id) => [id, spotDimsOf(id)] as const,
+    ),
+  );
+  const at = (id: string, productId: string, x: number, z: number) => ({
+    id,
+    productId,
+    variantId: null,
+    assetVersion: 1,
+    position: { x, y: 2.665, z },
+    rotationY: 0,
+    anchor: 'CEILING' as const,
+    origin: 'MANUAL' as const,
+  });
+  const sceneWith = (
+    items: ReturnType<typeof at>[],
+    fixtureLights: { itemId: string; on: boolean; intensity: number }[] = [],
+  ) =>
+    parseSceneDocument({
+      schemaVersion: 1,
+      roomId: 'r',
+      items,
+      lighting: { preset: 'DAYLIGHT', fixtureItemId: null, fixtures: fixtureLights },
+    });
+  const lights = (scene: SceneDocument) =>
+    resolveFixtureLights({ room, scene, fixtures, budget: lightBudget('desktop') });
+
+  it('pins the mirror map (9 sizes) and the scale: lumen / 1000, clamped to 0.4…3; unmapped = 1', () => {
+    expect(Object.values(SPOT_LUMEN_BY_PRODUCT_ID).sort((a, b) => a - b)).toEqual([
+      400, 600, 700, 800, 1000, 1200, 1400, 2000, 3000,
+    ]);
+    expect(SPOT_LUMEN_BY_PRODUCT_ID[DEFAULT_SPOT_PRODUCT_ID]).toBe(1000);
+    expect(lumenScale(DEFAULT_SPOT_PRODUCT_ID, 'SPOT')).toBe(1);
+    expect(lumenScale(SLIM_200, 'SPOT')).toBe(3);
+    expect(lumenScale(SLIM_80, 'SPOT')).toBeCloseTo(0.7, 9);
+    expect(lumenScale(CYL_60, 'SPOT')).toBe(0.4);
+    expect(lumenScale('vendor-spot', 'SPOT')).toBe(1);
+    expect(lumenScale(SLIM_200, 'PENDANT')).toBe(1);
+  });
+
+  it('a Ø200 renders 3× a Ø100; an unknown product keeps exactly today’s intensity', () => {
+    const [big] = lights(sceneWith([at('a', SLIM_200, 1, 1)]));
+    const [base] = lights(sceneWith([at('a', DEFAULT_SPOT_PRODUCT_ID, 1, 1)]));
+    const [vendor] = lights(sceneWith([at('a', 'vendor-spot', 1, 1)]));
+    expect(base!.intensity).toBe(6 * 0.9);
+    expect(vendor!.intensity).toBe(6 * 0.9);
+    expect(big!.intensity).toBeCloseTo(3 * base!.intensity, 9);
+    // The dimmer still multiplies.
+    const [dimmed] = lights(
+      sceneWith([at('a', SLIM_200, 1, 1)], [{ itemId: 'a', on: true, intensity: 0.5 }]),
+    );
+    expect(dimmed!.intensity).toBeCloseTo(1.5 * base!.intensity, 9);
+  });
+
+  it('a merged cluster is the mean of its members’ scaled intensities × √n; still at most 6 lights', () => {
+    // 7 spots: a Ø200 + a Ø100 pair 0.5 m apart merges (the nearest), the other 5 stay apart.
+    const items = [
+      at('m1', SLIM_200, 1, 1),
+      at('m2', DEFAULT_SPOT_PRODUCT_ID, 1.5, 1),
+      ...[0, 1, 2, 3, 4].map((i) =>
+        at(`s${i}`, DEFAULT_SPOT_PRODUCT_ID, 0.6 + (i % 3) * 1.4, 2.8 + Math.floor(i / 3) * 1.6),
+      ),
+    ];
+    const resolved = lights(sceneWith(items));
+    expect(resolved).toHaveLength(6);
+    const merged = resolved.find((l) => l.members?.includes('m1'))!;
+    expect(merged.members?.sort()).toEqual(['m1', 'm2']);
+    expect(merged.intensity).toBeCloseTo(((6 * 0.9 * 3 + 6 * 0.9) / 2) * Math.SQRT2, 9);
+  });
+
+  it('the estimate uses the lumen map and each lamp’s dimmer; off counts 0', () => {
+    // 20 m², UF·MF = 0.4: a Ø200 = 3000 lm → 60 lx; dimmed to 50 % → 30 lx; off → 0; a Ø100 → 20 lx; an unknown spot 500 lm → 10 lx.
+    const one = (productId: string, intensity = 1, on = true) =>
+      estimateIlluminance(
+        room,
+        sceneWith([at('a', productId, 1, 1)], [{ itemId: 'a', on, intensity }]),
+        fixtures,
+      );
+    expect(one(SLIM_200)).toBeCloseTo(60, 9);
+    expect(one(SLIM_200, 0.5)).toBeCloseTo(30, 9);
+    expect(one(SLIM_200, 1, false)).toBe(0);
+    expect(one(DEFAULT_SPOT_PRODUCT_ID)).toBeCloseTo(20, 9);
+    expect(one('vendor-spot')).toBeCloseTo(10, 9);
+    expect(one(SLIM_200, 0)).toBe(0);
   });
 });

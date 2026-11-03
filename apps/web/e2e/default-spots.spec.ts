@@ -12,6 +12,7 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 const SPOT_NAME = 'Sıva Üstü İnce LED Spot Ø100';
 const STOOL_ID = '0192f0a1-7c3e-7000-8000-00000016c2a1';
 const SPOT_PRICE = 250;
+const SLIM_200_ID = 'db583ed9-dc35-5cbe-9d34-e1e1e2e68952';
 const phase = process.env.CV216C2_PHASE ?? 'main';
 const model = (name: string) =>
   fileURLToPath(new URL(`../../../seed/assets/models/${name}`, import.meta.url));
@@ -28,6 +29,40 @@ test.beforeEach(({ page }) => {
     }),
   );
 });
+
+/** Mean RGB of the canvas once two consecutive frames are identical (decoded in the page, as `lighting.spec.ts` does). */
+async function stableBrightness(page: Page): Promise<number> {
+  const canvas = page.locator('canvas').first();
+  let previous = '';
+  await expect
+    .poll(
+      async () => {
+        const frame = (await canvas.screenshot()).toString('base64');
+        const same = frame === previous;
+        previous = frame;
+        return same;
+      },
+      { intervals: [500], timeout: 30_000 },
+    )
+    .toBe(true);
+  return page.evaluate(async (base64) => {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('brightness: image failed to load'));
+      img.src = `data:image/png;base64,${base64}`;
+    });
+    const snapshot = document.createElement('canvas');
+    snapshot.width = img.naturalWidth;
+    snapshot.height = img.naturalHeight;
+    const ctx = snapshot.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, snapshot.width, snapshot.height);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += data[i]! + data[i + 1]! + data[i + 2]!;
+    return sum / ((data.length / 4) * 3);
+  }, previous);
+}
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 async function freshUser(page: Page) {
@@ -229,6 +264,85 @@ test.describe('default ceiling spots (CV2-16c2)', () => {
     await expect(warning(page)).toContainText('Aydınlatma yetersiz (≈0 lx');
     await panel.getByRole('radio', { name: 'Gündüz' }).click();
     await expect(warning(page)).toHaveCount(0);
+  });
+
+  test('owner O5: a Ø200 renders brighter than a Ø100 at night; dimming every lamp brings the warning', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const headers = await freshUser(page);
+    const room = (await (
+      await page.request.post('/api/v1/rooms/rect', {
+        headers,
+        data: { name: 'E2E Parlaklık', width: 4, depth: 5, ceilingHeight: 2.7 },
+      })
+    ).json()) as { id: string; document: RoomDocument };
+    const design = (await (
+      await page.request.post('/api/v1/designs', {
+        headers,
+        data: { roomId: room.id, name: 'Parlaklık' },
+      })
+    ).json()) as {
+      id: string;
+      version: number;
+      scene: SceneDocument;
+    };
+    let version = design.version;
+    const night = { azimuth: 135, elevation: 35, intensity: 0.1, colorTemp: 6500, mode: 'MOON' };
+    const withSpot = async (productId: string, height: number) => {
+      const scene = {
+        ...design.scene,
+        items: [
+          {
+            id: 'one',
+            productId,
+            variantId: null,
+            assetVersion: 1,
+            position: { x: 2, y: 2.7 - height, z: 2.5 },
+            rotationY: 0,
+            anchor: 'CEILING',
+            origin: 'MANUAL',
+          },
+        ],
+        lighting: { ...design.scene.lighting, exterior: night },
+      };
+      const put = await page.request.put(`/api/v1/designs/${design.id}`, {
+        headers,
+        data: { scene, baseVersion: version },
+      });
+      expect(put.ok()).toBe(true);
+      version = ((await put.json()) as { version: number }).version;
+      await page.goto(`/editor/${design.id}`);
+      await expect(page.getByTestId('editor')).toBeVisible();
+      return stableBrightness(page);
+    };
+    const small = await withSpot(DEFAULT_SPOT_PRODUCT_ID, 0.035);
+    const large = await withSpot(SLIM_200_ID, 0.045);
+    expect(large).toBeGreaterThan(small * 1.02);
+
+    // Dimming: the default spots of this room, at night, are enough; every lamp at 0 % is not.
+    const other = (await (
+      await page.request.post('/api/v1/rooms/rect', {
+        headers,
+        data: { name: 'E2E Kısık', width: 4, depth: 5, ceilingHeight: 2.7 },
+      })
+    ).json()) as { id: string };
+    const dimDesign = (await (
+      await page.request.post('/api/v1/designs', {
+        headers,
+        data: { roomId: other.id, name: 'Kısık' },
+      })
+    ).json()) as {
+      id: string;
+    };
+    await page.goto(`/editor/${dimDesign.id}?newRoom=1`);
+    const panel = await openLighting(page);
+    await expect(spotSwitches(page)).toHaveCount(12);
+    await panel.getByRole('radio', { name: 'Gece' }).click();
+    await expect(warning(page)).toHaveCount(0);
+    for (const slider of await page.getByRole('slider', { name: `${SPOT_NAME} parlaklığı` }).all())
+      await slider.press('Home');
+    await expect(warning(page)).toContainText('Aydınlatma yetersiz (≈0 lx');
   });
 
   test('quick rect and freeform rooms get spots', async ({ page }) => {
