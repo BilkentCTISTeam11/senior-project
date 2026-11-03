@@ -3,7 +3,9 @@ import { roomOpenings, wallsOf } from '@keyif/scene-engine';
 import { emptyScene, type SceneDocument } from '@keyif/scene-schema';
 import { curtainedWindowIds, curtainWindows } from './code-placed';
 import { World } from './__fixtures__/world';
-import { MAX_BRIEF_SLOTS, namesCurtains, normaliseShare, planSlots } from './slots';
+import { MAX_BRIEF_SLOTS, namesCurtains, namesSofa, normaliseShare, planSlots } from './slots';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES, isOpeningCategory } from './vocabulary';
 import { unitBudgets } from './budget';
 import type { Brief } from './stages/brief';
@@ -307,5 +309,45 @@ describe('AI-07 E10e-w: door and window slots only when named', () => {
     const budgets = unitBudgets(p.slots, p.share, 100_000);
     expect([...budgets.keys()]).toEqual(['s1']);
     expect(budgets.get('s1')!.slotBudget).toBeCloseTo(100_000, 6);
+  });
+});
+
+describe('AI-16 D: a sofa named as "koltuk" becomes a kanepe slot', () => {
+  const evalBriefs = (file: string): { id: string; text: string }[] =>
+    (JSON.parse(readFileSync(join(__dirname, '../../../test/live/eval', file), 'utf8')) as { briefs: { id: string; text: string }[] }).briefs;
+  const all = [...evalBriefs('hard-briefs.json'), ...evalBriefs('hardsuite-briefs.json')];
+  const text = (id: string): string => all.find((b) => b.id === id)!.text;
+  it.each([['h1', true], ['h4', true], ['c15', false], ['c18', false], ['c25', false], ['c30', false], ['c33', false]] as const)('eval brief %s: %s', (id, expected) => {
+    expect(namesSofa(text(id))).toBe(expected);
+  });
+  it.each([
+    ['Köşe ya da 3 kişilik koltuk istiyorum', true], ['büyük bir L koltuk', true], ["3'lü koltuk", true], ['üçlü koltuk ve berjer', true],
+    ['iki kişilik koltuk', true], ['2li koltuk', true], ['KÖŞE KOLTUK', true], ['U koltuk', true], ['köşe gri koltuğu', true], ['dörtlü bir koltuk', true],
+    ['kanepe, 2 koltuk', false], ['3 koltuk', false], ['köşeye bir koltuk', false], ['3 kişilik çalışma koltuğu', false], ['ikili oyuncu koltuğu', false],
+    ['3+2+1 koltuk takımı', false], ['üçlü koltuk takımı', false], ['köşe koltuk olmasın', false], ['no l koltuk', false], ['6 kişilik yemek masası, koltuk', false],
+    ['3 kişilik büyük rahat yumuşak koltuk', false], ['ergonomik koltuk', false], ['masaj koltuğu', false],
+  ] as const)('%s -> %s', (t, expected) => {
+    expect(namesSofa(t)).toBe(expected);
+  });
+
+  const room = new World().room;
+  const plan = (slots: ReturnType<typeof slot>[], briefText?: string, pinned: string[] = []) =>
+    planSlots({ brief: brief(slots), room, pinnedCategories: new Set(pinned), maxNewItems: 15, ...(briefText !== undefined ? { briefText } : {}) });
+  it('re-categorises the koltuk slot to a named, mustHave kanepe (h4 brief)', () => {
+    const p = plan([slot('koltuk', { priority: 4 }), slot('berjer'), slot('tv-unitesi')], text('h4'));
+    expect(p.slots.map((x) => x.category)).toEqual(['kanepe', 'berjer', 'tv-unitesi']);
+    expect(p.slots[0]).toMatchObject({ slotId: 's1', category: 'kanepe', count: 1, named: true, mustHave: true, priority: 4, layer: 'FURNITURE' });
+  });
+  it('a count above one keeps the rest as armchairs: 1 kanepe + (count - 1) koltuk', () => {
+    const p = plan([slot('koltuk', { count: 3 }), slot('sehpa')], 'L koltuk ve sehpa');
+    expect(p.slots.map((x) => [x.category, x.count])).toEqual([['kanepe', 1], ['koltuk', 2], ['sehpa', 1]]);
+  });
+  it('never when the brief or the pins already have a sofa, the koltuk is pinned, or there is no text', () => {
+    expect(plan([slot('kanepe'), slot('koltuk')], 'köşe koltuk').slots.map((x) => x.category)).toEqual(['kanepe', 'koltuk']);
+    expect(plan([slot('moduler-kanepe'), slot('koltuk')], 'köşe koltuk').slots.map((x) => x.category)).toEqual(['moduler-kanepe', 'koltuk']);
+    expect(plan([slot('koltuk'), slot('sehpa')], 'köşe koltuk', ['kanepe']).slots.map((x) => x.category)).toEqual(['koltuk', 'sehpa']);
+    expect(plan([slot('koltuk'), slot('sehpa')], 'köşe koltuk', ['koltuk']).slots.map((x) => x.category)).toEqual(['sehpa']);
+    expect(plan([slot('koltuk')]).slots.map((x) => x.category)).toEqual(['koltuk']);
+    expect(plan([slot('koltuk')], 'kanepe, 2 koltuk').slots.map((x) => x.category)).toEqual(['koltuk']);
   });
 });

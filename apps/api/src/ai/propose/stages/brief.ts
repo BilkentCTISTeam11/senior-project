@@ -107,10 +107,20 @@ export function briefStage(extraStyles: readonly string[]) {
   return { ...hit, styles: list, extraStyles: list.filter((t) => !curated.has(t)) };
 }
 
+/**
+ * AI-16 D: the name column of the seating lines says what the catalogue files there (a "3 kişilik koltuk" is a `kanepe`; `koltuk`
+ * holds single armchairs). Only the name column changes; the line format stays `slug — name — kind — tree`.
+ */
+const NAME_GLOSS: Readonly<Record<string, string>> = {
+  kanepe: 'Kanepe (2/3/4 kişilik, ikili/üçlü, köşe/L koltuk)',
+  koltuk: 'Koltuk (tekli)',
+  set: 'Oturma Takımı',
+};
+
 const categoryLines = (): string =>
   CATEGORY_SLUGS.map((slug) => {
     const kind = slug in SURFACE_CATEGORIES ? `surface:${SURFACE_CATEGORIES[slug]!.join('/')}` : 'object';
-    return `${slug} — ${categoryNameTr(slug)} — ${kind} — ${CATEGORY_TREE[slug]?.[0] ?? ''}`;
+    return `${slug} — ${NAME_GLOSS[slug] ?? categoryNameTr(slug)} — ${kind} — ${CATEGORY_TREE[slug]?.[0] ?? ''}`;
   }).join('\n');
 
 const EXAMPLE = JSON.stringify({

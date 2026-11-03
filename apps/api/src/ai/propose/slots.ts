@@ -134,6 +134,55 @@ export const namesCurtains = (text: string): boolean => {
 };
 
 /**
+ * AI-16 D: the brief asks for a sofa in words the catalogue files under `kanepe` while saying "koltuk": a corner/L/U koltuk, a
+ * 2/3/4-seat koltuk (`3 kişilik`, `3'lü`, `üçlü`, `iki kişilik`). Lower-cased with the Turkish locale; letter-bounded; at most two
+ * words between the qualifier and `koltu…`; digits and iki/üç/dört need a seat suffix (`'li/lı/lu/lü`, `kişilik`), so "kanepe, 2
+ * koltuk" (two armchairs) never counts. Never for a work/gaming/bean-bag/ergonomic/massage chair, a `koltuk takımı` (a set) or a
+ * `3+2+1` set, and a mention negated in its clause (the curtain rule's words) does not count.
+ */
+const SOFA_QUALIFIER = String.raw`(?:köşe|l|u|ikili|üçlü|dörtlü|(?:[234]|iki|üç|dört)\s*(?:['’]?\s*(?:li|lı|lu|lü)|kişilik))`;
+const SOFA_WORDS = new RegExp(String.raw`(?<![\p{L}\p{N}])${SOFA_QUALIFIER}(?!\p{L})((?:\s+\p{L}+){0,2}?)\s+koltu\p{L}*`, 'gu');
+const NOT_A_SOFA = new Set(['çalışma', 'oyuncu', 'armut', 'ergonomik', 'masaj', 'ofis', 'tekli', 'berjer']);
+const SET_FORM = /\d\s*\+\s*\d/u;
+export const namesSofa = (text: string): boolean => {
+  const t = text.toLocaleLowerCase('tr-TR');
+  if (SET_FORM.test(t)) return false;
+  for (const m of t.matchAll(SOFA_WORDS)) {
+    const between = (m[1] ?? '').match(/\p{L}+/gu) ?? [];
+    if (between.some((w) => NOT_A_SOFA.has(w))) continue;
+    const end = m.index + m[0].length;
+    const after = t.slice(end).split(CLAUSE_END, 1)[0]!;
+    const before = t.slice(0, m.index).split(CLAUSE_END).at(-1)!;
+    const next = words(after)[0];
+    if (next !== undefined && next.startsWith('takim')) continue;
+    if (words(after).slice(0, 3).some((w) => NEGATIONS_AFTER.has(w))) continue;
+    if (words(before).slice(-2).some((w) => NEGATIONS_BEFORE.has(w))) continue;
+    return true;
+  }
+  return false;
+};
+
+/** Categories that already are a sofa: with one of them in the brief (or pinned) no `koltuk` becomes a `kanepe`. */
+const SOFA_CATEGORIES = new Set(['kanepe', 'moduler-kanepe', 'set']);
+
+/**
+ * AI-16 D: the brief slots with the first `koltuk` slot re-categorised to a named, mustHave `kanepe` when the user's text names a
+ * sofa (`namesSofa`) and neither the brief nor the pins have a sofa already; a pinned `koltuk` is left alone. A count above one keeps
+ * the rest as armchairs (1 kanepe + count-1 koltuk). Runs before the duplicate merge and id minting.
+ */
+function remapSofa(slots: Brief['slots'], pinned: ReadonlySet<string>, briefText: string | undefined): Brief['slots'] {
+  if (briefText === undefined || pinned.has('koltuk') || [...SOFA_CATEGORIES].some((c) => pinned.has(c))) return slots;
+  if (slots.some((x) => SOFA_CATEGORIES.has(x.category))) return slots;
+  const at = slots.findIndex((x) => x.category === 'koltuk');
+  if (at < 0 || !namesSofa(briefText)) return slots;
+  const seat = slots[at]!;
+  type BriefSlot = Brief['slots'][number];
+  const sofa: BriefSlot = { ...seat, category: 'kanepe', count: 1, mustHave: true, named: true };
+  const rest: BriefSlot[] = seat.count > 1 ? [{ ...seat, count: (seat.count - 1) as BriefSlot['count'] }] : [];
+  return [...slots.slice(0, at), sofa, ...rest, ...slots.slice(at + 1)];
+}
+
+/**
  * The server's slot plan from the model's brief: categories are vocabulary-checked by the schema; here layers are derived from
  * the category tree, duplicates merged, impossible slots dropped with a reason, the item quota applied, ids minted
  * (`s1..sN`, the model never names slots) and door/window slots expanded to one slot per matching opening.
@@ -146,7 +195,7 @@ export function planSlots(input: PlanInput): SlotPlan {
   const drafts: Draft[] = [];
   const dropped: Omit<DroppedSlot, 'slotId'>[] = [];
 
-  for (const s of brief.slots) {
+  for (const s of remapSofa(brief.slots, input.pinnedCategories, input.briefText)) {
     if (input.pinnedCategories.has(s.category)) continue;
     const surface = isSurfaceCategory(s.category);
     let target: 'FLOOR' | 'WALL' | 'CEILING' | undefined;

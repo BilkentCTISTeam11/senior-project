@@ -48,8 +48,12 @@ describe('provider schemas', () => {
   it('AI-12 onTopic: the brief prefix is pinned byte for byte (onTopic rule, summary rule, OFF-TOPIC EXAMPLE; w3 brief cache aebd2352… no longer matches)', () => {
     // w2 changed the prefix from the e10e-* hash f02aa39e… on purpose (cached briefs miss until the next paid re-buy); w3 added the
     // "general renovation is not a door/window request" clause (w2 hash 04041b19…); AI-12 F4 added the onTopic rule, the extended
-    // summary rule and the OFF-TOPIC EXAMPLE (w3 hash aebd2352…; the brief cache is re-bought inside the F4 live budget). Update deliberately.
-    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('e86b9806349c717ecc2a5f2b17de37abc7b5691e2231c2b5f5696bd263a9f573');
+    // summary rule and the OFF-TOPIC EXAMPLE (w3 hash aebd2352…; the brief cache is re-bought inside the F4 live budget). AI-16 D
+    // glossed the seating names (kanepe 2/3/4 kişilik + köşe/L, koltuk tekli; AI-12 hash e86b9806…): cached briefs miss once.
+    // Update deliberately.
+    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('40bdde82ac588fa2ea18b5f112fc7b301d85998678e2aedd09cb8e0478d5f9eb');
+    expect(briefPrefix()).toContain('kanepe — Kanepe (2/3/4 kişilik, ikili/üçlü, köşe/L koltuk) — object — oturma-grubu');
+    expect(briefPrefix()).toContain('koltuk — Koltuk (tekli) — object — oturma-grubu');
   });
 });
 
