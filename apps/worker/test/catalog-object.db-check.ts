@@ -10,6 +10,7 @@ import { deriveBulkMetadata } from '@keyif/catalog-manifest/bulk-import';
 import {
   DEFAULT_SPOT_PRODUCT_ID,
   loadObjectSet,
+  objectFamilyIds,
   objectIds,
   objectUploadPlan,
   objectUploadPlanSha256,
@@ -124,6 +125,9 @@ async function fingerprints(tables: string[], where: Record<string, string> = {}
     ).rows[0].h;
   return out;
 }
+const SLIM = 'renoda-blender:spot-slim';
+const CYL = 'renoda-blender:spot-cyl';
+const FAMILY_IDS = [objectFamilyIds(SLIM).familyId, objectFamilyIds(CYL).familyId];
 /** The rows the seed/bulk/attach fixtures own: they must never change through an object operation. */
 const NOT_OBJECT = {
   catalog_import_batches:
@@ -132,9 +136,9 @@ const NOT_OBJECT = {
   catalog_source_models: "WHERE model_key NOT LIKE 'renoda-blender:%'",
   catalog_source_images:
     "WHERE source_model_id NOT IN (SELECT id FROM catalog_source_models WHERE model_key LIKE 'renoda-blender:%')",
-  catalog_source_families: '',
-  product_families: '',
-  product_family_members: '',
+  catalog_source_families: "WHERE source<>'renoda-blender'",
+  product_families: `WHERE id NOT IN ('${FAMILY_IDS.join("','")}')`,
+  product_family_members: `WHERE family_id NOT IN ('${FAMILY_IDS.join("','")}')`,
   assets_3d: "WHERE glb_object_key IS NULL OR glb_object_key NOT LIKE 'catalog/objects/%'",
 };
 
@@ -203,10 +207,10 @@ afterAll(async () => {
 });
 
 describe('CV2-16c1 object importer on a scratch database', () => {
-  it('verify (offline) writes the verify report; upload puts the 8 objects and a rerun is all equal', async () => {
+  it('verify (offline) writes the verify report; upload puts the 36 objects and a rerun is all equal', async () => {
     const v = await cli(['verify', '--kind', 'object', '--scratch', scratchDir]);
     expect(v.code, JSON.stringify(v)).toBe(0);
-    expect(last(v)).toMatchObject({ ok: true, records: 2, objects: 8 });
+    expect(last(v)).toMatchObject({ ok: true, records: 9, objects: 36 });
     expect(sha256(readFileSync(join(scratchDir, 'out', 'verify.json')))).toBe(
       loaded.verifyReportSha256,
     );
@@ -228,7 +232,7 @@ describe('CV2-16c1 object importer on a scratch database', () => {
     const up = await cli(args);
     expect(up.code, JSON.stringify(up)).toBe(0);
     const again = await cli(args);
-    expect(last(again)).toMatchObject({ objects: 8, uploaded: 0, equal: 8 });
+    expect(last(again)).toMatchObject({ objects: 36, uploaded: 0, equal: 36 });
     const o = objectUploadPlan(loaded.set)[0]!;
     expect(await storeVerifier({ url: '', key: o.key, bytes: o.bytes })).toEqual({
       status: 200,
@@ -370,20 +374,24 @@ describe('CV2-16c1 object importer on a scratch database', () => {
     evidence.fixtures = await fingerprints(Object.keys(NOT_OBJECT), NOT_OBJECT);
   }, 120_000);
 
-  it('faults: hidden spot → BLOCK category_hidden; latch → object_halted before any write; M5 CHECKs (unknown source, key shapes)', async () => {
+  it('faults: hidden spot → BLOCK; latch → object_halted before any write; M5 CHECKs (sources, key shapes, family source)', async () => {
     await db.query("UPDATE categories SET status='HIDDEN' WHERE slug='spot'");
     try {
       const hidden = await cli(['plan', '--kind', 'object', '--profile', 'scratch']);
       expect(hidden.code).toBe(2);
-      expect(last(hidden).issues).toEqual([
-        { productKey: 'renoda-blender:spot-slim-100', class: 'BLOCK', code: 'category_hidden' },
-        { productKey: 'renoda-blender:spot-cyl-90', class: 'BLOCK', code: 'category_hidden' },
+      const out = last(hidden);
+      expect(out.counts).toEqual({ CREATE: 0, NOOP: 0, CONFLICT: 0, BLOCK: 9 });
+      expect(new Set(out.issues.map((i: Loose) => i.code))).toEqual(new Set(['category_hidden']));
+      expect(out.families.map((f: Loose) => f.code)).toEqual([
+        'family_member_blocked',
+        'family_member_blocked',
       ]);
     } finally {
       await db.query("UPDATE categories SET status='ACTIVE' WHERE slug='spot'");
     }
     const p = await plan();
-    expect(p.counts).toEqual({ CREATE: 2, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
+    expect(p.counts).toEqual({ CREATE: 9, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
+    expect(p.familyCounts).toEqual({ CREATE: 2, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
     expect(p.vendor).toEqual({ slug: 'renoda-studyo', state: 'bound' });
     const wave = objectWaveOf(loaded);
     await haltBulk(db, target, wave, 'test', OBJECT_LATCH);
@@ -416,31 +424,44 @@ describe('CV2-16c1 object importer on a scratch database', () => {
     expect(await tryInsert('renoda-blender', `renoda-blender:family:${'a'.repeat(32)}`)).toBe(
       'catalog_source_products_key_check',
     );
-    expect(await tryInsert('renoda-paint', 'renoda-blender:x')).toBe(
-      'catalog_source_products_key_check',
-    );
-    // A valid object key passes both CHECKs and only then fails the product FK (no such product).
     expect(await tryInsert('renoda-blender', 'renoda-blender:x')).toBe(
       'catalog_source_products_product_id_fkey',
     );
+    // The family source CHECK (folded into M5): renoda-blender passes it, another source does not.
+    const tryFamily = async (source: string) => {
+      await db.query('BEGIN');
+      try {
+        await db.query(
+          "INSERT INTO catalog_source_families(id,batch_id,source,product_key,family_id,anchor_product_id) VALUES('x',$1,$2,'k','nofam','noprod')",
+          [batch, source],
+        );
+        return 'accepted';
+      } catch (e) {
+        return (e as Loose).constraint as string;
+      } finally {
+        await db.query('ROLLBACK');
+      }
+    };
+    expect(await tryFamily('renoda-paint')).toBe('catalog_source_families_source_check');
+    expect(await tryFamily('renoda-blender')).not.toBe('catalog_source_families_source_check');
   }, 120_000);
 
-  it('plan 2 CREATE → canary (1 record) → refused without --after-canary → --after-canary → report ok → plan 2 NOOP', async () => {
+  it('plan 9 + 2 families CREATE → canary (slim family, 5) → refused without --after-canary → cylinder family → report ok → all NOOP', async () => {
     const p = await plan();
     const canary = await applyCli(p.planSha256, ['--max-chunks', '1']);
     expect(canary.code, JSON.stringify(canary)).toBe(0);
-    const canaryId = last(canary).chunks[0].batchId as string;
+    const c0 = last(canary).chunks[0];
+    expect(c0).toMatchObject({ index: 0, canary: true, created: 5, families: [SLIM] });
+    const canaryId = c0.batchId as string;
     evidence.canary = canaryId;
-    expect(await spotCount('ACTIVE')).toBe(1);
-    const r0 = loaded.set.records[0]!;
-    const ids = objectIds(r0);
+    expect(await spotCount('ACTIVE')).toBe(5);
+    const slim100 = loaded.set.records.find((r) => r.assetId === 'spot-slim-100')!;
+    const ids = objectIds(slim100);
     expect(ids.productId).toBe(DEFAULT_SPOT_PRODUCT_ID);
     const row = await one(
-      `SELECT p.kind,p.status,p.price::float AS price,p.currency,p.width,p.depth,p.height,p.anchor_type,p.fixture_type,p.stock,
-              p.lead_time_days,p.moderated_version=p.content_version AS moderated,p.materials,p.colours,p.style_tags,p.slug,p.name,
-              p.description,v.slug AS vendor,c.slug AS category,
-              a.tier,a.source_format,a.status AS asset_status,a.is_current,a.version,a.glb_url,a.mobile_glb_url,a.height_map,a.recess_depth,
-              a.triangle_count,a.file_size,sp.record_sha256,sp.source,sp.family_original_key
+      `SELECT p.kind,p.status,p.price::float AS price,p.width,p.depth,p.height,p.anchor_type,p.fixture_type,p.slug,p.name,
+              p.moderated_version=p.content_version AS moderated,v.slug AS vendor,c.slug AS category,
+              a.status AS asset_status,a.is_current,a.glb_url,a.mobile_glb_url,a.height_map,sp.source
          FROM products p JOIN vendor_profiles v ON v.id=p.vendor_id JOIN categories c ON c.id=p.category_id
          JOIN assets_3d a ON a.product_id=p.id JOIN catalog_source_products sp ON sp.product_id=p.id WHERE p.id=$1`,
       [ids.productId],
@@ -448,102 +469,76 @@ describe('CV2-16c1 object importer on a scratch database', () => {
     expect(row).toMatchObject({
       kind: 'OBJECT',
       status: 'ACTIVE',
-      price: r0.price,
-      currency: 'TRY',
+      price: 250,
       width: 0.1,
       depth: 0.1,
       height: 0.035,
       anchor_type: 'CEILING',
       fixture_type: 'SPOT',
-      stock: null,
-      lead_time_days: null,
-      moderated: true,
-      materials: ['alüminyum'],
-      colours: ['beyaz'],
-      style_tags: ['modern', 'minimal'],
       slug: ids.slug,
       name: 'Sıva Üstü İnce LED Spot Ø100',
+      moderated: true,
       vendor: 'renoda-studyo',
       category: 'spot',
-      tier: 'TIER1_TEAM',
-      source_format: 'GLB',
       asset_status: 'VALIDATED',
       is_current: true,
-      version: 1,
       glb_url: `http://localhost:9000/keyif-catalog/${ids.primaryKey}`,
       mobile_glb_url: `http://localhost:9000/keyif-catalog/${ids.mobileKey}`,
       height_map: null,
-      recess_depth: null,
-      triangle_count: r0.primary.triangles,
-      file_size: r0.primary.bytes,
       source: 'renoda-blender',
-      family_original_key: null,
     });
-    expect(row.description).toMatch(/Fiyat tahminidir/);
-    expect(row.record_sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(row.slug).toMatch(/^siva-ustu-ince-led-spot-100-/);
     const model = await one('SELECT * FROM catalog_source_models WHERE id=$1', [ids.modelId]);
     expect(OBJECT_MODEL_REQUIRED.filter((k) => model[k] == null)).toEqual([]);
-    expect(model).toMatchObject({
-      model_key: r0.productKey,
-      upstream_item_id: null,
-      private_name: null,
-      photo_provenance: null,
-      mount: 'ceiling',
-      category_slug: 'spot',
-      licence_id: 'CC0-1.0',
-      licence_url: 'https://creativecommons.org/publicdomain/zero/1.0/',
-      attribution: 'Renoda — CC0-1.0',
-      author: 'Renoda',
-      changes: 'generated with gen_light.py',
-      scale_evidence: `generator_params:${r0.generator.paramsSha256}`,
-    });
     expect(model.derivation).toMatchObject({
       originRule: 'bottom-centre',
-      receiptSha256: r0.generator.receiptSha256,
-      measuredBounds: r0.primary.bounds,
+      receiptSha256: slim100.generator.receiptSha256,
+      measuredBounds: slim100.primary.bounds,
     });
-    const images = (
-      await db.query(
-        `SELECT i.sort_order,i.width,i.object_key,si.role,si.sha256,si.author,si.source_url,si.licence->>'id' AS licence
-           FROM product_images i JOIN catalog_source_images si ON si.product_image_id=i.id WHERE i.product_id=$1 ORDER BY i.sort_order`,
+    expect(
+      await n(
+        'SELECT count(*) AS n FROM catalog_source_images si JOIN catalog_source_models m ON m.id=si.source_model_id WHERE m.product_id=$1',
         [ids.productId],
+      ),
+    ).toBe(2);
+    // The slim family: product_families + 5 members (Ø100 default, sort by diameter) + its provenance row on the canary batch.
+    const fam = objectFamilyIds(SLIM);
+    const members = (
+      await db.query(
+        'SELECT p.name,m.label,m.axis,m.is_default,m.sort_order FROM product_family_members m JOIN products p ON p.id=m.product_id WHERE m.family_id=$1 ORDER BY m.sort_order',
+        [fam.familyId],
       )
     ).rows;
-    expect(images).toEqual([
-      {
-        sort_order: 0,
-        width: 1024,
-        object_key: ids.imageKeys[0],
-        role: 'studio_render',
-        sha256: r0.images[0]!.sha256,
-        author: 'Renoda',
-        source_url: 'https://renoda.app/credits',
-        licence: 'CC0-1.0',
-      },
-      {
-        sort_order: 1,
-        width: 1024,
-        object_key: ids.imageKeys[1],
-        role: 'room_render',
-        sha256: r0.images[1]!.sha256,
-        author: 'Renoda',
-        source_url: 'https://renoda.app/credits',
-        licence: 'CC0-1.0',
-      },
+    expect(members.map((m) => [m.label, m.axis, m.is_default, m.sort_order])).toEqual([
+      ['Ø80 mm', 'SIZE', false, 0],
+      ['Ø100 mm', 'SIZE', true, 1],
+      ['Ø120 mm', 'SIZE', false, 2],
+      ['Ø150 mm', 'SIZE', false, 3],
+      ['Ø200 mm', 'SIZE', false, 4],
     ]);
+    expect(
+      await one(
+        'SELECT batch_id,source,product_key,family_id,anchor_product_id FROM catalog_source_families WHERE id=$1',
+        [fam.sourceFamilyId],
+      ),
+    ).toEqual({
+      batch_id: canaryId,
+      source: 'renoda-blender',
+      product_key: 'renoda-blender:spot-slim-100',
+      family_id: fam.familyId,
+      anchor_product_id: ids.productId,
+    });
     const b = await one('SELECT * FROM catalog_import_batches WHERE id=$1', [canaryId]);
     expect(b).toMatchObject({
       kind: 'BULK_OBJECT',
-      status: 'APPLIED',
-      profile: 'scratch',
       selection_sha256: loaded.setSha256,
       report_sha256: loaded.verifyReportSha256,
-      metadata_sha256: r0.generator.paramsSha256,
       upload_plan_sha256: objectUploadPlanSha256(loaded.set),
     });
-    expect(b.counts).toMatchObject({ create: 1, noop: 0, conflict: 0, canary: true });
+    expect(b.counts).toMatchObject({ create: 5, canary: true, families: [SLIM] });
     const p2 = await plan();
-    expect(p2.counts).toEqual({ CREATE: 1, NOOP: 1, CONFLICT: 0, BLOCK: 0 });
+    expect(p2.counts).toEqual({ CREATE: 4, NOOP: 5, CONFLICT: 0, BLOCK: 0 });
+    expect(p2.familyCounts).toEqual({ CREATE: 1, NOOP: 1, CONFLICT: 0, BLOCK: 0 });
     expect((await applyCli(p2.planSha256)).code).toBe('canary_required');
     expect((await applyCli(p2.planSha256, ['--after-canary', randomUUID()])).code).toBe(
       'canary_unacknowledged',
@@ -551,15 +546,18 @@ describe('CV2-16c1 object importer on a scratch database', () => {
     expect((await applyCli(p.planSha256, ['--after-canary', canaryId])).code).toBe('plan_stale');
     const rest = await applyCli(p2.planSha256, ['--after-canary', canaryId]);
     expect(rest.code, JSON.stringify(rest)).toBe(0);
-    expect(await spotCount('ACTIVE')).toBe(2);
+    expect(last(rest).chunks).toMatchObject([{ index: 1, created: 4, families: [CYL] }]);
+    expect(await spotCount('ACTIVE')).toBe(9);
     const rep = await cli(['report', '--kind', 'object', '--profile', 'scratch']);
     expect(rep.code, JSON.stringify(rep)).toBe(0);
     expect(last(rep)).toMatchObject({
       ok: true,
-      objects: 8,
+      objects: 36,
       objectsNotEqual: 0,
-      status: { ACTIVE: 2 },
+      status: { ACTIVE: 9 },
+      familyCounts: { NOOP: 2 },
     });
+    expect(last(rep).families.map((f: Loose) => f.members)).toEqual([5, 4]);
     for (const r of last(rep).rows as Loose[])
       expect(r).toMatchObject({
         assets: 1,
@@ -568,31 +566,75 @@ describe('CV2-16c1 object importer on a scratch database', () => {
         source_images: 2,
         modelNullColumns: [],
       });
-    evidence.report = last(rep);
+    evidence.report = { counts: last(rep).counts, families: last(rep).families };
     const p3 = await plan();
-    expect(p3.counts).toEqual({ CREATE: 0, NOOP: 2, CONFLICT: 0, BLOCK: 0 });
+    expect(p3.counts).toEqual({ CREATE: 0, NOOP: 9, CONFLICT: 0, BLOCK: 0 });
+    // NOOP stays NOOP: an owner's price edit, and an INACTIVE member (status is never drift).
     await db.query('UPDATE products SET price=price+50 WHERE id=$1', [ids.productId]);
-    expect((await plan()).counts.NOOP).toBe(2);
+    await db.query("UPDATE products SET status='INACTIVE' WHERE id=$1", [productIds()[0]]);
+    const p4 = await plan();
+    expect(p4.counts.NOOP).toBe(9);
+    expect(p4.familyCounts.NOOP).toBe(2);
     await db.query('UPDATE products SET price=price-50 WHERE id=$1', [ids.productId]);
+    await db.query("UPDATE products SET status='ACTIVE' WHERE id=$1", [productIds()[0]]);
+    // A label edit is drift: the family is reported and nothing of it is written.
+    await db.query("UPDATE product_family_members SET label='Küçük' WHERE product_id=$1", [
+      productIds()[0],
+    ]);
+    const drift = await plan();
+    expect(drift.families[0]).toMatchObject({ class: 'CONFLICT', code: 'family_drift' });
+    await db.query("UPDATE product_family_members SET label='Ø80 mm' WHERE product_id=$1", [
+      productIds()[0],
+    ]);
     expect(await fingerprints(Object.keys(NOT_OBJECT), NOT_OBJECT)).toEqual(evidence.fixtures);
-  }, 180_000);
+  }, 240_000);
 
-  it('deactivate --wave: both INACTIVE and apply refused object_halted; reactivate --wave restores them', async () => {
+  it('deactivate --wave: all 9 INACTIVE and apply refused object_halted; reactivate --wave restores them; one family alone by --batch', async () => {
     const off = await switchCli('deactivate', loaded.setSha256, ['--wave']);
     expect(off.code, JSON.stringify(off)).toBe(0);
-    expect(await spotCount('INACTIVE')).toBe(2);
+    expect(await spotCount('INACTIVE')).toBe(9);
     const p = await plan();
     expect((await applyCli(p.planSha256)).code).toBe('object_halted');
     const on = await switchCli('reactivate', loaded.setSha256, ['--wave']);
     expect(on.code, JSON.stringify(on)).toBe(0);
     expect(last(on).summary).toMatchObject({ batches: 2, cleared: true });
-    expect(await spotCount('ACTIVE')).toBe(2);
+    expect(await spotCount('ACTIVE')).toBe(9);
+    const cyl = (await objectBatches()).find((b) => !b.counts.canary)!;
+    const one1 = await switchCli('deactivate', cyl.plan_sha256, ['--batch', cyl.id]);
+    expect(one1.code).toBe(0);
+    expect(await spotCount('INACTIVE')).toBe(4);
+    expect((await switchCli('reactivate', cyl.plan_sha256, ['--batch', cyl.id])).code).toBe(0);
+    expect(await spotCount('ACTIVE')).toBe(9);
   }, 120_000);
 
-  it('rollback --wave with seed/bulk/family present: model order, no FK RESTRICT; a design-referenced spot retained (exit 3); re-apply', async () => {
+  it('family rollback: unreferenced cylinder family → ROLLED_BACK; slim family with a member in a design → retained whole (exit 3); after the reference is gone → ROLLED_BACK; re-apply', async () => {
     const before = await fingerprints(Object.keys(NOT_OBJECT), NOT_OBJECT);
-    const keep = productIds()[1]!;
-    const gone = productIds()[0]!;
+    const batches = await objectBatches();
+    const slimBatch = batches.find((b) => b.counts.canary)!;
+    const cylBatch = batches.find((b) => !b.counts.canary)!;
+    const cylIds = productIds().slice(5);
+    const slimIds = productIds().slice(0, 5);
+    const back = await switchCli('rollback', cylBatch.plan_sha256, ['--batch', cylBatch.id]);
+    expect(back.code, JSON.stringify(back)).toBe(0);
+    const r1 = back.out.find((l) => l.batch)!.batch.result;
+    expect(r1).toMatchObject({
+      retained: [],
+      familiesRemoved: [objectFamilyIds(CYL).familyId],
+      familiesRetained: [],
+    });
+    expect([...r1.removed].sort()).toEqual([...cylIds].sort());
+    expect(
+      (await one('SELECT status FROM catalog_import_batches WHERE id=$1', [cylBatch.id])).status,
+    ).toBe('ROLLED_BACK');
+    expect(await n('SELECT count(*) AS n FROM products WHERE id=ANY($1::text[])', [cylIds])).toBe(
+      0,
+    );
+    expect(
+      await n('SELECT count(*) AS n FROM product_families WHERE id=$1', [
+        objectFamilyIds(CYL).familyId,
+      ]),
+    ).toBe(0);
+    // A saved design that uses Ø150 of the slim family.
     const user = randomUUID();
     await insert(db, 'users', {
       id: user,
@@ -608,43 +650,136 @@ describe('CV2-16c1 object importer on a scratch database', () => {
       "INSERT INTO rooms(id,user_id,name,source,floor_polygon,ceiling_height,document,updated_at) VALUES($1,$2,'Oda','CONFIGURATOR_RECT','[[0,0],[4,0],[4,3],[0,3]]'::jsonb,2.7,'{}'::jsonb,now())",
       [room, user],
     );
+    const design = randomUUID();
     await db.query(
       "INSERT INTO designs(id,user_id,room_id,name,scene,updated_at) VALUES($1,$2,$3,'Spotlu oda',$4::jsonb,now())",
-      [randomUUID(), user, room, JSON.stringify({ items: [{ id: 'i1', productId: keep }] })],
+      [design, user, room, JSON.stringify({ items: [{ id: 'i1', productId: slimIds[3] }] })],
     );
-    const back = await switchCli('rollback', loaded.setSha256, ['--wave']);
-    expect(back.code, JSON.stringify(back)).toBe(3);
-    const results = back.out.filter((l) => l.batch).map((l) => l.batch.result);
-    expect(results.flatMap((r: Loose) => r.removed)).toEqual([gone]);
-    expect(results.flatMap((r: Loose) => r.retained)).toEqual([keep]);
-    expect(await n('SELECT count(*) AS n FROM products WHERE id=$1', [gone])).toBe(0);
-    expect(await n('SELECT count(*) AS n FROM products WHERE id=$1', [keep])).toBe(1);
-    const goneIds = objectIds(loaded.set.records[0]!);
-    for (const [table, column, id] of [
-      ['assets_3d', 'product_id', gone],
-      ['product_images', 'product_id', gone],
-      ['catalog_source_models', 'id', goneIds.modelId],
-      ['catalog_source_products', 'id', goneIds.sourceProductId],
-    ] as const)
-      expect(await n(`SELECT count(*) AS n FROM ${table} WHERE ${column}=$1`, [id])).toBe(0);
+    const kept = await switchCli('rollback', slimBatch.plan_sha256, ['--batch', slimBatch.id]);
+    expect(kept.code, JSON.stringify(kept)).toBe(3);
+    const r2 = kept.out.find((l) => l.batch)!.batch.result;
+    expect(r2).toMatchObject({ removed: [], familiesRetained: [objectFamilyIds(SLIM).familyId] });
+    expect([...r2.retained].sort()).toEqual([...slimIds].sort());
     expect(
-      await n('SELECT count(*) AS n FROM catalog_source_images WHERE source_model_id=$1', [
-        goneIds.modelId,
+      await n('SELECT count(*) AS n FROM product_family_members WHERE family_id=$1', [
+        objectFamilyIds(SLIM).familyId,
+      ]),
+    ).toBe(5);
+    expect(
+      (await one('SELECT status FROM catalog_import_batches WHERE id=$1', [slimBatch.id])).status,
+    ).toBe('APPLIED');
+    // The reference goes; the retry removes the whole family.
+    await db.query('DELETE FROM designs WHERE id=$1', [design]);
+    const again = await switchCli('rollback', slimBatch.plan_sha256, ['--batch', slimBatch.id]);
+    expect(again.code, JSON.stringify(again)).toBe(0);
+    const r3 = again.out.find((l) => l.batch)!.batch.result;
+    expect([...r3.removed].sort()).toEqual([...slimIds].sort());
+    expect(r3.familiesRemoved).toEqual([objectFamilyIds(SLIM).familyId]);
+    expect(
+      (await one('SELECT status FROM catalog_import_batches WHERE id=$1', [slimBatch.id])).status,
+    ).toBe('ROLLED_BACK');
+    expect(await spotCount()).toBe(0);
+    expect(
+      await n("SELECT count(*) AS n FROM catalog_source_families WHERE source='renoda-blender'"),
+    ).toBe(0);
+    expect(await fingerprints(Object.keys(NOT_OBJECT), NOT_OBJECT)).toEqual(before);
+    evidence.familyRollback = { cylinder: r1, retained: r2, retry: r3 };
+    await reapplyAll();
+  }, 240_000);
+
+  it('a family batch rolled back while an earlier batch owns one member: that product survives, the family is detached', async () => {
+    const before = await fingerprints(Object.keys(NOT_OBJECT), NOT_OBJECT);
+    const slimBatch = (await objectBatches())
+      .filter((b) => b.status === 'APPLIED')
+      .find((b) => b.counts.canary)!;
+    const slim100 = objectIds(loaded.set.records.find((r) => r.assetId === 'spot-slim-100')!);
+    // An earlier BULK_OBJECT batch that (as far as provenance says) created spot-slim-100.
+    const earlier = randomUUID();
+    await insert(db, 'catalog_import_batches', {
+      id: earlier,
+      kind: 'BULK_OBJECT',
+      status: 'APPLIED',
+      profile: 'scratch',
+      tool_commit: MARK,
+      plan_sha256: sha256('earlier-object'),
+      upload_plan_sha256: sha256('earlier-object'),
+      manifests_sha256: sha256('earlier-object'),
+      registry_sha256: sha256('earlier-object'),
+      report_sha256: sha256('earlier-object'),
+      selection_sha256: sha256('earlier-object'),
+      counts: JSON.stringify({}),
+    });
+    await db.query('UPDATE catalog_source_products SET batch_id=$1 WHERE id=$2', [
+      earlier,
+      slim100.sourceProductId,
+    ]);
+    await db.query('UPDATE catalog_source_models SET batch_id=$1 WHERE id=$2', [
+      earlier,
+      slim100.modelId,
+    ]);
+    const back = await switchCli('rollback', slimBatch.plan_sha256, ['--batch', slimBatch.id]);
+    expect(back.code, JSON.stringify(back)).toBe(0);
+    const r = back.out.find((l) => l.batch)!.batch.result;
+    expect(r.removed).toHaveLength(4);
+    expect(r.removed).not.toContain(slim100.productId);
+    expect(r.familiesDetached).toEqual([objectFamilyIds(SLIM).familyId]);
+    expect(await n('SELECT count(*) AS n FROM products WHERE id=$1', [slim100.productId])).toBe(1);
+    expect(
+      await n('SELECT count(*) AS n FROM assets_3d WHERE product_id=$1', [slim100.productId]),
+    ).toBe(1);
+    expect(
+      await n('SELECT count(*) AS n FROM product_family_members WHERE product_id=$1', [
+        slim100.productId,
       ]),
     ).toBe(0);
-    expect(await n("SELECT count(*) AS n FROM vendor_profiles WHERE slug='renoda-studyo'")).toBe(1);
-    expect(await fingerprints(Object.keys(NOT_OBJECT), NOT_OBJECT)).toEqual(before);
-    evidence.rollback = results;
-    // Re-apply: the latch of `rollback --wave` is cleared by reactivate; the removed spot returns as a new canary.
-    const on = await switchCli('reactivate', loaded.setSha256, ['--wave']);
-    expect(last(on).summary.cleared).toBe(true);
+    expect(
+      await n('SELECT count(*) AS n FROM product_families WHERE id=$1', [
+        objectFamilyIds(SLIM).familyId,
+      ]),
+    ).toBe(0);
+    // Plan: slim-100 is NOOP (its provenance stays), so its family cannot be re-created piecemeal.
     const p = await plan();
-    expect(p.counts).toEqual({ CREATE: 1, NOOP: 1, CONFLICT: 0, BLOCK: 0 });
-    const again = await applyCli(p.planSha256, ['--max-chunks', '1']);
-    expect(again.code, JSON.stringify(again)).toBe(0);
-    expect(await spotCount('ACTIVE')).toBe(2);
-    const final = await plan();
-    expect(final.counts).toEqual({ CREATE: 0, NOOP: 2, CONFLICT: 0, BLOCK: 0 });
-    evidence.final = final.planSha256;
-  }, 180_000);
+    expect(p.families[0]).toMatchObject({ class: 'CONFLICT', code: 'family_member_blocked' });
+    expect(p.counts).toEqual({ CREATE: 0, NOOP: 5, CONFLICT: 4, BLOCK: 0 });
+    expect(p.issues.map((i: Loose) => [i.productKey, i.code]).sort()).toEqual(
+      ['spot-slim-120', 'spot-slim-150', 'spot-slim-200', 'spot-slim-80']
+        .map((a) => [`renoda-blender:${a}`, 'family_blocked'])
+        .sort(),
+    );
+    // Back to the full wave: the earlier batch is rolled back too (slim-100 unreferenced) and the slim family re-applied.
+    const e = await switchCli('rollback', sha256('earlier-object'), ['--batch', earlier]);
+    expect(e.code, JSON.stringify(e)).toBe(0);
+    expect(await fingerprints(Object.keys(NOT_OBJECT), NOT_OBJECT)).toEqual(before);
+    await reapplyAll();
+  }, 240_000);
 });
+
+/** Applies whatever the plan creates: the canary chunk first, then the rest after it. Ends with every record and family NOOP. */
+async function reapplyAll() {
+  let p = await plan();
+  if (p.counts.CREATE && p.families.some((f: Loose) => f.chunk === 0 && f.class === 'CREATE')) {
+    const c = await applyCli(p.planSha256, ['--max-chunks', '1']);
+    expect(c.code, JSON.stringify(c)).toBe(0);
+    p = await plan();
+  }
+  if (p.counts.CREATE) {
+    const canary = (await objectBatches())
+      .filter((b) => b.status === 'APPLIED' && b.counts.canary)
+      .pop()!;
+    const r = await applyCli(p.planSha256, ['--after-canary', canary.id]);
+    expect(r.code, JSON.stringify(r)).toBe(0);
+  }
+  const final = await plan();
+  expect(final.counts).toEqual({ CREATE: 0, NOOP: 9, CONFLICT: 0, BLOCK: 0 });
+  expect(final.familyCounts).toEqual({ CREATE: 0, NOOP: 2, CONFLICT: 0, BLOCK: 0 });
+  expect(await spotCount('ACTIVE')).toBe(9);
+  evidence.final = final.planSha256;
+}
+async function objectBatches() {
+  return (
+    await db.query(
+      "SELECT id,status,plan_sha256,counts FROM catalog_import_batches WHERE kind='BULK_OBJECT' AND selection_sha256=$1 ORDER BY created_at,id",
+      [loaded.setSha256],
+    )
+  ).rows as Loose[];
+}

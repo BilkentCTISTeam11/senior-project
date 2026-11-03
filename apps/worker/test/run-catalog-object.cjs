@@ -592,8 +592,38 @@ async function phaseMain(admin) {
   const db = await connect(name);
   try {
     const spots = await getJson('/api/v1/products?category=spot&pageSize=50');
-    const ours = spots.body.items.filter((p) => /LED Spot Ø(100|90)$/.test(p.name));
-    must(ours.length === 2, `spot list ${spots.body.total}`);
+    // Rev 4/5: two cards (each family collapsed to its default member), each with a SIZE family read of 5 / 4 members.
+    const ours = spots.body.items.filter((p) => /LED Spot Ø\d+$/.test(p.name));
+    must(
+      ours.length === 2 &&
+        ours.some((p) => p.name === 'Sıva Üstü İnce LED Spot Ø100' && p.price === 250) &&
+        ours.some((p) => p.name === 'Sıva Üstü Silindir LED Spot Ø90' && p.price === 200),
+      `spot cards ${JSON.stringify(ours.map((p) => [p.name, p.price]))}`,
+    );
+    const families = {};
+    for (const card of ours) {
+      const fam = await getJson(`/api/v1/products/${card.id}/family`);
+      must(fam.body && fam.body.axis === 'SIZE', `family read of ${card.name}`);
+      families[card.name] = fam.body.members.map((m) => [m.label, m.price, m.width, m.height]);
+    }
+    must(
+      JSON.stringify(families['Sıva Üstü İnce LED Spot Ø100']) ===
+        JSON.stringify([
+          ['Ø80 mm', 200, 0.08, 0.03],
+          ['Ø100 mm', 250, 0.1, 0.035],
+          ['Ø120 mm', 350, 0.12, 0.035],
+          ['Ø150 mm', 550, 0.15, 0.04],
+          ['Ø200 mm', 800, 0.2, 0.045],
+        ]) &&
+        JSON.stringify(families['Sıva Üstü Silindir LED Spot Ø90']) ===
+          JSON.stringify([
+            ['Ø60 mm', 100, 0.06, 0.08],
+            ['Ø75 mm', 150, 0.075, 0.09],
+            ['Ø90 mm', 200, 0.09, 0.1],
+            ['Ø110 mm', 300, 0.11, 0.12],
+          ]),
+      `family members ${JSON.stringify(families)}`,
+    );
     must(
       ours.every((p) => p.kind === 'OBJECT' && p.priceIndicative === true && p.priceUnit === null),
       'list: OBJECT + priceIndicative',
@@ -629,6 +659,7 @@ async function phaseMain(admin) {
     must(pc.body.models.length === 0 && pc.body.textures.length === 0, 'product credits');
     evidence.http = {
       spots: ours.map((p) => [p.name, p.price, p.priceIndicative]),
+      families,
       detail: {
         slug: slim.slug,
         anchorType: detail.body.anchorType,
@@ -638,7 +669,16 @@ async function phaseMain(admin) {
       creditGroups: credits.body.groups.map((g) => [g.source, g.productCount]),
       creditsTotal: credits.body.total,
     };
-    log(`PASS MAIN (3) API 3101: ${JSON.stringify(evidence.http).slice(0, 300)}`);
+    // Member slugs (Ø150, Ø80) for the Playwright pick-and-swap, straight from the scratch database.
+    const slimSlugs = Object.fromEntries(
+      (
+        await db.query(
+          "SELECT m.label,p.slug FROM product_family_members m JOIN products p ON p.id=m.product_id JOIN catalog_source_families f ON f.family_id=m.family_id WHERE f.product_key='renoda-blender:spot-slim-100'",
+        )
+      ).rows.map((r) => [r.label, r.slug]),
+    );
+    must(slimSlugs['Ø150 mm'] && slimSlugs['Ø80 mm'], 'slim member slugs');
+    log(`PASS MAIN (3) API 3101: ${JSON.stringify(evidence.http).slice(0, 400)}`);
 
     if (
       input.CV216C_SKIP_PLAYWRIGHT === '1' ||
@@ -670,6 +710,7 @@ async function phaseMain(admin) {
           CV216C_STATE_DIR: out,
           CV216C_OBJECTS_DIR: join(out, 'objects'),
           CV216C_SPOT_SLUGS: ours.map((p) => p.slug).join(','),
+          CV216C_SLIM_SLUGS: JSON.stringify(slimSlugs),
         },
       },
     );
