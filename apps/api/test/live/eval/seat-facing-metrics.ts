@@ -1,12 +1,13 @@
 import * as distEngine from '@keyif/scene-engine';
 import {
-  footprintCorners, footprintOf, layoutKinds, LayoutRelationsSchema, placedItemRotationY, polygonDistance, type LayoutInput, type LayoutResult,
+  detectGroups, footprintCorners, footprintOf, layoutKinds, LayoutRelationsSchema, placedItemRotationY, polygonDistance, wallsOf, type LayoutInput,
+  type LayoutResult,
 } from '@keyif/scene-engine';
 import type { PlacedItem } from '@keyif/scene-schema';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { keepLayoutSolve } from '../../../src/ai/propose/pipeline';
+import { keepLayoutSolve, STOOL_HOSTS } from '../../../src/ai/propose/pipeline';
 import { retargetSeats, type SeatRetargetEngine, type SeatRetargetLog } from '../../../src/ai/propose/seat-retarget';
 import { deserialiseLayoutInput, loadCorpus } from './layout-capture';
 
@@ -24,6 +25,12 @@ import { deserialiseLayoutInput, loadCorpus } from './layout-capture';
  * 3.5 m of the main seat) turned more than 90° from both the TV and the coffee table near the main seat (else the seat-TV
  * midpoint), placed, re-target decisions, solve time. `--rows` lists every pair over 30° or diagonal and every turned-away
  * secondary seat. Ids and numbers only.
+ *
+ * AI-19 (one more line per arm): dining/desk seats within 5° of square to their table and facing it, ring armchairs more than 5°
+ * off square to the coffee table, FLOOR items more than 5° off every wall's quarter turns (rugs, poufs and plants left out), coffee
+ * tables behind their sofa, placed bar stools the API host rule would drop (`stoolsWithoutHost`), seat-TV corridors crossed by a
+ * dining table (metric only), secondary seats between the main seat and the TV or in its front slot, and planned curtains on a
+ * wall where a TV stands that were placed. `--rows` lists each.
  *
  * Caveats (review S6): the re-targets run on the captured input, which is the input the live pipeline kept, so a capture whose
  * live A or EXT was already kept has nothing left to re-target: the A/EXT counts are not live decision rates. Captures do not
@@ -48,7 +55,20 @@ interface Stats {
   pairs: number; inBand: number; angles: number[]; away90: number; diagonal: number; secondary: number; secAway: number;
   placed: number; fewer: number; essentialsLost: number; unplacedPair: number; ms: number;
   a: { kept: number; rejected: number }; ext: { kept: number; rejected: number };
+  /** AI-19 (rev 2 item 12, rev 3): square layouts. */
+  chairs: number; chairsSquare: number; ringArmchairs: number; ringOffAxis: number; nonAxis: number; nonAxisSlugs: Map<string, number>;
+  coffeeBehind: number; stoolsNoHost: number; corridorBlocked: number; secBetween: number; secFrontSlot: number; tvWindowCurtains: number; tvWindowCurtainsPlaced: number;
 }
+
+/** AI-19: degrees `a` is off the nearest quarter turn of `reference`. */
+const offQuarter = (a: number, reference: number) => {
+  const d = a - reference;
+  return (Math.abs(Math.atan2(Math.sin(4 * d), Math.cos(4 * d))) / 4) * (180 / Math.PI);
+};
+const DINING_SEATS = new Set(['sandalye', 'misafir-sandalyesi']);
+const DINING_TABLES = new Set(['yemek-masasi', 'toplanti-masasi']);
+/** Rotation-free or wall-following FLOOR items the non-axis count leaves out (rugs lie under groups; poufs and plants are round). */
+const AXIS_EXEMPT = new Set(['hali', 'kilim', 'paspas', 'puf', 'armut-koltuk', 'bitki']);
 const degOff = (input: LayoutInput, seat: PlacedItem, x: number, z: number) => {
   const a = placedItemRotationY(seat, input.room.floorPolygon);
   const d = [x - seat.position.x, z - seat.position.z] as const;
@@ -68,6 +88,8 @@ async function main(): Promise<void> {
     const s: Stats = {
       pairs: 0, inBand: 0, angles: [], away90: 0, diagonal: 0, secondary: 0, secAway: 0, placed: 0, fewer: 0, essentialsLost: 0,
       unplacedPair: 0, ms: 0, a: { kept: 0, rejected: 0 }, ext: { kept: 0, rejected: 0 },
+      chairs: 0, chairsSquare: 0, ringArmchairs: 0, ringOffAxis: 0, nonAxis: 0, nonAxisSlugs: new Map(), coffeeBehind: 0, stoolsNoHost: 0, corridorBlocked: 0,
+      secBetween: 0, secFrontSlot: 0, tvWindowCurtains: 0, tvWindowCurtainsPlaced: 0,
     };
     for (const entry of corpus.entries) {
       const key = `${entry.runId}/${entry.capture.cellKey}`;
@@ -136,7 +158,113 @@ async function main(): Promise<void> {
             if (rows) lines.push(`${arm.name} secondary-away ${key} ${describe(it.id)!.slug} ${it.id} tv ${offTv.toFixed(0)}° centre ${offCentre.toFixed(0)}°`);
           }
         }
+        // AI-19 D (rev 2 item 9, metric only): a dining table in the viewing corridor (seat centre to TV centre, the seat's width).
+        {
+          const dx = ti.position.x - si.position.x, dz = ti.position.z - si.position.z, len = Math.hypot(dx, dz) || 1;
+          const half = input.products.get(si.productId)!.width / 2;
+          const nx = (-dz / len) * half, nz = (dx / len) * half;
+          const corridor: [number, number][] = [
+            [si.position.x + nx, si.position.z + nz], [ti.position.x + nx, ti.position.z + nz],
+            [ti.position.x - nx, ti.position.z - nz], [si.position.x - nx, si.position.z - nz],
+          ];
+          const blocked = result.scene.items.some((i) => DINING_TABLES.has(describe(i.id)?.slug ?? '') && polygonDistance(corners(i), corridor) === 0);
+          if (blocked) {
+            s.corridorBlocked++;
+            if (rows) lines.push(`${arm.name} view-corridor-blocked ${key} ${seat}`);
+          }
+        }
+        // AI-19 G (rev 3): a secondary seat between the main seat and the TV, or in the main seat's front-of-TV slot.
+        const tvDims = input.products.get(ti.productId)!, seatDims = input.products.get(si.productId)!;
+        const tvRot = placedItemRotationY(ti, input.room.floorPolygon);
+        const reach = tvDims.depth / 2 + 2.0 + seatDims.depth / 2;
+        const slot = { x: ti.position.x + Math.sin(tvRot) * reach, z: ti.position.z + Math.cos(tvRot) * reach };
+        for (const it of result.scene.items) {
+          if (it.id === seat || it.anchor !== 'FLOOR' || !describe(it.id)?.kinds.includes('seating')) continue;
+          const dx = ti.position.x - si.position.x, dz = ti.position.z - si.position.z;
+          const len = Math.hypot(dx, dz) || 1;
+          const t = ((it.position.x - si.position.x) * dx + (it.position.z - si.position.z) * dz) / (len * len);
+          const lateral = Math.abs((it.position.x - si.position.x) * dz - (it.position.z - si.position.z) * dx) / len;
+          const between = t > 0.05 && t < 0.95 && lateral < seatDims.width / 2;
+          const inSlot = Math.hypot(it.position.x - slot.x, it.position.z - slot.z) < 0.6;
+          if (between) s.secBetween++;
+          if (inSlot) s.secFrontSlot++;
+          if (rows && (between || inSlot)) lines.push(`${arm.name} secondary-${between ? 'between' : 'front-slot'} ${key} ${describe(it.id)!.slug} ${it.id}`);
+        }
         if (rows && (angle > 30 || offGrid > 10)) lines.push(`${arm.name} pair ${key} ${seat} gap ${gap.toFixed(2)} m off-axis ${angle.toFixed(0)}° off-grid ${offGrid.toFixed(0)}°`);
+      }
+      // AI-19 A/C: chairs square to their table, ring armchairs square to the coffee table, coffee table behind its sofa.
+      const polygon = input.room.floorPolygon;
+      const rot = (i: PlacedItem) => placedItemRotationY(i, polygon);
+      const facesTowards = (i: PlacedItem, t: PlacedItem) => degOff(input, i, t.position.x, t.position.z) < 90;
+      const groups = ((arm.engine as Partial<typeof distEngine>).detectGroups ?? detectGroups)(
+        result.scene.items.map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })), input.products, relations as never,
+      );
+      for (const g of groups) {
+        const anchor = items.get(g.anchor);
+        if (!anchor) continue;
+        const coffee = g.members.map((m) => items.get(m.id)).find((i) => i && describe(i.id)?.slug === 'sehpa');
+        for (const m of g.members) {
+          const it = items.get(m.id);
+          if (!it) continue;
+          if ((g.type === 'dining' || g.type === 'desk') && m.role === 'seat') {
+            s.chairs++;
+            const square = offQuarter(rot(it), rot(anchor)) <= 5 && facesTowards(it, anchor);
+            if (square) s.chairsSquare++;
+            else if (rows) lines.push(`${arm.name} chair-not-square ${key} ${describe(it.id)!.slug} ${it.id} ${offQuarter(rot(it), rot(anchor)).toFixed(0)}°`);
+          }
+          if (g.type === 'seating' && m.role === 'armchair' && coffee && !AXIS_EXEMPT.has(describe(it.id)?.slug ?? '')) {
+            s.ringArmchairs++;
+            if (offQuarter(rot(it), rot(coffee)) > 5) {
+              s.ringOffAxis++;
+              if (rows) lines.push(`${arm.name} armchair-off-axis ${key} ${describe(it.id)!.slug} ${it.id} ${offQuarter(rot(it), rot(coffee)).toFixed(0)}°`);
+            }
+          }
+        }
+        if (g.type === 'seating' && coffee) {
+          const a = rot(anchor);
+          const local = (coffee.position.x - anchor.position.x) * Math.sin(a) + (coffee.position.z - anchor.position.z) * Math.cos(a);
+          if (local < 0) {
+            s.coffeeBehind++;
+            if (rows) lines.push(`${arm.name} coffee-behind-sofa ${key} ${coffee.id}`);
+          }
+        }
+      }
+      // AI-19 C: FLOOR items more than 5° off every wall's quarter turns (rugs, poufs, plants left out).
+      const wallAngles = wallsOf(polygon).map((w) => Math.atan2(w.dir[0], w.dir[1]));
+      for (const it of result.scene.items) {
+        const slug = describe(it.id)?.slug ?? '';
+        if (it.anchor !== 'FLOOR' || AXIS_EXEMPT.has(slug) || !result.placed.some((p) => p.id === it.id)) continue;
+        if (Math.min(...wallAngles.map((w) => offQuarter(rot(it), w))) > 5) {
+          s.nonAxis++;
+          s.nonAxisSlugs.set(slug, (s.nonAxisSlugs.get(slug) ?? 0) + 1);
+          if (rows) lines.push(`${arm.name} non-axis ${key} ${slug} ${it.id}`);
+        }
+      }
+      // AI-19 B: placed bar stools without a host (the API drops these pre-solve; the captured inputs predate that rule).
+      const slugsIn = new Set([...result.scene.items].map((i) => describe(i.id)?.slug ?? ''));
+      const host = [...STOOL_HOSTS].some((h) => slugsIn.has(h));
+      const diningWithSeats = [...DINING_TABLES].some((t) => slugsIn.has(t)) && [...DINING_SEATS].some((c) => slugsIn.has(c));
+      for (const it of result.placed) {
+        const slug = describe(it.id)?.slug ?? '';
+        if (!host && (slug === 'bar-taburesi' || (slug === 'tabure' && diningWithSeats))) {
+          s.stoolsNoHost++;
+          if (rows) lines.push(`${arm.name} stool-without-host ${key} ${it.id}`);
+        }
+      }
+      // AI-19 H (rev 3): windows with a planned curtain (`onWindow`) on a wall where a FLOOR TV stands: curtain placed or not.
+      const tvWalls = new Set(
+        result.placed.filter((i) => describe(i.id)?.kinds.includes('focal')).flatMap((tv) => {
+          const box = footprintCorners(footprintOf(tv, input.products.get(tv.productId)!, polygon));
+          return wallsOf(polygon).filter((w) => box.some(([x, z]) => Math.abs((x - w.start[0]) * w.inwardNormal[0] + (z - w.start[1]) * w.inwardNormal[1]) < 0.1)).map((w) => w.index);
+        }),
+      );
+      for (const r of relations as { item: string; onWindow?: string }[]) {
+        if (!r.onWindow) continue;
+        const opening = input.room.openings.find((o) => o.id === r.onWindow);
+        if (!opening || !tvWalls.has(opening.wallIndex)) continue;
+        s.tvWindowCurtains++;
+        if (ids.has(r.item)) s.tvWindowCurtainsPlaced++;
+        else if (rows) lines.push(`${arm.name} curtain-lost-on-tv-wall ${key} ${r.item}`);
       }
     }
     console.log(
@@ -144,6 +272,13 @@ async function main(): Promise<void> {
       + `diagonalMain ${s.diagonal} secondary ${s.secondary} secAway ${s.secAway} placed ${s.placed}`
       + `${armIndex > 0 ? ` fewerPlaced ${s.fewer} essentialsLost ${s.essentialsLost}` : ''} pairUnplaced ${s.unplacedPair} `
       + `A kept/rejected ${s.a.kept}/${s.a.rejected} EXT kept/rejected ${s.ext.kept}/${s.ext.rejected} solve ${(s.ms / 1000).toFixed(1)} s`,
+    );
+    const slugs = [...s.nonAxisSlugs].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).map(([k, v]) => `${k}:${v}`).join(' ');
+    console.log(
+      `${arm.name} AI-19: chairs square ${s.chairsSquare}/${s.chairs} ring armchairs off-axis ${s.ringOffAxis}/${s.ringArmchairs} `
+      + `non-axis items ${s.nonAxis}${slugs ? ` (${slugs})` : ''} coffee behind sofa ${s.coffeeBehind} stools without host ${s.stoolsNoHost} `
+      + `view corridor blocked ${s.corridorBlocked} `
+      + `secondary between ${s.secBetween} in front slot ${s.secFrontSlot} TV-wall curtains placed ${s.tvWindowCurtainsPlaced}/${s.tvWindowCurtains}`,
     );
   }
   for (const line of lines) console.log(line);

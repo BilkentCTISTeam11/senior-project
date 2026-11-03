@@ -69,7 +69,11 @@ describe('AI-14: the relations prefix is pinned', () => {
     expect(relationsPrefix).toContain('the server keeps the sofa and the TV about 2 m apart (1.5-3.5 m)'); // AI-16 review fix 5
     expect(relationsPrefix).toContain('"opposite" list about 3-5 m away');
     expect(relationsPrefix).toContain('Never put the TV unit on a wall beside the sofa or across another area (dining, kitchen)');
-    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('0c6934f15b47b481084f85fb5215335b117228f9e1ffcbccdfc6d63982595569');
+    // AI-19 D (rev 2 item 9): living and dining in non-overlapping zones, never the dining table between the sofa and the TV.
+    expect(relationsPrefix).toContain('give the dining table and the sofa/TV pair zones that do not overlap');
+    expect(relationsPrefix).toContain('never the dining table in z-centre when the sofa or the TV unit is in a zone that overlaps z-centre');
+    expect(relationsPrefix).toContain('never leave the dining table between the sofa and the TV unit');
+    expect(createHash('sha256').update(relationsPrefix).digest('hex')).toBe('d21034fa41c4e49d52740931a577a1d3b04677e93bf933413866a00e11b7c90e');
   });
 });
 
