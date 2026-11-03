@@ -107,8 +107,20 @@ export interface AiProposal {
   unmet?: string[];
   /** AI-07 E6f: nearest-size opening suggestions; absent on older receipts. */
   openingResizes?: AiOpeningResize[];
+  /** AI-15: up to 4 short designer notes (server-sanitised model text, plain text only); absent when there are none. */
+  notes?: AiDesignerNote[];
   allowance: { remaining: number };
 }
+
+/** AI-15: the designer-note kinds the panel labels; anything else is dropped by the response guard. */
+export const AI_NOTE_KINDS = ['COLOR_LIGHT', 'LAYOUT', 'IDEA'] as const;
+export type AiNoteKind = (typeof AI_NOTE_KINDS)[number];
+export interface AiDesignerNote {
+  kind: AiNoteKind;
+  text: string;
+}
+/** AI-15: the language the designer notes are written in (the UI language). */
+export type AiNoteLocale = 'tr' | 'en';
 
 /** The review state the panel edits and `mergeAiProposal` consumes. */
 export interface AiSelection {
@@ -147,6 +159,8 @@ export interface ProposeBody {
   mode: AiMode;
   allowMoveManual?: true;
   pinnedProductIds?: string[];
+  /** AI-15: the UI language for the designer notes; part of the server's request hash (tr hashes like no locale). */
+  locale?: AiNoteLocale;
   scene: SceneDocument;
 }
 

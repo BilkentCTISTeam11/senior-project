@@ -3418,6 +3418,10 @@
         "title": "Requests the catalogue cannot meet",
         "hint": "The catalogue has no product group for these requests."
       },
+      "notes": {
+        "title": "Designer notes",
+        "kind": { "COLOR_LIGHT": "Colour and light", "LAYOUT": "Layout", "IDEA": "Idea" }
+      },
       "groupOff": "Remove all",
       "groupOn": "Add all",
       "mode": {

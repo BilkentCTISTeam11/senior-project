@@ -138,3 +138,34 @@ describe('parseProposal (contract fixture)', () => {
     expect(parseProposal(null)).toBeNull();
   });
 });
+
+describe('AI-15 designer notes and locale', () => {
+  it('buildProposeBody carries the UI locale only when given; the locale is part of the body identity', () => {
+    const scene = clone(fixture.request.scene);
+    const form = { ...EMPTY_FORM, brief: 'Sade bir oda', max: 50_000 };
+    const plain = buildProposeBody({ requestKey: 'k1', baseVersion: 3, scene, form });
+    expect('locale' in plain).toBe(false);
+    const en = buildProposeBody({ requestKey: 'k1', baseVersion: 3, scene, form, locale: 'en' });
+    expect(en.locale).toBe('en');
+    expect(sameBody(en, buildProposeBody({ requestKey: 'k2', baseVersion: 3, scene, form, locale: 'en' }))).toBe(true);
+    expect(sameBody(en, buildProposeBody({ requestKey: 'k1', baseVersion: 3, scene, form, locale: 'tr' }))).toBe(false);
+  });
+
+  it('keeps the fixture notes; a receipt without notes parses; unknown kinds, empty texts and extras are dropped, long ones clamped', () => {
+    expect(proposalOf().notes?.map((n) => n.kind)).toEqual(['COLOR_LIGHT', 'LAYOUT', 'IDEA']);
+    const raw = clone(fixture.response) as { notes?: unknown };
+    delete raw.notes;
+    expect(parseProposal(raw)?.notes).toBeUndefined();
+    const odd = parseProposal({
+      ...clone(fixture.response),
+      notes: [
+        { kind: 'BUDGET', text: 'x' }, { kind: 'IDEA', text: '   ' }, { kind: 'LAYOUT', text: 'y'.repeat(300) },
+        ...Array.from({ length: 5 }, (_, i) => ({ kind: 'IDEA', text: `n${i}` })),
+      ],
+    });
+    expect(odd?.notes).toHaveLength(4);
+    expect(odd?.notes?.[0]).toEqual({ kind: 'LAYOUT', text: 'y'.repeat(160) });
+    expect(parseProposal({ ...clone(fixture.response), notes: 'nope' })?.notes).toBeUndefined();
+    expect(parseProposal({ ...clone(fixture.response), notes: [{ kind: 'BUDGET', text: 'x' }] })?.notes).toBeUndefined();
+  });
+});

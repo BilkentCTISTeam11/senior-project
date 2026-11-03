@@ -12,7 +12,7 @@ import { meQueryKey, type Me } from '../../auth/auth.api';
 import { useAuthStore } from '../../auth/auth.store';
 import { resetAiStoreForTests, useAiStore } from '../ai/ai.store';
 import { classifyAiError } from '../ai/aiErrors';
-import { chosenProductOf, fixture, itemIdOf, loadFixture, otherProductOf, slotIdOf, unitPriceOf, USER_ITEM_ID } from '../ai/aiTestKit';
+import { chosenProductOf, fixture, itemIdOf, loadFixture, otherProductOf, proposalOf, slotIdOf, unitPriceOf, USER_ITEM_ID } from '../ai/aiTestKit';
 import { fetchProductsBatch } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { AiPreviewBanner, AiSheet } from './AiSheet';
@@ -574,6 +574,68 @@ describe('review', () => {
     });
     expect(q('[data-testid="ai-review"]')).toBeTruthy();
     expect(q('[data-testid="ai-group-unmet"]')).toBeNull();
+  });
+
+  it('AI-15: "Tasarımcı notları" sits under the title, open, with kind labels and plain-text bullets; it collapses', async () => {
+    render();
+    await toReview((p) => {
+      (p as unknown as { notes: { kind: string; text: string }[] }).notes[2]!.text = '<b>Bir lambader</b> eklenebilir.';
+    });
+    const block = q('[data-testid="ai-designer-notes"]')!;
+    expect(block).toBeTruthy();
+    const header = q('[data-testid="ai-review"] header')!;
+    expect(header.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(block.compareDocumentPosition(q('[data-testid="ai-group-furniture"]') ?? q('[data-testid^="ai-group-"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const toggle = block.querySelector('button')!;
+    expect(toggle.textContent).toContain('editor.ai.notes.title');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const items = [...block.querySelectorAll('[data-testid="ai-designer-note"]')].map((li) => li.textContent);
+    expect(items).toEqual([
+      `editor.ai.notes.kind.COLOR_LIGHT: ${proposalOf().notes![0]!.text}`,
+      `editor.ai.notes.kind.LAYOUT: ${proposalOf().notes![1]!.text}`,
+      'editor.ai.notes.kind.IDEA: <b>Bir lambader</b> eklenebilir.',
+    ]);
+    expect(block.querySelector('b')).toBeNull();
+    click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(block.querySelectorAll('[data-testid="ai-designer-note"]')).toHaveLength(0);
+  });
+
+  it('AI-15: no notes, no block', async () => {
+    render();
+    await toReview((p) => {
+      delete (p as unknown as { notes?: unknown }).notes;
+    });
+    expect(q('[data-testid="ai-review"]')).toBeTruthy();
+    expect(q('[data-testid="ai-designer-notes"]')).toBeNull();
+  });
+
+  it('AI-15: a "Başka öner" swap keeps the notes and hides the downgrade of the swapped slot', async () => {
+    render();
+    await toReview();
+    const downgrades = proposalOf().band!.downgrades;
+    const alertText = () => [...host.querySelectorAll('[role="alert"], [role="status"], div')].map((el) => el.textContent ?? '').find((t) => t.startsWith('editor.ai.downgrades')) ?? null;
+    expect(alertText()).toContain(`"count":${downgrades.length}`);
+    const swapped = downgrades[0]!;
+    const other = fixture.products.find((x) => x.id !== swapped.toProductId && x.id !== swapped.fromProductId && x.categorySlug === fixture.response.slots.find((s) => s.slotId === swapped.slotId)!.category);
+    act(() => ai().setSelection({ ...ai().selection, swaps: { [swapped.slotId]: { productId: (other ?? fixture.products[0]!).id } } }));
+    expect(alertText()).toContain(`"count":${downgrades.length - 1}`);
+    expect(q('[data-testid="ai-designer-notes"]')).toBeTruthy();
+    expect(host.querySelectorAll('[data-testid="ai-designer-note"]')).toHaveLength(3);
+  });
+
+  it('AI-15: the request carries the UI language as locale; both locales carry the block texts', async () => {
+    apiMock.mockReturnValue(new Promise(() => {}));
+    render();
+    typeInto(host.querySelector('textarea')!, 'Sade bir oda');
+    click(q('[data-testid="ai-submit"]'));
+    await flush();
+    const body = (apiMock.mock.calls[0]![1] as { body?: Record<string, unknown> } | undefined)?.body;
+    expect(['tr', 'en']).toContain(body?.locale);
+    for (const locale of [tr, en] as unknown as { editor: { ai: { notes: { title: string; kind: Record<string, string> } } } }[]) {
+      expect(locale.editor.ai.notes.title).toBeTruthy();
+      expect(Object.keys(locale.editor.ai.notes.kind).sort()).toEqual(['COLOR_LIGHT', 'IDEA', 'LAYOUT']);
+    }
   });
 
   it('renders a rationale note as plain text', async () => {

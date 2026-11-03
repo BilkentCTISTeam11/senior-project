@@ -3416,6 +3416,10 @@
         "title": "Katalogda karşılığı olmayan istekler",
         "hint": "Bu istekler için katalogda ürün grubu yok."
       },
+      "notes": {
+        "title": "Tasarımcı notları",
+        "kind": { "COLOR_LIGHT": "Renk ve ışık", "LAYOUT": "Yerleşim", "IDEA": "Fikir" }
+      },
       "groupOff": "Tümünü kaldır",
       "groupOn": "Tümünü ekle",
       "mode": {

@@ -2,8 +2,11 @@ import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { z } from 'zod';
 import { api } from '../../api/client';
 import {
+  AI_NOTE_KINDS,
   type AcceptRequest,
+  type AiDesignerNote,
   type AiMode,
+  type AiNoteLocale,
   type AiProposal,
   type AlternativesRequest,
   type AlternativesResponse,
@@ -94,6 +97,8 @@ export function buildProposeBody(input: {
   baseVersion: number;
   scene: SceneDocument;
   form: ProposeForm;
+  /** AI-15: the UI language, so the designer notes come in it (absent: the server's default, Turkish). */
+  locale?: AiNoteLocale;
 }): ProposeBody {
   const { form } = input;
   const pins = form.pins.slice(0, PIN_MAX);
@@ -107,6 +112,7 @@ export function buildProposeBody(input: {
     // Never sent with another mode: the server answers 400 ALLOW_MOVE_ONLY_PLACE_ONLY.
     ...(form.mode === 'PLACE_ONLY' && form.moveConsent ? { allowMoveManual: true as const } : {}),
     ...(pins.length > 0 ? { pinnedProductIds: pins } : {}),
+    ...(input.locale ? { locale: input.locale } : {}),
     scene: structuredClone(input.scene),
   };
   return deepFreeze(body);
@@ -192,6 +198,22 @@ const ProposalGuard = z.object({
   unlitFixtureItemIds: z.array(z.string()).default([]),
   /** AI-07 E6e: display text only; a malformed list is dropped, never the whole proposal. */
   unmet: z.array(z.string()).optional().catch(undefined),
+  /**
+   * AI-15: designer notes. Server-sanitised model text, rendered as plain text only; a malformed list is dropped (no block), never
+   * the whole proposal; unknown kinds are left out and the client clamps to 4 x 160 again.
+   */
+  notes: z
+    .array(z.object({ kind: z.string(), text: z.string() }))
+    .optional()
+    .catch(undefined)
+    .transform((list) => {
+      const kept = (list ?? [])
+        .filter((n): n is AiDesignerNote => (AI_NOTE_KINDS as readonly string[]).includes(n.kind))
+        .map((n) => ({ kind: n.kind, text: Array.from(n.text.trim()).slice(0, 160).join('') }))
+        .filter((n) => n.text !== '')
+        .slice(0, 4);
+      return kept.length > 0 ? kept : undefined;
+    }),
   /** AI-07 E6f: a malformed list is dropped (no suggestion card), never the whole proposal. */
   openingResizes: z
     .array(

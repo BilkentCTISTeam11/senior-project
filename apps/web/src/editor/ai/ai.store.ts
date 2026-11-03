@@ -38,6 +38,10 @@ import {
 } from './aiReview';
 import { deleteResume, readResume, type ResumeEntry, writeResume } from './aiResume';
 import { AiMergeError, mergeAiProposal, newBlockIssues, sameJson } from './mergeProposal';
+import i18n from '../../i18n';
+
+/** AI-15: the designer notes come in the UI language (anything but English is Turkish, the server default). */
+const uiNoteLocale = (): 'tr' | 'en' => (i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'tr');
 
 export { aiErrorView };
 
@@ -478,7 +482,7 @@ export const useAiStore = create<AiState>()((set, get) => {
       hasDrafts: ed.structureDrafts !== null,
     });
     if (blockers.length > 0) return false;
-    const draft = buildProposeBody({ requestKey: 'draft', baseVersion: ed.version, scene: ed.scene, form: s.form });
+    const draft = buildProposeBody({ requestKey: 'draft', baseVersion: ed.version, scene: ed.scene, form: s.form, locale: uiNoteLocale() });
     // A new key only when the body changed.
     const reuse = s.request && s.request.designId === ed.designId && sameBody(s.request.body, draft) ? s.request.requestKey : null;
     const requestKey = reuse ?? newRequestKey();

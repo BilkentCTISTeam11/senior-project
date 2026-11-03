@@ -27,6 +27,7 @@ import {
   setItemOn,
   setRowOn,
 } from '../ai/aiReview';
+import { type AiDesignerNote } from '../ai/ai.types';
 import { newBlockIssues, newWarningIssues } from '../ai/mergeProposal';
 import { AiAlternatives } from './AiAlternatives';
 import { OpeningResizeRow } from './AiOpeningResize';
@@ -289,6 +290,44 @@ function RowView({ row }: { row: ReviewRow }) {
   );
 }
 
+/**
+ * AI-15 "Tasarımcı notları": up to 4 short, server-sanitised notes about this room, open by default and collapsible. Plain React text
+ * nodes only (never HTML); hidden when the proposal has none. A code-only swap keeps them; "Yeniden öner" brings new ones.
+ */
+function DesignerNotes({ notes }: { notes: readonly AiDesignerNote[] | undefined }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(true);
+  const shown = (notes ?? []).filter((n) => n.text.trim() !== '').slice(0, 4);
+  if (shown.length === 0) return null;
+  return (
+    <section className="rounded-lg bg-emerald-500/5 px-3 py-2" data-testid="ai-designer-notes" aria-label={t('editor.ai.notes.title')}>
+      <button
+        type="button"
+        className="flex min-h-11 w-full items-center gap-1.5 text-left text-sm font-semibold text-ink-950"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {open ? <ChevronDown className="size-4 shrink-0" aria-hidden /> : <ChevronRight className="size-4 shrink-0" aria-hidden />}
+        <span className="flex-1">{t('editor.ai.notes.title')}</span>
+        <span className="text-xs font-normal text-ink-500">{shown.length}</span>
+      </button>
+      {open && (
+        <ul className="space-y-1.5 pb-1 pl-1">
+          {shown.map((note, index) => (
+            <li key={index} className="flex gap-2 text-sm text-ink-700" data-testid="ai-designer-note">
+              <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-emerald-600" />
+              <span>
+                <span className="font-medium text-emerald-700">{t(`editor.ai.notes.kind.${note.kind}`)}: </span>
+                {note.text}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function GroupView({ groupKey, rows }: { groupKey: GroupKey; rows: ReviewRow[] }) {
   const { t } = useTranslation();
   const selection = useAiStore((s) => s.selection);
@@ -387,6 +426,7 @@ function ReviewBody() {
   const applySelected = useAiStore((s) => s.applySelected);
   const discard = useAiStore((s) => s.discard);
   const again = useAiStore((s) => s.again);
+  const selection = useAiStore((s) => s.selection);
   const products = useEditorStore((s) => s.products);
   const mode = useEditorStore((s) => s.cameraMode);
   const setCameraMode = useEditorStore((s) => s.setCameraMode);
@@ -409,7 +449,9 @@ function ReviewBody() {
   // AI-07 E6f: an unplaced NO_FIT opening row with a nearest-size suggestion shows the suggestion instead of the plain line.
   const resizeBySlot = new Map((proposal.openingResizes ?? []).map((r) => [r.slotId, r]));
   const unmet = (proposal.unmet ?? []).slice(0, 5).map((text) => text.slice(0, 60)).filter((text) => text.trim() !== '');
+  // AI-15 (review item 5): a downgrade whose slot the user swapped since ("Başka öner") no longer describes the design.
   const downgrades = (proposal.band?.downgrades ?? [])
+    .filter((d) => !selection.swaps[d.slotId])
     .map((d) => products[d.toProductId]?.name)
     .filter((name): name is string => Boolean(name));
 
@@ -445,6 +487,8 @@ function ReviewBody() {
           </Chip>
         )}
       </header>
+
+      <DesignerNotes notes={proposal.notes} />
 
       {replayed && <Alert tone="info">{t('editor.ai.resume.replayed')}</Alert>}
       {drift && <Alert tone="warning">{t('editor.ai.resume.drift')}</Alert>}
