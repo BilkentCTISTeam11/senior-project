@@ -49,18 +49,10 @@ export function codeRelations(
   const windows = curtainWindows(room).flatMap((o) => {
     const wall = walls[o.wallIndex];
     if (!wall) return [];
-    const rail = railAt(scene.curtainRails, o.wallIndex, o.offset + o.width / 2) ?? railForWindow(o, wall, room.ceilingHeight, 'probe');
-    const span = windowRailSpan(rail, o);
-    const overlaps = (from: number, to: number) => Math.min(to, span.end) - Math.max(from, span.start) > 1e-6;
-    const shared = given.some((g) => g.wallIndex === o.wallIndex && overlaps(g.start, g.end));
+    const span = windowSpan(room, scene, o, wall);
+    const shared = given.some((g) => g.wallIndex === o.wallIndex && overlapsSpan(span, g.start, g.end));
     given.push({ wallIndex: o.wallIndex, ...span });
-    // A curtain of the scene hanging anywhere over this window's span (its own width counted) leaves no room for a new one.
-    const taken = scene.items.some((i) => {
-      const width = i.anchor === 'WALL' && i.wallIndex === o.wallIndex ? curtainWidth(i.productId) : null;
-      if (width === null) return false;
-      const along = alongOf(wall, i.position.x, i.position.z);
-      return overlaps(along - width / 2, along + width / 2);
-    });
+    const taken = curtainOver(scene, o, wall, span, curtainWidth);
     const centre = o.offset + o.width / 2;
     // A curtain centred on the window must stay on its wall (a 1.7 m curtain cannot hang at a 0.8 m window on a 1 m bay wall).
     const fits = (width: number) => centre - width / 2 >= -1e-6 && centre + width / 2 <= wall.length + 1e-6;
@@ -89,6 +81,46 @@ export function codeRelations(
     relations.set(item.alias, zones.length > 0 ? { zone: zones[k++ % zones.length]! } : {});
   }
   return { relations, full: waiting.map((c) => c.alias) };
+}
+
+type Wall = ReturnType<typeof wallsOf>[number];
+type Span = { start: number; end: number };
+
+/** The window's own span on the existing rail over it, else on the rail `railForWindow` would add. */
+function windowSpan(room: RoomDocument, scene: SceneDocument, o: RoomOpening, wall: Wall): Span {
+  const rail = railAt(scene.curtainRails, o.wallIndex, o.offset + o.width / 2) ?? railForWindow(o, wall, room.ceilingHeight, 'probe');
+  return windowRailSpan(rail, o);
+}
+
+const overlapsSpan = (span: Span, from: number, to: number): boolean => Math.min(to, span.end) - Math.max(from, span.start) > 1e-6;
+
+/** A curtain of the scene hanging anywhere over this window's span (its own width counted) leaves no room for a new one. */
+function curtainOver(
+  scene: SceneDocument, o: RoomOpening, wall: Wall, span: Span, curtainWidth: (productId: string) => number | null,
+): boolean {
+  return scene.items.some((i) => {
+    const width = i.anchor === 'WALL' && i.wallIndex === o.wallIndex ? curtainWidth(i.productId) : null;
+    if (width === null) return false;
+    const along = alongOf(wall, i.position.x, i.position.z);
+    return overlapsSpan(span, along - width / 2, along + width / 2);
+  });
+}
+
+/**
+ * AI-14 review S3: the curtain windows (`curtainWindows`) that already carry a curtain of the scene, by the same test
+ * `codeRelations` uses to call a window full. `planSlots` takes it (`curtainedWindowIds`) so a named curtain slot asks only for
+ * the windows still bare.
+ */
+export function curtainedWindowIds(
+  room: RoomDocument, scene: SceneDocument, curtainWidth: (productId: string) => number | null,
+): Set<string> {
+  const walls = wallsOf(room.floorPolygon);
+  const out = new Set<string>();
+  for (const o of curtainWindows(room)) {
+    const wall = walls[o.wallIndex];
+    if (wall && curtainOver(scene, o, wall, windowSpan(room, scene, o, wall), curtainWidth)) out.add(o.id);
+  }
+  return out;
 }
 
 function alongOf(wall: { start: readonly number[]; dir: readonly number[] }, x: number, z: number): number {

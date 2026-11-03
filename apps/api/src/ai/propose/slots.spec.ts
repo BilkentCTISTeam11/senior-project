@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { roomOpenings } from '@keyif/scene-engine';
-import { curtainWindows } from './code-placed';
+import { roomOpenings, wallsOf } from '@keyif/scene-engine';
+import { emptyScene, type SceneDocument } from '@keyif/scene-schema';
+import { curtainedWindowIds, curtainWindows } from './code-placed';
 import { World } from './__fixtures__/world';
 import { MAX_BRIEF_SLOTS, namesCurtains, normaliseShare, planSlots } from './slots';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES, isOpeningCategory } from './vocabulary';
@@ -89,16 +90,72 @@ describe('planSlots', () => {
       .map((c) => slot(c, { mustHave: true, named: true, count: c === 'sandalye' ? 6 : c === 'tabure' ? 2 : 1, priority: 4 }));
     const text = 'Perdeler bütün pencerelerde, tavana yakın kornişten tül ve fon perde.';
     const p = planSlots({ brief: brief(h4), room, pinnedCategories: new Set(), maxNewItems: 15, briefText: text });
-    expect(p.slots.find((s) => s.category === 'perde')).toMatchObject({ count: curtainWindows(room).length });
-    expect(p.dropped.filter((d) => d.category === 'perde')).toEqual([]);
+    // Review B1: one curtain is protected; extra ones (more windows) are trimmed like any count before a mustHave slot is removed.
+    expect(p.slots.find((s) => s.category === 'perde')).toMatchObject({ count: 1 });
+    expect(p.dropped.filter((d) => d.category === 'perde').map((d) => d.reason)).toEqual(Array(curtainWindows(room).length - 1).fill('QUOTA_ITEMS'));
     expect(p.slots.filter((s) => s.kind === 'OBJECT' && !s.openingId).reduce((n, s) => n + s.count, 0)).toBeLessThanOrEqual(15);
     // Without the text the curtain is one of the slots the quota removes from the end of the list (the live h4 result).
     const before = planSlots({ brief: brief(h4), room, pinnedCategories: new Set(), maxNewItems: 15 });
     expect(before.dropped.find((d) => d.category === 'perde')).toMatchObject({ reason: 'QUOTA_ITEMS' });
   });
-  it('AI-14 follow-up 2: namesCurtains reads Turkish suffixes and English, not perdesiz or unrelated words', () => {
-    for (const t of ['perde', 'Perdeler', 'perdeleri açık', 'tül perde', 'TÜL', 'linen curtains', 'heavy drapes']) expect(namesCurtains(t), t).toBe(true);
-    for (const t of ['perdesiz bir oda', 'tülay', 'tulumba', 'kapı ve pencere', 'curtainwall-free']) expect(namesCurtains(t), t).toBe(false);
+  it('AI-14 follow-up 2 + review S4: namesCurtains (Turkish lower-casing, tül forms, English, negation nearby)', () => {
+    const table: [string, boolean][] = [
+      ['perde', true], ['Perdeler', true], ['perdeleri açık', true], ['tül perde', true], ['TÜL', true], ['linen curtains', true], ['heavy drapes', true],
+      ['salon, perde olsun', true], ['PERDELER', true], ['CURTAINS', true], ['LINEN DRAPERIES', true], ['a curtained bay', true], ['velvet drapery', true],
+      ['tülle kaplı', true], ['tülden bir perde', true], ['tüle benzer', true], ['tüllü pencere', true], ['tüller beyaz', true], ['tülü açık', true],
+      ['perde olsun, tül olmasın', true], ['no rug, curtains yes', true],
+      ['perdesiz bir oda', false], ['PERDESİZ bir oda', false], ['PERDESIZ', false], ['tülay', false], ['tulumba', false], ['kapı ve pencere', false],
+      ['curtainwall-free', false], ['perde olmasın', false], ['PERDE OLMASIN', false], ['perde istemiyorum', false], ['tül istemem', false],
+      ['perde yok', false], ['perde kesinlikle olmasın', false], ['hayır perde', false], ['no curtains', false], ['NO CURTAINS', false],
+      ['without curtains please', false], ['WITHOUT CURTAIN', false], ['without heavy drapes', false],
+    ];
+    for (const [t, want] of table) expect(namesCurtains(t), t).toBe(want);
+  });
+  describe('AI-14 review B1: a named curtain is protected for one instance only', () => {
+    const threeWindows = { ...room, openings: [
+      ...room.openings.filter((o) => o.type !== 'WINDOW'),
+      ...[0, 1, 2].map((k) => ({ id: `w${k + 1}`, type: 'WINDOW', wallIndex: k, offset: 0.5, width: 1.2 - k * 0.1, height: 1.4, sillHeight: 0.9 })),
+    ] } as unknown as typeof room;
+    const two = brief([slot('kanepe', { mustHave: true, priority: 5 }), slot('perde', { priority: 2 })]);
+    const run = (max: number) => planSlots({ brief: two, room: threeWindows, pinnedCategories: new Set(), maxNewItems: max, briefText: 'salon, perde olsun' });
+    it('the quota trims the extra curtains before it removes the mustHave sofa', () => {
+      expect(curtainWindows(threeWindows)).toHaveLength(3);
+      expect(run(4).slots.map((s) => [s.category, s.count])).toEqual([['kanepe', 1], ['perde', 3]]);
+      const at3 = run(3);
+      expect(at3.slots.map((s) => [s.category, s.count])).toEqual([['kanepe', 1], ['perde', 2]]);
+      expect(at3.dropped.map((d) => [d.category, d.reason])).toEqual([['perde', 'QUOTA_ITEMS']]);
+      const at2 = run(2);
+      expect(at2.slots.map((s) => [s.category, s.count])).toEqual([['kanepe', 1], ['perde', 1]]);
+      expect(at2.dropped.map((d) => [d.category, d.reason])).toEqual([['perde', 'QUOTA_ITEMS'], ['perde', 'QUOTA_ITEMS']]);
+      expect(new Set(at2.dropped.map((d) => d.slotId)).size).toBe(2);
+    });
+    it('below two items the single protected curtain is the one kept; at zero nothing is left', () => {
+      const at1 = run(1);
+      expect(at1.slots.map((s) => [s.category, s.count])).toEqual([['perde', 1]]);
+      expect(at1.dropped.map((d) => [d.category, d.reason])).toEqual([['perde', 'QUOTA_ITEMS'], ['perde', 'QUOTA_ITEMS'], ['kanepe', 'QUOTA_ITEMS']]);
+      const at0 = run(0);
+      expect(at0.slots).toEqual([]);
+      expect(at0.dropped.filter((d) => d.category === 'perde')).toHaveLength(3);
+    });
+    it('review S3: windows that already carry a curtain are not asked again (at least one is)', () => {
+      const one = planSlots({ brief: two, room: threeWindows, pinnedCategories: new Set(), maxNewItems: 10, briefText: 'perde olsun', curtainedWindowIds: new Set(['w1', 'w3']) });
+      expect(one.slots.find((s) => s.category === 'perde')).toMatchObject({ count: 1, mustHave: true });
+      expect(one.dropped).toEqual([]);
+      const all = planSlots({ brief: two, room: threeWindows, pinnedCategories: new Set(), maxNewItems: 10, briefText: 'perde olsun', curtainedWindowIds: new Set(['w1', 'w2', 'w3']) });
+      expect(all.slots.find((s) => s.category === 'perde')).toMatchObject({ count: 1 });
+    });
+  });
+  it('AI-14 review S3: curtainedWindowIds finds a window with a scene curtain over its span (the codeRelations test)', () => {
+    const win = curtainWindows(room)[0]!;
+    const wall = wallsOf(room.floorPolygon)[win.wallIndex]!;
+    const along = win.offset + win.width / 2;
+    const at = { x: wall.start[0]! + wall.dir[0]! * along, y: 1.2, z: wall.start[1]! + wall.dir[1]! * along };
+    const curtain = { id: 'c1', productId: 'curtain-1', variantId: null, assetVersion: 1, position: at, rotationY: 0, anchor: 'WALL' as const, wallIndex: win.wallIndex, origin: 'MANUAL' as const };
+    const scene: SceneDocument = { ...emptyScene('00000000-0000-4000-8000-000000000001'), items: [curtain] };
+    const width = (id: string) => (id === 'curtain-1' ? 1.4 : null);
+    expect([...curtainedWindowIds(room, scene, width)]).toEqual([win.id]);
+    expect([...curtainedWindowIds(room, scene, () => null)]).toEqual([]);
+    expect([...curtainedWindowIds(room, { ...scene, items: [] }, width)]).toEqual([]);
   });
   it('expands door and window slots to one slot per matching opening, ids follow the base', () => {
     const p = plan(brief([slot('kanepe'), slot('kapi', { named: true }), slot('pencere', { named: true }), slot('hali')]));

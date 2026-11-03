@@ -95,15 +95,38 @@ export interface PlanInput {
    * re-plans of old captures) = the model's flag only.
    */
   briefText?: string;
+  /**
+   * AI-14 review S3: curtain windows that already carry a curtain of the scene (`curtainedWindowIds`, the test `codeRelations`
+   * uses). A named curtain slot asks for one curtain per window still bare (at least one). Absent = every window is bare.
+   */
+  curtainedWindowIds?: ReadonlySet<string>;
 }
 
 /**
- * AI-14 follow-up 2: the brief names curtains (perde, tül, fon perde, stor perde, curtain/drape, Turkish suffixes allowed). Letter-
- * bounded like `mentionsOpening`; `perdesiz` ("without curtains") is excluded. It only upgrades a curtain slot the model planned,
- * it never adds one.
+ * AI-14 follow-up 2 (review S4): the brief names curtains (perde, tül, fon perde, stor perde, curtain/drape, Turkish suffixes
+ * allowed). The text is lower-cased with the Turkish locale first (`PERDESİZ` is `perdesiz`; the English words accept the dotless
+ * `ı` that `I` becomes there). Letter-bounded like `mentionsOpening`; `perdesiz` ("without curtains") never counts, and a mention
+ * with a negation nearby in the same clause (`perde olmasın`, `tül istemiyorum`, `perde yok`, `hayır perde`, `no curtains`,
+ * `without drapes`) does not count either. It only upgrades a curtain slot the model planned, it never adds one.
  */
-const CURTAIN_WORDS = /(?<!\p{L})(?:perde(?!siz)\p{L}*|t[üu]l(?:ler|[üu])?(?!\p{L})|curtains?(?!\p{L})|drapes?(?!\p{L}))/iu;
-export const namesCurtains = (text: string): boolean => CURTAIN_WORDS.test(text);
+const CURTAIN_WORDS = /(?<!\p{L})(?:perde(?!s[iı]z)\p{L}*|t[üu]l(?:ler\p{L}*|l[eüu]|den|[eüu])?(?!\p{L})|curta[iı]n(?:s|ed)?(?!\p{L})|drap(?:e|es|ed|ery|er[iı]es)(?!\p{L}))/gu;
+/** Compared with `ı` folded to `i` (so `OLMASIN`, `olmasin` and `WITHOUT` read the same as their lower-case forms). */
+const NEGATIONS_AFTER = new Set(['olmasin', 'olmamali', 'istemiyorum', 'istemiyoruz', 'istemem', 'istemeyiz', 'yok', 'hayir']);
+const NEGATIONS_BEFORE = new Set(['no', 'without', 'hayir']);
+const CLAUSE_END = /[,.;:!?\n]/u;
+const words = (s: string): string[] => (s.match(/\p{L}+/gu) ?? []).map((w) => w.replace(/ı/g, 'i'));
+export const namesCurtains = (text: string): boolean => {
+  const t = text.toLocaleLowerCase('tr-TR');
+  for (const m of t.matchAll(CURTAIN_WORDS)) {
+    const end = m.index + m[0].length;
+    const after = t.slice(end).split(CLAUSE_END, 1)[0]!;
+    const before = t.slice(0, m.index).split(CLAUSE_END).at(-1)!;
+    if (words(after).slice(0, 3).some((w) => NEGATIONS_AFTER.has(w))) continue;
+    if (words(before).slice(-2).some((w) => NEGATIONS_BEFORE.has(w))) continue;
+    return true;
+  }
+  return false;
+};
 
 /**
  * The server's slot plan from the model's brief: categories are vocabulary-checked by the schema; here layers are derived from
@@ -153,8 +176,10 @@ export function planSlots(input: PlanInput): SlotPlan {
   }
 
   // AI-07 E6c (review M2c): the same window set the code-placed curtains use; an interior-wall window cannot take one.
-  const windowCount = curtainWindows(room).length;
+  const windows = curtainWindows(room);
+  const windowCount = windows.length;
   const hasWindow = windowCount > 0;
+  const bareWindows = windows.filter((o) => !input.curtainedWindowIds?.has(o.id)).length;
   const kept: Draft[] = [];
   const reject = (d: Draft, reason: UnplacedCode) => dropped.push({ category: d.category, layer: d.layer, reason });
   const namedOpeningsOnly = (input.openings ?? 'NAMED_ONLY') === 'NAMED_ONLY';
@@ -165,8 +190,9 @@ export function planSlots(input: PlanInput): SlotPlan {
     // Silent: before the cap, the quota, id minting and the expansion, so it takes no slot seat, id, query or budget share.
     if (namedOpeningsOnly && isOpeningCategory(d.category) && !d.named) { omittedOpenings += 1; continue; }
     if (d.category === 'perde' && !hasWindow) { reject(d, 'NO_WINDOW'); continue; }
-    // AI-14 follow-up 2 (D3 "curtains on every window"): named curtains are mustHave, one per window, and the item quota takes them last.
-    if (d.category === 'perde' && curtainsNamed) { d.named = true; d.mustHave = true; d.count = windowCount; }
+    // AI-14 follow-up 2 (D3 "curtains on every window"): named curtains are mustHave, one per bare window (review S3); the item
+    // quota protects one of them (review B1, below).
+    if (d.category === 'perde' && curtainsNamed) { d.named = true; d.mustHave = true; d.count = Math.max(1, bareWindows); }
     // AI-14 F10a (D3, review item 4): one curtain per window. Clamped here, before selection, so no query or budget share goes to a
     // curtain the code placement would drop; each extra is reported honestly (one entry per instance, never `WINDOW_FULL`).
     if (d.category === 'perde' && d.count > windowCount) {
@@ -191,12 +217,19 @@ export function planSlots(input: PlanInput): SlotPlan {
     for (const d of cut) reject(d, 'TOO_MANY_SLOTS');
   }
 
+  // AI-14 review B1: a named curtain is protected for ONE instance. Its extra instances (one per further window) are trimmed like
+  // any count before a mustHave slot is removed, each reported `QUOTA_ITEMS`; the single protected instance goes last.
   const protectedCurtain = (x: Draft) => x.category === 'perde' && curtainsNamed;
-  // Item quota: remove the lowest-priority non-mustHave object slots first, then trim mustHave counts (named curtains last).
+  // Item quota: remove the lowest-priority non-mustHave object slots first, then trim mustHave counts (widest first), then remove
+  // mustHave slots from the end of the list (named curtains last).
   const itemBudget = Math.min(MAX_BRIEF_ITEMS, input.maxNewItems ?? MAX_BRIEF_ITEMS);
   const itemCount = () => kept.filter(isItemSlot).reduce((n, s) => n + s.count, 0);
   const byWorst = () => kept.map((s, i) => ({ s, i })).filter(({ s }) => isItemSlot(s) && !s.mustHave)
     .sort((a, b) => a.s.priority - b.s.priority || b.i - a.i)[0];
+  const trim = (x: Draft) => {
+    x.count -= 1;
+    if (protectedCurtain(x)) reject(x, 'QUOTA_ITEMS');
+  };
   while (itemCount() > itemBudget) {
     const worst = byWorst();
     if (!worst) break;
@@ -204,13 +237,14 @@ export function planSlots(input: PlanInput): SlotPlan {
     reject(worst.s, 'QUOTA_ITEMS');
   }
   while (itemCount() > itemBudget) {
-    const widest = kept.filter((s) => isItemSlot(s) && s.count > 1 && !protectedCurtain(s)).sort((a, b) => b.count - a.count)[0];
+    const widest = kept.filter((s) => isItemSlot(s) && s.count > 1).sort((a, b) => b.count - a.count)[0];
     if (!widest) break;
-    widest.count -= 1;
+    trim(widest);
   }
   while (itemCount() > itemBudget) {
     const last = [...kept].reverse().find((x) => isItemSlot(x) && !protectedCurtain(x)) ?? [...kept].reverse().find(isItemSlot);
     if (!last) break;
+    if (last.count > 1) { trim(last); continue; }
     kept.splice(kept.indexOf(last), 1);
     reject(last, 'QUOTA_ITEMS');
   }
