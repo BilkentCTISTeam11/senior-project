@@ -859,3 +859,105 @@ product are deleted (the spec row by ON DELETE CASCADE); a paint used in a saved
 (exit 3, batch stays APPLIED). R2 objects stay (content-addressed, possibly shared by later waves; `--purge-objects` is refused for this kind and on the
 scratch profile); deletion is a separate owner decision. After the owner binding the vendor/user fingerprint changes, so a later rollback of the 05b SEED
 batch keeps the vendor. Code rollback: deactivate first; M4 stays (its `--|` inverse is for scratch and rehearsal copies only and refuses while surface rows exist).
+
+## 11. Objects 16c1: the Renoda Stüdyo surface spots (`--kind object`, CV2-16c1; **untested on the server**)
+
+Spec: `CV2-16c1-spot-product.md` (§3 the generator, §4 the importer, §7 the wave). 2 OBJECT products of `renoda-studyo` in `spot` (SPOT, CEILING,
+PIECE, priced "tahmini"): `Sıva Üstü İnce LED Spot Ø100` (`renoda-blender:spot-slim-100`, the 16c2 default spot) and `Sıva Üstü Silindir LED Spot Ø90`
+(`renoda-blender:spot-cyl-90`). Per product 4 objects (primary GLB, mobile GLB, studio and room WebP, about 8 objects and < 2 MB in all) under
+`catalog/objects/renoda-blender/<assetId>/<sha256>.<ext>`. Every command is `infra/catalog-import.sh <mode> --kind object ...` with the surface rules: the
+profile is forced (`live`, or `live-rehearsal` with `--rehearsal`), the canary is the FIRST record alone, then chunks of 25, `apply` needs the api
+RUNNING on this image, the object latch (`object_halted`). The wrapper refuses `freeze`, `--profile scratch` and `--purge-objects`. The input is the
+frozen set committed and pinned in the image (`object-set-cv216-16c1.json`, `OBJECT_SET_PINS.c1`); the scratch directory carries only `objects/` and
+`out/`. **Until step 1 has run, `OBJECT_SET_PINS.c1` is null and every mode stops with `object_set_unpinned`.**
+
+### 11.1 Order of events (each gate is a separate owner go)
+
+| step | gate | what |
+|---|---|---|
+| 1 | | ai-server (owner's pane, no sudo, `--network none`): `gen_light.py` → scp `out/` to the Mac, `shasum -a 256` on both sides; Mac: `freeze`, `generate-seed-data`, `verify`; owner signs `out/sample-sheet.html`; set + pin go into the PR |
+| 2 | G-D1 | PR (M5 `20261103120000_catalog_object_provenance`, worker, wrapper, data) after 16b1a M4 is live; backup, restore rehearsal, `migrate deploy` rehearsal with the M5 fingerprint check (11.2) |
+| 3 | G-P | server: `verify`, `plan` (2 CREATE, vendor `bound`) — plan only |
+| 4 | G-R1 | `upload`, then the public HEAD fact (11.2 c) and `report`'s object check |
+| 5 | G-B1 | fresh dump, restore into `keyif_restore_rehearsal`; rehearsal: `plan`, `apply --max-chunks 1`, `apply --after-canary`, `report`, `deactivate --wave`, `reactivate --wave`, **`rollback --wave`**; drop the copy |
+| 6 | G-A1 | fresh dump, `apply --max-chunks 1` (canary = the Ø100 spot), phone check (place it, flush, lamp row, glow, "Tahmini"), `plan`, `apply --after-canary BATCHID`, `report` (2 NOOP, ok); 16-0 audit: `spot` ≥ 2 |
+
+**Rollback window (spec §7).** Once 16c2 ships, every new room's saved scene references the default spot and `rollback` retains it (`scenesReferencing`):
+rollback is rehearsed (step 5) and the wave accepted (step 6) **before 16c2 deploys**; afterwards the kill switch is `deactivate` (and 16c2's own switch).
+
+### 11.2 Facts
+
+a) Before M5 (rehearsal copy) / after M5 (live), read-only:
+
+```bash
+c exec -T postgres psql -U "$POSTGRES_USER" -d keyif -At -c "SELECT conname, conkey, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='catalog_source_products'::regclass AND contype='c' ORDER BY 1"
+#   before M5: catalog_source_products_key_check, _record_sha256_check, _source_check (the M4 set; M5 refuses anything else)
+#   after M5:  the same three names; source and key CHECKs now include renoda-blender (key ^renoda-blender:[a-z0-9-]{1,64}$)
+c exec -T postgres psql -U "$POSTGRES_USER" -d keyif -At -c "SELECT c.status, p.status, r.allowed_anchors FROM categories c JOIN categories p ON p.id=c.parent_id LEFT JOIN category_placement_rules r ON r.category_id=c.id WHERE c.slug='spot'"
+#   expect ACTIVE|ACTIVE|{CEILING} (a HIDDEN spot or parent is BLOCK category_hidden)
+```
+
+b) `plan` reports no CONFLICT (no collision with the two product ids and slugs) and vendor `bound` (the 05b SEED binding).
+c) **After `upload`, before any apply**: `curl -sI https://assets.renoda.app/<primaryKey of the Ø100 record>` → 200, the GLB length,
+`content-type: model/gltf-binary` (the local dev bucket does not publish `catalog/*`; R2 serves the whole bucket).
+
+### 11.3 Step 1 in detail (generator and freeze)
+
+```bash
+# ai-server, owner's pane (scp the reviewed script and params from the PR checkout first):
+mkdir -p ~/catalog-gen/cv216-16c1 && cd ~/catalog-gen/cv216-16c1   # holds gen_light.py and params-16c1.json, byte-equal to the repo
+docker run --rm --network none -v ~/catalog-gen/cv216-16c1:/work renoda/blender:4.2.3 blender -b --factory-startup -P /work/gen_light.py -- \
+  --params /work/params-16c1.json --out /work/out --image-digest "$(docker image inspect -f '{{.Id}}' renoda/blender:4.2.3)"
+find out -type f -exec shasum -a 256 {} + | sort -k2      # compare with the same listing on the Mac after scp
+# Mac, in the PR checkout (offline):
+node --import tsx apps/worker/src/catalog-import/cli.ts freeze --kind object --repo "$PWD" --gen ~/catalog-gen/cv216-16c1/out --scratch ~/catalog-scratch/cv216-16c1
+node packages/catalog-manifest/scripts/generate-seed-data.mjs
+node --import tsx apps/worker/src/catalog-import/cli.ts verify --kind object --scratch ~/catalog-scratch/cv216-16c1   # out/verify.json, sha = the new pin
+```
+
+`freeze` refuses a receipt that is not from the pinned image (Blender `4.2.3` and a `sha256:` digest; a local dry run with `--allow-other-blender` is
+refused), whose params/script shas differ from the repository files or whose outputs changed; it re-measures every record (origin
+`OBJECT_ORIGIN_RULES`, dims, `Glow` in both GLBs, re-derived mobile, names) before it writes the set, the pin line and the sample sheet, and it never
+overwrites a committed set. The bytes are pinned once; they are never regenerated elsewhere. Then the PR commits the set, the pin and `object-data.ts`,
+and the unit test that expects the TODO placeholder (`object-import.test.ts`, "the c1 pin is a TODO placeholder") is flipped to the pinned values.
+
+### 11.4 Server commands
+
+```bash
+infra/catalog-import.sh verify --kind object --scratch DIR       # out/ writable; prints setSha256, verifyReportSha256 (pinned), originRules
+infra/catalog-import.sh plan   --kind object                     # planSha256, uploadPlanSha256, counts (2 CREATE), vendor state
+infra/catalog-import.sh upload --kind object --scratch DIR --upload-plan-sha256 U --ack 12HEX --yes
+infra/catalog-import.sh apply  --kind object --plan-sha256 P --ack 12HEX --yes --max-chunks 1             # the canary (first record)
+infra/catalog-import.sh apply  --kind object --plan-sha256 P2 --ack 12HEX --yes --after-canary BATCHID   # P2 = plan after the canary
+infra/catalog-import.sh report --kind object                     # ok = 2 NOOP, rows (asset, 2 images, model with all required columns, 2 source images), objects
+```
+
+### 11.5 `BULK_OBJECT` batch rows (columns repurposed for this kind)
+
+| column | holds |
+|---|---|
+| `selection_sha256` | frozen set sha (`OBJECT_SET_PINS.c1.setSha256`) — wave identity, part 1 |
+| `report_sha256` | its verify-report sha (embeds `OBJECT_ORIGIN_RULES` and the Glow rule) — wave identity, part 2 |
+| `manifests_sha256` | `sources-cv216.json` sha |
+| `registry_sha256` | `seed-import-defaults-cv216.json` sha |
+| `upload_plan_sha256` | sha of the object list |
+| `metadata_sha256` | the generator params sha (`params-16c1.json`) |
+| `counts` | `{create, noop, conflict, canary, chunk, chunks}` (+ `vendorFingerprints` only when the batch created the vendor, never on live) |
+
+Provenance per product: `catalog_source_products` (`record_sha256`, contract `catalog_source_products:object`), one `catalog_source_models` row
+(`model_key` = product key, licence CC0-1.0, author Renoda, `scale_evidence generator_params:<sha>`, `derivation {generator, originRule, measuredBounds,
+receiptSha256, mobile}`) and one `catalog_source_images` row per render (CC0, Renoda, `https://renoda.app/credits`). Renoda's own CC0 output is not
+credited: `/credits` groups, items and total stay unchanged.
+
+### 11.6 Kill switch and rollback
+
+```bash
+infra/catalog-import.sh deactivate|reactivate|rollback --kind object --plan-sha256 SET_SHA --ack 12HEX --yes --wave      # digest = frozen set sha
+infra/catalog-import.sh deactivate|reactivate|rollback --kind object --plan-sha256 BATCH_PLAN_SHA --ack 12HEX --yes --batch BATCHID
+```
+
+`deactivate --wave` / `rollback --wave` set the object latch first; `reactivate --wave` clears it (also after a `rollback --wave`, before a re-apply).
+These use the model-bound branches (`OBJECT_BATCH_KINDS`, never mixed with another kind): `changeStatus` binds through `catalog_source_models`;
+`rollback` deletes source images → model → source product → images → asset → product, and retains a spot used in a saved design (or with a
+favourite, inquiry, variant) — exit 3, batch stays APPLIED. R2 objects stay (`--purge-objects` refused). Code rollback: deactivate first; M5 stays (its
+`--|` inverse is for scratch and rehearsal copies only and refuses while any `renoda-blender` source product or `BULK_OBJECT` batch exists).
