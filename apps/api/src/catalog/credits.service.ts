@@ -3,6 +3,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   creditLine,
+  CREDIT_SOURCES,
   isCreditSource,
   licenceName,
   safeHttpUrl,
@@ -140,7 +141,11 @@ export class CreditsService {
   }): Promise<CatalogCredits> {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 50;
-    const filter = query.source ? Prisma.sql`AND sp.source = ${query.source}` : Prisma.empty;
+    // CV2-16c1: only credited model sources count and page (Renoda's own CC0 output, e.g. `renoda-blender`, is never credited, so it must not
+    // inflate `total` or leave holes in a page that `toModelCredit` would drop).
+    const filter = query.source
+      ? Prisma.sql`AND sp.source = ${query.source}`
+      : Prisma.sql`AND sp.source IN (${Prisma.join([...CREDIT_SOURCES])})`;
 
     const [groupRows, countRows, itemRows, textureGroupRows] = await Promise.all([
       this.prisma.$queryRaw<
