@@ -222,7 +222,8 @@ describe('CV2-16b1b pinned tables', () => {
         lossless: true,
         capBytes: 1572864,
         convention: 'opengl',
-        decision: 'lossless (step-0 lit-render SSIM measurement pending)',
+        decision:
+          'lossless (step-0 2026-11-03, 10 samples: lit-render SSIM min 0.78162 with WebP q95 smartSubsample, 0.99322 with WebP nearLossless q95; < 0.995, so lossless)',
       },
       roughness: {
         format: 'webp',

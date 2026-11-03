@@ -132,9 +132,9 @@ export function surfaceTierPrice(
 /* ----------------------------------------------------------- encoding */
 
 /**
- * §3.3: the one encoding of the importer (vendor upload follows in 16f). The normal map stays lossless until the step-0 measurement shows
- * SSIM ≥ 0.995 of the q95 lit render against the lossless one on every sample (rule pinned in advance); the measurement and its verdict go
- * into the validation doc and into `normal.decision` here.
+ * §3.3: the one encoding of the importer (vendor upload follows in 16f). Rule pinned in advance: normals go lossy only if the q95 lit
+ * render has SSIM ≥ 0.995 against the lossless one on every sample. Step 0 (2026-11-03, `CV2-16b1b-validation.md` §1) measured 10 samples:
+ * neither q95 variant passed on every sample, so the normal map stays WebP lossless (`normal.decision`).
  */
 export const SURFACE_ENCODING = Object.freeze({
   px: 1024,
@@ -145,7 +145,8 @@ export const SURFACE_ENCODING = Object.freeze({
     lossless: true,
     capBytes: 1536 * 1024,
     convention: 'opengl',
-    decision: 'lossless (step-0 lit-render SSIM measurement pending)',
+    decision:
+      'lossless (step-0 2026-11-03, 10 samples: lit-render SSIM min 0.78162 with WebP q95 smartSubsample, 0.99322 with WebP nearLossless q95; < 0.995, so lossless)',
   }),
   roughness: Object.freeze({
     format: 'webp',
