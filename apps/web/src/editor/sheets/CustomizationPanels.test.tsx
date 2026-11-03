@@ -342,7 +342,12 @@ describe('surface memory (F4)', () => {
     // The ceiling has its own memory: it opens on the library; its group chip is kept.
     expect(selectedTab()).toBe('Kütüphane');
     await click('Boya');
-    act(() => useEditorStore.getState().openSheet('wall'));
+    // 61-G: the Tavan chip selected the ceiling, so a reopen would land on Tavan (60-F N3); let go of it first.
+    expect(useEditorStore.getState().selectedShell).toEqual({ kind: 'ceiling' });
+    act(() => {
+      useEditorStore.getState().select(null);
+      useEditorStore.getState().openSheet('wall');
+    });
     await mount('wall');
     expect(useEditorStore.getState().wallTarget).toBe('all');
     expect(selectedTab()).toBe('Katalog');

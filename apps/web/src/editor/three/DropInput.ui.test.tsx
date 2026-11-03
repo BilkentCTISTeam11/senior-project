@@ -77,6 +77,16 @@ describe('DropInput', () => {
     key('Enter');
     expect(y()).toBeCloseTo(1.0, 6);
     expect(state().past).toHaveLength(2);
+    // 61-G: 3 cm itself (and 3.4, which reads 3) goes flush too, with the snap notice.
+    type('3');
+    key('Enter');
+    expect(y()).toBeCloseTo(2.25, 6);
+    expect(container.querySelector('[data-testid="drop-notice"]')!.textContent).toBe('editor.roomHeight.dropAdjusted{"cm":0}');
+    type('40');
+    key('Enter');
+    type('3.4');
+    key('Enter');
+    expect(y()).toBeCloseTo(2.25, 6);
   });
 
   it('Escape cancels the draft', () => {

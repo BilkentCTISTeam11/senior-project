@@ -118,7 +118,7 @@ import {
   parseMeasurementPrefs,
 } from './measure';
 import { clampZoom, PLAN_ZOOM, type ZoomAtLimit, zoomLimitsOf } from './three/zoom';
-import { pruneShell, sameShell, selectionPatch, type ShellSelection, shellTargets } from './shellSelection';
+import { pruneShell, sameShell, selectionPatch, sheetPickSelection, type ShellSelection, shellTargets } from './shellSelection';
 import { nextSheetSnap, type SheetSnap } from './sheets/sheetSnap';
 
 export type { ShellSelection } from './shellSelection';
@@ -2246,7 +2246,12 @@ const state: EditorState = {
     ),
   openSheet: (sheet, options) =>
     set((s) => {
-      const target = !s.readOnly && options?.target ? options.target : null;
+      // 61-G: opening the floor sheet selects the floor, as a canvas click on it would.
+      const target = !s.readOnly && options?.target
+        ? options.target
+        : sheet === 'floor'
+          ? sheetPickSelection(s, { kind: 'floor' })
+          : null;
       const shell = target ?? s.selectedShell;
       return {
         placementNotice: null,
@@ -2295,22 +2300,26 @@ const state: EditorState = {
     if (!isWideViewport() && expected !== null && get().sheet === expected) set({ sheetSnap: 'small' });
   },
   openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceTarget: null, wallPick: false, hoveredWall: null })),
-  // B3: "Tüm duvarlar" lets go of a selected wall; a wall, Tavan or structure chip moves a wall/ceiling/structure
-  // selection along (60-F B1: the ceiling branch comes before the numeric wall index).
+  // B3: "Tüm duvarlar" lets go of a selected wall. 61-G (owner, reverses 58): a wall, Tavan or structure chip always
+  // selects that element in 3D, like a canvas click (clearing an item selection). 60-F B1: the ceiling branch comes
+  // before the numeric wall index.
   setWallTarget: (wallTarget) =>
     set((s) => {
+      if (wallTarget === 'all') {
+        const shell = s.selectedShell;
+        const follows = shell?.kind === 'wall' || shell?.kind === 'structure' || shell?.kind === 'ceiling';
+        return follows ? { wallTarget, selectedShell: null } : { wallTarget };
+      }
       const structureId = structureTargetId(wallTarget);
-      const shell = s.selectedShell;
-      const follows = shell?.kind === 'wall' || shell?.kind === 'structure' || shell?.kind === 'ceiling';
-      if (wallTarget === 'all') return follows ? { wallTarget, selectedShell: null } : { wallTarget };
-      if (!follows) return { wallTarget };
-      const selectedShell: ShellSelection =
+      const selection = sheetPickSelection(
+        s,
         wallTarget === 'ceiling'
           ? { kind: 'ceiling' }
           : structureId !== null
             ? { kind: 'structure', id: structureId }
-            : { kind: 'wall', index: wallTarget as number };
-      return { wallTarget, selectedShell };
+            : { kind: 'wall', index: wallTarget as number },
+      );
+      return selection ? { wallTarget, ...selectionPatch({ shell: selection }) } : { wallTarget };
     }),
   startWallPick: (purpose = { kind: 'material' }) => set((s) => ({
     sheet: null,
@@ -3824,6 +3833,7 @@ const state: EditorState = {
       return {
         room: withoutDraft,
         draftOpeningId: null,
+        selectedShell: pruneShell(withoutDraft, s.selectedShell),
         scene,
         past: s.past.map((entry) => moveOpeningFinishId(entry, draftId, null)),
         future: s.future.map((entry) => moveOpeningFinishId(entry, draftId, null)),
@@ -3867,23 +3877,32 @@ const state: EditorState = {
   },
   clearDraftOpening: () => set({ draftOpeningId: null }),
   setStructureDrafts: (structureDrafts) => set({ structureDrafts }),
-  // B3: a card picked while a door/window is selected moves the selection with it; letting go of the card inside the
-  // open sheet lets go of the selection. (The sheet's own unmount, after it closed, keeps the canvas selection.)
+  // 61-G (owner, reverses 58): a picked card always selects its door/window in 3D, like a canvas click. B3: letting go
+  // of the card inside the open sheet lets go of the selection; the sheet's own unmount, after it closed, keeps it.
   setActiveOpening: (activeOpeningId) =>
     set((s) => {
+      if (activeOpeningId) {
+        const selection = sheetPickSelection(s, { kind: 'opening', id: activeOpeningId });
+        if (selection && activeOpeningId === s.activeOpeningId && sameShell(s.selectedShell, selection)) return s;
+        return selection ? { activeOpeningId, ...selectionPatch({ shell: selection }) } : { activeOpeningId };
+      }
       if (s.selectedShell?.kind !== 'opening') return { activeOpeningId };
-      if (activeOpeningId) return { activeOpeningId, selectedShell: { kind: 'opening', id: activeOpeningId } };
       return s.sheet === 'openings' ? { activeOpeningId, selectedShell: null } : { activeOpeningId };
     }),
   requestStructureMove: (id, structures) =>
     set({ structureMove: { id, structures }, structureDrafts: structures, structureMoveError: null }),
   finishStructureMove: (error = null) =>
     set({ structureMove: null, structureDrafts: null, structureMoveError: error }),
-  // B3: as `setActiveOpening`, a structure card picked while a structure is selected moves the selection with it.
+  // 61-G: as `setActiveOpening`, a picked structure card always selects its column / interior wall in 3D (a new,
+  // unsaved draft is not in the room yet and selects nothing).
   setActiveStructure: (activeStructureId) =>
     set((s) => {
+      if (activeStructureId) {
+        const selection = sheetPickSelection(s, { kind: 'structure', id: activeStructureId });
+        if (selection && activeStructureId === s.activeStructureId && sameShell(s.selectedShell, selection)) return s;
+        return selection ? { activeStructureId, ...selectionPatch({ shell: selection }) } : { activeStructureId };
+      }
       if (s.selectedShell?.kind !== 'structure') return { activeStructureId };
-      if (activeStructureId) return { activeStructureId, selectedShell: { kind: 'structure', id: activeStructureId } };
       return s.sheet === 'structures' ? { activeStructureId, selectedShell: null } : { activeStructureId };
     }),
 };

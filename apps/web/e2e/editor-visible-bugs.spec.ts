@@ -173,7 +173,7 @@ for (const anchor of ['FLOOR', 'CEILING']) {
   });
 }
 
-test('57-C: the ceiling rim stays opaque over every wall, bay and faded walls included, in orbit and dollhouse', async ({
+test('61-G: the ceiling rim fades with its wall like the floor slab and is opaque at rest, bay included, in orbit and dollhouse', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -238,17 +238,29 @@ test('57-C: the ceiling rim stays opaque over every wall, bay and faded walls in
         for (let p: Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
         return true;
       };
+      const fade = shellFade.walls as number[];
       let roofs = 0,
-        hiddenRoofs = 0;
-      // 57-C: the ceiling plane, the dropped-ceiling area and the ceiling frame, by mesh name.
-      const ceiling = { plane: [0, 0], dropped: [0, 0], frame: [0, 0] };
+        roofsShown = 0,
+        // 61-G: a rim piece shown while one of its walls is faded out, or hidden while its walls stand.
+        wrongRoofs = 0,
+        // A shown rim piece that is not fully opaque (an opaque material) at rest.
+        halfRoofs = 0;
+      // 57-C: the ceiling plane, the dropped-ceiling area and the ceiling frame, by mesh name; 61-G: the slab's
+      // inner edge, which goes with the plane.
+      const ceiling = { plane: [0, 0], dropped: [0, 0], frame: [0, 0], edge: [0, 0] };
       const casters: number[] = [];
       root.scene.traverse((node: Mesh) => {
         if (!node.isMesh) return;
         const material = node.material as Material;
         if (node.name.startsWith('shell-roof')) {
           roofs++;
-          if (!shown(node) || material.transparent || material.opacity < 1) hiddenRoofs++;
+          const walls = node.userData.rimWalls as number[];
+          const standing = walls.every((w) => (fade[w] ?? 1) >= 0.999);
+          const gone = walls.some((w) => (fade[w] ?? 1) < 0.02);
+          const on = shown(node);
+          if (on) roofsShown++;
+          if ((standing && !on) || (gone && on)) wrongRoofs++;
+          if (on && standing && (material.transparent || material.opacity < 1)) halfRoofs++;
         } else if (node.name === 'shell-shadow-caster') {
           casters.push(material.shadowSide!);
         } else if (node.name.startsWith('shell-ceiling')) {
@@ -256,7 +268,9 @@ test('57-C: the ceiling rim stays opaque over every wall, bay and faded walls in
             ? ceiling.dropped
             : node.name.startsWith('shell-ceiling-frame-')
               ? ceiling.frame
-              : ceiling.plane;
+              : node.name === 'shell-ceiling-edge'
+                ? ceiling.edge
+                : ceiling.plane;
           kind[0]++;
           if (shown(node) && material.opacity > 0.02) kind[1]++;
         }
@@ -265,14 +279,17 @@ test('57-C: the ceiling rim stays opaque over every wall, bay and faded walls in
         mode: useEditorStore.getState().cameraMode as string,
         camAboveH: root.camera.position.y > h,
         roofs,
-        hiddenRoofs,
+        roofsShown,
+        wrongRoofs,
+        halfRoofs,
         ceiling,
-        ceilingShown: ceiling.plane[1] + ceiling.dropped[1] + ceiling.frame[1],
-        fadedWalls: (shellFade.walls as number[]).filter((a) => a < 0.02).length,
+        ceilingShown: ceiling.plane[1] + ceiling.dropped[1] + ceiling.frame[1] + ceiling.edge[1],
+        fadedWalls: fade.filter((a) => a < 0.02).length,
         casters,
       };
     });
-  // 8 walls → 8 bands × (top + edge); 6 convex corners → 6 × (top + two edges).
+  // 8 walls → 8 bands × (top + edge); 6 convex corners → 6 × (top + two edges). 61-G: every piece sits in its wall's
+  // (or corner block's) fade group and goes with it; at rest it is opaque, dollhouse (walls at 0.85) included.
   const rimMeshes = 8 * 2 + 6 * 3;
   const views: [number[], number[]][] = [
     [[12, 2.78, 7.5], [8.5, 2.7, 3]], // just above h, from beyond the bay (its walls fade)
@@ -286,8 +303,12 @@ test('57-C: the ceiling rim stays opaque over every wall, bay and faded walls in
       await look(mode, pos, target);
       await expect
         .poll(inspect, { timeout: 10_000 })
-        .toMatchObject({ mode, camAboveH: true, roofs: rimMeshes, hiddenRoofs: 0, ceilingShown: 0 });
-      expect((await inspect()).fadedWalls).toBeGreaterThan(0);
+        .toMatchObject({ mode, camAboveH: true, roofs: rimMeshes, wrongRoofs: 0, halfRoofs: 0, ceilingShown: 0 });
+      const settled = await inspect();
+      expect(settled.fadedWalls).toBeGreaterThan(0);
+      // The faded walls take their rim with them; the standing ones keep theirs.
+      expect(settled.roofsShown).toBeGreaterThan(0);
+      expect(settled.roofsShown).toBeLessThan(rimMeshes);
     }
   }
   const { casters, ceiling } = await inspect();
@@ -295,6 +316,7 @@ test('57-C: the ceiling rim stays opaque over every wall, bay and faded walls in
   expect(ceiling.plane[0]).toBe(1);
   expect(ceiling.dropped[0]).toBeGreaterThanOrEqual(2);
   expect(ceiling.frame[0]).toBeGreaterThanOrEqual(2);
+  expect(ceiling.edge[0]).toBe(1);
   expect(casters.length).toBeGreaterThan(10);
   expect(casters.every((side) => side === 2)).toBe(true);
 
@@ -306,13 +328,13 @@ test('57-C: the ceiling rim stays opaque over every wall, bay and faded walls in
   await look('ORBIT', [12, 2.6, 7.5], [8.5, 2.6, 3]);
   const allShown = async () => {
     const { ceiling } = await inspect();
-    return [ceiling.plane, ceiling.dropped, ceiling.frame].every(([n, on]) => n > 0 && on === n);
+    return [ceiling.plane, ceiling.dropped, ceiling.frame, ceiling.edge].every(([n, on]) => n > 0 && on === n);
   };
   await expect.poll(allShown, { timeout: 10_000 }).toBe(true);
   await page.waitForTimeout(1500);
   await look('ORBIT', [12, 2.75, 7.5], [8.5, 2.7, 3]);
   await page.waitForTimeout(100);
-  expect(await inspect()).toMatchObject({ camAboveH: true, ceilingShown: 0, hiddenRoofs: 0 });
+  expect(await inspect()).toMatchObject({ camAboveH: true, ceilingShown: 0, wrongRoofs: 0, halfRoofs: 0 });
 
   // From inside (walkthrough) every ceiling surface is back: plane, dropped area and frame.
   await page.evaluate(async () => {
@@ -603,20 +625,11 @@ test('task 57: a sealed room stays dark by day and night, from inside and in orb
   // Points away from the walls.
   const floor = floorGrid(1, 7, 1, 4, 1);
   const readings: Record<string, number> = {};
-  // 57-C: the slab rim over the near (faded) walls crosses the floor on screen in the default orbit
-  // view; hide that camera-only mesh while sampling (its shadow stand-ins stay), so only floor is read.
-  // This is the accepted 57-C look, not a workaround: the owner chose a continuous opaque rim, which
-  // stays over the faded near walls and so covers some of these floor sample points on screen. The
-  // rim meshes only receiveShadow (never cast), so hiding them cannot change the light on the floor.
-  const showRim = (visible: boolean) =>
-    page.evaluate((visible) => {
-      const rim = (window as unknown as Window57).__root57().scene.getObjectByName('shell-rim');
-      if (rim) rim.visible = visible;
-    }, visible);
+  // 61-G: the slab rim fades with its wall again, so nothing over the faded near walls covers these floor points on
+  // screen (57-C hid a non-fading rim group here). The sun stays sealed by the shadow stand-ins, which never fade.
   for (const view of ['orbit', 'walk'] as const) {
     if (view === 'orbit') await probe.orbitDefault();
     else await probe.walk();
-    await showRim(view !== 'orbit');
     for (const m of ['SUN', 'MOON'] as const) {
       await probe.mode(m);
       readings[`${view}/${m}`] = await probe.settled(floor);

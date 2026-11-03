@@ -22,7 +22,7 @@ export const HANG_MIN_BOTTOM = 1.0;
 export const HEADROOM_BOTTOM = 1.9;
 /** Metres: the drop handle / field step. */
 export const DROP_SNAP = 0.01;
-/** Metres: a drop this close to 0 snaps flush to the ceiling. */
+/** Metres: a drop that rounds (to `DROP_SNAP`) to this or less snaps flush to the ceiling. */
 export const FLUSH_SNAP = 0.03;
 
 type CeilingRoom = Pick<RoomDocument, 'ceilingHeight' | 'ceilingAreas' | 'floorPolygon' | 'ceilingFrame'>;
@@ -78,8 +78,9 @@ export function dropRange(
 export function snapDrop(drop: number, max: number): number {
   if (!Number.isFinite(drop)) return 0;
   const clamped = Math.max(0, Math.min(max, drop));
-  if (clamped < FLUSH_SNAP) return 0;
   const rounded = Math.round(clamped / DROP_SNAP) * DROP_SNAP;
+  // 61-G: snap on the rounded value the user sees, so a drag reading "3 cm" (3.0–3.4 cm) goes flush.
+  if (rounded <= FLUSH_SNAP + 1e-9) return 0;
   // Rounding up past `max` would break the lowest-bottom rule; step back down instead.
   const snapped = rounded > max + 1e-9 ? Math.floor(max / DROP_SNAP) * DROP_SNAP : rounded;
   return Math.round(Math.max(0, snapped) * 1000) / 1000;

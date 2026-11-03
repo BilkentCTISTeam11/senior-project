@@ -110,6 +110,12 @@ describe('localCeilingOver / dropOf / itemYForDrop', () => {
   it('snapDrop clamps, rounds to 1 cm and snaps flush within 3 cm', () => {
     expect(snapDrop(0.123, 1)).toBeCloseTo(0.12, 9);
     expect(snapDrop(FLUSH_SNAP - 0.001, 1)).toBe(0);
+    // 61-G: the snap uses the rounded value, so anything that reads "3 cm" goes flush.
+    expect(snapDrop(0.03, 1)).toBe(0);
+    expect(snapDrop(0.034, 1)).toBe(0);
+    expect(snapDrop(0.036, 1)).toBeCloseTo(0.04, 9);
+    expect(snapDrop(0.04, 1)).toBeCloseTo(0.04, 9);
+    expect(snapDrop(0.034, 0.02)).toBe(0);
     expect(snapDrop(-1, 1)).toBe(0);
     expect(snapDrop(2, 0.555)).toBeCloseTo(0.55, 9);
     expect(snapDrop(Number.NaN, 1)).toBe(0);

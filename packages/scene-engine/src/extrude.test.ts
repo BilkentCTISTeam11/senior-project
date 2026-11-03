@@ -753,12 +753,19 @@ describe('extrudeRoom floor/ceiling slab (§14)', () => {
       const wall = wallsOf(rectangle)[band.wallIndex]!;
       // 54-A: the face toward the room stays with the top (ceiling colour); the outer edge and both
       // end faces are `side` (wall colour). Square corners: each runs the wall's own length.
-      expect(meshArea(band.mesh) - topArea(band.mesh, ROOF_Y)).toBeCloseTo(wall.length * CEILING_EDGE_THICKNESS, 5);
+      // 61-G: `mesh` also has the underside at h, the same footprint as the top.
+      expect(topArea(band.mesh, 2.7)).toBeCloseTo(topArea(band.mesh, ROOF_Y), 6);
+      expect(meshArea(band.mesh) - topArea(band.mesh, ROOF_Y) - topArea(band.mesh, 2.7)).toBeCloseTo(
+        wall.length * CEILING_EDGE_THICKNESS,
+        5,
+      );
       expect(meshArea(band.side)).toBeCloseTo((wall.length + 2 * WALL_THICKNESS) * CEILING_EDGE_THICKNESS, 5);
     }
     expect(geometry.corners).toHaveLength(4);
     for (const corner of geometry.corners) {
-      expect(meshArea(corner.roof)).toBeCloseTo(WALL_THICKNESS * WALL_THICKNESS, 6);
+      // 61-G: top and underside.
+      expect(meshArea(corner.roof)).toBeCloseTo(2 * WALL_THICKNESS * WALL_THICKNESS, 6);
+      expect(topArea(corner.roof, 2.7)).toBeCloseTo(WALL_THICKNESS * WALL_THICKNESS, 6);
       expect(meshArea(corner.roofPrevSide)).toBeCloseTo(WALL_THICKNESS * CEILING_EDGE_THICKNESS, 6);
       expect(meshArea(corner.roofNextSide)).toBeCloseTo(WALL_THICKNESS * CEILING_EDGE_THICKNESS, 6);
     }
@@ -833,6 +840,43 @@ describe('extrudeRoom floor/ceiling slab (§14)', () => {
     }
     expect(CEILING_EDGE_THICKNESS).toBeCloseTo(0.1, 9);
   });
+
+  it.each([
+    ['bay', bay],
+    ['L', bigL],
+    ['small L', lShape],
+  ])('61-G: every rim piece is closed underneath at h, facing down, like the floor bands (%s)', (_, poly) => {
+    const h = 2.7;
+    const geometry = extrudeRoom(room(poly));
+    for (const mesh of [...geometry.roofBands.map((b) => b.mesh), ...geometry.corners.map((c) => c.roof)]) {
+      const under = topArea(mesh, h);
+      expect(under).toBeGreaterThan(0);
+      expect(under).toBeCloseTo(topArea(mesh, ROOF_Y), 6);
+      for (let i = 0; i < mesh.positions.length / 3; i++) {
+        if (Math.abs(mesh.positions[i * 3 + 1]! - h) > 1e-6) continue;
+        // Vertices at h belong to the underside (normal down) or the inner face (horizontal normal).
+        expect(mesh.normals[i * 3 + 1]!).toBeLessThanOrEqual(1e-6);
+      }
+    }
+  });
+
+  it.each([[rectangle], [lShape]])(
+    "61-G: the ceiling's edge runs along every inner wall line over [h, h + 0.1], facing out, like floorEdge (%#)",
+    (poly) => {
+      const h = 2.7;
+      const geometry = extrudeRoom(room(poly));
+      const perimeter = wallsOf(poly).reduce((s, w) => s + w.length, 0);
+      expect(meshArea(geometry.ceilingEdge)).toBeCloseTo(perimeter * CEILING_EDGE_THICKNESS, 5);
+      const ys = Array.from(geometry.ceilingEdge.positions).filter((_, i) => i % 3 === 1);
+      expect(Math.min(...ys)).toBeCloseTo(h, 6);
+      expect(Math.max(...ys)).toBeCloseTo(h + CEILING_EDGE_THICKNESS, 6);
+      expectWindingMatchesNormals(geometry.ceilingEdge);
+      // Facing away from the room: the first quad's normal is the first wall's outward direction.
+      const wall = wallsOf(poly)[0]!;
+      expect(geometry.ceilingEdge.normals[0]!).toBeCloseTo(-wall.inwardNormal[0], 6);
+      expect(geometry.ceilingEdge.normals[2]!).toBeCloseTo(-wall.inwardNormal[1], 6);
+    },
+  );
 
   it.each([[rectangle], [lShape]])('winds every roof piece toward its declared normals for %#', (poly) => {
     const geometry = extrudeRoom(room(poly));

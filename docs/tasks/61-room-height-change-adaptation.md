@@ -416,3 +416,40 @@ with CDP touch). Evidence `docs/tasks/61-evidence/{285-before,200-form-warning,2
 **Evidence.** Playwright desktop and mobile pass, including the final server save. The API now loads the Part A engine.
 The PNGs in `61-evidence/` were refreshed, with new `200-armed-{desktop,mobile}.png`.
 
+
+## 61-G (owner test findings, 2026-11-03)
+
+Three bugs from the owner's phone/desktop test. Root causes were reproduced with scripted Playwright runs.
+
+**G1. The ceiling slab has gaps, overhangs and looks stepped.** The owner asked for the floor's behaviour.
+- Root cause (geometry): `extrudeRoom`'s `roofBands` and the convex corner `roof` had a top and side faces but no
+  underside, unlike `floorBands`/`CornerMesh.floor` (closed boxes). Seen from below the rim (camera under h + 0.1),
+  a wall that faded away left the band's open bottom: a light gap strip between the ceiling plane and the band.
+- Root cause (render): 57-C put the rim in a non-fading `shell-rim` group while the walls and corner blocks fade. Over
+  a faded wall the band floated with nothing under it, and the corner square stuck out 10 cm past the faded wall's
+  inner plane. The ceiling plane (at h) and the floating band top (at h + 0.1) read as two steps.
+- Fix: every rim band and corner `roof` is closed with an underside at h (`floorQuad`). Each band now sits in its
+  wall's fade group and each corner square in its corner group, exactly like the floor pieces. Their opacity is the
+  **normalised** alpha (wall alpha ÷ the camera mode's base alpha, `userData.normalised`), so at rest in dollhouse
+  they stay fully opaque (an opaque material) and only go transparent while their wall fades out. This reverses the
+  57-C "the rim never fades" rule. New `RoomGeometry.ceilingEdge`: the slab's 10 cm edge along each inner wall line
+  (h…h + 0.1, facing outward), the counterpart of `floorEdge`, drawn with the ceiling plane's alpha, so over a faded
+  wall the ceiling reads as one 10 cm slab at one height over the main room and any stick-out. The ceiling plane,
+  dropped areas, the frame, their fade and `ceilingPick`/`ceilingRaycast` (58-D) are unchanged; every new piece has
+  `raycast={() => null}`. The visible rim never cast shadows: the sun is still sealed by the Task-17 stand-ins
+  (`ShadowCaster`, outside every fade group), which now include the band undersides and the inner edge.
+
+**G2. The drop handle does not snap flush at 3 cm.** `snapDrop` compared the raw value with `FLUSH_SNAP`
+(`clamped < 0.03`), so a drag reading 3.0–3.4 cm (shown as "3 cm") stayed at 3 cm. Fix: round to `DROP_SNAP` (1 cm)
+first and snap flush when `rounded <= FLUSH_SNAP`. `SuspensionRod` measured the gap from the ceiling at the item's
+centre (`ceilingElevationAt`) while the drop uses the lowest local ceiling over the footprint
+(`localCeilingOver`); next to a dropped-ceiling edge a flush chandelier showed a rod. It now uses `localCeilingOver`.
+
+**G3. A pick in the Customise sheets must select in 3D (new owner decision).** This reverses the 58 rule "the sheet
+only moves an existing selection". `setWallTarget` with a wall index, `'ceiling'` or `structure:id` always selects
+that element (like a 3D click, clearing the item selection); `'all'` is unchanged. `setActiveOpening(id)` /
+`setActiveStructure(id)` with an id always select it; with `null` they keep today's logic, so the sheet-close cleanup
+keeps the selection. `openSheet('floor')` selects the floor. The selection is only made where the shell can be
+selected at all (not read-only, not in the floor plan or the walkthrough) and only for an element that exists in the
+room (`pruneShell`), so a new unsaved structure draft or a deep link to a missing id selects nothing. On a phone the
+sheet stays where it is after a chip pick (no auto-collapse).

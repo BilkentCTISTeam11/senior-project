@@ -278,9 +278,15 @@ describe('store selection (B3)', () => {
     state().setActiveOpening(null);
     expect(state().selectedShell).toBeNull();
 
-    // A card picked with nothing selected on the canvas selects nothing (58-B: closing lets go of its arc).
+    // 61-G (owner, reverses 58): a card picked with nothing selected on the canvas selects its door/window, and
+    // clears an item selection like a canvas click.
+    state().select('item');
     state().setActiveOpening('door');
-    expect(state().selectedShell).toBeNull();
+    expect(state()).toMatchObject({ selectedShell: { kind: 'opening', id: 'door' }, selectedId: null });
+    // A card for an id that is not in the room selects nothing.
+    state().selectShell(null);
+    state().setActiveOpening('missing');
+    expect(state()).toMatchObject({ activeOpeningId: 'missing', selectedShell: null });
     // The sheet's own unmount after it closed keeps a canvas selection.
     state().selectShell({ kind: 'opening', id: 'door' });
     state().openSheet(null);
@@ -313,9 +319,15 @@ describe('store selection (B3)', () => {
     expect(state().wallTarget).toBe('ceiling');
     state().setWallTarget('all');
     expect(state()).toMatchObject({ wallTarget: 'all', selectedShell: null });
-    // Nothing selected: Tavan selects nothing.
+    // 61-G (owner, reverses 58): with nothing selected, Tavan selects the ceiling and a wall chip selects that wall,
+    // like a canvas click (an item selection is cleared).
+    state().select('item');
     state().setWallTarget('ceiling');
-    expect(state()).toMatchObject({ wallTarget: 'ceiling', selectedShell: null });
+    expect(state()).toMatchObject({ wallTarget: 'ceiling', selectedShell: { kind: 'ceiling' }, selectedId: null });
+    state().select('item');
+    state().setWallTarget(1);
+    expect(state()).toMatchObject({ wallTarget: 1, selectedShell: { kind: 'wall', index: 1 }, selectedId: null });
+    state().setWallTarget('all');
     // A finished wall pick follows the same rule (review nit): a shell selection moves to the picked wall.
     state().selectShell({ kind: 'ceiling' });
     state().finishWallPick(3);
@@ -376,11 +388,50 @@ describe('store selection (B3)', () => {
     expect(selectedCount()).toBe(0);
   });
 
+  it('61-G: the floor sheet selects the floor; sheet picks select nothing in the plan, the tour or read-only', () => {
+    state().select('item');
+    state().openSheet('floor');
+    expect(state()).toMatchObject({ sheet: 'floor', selectedShell: { kind: 'floor' }, selectedId: null });
+    state().openSheet(null);
+    state().select(null);
+    state().setCameraMode('FLOOR_PLAN');
+    state().openSheet('wall');
+    state().setWallTarget(2);
+    expect(state()).toMatchObject({ wallTarget: 2, selectedShell: null });
+    state().openSheet('floor');
+    expect(state().selectedShell).toBeNull();
+    state().setCameraMode('ORBIT');
+    state().openSheet(null);
+    state().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room, scene, products: [chair], readOnly: true });
+    state().openSheet('floor');
+    expect(state().selectedShell).toBeNull();
+  });
+
+  it('61-G review: a draft door/window card selects nothing; cancelling a draft prunes a selection of it', () => {
+    useEditorStore.setState({ draftOpeningId: 'window' });
+    state().setActiveOpening('window');
+    expect(state()).toMatchObject({ activeOpeningId: 'window', selectedShell: null });
+    // A stale selection of the draft (set by any other path) goes when the draft is cancelled.
+    useEditorStore.setState({ selectedShell: { kind: 'opening', id: 'window' } });
+    state().cancelOpeningDraft();
+    expect(state()).toMatchObject({ draftOpeningId: null, selectedShell: null });
+    // Re-picking the same card keeps the very same state object (no per-keystroke churn).
+    state().setActiveOpening('door');
+    const before = state().selectedShell;
+    state().setActiveOpening('door');
+    expect(state().selectedShell).toBe(before);
+  });
+
   it('a structure card moves a structure selection, like an opening card', () => {
     const second = { id: 'col2', kind: 'COLUMN' as const, shape: 'RECT' as const, x: 1, z: 4, width: 0.3, depth: 0.3, rotationY: 0 };
     load({ ...room, structures: [...room.structures!, second] });
+    // 61-G (owner, reverses 58): a card picked with nothing selected selects its structure; a new unsaved draft (not in
+    // the room yet) selects nothing.
     state().setActiveStructure('col');
-    expect(state().selectedShell).toBeNull();
+    expect(state().selectedShell).toEqual({ kind: 'structure', id: 'col' });
+    state().selectShell(null);
+    state().setActiveStructure('draft-new');
+    expect(state()).toMatchObject({ activeStructureId: 'draft-new', selectedShell: null });
     state().openSheet('structures', { target: { kind: 'structure', id: 'col' } });
     state().setActiveStructure('col2');
     expect(state().selectedShell).toEqual({ kind: 'structure', id: 'col2' });

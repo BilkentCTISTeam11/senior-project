@@ -22,6 +22,7 @@ import {
   geometricSize,
   dropOf,
   isHangingItem,
+  localCeilingOver,
   isHeightAdjustable,
   isRecessGuest,
   maxRecess,
@@ -197,6 +198,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
         <SuspensionRod
           item={props.item}
           product={props.product}
+          localCeiling={localCeilingOver(room, props.item, geometricSize(props.product))}
           ceilingHeight={ceilingElevationAt(room, props.item.position.x, props.item.position.z)}
         />
       )}
@@ -1149,16 +1151,24 @@ function FloorTargetMarker({ itemY }: { itemY: number }) {
   );
 }
 
+/**
+ * The rod from a hanging item's top up to the ceiling over its centre (`ceilingHeight`). 61-G: whether there is a rod
+ * at all follows the drop's rule: the gap to the lowest local ceiling over the footprint (`localCeiling`,
+ * `localCeilingOver`), so a flush item next to a dropped-ceiling edge has no rod.
+ */
 function SuspensionRod({
   item,
   product,
+  localCeiling,
   ceilingHeight,
 }: {
   item: PlacedItem;
   product: EditorProduct;
+  localCeiling: number;
   ceilingHeight: number;
 }) {
   const size = geometricSize(product);
+  if (localCeiling - item.position.y - size.height <= 0.005) return null;
   const gap = ceilingHeight - item.position.y - size.height;
   if (gap <= 0.005) return null;
   return (

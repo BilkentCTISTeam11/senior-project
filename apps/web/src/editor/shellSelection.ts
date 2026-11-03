@@ -84,6 +84,22 @@ export function pruneShell(room: RoomDocument | null, selection: ShellSelection 
 /** The editor modes where the room shell can be hovered or picked at all. */
 const shellModeEditable = (mode: CameraMode) => mode !== 'WALKTHROUGH' && mode !== 'FLOOR_PLAN';
 
+/**
+ * 61-G (owner, reverses 58's "the sheet only moves an existing selection"): what a pick in a Customise sheet (a wall /
+ * Tavan / structure chip, a door/window or structure card, the floor sheet) selects in 3D. The same element a canvas
+ * click would select, wherever the shell can be selected at all (editable, not the plan or the tour), and only when it
+ * exists in the room (`pruneShell`), else null (the caller then leaves the selection alone).
+ */
+export function sheetPickSelection(
+  s: { readOnly: boolean; cameraMode: CameraMode; room: RoomDocument | null; draftOpeningId?: string | null },
+  selection: ShellSelection,
+): ShellSelection | null {
+  if (s.readOnly || !shellModeEditable(s.cameraMode)) return null;
+  // An unsaved draft door/window is in `room.openings` but the canvas never selects it (RoomShell skips the draft).
+  if (selection.kind === 'opening' && selection.id === s.draftOpeningId) return null;
+  return pruneShell(s.room, selection);
+}
+
 export interface ShellGateState {
   readOnly: boolean;
   cameraMode: CameraMode;
