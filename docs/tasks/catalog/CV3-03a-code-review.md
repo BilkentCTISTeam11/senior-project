@@ -204,3 +204,49 @@ does not yet hold:
   `hasCustomFields`, and kept out of `customFieldsOf`. `sceneFilter` drops one-sided corner entries correctly.
 - **`itemIssues` factoring:** a faithful move of the per-item checks (verified line by line against the removed
   block).
+
+## Re-review (8877dca0)
+
+Fix commit `8877dca0` (spec rev 2.1). This was a read-only re-review.
+
+**Evidence**
+- scene-engine: 868/868 tests pass. scene-schema: 207/207 pass. `typecheck` is clean.
+- The original probe file was re-run unchanged against the new code.
+- A second probe (`scratchpad/rv/probe2.test.ts`) covers the server-normalised (03b) input, an option change, a product
+  swap and a moved guest.
+
+**Verdict: approved for 03a.** Every finding is fixed. The fixes add no blocking or major problem. Four small residuals
+are listed below.
+
+| Finding | Status | Evidence |
+|---|---|---|
+| B1 | Fixed | `deriveRuns` carries SURFACE and recess guests of members rigidly and transitively. Probe: vase on a member, wall 2 grown → no BLOCK (was `ANCHOR_SURFACE:v,a`); with 03b-style normalised input → no BLOCK. |
+| M1 | Fixed | `details.key` is now part of `issueKey`. Probe: a new run C over A is `RUN_SPAN_OVERLAP:BLOCK`, while the stored A/B overlap stays a WARNING. The opening and corner codes carry `openingId:kind` and `status`/`role:side`. |
+| M2 | Fixed | `RUN_DETACHED` and `RUN_OPENING_CONFLICT` are emitted per member. Probe: delete b from a detached run → `RUN_DETACHED:WARNING:a` (was BLOCK). |
+| M3 | Fixed, no new false BLOCK | The signature of a member is run, run frame, `runOffset` and size; for a guest, its pose relative to the host. None of these is room-derived. Untouched members after a shrink, after a door, and with server-normalised input all stay WARNING. Because guests are carried rigidly, their relative pose is invariant. Option changes (`config.options`) stay WARNING (probed). Widening or moving a member, or moving a guest, BLOCKs. |
+| M4 | Fixed | For `NONE`, both owner assignments are evaluated (Q on a tie, smaller shortfall otherwise). Probe: the mirrored butt is clear, linked and implicit, with `CORNER_DEAD` correctly on P's corner module. The baseline and live passes see the same derived scene, so an unchanged design cannot flip owner between them. |
+| m1 | Fixed | `face-swapped` applies to interior faces only. The e2e fixture uses π on wall 2 and now asserts no G issue. |
+| m2 | Fixed | `runOwnedPredicate`: members plus slot guests of members. Guests of free configured hosts move with the hooks again. |
+| m3 | Fixed | One shared `isDoorLike` predicate. |
+| m4 | Fixed | `review.test.ts` covers every probe, the corner-code softening, and baseline hits and misses. The S table asserts the full lists. |
+| m5 | Fixed | Hand-computed pose checks (straight-door, u-blind, re-anchor). |
+| m6 | Fixed | `runGeometryBaselineOf(…, options)`. The API passes none, which matches `validateScene`'s defaults. |
+| m7, m8 | Recorded | In spec §7 for 03b. |
+
+**Residuals (minor, none blocks 03a)**
+- **r1. Keys of issues without items use only the run frames.** For `RUN_SPAN_OVERLAP` (and a member-less
+  `RUN_OPENING_CONFLICT` or `CORNER_MISMATCH`), new members that push run A further into an already softened overlap
+  with B keep the key, so the issue stays a WARNING. Possible fix: add the run's member extent (rounded) to the run
+  signature. Otherwise accept and document it.
+- **r2. The member signature omits `productId`.**
+  - A product swap at the same size keeps a softened key (probed: its `RUN_OVERFLOW` stays a WARNING).
+  - A swap to another line can change `wallUnitBottom` and so the WALL top, without changing the key.
+  - Low impact: `RUN_LINE_MIXED` blocks mixed lines.
+  - Possible fix: add `productId`. A product id is not a finish, so the architect's M1 rule still holds.
+- **r3. Test nit.** `review.test.ts:134` writes `config.frontFinish`, which is not a config field. That makes it a
+  no-op change, not a finish change. Use `config.options`. The behaviour is correct (probed).
+- **r4. M4 owner choice follows the current arrangement.** `cornerLimits` (snap and insert limits) therefore follow
+  whichever run currently owns the corner. 05a should let the user choose the direction explicitly, or snap to both
+  assignments.
+- **03c reminder (already in spec I6):** the editor's `carryGuests`/`carryAndRelevel` must skip SURFACE guests of
+  members. Otherwise, with `applyRunPoses` inside `relevel`, they move twice.
