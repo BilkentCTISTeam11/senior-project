@@ -9,6 +9,8 @@ import {
   BASEBOARD_THICKNESS_MIN,
   DAY_PRESET,
   DEFAULT_BASEBOARD_THICKNESS,
+  fixtureOn,
+  isDefaultSpot,
   lightBudget,
   NIGHT_PRESET,
   resolveExterior,
@@ -27,6 +29,7 @@ import { cn } from '../../lib/cn';
 import { deviceTier } from '../../lib/device';
 import { type OpeningInput, type StructureOpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
 import { resolveLights, shadowSlotsOf } from '../three/fixtureLights';
+import { DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
 import { OpeningProductPicker } from './OpeningProductPicker';
 import {
   CEILING_MATERIALS,
@@ -1130,10 +1133,15 @@ function LightingTab() {
   const shadowCasters = new Set(
     resolved.filter((light) => shadowSlots.has(light.slot)).map((light) => light.itemId),
   );
-  // CV2-14d: an `on` lamp outside the lit set only glows.
-  const isOn = (id: string) => scene.lighting.fixtures?.find((entry) => entry.itemId === id)?.on ?? true;
-  const onCount = fixtures.filter((fixture) => isOn(fixture.id)).length;
-  const allOn = fixtures.length > 0 && onCount === fixtures.length;
+  // CV2-14d: an `on` lamp outside the lit set only glows. CV2-16c2: "on" also follows the default-spots switch (`fixtureOn`).
+  const isOn = (id: string) => {
+    const item = fixtures.find((fixture) => fixture.id === id);
+    return item ? fixtureOn(scene, item) : true;
+  };
+  // "All lamps" leaves the default-spots switch alone, so default spots held off by it are not part of its count.
+  const switchable = fixtures.filter((fixture) => !(scene.lighting.defaultSpotsOn === false && isDefaultSpot(scene, fixture)));
+  const onCount = switchable.filter((fixture) => isOn(fixture.id)).length;
+  const allOn = switchable.length > 0 && onCount === switchable.length;
   const glowOnlyCount = fixtures.filter((fixture) => isOn(fixture.id) && !litIds.has(fixture.id)).length;
   const option = (active: boolean) =>
     cn(
@@ -1142,6 +1150,7 @@ function LightingTab() {
     );
   return (
     <>
+      <LowLightBanner />
       <button type="button" onClick={() => openCatalog('aydinlatma')} className="mb-3 w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">
         {t('editor.addLightingProduct')}
       </button>
@@ -1324,9 +1333,10 @@ function LightingTab() {
                     : 'bg-ink-200 text-ink-600',
               )}
             >
-              {allOn ? t('editor.on') : onCount > 0 ? `${onCount}/${fixtures.length}` : t('editor.off')}
+              {allOn ? t('editor.on') : onCount > 0 ? `${onCount}/${switchable.length}` : t('editor.off')}
             </button>
           </div>
+          <DefaultSpotsControls />
           {/* CV2-16a: area lights for panel/linear fixtures, desktop only (never offered on touch). */}
           {tier === 'desktop' && (
             <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-ink-200 bg-white p-3">
@@ -1360,7 +1370,9 @@ function LightingTab() {
           )}
           {fixtures.map((fixture) => {
             const light = scene.lighting.fixtures?.find((entry) => entry.itemId === fixture.id);
-            const on = light?.on ?? true;
+            const on = fixtureOn(scene, fixture);
+            // A default spot held off by the default-spots switch: its own switch would change nothing visible.
+            const heldOff = scene.lighting.defaultSpotsOn === false && isDefaultSpot(scene, fixture);
             const intensity = light?.intensity ?? 1;
             const percent = Math.round(intensity * 100);
             const product = products[fixture.productId]!;
@@ -1385,6 +1397,7 @@ function LightingTab() {
                     role="switch"
                     aria-checked={on}
                     aria-label={t('editor.lightOnOff', { name: product.name })}
+                    disabled={heldOff}
                     onClick={() => setFixtureLight(fixture.id, { on: !on })}
                     className={cn(
                       'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',

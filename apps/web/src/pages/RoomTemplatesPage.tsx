@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { roomTemplateName } from '../lib/localNames';
 import { useNavigate, useSearchParams } from 'react-router';
-import { placementSearch } from '../editor/usePlaceProduct';
+import { newRoomSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -46,7 +46,8 @@ export function RoomTemplatesPage() {
         name: name.trim(),
       });
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
-      navigate(`/editor/${design.id}${placementSearch(search.get('place'))}`);
+      // CV2-16c2: a room created here opens with its default ceiling spots (`newRoom=1`).
+      navigate(`/editor/${design.id}${newRoomSearch(search.get('place'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
         navigate('/plans', { state: { reason: 'quota' } });

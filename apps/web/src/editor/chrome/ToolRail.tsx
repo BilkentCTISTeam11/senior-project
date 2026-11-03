@@ -15,6 +15,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Sheet, useEditorStore } from '../editor.store';
 import { type MeasurementKind } from '../measure';
+import { LowLightDot } from '../defaultSpotsUi';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
 import { ZoomButtons } from './ZoomButtons';
@@ -101,7 +102,13 @@ export function ToolRail() {
     >
       <DropdownMenu
         label={t('editor.customization')}
-        icon={<SlidersHorizontal className="size-5" aria-hidden />}
+        icon={
+          <span className="relative inline-flex">
+            <SlidersHorizontal className="size-5" aria-hidden />
+            {/* CV2-16c2 §2.6: the Lighting tool sits in this menu, so its low-light dot shows on the trigger too. */}
+            <LowLightDot className="absolute -right-1 -top-1" />
+          </span>
+        }
         panelClassName="right-0 top-full mt-2"
       >
         {(close) => (
@@ -117,6 +124,7 @@ export function ToolRail() {
                 }}
               >
                 {t(labelKey)}
+                {key === 'lighting' && <LowLightDot className="ml-2 align-middle" />}
               </MenuItem>
             ))}
             <MenuSeparator />

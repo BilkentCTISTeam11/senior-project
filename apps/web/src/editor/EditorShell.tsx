@@ -31,6 +31,7 @@ export function EditorShell({
   onSave = async () => {},
   saveError = null,
   placeNotice = null,
+  spotsNotice = null,
   onShare,
   topBar,
 }: {
@@ -38,6 +39,8 @@ export function EditorShell({
   onSave?: () => Promise<void>;
   saveError?: string | null;
   placeNotice?: ReactNode;
+  /** CV2-16c2: the one-time "default spots added · remove" notice. */
+  spotsNotice?: ReactNode;
   onShare?: () => void;
   topBar?: ReactNode;
 }) {
@@ -186,6 +189,11 @@ export function EditorShell({
         {placeNotice && (
           <Alert tone="warning" className="pointer-events-auto w-full">
             {placeNotice}
+          </Alert>
+        )}
+        {spotsNotice && (
+          <Alert tone="info" className="pointer-events-auto w-full">
+            {spotsNotice}
           </Alert>
         )}
         {saveError && (

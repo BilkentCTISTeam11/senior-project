@@ -25,7 +25,7 @@ vi.mock('./editor.api', () => ({
   useSaveDesign: () => ({}),
 }));
 vi.mock('./sheets/CostSheet', () => ({ CostSheet: () => null, useCostSummary: () => ({}) }));
-vi.mock('./usePlaceProduct', () => ({ usePlaceProduct: () => ({}) }));
+vi.mock('./usePlaceProduct', () => ({ useEditorIntents: () => ({}) }));
 vi.mock('./three/Viewport', () => ({ Viewport: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot>;
