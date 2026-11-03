@@ -4,7 +4,7 @@ import { ceilingElevationAt } from '../ceilingAreas';
 import { defaultWallMountHeight } from '../mountRules';
 import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
 import { footprintOf, type ProductDims } from '../validation';
-import { namedWallOf, PAIR_OFFSETS, VIEWING_BAND } from './effective';
+import { namedWallOf, PAIR_OFFSETS, VIEWING_ANGLE_RAD, VIEWING_BAND } from './effective';
 import { layoutKinds } from './kinds';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
@@ -300,9 +300,6 @@ export function livingPairRetarget(
   if (changes.length === 0) return { relations: input.relations, changes };
   return { relations: { ...input.relations, items: input.relations.items.map((r) => relations.get(r.item)!) }, changes };
 }
-
-/** The `groupCohesion` focal angle: the TV within 30° of the seat's front. */
-const VIEWING_ANGLE_RAD = (30 * Math.PI) / 180;
 
 /**
  * AI-16 A: how a placed seat sees a placed TV unit: the edge gap of their footprints and the angle between the seat's front and the

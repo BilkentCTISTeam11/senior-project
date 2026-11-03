@@ -2,7 +2,7 @@ import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../geometry';
 import { polygonArea, signedArea } from '../polygon';
 import { footprintOf, productKind, type ProductDims } from '../validation';
-import { pairDistance, pairGeometry, PAIR_OFFSETS } from './effective';
+import { pairDistance, pairGeometry, PAIR_OFFSETS, VIEWING_ANGLE_RAD } from './effective';
 import { detectGroups } from './groups';
 import type { LayoutRelation } from './relations';
 import { angleError, backToSomeWall } from './scoring';
@@ -10,7 +10,7 @@ import type { LayoutInput } from './types';
 
 /** AI-07 E9c `groupCohesion` predicates (spec 6.1). Diagnostic (S12): the solver's group rules use the same tables. */
 export const COHESION_LIMITS = Object.freeze({
-  focalAngleRad: (30 * Math.PI) / 180,
+  focalAngleRad: VIEWING_ANGLE_RAD,
   focalMinM: 1.5,
   focalMaxM: 3.5,
   coffeeMinM: 0.3,

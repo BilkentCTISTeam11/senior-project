@@ -107,6 +107,13 @@ export const PAIR_OFFSETS = Object.freeze({
  */
 export const VIEWING_BAND = Object.freeze({ minM: 1.5, maxM: 3.5, toleranceM: 0.1 });
 
+/**
+ * AI-18 (rev 2 item 2): the seat-TV viewing angle, the TV's centre within 30° of the seat's front. One constant for the
+ * `groupCohesion` focal predicate (`COHESION_LIMITS.focalAngleRad`), the API pair check (`viewingOf`) and the solver's F1
+ * facing violation (`candidateScore`).
+ */
+export const VIEWING_ANGLE_RAD = (30 * Math.PI) / 180;
+
 /** Table order of the kind pairs (spec 3.2), used to break a mutual pair: the earlier row waits. */
 const RULE_RANK: Record<string, number> = { seat: 0, coffee: 1, ring: 2, focal: 3, front: 4 };
 

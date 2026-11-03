@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import { emptyScene, RoomDocumentSchema, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { placedItemRotationY } from '../geometry';
+import type { ProductDims } from '../validation';
+import { COHESION_LIMITS } from './cohesion';
+import { effectiveRelations, VIEWING_ANGLE_RAD } from './effective';
+import { viewingOf } from './livingPair';
+import { LayoutRelationsSchema, type LayoutRelations } from './relations';
+import { angleError, candidateScore, FACING_VIOLATION_WEIGHT, facingAngle, pointRelationDistance } from './scoring';
+import { solveLayout } from './solve';
+import type { LayoutInput, LayoutRequest, LayoutResult } from './types';
+
+/** AI-18: seats face their TV (F1) and armchairs never turn their back to the coffee table (F3). Synthetic rooms. */
+
+const roomOf = (width: number, depth: number): RoomDocument =>
+  RoomDocumentSchema.parse({
+    schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', ceilingHeight: 2.8, openings: [],
+    floorPolygon: [[0, 0], [width, 0], [width, depth], [0, depth]],
+  });
+const product = (productId: string, categorySlug: string, width: number, depth: number, height: number): ProductDims => ({
+  productId, categorySlug, width, depth, height, anchorType: 'FLOOR',
+});
+const request = (itemId: string, productId = itemId): LayoutRequest => ({ itemId, productId, variantId: null, assetVersion: 1, anchor: 'FLOOR' });
+const PRODUCTS = [
+  product('sofa', 'kanepe', 2.2, 0.9, 0.8),
+  product('tv', 'tv-unitesi', 1.8, 0.45, 0.5),
+  product('dt', 'yemek-masasi', 1.6, 0.9, 0.75),
+  product('ct', 'sehpa', 1.0, 0.6, 0.4),
+  product('arm', 'berjer', 0.8, 0.8, 0.9),
+  product('arm2', 'koltuk', 0.8, 0.8, 0.9),
+  product('side', 'yan-sehpa', 0.45, 0.45, 0.55),
+];
+const inputOf = (room: RoomDocument, ids: string[], items: LayoutRelations['items'], zones: LayoutRelations['zones'] = []): LayoutInput => ({
+  room,
+  scene: emptyScene('ai18'),
+  products: new Map(PRODUCTS.map((p) => [p.productId, p])),
+  fixtures: new Map(),
+  requests: ids.map((id) => request(id)),
+  relations: { items, zones },
+});
+const at = (r: LayoutResult, id: string) => r.scene.items.find((i) => i.id === id)!;
+/** Degrees between an item's front and the direction to `target`'s centre. */
+const offDeg = (input: LayoutInput, item: PlacedItem, target: PlacedItem) =>
+  (angleError(placedItemRotationY(item, input.room.floorPolygon), facingAngle(item, target)) * 180) / Math.PI;
+const reversed = (input: LayoutInput): LayoutInput => ({
+  ...input,
+  requests: [...input.requests].reverse(),
+  relations: { ...input.relations, items: [...input.relations.items].reverse() },
+});
+const signature = (r: LayoutResult) => JSON.stringify([...r.scene.items].sort((a, b) => (a.id < b.id ? -1 : 1)).map((i) => [i.id, i.position, i.rotationY]));
+
+/** The AI-17 h4 shape: the dining zone lies in the TV's viewing line, so the sofa's `front` point (2.41 m before the TV) is taken. */
+const H4_ROOM = roomOf(9.73, 5.7);
+const H4_ZONES: LayoutRelations['zones'] = [
+  { id: 'z-bottom', polygon: [[0, 2.85], [9.73, 2.85], [9.73, 5.7], [0, 5.7]] },
+  { id: 'z-centre', polygon: [[3.24, 1.9], [6.49, 1.9], [6.49, 3.8], [3.24, 3.8]] },
+];
+const h4Input = (sofa: Partial<LayoutRelations['items'][number]> = {}) =>
+  inputOf(H4_ROOM, ['sofa', 'tv', 'dt', 'ct', 'arm'], [
+    { item: 'sofa', zone: 'z-bottom', facing: 'tv', ...sofa },
+    { item: 'arm', beside: { itemId: 'sofa', side: 'right', gapM: 0.5 }, zone: 'z-bottom' },
+    { item: 'tv', against: { wallIndex: 2 }, centeredOn: { type: 'wall', wallIndex: 2 }, facing: 'sofa' },
+    { item: 'dt', centeredOn: { type: 'zone', zoneId: 'z-centre' } },
+    { item: 'ct', centeredOn: { type: 'zone', zoneId: 'z-bottom' }, zone: 'z-bottom' },
+  ], H4_ZONES);
+
+describe('AI-18 F1: a seat turned away from what it faces is a violation', () => {
+  it('VIEWING_ANGLE_RAD is the groupCohesion focal angle (30°)', () => {
+    expect(VIEWING_ANGLE_RAD).toBeCloseTo((30 * Math.PI) / 180, 12);
+    expect(COHESION_LIMITS.focalAngleRad).toBe(VIEWING_ANGLE_RAD);
+    expect(FACING_VIOLATION_WEIGHT).toBe(1);
+  });
+
+  it('1: a zone-only sofa facing a TV whose front point is blocked by the dining table faces the TV (before: 147° off, back to it)', () => {
+    const input = h4Input();
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    const v = viewingOf(input, result.scene, 'sofa', 'tv')!;
+    expect((v.angleRad * 180) / Math.PI).toBeLessThanOrEqual(30);
+    // Order-independent: reversed requests and relations give the same placement.
+    expect(signature(solveLayout(reversed(input)))).toBe(signature(result));
+  });
+
+  it('2: F1 never moves a seat out of its model zone: with no facing pose inside the zone the sofa stays in it, turned away', () => {
+    // A 1 m strip along the left wall: inside it the 2.2 m sofa can only stand side-on (facing east or west); the TV is on the
+    // same wall further down, so every pose in the zone is ~90° off it. Outside the zone it could face the TV.
+    const strip = { id: 'z-strip', polygon: [[0, 0], [1.0, 0], [1.0, 3.0], [0, 3.0]] as [number, number][] };
+    const tvZone = { id: 'z-tv', polygon: [[0, 4.2], [1.0, 4.2], [1.0, 6], [0, 6]] as [number, number][] };
+    const input = inputOf(roomOf(7, 6), ['sofa', 'tv'], [
+      { item: 'sofa', zone: 'z-strip', facing: 'tv' },
+      { item: 'tv', against: { wallIndex: 3 }, zone: 'z-tv' },
+    ], [strip, tvZone]);
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    const sofa = at(result, 'sofa');
+    expect(sofa.position.x).toBeLessThanOrEqual(1.0);
+    expect(sofa.position.z).toBeLessThanOrEqual(3.0);
+    expect(offDeg(input, sofa, at(result, 'tv'))).toBeGreaterThan(30);
+  });
+
+  it('1b: a seat with a model `beside` point and a TV to face turns to the TV and stays within one grid step of the point', () => {
+    // The sofa against the top wall faces the TV across the room; the armchair beside it (right, 0.3 m) faces the TV too.
+    const input = inputOf(roomOf(7, 5), ['sofa', 'tv', 'arm'], [
+      { item: 'sofa', against: { wallIndex: 0 }, centeredOn: { type: 'wall', wallIndex: 0 }, facing: 'tv' },
+      { item: 'arm', beside: { itemId: 'sofa', side: 'right', gapM: 0.3 }, facing: 'tv' },
+      { item: 'tv', against: { wallIndex: 2 }, centeredOn: { type: 'wall', wallIndex: 2 } },
+    ]);
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    const arm = at(result, 'arm');
+    const relations = LayoutRelationsSchema.parse(input.relations);
+    expect(pointRelationDistance(input, result.scene, arm, relations.items[1]!, relations)).toBeLessThanOrEqual(0.25 + 1e-9);
+    expect(offDeg(input, arm, at(result, 'tv'))).toBeLessThanOrEqual(30);
+  });
+
+  it('4: a berjer facing a sofa (not a TV) is never placed more than 90° off it', () => {
+    const input = inputOf(roomOf(6, 5), ['sofa', 'arm', 'side'], [
+      { item: 'sofa', against: { wallIndex: 0 }, centeredOn: { type: 'wall', wallIndex: 0 } },
+      { item: 'side', against: { wallIndex: 1 } },
+      { item: 'arm', beside: { itemId: 'side', side: 'left', gapM: 0.1 }, facing: 'sofa' },
+    ]);
+    const result = solveLayout(input);
+    expect(result.unplaced).toEqual([]);
+    expect(offDeg(input, at(result, 'arm'), at(result, 'sofa'))).toBeLessThanOrEqual(90);
+  });
+});
+
+describe('AI-18 F1: candidateScore keys', () => {
+  const room = roomOf(7, 5);
+  const input = inputOf(room, ['sofa', 'tv'], [
+    { item: 'sofa', against: { wallIndex: 0 }, facing: 'tv' },
+    { item: 'tv', against: { wallIndex: 2 }, facing: 'sofa' },
+  ]);
+  const relations = LayoutRelationsSchema.parse(input.relations);
+  const pose = (rotationY: number, x = 3.5, z = 0.45): PlacedItem => ({
+    id: 'sofa', productId: 'sofa', variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY, anchor: 'FLOOR', origin: 'AI',
+  });
+  const score = (item: PlacedItem, relation: ReturnType<typeof effectiveRelations> extends Map<string, infer R> ? R : never, scene: SceneDocument) =>
+    candidateScore(input, scene, item, relation, relations, { ok: true, issues: [], clearances: [] } as never, 0);
+  const effective = effectiveRelations(input, relations).get('sofa')!;
+
+  it('3: faceWall (TV not placed yet): facing the TV wall is no violation, side-on to it is one (FACING_VIOLATION_WEIGHT)', () => {
+    expect(effective.faceWall).toBe(2);
+    const scene = { ...emptyScene('ai18'), items: [] };
+    // rotationY 0 faces +z (the TV wall at z = 5); +-90° faces east/west. The back-to-wall-0 pose is rotation 0 too.
+    expect(score(pose(0), effective, scene)[1]).toBe(0);
+    // Side-on: one broken wall pose (explicit) plus the missed facing default.
+    expect(score(pose(Math.PI / 2, 3.5, 1.1), effective, scene)[1]).toBe(2 + FACING_VIOLATION_WEIGHT);
+  });
+
+  it('3: in the no-loss retry (`relaxWallPose`) a side-on seat keeps its pre-AI-18 key: no facing violation', () => {
+    const relaxed = { ...effective, relaxWallPose: true as const };
+    const scene = { ...emptyScene('ai18'), items: [] };
+    // Side-on on its named wall is the relaxed pose (0); back to the wall is the missed relax default (1), facing or not.
+    expect(score(pose(Math.PI / 2, 3.5, 1.1), relaxed, scene)[1]).toBe(0);
+    expect(score(pose(0), relaxed, scene)[1]).toBe(1);
+  });
+
+  it('3: a placed TV: up to 30° off is no violation, beyond it is one', () => {
+    const tv: PlacedItem = { ...pose(Math.PI, 3.5, 4.775), id: 'tv', productId: 'tv' };
+    const scene = { ...emptyScene('ai18'), items: [tv] };
+    expect(score(pose(0), effective, scene)[1]).toBe(0);
+    const wallFree = { ...effective, against: undefined };
+    expect(score(pose((25 * Math.PI) / 180), wallFree, scene)[1]).toBe(0);
+    expect(score(pose((35 * Math.PI) / 180), wallFree, scene)[1]).toBe(FACING_VIOLATION_WEIGHT);
+  });
+});
