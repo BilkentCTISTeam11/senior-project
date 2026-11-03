@@ -80,6 +80,17 @@ const clampTags = (values: readonly string[], max = TAGS_MAX): string[] =>
 const money = (v: number): number => Math.round(v * 100) / 100;
 const mm = (v: number): number => Math.round(v * 1000) / 1000;
 
+/**
+ * AI-14 review S1: the pages a `SPREAD` query reads, 1-based: every page when the listing has at most `CANDIDATE_MAX_PAGES`,
+ * else `CANDIDATE_MAX_PAGES` pages evenly over all `ceil(total / CANDIDATE_PAGE_SIZE)` (first and last included).
+ */
+export function spreadPages(total: number): number[] {
+  const count = Math.max(1, Math.ceil(total / CANDIDATE_PAGE_SIZE));
+  if (count <= CANDIDATE_MAX_PAGES) return Array.from({ length: count }, (_, i) => i + 1);
+  const steps = CANDIDATE_MAX_PAGES - 1;
+  return [...new Set(Array.from({ length: CANDIDATE_MAX_PAGES }, (_, k) => Math.round((k * (count - 1)) / steps) + 1))];
+}
+
 @Injectable()
 export class CandidateQueryService {
   constructor(private readonly products: ProductsService) {}
@@ -111,12 +122,19 @@ export class CandidateQueryService {
     let fit = 0;
 
     // AI-07 E6f: the any-size query reads every page (bounded) and keeps the frames NEAREST to the opening, not the cheapest.
-    // AI-14: `SPREAD` reads every page (bounded) and picks across the price range at the end.
+    // AI-14: `SPREAD` picks across the price range at the end. Review S1: it reads page 1 and then at most
+    // `CANDIDATE_MAX_PAGES` pages stratified over the whole listing (`spreadPages`, from page 1's total), so the top of a long
+    // price range is seen too and the query count stays bounded. Deterministic: the listing order is price, created_at DESC, id.
     const enough = () => !anySize && !spread && candidates.length >= limit;
-    for (let page = 1; page <= CANDIDATE_MAX_PAGES && !enough(); page++) {
+    let pages: number[] = Array.from({ length: CANDIDATE_MAX_PAGES }, (_, i) => i + 1);
+    for (let at = 0; at < pages.length && !enough(); at++) {
+      const page = pages[at]!;
       // S-8: facets are never used here, and the total is only needed once; later pages skip both aggregate queries.
       const listed = await this.products.list({ ...base, page }, { skipFacets: true, skipCount: page > 1 });
-      if (page === 1) total = listed.total;
+      if (page === 1) {
+        total = listed.total;
+        if (spread && !anySize) pages = spreadPages(total);
+      }
       if (listed.items.length === 0) break;
       const ids = [...new Set(listed.items.map((i) => i.id))].filter((id) => !seen.has(id));
       const [rows, tagRows] = ids.length

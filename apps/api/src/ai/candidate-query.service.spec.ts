@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RoomDocument } from '@keyif/scene-schema';
 import { ProductSort } from '../catalog/dto/product-query.dto';
 import type { ProductsService } from '../catalog/products.service';
-import { CandidateQueryService, displayText } from './candidate-query.service';
+import { CandidateQueryService, displayText, spreadPages } from './candidate-query.service';
 import type { CandidateContext, CandidateSlot } from './candidate-query.types';
 
 const room: RoomDocument = {
@@ -539,5 +539,30 @@ describe('AI-14 follow-up 4: pricing SPREAD', () => {
     const h = harness({ pages, rows });
     await h.service.candidatesFor(objectSlot({ priceMax: 1_000_000 }), ctx({ limit: 20, pricing: 'SPREAD' }));
     expect(h.list).toHaveBeenCalledTimes(5);
+  });
+
+  it('review S1: over 300 rows it samples 5 pages stratified over the whole listing, so the dearest products are reachable', async () => {
+    const pages = Array.from({ length: 8 }, (_, p) => fill(60, `r${p}-`));
+    const rows = pages.flat().map((id, i) => objectRow(id, { price: 1000 + i * 10 }));
+    const h = harness({ pages, rows });
+    const out = await h.service.candidatesFor(objectSlot({ priceMax: 1_000_000 }), ctx({ limit: 5, pricing: 'SPREAD' }));
+    expect(h.list.mock.calls.map(([q]) => (q as { page: number }).page)).toEqual([1, 3, 5, 6, 8]);
+    expect(h.editorBatch).toHaveBeenCalledTimes(5);
+    expect(h.aiCandidateTagsByIds).toHaveBeenCalledTimes(5);
+    const prices = out.candidates.map((c) => c.price);
+    expect(prices[0]).toBe(1000);
+    expect(prices.at(-1)).toBe(1000 + 479 * 10); // the last row of the last page
+    // Deterministic: the same listing gives the same choice.
+    const again = await harness({ pages, rows }).service.candidatesFor(objectSlot({ priceMax: 1_000_000 }), ctx({ limit: 5, pricing: 'SPREAD' }));
+    expect(again.candidates.map((c) => c.id)).toEqual(out.candidates.map((c) => c.id));
+  });
+
+  it('review S1: spreadPages reads every page up to 5, then 5 evenly spaced pages (first and last included)', () => {
+    expect(spreadPages(0)).toEqual([1]);
+    expect(spreadPages(60)).toEqual([1]);
+    expect(spreadPages(300)).toEqual([1, 2, 3, 4, 5]);
+    expect(spreadPages(301)).toEqual([1, 2, 4, 5, 6]);
+    expect(spreadPages(480)).toEqual([1, 3, 5, 6, 8]);
+    expect(spreadPages(60_000)).toEqual([1, 251, 501, 750, 1000]);
   });
 });

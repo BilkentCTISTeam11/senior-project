@@ -41,9 +41,10 @@ export type CandidateContext = {
    */
   openingFit?: 'TOLERANCE' | 'ANY_SIZE';
   /**
-   * AI-14 follow-up 4: `CHEAPEST` (default) keeps the first `limit` usable products in price order. `SPREAD` reads every page
-   * (bounded: `CANDIDATE_MAX_PAGES` x `CANDIDATE_PAGE_SIZE` listed rows) and returns `limit` usable products spread over the price
-   * range of the whole window (`spreadByPrice`), so dear and mid products are seen too. For the architect-first selection.
+   * AI-14 follow-up 4: `CHEAPEST` (default) keeps the first `limit` usable products in price order. `SPREAD` reads at most
+   * `CANDIDATE_MAX_PAGES` pages of `CANDIDATE_PAGE_SIZE` rows, stratified over the whole listing (`spreadPages`, review S1), and
+   * returns `limit` usable products spread over the price range of the whole window (`spreadByPrice`), so dear and mid products
+   * are seen too. For the architect-first selection.
    */
   pricing?: 'CHEAPEST' | 'SPREAD';
 };
