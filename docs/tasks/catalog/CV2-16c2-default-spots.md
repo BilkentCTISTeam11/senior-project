@@ -1,6 +1,6 @@
 # CV2-16c2 — Default ceiling spots for rooms created from scratch
 
-Status: SPEC rev 6 (2026-11-03): review fixes §10 (closed-form cap, bounded layout, a11y). Rev 5: owner decision O4 (the low-light warning reads the room's current light, daylight included) and the implementation notes of §9. Rev 4: owner answered the last open questions (O1–O3). Rev 3: architect re-review (R1–R8). Rev 1 + architect
+Status: SPEC rev 7 (2026-11-03): owner O5 (lumen-scaled render brightness; dimming in the estimate), §11. Rev 6: review fixes §10 (closed-form cap, bounded layout, a11y). Rev 5: owner decision O4 (the low-light warning reads the room's current light, daylight included) and the implementation notes of §9. Rev 4: owner answered the last open questions (O1–O3). Rev 3: architect re-review (R1–R8). Rev 1 + architect
 review (all points re-checked against the code, review log §8) + owner answers of 2026-11-03 (§0). Base `origin/main` f0fbe09a. ClickUp z8tj1hu4d0. Depends on CV2-16c1 (the code ships
 inert without it). Size M–L.
 Result: a room created from a template or the configurator opens with lux-sized, switchable default spots that do not use the
@@ -227,6 +227,7 @@ Per-product lumen in the renderer; recessed spots (04g); server-side placement.
 | O2 | Owner 2026-11-03 | Beams | empty obstacle list until a beam type exists; a future beam type adds obstacles to the layout; §2.1 step 4 |
 | O3 | Owner 2026-11-03 | Low-light warning presets | all presets incl. daytime; artificial light only; copy "Yapay aydınlatma yetersiz (≈X lx)"; §2.6 (superseded by O4) |
 | O4 | Owner 2026-11-03 (during implementation) | The warning should judge the room's current light | daylight through windows per active preset + lamps; night presets/mode have no daylight; copy "Aydınlatma yetersiz (≈X lx …)" + "Güneş olmadan ≈Y lx" by day; §0, §2.6, tests §4.1/§4.4 |
+| O5 | Owner 2026-11-03 (16c1 size families) | Bigger spots should look brighter; the estimate should follow dimming and the real lumen of the size | §11: render intensity × clamp(lumen / 1000, 0.4, 3) for the 9 mapped spot sizes, unknown products unchanged; estimate uses the same lumen map × the lamp's dimmer, off = 0 |
 
 ## 9. Implementation notes (rev 5, branch feat/cv2-16c2-default-spots)
 - **Grid selection across margins.** The 0.6 m and 0.4 m grids of a tier are candidates together: the smallest all-lit count ≥ N wins
@@ -271,3 +272,21 @@ Per-product lumen in the renderer; recessed spots (04g); server-side placement.
 | U7 | Copy | values before advice; EN "Without daylight ≈X lx." |
 - **WebView remount before the first save** replays `newRoom=1`: the server design is still empty (version 1), so the spots are
   placed again on the fresh page, which is correct (the previous page's unsaved spots are gone); after a save nothing happens.
+
+## 11. Lumen-scaled brightness and dimming (rev 7, owner O5)
+CV2-16c1 rev 5 ships SIZE families: slim Ø80/100/120/150/200 = 700/1000/1400/2000/3000 lm, cylinder Ø60/75/90/110 =
+400/600/800/1200 lm; product id `uuid5("object:renoda-blender:<assetId>:product")` in the seed namespace. The canonical map is
+`OBJECT_LUMEN_BY_ASSET` in `@keyif/catalog-manifest/object-import` (wt-16c1).
+- **Mirror.** `SPOT_LUMEN_BY_PRODUCT_ID` (scene-engine, literal, keyed by product id; the web cannot import the manifest). API test:
+  every canonical asset maps through the uuid5 id to the same lumen (`.skip` + TODO until 16c1 merges; the ids are re-derived now).
+- **Render (a).** `resolveFixtureLights`: a light's intensity = today's value × `lumenScale(productId, type)`, where `lumenScale` =
+  `clamp(lumen / RENDER_REFERENCE_LUMEN[type], 0.4, 3)` for a mapped product (SPOT reference 1000 lm, the default Ø100 → ×1) and exactly 1
+  for every unmapped product. So Ø200 = ×3, Ø80 = ×0.7, cylinder Ø60 = ×0.4. The CV2-16a merge keeps its rule (mean of the members'
+  scaled intensities × √n), the 6-light cap and the light order are unchanged (order never depends on intensity); the body glow is
+  unchanged (a type/category property clamped to 1; a size does not glow differently). No light, shadow or draw call is added, so touch
+  cost is unchanged.
+- **Estimate (b).** `defaultLumenOf`: mapped product → its lumen (Ø200 swap = 3000 lm), else the type table. `estimateIlluminance`
+  multiplies each lamp by its own dimmer (`lighting.fixtures[].intensity`, 0–3) and counts nothing for a lamp that is off (`fixtureOn`).
+  The Lighting panel has no global lamp dimmer (the only global intensity is the exterior sun, which feeds daylight, §2.6).
+- Tests: engine (scale per size, clamp, unknown = exact old intensity, merged cluster, estimate with dimmer/swap/off); Playwright: the
+  floor under a Ø200 is brighter than under a Ø100 at night; dimming every lamp makes the warning appear.
