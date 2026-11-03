@@ -14,6 +14,7 @@ import { rectangle, roomDocument } from '../rooms/configurator';
 import i18n from '../i18n';
 import * as announcer from '../ui/announce';
 import { lastGesture, resetGestures } from '../test-utils/gestureMocks';
+import { usePlanScrollLock } from '../rooms/planScrollLock';
 
 jest.mock('../api/client', () => ({ useMe: jest.fn(), client: { POST: jest.fn(), GET: jest.fn(), DELETE: jest.fn(), PATCH: jest.fn() } }));
 jest.mock('../api/queryClient', () => ({
@@ -235,7 +236,7 @@ describe('P3-2g-f part B: the plan reports free points (f3a)', () => {
   it('in closed mode a tap gives the plan point and metres per point, without the 15 × 12 m clamp or a wall hit', async () => {
     const onFreePoint = jest.fn(), onWall = jest.fn();
     const document = roomDocument(rectangle(20, 14), 2.7, []);
-    const screen = await render(<FloorPlanCanvas document={document} onWall={onWall} onFreePoint={onFreePoint} freeMarks={[[1, 1], [18, 13]]} />);
+    const screen = await render(<FloorPlanCanvas document={document} onWall={onWall} onFreePoint={onFreePoint} freeMarks={[{ point: [1, 1] }, { point: [18, 13] }]} />);
     const tap = lastGesture('Tap')!.handlers.onEnd as (event: object, success: boolean) => void;
     // The far corner of a 20 × 14 m room is outside 15 × 12 m.
     await act(() => tap({ x: 359, y: 287 }, true));
@@ -246,5 +247,86 @@ describe('P3-2g-f part B: the plan reports free points (f3a)', () => {
     expect(metresPerPoint).toBeGreaterThan(0);
     expect(screen.getByTestId('plan-free-mark-1')).toBeTruthy();
     expect(screen.queryByTestId('plan-free-mark-2')).toBeNull();
+  });
+});
+
+describe('P3-2g-g part D: the marked ends on the plan', () => {
+  beforeEach(() => { resetGestures(); });
+  // Unzoomed, 360 pt wide: one screen point is 600 / 360 SVG units.
+  const pt = 600 / 360;
+  /** react-native-svg keeps a text's x / y as a one-item array. */
+  const n = (value: unknown) => (Array.isArray(value) ? value[0] : value) as number;
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  it('D1/D2/D4: 4 pt dots, filled when snapped and an outline when free, numbered beyond each end, the active one ringed', async () => {
+    const screen = await render(<FloorPlanCanvas document={document} onFreePoint={jest.fn()} activeFreeMark={0}
+      freeMarks={[{ point: [1, 0], snapped: true, label: '1' }, { point: [1, 2], snapped: false, label: '2' }]} />);
+    const snapped = screen.getByTestId('plan-free-mark-0').props, free = screen.getByTestId('plan-free-mark-1').props;
+    expect(snapped.r).toBeCloseTo(4 * pt, 9);
+    expect(free.r).toBeCloseTo(4 * pt, 9);
+    expect(snapped.fill).not.toBe(free.fill);
+    expect(free.fill).toEqual(snapped.stroke);
+    expect(snapped.fill).toEqual(free.stroke);
+    const one = screen.getByTestId('plan-free-mark-label-0').props, two = screen.getByTestId('plan-free-mark-label-1').props;
+    expect([one.children.props.children, two.children.props.children]).toEqual(['1', '2']);
+    // Along the wall (here the plan's z axis): "1" before end 1, "2" past end 2, 12 pt from each end.
+    expect(n(one.y)).toBeCloseTo((snapped.cy as number) - 12 * pt, 6);
+    expect(n(two.y)).toBeCloseTo((free.cy as number) + 12 * pt, 6);
+    expect(n(one.x)).toBeCloseTo(snapped.cx as number, 6);
+    expect(screen.getByTestId('plan-free-mark-active').props).toMatchObject({ cx: snapped.cx, cy: snapped.cy, fill: null });
+  });
+  it('D3: the length beside the midpoint, clear of the bar; nothing without two ends', async () => {
+    const screen = await render(<FloorPlanCanvas document={document} onFreePoint={jest.fn()} activeFreeMark={1}
+      freeMarks={[{ point: [1, 0], label: '1' }, { point: [1, 2], label: '2' }]} freeLength={{ text: '2,00 m', halfThickness: 0.05 }} />);
+    const text = screen.getByTestId('plan-free-length').props;
+    expect(text.children.props.children).toBe('2,00 m');
+    const a = screen.getByTestId('plan-free-mark-0').props, b = screen.getByTestId('plan-free-mark-1').props;
+    expect(n(text.y)).toBeCloseTo(((a.cy as number) + (b.cy as number)) / 2, 6);
+    expect(Math.abs(n(text.x) - (a.cx as number))).toBeGreaterThan(12 * pt);
+    expect(screen.getByTestId('plan-free-mark-active').props.cx).toBe(b.cx);
+    await screen.rerender(<FloorPlanCanvas document={document} onFreePoint={jest.fn()} activeFreeMark={0} freeMarks={[{ point: [1, 0], label: '1' }]} />);
+    expect(screen.queryByTestId('plan-free-length')).toBeNull();
+    // One end: no ring, its number above it.
+    expect(screen.queryByTestId('plan-free-mark-active')).toBeNull();
+    expect(n(screen.getByTestId('plan-free-mark-label-0').props.y)).toBeCloseTo((screen.getByTestId('plan-free-mark-0').props.cy as number) - 12 * pt, 6);
+  });
+});
+
+describe('P3-2g-g R10: two fingers on a zoomable plan stop the parent scroll', () => {
+  beforeEach(() => { resetGestures(); });
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  it('a watcher in the plan gestures reports a second finger once, and any lift or end releases it', async () => {
+    const onMultiTouch = jest.fn();
+    await render(<FloorPlanCanvas document={document} zoomable onMultiTouch={onMultiTouch} onFreePoint={jest.fn()} />);
+    const watch = lastGesture('Manual')!;
+    expect(watch.enabled.at(-1)).toBe(true);
+    expect(lastGesture('Race')!.children![1]!.children!).toContain(watch);
+    const down = watch.handlers.onTouchesDown as (event: object) => void;
+    const up = watch.handlers.onTouchesUp as (event: object) => void;
+    const end = watch.handlers.onFinalize as () => void;
+    down({ numberOfTouches: 1 });
+    expect(onMultiTouch).not.toHaveBeenCalled();
+    down({ numberOfTouches: 2 });
+    down({ numberOfTouches: 3 });
+    expect(onMultiTouch.mock.calls).toEqual([[true]]);
+    up({ numberOfTouches: 2 });
+    end();
+    expect(onMultiTouch.mock.calls).toEqual([[true], [false]]);
+    down({ numberOfTouches: 2 });
+    (watch.handlers.onTouchesCancelled as (event: object) => void)({ numberOfTouches: 0 });
+    expect(onMultiTouch.mock.calls).toEqual([[true], [false], [true], [false]]);
+  });
+  it('without the callback the plan gestures are unchanged (no watcher)', async () => {
+    await render(<FloorPlanCanvas document={document} zoomable onFreePoint={jest.fn()} />);
+    expect(lastGesture('Race')!.children![1]!.children!.map((child) => child.kind)).toEqual(['Tap', 'Pinch', 'Pan']);
+  });
+  it('usePlanScrollLock: scroll is off while the plan reports two fingers', async () => {
+    let lock: ReturnType<typeof usePlanScrollLock> | undefined;
+    const Probe = () => { lock = usePlanScrollLock(); return null; };
+    await render(<Probe />);
+    expect(lock!.scrollEnabled).toBe(true);
+    await act(() => { lock!.onMultiTouch(true); });
+    expect(lock!.scrollEnabled).toBe(false);
+    await act(() => { lock!.onMultiTouch(false); });
+    expect(lock!.scrollEnabled).toBe(true);
   });
 });

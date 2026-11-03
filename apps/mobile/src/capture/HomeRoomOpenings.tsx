@@ -3,9 +3,11 @@ import { MAX_STRUCTURES } from '@keyif/scene-engine';
 import { effectiveOpeningKind, kindAllowed, RoomDocumentSchema, type OpeningKind, type RoomDocument, type RoomStructure, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Modal, ScrollView, Text, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
 import { formatLength, MAX_OPENINGS, validateCapturedOpenings, validateOpeningsAgainstStructures } from '../rooms/configurator';
+import { usePlanScrollLock } from '../rooms/planScrollLock';
 import { colors, spacing } from '../theme';
 import { AppBar, Button, Spinner } from '../ui';
 import { announce } from '../ui/announce';
@@ -131,6 +133,8 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  // P3-2g-g C3/R10: the plan zooms; two fingers on it stop the sheet's scroll.
+  const planScroll = usePlanScrollLock();
   const mounted = useRef(true);
   /** The opening the editor was opened on (P3-2f6c: a merge without an id checks it is still there). */
   const openedWith = useRef<ReviewOpening | undefined>(undefined);
@@ -468,12 +472,15 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     };
   });
   return <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={requestClose}>
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <View testID="home-openings-sheet" accessibilityViewIsModal style={{ flex: 1, backgroundColor: colors.ink[50] }}>
       {header}
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.gutter, gap: spacing[4] }}>
+      <ScrollView testID="home-openings-scroll" scrollEnabled={planScroll.scrollEnabled} keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: spacing.gutter, gap: spacing[4] }}>
         {/* The plan is decorative for VoiceOver: every plan action has a list path (P3-2f §6). */}
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
           <FloorPlanCanvas document={document} highlightOpeningId={highlight} objects={mainPlanObjects} highlightObjectId={selectedObjectId ?? undefined} wallNumbers
+            zoomable onMultiTouch={planScroll.onMultiTouch}
             structures={interior.structures} structureOpenings={interior.structureOpenings} structureLabels={structureLabels}
             highlightStructureId={highlightWall} selectedWall={planWall} wallStart={planWall}
             onWall={adding && !adding.opening && !locked
@@ -546,5 +553,6 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
         index={draft.length} adding={adding.opening} autoMark={adding.source === 'list'} connectedIds={connectedIds} disabled={locked} objects={planObjects}
         onApply={onApply} onRemove={onRemove} onAdd={onAdd} onAnnounce={setStatus} onClose={() => setAdding(null)} />}
     </View>
+    </GestureHandlerRootView>
   </Modal>;
 }

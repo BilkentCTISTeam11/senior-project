@@ -1267,7 +1267,21 @@
       "addWall": {
         "title": "İç duvar ekle",
         "help": "Duvarın iki ucuna dokun",
-        "helpMore": "Üçüncü dokunuş yakındaki ucu taşır. Uçlar duvarlara ve köşelere yapışır, yön diğer duvarlara dik olacak şekilde düzelir.",
+        "helpMore": "Bir uca dokunmak onu seçer; sonraki dokunuş seçili ucu taşır. Uçlar duvarlara ve köşelere yapışır, yön diğer duvarlara dik olacak şekilde düzelir. İki parmakla yakınlaştır.",
+        "endSnap": "Uç {{n}}: {{state}}",
+        "snap": {
+          "wall": "duvara yapıştı",
+          "corner": "köşeye yapıştı",
+          "free": "serbest"
+        },
+        "extend": "Uzat:",
+        "extendEnd": "{{n}}. uç",
+        "extendEndLabel": "Uzunluk {{n}}. ucu taşısın",
+        "thickness": "Kalınlık: {{value}} cm",
+        "thicknessMinus": "Kalınlığı 1 cm azalt",
+        "thicknessPlus": "Kalınlığı 1 cm artır",
+        "thicknessStepMinus": "−1 cm",
+        "thicknessStepPlus": "+1 cm",
         "startMarked": "Başlangıç işaretlendi. Şimdi diğer uca dokun.",
         "summary": "İç duvar: {{length}} m",
         "length": "Uzunluk: {{value}} m",

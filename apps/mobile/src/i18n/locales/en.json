@@ -1270,7 +1270,21 @@
       "addWall": {
         "title": "Add interior wall",
         "help": "Tap both ends of the wall",
-        "helpMore": "A third tap moves the nearer end. Ends snap to walls and corners, and the direction squares up with the other walls.",
+        "helpMore": "Tap an end to select it; the next tap moves the selected end. Ends snap to walls and corners, and the direction squares up with the other walls. Pinch with two fingers to zoom.",
+        "endSnap": "End {{n}}: {{state}}",
+        "snap": {
+          "wall": "on a wall",
+          "corner": "on a corner",
+          "free": "free"
+        },
+        "extend": "Extend:",
+        "extendEnd": "end {{n}}",
+        "extendEndLabel": "The length moves end {{n}}",
+        "thickness": "Thickness: {{value}} cm",
+        "thicknessMinus": "Make 1 cm thinner",
+        "thicknessPlus": "Make 1 cm thicker",
+        "thicknessStepMinus": "−1 cm",
+        "thicknessStepPlus": "+1 cm",
         "startMarked": "Start marked. Now tap the other end.",
         "summary": "Interior wall: {{length}} m",
         "length": "Length: {{value}} m",

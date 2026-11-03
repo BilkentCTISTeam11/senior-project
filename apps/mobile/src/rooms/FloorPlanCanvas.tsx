@@ -24,6 +24,8 @@ const RESET_CORNER = 48;
 const HANDLE_SLOP = 24;
 const HANDLE_ACTIVATE = 6;
 export type SpanHandleTarget = 'start' | 'end' | 'body';
+/** P3-2g-g D1/D2/D4: a marked end of a wall being added: filled when snapped, an outline when free, with its number. */
+export interface FreeMark { point: Vec2; snapped?: boolean; label?: string }
 
 /**
  * P3-2f8b (§4.4): never animate `fontSize` or `fontWeight` (or any prop react-native-svg folds into `font`) through
@@ -45,7 +47,7 @@ const WallLengthLabel = memo(function WallLengthLabel({ start, end, inwardNormal
       fill={danger ? colors.danger : colors.ink[700]}>{text}</SvgText>
   </AnimatedGroup>;
 });
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], structureOpenings = [], structureLabels, onFreePoint, freeMarks = [], ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss, spanHandles }: {
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], structureOpenings = [], structureLabels, onFreePoint, freeMarks = [], activeFreeMark, freeLength, ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss, spanHandles, onMultiTouch }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   /**
    * P3-2f6a (opt-in): a number badge per wall. P3-2f8a: the selected wall is drawn in dark ink at stroke 8 over a light
@@ -98,8 +100,20 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
    * the plan's metres per screen point at the current zoom (for snap distances). Takes over from `onWall` / `onMiss`.
    */
   onFreePoint?: (point: Vec2, metresPerPoint: number) => void;
-  /** P3-2g-f f3a: the marked ends of a wall being added, drawn as copper dots. */
-  freeMarks?: readonly Vec2[];
+  /**
+   * P3-2g-f f3a: the marked ends of a wall being added. P3-2g-g D1/D2/D4: 4 pt dots (filled when snapped, an outline when
+   * free), each `label` ("1", "2") 12 pt beyond its end, along the line the two ends make.
+   */
+  freeMarks?: readonly FreeMark[];
+  /** P3-2g-g R11: the index of the end the next tap and the length stepper move, ringed (with two marks only). */
+  activeFreeMark?: number;
+  /** P3-2g-g D3: the wall's length at the midpoint of the two marks, beside the bar (`halfThickness` metres plus 12 pt). */
+  freeLength?: { text: string; halfThickness: number };
+  /**
+   * P3-2g-g R10 (zoomable only): true when a second finger lands on the plan, false when a finger lifts or the touch
+   * ends. A parent `ScrollView` turns its scroll off meanwhile (`usePlanScrollLock`), so it cannot take the pinch.
+   */
+  onMultiTouch?: (active: boolean) => void;
   ceilingAreas?: RoomDocument['ceilingAreas'];
   raisedAreas?: RoomDocument['raisedAreas'];
 }) {
@@ -180,6 +194,32 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
   const lastSentCm = useSharedValue(Number.NaN);
   const dragPending = useSharedValue(false);
   const dragLatest = useSharedValue(0);
+  // P3-2g-g R10 (created last: tests read the camera's shared values by creation order).
+  const twoFingers = useSharedValue(false);
+  // P3-2g-g R10: a watcher that never activates; it reports a second finger, so a parent ScrollView can stop scrolling
+  // before its pan takes the pinch (see `usePlanScrollLock`). Any lift, cancel or end releases it.
+  const releaseMultiTouch = () => {
+    if (!twoFingers.get()) return;
+    twoFingers.set(false);
+    onMultiTouch?.(false);
+  };
+  const touchWatch = Gesture.Manual().enabled(zoomGestures && !!onMultiTouch).runOnJS(true)
+    .onTouchesDown((event) => {
+      if (event.numberOfTouches < 2 || twoFingers.get()) return;
+      twoFingers.set(true);
+      onMultiTouch?.(true);
+    })
+    // Release only when fewer than two fingers stay down (3 → 2 keeps the lock; Android re-checks it on every move).
+    .onTouchesUp((event) => { if (event.numberOfTouches - (event.changedTouches?.length ?? 1) < 2) releaseMultiTouch(); })
+    .onTouchesCancelled(releaseMultiTouch).onFinalize(releaseMultiTouch);
+  // The lock lives in the parent: release it if the plan unmounts while two fingers are down.
+  // `usePlanScrollLock` hands a stable setter, so this cleanup runs on unmount or when the callback really changes.
+  useEffect(() => () => {
+    if (!twoFingers.get()) return;
+    twoFingers.set(false);
+    onMultiTouch?.(false);
+  }, [onMultiTouch, twoFingers]);
+  const planGestures = onMultiTouch ? Gesture.Simultaneous(tap, pinch, pan, touchWatch) : Gesture.Simultaneous(tap, pinch, pan);
   // JS side of the coalescing (R4): at most one call in flight; it takes the latest value. The gesture is rebuilt on
   // every render, so these call the current `onDrag`.
   const onDrag = spanHandles?.onDrag;
@@ -350,8 +390,24 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
     (dimension.from[1] + dimension.to[1]) / 2 + dimensionWall.inwardNormal[1] * 16 * pt / scale,
   ]) : null;
   const headLength = 8 * pt / scale, headHalf = 4.5 * pt / scale;
+  // P3-2g-g D1–D4: the added wall's ends. With two apart, the line between them places the end numbers (beyond each
+  // end) and the length (beside the midpoint); a single end has its number above it.
+  const [freeA, freeB] = freeMarks;
+  const freeRun = freeA && freeB ? Math.hypot(freeB.point[0] - freeA.point[0], freeB.point[1] - freeA.point[1]) : 0;
+  const freeDir: Vec2 | null = freeA && freeB && freeRun > 1e-9
+    ? [(freeB.point[0] - freeA.point[0]) / freeRun, (freeB.point[1] - freeA.point[1]) / freeRun] : null;
+  const freeLabelAt = (i: number): Vec2 => {
+    const [x, z] = freeMarks[i]!.point, away = 12 * pt / scale;
+    if (!freeDir || i > 1) return project([x, z - away]);
+    const sign = i === 0 ? -1 : 1;
+    return project([x + freeDir[0] * sign * away, z + freeDir[1] * sign * away]);
+  };
+  const freeLengthAt: Vec2 | null = freeLength && freeDir && freeA ? (() => {
+    const side = freeLength.halfThickness + 12 * pt / scale;
+    return project([freeA.point[0] + freeDir[0] * freeRun / 2 - freeDir[1] * side, freeA.point[1] + freeDir[1] * freeRun / 2 + freeDir[0] * side]);
+  })() : null;
   return <View style={{ gap: 8 }}>
-    <GestureDetector gesture={Gesture.Race(handlePan, Gesture.Simultaneous(tap, pinch, pan))}>
+    <GestureDetector gesture={Gesture.Race(handlePan, planGestures)}>
       <View testID={freeform ? 'freeform-grid' : 'quick-preview'} accessibilityLabel={t('configurator.gridLabel')} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: W / H, overflow: 'hidden', backgroundColor: colors.white, borderRadius: 12 }}>
           <Svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`}><AnimatedGroup animatedProps={transform}>
             {freeform && <G>{Array.from({ length: 31 }, (_, i) => <Line key={`x${i}`} x1={i * 20} y1={0} x2={i * 20} y2={H} stroke={i % 2 ? colors.ink[100] : colors.ink[200]} strokeWidth={i % 2 ? 1 : 1.5} />)}
@@ -509,8 +565,26 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
                 <Line testID={`plan-span-handle-${target}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.copper[600]} strokeWidth={bar * pt} strokeLinecap="round" />
               </G>;
             })}
-            {freeMarks.map((mark, i) => <Circle key={`free-mark-${i}`} testID={`plan-free-mark-${i}`} cx={project(mark)[0]} cy={project(mark)[1]}
-              r={7 * pt} fill={colors.copper[600]} stroke={colors.white} strokeWidth={2 * pt} />)}
+            {freeLengthAt && <G>
+              <SvgText x={freeLengthAt[0]} y={freeLengthAt[1]} textAnchor="middle" alignmentBaseline="central" fill={colors.white} stroke={colors.white}
+                strokeWidth={3 * pt} fontSize={13 * pt} fontWeight="600">{freeLength!.text}</SvgText>
+              <SvgText testID="plan-free-length" x={freeLengthAt[0]} y={freeLengthAt[1]} textAnchor="middle" alignmentBaseline="central"
+                fill={colors.copper[600]} fontSize={13 * pt} fontWeight="600">{freeLength!.text}</SvgText>
+            </G>}
+            {freeMarks.map((mark, i) => {
+              const [cx, cy] = project(mark.point);
+              const label = mark.label ? freeLabelAt(i) : null;
+              return <G key={`free-mark-${i}`}>
+                {freeMarks.length === 2 && activeFreeMark === i && <Circle testID="plan-free-mark-active" cx={cx} cy={cy} r={8 * pt} fill="none"
+                  stroke={colors.copper[600]} strokeWidth={1.5 * pt} />}
+                <Circle testID={`plan-free-mark-${i}`} cx={cx} cy={cy} r={4 * pt} fill={mark.snapped ? colors.copper[600] : colors.white}
+                  stroke={mark.snapped ? colors.white : colors.copper[600]} strokeWidth={(mark.snapped ? 1.5 : 2) * pt} />
+                {label && <SvgText x={label[0]} y={label[1]} textAnchor="middle" alignmentBaseline="central" fill={colors.white} stroke={colors.white}
+                  strokeWidth={3 * pt} fontSize={11 * pt} fontWeight="700">{mark.label}</SvgText>}
+                {label && <SvgText testID={`plan-free-mark-label-${i}`} x={label[0]} y={label[1]} textAnchor="middle" alignmentBaseline="central"
+                  fill={colors.ink[950]} fontSize={11 * pt} fontWeight="700">{mark.label}</SvgText>}
+              </G>;
+            })}
             {!points.length && <SvgText x={W / 2} y={H / 2} textAnchor="middle" fill={colors.ink[700]} fontSize={20}>{t('configurator.tapCorners')}</SvgText>}
           </AnimatedGroup></Svg>
         {zoomable && cameraChanged && <View testID="plan-reset-overlay" style={{ position: 'absolute', top: 4, right: 4, borderRadius: 22, backgroundColor: colors.white }}>

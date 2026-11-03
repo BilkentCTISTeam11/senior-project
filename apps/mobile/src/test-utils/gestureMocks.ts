@@ -27,7 +27,7 @@ import type * as ReactModule from 'react';
 import type { ReactNode } from 'react';
 import type * as ReactNative from 'react-native';
 
-export type GestureKind = 'Tap' | 'Pinch' | 'Pan' | 'Simultaneous' | 'Race' | 'Exclusive';
+export type GestureKind = 'Tap' | 'Pinch' | 'Pan' | 'Manual' | 'Simultaneous' | 'Race' | 'Exclusive';
 /** What a mocked gesture was built with: `enabled(...)` values, `on*` callbacks and any other builder call's args. */
 export interface GestureRecord {
   kind: GestureKind;
@@ -89,7 +89,7 @@ export function gestureHandlerMock() {
     GestureHandlerRootView: ({ children }: { children?: ReactNode }) => React.createElement(React.Fragment, null, children),
     GestureDetector: View,
     Gesture: {
-      Tap: () => gesture('Tap'), Pinch: () => gesture('Pinch'), Pan: () => gesture('Pan'),
+      Tap: () => gesture('Tap'), Pinch: () => gesture('Pinch'), Pan: () => gesture('Pan'), Manual: () => gesture('Manual'),
       Simultaneous: (...gestures: unknown[]) => gesture('Simultaneous', gestures),
       Race: (...gestures: unknown[]) => gesture('Race', gestures),
       Exclusive: (...gestures: unknown[]) => gesture('Exclusive', gestures),
