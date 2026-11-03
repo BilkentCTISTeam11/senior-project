@@ -263,3 +263,13 @@ call), plus ~$0.0035 per `propose_layout`. They are measured in 20d/20e before a
    - Caps forced in tests.
    - Injection fixtures with product names that contain instructions.
    - Scripted multi-turn cells with transcripts replayed at $0.
+
+## 7. Owner answers (2026-11-03) — override section 5
+- D1 yes (FULL_ROOM: move/swap/remove; PICK_ONLY: swap/remove; PLACE_ONLY: none).
+- D2 yes: hand-placed items may get a REMOVE suggestion, off by default.
+- **No suggestion cap:** the model may return as many suggestions as it wants (practical bound only from tokens/deadline; drop the "at most 5").
+- **D3 reversed:** suggestion price changes ARE part of the proposal total and the budget check. Added or swapped-in products cost their catalogue price; a removed or swapped-out product is not refunded unless it was priced in this design; the user's own scanned products cost 0.
+- D4 yes for Step 1 (keep "never plan a category already in the room"), BUT the owner wants larger rooms served: more than 8 identical items (e.g. 8+ dining chairs) and several tables/coffee tables per room. Today `brief.ts` limits `count` to literal 1..8 and `slots.ts` merges same-category slots with `Math.min(8, …)`. Raise this (separate spec AI-20a0) and let an existing category be planned again when the brief clearly asks for more (e.g. chairs for a new table).
+- D5: chat panel alongside the form, only if it does not hurt the UX.
+- D6: no extra per-message allowance scheme: the agent uses the existing plan allowance (weekly/monthly from the plan entitlements); per-message cost/turn caps stay as technical guards only.
+- D7 yes, D8 yes (finishes, lighting, openings first), D9 yes ($1 Step 1, $5 agent; stronger model only with owner approval).
