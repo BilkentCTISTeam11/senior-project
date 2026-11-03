@@ -419,3 +419,18 @@ One combined score drives catalogue matching, parametric fitting and generation 
 - **CON-12.** If the embedding runs on the phone (spike S2), only vectors leave the device. That may be enough for
   appearance matching. Silhouette and generation need the mask or crop. The carve-out decides which data may leave
   the phone: vectors only, or crops too.
+- **Thresholds (proposed starting values, 2026-11-04).**
+  - **Meaning.** The percentage is precision against the owner's labels, counting "aynı" or "benzer" as correct. It
+    does not demand an identical product. The catalogue rarely holds the exact item, so an "aynı" threshold would
+    send almost everything to generation.
+  - **Hard gates.** A match is rejected whatever its score unless:
+    - the category is the same;
+    - each size is within ±10–15 %;
+    - the colour difference is small. This gate is relaxed when the product is re-tinted to the scanned colour.
+  - **Per tier:**
+    - anchor items (sofa, bed, wardrobe, dining table, kitchen): 95 %;
+    - mid items (chair, coffee table, TV unit, chandelier): 90 %;
+    - small items and decor (lamp, plant, wall art, cushion): 80 %.
+  - **Room-level check.** Scan 2–3 of the owner's rooms. He rates the room photo against the editor view from 1 to
+    5 ("Bu benim odam mı?"); the target is 4 or more. If a room scores lower, find the item that breaks it and
+    tighten that category. Final values are set after the owner's labelling and this check.
