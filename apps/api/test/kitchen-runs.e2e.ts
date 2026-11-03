@@ -1,0 +1,387 @@
+import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type KitchenRun, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AppConfigService } from '../src/config/app-config.service';
+import { PLATFORM_LINE_OWNER } from '../src/config-lines/platform-owner';
+import { seedInContext } from '../src/config-lines/seed/cli';
+import { type Prisma } from '../src/generated/prisma/client';
+import { perfTemplates, type PerfTemplate } from '../prisma/dev/perf-kitchen';
+import { adminToken, bearer, createTestApp, registerUser, type TestApp, unique } from './helpers/app';
+import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
+
+/**
+ * CV3-03b (§7, §11): server normalisation of kitchen runs on save, check and the public share, and the geometric
+ * baseline that keeps an unchanged design saveable after a room edit. Runs on `keyif_cv3_e2e` only. The suite seeds the
+ * Renoda standard line (platform owner, a singleton) before it runs and removes the platform owner rows again after it,
+ * as the other CV3 suites do; every user it registers is deleted at the end. CUSTOM_FURNITURE_ENABLED is switched on the
+ * app's own config instance.
+ */
+describe('CV3-03b kitchen runs on the server', () => {
+  const DATABASE = 'keyif_cv3_e2e';
+  const api = '/api/v1';
+  const CV3 = { 'X-Scene-Capabilities': 'custom-furniture-v1' };
+  const emails: string[] = [];
+  let t: TestApp;
+  let flagOn = true;
+  let templates: Map<string, PerfTemplate>;
+  let otherLineModule: string;
+  let ordinary: string;
+
+  async function purgePlatformOwner(): Promise<void> {
+    const vendorIds = [...new Set([PLATFORM_LINE_OWNER.vendorId, ...(await t.prisma.platformVendor.findMany()).map((p) => p.vendorId)])];
+    await t.prisma.product.deleteMany({ where: { vendorId: { in: vendorIds } } });
+    await t.prisma.configLine.deleteMany({ where: { ownerVendorId: { in: vendorIds } } });
+    await t.prisma.platformVendor.deleteMany({ where: { vendorId: { in: vendorIds } } });
+    await t.prisma.user.deleteMany({ where: { OR: [{ id: PLATFORM_LINE_OWNER.userId }, { vendorProfile: { id: { in: vendorIds } } }] } });
+  }
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    const db = (await t.prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`)[0]?.db;
+    if (db !== DATABASE) throw new Error(`This suite runs on ${DATABASE} only (connected to ${db})`);
+    const config = t.app.get(AppConfigService);
+    const get = config.get.bind(config);
+    (config as { get: typeof config.get }).get = ((key) => (key === 'CUSTOM_FURNITURE_ENABLED' ? flagOn : get(key))) as typeof config.get;
+    await purgePlatformOwner();
+    await seedInContext({ actorEmail: E2E_ADMIN_EMAIL, expectDatabase: DATABASE, apply: true, activate: true }, () => undefined);
+    templates = await perfTemplates(t.prisma);
+    // A second line with one base module, for RUN_LINE_MIXED.
+    const admin = bearer(await adminToken(t));
+    const stamp = unique('cv3r');
+    const line = await t.http().post(`${api}/admin/config-lines`).set(admin).send({
+      slug: `ikinci-${stamp}`, name: 'İkinci', kind: 'KITCHEN',
+      options: { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak' }] },
+      carcassDefaults: { panelT: 0.018, backT: 0.008, plinthH: 0.1, worktopT: 0.04, toeRecess: 0.05, wallUnitBottom: 1.45 },
+    }).expect(201);
+    otherLineModule = (await t.http().post(`${api}/admin/config-lines/${line.body.id}/templates`).set(admin).send({
+      name: `İkinci alt ${stamp}`, moduleType: 'BASE', width: 0.6, height: 0.86, depth: 0.6,
+      payload: {
+        params: { width: { min: 0.3, max: 1.2, step: 0.05 }, height: { min: 0.86, max: 0.86 }, depth: { min: 0.6, max: 0.6 } },
+        options: {}, finishKinds: ['frontFinish'],
+      },
+    }).expect(201)).body.productId;
+    await t.http().patch(`${api}/admin/config-lines/${line.body.id}`).set(admin).send({ contentVersion: 1, status: 'ACTIVE' }).expect(200);
+    ordinary = (await t.prisma.product.findFirstOrThrow({
+      where: {
+        status: 'ACTIVE', deletedAt: null, takenDownAt: null, isBundle: false, kind: 'OBJECT', anchorType: 'FLOOR',
+        vendor: { status: 'APPROVED' }, width: { lte: 0.5 }, depth: { lte: 0.5 }, height: { lte: 1 },
+        configTemplate: null,
+      },
+      orderBy: { id: 'asc' },
+    })).id;
+  });
+
+  afterAll(async () => {
+    if (!t) return;
+    try {
+      await purgePlatformOwner();
+      await t.prisma.user.deleteMany({ where: { email: { in: emails } } });
+    } finally {
+      await t.close();
+    }
+  });
+
+  // ───────────────────────── fixtures ─────────────────────────
+
+  type Spec = { key: string; run: string; at: number; height?: number; width?: number; options?: Record<string, string | number | boolean> };
+  /** A module of the Renoda line as a run member at `at` (its `runOffset`); the cached pose is deliberately wrong. */
+  const module = ({ key, run, at, height, width, options }: Spec, id: string): PlacedItem => {
+    const tpl = templates.get(key);
+    if (!tpl) throw new Error(`template ${key} is not seeded`);
+    const wall = key.startsWith('ust') || key === 'kose-ust';
+    const size = SIZES[key]!;
+    return {
+      id, productId: tpl.productId, variantId: null, assetVersion: 1, position: { x: 1, y: 0.3, z: 1 }, rotationY: 0.4,
+      anchor: wall ? 'WALL' : 'FLOOR', ...(wall ? { wallIndex: 2 } : {}), origin: 'MANUAL', runId: run, runOffset: at,
+      config: {
+        templateRev: tpl.currentRev, width: width ?? size.width, height: height ?? size.height, depth: size.depth, options: options ?? {},
+        ...(tpl.finishKinds.includes('frontFinish') ? { frontFinish: 'white-matt' } : {}),
+        ...(tpl.finishKinds.includes('handle') ? { handle: 'bar-steel' } : {}),
+        ...(tpl.finishKinds.includes('carcass') ? { carcass: 'white' } : {}),
+      },
+    };
+  };
+  const SIZES: Record<string, { width: number; height: number; depth: number }> = {
+    'alt-dolap': { width: 0.6, height: 0.86, depth: 0.6 },
+    'l-kose-alt': { width: 0.9, height: 0.86, depth: 0.9 },
+    'kor-kose-alt': { width: 1.0, height: 0.86, depth: 0.6 },
+    'boy-dolap': { width: 0.6, height: 2.17, depth: 0.6 },
+    'yan-panel': { width: 0.018, height: 0.86, depth: 0.6 },
+    'ust-dolap': { width: 0.6, height: 0.72, depth: 0.35 },
+  };
+  const run = (id: string, wallId: string, extra: Partial<KitchenRun> = {}): KitchenRun => ({ id, kind: 'BASE', wall: { wallId }, fixedEnd: 'START', inset: 0, ...extra });
+
+  /** A fresh free user with a 4 × 3.2 m room (door on wall 2) and an empty design. */
+  async function fresh() {
+    const user = await registerUser(t);
+    emails.push(user.email);
+    const as = bearer(user.accessToken);
+    const roomId = (await t.http().post(`${api}/rooms/rect`).set(as).send({
+      name: 'Mutfak', width: 4, depth: 3.2, ceilingHeight: 2.6,
+      openings: [{ wallIndex: 2, type: 'DOOR', width: 0.9, height: 2.05, sillHeight: 0, offset: 1.55, swing: 'INWARD_LEFT' }],
+    }).expect(201)).body.id as string;
+    const id = (await t.http().post(`${api}/designs`).set(as).send({ roomId, name: 'Runs' }).expect(201)).body.id as string;
+    const room = async () => RoomDocumentSchema.parse((await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document);
+    const walls = (await room()).walls!.map((w) => w.id);
+    const version = async () => (await t.prisma.design.findUniqueOrThrow({ where: { id } })).version;
+    return {
+      as, roomId, id, walls, room, version,
+      scene: (items: PlacedItem[], kitchenRuns: KitchenRun[]): SceneDocument => SceneDocumentSchema.parse({ ...emptyScene(roomId), items, kitchenRuns }),
+      put: async (scene: SceneDocument, headers: Record<string, string> = CV3) =>
+        t.http().put(`${api}/designs/${id}`).set(as).set(headers).send({ scene, baseVersion: await version() }),
+      check: (scene: SceneDocument) => t.http().post(`${api}/designs/${id}/check`).set(as).set(CV3).send({ scene }),
+      get: () => t.http().get(`${api}/designs/${id}`).set(as).expect(200),
+      patch: (body: Record<string, unknown>) => t.http().patch(`${api}/rooms/${roomId}`).set(as).send(body).expect(200),
+    };
+  }
+  type Issue = { code: string; severity: string; itemIds: string[] };
+  const codes = (issues: Issue[], pattern = /^(RUN_|CORNER_|BLIND_|WALL_UNIT|ROOM_BOUNDARY|VERTICAL|STEP|OPENING_FRAME|DOOR_SWING|STRUCTURE|WALL_PEN)/) =>
+    issues.filter((i) => pattern.test(i.code)).map((i) => `${i.code}:${i.severity}`).sort();
+  const blocks = (issues: Issue[]) => issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code).sort();
+
+  /** A straight base run on wall 0 from the corner: modules of 0.6 m at 0, 0.6, 1.2 … */
+  const straight = (n: number, runId = 'b0', wallId?: string) => (d: Awaited<ReturnType<typeof fresh>>) =>
+    d.scene(Array.from({ length: n }, (_, i) => module({ key: 'alt-dolap', run: runId, at: i * 0.6 }, `${runId}-${i}`)), [run(runId, wallId ?? d.walls[0]!)]);
+
+  // ───────────────────────── save, check, share ─────────────────────────
+
+  it('offset client poses are stored normalised; runOffset, inset and widths are never changed', async () => {
+    const d = await fresh();
+    const scene = straight(3)(d);
+    const saved = await d.put(scene);
+    expect(saved.status, JSON.stringify(saved.body).slice(0, 400)).toBe(200);
+    expect(blocks(saved.body.validation.issues)).toEqual([]);
+    const stored = SceneDocumentSchema.parse((await t.prisma.design.findUniqueOrThrow({ where: { id: d.id } })).scene);
+    // Hand-computed: along wall 0 at runOffset + 0.3, 0.3 m (half the depth) into the room, facing +z.
+    expect(stored.items.map((i) => [i.id, i.position.y, i.rotationY, i.runOffset, i.config!.width])).toEqual([
+      ['b0-0', 0, 0, 0, 0.6], ['b0-1', 0, 0, 0.6, 0.6], ['b0-2', 0, 0, 1.2, 0.6],
+    ]);
+    stored.items.forEach((i, n) => {
+      expect(i.position.x).toBeCloseTo(0.3 + n * 0.6, 9);
+      expect(i.position.z).toBeCloseTo(0.3, 9);
+    });
+    expect(stored.items.every((i) => i.wallIndex === undefined)).toBe(true);
+    expect(stored.kitchenRuns).toEqual(scene.kitchenRuns);
+    // `check` answers on the same normalised scene; a second save of the stored scene is unchanged.
+    expect((await d.check(scene)).body.validation.ok).toBe(true);
+    const again = await d.put(stored);
+    expect(again.status).toBe(200);
+    expect(again.body.scene.items).toEqual(stored.items);
+  });
+
+  it('a new run across a door is 400 PLACEMENT_BLOCKED and nothing is written', async () => {
+    const d = await fresh();
+    // The rect room's door is on wall 2 (offset 1.55, 0.9 m): a run from 1.0 to 2.2 crosses it.
+    const before = await d.version();
+    const res = await d.put(d.scene([module({ key: 'alt-dolap', run: 'b2', at: 1.0 }, 'a'), module({ key: 'alt-dolap', run: 'b2', at: 1.6 }, 'b')], [run('b2', d.walls[2]!)]));
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('PLACEMENT_BLOCKED');
+    expect(res.body.details.issues.filter((i: Issue) => i.severity === 'BLOCK').map((i: Issue) => i.code)).toContain('RUN_OPENING_CONFLICT');
+    expect(await d.version()).toBe(before);
+  });
+
+  it('80°: a corner module is a BLOCK; a plain butt joint with clearance saves', async () => {
+    const d = await fresh();
+    // Vertex 1 at 80°: wall 1 leans in (its end moves to x = 4 − 3.2·cot 80°).
+    const lean = 3.2 / Math.tan((80 * Math.PI) / 180);
+    await d.patch({ floorPolygon: [[0, 0], [4, 0], [4 - lean, 3.2], [0, 3.2]] });
+    const walls = (await d.room()).walls!.map((w) => w.id);
+    const runs = [run('p', walls[0]!, { fixedEnd: 'END', corners: { end: 'q' } }), run('q', walls[1]!, { corners: { start: 'p' } })];
+    const withL = await d.put(d.scene([module({ key: 'alt-dolap', run: 'p', at: 1 }, 'p1'), module({ key: 'l-kose-alt', run: 'q', at: 0 }, 'q1')], runs));
+    expect(withL.status).toBe(400);
+    expect(blocks(withL.body.details.issues)).toContain('CORNER_MISMATCH');
+    // Plain butt: Q starts 0.6·cot 80° from the vertex, P ends (0.6 + 0.6·cos 80°)/sin 80° from it.
+    const t80 = (80 * Math.PI) / 180;
+    const butt = d.scene(
+      [module({ key: 'alt-dolap', run: 'p', at: (0.6 + 0.6 * Math.cos(t80)) / Math.sin(t80) + 0.001 }, 'p1'), module({ key: 'alt-dolap', run: 'q', at: 0.6 / Math.tan(t80) + 0.001 }, 'q1')],
+      runs,
+    );
+    const saved = await d.put(butt);
+    expect(saved.status, JSON.stringify(saved.body).slice(0, 600)).toBe(200);
+    expect(blocks(saved.body.validation.issues)).toEqual([]);
+  });
+
+  it('mixed lines in one run are a BLOCK', async () => {
+    const d = await fresh();
+    const other: PlacedItem = {
+      ...module({ key: 'alt-dolap', run: 'b0', at: 0.6 }, 'x'), productId: otherLineModule,
+      config: { templateRev: 1, width: 0.6, height: 0.86, depth: 0.6, options: {}, frontFinish: 'oak' },
+    };
+    const res = await d.put(d.scene([module({ key: 'alt-dolap', run: 'b0', at: 0 }, 'a'), other], [run('b0', d.walls[0]!)]));
+    expect(res.status).toBe(400);
+    expect(blocks(res.body.details.issues)).toEqual(['RUN_LINE_MIXED']);
+  });
+
+  it('three runs are three placements (free plan: 15)', async () => {
+    const d = await fresh();
+    const runs = [run('r0', d.walls[0]!), run('r1', d.walls[1]!), run('r3', d.walls[3]!, { fixedEnd: 'END' })];
+    const members = [
+      ...[0, 0.6, 1.2, 1.8].map((at, i) => module({ key: 'alt-dolap', run: 'r0', at }, `r0-${i}`)),
+      ...[0.6, 1.2].map((at, i) => module({ key: 'alt-dolap', run: 'r1', at }, `r1-${i}`)),
+      ...[0.6, 1.2].map((at, i) => module({ key: 'alt-dolap', run: 'r3', at }, `r3-${i}`)),
+    ];
+    const chair = (i: number): PlacedItem => ({
+      id: `c${i}`, productId: ordinary, variantId: null, assetVersion: 1, position: { x: 1.2 + (i % 4) * 0.5, y: 0, z: 1.0 + Math.floor(i / 4) * 0.45 },
+      rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL',
+    });
+    // 3 runs + 12 ordinary items = 15 placements: saves. One more ordinary item exceeds the plan.
+    const fits = await d.put(d.scene([...members, ...Array.from({ length: 12 }, (_, i) => chair(i))], runs));
+    expect(fits.status, JSON.stringify(fits.body).slice(0, 400)).toBe(200);
+    const over = await d.put(d.scene([...members, ...Array.from({ length: 13 }, (_, i) => chair(i))], runs));
+    expect([over.status, over.body.code]).toEqual([403, 'QUOTA_EXCEEDED']);
+  });
+
+  it('no capability header is 409; flag off is 422', async () => {
+    const d = await fresh();
+    const scene = straight(2)(d);
+    expect((await d.put(scene, {})).status).toBe(409);
+    flagOn = false;
+    try {
+      const res = await d.put(scene);
+      expect([res.status, res.body.code]).toEqual([422, 'FEATURE_DISABLED']);
+    } finally {
+      flagOn = true;
+    }
+  });
+
+  it('the public share normalises with the room before filtering, and keeps the runs', async () => {
+    const d = await fresh();
+    const scene = straight(2)(d);
+    // Written directly with the client's (wrong) cached poses, as a design saved before 03b would hold them.
+    await t.prisma.design.update({ where: { id: d.id }, data: { scene: scene as unknown as Prisma.InputJsonValue, itemCount: scene.items.length } });
+    const share = await t.http().post(`${api}/designs/${d.id}/shares`).set(d.as).send({}).expect(201);
+    const pub = (await t.http().get(`${api}/public/shares/${share.body.token}`).expect(200)).body;
+    expect(pub.design.scene.kitchenRuns).toEqual(scene.kitchenRuns);
+    const shown = pub.design.scene.items as PlacedItem[];
+    expect(shown.map((i) => [i.position.y, i.rotationY])).toEqual([[0, 0], [0, 0]]);
+    shown.forEach((i, n) => {
+      expect(i.position.x).toBeCloseTo(0.3 + n * 0.6, 9);
+      expect(i.position.z).toBeCloseTo(0.3, 9);
+    });
+    // Nothing was written.
+    expect(SceneDocumentSchema.parse((await t.prisma.design.findUniqueOrThrow({ where: { id: d.id } })).scene)).toEqual(scene);
+  });
+
+  // ───────────────────────── §6.3: room edits on unchanged content ─────────────────────────
+
+  type Design = Awaited<ReturnType<typeof fresh>> & { doors: unknown[] };
+  type Case = {
+    label: string;
+    scene: (d: Design) => SceneDocument;
+    edit: (d: Design) => Record<string, unknown>;
+    codes: string[];
+  };
+  const W = (d: Awaited<ReturnType<typeof fresh>>, i: number) => d.walls[i]!;
+  const cases: Case[] = [
+    {
+      label: 'wall shrink → ROOM_BOUNDARY, RUN_OVERFLOW and CORNER_COLLISION at the free corner',
+      scene: (d) => d.scene(
+        [...[0, 0.6, 1.2, 1.8, 2.8].map((at, i) => module({ key: 'alt-dolap', run: 'b0', at }, `b0-${i}`)), module({ key: 'alt-dolap', run: 'b1', at: 0.6 }, 'b1-0')],
+        [run('b0', W(d, 0), { corners: { end: 'b1' } }), run('b1', W(d, 1), { corners: { start: 'b0' } })],
+      ),
+      edit: () => ({ floorPolygon: [[0, 0], [3.2, 0], [3.2, 3.2], [0, 3.2]] }),
+      codes: ['CORNER_COLLISION', 'ROOM_BOUNDARY', 'RUN_OVERFLOW'],
+    },
+    {
+      label: 'dropped ceiling over a tall unit → VERTICAL_BOUNDARY, RUN_STACK_CONFLICT',
+      scene: (d) => d.scene(
+        // A 1.3 m end panel under a wall unit (clear by 0.15 m), and a tall unit 1 m along.
+        [module({ key: 'yan-panel', run: 'b0', at: 0, height: 1.3 }, 'panel'), module({ key: 'boy-dolap', run: 'b0', at: 1 }, 'tall'),
+          module({ key: 'ust-dolap', run: 'w0', at: 0 }, 'unit')],
+        [run('b0', W(d, 0)), run('w0', W(d, 0), { kind: 'WALL' })],
+      ),
+      // A 0.6 m drop over both: the tall unit pokes through, and the wall run's top comes down to 2.0 m onto the panel.
+      edit: () => ({ ceilingAreas: [{ id: 'drop', x: 0, z: 0, width: 1.7, depth: 0.7, elevation: 0.6 }] }),
+      codes: ['RUN_STACK_CONFLICT', 'VERTICAL_BOUNDARY'],
+    },
+    {
+      label: 'raised area under a base run → STEP_STRADDLE',
+      scene: straight(3),
+      edit: () => ({ raisedAreas: [{ id: 'step', x: 0, z: 0, width: 0.9, depth: 3.2, elevation: 0.15 }] }),
+      codes: ['STEP_STRADDLE'],
+    },
+    {
+      label: 'door added in the span → OPENING_FRAME_COLLISION, DOOR_SWING, RUN_OPENING_CONFLICT',
+      scene: straight(3),
+      edit: (d) => ({ openings: [...d.doors, { wallIndex: 0, type: 'DOOR', width: 0.8, height: 2.05, sillHeight: 0, offset: 0.8, swing: 'INWARD_LEFT' }] }),
+      codes: ['DOOR_SWING', 'OPENING_FRAME_COLLISION', 'RUN_OPENING_CONFLICT'],
+    },
+    {
+      label: 'window added behind a wall unit → WALL_UNIT_OVER_WINDOW',
+      scene: (d) => d.scene([module({ key: 'ust-dolap', run: 'w0', at: 1 }, 'unit')], [run('w0', W(d, 0), { kind: 'WALL' })]),
+      edit: (d) => ({ openings: [...d.doors, { wallIndex: 0, type: 'WINDOW', width: 0.8, height: 1.0, sillHeight: 1.1, offset: 0.9, swing: 'NONE' }] }),
+      codes: ['OPENING_FRAME_COLLISION', 'WALL_UNIT_OVER_WINDOW'],
+    },
+    {
+      label: 'column added → STRUCTURE_COLLISION',
+      scene: straight(3),
+      edit: () => ({ structures: [{ id: 'column', kind: 'COLUMN', shape: 'RECT', x: 1.0, z: 0.3, width: 0.3, depth: 0.3, rotationY: 0 }] }),
+      codes: ['STRUCTURE_COLLISION'],
+    },
+    {
+      label: 'wall id retired with a WALL run → RUN_DETACHED, WALL_PENETRATION',
+      scene: (d) => d.scene([module({ key: 'ust-dolap', run: 'w0', at: 2.6 }, 'unit')], [run('w0', W(d, 0), { kind: 'WALL' })]),
+      // Wall 0 tilts (its far end 1 m into the room) and gets a new id: the unit keeps its cached pose behind it.
+      edit: (d) => ({ floorPolygon: [[0, 0], [4, 1], [4, 3.2], [0, 3.2]], wallIds: ['retired-w0', W(d, 1), W(d, 2), W(d, 3)] }),
+      codes: ['ROOM_BOUNDARY', 'RUN_DETACHED', 'WALL_PENETRATION'],
+    },
+    {
+      label: 'corner angle changed (L corner) → CORNER_MISMATCH',
+      scene: (d) => d.scene(
+        [module({ key: 'alt-dolap', run: 'p', at: 0.9 }, 'p1'), module({ key: 'l-kose-alt', run: 'q', at: 0 }, 'q1')],
+        [run('p', W(d, 0), { fixedEnd: 'END', corners: { end: 'q' } }), run('q', W(d, 1), { corners: { start: 'p' } })],
+      ),
+      edit: () => ({ floorPolygon: [[0, 0], [4, 0], [4 - 3.2 / Math.tan((80 * Math.PI) / 180), 3.2], [0, 3.2]] }),
+      codes: ['CORNER_MISMATCH'],
+    },
+    {
+      label: 'corner angle changed (blind corner) → BLIND_CORNER_CLEARANCE',
+      scene: (d) => d.scene(
+        [module({ key: 'kor-kose-alt', run: 'p', at: 0.06, options: { blindSide: 'R', hinge: 'L' } }, 'p1'), module({ key: 'alt-dolap', run: 'q', at: 0.6 }, 'q1')],
+        [run('p', W(d, 0), { fixedEnd: 'END', corners: { end: 'q' } }), run('q', W(d, 1), { corners: { start: 'p' } })],
+      ),
+      // 86°: the joiner's front plane crosses further out, so the 0.06 m pull no longer clears it.
+      edit: () => ({ floorPolygon: [[0, 0], [4, 0], [4 - 3.2 / Math.tan((86 * Math.PI) / 180), 3.2], [0, 3.2]] }),
+      codes: ['BLIND_CORNER_CLEARANCE', 'CORNER_COLLISION'],
+    },
+    {
+      label: 'shrink with START and END runs on one wall → RUN_SPAN_OVERLAP',
+      scene: (d) => d.scene(
+        [...[0, 0.6, 1.2].map((at, i) => module({ key: 'alt-dolap', run: 'a', at }, `a${i}`)), ...[0, 0.6, 1.2].map((at, i) => module({ key: 'alt-dolap', run: 'b', at }, `b${i}`))],
+        [run('a', W(d, 0)), run('b', W(d, 0), { fixedEnd: 'END' })],
+      ),
+      edit: () => ({ floorPolygon: [[0, 0], [3.2, 0], [3.2, 3.2], [0, 3.2]] }),
+      codes: ['RUN_SPAN_OVERLAP'],
+    },
+  ];
+
+  it.each(cases.map((c) => [c.label, c] as const))('%s: GET warns and the unchanged design saves', async (_label, c) => {
+    const base = await fresh();
+    const d = { ...base, doors: (await base.room()).openings.map(({ id, ...o }) => ({ ...o, id })) };
+    const first = await d.put(c.scene(d));
+    expect(first.status, JSON.stringify(first.body).slice(0, 600)).toBe(200);
+    expect(blocks(first.body.validation.issues)).toEqual([]);
+    const patched = await t.http().patch(`${api}/rooms/${d.roomId}`).set(d.as).send(c.edit(d));
+    expect(patched.status, JSON.stringify(patched.body).slice(0, 400)).toBe(200);
+    const read = await d.get();
+    const warned = codes(read.body.validation.issues);
+    for (const code of c.codes) expect(warned, code).toContain(`${code}:WARNING`);
+    expect(blocks(read.body.validation.issues)).toEqual([]);
+    const resaved = await d.put(SceneDocumentSchema.parse(read.body.scene));
+    expect(resaved.status, JSON.stringify(resaved.body).slice(0, 600)).toBe(200);
+    for (const code of c.codes) expect(codes(resaved.body.validation.issues), code).toContain(`${code}:WARNING`);
+  });
+
+  it('the same wall shrink followed by a changed member is a BLOCK', async () => {
+    const d = { ...(await fresh()), doors: [] };
+    const c = cases[0]!;
+    expect((await d.put(c.scene(d))).status).toBe(200);
+    await d.patch(c.edit(d));
+    const stored = SceneDocumentSchema.parse((await d.get()).body.scene);
+    // The overflowing last module moved 5 cm further along: a new geometric key, so its issues block again.
+    const moved = { ...stored, items: stored.items.map((i) => (i.id === 'b0-4' ? { ...i, runOffset: 2.85 } : i)) };
+    const res = await d.put(moved);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('PLACEMENT_BLOCKED');
+    expect(blocks(res.body.details.issues)).toEqual(expect.arrayContaining(['ROOM_BOUNDARY', 'RUN_OVERFLOW']));
+  });
+});

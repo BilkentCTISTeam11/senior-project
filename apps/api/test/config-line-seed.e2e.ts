@@ -9,7 +9,7 @@ import { main, seedInContext } from '../src/config-lines/seed/cli';
 import { loadRenodaStandardLine, type SeedLineData } from '../src/config-lines/seed/line-data';
 import { runLineSeed, stableJson, type LineSeedOptions } from '../src/config-lines/seed/line-seed';
 import { type AdminRole } from '../src/generated/prisma/client';
-import { buildPerfKitchenScene, devKitchenServices, PERF_DESIGN_NAME, PERF_EMAIL, PERF_LAMP_SLUG, PERF_ROOM, perfLamp, perfTemplates, seedPerfKitchen } from '../prisma/dev/perf-kitchen';
+import { buildPerfKitchenScene, devKitchenServices, PERF_DESIGN_NAME, PERF_EMAIL, PERF_EXPECTED_ISSUES, PERF_LAMP_SLUG, PERF_ROOM, perfLamp, perfTemplates, perfWallIds, seedPerfKitchen } from '../prisma/dev/perf-kitchen';
 import { bearer, createTestApp, registerUser, type TestApp, unique } from './helpers/app';
 import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
 
@@ -346,13 +346,22 @@ describe('CV3-02c config-line seed', () => {
       const designId = (await t.http().post(`${api}/designs`).set(as).send({ roomId, name: PERF_DESIGN_NAME }).expect(201)).body.id as string;
       const lamp = await perfLamp(t.prisma);
       expect(lamp, `${PERF_LAMP_SLUG} seeded`).not.toBeNull();
-      const scene = buildPerfKitchenScene(roomId, await perfTemplates(t.prisma), lamp);
+      const roomDocument = (await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document;
+      const scene = buildPerfKitchenScene(roomId, await perfTemplates(t.prisma), lamp, perfWallIds(roomDocument));
       expect(scene.items).toHaveLength(26);
       expect(scene.items.filter((i) => i.anchor === 'CEILING').map((i) => i.productId)).toEqual([lamp!.productId]);
       expect(scene.items.filter((i) => i.config)).toHaveLength(25);
       expect(scene.items.filter((i) => i.anchor === 'WALL')).toHaveLength(8);
-      expect(scene.items.filter((i) => i.anchor === 'WALL').every((i) => i.position.y === 1.45)).toBe(true);
-      expect(scene.kitchenRuns ?? []).toEqual([]);
+      // CV3-03 §7: six real runs (BASE and WALL on walls 3, 0 and 1), every module a member.
+      expect(scene.kitchenRuns?.map((r) => [r.kind, r.fixedEnd, r.corners])).toEqual([
+        ['BASE', 'END', { end: 'perf-run-b0' }],
+        ['BASE', 'START', { start: 'perf-run-b3', end: 'perf-run-b1' }],
+        ['BASE', 'START', { start: 'perf-run-b0' }],
+        ['WALL', 'END', { end: 'perf-run-w0' }],
+        ['WALL', 'START', { start: 'perf-run-w3', end: 'perf-run-w1' }],
+        ['WALL', 'START', { start: 'perf-run-w0' }],
+      ]);
+      expect(scene.items.filter((i) => i.config).every((i) => i.runId !== undefined && i.runOffset !== undefined)).toBe(true);
       expect(new Set(scene.items.filter((i) => i.config).map((i) => i.productId)).size).toBe(17);
 
       flagOn = false;
@@ -361,8 +370,15 @@ describe('CV3-02c config-line seed', () => {
       try {
         const checked = await t.http().post(`${api}/designs/${designId}/check`).set(as).set(CV3).send({ scene });
         expect(checked.status, JSON.stringify(checked.body)).toBe(201);
-        expect(checked.body.validation.issues).toEqual([]);
+        // No BLOCK, and exactly the expected WARNING: the blind corner pulled 5 mm more than the minimum.
+        expect(checked.body.validation.issues.map((i: { code: string; severity: string; itemIds: string[] }) => `${i.code}:${i.severity}:${i.itemIds.join(',')}`))
+          .toEqual([...PERF_EXPECTED_ISSUES]);
         expect(checked.body.validation.ok).toBe(true);
+        // §11 03b: the seeded runs scene saves, stored with derived poses (wall units top-aligned at 1.45 + 0.72).
+        const saved = await t.http().put(`${api}/designs/${designId}`).set(as).set(CV3).send({ scene, baseVersion: 1 });
+        expect(saved.status, JSON.stringify(saved.body).slice(0, 400)).toBe(200);
+        const hung = (saved.body.scene.items as { anchor: string; position: { y: number }; config?: { height: number } }[]).filter((i) => i.anchor === 'WALL');
+        for (const i of hung) expect(i.position.y + i.config!.height).toBeCloseTo(2.17, 9);
       } finally {
         flagOn = false;
       }
@@ -375,7 +391,8 @@ describe('CV3-02c config-line seed', () => {
         const first = await seedPerfKitchen(services, 'perf-e2e-password', (l) => log.push(l));
         const second = await seedPerfKitchen(services, 'perf-e2e-password', (l) => log.push(l));
         expect(second.designId).toBe(first.designId);
-        expect(log.filter((l) => l.startsWith('perf design check:'))).toEqual(['perf design check: ok=true, 0 issues (0 BLOCK)', 'perf design check: ok=true, 0 issues (0 BLOCK)']);
+        const line = 'perf design check: ok=true, 1 issues (0 BLOCK): CORNER_GAP:WARNING';
+        expect(log.filter((l) => l.startsWith('perf design check:'))).toEqual([line, line]);
         expect(log.at(-1)).toMatch(/^perf design: .+ unchanged \(version 2\)$/);
         const design = await t.prisma.design.findUniqueOrThrow({ where: { id: first.designId }, include: { user: true } });
         expect(design).toMatchObject({ name: PERF_DESIGN_NAME, itemCount: 26, user: { email: PERF_EMAIL, role: 'END_USER' } });

@@ -669,7 +669,8 @@ const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /**
  * Review M3: the geometric signature of everything a run issue can name, from the scene as submitted (before poses are
- * derived): a member's run offset, size and run frame; a guest's pose relative to its host; a run's frame. A changed
+ * derived): a member's product, run offset, size and run frame; a guest's pose relative to its host; a run's frame and
+ * member extent. A changed
  * member or guest changes its signature, so its issue no longer matches the baseline and blocks, while finish and
  * option changes, and room edits, leave it unchanged.
  */
@@ -681,13 +682,25 @@ export function runGeometrySignatures(scene: Pick<SceneDocument, 'items' | 'kitc
     const run = runs.get(runId);
     return run ? JSON.stringify([run.kind, run.wall, run.fixedEnd, r4(run.inset)]) : '';
   };
-  for (const runId of runs.keys()) out.set(`run:${runId}`, frameOf(runId));
   const byId = new Map<string, SceneDocument['items'][number]>();
   for (const item of scene.items) if (!byId.has(item.id)) byId.set(item.id, item);
+  // Re-review r1: an issue that names no module (a span overlap) is keyed by the runs' frames **and** their extents, so
+  // members that push a run further into a softened overlap change the key.
+  const extent = new Map<string, [number, number]>();
+  for (const item of byId.values())
+    if (item.runId !== undefined && item.runOffset !== undefined && item.config && item.slot === undefined) {
+      const [lo, hi] = extent.get(item.runId) ?? [Infinity, -Infinity];
+      extent.set(item.runId, [Math.min(lo, item.runOffset), Math.max(hi, item.runOffset + item.config.width)]);
+    }
+  for (const runId of runs.keys()) {
+    const e = extent.get(runId);
+    out.set(`run:${runId}`, JSON.stringify([frameOf(runId), e ? [r4(e[0]), r4(e[1])] : null]));
+  }
   for (const item of byId.values()) {
     if (item.runId !== undefined) {
       const c = item.config;
-      out.set(item.id, JSON.stringify([item.runId, frameOf(item.runId), item.runOffset === undefined ? null : r4(item.runOffset), c ? [r4(c.width), r4(c.depth), r4(c.height)] : null]));
+      // Re-review r2: the product too (a swap can change the line, hence the wall-unit top), not the finishes.
+      out.set(item.id, JSON.stringify([item.runId, item.productId, frameOf(item.runId), item.runOffset === undefined ? null : r4(item.runOffset), c ? [r4(c.width), r4(c.depth), r4(c.height)] : null]));
       continue;
     }
     const hostId = item.slot?.hostItemId ?? (item.anchor === 'SURFACE' ? item.parentItemId : undefined);

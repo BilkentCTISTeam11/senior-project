@@ -4,7 +4,8 @@ ClickUp: `z8tj1hrvfe` (parent `z8tj1hrvfa`). Status: **spec rev 2.1, 2026-11-03*
 - Rev 1 had an independent architect review ([CV3-03-architect-review.md](CV3-03-architect-review.md), approve with
   changes: B1, M1–M6, m1–m18). All findings are applied; the disposition is in §15.
 - The owner's answers to the rev 1 questions are below.
-- 03a is implemented (325f7983). **Rev 2.1** applies the 03a code review
+- 03a is implemented (325f7983, review fixes 8877dca0, approved 84dfb969); 03b follows this revision. **Rev 2.1** applies
+  the 03a code review
   ([CV3-03a-code-review.md](CV3-03a-code-review.md)); the changed rules are marked "rev 2.1" in I6, §5.1, §5.3, §5.4,
   §6.2, §6.3, §7, §8 and §15.
 
@@ -273,6 +274,9 @@ function sweepClear(fixed: readonly Vec2[], moving: readonly Vec2[], dir: Vec2):
   - more than 3 mm above its minimum → `CORNER_GAP`;
   - `NONE` with an owner corner-end module that has fronts → `CORNER_DEAD` (O3).
 - **Editor ops** snap to `ownerOffsetMin` and `joinerReserve`.
+- **Rev 2.1 (re-review r4, for 05a):** since M4, which run owns a plain corner follows the current arrangement, and so do
+  the corner limits the operations snap to. In 05a the owner chooses the corner direction explicitly (or the snap offers
+  both assignments).
 
 ### 5.4 Openings
 `openingSpans(room, frame)` projects `openingFrameFootprint` corners onto the frame. It covers room openings, and
@@ -392,6 +396,10 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
      A moved or resized member, or a moved guest, therefore no longer matches and blocks. Finish and option changes,
      and room edits, keep the match.
    - **Rev 2.1 (review m6):** `runGeometryBaselineOf` takes the caller's `wallTolerance` / `walkwayWidth`.
+   - **Rev 2.1 (re-review r1, r2, applied in 03b):**
+     - a run's signature also holds its member extent (rounded), so members that push a run further into a softened
+       span overlap block;
+     - a member's signature includes its `productId`.
    - Server: builds it in `evaluate` from the stored scene and the room row.
    - Editor: builds it from the stored scene and its current room, memoised on both.
 4. **Softened per-item codes** (WARNING when the key is in the geometric baseline, else unchanged):
@@ -437,6 +445,15 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
   The e2e test asserts no BLOCK and the exact expected WARNINGs. 03d adds a partition with a base and a wall run to
   the seed.
 
+- **As implemented (03b):**
+  - `DesignsService.normalise(room, scene, catalogue)` derives poses with `before` = the submitted scene and re-parses;
+    `save` and `check` call it after `assertConfiguredItems` and pass the loaded room to `evaluate`.
+  - The public share normalises through `normalisedForShare` (full catalogue, before `filterSceneItems`). A share never
+    fails on a pose: it then shows the stored scene.
+  - The non-finite 400 is covered by a unit test (the engine's I9 guard makes it unreachable through the API, so the
+    e2e cannot provoke it).
+  - The OpenAPI document and `@keyif/api-client` were regenerated; the scene is an untyped object there, so nothing
+    changed.
 - **Rev 2.1 (review m8): ship 03a only together with 03b.** Until 03b, `validateScene` judges derived poses while
   `save` stores the client's cached poses. This is harmless while the flag is off, but 03a must not be deployed alone;
   the rollback floor is already the 03a commit (§13).

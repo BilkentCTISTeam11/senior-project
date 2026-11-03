@@ -11,6 +11,24 @@ import type { EntitlementsService } from '../entitlements/entitlements.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from './designs.service';
 
+/**
+ * CV3-03b: `poison` makes the engine's `applyRunPoses` return a non-finite pose. The engine never does (its I9 guard
+ * detaches such a run), so this is the only way to exercise the server's own re-parse before the write (M5).
+ */
+const engine = vi.hoisted(() => ({ poison: false }));
+vi.mock('@keyif/scene-engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keyif/scene-engine')>();
+  return {
+    ...actual,
+    applyRunPoses: ((...args: Parameters<typeof actual.applyRunPoses>) => {
+      const scene = actual.applyRunPoses(...args);
+      return engine.poison
+        ? { ...scene, items: scene.items.map((i, n) => (n === 0 ? { ...i, position: { ...i.position, x: Number.NaN } } : i)) }
+        : scene;
+    }) as typeof actual.applyRunPoses,
+  };
+});
+
 /** CV3-01a Parts D and E and §9: the scene-capability guard, the custom-furniture flag and the placement count. */
 const room: RoomDocument = {
   schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: rectangularRoomPolygon(5, 4),
@@ -338,5 +356,29 @@ describe('template checks on save and check (CV3-01b §6.3, §6.4)', () => {
     const stored = kitchenAt({}, [oven('dishwasher'), item('m2', 2, { productId: 'oven', runId: 'r1', runOffset: 1.4 })]);
     const saved = await save(setup(stored, { template: true }).service, stored, CV3);
     expect(saved.validation.issues.filter((i) => ['SLOT_KEY_UNKNOWN', 'RUN_MODULE_NOT_TEMPLATE'].includes(i.code)).map((i) => i.severity)).toEqual(['WARNING', 'WARNING']);
+  });
+});
+
+describe('CV3-03b server normalisation (§7)', () => {
+  it('save stores derived run poses; runOffset and widths are unchanged', async () => {
+    const { service, update } = setup(plain, { template: true, custom: true });
+    const moved = { ...kitchen, items: kitchen.items.map((i) => ({ ...i, position: { x: 3, y: 0.5, z: 3 }, rotationY: 1 })) };
+    await save(service, moved, CV3);
+    const written = (update.mock.calls[0]![0] as { data: { scene: SceneDocument } }).data.scene;
+    expect(written.items.map((i) => [i.runOffset, i.config!.width, i.rotationY, i.position.y])).toEqual([[0.7, 0.6, 0, 0], [1.3, 0.6, 0, 0]]);
+    expect(written.items[0]!.position.x).toBeCloseTo(1.0, 9);
+    expect(written.items[0]!.position.z).toBeCloseTo(0.28, 9);
+  });
+
+  it('a normalised non-finite pose is a 400 SCENE_INVALID on save and check, and nothing is written', async () => {
+    engine.poison = true;
+    try {
+      const { service, update } = setup(plain, { template: true, custom: true });
+      expect(await codeOf(save(service, kitchen, CV3))).toBe('400 SCENE_INVALID');
+      expect(await codeOf(service.check('u', 'd', kitchen, CV3))).toBe('400 SCENE_INVALID');
+      expect(update).not.toHaveBeenCalled();
+    } finally {
+      engine.poison = false;
+    }
   });
 });

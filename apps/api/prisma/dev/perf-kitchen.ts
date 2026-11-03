@@ -1,7 +1,9 @@
 /**
  * DEV ONLY — CV3-02 §10: the "CV3 perf — U mutfak" design for the 02b phone performance gate. A 4.0 × 3.2 m room with
- * 25 configured modules of the Renoda standard line on three walls in a U (17 floor modules, 8 wall units hung at the
- * default mount height), no kitchen runs (they arrive in 03). It is opened through the normal `/editor/:designId` URL.
+ * 25 configured modules of the Renoda standard line on three walls in a U (17 floor modules, 8 wall units). CV3-03 §7:
+ * the modules are members of six real kitchen runs (BASE and WALL on walls 3, 0 and 1), linked by an L corner at vertex
+ * 0 and a blind corner at vertex 1 (blind side R, pulled 0.06 m), and the scene is stored as the server normalises it.
+ * It is opened through the normal `/editor/:designId` URL.
  *
  * Called from the development seed (`prisma/seed.ts`) after the line seed; the scene builder is shared with the e2e test
  * that proves the design passes the server check. Designs belong to customer accounts (`@CustomerOnly`), so the design is
@@ -11,8 +13,7 @@
  * Opt-in (review finding 6): the step creates a known-credential account, so it runs only with CV3_PERF_SEED=1 and a
  * PERF_PASSWORD (no default, never printed), and only against a local `keyif_cv3*` database on localhost:5432.
  */
-import { defaultWallMountHeight } from '@keyif/scene-engine';
-import { emptyScene, SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
+import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type KitchenRun, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { AuditService } from '../../src/audit/audit.service';
 import { hashPassword } from '../../src/auth/password';
 import { AppConfigService } from '../../src/config/app-config.service';
@@ -50,10 +51,37 @@ export interface PerfTemplate {
 }
 
 type Wall = 0 | 1 | 3;
+/** The six runs: BASE (B) and WALL (W) on walls 3, 0 and 1. */
+type PerfRunKey = 'B3' | 'B0' | 'B1' | 'W3' | 'W0' | 'W1';
+interface PerfRun {
+  key: PerfRunKey;
+  kind: KitchenRun['kind'];
+  wall: Wall;
+  fixedEnd: KitchenRun['fixedEnd'];
+  corners: { start?: PerfRunKey; end?: PerfRunKey };
+}
+/**
+ * Every run is measured from its corner: wall 3 runs end at vertex 0 (END-fixed), walls 0 and 1 start at vertices 0 and
+ * 1. Vertex 0 holds the L corner (base) and a wall corner unit; vertex 1 the blind corner (base) and a wall corner unit
+ * on wall 1.
+ */
+export const PERF_RUNS: readonly PerfRun[] = [
+  { key: 'B3', kind: 'BASE', wall: 3, fixedEnd: 'END', corners: { end: 'B0' } },
+  { key: 'B0', kind: 'BASE', wall: 0, fixedEnd: 'START', corners: { start: 'B3', end: 'B1' } },
+  { key: 'B1', kind: 'BASE', wall: 1, fixedEnd: 'START', corners: { start: 'B0' } },
+  { key: 'W3', kind: 'WALL', wall: 3, fixedEnd: 'END', corners: { end: 'W0' } },
+  { key: 'W0', kind: 'WALL', wall: 0, fixedEnd: 'START', corners: { start: 'W3', end: 'W1' } },
+  { key: 'W1', kind: 'WALL', wall: 1, fixedEnd: 'START', corners: { start: 'W0' } },
+];
+const runId = (key: PerfRunKey) => `perf-run-${key.toLowerCase()}`;
+
 interface PerfModule {
   seedKey: string;
   wall: Wall;
-  /** Start and end along the wall's run axis in mm (x for wall 0, z for walls 1 and 3). */
+  /**
+   * Along the wall in mm from the run's corner (x for wall 0, z for walls 1 and 3): the member's `runOffset`, since
+   * every run is fixed at that corner with no inset.
+   */
   from: number;
   width: number;
   height: number;
@@ -104,6 +132,9 @@ export const PERF_MODULES: readonly PerfModule[] = [
   { seedKey: 'ust-dolap', wall: 3, from: 600, width: 600, ...UPPER, hung: true },
 ];
 
+/** The run of a module: its wall, and WALL for hung units. */
+const runOf = (mod: PerfModule): PerfRunKey => `${mod.hung ? 'W' : 'B'}${mod.wall}` as PerfRunKey;
+
 /** Rotation that turns a module's front (+Z) away from `wall` into the room (the engine's wall-normal convention). */
 const ROTATION: Record<Wall, number> = { 0: 0, 1: -Math.PI / 2, 3: Math.PI / 2 };
 const m = (mm: number) => Math.round(mm) / 1000;
@@ -137,8 +168,17 @@ export interface PerfLamp {
   height: number;
 }
 
-/** The design's scene for `roomId`: every module a valid config of its seeded template at its envelope size. */
-export function buildPerfKitchenScene(roomId: string, templates: ReadonlyMap<string, PerfTemplate>, lamp?: PerfLamp | null): SceneDocument {
+/**
+ * The design's scene for `roomId` with room wall ids `wallIds` (by edge index): every module a valid config of its
+ * seeded template at its envelope size, a member of its run at `runOffset` = `from`. Poses are only approximate here
+ * (the cache); the server derives them (`DesignsService.normalise`).
+ */
+export function buildPerfKitchenScene(
+  roomId: string,
+  templates: ReadonlyMap<string, PerfTemplate>,
+  lamp: PerfLamp | null | undefined,
+  wallIds: readonly string[],
+): SceneDocument {
   const items: PlacedItem[] = PERF_MODULES.map((mod, i) => {
     const t = templates.get(mod.seedKey);
     if (!t) throw new Error(`perf kitchen: template "${mod.seedKey}" is not seeded`);
@@ -153,11 +193,13 @@ export function buildPerfKitchenScene(roomId: string, templates: ReadonlyMap<str
       productId: t.productId,
       variantId: null,
       assetVersion: 1,
-      position: { x, y: mod.hung ? defaultWallMountHeight('mutfak-modulu', height, PERF_ROOM.ceilingHeight) : 0, z },
+      position: { x, y: mod.hung ? 1.45 : 0, z },
       rotationY: ROTATION[mod.wall],
       anchor: mod.hung ? 'WALL' : 'FLOOR',
       ...(mod.hung ? { wallIndex: mod.wall } : {}),
       origin: 'MANUAL',
+      runId: runId(runOf(mod)),
+      runOffset: m(mod.from),
       config: { templateRev: t.currentRev, width: m(mod.width), height, depth: m(mod.depth), options: mod.options ?? {}, ...finishes },
     };
   });
@@ -172,7 +214,34 @@ export function buildPerfKitchenScene(roomId: string, templates: ReadonlyMap<str
       anchor: 'CEILING',
       origin: 'MANUAL',
     });
-  return SceneDocumentSchema.parse({ ...emptyScene(roomId), items });
+  const wallId = (wall: Wall) => {
+    const id = wallIds[wall];
+    if (!id) throw new Error(`perf kitchen: the room has no id for wall ${wall}`);
+    return id;
+  };
+  const kitchenRuns: KitchenRun[] = PERF_RUNS.map((r) => ({
+    id: runId(r.key),
+    kind: r.kind,
+    wall: { wallId: wallId(r.wall) },
+    fixedEnd: r.fixedEnd,
+    inset: 0,
+    corners: {
+      ...(r.corners.start ? { start: runId(r.corners.start) } : {}),
+      ...(r.corners.end ? { end: runId(r.corners.end) } : {}),
+    },
+  }));
+  return SceneDocumentSchema.parse({ ...emptyScene(roomId), items, kitchenRuns });
+}
+
+/**
+ * The issues the server check reports for the seeded design (CV3-03 §7): no BLOCK, and exactly one WARNING. The blind
+ * corner is pulled 0.06 m from the right wall, 5 mm more than the 0.055 m minimum (`BLIND_PULL_MIN`): `CORNER_GAP`.
+ */
+export const PERF_EXPECTED_ISSUES = ['CORNER_GAP:WARNING:perf-06'] as const;
+
+/** The room's wall ids, by edge index (minted by the server for every room). */
+export function perfWallIds(roomDocument: unknown): string[] {
+  return (RoomDocumentSchema.parse(roomDocument).walls ?? []).map((w) => w.id);
 }
 
 /** The seeded perf lamp (an ACTIVE ceiling pendant with a current asset), or null when this database has none. */
@@ -278,12 +347,15 @@ export async function seedPerfKitchen(
 
   const lamp = await perfLamp(prisma);
   log(`perf lamp: ${lamp ? `${PERF_LAMP_SLUG} over the room centre` : `none (${PERF_LAMP_SLUG} is not seeded here)`}`);
-  const scene = buildPerfKitchenScene(room.id, await perfTemplates(prisma), lamp);
+  const roomDocument = (await prisma.room.findUniqueOrThrow({ where: { id: room.id }, select: { document: true } })).document;
+  const built = buildPerfKitchenScene(room.id, await perfTemplates(prisma), lamp, perfWallIds(roomDocument));
   const stored = await prisma.design.findUniqueOrThrow({ where: { id: design.id }, select: { scene: true, version: true } });
-  const { validation } = await designs.check(user.id, design.id, scene, CAPABILITIES);
+  const { validation } = await designs.check(user.id, design.id, built, CAPABILITIES);
   const blocks = validation.issues.filter((i) => i.severity === 'BLOCK');
   log(`perf design check: ok=${validation.ok}, ${validation.issues.length} issues (${blocks.length} BLOCK)${validation.issues.length ? `: ${validation.issues.map((i) => `${i.code}:${i.severity}`).join(', ')}` : ''}`);
   if (!validation.ok) throw new Error('perf kitchen: the design does not pass the server check');
+  // CV3-03 §7: stored as a save stores it, with the derived run poses.
+  const scene = designs.normalise(RoomDocumentSchema.parse(roomDocument), built, await designs.catalogFor(built, undefined, { templates: true }));
   if (stableJson(stored.scene) === stableJson(scene)) log(`perf design: ${design.id} unchanged (version ${stored.version})`);
   else {
     // The check above is the save path's validation; the scene is written directly so the dev seed records no

@@ -13,12 +13,14 @@ import {
   emptyScene,
   requiredSceneCapabilities,
   RoomDocumentSchema,
+  type RoomDocument,
   type SceneDocument,
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
 import {
   changedCustomFurniture,
   configReasonsOf,
+  applyRunPoses,
   customFurnitureBaselineOf,
   runGeometryBaselineOf,
   placementCount,
@@ -218,23 +220,25 @@ export class DesignsService {
         details: parsed.error.issues.slice(0, 10),
       });
     }
-    const scene = parsed.data;
-    if (scene.roomId !== design.roomId)
+    const submitted = parsed.data;
+    if (submitted.roomId !== design.roomId)
       throw new BadRequestException({
         code: 'SCENE_ROOM_MISMATCH',
         message: 'Scene belongs to a different room.',
       });
     const storedScene = SceneDocumentSchema.parse(design.scene);
-    this.assertSceneCapabilities(storedScene, scene, capabilities);
-    await this.assertCustomFurniture(storedScene, scene);
-    this.assertItemCount(scene);
+    this.assertSceneCapabilities(storedScene, submitted, capabilities);
+    await this.assertCustomFurniture(storedScene, submitted);
+    this.assertItemCount(submitted);
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options) serves the CONFIG_* checks
     // and the validation below.
-    const catalogue = await this.catalogFor(scene, undefined, { templates: true, stored: storedScene });
-    this.assertConfiguredItems(storedScene, scene, catalogue);
+    const catalogue = await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene });
+    this.assertConfiguredItems(storedScene, submitted, catalogue);
 
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
+    // CV3-03 §7: the server stores derived run poses (and the guests carried with them), never the client's cache.
+    const scene = this.normalise(roomDoc, submitted, catalogue);
     const previous = surfaceReferences(SceneDocumentSchema.parse(design.scene), roomDoc);
     const refs = surfaceReferences(scene, roomDoc).filter((ref) => {
       const old = previous.find(
@@ -299,7 +303,7 @@ export class DesignsService {
     // FR-SUB-10 placement quota; §9: a kitchen run is one placement, its modules and slotted appliances are free.
     await this.entitlements.assertUser(userId, 'design.place', placementCount(scene));
     // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
-    const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue);
+    const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue, roomDoc);
     if (!validation.ok) {
       throw new BadRequestException({
         code: 'PLACEMENT_BLOCKED',
@@ -375,7 +379,11 @@ export class DesignsService {
     this.assertItemCount(parsed);
     const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored });
     this.assertConfiguredItems(stored, parsed, catalogue);
-    const { validation, cost } = await this.evaluate(design.roomId, parsed, stored, undefined, catalogue);
+    const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
+    const roomDoc = RoomDocumentSchema.parse(room.document);
+    // CV3-03 §7: the same normalisation (and its re-parse) as a save, so check answers what a save would store.
+    const normalised = this.normalise(roomDoc, parsed, catalogue);
+    const { validation, cost } = await this.evaluate(design.roomId, normalised, stored, undefined, catalogue, roomDoc);
     return { validation, cost };
   }
 
@@ -402,6 +410,40 @@ export class DesignsService {
   async remove(userId: string, id: string): Promise<void> {
     await this.owned(userId, id);
     await this.prisma.design.update({ where: { id }, data: { deletedAt: new Date() } });
+  }
+
+  /**
+   * CV3-03 §7 (ADR-03-1): the scene with every run member pose derived from its run and the room, and the members'
+   * guests carried rigidly. `before` is the submitted scene itself (rev 2.1, review m7): the client's guest poses are
+   * relative to its own cached host poses. `runOffset`, `inset` and widths are never changed (no clamping). The result is
+   * parsed again (M5): a pose the schema refuses (non-finite) is a 400 `SCENE_INVALID`, never a stored poison document.
+   */
+  normalise(room: RoomDocument, scene: SceneDocument, catalogue: Pick<SceneCatalogue, 'dims' | 'templates'>): SceneDocument {
+    const derived = applyRunPoses(room, scene, catalogue.dims, catalogue.templates);
+    if (derived === scene) return scene;
+    const reparsed = SceneDocumentSchema.safeParse(derived);
+    if (!reparsed.success)
+      throw new BadRequestException({
+        code: 'SCENE_INVALID',
+        message: 'The scene document is not valid.',
+        details: reparsed.error.issues.slice(0, 10),
+      });
+    return reparsed.data;
+  }
+
+  /**
+   * The public share's scene (CV3-03 §7): normalised with the room and the full catalogue, before any filter. A scene
+   * without runs is returned as it is (no catalogue load). Nothing is written; a pose that would not parse leaves the
+   * stored scene unchanged (the share must never fail on it).
+   */
+  async normalisedForShare(scene: SceneDocument, roomDocument: unknown): Promise<SceneDocument> {
+    if (!scene.kitchenRuns?.length) return scene;
+    const catalogue = await this.catalogFor(scene, undefined, { templates: true });
+    try {
+      return this.normalise(RoomDocumentSchema.parse(roomDocument), scene, catalogue);
+    } catch {
+      return scene;
+    }
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -646,9 +688,9 @@ export class DesignsService {
     stored: SceneDocument,
     productFilter?: ReadonlySet<string>,
     catalogue?: SceneCatalogue,
+    loadedRoom?: RoomDocument,
   ) {
-    const room = await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
-    const roomDoc = RoomDocumentSchema.parse(room.document);
+    const roomDoc = loadedRoom ?? RoomDocumentSchema.parse((await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document);
     const { dims, priced, templates } = catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
     const validation = validateScene(roomDoc, scene, dims, {
       previousAnchors: previousAnchorsOf(stored),

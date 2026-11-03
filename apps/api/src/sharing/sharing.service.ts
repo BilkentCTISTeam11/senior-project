@@ -113,7 +113,10 @@ export class SharingService {
       include: { design: { include: { room: true } } },
     });
     if (!share) throw missing();
-    const scene = SceneDocumentSchema.parse(share.design.scene);
+    const storedScene = SceneDocumentSchema.parse(share.design.scene);
+    // CV3-03 §7 (m7): run poses are derived with the room and the whole scene **before** the published-products filter,
+    // so the share shows exactly what the owner sees (the WALL top uses every member, published or not).
+    const scene = await this.designs.normalisedForShare(storedScene, share.design.room.document);
     const ids = [...new Set(scene.items.map((i) => i.productId))];
     const published = await this.prisma.product.findMany({
       // takenDownAt: an admin takedown also removes the product from an already shared link (same rule as PUBLIC_WHERE).

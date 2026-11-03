@@ -87,6 +87,16 @@ describe('M1: baseline keys tell new states apart', () => {
     expect(codesOf(room, next, s0).filter((c) => c.startsWith('RUN_SPAN_OVERLAP'))).toEqual(['RUN_SPAN_OVERLAP:BLOCK', 'RUN_SPAN_OVERLAP:WARNING']);
   });
 
+  it('re-review r1: a new member pushing a run further into a softened span overlap blocks', () => {
+    const room = rectRoom(4, 3);
+    const s0 = faced(room, sceneOf(
+      [member('a', 'A', 0, 'base', { size: { width: 2 } }), member('b', 'B', 0, 'base', { size: { width: 2.5 } })],
+      [run('A', 'w0'), run('B', 'w0', { fixedEnd: 'END' })],
+    ));
+    const longer = faced(room, { ...s0, items: [...s0.items, member('a2', 'A', 2, 'base', { size: { width: 0.6 } })] });
+    expect(blocks(room, longer, s0)).toContain('RUN_SPAN_OVERLAP:');
+  });
+
   it('a member moved from one door onto a second opening blocks', () => {
     const doors = rectRoom(4, 3, {
       openings: [
@@ -131,8 +141,16 @@ describe('M3: a changed member blocks, an untouched one warns', () => {
     expect(blocks(shrunk, widened, s0)).toEqual(expect.arrayContaining(['RUN_OVERFLOW:b']));
     const moved = { ...s0, items: s0.items.map((i) => (i.id === 'b' ? { ...i, runOffset: 3.45 } : i)) };
     expect(blocks(shrunk, moved, s0)).toEqual(expect.arrayContaining(['RUN_OVERFLOW:b', 'ROOM_BOUNDARY:b']));
+    // `frontFinish` is a config field (PlacedItemConfigSchema) and options change the module, not its place: both warn
+    // (re-review r3: an option change is tested explicitly too).
     const refinished = { ...s0, items: s0.items.map((i) => (i.id === 'b' ? { ...i, config: { ...i.config!, frontFinish: 'oak' } } : i)) };
+    expect(refinished.items[1]!.config).not.toEqual(s0.items[1]!.config);
     expect(blocks(shrunk, refinished, s0)).toEqual([]);
+    const reoptioned = { ...s0, items: s0.items.map((i) => (i.id === 'b' ? { ...i, config: { ...i.config!, options: { shelves: 2 } } } : i)) };
+    expect(blocks(shrunk, reoptioned, s0)).toEqual([]);
+    // Re-review r2: swapping the product at the same size changes the module: BLOCK.
+    const swapped = { ...s0, items: s0.items.map((i) => (i.id === 'b' ? { ...i, productId: 'drawer' } : i)) };
+    expect(blocks(shrunk, swapped, s0)).toEqual(expect.arrayContaining(['RUN_OVERFLOW:b']));
   });
 
   it('a member moved further into an added door blocks; untouched it warns', () => {
