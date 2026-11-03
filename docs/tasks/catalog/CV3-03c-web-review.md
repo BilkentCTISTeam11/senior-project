@@ -336,3 +336,112 @@ Independent code review, 2026-11-03. Read-only. Checks run: `vitest run shellFad
   because `opacity` was already written every frame. Only the `opaqueProgram` check tells the two apart. The claim in
   the commit message holds through that check.
 - **Fix:** a one-line comment saying so would stop a later edit from dropping the check that matters.
+
+## Phone round 2 fix review (682c615e)
+
+Independent code review, 2026-11-04. Read-only. Scope: 682c615e, plus the code part of 2050aee0 (`issues.ts`, tr/en
+`editor.issues.*`). Checks run:
+
+- `vitest run` on `issues.test.ts`, `touchGesture.test.ts`, `DraggableLockedTap.ui.test.tsx`, `Lights.test.tsx` and
+  `shellFade.test.ts`: 25/25 pass.
+- `tsc --noEmit`: clean.
+- `eslint` on the touched files: clean.
+
+**Verdict: approve with one suggestion (R2-S1).** There are no blockers. All earlier findings are resolved:
+
+- **S1:** `isPrimary` clears `down`, with a test.
+- **S2:** `onPointerOut` is no longer gated.
+- **S3:** the new `DraggableLockedTap.ui.test.tsx` covers tap, slide, pinch, cancel, mouse/pen and the rotation hold.
+- **N1:** the flight loop runs at -1.
+- **N4:** the e2e comment is in place.
+
+### Verified
+
+**Hover-out.** Only the start of a hover is suppressed during a pinch. The out event clears at most once per item, so
+the cost is bounded.
+
+**Rotation hold (`holdOrbitWhileDown`).**
+
+- **Lift and cancel:**
+  - It restores rotation on that finger's own lift or cancel, filtered by `pointerId`. Another finger's lift does not
+    restore it.
+  - It removes both window listeners when it ends.
+- **Multi-touch:** while a hold is on, `enableRotate` is already false, so a second finger on another locked module
+  finds the guard and does not stack a hold. Pinch dolly/pan does not need `enableRotate`.
+- **Order against OrbitControls:** it works either way round.
+  - If OrbitControls sees the down first, it enters TOUCH_ROTATE, but three-stdlib's touch-move rotate returns early
+    while `enableRotate === false`.
+  - If R3F sees it first, the one-finger ROTATE start is refused.
+- **Views without rotation:** in TOP_DOWN, `enableRotate` is false and the guard returns.
+- **CameraRig re-renders:** drei reapplies `enableRotate={rotate}` only when `rotate` changes, so a re-render does not
+  clobber the hold. A switch to TOP_DOWN remounts the Canvas (`key`), so the old controls instance's late restore is
+  harmless. Switching between 3D modes keeps `rotate` true and does not conflict.
+- **Unmount mid-hold:** if the item is deleted while a finger is down, the window listener still restores rotation on
+  that finger's lift.
+
+**Sun map (`VIEW_ONLY_KEYS`).**
+
+- The design is safe by default. Any key not on the list, including future store keys, still triggers a redraw, and
+  a mixed change redraws too (tested).
+- Nothing on the list can change what casts a shadow:
+  - The shadow camera is fixed to the room.
+  - Hover and selection outlines and handles do not cast shadows.
+  - three's depth pass ignores opacity, so a selected item going from 0.1 to 0.5 alpha (or a guest raised by m8)
+    leaves the map unchanged.
+  - The only shadow-relevant effect of selection is an item becoming visible again from below 0.02 alpha. That flips
+    `group.visible`, and `applyItemFade` already calls `requestLampShadowRefresh` for it.
+- No real scene change can be classified as view-only.
+
+**CameraRig at -1.**
+
+- The flight loop now shares -1 with drei's `OrbitControls` update. OrbitControls is a child, so it subscribes first,
+  and the stable sort keeps it first. Its relative order with the controls is therefore unchanged.
+- During a flight `enabled` is false, so `controls.update()` is skipped anyway.
+- The flight pose is now in place before the shell fade (-0.5). WalkthroughRig stays at 0. Walls do not view-fade in
+  walkthrough, so that has no visible effect.
+
+**Issue texts.**
+
+- **Completeness:** `ISSUE_CODES … satisfies Record<IssueCode, true>` checks it both ways. Excess-property checking
+  rejects a stale code, and a missing code fails typecheck.
+- **Translations:** the test resolves every code, plus `CHAIR_UNDER_TABLE` and `RUN_OPENING_CONFLICT_WINDOW`, in tr
+  and en.
+- **Placeholders:** they match the engine's `details`:
+  - `RUN_ITEM_LIMIT` → `limit`
+  - `SLOT_LIMIT` → `limit`
+  - `RUN_GAP` → `width` (`mm()`, metres to 3 decimals)
+  - `CORNER_GAP` → `gap`
+- **Window variant:** the `RUN_OPENING_CONFLICT` window key is chosen by `details.kind === 'window'`, which matches
+  `runs/issues.ts`.
+- **Wording:** the English texts match the engine messages. The Turkish is correct and natural, and keeps the existing
+  term "mutfak dizisi".
+
+### Findings
+
+**R2-S1 🟡 A rotation hold whose lift is never delivered leaves one-finger rotation off for the session.**
+
+- **Where:** `PlacedItemMesh.tsx` `holdOrbitWhileDown`.
+- **Problem:** this is the same lost-lift case that S1 fixed in the gesture tracker: a system gesture, the app going
+  to the background, or an overlay taking the touch. drei reapplies `enableRotate` only when `rotate` changes, so
+  rotation stays off in 3D until the owner switches to TOP_DOWN and back.
+- **Fix:** also end the hold on the next primary touch `pointerdown`. One option is a module-level "active hold" that
+  `touchGesture`'s `isPrimary` branch (or a capture `pointerdown` listener) restores and clears before the new gesture
+  is handled. Add a test next to the S1 one.
+
+**R2-N1 💭 `SLOT_LIMIT` has one text for two different limits.**
+
+- **Problem:** the engine raises `SLOT_LIMIT` per module ("A module can hold at most N", `itemIds: [hostId]`) and per
+  design ("A design can hold at most N", `itemIds: []`). The single text "At most {{limit}} built-in items are allowed
+  here" / "Burada en fazla…" reads wrong for the design-wide limit.
+- **Fix:** add a sub-key, like `RUN_OPENING_CONFLICT_WINDOW`, chosen by `itemIds.length === 0`.
+
+**R2-N2 💭 `RUN_OPENING_CONFLICT_WINDOW` uses "tezgahtan", while the rest of tr.json writes "tezgâh".**
+
+- **Fix:** change it to "tezgâhtan" for consistency.
+
+**R2-N3 💭 Metre values come out with a decimal point in Turkish ("0.05 m" rather than "0,05 m").**
+
+- **Where:** `{{gap}}` and `{{width}}` interpolate the raw number. The existing `WALL_ITEM_DETACHED` and
+  `WALL_TOO_SHORT` texts do the same.
+- **Fix:** if the owner wants locale formatting, add an i18next number formatter for all of these together, not in
+  this round.
