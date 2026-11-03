@@ -334,6 +334,18 @@ async function phaseM5(admin) {
       ],
       /catalog_source_families: expected exactly/,
     );
+    guards.inverseFamilyPostcondition = await expectRaise(
+      c,
+      'inverse postcondition (mutated inverse: family source CHECK keeps renoda-blender)',
+      [
+        m5,
+        inverseSql().replace(
+          "catalog_source_families_source_check CHECK (source IN ('abo'));",
+          "catalog_source_families_source_check CHECK (source IN ('abo','renoda-blender'));",
+        ),
+      ],
+      /M5 inverse postcondition failed/,
+    );
     guards.inversePostcondition = await expectRaise(
       c,
       'inverse postcondition (mutated inverse: source CHECK keeps renoda-blender)',
@@ -489,7 +501,7 @@ async function phaseM5(admin) {
       inverseRestores: true,
     };
     log(
-      `PASS M5: ${before.length} migrations SQL-built, ${Object.keys(fp0).length} tables, rows unchanged, 9 guards raise, inverse refuses with object rows, restores, succeeds after rollback`,
+      `PASS M5: ${before.length} migrations SQL-built, ${Object.keys(fp0).length} tables, rows unchanged, 10 guards raise, inverse refuses with object rows, restores, succeeds after rollback`,
     );
   } finally {
     await c.end();
