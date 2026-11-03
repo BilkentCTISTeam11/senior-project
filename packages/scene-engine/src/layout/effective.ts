@@ -100,6 +100,13 @@ export const PAIR_OFFSETS = Object.freeze({
   nightstandGap: 0.05,
 });
 
+/**
+ * AI-16 B (rev 2 item 1): the seat-TV viewing band, the edge gap `groupCohesion` judges (`COHESION_LIMITS.focalMinM/MaxM`, kept
+ * equal by a test; not imported because `cohesion.ts` imports this module) with its 0.1 m tolerance. `focal`, `aimAlong` and the
+ * API living-pair check use the same numbers.
+ */
+export const VIEWING_BAND = Object.freeze({ minM: 1.5, maxM: 3.5, toleranceM: 0.1 });
+
 /** Table order of the kind pairs (spec 3.2), used to break a mutual pair: the earlier row waits. */
 const RULE_RANK: Record<string, number> = { seat: 0, coffee: 1, ring: 2, focal: 3, front: 4 };
 
@@ -537,7 +544,9 @@ export function pairGeometry(
     return { points: [point], segments: [[point, point]] };
   }
   if (pair.rule === 'focal') {
-    // The wall the seat faces: the nearest wall hit by the seat's forward ray whose inward side looks back at the seat.
+    // The wall the seat faces: the nearest wall hit by the seat's forward ray whose inward side looks back at the seat. AI-16 B: a
+    // hit beyond the viewing band (the TV's front more than 3.5 m from the seat's front) is not a TV wall: the TV then stands free
+    // at the `viewGap` edge gap in front of the seat.
     let best: { distance: number; point: Vec2; normal: Vec2 } | undefined;
     for (const wall of wallsOf(input.room.floorPolygon)) {
       const facingBack = wall.inwardNormal[0] * t.front[0] + wall.inwardNormal[1] * t.front[1];
@@ -553,8 +562,9 @@ export function pairGeometry(
       if (!best || distance < best.distance - 1e-9)
         best = { distance, point: hit, normal: wall.inwardNormal };
     }
-    if (!best) {
-      const point = at(t.centre, t.front, t.hd + PAIR_OFFSETS.frontGap, t.right, 0);
+    const bandMax = VIEWING_BAND.maxM + VIEWING_BAND.toleranceM;
+    if (!best || best.distance - t.hd - own.depth > bandMax) {
+      const point = at(t.centre, t.front, t.hd + PAIR_OFFSETS.viewGap + own.depth / 2, t.right, 0);
       return { points: [point], segments: [[point, point]] };
     }
     const point = at(best.point, best.normal, own.depth / 2, best.normal, 0);
@@ -600,26 +610,29 @@ export function pairGeometry(
 }
 
 /**
- * AI-14 F9b: where along `wall` a TV unit aimed at a placed seat should stand: the point the seat's forward ray hits on that wall
- * (when the wall's inside faces the seat), else the seat centre projected perpendicularly onto the wall, clamped to the wall.
- * Undefined while the seat is not placed.
+ * AI-14 F9b: where along `wall` a TV unit aimed at a placed seat should stand: the point the seat's forward ray hits on that wall,
+ * else the seat centre projected perpendicularly onto the wall, clamped to the wall. Undefined while the seat is not placed.
+ * AI-16 B: also undefined (no aim: the TV takes its ordinary wall samples) when the wall does not face back at the seat (its inward
+ * normal within 60° of the seat's front reversed, dot <= -0.5), so a TV is never pulled beside the seat, or when a TV of depth
+ * `tvDepth` on it would stand beyond the viewing band (edge gap above 3.5 m + tolerance).
  */
 export function aimAlong(
   input: LayoutInput,
   scene: SceneDocument,
   seatId: string,
   wall: { start: Vec2; dir: Vec2; inwardNormal: Vec2; length: number },
+  tvDepth = 0,
 ): number | undefined {
   const t = frameOf(input, scene, seatId);
   if (!t) return undefined;
   const alongOf = (p: Vec2) => (p[0] - wall.start[0]) * wall.dir[0] + (p[1] - wall.start[1]) * wall.dir[1];
   const facingBack = wall.inwardNormal[0] * t.front[0] + wall.inwardNormal[1] * t.front[1];
-  if (facingBack < -1e-9) {
-    const distance =
-      ((t.centre[0] - wall.start[0]) * wall.inwardNormal[0] + (t.centre[1] - wall.start[1]) * wall.inwardNormal[1]) / -facingBack;
-    const along = alongOf(at(t.centre, t.front, distance, t.right, 0));
-    if (distance > 0 && along >= -1e-6 && along <= wall.length + 1e-6) return along;
-  }
+  if (facingBack > -0.5) return undefined;
+  const distance =
+    ((t.centre[0] - wall.start[0]) * wall.inwardNormal[0] + (t.centre[1] - wall.start[1]) * wall.inwardNormal[1]) / -facingBack;
+  if (distance <= 0 || distance - t.hd - tvDepth > VIEWING_BAND.maxM + VIEWING_BAND.toleranceM) return undefined;
+  const along = alongOf(at(t.centre, t.front, distance, t.right, 0));
+  if (along >= -1e-6 && along <= wall.length + 1e-6) return along;
   return Math.max(0, Math.min(wall.length, alongOf(t.centre)));
 }
 

@@ -474,7 +474,7 @@ function* generate(
       );
       const projected = alongWall(wall, ...preferred);
       // AI-14 F9b: a TV unit aimed at its placed seat tries the point the seat looks at first (clamped to the wall).
-      const aim = relation.aim === undefined ? undefined : aimAlong(input, scene, relation.aim, wall);
+      const aim = relation.aim === undefined ? undefined : aimAlong(input, scene, relation.aim, wall, dims.depth);
       const all = [
         ...(aim !== undefined && wall.length + 1e-6 >= alongExtent * 2
           ? [Math.max(alongExtent, Math.min(wall.length - alongExtent, aim))]

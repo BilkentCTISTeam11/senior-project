@@ -348,7 +348,7 @@ export function candidateScore(
     if (r.against) residual += Math.abs(fit.gap) / scale;
     if (r.centeredOn?.type === 'wall') residual += Math.abs(fit.along - wall.length / 2) / scale;
     // AI-14 F9b: an aimed TV unit measures its distance to the point its seat looks at (so a later key cannot pick the midpoint).
-    const aim = r.aim === undefined ? undefined : aimAlong(input, scene, r.aim, wall);
+    const aim = r.aim === undefined ? undefined : aimAlong(input, scene, r.aim, wall, dims.depth);
     if (aim !== undefined) residual += Math.abs(fit.along - aim) / scale;
     if (item.anchor === 'FLOOR') {
       if (Math.abs(fit.gap) > WALL_FLUSH_M) explicit++;

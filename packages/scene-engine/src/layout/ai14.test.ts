@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { emptyScene, RoomDocumentSchema, type RoomDocument } from '@keyif/scene-schema';
 import type { ProductDims } from '../validation';
 import { wallsOf } from '../polygon';
-import { effectiveRelations } from './effective';
+import { aimAlong, effectiveRelations, pairGeometry, PAIR_OFFSETS, VIEWING_BAND } from './effective';
+import { COHESION_LIMITS } from './cohesion';
 import type { LayoutRelations } from './relations';
 import { aimEdge, solveLayout } from './solve';
 import { curtainStripArea, curtainStrips } from './scoring';
@@ -335,3 +336,41 @@ describe('AI-14 follow-up 1: the full live h4 layout (ai14-h capture: seating gr
     expect(at(result, 's7').position).toMatchObject({ x: expect.closeTo(4.87, 1), z: expect.closeTo(2.85, 1) });
   });
 });
+
+describe('AI-16 B: the viewing band in focal and aimAlong', () => {
+  const placedSeat = (x: number, z: number, rotationY: number, dims: ProductDims = SOFA) => ({
+    ...emptyScene('ai16b'),
+    items: [{ id: dims.productId, productId: dims.productId, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY, anchor: 'FLOOR' as const, origin: 'AI' as const }],
+  });
+  const walls = wallsOf(room.floorPolygon);
+
+  it('the band is the cohesion focal edge gap', () => {
+    expect(VIEWING_BAND.minM).toBe(COHESION_LIMITS.focalMinM);
+    expect(VIEWING_BAND.maxM).toBe(COHESION_LIMITS.focalMaxM);
+  });
+
+  it('aimAlong: an opposite wall in the band aims; a wall beside the seat or beyond the band does not', () => {
+    const input = inputOf(SOFA, TV, []);
+    // Sofa back to the top wall (z 0.45) facing +z; the bottom wall (2) is 4.05 m ahead: edge gap 4.05 - 0.45 - 0.45 = 3.15 m.
+    const scene = placedSeat(2, 0.45, 0);
+    expect(aimAlong(input, scene, 'sofa', walls[2]!, TV.depth)).toBeCloseTo(7 - 2, 6);
+    // Walls 1 (right) and 3 (left) are beside the seat: never an aim (the TV is not pulled beside the seat).
+    expect(aimAlong(input, scene, 'sofa', walls[1]!, TV.depth)).toBeUndefined();
+    expect(aimAlong(input, scene, 'sofa', walls[3]!, TV.depth)).toBeUndefined();
+    // The same seat looking along the 7 m axis: the far wall is 6.0 m ahead, edge gap 4.55 m > 3.6.
+    const along = placedSeat(0.45, 2, Math.PI / 2);
+    expect(aimAlong(input, along, 'sofa', walls[1]!, TV.depth)).toBeUndefined();
+  });
+
+  it('focal: the wall the seat faces when in the band, else a free point at the viewGap edge gap in front of the seat', () => {
+    const near = inputOf(SOFA, TV, []);
+    const inBand = pairGeometry(near, placedSeat(2, 0.45, 0), { rule: 'focal', target: 'sofa', offsetM: 0 }, TV)!;
+    expect(inBand.points[0]![0]).toBeCloseTo(2, 6);
+    expect(inBand.points[0]![1]).toBeCloseTo(4.5 - TV.depth / 2, 6);
+    const far = pairGeometry(near, placedSeat(0.45, 2, Math.PI / 2), { rule: 'focal', target: 'sofa', offsetM: 0 }, TV)!;
+    // Front edge at x 0.9; TV centre at 0.9 + 2.0 + 0.225.
+    expect(far.points[0]![0]).toBeCloseTo(0.45 + SOFA.depth / 2 + PAIR_OFFSETS.viewGap + TV.depth / 2, 6);
+    expect(far.points[0]![1]).toBeCloseTo(2, 6);
+  });
+});
+
