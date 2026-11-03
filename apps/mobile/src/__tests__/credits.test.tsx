@@ -161,6 +161,9 @@ it('a Poly Haven texture names the artist and the site; ambientCG is not repeate
   const ph: TextureCredit = { ...plaster, source: 'polyhaven', licenceUrl: 'https://polyhaven.com/license', author: 'Rob Tuytel / Poly Haven', attribution: 'Poly Haven (polyhaven.com) — CC0-1.0', sourceUrl: 'https://polyhaven.com/a/wood_floor' };
   expect(showsTextureAuthor(ph)).toBe(true);
   expect(showsTextureAuthor(plaster)).toBe(false);
+  // Trimmed and case-insensitive, like the web.
+  expect(showsTextureAuthor({ ...plaster, author: ' AMBIENTCG ' })).toBe(false);
+  expect(showsTextureAuthor({ ...plaster, author: '   ' })).toBe(false);
   useProductCredits.mockReturnValue({ data: { productSlug: 'parke', productName: 'Parke', models: [], textures: [ph] } satisfies ProductCredits });
   const screen = await render(wrap(<ProductCreditsSection slug="parke" />));
   expect(screen.getAllByText(/Rob Tuytel \/ Poly Haven · Poly Haven \(polyhaven\.com\)/).length).toBeGreaterThan(0);
