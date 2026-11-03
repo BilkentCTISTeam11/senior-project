@@ -34,12 +34,28 @@ describe('catalog object spot (CV2-16c1)', () => {
   const mobileGlbUrl = `${base}/spot/${sha('2')}.glb`;
 
   const credits = async () => (await t.http().get('/api/v1/credits').expect(200)).body;
+  /** Public model rows: all of them (the pre-16c1 `/credits` count) and those of a non-credited source. */
+  const modelRowCounts = async () => {
+    const [row] = await t.prisma.$queryRaw<{ all: bigint; other: bigint }[]>`
+      SELECT count(*)::bigint AS all,
+             count(*) FILTER (WHERE sp.source NOT IN ('abo','renoda-fixture','renoda-sam3d'))::bigint AS other
+      FROM catalog_source_models sm JOIN catalog_source_products sp ON sp.id = sm.source_product_id
+      JOIN products p ON p.id = sm.product_id JOIN vendor_profiles v ON v.id = p.vendor_id
+      WHERE p.status = 'ACTIVE' AND p.deleted_at IS NULL AND p.taken_down_at IS NULL AND v.status = 'APPROVED'`;
+    return { all: Number(row!.all), other: Number(row!.other) };
+  };
+  let beforeCounts: { all: number; other: number };
   let before: { groups: unknown; total: number; items: unknown };
 
   beforeAll(async () => {
     t = await createTestApp();
     // `/credits` before the spot exists: groups, items and total must not move.
     before = await credits();
+    // The old, unfiltered count (every public model row, any source) on a database whose model rows are all credited sources: the
+    // credited-only default filter must give exactly the same total (finding 8).
+    beforeCounts = await modelRowCounts();
+    expect(beforeCounts.other).toBe(0);
+    expect(before.total).toBe(beforeCounts.all);
     const v = await registerVendor(t, `Spot Importer ${stamp}`);
     emails.push(v.email);
     const me = await t.http().get('/api/v1/vendor/me').set(bearer(v.accessToken)).expect(200);
@@ -170,6 +186,10 @@ describe('catalog object spot (CV2-16c1)', () => {
     const after = await credits();
     expect(after.groups).toEqual(before.groups);
     expect(after.total).toBe(before.total);
+    // The unfiltered count now has the spot's model row; the credited total does not.
+    const afterCounts = await modelRowCounts();
+    expect(afterCounts).toEqual({ all: beforeCounts.all + 1, other: 1 });
+    expect(after.total).toBe(afterCounts.all - afterCounts.other);
     expect(after.items).toEqual(before.items);
     expect(JSON.stringify(after)).not.toContain('renoda-blender');
     const own = await t.http().get(`/api/v1/products/${slug}/credits`).expect(200);
