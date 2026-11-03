@@ -1,6 +1,7 @@
 # CV2-16c1 — Renoda Stüdyo ceiling spots (Blender, CC0) and the object import kind
 
-Status: SPEC rev 4 (2026-11-03): owner amendment — standard sizes as family variants, §11 (supersedes the 2-product scope of §2/§8 and
+Status: SPEC rev 5 (2026-11-03): architect re-review of rev 4 (APPROVE WITH CHANGES) folded in, review log R5 (§11.10 is normative where
+it differs from §11.1–11.8). Rev 4: owner amendment — standard sizes as family variants, §11 (supersedes the 2-product scope of §2/§8 and
 the band price rule). Rev 3: architect re-review approved. Rev 1 + architect review (APPROVE WITH CHANGES; every point re-checked against the code,
 review log §10) + owner answers of 2026-11-03 (§0). Base `origin/main` f0fbe09a (PR #60, 16b1a merged).
 ClickUp z8tj1hu4d0 (default spots), z8tj1hu16n (ceiling lighting); z8tj1hrf0t (recessed spot) is **not** in this slice.
@@ -149,6 +150,9 @@ A recessed spot needs 04g's ceiling cut-out (CV2-04 §6); 54-B only sinks a body
   (`scenesReferencing`, `rollback.ts:260-283`) — effectively retain-only. Therefore: rollback is rehearsed (G-B1) and the wave is
   accepted (G-A1 report + phone check) **before 16c2 deploys**; afterwards the kill switch is `deactivate` (and 16c2's own off switch,
   16c2 §5). R2 objects stay; code rollback deactivates first, M5 stays.
+- **Rev 5 (R5.4): families.** Once 16c2 ships, the **slim family is retain-only** (every new room references `spot-slim-100`, and a family
+  rollback is all-or-nothing). Rollback in practice = remove the cylinder family (its own batch) + `deactivate` the slim family's batch. The
+  runbook runs `deactivate` first: a retained family's members otherwise stay ACTIVE.
 
 ## 8. Acceptance
 (Rev 4: nine products in two families, §11.8.) Two ACTIVE OBJECT products by Renoda Stüdyo in `spot` (SPOT, CEILING, "tahmini"), each with primary + mobile GLB carrying `Glow`, two WebP
@@ -171,6 +175,7 @@ params and `DEFAULT_SPOT_PHOTOMETRY`, and the lumen still feeds 16c2's placement
 | 13 | Architect | Extra tests | §6 |
 | — | Owner 2026-11-03 | Default = slim Ø100 | §0, §2, §4 constants |
 | — | Owner 2026-11-03 | Listing = dimensions + "tahmini"; photometrics internal (still feed the lux estimate) | §2, §9 |
+| R5 | Architect re-review of rev 4 (APPROVE WITH CHANGES) | 1 family CREATE only if every member CREATE in its chunk; family rollback deletes only this batch's products, detaches a family with foreign members; 2 fold the `catalog_source_families` source widening into M5 (M5 only ever ran on dropped scratch DBs), no M5b; 3 family step before `anchorsWithSiblings`, handled ids excluded, attach ignore list; 4 slim family retain-only after 16c2, deactivate first; 5 one batch per family, slim = canary; 6 price constants + full table pinned; 7 per-size lumen map exported; 8 INACTIVE member is not drift; fresh scratch DB; 9 extra tests | §11.10 (normative), §7, runbook §11 |
 | R4 | Owner 2026-11-03 | Standard sizes (slim 5, cylinder 4) as variants of one card per family; recessed stays 04g | §11: families via 05v tables (not `ProductVariant`, which shares dims), M5b widens `catalog_source_families` source, family-first all-or-nothing rollback, `spot-slim-100` id kept for 16c2 |
 
 ## 11. Rev 4 amendment (owner, 2026-11-03): standard sizes as size variants of one card per family
@@ -238,7 +243,7 @@ description states that size. Labels `Ø<D> mm`, axis `SIZE`, sort by diameter.
   models → `catalog_source_families` → `product_family_members` → `product_families` → source products → product images → assets →
   products. Standalone records keep the existing model branch. The batch is `ROLLED_BACK` only when nothing is left.
 - `changeStatus`: unchanged (all members of the batch switch together); report counts per family.
-- Migration **M5b** `20261103180000_catalog_object_families` (new, not an edit of M5, so DBs that already ran M5 keep a valid checksum):
+- (Superseded by §11.10 item 2: folded into M5.) Migration **M5b** `20261103180000_catalog_object_families` (new, not an edit of M5, so DBs that already ran M5 keep a valid checksum):
   `catalog_source_families_source_check` → `source IN ('abo','renoda-blender')` (found by name + `conkey`, RAISE otherwise, postcondition);
   inverse refuses while a `renoda-blender` family row exists. No other schema change (families, members, provenance tables exist).
 
@@ -275,3 +280,37 @@ description states that size. Labels `Ø<D> mm`, axis `SIZE`, sort by diameter.
 ### 11.9 Open questions for the owner
 1. Prices per size (§11.3, 100–800 TRY by lumen) — confirm on the signed sample sheet (recommended: as listed).
 2. Default sizes shown on the cards: slim Ø100 (fixed by 16c2) and cylinder Ø90 (recommended) — or Ø75 for the cylinder?
+
+### 11.10 Rev 5 decisions (architect re-review of rev 4, 2026-11-03; normative where §11.1–11.8 differ)
+1. **Family CREATE is all-or-nothing in the plan.** A family is CREATE only when there is no family row, none of its member products is in any
+   family, and **every** member record is CREATE in the same chunk; otherwise the family is CONFLICT `family_member_blocked` and its CREATE
+   members are CONFLICT `family_blocked` (nothing of that family is written). A family whose source row exists with the expected id and the
+   expected member set `{product_id, label, axis, is_default, sort_order}` is NOOP; any other existing state is CONFLICT `family_drift` (members
+   skipped as `family_blocked`). A member's `status` is never compared: an INACTIVE member (kill switch) is **not** drift.
+2. **No M5b.** M5 has only ever run on dropped scratch databases (no other database carries it), so the `catalog_source_families` source
+   widening is **folded into M5**: `catalog_source_families_source_check` (found by name and `conkey = {source}`, RAISE otherwise) becomes
+   `source IN ('abo','renoda-blender')`, with a postcondition that every existing row still satisfies it (the ABO rows) and its inverse in
+   M5's inverse (refused while a `renoda-blender` family row exists; the inverse postcondition re-asserts `('abo')`).
+3. **Family-first rollback** (in `rollback.ts`, object kinds only) runs **before** `anchorsWithSiblings`. Per `catalog_source_families` row of
+   the batch: its "own" members are the members whose `catalog_source_products.batch_id` is this batch; foreign members are never deleted.
+   If any own member is referenced (scene, or any FK other than `catalog_source_families`, `product_family_members`, `catalog_source_models`,
+   `assets_3d`, `product_images` — the `attach-rollback.ts` ignore list — or a child reference of its asset/images), the whole family is
+   retained (`familyRetained`). Otherwise: source images → models → `catalog_source_families` → `product_family_members` (all members, so a
+   foreign member is detached) → `product_families` → source products → images → assets → products, for own members only. Every member id
+   the step handled is excluded from the generic loop. The batch becomes `ROLLED_BACK` only when nothing is left.
+4. See §7 (rev 5): slim family retain-only once 16c2 ships; deactivate first.
+5. **One batch per family.** Chunk k = family k in set order (chunk 0, the canary, is the slim family, 5 products); records outside any family
+   follow in chunks of 25. A family can be deactivated or rolled back alone (`--batch`).
+6. **Pinned price constants.** `OBJECT_PRICE_RULE = {base: 100, span: 700, lumenMin: 400, lumenMax: 3000, step: 50, min: 100, max: 800}` and the
+   full size table `OBJECT_SIZE_TABLE` (§11.3) are code constants; a test pins every row and checks `price = objectPrice(lumen)`. A later
+   price change (owner sample sheet) is one edit of the table/rule plus its test. Prices and the cylinder default Ø90 stay pending owner
+   confirmation (§11.9).
+7. `OBJECT_LUMEN_BY_ASSET` (assetId → lumen) is exported from `object-import` for 16c2's `lumenOf` later.
+8. The runner starts from a fresh scratch database (as before).
+9. Tests added: an unreferenced family rollback → `ROLLED_BACK`; a referenced family retained, then rolled back after the design reference is
+   removed; a family batch rolled back while an earlier batch owns one member (that product survives, the family is detached); per-size
+   Glow/origin/dims for all 9 GLBs × primary + mobile; API: 2 cards, family reads with 5 and 4 SIZE members; Playwright: pick Ø150 on the
+   card, place, swap to Ø80 in the editor (re-pinned flush, cost follows the new price).
+- **Family ids and set block** as §11.4; the families block is derived by `freeze` from `OBJECT_SIZE_TABLE` (members sorted by diameter,
+  labels `Ø<D> mm`, anchor = the table's default), and `freeze` refuses params whose asset ids, dimensions or lumens differ from the table.
+
