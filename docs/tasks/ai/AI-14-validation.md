@@ -162,3 +162,45 @@ Done before part 7 on purpose: the one live run then measures the final code (bu
   the seat's view, not in front of it** (the seat was placed first, facing east, before the TV existed). Curtains: none — `perde`
   was dropped by the item quota (`QUOTA_ITEMS`, maxNewItems 15) together with lambader, LED strip and portmanto; kitchen
   categories `NO_MATCH` (catalogue has none, out of scope). Nothing unplaced in the solve.
+
+## Follow-ups (coordinator, 2026-11-03)
+
+Machine note: during these runs a foreign headless Chromium used ~840 % CPU (load average 12-19). Wall-clock-bound tests timed out
+or exceeded their bounds: with the default 5 s timeout `noLoss` (one test, varying run to run) and with `--testTimeout=60000` the two
+`performance.test` 15 s bounds (32 s / 24 s) plus one `noLoss` case. None of them involves a TV, a curtain or `faceWall`; the replay
+solve times of byte-identical inputs rose the same way (e10e p95 205 ms at capture, 198 ms after F9b, 361 ms now). Functional
+results: scene-engine 879/879 with `--testTimeout=60000` before the residual term below; api 1527/1527.
+
+1. **Seat placed before its TV turns towards the TV wall** (`effective.ts`, `candidates.ts`, `scoring.ts`): when F9b aims a TV
+   at a positioned seat, the seat gets `faceWall` = the TV's named wall. Until the TV is placed: an extra relation angle towards
+   `wallFacePoint` (the seat's projection onto that wall, 0.5 m inside its ends), the `facing` key against it, and (second step)
+   the angle error in the residual (1 m per radian, so it may move the seat off its zone point but never outranks a violation or a
+   lost member). Tests: `ai14.test.ts` +3 (h4 geometry seat + TV; no faceWall for a `centeredOn` wall TV; the full live h4 input
+   with both groups). The full-h4 test fails without the residual term (seat east, as live) and passes with it.
+   $0 re-solve of the captured h4 input: seat (3.04, 3.85) facing south, TV (3.04, 5.46) on its axis, armchair (3.98, 3.79), coffee
+   table (2.13, 3.88), rug under them, table (4.87, 2.85) in z-centre with its chairs/stools and pendant, nothing unplaced.
+2. **Named curtains**: the live h4 brief already had `perde` named + mustHave (count 1); the quota removed it because every slot was
+   mustHave and the last loop removes from the end. Now, when the brief names curtains (`namesCurtains`: perde/tül/curtain/drape,
+   letter-bounded, not `perdesiz`), the curtain slot is named + mustHave with **one per window** (D3) and the quota trims and
+   removes it last. The eval re-plan (`run-cell.ts`) passes the brief text too. Tests: `slots.spec` +3 (named/unnamed/no text; the
+   live h4 slot list at quota 15; `namesCurtains`). $0 re-plan of the cached live h4 brief: before `perde: QUOTA_ITEMS`; after
+   `perde` count 2 kept, the quota takes `avize-sarkit` and `bulasik-makinesi` instead (with lambader, LED strip, portmanto) — the
+   pendant over the table is the trade-off. $0 re-solve with the two code-placed curtains: both hang (wall 1 at o1, wall 3 at o3).
+3. **Locale keys** `editor.ai.unplaced.ONE_CURTAIN_PER_WINDOW` (tr "Her pencereye bir perde: fazlası eklenmedi", en "One curtain per
+   window: the extra ones were not added"). No locale-parity test exists in web; web `src/editor/ai` + `sheets` 289/289.
+4. **Price-spread candidate pool**: `CandidateContext.pricing: 'SPREAD'` (pipeline default for every selection query) reads every
+   page (bounded: 5 x 60 listed rows, as before for the any-size query) and returns the limit spread over the whole window
+   (`price-spread.ts`); the pipeline then keeps 8 of those 20 spread. Tests: service +2 (spread picks across 3 pages; 5-page bound),
+   pipeline asserts `pricing: 'SPREAD'`. Timing ($0 cache-only candidates runs on the eval DB, 166 products, loaded machine):
+   candidate phase per proposal 71-337 ms (mean 165; a quieter rerun of h1/h4: 73 / 89 ms) vs 26-65 ms (mean 47) cheapest-first in the
+   live runs; max slot 158 ms, never near the 5 s phase deadline. A real catalogue reads up to 5 pages per slot instead of 1.
+5. **Live re-run of h4**: not done. The eval harness reserves `PER_CELL_RESERVE_USD` = $0.02 (the pipeline's per-proposal cap)
+   before starting a cell, so a ≤ $0.01 cap aborts with `SPEND_CAP` and $0 spent (run `ai14-h4b`). The h4 evidence above is the
+   $0 re-plan / re-solve of the live h4 brief and layout. A live check needs a cap of $0.02 (expected cost ~$0.004, as h4 cost $0.0039).
+- Replay `--gate` after follow-ups 1 (both steps), 2 and 4 (dist `index.cjs` sha256 `f14492d34b0983a4`): `e10e-*` exit 0 — 470/486
+  byte-identical, deterministic 486/486, 2 items moved > 0.5 m, placed 3008 -> 3010, curtain NO_FIT 10 -> 8, no input loses >= 2
+  items, unshippable regressed 0, essentials lost 0. `e9c0-*` exit 0 — placed 2992 -> 3018, curtain NO_FIT 28 (captured) -> 8,
+  essentials lost 5 = the pre-existing capture drift (same list as at HEAD before AI-14). Solve-time columns are inflated by load.
+- Suites at the end: api 106 files / 1527 tests (`--testTimeout=60000`), web AI 289/289, scene-engine 877/880: the 3 failures are
+  the two `performance.test` wall-clock bounds (32 s / 24 s against 15 s) and `noLoss` c34|3 at its 30 s timeout — all three under
+  the load above; c34|3 alone passes in 8 s, and none of the three inputs has a TV, a curtain or `faceWall` (plain c34 solve 393 ms).

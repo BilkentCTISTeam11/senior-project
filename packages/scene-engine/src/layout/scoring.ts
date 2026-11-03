@@ -381,6 +381,9 @@ export function candidateScore(
     : facePoint // AI-14 follow-up 1: towards the TV's named wall until the TV is placed
       ? angleError(placedItemRotationY(item, polygon), Math.atan2(facePoint[0] - item.position.x, facePoint[1] - item.position.z))
       : 0;
+  // AI-14 follow-up 1: looking away from the TV's wall weighs in the residual too (1 m per radian), so the seat may leave its
+  // exact zone point or neighbour spot to face the wall; it never outranks a violation or a lost member.
+  if (facePoint) residual += facing / scale;
   const clearance = validation.clearances.find((c) => c.itemId === item.id);
   const nearest = Math.min(0.15, ...(clearance?.neighbours.map((n) => n.distance) ?? []));
   return [

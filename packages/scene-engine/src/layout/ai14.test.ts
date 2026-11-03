@@ -259,3 +259,61 @@ describe('AI-14 follow-up 1: a seat placed before its TV turns towards the TV\'s
     expect(effectiveRelations(input, input.relations).get('seat')?.faceWall).toBeUndefined();
   });
 });
+
+describe('AI-14 follow-up 1: the full live h4 layout (ai14-h capture: seating group + dining group)', () => {
+  const h4 = RoomDocumentSchema.parse({
+    schemaVersion: 1, source: 'CONFIGURATOR_POLYGON', originClass: 'C', ceilingHeight: 2.8,
+    floorPolygon: [[3.09, 0], [9.73, 0], [9.73, 5.7], [0, 5.7], [0, 2.58], [1.22, 2.46], [1.22, 1.01], [2.94, 1.01]],
+    openings: [
+      { id: 'o1', type: 'WINDOW', swing: 'NONE', width: 1.45, height: 1.5, offset: 0.94, wallIndex: 1, sillHeight: 0.9 },
+      { id: 'o2', type: 'DOOR', swing: 'INWARD_LEFT', width: 1.2, height: 2.2, offset: 3.15, wallIndex: 1, sillHeight: 0 },
+      { id: 'o3', type: 'WINDOW', swing: 'NONE', width: 1.2, height: 1.5, offset: 0.9, wallIndex: 3, sillHeight: 0.6 },
+      { id: 'o4', type: 'DOOR', swing: 'INWARD_LEFT', width: 0.95, height: 2.1, offset: 0.05, wallIndex: 6, sillHeight: 0 },
+      { id: 'o5', type: 'OPENING', swing: 'NONE', width: 0.7, height: 2.1, offset: 0.27, wallIndex: 5, sillHeight: 0 },
+    ],
+  });
+  const items: [string, string, number, number, number, 'FLOOR' | 'CEILING', number][] = [
+    ['s2', 'koltuk', 0.84, 0.94, 0.85, 'FLOOR', 5], ['s3', 'berjer', 0.85, 0.8, 0.89, 'FLOOR', 3], ['s4', 'sehpa', 0.92, 0.62, 0.38, 'FLOOR', 4],
+    ['s5', 'hali', 2.07, 1.56, 0.02, 'FLOOR', 3], ['s6', 'tv-unitesi', 1.77, 0.47, 0.55, 'FLOOR', 4], ['s7', 'yemek-masasi', 1.99, 0.91, 0.73, 'FLOOR', 5],
+    ['s8', 'sandalye', 0.47, 0.47, 0.79, 'FLOOR', 5], ['s9', 'tabure', 0.39, 0.41, 0.6, 'FLOOR', 3], ['s16', 'avize-sarkit', 0.67, 0.61, 0.61, 'CEILING', 4],
+  ];
+  const input = (): LayoutInput => ({
+    room: h4,
+    scene: emptyScene('ai14-h4-full'),
+    products: new Map(items.map(([id, slug, w, d, h, a]) => [id, { ...product(id, slug, w, d, h), anchorType: a }])),
+    fixtures: new Map(),
+    requests: items.map(([id, , , , , a, priority]) => request(id, { anchor: a, priority, essential: true })),
+    relations: {
+      items: [
+        { item: 's2', centeredOn: { type: 'zone', zoneId: 'z-left' }, facing: 's6' },
+        { item: 's3', beside: { itemId: 's2', side: 'right', gapM: 0.1 }, zone: 'z-left' },
+        { item: 's4', centeredOn: { type: 'item', itemId: 's2' } },
+        { item: 's5', under: ['s2', 's3', 's4'] },
+        { item: 's6', against: { wallIndex: 2 }, facing: 's2' },
+        { item: 's7', centeredOn: { type: 'zone', zoneId: 'z-centre' } },
+        { item: 's8', beside: { itemId: 's7', side: 'left', gapM: 0.2 } },
+        { item: 's9', beside: { itemId: 's8', side: 'left', gapM: 0.1 } },
+        { item: 's16', above: 's7' },
+      ],
+      zones: [
+        { id: 'z-left', polygon: [[1.22, 1.01], [4.86, 1.01], [4.86, 5.7], [1.22, 5.7]] },
+        { id: 'z-centre', polygon: [[3.24, 1.9], [6.49, 1.9], [6.49, 3.8], [3.24, 3.8]] },
+      ],
+    },
+  });
+
+  it('everything places; the seat faces the TV wall (south) and the TV stands on its axis, inside its view (live: seat faced east)', () => {
+    const result = solveTwice(input());
+    expect(result.unplaced).toEqual([]);
+    const seat = at(result, 's2'),
+      tv = at(result, 's6');
+    const front: [number, number] = [Math.sin(seat.rotationY), Math.cos(seat.rotationY)];
+    expect(front[1]).toBeGreaterThan(0.95);
+    expect(Math.abs(tv.position.x - seat.position.x)).toBeLessThan(0.5);
+    const dx = tv.position.x - seat.position.x,
+      dz = tv.position.z - seat.position.z;
+    expect((front[0] * dx + front[1] * dz) / Math.hypot(dx, dz)).toBeGreaterThan(Math.cos(Math.PI / 6));
+    // The table keeps the middle of the room (z-centre).
+    expect(at(result, 's7').position).toMatchObject({ x: expect.closeTo(4.87, 1), z: expect.closeTo(2.85, 1) });
+  });
+});
