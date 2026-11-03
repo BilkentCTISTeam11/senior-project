@@ -48,9 +48,13 @@ export function wallLabelLayout(start: Vec2, end: Vec2, inwardNormal: Vec2, corn
   return { x: Math.min(right, Math.max(left, inward.x)), y: Math.min(bottom, Math.max(top, inward.y)), fontSize };
 }
 
+/** The camera zoom range; pinch and the fitted view both stay inside it. */
+export const ZOOM_LIMITS = { min: 0.5, max: 4 } as const;
+export const IDENTITY_CAMERA: CanvasCamera = { scale: 1, offset: [0, 0] };
+
 export function pinchScale(startScale: number, gestureScale: number): number {
   'worklet';
-  return Math.min(4, Math.max(0.5, startScale * gestureScale));
+  return Math.min(ZOOM_LIMITS.max, Math.max(ZOOM_LIMITS.min, startScale * gestureScale));
 }
 
 // Gesture translation and camera offset are both measured in screen points.
@@ -65,6 +69,45 @@ export function canvasMatrix(camera: CanvasCamera, viewport: CanvasViewport): [n
   return [camera.scale, 0, 0, camera.scale,
     viewport.viewBoxWidth / 2 * (1 - camera.scale) + camera.offset[0] * viewport.viewBoxWidth / viewport.width,
     viewport.viewBoxHeight / 2 * (1 - camera.scale) + camera.offset[1] * viewport.viewBoxHeight / viewport.height];
+}
+
+/**
+ * The camera during a pinch and two-finger pan that started from `start`: zoom by `factor` about the pinch `focal`
+ * point (screen points in the canvas), keeping the drawing under it in place, then move by the pan `translation`.
+ * With canvasMatrix, screen = s·(X·k − c) + c + offset (k = width / viewBoxWidth, c = canvas centre), so the point
+ * under F stays put when offset = (F − c)·(1 − s/s₀) + offset₀·s/s₀.
+ */
+export function gestureCamera(start: CanvasCamera, factor: number, focal: Vec2, translation: Vec2, viewport: CanvasViewport): CanvasCamera {
+  const scale = pinchScale(start.scale, factor);
+  const ratio = scale / start.scale;
+  const centre: Vec2 = [viewport.width / 2, viewport.height / 2];
+  return { scale, offset: [
+    (focal[0] - centre[0]) * (1 - ratio) + start.offset[0] * ratio + translation[0],
+    (focal[1] - centre[1]) * (1 - ratio) + start.offset[1] * ratio + translation[1],
+  ] };
+}
+
+/** The part of the untransformed drawing (view-box units) that the camera shows. */
+export function visibleBounds(camera: CanvasCamera, viewport: CanvasViewport): CanvasBounds {
+  const [scale, , , , tx, ty] = canvasMatrix(camera, viewport);
+  return { left: (0 - tx) / scale, top: (0 - ty) / scale, right: (viewport.viewBoxWidth - tx) / scale, bottom: (viewport.viewBoxHeight - ty) / scale };
+}
+
+/**
+ * The camera that centres `bounds` (view-box units, untransformed) in the viewport and fits it inside `padding`
+ * view-box units on each side, within the zoom limits. An empty or degenerate box keeps the identity view.
+ */
+export function fitCamera(bounds: CanvasBounds, viewport: CanvasViewport, padding: Vec2): CanvasCamera {
+  const width = bounds.right - bounds.left;
+  const height = bounds.bottom - bounds.top;
+  if (![width, height].every(Number.isFinite) || width <= 0 || height <= 0) return IDENTITY_CAMERA;
+  const room = [Math.max(1, viewport.viewBoxWidth - 2 * padding[0]), Math.max(1, viewport.viewBoxHeight - 2 * padding[1])] as const;
+  const scale = Math.min(ZOOM_LIMITS.max, Math.max(ZOOM_LIMITS.min, Math.min(room[0] / width, room[1] / height)));
+  const cx = (bounds.left + bounds.right) / 2;
+  const cy = (bounds.top + bounds.bottom) / 2;
+  // canvasMatrix maps x to scale·x + W/2·(1 − scale) + offset·W/width; solve for the centre landing on W/2.
+  return { scale, offset: [scale * (viewport.viewBoxWidth / 2 - cx) * viewport.width / viewport.viewBoxWidth,
+    scale * (viewport.viewBoxHeight / 2 - cy) * viewport.height / viewport.viewBoxHeight] };
 }
 
 export function screenToPlan(point: Vec2, camera: CanvasCamera, viewport: CanvasViewport, projection: PlanProjection): Vec2 {
