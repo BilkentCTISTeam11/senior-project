@@ -2478,8 +2478,9 @@
     "modelViewerHint": "Drag to rotate · scroll to zoom",
     "modelHd": "HD",
     "modelHdLoading": "Loading HD…",
-    "modelHdLabel": "HD – load high-detail model",
+    "modelHdLabel": "HD – high-detail model",
     "modelHdDone": "High-detail model loaded",
+    "modelHdOff": "Standard model shown",
     "anchor": "Anchor",
     "anchors": {
       "FLOOR": "floor",

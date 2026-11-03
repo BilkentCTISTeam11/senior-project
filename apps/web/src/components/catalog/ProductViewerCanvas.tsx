@@ -7,6 +7,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type ReactNode,
@@ -25,11 +26,15 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
+  autoUpgradeArmed,
   createFitMeasure,
+  hdReducer,
+  INITIAL_HD_STATE,
   restartFitMeasure,
   shouldUpgrade,
   stepFitMeasure,
   upgradeThreshold,
+  wantsHd,
 } from './modelTier';
 
 /**
@@ -37,6 +42,8 @@ import {
  * derivative (`urls.initial`) and swaps to the 2048 primary (`urls.upgrade`) on a close-up (desktop, `autoUpgrade`) or
  * the HD button. The primary loads in a hidden layer, its textures are uploaded one per frame and its shaders compiled
  * against the real scene, then it replaces the derivative in one commit without a camera re-fit.
+ * CV2-15c: the HD button is a toggle. Turning it off mounts the cached derivative hidden beside the visible primary,
+ * shows it on its first frame, then unmounts and disposes the primary. An explicit choice disables the close-up trigger.
  */
 
 export interface PreviewProduct {
@@ -96,12 +103,15 @@ function ProductModel({
   url,
   product,
   fit = true,
+  visible = true,
   onReady,
 }: {
   url: string;
   product: PreviewProduct;
   /** Fit the camera to this model when it mounts. */
   fit?: boolean;
+  /** False while it is prepared behind the still-visible primary (switching HD off). */
+  visible?: boolean;
   onReady: () => void;
 }) {
   // Meshopt is bundled by drei; no remote environment or decoder request is needed.
@@ -120,7 +130,11 @@ function ProductModel({
     }
   });
   // Cached GLTF geometry/materials belong to useGLTF, not to this mounted clone.
-  return <primitive object={model} dispose={null} />;
+  return (
+    <group name="viewer-low-tier" visible={visible}>
+      <primitive object={model} dispose={null} />
+    </group>
+  );
 }
 
 /** Every texture the object's materials reference, each once. */
@@ -158,19 +172,25 @@ function disposeObjectResources(root: Object3D): void {
 }
 
 export interface UpgradeLifecycle {
-  /** Marks that an upgrade was requested (loading, hidden or swapped): unmount will dispose and evict it. */
+  /** Marks that an upgrade was requested (loading, hidden or swapped): release/unmount will dispose and evict it. */
   markStarted: () => void;
   /** Records the loaded high GLTF scene (owned by the useGLTF cache entry) for disposal. */
   setLoaded: (scene: Object3D) => void;
   /** False after unmount: stops the upload loop and the compile continuation. */
   alive: RefObject<boolean>;
-  /** Disposes the high GLTF and evicts its cache entry; idempotent, no-op if no upgrade ever started. */
+  /**
+   * CV2-15c: frees the current upgrade (dispose + evict) once the high model is no longer mounted, and re-arms the
+   * lifecycle so a later `markStarted` starts a new cycle. No-op when nothing is started.
+   */
+  release: () => void;
+  /** Final disposal (unmount, lost context): releases and never records again; idempotent. */
   disposeNow: () => void;
 }
 
 /**
  * @internal Exported for tests. Owns the 2048 model's lifetime. The low model is never touched: it stays cached and is shared with the editor.
- * Disposal waits a macrotask so a StrictMode unmount/remount cancels it; a `disposed` flag makes it run once.
+ * Disposal on unmount waits a macrotask so a StrictMode unmount/remount cancels it; a `disposed` flag makes it final.
+ * Each cycle (markStarted … release) disposes its scene and clears its cache entry exactly once.
  */
 export function useUpgradeLifecycle(
   url: string | null,
@@ -182,14 +202,19 @@ export function useUpgradeLifecycle(
   const alive = useRef(true);
   const disposed = useRef(false);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const disposeNow = useCallback(() => {
-    if (disposed.current || !started.current || !fixed.url) return;
-    disposed.current = true;
+  const release = useCallback(() => {
+    if (!started.current || !fixed.url) return;
+    started.current = false;
     const scene = loaded.current;
     loaded.current = null;
     if (scene) disposeObjectResources(scene);
     fixed.clear(fixed.url);
   }, [fixed]);
+  const disposeNow = useCallback(() => {
+    if (disposed.current) return;
+    disposed.current = true;
+    release();
+  }, [release]);
   useEffect(() => {
     alive.current = true;
     if (pending.current !== null) {
@@ -205,17 +230,20 @@ export function useUpgradeLifecycle(
     };
   }, [disposeNow]);
   const markStarted = useCallback(() => {
-    started.current = true;
+    if (!disposed.current) started.current = true;
   }, []);
   const setLoaded = useCallback((scene: Object3D) => {
-    // Only a scene that is still wanted is recorded. A load that resolves after disposal is never mounted (the
-    // high subtree is gone and its cache entry was cleared), so nothing references it and it is garbage-collected
+    // Only called by a mounted HighTier, so the scene is wanted: record it and (re-)arm the cycle so it is disposed even
+    // if a release ran between the "on" press and this load. After the final disposal nothing is recorded: such a
+    // scene is never mounted (the high subtree is gone and its cache entry was cleared), so it is garbage-collected
     // without ever having been uploaded to the GPU.
-    if (!disposed.current) loaded.current = scene;
+    if (disposed.current) return;
+    started.current = true;
+    loaded.current = scene;
   }, []);
   return useMemo(
-    () => ({ markStarted, setLoaded, alive, disposeNow }),
-    [markStarted, setLoaded, disposeNow],
+    () => ({ markStarted, setLoaded, alive, release, disposeNow }),
+    [markStarted, setLoaded, release, disposeNow],
   );
 }
 
@@ -416,28 +444,61 @@ function TieredViewer({
   const upgrade = urls.upgrade;
   const life = useUpgradeLifecycle(upgrade);
   const [ready, setReady] = useState(false);
-  const [wantHigh, setWantHigh] = useState(false);
-  const [swapped, setSwapped] = useState(false);
+  const [hd, dispatchHd] = useReducer(hdReducer, INITIAL_HD_STATE);
+  /** The tier on screen; the other one may be mounted hidden while a switch is prepared. */
+  const [shown, setShown] = useState<ModelTier>('low');
   /** The upgrade failed or the context was lost after it: stay on the derivative for this session. */
   const [upgradeOff, setUpgradeOff] = useState(false);
   const [restoreCount, setRestoreCount] = useState(0);
-  const wantHighRef = useRef(false);
+  /** Mirrors `hd` synchronously so handlers fired before the next commit see the latest choice. */
+  const hdRef = useRef(hd);
+  /** An upgrade was requested at least once: a later context loss recovers instead of failing. */
+  const everUpgraded = useRef(false);
   const callbacks = useRef({ onReady, onError, onTierChange, restoreFocus });
   useLayoutEffect(() => {
     callbacks.current = { onReady, onError, onTierChange, restoreFocus };
   });
 
-  const highShown = swapped && !upgradeOff;
+  const want = !!upgrade && wantsHd(hd) && !upgradeOff;
+  const wantRef = useRef(want);
+  useLayoutEffect(() => {
+    wantRef.current = want;
+  });
+  const highShown = shown === 'high' && !upgradeOff;
+  /** Mounted while wanted (loading/prewarming/shown) or while it stays visible during the switch back. */
+  const highMounted = !!upgrade && !upgradeOff && (want || highShown);
+  /** The derivative is mounted unless the primary is shown and still wanted; hidden while it is being prepared. */
+  const lowMounted = !highShown || !want;
+  const lowVisible = !highShown;
+  /** A switch is in flight (going up or coming back): the toggle ignores presses. */
+  const busy = want !== highShown;
+
   useEffect(() => {
     callbacks.current.onTierChange?.(highShown ? 'high' : 'low');
   }, [highShown]);
 
-  const requestHigh = useCallback(() => {
-    if (!upgrade || wantHighRef.current) return;
-    wantHighRef.current = true;
+  // Once the primary is unmounted (switched off, failed), free it and its cache entry; a later "on" loads it again.
+  // A layout effect runs inside the commit that unmounted it, so no click (and its markStarted) can land in between.
+  useLayoutEffect(() => {
+    if (!highMounted) life.release();
+  }, [highMounted, life]);
+
+  const startUpgrade = useCallback(() => {
+    everUpgraded.current = true;
     life.markStarted();
-    setWantHigh(true);
-  }, [upgrade, life]);
+  }, [life]);
+  const toggleHd = useCallback(() => {
+    if (!upgrade) return;
+    if (!wantsHd(hdRef.current)) startUpgrade();
+    hdRef.current = hdReducer(hdRef.current, 'toggle');
+    dispatchHd('toggle');
+  }, [upgrade, startUpgrade]);
+  const closeUp = useCallback(() => {
+    if (!upgrade || !autoUpgradeArmed(hdRef.current) || wantsHd(hdRef.current)) return;
+    startUpgrade();
+    hdRef.current = hdReducer(hdRef.current, 'closeUp');
+    dispatchHd('closeUp');
+  }, [upgrade, startUpgrade]);
   const stayLow = useCallback((error: unknown) => {
     console.warn(
       'Product viewer: high-detail model unavailable, keeping the standard model',
@@ -447,14 +508,20 @@ function TieredViewer({
   }, []);
   const announcedReady = useRef(false);
   const lowReady = useCallback(() => {
-    if (announcedReady.current) return;
-    announcedReady.current = true;
-    setReady(true);
-    callbacks.current.onReady();
+    if (!announcedReady.current) {
+      announcedReady.current = true;
+      setReady(true);
+      callbacks.current.onReady();
+    }
+    // Switching back: the derivative is mounted (hidden) beside the primary. It never flickers because its GLTF stays
+    // resident (never cleared or disposed), so it mounts without suspending; now show it and drop the primary in one
+    // commit.
+    if (!wantRef.current) setShown('low');
   }, []);
-  const prewarmed = useCallback(() => setSwapped(true), []);
+  const prewarmed = useCallback(() => {
+    if (wantRef.current) setShown('high');
+  }, []);
 
-  const highActive = wantHigh && !upgradeOff;
   const extent = Math.max(product.width, product.depth, product.height);
   const lights = LIGHTS[environment];
 
@@ -466,7 +533,7 @@ function TieredViewer({
         onCreated={({ gl }) => {
           const canvas = gl.domElement;
           const onLost = (event: Event) => {
-            if (!wantHighRef.current) {
+            if (!everUpgraded.current) {
               canvas.removeEventListener('webglcontextlost', onLost);
               callbacks.current.onError();
               return;
@@ -496,18 +563,24 @@ function TieredViewer({
           maxDistance={extent * 8}
         />
         <Bounds fit clip observe margin={margin} maxDuration={0.3}>
-          <Suspense fallback={<LoadingBox product={product} />}>
-            {!highShown && (
-              <ProductModel url={urls.initial} product={product} fit={!ready} onReady={lowReady} />
+          <Suspense fallback={lowVisible ? <LoadingBox product={product} /> : null}>
+            {lowMounted && (
+              <ProductModel
+                url={urls.initial}
+                product={product}
+                fit={!ready}
+                visible={lowVisible}
+                onReady={lowReady}
+              />
             )}
           </Suspense>
-          {highActive && upgrade && (
+          {highMounted && upgrade && (
             <UpgradeBoundary onError={stayLow}>
               <Suspense fallback={null}>
                 <HighTier
                   url={upgrade}
                   product={product}
-                  visible={swapped}
+                  visible={highShown}
                   alive={life.alive}
                   onLoaded={life.setLoaded}
                   onPrewarmed={prewarmed}
@@ -518,9 +591,9 @@ function TieredViewer({
           )}
         </Bounds>
         <CloseUpTrigger
-          enabled={autoUpgrade && !!upgrade && !upgradeOff}
+          enabled={autoUpgrade && !!upgrade && !upgradeOff && autoUpgradeArmed(hd)}
           ready={ready}
-          onTrigger={requestHigh}
+          onTrigger={closeUp}
         />
         <ContactShadows
           position={[0, -0.001, 0]}
@@ -531,12 +604,13 @@ function TieredViewer({
           resolution={256}
         />
       </Canvas>
-      {upgrade && ready && !swapped && !upgradeOff && (
+      {upgrade && ready && !upgradeOff && (
         <HdButton
-          loading={wantHigh}
+          pressed={want}
+          busy={busy}
           label={t('catalog.modelHdLabel')}
-          text={wantHigh ? t('catalog.modelHdLoading') : t('catalog.modelHd')}
-          onPress={requestHigh}
+          text={want && !highShown ? t('catalog.modelHdLoading') : t('catalog.modelHd')}
+          onPress={toggleHd}
           onGoneWhileFocused={() => callbacks.current.restoreFocus?.()}
         />
       )}
@@ -546,11 +620,15 @@ function TieredViewer({
         data-testid="product-viewer-hd-status"
         style={visuallyHidden}
       >
-        {highShown
-          ? t('catalog.modelHdDone')
-          : wantHigh && !upgradeOff
-            ? t('catalog.modelHdLoading')
-            : ''}
+        {upgradeOff
+          ? ''
+          : highShown && want
+            ? t('catalog.modelHdDone')
+            : want
+              ? t('catalog.modelHdLoading')
+              : !highShown && hd.mode === 'user-off'
+                ? t('catalog.modelHdOff')
+                : ''}
       </div>
     </>
   );
@@ -568,15 +646,20 @@ const visuallyHidden = {
   border: 0,
 } as const;
 
-/** ≥ 44 px; stays focusable while loading (aria-disabled, repeat presses ignored by the caller). */
+/**
+ * ≥ 44 px toggle (`aria-pressed`); stays focusable while a switch is in flight (aria-disabled + aria-busy, presses
+ * ignored here).
+ */
 function HdButton({
-  loading,
+  pressed,
+  busy,
   label,
   text,
   onPress,
   onGoneWhileFocused,
 }: {
-  loading: boolean;
+  pressed: boolean;
+  busy: boolean;
   label: string;
   text: string;
   onPress: () => void;
@@ -600,10 +683,11 @@ function HdButton({
       type="button"
       data-testid="product-viewer-hd"
       aria-label={label}
-      aria-disabled={loading || undefined}
-      aria-busy={loading || undefined}
+      aria-pressed={pressed}
+      aria-disabled={busy || undefined}
+      aria-busy={busy || undefined}
       onClick={() => {
-        if (!loading) onPress();
+        if (!busy) onPress();
       }}
       style={{
         position: 'absolute',
@@ -613,12 +697,13 @@ function HdButton({
         minHeight: 44,
         padding: '0 16px',
         borderRadius: 22,
-        border: '1px solid rgba(255,255,255,0.35)',
-        background: 'rgba(36,54,45,0.85)',
+        border: pressed ? '2px solid #fff' : '1px solid rgba(255,255,255,0.35)',
+        background: pressed ? 'rgb(36,54,45)' : 'rgba(36,54,45,0.85)',
         color: '#fff',
         font: '600 14px/1 system-ui, sans-serif',
-        cursor: loading ? 'progress' : 'pointer',
-        opacity: loading ? 0.8 : 1,
+        cursor: busy ? 'progress' : 'pointer',
+        opacity: busy ? 0.8 : 1,
+        transition: 'background 150ms ease, border-color 150ms ease',
       }}
     >
       {text}
