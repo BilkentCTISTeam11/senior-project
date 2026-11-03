@@ -1,6 +1,6 @@
 # CV2-16b1b — Textured surfaces wave 1 (ambientCG / Poly Haven CC0): parquet, tile, stone, wallpaper, carpet, concrete
 
-Status: SPEC rev 2 (2026-11-03): architect review (APPROVE WITH CHANGES, 2 blocking + 10) folded in, log §13. Docs only. Base `origin/main` 8fc13a6b (PR #63; 16b1a, 16c1, 16c2 merged).
+Status: SPEC rev 3 (2026-11-03): owner accepted all recommendations (§12). Rev 2: architect review (APPROVE WITH CHANGES) folded in, log §13. Docs only. Base `origin/main` 8fc13a6b (PR #63; 16b1a, 16c1, 16c2 merged).
 Slice 1b of track 16b in `CV2-16-catalogue-completion-plan.md` (rev 2, §0a/0b/0b2, §16b, §16h, §16i). ClickUp z8tj1hu16q, z8tj1hpghm.
 Builds on `CV2-16b1a-surface-apply-paint.md` (`--kind surface`, frozen pinned set, `BULK_SURFACE`, `catalog_source_textures`, M4).
 Size L. Result: ~90 textured SURFACE products (and ~120 colourway variants) sold by Renoda Stüdyo. Each is priced per m² as "tahmini",
@@ -218,7 +218,7 @@ Optionally the batch `counts` also lists the own variant ids (audit only; rollba
 - **Listing.** Unchanged: `kind=OBJECT` stays the default grid; surfaces via Yüzey Malzemeleri → leaf, the floor/wall/ceiling picker
   (`surfaceTarget`) and search; leaves become visible automatically at ≥2 cards.
 - **Search metadata.** Turkish name pattern `<Malzeme> <Desen/Ton> – <Format>`, e.g. "Meşe Parke Balıksırtı – Doğal",
-  "Porselen Karo 60×120 – Kum Bej". `materials`, `colours` (`SURFACE_COLOUR_FAMILIES`) and `styleTags` are filled. Variant names are not
+  "Porselen Karo 60×120 – Kum Bej"; a material word only where Renoda Stüdyo would quote it, else "… görünüm" (§12 QA). `materials`, `colours` (`SURFACE_COLOUR_FAMILIES`) and `styleTags` are filled. Variant names are not
   searchable until 16f (SKU in `search_vector`).
 - **Editor.** `SurfaceCatalog.tsx:168` uses `product.thumbnailUrl` (512 WebP), falling back to `colorMapUrl`, so the 1K map is no longer
   downloaded per card. Texture cache (`productSurfaceTextures.ts:13`): cap 12 URLs on the touch tier (32 on desktop) and release the
@@ -272,16 +272,12 @@ Optionally the batch `counts` also lists the own variant ids (audit only; rollba
 - Correct real-world scale on floor and wall. `/credits` lists both sources. A W1a re-plan is NOOP. Kill switch and rollback work as in §9.
 - Evidence goes in `CV2-16b1b-validation.md`.
 
-## 12. Open questions for the owner (real decisions only)
-| # | Question | Recommendation |
-|---|---|---|
-| Q1 | Wave size: ~85 products (+~120 variants) in W1b, the rest (~600) in 1c waves of ~150? | Yes: W1b proves scale, encoding and variants on all 8 leaves first. |
-| Q2 | Wallpaper patterns: there are only 7 CC0 wallpapers. Generate our own patterns (stripe, geometric, damask-like) with a script, as source `renoda-pattern` (needs small migration M6)? | W1b: CC0 wallpapers + recolours. Generated patterns in 1c with M6. |
-| Q3 | AO: bake into colour or a separate slot? | **Decided in review: bake** (no schema change). Owner may still overrule. |
-| Q4 | Colourways at the same price (`priceDelta` 0)? | Yes. Different-cost looks become separate products. |
-| Q5 | Add a waste factor to m² cost (e.g. parquet/tile +10%, herringbone +15%)? | Not in 1b: it changes every existing M2 cost line. Separate task with a cost-line note. |
-| QA | Material words in names: use "Meşe", "Mermer", "Porselen" only where Renoda Stüdyo would quote that real material; otherwise "… görünüm" (e.g. "Mermer görünüm porselen", "Ahşap görünüm")? | Yes: the listing must not promise a material the quote would not supply. |
-| Q6 | Recoloured colourways (our Lab shifts of CC0 maps) sold as Renoda Stüdyo colours? | Yes, with `changes` recorded and the names generic ("Kum Bej", "Antrasit"). |
+## 12. Owner decisions (2026-11-03, "önerilerine tamam"; no open questions)
+- Q1: W1b ≈ 85 products + ≈ 120 variants; the remaining ~600 in 1c waves of ~150.
+- Q2: CC0 wallpapers + recolours now; generated patterns (`renoda-pattern`, M6) in 1c.
+- Q3: AO baked into the colour map. Q4: colourways at the same price (`priceDelta` 0).
+- Q5: no waste factor in 1b (separate task). Q6: recolours sold as Renoda Stüdyo colours with generic names, `changes` recorded.
+- QA: material words ("Meşe", "Mermer", "Porselen") only where Renoda Stüdyo would quote that material; otherwise "… görünüm".
 
 ## 13. Review log (architect, rev 1 → rev 2: APPROVE WITH CHANGES)
 | # | Finding | Resolution |
@@ -299,3 +295,4 @@ Optionally the batch `counts` also lists the own variant ids (audit only; rollba
 | 11 | Whole price table pinned | §9.2 |
 | 12 | Deploy credits + card before G-A1; canary with Poly Haven and variants | §10 |
 | Owner | Q3 decided (bake); new QA on material words | §12 |
+| Rev 3 | Owner 2026-11-03 accepted Q1–Q6 and QA as recommended | §12 now decisions |
