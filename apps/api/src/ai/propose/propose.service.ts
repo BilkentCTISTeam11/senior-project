@@ -17,6 +17,7 @@ import type { ProposeDto } from './propose.dto';
 import { AiProposalFailedException } from './propose.errors';
 import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type ProposalResponse, type StoredProposal } from './propose.types';
 import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
+import { AI_MAX_NEW_ITEMS } from './slots';
 import { StyleVocabularyService } from './style-vocabulary.service';
 
 export const MAX_BRIEF_CHARS = 2000;
@@ -93,14 +94,17 @@ export class AiProposeService {
     await this.entitlements.assertUser(userId, 'design.place', working.items.length + 1);
     const ent = await this.entitlements.forUser(userId);
     const limit = ent.placementsPerDesign.limit;
-    const maxNewItems = limit === null ? null : Math.max(0, limit - working.items.length);
+    // AI-17: the AI ceiling combined with what the plan still allows; the model is told this number, never the raw plan quota.
+    const planLeft = limit === null ? null : Math.max(0, limit - working.items.length);
+    const maxNewItems = planLeft === null ? AI_MAX_NEW_ITEMS : Math.min(planLeft, AI_MAX_NEW_ITEMS);
 
     if (dto.mode === 'PLACE_ONLY' && pinnedIds.length === 0 && !(allowMoveManual && working.items.length > 0)) {
       throw new BadRequestException({ code: 'NOTHING_TO_PLACE', message: 'Pin a product or allow moving your own items.' });
     }
     const moved = dto.mode === 'PLACE_ONLY' && allowMoveManual ? working.items.length : 0;
-    // PLACE_ONLY adds exactly the pinned products; the other modes may add as many as the plan and the 30-item cap allow.
-    const newItems = dto.mode === 'PLACE_ONLY' ? pinnedIds.length : (maxNewItems === null ? pinnedIds.length : Math.min(maxNewItems, 30));
+    // PLACE_ONLY adds exactly the pinned products; the other modes may add as many as the plan and the AI ceiling allow (AI-17: an
+    // unlimited plan counts the ceiling too, not only the pinned products).
+    const newItems = dto.mode === 'PLACE_ONLY' ? pinnedIds.length : maxNewItems;
     if (moved + newItems > 64) {
       throw new AiProposalFailedException('TOO_MANY_ITEMS', { items: moved });
     }

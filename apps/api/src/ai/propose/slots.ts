@@ -7,13 +7,19 @@ import {
   BUDGET_KEYS, COLOUR_VOCABULARY, DEFAULT_BUDGET_SHARE, SURFACE_CATEGORIES, budgetKeyOf, isOpeningCategory, isSurfaceCategory, layerOf, type BudgetKey, type Layer,
 } from './vocabulary';
 
-export const MAX_BRIEF_ITEMS = 30;
+/**
+ * AI-17 (owner decision 2026-11-03): an AI proposal adds at most this many new object items. A ceiling, not a target: the brief
+ * prompt says so, and the room capacity and the density cap still bound small rooms. Combined with the plan's remaining placement
+ * quota as `min(plan remaining, AI_MAX_NEW_ITEMS)` (`ProposeService`); the plan quota stays the business rule for saving.
+ */
+export const AI_MAX_NEW_ITEMS = 50;
 /**
  * AI-07 E8 (review M4): at most this many slots after the pinned filter, the duplicate merge and the room checks. The brief schema
  * has no array bound (the provider never sees `maxItems`); the cut slots are reported as `TOO_MANY_SLOTS`.
  */
-export const MAX_BRIEF_SLOTS = 20;
-export const MAX_EXPANDED_SLOTS = 40;
+export const MAX_BRIEF_SLOTS = 30;
+/** After the door/window expansion (AI-17: 40 -> 50 with the 30-slot cap, 30 + 2 x `MAX_OPENING_SLOTS` fits with room to spare). */
+export const MAX_EXPANDED_SLOTS = 50;
 export const MAX_OPENING_SLOTS = 6;
 
 export interface PlanSlot {
@@ -286,7 +292,7 @@ export function planSlots(input: PlanInput): SlotPlan {
   const protectedCurtain = (x: Draft) => x.category === 'perde' && curtainsNamed;
   // Item quota: remove the lowest-priority non-mustHave object slots first, then trim mustHave counts (widest first), then remove
   // mustHave slots from the end of the list (named curtains last).
-  const itemBudget = Math.min(MAX_BRIEF_ITEMS, input.maxNewItems ?? MAX_BRIEF_ITEMS);
+  const itemBudget = Math.min(AI_MAX_NEW_ITEMS, input.maxNewItems ?? AI_MAX_NEW_ITEMS);
   const itemCount = () => kept.filter(isItemSlot).reduce((n, s) => n + s.count, 0);
   const byWorst = () => kept.map((s, i) => ({ s, i })).filter(({ s }) => isItemSlot(s) && !s.mustHave)
     .sort((a, b) => a.s.priority - b.s.priority || b.i - a.i)[0];

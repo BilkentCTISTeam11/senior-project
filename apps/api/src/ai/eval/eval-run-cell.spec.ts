@@ -4,10 +4,11 @@ import { FakeAi, FakeUsage, World, uuid } from '../propose/__fixtures__/world';
 import { inlineLayoutRunner, ProposalPipeline } from '../propose/pipeline';
 import { AiProposalFailedException } from '../propose/propose.errors';
 import { OFF_TOPIC_BRIEF } from '../propose/stages/brief';
+import { MAX_BRIEF_SLOTS } from '../propose/slots';
 import { DEFAULT_OPTIONS, newOperationId } from '../propose/stage-runner';
 import { emptyScene } from '@keyif/scene-schema';
 import { briefCacheKey, EvalStop, MemoryBriefCache, ReplayAi } from '../../../test/live/eval/replay-ai';
-import { describeError, runCell } from '../../../test/live/eval/run-cell';
+import { describeError, evalMaxNewItems, MAX_NEW_ITEMS, runCell } from '../../../test/live/eval/run-cell';
 import { CandidateRecorder } from '../../../test/live/eval/recorder';
 import { happy, lease, testBrief, unitRig, briefOut } from './support';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from '../propose/vocabulary';
@@ -123,13 +124,13 @@ describe('replay AI port (MODE=candidates)', () => {
 });
 
 describe('runCell in propose mode over the World', () => {
-  it('AI-07 E8 (review R1): a 22-slot brief: the rebuilt plan matches the pipeline (ids, cut slots) and the cut is recorded', async () => {
+  it('AI-07 E8 (review R1): a brief two slots over the cap (AI-17: 32 slots): the rebuilt plan matches the pipeline (ids, cut slots) and the cut is recorded', async () => {
     const base = briefOut().slots as { category: string }[];
     const used = new Set(base.map((x) => x.category));
     const extra = CATEGORY_SLUGS.filter((c) => !(c in SURFACE_CATEGORIES) && !['kapi', 'pencere', 'perde'].includes(c) && !used.has(c))
-      .slice(0, 22 - base.length).map((category) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 1, mustHave: false, colours: [] }));
+      .slice(0, MAX_BRIEF_SLOTS + 2 - base.length).map((category) => ({ category, surfaceTarget: 'NONE', count: 1, priority: 1, mustHave: false, colours: [] }));
     const slots = [...base, ...extra];
-    expect(slots).toHaveLength(22);
+    expect(slots).toHaveLength(MAX_BRIEF_SLOTS + 2);
     const r = unitRig(happy({ slots, style: ['modern', 'modern'] }));
     const out = await runCell(r.ctx, spec());
     expect(out.core).not.toBeNull();
@@ -250,5 +251,16 @@ describe('runCell in propose mode over the World', () => {
     expect(describeError(new AiProposalFailedException('NO_CANDIDATES'))).toEqual({ outcome: 'NO_CANDIDATES' });
     expect(describeError(new AiError('AI_REFUSAL'))).toEqual({ outcome: 'AI_REFUSAL' });
     expect(describeError(new Error('boom'))).toEqual({ outcome: 'ERROR' });
+  });
+});
+
+describe('AI-17: AI_EVAL_MAX_NEW_ITEMS', () => {
+  it('defaults to the production ceiling 50; 15 replays the pre-AI-17 captures; anything else is refused', () => {
+    expect(evalMaxNewItems(undefined)).toBe(50);
+    expect(evalMaxNewItems('')).toBe(50);
+    expect(evalMaxNewItems('15')).toBe(15);
+    expect(evalMaxNewItems('50')).toBe(50);
+    for (const bad of ['0', '51', '15.5', 'abc', '-1']) expect(() => evalMaxNewItems(bad)).toThrow(/AI_EVAL_MAX_NEW_ITEMS/);
+    expect(MAX_NEW_ITEMS).toBe(evalMaxNewItems(process.env.AI_EVAL_MAX_NEW_ITEMS));
   });
 });

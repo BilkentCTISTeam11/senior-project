@@ -3364,7 +3364,7 @@
         "NOT_SELECTED": "The AI found no suitable product",
         "OVER_BUDGET": "Over budget",
         "STALE_PRODUCT": "The product changed meanwhile",
-        "QUOTA_ITEMS": "Left out because of the plan's item limit",
+        "QUOTA_ITEMS": "Left out because of the item limit",
         "WINDOW_FULL": "No room for another curtain on this window",
         "TOO_MANY_SLOTS": "Left out: the plan had too many different items",
         "ROOM_FULL": "Room is full: not enough free floor left for this item",

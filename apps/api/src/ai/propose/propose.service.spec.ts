@@ -29,7 +29,7 @@ type PlanLimits = { aiDailyAttempts: number; aiMonthlyCostCapCents: number };
 const FREE: PlanLimits = { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 };
 const PREMIUM: PlanLimits = { aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 };
 
-function make(opts: { plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[] } = {}) {
+function make(opts: { placementLimit?: number | null; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[] } = {}) {
   const order: string[] = [];
   const design = { id: designId, roomId, version: opts.design?.version ?? 3, scene };
   const designs = {
@@ -48,7 +48,7 @@ function make(opts: { plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () 
       if (ent.aiAllowanceRemaining <= 0) throw new QuotaExceededException('ai.propose', { used: 0, limit: 0 });
     }),
     // The plan may change between the pre-lease read and the lease (m16): `planInLease` is what forUser answers once the lease is held.
-    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: 15 }, aiAllowanceRemaining: 2, ...(order.includes('lease') ? (opts.planInLease ?? opts.plan ?? FREE) : (opts.plan ?? FREE)) })),
+    forUser: vi.fn(async () => ({ placementsPerDesign: { used: 0, limit: opts.placementLimit === undefined ? 15 : opts.placementLimit }, aiAllowanceRemaining: 2, ...(order.includes('lease') ? (opts.planInLease ?? opts.plan ?? FREE) : (opts.plan ?? FREE)) })),
     consumeAiProposal: vi.fn(async (_u: string, _c: unknown, snapshot: unknown) => { order.push('consume'); const r = { id: 'receipt-1', proposalJson: snapshot }; receipts.push(r); return r; }),
   };
   const lease = { subject: 'user:u1', renew: vi.fn(), release: vi.fn(async () => { order.push('release'); }) };
@@ -210,6 +210,14 @@ describe('AiProposeService.propose', () => {
     const hash = proposalInputHash({ designId, baseVersion: 3, scene: null, brief: normaliseBrief(dto().brief), priceBand: null, mode: 'FULL_ROOM', allowMoveManual: false, pinned: [] });
     expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hash });
     await expect(make().service.propose('u1', designId, dto({ priceBand: { min: 0, max: 0 } }))).rejects.toMatchObject({ response: { details: { rule: 'PRICE_BAND' } } });
+  });
+
+  it('AI-17: the pipeline is told min(plan remaining, 50) new items: plan 100 -> 50, unlimited -> 50, 12 left -> 12', async () => {
+    for (const [placementLimit, expected] of [[100, 50], [200, 50], [null, 50], [12, 12], [15, 15]] as const) {
+      const h = make({ placementLimit });
+      await h.service.propose('u1', designId, dto());
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ maxNewItems: expected }));
+    }
   });
 
   it('AI-15: the locale (default tr) and the live catalogue categories reach the pipeline; en is its own hash', async () => {

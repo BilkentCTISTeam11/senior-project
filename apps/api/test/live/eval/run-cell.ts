@@ -7,7 +7,7 @@ import { unitBudgets } from '../../../src/ai/propose/budget';
 import { inlineLayoutRunner, ProposalPipeline, type CompactStats, type DensityStats, type LayoutCapture, type PipelinePorts } from '../../../src/ai/propose/pipeline';
 import { AiProposalFailedException } from '../../../src/ai/propose/propose.errors';
 import type { ProposalCore } from '../../../src/ai/propose/propose.types';
-import { planSlots, type SlotPlan } from '../../../src/ai/propose/slots';
+import { AI_MAX_NEW_ITEMS, planSlots, type SlotPlan } from '../../../src/ai/propose/slots';
 import { newOperationId, type PipelineOptions } from '../../../src/ai/propose/stage-runner';
 import { DEFAULT_BUDGET_SHARE, DEFAULT_STYLE_VOCABULARY } from '../../../src/ai/propose/vocabulary';
 import type { CellSpec, RoomKey } from './briefs';
@@ -25,8 +25,19 @@ import {
 } from './score';
 import { isSpendStop } from './spend';
 
-/** The fixed inputs of the harness that every cell of a run shares. */
-export const MAX_NEW_ITEMS = 15;
+/**
+ * The fixed inputs of the harness that every cell of a run shares. AI-17: the new-item ceiling defaults to the production one
+ * (`AI_MAX_NEW_ITEMS`, 50); `AI_EVAL_MAX_NEW_ITEMS=15` reproduces and replays the pre-AI-17 captures (their `keyParts.maxNewItems` is 15).
+ */
+export const MAX_NEW_ITEMS = evalMaxNewItems(process.env.AI_EVAL_MAX_NEW_ITEMS);
+
+/** `AI_EVAL_MAX_NEW_ITEMS` as a whole number from 1 to `AI_MAX_NEW_ITEMS`; unset or empty means the production ceiling. */
+export function evalMaxNewItems(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === '') return AI_MAX_NEW_ITEMS;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > AI_MAX_NEW_ITEMS) throw new Error(`AI_EVAL_MAX_NEW_ITEMS must be a whole number from 1 to ${AI_MAX_NEW_ITEMS}`);
+  return n;
+}
 
 export interface Rig {
   usage: { operationUsage(operationId: string): Promise<AiOperationUsage> };

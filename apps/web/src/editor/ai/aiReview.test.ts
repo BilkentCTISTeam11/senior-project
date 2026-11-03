@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import en from '../../i18n/locales/en.json';
+import tr from '../../i18n/locales/tr.json';
 import { costOf } from '../costOf';
 import { ALL_SELECTED, FINISHES_SLOT_ID } from './ai.types';
 import { buildReview, finishCosts, initialSelection, isRowOn, keptItemCount, rowTotal, setGroupOn, setItemOn, setRowOn, setSwap } from './aiReview';
@@ -194,5 +196,12 @@ describe('finish area totals (AI-14 F11)', () => {
     const cost = finishes.get(floorRow.id)!;
     expect(cost.unitPrice).toBe(fixture.products.find((p) => p.id === other)!.price);
     expect(cost.total).toBe(delta('FLOOR'));
+  });
+});
+
+describe('AI-17: QUOTA_ITEMS names the item limit, not only the plan (the AI ceiling can cause it too)', () => {
+  it('reads "Ürün sınırı…" / "…the item limit"', () => {
+    expect(tr.editor.ai.unplaced.QUOTA_ITEMS).toBe('Ürün sınırı nedeniyle çıkarıldı');
+    expect(en.editor.ai.unplaced.QUOTA_ITEMS).toBe('Left out because of the item limit');
   });
 });

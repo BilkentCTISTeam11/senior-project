@@ -50,8 +50,10 @@ describe('provider schemas', () => {
     // "general renovation is not a door/window request" clause (w2 hash 04041b19…); AI-12 F4 added the onTopic rule, the extended
     // summary rule and the OFF-TOPIC EXAMPLE (w3 hash aebd2352…; the brief cache is re-bought inside the F4 live budget). AI-16 D
     // glossed the seating names (kanepe 2/3/4 kişilik + köşe/L, koltuk tekli; AI-12 hash e86b9806…): cached briefs miss once.
+    // AI-17: "maxNewItems is an upper limit, not a goal" (AI-16 hash 40bdde82…): cached briefs miss once.
     // Update deliberately.
-    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('40bdde82ac588fa2ea18b5f112fc7b301d85998678e2aedd09cb8e0478d5f9eb');
+    expect(createHash('sha256').update(briefPrefix()).digest('hex')).toBe('4b3c614cc2d7dbcbe15a95cce07a0c769f453dfdd5a191b84a740078b15920d7');
+    expect(briefPrefix()).toContain('- "maxNewItems" is an upper limit, not a goal: plan only what this room and the user\'s wishes need; most rooms need far fewer.');
     expect(briefPrefix()).toContain('kanepe — Kanepe (2/3/4 kişilik, ikili/üçlü, köşe/L koltuk) — object — oturma-grubu');
     expect(briefPrefix()).toContain('koltuk — Koltuk (tekli) — object — oturma-grubu');
   });

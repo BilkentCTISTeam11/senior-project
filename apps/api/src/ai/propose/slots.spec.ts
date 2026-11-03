@@ -3,7 +3,7 @@ import { roomOpenings, wallsOf } from '@keyif/scene-engine';
 import { emptyScene, type SceneDocument } from '@keyif/scene-schema';
 import { curtainedWindowIds, curtainWindows } from './code-placed';
 import { World } from './__fixtures__/world';
-import { MAX_BRIEF_SLOTS, namesCurtains, namesSofa, normaliseShare, planSlots } from './slots';
+import { AI_MAX_NEW_ITEMS, MAX_BRIEF_SLOTS, namesCurtains, namesSofa, normaliseShare, planSlots } from './slots';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CATEGORY_SLUGS, SURFACE_CATEGORIES, isOpeningCategory } from './vocabulary';
@@ -171,27 +171,29 @@ describe('planSlots', () => {
   });
   describe('AI-07 E8: slot cap (TOO_MANY_SLOTS)', () => {
     const objects = CATEGORY_SLUGS.filter((c) => !(c in SURFACE_CATEGORIES) && !['kapi', 'pencere', 'perde'].includes(c));
-    it('keeps 20 slots (mustHave, then priority, then order) in the model order; the cut ones are unplaced after the kept ids', () => {
-      expect(objects.length).toBeGreaterThanOrEqual(24);
-      const cats = objects.slice(0, 24);
-      const p = plan(brief(cats.map((c, i) => slot(c, { priority: (i % 5) + 1, mustHave: i === 5 || i === 23 }))), { max: null });
-      const cut = [0, 10, 15, 20].map((i) => cats[i]!); // the priority-1 non-mustHave slots (index 5 is mustHave)
+    it('AI-17: the cap is 30 slots', () => { expect(MAX_BRIEF_SLOTS).toBe(30); });
+    it('keeps 30 slots (mustHave, then priority, then order) in the model order; the cut ones are unplaced after the kept ids', () => {
+      expect(objects.length).toBeGreaterThanOrEqual(34);
+      const cats = objects.slice(0, 34);
+      // Priority 1 at 0, 5, 10, ..., 30; index 5 is mustHave, and so is 33. Of the six priority-1 non-mustHave slots the last four go.
+      const p = plan(brief(cats.map((c, i) => slot(c, { priority: (i % 5) + 1, mustHave: i === 5 || i === 33 }))), { max: null });
+      const cut = [15, 20, 25, 30].map((i) => cats[i]!); // ties among priority 1 go from the end of the list
       expect(p.slots.map((s) => s.category)).toEqual(cats.filter((c) => !cut.includes(c)));
       expect(p.slots.map((s) => s.slotId)).toEqual(Array.from({ length: MAX_BRIEF_SLOTS }, (_, i) => `s${i + 1}`));
       expect(p.dropped.map((d) => [d.category, d.reason])).toEqual(cut.map((c) => [c, 'TOO_MANY_SLOTS']));
-      expect(p.dropped.map((d) => d.slotId)).toEqual(['s21', 's22', 's23', 's24']);
+      expect(p.dropped.map((d) => d.slotId)).toEqual(['s31', 's32', 's33', 's34']);
     });
     it('counts places after the pinned filter and the duplicate merge (review S1)', () => {
-      const cats = objects.slice(0, 20);
-      const p = plan(brief([...cats.map((c) => slot(c)), slot(cats[0]!), slot(objects[20]!)]), { pinned: [objects[20]!], max: null });
-      expect(p.slots).toHaveLength(20);
+      const cats = objects.slice(0, 30);
+      const p = plan(brief([...cats.map((c) => slot(c)), slot(cats[0]!), slot(objects[30]!)]), { pinned: [objects[30]!], max: null });
+      expect(p.slots).toHaveLength(30);
       expect(p.slots[0]).toMatchObject({ category: cats[0], count: 2 });
       expect(p.dropped).toEqual([]);
     });
-    it('more than 20 mustHave slots: the cap still holds and the lowest-priority mustHave slots go', () => {
-      const cats = objects.slice(0, 22);
+    it('more than 30 mustHave slots: the cap still holds and the lowest-priority mustHave slots go', () => {
+      const cats = objects.slice(0, 32);
       const p = plan(brief(cats.map((c, i) => slot(c, { mustHave: true, priority: i < 2 ? 1 : 4 }))), { max: null });
-      expect(p.slots).toHaveLength(20);
+      expect(p.slots).toHaveLength(30);
       expect(p.dropped.map((d) => [d.category, d.reason])).toEqual([[cats[0], 'TOO_MANY_SLOTS'], [cats[1], 'TOO_MANY_SLOTS']]);
     });
   });
@@ -202,6 +204,22 @@ describe('planSlots', () => {
     expect(p.dropped.map((d) => [d.category, d.reason]).sort()).toEqual([['hali', 'QUOTA_ITEMS'], ['sehpa', 'QUOTA_ITEMS']]);
     const must = plan(brief([slot('kanepe', { count: 4, mustHave: true }), slot('sehpa', { mustHave: true })]), { max: 3 });
     expect(must.slots.reduce((n, s) => n + s.count, 0)).toBe(3);
+  });
+  it('AI-17: the item ceiling is 50 (unlimited plan too); a smaller plan remainder wins', () => {
+    expect(AI_MAX_NEW_ITEMS).toBe(50);
+    const objects = CATEGORY_SLUGS.filter((c) => !(c in SURFACE_CATEGORIES) && !isOpeningCategory(c) && c !== 'perde');
+    // 6 x 8 mustHave + 3 optional = 51 object items: the optional slot is the one QUOTA_ITEMS.
+    const b = brief([...objects.slice(0, 6).map((c) => slot(c, { count: 8, mustHave: true, priority: 4 })), slot(objects[6]!, { count: 3, priority: 1 })]);
+    const items = (p: ReturnType<typeof plan>) => p.slots.reduce((n, x) => n + x.count, 0);
+    for (const max of [null, 50, 100]) {
+      const p = plan(b, { max });
+      expect(items(p)).toBe(48);
+      expect(p.dropped.map((d) => [d.category, d.reason])).toEqual([[objects[6], 'QUOTA_ITEMS']]);
+    }
+    const fits = plan(brief([...objects.slice(0, 6).map((c) => slot(c, { count: 8, mustHave: true })), slot(objects[6]!, { count: 2, priority: 1 })]), { max: null });
+    expect(items(fits)).toBe(50);
+    expect(fits.dropped).toEqual([]);
+    expect(items(plan(b, { max: 12 }))).toBe(12);
   });
   it('surfaces and openings do not count against the item quota', () => {
     const p = plan(brief([slot('parke', { surfaceTarget: 'FLOOR' }), slot('kapi', { named: true }), slot('kanepe', { mustHave: true })]), { max: 1 });
