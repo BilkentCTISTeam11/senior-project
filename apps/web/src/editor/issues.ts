@@ -17,7 +17,9 @@ export function issueText(
     recessKey ??
     (issue.code === 'ITEM_OVERLAP' && issue.details?.kind === 'chair-under-table'
       ? 'editor.issues.CHAIR_UNDER_TABLE'
-      : `editor.issues.${issue.code}`);
+      : issue.code === 'RUN_OPENING_CONFLICT' && issue.details?.kind === 'window'
+        ? 'editor.issues.RUN_OPENING_CONFLICT_WINDOW'
+        : `editor.issues.${issue.code}`);
   return t(key, { ...issue.details, defaultValue: issue.message });
 }
 

@@ -22,3 +22,7 @@ Owner findings (open):
    The banner shows the engine's English text "There is a gap at this kitchen corner." — the new run issue codes
    have no Turkish strings.
 2. The camera orbit "keeps changing" during use; Reset + zoom out restores it.
+
+## 03c, round 2 stress (owner, same session)
+Deliberate worst-case play: normal mode down to p50 ≈ 48, p10 34.8; Low Power p10 13.2. Gate (p10 ≥ 25 Low Power)
+not met under stress; typical use passes. Investigating the worst-case path.
