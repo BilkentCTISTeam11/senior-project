@@ -223,7 +223,7 @@ describe('expectations, failures and histograms', () => {
       calls: 3, inputTokens: 3, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: 6_000n, durationMs: 15,
     };
     const s = ledgerStats(usage, 'claude-haiku-5-5');
-    expect(s.stageCosts[0]).toEqual({ feature: 'relations', outcome: 'invalid_output', costUsd: 0.002, durationMs: 5, issues: ['$:message:relations unusable', '$:relations:trim:above:UNKNOWN_REF'] });
+    expect(s.stageCosts[0]).toEqual({ feature: 'relations', outcome: 'invalid_output', costUsd: 0.002, durationMs: 5, inputTokens: 1, outputTokens: 1, issues: ['$:message:relations unusable', '$:relations:trim:above:UNKNOWN_REF'] });
     expect(s.stageCosts[1]).not.toHaveProperty('issues');
     expect(s.stageCosts[2]).not.toHaveProperty('issues');
   });

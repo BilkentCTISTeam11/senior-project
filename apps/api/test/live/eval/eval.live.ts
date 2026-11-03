@@ -10,7 +10,9 @@ import { ProductsService } from '../../../src/catalog/products.service';
 import { PrismaService } from '../../../src/prisma/prisma.service';
 import { DesignsService } from '../../../src/rooms/designs.service';
 import { MemoryLeaseStore, RecordingUsage } from '../live-support';
-import { DEFAULT_OPTIONS } from '../../../src/ai/propose/stage-runner';
+import { DEFAULT_OPTIONS, type PipelineOptions } from '../../../src/ai/propose/stage-runner';
+import { CHUNK_MAX_ITEMS } from '../../../src/ai/propose/relation-chunks';
+import { evalChunkMaxItems } from './run-cell';
 import { briefsHash, cellSpecs, hardCellSpecs, loadBriefsFile, loadHardBriefs, loadHardSuiteBriefs, MATRICES, SPLITS, type Matrix, type Split } from './briefs';
 import { categoryEmptyStatic } from './catalogue';
 import type { CellResult, EvalMode } from './cell-types';
@@ -66,7 +68,7 @@ function buildConfig(model: string, matrix: Matrix) {
   const briefs = briefsHash(loadBriefsFile());
   const env = behaviourEnv(process.env);
   const parts = {
-    headSha: git.headSha, diffHash: git.diffHash, env, promptHashes: promptHashes(), model, briefsHash: briefs,
+    headSha: git.headSha, diffHash: git.diffHash, env, promptHashes: promptHashes(), model, briefsHash: briefs, chunkMaxItems: CHUNK_MAX_ITEMS,
     ...(matrix === 'hard' ? { hardProbesHash: hardProbesHash() } : {}),
     ...(matrix === 'hardsuite' ? { hardSuiteHash: hardSuiteHash() } : {}),
   };
@@ -169,7 +171,14 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
       catalogueCategories: [...new Set(fixture!.products.filter((p) => p.status === 'ACTIVE').map((p) => p.category))].sort(),
       // AI-07 E10e-c: `AI_EVAL_CACHE_ONLY=1` never builds a path to the provider (a $0 run); `AI_EVAL_COMPACT=off` is the off arm.
       cacheOnly: process.env.AI_EVAL_CACHE_ONLY === '1',
-      ...(process.env.AI_EVAL_COMPACT === 'off' ? { options: { ...DEFAULT_OPTIONS, compactSelection: false } } : {}),
+      // AI-17b: `AI_EVAL_CHUNK_MAX_ITEMS` lowers (or raises) the relations chunk threshold for an A/B at n ~ 21-30.
+      ...(() => {
+        const chunk = evalChunkMaxItems(process.env.AI_EVAL_CHUNK_MAX_ITEMS);
+        const options: PipelineOptions = {
+          ...DEFAULT_OPTIONS, ...(process.env.AI_EVAL_COMPACT === 'off' ? { compactSelection: false } : {}), ...(chunk !== undefined ? { relationsChunkMaxItems: chunk } : {}),
+        };
+        return process.env.AI_EVAL_COMPACT === 'off' || chunk !== undefined ? { options } : {};
+      })(),
       newRig: async () => {
         const usage = new RecordingUsage();
         return { usage, ai: new AiClient(config, usage as never, leases), acquire: (subject) => leases.acquire(subject) };
@@ -181,7 +190,8 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
 
   for (const spec of ENABLED ? plan.specs : []) {
     const key = cellKeyOf({ briefId: spec.brief.id, templateKey: spec.templateKey, configHash: plan.config.hash, catalogueHash: plan.catalogueHash, repeat: spec.repeat });
-    it(`${spec.brief.id} x ${spec.templateKey} #${spec.repeat}`, { timeout: 90_000 }, async () => {
+    // AI-17: deadline 80 s + grace + solve + scoring; the cell must not be cut by vitest first.
+    it(`${spec.brief.id} x ${spec.templateKey} #${spec.repeat}`, { timeout: 150_000 }, async () => {
       if (state.done.has(key) || state.aborted) return;
       // The cap is never exceeded: a cell starts only when the pipeline's hard per-proposal ceiling still fits under it.
       if (!mayStartCell(state.spent, plan.cap)) { state.aborted = 'SPEND_CAP'; return; }

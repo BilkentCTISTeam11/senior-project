@@ -15,6 +15,18 @@ export interface CellRelations {
   a5Items: number; dropped: number; trimmed: number; forgotten: number; nullItemDrops: number; bare: number; truncated: boolean; retried: boolean;
   /** AI-07 E10c: 1 when only the small-set rule accepted the answer (below the old 50 % floor); absent in older cells. */
   belowFloor?: number;
+  /**
+   * AI-17b, chunked cells only (absent otherwise, so older cells and aggregates read the same): every chunk (items, outcome, wall
+   * ms, last maxTokens, retry/fail reason), the failed and retried chunk counts, the relations wall time (the slowest chunk: they
+   * run in parallel), relations for another chunk's item (`foreign`), split pair closures and cross-chunk cycle breaks.
+   */
+  chunks?: { items: number; others: number; outcome: 'ok' | 'retried' | 'failed'; ms: number; maxTokens: number; retryReason?: string; failReason?: string }[];
+  failedChunks?: number;
+  retriedChunks?: number;
+  maxChunkMs?: number;
+  foreign?: number;
+  splitClosures?: number;
+  cycleBreaks?: number;
 }
 
 /**

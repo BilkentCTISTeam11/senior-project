@@ -208,7 +208,8 @@ export interface LedgerStats {
   calls: number;
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** `issues`: the value-free parse diagnostics of an `invalid_output` call (AI-07 E10c), absent otherwise. */
-  stageCosts: { feature: string; outcome: string; costUsd: number; durationMs: number; issues?: readonly string[] }[];
+  /** AI-17b: `inputTokens`/`outputTokens` of the row (absent when the ledger has none), e.g. per relations chunk. */
+  stageCosts: { feature: string; outcome: string; costUsd: number; durationMs: number; inputTokens?: number; outputTokens?: number; issues?: readonly string[] }[];
 }
 
 /** `tokenCostUsd` = (input + cacheRead + cacheWrite) x input rate + output x output rate: cache-neutral, used by the cost rule. */
@@ -227,6 +228,8 @@ export function ledgerStats(ledger: AiOperationUsage, model: string): LedgerStat
     tokens: { input: ledger.inputTokens, output: ledger.outputTokens, cacheRead: ledger.cacheReadTokens, cacheWrite: ledger.cacheWriteTokens },
     stageCosts: ledger.rows.map((r) => ({
       feature: r.feature, outcome: r.outcome, costUsd: Number(r.costMicroUsd ?? 0n) / 1_000_000, durationMs: r.durationMs,
+      ...(r.inputTokens !== null && r.inputTokens !== undefined ? { inputTokens: r.inputTokens } : {}),
+      ...(r.outputTokens !== null && r.outputTokens !== undefined ? { outputTokens: r.outputTokens } : {}),
       ...(r.issues && r.issues.length > 0 ? { issues: [...r.issues] } : {}),
     })),
   };
@@ -252,11 +255,21 @@ export const entersScore = (expect: EvalBrief['expect']): boolean => expect !== 
  */
 export function cellRelations(stats: RelationStatsView | null, stageCosts: LedgerStats['stageCosts']): CellRelations {
   const rowsPerFeature = histogram(stageCosts.map((r) => r.feature));
+  const chunks = stats?.chunks;
+  // AI-17b: a chunked A5 writes one relations row per chunk plus one per chunk retry; only rows beyond those are the proposal retry.
+  const chunkRetries = chunks?.filter((c) => c.retryReason !== undefined).length ?? 0;
+  // Chunked: the relations stage never uses the proposal's single retry (each chunk has its own), so `retried` can only come from
+  // another feature or from rows beyond the chunks and their retries.
+  const retried = Object.entries(rowsPerFeature).some(([feature, n]) => (feature === 'relations' && chunks ? n > chunks.length + chunkRetries : n >= 2));
   return {
     a5Items: stats?.a5Items ?? 0, dropped: stats?.dropped ?? 0, trimmed: stats?.trimmed ?? 0, forgotten: stats?.forgotten ?? 0, nullItemDrops: stats?.nullItemDrops ?? 0,
     bare: stats?.bare ?? 0, belowFloor: stats?.belowFloor ?? 0,
     truncated: stageCosts.some((r) => r.feature === 'relations' && r.outcome === 'truncated'),
-    retried: Object.values(rowsPerFeature).some((n) => n >= 2),
+    retried,
+    ...(chunks ? {
+      chunks: chunks.map((c) => ({ ...c })), failedChunks: chunks.filter((c) => c.outcome === 'failed').length, retriedChunks: chunkRetries,
+      maxChunkMs: Math.max(0, ...chunks.map((c) => c.ms)), foreign: stats?.foreign ?? 0, splitClosures: stats?.splitClosures ?? 0, cycleBreaks: stats?.cycleBreaks ?? 0,
+    } : {}),
   };
 }
 

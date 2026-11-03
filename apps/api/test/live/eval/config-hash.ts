@@ -26,6 +26,8 @@ export interface ConfigParts {
   hardProbesHash?: string;
   /** Set for `AI_EVAL_MATRIX=hardsuite` only (AI-07 E9): the hard-suite briefs and frozen rooms. */
   hardSuiteHash?: string;
+  /** AI-17b (rev 2 item 9): the production relations chunk threshold (`CHUNK_MAX_ITEMS`); the env override is in `env`. */
+  chunkMaxItems?: number;
 }
 
 /** `config.hash = sha256(HEAD sha, diff hash, env knobs, prompt hashes, model, briefs.json hash)`. */
@@ -57,7 +59,7 @@ export function gitState(): { headSha: string; diffHash: string; diffStat: strin
  * AI-07 E10e-c: knobs that change what a cell does but enter the config only when set, so every earlier run keeps its config hash.
  * `AI_EVAL_COMPACT=off` turns compact-first A3 off (the "off" arm of the candidate-set measurement).
  */
-export const OPTIONAL_BEHAVIOUR_ENV = ['AI_EVAL_COMPACT'] as const;
+export const OPTIONAL_BEHAVIOUR_ENV = ['AI_EVAL_COMPACT', 'AI_EVAL_CHUNK_MAX_ITEMS'] as const;
 
 export function behaviourEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   return {

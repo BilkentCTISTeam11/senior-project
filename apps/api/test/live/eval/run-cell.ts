@@ -39,6 +39,14 @@ export function evalMaxNewItems(raw: string | undefined): number {
   return n;
 }
 
+/** AI-17b: `AI_EVAL_CHUNK_MAX_ITEMS` as a whole number from 1 to 64 (the relations chunk threshold); unset or empty: production. */
+export function evalChunkMaxItems(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 64) throw new Error('AI_EVAL_CHUNK_MAX_ITEMS must be a whole number from 1 to 64');
+  return n;
+}
+
 export interface Rig {
   usage: { operationUsage(operationId: string): Promise<AiOperationUsage> };
   /** The live client over this cell's own ledger; null where no provider may be reached. */
