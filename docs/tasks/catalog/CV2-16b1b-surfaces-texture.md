@@ -1,6 +1,6 @@
 # CV2-16b1b — Textured surfaces wave 1 (ambientCG / Poly Haven CC0): parquet, tile, stone, wallpaper, carpet, concrete
 
-Status: SPEC rev 1 (2026-11-03), draft for the architect review. Docs only. Base `origin/main` 8fc13a6b (PR #63; 16b1a, 16c1, 16c2 merged).
+Status: SPEC rev 2 (2026-11-03): architect review (APPROVE WITH CHANGES, 2 blocking + 10) folded in, log §13. Docs only. Base `origin/main` 8fc13a6b (PR #63; 16b1a, 16c1, 16c2 merged).
 Slice 1b of track 16b in `CV2-16-catalogue-completion-plan.md` (rev 2, §0a/0b/0b2, §16b, §16h, §16i). ClickUp z8tj1hu16q, z8tj1hpghm.
 Builds on `CV2-16b1a-surface-apply-paint.md` (`--kind surface`, frozen pinned set, `BULK_SURFACE`, `catalog_source_textures`, M4).
 Size L. Result: ~90 textured SURFACE products (and ~120 colourway variants) sold by Renoda Stüdyo. Each is priced per m² as "tahmini",
@@ -16,13 +16,10 @@ included in the design cost, open to quote requests, rendered at the true tile s
   - Where an ambientCG and a Poly Haven material compete, compare them at equal size and pixel budget and keep the better (§3.4).
   - New categories stay hidden until they hold ≥2 cards (16a §3, automatic).
   - Archibase, BlenderKit, ShareTextures, NC sets and manufacturer BIM are FORBIDDEN. No GPL/AGPL code in the shipped app.
-- **Plan §16b.**
-  - The primary map is 1024 px; a high-resolution tier comes later.
-  - Thumbnails are ≤512 px WebP rendered by us.
-  - Object keys are content-addressed: `catalog/surfaces/<source>/<assetId>/<sha256>.<ext>`.
-  - Screens: repeat size 0.05–5 m, aspect agrees with the stated physical size, tileability, bytes, allow-listed licence.
-  - The importer and vendor upload converge on **one encoding**, decided here (§3.3).
-- **Live gates.** Live writes go only through `main` + `infra/deploy.sh origin/main`, after a backup, with the owner's go at G-D1, G-R1 and G-A1.
+- **Plan §16b.** 1024 px primary (high-res later); ≤512 px WebP thumbnails rendered by us; content-addressed keys
+  `catalog/surfaces/<source>/<assetId>/<sha256>.<ext>`; screens (repeat 0.05–5 m, aspect vs stated size, tileability, bytes, allow-listed
+  licence); importer and vendor upload converge on **one encoding**, decided here (§3.3).
+- **Live gates.** Only `main` + `infra/deploy.sh origin/main`, after a backup, owner go at G-D1, G-R1, G-A1.
 
 ## 1. Verified facts (8fc13a6b)
 | Fact | Where |
@@ -46,8 +43,9 @@ included in the design cost, open to quote requests, rendered at the true tile s
 | Vendor upload: colour JPEG q90, normal/roughness PNG, ≤2048 px | `apps/api/src/catalog/vendor-surface-textures.controller.ts:72-80` |
 | Bands (`unitBands` / `leaves`, TRY/m²): parke 900–3500, fayans 500–2500, duvar-kagidi 300–1500, hali-kaplama 400–1800, tas 1500–6000, beton-mikrocement 1000–3500, duvar-kaplama 800–4000, tavan-kaplama 500–2500, zemin-kaplama 400–1500 | `packages/catalog-manifest/data/seed-import-defaults-cv216.json` |
 | Live placement rules: parke FLOOR; fayans FLOOR+WALL; tas FLOOR+WALL; beton-mikrocement F+W+C; duvar-kagidi, duvar-kaplama WALL; hali-kaplama, zemin-kaplama FLOOR; tavan-kaplama CEILING. Note: pinned `category-roles.json:1284-1287` says `fayans` mounts `floor` only. | `migrations/20261102120100_catalog_cv216_tree/migration.sql:195-204` |
-| Texture credits are `TEXTURE_CREDIT_SOURCES` = `ambientcg` only | `apps/api/src/catalog/credits.ts:191-203` |
+| Texture credits are `TEXTURE_CREDIT_SOURCES` = `ambientcg` only; its comment says Poly Haven joins in "16b1c"; a spec test pins the key list `['ambientcg']`; texture groups are read under `PUBLIC_WHERE` (INACTIVE leaves `/credits`) | `apps/api/src/catalog/credits.ts:185-203`; `credits.spec.ts:213-222`; `credits.service.ts:77-78,185` |
 | Surface rollback deletes textures → source product → images → product. Any other FK reference (`product_variants` included) or a design reference retains the product. | `apps/worker/src/catalog-import/rollback.ts:44-61,205-245,445-465` |
+| three.js `roughnessMap` samples the **green** channel; a greyscale image decodes to R = G = B | three `roughnessmap_fragment` |
 | No KTX2 loader in the web editor | `grep -ri ktx2 apps/web/src` → admin page text only |
 
 ## 2. Scope and counts (wave W1b)
@@ -73,12 +71,12 @@ included in the design cost, open to quote requests, rendered at the true tile s
 2. **Stated physical size.** The ambientCG `dimension*` data or the Poly Haven `dimensions` (to be confirmed in step 0) must exist. If it
    does not, the size is measured from a known module (plank width, tile pitch) and recorded with `scaleEvidence: "measured"`.
 3. **Tileable.** The edge-difference metric must be ≤ threshold (§3.2). Source resolution must be ≥2K, so the 1K output is a clean downscale.
-4. **Spread over the market.** The pinned buckets are:
-   - parquet: light/medium/dark × plank, herringbone, chevron;
-   - tile: 20×20, 30×60, 60×60, 60×120, hex, subway, mosaic, patterned/cement;
-   - stone: by kind.
+4. **Spread over the market.** Pinned buckets: parquet light/medium/dark × plank, herringbone, chevron; tile 20×20, 30×60, 60×60,
+   60×120, hex, subway, mosaic, patterned/cement; stone by kind.
 5. **No near-duplicates.** Mean-colour ΔE2000 ≥ 6 **or** perceptual-hash distance ≥ 10 against already-picked items in the same leaf.
 6. **No `*Substance` (`.sbsar`) assets and no atlases.** Assets on the forbidden list never enter.
+7. **No recognisable commercial pattern or logo** (branded wallpaper/carpet designs, trademarked motifs). The reviewer and verdict are
+   recorded per item in the selection file (`review {by, verdict, note}`).
 
 ## 3. Asset pipeline (Mac, offline; the server only verifies)
 ### 3.1 Fetch (`tools/catalog-cv216/surfaces/fetch.mjs`, run by hand)
@@ -89,8 +87,9 @@ included in the design cost, open to quote requests, rendered at the true tile s
 - **Storage.** Each download in its own new empty directory `~/renoda-cv216/surfaces/<source>/<id>/`. A Node extractor refuses path
   traversal, symlinks and any file other than images and licence/metadata. Downloads are data only; nothing from them is executed.
 - **Receipt.** Each item gets `receipt.json`: `{source, upstreamId, url, fetchedAt, zipSha256, files[{name, sha256, bytes, px}],
-  licence: "CC0-1.0", termsUrl, physicalSize{x, y, unit, evidence}}`.
-  The licence is taken from `sources-cv216.json`; the page's stated licence is checked by hand during the selection review.
+  licence: "CC0-1.0", termsUrl, termsPageSha256, physicalSize{x, y, unit, evidence}, upstreamMeta}`. `upstreamMeta` = the ambientCG
+  API/zip metadata (its dimension fields are the size evidence) or the Poly Haven asset JSON (its licence field and `dimensions`), stored
+  verbatim with its sha. The licence id comes from `sources-cv216.json`; the terms page is fetched once per wave and its sha recorded.
 - **Maps.** Normal: OpenGL convention only (ambientCG `NormalGL`, Poly Haven `nor_gl`); `NormalDX` refused (three.js expects +Y).
   AO **baked into colour** as `colour × (1 − 0.5·(1 − AO))`, no schema or renderer change (Q3). Displacement and metalness dropped.
 
@@ -102,10 +101,8 @@ included in the design cost, open to quote requests, rendered at the true tile s
 - **Colourways (variants).**
   - **Upstream colourways.** Separate upstream ids whose normal and roughness maps are byte-identical after derive (sha equal) are merged
     as variants of the first id.
-  - **Recolours.** Our own derivatives of one colour map use Lab shifts of hue and chroma with lightness kept, so the normal and
-    roughness maps are shared by construction. They are used for tile glaze, wallpaper and carpet.
-    - Each recolour must be ΔE2000 ≥ 8 from its siblings.
-    - Its texture row records `changes: "recoloured (Lab hue/chroma shift)"`.
+  - **Recolours.** Our derivatives of one colour map (Lab hue/chroma shift, lightness kept), so normal and roughness are shared by
+    construction; for tile glaze, wallpaper and carpet. ΔE2000 ≥ 8 between siblings; `changes: "recoloured (Lab hue/chroma shift)"`.
   - **Limit.** At most 8 variants per product (card and picker width).
 - **Thumbnail.** 512² WebP q85 showing a 1.2 m × 1.2 m patch: the colour map tiled at its true repeat and shaded by the normal map under a
   fixed light. This generalises `renderPaintThumbnail` (`surface.ts:118`). Each variant gets its own thumbnail.
@@ -115,40 +112,39 @@ included in the design cost, open to quote requests, rendered at the true tile s
   ≤ 400 KB, normal ≤ 1.5 MB, roughness ≤ 600 KB.
 - **Step 0 measurement** on 10 samples (2 per group) against JPEG q90 + PNG: byte totals, colour SSIM against the source, and the
   lit-render difference with a lossy normal (WebP q95).
-- **Rule pinned in advance.** If the q95-normal lit render has SSIM ≥ 0.995 against the lossless render on every sample, normals go lossy
-  q95. Otherwise they stay lossless. The result is written into the validation doc and into `SURFACE_ENCODING` (constant + test).
-- **Budget.** Expect ~1.0–1.8 MB per product plus ~0.3 MB per variant colour map. The whole W1b is ≈ 200 MB in R2.
-  On the GPU, three 1024² maps with mips take ≈ 17 MB per visible product.
-- **Upgrade path.** WebP works in every supported browser through `TextureLoader`. KTX2/Basis and a 2K tier are a later slice (CV2-15
-  pattern, extra columns or a tier map), so no column is added now.
+- **Rule pinned in advance.** If the q95-normal lit render (sharp `smartSubsample` + `nearLossless` variants both measured) has SSIM ≥
+  0.995 against the lossless lit render on every sample, normals go lossy; otherwise they stay lossless. SSIM is measured on **lit
+  renders**, never on the raw normal map. Roughness stays 1-channel lossless; a test loads it through `TextureLoader` and checks the
+  sampled channel (three reads `.g`; R = G = B after decode). The result is written into the validation doc and into `SURFACE_ENCODING` (constant + test).
+- **Budget.** ~1.0–1.8 MB per product + ~0.3 MB per variant (W1b ≈ 200 MB in R2); GPU ≈ 17 MB per visible product (3 × 1024² + mips).
+- **Upgrade path.** WebP loads through `TextureLoader` everywhere; KTX2/Basis and 2K are a later slice (CV2-15 pattern); no column now.
 
 ### 3.4 Compare and pick (16g-lite for surfaces)
 - **Pairing.** Wherever both sources offer the same look (oak plank, herringbone, white marble, terrazzo, concrete), both candidates are
   derived at the same 1024 px, the same repeat and the same thumbnail light.
-- **Render.** Each pair is rendered on a 4 × 3 m floor or wall in the app viewer (headless Playwright, the 16g camera) by day.
-  The images go on one contact sheet.
+- **Render.** Each pair on a 4 × 3 m floor or wall in the app viewer (headless Playwright, 16g camera), by day, on one contact sheet.
 - **Decision rule.** A screen failure loses. Otherwise the owner picks. On a tie, the smaller bytes win, then ambientCG (richer metadata).
-- **Record.** `docs/tasks/catalog/cv2-16g/compare-surface-<group>.json`. Only the winner enters the set; the loser can return in 1c as a
-  distinct product only if it is visibly different (criterion 5).
+- **Record.** `docs/tasks/catalog/cv2-16g/compare-surface-<group>.json`; only the winner enters (a loser returns in 1c only if distinct).
 
 ## 4. Licence and credits (16h)
-- **Rows.** Every non-shared texture row gets `licence_id` CC0-1.0, the source `termsUrl`, `author` (ambientCG / Poly Haven, plus the artist
-    named on the Poly Haven page), `source_url` = the asset page, and `changes` (e.g. "resized to 1024 px, AO baked into colour,
+- **Rows.** Every non-shared texture row gets `licence_id` CC0-1.0, the source `termsUrl`, `author` (ambientCG; for Poly Haven the
+    artist named on the asset page plus "Poly Haven" — decided), `source_url` = the asset page, and `changes` (e.g. "resized to 1024 px, AO baked into colour,
     WebP"; recolours add their own text). The thumbnail rows keep the 16b1a `LicenseRef-Renoda` shape. Their source is the asset's source, because the source CHECK has no
     generic Renoda value. Their `changes` reads "rendered by Renoda from the CC0 maps".
-- **Credits.** `TEXTURE_CREDIT_SOURCES` gains `polyhaven` (`credits.ts:191`), with its attribution from `sources-cv216.json` and the
-  page line "Poly Haven (polyhaven.com), CC0". The DTO, api-client, web and mobile credits stay unchanged (the group list is data-driven).
+- **Credits.** `TEXTURE_CREDIT_SOURCES` gains `polyhaven` (`credits.ts:191`), attribution from `sources-cv216.json`; the equality test
+  (`credits.spec.ts:222`) becomes `['ambientcg','polyhaven']`; the comment's "16b1c" becomes "16b1b". The per-product line names the
+  artist and the site. DTO, api-client, web and mobile credits stay unchanged (the group list is data-driven).
 - **Product page.** One short line: "Doku: ambientCG, CC0" or "Doku: Poly Haven, CC0".
-- **Test.** Every ACTIVE ambientCG or Poly Haven surface has ≥1 credited texture row. INACTIVE products leave `/credits`.
+- **Test.** Every ACTIVE ambientCG or Poly Haven surface has ≥1 credited texture row; an INACTIVE one leaves `/credits` (the existing
+  `PUBLIC_WHERE` filter on texture groups, asserted in the API e2e).
 
 ## 5. Schema and migration
-- **Migration: none.** The source and key CHECKs, `variant_key`, the slot list and the batch kind are all sufficient (§1).
-  AO is baked, so no slot is needed.
-- **Wallpaper patterns.** Only generated wallpaper patterns (Q2, 1c) would need a small M6 that adds a `renoda-pattern` source to both
-  CHECKs, following the M4/M5 conkey pattern.
+- **Migration: none.** Source/key CHECKs, `variant_key`, slot list and batch kind suffice (§1); AO is baked, so no slot.
+- **Wallpaper patterns.** Only generated patterns (Q2, 1c) need a small M6 adding a `renoda-pattern` source (M4/M5 conkey pattern).
 
 ## 6. Importer changes (catalog-manifest + worker)
-**Record schema (`surface-import.ts`).** All additions are **optional**, so `surface-set-cv216-w1a.json` re-parses byte-identically and
+**Record schema (`surface-import.ts`).** Rule: every new field is `.optional()` with **no `.default()`** (a default would add keys on
+re-parse and move the record sha); `setId` becomes a literal union; `PAINT_MATERIALS` is unchanged. Hence `surface-set-cv216-w1a.json` re-parses byte-identically and
 `SURFACE_SET_PINS.w1a` stays valid. A test proves the pins are unchanged and that a w1a re-plan is all NOOP.
 - **Sets.** `SURFACE_SET_PINS` gains `w1b`; `setId` becomes `cv216-w1a-paint | cv216-w1b-textured`; `loadSurfaceSet(bytes, pin)` takes a
   set name; CLI `--set w1a|w1b` (default `w1a`), passed through by the wrapper.
@@ -166,8 +162,10 @@ included in the design cost, open to quote requests, rendered at the true tile s
   - the static planner validates it with the fixed placeholder base `https://assets.invalid/`, which fixes the false
     `spec_invalid:colorMapUrl` (§1);
   - apply uses the target profile's public base.
-- **New BLOCKs.** `targets_outside_leaf`: spec targets must be ⊆ the leaf's **live placement rule** (read in the snapshot from
-    `category_placement_rules.allowed_anchors`, not the pinned `mounts`; see the `fayans` note in §1); `variant_maps_not_shared` (a
+- **New BLOCKs.** `targets_outside_leaf`: spec targets must be ⊆ the leaf's placement rule. Offline (`verify`, static plan) it checks a
+  pinned copy `SURFACE_LEAF_TARGETS` of the 8 rules (`20261102120100_catalog_cv216_tree/migration.sql:195-204`, a test compares the copy
+  with the migration text); the snapshot re-checks `category_placement_rules.allowed_anchors` on the target. The stale `fayans` mounts
+  in `category-roles.json:1287` are left for a later re-pin (noted, not edited); `variant_maps_not_shared` (a
   variant carries only `color` and `thumbnail` rows); `repeat_aspect_mismatch`.
 - **Ids.** Variant `uuid5("surface:<productKey>:variant:<key>")`; variant texture `…:texture:<slot>:<key>`; variant image `…:image:<sha>`.
   Base ids unchanged, so the w1a ids are stable.
@@ -181,15 +179,20 @@ variants) → `product_variants` (`MATERIAL`, `value` = the variant colour-map U
 stock/min/lead NULL; new per-kind contract `product_variants:surface` in `KIND_INSERT_COLUMNS`, `apply.ts:200`) → source product →
 texture rows (with `variant_key`) → readiness → moderated.
 
-**Report.** Adds the variant count per product and HEADs every texture object (not only thumbnails).
+**Report.** Adds the variant count per product and HEADs every texture object and every variant `value` URL (not only thumbnails).
+Optionally the batch `counts` also lists the own variant ids (audit only; rollback never reads them).
 
-**Rollback / kill switch (`rollback.ts`).**
-- For `BULK_SURFACE`, delete the importer's own variants (ids = the set's variant uuid5s, read from the batch's frozen set) before the
-  product, after the texture rows.
-- `product_variants` joins the surface ignore list **only** for those ids. Any other variant (an owner or admin edit) still retains the
-  product.
-- A design that references the product (its `variantId` lives in the same scene JSON) retains it (`scenesReferencing`).
-- `--purge-objects` stays refused for this kind.
+**Rollback / kill switch (`rollback.ts`). Decide first, delete second.**
+- **Own variant ids come from the DB**, never the set file: `uuid5("surface:" || sp.product_key || ":variant:" || t.variant_key)` over
+  `DISTINCT t.variant_key FROM catalog_source_textures t JOIN catalog_source_products sp ON sp.id = t.source_product_id WHERE
+  t.variant_key IS NOT NULL AND sp.id = $1`. A unit test asserts this derivation equals the set's variant ids.
+- **Decision per product** (no write yet): retained if `scenesReferencing` hits it (a variant reference sits in the same scene JSON);
+  or the FK scan of `products` (ignore list + `product_variants`) finds another reference; or `SELECT 1 FROM product_variants WHERE
+  product_id = $1 AND id <> ALL($own)` finds a foreign (owner/admin) variant; or the image child scan does.
+- **Only if removing:** texture rows → own variants → source product → images → product (spec by cascade). A retained product keeps
+  **all** its variants.
+- `--purge-objects` stays refused for this kind. Values are absolute URLs of the target's public base: a CDN host change later needs a
+  data rewrite of `product_surface_specs` URLs and variant `value`s (runbook note), not a re-import.
 
 **Wrapper and profile.** No change beyond `--set`. Tests write only to `keyif_cv216_scratch_<hex>`.
 
@@ -218,7 +221,8 @@ texture rows (with `variant_key`) → readiness → moderated.
   "Porselen Karo 60×120 – Kum Bej". `materials`, `colours` (`SURFACE_COLOUR_FAMILIES`) and `styleTags` are filled. Variant names are not
   searchable until 16f (SKU in `search_vector`).
 - **Editor.** `SurfaceCatalog.tsx:168` uses `product.thumbnailUrl` (512 WebP), falling back to `colorMapUrl`, so the 1K map is no longer
-  downloaded per card. Variant chips stay text (`min-h-11`); a chip re-renders with the variant colour map, normal and roughness shared
+  downloaded per card. Texture cache (`productSurfaceTextures.ts:13`): cap 12 URLs on the touch tier (32 on desktop) and release the
+  previous colour map on a chip change; re-downloads on touch are accepted for stability (decided). Variant chips stay text (`min-h-11`); a chip re-renders with the variant colour map, normal and roughness shared
   (`productSurfaceTextures.ts:70-101`). Tile scale is true metres; floors use the room's X axis for plank direction (no rotation in 1b);
   walls repeat horizontally by width.
 - **Product page.** Variant chips as today (`ProductPage.tsx:137-162`); gallery = product and variant thumbnails; "/m²" and "Tahmini".
@@ -230,30 +234,35 @@ texture rows (with `variant_key`) → readiness → moderated.
    selection criteria 1–6; encoding constant.
 2. **Unit (worker):** derive screens on fixture maps (seam, aspect, DX normal refused, bytes); AO bake and recolour ΔE; thumbnail
    double-run identical; extractor refuses traversal and symlinks; contract `product_variants:surface`; rollback deletes only the
-   importer's variants and retains a product with a foreign variant.
+   importer's variants (ids derived from the DB, equal to the set ids) and retains a product with a foreign variant; product and
+   variant thumbnail shas never collide in one set; the whole §7 price table (leaf, tier, t, price) is pinned in a test.
 3. **Runner `run-catalog-surface.cjs --set w1b`** (seed, bulk + family and w1a batches present): verify → plan (N CREATE) → upload →
    canary → `--after-canary` → report → plan (all NOOP) → `deactivate --wave` → `reactivate --wave` → `rollback --batch` canary (a
-   design-referenced product with a `variantId` retained) → re-apply. Faults: missing colour-map object (HEAD preflight refuses);
+   design referencing a variant: product and **all** its variants survive) → re-apply. Admin-added variant case: plan stays NOOP,
+   rollback retains the product. Faults: missing colour-map object (HEAD preflight refuses);
    `fayans` record with CEILING (`targets_outside_leaf`); HIDDEN leaf.
 4. **API e2e (3101, asserts DB ≠ `keyif_catalog_e2e`):** `kind=SURFACE&surfaceTarget=FLOOR` lists parke, tas, hali-kaplama,
    beton-mikrocement and no duvar-kagidi; detail has variants with URL values; credits show ambientCG and Poly Haven; a 1-card leaf is
    hidden, a 2-card leaf visible.
 5. **Playwright (web 5274 → API 3101), desktop and mobile viewport:** floor picker shows thumbnail cards; a parquet's planks per metre
    match the repeat (pixel probe on a 4 m floor); a variant chip changes colour and keeps the normal map; cost = ⌈area, 0.01⌉ × price; a
-   deactivated product falls back to the library preset. One LAN phone check: frame time and memory with 6 textured surfaces, recorded.
+   deactivated product falls back to the library preset. One LAN phone check: frame time and **peak memory** with 6 textured surfaces
+   while flipping variant chips, recorded.
 
 ## 10. Live wave W1b (16i, `CV2-05h-ops-runbook.md` §10 pattern)
-1. **G-D1.** This PR: importer, credits and editor card. There is no migration. Steps: backup, restore rehearsal, deploy.
+1. **G-D1.** This PR: importer, credits (Poly Haven) and the editor card/cache change, all deployed **before G-A1**. No migration. Steps:
+   backup, restore rehearsal, deploy.
 2. **Read-only facts.** W1a APPLIED and NOOP; all 8 leaves ACTIVE with the §1 rules; `renoda-studyo` bound; no id or slug collision.
 3. **Mac.** fetch (one by one) → derive → compare sheets (owner picks) → `generate --set w1b` → `verify`. The **owner signs the sample
    sheet** (looks, Turkish names, prices, variants). scp the objects via the owner's SSH pane, sha-verified.
 4. **Server.** `verify`, then `plan --set w1b`. Plan only.
 5. **G-R1.** `upload` (≈200 MB); `curl -I` on samples; the report's HEAD of all objects.
 6. **G-B1.** Rehearsal on `keyif_restore_rehearsal`: canary, the rest, report, deactivate, reactivate, rollback; then drop the copy.
-7. **G-A1.** Fresh dump, canary, phone check (parquet on floor, tile on wall, a variant swap), `--after-canary`, report, 16-0 audit
+7. **G-A1.** Fresh dump, canary (chunk 0 holds ≥1 Poly Haven product and ≥1 product with variants; set order guarantees it, a
+   test checks), phone check (parquet on floor, tile on wall, a variant swap), `--after-canary`, report, 16-0 audit
    (every W1b leaf ≥2).
 - **Rollback.** `deactivate --kind surface --set w1b --wave` (designs fall back to the library key). `rollback` only if the rows must go.
-  R2 objects stay until the owner says otherwise.
+  R2 objects stay until the owner says otherwise. URLs are absolute (§6): a CDN host change is a separate URL rewrite.
 
 ## 11. Acceptance
 - On live: ~80–90 ACTIVE M2 SURFACE products across the 8 leaves, about 120 variants, every leaf visible (≥2 cards).
@@ -268,10 +277,25 @@ texture rows (with `variant_key`) → readiness → moderated.
 |---|---|---|
 | Q1 | Wave size: ~85 products (+~120 variants) in W1b, the rest (~600) in 1c waves of ~150? | Yes: W1b proves scale, encoding and variants on all 8 leaves first. |
 | Q2 | Wallpaper patterns: there are only 7 CC0 wallpapers. Generate our own patterns (stripe, geometric, damask-like) with a script, as source `renoda-pattern` (needs small migration M6)? | W1b: CC0 wallpapers + recolours. Generated patterns in 1c with M6. |
-| Q3 | AO baked into the colour map (no schema change), or a separate AO slot (migration + renderer `aoMap` with a second UV)? | Bake: the visual difference on flat finishes is small. |
+| Q3 | AO: bake into colour or a separate slot? | **Decided in review: bake** (no schema change). Owner may still overrule. |
 | Q4 | Colourways at the same price (`priceDelta` 0)? | Yes. Different-cost looks become separate products. |
 | Q5 | Add a waste factor to m² cost (e.g. parquet/tile +10%, herringbone +15%)? | Not in 1b: it changes every existing M2 cost line. Separate task with a cost-line note. |
+| QA | Material words in names: use "Meşe", "Mermer", "Porselen" only where Renoda Stüdyo would quote that real material; otherwise "… görünüm" (e.g. "Mermer görünüm porselen", "Ahşap görünüm")? | Yes: the listing must not promise a material the quote would not supply. |
 | Q6 | Recoloured colourways (our Lab shifts of CC0 maps) sold as Renoda Stüdyo colours? | Yes, with `changes` recorded and the names generic ("Kum Bej", "Antrasit"). |
 
-## 13. Review log
-(Empty; filled by the architect review.)
+## 13. Review log (architect, rev 1 → rev 2: APPROVE WITH CHANGES)
+| # | Finding | Resolution |
+|---|---|---|
+| B1 | Rollback with variants: decide first, delete second; foreign-variant query; design on a variant keeps all | §6 rollback, §9.2/9.3 |
+| B2 | Own variant ids derived from the DB, not the set; derivation test; optional ids in counts | §6 rollback/report, §9.2 |
+| 3 | `.optional()` without `.default()`; literal union; `PAINT_MATERIALS` unchanged | §6 record-schema rule |
+| 4 | Lossy normals: smartSubsample/nearLossless, SSIM on lit renders; roughness 1-channel, loader channel check | §3.3, §1 |
+| 5 | Offline `targets_outside_leaf` against a pinned copy of the 8 rules; stale `fayans` mounts noted | §6 BLOCKs |
+| 6 | Touch cache cap 12, release on chip change, peak memory with chip flips; thumbnail card | §8 editor, §9.5 |
+| 7 | Absolute URLs/CDN note; report HEADs variant values | §6 report/rollback, §10 |
+| 8 | Commercial-pattern/logo rejection with reviewer per item; terms-page sha, upstream metadata in receipts | §2 criterion 7, §3.1 |
+| 9 | Credits equality test, comment fix, INACTIVE filter verified; Poly Haven artist + site | §1, §4 |
+| 10 | Runner: admin-added variant NOOP + retained; thumbnail shas never collide | §9.2, §9.3 |
+| 11 | Whole price table pinned | §9.2 |
+| 12 | Deploy credits + card before G-A1; canary with Poly Haven and variants | §10 |
+| Owner | Q3 decided (bake); new QA on material words | §12 |
