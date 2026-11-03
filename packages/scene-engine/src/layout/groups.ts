@@ -1,6 +1,6 @@
 import type { AnchorType } from '@keyif/scene-schema';
 import { productKind, type ProductDims } from '../validation';
-import { layoutKinds } from './kinds';
+import { BAR_STOOLS, layoutKinds } from './kinds';
 import { itemReferences, type LayoutRelation } from './relations';
 
 /**
@@ -88,7 +88,7 @@ function roleIn(type: GroupType, d: Described, isAnchor: boolean): GroupRole | u
   }
 }
 
-/** Roles that join through the kind tables alone (no edge); the others (focal, side, a dining rug) need an edge. */
+/** Roles that join through the kind tables alone (no edge); the others (focal, side, a dining rug) need an edge, as does a bar stool's seat. */
 const KIND_ROLES: Readonly<Record<GroupType, readonly GroupRole[]>> = Object.freeze({
   seating: ['coffee', 'armchair', 'rug', 'pendant'],
   dining: ['seat', 'pendant'],
@@ -229,6 +229,8 @@ export function detectGroups(
       return (
         role !== undefined &&
         KIND_ROLES[g.type].includes(role) &&
+        // AI-19 B (rev 2 item 8): a bar stool takes a dining or desk seat only through a model edge, never by kind.
+        !(role === 'seat' && BAR_STOOLS.has(d.slug)) &&
         (role !== 'rug' || d.isKindRug) &&
         count(g, role) < capacity(g, role)
       );

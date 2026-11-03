@@ -66,6 +66,13 @@ export const LAYOUT_KIND_SLUGS: Readonly<Record<LayoutKind, readonly string[]>> 
   ],
 });
 
+/**
+ * Bar stools (owner decision 5; AI-19 B): they stand in a row at a counter. A `beside` chain of them is never re-seated, and they
+ * never join a dining or desk group through the kind tables (only through a model relation edge). Shared by `effective.ts`,
+ * `groups.ts` and the API's host check.
+ */
+export const BAR_STOOLS: ReadonlySet<string> = new Set(['tabure', 'bar-taburesi']);
+
 const KIND_OF = new Map<string, LayoutKind[]>();
 for (const [kind, slugs] of Object.entries(LAYOUT_KIND_SLUGS) as [LayoutKind, readonly string[]][])
   for (const slug of slugs) KIND_OF.set(slug, [...(KIND_OF.get(slug) ?? []), kind]);

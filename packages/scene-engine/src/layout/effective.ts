@@ -3,7 +3,7 @@ import { distancePointToSegment } from '../geometry';
 import { pointInPolygon, wallsOf } from '../polygon';
 import { footprintOf, productKind, type ProductDims } from '../validation';
 import { detectGroups, ROLE_ORDER, type GroupRole } from './groups';
-import { layoutKinds, type LayoutKind } from './kinds';
+import { BAR_STOOLS, layoutKinds, type LayoutKind } from './kinds';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
 
@@ -321,8 +321,6 @@ function zonesOverlap(a: readonly Vec2[], b: readonly Vec2[]): boolean {
   return false;
 }
 
-/** Bar stools stand in a deliberate row at a counter: a `beside` chain of them is never re-seated (owner decision 5). */
-const BAR_STOOLS = new Set(['tabure', 'bar-taburesi']);
 
 /** The zone a model relation names (`centeredOn` a zone, else `zone`). */
 const zoneOf = (r: LayoutRelation | undefined): string | undefined =>

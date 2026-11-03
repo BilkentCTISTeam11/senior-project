@@ -5,6 +5,8 @@ import { emptyScene, RoomDocumentSchema, type PlacedItem, type RoomDocument } fr
 import { placedItemRotationY } from '../geometry';
 import type { ProductDims } from '../validation';
 import { groupCohesion } from './cohesion';
+import { detectGroups, groupTypesOf } from './groups';
+import { BAR_STOOLS } from './kinds';
 import { AXIS_SNAP_RAD, axisSnapped, PAIR_OFFSETS, preferredFacingAngle } from './effective';
 import type { LayoutRelations } from './relations';
 import { angleError } from './scoring';
@@ -161,5 +163,37 @@ describe('AI-19 C: an exact facing angle near a room axis snaps square', () => {
     expect(offSquare(input, arm)).toBeLessThanOrEqual(0.5);
     const exact = Math.atan2(tv.position.x - arm.position.x, tv.position.z - arm.position.z);
     expect(deg(angleError(placedItemRotationY(arm, input.room.floorPolygon), exact))).toBeLessThanOrEqual(30);
+  });
+});
+
+describe('AI-19 B: bar stools join a dining group only through a model edge', () => {
+  const PRODUCT_MAP = new Map(PRODUCTS.map((p) => [p.productId, p]));
+  const tabure = product('tabure', 'tabure', 0.4, 0.4, 0.75);
+  const products = new Map([...PRODUCT_MAP, ['tabure', tabure]]);
+  const entities = [
+    { id: 'dt', productId: 'dt', anchor: 'FLOOR' as const },
+    { id: 'c1', productId: 'chair', anchor: 'FLOOR' as const },
+    { id: 's1', productId: 'stool', anchor: 'FLOOR' as const },
+    { id: 's2', productId: 'tabure', anchor: 'FLOOR' as const },
+  ];
+  it('by kind a chair is a dining seat and a stool is not; with a facing edge the stool joins', () => {
+    expect([...BAR_STOOLS].sort()).toEqual(['bar-taburesi', 'tabure']);
+    const byKind = detectGroups(entities, products, []);
+    expect(byKind.find((g) => g.type === 'dining')!.members.map((m) => m.id)).toEqual(['c1']);
+    const withEdge = detectGroups(entities, products, [{ item: 's2', facing: 'dt' }]);
+    expect(withEdge.find((g) => g.type === 'dining')!.members.map((m) => m.id).sort()).toEqual(['c1', 's2']);
+  });
+  it('groupTypesOf is unchanged for stools (AI-17b chunks read it)', () => {
+    expect(groupTypesOf('tabure')).toEqual([{ type: 'dining', role: 'seat' }, { type: 'desk', role: 'seat' }]);
+  });
+  it('a free stool is not seated around the dining table by the group defaults', () => {
+    const input: LayoutInput = {
+      ...inputOf(roomOf(6, 5), ['dt', 'c1:chair', 's1:tabure'], [{ item: 'dt' }, { item: 'c1' }, { item: 's1' }]),
+      products,
+    };
+    const result = solveLayout(input);
+    const groups = detectGroups(result.scene.items.map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })), products, []);
+    expect(groups.find((g) => g.type === 'dining')!.members.map((m) => m.id)).toEqual(['c1']);
+    expect(result.placed.map((i) => i.id).sort()).toEqual(['c1', 'dt', 's1']);
   });
 });
