@@ -332,6 +332,16 @@ describe('AiClient SDK boundary', () => {
       await expect(client.generate({ ...request(), timeoutMs: Number.NaN })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
     });
 
+    it('AI-17: a caller timeout owns the SDK timeout, so a 45 s call inside an 80 s deadline is not cut at 30 s', async () => {
+      const answer = await (mock.create.getMockImplementation() ?? (() => undefined))();
+      mock.create.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(answer), 45_000)));
+      const outcome = settle(client.generate({ ...request(), timeoutMs: 80_000 }));
+      await vi.advanceTimersByTimeAsync(45_000);
+      await expect(outcome).resolves.toBe('resolved');
+      expect(mock.count.mock.calls[0]![1]).toMatchObject({ timeout: 80_000, maxRetries: 0 });
+      expect(mock.create.mock.calls[0]![1]).toMatchObject({ timeout: 80_000, maxRetries: 0 });
+    });
+
     it('cuts a message request that ignores both the SDK timeout and the abort signal off at the deadline plus the grace, and books it', async () => {
       mock.create.mockImplementation(SDK_NEVER);
       const outcome = settle(client.generate({ ...request(), userId: 'u1', timeoutMs: 5_000 }));

@@ -81,7 +81,28 @@ describe('one proposal never exceeds its deadline by more than the grace', () =>
       await expect(run).resolves.toBe('AI_PROVIDER_ERROR');
       expect(attempts).toBe(1);
       expect(Date.now() - started).toBeLessThanOrEqual(DEFAULT_OPTIONS.deadlineMs + 2_000);
-      expect(sdk.create.mock.calls[0]![1]).toMatchObject({ maxRetries: 0, timeout: 30_000 });
+      // AI-17 (rev 2 item 1): the SDK timeout is what is left of the proposal deadline, no longer a fixed 30 s.
+      expect(sdk.create.mock.calls[0]![1]).toMatchObject({ maxRetries: 0, timeout: DEFAULT_OPTIONS.deadlineMs });
+    });
+
+    it('AI-17 (rev 2 item 2): a call with a reserve gets the time left less the reserve, and a timeout inside the reserve is WALL_TIME', async () => {
+      sdk.create.mockImplementation(NEVER);
+      const started = Date.now();
+      const run = outcomeOf(runner(started, 30_000).run({ ...spec, reserveMs: 8_000 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sdk.create.mock.calls[0]![1]).toMatchObject({ maxRetries: 0, timeout: 22_000 });
+      await vi.advanceTimersByTimeAsync(22_501);
+      await expect(run).resolves.toBe('WALL_TIME');
+      expect(Date.now() - started).toBeLessThanOrEqual(30_000 - 8_000 + 1_000);
+    });
+
+    it('AI-17 (rev 2 item 2): a call does not start with less than its floor plus its reserve left', async () => {
+      const started = Date.now();
+      await expect(outcomeOf(runner(started, DEFAULT_OPTIONS.stageMinMs + 8_000 - 1).run({ ...spec, reserveMs: 8_000 }))).resolves.toBe('WALL_TIME');
+      expect(sdk.create).not.toHaveBeenCalled();
+      sdk.create.mockResolvedValue({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"value":1}' }], usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } });
+      record.mockResolvedValue('c1');
+      await expect(runner(Date.now(), DEFAULT_OPTIONS.stageMinMs + 8_000).run({ ...spec, reserveMs: 8_000 })).resolves.toEqual({ value: 1 });
     });
 
     it('a stalled retry-after-invalid-output cannot run past the deadline either (the second call only gets the time that is left)', async () => {

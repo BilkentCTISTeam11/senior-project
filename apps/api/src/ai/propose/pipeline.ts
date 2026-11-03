@@ -39,7 +39,7 @@ import {
 } from './stages/selection';
 import { notesMessage, notesParser, notesPrefix, notesProvider, type DesignerNote, type NoteLocale } from './stages/notes';
 import {
-  DEFAULT_OPTIONS, NOTES_CALL_MS, NOTES_MIN_MS, realClock, StageRunner, type Clock, type PipelineOptions, type StagePorts,
+  DEFAULT_OPTIONS, NOTES_CALL_MS, NOTES_MIN_MS, realClock, SOLVE_RESERVE_MS, StageRunner, type Clock, type PipelineOptions, type StagePorts,
 } from './stage-runner';
 import { AI_TOKEN_CAPS } from '../ai.types';
 import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
@@ -385,6 +385,8 @@ export class ProposalPipeline {
       clearTimeout(timer);
     }
   }
+
+  private solveReserveMs(): number { return this.options.solveReserveMs ?? SOLVE_RESERVE_MS; }
 
   private async runWithin(input: PipelineInput, runner: StageRunner): Promise<ProposalCore> {
     const { room, working, mode } = input;
@@ -1010,6 +1012,8 @@ export class ProposalPipeline {
       ? { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 }
       : await runner.run({
         feature: 'relations', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 3200,
+        // AI-17 (rev 2 item 2): the solve after A5 keeps its own time; A5 never eats it.
+        reserveMs: this.solveReserveMs(),
         systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
         messages: relationsMessage({
           style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
@@ -1049,10 +1053,11 @@ export class ProposalPipeline {
       // facing its TV (`viewingOf`) and the model's own does not place more (`keepLayoutSolve`: more placed items, never fewer
       // essentials), so the pair rule can never cost an item or leave a seat turned away. The kept input is what the eval captures.
       // Review fix 3: the second solve is skipped when less than `repairMinMs` is left (the optional repair's own floor), and
-      // `solveMs` is the wall time of the kept solve only (as `LayoutCapture` says), not of both.
+      // `solveMs` is the wall time of the kept solve only (as `LayoutCapture` says), not of both. AI-17 (rev 2 item 2): nor with
+      // less than one solve reserve left.
       let chosen: typeof plain & { retargeted: LivingPairChange[] } = { ...plain, retargeted: [] };
       const parsed = LayoutRelationsSchema.safeParse(built.relations);
-      if (parsed.success && runner.timeLeftMs() >= this.options.repairMinMs) {
+      if (parsed.success && runner.timeLeftMs() >= Math.max(this.options.repairMinMs, this.solveReserveMs())) {
         const locked = new Set(instances.filter((i) => i.moved).map((i) => i.requestId));
         const pair = livingPairRetarget({ room, scene: input.working, products: catalog.dims, requests: built.requests, relations: parsed.data }, { locked });
         if (pair.changes.length > 0) {

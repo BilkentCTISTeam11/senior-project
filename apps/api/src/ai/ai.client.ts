@@ -32,8 +32,14 @@ const requestSchema = z.object({
 
 /** Largest prompt the preflight admits; the budget guard prices a call at this size plus `maxTokens` of output. */
 const MAX_PROMPT_TOKENS = 80_000;
-/** Largest SDK request timeout. A non-streaming call answers only when the generation is done, so this is the per-request ceiling. */
-const SDK_TIMEOUT_MS = 30_000;
+/**
+ * SDK request timeout of a call whose caller sets no `timeoutMs`. A non-streaming call answers only when the generation is done, so
+ * this is that call's per-request ceiling. AI-17 (rev 2 item 1): a caller that sets `timeoutMs` (the proposal pipeline passes what is
+ * left of its deadline) owns the whole budget, so a long A5 relations call inside an 80 s deadline is not cut at 30 s. The SDK's own
+ * non-streaming guard (`calculateNonstreamingTimeout`, which throws for very large `max_tokens`) never runs: every request carries an
+ * explicit `timeout`, and the per-feature `maxTokens` caps stay far below its limit.
+ */
+const DEFAULT_SDK_TIMEOUT_MS = 30_000;
 /** Total wall time of one `generate` (count + message) when the caller sets no `timeoutMs`. */
 const DEFAULT_CALL_MS = 60_000;
 /** How long the SDK gets after the deadline or an abort to surface it by itself before the client cuts the call off. */
@@ -75,7 +81,7 @@ export class AiClient {
       await (request.lease ?? ownLease)?.renew();
       await this.assertWithinMonthlyBudget(model, input.maxTokens, monthlyBudgetMicroUsd);
       if (request.signal?.aborted) throw new AiError('AI_ABORTED');
-      return await this.dispatch(request, input, { key, model, baseUrl }, endAt);
+      return await this.dispatch(request, input, { key, model, baseUrl }, endAt, request.timeoutMs === undefined ? DEFAULT_SDK_TIMEOUT_MS : Number.POSITIVE_INFINITY);
     } finally {
       await ownLease?.release();
     }
@@ -100,7 +106,7 @@ export class AiClient {
       // ANTHROPIC_AUTH_TOKEN.
       this.sdk = {
         key, baseUrl,
-        client: new Anthropic({ apiKey: key, baseURL: baseUrl, timeout: 30_000, maxRetries: 0, logLevel: 'off', openTelemetry: false }),
+        client: new Anthropic({ apiKey: key, baseURL: baseUrl, timeout: DEFAULT_SDK_TIMEOUT_MS, maxRetries: 0, logLevel: 'off', openTelemetry: false }),
       };
     }
     return this.sdk.client;
@@ -111,13 +117,14 @@ export class AiClient {
     input: z.infer<typeof requestSchema>,
     { key, model, baseUrl }: { key: string; model: string; baseUrl: string },
     endAt: number,
+    sdkCapMs: number,
   ): Promise<AiResult<T>> {
     const sdk = this.client(key, baseUrl);
     const system = [{ type: 'text' as const, text: input.systemPrefix, cache_control: { type: 'ephemeral' as const } }];
     const output_config = { format: { type: 'json_schema' as const, schema: input.schema }, effort: input.effort };
     let countedInputTokens: number;
     try {
-      const count = await this.bounded(request.signal, endAt, (options) => sdk.messages.countTokens({ model, system, messages: input.messages, output_config }, options));
+      const count = await this.bounded(request.signal, endAt, sdkCapMs, (options) => sdk.messages.countTokens({ model, system, messages: input.messages, output_config }, options));
       if (!Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new AiError('AI_PROVIDER_ERROR');
       if (count.input_tokens > MAX_PROMPT_TOKENS) throw new AiError('AI_INPUT_TOO_LARGE');
       countedInputTokens = count.input_tokens;
@@ -129,7 +136,7 @@ export class AiClient {
     const started = performance.now();
     let response;
     try {
-      response = await this.bounded(request.signal, endAt, (options) => sdk.messages.create({
+      response = await this.bounded(request.signal, endAt, sdkCapMs, (options) => sdk.messages.create({
         model, system, messages: input.messages, max_tokens: input.maxTokens,
         output_config,
       }, options));
@@ -198,13 +205,13 @@ export class AiClient {
   }
 
   /**
-   * Runs one SDK request under the call's hard deadline. The SDK gets an explicit timeout (never more than what is left), the
+   * Runs one SDK request under the call's hard deadline. The SDK gets an explicit timeout (what is left, never more than `sdkCapMs`), the
    * caller's abort signal joined with our own, and no automatic retries (a retry would multiply the wall time and the bill). The
    * SDK timeout only covers the wait for the response headers and an abort can be missed by a stalled socket, so a plain timer
    * races the request: once the deadline (or the caller's abort) has passed by `HARD_GRACE_MS` the request is aborted and the call
    * fails by itself, whatever the SDK or the network is doing.
    */
-  private async bounded<R>(callerSignal: AbortSignal | undefined, endAt: number, run: (options: SdkCallOptions) => Promise<R>): Promise<R> {
+  private async bounded<R>(callerSignal: AbortSignal | undefined, endAt: number, sdkCapMs: number, run: (options: SdkCallOptions) => Promise<R>): Promise<R> {
     const remaining = Math.floor(endAt - Date.now());
     if (remaining <= 0) throw new AiError('AI_TIMEOUT');
     const own = new AbortController();
@@ -219,7 +226,7 @@ export class AiClient {
         callerSignal.addEventListener('abort', onCallerAbort, { once: true });
       }
     });
-    const pending = run({ signal, timeout: Math.min(SDK_TIMEOUT_MS, remaining), maxRetries: 0 });
+    const pending = run({ signal, timeout: Math.min(sdkCapMs, remaining), maxRetries: 0 });
     // If the race is lost the request still settles later; that must not surface as an unhandled rejection.
     pending.catch(() => undefined);
     try {

@@ -36,10 +36,17 @@ export interface PipelineOptions {
   notesMinMs?: number;
   /** AI-15: wall-time cap of the notes call (default `NOTES_CALL_MS`), never more than what is left. */
   notesCallMs?: number;
+  /**
+   * AI-17 (rev 2 item 2): ms kept back after the A5 relations call for the solve that must follow it (default `SOLVE_RESERVE_MS`).
+   * A5 starts only with `stageMinMs + solveReserveMs` left and is given `left - solveReserveMs`; the optional seat-TV pair solve
+   * is skipped when less than `max(repairMinMs, solveReserveMs)` is left.
+   */
+  solveReserveMs?: number;
 }
 export const NOTES_MIN_MS = 6_000;
 export const NOTES_CALL_MS = 8_000;
 export const DEFAULT_GRACE_MS = 2_000;
+export const SOLVE_RESERVE_MS = 8_000;
 export const DEFAULT_OPTIONS: PipelineOptions = {
   deadlineMs: 60_000, stageMinMs: 10_000, repairMinMs: 20_000, candidatePhaseMs: 5_000, costCapMicroUsd: 20_000, maxCalls: 5,
 };
@@ -60,6 +67,11 @@ export interface StageSpec<T> {
   retryEffort?: 'low' | 'medium';
   /** Typical input tokens, for the worst-case cost estimate (x1.5). */
   typicalInputTokens: number;
+  /**
+   * AI-17: ms of the deadline kept back for the work that must follow this call (A5: the solve). The call starts only with its
+   * floor plus this much left and gets `left - reserveMs` (also on its retry); a timeout inside the reserve counts as wall time.
+   */
+  reserveMs?: number;
   systemPrefix: string;
   schema: Record<string, unknown>;
   messages: readonly AiInputMessage[];
@@ -144,6 +156,7 @@ export class StageRunner {
   async run<T>(spec: StageSpec<T>, optional = false): Promise<T | null> {
     let maxTokens = spec.firstMaxTokens;
     let effort = spec.effort;
+    const reserve = Math.max(0, spec.reserveMs ?? 0);
     for (;;) {
       const left = this.timeLeftMs();
       if (this.cancelled) {
@@ -154,7 +167,7 @@ export class StageRunner {
         if (optional) return null;
         throw new AiProposalFailedException('RETRIES_EXHAUSTED');
       }
-      if (left < (optional ? this.options.repairMinMs : this.options.stageMinMs)) {
+      if (left < (optional ? this.options.repairMinMs : this.options.stageMinMs) + reserve) {
         if (optional) return null;
         throw new AiProposalFailedException('WALL_TIME');
       }
@@ -169,7 +182,7 @@ export class StageRunner {
         const result = await this.ports.ai.generate({
           feature: spec.feature, userId: this.ctx.userId, operationId: this.ctx.operationId, lease: this.ctx.lease,
           systemPrefix: spec.systemPrefix, schema: spec.schema, messages: spec.messages, effort, maxTokens, parse: spec.parse,
-          signal: this.clock.signal(left), timeoutMs: left,
+          signal: this.clock.signal(left - reserve), timeoutMs: left - reserve,
         });
         // A late answer (a stalled host or event loop) is not used: the proposal is already past its wall time.
         if (this.timeLeftMs() < -this.graceMs) {
@@ -181,8 +194,9 @@ export class StageRunner {
         if (!(error instanceof AiError)) throw error;
         if (optional) return null;
         // The only signal a call gets is the deadline one, so an abort here means the wall time ran out.
-        // A timeout that lands on or after the deadline is the deadline too; one before it is a slow provider (AI_TIMEOUT).
-        if (error.code === 'AI_ABORTED' || (error.code === 'AI_TIMEOUT' && this.timeLeftMs() <= 0)) throw new AiProposalFailedException('WALL_TIME');
+        // A timeout that lands on or after the deadline (less the call's reserve) is the deadline too; one before it is a slow
+        // provider (AI_TIMEOUT).
+        if (error.code === 'AI_ABORTED' || (error.code === 'AI_TIMEOUT' && this.timeLeftMs() <= reserve)) throw new AiProposalFailedException('WALL_TIME');
         if (error.code === 'AI_INVALID_OUTPUT' || error.code === 'AI_MAX_TOKENS') {
           if (this.retryUsed) throw new AiProposalFailedException('RETRIES_EXHAUSTED');
           this.retryUsed = true;

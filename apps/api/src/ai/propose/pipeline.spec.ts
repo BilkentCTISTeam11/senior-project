@@ -16,7 +16,7 @@ import { AiProposalFailedException } from './propose.errors';
 import { ProposalResponseSchema } from './propose.types';
 import { serverZones } from './room-summary';
 import { roomCapacity } from './capacity';
-import { DEFAULT_OPTIONS, type Clock, type PipelineOptions } from './stage-runner';
+import { DEFAULT_OPTIONS, SOLVE_RESERVE_MS, type Clock, type PipelineOptions } from './stage-runner';
 
 /** AI-07 E6d: every brief slot carries `colours`; a fixture slot without them gets `[]`. */
 const withColours = <T extends { slots: unknown }>(brief: T): T => ({
@@ -2356,6 +2356,40 @@ describe('AI-16 A: the seat-TV pair check before every solve', () => {
     expect(tvAgainst(inputs[0]!, idOf('tv-unitesi'))).toBe(1);
     expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
     expect(captures).toHaveLength(1);
+  });
+
+  it('AI-17 (rev 2 item 2): the re-targeted solve is skipped with less than one solve reserve left, run with more', async () => {
+    const withLeft = async (leftAfterFirstSolve: number) => {
+      let now = 0;
+      const r = rig({ ...happy(), relations: pairResponder(3, 1) });
+      const inputs: LayoutInput[] = [];
+      const pipeline = new ProposalPipeline({
+        ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, model: r.usage.model, catalog: r.world.catalog,
+        layout: { run: async (input) => { inputs.push(input); if (inputs.length === 1) now = DEFAULT_OPTIONS.deadlineMs - leftAfterFirstSolve; return inlineLayoutRunner.run(input); } },
+      }, { ...DEFAULT_OPTIONS, notes: false, repairMinMs: 0, solveReserveMs: 8_000 }, { now: () => now, signal: (ms) => AbortSignal.timeout(Math.max(1, ms)) });
+      const out = await pipeline.run(r.input({ startedAt: 0 }));
+      return { out, inputs };
+    };
+    const short = await withLeft(7_999);
+    expect(short.inputs).toHaveLength(1);
+    expect(short.out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(false);
+    const enough = await withLeft(8_000);
+    expect(enough.inputs).toHaveLength(2);
+    expect(enough.out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(true);
+  });
+
+  it('AI-17 (rev 2 item 2): A5 keeps the solve reserve: it gets the time left less the reserve, and does not start without the reserve', async () => {
+    let now = 0;
+    const clock: Clock = { now: () => now, signal: (ms) => AbortSignal.timeout(Math.max(1, ms)) };
+    const r = rig(happy(), {}, clock);
+    await r.pipeline.run(r.input({ startedAt: 0 }));
+    expect(r.ai.calls.find((c) => c.feature === 'relations')!.request.timeoutMs).toBe(DEFAULT_OPTIONS.deadlineMs - SOLVE_RESERVE_MS);
+    // Selection ends with stageMinMs + reserve - 1 ms left: A5 does not start (WALL_TIME), with the reserve it would have.
+    const selection = selectionResponder();
+    const late = rig({ ...happy(), selection: (request, i) => { now = DEFAULT_OPTIONS.deadlineMs - DEFAULT_OPTIONS.stageMinMs - SOLVE_RESERVE_MS + 1; return selection(request, i); } }, {}, clock);
+    now = 0;
+    await expect(late.pipeline.run(late.input({ startedAt: 0 }))).rejects.toMatchObject({ reason: 'WALL_TIME' });
+    expect(late.ai.calls.map((c) => c.feature)).not.toContain('relations');
   });
 
   it('review fix 3: solveMs is the wall time of the kept solve only', async () => {
