@@ -15,7 +15,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Sheet, useEditorStore } from '../editor.store';
 import { type MeasurementKind } from '../measure';
-import { LowLightDot } from '../defaultSpotsUi';
+import { LowLightDot, useLowLight } from '../defaultSpotsUi';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
 import { ZoomButtons } from './ZoomButtons';
@@ -91,6 +91,9 @@ export function ToolRail() {
   const openSheet = useEditorStore((s) => s.openSheet);
   const openCatalog = useEditorStore((s) => s.openCatalog);
   const canPlace = mode !== 'FLOOR_PLAN';
+  // The dot is visual only; the trigger is described by the same state for screen readers (its name stays "Özelleştir").
+  const { low } = useLowLight();
+  const lowLightId = useId();
   const catalogOpen = sheet === 'catalog';
 
   // Phone footprint: 48 px buttons at right-3. Full-width banners keep `--tool-rail-clearance` (styles.css) clear of it.
@@ -110,6 +113,7 @@ export function ToolRail() {
           </span>
         }
         panelClassName="right-0 top-full mt-2"
+        describedBy={low ? lowLightId : undefined}
       >
         {(close) => (
           <>
@@ -142,6 +146,11 @@ export function ToolRail() {
           </>
         )}
       </DropdownMenu>
+      {low && (
+        <span id={lowLightId} className="sr-only">
+          {t('editor.lowLightAnnounce')}
+        </span>
+      )}
       <Fab
         label={t('editor.addProduct')}
         active={catalogOpen}

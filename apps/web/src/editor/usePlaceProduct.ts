@@ -87,10 +87,11 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean) 
   useEffect(() => {
     if (!loaded) { request.current = null; return; }
     const place = placementSearch(productId) ? productId! : null;
-    if (!designId || (!place && !newRoom) || !me.data || request.current?.designId === designId) return;
+    // The account is needed only for the `place` step (its quota); default spots never wait for it.
+    if (!designId || (!place && !newRoom) || (place && !me.data) || request.current?.designId === designId) return;
     const current = { designId };
     request.current = current;
-    const limit = me.data.entitlements.placementsPerDesign.limit;
+    const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
     // The snapshot at consumption: a design that already has items (a saved one, a WebView remount after a save) gets nothing.
     const spots = newRoom && defaultSpotsEligible(useEditorStore.getState(), designId);
     setParams((previous) => {

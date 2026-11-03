@@ -149,6 +149,33 @@ describe('pruning, switch and shortcut', () => {
     expect(state().scene!.items.every((item) => fixtureOn(state().scene!, item))).toBe(true);
   });
 
+  it('"all lamps off" leaves held-off default spots alone; switching them on clears their own off', () => {
+    const lamp = product('lamp', {
+      anchorType: 'CEILING',
+      fixtureType: 'PENDANT',
+      width: 0.3,
+      depth: 0.3,
+      height: 0.4,
+    });
+    state().addItem(lamp, { x: 2, z: 2 });
+    const [first] = state().scene!.items;
+    state().setFixtureLight(first!.id, { on: false });
+    state().setDefaultSpotsOn(false);
+    const spotEntries = () =>
+      state().scene!.lighting.fixtures!.filter((f) => f.itemId !== state().scene!.items.at(-1)!.id);
+    const before = JSON.stringify(spotEntries());
+    state().setAllFixturesOn(false);
+    // Only the pendant was switched; the default spots' own entries are untouched.
+    expect(JSON.stringify(spotEntries())).toBe(before);
+    const pendantId = state().scene!.items.at(-1)!.id;
+    expect(state().scene!.lighting.fixtures!.find((f) => f.itemId === pendantId)?.on).toBe(false);
+    // On again: every default spot shines, the one switched off by itself too, in one commit.
+    const past = state().past.length;
+    state().setDefaultSpotsOn(true);
+    expect(state().past.length).toBe(past + 1);
+    expect(spots().every((item) => fixtureOn(state().scene!, item))).toBe(true);
+  });
+
   it('the shortcut removes every default spot in one commit and leaves other items', () => {
     state().addItem(chair, { x: 1, z: 1 });
     const before = state().past.length;

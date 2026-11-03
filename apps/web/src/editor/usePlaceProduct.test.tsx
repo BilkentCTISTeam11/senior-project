@@ -16,7 +16,8 @@ import {
   usableDefaultSpot,
 } from './usePlaceProduct';
 
-vi.mock('../auth/auth.api', () => ({ useMe: () => ({ data: { entitlements: { placementsPerDesign: { limit: 1 } } } }) }));
+const account = vi.hoisted(() => ({ data: { entitlements: { placementsPerDesign: { limit: 1 } } } as unknown }));
+vi.mock('../auth/auth.api', () => ({ useMe: () => account }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('./editor.api', () => ({ fetchProductsBatch: vi.fn() }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -33,6 +34,7 @@ const spotProduct = {
   asset: { id: 'spot-asset', version: 1, tier: 'TIER_1', glbUrl: '/spot.glb' },
 };
 beforeEach(() => {
+  account.data = { entitlements: { placementsPerDesign: { limit: 1 } } };
   vi.clearAllMocks();
   vi.unstubAllEnvs();
   useEditorStore.setState({
@@ -201,4 +203,19 @@ it('a WebView remount replays the URL: placed again while the server design is s
   await act(async () => {});
   expect(addDefaultSpots).toHaveBeenCalledTimes(2);
   saved.unmount();
+});
+
+it('places default spots before the account has loaded; the place step waits for it', async () => {
+  account.data = undefined;
+  vi.mocked(fetchProductsBatch).mockResolvedValue([spotProduct as never]);
+  const view = await mount('?newRoom=1');
+  await act(async () => {});
+  expect(addDefaultSpots).toHaveBeenCalledTimes(1);
+  view.unmount();
+  vi.clearAllMocks();
+  const waiting = await mount(`?place=${id}`);
+  await act(async () => {});
+  expect(fetchProductsBatch).not.toHaveBeenCalled();
+  expect(waiting.router.state.location.search).toBe(`?place=${id}`);
+  waiting.unmount();
 });

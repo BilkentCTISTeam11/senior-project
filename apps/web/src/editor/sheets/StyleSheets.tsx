@@ -1391,14 +1391,20 @@ function LightingTab() {
                         {t('editor.glowOnly')}
                       </span>
                     )}
+                    {heldOff && (
+                      <p id={`held-off-${fixture.id}`} className="mt-1 text-xs text-ink-500">
+                        {t('editor.defaultSpotsHeldOff')}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={on}
                     aria-label={t('editor.lightOnOff', { name: product.name })}
-                    disabled={heldOff}
-                    onClick={() => setFixtureLight(fixture.id, { on: !on })}
+                    aria-disabled={heldOff || undefined}
+                    aria-describedby={heldOff ? `held-off-${fixture.id}` : undefined}
+                    onClick={() => !heldOff && setFixtureLight(fixture.id, { on: !on })}
                     className={cn(
                       'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
                       on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600',

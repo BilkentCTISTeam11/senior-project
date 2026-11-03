@@ -1,6 +1,6 @@
 # CV2-16c2 — Default ceiling spots for rooms created from scratch
 
-Status: SPEC rev 5 (2026-11-03): owner decision O4 (the low-light warning reads the room's current light, daylight included) and the implementation notes of §9. Rev 4: owner answered the last open questions (O1–O3). Rev 3: architect re-review (R1–R8). Rev 1 + architect
+Status: SPEC rev 6 (2026-11-03): review fixes §10 (closed-form cap, bounded layout, a11y). Rev 5: owner decision O4 (the low-light warning reads the room's current light, daylight included) and the implementation notes of §9. Rev 4: owner answered the last open questions (O1–O3). Rev 3: architect re-review (R1–R8). Rev 1 + architect
 review (all points re-checked against the code, review log §8) + owner answers of 2026-11-03 (§0). Base `origin/main` f0fbe09a. ClickUp z8tj1hu4d0. Depends on CV2-16c1 (the code ships
 inert without it). Size M–L.
 Result: a room created from a template or the configurator opens with lux-sized, switchable default spots that do not use the
@@ -39,7 +39,7 @@ placement quota; any design warns when its estimated light is low; the free plan
 | `ceilingElevationAt`, `pinnedHeight`, `pinFixedItems` on load | `scene-engine/src/ceilingAreas.ts:150`; `mountRules.ts:76,106` |
 | Validation blocks ceiling items over structures | `scene-engine/src/validation.ts:614-623` |
 | `GET /products/batch` returns `available` (ACTIVE, not taken down, vendor APPROVED) | `apps/api/src/catalog/products.controller.ts:41-52`; `products.service.ts:298` |
-| Cost: missing products → `unpriced`; server prices only publicly visible products | `scene-engine/src/cost.ts:66-80`; `designs.service.ts:375,440` |
+| Cost: missing products → `unpriced`; a public share prices only publicly visible products, the owner's own views price every non-deleted object (rev 6 correction, §9) | `scene-engine/src/cost.ts:66-80`; `designs.service.ts:375,440` |
 | Quota: `design.place` checks `scene.items.length` on save and share copy; web blocks at `items.length >= limit` | `entitlements.service.ts:99-100`; `designs.service.ts:248`; `sharing.service.ts:229`; `CatalogSheet.tsx:96-120`; `usePlaceProduct.ts:15` |
 | Free limit 15 in `bootstrap/plans.ts:40`, `config/env.schema.ts:46`, `infra/.env.production.example:67`, `bootstrap.spec.ts:52`, `test/sharing.e2e.ts:488`; copy parametrised (`tr.json:255` "Tasarım başına {{n}} ürün") | listed files |
 | Production plan bootstrap is **create-only** (existing rows untouched; `sync` mode updates) | `apps/api/src/bootstrap/plans.ts:147-176` |
@@ -66,8 +66,8 @@ Constants: `DEFAULT_SPOT_PRODUCT_ID` (literal, §2.3), `DEFAULT_SPOT_DIMS {0.1, 
    cannot reach N, the largest count. Ties: smaller max pitch, then fewer columns. Deterministic, row-major order.
 6. `luxEstimate = count·lumen·UF·MF / A`.
 
-`defaultSpotCap(room) = defaultSpotLayout(room).points.length` (server and client agree by construction).
-`countedPlacements(scene, room) = items.length − min(cap, #items with id ∈ lighting.defaultSpotIds ∧ productId = DEFAULT_SPOT_PRODUCT_ID)`.
+`defaultSpotCap(room) = clamp(⌈A⌉ + 4, 1, 36)` from the floor area alone (rev 6, review: O(1) on every save; a property test proves it ≥ `defaultSpotLayout(room).points.length` for rooms from 1 m to 120 m).
+`countedPlacements(scene, room) = items.length − |exempt|`, exempt = the first `cap` items (scene order) with id ∈ `lighting.defaultSpotIds` ∧ productId = `DEFAULT_SPOT_PRODUCT_ID`; PLACE events skip the same set.
 
 Worked examples (UF 0.5, MF 0.8, 1000 lm → 400 lm per spot; final numbers pinned by the test table):
 | room | A m² | N | grid (pitch m) | spots | ≈lx | merge |
@@ -108,7 +108,9 @@ list, so "off" removes both the light and the glow.
   `defaultSpots.ts` holds the same literal; an API unit test (API depends on both) asserts equality.
 - `fetchProductsBatch([id])`; place only if `available`, `fixtureType SPOT`, `anchorType CEILING`, `asset.glbUrl`. Else nothing (no toast).
 - Deactivated later (`available:false`): placed spots stay, render from the asset, show the existing "unavailable" state, are
-  **unpriced** (server prices only public rows, `designs.service.ts:375`; `CostSheet` aligned), never dropped on save, still exempt.
+  **still priced in the owner's own views** (server `catalogFor` and web `CostSheet` price every non-deleted object; unpriced only in a
+  public share), never dropped on save, still exempt. Cross-ref for CV2-16c1 §7 (`deactivate`): existing designs keep showing the spot's
+  price after a deactivation (to be noted there; not edited from this branch).
 
 ### 2.4 Store and scene
 - `addDefaultSpots(product, points)`: CEILING items at `pinnedHeight(…, recess 0)`, fixture entries `{itemId, on: true, colorTemp: 3000}`,
@@ -185,6 +187,9 @@ Lighting tool and on the tools menu that holds it (desktop + mobile). Every pres
 - After the 16c1 wave is accepted (16c1 §7 rollback window). One PR; API (exemption, limit) before web; mobile native build for
   `newRoom` (until then mobile-created rooms get no spots). Live limit change per §2.5.
 - Ops guard: rebuild web with `VITE_DEFAULT_SPOTS=off` (placement off; existing spots untouched). Product kill switch: 16c1 `deactivate`.
+  Cap (rev 6): the room-based cap `clamp(⌈A⌉ + 4, 1, 36)` is above every layout, and the slack keeps a small room edit (area shrinking)
+  from making already placed spots count; a large shrink can still move listed spots above the cap, which then count (and may hit
+  the limit on the next save) until removed.
   Code rollback: revert **API and web together**. An old client or API strips `defaultSpotIds`/`defaultSpotsOn`, so default spots count
   again; a design can then exceed the limit (36 + 15 = 51 > 50) and its next save gets `QUOTA_EXCEEDED` until spots are removed (API test
   §4.3; documented in the validation doc and runbook).
@@ -247,3 +252,22 @@ Per-product lumen in the renderer; recessed spots (04g); server-side placement.
   API e2e, `sharing.e2e` on a CI-like scratch, Playwright desktop + mobile, then the INACTIVE phase.
 - **Not done here:** the §5 perf evidence (`?perf=1`, 8×8 with 36 spots on a phone viewport) and `CV2-16c2-validation.md` (needs the
   16c1 asset and a manual run).
+
+## 10. Review fixes (rev 6, 2026-11-03: code + security request changes, UX approve)
+| # | Finding | Resolution |
+|---|---|---|
+| C1 | CPU DoS: the layout-based cap ran on every save and share accept (≈ extent⁴) | Server cap is the closed form `clamp(⌈A⌉ + 4, 1, 36)`; `countedPlacements` never calls the layout. Property test (rects, thin, L, rotated, door/drop/column, 1–120 m) |
+| C2 | Client layout unbounded | Rows ≤ 36 per axis, the band tier starts at ⌈extent/2.0⌉ + 1 rows, grids over 36 points skipped before building, ≤ 8 merge simulations per tier. 200 m, 1 km and 0.8 m × 1 km rooms < 50 ms (test). Large irregular rooms whose full grid exceeds 36 points but whose in-room part would not are no longer candidates |
+| C3 | "All lamps" vs the default switch | `setAllFixturesOn` skips default spots held off by the switch; switching them on clears their own off (one commit) |
+| C4 | PLACE skip vs cap | `exemptDefaultSpotIds`: the first `cap` listed spots, shared by the quota and the PLACE skip |
+| C5 | Id length | `defaultSpotIds` items ≤ 64 characters |
+| C6 | Door sector walls | `wallsOf(room.floorPolygon)` as `resolveFixtureLights` |
+| U1 | Banner live region | `role="note"`; a visually hidden status line announces only appear/clear |
+| U2 | Dot | `warning-600` token; the tools trigger is described by "Aydınlatma yetersiz" while low (its name stays "Özelleştir"); shown for all designs (owner decision pending) |
+| U3 | Notice | "Kaldır" has a 44 px hit area; the notice hides once no default spot is left (remove or undo) |
+| U4 | Held-off lamp switches | `aria-disabled` + a visible hint "Varsayılan spotlar kapalı; önce onları açın." |
+| U5 | Intents | the account is needed only for the `place` step |
+| U6 | Recompute on drag | one memoised selector keyed on lighting, item id/product signature, floor polygon, openings, products |
+| U7 | Copy | values before advice; EN "Without daylight ≈X lx." |
+- **WebView remount before the first save** replays `newRoom=1`: the server design is still empty (version 1), so the spots are
+  placed again on the fresh page, which is correct (the previous page's unsaved spots are gone); after a save nothing happens.

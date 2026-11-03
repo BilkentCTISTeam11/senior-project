@@ -3,7 +3,12 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_SPOT_PRODUCT_ID, defaultSpotLayout } from '@keyif/scene-engine';
-import { DefaultSpotsControls, LowLightBanner, LowLightDot } from './defaultSpotsUi';
+import {
+  DefaultSpotsControls,
+  LowLightBanner,
+  LowLightDot,
+  selectLowLight,
+} from './defaultSpotsUi';
 import { loadScene, product, room, sceneOf, state } from './recessTestKit';
 
 vi.mock('react-i18next', () => ({
@@ -119,4 +124,17 @@ it('owner O4: daylight through windows counts in day presets, not at night; the 
   await render();
   expect(q('low-light-warning')?.textContent).toContain('editor.lowLight {"lux":0,"min":150}');
   expect(q('low-light-warning')?.textContent).not.toContain('lowLightNoSun');
+});
+
+it('the banner is a note; only a hidden status line announces appear/clear; the selector ignores moves', async () => {
+  await render();
+  expect(q('low-light-warning')?.getAttribute('role')).toBe('note');
+  expect(element.querySelector('[role="status"]')?.textContent).toBe('editor.lowLightAnnounce');
+  state().addDefaultSpots(spot, defaultSpotLayout(room).points);
+  await render();
+  expect(element.querySelector('[role="status"]')?.textContent).toBe('');
+  const before = selectLowLight(state());
+  const [first] = state().scene!.items;
+  state().moveItem(first!.id, { ...first!.position, x: first!.position.x + 0.1 });
+  expect(selectLowLight(state())).toBe(before);
 });

@@ -1,49 +1,76 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
 import { estimateRoomIlluminance, isDefaultSpot, LOW_LIGHT_LUX } from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
-import { useEditorStore } from './editor.store';
+import { type EditorState, useEditorStore } from './editor.store';
 import { fixtureDimsOf } from './three/fixtureLights';
+
+export interface LowLight {
+  lux: number;
+  luxNoSun: number;
+  daylight: number;
+  low: boolean;
+}
+const NO_LIGHT: LowLight = { lux: 0, luxNoSun: 0, daylight: 0, low: false };
+let lowLightKey: readonly unknown[] | null = null;
+let lowLightValue: LowLight = NO_LIGHT;
 
 /**
  * CV2-16c2 §2.6 as amended by owner O4: the room's current light = lamps that are on + daylight through the windows in the active
  * preset (none at night), and whether it is below `LOW_LIGHT_LUX`. `luxNoSun` is the lamps alone (what is left after dark).
+ *
+ * One shared, memoised selector (review 2026-11-03): keyed on the lighting block, the items' id/product signature (positions do not
+ * matter), the floor polygon, the openings and the product cache, so a drag neither recomputes nor re-renders the banner and dots.
  */
-export function useLowLight(): { lux: number; luxNoSun: number; daylight: number; low: boolean } {
-  const room = useEditorStore((s) => s.room);
-  const scene = useEditorStore((s) => s.scene);
-  const products = useEditorStore((s) => s.products);
-  return useMemo(() => {
-    if (!room || !scene) return { lux: 0, luxNoSun: 0, daylight: 0, low: false };
-    const estimate = estimateRoomIlluminance(room, scene, fixtureDimsOf(products));
-    return {
-      lux: estimate.lux,
-      luxNoSun: estimate.artificial,
-      daylight: estimate.daylight,
-      low: estimate.lux < LOW_LIGHT_LUX,
-    };
-  }, [room, scene, products]);
+export function selectLowLight(state: Pick<EditorState, 'room' | 'scene' | 'products'>): LowLight {
+  const { room, scene, products } = state;
+  if (!room || !scene) return NO_LIGHT;
+  const signature = scene.items.map((item) => `${item.id}\u0000${item.productId}`).join('\u0001');
+  const key = [scene.lighting, signature, room.floorPolygon, room.openings, products];
+  if (lowLightKey && lowLightKey.every((value, index) => value === key[index]))
+    return lowLightValue;
+  const estimate = estimateRoomIlluminance(room, scene, fixtureDimsOf(products));
+  lowLightKey = key;
+  lowLightValue = {
+    lux: estimate.lux,
+    luxNoSun: estimate.artificial,
+    daylight: estimate.daylight,
+    low: estimate.lux < LOW_LIGHT_LUX,
+  };
+  return lowLightValue;
 }
 
-/** The non-blocking low-light banner of the Lighting sheet. */
+export const useLowLight = (): LowLight => useEditorStore(selectLowLight);
+
+/**
+ * The non-blocking low-light banner of the Lighting sheet: a note, not a live region whose numbers change while lamps are dimmed.
+ * Screen readers hear only its appearance (the visually hidden status line below, which changes when the warning appears or clears).
+ */
 export function LowLightBanner() {
   const { t } = useTranslation();
   const { lux, luxNoSun, daylight, low } = useLowLight();
-  if (!low) return null;
   return (
-    <div
-      role="status"
-      data-testid="low-light-warning"
-      className="mb-3 flex items-start gap-2 rounded-xl border border-warning-600/30 bg-warning-600/10 px-3 py-2 text-sm text-warning-600"
-    >
-      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <span>
-        {t('editor.lowLight', { lux: Math.round(lux), min: LOW_LIGHT_LUX })}
-        {/* In daylight, say what is left after dark (owner O4). */}
-        {daylight > 0 && <> {t('editor.lowLightNoSun', { lux: Math.round(luxNoSun) })}</>}
-      </span>
-    </div>
+    <>
+      <p role="status" className="sr-only">
+        {low ? t('editor.lowLightAnnounce') : ''}
+      </p>
+      {low && (
+        <div
+          role="note"
+          data-testid="low-light-warning"
+          className="mb-3 flex items-start gap-2 rounded-xl border border-warning-600/30 bg-warning-600/10 px-3 py-2 text-sm text-warning-600"
+        >
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            {t('editor.lowLight', { lux: Math.round(lux), min: LOW_LIGHT_LUX })}
+            {/* In daylight, say what is left after dark (owner O4); values before the advice. */}
+            {daylight > 0 && <> {t('editor.lowLightNoSun', { lux: Math.round(luxNoSun) })}</>}{' '}
+            {t('editor.lowLightAdvice')}
+          </span>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -55,10 +82,16 @@ export function LowLightDot({ className }: { className?: string }) {
     <span
       aria-hidden
       data-testid="low-light-dot"
-      className={cn('inline-block size-2 rounded-full bg-amber-500 ring-2 ring-white', className)}
+      className={cn('inline-block size-2 rounded-full bg-warning-600 ring-2 ring-white', className)}
     />
   );
 }
+
+/** The live number of default spots in the design (0 after "remove" or an undo of the placement). */
+export const useDefaultSpotCount = () =>
+  useEditorStore((s) =>
+    s.scene ? s.scene.items.filter((item) => isDefaultSpot(s.scene!, item)).length : 0,
+  );
 
 /** The "Varsayılan spotlar" switch and the "remove default spots" shortcut, shown while a default spot exists (§2.4). */
 export function DefaultSpotsControls() {
@@ -118,7 +151,7 @@ export function DefaultSpotsNotice({ count, onDismiss }: { count: number; onDism
       {t('editor.defaultSpotsAdded', { count })} ·{' '}
       <button
         type="button"
-        className="font-semibold underline"
+        className="inline-flex min-h-11 items-center px-2 font-semibold underline"
         onClick={() => {
           removeDefaultSpots();
           onDismiss();

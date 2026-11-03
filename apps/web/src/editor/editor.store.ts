@@ -2908,6 +2908,8 @@ const state: EditorState = {
       const ids = scene.items
         .filter((item) => {
           const fixtureType = products[item.productId]?.fixtureType;
+          // CV2-16c2: default spots held off by the default-spots switch are that switch's, not "all lamps".
+          if (scene.lighting.defaultSpotsOn === false && isDefaultSpot(scene, item)) return false;
           return fixtureType !== undefined && fixtureType !== 'NONE';
         })
         .map((item) => item.id);
@@ -2959,11 +2961,23 @@ const state: EditorState = {
     return items.length;
   },
   setDefaultSpotsOn: (on) =>
-    get().commit((s) =>
-      (s.lighting.defaultSpotsOn ?? true) === on || !s.items.some((item) => isDefaultSpot(s, item))
-        ? s
-        : { ...s, lighting: { ...s.lighting, defaultSpotsOn: on } },
-    ),
+    get().commit((s) => {
+      const spots = new Set(s.items.filter((item) => isDefaultSpot(s, item)).map((item) => item.id));
+      if (spots.size === 0) return s;
+      // Switching on also clears a default spot's own "off", so "on" means every default spot shines (one commit).
+      const ownOff = on && (s.lighting.fixtures ?? []).some((f) => spots.has(f.itemId) && f.on === false);
+      if ((s.lighting.defaultSpotsOn ?? true) === on && !ownOff) return s;
+      return {
+        ...s,
+        lighting: {
+          ...s.lighting,
+          defaultSpotsOn: on,
+          ...(ownOff
+            ? { fixtures: s.lighting.fixtures!.map((f) => (spots.has(f.itemId) && f.on === false ? { ...f, on: true } : f)) }
+            : {}),
+        },
+      };
+    }),
   removeDefaultSpots: () => {
     const scene = get().scene;
     if (!scene) return;

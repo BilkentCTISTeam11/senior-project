@@ -12,7 +12,7 @@ import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
 import { useEditorDeepLink } from './useEditorDeepLink';
 import { useEditorIntents } from './usePlaceProduct';
-import { DefaultSpotsNotice } from './defaultSpotsUi';
+import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
 
 const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
@@ -35,6 +35,8 @@ export function EditorPage() {
   useEditorDeepLink(designId, loaded);
   const [shareOpen, setShareOpen] = useState(false);
   const { notice: placeNotice, spotsAdded, dismissSpots } = useEditorIntents(designId, loaded);
+  // The notice goes once no default spot is left (removed, or the placement undone).
+  const liveSpots = useDefaultSpotCount();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -132,7 +134,7 @@ export function EditorPage() {
         onSave={doSave}
         saveError={saveError}
         placeNotice={placeNotice}
-        spotsNotice={spotsAdded > 0 ? <DefaultSpotsNotice count={spotsAdded} onDismiss={dismissSpots} /> : null}
+        spotsNotice={spotsAdded > 0 && liveSpots > 0 ? <DefaultSpotsNotice count={spotsAdded} onDismiss={dismissSpots} /> : null}
         onShare={() => setShareOpen(true)}
       />
       {shareOpen && (
