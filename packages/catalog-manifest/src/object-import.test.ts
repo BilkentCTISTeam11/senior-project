@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cv216Defaults } from './cv216-overlays';
+import { cv216Defaults, cv216Sources } from './cv216-overlays';
 import { sha256, stableJson } from './identity';
 import { OBJECT_SET_C1_BYTES } from './object-data';
 import {
@@ -15,6 +15,10 @@ import {
   loadObjectSet,
   loadObjectSetUnpinned,
   objectChunkOf,
+  objectReceiptSha256,
+  objectReceiptViolation,
+  objectSlug,
+  staticObjectBlock,
   objectIds,
   objectPrice,
   objectRecordSha256,
@@ -108,13 +112,48 @@ describe('CV2-16c1 object records (§2, §4)', () => {
     expect(ids.assetId).toBe(uuid5('object:renoda-blender:spot-slim-100:asset'));
     expect(ids.sourceProductId).toBe(uuid5('object:renoda-blender:spot-slim-100:source'));
     expect(ids.modelId).toBe(uuid5('object:renoda-blender:spot-slim-100:model'));
-    expect(ids.slug).toBe(seedSlug(records[0]!.nameTr, records[0]!.productKey));
+    expect(ids.slug).toBe(objectSlug(records[0]!.nameTr, records[0]!.productKey));
     expect(ids.primaryKey).toBe(
       `catalog/objects/renoda-blender/spot-slim-100/${records[0]!.primary.sha256}.glb`,
     );
     expect(DEFAULT_SPOT_ASSET_ID).toBe('spot-slim-100');
     expect(DEFAULT_SPOT_PRODUCT_ID).toBe(ids.productId);
     expect(DEFAULT_SPOT_PHOTOMETRY).toEqual({ lumen: 1000, colorTemp: 3000 });
+  });
+  it('folds the dotless ı before seedSlug for object slugs only (Sıva → siva)', () => {
+    const name = 'Sıva Üstü İnce LED Spot Ø100';
+    expect(objectSlug(name, 'renoda-blender:spot-slim-100')).toMatch(
+      /^siva-ustu-ince-led-spot-100-[a-f0-9]{8}$/,
+    );
+    expect(objectIds(records[0]!).slug).toMatch(/^siva-ustu-ince-led-spot-100-[a-f0-9]{8}$/);
+    // seedSlug itself is unchanged (seed and surface slugs keep their bytes).
+    expect(seedSlug(name, 'renoda-blender:spot-slim-100')).toMatch(/^s-va-ustu-/);
+  });
+  it('the source is an enum of OBJECT_SOURCES (S3)', () => {
+    expect(
+      ObjectRecordSchema.safeParse({
+        ...records[0],
+        source: 'renoda-paint',
+        productKey: 'renoda-paint:spot-slim-100',
+      }).success,
+    ).toBe(false);
+  });
+  it('embeds the receipt; its sha and its outputs must agree with the record (S1)', () => {
+    const r = records[0]!;
+    expect(r.generator.receiptSha256).toBe(objectReceiptSha256(r.generator.receipt));
+    expect(r.generator.imageDigest).toBe(r.generator.receipt.imageDigest);
+    expect(objectReceiptViolation(r)).toBeNull();
+    const tampered = structuredClone(r);
+    tampered.generator.receipt.outputs[0]!.sha256 = 'f'.repeat(64);
+    expect(objectReceiptViolation(tampered)).toBe('sha');
+    tampered.generator.receiptSha256 = objectReceiptSha256(tampered.generator.receipt);
+    expect(objectReceiptViolation(tampered)).toBe('outputs');
+    expect(code(() => loadObjectSetUnpinned(syntheticObjectSetBytes([tampered])))).toBe(
+      'object_receipt_mismatch',
+    );
+    const digest = structuredClone(r);
+    digest.generator.imageDigest = `sha256:${'0'.repeat(64)}`;
+    expect(objectReceiptViolation(digest)).toBe('imageDigest');
   });
   it('the upload plan has 4 objects per record, sorted and content-typed', () => {
     const plan = objectUploadPlan(loaded.set);
@@ -313,14 +352,20 @@ describe('CV2-16c1 plan (§4)', () => {
         }),
       ),
     ).toMatchObject({ code: 'vendor_unbound' });
+    // A foreign source cannot even be loaded (schema enum, S3); the static rule stays as a second line of defence.
+    const foreign = {
+      ...records[0]!,
+      source: 'renoda-paint' as never,
+      productKey: 'renoda-paint:spot-slim-100',
+    };
     expect(
-      cls(
-        resealed((r) => {
-          r[0]!.source = 'renoda-paint';
-          r[0]!.productKey = 'renoda-paint:spot-slim-100';
-        }),
-      ),
-    ).toMatchObject({ code: 'source_not_allowed' });
+      staticObjectBlock(foreign, {
+        sources: cv216Sources(),
+        leaves: new Set(['spot']),
+        roles: { spot: { role: 'object', mounts: ['ceiling'] } },
+        vendorSlug: 'renoda-studyo',
+      }),
+    ).toBe('source_not_allowed');
     expect(cls(resealed((r) => (r[0]!.licence.attribution = 'x')))).toMatchObject({
       code: 'licence_mismatch',
     });

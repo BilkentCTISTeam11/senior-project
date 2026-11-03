@@ -81,6 +81,14 @@ export const OBJECT_IMAGE_PX = 1024;
 export const OBJECT_GENERATOR_SCRIPT = 'gen_light.py';
 export const OBJECT_GENERATOR_BLENDER = '4.2.3';
 export const OBJECT_GENERATOR_IMAGE = 'renoda/blender:4.2.3';
+/**
+ * The image digest (`docker image inspect -f '{{.Id}}' renoda/blender:4.2.3` on the ai-server, runbook §11.3) every receipt must name.
+ * TODO(CV2-16c1 §7 step 1): null until the owner's pane reports it; `freeze` refuses while it is null (`object_generator_digest_unpinned`).
+ */
+// OBJECT_GENERATOR_IMAGE_DIGEST (set in the same reviewed change as the server digest; `freeze` never rewrites it)
+// prettier-ignore
+export const OBJECT_GENERATOR_IMAGE_DIGEST: string | null = null;
+const IMAGE_DIGEST = /^sha256:[a-f0-9]{64}$/;
 /** Same rounding step as the pinned seed defaults (`priceRoundingTry`). */
 export const OBJECT_PRICE_STEP_TRY = 50;
 export const OBJECT_MATERIALS = Object.freeze(['alüminyum', 'çelik', 'plastik', 'cam'] as const);
@@ -108,6 +116,25 @@ export const DEFAULT_SPOT_PHOTOMETRY = Object.freeze({ lumen: 1000, colorTemp: 3
 
 const Sha = z.string().regex(/^[a-f0-9]{64}$/);
 const AssetId = z.string().regex(/^[a-z0-9-]{1,64}$/);
+/** The generator's `receipt.json` (S1: embedded in the record, so `receiptSha256 = sha256(stableJson(receipt))` is auditable). */
+export const ObjectReceiptSchema = z.strictObject({
+  assetId: AssetId,
+  paramsSha256: Sha,
+  scriptSha256: Sha,
+  blender: z.literal(OBJECT_GENERATOR_BLENDER),
+  imageDigest: z.string().regex(IMAGE_DIGEST),
+  outputs: z
+    .array(
+      z.strictObject({
+        path: z.string().regex(/^[a-z0-9.-]{1,80}$/),
+        sha256: Sha,
+        bytes: z.number().int().positive(),
+      }),
+    )
+    .length(3),
+});
+export type ObjectReceipt = z.infer<typeof ObjectReceiptSchema>;
+export const objectReceiptSha256 = (receipt: ObjectReceipt) => sha256(stableJson(receipt));
 const Metres = z.number().positive().max(10);
 const ModelFactsSchema = z.strictObject({
   sha256: Sha,
@@ -133,7 +160,7 @@ export const ObjectImageSchema = z.strictObject({
 });
 export const ObjectRecordSchema = z.strictObject({
   /** A `generated` row of `sources-cv216.json` that is also in `OBJECT_SOURCES`. */
-  source: z.string().min(1),
+  source: z.enum(OBJECT_SOURCES),
   assetId: AssetId,
   productKey: z.string().min(1).max(130),
   categorySlug: z.string().regex(/^[a-z0-9-]{1,80}$/),
@@ -164,7 +191,9 @@ export const ObjectRecordSchema = z.strictObject({
     scriptSha256: Sha,
     paramsSha256: Sha,
     image: z.literal(OBJECT_GENERATOR_IMAGE),
+    imageDigest: z.string().regex(IMAGE_DIGEST),
     receiptSha256: Sha,
+    receipt: ObjectReceiptSchema,
   }),
   licence: z.strictObject({
     id: z.string().min(1),
@@ -206,6 +235,12 @@ export interface ObjectIds {
 }
 export const objectObjectKey = (source: string, assetId: string, sha: string, ext: string) =>
   `catalog/objects/${source}/${assetId}/${sha}.${ext}`;
+/**
+ * The object slug: `seedSlug` with the Turkish dotless ı folded to i first (NFKD leaves ı alone, so "Sıva" would become `s-va`). Object
+ * products only; seed and surface slugs are unchanged.
+ */
+export const objectSlug = (name: string, productKey: string) =>
+  seedSlug(name.replace(/ı/g, 'i'), productKey);
 /** Ids by uuid5 of fixed names `object:<productKey>:…` (§4); the slug by `seedSlug`; keys content-addressed. */
 export function objectIds(
   record: Pick<
@@ -219,7 +254,7 @@ export function objectIds(
     assetId: uuid5(`${base}:asset`),
     sourceProductId: uuid5(`${base}:source`),
     modelId: uuid5(`${base}:model`),
-    slug: seedSlug(record.nameTr, record.productKey),
+    slug: objectSlug(record.nameTr, record.productKey),
     primaryKey: objectObjectKey(record.source, record.assetId, record.primary.sha256, 'glb'),
     mobileKey: objectObjectKey(record.source, record.assetId, record.mobile.sha256, 'glb'),
     imageIds: record.images.map((i) => uuid5(`${base}:image:${i.sha256}`)),
@@ -294,7 +329,7 @@ export interface FrozenAssetFacts {
   };
   mobile: { sha256: string; bytes: number; triangles: number };
   images: { role: 'studio_render' | 'room_render'; sha256: string; bytes: number }[];
-  generator: { scriptSha256: string; paramsSha256: string; receiptSha256: string };
+  generator: { receipt: ObjectReceipt };
 }
 /** The record `freeze` writes for one generated asset (pure; the worker measures the facts). */
 export function buildObjectRecord(facts: FrozenAssetFacts, source: Cv216Source): ObjectRecord {
@@ -330,10 +365,12 @@ export function buildObjectRecord(facts: FrozenAssetFacts, source: Cv216Source):
     })),
     generator: {
       script: OBJECT_GENERATOR_SCRIPT,
-      scriptSha256: facts.generator.scriptSha256,
-      paramsSha256: facts.generator.paramsSha256,
+      scriptSha256: facts.generator.receipt.scriptSha256,
+      paramsSha256: facts.generator.receipt.paramsSha256,
       image: OBJECT_GENERATOR_IMAGE,
-      receiptSha256: facts.generator.receiptSha256,
+      imageDigest: facts.generator.receipt.imageDigest,
+      receiptSha256: objectReceiptSha256(facts.generator.receipt),
+      receipt: structuredClone(facts.generator.receipt),
     },
     licence: { id: source.licenceId, url: source.termsUrl, attribution: source.attribution },
   });
@@ -385,7 +422,29 @@ function assertSetShape(set: ObjectSet) {
     const { slug } = objectIds(r);
     if (slugs.has(slug)) throw new Error('object_slug_duplicate');
     slugs.add(slug);
+    if (objectReceiptViolation(r)) throw new Error('object_receipt_mismatch');
   }
+}
+/**
+ * The embedded receipt must hash to `receiptSha256` and agree with the record: asset id, params/script shas, image digest, and its three
+ * outputs (`<assetId>.glb`, `studio.webp`, `lit.webp`) equal to the primary and the two renders. Returns the first failing field or null.
+ */
+export function objectReceiptViolation(r: ObjectRecord): string | null {
+  const g = r.generator;
+  const rc = g.receipt;
+  if (objectReceiptSha256(rc) !== g.receiptSha256) return 'sha';
+  if (rc.assetId !== r.assetId) return 'assetId';
+  if (rc.paramsSha256 !== g.paramsSha256 || rc.scriptSha256 !== g.scriptSha256) return 'inputs';
+  if (rc.imageDigest !== g.imageDigest) return 'imageDigest';
+  const studio = r.images.find((i) => i.role === 'studio_render')!;
+  const room = r.images.find((i) => i.role === 'room_render')!;
+  const want = [
+    { path: `${r.assetId}.glb`, sha256: r.primary.sha256, bytes: r.primary.bytes },
+    { path: 'studio.webp', sha256: studio.sha256, bytes: studio.bytes },
+    { path: 'lit.webp', sha256: room.sha256, bytes: room.bytes },
+  ];
+  if (stableJson(rc.outputs) !== stableJson(want)) return 'outputs';
+  return null;
 }
 /**
  * The committed set, refused unless pinned (`object_set_unpinned`), byte-equal to the pin (`object_set_pin_mismatch`), canonical,

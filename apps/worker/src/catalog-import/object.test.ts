@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -39,7 +40,13 @@ import {
   changeStatus,
   rollback,
 } from './rollback.js';
-import { FIXTURE_SPOTS, spotGlb, writeGenOutput } from './testing/object-fixtures.js';
+import {
+  FIXTURE_IMAGE_DIGEST,
+  FIXTURE_SPOTS,
+  spotGlb,
+  writeGenOutput,
+} from './testing/object-fixtures.js';
+import { buildMobile, MOBILE_DERIVATION_BUDGET } from './derive-mobile.js';
 
 const repo = new URL('../../../../', import.meta.url).pathname;
 const dirs: string[] = [];
@@ -67,7 +74,12 @@ async function frozen(assets = FIXTURE_SPOTS) {
   const gen = temp('gen');
   const scratch = temp('scratch');
   await writeGenOutput(gen, root, assets);
-  const result = await freezeObject({ repoRoot: root, scratch, gen });
+  const result = await freezeObject({
+    expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+    repoRoot: root,
+    scratch,
+    gen,
+  });
   const source = readFileSync(join(root, OBJECT_IMPORT_SOURCE_PATH), 'utf8');
   const m = /c1: \{ setSha256: '([a-f0-9]{64})', verifyReportSha256: '([a-f0-9]{64})' \}/.exec(
     source,
@@ -125,13 +137,110 @@ describe('CV2-16c1 freeze and verify (§4, §7 step 1)', () => {
     writeFileSync(join(scratch, 'objects', `${primary.sha256}.glb`), Buffer.from('x'));
     expect(await code(() => verifyObject(scratch, loaded))).toBe('object_bytes_mismatch');
   }, 60_000);
-  it('refuses a second freeze (the set exists) and leaves the pin alone', async () => {
+  it('refuses a second freeze (pin already set; with the pin reset, the set exists) and leaves both alone', async () => {
     const { root, gen } = await frozen();
-    const before = readFileSync(join(root, OBJECT_IMPORT_SOURCE_PATH), 'utf8');
-    expect(await code(() => freezeObject({ repoRoot: root, scratch: temp('s2'), gen }))).toBe(
-      'freeze_exists',
+    const sourcePath = join(root, OBJECT_IMPORT_SOURCE_PATH);
+    const before = readFileSync(sourcePath, 'utf8');
+    const again = () =>
+      freezeObject({
+        expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+        repoRoot: root,
+        scratch: temp('s2'),
+        gen,
+      });
+    expect(await code(again)).toBe('pin_already_set');
+    expect(readFileSync(sourcePath, 'utf8')).toBe(before);
+    const reset = readFileSync(join(repo, OBJECT_IMPORT_SOURCE_PATH), 'utf8');
+    writeFileSync(sourcePath, reset);
+    expect(await code(again)).toBe('freeze_exists');
+    expect(readFileSync(sourcePath, 'utf8')).toBe(reset);
+  }, 60_000);
+  it('refuses without a pinned image digest, with another digest, and with invalid params (before any path is built)', async () => {
+    const root = repoCopy();
+    const gen = temp('gen');
+    await writeGenOutput(gen, root);
+    expect(await code(() => freezeObject({ repoRoot: root, scratch: temp('s'), gen }))).toBe(
+      'object_generator_digest_unpinned',
     );
-    expect(readFileSync(join(root, OBJECT_IMPORT_SOURCE_PATH), 'utf8')).toBe(before);
+    expect(
+      await code(() =>
+        freezeObject({
+          expectedImageDigest: `sha256:${'e'.repeat(64)}`,
+          repoRoot: root,
+          scratch: temp('s'),
+          gen,
+        }),
+      ),
+    ).toBe('object_receipt_not_pinned_image');
+    const params = join(root, GENERATOR_PARAMS_PATH);
+    const good = readFileSync(params, 'utf8');
+    for (const bad of [
+      good.replace('"assetId": "spot-slim-100"', '"assetId": "../../etc"'),
+      good.replace('"assetId": "spot-cyl-90"', '"assetId": "spot-slim-100"'),
+      good.replace('"blender": "4.2.3"', '"blender": "5.2.2"'),
+    ]) {
+      expect(bad).not.toBe(good);
+      writeFileSync(params, bad);
+      expect(
+        await code(() =>
+          freezeObject({
+            expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+            repoRoot: root,
+            scratch: temp('s'),
+            gen,
+          }),
+        ),
+      ).toBe('object_params_invalid');
+    }
+    writeFileSync(params, good);
+    expect(existsSync(join(root, OBJECT_SET_PATH))).toBe(false);
+  }, 60_000);
+  it('refuses a different sample sheet already in out/ before any write', async () => {
+    const root = repoCopy();
+    const gen = temp('gen');
+    const scratch = temp('s');
+    await writeGenOutput(gen, root);
+    mkdirSync(join(scratch, 'out'), { recursive: true });
+    writeFileSync(join(scratch, 'out', 'sample-sheet.html'), 'an older sheet');
+    const sourceBefore = readFileSync(join(root, OBJECT_IMPORT_SOURCE_PATH), 'utf8');
+    expect(
+      await code(() =>
+        freezeObject({ expectedImageDigest: FIXTURE_IMAGE_DIGEST, repoRoot: root, scratch, gen }),
+      ),
+    ).toBe('freeze_exists_different');
+    expect(readFileSync(join(root, OBJECT_IMPORT_SOURCE_PATH), 'utf8')).toBe(sourceBefore);
+    expect(existsSync(join(root, OBJECT_SET_PATH))).toBe(false);
+    expect(existsSync(join(scratch, 'objects'))).toBe(false);
+  }, 60_000);
+  it('restores the pin when the set cannot be written (pin and set never disagree)', async () => {
+    const root = repoCopy();
+    const gen = temp('gen');
+    await writeGenOutput(gen, root);
+    const dataDir = dirname(join(root, OBJECT_SET_PATH));
+    const sourceBefore = readFileSync(join(root, OBJECT_IMPORT_SOURCE_PATH), 'utf8');
+    chmodSync(dataDir, 0o500);
+    try {
+      expect(
+        await code(() =>
+          freezeObject({
+            expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+            repoRoot: root,
+            scratch: temp('s'),
+            gen,
+          }),
+        ),
+      ).toMatch(/EACCES|permission/i);
+    } finally {
+      chmodSync(dataDir, 0o700);
+    }
+    expect(readFileSync(join(root, OBJECT_IMPORT_SOURCE_PATH), 'utf8')).toBe(sourceBefore);
+    expect(existsSync(join(root, OBJECT_SET_PATH))).toBe(false);
+  }, 60_000);
+  it('the real mobile derivation keeps the Glow node, mesh and emissive (finding 7)', async () => {
+    for (const spot of FIXTURE_SPOTS) {
+      const mobile = await buildMobile(await spotGlb(spot.shape), MOBILE_DERIVATION_BUDGET);
+      expect(await glowFacts(mobile)).toEqual({ node: true, maxEmissive: 1 });
+    }
   }, 60_000);
   it('refuses a local dry run (other Blender, no image digest), a changed output and a foreign params sha', async () => {
     const root = repoCopy();
@@ -140,19 +249,40 @@ describe('CV2-16c1 freeze and verify (§4, §7 step 1)', () => {
       blender: '5.2.2',
       imageDigest: 'local-dry-run',
     });
-    expect(await code(() => freezeObject({ repoRoot: root, scratch: temp('s'), gen: dry }))).toBe(
-      'object_receipt_not_pinned_image',
-    );
+    expect(
+      await code(() =>
+        freezeObject({
+          expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+          repoRoot: root,
+          scratch: temp('s'),
+          gen: dry,
+        }),
+      ),
+    ).toBe('object_receipt_not_pinned_image');
     const tampered = temp('tamper');
     await writeGenOutput(tampered, root);
     writeFileSync(join(tampered, 'spot-slim-100', 'lit.webp'), Buffer.from('changed'));
     expect(
-      await code(() => freezeObject({ repoRoot: root, scratch: temp('s'), gen: tampered })),
+      await code(() =>
+        freezeObject({
+          expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+          repoRoot: root,
+          scratch: temp('s'),
+          gen: tampered,
+        }),
+      ),
     ).toBe('object_receipt_output_mismatch');
     const foreign = temp('foreign');
     await writeGenOutput(foreign, root, FIXTURE_SPOTS, { paramsSha256: 'a'.repeat(64) });
     expect(
-      await code(() => freezeObject({ repoRoot: root, scratch: temp('s'), gen: foreign })),
+      await code(() =>
+        freezeObject({
+          expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+          repoRoot: root,
+          scratch: temp('s'),
+          gen: foreign,
+        }),
+      ),
     ).toBe('object_receipt_mismatch');
     expect(existsSync(join(root, OBJECT_SET_PATH))).toBe(false);
   }, 60_000);
@@ -165,7 +295,12 @@ describe('CV2-16c1 freeze and verify (§4, §7 step 1)', () => {
         FIXTURE_SPOTS[1]!,
       ]);
       try {
-        await freezeObject({ repoRoot: root, scratch: temp('s'), gen });
+        await freezeObject({
+          expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+          repoRoot: root,
+          scratch: temp('s'),
+          gen,
+        });
       } catch (error) {
         return { message: (error as Error).message, cause: (error as Error).cause };
       }

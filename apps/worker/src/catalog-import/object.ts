@@ -24,6 +24,7 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EmissiveStrength } from '@gltf-transform/extensions';
 import type pg from 'pg';
+import { z } from 'zod';
 import { sha256, stableJson } from '@keyif/catalog-manifest';
 import { cv216Sources } from '@keyif/catalog-manifest/cv216-overlays';
 import {
@@ -31,9 +32,11 @@ import {
   OBJECT_CREDITS_URL,
   OBJECT_GENERATOR_BLENDER,
   OBJECT_GENERATOR_IMAGE,
+  OBJECT_GENERATOR_IMAGE_DIGEST,
   OBJECT_INPUT_SHAS,
   OBJECT_ORIGIN_RULES,
   ObjectListingSchema,
+  ObjectReceiptSchema,
   buildObjectRecord,
   buildObjectSet,
   loadObjectSet,
@@ -202,36 +205,28 @@ export async function verifyObjectRecord(
 
 /* ---------------------------------------------------------------- freeze */
 
-const ReceiptOutput = (value: unknown) => {
-  const o = value as { path?: unknown; sha256?: unknown; bytes?: unknown };
-  if (
-    typeof o?.path !== 'string' ||
-    typeof o.sha256 !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(o.sha256) ||
-    !Number.isInteger(o.bytes)
-  )
-    throw new Error('object_receipt_invalid');
-  return o as { path: string; sha256: string; bytes: number };
-};
-interface Receipt {
-  assetId: string;
-  paramsSha256: string;
-  scriptSha256: string;
-  blender: string;
-  imageDigest: string;
-  outputs: { path: string; sha256: string; bytes: number }[];
-}
-function parseReceipt(text: string): Receipt {
-  const r = JSON.parse(text) as Record<string, unknown>;
-  const keys = Object.keys(r).sort();
-  if (
-    stableJson(keys) !==
-    stableJson(['assetId', 'blender', 'imageDigest', 'outputs', 'paramsSha256', 'scriptSha256'])
-  )
-    throw new Error('object_receipt_invalid');
-  if (!Array.isArray(r.outputs)) throw new Error('object_receipt_invalid');
-  return { ...(r as unknown as Receipt), outputs: r.outputs.map(ReceiptOutput) };
-}
+/**
+ * S2: the fields `freeze` reads from `params-16c1.json`, parsed before any path is built from them (`gen_light.py --check-params` validates the
+ * whole file strictly; here only what the importer uses, with the same asset-id shape and unique ids).
+ */
+const FreezeParamsSchema = z.looseObject({
+  blender: z.literal(OBJECT_GENERATOR_BLENDER),
+  assets: z
+    .array(
+      z.looseObject({
+        assetId: z.string().regex(/^[a-z0-9-]{1,64}$/),
+        build: z.looseObject({
+          bodyDiameter: z.number().positive().max(0.5),
+          bodyHeight: z.number().positive().max(0.5),
+        }),
+        listing: ObjectListingSchema,
+      }),
+    )
+    .min(1)
+    .max(50)
+    .refine((assets) => new Set(assets.map((a) => a.assetId)).size === assets.length, 'unique'),
+});
+const UNPINNED_LINE = /c1: \{ setSha256: null, verifyReportSha256: null \},/;
 export interface FreezeResult {
   setPath: string;
   setSha256: string;
@@ -241,53 +236,62 @@ export interface FreezeResult {
   bytes: number;
 }
 /**
- * `freeze --kind object` (Mac only, offline): reads the reviewed params and script from `--repo`, and per params asset the generator output
- * `<gen>/<assetId>/{<assetId>.glb, studio.webp, lit.webp, receipt.json}`. The receipt must name the pinned Blender (`4.2.3`), an image digest
- * (`sha256:…`; a local dry run is refused), the params and script shas of the repository files and every output's sha/bytes. Then: the mobile
- * GLB is derived here, every record is measured and must pass `verify`, the objects go to `<scratch>/objects/`, the set to
- * `packages/catalog-manifest/data/object-set-cv216-16c1.json` (refuses to overwrite: a re-freeze is a reviewed act), the marked
- * `OBJECT_SET_PIN` line of `object-import.ts` is rewritten, and `<scratch>/out/sample-sheet.html` is written for the owner's signature.
- * Run `node scripts/generate-seed-data.mjs` afterwards so the embedded copy follows the file.
+ * `freeze --kind object` (Mac only, offline): reads the reviewed params (zod-parsed before any path is built) and script from `--repo`, and per
+ * params asset the generator output `<gen>/<assetId>/{<assetId>.glb, studio.webp, lit.webp, receipt.json}`. The receipt must name the pinned
+ * Blender (`4.2.3`) and exactly the pinned image digest (`OBJECT_GENERATOR_IMAGE_DIGEST`; null → `object_generator_digest_unpinned`), the
+ * params and script shas of the repository files and every output's sha/bytes; it is embedded in the record. The current pin must still be
+ * the null placeholder (`pin_already_set`), the set file and any different sample sheet must not exist. Then: the mobile GLB is derived here,
+ * every record is measured and must pass `verify`, the objects go to `<scratch>/objects/`, the marked `OBJECT_SET_PIN` line is rewritten first
+ * and restored if writing the set fails, then the set and `<scratch>/out/sample-sheet.html`. Run `node scripts/generate-seed-data.mjs`
+ * afterwards so the embedded copy follows the file.
  */
 export async function freezeObject(input: {
   repoRoot: string;
   scratch: string;
   gen: string;
   build?: MobileBuilder;
+  /** Test seam (never reachable from argv): the digest instead of the committed `OBJECT_GENERATOR_IMAGE_DIGEST`. */
+  expectedImageDigest?: string;
 }): Promise<FreezeResult> {
   const build = input.build ?? buildMobile;
+  const expectedDigest = input.expectedImageDigest ?? OBJECT_GENERATOR_IMAGE_DIGEST;
+  if (!expectedDigest || !/^sha256:[a-f0-9]{64}$/.test(expectedDigest))
+    throw new Error('object_generator_digest_unpinned');
+  const sourcePath = join(input.repoRoot, OBJECT_IMPORT_SOURCE_PATH);
+  const originalSource = await readFile(sourcePath, 'utf8');
+  if (!UNPINNED_LINE.test(originalSource)) throw new Error('pin_already_set');
+  const setPath = join(input.repoRoot, OBJECT_SET_PATH);
+  if (existsSync(setPath)) throw new Error('freeze_exists');
   const paramsBytes = await readRegular(join(input.repoRoot, GENERATOR_PARAMS_PATH), 1024 * 1024);
   const scriptBytes = await readRegular(join(input.repoRoot, GENERATOR_SCRIPT_PATH), 1024 * 1024);
   const paramsSha256 = sha256(paramsBytes);
   const scriptSha256 = sha256(scriptBytes);
-  const params = JSON.parse(paramsBytes.toString('utf8')) as {
-    blender: string;
-    assets: {
-      assetId: string;
-      build: { bodyDiameter: number; bodyHeight: number };
-      listing: unknown;
-    }[];
-  };
-  if (params.blender !== OBJECT_GENERATOR_BLENDER) throw new Error('object_generator_mismatch');
+  let params: z.infer<typeof FreezeParamsSchema>;
+  try {
+    params = FreezeParamsSchema.parse(JSON.parse(paramsBytes.toString('utf8')));
+  } catch (error) {
+    throw new Error('object_params_invalid', { cause: error });
+  }
   const source = cv216Sources().find((s) => s.id === 'renoda-blender');
   if (!source) throw new Error('object_source_missing');
   const files = new Map<string, Buffer>();
   const records: ObjectRecord[] = [];
   for (const asset of params.assets) {
     const dir = join(input.gen, asset.assetId);
-    const receiptBytes = await readRegular(join(dir, 'receipt.json'), 1024 * 1024);
-    const receipt = parseReceipt(receiptBytes.toString('utf8'));
+    const raw = JSON.parse(
+      (await readRegular(join(dir, 'receipt.json'), 1024 * 1024)).toString('utf8'),
+    ) as Record<string, unknown>;
+    if (raw.blender !== OBJECT_GENERATOR_BLENDER || raw.imageDigest !== expectedDigest)
+      throw new Error('object_receipt_not_pinned_image');
+    const parsed = ObjectReceiptSchema.safeParse(raw);
+    if (!parsed.success) throw new Error('object_receipt_invalid', { cause: parsed.error });
+    const receipt = parsed.data;
     if (
       receipt.assetId !== asset.assetId ||
       receipt.paramsSha256 !== paramsSha256 ||
       receipt.scriptSha256 !== scriptSha256
     )
       throw new Error('object_receipt_mismatch');
-    if (
-      receipt.blender !== OBJECT_GENERATOR_BLENDER ||
-      !/^sha256:[a-f0-9]{64}$/.test(receipt.imageDigest)
-    )
-      throw new Error('object_receipt_not_pinned_image');
     const names = [`${asset.assetId}.glb`, 'studio.webp', 'lit.webp'];
     if (stableJson(receipt.outputs.map((o) => o.path)) !== stableJson(names))
       throw new Error('object_receipt_invalid');
@@ -308,7 +312,7 @@ export async function freezeObject(input: {
     const mobileFacts = await inspectModelBuffer(mobile, 'mobile.glb', options);
     const facts: FrozenAssetFacts = {
       assetId: asset.assetId,
-      listing: ObjectListingSchema.parse(asset.listing),
+      listing: asset.listing,
       dims: {
         width: asset.build.bodyDiameter,
         depth: asset.build.bodyDiameter,
@@ -329,7 +333,7 @@ export async function freezeObject(input: {
         { role: 'studio_render', sha256: sha256(studio!), bytes: studio!.length },
         { role: 'room_render', sha256: sha256(lit!), bytes: lit!.length },
       ],
-      generator: { scriptSha256, paramsSha256, receiptSha256: sha256(receiptBytes) },
+      generator: { receipt },
     };
     const record = buildObjectRecord(facts, source);
     const violations = objectRecordViolations(
@@ -346,32 +350,43 @@ export async function freezeObject(input: {
   const set = buildObjectSet(records);
   const text = serializeObjectSet(set);
   const loaded = loadObjectSetUnpinned(text);
-  const sourcePath = join(input.repoRoot, OBJECT_IMPORT_SOURCE_PATH);
   // Dry-run the pin rewrite before any write so a missing marker leaves nothing behind.
-  const pinned = pinObjectSetSource(
-    await readFile(sourcePath, 'utf8'),
-    loaded.setSha256,
-    loaded.verifyReportSha256,
-  );
-  const setPath = join(input.repoRoot, OBJECT_SET_PATH);
-  if (existsSync(setPath)) throw new Error('freeze_exists');
-  await ensurePrivateDir(join(input.scratch, 'objects'));
-  await ensurePrivateDir(join(input.scratch, 'out'));
+  const pinned = pinObjectSetSource(originalSource, loaded.setSha256, loaded.verifyReportSha256);
+  const sheet = join(input.scratch, 'out', 'sample-sheet.html');
+  const sheetText = objectSampleSheet(set);
+  // Every refusal before the first write: a stale sheet from another freeze must not be signed for this one.
+  if (existsSync(sheet) && (await readRegular(sheet)).toString('utf8') !== sheetText)
+    throw new Error('freeze_exists_different');
   const objects = objectUploadPlan(set);
   for (const object of objects) {
     const path = objectFile(input.scratch, object);
-    const bytes = files.get(object.sha256)!;
-    if (existsSync(path)) {
-      if (!(await readRegular(path, MAX_OBJECT_BYTES)).equals(bytes))
-        throw new Error('object_exists_different');
-    } else await writeNewFile(path, bytes);
+    if (
+      existsSync(path) &&
+      !(await readRegular(path, MAX_OBJECT_BYTES)).equals(files.get(object.sha256)!)
+    )
+      throw new Error('object_exists_different');
   }
-  await writeNewFile(setPath, text);
-  const temp = `${sourcePath}.${process.pid}.tmp`;
-  await writeFile(temp, pinned, { flag: 'wx' });
-  await rename(temp, sourcePath);
-  const sheet = join(input.scratch, 'out', 'sample-sheet.html');
-  if (!existsSync(sheet)) await writeNewFile(sheet, objectSampleSheet(set));
+  await ensurePrivateDir(join(input.scratch, 'objects'));
+  await ensurePrivateDir(join(input.scratch, 'out'));
+  // Content-addressed objects first (harmless if the rest fails).
+  for (const object of objects) {
+    const path = objectFile(input.scratch, object);
+    if (!existsSync(path)) await writeNewFile(path, files.get(object.sha256)!);
+  }
+  // The pin, then the set; a failed set write restores the source, so pin and set never disagree.
+  const replace = async (text2: string) => {
+    const temp = `${sourcePath}.${process.pid}.tmp`;
+    await writeFile(temp, text2, { flag: 'wx' });
+    await rename(temp, sourcePath);
+  };
+  await replace(pinned);
+  try {
+    await writeNewFile(setPath, text);
+  } catch (error) {
+    await replace(originalSource);
+    throw error;
+  }
+  if (!existsSync(sheet)) await writeNewFile(sheet, sheetText);
   return {
     setPath,
     setSha256: loaded.setSha256,
@@ -878,6 +893,7 @@ async function insertObjectRecord(
       generator: {
         script: r.generator.script,
         image: r.generator.image,
+        imageDigest: r.generator.imageDigest,
         scriptSha256: r.generator.scriptSha256,
         paramsSha256: r.generator.paramsSha256,
       },
@@ -979,7 +995,7 @@ export async function reportObject(
     status[row.status] = (status[row.status] ?? 0) + 1;
     if (
       row.kind !== 'OBJECT' ||
-      row.anchor_type !== 'CEILING' ||
+      row.anchor_type !== record.anchorType ||
       row.fixture_type !== record.fixtureType
     )
       p('product');

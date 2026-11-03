@@ -36,7 +36,10 @@ import {
 } from '../src/catalog-import/object.js';
 import { resolveProfile, type ImportTarget } from '../src/catalog-import/profile.js';
 import { connectStore, connectTarget } from '../src/catalog-import/target.js';
-import { writeGenOutput } from '../src/catalog-import/testing/object-fixtures.js';
+import {
+  FIXTURE_IMAGE_DIGEST,
+  writeGenOutput,
+} from '../src/catalog-import/testing/object-fixtures.js';
 
 /**
  * CV2-16c1 DB-check (spec §6.2). Runs ONLY through test/run-catalog-object.cjs: a scratch database `keyif_cv216_scratch_<8 hex>` that runner
@@ -178,7 +181,12 @@ beforeAll(async () => {
   }
   mkdirSync(dirname(join(root, OBJECT_SET_PATH)), { recursive: true });
   await writeGenOutput(gen, root);
-  const frozen = await freezeObject({ repoRoot: root, scratch: scratchDir, gen });
+  const frozen = await freezeObject({
+    expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+    repoRoot: root,
+    scratch: scratchDir,
+    gen,
+  });
   loaded = loadObjectSet(readFileSync(frozen.setPath, 'utf8'), {
     setSha256: frozen.setSha256,
     verifyReportSha256: frozen.verifyReportSha256,

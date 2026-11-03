@@ -128,6 +128,8 @@ export async function renderWebp(rgb: [number, number, number]): Promise<Buffer>
     .toBuffer();
 }
 
+/** The image digest the fixture receipts name (passed to `freezeObject` as `expectedImageDigest` in tests). */
+export const FIXTURE_IMAGE_DIGEST = `sha256:${'d'.repeat(64)}`;
 export interface GenAsset {
   assetId: string;
   shape: SpotShape;
@@ -173,7 +175,7 @@ export async function writeGenOutput(
       paramsSha256,
       scriptSha256,
       blender: '4.2.3',
-      imageDigest: `sha256:${'d'.repeat(64)}`,
+      imageDigest: FIXTURE_IMAGE_DIGEST,
       outputs: files.map(([path, data]) => ({ path, sha256: sha(data), bytes: data.length })),
       ...receipt,
     };

@@ -11,11 +11,34 @@ import {
   serializeObjectSet,
   type FrozenAssetFacts,
   type ObjectMeasured,
+  type ObjectReceipt,
   type ObjectRecord,
 } from '../object-import';
 import type { AssetFacts } from '../schema';
 
 const hex = (label: string) => sha256(label);
+export const SYNTHETIC_IMAGE_DIGEST = `sha256:${'d'.repeat(64)}`;
+/** A receipt consistent with asset `n` of SYNTHETIC_ASSETS (filled in below, after the facts exist). */
+const receiptOf = (n: number): ObjectReceipt => {
+  const ids = ['spot-slim-100', 'spot-cyl-90'];
+  const k = String(n + 1);
+  const bytes = [
+    [40_000, 30_000, 50_000],
+    [45_000, 31_000, 52_000],
+  ][n]!;
+  return {
+    assetId: ids[n]!,
+    paramsSha256: hex('params'),
+    scriptSha256: hex('script'),
+    blender: '4.2.3',
+    imageDigest: SYNTHETIC_IMAGE_DIGEST,
+    outputs: [
+      { path: `${ids[n]}.glb`, sha256: hex(`p${k}`), bytes: bytes[0]! },
+      { path: 'studio.webp', sha256: hex(`s${k}`), bytes: bytes[1]! },
+      { path: 'lit.webp', sha256: hex(`r${k}`), bytes: bytes[2]! },
+    ],
+  };
+};
 export const SYNTHETIC_ASSETS: FrozenAssetFacts[] = [
   {
     assetId: 'spot-slim-100',
@@ -41,11 +64,7 @@ export const SYNTHETIC_ASSETS: FrozenAssetFacts[] = [
       { role: 'studio_render', sha256: hex('s1'), bytes: 30_000 },
       { role: 'room_render', sha256: hex('r1'), bytes: 50_000 },
     ],
-    generator: {
-      scriptSha256: hex('script'),
-      paramsSha256: hex('params'),
-      receiptSha256: hex('rc1'),
-    },
+    generator: { receipt: receiptOf(0) },
   },
   {
     assetId: 'spot-cyl-90',
@@ -71,11 +90,7 @@ export const SYNTHETIC_ASSETS: FrozenAssetFacts[] = [
       { role: 'studio_render', sha256: hex('s2'), bytes: 31_000 },
       { role: 'room_render', sha256: hex('r2'), bytes: 52_000 },
     ],
-    generator: {
-      scriptSha256: hex('script'),
-      paramsSha256: hex('params'),
-      receiptSha256: hex('rc2'),
-    },
+    generator: { receipt: receiptOf(1) },
   },
 ];
 export const blenderSource = () => {
