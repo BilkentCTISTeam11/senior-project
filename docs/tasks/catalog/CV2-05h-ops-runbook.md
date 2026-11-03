@@ -915,10 +915,13 @@ node packages/catalog-manifest/scripts/generate-seed-data.mjs
 node --import tsx apps/worker/src/catalog-import/cli.ts verify --kind object --scratch ~/catalog-scratch/cv216-16c1   # out/verify.json, sha = the new pin
 ```
 
-`freeze` refuses a receipt that is not from the pinned image (Blender `4.2.3` and a `sha256:` digest; a local dry run with `--allow-other-blender` is
-refused), whose params/script shas differ from the repository files or whose outputs changed; it re-measures every record (origin
-`OBJECT_ORIGIN_RULES`, dims, `Glow` in both GLBs, re-derived mobile, names) before it writes the set, the pin line and the sample sheet, and it never
-overwrites a committed set. The bytes are pinned once; they are never regenerated elsewhere. Then the PR commits the set, the pin and `object-data.ts`,
+Before `freeze`: the owner's pane reports `docker image inspect -f '{{.Id}}' renoda/blender:4.2.3`; that value is committed as
+`OBJECT_GENERATOR_IMAGE_DIGEST` in `object-import.ts` (a reviewed change; `freeze` refuses with `object_generator_digest_unpinned` while it is null).
+`freeze` refuses a receipt that does not name exactly that digest and Blender `4.2.3` (a local dry run with `--allow-other-blender` is refused),
+whose params/script shas differ from the repository files or whose outputs changed, params that do not parse (asset ids, unique, Blender), a pin
+that is already set (`pin_already_set`), an existing set and a different sample sheet already in `out/`. It re-measures every record (origin
+`OBJECT_ORIGIN_RULES`, dims, `Glow` in both GLBs, re-derived mobile, names), writes the pin before the set (restored if the set write fails) and
+embeds each receipt in its record (`generator.receipt`, `receiptSha256 = sha256(stableJson(receipt))`, checked when the set loads). The bytes are pinned once; they are never regenerated elsewhere. Then the PR commits the set, the pin and `object-data.ts`,
 and the unit test that expects the TODO placeholder (`object-import.test.ts`, "the c1 pin is a TODO placeholder") is flipped to the pinned values.
 
 ### 11.4 Server commands
