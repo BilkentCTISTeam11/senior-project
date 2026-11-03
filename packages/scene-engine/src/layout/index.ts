@@ -33,6 +33,7 @@ export {
 export { pointRelationDistance } from './scoring';
 export { VIEWING_ANGLE_RAD, VIEWING_BAND } from './effective';
 export {
+  floatingSeatRetarget,
   livingPairRetarget,
   viewingOf,
   wallFacing,

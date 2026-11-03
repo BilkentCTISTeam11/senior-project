@@ -4,7 +4,8 @@ import { ceilingElevationAt } from '../ceilingAreas';
 import { defaultWallMountHeight } from '../mountRules';
 import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
 import { footprintOf, type ProductDims } from '../validation';
-import { namedWallOf, PAIR_OFFSETS, VIEWING_ANGLE_RAD, VIEWING_BAND } from './effective';
+import { hasPositionalField, namedWallOf, PAIR_OFFSETS, VIEWING_ANGLE_RAD, VIEWING_BAND } from './effective';
+import { detectGroups } from './groups';
 import { layoutKinds } from './kinds';
 import type { LayoutRelation, LayoutRelations } from './relations';
 import type { LayoutInput } from './types';
@@ -14,18 +15,21 @@ import type { LayoutInput } from './types';
  * the seat stays. `b`: the TV moved onto the seat's wall, the seat floats in front of it. `c`: the TV keeps its wall, the seat
  * floats in front of it. `d`: the TV left its wall and stands free (the solver's `focal` rule places it in the band).
  */
-export type LivingPairOption = 'a' | 'b' | 'c' | 'd';
+export type LivingPairOption = 'a' | 'b' | 'c' | 'd' | 'e';
 
 export interface LivingPairChange {
   tv: string;
   seat: string;
+  /** `a`-`d`: `livingPairRetarget`. `e` (AI-18 EXT): `floatingSeatRetarget`, a wall-less seat floats in front of its TV. */
   option: LivingPairOption;
-  /** The TV's named wall before and after (undefined after `d`). */
-  tvWall: { from: number; to: number | undefined };
-  /** The seat's named wall before (it loses it in `b` and `c`). */
-  seatWall: number;
-  /** The seat's zone was dropped because its front-pair point lies outside it. */
+  /** The TV's named wall before and after (undefined after `d`; in `e` unchanged, undefined for a TV without a named wall). */
+  tvWall: { from: number | undefined; to: number | undefined };
+  /** The seat's named wall before (it loses it in `b` and `c`); none in `e`. */
+  seatWall?: number;
+  /** The seat's zone was dropped because its front-pair point lies outside it (always in `e`). */
   seatZoneDropped?: true;
+  /** `e`: seating-group members of the seat whose only position was the same zone, which they dropped too. */
+  membersZoneDropped?: string[];
 }
 
 export interface LivingPairOptions {
@@ -93,6 +97,49 @@ function depthAt(walls: readonly WallSegment[], wall: WallSegment, t: number): n
   return best;
 }
 
+/** The describe helper shared by both re-targets: dims, anchor and layout kinds of a request or a scene item. */
+function describer(input: Pick<LayoutInput, 'scene' | 'products' | 'requests'>): (id: string) => Described | undefined {
+  const requests = new Map(input.requests.map((r) => [r.itemId, r]));
+  const sceneItems = new Map(input.scene.items.map((i) => [i.id, i]));
+  return (id) => {
+    const owner = requests.get(id) ?? sceneItems.get(id);
+    const dims = owner && input.products.get(owner.productId);
+    return owner && dims ? { dims, anchor: owner.anchor, kinds: layoutKinds(dims, owner.anchor) } : undefined;
+  };
+}
+
+/**
+ * AI-16 A (rev 2 item 5): every FLOOR TV unit linked by `facing` (either way) to seating, with its largest seat (footprint, then the
+ * smaller id); `seatUse` counts how many TVs chose each seat (a seat chosen by two TVs is skipped by both re-targets).
+ */
+function seatTvPairs(
+  input: Pick<LayoutInput, 'scene' | 'requests'> & { relations: LayoutRelations },
+  describe: (id: string) => Described | undefined,
+): { pairs: { tv: string; seat: string }[]; seatUse: Map<string, number> } {
+  const area = (d: Described) => d.dims.width * d.dims.depth;
+  const isTv = (d: Described | undefined) => !!d && d.kinds.includes('focal') && d.anchor === 'FLOOR';
+  const isSeat = (d: Described | undefined) => !!d && d.kinds.includes('seating');
+  const tvIds = [...new Set([...input.requests.map((r) => r.itemId), ...input.scene.items.map((i) => i.id)])].filter((id) => isTv(describe(id))).sort();
+  const pairs: { tv: string; seat: string }[] = [];
+  for (const tv of tvIds) {
+    const partners = new Set<string>();
+    for (const r of input.relations.items) {
+      if (r.item === tv && r.facing !== undefined) partners.add(r.facing);
+      if (r.facing === tv) partners.add(r.item);
+    }
+    const seats = [...partners].filter((id) => isSeat(describe(id)));
+    if (seats.length === 0) continue;
+    seats.sort((a, b) => {
+      const delta = area(describe(b)!) - area(describe(a)!);
+      return Math.abs(delta) > 1e-12 ? delta : a < b ? -1 : a > b ? 1 : 0;
+    });
+    pairs.push({ tv, seat: seats[0]! });
+  }
+  const seatUse = new Map<string, number>();
+  for (const p of pairs) seatUse.set(p.seat, (seatUse.get(p.seat) ?? 0) + 1);
+  return { pairs, seatUse };
+}
+
 /**
  * AI-16 A: the seat-TV pair check, applied to the translated relations before a solve (the API calls it; `solveLayout` never
  * does, so the solver keeps "model fields are never rewritten"). For each TV unit (FLOOR, `focal` kind) linked by `facing` (either
@@ -118,11 +165,7 @@ export function livingPairRetarget(
   const requests = new Map(input.requests.map((r) => [r.itemId, r]));
   const sceneItems = new Map(input.scene.items.map((i) => [i.id, i]));
   const locked = (id: string) => options.locked?.has(id) === true || !requests.has(id);
-  const describe = (id: string): Described | undefined => {
-    const owner = requests.get(id) ?? sceneItems.get(id);
-    const dims = owner && input.products.get(owner.productId);
-    return owner && dims ? { dims, anchor: owner.anchor, kinds: layoutKinds(dims, owner.anchor) } : undefined;
-  };
+  const describe = describer(input);
   const relations = new Map(input.relations.items.map((r) => [r.item, { ...r }]));
   const wallOf = (id: string): number | undefined => {
     if (requests.has(id)) {
@@ -131,29 +174,7 @@ export function livingPairRetarget(
     }
     return sceneItems.get(id)?.wallIndex;
   };
-  const area = (d: Described) => d.dims.width * d.dims.depth;
-  const isTv = (d: Described | undefined) => !!d && d.kinds.includes('focal') && d.anchor === 'FLOOR';
-  const isSeat = (d: Described | undefined) => !!d && d.kinds.includes('seating');
-
-  // Every TV with its largest seat (rev 2 item 5); a seat chosen by two TVs is skipped.
-  const tvIds = [...new Set([...input.requests.map((r) => r.itemId), ...input.scene.items.map((i) => i.id)])].filter((id) => isTv(describe(id))).sort();
-  const pairs: { tv: string; seat: string }[] = [];
-  for (const tv of tvIds) {
-    const partners = new Set<string>();
-    for (const r of input.relations.items) {
-      if (r.item === tv && r.facing !== undefined) partners.add(r.facing);
-      if (r.facing === tv) partners.add(r.item);
-    }
-    const seats = [...partners].filter((id) => isSeat(describe(id)));
-    if (seats.length === 0) continue;
-    seats.sort((a, b) => {
-      const delta = area(describe(b)!) - area(describe(a)!);
-      return Math.abs(delta) > 1e-12 ? delta : a < b ? -1 : a > b ? 1 : 0;
-    });
-    pairs.push({ tv, seat: seats[0]! });
-  }
-  const seatUse = new Map<string, number>();
-  for (const p of pairs) seatUse.set(p.seat, (seatUse.get(p.seat) ?? 0) + 1);
+  const { pairs, seatUse } = seatTvPairs(input, describe);
 
   const zonePolygon = (id: string | undefined) => (id === undefined ? undefined : input.relations.zones.find((z) => z.id === id)?.polygon);
   const zoneOfRelation = (r: LayoutRelation | undefined) => (r?.centeredOn?.type === 'zone' ? r.centeredOn.zoneId : r?.zone);
@@ -296,6 +317,77 @@ export function livingPairRetarget(
       moveTv(undefined, undefined);
       record('d', undefined);
     }
+  }
+  if (changes.length === 0) return { relations: input.relations, changes };
+  return { relations: { ...input.relations, items: input.relations.items.map((r) => relations.get(r.item)!) }, changes };
+}
+
+/**
+ * AI-18 EXT (spec 3.3, rev 2 item 5): a wall-less seat that the solve left outside the viewing band floats in front of its TV. Same
+ * pairs as `livingPairRetarget` (every TV with its largest seat; a seat chosen by two TVs skipped; scene and `locked` items never
+ * edited). For a pair whose seat is a request with no named wall and a zone (`zone` or `centeredOn` a zone), whose TV is placed in
+ * `scene`, and which `viewingOf` judges not ok: the seat drops its zone (and a `centeredOn` zone) and faces the TV, so the solver's
+ * `front` pair puts it `viewGap` in front of the TV. Only when the seat has no positional field left after that (a seat `beside`
+ * or `centeredOn` an item stays as the model put it). Seating-group members of that seat (`detectGroups`) whose only position is
+ * the same zone (no positional field other than `centeredOn` that zone) drop it too, so the coffee table and armchairs follow the
+ * sofa (`membersZoneDropped`; a locked member keeps it). Change record option `e`. Runs after a solve (only the solve knows whether
+ * the free seat reached the band); the API keeps the floated solve only when it is better (pipeline). Pure.
+ */
+export function floatingSeatRetarget(
+  input: Pick<LayoutInput, 'room' | 'scene' | 'products' | 'requests'> & { relations: LayoutRelations },
+  scene: SceneDocument,
+  options: LivingPairOptions = {},
+): { relations: LayoutRelations; changes: LivingPairChange[] } {
+  const requests = new Set(input.requests.map((r) => r.itemId));
+  const locked = (id: string) => options.locked?.has(id) === true || !requests.has(id);
+  const describe = describer(input);
+  const relations = new Map(input.relations.items.map((r) => [r.item, { ...r }]));
+  const { pairs, seatUse } = seatTvPairs(input, describe);
+  const zoneIds = (r: LayoutRelation) => [r.zone, r.centeredOn?.type === 'zone' ? r.centeredOn.zoneId : undefined].filter((z): z is string => z !== undefined);
+  const dropZone = (r: LayoutRelation) => {
+    delete r.zone;
+    if (r.centeredOn?.type === 'zone') delete r.centeredOn;
+  };
+  const groups = detectGroups(
+    [
+      ...input.requests.map((r) => ({ id: r.itemId, productId: r.productId, anchor: r.anchor })),
+      ...input.scene.items.filter((i) => !requests.has(i.id)).map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })),
+    ],
+    input.products,
+    input.relations.items,
+  );
+  const changes: LivingPairChange[] = [];
+  for (const { tv, seat } of pairs) {
+    if (seatUse.get(seat)! > 1 || locked(seat)) continue;
+    const seatRelation = relations.get(seat);
+    if (!seatRelation || namedWallOf(seatRelation) !== undefined) continue;
+    const zones = zoneIds(seatRelation);
+    if (zones.length === 0) continue;
+    const floated: LayoutRelation = { ...seatRelation };
+    dropZone(floated);
+    if (hasPositionalField(floated)) continue;
+    if (viewingOf(input, scene, seat, tv)?.ok !== false) continue;
+    dropZone(seatRelation);
+    seatRelation.facing = tv;
+    const members: string[] = [];
+    const group = groups.find((g) => g.type === 'seating' && g.anchor === seat);
+    for (const member of group?.members ?? []) {
+      const r = relations.get(member.id);
+      if (!r || locked(member.id) || member.role === 'focal' || namedWallOf(r) !== undefined) continue;
+      const own = zoneIds(r);
+      if (own.length === 0 || !own.every((z) => zones.includes(z))) continue;
+      const rest: LayoutRelation = { ...r };
+      dropZone(rest);
+      if (hasPositionalField(rest)) continue;
+      dropZone(r);
+      members.push(member.id);
+    }
+    const tvRelation = relations.get(tv);
+    const tvWall = tvRelation ? namedWallOf(tvRelation) : input.scene.items.find((i) => i.id === tv)?.wallIndex;
+    changes.push({
+      tv, seat, option: 'e', tvWall: { from: tvWall, to: tvWall }, seatZoneDropped: true,
+      ...(members.length > 0 ? { membersZoneDropped: members.sort() } : {}),
+    });
   }
   if (changes.length === 0) return { relations: input.relations, changes };
   return { relations: { ...input.relations, items: input.relations.items.map((r) => relations.get(r.item)!) }, changes };

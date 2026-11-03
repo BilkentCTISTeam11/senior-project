@@ -4,7 +4,7 @@ import { placedItemRotationY } from '../geometry';
 import type { ProductDims } from '../validation';
 import { COHESION_LIMITS } from './cohesion';
 import { effectiveRelations, VIEWING_ANGLE_RAD } from './effective';
-import { viewingOf } from './livingPair';
+import { floatingSeatRetarget, viewingOf } from './livingPair';
 import { LayoutRelationsSchema, type LayoutRelations } from './relations';
 import { angleError, candidateScore, FACING_VIOLATION_WEIGHT, facingAngle, pointRelationDistance } from './scoring';
 import { solveLayout } from './solve';
@@ -206,5 +206,75 @@ describe('AI-18 F3: an armchair never turns its back to its coffee table', () =>
     const result = solveLayout(input);
     expect(result.unplaced).toEqual([]);
     expect(offDeg(input, at(result, 'arm2'), at(result, 'sofa'))).toBeLessThanOrEqual(90);
+  });
+});
+
+describe('AI-18 EXT: floatingSeatRetarget', () => {
+  const retarget = (input: LayoutInput, scene = solveLayout(input).scene, locked?: ReadonlySet<string>) =>
+    floatingSeatRetarget({ ...input, relations: LayoutRelationsSchema.parse(input.relations) }, scene, { locked });
+
+  it('7a: a wall-less zoned seat left out of the band floats (zone dropped, facing the TV); members zoned only by it follow', () => {
+    const input = h4Input();
+    const solved = solveLayout(input);
+    expect(viewingOf(input, solved.scene, 'sofa', 'tv')!.ok).toBe(false);
+    const before = JSON.stringify(input.relations);
+    const out = retarget(input, solved.scene);
+    // 7f: pure.
+    expect(JSON.stringify(input.relations)).toBe(before);
+    expect(out.changes).toEqual([
+      { tv: 'tv', seat: 'sofa', option: 'e', tvWall: { from: 2, to: 2 }, seatZoneDropped: true, membersZoneDropped: ['ct'] },
+    ]);
+    const byItem = new Map(out.relations.items.map((r) => [r.item, r]));
+    expect(byItem.get('sofa')).toEqual({ item: 'sofa', facing: 'tv' });
+    expect(byItem.get('ct')).toEqual({ item: 'ct' });
+    // The armchair is `beside` the sofa (a position of its own): it keeps its zone.
+    expect(byItem.get('arm')).toEqual({ item: 'arm', beside: { itemId: 'sofa', side: 'right', gapM: 0.5 }, zone: 'z-bottom' });
+    expect(byItem.get('tv')).toEqual(input.relations.items.find((r) => r.item === 'tv'));
+  });
+
+  it('7b: a pair already inside the band is left alone (the input relations are returned)', () => {
+    const input = inputOf(roomOf(7, 5), ['sofa', 'tv'], [
+      { item: 'sofa', zone: 'z', facing: 'tv' },
+      { item: 'tv', against: { wallIndex: 2 }, centeredOn: { type: 'wall', wallIndex: 2 } },
+    ], [{ id: 'z', polygon: [[0, 0], [7, 0], [7, 5], [0, 5]] }]);
+    const solved = solveLayout(input);
+    expect(viewingOf(input, solved.scene, 'sofa', 'tv')!.ok).toBe(true);
+    const relations = LayoutRelationsSchema.parse(input.relations);
+    const out = floatingSeatRetarget({ ...input, relations }, solved.scene);
+    expect(out.changes).toEqual([]);
+    expect(out.relations).toBe(relations);
+  });
+
+  it('7c/7d/7g: a seat with a named wall, a locked or scene seat, or one positioned beyond its zone is never floated', () => {
+    const solved = solveLayout(h4Input()).scene;
+    // 7c: a named wall (left to livingPairRetarget).
+    expect(retarget(h4Input({ against: { wallIndex: 1 } }), solved).changes).toEqual([]);
+    // 7d: locked (a moved instance).
+    expect(retarget(h4Input(), solved, new Set(['sofa'])).changes).toEqual([]);
+    // 7g: `centeredOn` an item stays a position after the zone goes: no float.
+    expect(retarget(h4Input({ centeredOn: { type: 'item', itemId: 'ct' } }), solved).changes).toEqual([]);
+    // 7d: a scene seat (not a request).
+    const sofa = solved.items.find((i) => i.id === 'sofa')!;
+    const base = h4Input();
+    const sceneSeat: LayoutInput = {
+      ...base,
+      scene: { ...base.scene, items: [sofa] },
+      requests: base.requests.filter((r) => r.itemId !== 'sofa'),
+      relations: { ...base.relations, items: base.relations.items.filter((r) => r.item !== 'sofa') },
+    };
+    expect(retarget(sceneSeat, solved).changes).toEqual([]);
+  });
+
+  it('7e: a seat chosen by two TVs is skipped', () => {
+    const base = h4Input();
+    const input: LayoutInput = {
+      ...base,
+      products: new Map([...base.products, ['tv2', product('tv2', 'tv-unitesi', 1.8, 0.45, 0.5)]]),
+      requests: [...base.requests, request('tv2')],
+      relations: { ...base.relations, items: [...base.relations.items, { item: 'tv2', against: { wallIndex: 1 }, facing: 'sofa' }] },
+    };
+    const solved = solveLayout(input);
+    expect(solved.scene.items.some((i) => i.id === 'tv2')).toBe(true);
+    expect(retarget(input, solved.scene).changes).toEqual([]);
   });
 });
