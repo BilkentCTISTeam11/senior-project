@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { PROPOSE_COST_CAP_MICRO_USD } from '../../../src/ai/propose/stage-runner';
 import type { CellResult } from './cell-types';
 
-/** The pipeline's hard per-proposal ceiling in USD (enforced by worst-case projection before every provider call). */
+/** The pipeline's hard per-proposal ceiling in USD (enforced by worst-case projection before every provider call; AI-17: 0.03). */
 export const PER_CELL_RESERVE_USD = PROPOSE_COST_CAP_MICRO_USD / 1_000_000;
 
 /** Reads `cells.jsonl`: one JSON object per line; a torn last line (crash mid-write) is ignored. */
@@ -20,7 +20,7 @@ export function readCells(file: string): CellResult[] {
 export const spentUsd = (cells: readonly Pick<CellResult, 'costUsd'>[]): number => cells.reduce((n, c) => n + c.costUsd, 0);
 
 /**
- * The pre-cell rule: a cell starts only when `spent + 0.02 <= cap`, so the cap is never exceeded (up to projection error).
+ * The pre-cell rule: a cell starts only when `spent + PER_CELL_RESERVE_USD <= cap`, so the cap is never exceeded (up to projection error).
  * `AI_LIVE_MAX_USD` caps the runId, not the invocation.
  */
 export const mayStartCell = (spent: number, cap: number): boolean => spent + PER_CELL_RESERVE_USD <= cap + 1e-9;

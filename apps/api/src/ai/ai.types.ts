@@ -8,12 +8,13 @@ export const AI_TOKEN_CAPS = {
   // AI-07 E8: the brief's first attempt is 3072 (long slot lists truncated at 2048); the truncation retry needs a larger cap.
   brief: 4096,
   room: 4096,
-  selection: 6144,
+  // AI-17 (rev 2 item 5): up to 30 slots; the first attempt scales with the slot count (`selectionTokens`), the retry is the cap.
+  selection: 8192,
   relations: 6144,
   'layout-repair': 3072,
   'capture-judge': 1024,
   // AI-15: designer notes, one best-effort call after the proposal is finished (no retry, so first = cap). AI-16 F4: 512 -> 768
-  // (1/14 live calls truncated at 512); the runner's worst-case check rises from 556 to 684 micro-USD, far below the 0.02 USD cap.
+  // (1/14 live calls truncated at 512); the runner's worst-case check rises from 556 to 684 micro-USD, far below the per-proposal cap (0.02 USD then, AI-17: 0.03).
   notes: 768,
 } as const;
 

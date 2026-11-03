@@ -10,7 +10,7 @@ import { fetchProductsBatch } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { ALL_SELECTED } from './ai.types';
 import {
-  AUTO_OFFSETS_MS, bindAiQueryClient, budgetFreeAt, PRODUCTS_TIMEOUT_MS, resetAiStoreForTests, SEND_BUDGET, useAiStore,
+  AUTO_OFFSETS_MS, bindAiQueryClient, budgetFreeAt, CLIENT_TIMEOUT_MS, PRODUCTS_TIMEOUT_MS, resetAiStoreForTests, SEND_BUDGET, useAiStore,
 } from './ai.store';
 import { purgeAllResume, purgeForeignResume, readResume, resumeStorageKey, RESUME_PREFIX, RESUME_TTL_MS, writeResume } from './aiResume';
 import { fixture, itemIdOf, loadFixture, otherProductOf, slotIdOf, unitPriceOf } from './aiTestKit';
@@ -278,7 +278,11 @@ describe('request key and retries', () => {
     );
     fillForm();
     ai().submit();
-    await vi.advanceTimersByTimeAsync(90_000);
+    // AI-17: 98 s, just under the Cloudflare Tunnel's ~100 s origin timeout (server deadline 80 s + grace + finalize).
+    expect(CLIENT_TIMEOUT_MS).toBe(98_000);
+    await vi.advanceTimersByTimeAsync(CLIENT_TIMEOUT_MS - 1);
+    expect(ai().pendingNote).not.toBe('retry');
+    await vi.advanceTimersByTimeAsync(1);
     expect(ai().pendingNote).toBe('retry');
     await vi.advanceTimersByTimeAsync(0);
     expect(proposeCalls().length).toBeGreaterThanOrEqual(1);

@@ -873,7 +873,7 @@ describe('retry, failure and time policy', () => {
     expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'brief', 'selection']);
   });
 
-  it('an AI_MAX_TOKENS retry sends a larger maxTokens (A1 3072 -> 4096, A4 4096 -> 6144, A5 4096 -> 6144 and effort low)', async () => {
+  it('an AI_MAX_TOKENS retry sends a larger maxTokens (A1 3072 -> 4096, A4 4096 -> 8192 (AI-17), A5 4096 -> 6144 and effort low)', async () => {
     let a1 = 0; let a4 = 0; let a5 = 0;
     const base = happy();
     const r = rig({
@@ -888,7 +888,7 @@ describe('retry, failure and time policy', () => {
 
     const only4 = rig({ ...happy(), selection: ((n) => (req: Parameters<Responder>[0], i: number) => (n++ === 0 ? new AiErrorTruncated() : happy().selection!(req, i)))(0) });
     await only4.pipeline.run(only4.input());
-    expect(only4.ai.calls.filter((c) => c.feature === 'selection').map((c) => c.request.maxTokens)).toEqual([4096, 6144]);
+    expect(only4.ai.calls.filter((c) => c.feature === 'selection').map((c) => c.request.maxTokens)).toEqual([4096, 8192]);
 
     const only5 = rig({ ...happy(), relations: ((n) => (req: Parameters<Responder>[0], i: number) => (n++ === 0 ? new AiErrorTruncated() : relationsResponder(req, i)))(0) });
     await only5.pipeline.run(only5.input());
@@ -912,7 +912,7 @@ describe('retry, failure and time policy', () => {
   it('a mandatory call does not start with fewer than STAGE_MIN_MS left (WALL_TIME), and every call gets the deadline signal', async () => {
     let now = 1_000_000;
     const clock: Clock = { now: () => now, signal: (ms) => AbortSignal.timeout(Math.max(1, ms)) };
-    const r = rig({ ...happy(), brief: () => { now += 55_000; return briefOut(); } }, {}, clock);
+    const r = rig({ ...happy(), brief: () => { now += DEFAULT_OPTIONS.deadlineMs - DEFAULT_OPTIONS.stageMinMs + 1; return briefOut(); } }, {}, clock);
     await expect(r.pipeline.run(r.input({ startedAt: now }))).rejects.toMatchObject({ reason: 'WALL_TIME' });
     expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief']);
     expect(r.ai.calls[0]!.request.signal).toBeInstanceOf(AbortSignal);
@@ -1181,7 +1181,7 @@ describe('repair', () => {
     let now = 5_000_000;
     const clock: Clock = { now: () => now, signal: (ms) => AbortSignal.timeout(Math.max(1, ms)) };
     const base = { brief: () => manySofas, selection: selectionResponder((_s, rows) => ({ choice: rows[0]!.c })), ...crowded() };
-    const r = rig({ ...base, relations: (req, i) => { now += 45_000; return crowded().relations(req, i); }, 'layout-repair': () => ({ relations: [] }) }, {}, clock);
+    const r = rig({ ...base, relations: (req, i) => { now += DEFAULT_OPTIONS.deadlineMs - DEFAULT_OPTIONS.repairMinMs + 1; return crowded().relations(req, i); }, 'layout-repair': () => ({ relations: [] }) }, {}, clock);
     const out = await r.pipeline.run(r.input({ startedAt: now, priceBand: { min: 0, max: 600_000 } }));
     expect(r.ai.calls.some((c) => c.feature === 'layout-repair')).toBe(false);
     expect(out.warnings.some((w) => w.code === 'REPAIR_SKIPPED')).toBe(true);

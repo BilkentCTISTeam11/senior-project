@@ -73,20 +73,21 @@ describe('spend, resume and the pre-cell check', () => {
     expect(seedSpendFile(undefined, cells)).toBeCloseTo(0.015, 10);
   });
 
-  it('a cell starts only when spent + 0.02 fits under the cap, so the cap is never exceeded', () => {
+  it('a cell starts only when spent + 0.03 (AI-17) fits under the cap, so the cap is never exceeded', () => {
     expect(PER_CELL_RESERVE_USD).toBeCloseTo(PROPOSE_COST_CAP_MICRO_USD / 1e6, 12);
-    expect(PER_CELL_RESERVE_USD).toBeCloseTo(0.02, 12);
+    expect(PER_CELL_RESERVE_USD).toBeCloseTo(0.03, 12);
     expect(mayStartCell(0, 0.5)).toBe(true);
-    expect(mayStartCell(0.48, 0.5)).toBe(true);
-    expect(mayStartCell(0.4801, 0.5)).toBe(false);
+    expect(mayStartCell(0.47, 0.5)).toBe(true);
+    expect(mayStartCell(0.4701, 0.5)).toBe(false);
     expect(mayStartCell(0.5, 0.5)).toBe(false);
-    expect(mayStartCell(0, 0.01)).toBe(false);
+    expect(mayStartCell(0, 0.02)).toBe(false);
+    expect(mayStartCell(0, 0.03)).toBe(true);
     // Simulate a run: cells of 0.004 each; the loop stops with the margin intact.
     let spent = 0;
     let n = 0;
     while (mayStartCell(spent, 0.1)) { spent += 0.004; n++; }
     expect(spent).toBeLessThanOrEqual(0.1);
-    expect(n).toBe(21); // the 22nd would need 0.084 + 0.02 > 0.1
+    expect(n).toBe(18); // the 19th would need 0.072 + 0.03 > 0.1
   });
 
   it('recognises the guard spend stop and the client budget refusal', () => {

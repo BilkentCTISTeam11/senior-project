@@ -117,6 +117,12 @@ export interface NotesInput {
  * Block 1: server-made values only (room numbers, closed-vocabulary categories, codes). Block 2: the style tags (they may come
  * from the catalogue) and the finishes' colour tags. The user's brief text is never part of this prompt (review item 7).
  */
+/** AI-17 (rev 2 item 6): the notes see up to this many scene items (was 40; a 50-item proposal plus existing items fits). */
+export const NOTES_MAX_ITEMS = 64;
+
+/** AI-17: the notes call's typical input for the runner's worst-case check grows with the item rows it carries (~40 tokens each). */
+export const notesTypicalInputTokens = (sceneItems: number): number => Math.min(4800, Math.max(2000, 1200 + 40 * Math.min(sceneItems, NOTES_MAX_ITEMS)));
+
 export function notesMessage(input: NotesInput) {
   const { core, room } = input;
   const summary = roomSummary(room, { plan: true });
@@ -131,7 +137,7 @@ export function notesMessage(input: NotesInput) {
     return null;
   };
   const aiIds = new Set(core.aiItemIds);
-  const items = core.scene.items.slice(0, 40).map((item) => {
+  const items = core.scene.items.slice(0, NOTES_MAX_ITEMS).map((item) => {
     const d = input.dims.get(item.productId);
     const zone = zoneOf(item.position.x, item.position.z);
     return {

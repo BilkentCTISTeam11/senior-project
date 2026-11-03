@@ -153,8 +153,8 @@ describe('one proposal never exceeds its deadline by more than the grace', () =>
       const r = build({ brief: NEVER });
       const started = Date.now();
       const run = outcomeOf(r.pipeline.run(r.input()));
-      await vi.advanceTimersByTimeAsync(61_999);
-      expect(Date.now() - started).toBeLessThan(62_000);
+      await vi.advanceTimersByTimeAsync(DEFAULT_OPTIONS.deadlineMs + 1_999);
+      expect(Date.now() - started).toBeLessThan(DEFAULT_OPTIONS.deadlineMs + 2_000);
       await vi.advanceTimersByTimeAsync(2);
       await expect(run).resolves.toBe('WALL_TIME');
       expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief']);
@@ -165,7 +165,7 @@ describe('one proposal never exceeds its deadline by more than the grace', () =>
       let resolveBrief: (v: unknown) => void = () => undefined;
       const r = build({ brief: () => new Promise((resolve) => { resolveBrief = resolve; }) });
       const run = outcomeOf(r.pipeline.run(r.input()));
-      await vi.advanceTimersByTimeAsync(62_001);
+      await vi.advanceTimersByTimeAsync(DEFAULT_OPTIONS.deadlineMs + 2_001);
       await expect(run).resolves.toBe('WALL_TIME');
       resolveBrief({});
       await vi.advanceTimersByTimeAsync(10_000);

@@ -47,8 +47,15 @@ export const NOTES_MIN_MS = 6_000;
 export const NOTES_CALL_MS = 8_000;
 export const DEFAULT_GRACE_MS = 2_000;
 export const SOLVE_RESERVE_MS = 8_000;
+/**
+ * AI-17 (D3, D4, rev 2 item 4): deadline 60 -> 80 s and cost cap $0.02 -> $0.03 for proposals of up to 50 items. The deadline counts
+ * from the request start (`startedAt`), so the pre-pipeline work (entitlements, baseline evaluation, lease) is inside it. Bound:
+ * 80 s + `DEFAULT_GRACE_MS` 2 s + the solve reserve `SOLVE_RESERVE_MS` 8 s (kept inside the deadline) stays below the Cloudflare
+ * Tunnel's ~100 s origin timeout (HTTP 524) in front of the live API; the web client gives up at 98 s (`CLIENT_TIMEOUT_MS`).
+ * The cap is also the per-proposal monthly-budget reservation (`ProposeService`) and the eval's per-cell reserve (`spend.ts`).
+ */
 export const DEFAULT_OPTIONS: PipelineOptions = {
-  deadlineMs: 60_000, stageMinMs: 10_000, repairMinMs: 20_000, candidatePhaseMs: 5_000, costCapMicroUsd: 20_000, maxCalls: 5,
+  deadlineMs: 80_000, stageMinMs: 10_000, repairMinMs: 20_000, candidatePhaseMs: 5_000, costCapMicroUsd: 30_000, maxCalls: 5,
 };
 export const PROPOSE_COST_CAP_MICRO_USD = DEFAULT_OPTIONS.costCapMicroUsd;
 

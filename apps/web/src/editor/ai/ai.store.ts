@@ -54,8 +54,12 @@ export const BUSY_WAIT_MS = 15_000;
 export const BUSY_MAX_MS = 120_000;
 /** The product batch of the review gets this long before the review shows its error (with a way out). */
 export const PRODUCTS_TIMEOUT_MS = 20_000;
-/** Server deadline is 60 s plus solve and finalize. */
-export const CLIENT_TIMEOUT_MS = 90_000;
+/**
+ * AI-17: the server deadline is 80 s (counted from its request start, the solve reserve inside it) plus a 2 s grace and the
+ * finalize. The live API sits behind a Cloudflare Tunnel that ends an origin response at ~100 s (HTTP 524), so the client gives
+ * up just before that, at 98 s. The mobile app's propose goes through the same WebView fetch.
+ */
+export const CLIENT_TIMEOUT_MS = 98_000;
 /** Validation of a phone-sized preview is debounced; desktops validate at once. */
 export const VALIDATION_DEBOUNCE_MS = 150;
 

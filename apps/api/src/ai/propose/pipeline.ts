@@ -37,7 +37,7 @@ import {
 import {
   selectionMessage, selectionParser, selectionPrefix, selectionProvider, type Selection, type SelectionSlotInfo,
 } from './stages/selection';
-import { notesMessage, notesParser, notesPrefix, notesProvider, type DesignerNote, type NoteLocale } from './stages/notes';
+import { notesMessage, notesParser, notesPrefix, notesProvider, notesTypicalInputTokens, type DesignerNote, type NoteLocale } from './stages/notes';
 import {
   DEFAULT_OPTIONS, NOTES_CALL_MS, NOTES_MIN_MS, realClock, SOLVE_RESERVE_MS, StageRunner, type Clock, type PipelineOptions, type StagePorts,
 } from './stage-runner';
@@ -355,6 +355,17 @@ export function nextSlotNumber(ids: Iterable<string>): number {
   return max + 1;
 }
 
+const clamp = (lo: number, value: number, hi: number): number => Math.min(hi, Math.max(lo, Math.ceil(value)));
+/**
+ * AI-17 (rev 2 item 5): A4 tokens scale with the slot count (up to 30 slots). Up to 18 slots the first attempt is today's 4096
+ * (and up to 11 slots the typical input is today's 5600), so small and medium proposals send byte-identical requests.
+ */
+export const selectionTokens = (slots: number): { firstMaxTokens: number; retryMaxTokens: number; typicalInputTokens: number } => ({
+  firstMaxTokens: clamp(4096, 1024 + 170 * slots, 6144),
+  retryMaxTokens: AI_TOKEN_CAPS.selection,
+  typicalInputTokens: clamp(5600, 1000 + 400 * slots, 13_000),
+});
+
 /** The orchestrator: stages and deterministic steps, no entitlement, lease-acquisition, limit or receipt logic (AI-07 reuses it). */
 export class ProposalPipeline {
   constructor(
@@ -642,7 +653,7 @@ export class ProposalPipeline {
       const colours = (target: 'FLOOR' | 'WALL') => picks.filter((p) => p.slot.kind === 'SURFACE' && p.slot.surfaceTarget === target)
         .flatMap((p) => candidateOf(p).colour).map((t) => promptText(t, 40)).filter(Boolean).slice(0, 6);
       const notes = await runner.runBestEffort({
-        feature: 'notes', effort: 'low', firstMaxTokens: AI_TOKEN_CAPS.notes, typicalInputTokens: 2000,
+        feature: 'notes', effort: 'low', firstMaxTokens: AI_TOKEN_CAPS.notes, typicalInputTokens: notesTypicalInputTokens(core.scene.items.length),
         systemPrefix: notesPrefix, schema: notesProvider.schema as Record<string, unknown>,
         messages: notesMessage({
           mode: input.mode, locale: input.locale ?? 'tr', room: input.room, core, dims,
@@ -846,7 +857,7 @@ export class ProposalPipeline {
     }));
     const aliases = new Map(eligible.map((e) => [e.slot.slotId, e.candidates.map((c) => c.variants.length)]));
     return runner.run({
-      feature: 'selection', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: 6144, typicalInputTokens: 5600,
+      feature: 'selection', effort: 'low', ...selectionTokens(slots.length),
       systemPrefix: selectionPrefix, schema: selectionProvider.schema as Record<string, unknown>,
       messages: selectionMessage({ style: brief.style, palette: brief.palette, slots }),
       parse: selectionParser(aliases),

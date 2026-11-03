@@ -83,29 +83,29 @@ describe('AiProposeService.propose', () => {
     expect(out).toMatchObject({ proposalId: 'receipt-1', replayed: false, baseVersion: 3, allowance: { remaining: 2 } });
     expect(out.usage).toMatchObject({ replayed: false, calls: 1, costMicroUsd: '7' });
     expect(h.limits.assertDailyOperations).toHaveBeenCalledWith('u1', ['brief', 'selection', 'relations', 'layout-repair'], 10, 'AI_DAILY_LIMIT');
-    expect(h.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 20_000, 500_000n);
+    expect(h.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 30_000, 500_000n);
   });
 
   it('AI-12 F5: free is 10 attempts/day and a $0.50 cap, premium 30/day and $2, both read from the plan', async () => {
     const free = make({ plan: FREE });
     await free.service.propose('u1', designId, dto());
     expect(free.limits.assertDailyOperations).toHaveBeenCalledWith('u1', expect.any(Array), 10, 'AI_DAILY_LIMIT');
-    expect(free.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 20_000, 500_000n);
+    expect(free.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 30_000, 500_000n);
     const premium = make({ plan: PREMIUM });
     await premium.service.propose('u1', designId, dto());
     expect(premium.limits.assertDailyOperations).toHaveBeenCalledWith('u1', expect.any(Array), 30, 'AI_DAILY_LIMIT');
-    expect(premium.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 20_000, 2_000_000n);
+    expect(premium.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 30_000, 2_000_000n);
   });
 
   it('AI-12 F5 (m16): the daily limit and the cap come from the in-lease forUser, so a plan switch meanwhile is used', async () => {
     const h = make({ plan: PREMIUM, planInLease: FREE });
     await h.service.propose('u1', designId, dto());
     expect(h.limits.assertDailyOperations).toHaveBeenCalledWith('u1', expect.any(Array), 10, 'AI_DAILY_LIMIT');
-    expect(h.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 20_000, 500_000n);
+    expect(h.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 30_000, 500_000n);
     const up = make({ plan: FREE, planInLease: PREMIUM });
     await up.service.propose('u1', designId, dto());
     expect(up.limits.assertDailyOperations).toHaveBeenCalledWith('u1', expect.any(Array), 30, 'AI_DAILY_LIMIT');
-    expect(up.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 20_000, 2_000_000n);
+    expect(up.limits.assertUserMonthlyBudget).toHaveBeenCalledWith('u1', 30_000, 2_000_000n);
   });
 
   it('the hash is built from the DTO: a replay after an autosave (stored version bumped) returns the stored snapshot with no run and no debit', async () => {
