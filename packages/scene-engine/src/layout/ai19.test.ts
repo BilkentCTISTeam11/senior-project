@@ -11,6 +11,8 @@ import { AXIS_SNAP_RAD, axisSnapped, PAIR_OFFSETS, preferredFacingAngle } from '
 import type { LayoutRelations } from './relations';
 import { angleError } from './scoring';
 import { reseatedSeats, solveLayout } from './solve';
+import { viewingOf } from './livingPair';
+import { effectiveRelations } from './effective';
 import type { LayoutInput, LayoutRequest, LayoutResult } from './types';
 
 /** AI-19: square, architect-like layouts. Synthetic rooms. */
@@ -195,5 +197,41 @@ describe('AI-19 B: bar stools join a dining group only through a model edge', ()
     const groups = detectGroups(result.scene.items.map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })), products, []);
     expect(groups.find((g) => g.type === 'dining')!.members.map((m) => m.id)).toEqual(['c1']);
     expect(result.placed.map((i) => i.id).sort()).toEqual(['c1', 'dt', 's1']);
+  });
+});
+
+describe('AI-19 G: a secondary seat facing the same TV flanks the main seat', () => {
+  // The ai18-h4 shape: sofa and berjer both only `facing` the TV in one zone; the TV against the short west wall.
+  const room = roomOf(9.73, 5.7);
+  const zones: LayoutRelations['zones'] = [{ id: 'z-left', polygon: [[0, 0], [4.8, 0], [4.8, 5.7], [0, 5.7]] }];
+  const input = () => inputOf(room, ['sofa', 'arm', 'tv'], [
+    { item: 'sofa', facing: 'tv', zone: 'z-left' },
+    { item: 'arm', facing: 'tv', zone: 'z-left' },
+    { item: 'tv', against: { wallIndex: 3 }, centeredOn: { type: 'wall', wallIndex: 3 }, facing: 'sofa' },
+  ], zones);
+
+  it('the berjer gets the flank pair on the sofa (order only), the sofa keeps the front pair', () => {
+    const e = effectiveRelations(input(), input().relations as LayoutRelations);
+    expect(e.get('sofa')!.pair).toMatchObject({ rule: 'front', target: 'tv' });
+    expect(e.get('arm')!.pair).toMatchObject({ rule: 'flank', target: 'sofa' });
+    expect(e.get('arm')!.after).toBe('sofa');
+  });
+
+  it('the sofa ends in the viewing band facing the TV; the berjer is beside it, not between it and the TV, facing the TV', () => {
+    const i = input();
+    const result = solveLayout(i);
+    expect(result.unplaced).toEqual([]);
+    const v = viewingOf(i, result.scene, 'sofa', 'tv')!;
+    expect(v.gapM).toBeGreaterThanOrEqual(1.4);
+    expect(v.gapM).toBeLessThanOrEqual(3.6);
+    expect(deg(v.angleRad)).toBeLessThanOrEqual(30);
+    const sofa = at(result, 'sofa'), arm = at(result, 'arm'), tv = at(result, 'tv');
+    // Not between: the berjer's projection on the sofa-TV line lies outside it or far to the side.
+    const dx = tv.position.x - sofa.position.x, dz = tv.position.z - sofa.position.z, len = Math.hypot(dx, dz);
+    const t = ((arm.position.x - sofa.position.x) * dx + (arm.position.z - sofa.position.z) * dz) / (len * len);
+    const lateral = Math.abs((arm.position.x - sofa.position.x) * dz - (arm.position.z - sofa.position.z) * dx) / len;
+    expect(t <= 0.05 || t >= 0.95 || lateral >= 1.1).toBe(true);
+    const armToTv = angleError(placedItemRotationY(arm, i.room.floorPolygon), Math.atan2(tv.position.x - arm.position.x, tv.position.z - arm.position.z));
+    expect(deg(armToTv)).toBeLessThanOrEqual(30);
   });
 });

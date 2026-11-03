@@ -11,9 +11,10 @@ import type { LayoutInput } from './types';
  * AI-07 E9b (spec 3.2): the functional position of an item towards the item it faces, used only when the model gave the item no
  * positional field. `seat`: a seat around a table or desk (any edge, front first). `front`: in front of the target (its local +Z).
  * `ring`: around the target at an edge gap (an armchair or pouf at a coffee table). `focal`: a TV unit on the wall the seat faces,
- * on the seat's axis (the inverted R1b rule: the larger seat is placed first).
+ * on the seat's axis (the inverted R1b rule: the larger seat is placed first). `flank` (AI-19 G): a secondary seat facing the same TV
+ * as a larger main seat, beside the main seat's ends (target: the main seat).
  */
-export type PairRule = 'seat' | 'front' | 'ring' | 'focal';
+export type PairRule = 'seat' | 'front' | 'ring' | 'focal' | 'flank';
 
 export interface EffectivePair {
   rule: PairRule;
@@ -104,6 +105,8 @@ export const PAIR_OFFSETS = Object.freeze({
   viewGap: 2.0,
   /** Pitch of the seat positions tried along a table edge. */
   seatPitch: 0.6,
+  /** AI-19 G: the gap between a flanking secondary seat and its main seat. */
+  flankGap: 0.3,
   /** E9c: how far a default seating rug reaches past the coffee table (or the coffee-table gap). */
   rugMargin: 0.1,
   /** E9c: a default nightstand's gap to the bed's side. */
@@ -125,7 +128,7 @@ export const VIEWING_BAND = Object.freeze({ minM: 1.5, maxM: 3.5, toleranceM: 0.
 export const VIEWING_ANGLE_RAD = (30 * Math.PI) / 180;
 
 /** Table order of the kind pairs (spec 3.2), used to break a mutual pair: the earlier row waits. */
-const RULE_RANK: Record<string, number> = { seat: 0, coffee: 1, ring: 2, focal: 3, front: 4 };
+const RULE_RANK: Record<string, number> = { seat: 0, coffee: 1, ring: 2, focal: 3, front: 4, flank: 5 };
 
 const ARMCHAIRS = new Set(['koltuk', 'berjer', 'puf', 'armut-koltuk']);
 const COFFEE_TABLES = new Set(['sehpa']);
@@ -289,6 +292,38 @@ export function effectiveRelations(
     if (seatRelation && positionalItemRefs(seatRelation).includes(focalId)) continue;
     focal.aim = seatId;
     if (seatRelation && requests.has(seatId)) seatRelation.faceWall = focal.against.wallIndex;
+  }
+
+  // AI-19 G (rev 3): several seats facing one TV compete for its single `front` point. The main seat (largest footprint, then the
+  // smaller id: the `seatsFirst` order R1b aims a free TV at) keeps its position rule; every other seat facing that TV with no
+  // positional field whose pair is the E9b `front` pair towards it (or none: the TV is free) flanks the main seat instead, beside
+  // its ends, and waits (order only) for it. Ring defaults and model positions are untouched.
+  for (const relation of seatsFirst) {
+    const focalInfo = describe(relation.item);
+    if (!focalInfo || !isFocal(focalInfo)) continue;
+    const tv = relation.item;
+    const seats = seatsFirst
+      .filter((r) => {
+        const d = describe(r.item);
+        return d && isSeating(d) && d.anchor === 'FLOOR' && (r.facing === tv || relation.facing === r.item);
+      })
+      .map((r) => r.item);
+    const main = seats[0];
+    if (main === undefined) continue;
+    const mainRelation = out.get(main);
+    for (const id of seats.slice(1)) {
+      const e = out.get(id);
+      const model = relations.items.find((r) => r.item === id);
+      if (!e || !model || !free(model) || e.facing !== tv) continue;
+      if (e.pair && !(e.pair.rule === 'front' && e.pair.target === tv)) continue;
+      // Never against an order or position edge from the main seat to this one (no cycle).
+      if (mainRelation && (positionalItemRefs(mainRelation).includes(id) || mainRelation.after === id || (mainRelation.waits ?? []).includes(id)))
+        continue;
+      e.pair = { rule: 'flank', target: main, offsetM: PAIR_OFFSETS.flankGap };
+      rank.set(id, RULE_RANK.flank!);
+      if (requests.has(main)) e.after = main;
+      else delete e.after;
+    }
   }
 
   // A mutual order pair: the earlier table row waits, then the larger id waits (the smaller id is placed first).
@@ -560,6 +595,13 @@ export function pairGeometry(
     const point = at(t.centre, t.front, t.hd + pair.offsetM, t.right, 0);
     return { points: [point], segments: [[point, point]] };
   }
+  if (pair.rule === 'flank') {
+    // AI-19 G: level with the main seat (backs aligned), beside its right end, then its left end.
+    const back = own.depth / 2 - t.hd;
+    const reach = t.hw + pair.offsetM + own.width / 2;
+    const points = [at(t.centre, t.right, reach, t.front, back), at(t.centre, t.right, -reach, t.front, back)];
+    return { points, segments: points.map((p): [Vec2, Vec2] => [p, p]) };
+  }
   if (pair.rule === 'focal') {
     // The wall the seat faces: the nearest wall hit by the seat's forward ray whose inward side looks back at the seat. AI-16 B: a
     // hit beyond the viewing band (the TV's front more than 3.5 m from the seat's front) is not a TV wall: the TV then stands free
@@ -669,6 +711,15 @@ export function preferredFacingAngle(
   if (!target) return undefined;
   const exact = Math.atan2(target.position.x - point[0], target.position.z - point[1]);
   const pair = relation.pair;
+  if (pair?.rule === 'flank') {
+    // AI-19 G: a flanking seat stands parallel to its main seat while the TV lies within the viewing angle of that, else it turns
+    // towards the TV (snapped square to the room when that is close).
+    const main = frameOf(input, scene, pair.target);
+    if (!main) return axisSnapped(input, exact);
+    const parallel = Math.atan2(main.front[0], main.front[1]);
+    const off = Math.abs(Math.atan2(Math.sin(exact - parallel), Math.cos(exact - parallel)));
+    return off <= VIEWING_ANGLE_RAD + 1e-9 ? parallel : axisSnapped(input, exact);
+  }
   if (!pair || pair.target !== target.id || (pair.rule !== 'seat' && pair.rule !== 'ring')) return axisSnapped(input, exact);
   const t = frameOf(input, scene, pair.target);
   const geometry = pairGeometry(input, scene, pair, own);

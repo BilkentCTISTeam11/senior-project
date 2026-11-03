@@ -1955,7 +1955,8 @@ function solveWith(
   const besideTargets = new Set(
     [...relationMap.values()].flatMap((r) => [
       ...(r.beside ? [r.beside.itemId] : []),
-      ...(r.pair ? [r.pair.target] : []),
+      // AI-19 G: a flanking seat's main seat still turns to its own target.
+      ...(r.pair && r.pair.rule !== 'flank' ? [r.pair.target] : []),
       ...(r.group && r.group.anchor !== r.item ? [r.group.anchor] : []),
     ]),
   );
