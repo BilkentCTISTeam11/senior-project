@@ -192,6 +192,11 @@ function groupEnvelopes(
       seats.set(anchorId, [...(seats.get(anchorId) ?? []), e.pair.offsetM + d.depth / 2]);
     else if (e.beside?.itemId === anchorId)
       env[e.beside.side] = Math.max(env[e.beside.side], e.beside.gapM + d.width);
+    else if (e.pair?.target === anchorId && e.pair.rule === 'flank') {
+      // AI-19 review 9: room beside both ends for a flanking seat.
+      env.left = Math.max(env.left, e.pair.offsetM + d.width);
+      env.right = Math.max(env.right, e.pair.offsetM + d.width);
+    }
     else continue;
     out.set(anchorId, env);
   }
@@ -520,9 +525,10 @@ export function keepReseatFallback(input: LayoutInput, first: LayoutResult, cand
   // AI-19 A: the seats `first` re-seated ignored their model `beside` point there on purpose, so their drift in `first` is no
   // reference: the fallback, which restores the `beside` chain, is not vetoed by their pinned drift (c34|3: square chairs drift
   // less than diagonal ones, which turned the wardrobe-saving fallback down).
+  // Review 2: they still may not be dropped (only their relative drift is exempt).
   const reseated = reseatedSeatIds(input);
-  const notReseated = (id: string) => !reseated.has(id);
-  if (keepWithImportance(input, first, candidate, notReseated)) return true;
+  const reseatedOnly = (id: string) => reseated.has(id);
+  if (keepWithImportance(input, first, candidate, reseatedOnly)) return true;
   if (hasImportance(input) && !essentialTradeOk(input, first, candidate)) return false;
   if (candidate.placed.length < first.placed.length || !keepsRoots(input, candidate, first)) return false;
   const roots = rootsOf(input);
@@ -530,7 +536,7 @@ export function keepReseatFallback(input: LayoutInput, first: LayoutResult, cand
   return (
     count(candidate) > count(first) &&
     namedSideOn(input, candidate) - namedSideOn(input, first) <= 1 &&
-    !pinnedDrift(input, candidate, first, true, notReseated)
+    !pinnedDrift(input, candidate, first, true, () => true, reseatedOnly)
   );
 }
 
@@ -568,8 +574,8 @@ export function keepNoLossRetry(
   input: LayoutInput,
   first: LayoutResult,
   candidate: LayoutResult,
-  /** AI-19 A: items whose pinned drift is judged (default all; the reseat fallback leaves its re-seated seats out). */
-  drifts: (itemId: string) => boolean = () => true,
+  /** AI-19 A: items whose drift against `first` is not compared, only their being dropped (the reseat fallback's re-seated seats). */
+  dropOnly: (itemId: string) => boolean = () => false,
 ): boolean {
   const firstIds = new Set(first.placed.map((i) => i.id));
   const ids = new Set(candidate.placed.map((i) => i.id));
@@ -582,7 +588,7 @@ export function keepNoLossRetry(
     // Review finding 3: at most one more item side-on to its named wall than the retry places extra items.
     namedSideOn(input, candidate) - namedSideOn(input, first) <= gain + 1 &&
     keepsRoots(input, candidate, first) &&
-    !pinnedDrift(input, candidate, first, true, drifts)
+    !pinnedDrift(input, candidate, first, true, () => true, dropOnly)
   );
 }
 
@@ -604,20 +610,20 @@ export function keepWithImportance(
   input: LayoutInput,
   first: LayoutResult,
   candidate: LayoutResult,
-  /** AI-19 A: items whose pinned drift is judged (default all; the reseat fallback leaves its re-seated seats out). */
-  drifts: (itemId: string) => boolean = () => true,
+  /** AI-19 A: items whose drift against `first` is not compared, only their being dropped (the reseat fallback's re-seated seats). */
+  dropOnly: (itemId: string) => boolean = () => false,
 ): boolean {
-  if (!hasImportance(input)) return keepNoLossRetry(input, first, candidate, drifts);
+  if (!hasImportance(input)) return keepNoLossRetry(input, first, candidate, dropOnly);
   if (!essentialTradeOk(input, first, candidate)) return false;
   const importance = importanceOf(input);
   const essential = (id: string) => importance.get(id)?.essential === true;
   const essentialPlaced = (r: LayoutResult) => r.placed.filter((i) => essential(i.id)).length;
-  if (essentialPlaced(candidate) <= essentialPlaced(first)) return keepNoLossRetry(input, first, candidate, drifts);
+  if (essentialPlaced(candidate) <= essentialPlaced(first)) return keepNoLossRetry(input, first, candidate, dropOnly);
   const firstIds = new Set(first.placed.map((i) => i.id));
   const added = candidate.placed.filter((i) => !firstIds.has(i.id)).length;
   return (
     namedSideOn(input, candidate) - namedSideOn(input, first) <= added + 1 &&
-    !pinnedDrift(input, candidate, first, true, (id) => essential(id) && drifts(id))
+    !pinnedDrift(input, candidate, first, true, essential, dropOnly)
   );
 }
 
@@ -762,6 +768,8 @@ export function pinnedDrift(
   reference: LayoutResult,
   dropped = false,
   only: (itemId: string) => boolean = () => true,
+  /** AI-19 A (review 2): items whose drift is not compared with `reference` (only their being dropped counts). */
+  dropOnly: (itemId: string) => boolean = () => false,
 ): boolean {
   const parsed = LayoutRelationsSchema.safeParse(input.relations);
   return (
@@ -772,7 +780,7 @@ export function pinnedDrift(
         b = reference.placed.find((i) => i.id === r.item);
       if (dropped && b && !a)
         return pointRelationDistance(input, reference.scene, b, r, parsed.data) !== undefined;
-      if (!a || !b) return false;
+      if (!a || !b || dropOnly(r.item)) return false;
       const da = pointRelationDistance(input, candidate.scene, a, r, parsed.data),
         db = pointRelationDistance(input, reference.scene, b, r, parsed.data);
       return da !== undefined && db !== undefined && da > db + USE_ZONE_LIMITS.pinnedDriftM;
@@ -1960,7 +1968,9 @@ function solveWith(
       ...(r.group && r.group.anchor !== r.item ? [r.group.anchor] : []),
     ]),
   );
-  for (const request of [...input.requests].sort((a, b) => lexical(a.itemId, b.itemId))) {
+  // AI-19 review 7: a flanking seat turns after its main seat may have turned (flank seats last, each group by id).
+  const flankLast = (id: string) => (relationMap.get(id)?.pair?.rule === 'flank' ? 1 : 0);
+  for (const request of [...input.requests].sort((a, b) => flankLast(a.itemId) - flankLast(b.itemId) || lexical(a.itemId, b.itemId))) {
     const item = placed.get(request.itemId),
       relation = relationMap.get(request.itemId)!;
     const target = scene.items.find((i) => i.id === relation.facing);

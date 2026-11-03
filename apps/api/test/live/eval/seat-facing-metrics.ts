@@ -1,6 +1,6 @@
 import * as distEngine from '@keyif/scene-engine';
 import {
-  detectGroups, footprintCorners, footprintOf, layoutKinds, LayoutRelationsSchema, placedItemRotationY, polygonDistance, wallsOf, type LayoutInput,
+  detectGroups, footprintCorners, preferredFacingAngle, footprintOf, layoutKinds, LayoutRelationsSchema, placedItemRotationY, polygonDistance, wallsOf, type LayoutInput,
   type LayoutResult,
 } from '@keyif/scene-engine';
 import type { PlacedItem } from '@keyif/scene-schema';
@@ -29,7 +29,8 @@ import { deserialiseLayoutInput, loadCorpus } from './layout-capture';
  * AI-19 (one more line per arm): dining/desk seats within 5° of square to their table and facing it, ring armchairs more than 5°
  * off square to the coffee table, FLOOR items more than 5° off every wall's quarter turns (rugs, poufs and plants left out), coffee
  * tables behind their sofa, placed bar stools the API host rule would drop (`stoolsWithoutHost`), seat-TV corridors crossed by a
- * dining table (metric only), secondary seats between the main seat and the TV or in its front slot, and planned curtains on a
+ * dining table (metric only), secondary seats (every other FLOOR seating item within 3.5 m, poufs and model-`beside` seats included)
+ * between the main seat and the TV or in its front slot, and planned curtains on a
  * wall where a TV stands that were placed. `--rows` lists each.
  *
  * Caveats (review S6): the re-targets run on the captured input, which is the input the live pipeline kept, so a capture whose
@@ -206,17 +207,25 @@ async function main(): Promise<void> {
         for (const m of g.members) {
           const it = items.get(m.id);
           if (!it) continue;
+          // Review 4: square means within 5° of the nearest table edge's inward normal (`preferredFacingAngle` with the pair the
+          // solver would use), so a long-side chair looking along the table is not square.
+          const ownDims = input.products.get(it.productId)!;
+          const squareOff = (target: PlacedItem, rule: 'seat' | 'ring', offsetM: number) => {
+            const preferred = preferredFacingAngle(input, result.scene, { facing: target.id, pair: { rule, target: target.id, offsetM } }, ownDims, [it.position.x, it.position.z]);
+            return preferred === undefined ? 180 : (Math.abs(Math.atan2(Math.sin(rot(it) - preferred), Math.cos(rot(it) - preferred))) * 180) / Math.PI;
+          };
           if ((g.type === 'dining' || g.type === 'desk') && m.role === 'seat') {
             s.chairs++;
-            const square = offQuarter(rot(it), rot(anchor)) <= 5 && facesTowards(it, anchor);
-            if (square) s.chairsSquare++;
-            else if (rows) lines.push(`${arm.name} chair-not-square ${key} ${describe(it.id)!.slug} ${it.id} ${offQuarter(rot(it), rot(anchor)).toFixed(0)}°`);
+            const off = squareOff(anchor, 'seat', 0.1);
+            if (off <= 5) s.chairsSquare++;
+            else if (rows) lines.push(`${arm.name} chair-not-square ${key} ${describe(it.id)!.slug} ${it.id} ${off.toFixed(0)}°`);
           }
           if (g.type === 'seating' && m.role === 'armchair' && coffee && !AXIS_EXEMPT.has(describe(it.id)?.slug ?? '')) {
             s.ringArmchairs++;
-            if (offQuarter(rot(it), rot(coffee)) > 5) {
+            const off = squareOff(coffee, 'ring', 0.45 + ownDims.depth / 2);
+            if (off > 5) {
               s.ringOffAxis++;
-              if (rows) lines.push(`${arm.name} armchair-off-axis ${key} ${describe(it.id)!.slug} ${it.id} ${offQuarter(rot(it), rot(coffee)).toFixed(0)}°`);
+              if (rows) lines.push(`${arm.name} armchair-off-axis ${key} ${describe(it.id)!.slug} ${it.id} ${off.toFixed(0)}°`);
             }
           }
         }
@@ -256,7 +265,14 @@ async function main(): Promise<void> {
       const tvWalls = new Set(
         result.placed.filter((i) => describe(i.id)?.kinds.includes('focal')).flatMap((tv) => {
           const box = footprintCorners(footprintOf(tv, input.products.get(tv.productId)!, polygon));
-          return wallsOf(polygon).filter((w) => box.some(([x, z]) => Math.abs((x - w.start[0]) * w.inwardNormal[0] + (z - w.start[1]) * w.inwardNormal[1]) < 0.4)).map((w) => w.index);
+          // Review 12: the wall the TV's back is to (within 10°), within 0.4 m of it and along its segment.
+          const back = rot(tv);
+          return wallsOf(polygon).filter((w) => {
+            const along = (tv.position.x - w.start[0]) * w.dir[0] + (tv.position.z - w.start[1]) * w.dir[1];
+            const normal = Math.atan2(w.inwardNormal[0], w.inwardNormal[1]);
+            return Math.abs(Math.atan2(Math.sin(back - normal), Math.cos(back - normal))) <= (10 * Math.PI) / 180 && along >= 0 && along <= w.length
+              && box.some(([x, z]) => Math.abs((x - w.start[0]) * w.inwardNormal[0] + (z - w.start[1]) * w.inwardNormal[1]) < 0.4);
+          }).map((w) => w.index);
         }),
       );
       for (const r of relations as { item: string; onWindow?: string }[]) {

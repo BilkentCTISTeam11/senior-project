@@ -9,8 +9,8 @@ import { detectGroups, groupTypesOf } from './groups';
 import { BAR_STOOLS } from './kinds';
 import { AXIS_SNAP_RAD, axisSnapped, PAIR_OFFSETS, preferredFacingAngle } from './effective';
 import type { LayoutRelations } from './relations';
-import { angleError, curtainStripArea } from './scoring';
-import { reseatedSeats, solveLayout } from './solve';
+import { angleError, candidateScore, curtainStripArea, curtainStrips, EXPLICIT_VIOLATION_WEIGHT } from './scoring';
+import { keepReseatFallback, reseatedSeats, solveLayout } from './solve';
 import { viewingOf } from './livingPair';
 import { effectiveRelations } from './effective';
 import type { LayoutInput, LayoutRequest, LayoutResult } from './types';
@@ -128,6 +128,24 @@ describe('AI-19 A: the reseat fallback is not vetoed by the re-seated seats\' ow
     expect(result.search.reseatFallback).toBe('kept');
     expect(result.validation.ok).toBe(true);
   });
+
+  it('review 2: a fallback that drops a re-seated chair is still vetoed (only its relative drift is exempt)', () => {
+    const raw = JSON.parse(readFileSync(join(__dirname, '__fixtures__', 'ai19-c34-e10e.json'), 'utf8'));
+    const input: LayoutInput = { ...raw, products: new Map(raw.products), fixtures: new Map(raw.fixtures) };
+    const kept = solveLayout(input);
+    const slugOf = (id: string) => input.products.get(input.requests.find((r) => r.itemId === id)!.productId)?.categorySlug;
+    const without = (id: string): LayoutResult => ({
+      ...kept,
+      placed: kept.placed.filter((i) => i.id !== id),
+      scene: { ...kept.scene, items: kept.scene.items.filter((i) => i.id !== id) },
+    });
+    const wardrobe = kept.placed.find((i) => slugOf(i.id) === 'gardirop')!.id;
+    const chair = kept.placed.find((i) => slugOf(i.id) === 'sandalye')!.id;
+    const first = without(wardrobe);
+    expect(keepReseatFallback(input, first, kept)).toBe(true);
+    // Equal count, one more root (the wardrobe) for a dropped re-seated chair: rejected.
+    expect(keepReseatFallback(input, first, without(chair))).toBe(false);
+  });
 });
 
 describe('AI-19 C: an exact facing angle near a room axis snaps square', () => {
@@ -231,6 +249,12 @@ describe('AI-19 G: a secondary seat facing the same TV flanks the main seat', ()
     const t = ((arm.position.x - sofa.position.x) * dx + (arm.position.z - sofa.position.z) * dz) / (len * len);
     const lateral = Math.abs((arm.position.x - sofa.position.x) * dz - (arm.position.z - sofa.position.z) * dx) / len;
     expect(t <= 0.05 || t >= 0.95 || lateral >= 1.1).toBe(true);
+    // Review 13: at a flank point (beside the sofa's end, backs aligned), never in the sofa's front slot.
+    const sa = placedItemRotationY(sofa, i.room.floorPolygon);
+    const right: [number, number] = [Math.cos(sa), -Math.sin(sa)], front: [number, number] = [Math.sin(sa), Math.cos(sa)];
+    const reach = 1.1 + 0.3 + 0.4, back = 0.4 - 0.45;
+    const flankPoints = [1, -1].map((k) => [sofa.position.x + right[0] * reach * k + front[0] * back, sofa.position.z + right[1] * reach * k + front[1] * back]);
+    expect(Math.min(...flankPoints.map(([x, z]) => Math.hypot(arm.position.x - x!, arm.position.z - z!)))).toBeLessThanOrEqual(0.3);
     const armToTv = angleError(placedItemRotationY(arm, i.room.floorPolygon), Math.atan2(tv.position.x - arm.position.x, tv.position.z - arm.position.z));
     expect(deg(armToTv)).toBeLessThanOrEqual(30);
   });
@@ -317,5 +341,60 @@ describe('AI-19 (rev 2 item 12): a coffee table centred on its own sofa stands i
     const a = placedItemRotationY(sofa, input.room.floorPolygon);
     const local = (ct.position.x - sofa.position.x) * Math.sin(a) + (ct.position.z - sofa.position.z) * Math.cos(a);
     expect(local).toBeGreaterThan(0.45 + 0.3);
+  });
+});
+
+describe('AI-19 review: G guards and H limits', () => {
+  it('no flank when the main seat is positioned against the secondary seat (cycle guard), nor for a second sofa', () => {
+    const zones: LayoutRelations['zones'] = [{ id: 'z', polygon: [[0, 0], [5, 0], [5, 5], [0, 5]] }];
+    const guarded = inputOf(roomOf(6, 5), ['sofa', 'arm', 'tv'], [
+      { item: 'sofa', facing: 'tv', beside: { itemId: 'arm', side: 'left', gapM: 0.2 } },
+      { item: 'arm', facing: 'tv', zone: 'z' },
+      { item: 'tv', against: { wallIndex: 3 }, facing: 'sofa' },
+    ], zones);
+    expect(effectiveRelations(guarded, guarded.relations as LayoutRelations).get('arm')!.pair?.rule).not.toBe('flank');
+    const twoSofas = inputOf(roomOf(6, 5), ['sofa', 's2:sofa', 'tv'], [
+      { item: 'sofa', facing: 'tv', zone: 'z' },
+      { item: 's2', facing: 'tv', zone: 'z' },
+      { item: 'tv', against: { wallIndex: 3 }, facing: 'sofa' },
+    ], zones);
+    expect(effectiveRelations(twoSofas, twoSofas.relations as LayoutRelations).get('s2')!.pair?.rule).not.toBe('flank');
+  });
+
+  const windowed = RoomDocumentSchema.parse({
+    ...roomOf(6, 4),
+    openings: [{ id: 'w', type: 'WINDOW', wallIndex: 2, offset: 1.0, width: 4.0, height: 1.4, sillHeight: 0.9, swing: 'NONE' }],
+  });
+  const CURTAIN: ProductDims = { productId: 'curtain', categorySlug: 'perde', width: 4.2, depth: 0.07, height: 2.2, anchorType: 'WALL' };
+  const CONSOLE: ProductDims = { productId: 'console', categorySlug: 'konsol-dresuar', width: 1.8, depth: 0.4, height: 0.8, anchorType: 'FLOOR' };
+  const products = new Map([...PRODUCTS.map((p) => [p.productId, p] as const), [CURTAIN.productId, CURTAIN], [CONSOLE.productId, CONSOLE]]);
+  const wallGap = (z: number, depth: number) => 4 - (z + depth / 2);
+
+  it('the stand-off counts as against the wall only for a FLOOR TV over a strip; a console there is off its wall', () => {
+    const input: LayoutInput = {
+      room: windowed, scene: emptyScene('r'), products, fixtures: new Map(),
+      requests: [request('tv', 'tv'), request('console', 'console'), { ...request('curtain', 'curtain'), anchor: 'WALL' }],
+      relations: { zones: [], items: [
+        { item: 'tv', against: { wallIndex: 2 } }, { item: 'console', against: { wallIndex: 2 } },
+        { item: 'curtain', onWindow: 'w', onWindowAlign: 'centre' },
+      ] },
+    };
+    const relations = input.relations as LayoutRelations;
+    const reach = curtainStrips(input, relations)[0]!.reach;
+    const standing = (id: string, depth: number): PlacedItem => ({
+      id, productId: id, variantId: null, assetVersion: 1, anchor: 'FLOOR', origin: 'AI', position: { x: 3, y: 0, z: 4 - depth / 2 - reach - 0.001 }, rotationY: Math.PI,
+    });
+    const score = (item: PlacedItem) =>
+      candidateScore(input, emptyScene('r'), item, { item: item.id, against: { wallIndex: 2 } }, relations, { ok: true, issues: [], clearances: [] } as never, 0);
+    expect(score(standing('tv', 0.45))[1]).toBe(0);
+    expect(score(standing('console', 0.4))[1]).toBe(EXPLICIT_VIOLATION_WEIGHT);
+  });
+
+  it('review 5: only a curtain this solve places makes a strip', () => {
+    const input: LayoutInput = {
+      room: windowed, scene: emptyScene('r'), products, fixtures: new Map(), requests: [request('tv', 'tv')],
+      relations: { zones: [], items: [{ item: 'tv' }, { item: 'curtain', onWindow: 'w', onWindowAlign: 'centre' }] },
+    };
+    expect(curtainStrips(input, input.relations as LayoutRelations)).toEqual([]);
   });
 });

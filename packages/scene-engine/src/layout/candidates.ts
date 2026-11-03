@@ -13,7 +13,7 @@ import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf, productKind } from '../validation';
 import { alongWall, nearestMountWall, wallMountPoint } from '../wallMount';
-import { aimAlong, namedWallOf, pairGeometry, preferredFacingAngle, wallFacePoint, type EffectiveRelation } from './effective';
+import { aimAlong, namedWallOf, PAIR_OFFSETS, pairGeometry, preferredFacingAngle, wallFacePoint, type EffectiveRelation } from './effective';
 import { layoutKinds } from './kinds';
 import type { LayoutRelations } from './relations';
 import type { LayoutInput, LayoutRequest } from './types';
@@ -51,6 +51,11 @@ export function relationPoint(
   if (relation.pair && dims) {
     const pair = pairGeometry(input, scene, relation.pair, dims);
     if (pair) return pair.points[0]!;
+    // AI-19 review 8: a flanking seat whose main seat is not placed falls back to the TV's front point.
+    if (relation.pair.rule === 'flank' && relation.facing !== undefined) {
+      const front = pairGeometry(input, scene, { rule: 'front', target: relation.facing, offsetM: PAIR_OFFSETS.viewGap + dims.depth / 2 }, dims);
+      if (front) return front.points[0]!;
+    }
   }
   if (relation.beside) {
     const point = besidePoint(input, scene, dims, relation);
@@ -520,7 +525,7 @@ function* generate(
       // AI-19 H: a FLOOR TV (focal) always yields a curtained window's strip, whatever its size and even centred on its wall.
       const strips =
         productKind(dims, 'FLOOR') === 'rug' ||
-        (!layoutKinds(dims, 'FLOOR').includes('focal') &&
+        (!(request.anchor === 'FLOOR' && layoutKinds(dims, 'FLOOR').includes('focal')) &&
           (dims.width * dims.depth < CURTAIN_STRIP_LARGE_M2 || pointPinned(relation)))
           ? []
           : curtainStrips(input, relations).filter((st) => st.wallIndex === wall.index);
@@ -585,7 +590,8 @@ function* generate(
           for (const along of samples[group]!) {
             // AI-19 H: a FLOOR TV in front of a curtained window first stands out of the curtain strip (its back at the strip's
             // depth: glare accepted, the curtain hangs behind it), then flush as before.
-            const standoff = group === 1 && focalFloor ? curtainStandoff(input, relations, wall, along, alongExtent) : 0;
+            // Only on a named wall: a wall-default TV standing off would miss its wall default (review); it takes a clear wall instead.
+            const standoff = group === 1 && focalFloor && wallIndex !== undefined ? curtainStandoff(input, relations, wall, along, alongExtent) : 0;
             for (const offset of standoff > 0 ? [standoff, 0] : [0]) {
               if (full()) return;
               const point = wallMountPoint(wall, along, {

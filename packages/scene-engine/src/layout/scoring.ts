@@ -171,6 +171,8 @@ export function curtainStrips(input: LayoutInput, relations: LayoutRelations): C
     const span = windowRailSpan(rail, opening);
     const request = input.requests.find((r) => r.itemId === relation.item);
     const dims = request && input.products.get(request.productId);
+    // AI-19 review 5: only a curtain this solve places (a request with dims) makes a strip.
+    if (!dims) continue;
     const centred = (relation.onWindowAlign ?? 'centre') === 'centre';
     const half = dims && centred ? dims.width / 2 : 0;
     strips.push({

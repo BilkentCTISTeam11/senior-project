@@ -131,6 +131,8 @@ export const VIEWING_ANGLE_RAD = (30 * Math.PI) / 180;
 const RULE_RANK: Record<string, number> = { seat: 0, coffee: 1, ring: 2, focal: 3, front: 4, flank: 5 };
 
 const ARMCHAIRS = new Set(['koltuk', 'berjer', 'puf', 'armut-koltuk']);
+/** AI-19 G: sofas are never flanking seats. */
+const SOFA_SLUGS = new Set(['kanepe', 'moduler-kanepe']);
 const COFFEE_TABLES = new Set(['sehpa']);
 
 /** Positional fields: an item with none of them is placed by the solver's free search. */
@@ -315,12 +317,15 @@ export function effectiveRelations(
       const e = out.get(id);
       const model = relations.items.find((r) => r.item === id);
       if (!e || !model || !free(model) || e.facing !== tv) continue;
+      // A second sofa is not flanked parallel beside the first (an architect would set an L); it keeps its own rule.
+      if (SOFA_SLUGS.has(describe(id)?.slug ?? '')) continue;
       if (e.pair && !(e.pair.rule === 'front' && e.pair.target === tv)) continue;
       // Never against an order or position edge from the main seat to this one (no cycle).
       if (mainRelation && (positionalItemRefs(mainRelation).includes(id) || mainRelation.after === id || (mainRelation.waits ?? []).includes(id)))
         continue;
       e.pair = { rule: 'flank', target: main, offsetM: PAIR_OFFSETS.flankGap };
       rank.set(id, RULE_RANK.flank!);
+      // The only `after` such a seat can carry here is its E9b edge to the TV (the main seat waits for that TV itself).
       if (requests.has(main)) e.after = main;
       else delete e.after;
     }
