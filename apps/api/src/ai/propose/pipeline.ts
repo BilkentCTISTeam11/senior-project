@@ -16,6 +16,7 @@ import {
   type Pick, type UnitBudget,
 } from './budget';
 import { codeRelations, curtainedWindowIds, isCodePlaced, type CodeRelation } from './code-placed';
+import { breakCrossChunkCycles, CHUNK_MAX_ITEMS, planRelationChunks } from './relation-chunks';
 import { compactFirst, compactPlan, type CompactPlan } from './compact';
 import { requestedFloorItems, ROOM_OVER_CAPACITY, roomCapacity } from './capacity';
 import { composeFinishes } from './compose';
@@ -55,6 +56,19 @@ export interface RelationStats {
   a5Items: number; dropped: number; trimmed: number; forgotten: number; nullItemDrops: number; bare: number;
   /** 1 when the accepted answer had fewer usable relations than the 50 % floor, i.e. only the small-set rule kept it (AI-07 E10c). */
   belowFloor: number;
+  /** AI-17b: one entry per relations chunk; absent when A5 ran as one request (so earlier cells and aggregates read the same). */
+  chunks?: RelationChunkStats[];
+  /** AI-17b: relations a chunk returned for another chunk's item (discarded, not counted as dropped); absent when unchunked. */
+  foreign?: number;
+  /** AI-17b: pair closures split because they exceeded the chunk size; absent when unchunked. */
+  splitClosures?: number;
+  /** AI-17b: dependency edges removed by the cross-chunk cycle breaker (`CONFLICT` trims); absent when unchunked. */
+  cycleBreaks?: number;
+}
+
+/** AI-17b: one relations chunk as the observer sees it (counts, codes and times only). */
+export interface RelationChunkStats {
+  items: number; others: number; outcome: 'ok' | 'retried' | 'failed'; ms: number; maxTokens: number; retryReason?: string; failReason?: string;
 }
 
 export interface PipelinePorts extends StagePorts {
@@ -1018,26 +1032,41 @@ export class ProposalPipeline {
       usable = usableRelations(raw);
       return conformRelations(raw, build, aliasOfRequest);
     };
-    // With only code-placed items left there is nothing to ask (an `items: []` request could not satisfy `min(1)`; review M2a).
-    const a5: RelationsParse = a5Instances.length === 0
-      ? { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 }
-      : await runner.run({
+    const messageBase = () => ({
+      style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
+      fixed: fixed.map((f) => existingItemRow(f, catalog.dims)), brief: input.brief,
+    });
+    // AI-17b: above the chunk threshold A5 runs as parallel chunks (each <= 20 items, pairs kept together); otherwise unchanged.
+    const chunkPlan = a5Instances.length > (this.options.relationsChunkMaxItems ?? CHUNK_MAX_ITEMS)
+      ? planRelationChunks(rows.map((r) => ({ alias: r.alias, slotId: r.slot, category: r.category })), { maxItems: this.options.relationsChunkMaxItems ?? CHUNK_MAX_ITEMS })
+      : null;
+    let chunkExtras: { chunks?: RelationChunkStats[]; foreign?: number; splitClosures?: number; cycleBreaks?: number } = {};
+    let a5: RelationsParse;
+    if (a5Instances.length === 0) {
+      // With only code-placed items left there is nothing to ask (an `items: []` request could not satisfy `min(1)`; review M2a).
+      a5 = { relations: [], dropped: [], trimmed: [], forgotten: [], nullItemDrops: 0, bare: 0 };
+    } else if (!chunkPlan || chunkPlan.chunks.length < 2) {
+      a5 = await runner.run({
         feature: 'relations', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low', typicalInputTokens: 3200,
         // AI-17 (rev 2 item 2): the solve after A5 keeps its own time; A5 never eats it.
         reserveMs: this.solveReserveMs(),
         systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
-        messages: relationsMessage({
-          style: brief?.style ?? [], room: roomSummary(room, { plan: true, opposite: true }), zones: zones.map((z) => ({ id: z.id, rect: z.polygon })),
-          fixed: fixed.map((f) => existingItemRow(f, catalog.dims)), items: rows, brief: input.brief,
-        }),
+        messages: relationsMessage({ ...messageBase(), items: rows }),
         parse,
       });
+    } else {
+      const chunked = await this.relationsInChunks(runner, chunkPlan.chunks, { rows, sets, messageBase: messageBase(), build, aliasOfRequest });
+      a5 = chunked.parse;
+      usable = chunked.usable;
+      chunkExtras = { chunks: chunked.chunks, foreign: chunked.parse.foreign ?? 0, splitClosures: chunkPlan.splitClosures, cycleBreaks: chunked.cycleBreaks };
+    }
     const byItem = new Map<string, RelationAlias>(a5.relations.map((r) => [r.item, r]));
     const logs: RelationsParse[] = [a5];
     try {
       this.ports.observe?.relations?.({
         a5Items: a5Instances.length, dropped: a5.dropped.length, trimmed: new Set(a5.trimmed.map((t) => t.item)).size, forgotten: a5.forgotten.length,
         nullItemDrops: a5.nullItemDrops, bare: a5.bare, belowFloor: a5Instances.length > 0 && usable < Math.ceil(a5Instances.length * 0.5) ? 1 : 0,
+        ...chunkExtras,
       });
     } catch { /* an observer never fails a proposal */ }
 
@@ -1104,14 +1133,15 @@ export class ProposalPipeline {
       r.unplaced.some((u) => isRepairableReason(u.reason) && !codeIds.has(u.itemId))
       || r.relationErrors.some((e) => !NOT_REPAIRABLE_ERRORS.has(e.code) && !(e.itemId && codeIds.has(e.itemId)));
     if (first.result.status !== 'COMPLETE' && first.result.status !== 'BASELINE_BLOCKED' && needsRepair(first.result)) {
-      const repairSpec = { firstMaxTokens: 2048, typicalInputTokens: 3400 };
+      // AI-17b (rev 2 item 5): the repair keeps the solve reserve too (its own floor plus the reserve must be left).
+      const repairSpec = { firstMaxTokens: 2048, typicalInputTokens: 3400, reserveMs: this.solveReserveMs() };
       let patched: RelationsParse | null = null;
       if (await runner.canRepair(repairSpec)) {
         const lines = this.repairLines(first.result, a5Instances, byItem);
         // The repair is optional: an empty or fully dropped patch is "no patch", never a failure.
         const repairParser = relationsParserTolerant(sets, { minUsableShare: 0, max: 12 });
         patched = await runner.run({
-          feature: 'layout-repair', effort: 'medium', firstMaxTokens: 2048, retryMaxTokens: 3072, typicalInputTokens: 3400,
+          feature: 'layout-repair', effort: 'medium', firstMaxTokens: 2048, retryMaxTokens: 3072, typicalInputTokens: 3400, reserveMs: this.solveReserveMs(),
           systemPrefix: repairPrefix, schema: repairProvider.schema as Record<string, unknown>,
           messages: repairMessage({ lines: lines.failing, related: lines.related }), parse: (json) => conformRelations(repairParser(json), build, aliasOfRequest),
         }, true);
@@ -1156,6 +1186,78 @@ export class ProposalPipeline {
         trimmed: requestIds(logs.flatMap((l) => l.trimmed.map((t) => t.item))),
       },
     };
+  }
+
+  /**
+   * AI-17b (spec B3-B5 + rev 2): the relations stage as parallel chunks. Every chunk gets the unchanged prefix and the full request
+   * (room, zones, fixed, style, brief) with only its own `items`, plus `part: { rule, others }` naming the other chunks' items, which
+   * it may reference but never place; its parser accepts only its own aliases (another chunk's alias as `item` is counted as
+   * `foreign`), references every A5 alias and the fixed items, with the usability floor of its own size. A failed chunk leaves its
+   * items without a relation (`forgotten`; `translate` places them bare) while the usable share over ALL items still meets
+   * `a5MinUsableShare(n)`; otherwise, or when every chunk failed, the proposal fails `RETRIES_EXHAUSTED` as an unusable answer does
+   * today. The merged relations pass the cross-chunk cycle breaker before the solve.
+   */
+  private async relationsInChunks(
+    runner: StageRunner, chunks: readonly string[][],
+    ctx: {
+      rows: readonly RelationItemRow[]; sets: TolerantSets; messageBase: Omit<Parameters<typeof relationsMessage>[0], 'items' | 'part'>;
+      build: (rels: readonly RelationAlias[]) => { relations: { items: Record<string, unknown>[] } };
+      aliasOfRequest: ReadonlyMap<string, string>;
+    },
+  ): Promise<{ parse: RelationsParse; usable: number; chunks: RelationChunkStats[]; cycleBreaks: number }> {
+    const n = ctx.rows.length;
+    const usableOf = new Array<number>(chunks.length).fill(0);
+    const specs = chunks.map((aliases, ci) => {
+      const own = new Set(aliases);
+      const items = ctx.rows.filter((r) => own.has(r.alias));
+      const others = ctx.rows.filter((r) => !own.has(r.alias)).map((r) => ({ alias: r.alias, category: r.category, anchor: r.anchor, sizeM: r.sizeM }));
+      const parser = relationsParserTolerant(
+        { ...ctx.sets, items: own, foreign: new Set(others.map((o) => o.alias)) },
+        { minUsableShare: a5MinUsableShare(own.size), max: 64 },
+      );
+      return {
+        feature: 'relations' as const, effort: 'low' as const, firstMaxTokens: 4096, retryMaxTokens: 6144, retryEffort: 'low' as const,
+        typicalInputTokens: Math.min(5200, Math.max(3200, 2600 + 60 * items.length + 20 * others.length)),
+        reserveMs: this.solveReserveMs(),
+        systemPrefix: relationsPrefix, schema: relationsProvider.schema as Record<string, unknown>,
+        messages: relationsMessage({ ...ctx.messageBase, items, part: { others } }),
+        parse: (json: unknown): RelationsParse => {
+          const raw = parser(json);
+          usableOf[ci] = usableRelations(raw);
+          return conformRelations(raw, ctx.build, ctx.aliasOfRequest);
+        },
+      };
+    });
+    const group = await runner.runGroup(specs, { reserveMs: this.solveReserveMs() });
+    const ok = group.results.map((r, i) => ({ r, i })).filter((x): x is { r: RelationsParse; i: number } => x.r !== null);
+    const usable = ok.reduce((sum, x) => sum + usableOf[x.i]!, 0);
+    const stats: RelationChunkStats[] = group.calls.map((c, i) => ({
+      items: chunks[i]!.length, others: n - chunks[i]!.length, outcome: c.outcome, ms: c.ms, maxTokens: c.maxTokens,
+      ...(c.retryReason ? { retryReason: c.retryReason } : {}), ...(c.failReason ? { failReason: c.failReason } : {}),
+    }));
+    if (ok.length === 0 || usable < Math.ceil(n * a5MinUsableShare(n))) {
+      // Review fix 3: the eval sees the chunks of a failed group too (per-chunk times and reasons).
+      try {
+        this.ports.observe?.relations?.({
+          a5Items: n, dropped: ok.reduce((s, x) => s + x.r.dropped.length, 0), trimmed: 0, forgotten: n - ok.reduce((s, x) => s + chunks[x.i]!.length, 0),
+          nullItemDrops: 0, bare: 0, belowFloor: 1, chunks: stats, foreign: ok.reduce((s, x) => s + (x.r.foreign ?? 0), 0), splitClosures: 0, cycleBreaks: 0,
+        });
+      } catch { /* an observer never fails a proposal */ }
+      throw new AiProposalFailedException('RETRIES_EXHAUSTED');
+    }
+    const chunkOf = new Map(chunks.flatMap((aliases, ci) => aliases.map((a) => [a, ci] as const)));
+    const broken = breakCrossChunkCycles(ok.flatMap((x) => x.r.relations), chunkOf);
+    const failedAliases = group.results.flatMap((r, i) => (r === null ? chunks[i]! : []));
+    const parse: RelationsParse = {
+      relations: broken.relations,
+      dropped: ok.flatMap((x) => x.r.dropped),
+      trimmed: [...ok.flatMap((x) => x.r.trimmed), ...broken.trimmed],
+      forgotten: [...ok.flatMap((x) => x.r.forgotten), ...failedAliases],
+      nullItemDrops: ok.reduce((s, x) => s + x.r.nullItemDrops, 0),
+      bare: ok.reduce((s, x) => s + x.r.bare, 0),
+      foreign: ok.reduce((s, x) => s + (x.r.foreign ?? 0), 0),
+    };
+    return { parse, usable, chunks: stats, cycleBreaks: broken.trimmed.length };
   }
 
   /** Aliases to real ids; the anchor of every request follows from its relation; unusable anchors drop the item. */

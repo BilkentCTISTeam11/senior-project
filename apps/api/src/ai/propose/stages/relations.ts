@@ -76,6 +76,11 @@ export interface RelationsParse {
   nullItemDrops: number;
   /** Kept relations the model sent as a bare `{ item }`: usable by rule, but no model intent (a regression could hide here). */
   bare: number;
+  /**
+   * AI-17b (rev 2 item 7): relations a chunked request returned for an item of another chunk (`TolerantSets.foreign`). Discarded and
+   * counted here only: not in `dropped`, not in `nullItemDrops`, never against the usability share. Absent when unchunked.
+   */
+  foreign?: number;
 }
 
 export interface TolerantSets extends RelationAliasSets {
@@ -83,6 +88,8 @@ export interface TolerantSets extends RelationAliasSets {
   anchors: ReadonlyMap<string, readonly AnchorType[]>;
   /** `a` aliases of curtains (`CURTAIN_CATEGORIES`): the only items that may use `onWindow`. */
   curtains: ReadonlySet<string>;
+  /** AI-17b: `a` aliases another chunk places; a relation for one of them is discarded and counted as `foreign`. */
+  foreign?: ReadonlySet<string>;
 }
 
 type Draft = Record<string, unknown> & { item: string };
@@ -150,8 +157,10 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
     };
     const drop = (item: string | null, code: DropCode) => out.dropped.push({ item, code });
 
+    let foreign = 0;
     for (const el of elements) {
       const raw = el !== null && typeof el === 'object' && !Array.isArray(el) ? (el as Record<string, unknown>) : null;
+      if (sets.foreign && typeof raw?.item === 'string' && sets.foreign.has(raw.item)) { foreign += 1; continue; }
       const item = typeof raw?.item === 'string' && sets.items.has(raw.item) ? raw.item : null;
       if (item) named.add(item);
       // 1. Shape: keep every field that parses on its own when the item itself is known.
@@ -234,6 +243,7 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
     out.relations = kept.map((k) => k.draft as RelationAlias);
     out.nullItemDrops = out.dropped.filter((d) => d.item === null).length;
     out.bare = kept.filter((k) => !k.sentContent).length;
+    if (sets.foreign) out.foreign = foreign;
     return out;
   };
 }
@@ -262,9 +272,24 @@ export interface RelationItemRow {
   alias: string; slot: string; category: string; anchor: string; allowedAnchors: readonly string[]; sizeM: readonly number[];
 }
 
-export function relationsMessage(input: { style: readonly string[]; room: unknown; zones: unknown; fixed: unknown[]; items: RelationItemRow[]; brief: string }) {
+/**
+ * AI-17b (rev 2): the fixed rule of a chunked relations request, in the trusted block (the cached prefix stays the same for chunked
+ * and unchunked requests). `others` are the items of the other chunks.
+ */
+export const PART_RULE = '"part.others" are placed by another request at the same time: you may name their aliases in facing, beside, under, onSurface, above or centeredOn, but never return a relation whose item is one of them. Return exactly one relation for every item in "items".';
+
+export interface RelationOtherRow { alias: string; category: string; anchor: string; sizeM: readonly number[] }
+
+export function relationsMessage(input: {
+  style: readonly string[]; room: unknown; zones: unknown; fixed: unknown[]; items: RelationItemRow[]; brief: string;
+  /** AI-17b: set for a chunked request only; absent keeps the unchunked request byte-identical. */
+  part?: { others: RelationOtherRow[] };
+}) {
   return twoBlockMessage(
-    { task: 'arrange', style: input.style, room: input.room, zones: input.zones, fixed: input.fixed, items: input.items },
+    {
+      task: 'arrange', style: input.style, room: input.room, zones: input.zones, fixed: input.fixed, items: input.items,
+      ...(input.part ? { part: { rule: PART_RULE, others: input.part.others } } : {}),
+    },
     { brief: input.brief },
   );
 }
