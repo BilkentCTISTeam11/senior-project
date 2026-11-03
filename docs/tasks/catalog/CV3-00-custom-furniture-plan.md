@@ -4,6 +4,9 @@ Status: plan rev 3, 2026-10-29 — **approved by the owner**, including every §
 ([CV3-00-architect-review.md](CV3-00-architect-review.md), APPROVE WITH CHANGES); all findings F1–F12 are accepted
 and applied here (§13). The owner decisions in §0 were taken in this window on 2026-10-29. Next step: one spec per
 phase, starting with CV3-01a. No code or push yet.
+**Rev 3.1 (2026-11-03, CV3-03 ADR-03-1):** the run contract in §4.2/§5.1 is updated to the frame-independent
+runs of [CV3-03](CV3-03-run-engine.md) (fixed-end `inset`, member `runOffset`, `corners`, derived poses, no write-back
+reflow); wall units on interior walls are in CV3-03 (owner, 2026-11-03). No other change.
 Source: `main` 5db35a3 (worktree `renoda-custom-furniture`, branch `feature/custom-furniture-plan`).
 Brief: [CV3-HANDOFF-2026-10-29.md](CV3-HANDOFF-2026-10-29.md).
 
@@ -71,7 +74,7 @@ Code on `main` unless marked **spec only**.
 
 ### 3.1 User
 1. In the editor, **Mutfak** tool → tap one wall (straight), two adjacent walls (L) or three (U). Interior walls
-   (including P3-4 partitions) by structure side.
+   (including P3-4 partitions) by structure side, with base and wall units (CV3-03).
 2. A run is created per wall. Optional **auto-fill** proposes standard widths and fillers for the free span,
    avoiding doors.
 3. Add modules from the Renoda line palette; drag along the run (snaps to neighbours and run ends; insert ripples
@@ -146,7 +149,8 @@ PlacedItem += {
   config?: { templateRev: int, width: m, height: m, depth: m,
              options: Record<string, string | number | boolean>,  // ≤ 32 keys, key ≤ 32 chars, string ≤ 64
              frontFinish?: OptionId, handle?: OptionId, carcass?: OptionId, worktop?: OptionId },
-  runId?: string,                       // run-owned; along-run offset and wallIndex derive from the run
+  runId?: string,                       // run-owned; pose and wallIndex derive from the run (CV3-03)
+  runOffset?: m,                        // fixed end of the run → module's near edge (CV3-03 ADR-03-1)
   slot?: { hostItemId: string, key: string },   // front built-in in a module slot
 }
 SceneDocument += {
@@ -154,8 +158,8 @@ SceneDocument += {
     id, kind: 'BASE' | 'WALL',
     wall: { edgeRef: WallIdentity }          // contract fixed by the CV3-01a wall-identity ADR (§5.1)
         | { structureId, side: 'A' | 'B' },  // interior wall / P3-4 partition face
-    start: m, end: m,                        // along-wall extent; one end is the fixed end
-    corner?: { runId, at: 'START' | 'END' }, // reciprocal, checked in superRefine
+    fixedEnd: 'START' | 'END', inset: m,     // fixed wall end → run's fixed end; the span follows the members (CV3-03)
+    corners?: { start?: runId, end?: runId },// by wall vertex; reciprocal, checked in validateScene
     plinth?: { height, recess, finish: OptionId }, cornice?: { height, finish: OptionId } }>
 }
 ```
@@ -170,8 +174,8 @@ SceneDocument += {
   AI-apply paths; pure registry `requiredSceneCapabilities(scene)` over stored ∪ submitted; 409
   `SCENE_CAPABILITY_REQUIRED`, no write. CV2-04 and CV2-10 register their keys in the same registry (coordinate with
   the catalog-v2 window; whichever lands first builds it). Protects stale web tabs, cached bundles and API rollbacks.
-- **Share and copy:** public share and design copy filter run-owned and slotted items together and remap run/slot ids
-  (like opening ids today).
+- **Share and copy:** the public share normalises run poses, then filters run-owned and slotted items together;
+  copies keep wall, run and item ids (wall ids are room-scoped and kept by the room copy).
 
 ### 4.3 Worktop decision (replaces rev 1)
 - **Base modules stay the hosts.** Their top is at worktop height; CV2-08 guests and CV2-09 recess guests (sink,
@@ -194,18 +198,20 @@ SceneDocument += {
   Preferred: **stable edge ids on `RoomDocument`**, which P3 needs anyway for shared doors and wall edits. Fallbacks:
   server fan-out of run reflow on room save, or load-time geometric reattach (nearest parallel edge within a
   tolerance) with `RUN_DETACHED` and a repair action. One wall identity for CV2-10, CV3 and P3.
-- **Run reflow** (the only mover of run-owned items): keep module widths; anchor to the fixed end (a corner, else the
-  run start); repack; re-clamp `start`/`end` to the new wall; `RUN_OVERFLOW` warning, never delete; write back the
-  wall reference. Run-owned items are excluded from `reprojectWallItems`, `repairDetachedWallItems` and
-  `pinFixedItems`.
-- **Runs:** `runFrame` (from `wallsOf`/`alongWall`, interior walls via `structureFaces`), `layoutRun` (order, gaps,
-  filler suggestions), `snapAlongRun`, `insertIntoRun` (ripple or refuse), `resolveCorner`. Corner blocks only within
-  **90° ± 5°**; outside, runs end with fillers and `CORNER_MISMATCH`.
+- **Run reflow = re-derivation (CV3-03 ADR-03-1):** runs store only room-independent fields (wall id, fixed end, inset,
+  member offsets and widths); every member pose is derived from the current room (`applyRunPoses`) in the editor and
+  normalised on the server. A room edit writes nothing to runs, never deletes, and reports `RUN_OVERFLOW`/`RUN_GAP`/
+  `RUN_DETACHED`; run members and slot guests are excluded from `reprojectWallItems`, `repairDetachedWallItems`,
+  `pinFixedItems` and the floor relevel.
+- **Runs:** `runFrame` (room walls via wall ids, interior walls via `interiorWallFaces`; base and wall runs on both),
+  `layoutRuns` (order, gaps, filler suggestions), `snapAlongRun`, `insertIntoRun` (ripple or refuse), corner resolution.
+  Corner modules only within **90° ± 5°**; outside, the runs butt as plain runs (fillers) and a corner module there is
+  `CORNER_MISMATCH`.
 - **Run parts:** plinth, cornice, end panels and the rendered worktop, built like `baseboardSegment`.
 - **Validation** (in `validateScene`): `RUN_OVERFLOW`, `RUN_GAP` (filler suggested), `RUN_DETACHED`,
   `RUN_OPENING_CONFLICT` (no run across a door; window vs wall/tall units), `CORNER_MISMATCH`, `SLOT_MISFIT`,
   `WALL_UNIT_OVER_WINDOW`, `HOB_CLEARANCE`. Run neighbours that touch, and slot guests inside their host, are not
-  `ITEM_OVERLAP` (explicit tolerance/exemption).
+  `ITEM_OVERLAP` (explicit tolerance/exemption). Full code list and severities: CV3-03 §6.
 - **Cost:** configured items leave `CostSummary.lines`/`vendors` and appear in a new `configuredLines` section with
   no unit price; the range comes from the server (§5.2).
 
