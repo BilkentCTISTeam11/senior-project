@@ -462,6 +462,18 @@ Q6 stay at small, Q7 keep the user's view).
 - **60-C**: CameraRig uses `lightingVisibleWindow(w, h, sheet ? sheetSnap : null)`. A separate effect reframes when the
   phone lighting snap changes, unless `userMovedSinceFrame` is set (by OrbitControls `onStart` and the zoom buttons,
   and cleared by each lighting reset frame).
+- **60-C Q7 flake, root cause (2026-11-03).** The rig never moved the camera back. The drei `OrbitControls` is three-stdlib's,
+  whose damping glide (`dampingFactor` 0.12 per *rendered frame*) runs on for ~1.3 s after the test swipe on a loaded
+  emulator; the old stillness poll could pass on its first, immediate read and the glide finished inside the Home
+  window (the "0.963" was the glide's end, not the pre-swipe angle). Two real rig faults were found on the way and fixed:
+  1. The lighting frame slides its target with the camera (`sunHandleFrame`), often below the floor (y ≈ −0.9 at half).
+     The pan clamp in `onChange` pulled it to y = 0 on the first change, so the user's first touch jumped the view
+     (polar 1.233 → 1.268 in one move). `clampOrbitTarget` (cameraTransition.ts, unit-tested) widens the room box to
+     include the target the rig last placed.
+  2. A rig frame now ends any leftover damping glide first (`stopInertia`: one undamped `update()` inside
+     `applyingPose`), so a swipe's inertia is not added on top of a flight and does not move the camera, or set
+     `userMovedSinceFrame`, after it lands.
+  The test waits on `cameraIdle` (camera unchanged for 10 consecutive rendered frames) instead of a fixed window.
 - **Tests**: `sheetSnap.test.ts` (22, including the store-action table and collapse rules), `Sheet.test.tsx` (6),
   `OpeningProductPicker.test.tsx` (2, including N1), and one new case in `SurfaceCatalog.test.tsx`. Playwright
   `e2e/mobile-editor-ux.spec.ts`: 3 mobile tests (snaps/pick/undo/Tab-inert/S2; orbit + retarget; lighting half/small/Q7)
@@ -949,4 +961,4 @@ Parts implemented in the review order F1 → F2 → F3 → F4a → F4b → F4c (
   values as on HEAD (2.73 / 2.40). The rig does not reframe: the snap effect sees `userMovedSinceFrame = true` and
   `frame()` is not called. After the test swipe, `OrbitControls.update` alone moves the polar angle back from about
   1.005 to the pre-swipe 0.963 on a damping-like curve. That sometimes starts only after the test's 400 ms stillness
-  window. Replacing the mouse tap with a touch tap does not change it. Root cause not yet found.
+  window. Replacing the mouse tap with a touch tap does not change it. *(Resolved: see "60-C Q7 flake, root cause".)*

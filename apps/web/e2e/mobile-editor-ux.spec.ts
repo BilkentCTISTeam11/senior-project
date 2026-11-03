@@ -39,6 +39,32 @@ const screenOf = (page: Page, point: Vec3) =>
 const cameraPosition = (page: Page) =>
   inPage<Vec3>(page, 'const p = root.camera.position; return [p.x, p.y, p.z];');
 
+/**
+ * Waits until the camera is idle: no flight and no OrbitControls damping glide. The glide advances once per
+ * rendered frame, so this counts frames, not milliseconds (a loaded phone emulation renders few of them).
+ */
+const cameraIdle = (page: Page) =>
+  expect
+    .poll(
+      () =>
+        inPage<boolean>(
+          page,
+          `return new Promise((resolve) => {
+             const p = root.camera.position, last = p.clone();
+             let still = 0, frames = 0;
+             const tick = () => {
+               if (p.distanceToSquared(last) < 1e-10) still++; else { still = 0; last.copy(p); }
+               if (still >= 10) return resolve(true);
+               if (++frames >= 120) return resolve(false);
+               requestAnimationFrame(tick);
+             };
+             requestAnimationFrame(tick);
+           });`,
+        ),
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+
 /** Waits until the camera has stopped moving, then returns the point's pixel. */
 async function settledScreenOf(page: Page, point: Vec3) {
   let last = { x: NaN, y: NaN };
@@ -282,6 +308,7 @@ test('lighting opens at half with the sun handle above the sheet; a snap change 
   const before = await cameraPosition(page);
   await page.getByTestId('sheet-handle').press('Home');
   await page.waitForTimeout(1000);
+  await cameraIdle(page);
   const after = await cameraPosition(page);
   expect(Math.hypot(after[0] - before[0], after[1] - before[1], after[2] - before[2])).toBeGreaterThan(0.05);
   const smallTop = (await panel(page).boundingBox())!.y;
@@ -295,26 +322,17 @@ test('lighting opens at half with the sun handle above the sheet; a snap change 
   const tapped = await cameraPosition(page);
   await page.getByTestId('sheet-handle').press('ArrowUp');
   await page.waitForTimeout(1000);
+  await cameraIdle(page);
   const reframed = await cameraPosition(page);
   expect(Math.hypot(reframed[0] - tapped[0], reframed[1] - tapped[1], reframed[2] - tapped[2])).toBeGreaterThan(0.05);
 
   // Q7: after the user turns the camera, a snap change keeps their view.
   await swipe(page, { x: 120, y: vh * 0.3 }, { x: 240, y: vh * 0.35 });
-  // OrbitControls damping keeps the camera gliding for a while on a loaded phone emulation: wait until it is still.
-  let turned = await cameraPosition(page);
-  await expect
-    .poll(
-      async () => {
-        const next = await cameraPosition(page);
-        const still = Math.hypot(next[0] - turned[0], next[1] - turned[1], next[2] - turned[2]) < 0.002;
-        turned = next;
-        return still;
-      },
-      { timeout: 15_000, intervals: [400] },
-    )
-    .toBe(true);
+  await cameraIdle(page); // the swipe's damping glide has ended
+  const turned = await cameraPosition(page);
   await page.getByTestId('sheet-handle').press('Home');
   await page.waitForTimeout(1000);
+  await cameraIdle(page);
   const kept = await cameraPosition(page);
   expect(Math.hypot(kept[0] - turned[0], kept[1] - turned[1], kept[2] - turned[2])).toBeLessThan(0.02);
 });

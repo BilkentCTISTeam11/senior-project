@@ -94,3 +94,31 @@ export function interpolateOrbit(
   out.fov = lerp(from.fov, to.fov);
   return out;
 }
+
+/** How far outside the room's floor box (x, z) a pan may take the orbit target. */
+export const TARGET_PAN_MARGIN = 1.5;
+
+/**
+ * FR-DSN-22: the orbit target stays inside the room (its floor box widened by `TARGET_PAN_MARGIN`,
+ * floor to ceiling) so the user can never lose it, **widened to include `rigTarget`**, the target the
+ * rig itself last placed. A framed pose may look at a point outside the room on purpose: the lighting
+ * frame slides its target with the camera so the room lands in the part of the screen the sheet leaves
+ * free (60-C), often below the floor. Clamping that target would yank the view on the user's first
+ * touch (and count as a camera move of theirs). Writes into and returns `target`.
+ */
+export function clampOrbitTarget<T extends { x: number; y: number; z: number }>(
+  target: T,
+  room: { minX: number; maxX: number; minZ: number; maxZ: number; ceilingHeight: number },
+  rigTarget?: { x: number; y: number; z: number } | null,
+): T {
+  const m = TARGET_PAN_MARGIN;
+  const range = (lo: number, hi: number, keep: number | undefined): [number, number] =>
+    keep === undefined ? [lo, hi] : [Math.min(lo, keep), Math.max(hi, keep)];
+  const [x0, x1] = range(room.minX - m, room.maxX + m, rigTarget?.x);
+  const [y0, y1] = range(0, room.ceilingHeight, rigTarget?.y);
+  const [z0, z1] = range(room.minZ - m, room.maxZ + m, rigTarget?.z);
+  target.x = Math.min(x1, Math.max(x0, target.x));
+  target.y = Math.min(y1, Math.max(y0, target.y));
+  target.z = Math.min(z1, Math.max(z0, target.z));
+  return target;
+}
