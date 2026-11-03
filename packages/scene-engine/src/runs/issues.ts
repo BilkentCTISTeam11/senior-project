@@ -36,7 +36,6 @@ export function runIssues(layout: RunsLayout): PlacementIssue[] {
   const framed: RunLayout[] = [];
   for (const l of layout.runs.values()) {
     const runId = l.run.id;
-    if (l.unsupported) continue; // RUN_WALL_UNSUPPORTED (structural)
     if (l.detach) {
       // One issue per member (review M2): deleting a member then leaves the others' keys unchanged.
       const detached = (itemIds: string[]) =>

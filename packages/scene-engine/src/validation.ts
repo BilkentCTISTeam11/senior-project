@@ -55,6 +55,7 @@ import { customFurnitureIssues, issueKey, templateIssues, type CustomFurnitureBa
 import type { TemplateCatalog } from './templateCatalog';
 import { deriveRuns } from './runs/layout';
 import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
+import { itemWallSegment } from './runs/walls';
 import type { RunsLayout } from './runs/types';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
@@ -176,7 +177,6 @@ export type IssueCode =
   | 'RUN_LINE_MIXED'
   | 'RUN_MODULE_OVERLAP'
   | 'RUN_PLINTH_MISMATCH'
-  | 'RUN_WALL_UNSUPPORTED'
   | 'CORNER_INVALID'
   | 'CORNER_MODULE_MISPLACED'
   | 'CORNER_CONFLICT'
@@ -300,6 +300,8 @@ export interface ItemCheckContext {
   openingFrames: OpeningFrame[];
   wallTolerance: number;
   walkwayWidth: number;
+  /** CV3-03 §9.2: the wall a WALL item hangs on (run members: their run frame's wall, room wall or face). */
+  wallOf: (item: SceneDocument['items'][number]) => WallSegment | undefined;
 }
 
 function itemCheckContext(
@@ -307,6 +309,7 @@ function itemCheckContext(
   scene: SceneDocument,
   polygon: Vec2[],
   opt: { walkwayWidth: number; wallTolerance: number },
+  layout?: RunsLayout,
 ): ItemCheckContext {
   const walls = wallsOf(polygon);
   // Columns and interior walls (task 40) are solid from floor to ceiling.
@@ -358,6 +361,7 @@ function itemCheckContext(
   return {
     room, scene, polygon, walls, structures, doorArcs, doorFronts, openingFrames,
     wallTolerance: opt.wallTolerance, walkwayWidth: opt.walkwayWidth,
+    wallOf: (item) => itemWallSegment(item, room, layout, walls) ?? undefined,
   };
 }
 
@@ -366,11 +370,11 @@ function itemCheckContext(
  * door swing and door front), factored out of `validateScene` so the geometric baseline runs them for its scope items.
  */
 export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext): PlacementIssue[] {
-  const { room, scene, polygon, walls } = ctx;
+  const { room, scene, polygon } = ctx;
   const issues: PlacementIssue[] = [];
   // A wall item wider than its wall (CV2-12b) is kept centred on it and only warned about: its ends
   // then reach past the wall, so the boundary check softens for exactly that item.
-  const itemWall = p.anchor === 'WALL' && p.item.wallIndex !== undefined ? walls[p.item.wallIndex] : undefined;
+  const itemWall = p.anchor === 'WALL' ? ctx.wallOf(p.item) : undefined;
   const wallTooShort = itemWall !== undefined && p.dims.width > itemWall.length + WALL_LENGTH_EPSILON;
 
   // Room boundary.
@@ -433,7 +437,7 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext): PlacementIssu
     // so penetration reduces to "footprint crosses a wall": covered by footprintInsidePolygon. Nothing extra here.
     void wallDist;
   } else if (p.anchor === 'WALL') {
-    const wall = p.item.wallIndex !== undefined ? walls[p.item.wallIndex] : undefined;
+    const wall = ctx.wallOf(p.item);
     if (!wall) {
       issues.push({
         code: 'WALL_PENETRATION',
@@ -512,10 +516,7 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext): PlacementIssu
   // in front of a window, so it is exempt from that window's own frame — it still collides with
   // any door frame like everything else.
   const isCurtain = CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '');
-  const curtainWall =
-    isCurtain && p.anchor === 'WALL' && p.item.wallIndex !== undefined
-      ? walls[p.item.wallIndex]
-      : undefined;
+  const curtainWall = isCurtain && p.anchor === 'WALL' ? ctx.wallOf(p.item) : undefined;
   const curtainAlong = curtainWall ? projectAlongWall(p.fp.cx, p.fp.cz, curtainWall) : undefined;
   const curtainHalf = p.dims.width / 2;
   for (const oframe of ctx.openingFrames) {
@@ -655,7 +656,7 @@ export function runGeometryBaselineOf(
   const scope = runScopeOf(scene, layout);
   const polygon = ensureCounterClockwise(room.floorPolygon);
   // Review m6: the caller's tolerances, so the baseline and the live check judge alike.
-  const ctx = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options });
+  const ctx = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options }, layout);
   for (const item of scene.items) {
     if (!scope.has(item.id)) continue;
     const p = placedEntryOf(item, products, polygon);
@@ -766,7 +767,7 @@ export function validateScene(
       }),
     }));
 
-  const ctx = itemCheckContext(room, scene, polygon, opt);
+  const ctx = itemCheckContext(room, scene, polygon, opt, layout);
   const { structures } = ctx;
 
   const recessed: { id: string; hostId: string; corners: Vec2[] }[] = [];

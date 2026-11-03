@@ -7,5 +7,6 @@ export { isDoorLike, openingSpans } from './openings';
 export { blindSideOf, cornerSideOf, endMember, isCornerModule, resolveCorners } from './corners';
 export { applyRunPoses, deriveRuns, gapSuggestion, layoutRuns } from './layout';
 export * from './ops';
+export { itemWallSegment } from './walls';
 export { runKindAccepts, runStructuralIssues } from './structural';
 export { RUN_GEOMETRIC_CODES, runIssues } from './issues';

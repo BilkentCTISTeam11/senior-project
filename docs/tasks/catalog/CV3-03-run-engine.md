@@ -345,7 +345,7 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
 | `RUN_LINE_MIXED` | S | members of more than one line | members |
 | `RUN_MODULE_OVERLAP` | S | two member intervals overlap by more than 1 mm | pair; `overlap` |
 | `RUN_PLINTH_MISMATCH` | S | `plinth.height ≠ runPlinthHeightOf(line)` (carry-over 3) | — |
-| `RUN_WALL_UNSUPPORTED` | S | WALL run on an interior face (03a–03c only; removed in 03d) | — |
+| ~~`RUN_WALL_UNSUPPORTED`~~ | — | removed in 03d (WALL runs on interior faces are supported) | — |
 | `CORNER_INVALID` | S | a `corners` entry on an interior-face run, between kinds, or at a fixed end with `inset > 0` | — ; `reason` |
 | `CORNER_MODULE_MISPLACED` | S | a corner or blind module that is not its run's end module on the corner side, or a blind module facing away | member |
 | `CORNER_CONFLICT` | S | both runs at a linked vertex have corner modules | both |
@@ -600,6 +600,27 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
    - Web: locks and rendering as in 03c.
    - There is no new scene field, so there is no new capability key.
    - The 03d tests are listed in §11.
+
+**As implemented (03d):**
+- **Engine:**
+  - `RUN_WALL_UNSUPPORTED` and the layout's `unsupported` flag are gone; WALL runs on faces are laid out like BASE runs.
+  - The one resolver is `itemWallSegment(item, room, layout)` (`runs/walls.ts`). `validateScene`'s WALL checks
+    (penetration, detachment, too-short, curtain) use it through the item-check context.
+  - `placedItemRotationY` returns a run member's own (derived) rotation.
+  - `itemWalls.guard.test.ts` fails on any new direct read of an item's wall index in the engine, web or API; the
+    remaining reads are allow-listed with their reason (free items only, or locked or skipped for run members).
+- **Web:**
+  - `itemWallOf` (`editor/runs.ts`) routes the height handle through the resolver; the wall drag stays on wall indices,
+    because it never starts for a locked member.
+  - `MeasurementOverlay`, `FloorPlanView` and `measure.ts` read `clearance.nearestWall`, the nearest **room** wall from
+    validation, never the item's own wall, so they need no change: a face member shows its distance to the nearest
+    room wall.
+  - `buildPlacedItem` is 05a.
+- **Seed:** `perf-kitchen.ts` adds a partition (`PERF_PARTITION`, 1.6 m, across the room 2 m from the back wall) with
+  a room PATCH when it is missing, plus a base and a wall run of two modules each on its face B. The expected issues are
+  unchanged (`CORNER_GAP` only).
+- **A face run's members must face out of their face.** `face-swapped` (§5.1) compares their cached facing, so a client
+  that adds a member to a face run sends the face's rotation; 05a's `buildPlacedItem` does this.
 
 ## 10. Performance budget
 

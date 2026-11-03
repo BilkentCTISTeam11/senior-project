@@ -25,7 +25,7 @@ test.beforeEach(({ page }) =>
  */
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-async function setup(page: Page) {
+async function setup(page: Page, roomPatch?: Record<string, unknown>) {
   const registration = await page.request.post('/api/v1/auth/register', {
     data: { name: 'Kitchen runs', email: `kitchen-runs-${stamp()}@test.local`, password: 'password123', privacyConsent: true },
   });
@@ -35,6 +35,7 @@ async function setup(page: Page) {
   const created = await page.request.post('/api/v1/rooms/rect', { headers, data: { name: 'Mutfak', ceilingHeight: 2.6, width: 4, depth: 3.2 } });
   expect(created.ok()).toBeTruthy();
   const { id: roomId } = (await created.json()) as { id: string };
+  if (roomPatch) expect((await page.request.patch(`/api/v1/rooms/${roomId}`, { headers, data: roomPatch })).ok()).toBeTruthy();
   const design = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Runs' } });
   const { id: designId } = (await design.json()) as { id: string };
   await page.context().addInitScript((token) => {
@@ -205,4 +206,50 @@ test('run modules fade with their wall; free floor furniture stays; the save dec
   await store(page, 's.getState().setFloor("floor/walnut")');
   await page.getByRole('button', { name: 'Kaydet' }).click();
   expect((await request).headers()['x-scene-capabilities']).toBe('custom-furniture-v1');
+});
+
+test('CV3-03d: a partition run renders on its face and never fades, while a room-wall run fades with its wall', async ({ page }) => {
+  test.setTimeout(120_000);
+  const floor = ((await (await page.request.get('/api/v1/products?has3d=true&pageSize=40')).json()) as {
+    items: { id: string; anchorType: string; width: number; depth: number }[];
+  }).items.filter((p) => p.anchorType === 'FLOOR' && p.width <= 1.2 && p.depth <= 1);
+  await setup(page, { structures: [{ id: 'p', kind: 'WALL', shape: 'RECT', x: 2, z: 1.6, width: 2, depth: 0.1, rotationY: 0 }] });
+  await expect.poll(() => r3f(page)).toBe(true);
+  // A run on each room wall and one on each partition face, one member each; poses are derived on load.
+  const placed = (await store(
+    page,
+    `const product = arg;
+     return fetch('/api/v1/products/batch?ids=' + product.id).then((r) => r.json()).then(([full]) => {
+       const st = s.getState();
+       const walls = st.room.walls.map((w) => w.id);
+       const sid = st.room.structures[0].id;
+       const refs = [0, 1, 2, 3].map((w) => ({ wallId: walls[w] })).concat([{ structureId: sid, side: 'A' }, { structureId: sid, side: 'B' }]);
+       // Members face out of their wall (§5.1): room walls 0..3, face A (+z), face B (−z).
+       const facing = [0, -Math.PI / 2, Math.PI, Math.PI / 2, 0, Math.PI];
+       const items = refs.map((_, k) => ({
+         id: 'm' + k, productId: full.id, variantId: null, assetVersion: full.asset?.version ?? 1, position: { x: 2, y: 0, z: 1 },
+         rotationY: facing[k], anchor: 'FLOOR', origin: 'MANUAL', runId: 'r' + k, runOffset: 0.4,
+         config: { templateRev: 1, width: full.width, height: full.height, depth: full.depth, options: {} },
+       }));
+       const scene = { ...st.scene, items, kitchenRuns: refs.map((wall, k) => ({ id: 'r' + k, kind: 'BASE', wall, fixedEnd: 'START', inset: 0 })) };
+       const templates = new Map([[full.id, {
+         lineId: 'line', lineStatus: 'ACTIVE', moduleType: 'BASE', currentRev: 1, available: true, revisions: new Map(),
+         lineOptions: { frontFinish: [], handle: [], carcass: [], worktop: [] },
+         lineCarcass: { panelT: 0.018, backT: 0.008, plinthH: 0.1, worktopT: 0.04, toeRecess: 0.05, wallUnitBottom: 1.45 }, lineCarcassKnown: true,
+       }]]);
+       st.load({ designId: st.designId, roomId: st.roomId, name: st.name, version: st.version, room: st.room, scene, products: [full], templates, customFurnitureEnabled: true });
+       s.setState({ selectedId: null });
+       return s.getState().scene.items.map((i) => [i.id, Math.round(i.position.z * 100) / 100]);
+     });`,
+    floor[0],
+  )) as [string, number][];
+  const depth = floor[0]!.depth;
+  // The face members stand out of their faces (z = 1.65 + d/2 on A, 1.55 − d/2 on B).
+  expect(placed.find(([id]) => id === 'm4')![1]).toBeCloseTo(1.65 + depth / 2, 1);
+  expect(placed.find(([id]) => id === 'm5')![1]).toBeCloseTo(1.55 - depth / 2, 1);
+  const ids = ['m0', 'm1', 'm2', 'm3', 'm4', 'm5'];
+  // Some room wall is faded in the default view; its member follows it, the partition members never fade.
+  await expect.poll(async () => (await fadeOf(page, ids)).slice(0, 4).some((a) => a >= 0 && a < 1), { timeout: 15_000 }).toBe(true);
+  const fades = await fadeOf(page, ids);
+  expect(fades.slice(4)).toEqual([1, 1]);
 });

@@ -3135,7 +3135,6 @@
       "RUN_LINE_MIXED": "All modules of a kitchen run must come from one line.",
       "RUN_MODULE_OVERLAP": "Two modules of this kitchen run overlap.",
       "RUN_PLINTH_MISMATCH": "The plinth height must be the line's plinth height.",
-      "RUN_WALL_UNSUPPORTED": "Wall units on an interior wall are not supported yet.",
       "CORNER_INVALID": "This kitchen corner is not possible here.",
       "CORNER_MODULE_MISPLACED": "A corner module must stand at a kitchen corner, facing it.",
       "CORNER_CONFLICT": "Only one of the two runs at a corner can hold the corner module.",

@@ -43,7 +43,7 @@ const box = (v: Vec2, u: Vec2, n: Vec2, s0: number, s1: number, d0: number, d1: 
 interface Pair { P: RunLayout; Q: RunLayout; vertex: number; linked: boolean }
 
 /** Attached, supported runs on room walls: the only ones that take part in corners (I7). */
-const cornerCapable = (l: RunLayout) => l.frame !== null && !l.unsupported && l.frame.roomWallIndex !== null;
+const cornerCapable = (l: RunLayout) => l.frame !== null && l.frame.roomWallIndex !== null;
 
 /**
  * Every linked, implicit and broken (`not-adjacent`) corner. Also fills each run's `cornerLimits` for the editing

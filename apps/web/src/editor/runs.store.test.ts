@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { applyRunPoses, layoutRuns } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { dimsOf, useEditorStore } from './editor.store';
-import { changesRunContent, isRunLocked, runCarriedGuests, runFade, runFadeWalls, RUN_LOCKED } from './runs';
+import { changesRunContent, isRunLocked, itemWallOf, runCarriedGuests, runFade, runFadeWalls, RUN_LOCKED } from './runs';
 import { itemFadeAlpha } from './three/shellFade';
-import { lineCatalog, lineProducts, PERF_RUNS_ROOM, perfRunsScene } from './three/cabinetTestKit';
+import { lineCatalog, lineProducts, PERF_PARTITION_ROOM, PERF_RUNS_ROOM, perfPartitionScene, perfRunsScene } from './three/cabinetTestKit';
 import { product } from './recessTestKit';
 
 /** CV3-03c (§8, §11): the editor store with kitchen runs. */
@@ -274,5 +274,37 @@ describe('CV3-03c review', () => {
     expect(first.roots.get('oven')).toBe(B1);
     expect(first.roots.get('vase')).toBe(B1);
     expect(first.roots.has(B1)).toBe(false);
+  });
+});
+
+describe('CV3-03d partition runs in the editor', () => {
+  const room = PERF_PARTITION_ROOM;
+  const loadPartition = () =>
+    useEditorStore.getState().load({ designId: 'd', roomId: 'perf-room', name: 'Mutfak', version: 1, room, scene: perfPartitionScene(), products, templates, customFurnitureEnabled: true });
+
+  it('loads derived on face B, validates like the server (no BLOCK, the CORNER_GAP only) and never fades', () => {
+    loadPartition();
+    const p1 = pose(s().scene, 'perf-p1');
+    expect(p1.position.x).toBeCloseTo(1.5, 9);
+    expect(p1.position.z).toBeCloseTo(1.65, 9);
+    expect(pose(s().scene, 'perf-p3').wallIndex).toBeUndefined();
+    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    expect(s().validation!.issues.map((i) => i.code)).toEqual(['CORNER_GAP']);
+    const fade = runFade(room, s().scene, templates);
+    for (const id of ['perf-p1', 'perf-p2', 'perf-p3', 'perf-p4']) expect(fade.walls.has(id)).toBe(false);
+    // The resolver hangs the wall unit on the face (web call sites: the height handle).
+    expect(itemWallOf(room, s().scene, templates, pose(s().scene, 'perf-p3'))?.start).toEqual([1.2, 1.95]);
+  });
+
+  it('a structure move re-derives the face runs (setRoom); deleting the partition detaches them as WARNINGs', () => {
+    loadPartition();
+    const moved: RoomDocument = { ...room, structures: [{ ...room.structures![0]!, x: 2.3 }] };
+    s().setRoom(moved);
+    expect(pose(s().scene, 'perf-p1').position.x).toBeCloseTo(1.8, 9);
+    expect(pose(s().scene, 'perf-p3').position.x).toBeCloseTo(1.8, 9);
+    s().setRoom({ ...room, structures: [] });
+    const detached = s().validation!.issues.filter((i) => i.code === 'RUN_DETACHED');
+    expect(detached.map((i) => i.severity)).toEqual(['WARNING', 'WARNING', 'WARNING', 'WARNING']);
+    expect(s().validation!.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
   });
 });

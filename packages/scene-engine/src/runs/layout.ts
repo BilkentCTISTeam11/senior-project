@@ -33,7 +33,6 @@ function layoutRun(room: RunsRoom, scene: RunsScene, run: KitchenRun, templates:
   const resolved = runFrame(room, run, scene);
   const frame = 'detached' in resolved ? null : resolved;
   let detach = 'detached' in resolved ? resolved.detached : undefined;
-  const unsupported = run.kind === 'WALL' && 'structureId' in run.wall;
   const members: RunMember[] = [];
   for (const item of scene.items) {
     if (item.runId !== run.id || item.slot !== undefined || !item.config || item.runOffset === undefined) continue;
@@ -46,7 +45,7 @@ function layoutRun(room: RunsRoom, scene: RunsScene, run: KitchenRun, templates:
   }
   members.sort((a, b) => a.t0 - b.t0 || (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0));
 
-  if (frame && !unsupported) {
+  if (frame) {
     const { wall } = frame;
     const n = wall.inwardNormal;
     const rotationY = Math.atan2(n[0], n[1]) + 0; // + 0: never −0
@@ -110,7 +109,6 @@ function layoutRun(room: RunsRoom, scene: RunsScene, run: KitchenRun, templates:
     run,
     frame: attached ? frame : null,
     ...(detach ? { detach } : {}),
-    unsupported,
     members,
     extent: [0, far],
     gaps,
@@ -132,7 +130,7 @@ export function layoutRuns(room: RunsRoom, scene: RunsScene, _dims?: Dims, templ
   for (const layout of runs.values())
     for (const m of layout.members) {
       memberOf.set(m.item.id, layout.run.id);
-      if (layout.frame?.roomWallIndex !== undefined && layout.frame.roomWallIndex !== null && !layout.unsupported)
+      if (layout.frame?.roomWallIndex !== undefined && layout.frame.roomWallIndex !== null)
         fadeWall.set(m.item.id, layout.frame.roomWallIndex);
     }
   // Guests follow their root's fade: slot guests of a member, and SURFACE guests whose root is a member.

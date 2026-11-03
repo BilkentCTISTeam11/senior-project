@@ -59,7 +59,7 @@ import {
   syncEmissiveTint,
 } from './fixtureEmission';
 import { applyItemFade, itemFadeAlpha, shellFade } from './shellFade';
-import { isRunLocked, RUN_LOCKED, runFade } from '../runs';
+import { isRunLocked, itemWallOf, RUN_LOCKED, runFade } from '../runs';
 import { isMultiTouchGesture, watchTouchGesture } from './touchGesture';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
 
@@ -1094,8 +1094,9 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
         if (useEditorStore.getState().surfacePick) return;
         e.stopPropagation();
         if (e.button !== 0 || !room) return;
-        const wall =
-          item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
+        // CV3-03 §9.2: the item's wall through the one resolver (a run member on a face has no wall index).
+        const { scene: current, templates } = useEditorStore.getState();
+        const wall = itemWallOf(room, current, templates, item);
         const normal =
           item.anchor === 'WALL' && wall
             ? new Vector3(wall.inwardNormal[0], 0, wall.inwardNormal[1])

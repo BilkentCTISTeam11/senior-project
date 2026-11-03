@@ -72,8 +72,6 @@ export interface RunLayout {
   run: KitchenRun;
   frame: RunFrame | null;
   detach?: RunDetach;
-  /** A WALL run on an interior face (03a–03c: `RUN_WALL_UNSUPPORTED`); its members keep their cached poses. */
-  unsupported: boolean;
   /** Placed members, by `t0`. */
   members: RunMember[];
   /** From the fixed end (0) to the far edge of the farthest member, or to the vertex at a free end with a corner. */

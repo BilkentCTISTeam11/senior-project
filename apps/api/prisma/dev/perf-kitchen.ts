@@ -3,6 +3,7 @@
  * 25 configured modules of the Renoda standard line on three walls in a U (17 floor modules, 8 wall units). CV3-03 §7:
  * the modules are members of six real kitchen runs (BASE and WALL on walls 3, 0 and 1), linked by an L corner at vertex
  * 0 and a blind corner at vertex 1 (blind side R, pulled 0.06 m), and the scene is stored as the server normalises it.
+ * CV3-03d: a partition across the room carries a base and a wall run on its kitchen-side face (4 more modules).
  * It is opened through the normal `/editor/:designId` URL.
  *
  * Called from the development seed (`prisma/seed.ts`) after the line seed; the scene builder is shared with the e2e test
@@ -178,6 +179,7 @@ export function buildPerfKitchenScene(
   templates: ReadonlyMap<string, PerfTemplate>,
   lamp: PerfLamp | null | undefined,
   wallIds: readonly string[],
+  partitionId?: string | null,
 ): SceneDocument {
   const items: PlacedItem[] = PERF_MODULES.map((mod, i) => {
     const t = templates.get(mod.seedKey);
@@ -230,7 +232,46 @@ export function buildPerfKitchenScene(
       ...(r.corners.end ? { end: runId(r.corners.end) } : {}),
     },
   }));
+  // CV3-03d (§7, §9): a base and a wall run on the partition's kitchen-side face (B), from its axis start.
+  if (partitionId) {
+    const module = (seedKey: string, id: string, at: number, hung: boolean): PlacedItem => {
+      const t = templates.get(seedKey);
+      if (!t) throw new Error(`perf kitchen: template "${seedKey}" is not seeded`);
+      const size = hung ? { width: 0.6, height: 0.72, depth: 0.35 } : { width: 0.6, height: 0.86, depth: 0.6 };
+      return {
+        id, productId: t.productId, variantId: null, assetVersion: 1,
+        position: { x: PERF_PARTITION.x - PERF_PARTITION.width / 2 + at + 0.3, y: hung ? 1.45 : 0, z: PERF_PARTITION.z - 0.4 },
+        rotationY: Math.PI, anchor: hung ? 'WALL' : 'FLOOR', origin: 'MANUAL', runId: hung ? PERF_PARTITION_RUNS.wall : PERF_PARTITION_RUNS.base, runOffset: at,
+        config: {
+          templateRev: t.currentRev, ...size, options: {},
+          ...(t.finishKinds.includes('frontFinish') ? { frontFinish: hung ? 'white-matt' : 'anthracite-matt' } : {}),
+          ...(t.finishKinds.includes('handle') ? { handle: 'bar-steel' } : {}),
+          ...(t.finishKinds.includes('carcass') ? { carcass: 'white' } : {}),
+        },
+      };
+    };
+    items.push(
+      module('alt-dolap', 'perf-p1', 0, false), module('alt-dolap', 'perf-p2', 0.6, false),
+      module('ust-dolap', 'perf-p3', 0, true), module('ust-dolap', 'perf-p4', 0.6, true),
+    );
+    for (const [kind, id] of [['BASE', PERF_PARTITION_RUNS.base], ['WALL', PERF_PARTITION_RUNS.wall]] as const)
+      kitchenRuns.push({ id, kind, wall: { structureId: partitionId, side: 'B' }, fixedEnd: 'START', inset: 0 });
+  }
   return SceneDocumentSchema.parse({ ...emptyScene(roomId), items, kitchenRuns });
+}
+
+/**
+ * CV3-03d: the partition of the perf room, 1.6 m long and 0.1 m thick, across the room 2 m from the back wall. Its face
+ * B looks at the kitchen (−z); face A at the door wall. The server keeps or re-mints the id (opening-id rule), so the
+ * structure is found by its place (`perfPartitionId`).
+ */
+export const PERF_PARTITION = { id: 'perf-partition', kind: 'WALL' as const, shape: 'RECT' as const, x: 2, z: 2.0, width: 1.6, depth: 0.1, rotationY: 0 };
+export const PERF_PARTITION_RUNS = { base: 'perf-run-pb', wall: 'perf-run-pw' } as const;
+
+/** The partition's id in a room document (an interior wall at the partition's place), or null. */
+export function perfPartitionId(roomDocument: unknown): string | null {
+  const structures = RoomDocumentSchema.parse(roomDocument).structures ?? [];
+  return structures.find((s) => s.kind === 'WALL' && Math.abs(s.x - PERF_PARTITION.x) < 1e-6 && Math.abs(s.z - PERF_PARTITION.z) < 1e-6)?.id ?? null;
 }
 
 /**
@@ -367,8 +408,15 @@ export async function seedPerfKitchen(
 
   const lamp = await perfLamp(prisma);
   log(`perf lamp: ${lamp ? `${PERF_LAMP_SLUG} over the room centre` : `none (${PERF_LAMP_SLUG} is not seeded here)`}`);
-  const roomDocument = (await prisma.room.findUniqueOrThrow({ where: { id: room.id }, select: { document: true } })).document;
-  const built = buildPerfKitchenScene(room.id, await perfTemplates(prisma), lamp, perfWallIds(roomDocument));
+  let roomDocument = (await prisma.room.findUniqueOrThrow({ where: { id: room.id }, select: { document: true } })).document;
+  // CV3-03d: the partition is added to the room once (a room PATCH keeps every other structure, opening and wall id).
+  if (!perfPartitionId(roomDocument)) {
+    const current = RoomDocumentSchema.parse(roomDocument);
+    await rooms.update(user.id, room.id, { structures: [...(current.structures ?? []), PERF_PARTITION] });
+    roomDocument = (await prisma.room.findUniqueOrThrow({ where: { id: room.id }, select: { document: true } })).document;
+    log(`perf room: ${room.id} partition added`);
+  }
+  const built = buildPerfKitchenScene(room.id, await perfTemplates(prisma), lamp, perfWallIds(roomDocument), perfPartitionId(roomDocument));
   const stored = await prisma.design.findUniqueOrThrow({ where: { id: design.id }, select: { scene: true, version: true } });
   const { validation } = await designs.check(user.id, design.id, built, CAPABILITIES);
   const blocks = validation.issues.filter((i) => i.severity === 'BLOCK');

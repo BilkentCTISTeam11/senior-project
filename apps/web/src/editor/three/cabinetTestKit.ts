@@ -191,3 +191,29 @@ export function perfRunsScene(): SceneDocument {
     ],
   };
 }
+
+/** CV3-03d (dev seed `PERF_PARTITION`, copied): the partition across the perf room; face B looks at the kitchen. */
+export const PERF_PARTITION_ROOM: RoomDocument = {
+  ...PERF_RUNS_ROOM,
+  structures: [{ id: 'perf-partition', kind: 'WALL', shape: 'RECT', x: 2, z: 2.0, width: 1.6, depth: 0.1, rotationY: 0 }],
+};
+
+/** The six-run kitchen plus the partition's base and wall runs (two modules each, on face B from its axis start). */
+export function perfPartitionScene(): SceneDocument {
+  const base = perfRunsScene();
+  const module = (id: string, seedKey: string, runId: string, at: number, hung: boolean): PlacedItem => ({
+    id, productId: productIdOf(seedKey), variantId: null, assetVersion: 1, position: { x: 1.5 + at, y: hung ? 1.45 : 0, z: 1.6 },
+    rotationY: Math.PI, anchor: hung ? 'WALL' : 'FLOOR', origin: 'MANUAL', runId, runOffset: at,
+    config: { templateRev: 1, width: 0.6, height: hung ? 0.72 : 0.86, depth: hung ? 0.35 : 0.6, options: {}, frontFinish: hung ? 'white-matt' : 'anthracite-matt', handle: 'bar-steel', carcass: 'white' },
+  });
+  const face = (id: string, kind: 'BASE' | 'WALL') => ({ id, kind, wall: { structureId: 'perf-partition', side: 'B' as const }, fixedEnd: 'START' as const, inset: 0 });
+  return {
+    ...base,
+    items: [
+      ...base.items,
+      module('perf-p1', 'alt-dolap', 'perf-run-pb', 0, false), module('perf-p2', 'alt-dolap', 'perf-run-pb', 0.6, false),
+      module('perf-p3', 'ust-dolap', 'perf-run-pw', 0, true), module('perf-p4', 'ust-dolap', 'perf-run-pw', 0.6, true),
+    ],
+    kitchenRuns: [...base.kitchenRuns!, face('perf-run-pb', 'BASE'), face('perf-run-pw', 'WALL')],
+  };
+}

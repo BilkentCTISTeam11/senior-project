@@ -3135,7 +3135,6 @@
       "RUN_LINE_MIXED": "Bir mutfak dizisindeki tüm modüller aynı seriden olmalı.",
       "RUN_MODULE_OVERLAP": "Bu mutfak dizisindeki iki modül çakışıyor.",
       "RUN_PLINTH_MISMATCH": "Baza yüksekliği, serinin baza yüksekliği olmalı.",
-      "RUN_WALL_UNSUPPORTED": "İç duvarda üst dolap dizisi henüz desteklenmiyor.",
       "CORNER_INVALID": "Bu mutfak köşesi burada kurulamaz.",
       "CORNER_MODULE_MISPLACED": "Köşe modülü bir mutfak köşesinde, köşeye dönük durmalı.",
       "CORNER_CONFLICT": "Köşedeki iki diziden yalnızca biri köşe modülünü taşıyabilir.",

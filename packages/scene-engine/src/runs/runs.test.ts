@@ -142,14 +142,10 @@ describe('CV3-03 derived poses (I5, I6, I9)', () => {
     expect(applyRunPoses(room, s, dims, null)).toBe(s);
   });
 
-  it('a wall run without the line carcass keeps its cached poses; a WALL run on a face is unsupported in 03a', () => {
+  it('a wall run without the line carcass keeps its cached poses', () => {
     const room = rectRoom(4, 3);
     const s = faced(room, sceneOf([member('u1', 'w', 0, 'wall')], [run('w', 'w0', { kind: 'WALL' })]));
     expect(applyRunPoses(room, s, dims, templates({ lineCarcassKnown: false }))).toBe(s);
-    const withWall = rectRoom(4, 3, { structures: [{ id: 's', kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0 }] });
-    const face = sceneOf([member('u1', 'w', 0, 'wall')], [{ ...run('w', 'x', { kind: 'WALL' }), wall: { structureId: 's', side: 'A' } }]);
-    expect(layoutRuns(withWall, face, dims, T).runs.get('w')).toMatchObject({ unsupported: true });
-    expect(applyRunPoses(withWall, face, dims, T)).toBe(face);
   });
 
   it('identity and idempotence; only poses change, never runOffset, inset, widths or other fields', () => {

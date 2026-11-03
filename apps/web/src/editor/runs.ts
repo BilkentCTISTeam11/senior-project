@@ -11,7 +11,10 @@ import {
   runOwnedPredicate,
   type CustomFurnitureBaseline,
   type ProductDims,
+  itemWallSegment,
+  type RunsLayout,
   type TemplateCatalog,
+  type WallSegment,
 } from '@keyif/scene-engine';
 import type { KitchenRun, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 
@@ -152,8 +155,10 @@ export function runCarriedGuests(scene: Pick<SceneDocument, 'items'>): Set<strin
 export interface RunFade {
   walls: ReadonlyMap<string, number>;
   roots: ReadonlyMap<string, string>;
+  /** The layout the map came from (03d: the wall resolver reads the run frames from it). */
+  layout: RunsLayout | null;
 }
-const EMPTY_FADE: RunFade = { walls: new Map(), roots: new Map() };
+const EMPTY_FADE: RunFade = { walls: new Map(), roots: new Map(), layout: null };
 
 /**
  * Review m6: the fade depends only on the room, the runs and the run-related items (members, and guests with their
@@ -190,7 +195,8 @@ function fadeFor(room: RoomDocument, scene: SceneDocument, templates: TemplateCa
   const key = fadeKey(scene);
   const hit = fadeMemo.get(room);
   if (hit && hit.templates === templates && hit.key === key) return hit.fade;
-  const walls = layoutRuns(room, scene, null, templates).fadeWall;
+  const layout = layoutRuns(room, scene, null, templates);
+  const walls = layout.fadeWall;
   const byId = new Map(scene.items.map((i) => [i.id, i] as const));
   const roots = new Map<string, string>();
   for (const id of walls.keys()) {
@@ -201,7 +207,7 @@ function fadeFor(room: RoomDocument, scene: SceneDocument, templates: TemplateCa
     }
     if (item && item.id !== id) roots.set(id, item.id);
   }
-  const fade = { walls, roots };
+  const fade = { walls, roots, layout };
   fadeMemo.set(room, { templates, key, fade });
   return fade;
 }
@@ -236,4 +242,17 @@ export function removalPlan(scene: SceneDocument, id: string): { removed: Set<st
     runsRemoved: (scene.kitchenRuns ?? []).filter((run) => !runs.has(run.id)).map((run) => run.id),
     scene: after,
   };
+}
+
+/**
+ * CV3-03 §9.2 (03d): the wall a WALL item hangs on, through the engine's one resolver: a run member's run frame wall
+ * (a room wall or an interior-wall face), else `walls[wallIndex]`.
+ */
+export function itemWallOf(
+  room: RoomDocument,
+  scene: SceneDocument | null,
+  templates: TemplateCatalog,
+  item: Pick<PlacedItem, 'id' | 'runId' | 'wallIndex'>,
+): WallSegment | null {
+  return itemWallSegment(item, room, runFade(room, scene, templates).layout);
 }

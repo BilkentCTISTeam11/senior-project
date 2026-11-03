@@ -82,8 +82,6 @@ export function runStructuralIssues(scene: Scene, templates: TemplateCatalog | n
     const runId = run.id;
     const members = (placed.get(runId) ?? []).slice().sort((a, b) => a.t0 - b.t0);
     const onFace = 'structureId' in run.wall;
-    if (run.kind === 'WALL' && onFace)
-      issues.push({ code: 'RUN_WALL_UNSUPPORTED', itemIds: [], message: 'Wall units on an interior wall are not supported yet.', details: { runId } });
 
     const lines = new Set(members.flatMap((m) => {
       const line = templates?.get(m.item.productId)?.lineId;

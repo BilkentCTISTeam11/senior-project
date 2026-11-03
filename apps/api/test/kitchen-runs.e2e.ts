@@ -436,6 +436,40 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(g!.position.y).toBe(0.1);
   });
 
+  it('03d: base and wall runs on a partition face save; a structure PATCH re-derives them; deleting it detaches (WARNING) and saves', async () => {
+    const d = await fresh();
+    await d.patch({ structures: [{ id: 'p', kind: 'WALL', shape: 'RECT', x: 2, z: 2.0, width: 1.6, depth: 0.1, rotationY: 0 }] });
+    const sid = (await d.room()).structures![0]!.id;
+    const face = (id: string, kind: 'BASE' | 'WALL'): KitchenRun => ({ id, kind, wall: { structureId: sid, side: 'B' }, fixedEnd: 'START', inset: 0 });
+    const scene = d.scene(
+      // A face run's members must face out of their face (§5.1 face-swapped compares their cached facing): −z here.
+      [module({ key: 'alt-dolap', run: 'pb', at: 0 }, 'p1'), module({ key: 'alt-dolap', run: 'pb', at: 0.6 }, 'p2'), module({ key: 'ust-dolap', run: 'pw', at: 0 }, 'p3')]
+        .map((i) => ({ ...i, rotationY: Math.PI })),
+      [face('pb', 'BASE'), face('pw', 'WALL')],
+    );
+    const saved = await d.put(scene);
+    expect(saved.status, JSON.stringify(saved.body).slice(0, 600)).toBe(200);
+    expect(blocks(saved.body.validation.issues)).toEqual([]);
+    const at = async () => SceneDocumentSchema.parse((await t.prisma.design.findUniqueOrThrow({ where: { id: d.id } })).scene).items;
+    const first = await at();
+    // Face B of the partition (axis from x = 1.2 at z = 2.0, 0.1 m thick) looks at −z: p1 at x 1.5, z 1.95 − 0.3.
+    expect(first.find((i) => i.id === 'p1')!.position.x).toBeCloseTo(1.5, 9);
+    expect(first.find((i) => i.id === 'p1')!.position.z).toBeCloseTo(1.65, 9);
+    expect(first.find((i) => i.id === 'p3')!.position.y).toBeCloseTo(1.45, 9);
+    expect(first.find((i) => i.id === 'p3')!.wallIndex).toBeUndefined();
+    // Moving the partition 0.3 m along x: an unchanged re-save stores the members 0.3 m along too.
+    await d.patch({ structures: [{ id: sid, kind: 'WALL', shape: 'RECT', x: 2.3, z: 2.0, width: 1.6, depth: 0.1, rotationY: 0 }] });
+    const moved = await d.put(SceneDocumentSchema.parse((await d.get()).body.scene));
+    expect(moved.status).toBe(200);
+    expect((await at()).find((i) => i.id === 'p1')!.position.x).toBeCloseTo(1.8, 9);
+    // Deleting the partition detaches both runs: a WARNING after the edit, and the unchanged design saves.
+    await d.patch({ structures: [] });
+    const read = await d.get();
+    expect(codes(read.body.validation.issues).filter((c) => c.startsWith('RUN_DETACHED'))).toEqual(['RUN_DETACHED:WARNING', 'RUN_DETACHED:WARNING', 'RUN_DETACHED:WARNING']);
+    expect(blocks(read.body.validation.issues)).toEqual([]);
+    expect((await d.put(SceneDocumentSchema.parse(read.body.scene))).status).toBe(200);
+  });
+
   it('the same wall shrink followed by a changed member is a BLOCK', async () => {
     const d = { ...(await fresh()), doors: [] };
     const c = cases[0]!;

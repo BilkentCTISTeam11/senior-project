@@ -33,11 +33,8 @@ const partition = rectRoom(4, 3, { structures: [{ id: 's', kind: 'WALL', shape: 
 const SIDE_EFFECTS: Record<string, string[]> = {
   // An unplaced member keeps its cached pose at the origin, half outside the room.
   RUN_ITEM_UNPLACED: ['ROOM_BOUNDARY:BLOCK'],
-  // A wall unit derived as a base member loses its wall index; it starts 1 m along the run.
-  'RUN_KIND_MISMATCH by family': ['RUN_GAP:WARNING', 'WALL_PENETRATION:BLOCK'],
-  'RUN_KIND_MISMATCH by anchor': ['WALL_PENETRATION:BLOCK'],
-  // A WALL run on a face keeps its cached poses (origin, no wall).
-  RUN_WALL_UNSUPPORTED: ['ROOM_BOUNDARY:BLOCK', 'WALL_PENETRATION:BLOCK'],
+  // The wall unit derived as a base member starts 1 m along the run (03d: it hangs on its run wall, flush).
+  'RUN_KIND_MISMATCH by family': ['RUN_GAP:WARNING'],
   // r1's fixed-end corner names a run that is not on the adjacent room wall.
   'CORNER_INVALID on a face': ['RUN_DETACHED:BLOCK:corner-moved'],
   // A conflicting corner is not resolved, so its modules keep ITEM_OVERLAP.
@@ -53,7 +50,6 @@ describe('CV3-03 structural run codes (S: scene and catalogue only)', () => {
     ['RUN_LINE_MIXED', () => kitchen([member('a', 'r0', 0), member('b', 'r0', 0.6, 'other')], [run('r0', 'w0')]), ['RUN_LINE_MIXED:BLOCK']],
     ['RUN_MODULE_OVERLAP', () => kitchen([member('a', 'r0', 0), member('b', 'r0', 0.5)], [run('r0', 'w0')]), ['RUN_MODULE_OVERLAP:BLOCK']],
     ['RUN_PLINTH_MISMATCH', () => kitchen([member('a', 'r0', 0)], [run('r0', 'w0', { plinth: { height: 0.15, recess: 0.05, finish: 'oak' } })]), ['RUN_PLINTH_MISMATCH:BLOCK']],
-    ['RUN_WALL_UNSUPPORTED', () => sceneOf([member('u', 'w', 0, 'wall')], [{ ...run('w', 'x', { kind: 'WALL' }), wall: face('s') }]), ['RUN_WALL_UNSUPPORTED:BLOCK'], partition],
     ['CORNER_INVALID on a face', () => kitchen([member('a', 'r0', 0)], [{ ...run('r0', 'x', { corners: { end: 'r1' } }), wall: face('s') }, run('r1', 'w1', { corners: { start: 'r0' } })], partition), ['CORNER_INVALID:BLOCK:interior-face', 'CORNER_INVALID:BLOCK:interior-face'], partition],
     ['CORNER_INVALID between kinds', () => kitchen([member('a', 'r0', 0)], [run('r0', 'w0', { corners: { end: 'r1' } }), run('r1', 'w1', { kind: 'WALL', corners: { start: 'r0' } })]), ['CORNER_INVALID:BLOCK:kind', 'CORNER_INVALID:BLOCK:kind']],
     ['CORNER_INVALID at an inset fixed end', () => kitchen([member('a', 'r0', 0), member('b', 'r1', 0.6)], [run('r0', 'w0', { inset: 0.1, corners: { start: 'r1' } }), run('r1', 'w3', { fixedEnd: 'END', corners: { end: 'r0' } })]), ['CORNER_INVALID:BLOCK:fixed-inset']],
