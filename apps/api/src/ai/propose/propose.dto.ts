@@ -35,11 +35,16 @@ export class ProposeDto {
   @IsOptional() @IsObject() scene?: Record<string, unknown>;
   @ApiPropertyOptional({ enum: NOTE_LOCALES, description: 'AI-15: language of the designer notes (the UI language); default tr.' })
   @IsOptional() @IsIn(NOTE_LOCALES) locale?: NoteLocale;
+  @ApiPropertyOptional({ description: 'AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY).' })
+  @IsOptional() @IsBoolean() existingSuggestions?: boolean;
 }
 
 export class AppliedDto {
   @ApiProperty({ description: 'Items the user kept when applying the proposal (0..200).' }) @IsInt() @Min(0) @Max(200) itemCount!: number;
-  @ApiProperty({ description: 'TRY total of the applied selection.' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) totalTry!: number;
+  @ApiProperty({ description: 'TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative).' })
+  @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(-10_000_000) @Max(10_000_000) totalTry!: number;
+  @ApiPropertyOptional({ description: 'AI-20a: existing-item suggestions the review offered (0..200).' }) @IsOptional() @IsInt() @Min(0) @Max(200) suggestionsOffered?: number;
+  @ApiPropertyOptional({ description: 'AI-20a: existing-item suggestions the user approved (0..200).' }) @IsOptional() @IsInt() @Min(0) @Max(200) suggestionsAccepted?: number;
 }
 
 export class AcceptDto {

@@ -17,6 +17,9 @@ export const AI_TOKEN_CAPS = {
   // AI-15: designer notes, one best-effort call after the proposal is finished (no retry, so first = cap). AI-16 F4: 512 -> 768
   // (1/14 live calls truncated at 512); the runner's worst-case check rises from 556 to 684 micro-USD, far below the per-proposal cap (0.02 USD then, AI-17: 0.03).
   notes: 768,
+  // AI-20a: existing-item suggestions, one best-effort call in parallel with the notes (no retry, so first = cap; the first attempt
+  // scales with the eligible rows, `existingMaxTokens`, and never exceeds this).
+  existing: 4096,
 } as const;
 
 export type AiFeature = keyof typeof AI_TOKEN_CAPS;

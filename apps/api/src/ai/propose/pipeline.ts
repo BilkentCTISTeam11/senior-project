@@ -39,9 +39,11 @@ import {
 import {
   selectionMessage, selectionParser, selectionPrefix, selectionProvider, type Selection, type SelectionSlotInfo,
 } from './stages/selection';
+import { buildSuggestions, eligibleExisting, type ExistingSuggestion } from './existing-suggestions';
+import { existingMaxTokens, existingMessage, existingParser, existingPrefix, existingProvider, existingTypicalInputTokens } from './stages/existing';
 import { notesMessage, notesParser, notesPrefix, notesProvider, notesTypicalInputTokens, type DesignerNote, type NoteLocale } from './stages/notes';
 import {
-  DEFAULT_OPTIONS, NOTES_CALL_MS, NOTES_MIN_MS, realClock, SOLVE_RESERVE_MS, StageRunner, type Clock, type PipelineOptions, type StagePorts,
+  DEFAULT_OPTIONS, EXISTING_CALL_MS, EXISTING_CODE_RESERVE_MS, EXISTING_MIN_MS, NOTES_CALL_MS, NOTES_MIN_MS, realClock, SOLVE_RESERVE_MS, StageRunner, type Clock, type PipelineOptions, type StagePorts,
 } from './stage-runner';
 import { AI_TOKEN_CAPS } from '../ai.types';
 import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
@@ -152,6 +154,8 @@ export interface PipelineInput {
   locale?: NoteLocale;
   /** AI-15: catalogue category slugs with at least one live product (an IDEA note may name one); none = no IDEA categories. */
   catalogueCategories?: readonly string[];
+  /** AI-20a: ask for existing-item suggestions (default true; PLACE_ONLY never gets any). */
+  existingSuggestions?: boolean;
 }
 
 const CANDIDATE_LIMIT = 8;
@@ -624,6 +628,7 @@ export class ProposalPipeline {
     let repairSkipped = false;
     let relationLog: RelationLog = { dropped: [], trimmed: [] };
     let tvRetargeted: string[] = [];
+    let keptRelations: unknown = null;
 
     if (mode === 'PICK_ONLY') {
       if (picks.length === 0) throw new AiProposalFailedException('NOTHING_PLACED');
@@ -640,6 +645,7 @@ export class ProposalPipeline {
         repairSkipped = solved.repairSkipped;
         relationLog = solved.relationLog;
         tvRetargeted = solved.tvRetargeted;
+        keptRelations = solved.relations;
         if (result.status === 'BASELINE_BLOCKED') throw new AiProposalFailedException('BASELINE_BLOCKED');
         placedIds = result.placed.map((i) => i.id);
         scene = composeFinishes({ scene: result.scene, picks: surfaceAndOpening, brief: briefFinish, fixtures: catalog.fixtures });
@@ -685,10 +691,82 @@ export class ProposalPipeline {
       input, brief, scene, picks, finalPicks, rationale, dropped, plan, downgrades, placedIds, placedBySlot, result, instanceOf,
       preSolveUnplaced, repairSkipped, relationLog, evaluated, addedTotal: added.total, openingResizes, overCapacity, tvRetargeted,
     });
-    // ── AI-15 designer notes (optional, after the finished proposal; never fails it) ────────────────────────────────────
-    if (this.options.notes === false) return core;
-    const notes = await this.designerNotes(runner, input, brief, core, evaluated.dims, picks);
-    return notes.length > 0 ? { ...core, notes } : core;
+    // ── AI-15 designer notes and AI-20a existing-item suggestions (optional, in parallel, after the finished proposal) ─────
+    const [notes, existingSuggestions] = await Promise.all([
+      this.options.notes === false ? Promise.resolve([] as DesignerNote[]) : this.designerNotes(runner, input, brief, core, evaluated.dims, picks),
+      // Code review 1 (belt and braces): the optional stage never holds the finished proposal past half the grace.
+      new Promise<ExistingSuggestion[]>((resolve) => {
+        const timer = setTimeout(() => resolve([]), Math.max(0, runner.timeLeftMs() + runner.graceMs / 2));
+        this.existingSuggestions(runner, input, brief, core, evaluated, keptRelations, added.total)
+          .then(resolve, () => resolve([])).finally(() => clearTimeout(timer));
+      }),
+    ]);
+    return {
+      ...core,
+      ...(notes.length > 0 ? { notes } : {}),
+      ...(existingSuggestions.length > 0 ? { existingSuggestions } : {}),
+    };
+  }
+
+  /**
+   * AI-20a: one best-effort call that may suggest moving, swapping or removing EXISTING items, then code that keeps only the
+   * suggestions safe in any subset (`existing-suggestions.ts`). Never changes the proposal; anything going wrong means none.
+   */
+  private async existingSuggestions(
+    runner: StageRunner, input: PipelineInput, brief: Brief | null, core: ProposalCore,
+    evaluated: { cost: CostSummary; dims: Map<string, ProductDims> }, relations: unknown, addedTotal: number,
+  ): Promise<ExistingSuggestion[]> {
+    if (this.options.existingSuggestions === false || input.existingSuggestions === false || input.mode === 'PLACE_ONLY') return [];
+    try {
+      const existing = existingAliases(input.working, new Set<string>());
+      const scene = core.scene;
+      const inScene = new Set(scene.items.map((i) => i.id));
+      const present = existing.filter((e) => inScene.has(e.item.id)).map((e) => ({ alias: e.alias, item: scene.items.find((i) => i.id === e.item.id)! }));
+      const newItemIds = new Set(core.aiItemIds);
+      const eligible = eligibleExisting({ mode: input.mode, existing: present, scene, newItemIds, relations, dims: evaluated.dims });
+      if (eligible.size === 0) return [];
+      const rows = present.filter((e) => eligible.has(e.alias)).map((e) => ({ ...existingItemRow(e, evaluated.dims), actions: eligible.get(e.alias)! }));
+      const newItems = scene.items.filter((i) => newItemIds.has(i.id)).map((i) => {
+        const d = evaluated.dims.get(i.productId);
+        const r2 = (n: number) => Math.round(n * 100) / 100;
+        return {
+          category: d?.categorySlug ?? 'unknown', ...(i.wallIndex !== undefined ? { wall: i.wallIndex } : {}),
+          centreM: [r2(i.position.x), r2(i.position.z)], ...(d ? { sizeM: [r2(d.width), r2(d.depth), r2(d.height)] } : {}),
+        };
+      });
+      const bandMax = input.priceBand ? input.priceBand.max : null;
+      const zones = new Set(serverZones(input.room).map((z) => z.id));
+      const parsed = await runner.runBestEffort({
+        feature: 'existing', effort: 'low', firstMaxTokens: existingMaxTokens(rows.length), typicalInputTokens: existingTypicalInputTokens(rows.length + newItems.length),
+        systemPrefix: existingPrefix, schema: existingProvider.schema as Record<string, unknown>,
+        messages: existingMessage({
+          mode: input.mode, locale: input.locale ?? 'tr', room: input.room, existing: rows, newItems,
+          brief: brief ? { roomType: brief.roomType, style: brief.style, palette: brief.palette } : null,
+          budgetLeftTry: bandMax === null ? null : bandMax - addedTotal,
+        }),
+        parse: existingParser(eligible, input.room.floorPolygon.length, zones),
+      }, {
+        minMs: (this.options.existingMinMs ?? EXISTING_MIN_MS) + EXISTING_CODE_RESERVE_MS,
+        capMs: Math.max(0, Math.min(this.options.existingCallMs ?? EXISTING_CALL_MS, runner.timeLeftMs() - EXISTING_CODE_RESERVE_MS)),
+      });
+      if (!parsed || parsed.intents.length === 0) return [];
+      const snapshot = await this.ports.catalog.catalogForProductIds(scene.items.map((i) => i.productId));
+      const { suggestions, stats } = await buildSuggestions({
+        mode: input.mode, room: input.room, scene, dims: evaluated.dims, fixtures: snapshot.fixtures, existing: present, eligible,
+        costLines: new Map(evaluated.cost.lines.map((l) => [l.itemId, l.unitPrice])), addedTotal, bandMax,
+        style: brief?.style ?? [], ...(brief?.roomType ? { roomType: brief.roomType } : {}), timeLeftMs: () => runner.timeLeftMs(),
+      }, parsed.intents, {
+        solve: (layoutInput) => this.ports.layout.run(layoutInput),
+        candidatesFor: (slot, ctx) => this.ports.candidates.candidatesFor(slot, ctx),
+        dimsFor: async (ids) => { const s = await this.ports.catalog.catalogForProductIds(ids); return { dims: s.dims, fixtures: s.fixtures }; },
+      });
+      // Code review 5: content-free counts only (no ids, no text), so live runs show what the code dropped and why.
+      pipelineLogger.log({ code: 'AI_EXISTING_SUGGESTIONS', mode: input.mode, offered: stats.offered, kept: stats.kept, dropped: stats.dropped, parseDropped: parsed.dropped });
+      return suggestions;
+    } catch (error) {
+      pipelineLogger.warn({ code: 'AI_EXISTING_SUGGESTIONS_FAILED', error: error instanceof Error ? error.name : 'unknown' });
+      return [];
+    }
   }
 
   /**
@@ -981,7 +1059,7 @@ export class ProposalPipeline {
   private async arrangeAndSolve(
     runner: StageRunner, input: PipelineInput, instances: Instance[], fixed: ReturnType<typeof existingAliases>, catalog: CatalogSnapshot,
     brief: Brief | null, preSolveUnplaced: { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[] }[],
-  ): Promise<{ result: LayoutResult; repairSkipped: boolean; relationLog: RelationLog; tvRetargeted: string[] }> {
+  ): Promise<{ result: LayoutResult; repairSkipped: boolean; relationLog: RelationLog; tvRetargeted: string[]; relations: unknown }> {
     const { room } = input;
     const zones = serverZones(room);
     const openings = openingAliases(room);
@@ -1228,6 +1306,8 @@ export class ProposalPipeline {
     const requestIds = (aliases: Iterable<string | null>) => [...new Set([...aliases].flatMap((a) => (a && map.alias.has(a) ? [map.alias.get(a)!] : [])))];
     return {
       result: best.result, repairSkipped,
+      // AI-20a (rule 1): the kept solve's relations, so no suggestion touches an existing item a new item refers to.
+      relations: best.solverInput.relations,
       // AI-16 A (rev 2 item 9): the warning follows the final best solve only; the pair ids are the TV and its seat.
       tvRetargeted: [...new Set(best.retargeted.flatMap((c) => [c.tv, c.seat]))],
       // A DUPLICATE drop is left out: the item's first relation was applied, so nothing of it was discarded.

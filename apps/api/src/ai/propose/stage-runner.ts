@@ -36,6 +36,12 @@ export interface PipelineOptions {
   notesMinMs?: number;
   /** AI-15: wall-time cap of the notes call (default `NOTES_CALL_MS`), never more than what is left. */
   notesCallMs?: number;
+  /** AI-20a: ask for existing-item suggestions (default on; unit specs that count calls turn it off). */
+  existingSuggestions?: boolean;
+  /** AI-20a: the suggestions call does not start with fewer ms left (default `EXISTING_MIN_MS`). */
+  existingMinMs?: number;
+  /** AI-20a: wall-time cap of the suggestions call (default `EXISTING_CALL_MS`). */
+  existingCallMs?: number;
   /**
    * AI-17 (rev 2 item 2): ms kept back after the A5 relations call for the solve that must follow it (default `SOLVE_RESERVE_MS`).
    * A5 starts only with `stageMinMs + solveReserveMs` left and is given `left - solveReserveMs`; the optional seat-TV pair solve
@@ -56,6 +62,15 @@ export interface PipelineOptions {
 export const MAX_PROVIDER_CALLS = 10;
 export const NOTES_MIN_MS = 6_000;
 export const NOTES_CALL_MS = 8_000;
+/** AI-20a: the existing-item suggestions call (best effort, in parallel with the notes). */
+export const EXISTING_MIN_MS = 6_000;
+export const EXISTING_CALL_MS = 10_000;
+/**
+ * AI-20a (architect review 3): kept back after the suggestions call for the code phase (MOVE solves, SWAP queries), so the stage
+ * never pushes a finished proposal past its deadline: the call starts only with `EXISTING_MIN_MS + EXISTING_CODE_RESERVE_MS` left
+ * and gets at most `left - EXISTING_CODE_RESERVE_MS`.
+ */
+export const EXISTING_CODE_RESERVE_MS = 5_000;
 export const DEFAULT_GRACE_MS = 2_000;
 export const SOLVE_RESERVE_MS = 8_000;
 /**
@@ -210,17 +225,24 @@ export class StageRunner {
       if (this.cancelled) return null;
       const left = this.timeLeftMs();
       if (left < limits.minMs) return null;
-      if ((await this.costLeft()) < this.worstCase(spec.typicalInputTokens, spec.firstMaxTokens)) return null;
-      if (this.cancelled) return null;
-      const ms = Math.min(limits.capMs, this.timeLeftMs());
-      if (ms <= 0) return null;
-      const result = await this.ports.ai.generate({
-        feature: spec.feature, userId: this.ctx.userId, operationId: this.ctx.operationId, lease: this.ctx.lease,
-        systemPrefix: spec.systemPrefix, schema: spec.schema, messages: spec.messages, effort: spec.effort, maxTokens: spec.firstMaxTokens, parse: spec.parse,
-        signal: this.clock.signal(ms), timeoutMs: ms,
-      });
-      if (this.cancelled || this.timeLeftMs() < -this.graceMs) return null;
-      return result.data;
+      // AI-20a: reserve the worst case in flight (not a plain ledger check), so the notes and the suggestions call running in
+      // parallel cannot both pass the cap on one ledger read.
+      const worst = this.worstCase(spec.typicalInputTokens, spec.firstMaxTokens);
+      if (!(await this.reserve(worst))) return null;
+      try {
+        if (this.cancelled) return null;
+        const ms = Math.min(limits.capMs, this.timeLeftMs());
+        if (ms <= 0) return null;
+        const result = await this.ports.ai.generate({
+          feature: spec.feature, userId: this.ctx.userId, operationId: this.ctx.operationId, lease: this.ctx.lease,
+          systemPrefix: spec.systemPrefix, schema: spec.schema, messages: spec.messages, effort: spec.effort, maxTokens: spec.firstMaxTokens, parse: spec.parse,
+          signal: this.clock.signal(ms), timeoutMs: ms,
+        });
+        if (this.cancelled || this.timeLeftMs() < -this.graceMs) return null;
+        return result.data;
+      } finally {
+        this.release(worst);
+      }
     } catch {
       return null;
     }

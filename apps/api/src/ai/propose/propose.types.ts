@@ -74,6 +74,21 @@ const OpeningResizeSchema = z.object({
 }).strict();
 export type OpeningResize = z.infer<typeof OpeningResizeSchema>;
 
+/** AI-20a: suggestion actions and reasons (mirrors `stages/existing.ts`, kept here so the contract has no stage import). */
+export const EXISTING_ACTIONS = ['MOVE', 'SWAP', 'REMOVE'] as const;
+export const EXISTING_REASONS = ['STYLE', 'COLOUR', 'SIZE', 'FLOW', 'FUNCTION', 'DUPLICATE'] as const;
+const Vec3Schema = z.object({ x: z.number(), y: z.number(), z: z.number() }).strict();
+const ExistingSuggestionSchema = z.object({
+  id: z.string().min(1), itemId: z.string().min(1), action: z.enum(EXISTING_ACTIONS), reason: z.enum(EXISTING_REASONS),
+  // Code review 2: the server clamps by code points (`designerNoteText`), so the bound counts code points, not UTF-16 units.
+  note: z.string().refine((s) => Array.from(s).length <= 120, 'note too long').nullable(),
+  from: z.object({ productId: z.string(), position: Vec3Schema, rotationY: z.number() }).strict(),
+  to: z.object({ position: Vec3Schema, rotationY: z.number() }).strict().optional(),
+  swap: z.object({ productId: z.string(), variantId: z.null(), unitPrice: z.number() }).strict().optional(),
+  priceDeltaTry: z.number(),
+}).strict();
+export type ExistingSuggestionContract = z.infer<typeof ExistingSuggestionSchema>;
+
 /** The response of `POST /designs/:id/ai/propose`; also re-validates a replayed snapshot. */
 export const ProposalResponseSchema = z.object({
   proposalId: z.string(),
@@ -125,6 +140,13 @@ export const ProposalResponseSchema = z.object({
    * the notes call was skipped, failed or had nothing to say. The bound leaves room for one later server-made kind.
    */
   notes: z.array(z.object({ kind: z.enum(NOTE_KINDS), text: z.string().min(1).max(NOTE_MAX_CHARS) }).strict()).max(CONTRACT_MAX_NOTES).optional(),
+  /**
+   * AI-20a: changes to the room's EXISTING items the user may approve one by one in the review (off by default). Never part of
+   * `scene`, `aiItemIds`, `slots`, `band` or `addedTotalTry`; `priceDeltaTry` is what each one adds to (or, negative, takes from) the
+   * design total, and every subset stays within the band (server rule). No count bound (owner): the token cap and the 40 eligible
+   * items bound it. Absent when skipped, off or empty; optional for older receipts.
+   */
+  existingSuggestions: z.array(ExistingSuggestionSchema).optional(),
   usage: z.object({
     replayed: z.boolean(), calls: z.number(), inputTokens: z.number(), outputTokens: z.number(), cacheReadTokens: z.number(),
     cacheWriteTokens: z.number(), costMicroUsd: z.string(), durationMs: z.number(),

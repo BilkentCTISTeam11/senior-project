@@ -11,7 +11,7 @@ import { AiLeaseService } from './ai-lease.service';
 import { AiUsageService } from './ai-usage.service';
 
 const requestSchema = z.object({
-  feature: z.enum(['brief', 'room', 'selection', 'relations', 'layout-repair', 'capture-judge', 'notes']),
+  feature: z.enum(['brief', 'room', 'selection', 'relations', 'layout-repair', 'capture-judge', 'notes', 'existing']),
   operationId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   userId: z.string().min(1).max(128).optional(),
   vendorId: z.string().min(1).max(128).optional(),

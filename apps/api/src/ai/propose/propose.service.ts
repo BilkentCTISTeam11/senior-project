@@ -76,6 +76,8 @@ export class AiProposeService {
     const locale = dto.locale ?? 'tr';
     const inputHash = proposalInputHash({
       designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds, locale,
+      // AI-20a: the flag is ignored in PLACE_ONLY, so it is hashed only where it changes the answer.
+      existingSuggestions: dto.mode === 'PLACE_ONLY' ? undefined : dto.existingSuggestions,
     });
     const identity = { requestKey: dto.requestKey, inputHash };
 
@@ -139,6 +141,7 @@ export class AiProposeService {
         roomId: design.roomId, userId, designId, baseVersion: dto.baseVersion, operationId, lease, startedAt,
         mode: dto.mode, brief, priceBand, allowMoveManual, pinned,
         room, working, stored, maxNewItems, styles: await this.styles.styles(), locale, catalogueCategories: await this.styles.categories(),
+        existingSuggestions: dto.existingSuggestions !== false,
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
           await this.entitlements.assertUser(userId, 'design.place', scene.items.length);
@@ -161,9 +164,21 @@ export class AiProposeService {
         stages: ledger.rows.map((r) => ({ feature: r.feature, outcome: r.outcome, inputTokens: r.inputTokens, outputTokens: r.outputTokens, costMicroUsd: r.costMicroUsd === null ? null : r.costMicroUsd.toString() })),
       },
     };
-    const checked = StoredProposalSchema.safeParse(stored);
+    let checked = StoredProposalSchema.safeParse(stored);
+    // AI-20a (code review 2-3): the optional existing-item suggestions never cost the proposal: a list the contract refuses, or one
+    // that pushes the snapshot over its size limit, is left out and the proposal is stored without it.
+    const withoutSuggestions = () => {
+      const { existingSuggestions: _dropped, ...rest } = stored;
+      return StoredProposalSchema.safeParse(rest);
+    };
+    if (!checked.success && stored.existingSuggestions) checked = withoutSuggestions();
     if (!checked.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'RESPONSE' });
-    const json = JSON.stringify(checked.data);
+    let json = JSON.stringify(checked.data);
+    if (Buffer.byteLength(json, 'utf8') > MAX_SNAPSHOT_BYTES && checked.data.existingSuggestions) {
+      checked = withoutSuggestions();
+      if (!checked.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'RESPONSE' });
+      json = JSON.stringify(checked.data);
+    }
     if (Buffer.byteLength(json, 'utf8') > MAX_SNAPSHOT_BYTES) throw new AiProposalFailedException('TOO_LARGE');
     const receipt = await this.entitlements.consumeAiProposal(userId, identity, JSON.parse(json) as Prisma.InputJsonObject);
     const ent = await this.entitlements.forUser(userId);
@@ -185,7 +200,7 @@ export class AiProposeService {
    * (P2002), which is success: no lock, no migration, no race. `applied` (AI-06 S3) records what the user actually kept;
    * without it the proposal-level counts are stored as before. The first call wins.
    */
-  async accept(userId: string, designId: string, requestKey: string, applied?: { itemCount: number; totalTry: number }): Promise<{ ok: true }> {
+  async accept(userId: string, designId: string, requestKey: string, applied?: { itemCount: number; totalTry: number; suggestionsOffered?: number; suggestionsAccepted?: number }): Promise<{ ok: true }> {
     await this.designs.owned(userId, designId);
     const receipt = await this.prisma.aiProposalReceipt.findUnique({ where: { userId_requestKey: { userId, requestKey } } });
     const parsed = receipt ? StoredProposalSchema.safeParse(receipt.proposalJson) : null;
@@ -197,7 +212,10 @@ export class AiProposeService {
       await this.prisma.interactionEvent.create({
         data: {
           id: receipt.id, type: InteractionType.AI_ACCEPT, userId, productId: null,
-          metadata: { designId, proposalId: receipt.id, mode: p.mode, itemCount: applied?.itemCount ?? p.aiItemIds.length, totalTry: applied?.totalTry ?? p.addedTotalTry ?? p.band?.proposalTotal ?? addedTotalOf(p) },
+          metadata: { designId, proposalId: receipt.id, mode: p.mode, itemCount: applied?.itemCount ?? p.aiItemIds.length, totalTry: applied?.totalTry ?? p.addedTotalTry ?? p.band?.proposalTotal ?? addedTotalOf(p),
+            ...(applied?.suggestionsOffered !== undefined ? { suggestionsOffered: applied.suggestionsOffered } : {}),
+            ...(applied?.suggestionsAccepted !== undefined ? { suggestionsAccepted: applied.suggestionsAccepted } : {}),
+          },
         },
       });
     } catch (error) {

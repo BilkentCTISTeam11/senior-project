@@ -80,7 +80,7 @@ function rig(responders: Partial<Record<string, Responder>>, options: Partial<Pi
   const pipeline = new ProposalPipeline({
     ai, usage, candidates: world.candidates, products: world.productsPort as never, layout: inlineLayoutRunner, model: usage.model, catalog: world.catalog,
     observe: { relations: (st) => stats.push(st), candidates: (st) => phases.push(st) },
-  }, { ...DEFAULT_OPTIONS, notes: false, ...options }, clock);
+  }, { ...DEFAULT_OPTIONS, notes: false, existingSuggestions: false, ...options }, clock);
   const lease = { subject: 'user:u1', renew: async () => undefined, release: async () => undefined };
   const roomId = uuid(1);
   const scene = emptyScene(roomId);
@@ -1868,7 +1868,7 @@ describe('AI-19 B: bar stools without a counter, island or bar table leave as HO
       const pipeline = new ProposalPipeline({
         ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, layout: inlineLayoutRunner, model: r.usage.model,
         catalog: r.world.catalog, observe: { density: (st) => seen.push(st.before) },
-      }, { ...DEFAULT_OPTIONS, notes: false });
+      }, { ...DEFAULT_OPTIONS, notes: false, existingSuggestions: false });
       const out = await pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
       return { before: seen[0]!, out };
     };
@@ -2359,7 +2359,7 @@ describe('AI-16 A: the seat-TV pair check before every solve', () => {
       ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, model: r.usage.model, catalog: r.world.catalog,
       layout: { run: async (input) => { inputs.push(input); const res = await inlineLayoutRunner.run(input); return tamper ? tamper(input, res) : res; } },
       observe: { layout: (c) => captures.push(c) },
-    }, { ...DEFAULT_OPTIONS, notes: false, ...options });
+    }, { ...DEFAULT_OPTIONS, notes: false, existingSuggestions: false, ...options });
     const out = await pipeline.run(r.input());
     const idOf = (cat: string) => out.slots.find((x) => x.category === cat)!.itemIds[0]!;
     const item = (cat: string) => out.scene.items.find((i) => i.id === idOf(cat))!;
@@ -2431,7 +2431,7 @@ describe('AI-16 A: the seat-TV pair check before every solve', () => {
       const pipeline = new ProposalPipeline({
         ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, model: r.usage.model, catalog: r.world.catalog,
         layout: { run: async (input) => { inputs.push(input); if (inputs.length === 1) now = DEFAULT_OPTIONS.deadlineMs - leftAfterFirstSolve; return inlineLayoutRunner.run(input); } },
-      }, { ...DEFAULT_OPTIONS, notes: false, repairMinMs: 0, solveReserveMs: 8_000 }, { now: () => now, signal: (ms) => AbortSignal.timeout(Math.max(1, ms)) });
+      }, { ...DEFAULT_OPTIONS, notes: false, existingSuggestions: false, repairMinMs: 0, solveReserveMs: 8_000 }, { now: () => now, signal: (ms) => AbortSignal.timeout(Math.max(1, ms)) });
       const out = await pipeline.run(r.input({ startedAt: 0 }));
       return { out, inputs };
     };
@@ -2466,7 +2466,7 @@ describe('AI-16 A: the seat-TV pair check before every solve', () => {
       ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, model: r.usage.model, catalog: r.world.catalog,
       layout: { run: async (input) => { now += 7; return inlineLayoutRunner.run(input); } },
       observe: { layout: (c) => captures.push(c) },
-    }, { ...DEFAULT_OPTIONS, notes: false }, { now: () => now, signal: (ms) => AbortSignal.timeout(Math.max(1, ms)) });
+    }, { ...DEFAULT_OPTIONS, notes: false, existingSuggestions: false }, { now: () => now, signal: (ms) => AbortSignal.timeout(Math.max(1, ms)) });
     const out = await pipeline.run(r.input({ startedAt: 0 }));
     expect(out.warnings.some((w) => w.code === 'TV_RETARGETED')).toBe(true);
     expect(captures[0]!.solveMs).toBe(7);
@@ -2499,7 +2499,7 @@ describe('AI-18 EXT: a wall-less seat outside the viewing band floats in front o
       ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, model: r.usage.model, catalog: r.world.catalog,
       layout: { run: async (input) => { inputs.push(input); return tamper(inputs.length, input, await inlineLayoutRunner.run(input)); } },
       observe: { layout: (c) => captures.push(c) },
-    }, { ...DEFAULT_OPTIONS, notes: false, ...options });
+    }, { ...DEFAULT_OPTIONS, notes: false, existingSuggestions: false, ...options });
     const out = await pipeline.run(r.input());
     const idOf = (cat: string) => out.slots.find((x) => x.category === cat)!.itemIds[0]!;
     const relationOf = (input: LayoutInput, id: string) => (input.relations as LayoutRelations).items.find((i) => i.item === id);
@@ -2627,5 +2627,83 @@ describe('AI-15 designer notes', () => {
     const out = await r.pipeline.run(r.input());
     expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection', 'relations', 'notes']);
     expect(out.notes).toHaveLength(3);
+  });
+});
+
+describe('AI-20a existing-item suggestions', () => {
+  const on = { existingSuggestions: true } as const;
+  // A floor lamp would become the proposal's lighting fixture (rule 1); a TV unit on the left wall stays independent.
+  const tv = (world: World) => ({
+    id: 'tv-a', productId: world.product('tv-unitesi').id, variantId: null, assetVersion: 2, position: { x: 0.25, y: 0, z: 2.1 }, rotationY: Math.PI / 2, anchor: 'FLOOR' as const, origin: 'MANUAL' as const,
+  });
+  const furnished = (world: World): SceneDocument => ({ ...emptyScene(uuid(1)), items: [tv(world)] });
+  const remove = (): Responder => () => ({ suggestions: [{ item: 'e1', action: 'REMOVE', reason: 'DUPLICATE', note: 'Bu köşede gereksiz kalıyor.', toWall: null, toZone: null, swapCategory: null }] });
+
+  it('one call after the proposal; the proposal itself is identical to a run without suggestions', async () => {
+    const world = new World();
+    const r = rig({ ...happy(), existing: remove() }, on, undefined, world);
+    const working = furnished(world);
+    const out = await r.pipeline.run(r.input({ working, stored: working }));
+    expect(r.ai.calls.map((c) => c.feature)).toEqual(['brief', 'selection', 'relations', 'existing']);
+    expect(out.existingSuggestions).toEqual([{
+      id: 'x1', itemId: 'tv-a', action: 'REMOVE', reason: 'DUPLICATE', note: 'Bu köşede gereksiz kalıyor.',
+      from: { productId: world.product('tv-unitesi').id, position: { x: 0.25, y: 0, z: 2.1 }, rotationY: Math.PI / 2 }, priceDeltaTry: -world.product('tv-unitesi').price,
+    }]);
+    expect(ProposalResponseSchema.shape.existingSuggestions.safeParse(out.existingSuggestions).success).toBe(true);
+    const off = rig(happy(), {}, undefined, new World());
+    const plain = await off.pipeline.run(off.input({ working, stored: working }));
+    for (const key of ['scene', 'aiItemIds', 'slots', 'band', 'addedTotalTry', 'unplaced'] as const) expect(out[key]).toEqual(plain[key]);
+    const request = r.ai.calls.at(-1)!.request;
+    expect(request.maxTokens).toBe(768);
+    expect(request.timeoutMs).toBeLessThanOrEqual(10_000);
+  });
+
+  it.each([
+    ['a refusal', () => new AiRefusalError()],
+    ['a wrong shape', () => ({ suggestions: 'x' })],
+    ['a crashing responder', () => { throw new TypeError('boom'); }],
+  ])('%s gives the same proposal without suggestions, never a retry or a failure', async (_name, answer) => {
+    const world = new World();
+    const r = rig({ ...happy(), existing: answer as Responder }, on, undefined, world);
+    const working = furnished(world);
+    const out = await r.pipeline.run(r.input({ working, stored: working }));
+    expect(out.existingSuggestions).toBeUndefined();
+    expect(r.ai.calls.filter((c) => c.feature === 'existing')).toHaveLength(1);
+  });
+
+  it('no call without eligible existing items, in PLACE_ONLY, when the request turns it off, or with too little time', async () => {
+    const empty = rig({ ...happy(), existing: remove() }, on);
+    await empty.pipeline.run(empty.input());
+    expect(empty.ai.calls.map((c) => c.feature)).not.toContain('existing');
+    const world = new World();
+    const working = furnished(world);
+    const off = rig({ ...happy(), existing: remove() }, on, undefined, world);
+    await off.pipeline.run(off.input({ working, stored: working, existingSuggestions: false }));
+    expect(off.ai.calls.map((c) => c.feature)).not.toContain('existing');
+    const late = rig({ ...happy(), existing: remove() }, { ...on, existingMinMs: 10_000_000 }, undefined, world);
+    await late.pipeline.run(late.input({ working, stored: working }));
+    expect(late.ai.calls.map((c) => c.feature)).not.toContain('existing');
+  });
+
+  it('runs in parallel with the notes; both are outside maxCalls and the prompt never carries the user text', async () => {
+    const world = new World();
+    const r = rig({ ...happy(), existing: remove() }, { ...on, notes: true, maxCalls: 3 }, undefined, world);
+    const working = furnished(world);
+    const out = await r.pipeline.run(r.input({ working, stored: working, brief: 'GİZLİ-METİN salon' }));
+    expect(r.ai.calls.map((c) => c.feature).slice(3).sort()).toEqual(['existing', 'notes']);
+    expect(out.notes).toHaveLength(3);
+    expect(out.existingSuggestions).toHaveLength(1);
+    const request = r.ai.calls.find((c) => c.feature === 'existing')!.request;
+    expect(JSON.stringify(request.messages)).not.toContain('GİZLİ-METİN');
+  });
+
+  it('PICK_ONLY offers no MOVE (the action list sent to the model has none)', async () => {
+    const world = new World();
+    const r = rig({ ...happy(), existing: () => ({ suggestions: [{ item: 'e1', action: 'MOVE', reason: 'FLOW', note: 'x', toWall: 1, toZone: null, swapCategory: null }] }) }, on, undefined, world);
+    const working = furnished(world);
+    const out = await r.pipeline.run(r.input({ mode: 'PICK_ONLY', working, stored: working }));
+    const trusted = JSON.parse((r.ai.calls.find((c) => c.feature === 'existing')!.request.messages[0]!.content[0] as { text: string }).text) as { existing: { actions: string[] }[] };
+    expect(trusted.existing[0]!.actions).toEqual(['SWAP', 'REMOVE']);
+    expect(out.existingSuggestions).toBeUndefined();
   });
 });

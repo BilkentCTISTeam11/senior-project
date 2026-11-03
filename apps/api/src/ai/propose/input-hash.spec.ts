@@ -37,3 +37,11 @@ describe('AI-15 locale in the input hash', () => {
     expect(proposalInputHash({ ...base, locale: 'en' })).not.toBe(h);
   });
 });
+
+describe('AI-20a existingSuggestions in the input hash', () => {
+  it('on or absent (the default) hashes exactly as before, so earlier receipts still replay; off is its own request', () => {
+    const h = proposalInputHash(base);
+    expect(proposalInputHash({ ...base, existingSuggestions: true })).toBe(h);
+    expect(proposalInputHash({ ...base, existingSuggestions: false })).not.toBe(h);
+  });
+});

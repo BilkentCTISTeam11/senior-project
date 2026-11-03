@@ -50,10 +50,14 @@ describe('AcceptDto applied (S3)', () => {
     await expect(body(AcceptDto, { requestKey: 'key-1', applied: { itemCount: 200, totalTry: 1 } })).resolves.toBeDefined();
   });
   it('rejects out-of-range or unknown applied fields', async () => {
-    for (const applied of [{ itemCount: 201, totalTry: 1 }, { itemCount: -1, totalTry: 1 }, { itemCount: 1.5, totalTry: 1 }, { itemCount: 1, totalTry: -1 }, { itemCount: 1 }, { itemCount: 1, totalTry: 1, extra: true }, 'x']) {
+    for (const applied of [{ itemCount: 201, totalTry: 1 }, { itemCount: -1, totalTry: 1 }, { itemCount: 1.5, totalTry: 1 }, { itemCount: 1, totalTry: -10_000_001 }, { itemCount: 1, totalTry: 1, suggestionsAccepted: 201 }, { itemCount: 1, totalTry: 1, suggestionsOffered: -1 }, { itemCount: 1 }, { itemCount: 1, totalTry: 1, extra: true }, 'x']) {
       await expect(body(AcceptDto, { requestKey: 'key-1', applied }), JSON.stringify(applied)).rejects.toMatchObject({ status: 400 });
     }
     await expect(body(AcceptDto, { requestKey: 'key-1', other: 1 })).rejects.toMatchObject({ status: 400 });
+  });
+  it('AI-20a: a negative applied total (accepted removals) and the suggestion counts are accepted', async () => {
+    const applied = { itemCount: 0, totalTry: -1250.5, suggestionsOffered: 3, suggestionsAccepted: 1 };
+    await expect(body(AcceptDto, { requestKey: 'key-1', applied })).resolves.toMatchObject({ applied });
   });
 });
 

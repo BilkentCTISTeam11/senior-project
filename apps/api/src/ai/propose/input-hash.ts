@@ -26,6 +26,8 @@ export interface ProposalHashInput {
   pinned: readonly string[];
   /** AI-15: the notes language; `tr` (the default) hashes exactly as before, so earlier receipts still replay. */
   locale?: 'tr' | 'en';
+  /** AI-20a: existing-item suggestions; on (the default) hashes exactly as before, so earlier receipts still replay. */
+  existingSuggestions?: boolean;
 }
 
 /**
@@ -44,6 +46,7 @@ export function proposalInputHash(input: ProposalHashInput): string {
     allowMoveManual: input.allowMoveManual,
     pinned: [...input.pinned].sort(),
     ...(input.locale && input.locale !== 'tr' ? { locale: input.locale } : {}),
+    ...(input.existingSuggestions === false ? { existingSuggestions: false } : {}),
   };
   return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }
