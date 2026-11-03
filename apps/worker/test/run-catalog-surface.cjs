@@ -20,6 +20,13 @@
  *        bind-owner), (2) test/catalog-surface.db-check.ts (the importer through its CLI), (3) API 3101 HTTP checks (asserts its database is the
  *        scratch one, never keyif_catalog_e2e), (4) Playwright web 5274 → API 3101, desktop and mobile, around `deactivate --wave`.
  * CV216B_PHASES=M4,MAIN (default both); CV216B_SKIP_PLAYWRIGHT=1 skips (4); CV216B_SKIP_API=1 runs only the DB-check of MAIN (mutation runs). Evidence goes to a private 0700 directory.
+ *
+ * CV2-16b1b (`--set w1b`, spec docs/tasks/catalog/CV2-16b1b-surfaces-texture.md §9.3-9.5): after the W1a steps of MAIN (seed, bulk + family and W1a
+ * batches present) the W1b phase runs on the same scratch database: (2b) test/catalog-surface-w1b.db-check.ts (the fixture W1b set through the importer
+ * CLI: verify → plan → upload → canary → --after-canary → report → NOOP → deactivate/reactivate --wave → rollback --batch with a design on a variant and
+ * an admin-added variant → re-apply; faults), (3b) API 3101 HTTP checks, (4b) Playwright e2e/surface-textured-cv216.spec.ts desktop + mobile around the
+ * fixture wave's `deactivate --wave` (test/support/surface-w1b-cli.ts). With `--set w1b` the default phases are MAIN only;
+ * CV216B_SKIP_W1A_PLAYWRIGHT=1 skips only the W1a paint Playwright step (the W1a DB-check and HTTP checks still run first).
  */
 const { createRequire } = require('node:module');
 const { join, resolve } = require('node:path');
@@ -71,7 +78,10 @@ const REDIS_URL = 'redis://localhost:6379/6';
 const API_REDIS_PATTERN = 'bull:*';
 const PUBLIC_URL = 'http://localhost:9000/keyif-catalog';
 const M4 = '20261102130000_catalog_surface_provenance';
-const phases = new Set((input.CV216B_PHASES || 'M4,MAIN').split(','));
+const setArg = process.argv.indexOf('--set');
+const SET = setArg >= 0 ? process.argv[setArg + 1] : 'w1a';
+if (SET !== 'w1a' && SET !== 'w1b') throw new Error('--set must be w1a or w1b');
+const phases = new Set((input.CV216B_PHASES || (SET === 'w1b' ? 'MAIN' : 'M4,MAIN')).split(','));
 const out = join(tmpdir(), `cv216b-${randomBytes(6).toString('hex')}`);
 mkdirSync(out, { mode: 0o700 });
 const evidence = { directory: out, scratch: [], dropped: {} };
@@ -671,6 +681,7 @@ async function phaseMain(admin) {
     // (4) Playwright on web 5274 → API 3101.
     if (input.CV216B_SKIP_PLAYWRIGHT === '1') {
       log('SKIP MAIN (4) Playwright (CV216B_SKIP_PLAYWRIGHT=1)');
+      if (SET === 'w1b') await phaseW1b(name, db, false);
       return;
     }
     // The owner's runbook step 7 (inquiry on), done here directly on the scratch database.
@@ -702,6 +713,12 @@ async function phaseMain(admin) {
           },
         },
       );
+    // CV2-16b1b: CV216B_SKIP_W1A_PLAYWRIGHT=1 (with --set w1b) skips only the W1a paint Playwright step; the web server stays up for W1b.
+    if (SET === 'w1b' && input.CV216B_SKIP_W1A_PLAYWRIGHT === '1') {
+      log('SKIP MAIN (4) W1a Playwright (CV216B_SKIP_W1A_PLAYWRIGHT=1)');
+      await phaseW1b(name, db, true);
+      return;
+    }
     const apply = pw('apply');
     writeFileSync(join(out, 'playwright-apply.log'), apply.output, { mode: 0o600 });
     must(apply.status === 0, `Playwright apply failed; see ${out}/playwright-apply.log`);
@@ -731,9 +748,177 @@ async function phaseMain(admin) {
     log(
       `PASS MAIN (4) Playwright: apply ${evidence.playwright.apply}; fallback ${evidence.playwright.fallback}`,
     );
+    if (SET === 'w1b') await phaseW1b(name, db, true);
   } finally {
     await db.end();
   }
+}
+
+/* ------------------------------------------------------------------------------------------------ W1B (CV2-16b1b) */
+
+function w1bSwitch(database, mode) {
+  const r = run('node', ['--import', 'tsx', 'test/support/surface-w1b-cli.ts', mode], {
+    cwd: workerRoot,
+    env: importerEnv(database),
+  });
+  writeFileSync(join(out, `w1b-${mode}.log`), r.output, { mode: 0o600 });
+  must(r.status === 0, `W1b ${mode} --wave failed: ${r.output.slice(-300)}`);
+}
+
+/** The W1b phase on the MAIN scratch database (API 3101 is up; web 5274 too when `webUp`). */
+async function phaseW1b(name, db, webUp) {
+  // (2b) The W1b importer DB-check (after the W1a one: every earlier batch kind is present).
+  const check = run(
+    'pnpm',
+    ['exec', 'vitest', 'run', '--config', 'vitest.catalog-surface-w1b.config.ts'],
+    {
+      cwd: workerRoot,
+      env: {
+        ...baseEnv(),
+        NODE_ENV: 'test',
+        CV216B_DB_REVIEWED: '1',
+        CV216B_SCRATCH_URL: urlFor(name),
+        CV216B_S3_ENDPOINT: input.S3_ENDPOINT || 'http://localhost:9000',
+        CV216B_S3_ACCESS_KEY_ID: input.S3_ACCESS_KEY_ID || '',
+        CV216B_S3_SECRET_ACCESS_KEY: input.S3_SECRET_ACCESS_KEY || '',
+      },
+    },
+  );
+  writeFileSync(join(out, 'db-check-w1b.log'), check.output, { mode: 0o600 });
+  evidence.w1bDbCheck = (check.output.match(/Tests\s+.*$/m) || [''])[0].trim();
+  evidence.w1bDbCheckEvidence = (check.output.match(/CV216B-W1B evidence (.*)$/m) || [])[1];
+  must(
+    check.status === 0,
+    `W1b DB-check failed (${evidence.w1bDbCheck}); see ${out}/db-check-w1b.log`,
+  );
+  log(`PASS W1B (2b) importer DB-check: ${evidence.w1bDbCheck}`);
+
+  // (3b) API 3101 (its database is the scratch one, never keyif_catalog_e2e: asserted when it was started).
+  const floor = await getJson('/api/v1/products?kind=SURFACE&surfaceTarget=FLOOR&pageSize=60');
+  const leaves = new Set(floor.body.items.map((p) => p.category.slug));
+  for (const leaf of ['parke', 'tas', 'hali-kaplama', 'beton-mikrocement'])
+    must(leaves.has(leaf), `FLOOR list lacks ${leaf}: ${[...leaves]}`);
+  must(
+    !leaves.has('duvar-kagidi') && !leaves.has('boya'),
+    `FLOOR list has a wall-only leaf: ${[...leaves]}`,
+  );
+  must(
+    floor.body.items.every(
+      (p) => p.priceUnit === 'M2' && p.priceIndicative === true && p.thumbnailUrl,
+    ),
+    'FLOOR list: M2, Tahmini and a thumbnail on every card',
+  );
+  const probe = floor.body.items.find((p) => p.name === 'Meşe Parke Plank – Doğal');
+  must(probe, 'probe parquet listed');
+  const detail = await getJson(`/api/v1/products/${probe.slug}`);
+  const variants = detail.body.variants ?? [];
+  must(
+    variants.length === 2 &&
+      variants.every(
+        (v) =>
+          v.type === 'MATERIAL' &&
+          /^http:\/\/localhost:9000\/keyif-catalog\/catalog\/surfaces\//.test(v.value),
+      ),
+    `detail variants ${JSON.stringify(variants)}`,
+  );
+  must(detail.body.images.length === 3, 'detail gallery = product + 2 variant thumbnails');
+  must(
+    /^http/.test(detail.body.surface.colorMapUrl) && /^http/.test(detail.body.surface.normalMapUrl),
+    'detail spec URLs',
+  );
+  const credits = await getJson('/api/v1/credits');
+  const groups = Object.fromEntries(
+    credits.body.textureGroups.map((g) => [g.source, g.productCount]),
+  );
+  must(
+    groups.polyhaven === 4 && groups.ambientcg >= 60 + 23,
+    `texture groups ${JSON.stringify(groups)}`,
+  );
+  const pc = await getJson(`/api/v1/products/${probe.slug}/credits`);
+  must(
+    pc.body.textures.some((t) => t.source === 'ambientcg') &&
+      pc.body.textures.every((t) => t.licenceId === 'CC0-1.0'),
+    'product credits',
+  );
+  const ph = floor.body.items.find((p) => p.name === 'Ceviz Parke Plank – Doğal');
+  const phc = await getJson(`/api/v1/products/${ph.slug}/credits`);
+  must(
+    phc.body.textures.some((t) => t.source === 'polyhaven' && /Rob Tuytel/.test(t.author)),
+    'Poly Haven credit names the artist',
+  );
+  const tree = await getJson('/api/v1/categories');
+  const slugs = new Set();
+  const walk = (nodes) => nodes.forEach((n) => (slugs.add(n.slug), walk(n.children ?? [])));
+  walk(tree.body);
+  must(
+    slugs.has('tavan-kaplama') && !slugs.has('duvar-kaplama'),
+    'a 2-card leaf is visible, a 1-card leaf hidden',
+  );
+  // An INACTIVE product leaves the list and /credits.
+  await db.query("UPDATE products SET status='INACTIVE' WHERE id=$1", [ph.id]);
+  const inactive = await getJson('/api/v1/credits');
+  must(
+    !inactive.body.textureGroups.some((g) => g.source === 'polyhaven' && g.productCount === 4),
+    'INACTIVE Poly Haven product still credited',
+  );
+  await db.query("UPDATE products SET status='ACTIVE' WHERE id=$1", [ph.id]);
+  evidence.w1bHttp = {
+    floorLeaves: [...leaves].sort(),
+    floorTotal: floor.body.total,
+    textureGroups: groups,
+    probe: probe.slug,
+  };
+  log(`PASS W1B (3b) API 3101: ${JSON.stringify(evidence.w1bHttp)}`);
+
+  if (!webUp) {
+    log('SKIP W1B (4b) Playwright');
+    return;
+  }
+  // (4b) Playwright web 5274 → API 3101. The fixture objects are served by the spec itself from this directory (the local bucket does not
+  // publish catalog/surfaces/*; live R2 serves the whole bucket through its custom domain).
+  const objects = join(out, 'w1b-objects');
+  const wrote = run(
+    'node',
+    ['--import', 'tsx', 'test/support/surface-w1b-cli.ts', 'objects', objects],
+    {
+      cwd: workerRoot,
+      env: baseEnv(),
+    },
+  );
+  must(wrote.status === 0, `W1b fixture objects: ${wrote.output.slice(-300)}`);
+  const pw = (phase) =>
+    run(
+      'pnpm',
+      ['exec', 'playwright', 'test', 'e2e/surface-textured-cv216.spec.ts', '--reporter', 'line'],
+      {
+        cwd: webRoot,
+        env: {
+          ...baseEnv(),
+          E2E_BASE_URL: `http://localhost:${WEB_PORT}`,
+          CV216B1B_PHASE: phase,
+          CV216B_STATE_DIR: out,
+          CV216B1B_OBJECTS_DIR: objects,
+        },
+      },
+    );
+  const apply = pw('apply');
+  writeFileSync(join(out, 'playwright-w1b-apply.log'), apply.output, { mode: 0o600 });
+  must(apply.status === 0, `Playwright W1b apply failed; see ${out}/playwright-w1b-apply.log`);
+  w1bSwitch(name, 'deactivate');
+  const fallback = pw('fallback');
+  writeFileSync(join(out, 'playwright-w1b-fallback.log'), fallback.output, { mode: 0o600 });
+  w1bSwitch(name, 'reactivate');
+  must(
+    fallback.status === 0,
+    `Playwright W1b fallback failed; see ${out}/playwright-w1b-fallback.log`,
+  );
+  evidence.w1bPlaywright = {
+    apply: (apply.output.match(/\d+ passed.*$/m) || [''])[0],
+    fallback: (fallback.output.match(/\d+ passed.*$/m) || [''])[0],
+  };
+  log(
+    `PASS W1B (4b) Playwright: apply ${evidence.w1bPlaywright.apply}; fallback ${evidence.w1bPlaywright.fallback}`,
+  );
 }
 
 /* ------------------------------------------------------------------------------------------------ main */
