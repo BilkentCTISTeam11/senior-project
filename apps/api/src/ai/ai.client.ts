@@ -91,7 +91,10 @@ export class AiClient {
    * Whole-feature ceiling for the UTC month, summed from ai_calls. The call is priced at its worst case (a full
    * 80K-token prompt written to cache plus `maxTokens` of output) so a call that would cross the ceiling is refused up
    * front. Calls already in flight in other leases are not yet recorded, so the ceiling can be exceeded by at most
-   * (concurrent users x one worst-case call), about $0.012 each for Haiku 5.5.
+   * (concurrent users x one worst-case call), about $0.012 each for Haiku 5.5. AI-17b: a proposal with relations chunks runs up
+   * to 3 (50 items) or 4 (the 64-item ceiling) calls at once under its one lease, so the bound becomes concurrent users x 3 (x 4)
+   * worst-case calls. Two further gaps: a call aborted after the provider started it may still be billed before its row is
+   * written, and parallel chunks of a cold proposal may each write the shared relations prefix to the cache.
    */
   private async assertWithinMonthlyBudget(model: string, maxTokens: number, budget: bigint): Promise<void> {
     const worstCase = aiCostMicroUsd(model, { inputTokens: 0, outputTokens: maxTokens, cacheReadTokens: 0, cacheWriteTokens: MAX_PROMPT_TOKENS });

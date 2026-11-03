@@ -42,7 +42,18 @@ export interface PipelineOptions {
    * is skipped when less than `max(repairMinMs, solveReserveMs)` is left.
    */
   solveReserveMs?: number;
+  /**
+   * AI-17b: above this many A5 items the relations stage runs as parallel chunks (default `CHUNK_MAX_ITEMS`, 20). Production never
+   * sets it; the eval's `AI_EVAL_CHUNK_MAX_ITEMS` sets it for an A/B at n ~ 21-30.
+   */
+  relationsChunkMaxItems?: number;
+  /**
+   * AI-17b (rev 2): hard ceiling of provider calls per proposal, chunk retries included (default `MAX_PROVIDER_CALLS`, 10): brief,
+   * selection, three chunks, three chunk retries, repair and the proposal's one retry. The best-effort notes call is not counted.
+   */
+  maxProviderCalls?: number;
 }
+export const MAX_PROVIDER_CALLS = 10;
 export const NOTES_MIN_MS = 6_000;
 export const NOTES_CALL_MS = 8_000;
 export const DEFAULT_GRACE_MS = 2_000;
@@ -87,6 +98,20 @@ export interface StageSpec<T> {
 
 export const newOperationId = (): string => `prop-${randomUUID()}`;
 
+/** AI-17b: what happened to one request of a `runGroup` (observe and eval only). */
+export interface GroupCallReport {
+  outcome: 'ok' | 'retried' | 'failed';
+  /** Wall time from the chunk's first start to its end (its retry included). */
+  ms: number;
+  /** `maxTokens` of the chunk's last request. */
+  maxTokens: number;
+  /** The error code that used the chunk's own retry (`AI_INVALID_OUTPUT` / `AI_MAX_TOKENS`), if any. */
+  retryReason?: string;
+  /** Why the chunk failed: the error code of its last call, or `TIME` / `COST` / `CALLS` when its retry was refused. */
+  failReason?: string;
+}
+export interface GroupResult<T> { results: (T | null)[]; calls: GroupCallReport[] }
+
 /**
  * Runs the provider calls of ONE proposal under the shared policy: at most one retry across all stages (invalid output: same
  * request; truncation: a larger `maxTokens`, and for A5 effort low), at most `maxCalls` calls, a per-proposal cost cap
@@ -94,6 +119,17 @@ export const newOperationId = (): string => `prop-${randomUUID()}`;
  */
 export class StageRunner {
   private calls = 0;
+  /** AI-17b: every provider call of `run` and `runGroup` (chunk retries included), checked against `maxProviderCalls`. */
+  private providerCalls = 0;
+  /**
+   * AI-17b (rev 2 item 8): worst-case cost of calls that have started but whose ledger row may not be written yet. Every cost check
+   * uses `spent + inFlight`, so parallel chunks cannot each pass the cap on a stale ledger. Released after the call settles.
+   */
+  private inFlightMicroUsd = 0;
+  /** Total released so far: a check adds what was released while it read the ledger (a conservative bound, never an under-count). */
+  private releasedMicroUsd = 0;
+  /** The abort controllers of running groups: `cancel()` aborts them. */
+  private readonly groups = new Set<AbortController>();
   private retryUsed = false;
   readonly startedAt: number;
   readonly deadlineAt: number;
@@ -112,7 +148,10 @@ export class StageRunner {
   }
 
   /** The proposal was cut off from outside (hard deadline): no further provider call may start. */
-  cancel(): void { this.cancelled = true; }
+  cancel(): void {
+    this.cancelled = true;
+    for (const group of this.groups) group.abort('CANCELLED');
+  }
 
   get callCount(): number { return this.calls; }
   get retried(): boolean { return this.retryUsed; }
@@ -120,12 +159,41 @@ export class StageRunner {
 
   async spentMicroUsd(): Promise<number> { return Number((await this.ports.usage.operationUsage(this.ctx.operationId)).costMicroUsd); }
 
-  /** Whether the optional repair could start now (time, cost cap and call cap). */
-  async canRepair(spec: Pick<StageSpec<unknown>, 'firstMaxTokens' | 'typicalInputTokens'>): Promise<boolean> {
-    if (this.calls >= this.options.maxCalls || this.timeLeftMs() < this.options.repairMinMs) return false;
+  get providerCallCount(): number { return this.providerCalls; }
+  private get maxProviderCalls(): number { return this.options.maxProviderCalls ?? MAX_PROVIDER_CALLS; }
+
+  /**
+   * Whether the optional repair could start now (time with its reserve, cost cap with the calls in flight, call caps). AI-17b
+   * (rev 2 item 5): the repair keeps the solve reserve too.
+   */
+  async canRepair(spec: Pick<StageSpec<unknown>, 'firstMaxTokens' | 'typicalInputTokens' | 'reserveMs'>): Promise<boolean> {
+    if (this.calls >= this.options.maxCalls || this.providerCalls >= this.maxProviderCalls) return false;
+    if (this.timeLeftMs() < this.options.repairMinMs + Math.max(0, spec.reserveMs ?? 0)) return false;
     try {
-      return (await this.spentMicroUsd()) + this.worstCase(spec.typicalInputTokens, spec.firstMaxTokens) <= this.options.costCapMicroUsd;
+      return (await this.costLeft()) >= this.worstCase(spec.typicalInputTokens, spec.firstMaxTokens);
     } catch { return false; }
+  }
+
+  /** Cap minus the ledger, the calls in flight and what was released while the ledger was read. Throws when the ledger read does. */
+  private async costLeft(): Promise<number> {
+    const released = this.releasedMicroUsd;
+    const spent = await this.spentMicroUsd();
+    return this.options.costCapMicroUsd - spent - this.inFlightMicroUsd - (this.releasedMicroUsd - released);
+  }
+
+  /** Reserves `amount` in flight when it fits under the cap (check and reservation in one synchronous step after the read). */
+  private async reserve(amount: number): Promise<boolean> {
+    const released = this.releasedMicroUsd;
+    const spent = await this.spentMicroUsd();
+    // Review fix 2: no await between this check and the reservation, so two parallel reservations cannot both pass on one read.
+    if (this.options.costCapMicroUsd - spent - this.inFlightMicroUsd - (this.releasedMicroUsd - released) < amount) return false;
+    this.inFlightMicroUsd += amount;
+    return true;
+  }
+
+  private release(amount: number): void {
+    this.inFlightMicroUsd -= amount;
+    this.releasedMicroUsd += amount;
   }
 
   private worstCase(typicalInputTokens: number, maxTokens: number): number {
@@ -142,7 +210,7 @@ export class StageRunner {
       if (this.cancelled) return null;
       const left = this.timeLeftMs();
       if (left < limits.minMs) return null;
-      if ((await this.spentMicroUsd()) + this.worstCase(spec.typicalInputTokens, spec.firstMaxTokens) > this.options.costCapMicroUsd) return null;
+      if ((await this.costLeft()) < this.worstCase(spec.typicalInputTokens, spec.firstMaxTokens)) return null;
       if (this.cancelled) return null;
       const ms = Math.min(limits.capMs, this.timeLeftMs());
       if (ms <= 0) return null;
@@ -170,7 +238,7 @@ export class StageRunner {
         if (optional) return null;
         throw new AiProposalFailedException('WALL_TIME');
       }
-      if (this.calls >= this.options.maxCalls) {
+      if (this.calls >= this.options.maxCalls || this.providerCalls >= this.maxProviderCalls) {
         if (optional) return null;
         throw new AiProposalFailedException('RETRIES_EXHAUSTED');
       }
@@ -178,13 +246,15 @@ export class StageRunner {
         if (optional) return null;
         throw new AiProposalFailedException('WALL_TIME');
       }
-      let spent: number;
-      try { spent = await this.spentMicroUsd(); } catch (error) { if (optional) return null; throw error; }
-      if (spent + this.worstCase(spec.typicalInputTokens, maxTokens) > this.options.costCapMicroUsd) {
+      const worst = this.worstCase(spec.typicalInputTokens, maxTokens);
+      let fits: boolean;
+      try { fits = await this.reserve(worst); } catch (error) { if (optional) return null; throw error; }
+      if (!fits) {
         if (optional) return null;
         throw new AiProposalFailedException('COST_CAP');
       }
       this.calls += 1;
+      this.providerCalls += 1;
       try {
         const result = await this.ports.ai.generate({
           feature: spec.feature, userId: this.ctx.userId, operationId: this.ctx.operationId, lease: this.ctx.lease,
@@ -198,6 +268,7 @@ export class StageRunner {
         }
         return result.data;
       } catch (error) {
+        if (error instanceof AiProposalFailedException) throw error;
         if (!(error instanceof AiError)) throw error;
         if (optional) return null;
         // The only signal a call gets is the deadline one, so an abort here means the wall time ran out.
@@ -214,7 +285,115 @@ export class StageRunner {
           continue;
         }
         throw error;
+      } finally {
+        this.release(worst);
       }
+    }
+  }
+
+  /**
+   * AI-17b (spec B4 + rev 2): the requests of one stage in parallel (the relations chunks). Checked up front, before any request
+   * starts: not cancelled, the stage call cap (the whole group counts as ONE call against `maxCalls`), the provider call ceiling for
+   * every request, `stageMinMs + reserveMs` left (else `WALL_TIME`) and ONE cost reservation for all first requests (else `COST_CAP`).
+   * Each request gets `left - reserveMs` and a signal that also aborts with the group. Per request: one own retry on invalid output
+   * or truncation (larger `maxTokens`, `retryEffort`), outside the proposal's single retry and `maxCalls` but inside the provider
+   * ceiling, the time floor and the cost cap; a refused retry, a second failure, its own timer or `AI_TIMEOUT` make that request
+   * FAILED (null result), never the proposal: the caller decides whether the rest is enough. Any other error (refusal, auth, rate
+   * limit, budget, provider) aborts the siblings and is rethrown once all have settled (the first one wins); a cancelled proposal
+   * or an answer past `deadline + grace` is `WALL_TIME`. A request's cost reservation is released when it settles.
+   */
+  async runGroup<T>(specs: readonly StageSpec<T>[], opts: { reserveMs: number }): Promise<GroupResult<T>> {
+    const reserve = Math.max(0, opts.reserveMs);
+    if (this.cancelled) throw new AiProposalFailedException('WALL_TIME');
+    if (this.calls >= this.options.maxCalls || this.providerCalls + specs.length > this.maxProviderCalls) throw new AiProposalFailedException('RETRIES_EXHAUSTED');
+    if (this.timeLeftMs() < this.options.stageMinMs + reserve) throw new AiProposalFailedException('WALL_TIME');
+    const firstWorst = specs.map((spec) => this.worstCase(spec.typicalInputTokens, spec.firstMaxTokens));
+    if (!(await this.reserve(firstWorst.reduce((a, b) => a + b, 0)))) throw new AiProposalFailedException('COST_CAP');
+    if (this.cancelled) {
+      this.release(firstWorst.reduce((a, b) => a + b, 0));
+      throw new AiProposalFailedException('WALL_TIME');
+    }
+    this.calls += 1;
+    this.providerCalls += specs.length;
+    const group = new AbortController();
+    this.groups.add(group);
+    let surfaced: { error: unknown } | null = null;
+    const surface = (error: unknown) => {
+      if (surfaced) return;
+      surfaced = { error };
+      group.abort(error instanceof AiError ? error.code : error instanceof AiProposalFailedException ? error.reason : 'ERROR');
+    };
+    const calls: GroupCallReport[] = specs.map((spec) => ({ outcome: 'ok', ms: 0, maxTokens: spec.firstMaxTokens }));
+
+    const runOne = async (spec: StageSpec<T>, i: number): Promise<T | null> => {
+      const report = calls[i]!;
+      const started = this.clock.now();
+      let maxTokens = spec.firstMaxTokens;
+      let effort = spec.effort;
+      let worst = firstWorst[i]!;
+      let retried = false;
+      const fail = (reason: string): null => { report.outcome = 'failed'; report.failReason = reason; return null; };
+      // Review fix 6: a chunk the group aborted (a sibling's error or the cancel) records why.
+      const aborted = (): null => fail(`ABORTED:${String(group.signal.reason)}`);
+      try {
+        // The first call's provider slot was claimed up front with the group (review fix 1); a retry claims its slot below.
+        for (;;) {
+          report.maxTokens = maxTokens;
+          const ms = this.timeLeftMs() - reserve;
+          try {
+            const result = await this.ports.ai.generate({
+              feature: spec.feature, userId: this.ctx.userId, operationId: this.ctx.operationId, lease: this.ctx.lease,
+              systemPrefix: spec.systemPrefix, schema: spec.schema, messages: spec.messages, effort, maxTokens, parse: spec.parse,
+              signal: AbortSignal.any([this.clock.signal(ms), group.signal]), timeoutMs: ms,
+            });
+            if (group.signal.aborted) return aborted();
+            report.outcome = retried ? 'retried' : 'ok';
+            return result.data;
+          } catch (error) {
+            if (group.signal.aborted) return aborted();
+            if (!(error instanceof AiError)) { surface(error); return null; }
+            // Its own timer (the deadline less the reserve) or a slow provider: this chunk fails, the group floor decides.
+            if (error.code === 'AI_ABORTED' || error.code === 'AI_TIMEOUT') {
+              if (this.cancelled) { surface(new AiProposalFailedException('WALL_TIME')); return null; }
+              return fail(error.code);
+            }
+            if (error.code !== 'AI_INVALID_OUTPUT' && error.code !== 'AI_MAX_TOKENS') { surface(error); return null; }
+            if (retried) return fail(error.code);
+            this.release(worst);
+            worst = 0;
+            if (this.cancelled) return fail('TIME');
+            if (this.providerCalls >= this.maxProviderCalls) return fail('CALLS');
+            if (this.timeLeftMs() < this.options.stageMinMs + reserve) return fail('TIME');
+            // Review fix 1: the slot is claimed before the await, so two parallel retries cannot both pass a ceiling of one left.
+            this.providerCalls += 1;
+            const nextTokens = error.code === 'AI_MAX_TOKENS' ? spec.retryMaxTokens : maxTokens;
+            const nextWorst = this.worstCase(spec.typicalInputTokens, nextTokens);
+            let fits = false;
+            try { fits = await this.reserve(nextWorst); } catch { fits = false; }
+            if (!fits) { this.providerCalls -= 1; return fail('COST'); }
+            if (group.signal.aborted) { this.providerCalls -= 1; this.release(nextWorst); return aborted(); }
+            worst = nextWorst;
+            retried = true;
+            report.retryReason = error.code;
+            if (error.code === 'AI_MAX_TOKENS') {
+              maxTokens = spec.retryMaxTokens;
+              effort = spec.retryEffort ?? effort;
+            }
+          }
+        }
+      } finally {
+        this.release(worst);
+        report.ms = this.clock.now() - started;
+      }
+    };
+
+    try {
+      const settled = await Promise.allSettled(specs.map((spec, i) => runOne(spec, i)));
+      if (surfaced) throw (surfaced as { error: unknown }).error;
+      if (this.cancelled || this.timeLeftMs() < -this.graceMs) throw new AiProposalFailedException('WALL_TIME');
+      return { results: settled.map((s) => (s.status === 'fulfilled' ? s.value : null)), calls };
+    } finally {
+      this.groups.delete(group);
     }
   }
 }
