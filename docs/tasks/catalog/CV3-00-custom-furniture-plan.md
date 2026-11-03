@@ -20,6 +20,8 @@ Brief: [CV3-HANDOFF-2026-10-29.md](CV3-HANDOFF-2026-10-29.md).
 | D7 | Kitchen shapes in v1 | **Straight, L and U** runs on walls. Island and peninsula later. |
 | D9 | Placement quota (2026-10-30) | **One kitchen run counts as one placement**; its modules and slotted appliances are free; run limit 8. Implementation of CV3-01a by Claude implementation agents (no Codex pane in this window). |
 | D8 | Q1–Q9 (§11) | **All recommendations accepted** by the owner ("hepsini onaylıyorum"): 3 vendors per request; capability + il/ilçe matching; reference rates until ≥ 3 vendor rate cards, then a median band; free plan 3 open requests, capability free at launch; appliance supply toggle; legal text before CV3-07/08; ClickUp parent + subtasks; platform vendor row for the Renoda line; stable wall edge ids decided with the roomplan window. |
+| D10 | Faded walls (2026-11-03) | **Modules of a kitchen run fade with the run's wall** when the camera looks through it (today only wall/ceiling-mounted items fade). Implemented in CV3-03. Dark finishes stay dark in unlit rooms (CV3-02 §15). |
+| D11 | Interior layout (2026-11-03) | Kitchen v1 keeps today's options (shelf count, drawers, doors, glass, fridge split). Per-shelf heights and inner drawers come to kitchen modules once the CV3-09 interior grid exists, so one interior system serves both. Free-form panel-by-panel furniture is outside the plan; revisit later. |
 
 ## 1. Verified current state (what we build on)
 
