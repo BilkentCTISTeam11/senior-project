@@ -140,7 +140,7 @@ test('wall pick mode works on desktop and mobile without mistaking a drag for a 
   ).toHaveAttribute('aria-pressed', 'true');
 
   await panel.getByRole('button', { name: 'Adaçayı', exact: true }).click();
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
   await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
@@ -322,7 +322,7 @@ test('short-view sheets leave room for the first swatch ring and retain vertical
       });
       expect(await scroller.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     }
-    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   }
   await page.getByRole('button', { name: 'Ürün ekle' }).click();
   const catalog = page.getByRole('dialog', { name: 'Katalog' });

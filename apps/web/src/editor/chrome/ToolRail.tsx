@@ -15,6 +15,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Sheet, useEditorStore } from '../editor.store';
 import { type MeasurementKind } from '../measure';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
 import { ZoomButtons } from './ZoomButtons';
@@ -89,6 +90,8 @@ export function ToolRail() {
   const mode = useEditorStore((s) => s.cameraMode);
   const openSheet = useEditorStore((s) => s.openSheet);
   const openCatalog = useEditorStore((s) => s.openCatalog);
+  const setSheetSnap = useEditorStore((s) => s.setSheetSnap);
+  const wide = useMediaQuery('(min-width: 768px)');
   const canPlace = mode !== 'FLOOR_PLAN';
   const catalogOpen = sheet === 'catalog';
 
@@ -103,6 +106,10 @@ export function ToolRail() {
         label={t('editor.customization')}
         icon={<SlidersHorizontal className="size-5" aria-hidden />}
         panelClassName="right-0 top-full mt-2"
+        // S2: on a phone the rail (z-10) sits under an open sheet (z-20); its menu must not open beneath a half/full one.
+        onOpen={() => {
+          if (!wide && sheet !== null) setSheetSnap('small');
+        }}
       >
         {(close) => (
           <>

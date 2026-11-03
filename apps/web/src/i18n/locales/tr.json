@@ -3284,7 +3284,13 @@
       }
     },
     "itemToolbar": "Ürün araçları",
-    "scanToolbar": "Taranan nesne araçları"
+    "scanToolbar": "Taranan nesne araçları",
+    "sheetHeight": {
+      "label": "Panel yüksekliği",
+      "small": "Küçük (içerik gizli)",
+      "half": "Yarım",
+      "full": "Tam"
+    }
   },
   "messages": {
     "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",

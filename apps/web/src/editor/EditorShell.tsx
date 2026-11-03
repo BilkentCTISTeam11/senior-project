@@ -27,6 +27,10 @@ import { CostSheet, useCostSummary } from './sheets/CostSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
 
+/** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
+export const LIFTED_BOTTOM =
+  'bottom-[max(0.75rem,env(safe-area-inset-bottom),calc(var(--editor-sheet-h,0px)+0.5rem))]';
+
 export function EditorShell({
   saving = false,
   onSave = async () => {},
@@ -76,6 +80,8 @@ export function EditorShell({
   const warnings = validation?.issues.filter((i) => i.severity === 'WARNING') ?? [];
   const mode = store.cameraMode;
   const closeSheet = () => store.openSheet(null);
+  // 60-A (B2): `--editor-sheet-h` is the open phone sheet's settled height (0 on md+, where this changes nothing).
+  const sheetLifted = store.sheet !== null && store.sheetSnap === 'small';
   const walking = mode === 'WALKTHROUGH';
   const readOnly = store.readOnly;
   const replacingCaptured =
@@ -314,7 +320,11 @@ export function EditorShell({
       ) : (
         <div
           data-testid="editor-bottom-row"
-          className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8"
+          className={cn(
+            'pointer-events-none absolute inset-x-3 z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8',
+            // B2: over a small phone sheet the row rides on top of it, so undo stays one tap away after a pick.
+            sheetLifted ? LIFTED_BOTTOM : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]',
+          )}
         >
           <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
             <CameraMenu />

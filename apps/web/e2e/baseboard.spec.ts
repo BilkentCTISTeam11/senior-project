@@ -88,7 +88,7 @@ test('baseboard is off by default, and turning it on with colour, height and thi
   await expect(sageSwatch).toHaveAttribute('aria-pressed', 'true');
 
   // Phones: the panel is a bottom sheet over a dimmed viewport — close it before reaching Kaydet.
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   expect(saved.ok()).toBeTruthy();
@@ -119,7 +119,7 @@ test('baseboard is off by default, and turning it on with colour, height and thi
 
   // Turning it back off clears the field entirely, not just a flag.
   await panel.getByRole('switch', { name: 'Süpürgeliği aç/kapat' }).click();
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
   const savedOff = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   const designOff = (await savedOff.json()) as { scene: { baseboard?: unknown } };

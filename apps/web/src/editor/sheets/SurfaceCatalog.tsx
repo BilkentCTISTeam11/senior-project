@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useId, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type MaterialRef } from '@keyif/scene-schema';
 import { formatPrice, useInfiniteProducts } from '../../catalog/catalog.api';
@@ -112,10 +112,14 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
     staleTime: 60_000,
   });
   const addProducts = useEditorStore((s) => s.addProducts);
+  const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
   const full = new Map(batch.data?.map((product) => [product.id, product]));
-  const pick = (product: EditorProduct, variantId?: string) => {
+  const pick = (event: MouseEvent, product: EditorProduct, variantId?: string) => {
+    const sheet = useEditorStore.getState().sheet;
     addProducts([product]);
     onPick(productSurfaceRef(current, product.id, variantId));
+    // 60-B: a pointer pick lowers the phone sheet so the new finish shows; keyboard picks (detail 0) do not (S6).
+    if (event.detail > 0) collapseSheetAfterPick(sheet);
   };
   return (
     <>
@@ -161,7 +165,7 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
               <button
                 type="button"
                 aria-pressed={selected}
-                onClick={() => pick(product)}
+                onClick={(event) => pick(event, product)}
                 className="w-full text-left"
               >
                 {spec.priceUnit === 'M2' && spec.colorMapUrl ? (
@@ -198,7 +202,7 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
                         key={variant.id}
                         type="button"
                         aria-pressed={selected && current.variantId === variant.id}
-                        onClick={() => pick(product, variant.id)}
+                        onClick={(event) => pick(event, product, variant.id)}
                         className={cn(
                           'min-h-11 rounded-lg border px-2 text-xs',
                           selected && current.variantId === variant.id

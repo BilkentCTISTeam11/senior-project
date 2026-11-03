@@ -1,4 +1,5 @@
 import { Button } from '../components/ui/Button';
+import { cn } from '../lib/cn';
 import { isTouchFirst } from '../lib/device';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { useEffect, useId, useRef } from 'react';
@@ -61,13 +62,18 @@ export function SurfacePlacementUI() {
   });
   // A host whose model cannot be cut is drawn as its placeholder: say so for as long as that lasts.
   const renderRefused = useRecessRenderRefused();
+  // 60-A (B2): above a small phone sheet the hints ride on it with the bottom row (`--editor-sheet-h`, 0 on md+).
+  const sheetLifted = useEditorStore((s) => s.sheet !== null && s.sheetSnap === 'small');
   return (
     <>
       {renderRefused && (
         <p
           role="status"
           data-testid="recess-render-refused"
-          className="pointer-events-none absolute inset-x-3 bottom-32 z-10 mx-auto max-w-sm rounded-lg bg-ink-950/90 p-2 text-center text-xs text-white"
+          className={cn(
+            'pointer-events-none absolute inset-x-3 z-10 mx-auto max-w-sm rounded-lg bg-ink-950/90 p-2 text-center text-xs text-white',
+            sheetLifted ? 'bottom-[calc(var(--editor-sheet-h,0px)+7rem)] md:bottom-32' : 'bottom-32',
+          )}
         >
           {t('editor.recess.renderUnsupported')}
         </p>
@@ -76,7 +82,10 @@ export function SurfacePlacementUI() {
         <p
           role="status"
           data-testid="recess-overflow"
-          className="pointer-events-none absolute inset-x-3 bottom-24 z-10 mx-auto max-w-sm rounded-lg bg-ink-950/90 p-2 text-center text-xs text-white"
+          className={cn(
+            'pointer-events-none absolute inset-x-3 z-10 mx-auto max-w-sm rounded-lg bg-ink-950/90 p-2 text-center text-xs text-white',
+            sheetLifted ? 'bottom-[calc(var(--editor-sheet-h,0px)+5rem)] md:bottom-24' : 'bottom-24',
+          )}
         >
           {t('editor.recess.overflowLimit')}
         </p>

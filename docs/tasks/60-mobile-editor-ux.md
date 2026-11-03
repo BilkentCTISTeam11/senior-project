@@ -430,3 +430,75 @@ open, retarget via `selectShell`). React 19.2 supports `inert`; Tailwind 4 has `
 ### Owner decisions still needed
 §7 Q1, Q2, Q4, Q6 (unchanged) and the new Q7 (keep the user's orbit on snap change). Nothing in this review changes a
 public API, adds a dependency, or touches data.
+
+## Implementation notes A–C
+
+Implemented 2026-11-03 on `feature/editor-mobile-ux` (uncommitted; owner defaults Q1 small, Q2 half, Q5 full/half,
+Q6 stay at small, Q7 keep the user's view).
+
+- **Snap model** `apps/web/src/editor/sheets/sheetSnap.ts`: `snapHeights`, `resolveSnap` (optional capped `heights`
+  argument; ties go to the lower stop), `defaultSnap`, `nextSheetSnap`, `lightingVisibleWindow`
+  (`LIFTED_BOTTOM_ROW_PX = 60` at small). The file lives under `sheets/`, not `editor/`.
+- **Store**: `sheetSnap`, `setSheetSnap` (in `VIEWER_ACTIONS`), `collapseSheetAfterPick(expected)`. Every writer of a
+  non-null `sheet` goes through one `sheetPatch(s, sheet, newSession)` → `nextSheetSnap` (openSheet, openCatalog,
+  startReplace, startReplaceCaptured, cancelWallPick, finishWallPick ×2, finishStructurePick ×2). Writers that only
+  close (`sheet: null`) leave the snap alone, since it is ignored while closed. N6 comment updated.
+- **Sheet.tsx**: no backdrop; `aria-modal="false"`; phone root `pointer-events-none absolute inset-x-0 bottom-0`, panel
+  `pointer-events-auto` with a height style. `vh` is the editor root's layout height (ResizeObserver; not re-read while a
+  text field in the panel has focus). Small = `calc(104px + env(safe-area-inset-bottom))`, measured from a hidden probe
+  for `resolveSnap` (N4). Half/full are capped at the natural height (header + content `scrollHeight`); natural ≤ half
+  gives two stops (small, full) and a stored `half` renders as `full`. Drag lives on the handle + title row (`touch-none`,
+  pointer capture, 6 px threshold, rAF writes, 100 ms velocity window). Slider handle (44×44, `role="slider"`,
+  Arrow/Home/End, Enter/Space cycle). Content `inert` at small, and focus moves to the handle. Content uses
+  `overscroll-contain` and a safe-area bottom padding. X is `pointer-coarse:size-11`. `scrollRef` is a **callback ref**
+  (the lint rule forbids writing to a prop object). `--editor-sheet-h` = settled phone height, `0px` on desktop/unmount.
+- **Deviation (B1, broader):** focusing *any* text-entry field (search, text, number…) in a phone sheet raises it to
+  full, not only the catalogue search, because dimension fields get the soft keyboard too.
+- **B2**: the bottom row (`LIFTED_BOTTOM` in EditorShell) and the two recess hints in SurfacePlacementUI lift by
+  `--editor-sheet-h` only while `sheet !== null && sheetSnap === 'small'`.
+- **S2**: `DropdownMenu` gained `onOpen`; on a phone the tool rail's menu lowers an open sheet to small.
+- **60-B**: `Swatches` (floor, wall, ceiling, structure finish, baseboard), `SurfaceCatalog.pick` and
+  `OpeningProductPicker.pick` (the sheet is captured before the await, N1) collapse only when `event.detail > 0` (S6).
+- **60-C**: CameraRig uses `lightingVisibleWindow(w, h, sheet ? sheetSnap : null)`. A separate effect reframes when the
+  phone lighting snap changes, unless `userMovedSinceFrame` is set (by OrbitControls `onStart` and the zoom buttons,
+  and cleared by each lighting reset frame).
+- **Tests**: `sheetSnap.test.ts` (22, including the store-action table and collapse rules), `Sheet.test.tsx` (6),
+  `OpeningProductPicker.test.tsx` (2, including N1), and one new case in `SurfaceCatalog.test.tsx`. Playwright
+  `e2e/mobile-editor-ux.spec.ts`: 3 mobile tests (snaps/pick/undo/Tab-inert/S2; orbit + retarget; lighting half/small/Q7)
+  and 1 desktop evidence test. Evidence: `docs/tasks/60-evidence/` (A–C files). Still open: the T1 real-device checklist.
+- **Checks (2026-11-03)**: `pnpm lint` and `pnpm typecheck` are clean. Web vitest: 121 files, 1236 passed, 1 skipped.
+  `mobile-editor-ux`: 3/3 on mobile, plus the desktop evidence test. Desktop regression (panels, lighting, replace-item,
+  catalog, duplicate-and-door-arc, wall-selection, family-variants, opening-products, layout): 22 passed, 9
+  mobile-only skipped. Mobile run of the same specs plus shell-selection: 15 passed. Five failed under load:
+  - lighting:105 and shell-selection:175 passed when re-run alone.
+  - replace-item:48 hit its 60 s limit at the last save. Re-run alone it passed 3/3 (21–27 s), against 15–26 s on
+    reverted HEAD.
+  - wall-selection:59 is known to time out on HEAD.
+  - The new lighting Q7 check was flaky because of damping; it now waits for the camera to settle.
+  The A–C evidence screenshots are in `docs/tasks/60-evidence/`.
+
+### Review fixes (code + accessibility review, 2026-11-03)
+
+1. **S5 natural cap.** Natural height = header + the content-sized inner wrapper's `offsetHeight` + the scroll box's
+   vertical padding. The scroll box's `scrollHeight` equals its own height inside the sized flex box, so the cap never
+   applied. The ResizeObserver watches the inner wrapper. The unit test spies `offsetHeight` on `[data-sheet-content]`
+   only. Playwright now checks that the cost sheet of an empty design is under 0.5 × vh, with two stops.
+2. **Paused release no longer flings.** `releaseVelocity(samples, releaseT)` in `sheetSnap.ts` adds the release point,
+   keeps the last 100 ms and returns 0 with fewer than two samples. Unit tests added.
+3. `lostpointercapture` ends a drag as cancelled. A second pointerdown during a drag is ignored.
+4. **Q7 "user moved".** The flag is set in OrbitControls `onChange` outside the rig's own pose writes
+   (`applyingPose`) and flights. A tap or an unmoved pinch no longer blocks a reframe. Sun-handle drags disable the
+   controls, so they never set it. Playwright checks that a tap still reframes and that a swipe keeps the view.
+5. The `focusout` rAF is cancelled on unmount. `lightingVisibleWindow` documents that it uses nominal heights on purpose.
+6. A tap or click on the handle cycles to the next stop. The click that ends a drag is skipped (`dragged` flag).
+7. **Focus.** Focus moved to the handle on collapse returns to the picked control when the sheet leaves small (if that
+   control is still connected and focus is on the handle or body). The `detail > 0` heuristic is documented on
+   `collapseSheetAfterPick`; a VoiceOver/TalkBack double-tap reports 1 and does collapse.
+8. **No peek at small.** Small = the measured handle + title row (fallback 84 px) + `env(safe-area-inset-bottom)`. The
+   content and the tabs wrapper are `invisible` and `inert` at small.
+9. A visually hidden `aria-live="polite"` node announces "Panel yüksekliği: …" for snap changes not made on the handle.
+10. **Close X.** It is labelled with `common.close` ("Kapat"/"Close"). 31 e2e lines that closed sheets through the X by
+    "Vazgeç" now use `{ name: 'Kapat', exact: true }`. Other "Vazgeç" buttons (wall-pick banner, admin form, reviews,
+    recess) are untouched.
+11. The small valuetext is "Küçük (içerik gizli)" / "Small (content hidden)".
+12. Escape with focus on the handle closes the sheet (`editorShortcuts.test.tsx`).

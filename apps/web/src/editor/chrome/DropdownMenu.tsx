@@ -17,6 +17,8 @@ interface DropdownMenuProps {
   panelClassName?: string;
   /** Menu content; call `close()` after an action so the menu does not stay over the viewport. */
   children: (close: () => void) => ReactNode;
+  /** Called when the menu opens (60-A: the phone tool rail lowers an open sheet so the menu is not under it). */
+  onOpen?: () => void;
 }
 
 /**
@@ -32,6 +34,7 @@ export function DropdownMenu({
   className,
   panelClassName,
   children,
+  onOpen,
 }: DropdownMenuProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -100,7 +103,8 @@ export function DropdownMenu({
         aria-expanded={open}
         onClick={(e) => {
           openedByKeyboard.current = e.detail === 0;
-          setOpen((o) => !o);
+          if (!open) onOpen?.();
+          setOpen(!open);
         }}
       >
         {icon}

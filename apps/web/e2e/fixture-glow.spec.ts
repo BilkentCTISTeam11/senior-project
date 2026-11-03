@@ -302,7 +302,7 @@ test('evening preset: lamps glow when on and not when off; the panel marks lamps
     await expect(badges).toHaveCount(5);
     await master.click();
     await expect(master).toHaveAttribute('aria-pressed', 'false');
-    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
     await shot(page, 'evening-off.png');
     const wholeOff = await luminance(page, await page.screenshot());
     // Evening preset only (CV2-14 §5): tone mapping and SwiftShader make daylight luminance meaningless.
@@ -313,7 +313,7 @@ test('evening preset: lamps glow when on and not when off; the panel marks lamps
     if (SHOTS) {
       const again = await openLamps(page);
       await again.getByRole('button', { name: MASTER }).click();
-      await again.getByRole('button', { name: 'Vazgeç' }).last().click();
+      await again.getByRole('button', { name: 'Kapat', exact: true }).last().click();
       for (const wall of [0, 1, 2, 3]) {
         await onStore(page, 'camera', wall);
         await shot(page, `evening-elevation-wall${wall}.png`);
@@ -356,7 +356,7 @@ test('day preset screenshots (manual evidence)', async ({ page, request }) => {
     await shot(page, 'day-on.png');
     const panel = await openLamps(page);
     await panel.getByRole('button', { name: MASTER }).click();
-    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
     await shot(page, 'day-off.png');
   } finally {
     await cleanup(request, fixtures);

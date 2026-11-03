@@ -68,6 +68,12 @@ it('allows Escape, undo and save with a non-modal sheet focused; modal confirmat
     dialog.removeAttribute('aria-modal');
     act(() => dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     expect(useEditorStore.getState().sheet).toBeNull();
+    // 60-A: Escape with focus on the phone sheet's height handle closes the sheet too.
+    act(() => useEditorStore.setState({ sheet: 'catalog' }));
+    const handle = host.querySelector<HTMLElement>('[role="slider"]')!;
+    handle.focus();
+    act(() => handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(useEditorStore.getState().sheet).toBeNull();
   } finally {
     window.removeEventListener('keydown', listener);
     act(() => root.unmount());

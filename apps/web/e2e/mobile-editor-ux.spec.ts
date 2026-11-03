@@ -1,0 +1,342 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/**
+ * Task 60-A/B/C: on a phone every editor panel is a draggable, non-modal bottom sheet (small / half / full); a finish
+ * pick drops it to small with undo one tap away; the canvas around it stays live; lighting opens at half and its frame
+ * follows the sheet. Canvas points are projected through the live camera (as in shell-selection.spec.ts).
+ */
+const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const evidence = (name: string) => `../../docs/tasks/60-evidence/${name}`;
+type Vec3 = [number, number, number];
+
+async function inPage<T, A>(page: Page, fn: string, arg?: A): Promise<T> {
+  return page.evaluate(
+    async ({ fn, arg }) => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { useEditorStore } = await import(
+        /* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!
+      );
+      const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+      const root = [...document.querySelectorAll('canvas')]
+        .map((canvas) => _roots.get(canvas)?.store.getState())
+        .find((state) => state?.scene);
+      return new Function('store', 'root', 'arg', fn)(useEditorStore, root, arg);
+    },
+    { fn, arg },
+  ) as Promise<T>;
+}
+
+const screenOf = (page: Page, point: Vec3) =>
+  inPage<{ x: number; y: number } | null>(
+    page,
+    `if (!root) return null;
+     const v = root.camera.position.clone().set(arg[0], arg[1], arg[2]).project(root.camera);
+     const rect = root.gl.domElement.getBoundingClientRect();
+     return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };`,
+    point,
+  );
+
+const cameraPosition = (page: Page) =>
+  inPage<Vec3>(page, 'const p = root.camera.position; return [p.x, p.y, p.z];');
+
+/** Waits until the camera has stopped moving, then returns the point's pixel. */
+async function settledScreenOf(page: Page, point: Vec3) {
+  let last = { x: NaN, y: NaN };
+  await expect
+    .poll(
+      async () => {
+        const next = await screenOf(page, point);
+        if (!next) return false;
+        const still = Math.hypot(next.x - last.x, next.y - last.y) < 0.5;
+        last = next;
+        return still;
+      },
+      { timeout: 15_000, intervals: [250] },
+    )
+    .toBe(true);
+  return last;
+}
+
+/** The sun/moon handle's pixel (the handle group is the one tagged `editorInteraction: 'handle'`). */
+const sunHandleScreen = (page: Page) =>
+  inPage<{ x: number; y: number } | null>(
+    page,
+    `if (!root) return null;
+     let handle = null;
+     root.scene.traverse((o) => { if (!handle && o.userData && o.userData.editorInteraction === 'handle' && o.children[0]) handle = o.children[0]; });
+     if (!handle) return null;
+     const v = handle.getWorldPosition(root.camera.position.clone()).project(root.camera);
+     const rect = root.gl.domElement.getBoundingClientRect();
+     return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };`,
+  );
+
+async function view(page: Page, mode: string, wall = 0) {
+  await inPage(page, `const s = store.getState(); s.setCameraMode(arg.mode); s.setElevationWall(arg.wall);`, { mode, wall });
+  await expect.poll(() => inPage<boolean>(page, 'return Boolean(root && root.scene)'), { timeout: 30_000 }).toBe(true);
+}
+
+/** One finger from `from` to `to`, in `steps` moves (CDP touch: Chrome turns it into touch pointer events). */
+async function swipe(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, steps = 8) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y, id: 1 }] });
+  for (let step = 1; step <= steps; step++)
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: from.x + ((to.x - from.x) * step) / steps, y: from.y + ((to.y - from.y) * step) / steps, id: 1 }],
+    });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+const panel = (page: Page) => page.getByTestId('editor-sheet-panel');
+const snap = (page: Page) => inPage<string>(page, 'return store.getState().sheetSnap');
+/** Settled panel height (after the 220 ms transition). */
+async function panelHeight(page: Page) {
+  await page.waitForTimeout(350);
+  return (await panel(page).boundingBox())!.height;
+}
+
+/** A 4.2 × 3.6 m room with a door on wall 0 and a window on wall 2; signed in and open in the editor. */
+async function setup(page: Page) {
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
+  const registration = await page.request.post('/api/v1/auth/register', {
+    data: { name: 'Sheet', email: `sheet-${stamp()}@test.local`, password: 'password123', privacyConsent: true },
+  });
+  expect(registration.ok()).toBeTruthy();
+  const { accessToken } = (await registration.json()) as { accessToken: string };
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const room = await page.request.post('/api/v1/rooms/rect', {
+    headers,
+    data: {
+      name: 'Sheet room',
+      ceilingHeight: 2.7,
+      width: 4.2,
+      depth: 3.6,
+      openings: [
+        { wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.5, swing: 'INWARD_LEFT' },
+        { wallIndex: 2, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.5, swing: 'NONE' },
+      ],
+    },
+  });
+  expect(room.ok()).toBeTruthy();
+  const { id: roomId } = (await room.json()) as { id: string };
+  const design = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Sheet design' } });
+  expect(design.ok()).toBeTruthy();
+  const { id: designId } = (await design.json()) as { id: string };
+  await page.goto('/');
+  await page.evaluate(
+    (token) => localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })),
+    accessToken,
+  );
+  await page.goto(`/editor/${designId}`);
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await expect
+    .poll(() => inPage<boolean>(page, 'return Boolean(root && root.scene && store.getState().scene)'), { timeout: 20_000 })
+    .toBe(true);
+}
+
+const FLOOR: Vec3 = [3.1, 0, 2.6];
+const WALL0: Vec3 = [3.5, 1.6, 0.01];
+/** High on wall 2 (z = 3.6), clear of the window (x 1.5–2.7). */
+const WALL2: Vec3 = [0.5, 2.3, 3.59];
+
+test('a finish pick drops the sheet to small with undo reachable; the handle drags between snaps', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone bottom sheet');
+  test.setTimeout(120_000);
+  await setup(page);
+  const vh = page.viewportSize()!.height;
+
+  // Floor through the 58-C shell toolbar: the sheet opens at half, with no backdrop.
+  await view(page, 'TOP_3D');
+  const at = await settledScreenOf(page, FLOOR);
+  await page.mouse.click(at.x, at.y);
+  await expect(page.getByTestId('shell-selection-label')).toHaveText('Zemin');
+  await page.getByRole('button', { name: 'Malzeme' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Zemin' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveAttribute('aria-modal', 'false');
+  expect(await snap(page)).toBe('half');
+  expect(Math.abs((await panelHeight(page)) - vh / 2)).toBeLessThan(4);
+  await page.screenshot({ path: evidence('sheet-half-mobile.png') });
+
+  // A swatch pick (a real tap) changes the floor and drops the sheet to small.
+  const before = await inPage<string>(page, 'return store.getState().scene.floor.key');
+  await sheet.locator('.grid > button[aria-pressed="false"]').first().tap();
+  await expect.poll(() => inPage<string>(page, 'return store.getState().scene.floor.key')).not.toBe(before);
+  expect(await snap(page)).toBe('small');
+  expect(await panelHeight(page)).toBeLessThan(130);
+  await page.screenshot({ path: evidence('sheet-small-after-pick-mobile.png') });
+
+  // B2: undo rides on the small sheet and is clickable.
+  const undo = page.getByRole('button', { name: 'Geri al', exact: true });
+  await expect(undo).toBeVisible();
+  const undoBox = (await undo.boundingBox())!;
+  const sheetBox = (await panel(page).boundingBox())!;
+  expect(undoBox.y + undoBox.height).toBeLessThanOrEqual(sheetBox.y + 1);
+  await undo.click();
+  await expect.poll(() => inPage<string>(page, 'return store.getState().scene.floor.key')).toBe(before);
+
+  // Tab at small skips the inert content: focus goes from the handle to the close button, never into the swatches.
+  await page.getByTestId('sheet-handle').focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  expect(
+    await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="editor-sheet-panel"] .grid'))),
+  ).toBe(false);
+
+  // Drag the handle up: half from small, then full; then down to half.
+  const handle = (await page.getByTestId('sheet-handle').boundingBox())!;
+  const grab = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+  await swipe(page, grab, { x: grab.x, y: vh * 0.5 + 10 }, 10);
+  await expect.poll(() => snap(page)).toBe('half');
+  let top = (await page.getByTestId('sheet-handle').boundingBox())!;
+  await swipe(page, { x: grab.x, y: top.y + 20 }, { x: grab.x, y: 90 }, 10);
+  await expect.poll(() => snap(page)).toBe('full');
+  expect(Math.abs((await panelHeight(page)) - (vh - 72))).toBeLessThan(4);
+  await page.screenshot({ path: evidence('sheet-full-mobile.png') });
+  top = (await page.getByTestId('sheet-handle').boundingBox())!;
+  await swipe(page, { x: grab.x, y: top.y + 20 }, { x: grab.x, y: vh * 0.5 }, 10);
+  await expect.poll(() => snap(page)).toBe('half');
+  // Q6: a swipe down from small stays at small; the X still closes.
+  await page.getByTestId('sheet-handle').press('Home');
+  expect(await snap(page)).toBe('small');
+  top = (await page.getByTestId('sheet-handle').boundingBox())!;
+  await swipe(page, { x: grab.x, y: top.y + 20 }, { x: grab.x, y: vh - 4 }, 4);
+  await page.waitForTimeout(300);
+  expect(await snap(page)).toBe('small');
+  await expect(sheet).toBeVisible();
+
+  // S2: the rail menu opened over a half sheet lowers it; the menu is entirely above the sheet.
+  await page.getByTestId('sheet-handle').press('ArrowUp');
+  expect(await snap(page)).toBe('half');
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  const menu = page.getByRole('menu', { name: 'Özelleştir' });
+  await expect(menu).toBeVisible();
+  expect(await snap(page)).toBe('small');
+  await page.waitForTimeout(300);
+  const menuBox = (await menu.boundingBox())!;
+  expect(menuBox.y + menuBox.height).toBeLessThanOrEqual((await panel(page).boundingBox())!.y);
+  await page.keyboard.press('Escape');
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+
+  // S5: a short panel (the cost summary of an empty design) stops at its natural height, well under half.
+  await page.getByRole('button', { name: 'Özet' }).click();
+  const cost = page.getByRole('dialog', { name: 'Maliyet özeti' });
+  await expect(cost).toBeVisible();
+  expect(await panelHeight(page)).toBeLessThan(vh * 0.5);
+  await expect(page.getByTestId('sheet-handle')).toHaveAttribute('aria-valuemax', '1');
+});
+
+test('the canvas beside an open sheet orbits, and a wall tap retargets the wall sheet', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone bottom sheet');
+  test.setTimeout(120_000);
+  await setup(page);
+  const vh = page.viewportSize()!.height;
+  await view(page, 'ELEVATION', 0);
+  const at = await settledScreenOf(page, WALL0);
+  await page.mouse.click(at.x, at.y);
+  await expect(page.getByTestId('shell-selection-label')).toHaveText('Duvar 1');
+  await page.getByRole('button', { name: 'Malzeme' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Duvar' });
+  await expect(sheet).toBeVisible();
+  expect(await inPage(page, 'return store.getState().wallTarget')).toBe(0);
+
+  // A swipe on the canvas above the sheet turns the camera; the sheet stays.
+  const camera = await cameraPosition(page);
+  await swipe(page, { x: 120, y: vh * 0.25 }, { x: 260, y: vh * 0.3 });
+  await page.waitForTimeout(400);
+  const moved = await cameraPosition(page);
+  expect(Math.hypot(moved[0] - camera[0], moved[1] - camera[1], moved[2] - camera[2])).toBeGreaterThan(0.05);
+  await expect(sheet).toBeVisible();
+  await page.screenshot({ path: evidence('canvas-orbit-with-sheet-mobile.png') });
+
+  // A tap on another wall moves the sheet's target to it.
+  await view(page, 'ELEVATION', 2);
+  const wall2 = await settledScreenOf(page, WALL2);
+  expect(wall2.y).toBeLessThan((await panel(page).boundingBox())!.y);
+  await page.mouse.click(wall2.x, wall2.y);
+  await expect.poll(() => inPage(page, 'return store.getState().wallTarget')).toBe(2);
+  expect(await inPage(page, 'return store.getState().sheet')).toBe('wall');
+  await expect(sheet.getByRole('button', { name: 'Duvar 3', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('lighting opens at half with the sun handle above the sheet; a snap change reframes', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone bottom sheet');
+  test.setTimeout(120_000);
+  await setup(page);
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Aydınlatma' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Aydınlatma' });
+  await expect(sheet).toBeVisible();
+  expect(await snap(page)).toBe('half');
+  await expect.poll(() => sunHandleScreen(page), { timeout: 15_000 }).not.toBeNull();
+  await page.waitForTimeout(900); // the 600 ms camera flight
+  const sheetTop = (await panel(page).boundingBox())!.y;
+  const sun = (await sunHandleScreen(page))!;
+  expect(sun.y).toBeGreaterThan(0);
+  expect(sun.y).toBeLessThan(sheetTop);
+  await page.screenshot({ path: evidence('lighting-half-mobile.png') });
+
+  // Small: the frame follows (the camera moves); the handle stays above the sheet and the lifted bottom row.
+  const before = await cameraPosition(page);
+  await page.getByTestId('sheet-handle').press('Home');
+  await page.waitForTimeout(1000);
+  const after = await cameraPosition(page);
+  expect(Math.hypot(after[0] - before[0], after[1] - before[1], after[2] - before[2])).toBeGreaterThan(0.05);
+  const smallTop = (await panel(page).boundingBox())!.y;
+  expect((await sunHandleScreen(page))!.y).toBeLessThan(smallTop);
+  await page.screenshot({ path: evidence('lighting-small-mobile.png') });
+
+  // A plain tap on the canvas is not a camera move: the next snap change still reframes.
+  const vh = page.viewportSize()!.height;
+  await page.mouse.click(40, vh * 0.2);
+  await page.waitForTimeout(300);
+  const tapped = await cameraPosition(page);
+  await page.getByTestId('sheet-handle').press('ArrowUp');
+  await page.waitForTimeout(1000);
+  const reframed = await cameraPosition(page);
+  expect(Math.hypot(reframed[0] - tapped[0], reframed[1] - tapped[1], reframed[2] - tapped[2])).toBeGreaterThan(0.05);
+
+  // Q7: after the user turns the camera, a snap change keeps their view.
+  await swipe(page, { x: 120, y: vh * 0.3 }, { x: 240, y: vh * 0.35 });
+  // OrbitControls damping keeps the camera gliding for a while on a loaded phone emulation: wait until it is still.
+  let turned = await cameraPosition(page);
+  await expect
+    .poll(
+      async () => {
+        const next = await cameraPosition(page);
+        const still = Math.hypot(next[0] - turned[0], next[1] - turned[1], next[2] - turned[2]) < 0.002;
+        turned = next;
+        return still;
+      },
+      { timeout: 15_000, intervals: [400] },
+    )
+    .toBe(true);
+  await page.getByTestId('sheet-handle').press('Home');
+  await page.waitForTimeout(1000);
+  const kept = await cameraPosition(page);
+  expect(Math.hypot(kept[0] - turned[0], kept[1] - turned[1], kept[2] - turned[2])).toBeLessThan(0.02);
+});
+
+test('desktop: the floating panels are unchanged', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop evidence');
+  test.setTimeout(90_000);
+  await setup(page);
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Zemin' }).click();
+  const floor = page.getByRole('dialog', { name: 'Zemin' });
+  await expect(floor).toBeVisible();
+  await expect(page.getByTestId('sheet-handle')).toHaveCount(0);
+  const box = (await panel(page).boundingBox())!;
+  expect(box.width).toBe(420);
+  await floor.locator('.grid > button[aria-pressed="false"]').first().click();
+  await expect(floor).toBeVisible();
+  expect((await panel(page).boundingBox())!.height).toBeCloseTo(box.height, 0);
+  await page.screenshot({ path: evidence('panel-desktop-unchanged.png') });
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Aydınlatma' }).click();
+  await expect(page.getByRole('dialog', { name: 'Aydınlatma' })).toBeVisible();
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: evidence('lighting-desktop-unchanged.png') });
+});

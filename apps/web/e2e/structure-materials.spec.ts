@@ -41,7 +41,7 @@ test('an interior wall is painted with a vendor paint where it is made, priced a
   await panel.getByRole('tab', { name: 'Katalog', exact: true }).click();
   await panel.getByRole('button', { name: /Beyaz iç cephe boya/ }).click();
   await expect(panel.getByRole('button', { name: 'Varsayılana dön' })).toBeVisible();
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
   await expect
     .poll(async () => {

@@ -103,6 +103,7 @@ import {
 } from './measure';
 import { clampZoom, PLAN_ZOOM, type ZoomAtLimit, zoomLimitsOf } from './three/zoom';
 import { pruneShell, sameShell, selectionPatch, type ShellSelection, shellTargets } from './shellSelection';
+import { nextSheetSnap, type SheetSnap } from './sheets/sheetSnap';
 
 export type { ShellSelection } from './shellSelection';
 
@@ -224,6 +225,11 @@ export interface EditorState {
   /** Camera mode restored when the first-person walkthrough ends. */
   walkthroughReturn: CameraMode;
   sheet: Sheet;
+  /**
+   * Task 60-A: the phone bottom sheet's height. Meaningful on phones only (desktop ignores it); every action that writes
+   * `sheet` sets it through `nextSheetSnap` (S1).
+   */
+  sheetSnap: SheetSnap;
   catalogBranch: string | null;
   /** Explicit catalog opens reset navigation even when the requested branch is unchanged. */
   catalogSession: number;
@@ -329,6 +335,16 @@ export interface EditorState {
    * selection (`target` selects that shell element first), so the wall sheet opens on the selected wall.
    */
   openSheet: (sheet: Sheet, options?: { target?: ShellSelection }) => void;
+  /** 60-A: the phone sheet settled at a new height (drag, handle keys, a search field taking focus). */
+  setSheetSnap: (snap: SheetSnap) => void;
+  /**
+   * 60-B: after a pointer pick in `expected` (a finish, a baseboard colour, a door/window product) a phone sheet drops to
+   * small so the change is visible. A no-op on md+ widths, and when another panel (or none) is open by now (N1).
+   * Callers pass only pointer picks, told apart by `click.detail > 0` (S6): Enter/Space report 0, so keyboard users
+   * keep their place. The heuristic is imperfect: a VoiceOver/TalkBack double-tap reports 1 and does collapse; the
+   * Sheet then moves focus to its handle and returns it to the picked control when the sheet opens again.
+   */
+  collapseSheetAfterPick: (expected: Sheet) => void;
   /**
    * Task 58-C: selects a door/window, wall, floor or structure (clearing an item or scan selection) and points an open
    * wall / openings / structures sheet at it. `null` clears the shell selection only.
@@ -983,6 +999,18 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
   return { ok: true, value: undefined };
 }
 
+/**
+ * 60-A (S1): the `sheet` + `sheetSnap` patch every store action that opens or switches a panel uses, so the phone sheet's
+ * height follows one rule (`nextSheetSnap`). `newSession` marks an explicit catalogue open.
+ */
+function sheetPatch(
+  s: Pick<EditorState, 'sheet' | 'sheetSnap'>,
+  sheet: Sheet,
+  newSession = false,
+): Pick<EditorState, 'sheet' | 'sheetSnap'> {
+  return { sheet, sheetSnap: nextSheetSnap({ prevSheet: s.sheet, prevSnap: s.sheetSnap, nextSheet: sheet, newSession }) };
+}
+
 /** md and up in Tailwind terms (the sheet floats beside the viewport there instead of covering it). */
 const isWideViewport = (): boolean =>
   typeof window !== 'undefined' && window.matchMedia?.('(min-width: 768px)').matches === true;
@@ -1586,7 +1614,7 @@ function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: str
 let refusedDragNotice: string | null = null;
 
 /** All new actions default to editing-only; only this explicit viewer allowlist bypasses the guard. */
-export const VIEWER_ACTIONS = new Set(['load', 'openSheet', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting']);
+export const VIEWER_ACTIONS = new Set(['load', 'openSheet', 'setSheetSnap', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting']);
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
   return (...args: never[]) => readOnly() ? fallback : action(...args);
@@ -1765,6 +1793,7 @@ const state: EditorState = {
   elevationWall: 0,
   walkthroughReturn: 'ORBIT',
   sheet: null,
+  sheetSnap: 'half',
   catalogBranch: null,
   catalogSession: 0,
   wallTarget: 'all',
@@ -1979,7 +2008,7 @@ const state: EditorState = {
     const object =
       room && scene && effectiveCapturedObjects(room, scene).find((o) => o.id === id && o.visible);
     if (object && capturedPermissions(object).replace)
-      set((s) => ({ placementNotice: null, surfacePick: null, sheet: 'catalog', catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'captured', id } }));
+      set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'captured', id } }));
   },
   replaceCaptured: (id, product, limit = null) => {
     const { room, scene } = get();
@@ -2046,7 +2075,7 @@ const state: EditorState = {
       const shell = target ?? s.selectedShell;
       return {
         placementNotice: null,
-        sheet: s.readOnly && sheet !== 'cost' ? null : sheet,
+        ...sheetPatch(s, s.readOnly && sheet !== 'cost' ? null : sheet, sheet === 'catalog'),
         ...(sheet !== null ? { surfacePick: null } : {}),
         catalogBranch: null,
         catalogSession: s.catalogSession + (sheet === 'catalog' ? 1 : 0),
@@ -2086,7 +2115,11 @@ const state: EditorState = {
     if (id) get().requestRemoveOpening(id);
   },
   announceShell: (key, name) => set((s) => ({ shellNotice: { key, name, seq: (s.shellNotice?.seq ?? 0) + 1 } })),
-  openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, sheet: 'catalog', catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceTarget: null, wallPick: false, hoveredWall: null })),
+  setSheetSnap: (sheetSnap) => set((s) => (s.sheetSnap === sheetSnap ? s : { sheetSnap })),
+  collapseSheetAfterPick: (expected) => {
+    if (!isWideViewport() && expected !== null && get().sheet === expected) set({ sheetSnap: 'small' });
+  },
+  openCatalog: (branch) => set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: branch ?? null, catalogSession: s.catalogSession + 1, replaceTarget: null, wallPick: false, hoveredWall: null })),
   // B3: "Tüm duvarlar" lets go of a selected wall; a wall or structure chip moves a wall/structure selection along.
   setWallTarget: (wallTarget) =>
     set((s) => {
@@ -2118,7 +2151,7 @@ const state: EditorState = {
   cancelWallPick: () =>
     set((s) => ({
       placementNotice: null,
-      sheet: s.wallPickPurpose.kind === 'opening' ? 'openings' : 'wall',
+      ...sheetPatch(s, s.wallPickPurpose.kind === 'opening' ? 'openings' : 'wall'),
       wallPick: false,
       hoveredWall: null,
     })),
@@ -2126,7 +2159,7 @@ const state: EditorState = {
     const { wallPickPurpose: purpose, room } = get();
     // 53-C: picking the wall to paint also takes a column or interior wall.
     if (purpose.kind === 'material') {
-      set({ placementNotice: null, sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget: `structure:${structureId}` });
+      set((s) => ({ placementNotice: null, ...sheetPatch(s, 'wall'), wallPick: false, hoveredWall: null, wallTarget: `structure:${structureId}` }));
       return;
     }
     // A column has no far side to open into: say so and stay in pick mode for another click.
@@ -2136,20 +2169,20 @@ const state: EditorState = {
     }
     set({ wallPick: false, hoveredWall: null });
     const id = get().addStructureOpeningDraft(structureId, purpose.type, along);
-    set({ sheet: 'openings', openingPickFailed: id === null ? 'noRoom' : false });
+    set((s) => ({ ...sheetPatch(s, 'openings'), openingPickFailed: id === null ? 'noRoom' : false }));
   },
   finishWallPick: (index, along) => {
     const purpose = get().wallPickPurpose;
     if (purpose.kind === 'material') {
-      set({ placementNotice: null, sheet: 'wall', wallPick: false, hoveredWall: null, wallTarget: index });
+      set((s) => ({ placementNotice: null, ...sheetPatch(s, 'wall'), wallPick: false, hoveredWall: null, wallTarget: index }));
       return;
     }
     set({ wallPick: false, hoveredWall: null });
     const id = get().addOpeningDraft(index, purpose.type, along);
-    set({ sheet: 'openings', openingPickFailed: id === null ? 'noRoom' : false });
+    set((s) => ({ ...sheetPatch(s, 'openings'), openingPickFailed: id === null ? 'noRoom' : false }));
   },
   setHoveredWall: (hoveredWall) => set({ hoveredWall }),
-  startReplace: (itemId) => set((s) => ({ placementNotice: null, surfacePick: null, sheet: 'catalog', catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'item', id: itemId } })),
+  startReplace: (itemId) => set((s) => ({ placementNotice: null, surfacePick: null, ...sheetPatch(s, 'catalog', true), catalogBranch: null, catalogSession: s.catalogSession + 1, replaceTarget: { kind: 'item', id: itemId } })),
   setToolbarPosition: (toolbarPosition) => set({ toolbarPosition }),
   requestCamera: (kind) =>
     set((s) => {
@@ -2591,8 +2624,8 @@ const state: EditorState = {
           : item.variantId !== null
             ? 'editor.family.variantReset'
             : null;
-    // The variant sheet that started the swap closes with it on a phone (it covers the viewport) and whenever a notice is
-    // raised (its undo must be visible). On md+ widths a silent swap keeps the sheet open so several options can be tried.
+    // The variant sheet that started the swap closes with it on a phone (kept from before 60-A, when the phone sheet
+    // covered the viewport; §7 Q1 keeps the close) and whenever a notice is raised (its undo must be visible). On md+ widths a silent swap keeps the sheet open so several options can be tried.
     // It is closed here and not through `openSheet(null)`, which would clear the notice.
     const closeSheet = get().sheet === 'variant' && (notice !== null || !isWideViewport());
     set({

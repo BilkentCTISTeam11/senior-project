@@ -61,7 +61,7 @@ test('a dropped ceiling area is off by default, and adding one persists through 
   await ceilingArea.getByRole('spinbutton', { name: 'İniş miktarı (cm)' }).fill('30');
   await sheet.getByRole('button', { name: 'Ölçüleri kaydet' }).click();
   await expect(sheet.getByText('Oda ölçüleri güncellendi.')).toBeVisible();
-  await sheet.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
   const pickView = async (name: string) => {
     await page.getByRole('button', { name: 'Kamera', exact: true }).click();
@@ -128,7 +128,7 @@ test('switching the dropped-ceiling area to "Tüm oda (çerçeve)" mode saves a 
   // Never both at once (task 15 follow-up feedback): the positioned area stays empty.
   expect(savedRoom.document.ceilingAreas).toEqual([]);
 
-  await sheet.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   const pickView = async (name: string) => {
     await page.getByRole('button', { name: 'Kamera', exact: true }).click();
     await page.getByRole('menuitemradio', { name, exact: true }).click();

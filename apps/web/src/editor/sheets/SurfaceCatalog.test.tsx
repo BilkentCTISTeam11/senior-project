@@ -125,3 +125,22 @@ it('shows the unavailable note on an existing reference while preserving its fal
   expect(container.querySelector('[role="status"]')).toBeNull();
   expect(useEditorStore.getState().scene!.floor.productId).toBeUndefined();
 });
+it('60-B: a pointer pick of a catalogue finish lowers the phone sheet to small; a keyboard pick does not', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  act(() => useEditorStore.getState().openSheet('floor'));
+  const library = container.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!;
+  act(() => {
+    library.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  });
+  await waitForCards();
+  const card = () =>
+    [...container.querySelectorAll('button')].find((node) => node.textContent?.includes('Meşe parke'))!;
+  await click('Meşe parke'); // element.click(): detail 0, as keyboard activation
+  expect(useEditorStore.getState().sheetSnap).toBe('half');
+  act(() => {
+    card().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+  });
+  expect(useEditorStore.getState().scene!.floor.productId).toBe(oak.id);
+  expect(useEditorStore.getState().sheetSnap).toBe('small');
+  vi.unstubAllGlobals();
+});

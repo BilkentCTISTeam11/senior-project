@@ -121,13 +121,19 @@ function Swatches({
 }) {
   const { t } = useTranslation();
   const previews = useSwatchPreviews(items);
+  const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
   return (
     <div className="grid grid-cols-3 gap-3 md:grid-cols-4">
       {items.map((m) => (
         <button
           key={m.key}
           type="button"
-          onClick={() => onPick(m.key)}
+          onClick={(event) => {
+            // 60-B: a pointer pick lowers the phone sheet so the change shows; keyboard picks (detail 0) keep the place (S6).
+            const sheet = useEditorStore.getState().sheet;
+            onPick(m.key);
+            if (event.detail > 0) collapseSheetAfterPick(sheet);
+          }}
           aria-pressed={current === m.key}
           className={cn(
             'overflow-hidden rounded-xl bg-white text-left ring-2 transition-shadow',

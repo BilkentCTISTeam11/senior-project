@@ -50,7 +50,7 @@ async function openCeilingPanel(page: Page) {
 const closePanel = (page: Page) =>
   page
     .getByRole('dialog', { name: 'Tavan' })
-    .getByRole('button', { name: 'Vazgeç' })
+    .getByRole('button', { name: 'Kapat', exact: true })
     .last()
     .click();
 
@@ -153,6 +153,6 @@ test('wall and ceiling panels scroll with wheel or touch input', async ({ page, 
       await page.mouse.wheel(0, 400);
     }
     await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   }
 });
