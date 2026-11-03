@@ -59,7 +59,8 @@ export function gitState(): { headSha: string; diffHash: string; diffStat: strin
  * AI-07 E10e-c: knobs that change what a cell does but enter the config only when set, so every earlier run keeps its config hash.
  * `AI_EVAL_COMPACT=off` turns compact-first A3 off (the "off" arm of the candidate-set measurement).
  */
-export const OPTIONAL_BEHAVIOUR_ENV = ['AI_EVAL_COMPACT', 'AI_EVAL_CHUNK_MAX_ITEMS'] as const;
+/** AI-20c: `AI_EVAL_FURNISH_FROM` and `AI_EVAL_BRIEF_TEXT` (furnished-room cells) enter the hash only when set. */
+export const OPTIONAL_BEHAVIOUR_ENV = ['AI_EVAL_COMPACT', 'AI_EVAL_CHUNK_MAX_ITEMS', 'AI_EVAL_FURNISH_FROM', 'AI_EVAL_BRIEF_TEXT'] as const;
 
 export function behaviourEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   return {

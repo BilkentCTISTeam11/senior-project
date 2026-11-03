@@ -749,7 +749,11 @@ export class ProposalPipeline {
         minMs: (this.options.existingMinMs ?? EXISTING_MIN_MS) + EXISTING_CODE_RESERVE_MS,
         capMs: Math.max(0, Math.min(this.options.existingCallMs ?? EXISTING_CALL_MS, runner.timeLeftMs() - EXISTING_CODE_RESERVE_MS)),
       });
-      if (!parsed || parsed.intents.length === 0) return [];
+      if (!parsed || parsed.intents.length === 0) {
+        // AI-20c: the empty outcomes are counted too (eligible rows, parse drops), so live runs show why nothing was offered.
+        pipelineLogger.log({ code: 'AI_EXISTING_SUGGESTIONS', mode: input.mode, eligible: rows.length, offered: 0, kept: 0, answered: parsed !== null, parseDropped: parsed?.dropped ?? 0 });
+        return [];
+      }
       const snapshot = await this.ports.catalog.catalogForProductIds(scene.items.map((i) => i.productId));
       const { suggestions, stats } = await buildSuggestions({
         mode: input.mode, room: input.room, scene, dims: evaluated.dims, fixtures: snapshot.fixtures, existing: present, eligible,
@@ -761,7 +765,7 @@ export class ProposalPipeline {
         dimsFor: async (ids) => { const s = await this.ports.catalog.catalogForProductIds(ids); return { dims: s.dims, fixtures: s.fixtures }; },
       });
       // Code review 5: content-free counts only (no ids, no text), so live runs show what the code dropped and why.
-      pipelineLogger.log({ code: 'AI_EXISTING_SUGGESTIONS', mode: input.mode, offered: stats.offered, kept: stats.kept, dropped: stats.dropped, parseDropped: parsed.dropped });
+      pipelineLogger.log({ code: 'AI_EXISTING_SUGGESTIONS', mode: input.mode, eligible: rows.length, offered: stats.offered, kept: stats.kept, dropped: stats.dropped, parseDropped: parsed.dropped });
       return suggestions;
     } catch (error) {
       pipelineLogger.warn({ code: 'AI_EXISTING_SUGGESTIONS_FAILED', error: error instanceof Error ? error.name : 'unknown' });

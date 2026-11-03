@@ -1,6 +1,7 @@
 import { LIVE_ENABLED, liveAi, liveConfig, liveMaxUsd, printTable } from '../guard';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { SceneDocument } from '@keyif/scene-schema';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AiClient } from '../../../src/ai/ai.client';
 import { AiLeaseService } from '../../../src/ai/ai-lease.service';
@@ -22,7 +23,7 @@ import { outRoot, runDir } from './out-dir';
 import { FileBriefCache } from './replay-ai';
 import { buildResults, loadBaseline, writeOutputs } from './report';
 import { compareLayout, compareRuns, type RunComparison } from './aggregate';
-import { removeCapture, writeCapture, writeManifest } from './layout-capture';
+import { loadCorpus, removeCapture, writeCapture, writeManifest } from './layout-capture';
 import { RENDER_VERSION } from './render-proposal';
 import { runCell, type CellContext } from './run-cell';
 import { CATALOGUE_HASH_KEY, evalRooms, hardProbesHash, hardSuiteHash, loadFixture, roomIdOf, roomSeedProblems, verifyFixtureHash } from './seed-catalogue';
@@ -167,6 +168,28 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
       rooms, candidates, products, catalog: designs as never, cache: new FileBriefCache(join(outRoot(), 'brief-cache')),
       wantRender: (spec) => plan.mode === 'propose' && (spec.brief.split === 'validation' || spec.brief.split === 'hard'),
       captureLayout: plan.captureLayout,
+      // AI-20c: furnished-room cells start from an earlier run's applied proposal of the same brief and room (items + finishes).
+      ...(() => {
+        const from = process.env.AI_EVAL_FURNISH_FROM?.trim();
+        const text = process.env.AI_EVAL_BRIEF_TEXT?.trim();
+        if (!from) return text ? { briefText: text } : {};
+        const scenes = new Map<string, SceneDocument>();
+        for (const entry of loadCorpus([{ runId: from, dir: runDir(from) }]).entries) {
+          const key = `${entry.cell.briefId}|${entry.cell.templateKey}`;
+          const core = entry.capture.proposal?.core;
+          if (!core || scenes.has(key)) continue;
+          const { curtainRails: _rails, ...rest } = core.scene;
+          scenes.set(key, { ...rest, items: entry.capture.result.scene.items, ...(entry.capture.result.scene.curtainRails ? { curtainRails: entry.capture.result.scene.curtainRails } : {}) });
+        }
+        if (scenes.size === 0) throw new Error(`eval: AI_EVAL_FURNISH_FROM=${from} has no captured proposal`);
+        return {
+          ...(text ? { briefText: text } : {}),
+          working: (spec: { brief: { id: string }; templateKey: string }, roomId: string) => {
+            const scene = scenes.get(`${spec.brief.id}|${spec.templateKey}`);
+            return scene ? structuredClone({ ...scene, roomId }) : null;
+          },
+        };
+      })(),
       // AI-15: the categories a designer note's IDEA may name, as the production service derives them (live products only).
       catalogueCategories: [...new Set(fixture!.products.filter((p) => p.status === 'ACTIVE').map((p) => p.category))].sort(),
       // AI-07 E10e-c: `AI_EVAL_CACHE_ONLY=1` never builds a path to the provider (a $0 run); `AI_EVAL_COMPACT=off` is the off arm.
@@ -206,6 +229,11 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
       if (out.core?.notes?.length) {
         mkdirSync(join(plan.dir, 'notes'), { recursive: true });
         writeFileSync(join(plan.dir, 'notes', `${out.cell.cellKey}.json`), `${JSON.stringify({ briefId: out.cell.briefId, templateKey: out.cell.templateKey, notes: out.core.notes }, null, 2)}\n`);
+      }
+      // AI-20c: the existing-item suggestions (ids, actions, deltas and the display note), for hand judging only.
+      if (out.core?.existingSuggestions?.length) {
+        mkdirSync(join(plan.dir, 'existing'), { recursive: true });
+        writeFileSync(join(plan.dir, 'existing', `${out.cell.cellKey}.json`), `${JSON.stringify({ briefId: out.cell.briefId, templateKey: out.cell.templateKey, suggestions: out.core.existingSuggestions }, null, 2)}\n`);
       }
       state.spent += out.cell.costUsd;
       state.done.add(key);

@@ -1,5 +1,5 @@
 import { layoutQuality, layoutUnreachableOpenings } from '@keyif/scene-engine';
-import { emptyScene, type RoomDocument } from '@keyif/scene-schema';
+import { emptyScene, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import type { AiLease } from '../../../src/ai/ai-lease.service';
 import { AiError } from '../../../src/ai/ai.errors';
 import type { AiOperationUsage } from '../../../src/ai/ai.types';
@@ -75,6 +75,13 @@ export interface CellContext {
   options?: PipelineOptions;
   /** AI-15: catalogue categories with a live product, passed to the pipeline like the production service does (absent: none). */
   catalogueCategories?: readonly string[];
+  /**
+   * AI-20c (`AI_EVAL_FURNISH_FROM=<runId>`): the furnished room a cell starts from (an earlier run's applied proposal of the same
+   * brief and room), so the existing-item suggestions stage has something to suggest about; null/absent = the empty room.
+   */
+  working?: (spec: CellSpec, roomId: string) => SceneDocument | null;
+  /** AI-20c (`AI_EVAL_BRIEF_TEXT`): replaces every cell's brief text (a follow-up request on a furnished room). */
+  briefText?: string;
   /** AI-07 E9a (`AI_EVAL_CAPTURE_LAYOUT=1`): also return the cell's layout capture for `layout-replay.ts`; never changes the cell. */
   captureLayout?: boolean;
   /**
@@ -149,14 +156,15 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
 
   const operationId = newOperationId();
   const lease = await rig.acquire(`user:${userId}`);
-  const scene = emptyScene(roomId);
+  const scene = ctx.working?.(spec, roomId) ?? emptyScene(roomId);
+  const briefText = ctx.briefText ?? brief.text;
   const started = now();
   let core: ProposalCore | null = null;
   let failure: Failure = { outcome: OK };
   try {
     core = await pipeline.run({
       roomId, userId, designId: `eval-${cellKey.slice(0, 12)}`, baseVersion: 1, operationId, lease, startedAt: started, mode: 'FULL_ROOM',
-      brief: brief.text, priceBand: brief.band, allowMoveManual: false, pinned: [], room, working: scene, stored: scene, maxNewItems: MAX_NEW_ITEMS, styles: DEFAULT_STYLE_VOCABULARY,
+      brief: briefText, priceBand: brief.band, allowMoveManual: false, pinned: [], room, working: scene, stored: scene, maxNewItems: MAX_NEW_ITEMS, styles: DEFAULT_STYLE_VOCABULARY,
       ...(ctx.catalogueCategories ? { catalogueCategories: ctx.catalogueCategories } : {}),
     });
   } catch (error) {
@@ -172,7 +180,7 @@ export async function runCell(ctx: CellContext, spec: CellSpec): Promise<CellOut
   // the parsed (untrimmed) brief: it goes through the pipeline's own `trimBrief` and `planSlots` (slot cap, AI-07 E8 review R1).
   const plan: SlotPlan = replay.brief
     // AI-14 follow-up 2: the same brief text the pipeline got, so named curtains are planned the same way.
-    ? planSlots({ brief: trimBrief(replay.brief).brief, room, pinnedCategories: new Set(), maxNewItems: MAX_NEW_ITEMS, briefText: brief.text })
+    ? planSlots({ brief: trimBrief(replay.brief).brief, room, pinnedCategories: new Set(), maxNewItems: MAX_NEW_ITEMS, briefText })
     : EMPTY_PLAN;
   const eligible = new Set(plan.slots.filter((s) => (recorder.forSlot(s.slotId).at(-1)?.result.candidates.length ?? 0) > 0).map((s) => s.slotId));
   const rows = ctx.mode === 'candidates' ? rowsFromCandidates(plan, eligible) : rowsFromCore(plan, core);
