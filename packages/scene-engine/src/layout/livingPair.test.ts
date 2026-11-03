@@ -183,6 +183,44 @@ describe('AI-16 A: livingPairRetarget', () => {
     expect(out.changes[0]!.option).not.toBe('a');
   });
 
+  it('review fix 4: a floating seat always faces its TV, even when the model had it facing something else', () => {
+    const out = livingPairRetarget(inputOf(roomOf(7, 4.5), [
+      { item: 'sofa', against: { wallIndex: 3 }, facing: 'arm' },
+      { item: 'tv', against: { wallIndex: 2 }, facing: 'sofa' },
+      { item: 'arm' },
+    ], { requests: [request('sofa'), request('tv'), request('arm')] }));
+    expect(out.changes[0]).toMatchObject({ option: 'b' });
+    expect(out.relations.items[0]).toEqual({ item: 'sofa', facing: 'tv' });
+  });
+
+  it('review fix 4: (a) measures free length over the span facing the seat wall, not the whole wall', () => {
+    // L-room: the seat wall 2 (z 4.5, x 3..7) faces wall 0 (z 0, x 0..7) over x 3..7 only; a low 3 m window at x 3.2..6.2 leaves
+    // 1 m of that span (< 1.6 + 0.2), although the whole 7 m wall has 4 m free.
+    const lRoom = (openings: RoomDocument['openings']) => RoomDocumentSchema.parse({
+      schemaVersion: 1, source: 'TEMPLATE', originClass: 'C', ceilingHeight: 2.8, openings,
+      floorPolygon: [[0, 0], [7, 0], [7, 4.5], [3, 4.5], [3, 3], [0, 3]],
+    });
+    const rel: LayoutRelations['items'] = [{ item: 'sofa', against: { wallIndex: 2 }, facing: 'tv' }, { item: 'tv', against: { wallIndex: 1 }, facing: 'sofa' }];
+    expect(livingPairRetarget(inputOf(lRoom([]), rel)).changes[0]).toMatchObject({ option: 'a', tvWall: { from: 1, to: 0 } });
+    const window = { id: 'w', type: 'WINDOW' as const, swing: 'NONE' as const, width: 3, height: 1.2, offset: 3.2, wallIndex: 0, sillHeight: 0.3 };
+    expect(livingPairRetarget(inputOf(lRoom([window]), rel)).changes[0]!.option).not.toBe('a');
+    // The same window outside the span (x 0..3) does not count.
+    expect(livingPairRetarget(inputOf(lRoom([{ ...window, offset: 0 }]), rel)).changes[0]).toMatchObject({ option: 'a', tvWall: { to: 0 } });
+  });
+
+  it('review fix 4: a wall-mounted request hung above the TV unit does not take free length; one reaching below its top does', () => {
+    // A 3.5 m tablo on the only wall across: its default bottom is 1.5 - 0.6 / 2 = 1.2 m.
+    const art: ProductDims = { productId: 'art', categorySlug: 'tablo', width: 3.5, depth: 0.05, height: 0.6, anchorType: 'WALL' };
+    const artRequest: LayoutRequest = { ...request('art'), anchor: 'WALL' };
+    const run = (tv: ProductDims) => livingPairRetarget(inputOf(roomOf(4.5, 4.5), [
+      { item: 'sofa', against: { wallIndex: 3 }, facing: 'tv' },
+      { item: 'tv', against: { wallIndex: 2 }, facing: 'sofa' },
+      { item: 'art', against: { wallIndex: 1 } },
+    ], { products: [art, tv], requests: [request('sofa'), request('tv'), artRequest] })).changes[0]!.option;
+    expect(run(TV)).toBe('a'); // a 0.5 m unit stands under it
+    expect(run(product('tv', 'tv-unitesi', 1.6, 0.45, 1.3))).not.toBe('a'); // a 1.3 m unit does not: 4.5 - 3.5 = 1 m < 1.8 m
+  });
+
   it('viewingOf: the edge gap and the angle off the seat\'s front; ok only inside the band and within 30°', () => {
     const at = (id: string, x: number, z: number, rotationY: number): PlacedItem => ({ id, productId: id, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY, anchor: 'FLOOR', origin: 'AI' });
     const input = inputOf(roomOf(7, 4.5), []);

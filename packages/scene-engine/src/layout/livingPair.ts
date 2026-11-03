@@ -1,5 +1,7 @@
 import type { SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../geometry';
+import { ceilingElevationAt } from '../ceilingAreas';
+import { defaultWallMountHeight } from '../mountRules';
 import { pointInPolygon, wallsOf, type WallSegment } from '../polygon';
 import { footprintOf, type ProductDims } from '../validation';
 import { namedWallOf, PAIR_OFFSETS, VIEWING_BAND } from './effective';
@@ -100,13 +102,13 @@ function depthAt(walls: readonly WallSegment[], wall: WallSegment, t: number): n
  * depth, from the overlap's middle) is inside the viewing band (1.5-3.5 m, +-0.1). Otherwise, in order:
  *  (a) the TV moves to an in-band opposite wall with free length >= TV width + 0.2 m (seat stays);
  *  (b) the TV moves onto the seat's wall when the room in front of it is deep enough (TV + viewGap + seat + 0.6 m), and the seat
- *      floats (loses its named wall, keeps its zone and `facing`: the `front` pair puts it `viewGap` in front of the TV);
+ *      floats (loses its named wall, keeps its zone, `facing` becomes the TV: the `front` pair puts it `viewGap` in front of the TV);
  *  (c) the TV keeps its wall and the seat floats in front of it (same depth rule);
  *  (d) the TV leaves its wall (free-standing; the `focal` rule places it in the band in front of the seat).
  * The TV drops `centeredOn` and its zone when it moves (in `b` it takes the seat's zone when its mount point lies inside it); a seat
  * whose front-pair point would leave its zone loses the zone. A scene item or a `locked` (moved) item is never edited: a fixed TV
- * goes to (c), a fixed seat allows (a) or (d) only. Free length = wall length - openings - fixed items on it - widths of other
- * requests named on it. Seat depth comes from the product's bounding box (a corner sofa overstates it; accepted). Pure.
+ * goes to (c), a fixed seat allows (a) or (d) only. Free length = wall length (in (a) only the span facing the seat wall) -
+ * openings and fixed items in it - widths of other requests named on it; nothing mounted at or above the unit's height counts. Seat depth comes from the product's bounding box (a corner sofa overstates it; accepted). Pure.
  */
 export function livingPairRetarget(
   input: Pick<LayoutInput, 'room' | 'scene' | 'products' | 'requests'> & { relations: LayoutRelations },
@@ -156,23 +158,37 @@ export function livingPairRetarget(
   const zonePolygon = (id: string | undefined) => (id === undefined ? undefined : input.relations.zones.find((z) => z.id === id)?.polygon);
   const zoneOfRelation = (r: LayoutRelation | undefined) => (r?.centeredOn?.type === 'zone' ? r.centeredOn.zoneId : r?.zone);
   /**
-   * Wall length - openings - fixed items on it - widths of the other requests named on it (rev 2 item 4). A window whose sill is
-   * above the TV unit does not count: a low unit stands under it (the h4 west wall).
+   * Length of `span` (along the wall; default the whole wall) - openings and fixed items inside it - widths of the other requests
+   * named on the wall (rev 2 item 4; their place along it is not known yet, so each counts in full, capped at the span). A window
+   * whose sill is above the TV unit does not count: a low unit stands under it (the h4 west wall). Nor does a wall-mounted item
+   * whose bottom is at or above the TV unit's height (a scene item by its `position.y`, a request by its category's default mount
+   * height, `defaultWallMountHeight`): the unit stands under it (review fix 4).
    */
-  const freeLength = (wallIndex: number, exclude: readonly string[], tvHeight: number): number => {
+  const freeLength = (wallIndex: number, exclude: readonly string[], tvHeight: number, span?: readonly [number, number]): number => {
     const wall = walls[wallIndex]!;
+    const [lo, hi] = span ?? [0, wall.length];
+    const inSpan = (a: number, b: number) => Math.max(0, Math.min(hi, b) - Math.max(lo, a));
     let used = input.room.openings
       .filter((o) => o.wallIndex === wallIndex && !(o.type === 'WINDOW' && o.sillHeight >= tvHeight))
-      .reduce((n, o) => n + o.width, 0);
+      .reduce((n, o) => n + inSpan(o.offset, o.offset + o.width), 0);
     for (const item of input.scene.items) {
       if (requests.has(item.id) || exclude.includes(item.id) || item.wallIndex !== wallIndex) continue;
-      used += input.products.get(item.productId)?.width ?? 0;
+      if (item.anchor === 'WALL' && item.position.y + 1e-9 >= tvHeight) continue;
+      const width = input.products.get(item.productId)?.width ?? 0;
+      const c = along(wall, [item.position.x, item.position.z]);
+      used += inSpan(c - width / 2, c + width / 2);
     }
+    const middle = pointOn(wall, wall.length / 2);
+    const ceiling = ceilingElevationAt(input.room, middle[0], middle[1]);
     for (const [id, r] of relations) {
       if (!requests.has(id) || exclude.includes(id) || namedWallOf(r) !== wallIndex) continue;
-      used += input.products.get(requests.get(id)!.productId)?.width ?? 0;
+      const request = requests.get(id)!;
+      const dims = input.products.get(request.productId);
+      if (!dims) continue;
+      if (request.anchor === 'WALL' && defaultWallMountHeight(dims.categorySlug, dims.height, ceiling) + 1e-9 >= tvHeight) continue;
+      used += Math.min(dims.width, hi - lo);
     }
-    return wall.length - used;
+    return hi - lo - used;
   };
   /** Where along `wall` the seat's area is: the point nearest its zone's centre, else the wall's middle. */
   const anchorAlong = (wall: WallSegment, zone: readonly Vec2[] | undefined): number => {
@@ -222,7 +238,7 @@ export function livingPairRetarget(
       else tvRelation.against = { wallIndex };
       if (zone !== undefined) tvRelation.zone = zone;
     };
-    /** The seat loses its named wall; it keeps `facing` and its zone unless its front-pair point leaves the zone. */
+    /** The seat loses its named wall and faces the TV; it keeps its zone unless its front-pair point leaves the zone. */
     const floatSeat = (wall: WallSegment): boolean => {
       if (!seatRelation) return false;
       const centred = seatRelation.centeredOn;
@@ -230,7 +246,8 @@ export function livingPairRetarget(
       delete seatRelation.centeredOn;
       if (centred?.type === 'zone' && seatRelation.zone === undefined) seatRelation.zone = centred.zoneId;
       if (centred?.type === 'item') seatRelation.centeredOn = centred;
-      if (seatRelation.facing === undefined) seatRelation.facing = tv;
+      // Review fix 4: a floating seat is placed by its `front` pair, so it always faces this TV (not a table or an armchair).
+      seatRelation.facing = tv;
       if (!seatZone) return false;
       const point = pointOn(wall, anchorAlong(wall, seatZone), tvDepth + PAIR_OFFSETS.viewGap + seatDepth / 2);
       if (pointInPolygon(point, seatZone)) return false;
@@ -244,7 +261,10 @@ export function livingPairRetarget(
         .filter((w) => w.index !== tvWallIndex && w.index !== seatWallIndex)
         .flatMap((w) => {
           const gap = inBand(w);
-          return gap !== undefined && freeLength(w.index, exclude, tvInfo.dims.height) + 1e-9 >= tvWidth + TV_SIDE_MARGIN_M ? [{ w, gap }] : [];
+          // Review fix 4: free length over the span of `w` that faces the seat wall, not the whole wall (an L-room's long wall).
+          const f = gap === undefined ? undefined : wallFacing(w, seatWall);
+          const span = f && ([f.mid - f.overlap / 2, f.mid + f.overlap / 2] as const);
+          return gap !== undefined && span && freeLength(w.index, exclude, tvInfo.dims.height, span) + 1e-9 >= tvWidth + TV_SIDE_MARGIN_M ? [{ w, gap }] : [];
         })
         .sort((x, y) => Math.abs(x.gap - BAND_MIDDLE_M) - Math.abs(y.gap - BAND_MIDDLE_M) || x.w.index - y.w.index);
       if (options[0]) {
