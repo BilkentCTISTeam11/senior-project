@@ -1861,6 +1861,24 @@ describe('AI-19 B: bar stools without a counter, island or bar table leave as HO
     expect(ProposalResponseSchema.shape.unplaced.safeParse(out.unplaced).success).toBe(true);
   });
 
+  it('review 3: hostless stools are left out before the density check (they never take floor capacity)', async () => {
+    const densityBefore = async (slots: ReturnType<typeof slot>[]) => {
+      const { r } = dining(slots);
+      const seen: number[] = [];
+      const pipeline = new ProposalPipeline({
+        ai: r.ai, usage: r.usage, candidates: r.world.candidates, products: r.world.productsPort as never, layout: inlineLayoutRunner, model: r.usage.model,
+        catalog: r.world.catalog, observe: { density: (st) => seen.push(st.before) },
+      }, { ...DEFAULT_OPTIONS, notes: false });
+      const out = await pipeline.run(r.input({ priceBand: { min: 0, max: 200_000 } }));
+      return { before: seen[0]!, out };
+    };
+    const base = [slot('yemek-masasi', 5, true), slot('sandalye', 5, true, 2)];
+    const without = await densityBefore(base);
+    const withStools = await densityBefore([...base, slot('tabure', 3, false, 2)]);
+    expect(withStools.out.unplaced.filter((u) => u.reason === 'HOST_MISSING')).toHaveLength(2);
+    expect(withStools.before).toBeCloseTo(without.before, 9);
+  });
+
   it('with a counter in the plan the stools stay', async () => {
     const { r } = dining([slot('yemek-masasi', 5, true), slot('sandalye', 5, true, 2), slot('tabure', 3, false, 2), slot('tezgah', 4, true)]);
     const out = await run(r);

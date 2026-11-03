@@ -1001,6 +1001,15 @@ export class ProposalPipeline {
       preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'WINDOW_FULL', issueCodes: [] });
     }
     instances = instances.filter((i) => !full.has(i.alias));
+    // AI-19 B (review 3): hosts only ever leave in the density drop, so a stool hostless now stays hostless: leave it out before the
+    // density check, where it would otherwise take floor capacity and push a real item out as `ROOM_FULL`. A second pass after the
+    // drop catches stools whose host the drop removed.
+    const roomCategories = new Set(input.working.items.map((it) => catalog.dims.get(it.productId)?.categorySlug ?? ''));
+    const hostlessEarly = stoolsWithoutHost(instances, roomCategories);
+    for (const inst of instances.filter((i) => hostlessEarly.has(i.requestId))) {
+      preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'HOST_MISSING', issueCodes: [] });
+    }
+    instances = instances.filter((i) => !hostlessEarly.has(i.requestId));
     // AI-07 E9e (spec 5 E9e, R10/R11): above the room type's density cap the lowest-ranked instances are dropped here, before A5
     // sees them (no relation can reference them), as honest `ROOM_FULL` (not repairable, no extra warning, priced nowhere).
     // AI-07 E9g (review finding 6): with a bed, a headboard the user neither pinned nor moved ranks lowest and is never kept here,
@@ -1039,7 +1048,6 @@ export class ProposalPipeline {
     instances = instances.filter((i) => !headboards.has(i.requestId));
     // AI-19 B: bar stools without a counter, island or bar table (none survived, none in the room) leave as honest `HOST_MISSING`,
     // like `BED_HAS_HEADBOARD`: never sent to A5 or the solver, priced nowhere.
-    const roomCategories = new Set(input.working.items.map((it) => catalog.dims.get(it.productId)?.categorySlug ?? ''));
     const hostless = stoolsWithoutHost(instances, roomCategories);
     for (const inst of instances.filter((i) => hostless.has(i.requestId))) {
       preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'HOST_MISSING', issueCodes: [] });

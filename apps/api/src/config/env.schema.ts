@@ -59,7 +59,7 @@ export const envSchema = z.object({
    * AI-19 F: development aid, empty = off. An absolute directory outside any git checkout where the API writes the solver input of
    * each proposal's kept solve (ids and numbers only, newest 50 kept), so a phone run can be re-solved at $0. Refused in production.
    */
-  AI_CAPTURE_LAYOUT_DIR: z.string().optional().default(''),
+  AI_CAPTURE_LAYOUT_DIR: z.string().trim().optional().default(''),
 
   PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(3),
   PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(3),

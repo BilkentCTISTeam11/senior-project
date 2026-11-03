@@ -60,6 +60,12 @@ describe('AI-19 F AI_CAPTURE_LAYOUT_DIR', () => {
     expect(new AppConfigService(new ConfigService<Env, true>(env)).layoutCaptureDir).toBeNull();
   });
 
+  it('review 1: a whitespace-only value is off (never a relative directory named by spaces)', () => {
+    const env = validateEnv({ ...ENV_BASE, AI_CAPTURE_LAYOUT_DIR: '   ' });
+    expect(env.AI_CAPTURE_LAYOUT_DIR).toBe('');
+    expect(new AppConfigService(new ConfigService<Env, true>(env)).layoutCaptureDir).toBeNull();
+  });
+
   it('accepts an absolute directory outside any git checkout in development', () => {
     const dir = scratch();
     const env = validateEnv({ ...ENV_BASE, AI_CAPTURE_LAYOUT_DIR: dir });
