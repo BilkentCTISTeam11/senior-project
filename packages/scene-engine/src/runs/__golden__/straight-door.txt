@@ -8,6 +8,6 @@ u3 @23000,14500,1750 r0 w0
 OPENING_FRAME_COLLISION BLOCK [c] {}
 DOOR_SWING BLOCK [c] {}
 OPENING_FRAME_COLLISION BLOCK [u3] {}
-RUN_OPENING_CONFLICT BLOCK [c] {"runId":"r0","openingId":"d","kind":"door"}
-RUN_OPENING_CONFLICT BLOCK [u3] {"runId":"w","openingId":"d","kind":"door"}
+RUN_OPENING_CONFLICT BLOCK [c] {"runId":"r0","openingId":"d","kind":"door","key":"d:door"}
+RUN_OPENING_CONFLICT BLOCK [u3] {"runId":"w","openingId":"d","kind":"door","key":"d:door"}
 RUN_GAP WARNING [] {"runId":"w","t0":1.2,"width":0.8,"suggestion":"module"}

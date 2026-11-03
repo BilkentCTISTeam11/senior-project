@@ -37,26 +37,36 @@ describe('CV3-03 runFrame (§5.1)', () => {
     expect(runFrame(room, { ...run('r0', 'x'), wall: { structureId: 'none', side: 'A' } }, s())).toEqual({ detached: 'wall-missing' });
     const sliver = roomOf([[0, 0], [4, 0], [4, 0.0005], [4, 3], [0, 3]]);
     expect(runFrame(sliver, run('r0', 'w1'), s(run('r0', 'w1')))).toEqual({ detached: 'degenerate' });
-    expect(runFrame(room, run('r0', 'w0'), s(run('r0', 'w0'), [member('a', 'r0', 0, 'base', { rotationY: Math.PI })]))).toEqual({ detached: 'face-swapped' });
+    // Review m1: a room wall cannot swap faces, so a stale cached facing there never detaches the run.
+    expect(runFrame(room, run('r0', 'w0'), s(run('r0', 'w0'), [member('a', 'r0', 0, 'base', { rotationY: Math.PI })]))).toMatchObject({ roomWallIndex: 0 });
+    const faceRun = { ...run('r0', 'x'), wall: { structureId: 's', side: 'A' as const } };
+    expect(runFrame(partition(0), faceRun, s(faceRun, [member('a', 'r0', 0, 'base', { rotationY: Math.PI })]))).toEqual({ detached: 'face-swapped' });
   });
 
-  it('face-swapped is path dependent (m4): one 120° turn detaches, two 60° turns with a derivation between do not', () => {
-    const start = applyRunPoses(room, faced(room, s(run('r0', 'w0'), [member('a', 'r0', 0.5)])), dims, T);
-    const turn = (r: RoomDocument, deg: number) => ({ ...r, floorPolygon: rotated(r.floorPolygon, deg, [2, 1.5]) });
-    const once = turn(room, 120);
-    expect(layoutRuns(once, start, dims, T).runs.get('r0')!.detach).toBe('face-swapped');
-    expect(applyRunPoses(once, start, dims, T)).toBe(start);
-    const half = turn(room, 60);
-    const mid = applyRunPoses(half, start, dims, T);
-    expect(layoutRuns(half, start, dims, T).runs.get('r0')!.detach).toBeUndefined();
-    const twice = turn(half, 60);
-    expect(layoutRuns(twice, mid, dims, T).runs.get('r0')!.detach).toBeUndefined();
-    const end = applyRunPoses(twice, mid, dims, T);
-    // The member is 0.5 + 0.3 m along wall 0 and 0.3 m off it, in the 120°-turned room.
-    const wall = twice.floorPolygon;
-    const dir: Vec2 = [(wall[1]![0] - wall[0]![0]) / 4, (wall[1]![1] - wall[0]![1]) / 4];
-    close(pose(end, 'a').x, wall[0]![0] + dir[0] * 0.8 - dir[1] * 0.3);
-    close(pose(end, 'a').z, wall[0]![1] + dir[1] * 0.8 + dir[0] * 0.3);
+  /** A 3 m interior wall centred in the room, turned by `deg`. */
+  const partition = (deg: number) =>
+    rectRoom(4, 3, { structures: [{ id: 's', kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 3, depth: 0.1, rotationY: (deg * Math.PI) / 180 }] });
+
+  it('face-swapped is path dependent (m4): one 120° turn of a partition detaches, two 60° turns with a derivation between do not', () => {
+    const faceRun = { ...run('r0', 'x'), wall: { structureId: 's', side: 'A' as const } };
+    const start = applyRunPoses(partition(0), s(faceRun, [member('a', 'r0', 0.5)]), dims, T);
+    // Face A of the unturned partition starts at (0.5, 1.55): the member is 0.8 m along it and 0.3 m out.
+    expect(pose(start, 'a')).toMatchObject({ y: 0, r: 0 });
+    close(pose(start, 'a').x, 1.3);
+    close(pose(start, 'a').z, 1.85);
+    expect(layoutRuns(partition(120), start, dims, T).runs.get('r0')!.detach).toBe('face-swapped');
+    expect(applyRunPoses(partition(120), start, dims, T)).toBe(start);
+    const mid = applyRunPoses(partition(60), start, dims, T);
+    expect(layoutRuns(partition(60), start, dims, T).runs.get('r0')!.detach).toBeUndefined();
+    expect(layoutRuns(partition(120), mid, dims, T).runs.get('r0')!.detach).toBeUndefined();
+    const end = applyRunPoses(partition(120), mid, dims, T);
+    // Hand-computed: axis dir (cos r, −sin r), normal (sin r, cos r), face A start = centre − dir·1.5 + normal·0.05.
+    const r = (120 * Math.PI) / 180;
+    const dir: Vec2 = [Math.cos(r), -Math.sin(r)];
+    const n: Vec2 = [Math.sin(r), Math.cos(r)];
+    close(pose(end, 'a').x, 2 - dir[0] * 1.5 + n[0] * 0.05 + dir[0] * 0.8 + n[0] * 0.3);
+    close(pose(end, 'a').z, 1.5 - dir[1] * 1.5 + n[1] * 0.05 + dir[1] * 0.8 + n[1] * 0.3);
+    close(pose(end, 'a').r, r);
   });
 
   it('corner-moved: a wall split or a deleted vertex never moves a run fixed at its corner (concrete poses kept)', () => {

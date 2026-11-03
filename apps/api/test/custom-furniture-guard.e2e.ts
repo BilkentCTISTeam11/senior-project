@@ -30,7 +30,7 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
     SceneDocumentSchema.parse({
       ...emptyScene(roomId),
       items: Array.from({ length: modules }, (_, i) =>
-        item(`m${i}`, 0.5 + (i % 10) * 0.6, 1 + Math.floor(i / 10), { config, runId: i < 13 ? 'r1' : 'r2', runOffset: (i < 13 ? i : i - 13) * 0.6 })),
+        item(`m${i}`, 0.5 + (i % 10) * 0.6, 1 + Math.floor(i / 10), { config, runId: i < 13 ? 'r1' : 'r2', runOffset: (i < 13 ? i : i - 13) * 0.6, rotationY: i < 13 ? 0 : Math.PI })),
       kitchenRuns: modules > 13 ? [runOn(roomId, 'r1', 0), runOn(roomId, 'r2', 2)] : [runOn(roomId, 'r1', 0)],
     });
 
@@ -134,6 +134,10 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
     const d = await fresh(scene);
     const res = await d.put(scene(d.roomId), CV3).expect(200);
     expect(res.body.itemCount).toBe(24);
+    // Review m1: both runs are attached and fit their walls, not merely softened by the stored-scene baseline. (The
+    // modules are ordinary products here, so the template rule RUN_MODULE_NOT_TEMPLATE is the stored warning.)
+    const geometric = /^(RUN_DETACHED|RUN_OVERFLOW|RUN_SPAN_OVERLAP|RUN_OPENING_CONFLICT|RUN_STACK_CONFLICT|CORNER_)/;
+    expect(res.body.validation.issues.filter((i: { code: string }) => geometric.test(i.code))).toEqual([]);
   });
 
   it('design save and check take bodies up to 192 kB; other routes keep 100 kB; oversize is a JSON 413', async () => {

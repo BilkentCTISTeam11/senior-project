@@ -204,33 +204,49 @@ export function deriveRuns<S extends RunsScene>(
     return next;
   });
 
-  // I6: slot guests move rigidly with their host, from the pre-edit (`before`) poses of host and guest.
+  // I6: guests move rigidly with their host, from the pre-edit (`before`) poses of host and guest: slot guests and
+  // (review B1) SURFACE guests, recessed ones included, transitively (a guest on a guest of a member).
   const beforeById = new Map<string, PlacedItem>();
   for (const item of before.items) if (!beforeById.has(item.id)) beforeById.set(item.id, item);
   const sceneById = new Map<string, PlacedItem>();
   for (const item of scene.items) if (!sceneById.has(item.id)) sceneById.set(item.id, item);
-  const carried = items.map((guest) => {
-    if (!guest.slot || guest.runId !== undefined) return guest;
-    const host = hostAfter.get(guest.slot.hostItemId);
-    if (!host) return guest;
-    const pair =
-      beforeById.has(guest.id) && beforeById.has(host.id)
-        ? [beforeById.get(host.id)!, beforeById.get(guest.id)!]
-        : [sceneById.get(host.id)!, guest];
-    const next = carry(pair[0]!, host, pair[1]!);
-    const wallIndex = guest.anchor === 'WALL' && host.wallIndex !== undefined ? host.wallIndex : guest.wallIndex;
-    if (!Number.isFinite(next.position.x + next.position.y + next.position.z + next.rotationY)) return guest;
-    if (!moved(next.position, guest.position) && angleDiff(next.rotationY, guest.rotationY) <= 1e-9 && wallIndex === guest.wallIndex)
-      return guest;
-    changed = true;
-    return { ...guest, ...next, ...(wallIndex !== undefined ? { wallIndex } : {}) };
-  });
+  const hostOf = (item: PlacedItem) =>
+    item.runId !== undefined ? undefined : item.slot ? item.slot.hostItemId : item.anchor === 'SURFACE' ? item.parentItemId : undefined;
+  const carried = [...items];
+  const done = new Set<number>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    carried.forEach((guest, index) => {
+      if (done.has(index)) return;
+      const hostId = hostOf(guest);
+      const host = hostId === undefined ? undefined : hostAfter.get(hostId);
+      if (!host) return;
+      done.add(index);
+      grew = true;
+      const pair =
+        beforeById.has(guest.id) && beforeById.has(host.id)
+          ? [beforeById.get(host.id)!, beforeById.get(guest.id)!]
+          : [sceneById.get(host.id)!, guest];
+      const next = carry(pair[0]!, host, pair[1]!);
+      const wallIndex = guest.anchor === 'WALL' && host.wallIndex !== undefined ? host.wallIndex : guest.wallIndex;
+      let result = guest;
+      if (
+        Number.isFinite(next.position.x + next.position.y + next.position.z + next.rotationY) &&
+        (moved(next.position, guest.position) || angleDiff(next.rotationY, guest.rotationY) > 1e-9 || wallIndex !== guest.wallIndex)
+      ) {
+        changed = true;
+        result = { ...guest, ...next, ...(wallIndex !== undefined ? { wallIndex } : {}) };
+        carried[index] = result;
+      }
+      if (!hostAfter.has(guest.id)) hostAfter.set(guest.id, result);
+    });
+  }
   return { scene: changed ? { ...scene, items: carried } : scene, layout };
 }
 
 /**
- * §5.2 (I5, I6, I9): the scene with every derivable member pose written (`position`, `rotationY`, `wallIndex`) and slot
- * guests carried rigidly with their hosts from the `before` poses. Never changes `runOffset`, `inset`, widths or any
+ * §5.2 (I5, I6, I9): the scene with every derivable member pose written (`position`, `rotationY`, `wallIndex`) and the
+ * slot and SURFACE guests of members carried rigidly with their hosts from the `before` poses. Never changes `runOffset`, `inset`, widths or any
  * other user field. Returns the same object when nothing moves by more than 1e-4 m; idempotent.
  */
 export function applyRunPoses<S extends RunsScene>(

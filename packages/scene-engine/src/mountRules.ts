@@ -16,6 +16,7 @@ import { railAt } from './curtainRails';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
 import { wallsOf } from './polygon';
 import { effectiveProduct } from './itemDims';
+import { runOwnedPredicate } from './runs/frame';
 
 /** What the height rules read: the item's anchor plus two product facts. */
 export interface HeightSubject {
@@ -109,9 +110,10 @@ export function pinFixedItems(
   products: Readonly<Record<string, HeightProduct>>,
 ): SceneDocument {
   let changed = false;
+  const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item) => {
-    // CV3: run members and slot guests move only with their run (CV3-03 `applyRunPoses`, M2).
-    if (item.runId !== undefined || item.slot !== undefined) return item;
+    // CV3: run members and their slot guests move only with their run (CV3-03 `applyRunPoses`, M2).
+    if (runOwned(item)) return item;
     const product = effectiveProduct(item, products[item.productId]);
     const y = product ? pinnedHeight(room, item, product, recessOf(scene, item.id, { ...product, anchor: item.anchor }), scene.curtainRails) : null;
     if (y === null || Math.abs(item.position.y - y) < 1e-6) return item;

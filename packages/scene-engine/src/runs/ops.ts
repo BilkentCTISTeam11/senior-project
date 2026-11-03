@@ -7,6 +7,7 @@ import { wallsOf, type WallSegment } from '../polygon';
 import { interiorWallFaces } from '../structureOpenings';
 import { REATTACH_ANGLE_TOL, REATTACH_BAND, RUN_EPS, RUN_SNAP } from './constants';
 import { isRunMemberItem } from './frame';
+import { isDoorLike } from './openings';
 import type { RunLayout, RunMember } from './types';
 
 type Refusal = 'overflow' | 'occupied' | 'opening' | 'corner';
@@ -46,7 +47,7 @@ export function snapAlongRun(
 
 const crossesDoor = (layout: RunLayout, t0: number, t1: number, lowest: number) =>
   layout.openings.some(
-    (o) => (o.type === 'DOOR' || o.type === 'OPENING') && (layout.run.kind === 'BASE' || o.top > lowest) && Math.min(t1, o.t1) - Math.max(t0, o.t0) > 1e-6,
+    (o) => isDoorLike(o) && (layout.run.kind === 'BASE' || o.top > lowest) && Math.min(t1, o.t1) - Math.max(t0, o.t0) > 1e-6,
   );
 
 /** Places `[runOffset, runOffset + width]` among `others`, rippling later members toward the far end if asked. */

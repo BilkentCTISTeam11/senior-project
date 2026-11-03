@@ -42,9 +42,13 @@ interface RawIssue {
   limit?: { key: string; count: number };
 }
 
-/** An issue's identity across two scenes: code, sorted item ids, run id and reason (the stored-scene baselines). */
+/**
+ * An issue's identity across two scenes: code, sorted item ids, run id, reason and, for the CV3-03 run codes, the
+ * discriminating `details.key` (the other run, the opening, the corner status and side; review M1). Used by the
+ * stored-scene baselines.
+ */
 export const issueKey = (issue: Pick<PlacementIssue, 'code' | 'itemIds' | 'details'>): string =>
-  [issue.code, [...issue.itemIds].sort().join(','), issue.details?.runId ?? '', issue.details?.reason ?? ''].join('|');
+  [issue.code, [...issue.itemIds].sort().join(','), issue.details?.runId ?? '', issue.details?.reason ?? '', issue.details?.key ?? ''].join('|');
 
 type SlotStatus = 'valid' | 'duplicate' | (string & {});
 

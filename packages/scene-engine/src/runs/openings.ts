@@ -5,7 +5,15 @@
 import type { RoomDocument } from '@keyif/scene-schema';
 import { openingFrameFootprint } from '../geometry';
 import { OPENING_END_MARGIN } from '../openings';
+import { WINDOW_WORKTOP_CLEARANCE } from './constants';
 import type { OpeningSpan, RunFrame } from './types';
+
+/**
+ * A door, or an `OPENING` that reaches the floor (sill at most `WINDOW_WORKTOP_CLEARANCE`): runs may not cross it. Any
+ * other opening is window-like. One predicate for validation and the editing operations (review m3).
+ */
+export const isDoorLike = (o: Pick<OpeningSpan, 'type' | 'sill'>): boolean =>
+  o.type === 'DOOR' || (o.type === 'OPENING' && o.sill <= WINDOW_WORKTOP_CLEARANCE);
 
 type Opening = { id: string; type: OpeningSpan['type']; offset: number; width: number; height: number; sillHeight: number };
 

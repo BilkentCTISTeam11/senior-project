@@ -2,8 +2,8 @@
 export * from './constants';
 export * from './types';
 export * from './sweep';
-export { alongInterval, fixedSideOf, freeSideOf, runFrame } from './frame';
-export { openingSpans } from './openings';
+export { alongInterval, fixedSideOf, freeSideOf, runFrame, runOwnedPredicate } from './frame';
+export { isDoorLike, openingSpans } from './openings';
 export { blindSideOf, cornerSideOf, endMember, isCornerModule, resolveCorners } from './corners';
 export { applyRunPoses, deriveRuns, gapSuggestion, layoutRuns } from './layout';
 export * from './ops';

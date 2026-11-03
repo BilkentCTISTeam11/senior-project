@@ -8,7 +8,8 @@ import type { IssueCode, PlacementIssue } from '../validation';
 import { CORNER_GAP_TOL, RUN_EPS, WINDOW_WORKTOP_CLEARANCE } from './constants';
 import { alongInterval } from './frame';
 import { gapSuggestion } from './layout';
-import type { RunLayout, RunMember, RunsLayout } from './types';
+import { isDoorLike } from './openings';
+import type { CornerResolution, RunLayout, RunMember, RunsLayout } from './types';
 
 /** The G codes (§6.1): BLOCK unless the geometric baseline holds the key. */
 export const RUN_GEOMETRIC_CODES: ReadonlySet<IssueCode> = new Set<IssueCode>([
@@ -37,10 +38,11 @@ export function runIssues(layout: RunsLayout): PlacementIssue[] {
     const runId = l.run.id;
     if (l.unsupported) continue; // RUN_WALL_UNSUPPORTED (structural)
     if (l.detach) {
-      block({
-        code: 'RUN_DETACHED', itemIds: l.members.map((m) => m.item.id), message: 'This kitchen run is no longer on its wall.',
-        details: { runId, reason: l.detach },
-      });
+      // One issue per member (review M2): deleting a member then leaves the others' keys unchanged.
+      const detached = (itemIds: string[]) =>
+        block({ code: 'RUN_DETACHED', itemIds, message: 'This kitchen run is no longer on its wall.', details: { runId, reason: l.detach! } });
+      if (!l.members.length) detached([]);
+      for (const m of l.members) detached([m.item.id]);
       continue;
     }
     const frame = l.frame;
@@ -52,30 +54,29 @@ export function runIssues(layout: RunsLayout): PlacementIssue[] {
         block({ code: 'RUN_OVERFLOW', itemIds: [m.item.id], message: 'This module reaches past the end of its wall.', details: { runId } });
     }
     for (const o of l.openings) {
-      const door = o.type === 'DOOR' || (o.type === 'OPENING' && o.sill <= WINDOW_WORKTOP_CLEARANCE);
-      if (door) {
+      // Keys carry the opening and its kind (review M1); one issue per member (review M2).
+      if (isDoorLike(o)) {
         const lowest = l.members.length ? Math.min(...l.members.map(bottomOf)) : Infinity;
         if (l.run.kind === 'WALL' && !(o.top > lowest)) continue;
         if (!meets(o.t0, o.t1, l.extent[0], l.extent[1])) continue;
-        block({
-          code: 'RUN_OPENING_CONFLICT', itemIds: l.members.filter((m) => meets(o.t0, o.t1, m.t0, m.t1)).map((m) => m.item.id),
-          message: 'This kitchen run crosses a door.', details: { runId, openingId: o.openingId, kind: 'door' },
-        });
+        const details = { runId, openingId: o.openingId, kind: 'door', key: `${o.openingId}:door` };
+        const hit = l.members.filter((m) => meets(o.t0, o.t1, m.t0, m.t1));
+        if (!hit.length) block({ code: 'RUN_OPENING_CONFLICT', itemIds: [], message: 'This kitchen run crosses a door.', details });
+        for (const m of hit) block({ code: 'RUN_OPENING_CONFLICT', itemIds: [m.item.id], message: 'This kitchen run crosses a door.', details });
         continue;
       }
-      if (l.run.kind === 'BASE') {
-        const hit = l.members.filter((m) => isBaseHeight(m) && meets(o.t0, o.t1, m.t0, m.t1) && o.sill < bottomOf(m) + m.height + WINDOW_WORKTOP_CLEARANCE);
-        if (hit.length)
-          block({
-            code: 'RUN_OPENING_CONFLICT', itemIds: hit.map((m) => m.item.id), message: 'A window sill is lower than the worktop here.',
-            details: { runId, openingId: o.openingId, kind: 'window' },
-          });
-      }
+      if (l.run.kind === 'BASE')
+        for (const m of l.members)
+          if (isBaseHeight(m) && meets(o.t0, o.t1, m.t0, m.t1) && o.sill < bottomOf(m) + m.height + WINDOW_WORKTOP_CLEARANCE)
+            block({
+              code: 'RUN_OPENING_CONFLICT', itemIds: [m.item.id], message: 'A window sill is lower than the worktop here.',
+              details: { runId, openingId: o.openingId, kind: 'window', key: `${o.openingId}:window` },
+            });
       for (const m of l.members)
         if ((l.run.kind === 'WALL' || isTall(m)) && meets(o.t0, o.t1, m.t0, m.t1) && meets(bottomOf(m), bottomOf(m) + m.height, o.sill, o.top))
           block({
             code: 'WALL_UNIT_OVER_WINDOW', itemIds: [m.item.id], message: 'This module covers a window.',
-            details: { runId, openingId: o.openingId },
+            details: { runId, openingId: o.openingId, key: `${o.openingId}:window` },
           });
     }
     for (const g of l.gaps)
@@ -96,7 +97,7 @@ export function runIssues(layout: RunsLayout): PlacementIssue[] {
         if (meets(a0, a1, b0, b1, RUN_EPS))
           block({
             code: 'RUN_SPAN_OVERLAP', itemIds: [], message: 'Two kitchen runs on this wall overlap.',
-            details: { runId: a.run.id, otherRunId: b.run.id },
+            details: { runId: a.run.id, otherRunId: b.run.id, key: [a.run.id, b.run.id].sort().join('+') },
           });
         continue;
       }
@@ -118,7 +119,7 @@ export function runIssues(layout: RunsLayout): PlacementIssue[] {
     if (c.cornerModuleIds?.length || c.status === 'not-adjacent') {
       block({
         code: 'CORNER_MISMATCH', itemIds: c.cornerModuleIds ?? [], message: 'This kitchen corner does not fit the room corner.',
-        details: { runId: c.owner, status: c.status, angleDeg: Math.round(c.angleDeg * 10) / 10 },
+        details: { runId: c.owner, status: c.status, angleDeg: Math.round(c.angleDeg * 10) / 10, key: `${c.status}:${sideOf(c, c.owner)}` },
       });
       continue;
     }
@@ -129,12 +130,12 @@ export function runIssues(layout: RunsLayout): PlacementIssue[] {
       if (c.type === 'BLIND' && ownerOffset >= c.ownerWallMin! - RUN_EPS)
         block({
           code: 'BLIND_CORNER_CLEARANCE', itemIds: [c.ownerItemId!], message: 'Pull the blind corner module further out so its door opens.',
-          details: { runId: c.owner, overlap: mm(c.ownerOffsetMin - ownerOffset) },
+          details: { runId: c.owner, overlap: mm(c.ownerOffsetMin - ownerOffset), key: `owner:${sideOf(c, c.owner)}` },
         });
       else
         block({
           code: 'CORNER_COLLISION', itemIds: pair, message: 'The modules at this corner collide.',
-          details: { runId: c.owner, overlap: Number.isFinite(c.ownerOffsetMin) ? mm(c.ownerOffsetMin - ownerOffset) : 'unbounded' },
+          details: { runId: c.owner, overlap: Number.isFinite(c.ownerOffsetMin) ? mm(c.ownerOffsetMin - ownerOffset) : 'unbounded', key: `owner:${sideOf(c, c.owner)}` },
         });
     } else if (c.linked && ownerOffset > c.ownerOffsetMin + CORNER_GAP_TOL)
       warn({
@@ -144,7 +145,7 @@ export function runIssues(layout: RunsLayout): PlacementIssue[] {
     if (!(joinerOffset >= c.joinerReserve - RUN_EPS))
       block({
         code: 'CORNER_COLLISION', itemIds: pair, message: 'The modules at this corner collide.',
-        details: { runId: c.joiner, overlap: Number.isFinite(c.joinerReserve) ? mm(c.joinerReserve - joinerOffset) : 'unbounded' },
+        details: { runId: c.joiner, overlap: Number.isFinite(c.joinerReserve) ? mm(c.joinerReserve - joinerOffset) : 'unbounded', key: `joiner:${sideOf(c, c.joiner)}` },
       });
     else if (c.linked && joinerOffset > c.joinerReserve + CORNER_GAP_TOL)
       warn({
@@ -160,6 +161,9 @@ export function runIssues(layout: RunsLayout): PlacementIssue[] {
   }
   return issues;
 }
+
+/** The wall end of `runId` a corner is at: P (`runs[0]`) meets it at its wall end, Q at its wall start. */
+const sideOf = (c: CornerResolution, runId: string) => (c.runs[1] === runId ? 'start' : 'end');
 
 /** Fillers, end panels and panel-only wall fillers have no fronts that a corner could hide. */
 function hasFronts(m: RunMember): boolean {

@@ -21,6 +21,7 @@ import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
 import { CURTAIN_CATEGORIES, WALL_LENGTH_EPSILON, type ProductDims } from './validation';
 import { alongWall, backFaceMidpoint, nearestMountWall } from './wallMount';
 import { itemDims } from './itemDims';
+import { runOwnedPredicate } from './runs/frame';
 
 /** Metres: a correction smaller than this is not applied, so repeated calls are identity. */
 export const REPROJECT_EPSILON = 1e-4;
@@ -164,9 +165,10 @@ export function reprojectWallItems(
   const sameCount = oldWalls.length === newWalls.length;
   let changed = false;
 
+  const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item): PlacedItem => {
-    // CV3: run members and slot guests move only with their run (CV3-03 `applyRunPoses`, M2), never on their own.
-    if (item.runId !== undefined || item.slot !== undefined) return item;
+    // CV3: run members and their slot guests move only with their run (CV3-03 `applyRunPoses`, M2), never on their own.
+    if (runOwned(item)) return item;
     const dims = itemDims(item, products);
     if (!dims) return item;
 
@@ -260,8 +262,9 @@ export function repairDetachedWallItems(
 ): SceneDocument {
   const walls = wallsOf(ensureCounterClockwise(room.floorPolygon));
   let changed = false;
+  const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item): PlacedItem => {
-    if (item.anchor !== 'WALL' || item.runId !== undefined || item.slot !== undefined) return item;
+    if (item.anchor !== 'WALL' || runOwned(item)) return item;
     const dims = itemDims(item, products);
     if (!dims) return item;
     const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];

@@ -645,21 +645,67 @@ export function runGeometryBaselineOf(
   stored: SceneDocument,
   products: ReadonlyMap<string, ProductDims>,
   templates: TemplateCatalog | null | undefined,
+  options: Pick<ValidationOptions, 'walkwayWidth' | 'wallTolerance'> = {},
 ): Set<string> {
   const keys = new Set<string>();
   if (!stored.kitchenRuns?.length) return keys;
   const { scene, layout } = deriveRuns(room, stored, products, templates);
-  for (const issue of runIssues(layout)) if (RUN_GEOMETRIC_CODES.has(issue.code)) keys.add(issueKey(issue));
+  const signatures = runGeometrySignatures(stored);
+  for (const issue of runIssues(layout)) if (RUN_GEOMETRIC_CODES.has(issue.code)) keys.add(geometryKey(issue, signatures));
   const scope = runScopeOf(scene, layout);
   const polygon = ensureCounterClockwise(room.floorPolygon);
-  const ctx = itemCheckContext(room, scene, polygon, DEFAULTS);
+  // Review m6: the caller's tolerances, so the baseline and the live check judge alike.
+  const ctx = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options });
   for (const item of scene.items) {
     if (!scope.has(item.id)) continue;
     const p = placedEntryOf(item, products, polygon);
     if (!p) continue;
-    for (const issue of itemIssues(p, ctx)) if (RUN_SOFTENED_ITEM_CODES.has(issue.code)) keys.add(issueKey(issue));
+    for (const issue of itemIssues(p, ctx)) if (RUN_SOFTENED_ITEM_CODES.has(issue.code)) keys.add(geometryKey(issue, signatures));
   }
   return keys;
+}
+
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+
+/**
+ * Review M3: the geometric signature of everything a run issue can name, from the scene as submitted (before poses are
+ * derived): a member's run offset, size and run frame; a guest's pose relative to its host; a run's frame. A changed
+ * member or guest changes its signature, so its issue no longer matches the baseline and blocks, while finish and
+ * option changes, and room edits, leave it unchanged.
+ */
+export function runGeometrySignatures(scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>): Map<string, string> {
+  const out = new Map<string, string>();
+  const runs = new Map<string, NonNullable<SceneDocument['kitchenRuns']>[number]>();
+  for (const run of scene.kitchenRuns ?? []) if (!runs.has(run.id)) runs.set(run.id, run);
+  const frameOf = (runId: string) => {
+    const run = runs.get(runId);
+    return run ? JSON.stringify([run.kind, run.wall, run.fixedEnd, r4(run.inset)]) : '';
+  };
+  for (const runId of runs.keys()) out.set(`run:${runId}`, frameOf(runId));
+  const byId = new Map<string, SceneDocument['items'][number]>();
+  for (const item of scene.items) if (!byId.has(item.id)) byId.set(item.id, item);
+  for (const item of byId.values()) {
+    if (item.runId !== undefined) {
+      const c = item.config;
+      out.set(item.id, JSON.stringify([item.runId, frameOf(item.runId), item.runOffset === undefined ? null : r4(item.runOffset), c ? [r4(c.width), r4(c.depth), r4(c.height)] : null]));
+      continue;
+    }
+    const hostId = item.slot?.hostItemId ?? (item.anchor === 'SURFACE' ? item.parentItemId : undefined);
+    const host = hostId === undefined ? undefined : byId.get(hostId);
+    if (!host) continue;
+    const dx = item.position.x - host.position.x, dz = item.position.z - host.position.z;
+    const c = Math.cos(host.rotationY), sn = Math.sin(host.rotationY);
+    out.set(item.id, JSON.stringify([hostId, r4(dx * c - dz * sn), r4(item.position.y - host.position.y), r4(dx * sn + dz * c), r4(item.rotationY - host.rotationY), item.config ? [r4(item.config.width), r4(item.config.depth)] : null]));
+  }
+  return out;
+}
+
+/** The baseline key of a run issue: its `issueKey` plus the signatures of the items (or, without items, the runs) it names. */
+function geometryKey(issue: PlacementIssue, signatures: ReadonlyMap<string, string>): string {
+  const named = issue.itemIds.length
+    ? [...issue.itemIds].sort().map((id) => signatures.get(id) ?? '')
+    : [issue.details?.runId, issue.details?.otherRunId].filter((id) => id !== undefined).map((id) => signatures.get(`run:${id}`) ?? '');
+  return `${issueKey(issue)}#${named.join('#')}`;
 }
 
 export function validateScene(
@@ -965,13 +1011,14 @@ export function validateScene(
   const geometry = opt.previousCustomFurniture?.geometry;
   if (layout.runs.size) {
     const scope = runScopeOf(scene, layout);
+    const signatures = runGeometrySignatures(input);
     for (let k = 0; k < issues.length; k++) {
       const issue = issues[k]!;
       if (issue.severity !== 'BLOCK') continue;
       const softenable =
         RUN_GEOMETRIC_CODES.has(issue.code) ||
         (RUN_SOFTENED_ITEM_CODES.has(issue.code) && issue.itemIds.length > 0 && issue.itemIds.every((id) => scope.has(id)));
-      if (softenable && geometry?.has(issueKey(issue))) issues[k] = { ...issue, severity: 'WARNING' };
+      if (softenable && geometry?.has(geometryKey(issue, signatures))) issues[k] = { ...issue, severity: 'WARNING' };
     }
   }
 

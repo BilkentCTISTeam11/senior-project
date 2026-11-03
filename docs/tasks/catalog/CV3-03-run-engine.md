@@ -1,10 +1,12 @@
 # CV3-03 — Kitchen run engine: frame, layout, corners, openings, reflow, validation, fade, interior-wall runs
 
-ClickUp: `z8tj1hrvfe` (parent `z8tj1hrvfa`). Status: **spec rev 2, 2026-11-03**.
+ClickUp: `z8tj1hrvfe` (parent `z8tj1hrvfa`). Status: **spec rev 2.1, 2026-11-03**.
 - Rev 1 had an independent architect review ([CV3-03-architect-review.md](CV3-03-architect-review.md), approve with
   changes: B1, M1–M6, m1–m18). All findings are applied; the disposition is in §15.
 - The owner's answers to the rev 1 questions are below.
-- No code yet.
+- 03a is implemented (325f7983). **Rev 2.1** applies the 03a code review
+  ([CV3-03a-code-review.md](CV3-03a-code-review.md)); the changed rules are marked "rev 2.1" in I6, §5.1, §5.3, §5.4,
+  §6.2, §6.3, §7, §8 and §15.
 
 Plan: [CV3-00](CV3-00-custom-furniture-plan.md) rev 3.1, which is updated to ADR-03-1 in this revision. Builds on:
 - [CV3-01a](CV3-01a-contracts.md) rev 2.2;
@@ -161,7 +163,10 @@ PlacedItemSchema += { runOffset: z.number().min(0).max(RUN_MAX_M).optional() }  
     from the others.
 - **I6. Slot guests (carry-over 4).**
   - Every slot guest moves rigidly with its host: `guest' = hostAfter ∘ hostBefore⁻¹ ∘ guestBefore`. The "before"
-    poses come from the **pre-edit** scene (M2). Recess and surface guests keep `carryGuests`.
+    poses come from the **pre-edit** scene (M2).
+  - **Rev 2.1 (review B1):** SURFACE guests whose root is a member, recessed ones included, are carried the same way
+    by `applyRunPoses`, transitively (a guest on a slot guest). The editor's later `carryGuests` must therefore skip
+    them (03c).
   - The guest's place inside the host is 06.
 - **I7. Corners.**
   - Only between runs of one kind on two **room** walls that share a vertex.
@@ -184,6 +189,8 @@ function runFrame(room: RoomDocument, run: KitchenRun, scene: SceneDocument): Ru
 ```
 - **Degenerate walls:** walls shorter than 1 mm, or with a non-finite direction, are `degenerate`.
 - **`face-swapped`:** the members' cached `rotationY` differs from the face normal by more than 90°.
+  - **Rev 2.1 (review m1): interior faces only.** A room wall's inward normal is fixed by the winding, so on a room
+    wall the check would only detect stale cached rotations.
   - The check is **path-dependent** (m4): one 120° rotation detaches the run, while two 60° rotations with a save in
     between do not. This is intended, and a test covers each path.
 - **`corner-moved`** (m3): the run has a `corners` entry at its **fixed** end, and the partner is no longer on the
@@ -227,7 +234,10 @@ function sweepClear(fixed: readonly Vec2[], moving: readonly Vec2[], dir: Vec2):
   - The run whose corner-end module is `BASE_CORNER_L` or `WALL_CORNER` (valid only in Q, since the module's corner is
     its local −X end).
   - Or the run with `BASE_CORNER_BLIND` whose `blindSide` is toward `v` (`'L'` in Q, `'R'` in P).
-  - With neither, Q is the owner and the type is `NONE`. With both, `CORNER_CONFLICT`.
+  - With neither, the type is `NONE`. **Rev 2.1 (review M4):** a plain butt joint may run either way, so both owner
+    assignments (Q owner / P joiner, and P owner / Q joiner) are evaluated. The one that clears wins, with Q first on a
+    tie. When neither clears, the one with the smaller shortfall is reported.
+  - With both, `CORNER_CONFLICT`.
 - **By status (M3):**
   - **`ok`** (85°–95°): all three types; offsets as below.
   - **`angle`:** resolved as `NONE` with `sweepClear` (valid at any angle). A corner or blind module at the vertex is
@@ -267,6 +277,8 @@ function sweepClear(fixed: readonly Vec2[], moving: readonly Vec2[], dir: Vec2):
 ### 5.4 Openings
 `openingSpans(room, frame)` projects `openingFrameFootprint` corners onto the frame. It covers room openings, and
 `structureOpenings` on faces (03d). Doors get 0.05 m (`OPENING_END_MARGIN`) on each side.
+- **Rev 2.1 (review m3):** an `OPENING` with a sill of at most `WINDOW_WORKTOP_CLEARANCE` counts as a door, and any other
+  `OPENING` is window-like. Validation and the editing operations share one predicate (`isDoorLike`).
 - **`RUN_OPENING_CONFLICT`:**
   - a door meets the run extent: BASE runs always; WALL runs when the door top is above the lowest member bottom;
   - in a BASE run, a window meets a BASE-family member with `sillHeight < member top + 0.02 m`.
@@ -351,7 +363,15 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
 - `SLOT_MISFIT` and `HOB_CLEARANCE` are reserved for 06.
 - **New `ITEM_OVERLAP` WARNING, `details.kind: 'wall'` (m16):** two WALL-anchored items whose footprints and vertical
   bands overlap, when they are not members of the same run. This covers free shelves against wall units, and T-joins
-  of different runs.
+  of different runs. At least one item of the pair is a run member, so two free wall items keep today's behaviour.
+- **Rev 2.1 (review M1, M2): issue keys.**
+  - Member-keyed G codes are emitted **one issue per member** (`RUN_DETACHED`, `RUN_OPENING_CONFLICT`, `RUN_OVERFLOW`),
+    so deleting one affected member leaves the others' keys unchanged.
+  - The discriminating detail is part of the key (`details.key`, read by `issueKey`):
+    - `RUN_SPAN_OVERLAP`: the sorted run pair;
+    - opening codes: `openingId:kind`;
+    - `CORNER_MISMATCH`: `status:side`;
+    - `CORNER_COLLISION` and `BLIND_CORNER_CLEARANCE`: `role:side`.
 
 ### 6.3 Geometric baseline and integration into `validateScene` (B1 + M1, one mechanism)
 1. **Derive first.** `validateScene` calls `applyRunPoses` on its input, then builds `layoutRuns` once.
@@ -364,6 +384,14 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
    - Cost: the per-item checks are factored out of the item loop (`itemIssues(p, ctx)`) and run only for those items.
      No floor-pair or walkway pass.
    - Baseline field: `CustomFurnitureBaseline.geometry` holds it.
+   - **Rev 2.1 (review M3): geometric signature.** Each baseline key also carries the signature of the items it names,
+     taken from the scene as submitted:
+     - a member: run, run frame (`kind`, `wall`, `fixedEnd`, `inset`), `runOffset` and config width, depth and height;
+     - a guest: its pose relative to its host;
+     - with no items: the run frames.
+     A moved or resized member, or a moved guest, therefore no longer matches and blocks. Finish and option changes,
+     and room edits, keep the match.
+   - **Rev 2.1 (review m6):** `runGeometryBaselineOf` takes the caller's `wallTolerance` / `walkwayWidth`.
    - Server: builds it in `evaluate` from the stored scene and the room row.
    - Editor: builds it from the stored scene and its current room, memoised on both.
 4. **Softened per-item codes** (WARNING when the key is in the geometric baseline, else unchanged):
@@ -384,7 +412,9 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
 
 - **Normalise before validating.** In `save` and `check`, after `assertConfiguredItems`:
   1. load the room once;
-  2. `scene = applyRunPoses(roomDoc, scene, dims, templates, storedScene)`;
+  2. `scene = applyRunPoses(roomDoc, scene, dims, templates)`, with `before` = the submitted scene, **not** the stored
+     one. **Rev 2.1 (review m7):** the client's guest poses are relative to its own cached host poses. The stored
+     scene would discard a guest the client moved or added.
   3. quota, then `evaluate`;
   4. `SceneDocumentSchema.parse(scene)` on the normalised scene (M5);
   5. the compare-and-set write.
@@ -407,6 +437,10 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
   The e2e test asserts no BLOCK and the exact expected WARNINGs. 03d adds a partition with a base and a wall run to
   the seed.
 
+- **Rev 2.1 (review m8): ship 03a only together with 03b.** Until 03b, `validateScene` judges derived poses while
+  `save` stores the client's cached poses. This is harmless while the flag is off, but 03a must not be deployed alone;
+  the rollback floor is already the 03a commit (§13).
+
 ## 8. Web (03c)
 
 1. **Capability:** `SUPPORTED_SCENE_CAPABILITIES = ['custom-furniture-v1']` (`editor.api.ts:226`).
@@ -417,7 +451,8 @@ suggestReattach(room, run, scene, dims): KitchenRunWallRef | null;
      `carryAndRelevel`.
    - Members and slot guests are skipped by all three earlier steps (M2), so the "before" poses are the pre-edit ones.
 4. **Hook exclusions (M2, engine change in 03a):** `reprojectWallItems`, `repairDetachedWallItems`, `pinFixedItems`
-   and the floor relevel skip `runId` **and `slot`**.
+   and the floor relevel skip `runId` **and the slot guests of members** (`runOwnedPredicate`). **Rev 2.1 (review
+   m2):** slot guests of a free configured host keep moving with the hooks. The floor relevel in the store is 03c.
 5. **Locks until 05a (m9).** These actions are refused with `placementNotice: 'editor.run.locked'` (tr/en) for members
    and slot guests:
    - `moveItem` (drag and keyboard nudge), `setItemHeight`, `setRotation`;
@@ -644,3 +679,19 @@ Order: **03a → 03b → 03c → 03d**, with a local commit after each part. 03d
 | m17 flag before 06 | Changed: §13 flag stays off until at least 06 |
 | m18 plan drift | Changed: CV3-00 rev 3.1 note; §3.1, §4.2 and §5.1 updated to ADR-03-1 |
 | — | Rejected: none |
+
+**Rev 2.1 (03a code review):**
+
+| Finding | Disposition |
+|---|---|
+| B1 SURFACE/recess guests of members not carried | I6 extended: carried rigidly and transitively by `applyRunPoses` |
+| M1 coarse G keys (span overlap, openings, corners) | `details.key` added to `issueKey` (§6.2) |
+| M2 multi-item G keys block on deletion | Per-member G issues (§6.2) |
+| M3 changed member keeps its WARNING | Geometric signature in the baseline keys (§6.3) |
+| M4 mirrored butt joint is a false collision | Both owner assignments for `NONE` (§5.3) |
+| m1 face-swap on room walls | Interior faces only (§5.1); e2e fixture rotation fixed |
+| m2 slot guests of free hosts frozen | Hooks skip only slot guests of members (§8.4) |
+| m3 `OPENING` predicate differs | Shared `isDoorLike` (§5.4) |
+| m4, m5 test coverage | Baseline miss/hit and corner softening tests; hand-computed pose checks |
+| m6 baseline tolerances | Caller options (§6.3) |
+| m7, m8 | 03b notes in §7 |

@@ -6,7 +6,7 @@
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { wallsOf } from '../polygon';
 import { BLIND_PART_W } from '../carcass/constants';
-import { BLIND_PULL_MIN, CORNER_ANGLE_TOL, IMPLICIT_CORNER_REACH, SWEEP_FAR } from './constants';
+import { BLIND_PULL_MIN, CORNER_ANGLE_TOL, IMPLICIT_CORNER_REACH, RUN_EPS, SWEEP_FAR } from './constants';
 import { alongInterval, fixedSideOf } from './frame';
 import { sweepClear } from './sweep';
 import type { CornerResolution, CornerType, RunLayout, RunMember, RunSide } from './types';
@@ -144,38 +144,47 @@ function resolvePair(polygon: readonly Vec2[], walls: ReturnType<typeof wallsOf>
   if (!linked && modules.length) return base;
   if (status === 'ok' && qCorner && pCorner) return base;
 
-  const ownerIsQ = status !== 'ok' || !pCorner || qCorner;
   const type: CornerType = status !== 'ok' ? 'NONE' : qCorner ? (isLCorner(q.member) ? 'L' : 'BLIND') : pCorner ? 'BLIND' : 'NONE';
-  const [o, j] = ownerIsQ ? [q, p] : [p, q];
-  const [uo, uj] = ownerIsQ ? [uQ, uP] : [uP, uQ];
-  const [no, nj] = ownerIsQ ? [wq.inwardNormal, wp.inwardNormal] : [wp.inwardNormal, wq.inwardNormal];
-  const wo = o.member.width, d_o = o.member.depth, wj = j.member.width, dj = j.member.depth;
-
-  const R = SWEEP_FAR;
-  // The joiner wall's outside, and the band from it to the joiner's front plane (its envelope includes the fronts).
-  const jOutside = box(v, uj, nj, -R, R, -R, 0);
-  const jBand = box(v, uj, nj, -R, R, 0, dj);
-  const ownerFront: Vec2[] = [add(v, uo, 0, no, d_o), add(v, uo, wo, no, d_o)];
-  const wallMin = sweepClear(jOutside, box(v, uo, no, 0, wo, 0, d_o), uo);
-  const coveredTo = sweepClear(jBand, ownerFront, uo);
-  const ownerOffsetMin = type === 'BLIND' ? Math.max(wallMin, coveredTo + BLIND_PULL_MIN - BLIND_PART_W) : wallMin;
-  // The joiner clears the owner run's whole band along its wall (conservative; exactly the §5.3 closed forms at ok angles).
-  const joinerReserve = sweepClear(box(v, uo, no, -R, R, 0, d_o), box(v, uj, nj, 0, wj, 0, dj), uj);
-  return {
-    ...base,
-    owner: ownerIsQ ? Q.run.id : P.run.id,
-    joiner: ownerIsQ ? P.run.id : Q.run.id,
-    type,
-    ownerOffsetMin,
-    joinerReserve,
-    ownerItemId: o.member.item.id,
-    joinerItemId: j.member.item.id,
-    ownerOffset: o.distance,
-    joinerOffset: j.distance,
-    ownerWallMin: wallMin,
-    ownerCoveredTo: coveredTo,
-    checked: true,
+  const assign = (ownerIsQ: boolean): CornerResolution => {
+    const [o, j] = ownerIsQ ? [q, p] : [p, q];
+    const [uo, uj] = ownerIsQ ? [uQ, uP] : [uP, uQ];
+    const [no, nj] = ownerIsQ ? [wq.inwardNormal, wp.inwardNormal] : [wp.inwardNormal, wq.inwardNormal];
+    const wo = o.member.width, d_o = o.member.depth, wj = j.member.width, dj = j.member.depth;
+    const R = SWEEP_FAR;
+    // The joiner wall's outside, and the band from it to the joiner's front plane (its envelope includes the fronts).
+    const jOutside = box(v, uj, nj, -R, R, -R, 0);
+    const jBand = box(v, uj, nj, -R, R, 0, dj);
+    const ownerFront: Vec2[] = [add(v, uo, 0, no, d_o), add(v, uo, wo, no, d_o)];
+    const wallMin = sweepClear(jOutside, box(v, uo, no, 0, wo, 0, d_o), uo);
+    const coveredTo = sweepClear(jBand, ownerFront, uo);
+    const ownerOffsetMin = type === 'BLIND' ? Math.max(wallMin, coveredTo + BLIND_PULL_MIN - BLIND_PART_W) : wallMin;
+    // The joiner clears the owner run's whole band along its wall (conservative; exactly the §5.3 closed forms at ok angles).
+    const joinerReserve = sweepClear(box(v, uo, no, -R, R, 0, d_o), box(v, uj, nj, 0, wj, 0, dj), uj);
+    return {
+      ...base,
+      owner: ownerIsQ ? Q.run.id : P.run.id,
+      joiner: ownerIsQ ? P.run.id : Q.run.id,
+      type,
+      ownerOffsetMin,
+      joinerReserve,
+      ownerItemId: o.member.item.id,
+      joinerItemId: j.member.item.id,
+      ownerOffset: o.distance,
+      joinerOffset: j.distance,
+      ownerWallMin: wallMin,
+      ownerCoveredTo: coveredTo,
+      checked: true,
+    };
   };
+  if (type !== 'NONE') return assign(!(pCorner && !qCorner));
+  // Review M4: a plain butt joint may run either way: Q into the corner (P butting against Q's front) or the mirror.
+  // Keep the assignment that clears (Q first on a tie); when neither does, the one with the smaller overlap.
+  const shortfall = (c: CornerResolution) =>
+    Math.max(0, c.ownerOffsetMin - c.ownerOffset!, c.joinerReserve - c.joinerOffset!);
+  const qOwns = assign(true);
+  const pOwns = assign(false);
+  const sq = shortfall(qOwns), sp = shortfall(pOwns);
+  return sq <= RUN_EPS || !(sp < sq - RUN_EPS) ? qOwns : pOwns;
 }
 
 /** The editing limits of a checked corner, in each run's own `t`. */

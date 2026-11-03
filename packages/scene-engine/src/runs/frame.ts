@@ -17,11 +17,20 @@ export const freeSideOf = (run: Pick<KitchenRun, 'fixedEnd'>): RunSide => (run.f
 export const isRunMemberItem = (item: PlacedItem, runId: string): boolean => item.runId === runId && item.slot === undefined;
 
 /**
+ * Review m2: the items that move only with their run (`applyRunPoses`): run members and the slot guests of a member.
+ * The room-edit hooks skip exactly these; a slot guest of a free configured host keeps moving with the hooks.
+ */
+export function runOwnedPredicate(scene: Pick<SceneDocument, 'items'>): (item: PlacedItem) => boolean {
+  const members = new Set(scene.items.flatMap((item) => (item.runId !== undefined ? [item.id] : [])));
+  return (item) => item.runId !== undefined || (item.slot !== undefined && members.has(item.slot.hostItemId));
+}
+
+/**
  * The frame of `run`, or `{ detached }`:
  * - `no-wall-ids` / `wall-missing`: the room has no wall ids, or the wall / structure is gone;
  * - `degenerate`: the wall is shorter than `RUN_EPS` or has no finite direction;
- * - `face-swapped`: the members' mean cached facing differs from the wall's inward normal by more than 90° (path
- *   dependent by design, m4: one 120° rotation detaches, two 60° rotations with a save in between do not);
+ * - `face-swapped` (interior faces only): the members' mean cached facing differs from the face normal by more than 90°
+ *   (path dependent by design, m4: one 120° turn detaches, two 60° turns with a derivation in between do not);
  * - `corner-moved`: a `corners` entry at the fixed end names a run no longer on the adjacent room wall (a wall split or
  *   a deleted vertex), so the run never jumps to a new vertex.
  */
@@ -36,14 +45,18 @@ export function runFrame(room: FrameRoom, run: KitchenRun, scene: Pick<SceneDocu
   const finite = [...wall.start, ...wall.dir, ...wall.inwardNormal].every(Number.isFinite);
   if (!finite || !(wall.length >= RUN_EPS)) return { detached: 'degenerate' };
 
-  let sx = 0;
-  let sz = 0;
-  for (const item of scene.items)
-    if (isRunMemberItem(item, run.id) && Number.isFinite(item.rotationY)) {
-      sx += Math.sin(item.rotationY);
-      sz += Math.cos(item.rotationY);
-    }
-  if (sx * wall.inwardNormal[0] + sz * wall.inwardNormal[1] < -1e-9) return { detached: 'face-swapped' };
+  // Review m1: only an interior-wall face can swap (a structure turned by about π); a room wall's inward normal is fixed
+  // by the polygon winding, so the cached facing of its members proves nothing there.
+  if ('structureId' in ref) {
+    let sx = 0;
+    let sz = 0;
+    for (const item of scene.items)
+      if (isRunMemberItem(item, run.id) && Number.isFinite(item.rotationY)) {
+        sx += Math.sin(item.rotationY);
+        sz += Math.cos(item.rotationY);
+      }
+    if (sx * wall.inwardNormal[0] + sz * wall.inwardNormal[1] < -1e-9) return { detached: 'face-swapped' };
+  }
 
   const fixedSide = fixedSideOf(run);
   const partnerId = run.corners?.[fixedSide];

@@ -29,6 +29,21 @@ const kitchen = (items: PlacedItem[], runs: KitchenRun[], r: RoomDocument = room
 const face = (id: string, side: 'A' | 'B' = 'A'): KitchenRun['wall'] => ({ structureId: id, side });
 const partition = rectRoom(4, 3, { structures: [{ id: 's', kind: 'WALL', shape: 'RECT', x: 2, z: 1.5, width: 2, depth: 0.1, rotationY: 0 }] });
 
+/** The other codes each structural fixture also produces, and why. */
+const SIDE_EFFECTS: Record<string, string[]> = {
+  // An unplaced member keeps its cached pose at the origin, half outside the room.
+  RUN_ITEM_UNPLACED: ['ROOM_BOUNDARY:BLOCK'],
+  // A wall unit derived as a base member loses its wall index; it starts 1 m along the run.
+  'RUN_KIND_MISMATCH by family': ['RUN_GAP:WARNING', 'WALL_PENETRATION:BLOCK'],
+  'RUN_KIND_MISMATCH by anchor': ['WALL_PENETRATION:BLOCK'],
+  // A WALL run on a face keeps its cached poses (origin, no wall).
+  RUN_WALL_UNSUPPORTED: ['ROOM_BOUNDARY:BLOCK', 'WALL_PENETRATION:BLOCK'],
+  // r1's fixed-end corner names a run that is not on the adjacent room wall.
+  'CORNER_INVALID on a face': ['RUN_DETACHED:BLOCK:corner-moved'],
+  // A conflicting corner is not resolved, so its modules keep ITEM_OVERLAP.
+  CORNER_CONFLICT: ['ITEM_OVERLAP:WARNING'],
+};
+
 describe('CV3-03 structural run codes (S: scene and catalogue only)', () => {
   it.each<[string, () => SceneDocument, string[], RoomDocument?]>([
     ['RUN_ITEM_UNPLACED', () => kitchen([member('a', 'r0', undefined)], [run('r0', 'w0')]), ['RUN_ITEM_UNPLACED:BLOCK']],
@@ -49,9 +64,11 @@ describe('CV3-03 structural run codes (S: scene and catalogue only)', () => {
     ['SLOT_GUEST_IN_RUN', () => kitchen([member('a', 'r0', 0), item('o', 'oven', { runId: 'r0', slot: { hostItemId: 'a', key: 'oven' } })], [run('r0', 'w0')]), ['RUN_ITEM_UNCONFIGURED:BLOCK', 'RUN_MODULE_NOT_TEMPLATE:BLOCK', 'SLOT_GUEST_IN_RUN:BLOCK']],
   ])('%s is a BLOCK, and a WARNING when the stored scene has it', (_label, make, expected, r = room) => {
     const scene = make();
-    const only = (list: string[]) => list.filter((c) => !c.startsWith('ITEM_OVERLAP') && !c.startsWith('RUN_GAP') && !c.startsWith('CORNER_DEAD') && !c.startsWith('CORNER_NOT') && !/^(ROOM_BOUNDARY|STRUCTURE|WALL_PEN|RUN_DETACHED|CORNER_COLLISION|RUN_OVERFLOW|VERTICAL|DOOR|OPENING|RUN_SPAN)/.test(c));
-    expect(only(codes(r, scene))).toEqual(expected);
-    expect(only(codes(r, scene, scene))).toEqual(expected.map((c) => c.replace(':BLOCK', ':WARNING')));
+    // Review m4: the full list, so a wrong geometric issue in these fixtures cannot hide. Every other code is explained in
+    // SIDE_EFFECTS; with the stored scene as the baseline, every BLOCK (S or G) is a WARNING.
+    const all = [...expected, ...(SIDE_EFFECTS[_label] ?? [])].sort();
+    expect(codes(r, scene)).toEqual(all);
+    expect(codes(r, scene, scene)).toEqual(all.map((c) => c.replace(':BLOCK', ':WARNING')));
   });
 
   it('CORNER_NOT_RECIPROCAL is adapted to `corners`', () => {
@@ -140,7 +157,8 @@ describe('CV3-03 ITEM_OVERLAP exemptions (§6.3 step 6) and the wall kind (m16)'
     const guest = kitchen([member('a', 'r0', 0), member('b', 'r0', 1), item('o', 'oven', { slot: { hostItemId: 'a', key: 'oven' }, position: { x: 0.3, y: 0, z: 0.3 } })], [run('r0', 'w0')]);
     expect(codes(room, guest)).toEqual(['RUN_GAP:WARNING']);
     const lost = kitchen([member('a', 'r0', 0, 'base', { position: { x: 1, y: 0, z: 1 } }), member('b', 'r0', 0.6, 'base', { position: { x: 1.2, y: 0, z: 1 } })], [run('r0', 'gone')]);
-    expect(codes(room, lost)).toEqual(['ITEM_OVERLAP:WARNING', 'RUN_DETACHED:BLOCK:wall-missing']);
+    // One RUN_DETACHED per member (review M2).
+    expect(codes(room, lost)).toEqual(['ITEM_OVERLAP:WARNING', 'RUN_DETACHED:BLOCK:wall-missing', 'RUN_DETACHED:BLOCK:wall-missing']);
   });
 
   it('a free shelf against a wall unit is a wall overlap; two free shelves are not checked', () => {
