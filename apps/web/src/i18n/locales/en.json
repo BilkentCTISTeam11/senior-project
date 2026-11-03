@@ -3359,7 +3359,7 @@
         "NO_SUPPORT": "Nothing to put it on",
         "NO_WINDOW": "The room has no window",
         "NO_WALL": "No suitable wall",
-        "NO_MATCH": "No suitable product in this budget",
+        "NO_MATCH": "No suitable product found",
         "NO_USABLE_ASSET": "No product with a 3D model",
         "NOT_SELECTED": "The AI found no suitable product",
         "OVER_BUDGET": "Over budget",
@@ -3370,6 +3370,7 @@
         "ROOM_FULL": "Room is full: not enough free floor left for this item",
         "BED_HAS_HEADBOARD": "The bed has its own headboard: no separate one added",
         "ONE_CURTAIN_PER_WINDOW": "One curtain per window: the extra ones were not added",
+        "HOST_MISSING": "No counter, island or bar table for the bar stools: not added",
         "generic": "Could not be placed"
       },
       "unplacedCause": {

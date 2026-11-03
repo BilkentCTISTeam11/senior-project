@@ -469,6 +469,23 @@ describe('review', () => {
     expect(row.textContent).toContain('editor.ai.unplacedCause.CATEGORY_EMPTY');
   });
 
+  it('AI-19 E: category slugs show their display name in the interface language (slug when unknown); NO_MATCH is neutral', async () => {
+    client.setQueryData(['categories'], [
+      { id: 'c1', slug: 'berjer', name: 'Berjer koltuk', nameEn: 'Wing chair', depth: 0, productCount: 1, children: [] },
+    ]);
+    render();
+    await toReview();
+    const row = q('[data-testid="ai-group-unplaced"]')!;
+    expect(row.textContent).toContain('Berjer koltuk · editor.ai.unplaced.NO_MATCH');
+    expect(row.textContent).not.toMatch(/(^|[^ ])berjer ·/);
+    expect(tr.editor.ai.unplaced.NO_MATCH).toBe('Uygun ürün bulunamadı');
+    expect(en.editor.ai.unplaced.NO_MATCH).toBe('No suitable product found');
+    // Budget wording only through the PRICE_WINDOW cause.
+    expect(tr.editor.ai.unplacedCause.PRICE_WINDOW).toContain('fiyat aralığında');
+    expect(tr.editor.ai.unplaced.HOST_MISSING).toBe('Bar taburesi için tezgâh, ada ya da bar masası yok: eklenmedi');
+    expect(en.editor.ai.unplaced.HOST_MISSING).toBe('No counter, island or bar table for the bar stools: not added');
+  });
+
   it('an unplaced slot from before the cause existed shows the reason alone', async () => {
     render();
     await toReview((p) => {

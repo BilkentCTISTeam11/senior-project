@@ -3357,7 +3357,7 @@
         "NO_SUPPORT": "Üzerine konacağı bir yüzey yok",
         "NO_WINDOW": "Odada pencere yok",
         "NO_WALL": "Uygun duvar yok",
-        "NO_MATCH": "Bu bütçede uygun ürün bulunamadı",
+        "NO_MATCH": "Uygun ürün bulunamadı",
         "NO_USABLE_ASSET": "3B modeli olan ürün yok",
         "NOT_SELECTED": "Yapay zekâ uygun ürün bulamadı",
         "OVER_BUDGET": "Bütçeye sığmadı",
@@ -3368,6 +3368,7 @@
         "ROOM_FULL": "Oda dolu: bu ürün için yeterli boş alan kalmadı",
         "BED_HAS_HEADBOARD": "Yatağın kendi başlığı var: ayrı başlık eklenmedi",
         "ONE_CURTAIN_PER_WINDOW": "Her pencereye bir perde: fazlası eklenmedi",
+        "HOST_MISSING": "Bar taburesi için tezgâh, ada ya da bar masası yok: eklenmedi",
         "generic": "Yerleştirilemedi"
       },
       "unplacedCause": {

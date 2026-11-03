@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 import { createContext, useContext, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../../catalog/catalog.api';
+import { useCategoryNameBySlug } from '../../catalog/categories.api';
 import { useMe } from '../../auth/auth.api';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -90,6 +91,7 @@ function rowLabel(
   product: EditorProduct | undefined,
   board: { key: string; height: number } | undefined,
   preset: string,
+  categoryName: (slug: string | null | undefined) => string = (slug) => slug ?? '',
 ): string {
   switch (row.kind) {
     case 'baseboard':
@@ -102,7 +104,7 @@ function rowLabel(
     case 'finishes':
       return t('editor.ai.groups.finishes');
     default:
-      return product?.name ?? row.slot?.category ?? '';
+      return product?.name ?? categoryName(row.slot?.category);
   }
 }
 
@@ -120,7 +122,8 @@ function RowView({ row }: { row: ReviewRow }) {
   const product = productOf(row, products, swap);
   const on = isRowOn(row, selection);
   const unavailable = row.kind === 'slot' && product?.available === false;
-  const label = rowLabel(t, row, product, proposal.scene.baseboard, proposal.scene.lighting.preset);
+  const categoryName = useCategoryNameBySlug();
+  const label = rowLabel(t, row, product, proposal.scene.baseboard, proposal.scene.lighting.preset, categoryName);
   const variant = !swap && row.slot?.variantId ? product?.variants.find((v) => v.id === row.slot!.variantId)?.name : undefined;
   const price = swap && product ? product.price : row.unitPrice;
   const surface = isSurfaceFinishRow(row);
@@ -169,7 +172,7 @@ function RowView({ row }: { row: ReviewRow }) {
             <p className="truncate text-xs text-ink-500">{[subtitle, variant].filter(Boolean).join(' · ')}</p>
           )}
           {row.slot && row.group !== 'walls' && row.group !== 'openings' && (
-            <p className="truncate text-xs text-ink-500">{row.slot.category}</p>
+            <p className="truncate text-xs text-ink-500">{categoryName(row.slot.category)}</p>
           )}
         </div>
         <div className="shrink-0 text-right text-xs text-ink-700">
@@ -417,6 +420,7 @@ function ReviewExit({ onRetry }: { onRetry?: () => void }) {
 
 function ReviewBody() {
   const { t } = useTranslation();
+  const categoryName = useCategoryNameBySlug();
   const proposal = useAiStore((s) => s.proposal)!;
   const review = useAiStore((s) => s.review)!;
   const replayed = useAiStore((s) => s.replayedNote);
@@ -517,7 +521,7 @@ function ReviewBody() {
           <ul className="space-y-1.5">
             {review.picked.map((row) => (
               <li key={row.id} className="flex items-center gap-3 rounded-xl bg-white p-2.5 text-sm ring-1 ring-ink-200" data-testid={`ai-review-row-${row.id}`}>
-                <span className="min-w-0 flex-1 truncate">{products[row.productId ?? '']?.name ?? row.slot?.category}</span>
+                <span className="min-w-0 flex-1 truncate">{products[row.productId ?? '']?.name ?? categoryName(row.slot?.category)}</span>
                 <span className="text-xs text-ink-500">{row.unitPrice === null ? t('editor.ai.noPrice') : formatPrice(row.unitPrice)}</span>
               </li>
             ))}
@@ -548,7 +552,7 @@ function ReviewBody() {
               if (resize) return <OpeningResizeRow key={`${entry.slotId}-resize`} resize={resize} />;
               return (
                 <li key={`${entry.slotId}-${entry.itemId ?? index}`}>
-                  {entry.category} · {t(`editor.ai.unplaced.${entry.reason}`, { defaultValue: t('editor.ai.unplaced.generic') })}
+                  {categoryName(entry.category)} · {t(`editor.ai.unplaced.${entry.reason}`, { defaultValue: t('editor.ai.unplaced.generic') })}
                   {entry.cause ? ` — ${t(`editor.ai.unplacedCause.${entry.cause}`, { defaultValue: '' })}` : ''}
                 </li>
               );
