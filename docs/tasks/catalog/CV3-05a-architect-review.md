@@ -282,3 +282,151 @@ refused on every kitchen with a window.**
 6. **UI:** M9, m7, m10.
 7. **Performance:** M8, m11.
 8. **Parts and tests:** m13, m14.
+
+## 05a1a re-check (5d743c3a)
+
+Reviewer: the same architect sub-agent, 2026-11-04. Read-only. `src/runs` passes: 13 files, 237 tests;
+`planKitchen` U takes 0.52 ms. Two throwaway probes ran from the scratchpad, outside the repo:
+- a straight-wall plan at 90°, 89° and 87°;
+- a built-in fridge plan.
+
+**Verdict: approve 05a1a with changes. Nothing is Blocking.** These are already right:
+- the RUN_GAP rule on the server path;
+- the fill DP;
+- the panel reservation;
+- `planCorner`;
+- `runDragCheck`.
+
+Fix the three Majors below before 05a1b starts, because the store, the drag code and the chips build on them.
+
+### Rev 2 conformance (M3–M7 at the engine level)
+- **M5, shared obstacles: partly resolved.**
+  - `runObstacles` / `runObstaclesIn` / `gapExplained` exist (`obstacles.ts`), and the planner uses them
+    (`plan.ts:623-641`).
+  - `validateScene` passes `scene, products, polygon` into `runIssues` (`validation.ts:1030`), so the server and the
+    editor share one rule.
+  - The cost stays linear: one index per call, ≤ 8 runs × items.
+  - What is missing is in R1 below.
+- **ADR-05a-3: resolved as specified.**
+  - `gapExplained` pads by `FILLER_RANGE[1]` and ignores `tallOnly` spans.
+  - The `straight-door` golden is pinned.
+  - The `tallOnly` extension is sound, but the spec's `RunObstacle` text does not have it. Add it to ADR-05a-3.
+- **M3, drag checks: resolved for the predicates `runObstacles` knows.** `runDragCheck` (`drag.ts`) combines:
+  - `moveInRun` in refuse mode;
+  - `obstacleHit` (tall-aware);
+  - `cornerModuleMisplaced`, now exported from `structural.ts` and used by the structural rule itself.
+- **M4, end panels: resolved.**
+  - `fillPlanOf` reserves `panelT` per open interval end (`plan.ts:861-871`).
+  - `planEndPanels` maps `u` → `t` and handles the far end, the fixed end, `legB`, mid-run gaps, and skips with a
+    reason (`plan.ts:1816-1925`).
+  - K3 now holds.
+- **M7, corner helpers: resolved at the engine level.**
+  - `cornerOffsets`, `cornerVertex` and `planCorner` were factored out of `resolvePair`, with no behaviour change; the
+    corner goldens are green.
+  - The `setCorner` chain shift is 05a1b work. Write it as a pure engine helper (`cornerChangePlan(layout, vertex,
+    choice) → offsets | refusal`) next to `planCorner`, so it is unit-tested without the store (see n3).
+- **Fill (m3): correct.**
+  - The DP minimises (cost, pieces) for each exact sum.
+  - The greedy largest-first reconstruction gives the lexicographic optimum: the width it takes is the largest one that
+    appears in any optimal multiset, so the remainder never needs a larger width.
+  - The outer loop orders coverage → cost → pieces → widths → smaller fillers.
+  - A forced filler falls back to none for 31–32 cm.
+
+### Major
+- **R1 — `runObstacles` is not yet "exactly the engine's BLOCK predicates".**
+  - Three BLOCK sources exist only inside the planner:
+    - door-swing arcs of other walls and partitions (`doorArcSpans`, `plan.ts:680-718`, which is `DOOR_SWING`);
+    - adjacent-wall opening frames and sill ledges at a wall end (`adjacentOpeningClearance`, `plan.ts:720-738`,
+      which is `OPENING_FRAME_COLLISION`);
+    - the own-wall sill-ledge overhang (planning only, `obstacles.ts` BASE window branch).
+  - So `runDragCheck`, `fillRun` and the insert chips (05a1b/05a3) cannot see them. A drag or fill into a door swing
+    passes the mid-drag check and reverts at drop, which reopens M3/M5.
+  - Fix: move all three into `runObstaclesIn` as hard spans:
+    - door swings as `kind 'door'`;
+    - the frame clearances at a wall end as `kind 'window' | 'door'`.
+
+    Keep only the comfort margins under `planning`. Add a drag-check test into an adjacent door's swing.
+- **R2 (note 10) — near-90° wall ends become "open" ends.**
+  - The planner moves wall-closed ends by the acute sweep (`endMin`, `plan.ts:653-660`, `:1007`, `:1668`). That is
+    0.6·tan(90° − α): about 1 cm at 89° and 3 cm at 87°.
+  - The parts engine calls an end wall-closed only within `RUN_EPS` of the wall end (`parts.ts:483-497`).
+  - Probe: on a plain straight wall at 89° and 87°, `openEnds` gets `{side:'end', u:3.98 / 3.96}`. So the wall end gets:
+    - a plinth return;
+    - a banded worktop end;
+    - an end-panel attempt.
+
+    Scanned rooms are almost never exactly 90°, so this hits most real kitchens.
+  - The shift itself is physically right; keep it.
+  - Fix: export one `wallEndClearance(room, vertex, depth)`, the `ownerWallMin` sweep, from `corners.ts`. Use it both
+    for the planner's `endMin` and for `wallEndClosed`: an end within clearance + `RUN_EPS` of a non-reflex vertex at ≤
+    95° is closed.
+  - This is a CV3-04 parts change and a W/part-shape change only. Check the parts goldens; they are 90°, so they should
+    not move.
+  - Add 89° and 87° vectors: no `openEnds` at the wall, and a forced filler against it.
+- **R3 (note 16) — the Ankastre scribe filler is a base-height filler beside a 2.17 m tall unit.** Probe (3.43 m wall,
+  BUILT_IN):
+  - F5 [0, 0.05] is 0.86 high;
+  - the run parts then contain a separate **50 mm WORKTOP piece** between the wall and the fridge;
+  - above 0.86 there is a 5 cm open slot up to the top of the tall unit.
+
+  This is wrong both in the 3D view and in the cost lines.
+  - Fix for v1: do not place a base filler next to a tall unit. Put the tall at the wall with the rest kept as its scribe
+    (≤ 5 cm, R2). The summary says "boy dolap duvara sıfır, montajda kesilecek dolgu".
+  - Follow-up with the R12 line revision (owner-gated): a FILLER height range up to 2.40. The carcass already treats a
+    filler taller than `FLOOR_TALL_MIN_HEIGHT` as a tall-run part with no worktop zone (`carcass/parts.ts:783`). Then
+    the forced scribe can be full height.
+
+### Implementer deviations
+- **Note 19 (15–30 cm dead stretches): yes, count them as explained.**
+  - Today a free part of 0.15–0.30 m between a module and a window or door, which the planner leaves because nothing
+    fits (no module < 0.30, no lone filler, R3b), is reported as `RUN_GAP 'module'`. The property test hides it with
+    the `userChoice` allowance.
+  - Change the pad in `gapExplained` from `FILLER_RANGE[1]` to an exclusive `RUN_GAP_OBSTACLE_SLACK = 0.30`, the
+    smallest fill width, `FILL_WIDTHS_CM[0]`. A note says it is a line-v1 assumption.
+  - Each obstacle-free part ≥ 0.30 m still warns.
+  - The `straight-door` pin is unaffected: its free part 1.2 → door start is ≥ 0.35 m.
+  - This is W only, the same code on both sides, so there is no parity risk.
+- **Note 20 (`WORKTOP_CORNER_OPEN` "gap" on implicit corners split by a door): suppress it.**
+  - Two unlinked runs within `IMPLICIT_CORNER_REACH` of a vertex with a door between one run's end and the vertex are
+    not a corner; the warning is a false positive.
+  - Fix in `parts.ts` (W only): skip the issue when a hard `runObstacles` span lies between either end member and the
+    vertex.
+  - Do **not** change `resolveCorners` pairing. That would move G keys, and so the geometric baselines of stored scenes.
+  - Then narrow the property test's `implicitOpen` allowance to exactly this case.
+- **Note 11 (plain-corner fallback to unlinked / implicit butt): accept, with three conditions.**
+  - The engine still checks implicit pairs for collision (`corners.ts:95-106`, `checked`), so the result is safe.
+    Unlinking only drops `CORNER_GAP` and corner modules, which is correct when the corner is dead.
+  - Condition 1: the summary names it (`corner.leftEmpty`).
+  - Condition 2: 05a1b's corner UI lists implicit corners from `layout.corners` (`linked: false`), and `setCorner` on
+    one writes the reciprocal `corners` link (state it in §5.2).
+  - Condition 3: R9's dead-stretch rule is applied before unlinking, so a choice the user can change still exists.
+- **Note 10:** see R2. Keep the shift; align the parts classification.
+- **Note 16:** see R3.
+- **Note 18 (property-test allowances): narrow them.**
+  - `autoFill: false` currently skips **every** warning. Allow only `RUN_GAP`, `CORNER_GAP` and
+    `WORKTOP_CORNER_OPEN`.
+  - `userChoice` skips every `RUN_GAP` and `WORKTOP_CORNER_OPEN`. After the note 19 and note 20 fixes, drop this
+    allowance or restrict it to `RUN_GAP` with an obstacle-free part < 0.30.
+  - `implicitOpen`: restrict as in note 20.
+  - Coverage gaps: the generator only builds axis-aligned rooms. Add skewed quads at 85–95° and obtuse angles (R2 shows
+    why), and a partition face pick.
+  - The 2000-plan no-BLOCK sweep is good; keep it.
+
+### Minor
+- **n1:** `PLANNED_CORNER_LEGS` (`corners.ts`) hard-codes the Renoda sizes, while the roles come from the catalogue.
+  Let `planCorner` take the role templates' width and depth (the planner already reads `roles.cornerL` / `cornerBlind`
+  widths) and keep the constants as the default.
+- **n2:** `planEndPanels`' fixed-end branch checks obstacles and frames but not `panelInside` (`plan.ts:1858-1866`). At
+  an acute fixed wall end, a panel at `inset − panelT` can cut into the wall. Apply the same `panelInside` check as the
+  far end.
+- **n3:** put the `setCorner` chain-shift and refusal logic in the engine (`cornerChangePlan`), not the store, and test
+  every BASE and WALL transition at 90° and 87° there.
+- **n4:** a public share computes `dims` with `productFilter`. A no-go item whose product is not published drops out of
+  `runObstacles`, so a share can show a `RUN_GAP` the owner does not see. This is W only; accept it and note it in
+  ADR-05a-3.
+- **n5:** update the spec for the deviations that stay:
+  - `tallOnly`;
+  - the `runObstacles` options (`baseTop`, `wallBand`, `polygon`);
+  - `endMin` / wall-end clearance;
+  - fixed-end and implicit-corner fallbacks;
+  - the R3 interim.

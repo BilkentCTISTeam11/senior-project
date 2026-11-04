@@ -60,3 +60,40 @@ Severity: **must** (fix before 05a1 is accepted), **should** (05a, may slip to 0
 - Wall units over windows are refused, which is correct by default. *Could:* allow a short (0.36) bridge unit over a
   window whose top is ≤ 2.00 m when the ceiling leaves ≥ 0.40 m.
 - Safety (later, with the cut list): every tall and wall unit is fixed to the wall; mention it in the quote summary.
+
+## Planner output review (5d743c3a)
+
+Method: `plan.test.ts`, `planRules.test.ts`, `fill.test.ts` pass (60 tests). A throwaway vitest script
+(scratchpad `interior05/kitchens.test.ts`, not in the repo) printed the plans for: A) 3.20 × 2.60 L, window
+[1.00, 2.20] sill 0.95 on the long wall, door on the short wall (picks w0+w1 and w3+w0), ceilings 2.50 / 2.80;
+B) 2.40 m straight with a centred window, Solo 70 / Ankastre / none; C) 3.00 × 3.00 U, window on the back wall,
+with and without a radiator under it, and Ankastre + Fırın boy; D) U in a 2.20 and a 2.40 wide room; E) Boş başla;
+F) 1.95 m ceiling; G) 3.00 m straight, no window. Every plan validates with no BLOCK.
+
+**What works (keep):** solo fridge at the wall-closed end, 5 cm from the side wall, end panel on the worktop side;
+built-in fridge hinged away from the worktop; scribe fillers at side walls (F5–F12); sink centred under the window
+(K1, A, A', B); wall-unit height 0.90 at 2.50 and 2.80 with "Tavana kadar kapat" offered at 2.50 (15 cm); L corners
+by default, WC60 where the legs are free, Köşesiz on WALL runs beside windows; end panels at open ends and the door
+side; hinges toward the nearest closed end and away from corners; U refused at 0.56 m, warned at 0.96 m.
+
+### Issues, ranked
+
+| # | Sev | Part | Finding (evidence) | Fix |
+|---|---|---|---|---|
+| P1 | must | 05a | **No cooking zone in almost every typical kitchen.** `noCookingZone` in K2, K3, A, A', B, every U (C, D, D2) and G (3.00 m straight with solo fridge). Cause: `COOKING_ZONE_SINK` [0.60, 1.20] as a hard window, plus "not adjacent to a corner module". In C the 3.00 m right leg (L90 80 60 60 F10) has valid positions 1.8 m from the sink round the corner; in G `fridge | sink 80 | 40 | hob 60 | 30 F10` fits. My R7 text was too strict here. | Score, don't gate: worktop between sink and marker ≥ 0.40 (prefer 0.60–1.20, accept up to 2.00, measured along the worktop front round corners); landing ≥ 0.30 on each side, ≥ 0.40 to a side wall (filler included); **allowed next to an L corner module** (its corner worktop is landing), not next to a blind corner, tall unit or fridge gap, not under a window, not at a run end beside a door. Without a window, place sink and marker jointly (all positions, best score) instead of sink first. Expect a cooking zone in K2, K3, C, D, G; keep `noCookingZone` only where it really does not fit (B with a solo fridge, A). |
+| P2 | must | 05a | **Fragmentation into narrow doors.** Between the markers the fill makes pairs like 30+40 (K1, F, G), 45+30 on both sides of the sink (B none), 40+45, 50 beside the sink (K2). A user and a carpenter read "30 + 40" as a mistake; the line is made to measure (width step 0.01, doors by width). | Post-pass per interval: never two modules < 0.50 m side by side; merge them into one custom-width module (e.g. 70, two doors) or move the sink/marker within its tolerance (±0.10 m off the window centre is fine) so the intervals land on 60/80/90. At most one 30 per interval, and only next to a wall-closed end. |
+| P3 | must | 05a | **Built-in fridge with a base-height filler.** Ankastre gives `F15 [0, 0.15] | fridge 2.35` (B) and `F5 | fridge | oven` (C): a 0.86 m filler with worktop beside a 2.35 m tall unit leaves an open slot up to 2.35 m. Unbuildable look; a fitter uses a full-height tall filler. The 15 cm is also the DP rest pushed into the scribe. | Add a "Boy dolgu" template (FILLER, 0.03–0.15 × 2.00–2.40, front finish; add-only line change) and use it beside tall units; scribe 3–5 cm there, the rest goes to the other end of the base run. Until the template exists, hide Ankastre (or Fırın/Kiler at a wall) rather than ship the base filler. |
+| P4 | must | 05a | **Radiator under the U back window breaks the second corner silently** (C with petek). The back wall keeps only L90 at vertex 0; vertex 1 becomes a plain 90 on the right wall flush with the back wall, no scribe filler, a 35 cm pocket in front of it, while `summary.corners` still preselects L at vertex 1. | Treat a soft no-go span like a door split on a U back wall: both corner-side stretches get runs, so the L at vertex 1 stays (0.95 m free there). The summary must report what was planned. A member at a vertex with no partner module is a wall-closed end: scribe filler. |
+| P5 | should | 05a | **Filler against a corner module at an open end** (A, w1: `L90 | F8 | 50 | panel` before the door). | A rest at an open end stays free (the run just ends earlier) or widens the last module; fillers only at wall-closed ends and beside tall units. |
+| P6 | should | 05a | **Sink placement without a window.** In D/D2 and C the sink goes to the short leg next to the fridge gap, not the U back wall. | Without a window: prefer the U back wall (or the L's longer leg), chosen jointly with P1 so the hob lands on a leg. |
+| P7 | should | 05a | **Wall run vs fridge gap misaligned:** base end panel at 0.782, wall units from 0.75 (K1, A, F, G): the upper run stands 3 cm past the base line over the fridge side. | Start the WALL run at the base run's outer face (incl. the panel), or give both the same end. |
+| P8 | should | 05a | **1.95 m ceiling:** 0.54 units at bottom 1.41 reach the ceiling exactly (top 1.95). Wall units are lifted onto their rails, so they need ≥ 2 cm, and scans are ±1 cm. | Wall-unit top ≤ lowest ceiling − 0.02. At 1.95 that gives the 0.36 short unit at 1.45, or none. Show a "tavan yüksekliğini kontrol edin" note under 2.20 m (below the usual minimum for kitchens; probably a scan or sloped-ceiling case). |
+| P9 | should | 05a | **Radiator text.** Turkish renovations usually move the petek. | The `noGo` summary line says so ("Petek taşınacaksa silin, mutfak yeniden planlanır"). |
+| P10 | could | later | Look and completeness. | Unit over a solo fridge (0.36–0.54); a 0.36 top row over 0.90 units when the ceiling gap is ≥ 0.40 (2.80 ceilings); align wall-unit joints with base joints where widths allow. |
+| P11 | — | 06 | Unchanged: hob/hood clearances, dishwasher next to the sink, tap vs inward sash, triangle warnings (R13–R15). The P1 marker is what 06 converts, so P1 decides whether 06 has a sensible hob position at all. |
+
+### Implementer choices
+- **Boş başla keeps corners + fridge + one 60 per run:** agree. The fridge gap is a planning constraint, not content;
+  dropping it would let the user fill the wall and lose the fridge again.
+- **Built-in fridge with a base-height filler:** disagree (P3). Needs a full-height filler template.
+- **1.95 m ceiling → 0.54 at bottom 1.41:** the 0.55 m gap over the worktop is fine, the zero top clearance is not (P8).
