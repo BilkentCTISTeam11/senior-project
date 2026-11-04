@@ -20,6 +20,8 @@
     "USDZ_SOURCE_CONVERSION": "The USDZ file could not be converted."
   },
   "apiErrors": {
+    "POLYGON_INVALID": "The room's shape is invalid: walls must not cross and every corner must be distinct.",
+    "POLYGON_TOO_LARGE": "A room can be at most 1000 m across.",
     "INQUIRY_DISABLED": "This vendor is not taking product inquiries right now.",
     "VENDOR_MEMBERSHIP_ENDED": "You are no longer on this vendor team; you have been signed out.",
     "NOT_FOUND": "Not found. It may have been deleted, or you may not have access.",

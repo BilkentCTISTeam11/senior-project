@@ -93,9 +93,10 @@ function RunPartsGroup({ runId, parts, fadeWall, lineId }: { runId: string; part
     }
     return g;
   }, [geometries, materials, runId]);
-  // The sun's map is drawn on demand: a geometry change (a store change too, but be explicit) redraws it.
+  // The sun's map is drawn on demand: a geometry change (a store change too, but be explicit) redraws it. Not while
+  // dragging (04c review 5): `Lights` redraws every frame then anyway.
   useEffect(() => {
-    requestLampShadowRefresh();
+    if (!useEditorStore.getState().dragging) requestLampShadowRefresh();
   }, [geometries]);
   // §8.5: at least half visible while one of its members, or a guest of one, is selected (m10: accepted look).
   const selected = useEditorStore((s) => {

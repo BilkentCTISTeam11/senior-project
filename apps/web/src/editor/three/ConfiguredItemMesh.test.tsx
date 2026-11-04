@@ -249,6 +249,26 @@ describe('CV3-03 §10 perf scene with real runs', () => {
     expect(last.value).toBe(true);
   });
 
+  it('04c review 1: an in-run module has an invisible pick box over its envelope (the dishwasher, whose zones went to the run)', async () => {
+    await mountScene(perfRunsScene(), undefined, PERF_RUNS_ROOM, true);
+    const dishwasher = itemGroup('perf-04');
+    const box = meshesOf(dishwasher).find((mesh) => mesh.userData.pickBox)!;
+    expect(box).toBeDefined();
+    expect((box.material as Material).visible).toBe(false);
+    expect(box.castShadow).toBe(false);
+    // A ray straight down onto the worktop over the dishwasher hits the box at the worktop's height.
+    dishwasher.updateWorldMatrix(true, true);
+    const centre = new THREE.Vector3();
+    dishwasher.getWorldPosition(centre);
+    const hits = new THREE.Raycaster(new THREE.Vector3(centre.x, 3, centre.z), new THREE.Vector3(0, -1, 0)).intersectObject(dishwasher, true);
+    expect(hits[0]?.object).toBe(box);
+    expect(hits[0]!.point.y).toBeCloseTo(0.86, 6);
+    // A standalone module has none (its own worktop stub is pickable).
+    await act(async () => root!.unmount());
+    await mountScene(perfScene());
+    expect(meshesOf(itemGroup('perf-04')).some((mesh) => mesh.userData.pickBox)).toBe(false);
+  });
+
   it('inRun comes from the engine: a proxy member is not in the run and keeps its own zones', async () => {
     const scene = perfRunsScene();
     const bad = { ...scene, items: scene.items.map((i) => (i.id === 'perf-08' ? { ...i, config: { ...i.config!, templateRev: 9 } } : i)) };

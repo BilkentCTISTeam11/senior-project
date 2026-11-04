@@ -1,5 +1,5 @@
-import { type ReactNode, useEffect, useMemo } from 'react';
-import { type BufferGeometry, Group, Mesh, type MeshStandardMaterial } from 'three';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { BoxGeometry, type BufferGeometry, Group, Mesh, MeshBasicMaterial, type MeshStandardMaterial } from 'three';
 import { type ConfigFinishKind, type PlacedItem, type PlacedItemConfig } from '@keyif/scene-schema';
 import {
   carcassLayout,
@@ -17,6 +17,7 @@ import { selectRunParts, useEditorStore } from '../editor.store';
 import { createCabinetMaterial } from './cabinetMaterials';
 import { requestLampShadowRefresh } from './lampShadows';
 import { toGeometry } from './meshData';
+import { filterRecessRaycast } from './recessMaterials';
 import { useRecessMasks } from './useRecessMasks';
 
 /** What a configured module is drawn from, and the keys that decide when its geometry and its materials are rebuilt. */
@@ -175,5 +176,49 @@ function ConfiguredModule({
     requestLampShadowRefresh();
   }, [geometries]);
   useRecessMasks(group, cutouts);
+  const pickBox = useInRunPickBox(group, plan.input, cutouts);
+  useEffect(
+    () => () => {
+      pickBox?.geometry.dispose();
+      (pickBox?.material as MeshBasicMaterial | undefined)?.dispose();
+    },
+    [pickBox],
+  );
   return geometries ? <primitive object={group} /> : <>{fallback}</>;
+}
+
+/**
+ * CV3-04c review 1: a module in a run hands its worktop zone to the run, whose parts take no pointer (m11). Without a
+ * stand-in, a click on the worktop over a module whose carcass has no top there (the dishwasher door's only carcass
+ * parts were its zones) would fall through to the floor on desktop. An invisible box over the module's envelope picks
+ * it, filtered in a recess opening like the module's own triangles ('above', as the touch hit box).
+ */
+function useInRunPickBox(group: Group, input: CarcassInput, cutouts: readonly RecessCutout[]): Mesh | null {
+  const { inRun, width, height, depth } = input;
+  const box = useMemo(() => {
+    if (!inRun) return null;
+    // Never drawn (no draw call); its own material, since the item fade writes opacity on every material it finds.
+    const mesh = new Mesh(new BoxGeometry(width, height, depth), new MeshBasicMaterial({ visible: false }));
+    mesh.name = 'cabinet-pick';
+    mesh.userData.pickBox = true;
+    mesh.position.set(0, height / 2, 0);
+    return mesh;
+  }, [inRun, width, height, depth]);
+  useLayoutEffect(() => {
+    if (!box) return;
+    group.add(box);
+    return () => {
+      group.remove(box);
+    };
+  }, [group, box]);
+  const cutoutsRef = useRef(cutouts);
+  useLayoutEffect(() => {
+    cutoutsRef.current = cutouts;
+  }, [cutouts]);
+  const hasCutouts = cutouts.length > 0;
+  useLayoutEffect(() => {
+    if (!box || !hasCutouts) return;
+    return filterRecessRaycast(box, () => cutoutsRef.current, 'above');
+  }, [box, hasCutouts]);
+  return box;
 }

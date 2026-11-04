@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import i18n from '../../i18n';
 import { useEditorStore } from '../editor.store';
-import { lineCatalog, lineProducts, PERF_RUNS_ROOM, perfRunsScene } from '../three/cabinetTestKit';
+import { lineCatalog, lineProducts, PERF_PARTITION_ROOM, PERF_RUNS_ROOM, perfPartitionScene, perfRunsScene } from '../three/cabinetTestKit';
 import { CostSheet } from './CostSheet';
 import type { CostSummary } from '@keyif/scene-engine';
 
@@ -45,6 +45,15 @@ describe('CostSheet run rows (CV3-04 §8.9)', () => {
       'Tezgâh · Meşe laminat · 0,63 m · 1 ek', 'Baza · Mat antrasit · 2,42 m',
       'Korniş · Mat beyaz · 0,60 m', 'Korniş · Mat beyaz · 3,32 m', 'Korniş · Mat beyaz · 0,52 m',
     ]);
+  });
+
+  it('04c review 8: a worktop without joints or cutouts lists neither ("0 ek" is noise)', () => {
+    useEditorStore.getState().load({
+      designId: 'd', roomId: 'perf-room', name: 'D', version: 1, room: PERF_PARTITION_ROOM, scene: perfPartitionScene(),
+      products: lineProducts(), templates: lineCatalog(), customFurnitureEnabled: true,
+    });
+    render();
+    expect(rows()).toContain('Tezgâh · Beyaz kuvars · 1,20 m');
   });
 
   it('shows nothing with the flag off, and reads a stored cost without runLines as none', () => {

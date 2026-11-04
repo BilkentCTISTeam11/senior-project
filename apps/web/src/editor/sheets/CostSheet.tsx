@@ -181,7 +181,9 @@ function RunCostRows({ lines }: { lines: readonly RunCostLine[] }) {
         key: `${line.runId}:worktop`,
         text: [
           t('editor.costRuns.worktop'), finishLabel(line.lineId, 'worktop', w.finish), t('editor.costRuns.length', { length: metres.format(w.lengthM) }),
-          t('editor.costRuns.joints', { count: w.joints + w.cornerJoints }), ...(w.cutouts.length ? [t('editor.costRuns.cutouts', { count: w.cutouts.length })] : []),
+          // 04c review 8: joints and cutouts only when there are any (no "0 ek").
+          ...(w.joints + w.cornerJoints ? [t('editor.costRuns.joints', { count: w.joints + w.cornerJoints })] : []),
+          ...(w.cutouts.length ? [t('editor.costRuns.cutouts', { count: w.cutouts.length })] : []),
         ].filter(Boolean).join(' · '),
       });
     }

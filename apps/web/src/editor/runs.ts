@@ -6,6 +6,8 @@ import {
   applyRunPoses,
   customFurnitureBaselineOf,
   deriveRuns,
+  isRecessGuest,
+  itemDims,
   runCostLinesOf,
   runParts,
   type RunCostLine,
@@ -288,11 +290,16 @@ const EMPTY_PARTS: RunPartsSelection = {
   runLines: [],
 };
 
-/** The selector's key: everything the parts read beyond the room, catalogue, dims and memory (by identity). */
-export function runPartsKey(scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>): string {
+/**
+ * The selector's key: everything the parts read beyond the room, catalogue, dims and memory (by identity): the runs, the
+ * members and the recess guests standing on a member (their holes; 04c review 5: a vase or a slot guest changes no part).
+ */
+export function runPartsKey(scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>, dims: ReadonlyMap<string, ProductDims>): string {
   const members = new Set(scene.items.filter((i) => i.runId !== undefined).map((i) => i.id));
   const related = scene.items.filter(
-    (i) => i.runId !== undefined || (i.slot !== undefined && members.has(i.slot.hostItemId)) || (i.anchor === 'SURFACE' && i.parentItemId !== undefined && members.has(i.parentItemId)),
+    (i) =>
+      i.runId !== undefined ||
+      (i.anchor === 'SURFACE' && i.parentItemId !== undefined && members.has(i.parentItemId) && isRecessGuest(itemDims(i, dims) ?? undefined)),
   );
   return JSON.stringify([
     scene.kitchenRuns,
@@ -315,7 +322,7 @@ export function runPartsFor(
   if (!room || !scene?.kitchenRuns?.length) return EMPTY_PARTS;
   const same = partsByScene.get(scene);
   if (same && same.room === room && same.templates === templates && same.dims === dims && same.memory === memory) return same.value;
-  const key = runPartsKey(scene);
+  const key = runPartsKey(scene, dims);
   const hit = partsMemo.get(room);
   let value: RunPartsSelection;
   if (hit && hit.templates === templates && hit.dims === dims && hit.memory === memory && hit.key === key) value = hit.value;

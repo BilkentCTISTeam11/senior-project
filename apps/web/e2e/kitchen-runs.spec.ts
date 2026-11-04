@@ -326,7 +326,7 @@ async function tapFromAbove(page: Page, point: { x: number; y: number; z: number
   return store(page, 'return s.getState().selectedId');
 }
 
-test('CV3-04c: run parts render, fade with their wall (the partition run never), take no tap, and show on the share page', async ({ page }) => {
+test('CV3-04c: run parts render, fade with their wall (the partition run never), take no tap, and the share route mounts the layer', async ({ page }) => {
   test.setTimeout(150_000);
   const { designId, headers } = await setup(page, { structures: [{ id: 'perf-partition', kind: 'WALL', shape: 'RECT', x: 2, z: 2.0, width: 1.6, depth: 0.1, rotationY: 0 }] });
   await expect.poll(() => r3f(page)).toBe(true);
@@ -373,4 +373,62 @@ test('CV3-04c: run parts render, fade with their wall (the partition run never),
   await expect.poll(() => store(page, 'return !!s.getState().room')).toBe(true);
   expect(await loadPerfKitchen(page, true)).toBe(29);
   await expect.poll(async () => (await runPartsOf(page)).length).toBe(12);
+});
+
+/**
+ * CV3-04c review 4: the share page from a real published share payload (no store swap). The Renoda line must be seeded
+ * and ACTIVE in the API's database (`config-line:seed --apply --activate`, e2e database) and the API must run with
+ * custom furniture on; otherwise the case is skipped with that reason.
+ */
+test('CV3-04c share: a saved kitchen with worktop, plinth and cornice renders its run parts and run rows on /share', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { designId, headers } = await setup(page);
+  const palette = await page.request.get('/api/v1/config-lines/renoda-standart', { headers });
+  test.skip(!palette.ok(), 'the Renoda line is not seeded and ACTIVE (or custom furniture is off) on this API');
+  type Template = { productId: string; slug: string; currentRev: number; width: number; height: number; depth: number; payload: { finishKinds: string[] } };
+  const { templates } = (await palette.json()) as { templates: Template[] };
+  const base = templates.find((t) => t.slug === 'alt-dolap')!;
+  const wall = templates.find((t) => t.slug === 'ust-dolap')!;
+  expect(base && wall).toBeTruthy();
+  const roomId = (await (await page.request.get(`/api/v1/designs/${designId}`, { headers })).json()).roomId as string;
+  const room = (await (await page.request.get(`/api/v1/rooms/${roomId}`, { headers })).json()) as { document: { walls: { id: string }[] } };
+  const wallId = room.document.walls[0]!.id;
+  const module = (t: Template, id: string, runId: string, at: number, hung: boolean) => ({
+    id, productId: t.productId, variantId: null, assetVersion: 1, position: { x: 1, y: hung ? 1.45 : 0, z: 1 }, rotationY: 0,
+    anchor: hung ? 'WALL' : 'FLOOR', ...(hung ? { wallIndex: 0 } : {}), origin: 'MANUAL', runId, runOffset: at,
+    config: {
+      templateRev: t.currentRev, width: t.width, height: t.height, depth: t.depth, options: {},
+      ...(t.payload.finishKinds.includes('frontFinish') ? { frontFinish: hung ? 'white-matt' : 'anthracite-matt' } : {}),
+      ...(t.payload.finishKinds.includes('handle') ? { handle: 'bar-steel' } : {}),
+      ...(t.payload.finishKinds.includes('carcass') ? { carcass: 'white' } : {}),
+    },
+  });
+  const stored = await (await page.request.get(`/api/v1/designs/${designId}`, { headers })).json();
+  const scene = {
+    ...stored.scene,
+    items: [0, 0.6, 1.2].map((at, i) => module(base, `b${i}`, 'b0', at, false)).concat([0, 0.6].map((at, i) => module(wall, `w${i}`, 'w0', at, true))),
+    kitchenRuns: [
+      { id: 'b0', kind: 'BASE', wall: { wallId }, fixedEnd: 'START', inset: 0, worktop: { finish: 'oak' }, plinth: { height: 0.1, recess: 0.05, finish: 'anthracite-matt' } },
+      { id: 'w0', kind: 'WALL', wall: { wallId }, fixedEnd: 'START', inset: 0, cornice: { height: 0.06, finish: 'white-matt' } },
+    ],
+  };
+  const saved = await page.request.put(`/api/v1/designs/${designId}`, {
+    headers: { ...headers, 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2' },
+    data: { scene, baseVersion: stored.version },
+  });
+  expect(saved.status(), (await saved.text()).slice(0, 300)).toBe(200);
+  const share = await page.request.post(`/api/v1/designs/${designId}/shares`, { headers, data: {} });
+  const { token } = (await share.json()) as { token: string };
+  const pub = (await (await page.request.get(`/api/v1/public/shares/${token}`)).json()) as { design: { cost: { runLines?: { runId: string }[] } } };
+  expect(pub.design.cost.runLines?.map((l) => l.runId)).toEqual(['b0', 'w0']);
+
+  await page.goto(`/share/${token}`);
+  await expect.poll(() => r3f(page), { timeout: 20_000 }).toBe(true);
+  await expect
+    .poll(async () => (await runPartsOf(page)).map((p) => p.name), { timeout: 20_000 })
+    .toEqual(['run-part:b0:plinth', 'run-part:b0:worktop', 'run-part:w0:cornice']);
+  // The cost rows come from the share's own cost (the server's run lines).
+  await store(page, 's.getState().openSheet("cost")');
+  const rows = page.getByTestId('cost-run-lines').locator('li');
+  await expect(rows).toHaveText(['Tezgâh · Meşe laminat · 1,80 m', 'Baza · Mat antrasit · 1,80 m', 'Korniş · Mat beyaz · 1,20 m']);
 });
