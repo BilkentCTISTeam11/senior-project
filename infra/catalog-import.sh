@@ -54,6 +54,12 @@
 #   infra/catalog-import.sh report     --kind object
 #   infra/catalog-import.sh deactivate|reactivate|rollback --kind object --plan-sha256 SHA --ack 12HEX --yes (--batch ID | --wave)
 #
+# Slug refold (CV2-17, docs/tasks/catalog/CV2-17-slug-tr-fold.md section 5.1 and 6): `--kind slug-refold` renames the importer surface slugs
+# (`--scope importer`) or the vendor-created product slugs (`--scope vendor`) to the shared Turkish fold, keeping each old slug as a redirect.
+#   infra/catalog-import.sh plan       --kind slug-refold --scope importer|vendor [--only KEY|ID]
+#   infra/catalog-import.sh apply      --kind slug-refold --scope importer|vendor [--only KEY|ID] --plan-sha256 SHA --ack 12HEX --yes
+#   infra/catalog-import.sh revert     --kind slug-refold --run RUN_ID --rows-sha256 SHA --ack RUN_ID:12HEX --yes
+#
 # Rehearsal (spec 4.11): `--rehearsal` runs plan, report, apply, rollback, deactivate, reactivate or snapshot (`--kind bulk`, `attach`, `surface` or `object`) against the
 # RESTORED live copy `keyif_restore_rehearsal`: the database URL is the live one with only the database name replaced, the importer runs with the
 # `live-rehearsal` profile (CATALOG_IMPORT_REHEARSAL=1, never CATALOG_IMPORT_LIVE), and the object store is reached with the READ-ONLY R2 token of
@@ -84,6 +90,7 @@ ATTACH_MODES=(plan upload apply report rollback deactivate reactivate)
 BULK_MODES=(verify stage snapshot plan upload apply report rollback deactivate reactivate)
 SURFACE_MODES=(verify snapshot plan upload apply report rollback deactivate reactivate)
 OBJECT_MODES=(verify snapshot plan upload apply report rollback deactivate reactivate)
+SLUG_REFOLD_MODES=(plan apply revert)
 REHEARSAL_MODES=(plan report apply rollback deactivate reactivate snapshot)
 RO_TOKEN_FILE="${HOME:-/nonexistent}/.config/renoda/r2-readonly.env"
 # CV2-05v-6c capability probe, run INSIDE the api container (node is there; nothing else is needed). Exit 0: both capabilities are
@@ -91,8 +98,8 @@ RO_TOKEN_FILE="${HOME:-/nonexistent}/.config/renoda/r2-readonly.env"
 # The URL is the container's own health check (port from API_PORT, default 3000); a missing `capabilities` key is an old api.
 REQUIRED_CAPABILITIES=(family-read@1 family-collapse@1)
 PROBE_JS='const need=process.argv.slice(1);fetch("http://127.0.0.1:"+(process.env.API_PORT||3000)+"/api/v1/health",{signal:AbortSignal.timeout(5000)}).then(r=>r.ok?r.json():Promise.reject(new Error("status"))).then(j=>{const c=Array.isArray(j&&j.capabilities)?j.capabilities:[];const missing=need.filter(k=>!c.includes(k));console.log(JSON.stringify({capabilities:c,missing}));process.exit(missing.length?3:0)}).catch(()=>{console.log("{\"error\":\"health_unreadable\"}");process.exit(4)})'
-DB_MODES=(plan snapshot report upload apply probe rollback deactivate reactivate)
-MUTATING_MODES=(upload apply probe rollback deactivate reactivate)
+DB_MODES=(plan snapshot report upload apply probe rollback deactivate reactivate revert)
+MUTATING_MODES=(upload apply probe rollback deactivate reactivate revert)
 
 die() {
   echo "catalog-import: $*" >&2
@@ -207,6 +214,7 @@ main() {
 
   # ---- argument allowlist: nothing the operator types reaches the importer unchecked ----
   local scratch="" plan_sha="" upload_sha="" ack="" batch="" sample="" conditional="" yes=0 metadata="" kind="" set_name="" max_chunks="" wave="" after_canary="" chunk="" chunk_products="" rehearsal=0
+  local scope="" only="" run_id="" rows_sha=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --scratch) need_value "$@"; scratch="$2"; shift 2 ;;
@@ -226,6 +234,10 @@ main() {
       --chunk-products) need_value "$@"; chunk_products="$2"; shift 2 ;;
       --rehearsal) rehearsal=1; shift ;;
       --after-canary) need_value "$@"; after_canary="$2"; shift 2 ;;
+      --scope) need_value "$@"; scope="$2"; shift 2 ;;
+      --only) need_value "$@"; only="$2"; shift 2 ;;
+      --run) need_value "$@"; run_id="$2"; shift 2 ;;
+      --rows-sha256) need_value "$@"; rows_sha="$2"; shift 2 ;;
       --yes) yes=1; shift ;;
       --profile) die "--profile is fixed to 'live' by this script" ;;
       --tool-commit) die "--tool-commit is not accepted: the commit is the image's GIT_SHA" ;;
@@ -234,13 +246,34 @@ main() {
   done
   [[ -z "$plan_sha" || "$plan_sha" =~ ^[a-f0-9]{64}$ ]] || die "--plan-sha256 must be 64 lower-case hex characters"
   [[ -z "$upload_sha" || "$upload_sha" =~ ^[a-f0-9]{64}$ ]] || die "--upload-plan-sha256 must be 64 lower-case hex characters"
-  [[ -z "$ack" || "$ack" =~ ^[a-f0-9]{12}$ ]] || die "--ack must be the first 12 hex characters of the digest"
+  if [[ "$kind" == slug-refold && "$mode" == revert ]]; then
+    [[ "$ack" =~ ^[a-f0-9-]{36}:[a-f0-9]{12}$ ]] || die "--ack of revert must be RUN_ID:<first 12 hex of --rows-sha256>"
+  else
+    [[ -z "$ack" || "$ack" =~ ^[a-f0-9]{12}$ ]] || die "--ack must be the first 12 hex characters of the digest"
+  fi
   [[ -z "$batch" || "$batch" =~ ^[a-f0-9-]{36}$ ]] || die "--batch must be a batch id (uuid)"
   [[ -z "$sample" || "$sample" =~ ^[0-9]{1,4}$ ]] || die "--sample must be a number"
   [[ -z "$conditional" || "$conditional" == if-none-match || "$conditional" == head-then-put ]] \
     || die "--conditional must be if-none-match or head-then-put"
   [[ -z "$metadata" || "$metadata" == embedded ]] || die "--metadata only accepts 'embedded'"
-  [[ -z "$kind" || "$kind" == seed || "$kind" == attach || "$kind" == bulk || "$kind" == surface || "$kind" == object ]] || die "--kind must be seed, attach, bulk, surface or object"
+  [[ -z "$kind" || "$kind" == seed || "$kind" == attach || "$kind" == bulk || "$kind" == surface || "$kind" == object || "$kind" == slug-refold ]] || die "--kind must be seed, attach, bulk, surface, object or slug-refold"
+  # CV2-17: the slug refold flags belong to --kind slug-refold only, and that kind takes no other kind's flags.
+  if [[ "$kind" == slug-refold ]]; then
+    in_list "$mode" "${SLUG_REFOLD_MODES[@]}" || die "--kind slug-refold works with plan, apply and revert only"
+    [[ -z "$scratch$upload_sha$batch$sample$conditional$metadata$set_name$max_chunks$wave$after_canary$chunk$chunk_products" && "$rehearsal" -eq 0 ]] \
+      || die "--kind slug-refold takes --scope, --only, --plan-sha256, --ack, --yes, --run and --rows-sha256 only"
+    if [[ "$mode" == revert ]]; then
+      [[ "$run_id" =~ ^[a-f0-9-]{36}$ && "$rows_sha" =~ ^[a-f0-9]{64}$ ]] || die "revert --kind slug-refold needs --run RUN_ID and --rows-sha256 SHA"
+      [[ -z "$scope$only$plan_sha" ]] || die "revert --kind slug-refold takes no --scope, --only or --plan-sha256"
+    else
+      [[ "$scope" == importer || "$scope" == vendor ]] || die "--scope must be importer or vendor"
+      [[ -z "$only" || "$only" =~ ^[A-Za-z0-9:._-]{1,200}$ ]] || die "--only must be a product key or id"
+      [[ -z "$run_id$rows_sha" ]] || die "--run and --rows-sha256 belong to revert --kind slug-refold"
+    fi
+  else
+    [[ -z "$scope$only$run_id$rows_sha" ]] || die "--scope, --only, --run and --rows-sha256 belong to --kind slug-refold"
+    [[ "$mode" != revert ]] || die "revert belongs to --kind slug-refold"
+  fi
   [[ -z "$max_chunks" || "$max_chunks" =~ ^[1-9][0-9]{0,3}$ ]] || die "--max-chunks must be a positive number"
   [[ -z "$set_name" || "$kind" == surface ]] || die "--set belongs to --kind surface"
   if [[ "$kind" == bulk || "$kind" == surface || "$kind" == object ]]; then
@@ -302,7 +335,7 @@ main() {
     die "$mode is read-only; --yes is refused"
   fi
   if [[ "$mode" == self-check || "$mode" == smoke ]]; then
-    [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata$kind$max_chunks$wave$after_canary$chunk$chunk_products" && "$rehearsal" -eq 0 ]] || die "$mode takes no arguments"
+    [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata$kind$max_chunks$wave$after_canary$chunk$chunk_products$scope$only$run_id$rows_sha" && "$rehearsal" -eq 0 ]] || die "$mode takes no arguments"
   fi
   if [[ "$rehearsal" -eq 1 ]]; then
     [[ "$kind" == bulk || "$kind" == attach || "$kind" == surface || "$kind" == object ]] || die "--rehearsal works with --kind bulk, attach, surface or object only"
@@ -365,6 +398,10 @@ main() {
   [[ -z "$after_canary" ]] || args+=(--after-canary "$after_canary")
   [[ -z "$chunk" ]] || args+=(--chunk "$chunk")
   [[ -z "$chunk_products" ]] || args+=(--chunk-products "$chunk_products")
+  [[ -z "$scope" ]] || args+=(--scope "$scope")
+  [[ -z "$only" ]] || args+=(--only "$only")
+  [[ -z "$run_id" ]] || args+=(--run "$run_id")
+  [[ -z "$rows_sha" ]] || args+=(--rows-sha256 "$rows_sha")
   [[ "$yes" -eq 0 ]] || args+=(--yes)
 
   # ---- offline modes: no network, no secrets, read-only root filesystem ----
@@ -425,6 +462,10 @@ main() {
   # CV2-05v-6c (finding A1): an attach writes ACTIVE products that become sibling cards the moment they exist, so the api that
   # collapses them must be serving first. Unlike every other mode, "api down" is a refusal here, and the probe fails closed.
   if [[ ( "$kind" == bulk || "$kind" == surface || "$kind" == object ) && "$mode" == apply && "$rehearsal" -eq 0 ]]; then
+    api_image_check "$image_id" "${compose[@]}"
+  fi
+  # CV2-17: old product links resolve only through the api's former-slug resolver, so a refold (or its revert) needs that api serving.
+  if [[ "$kind" == slug-refold && ( "$mode" == apply || "$mode" == revert ) ]]; then
     api_image_check "$image_id" "${compose[@]}"
   fi
   if [[ "$kind" == attach && "$mode" == apply && "$rehearsal" -eq 0 ]]; then

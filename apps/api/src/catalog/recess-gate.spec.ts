@@ -144,7 +144,7 @@ function world(opts: { enabled: boolean; assets?: Row[]; defaultDepth?: number |
       update: vi.fn().mockResolvedValue({}),
     },
     interactionEvent: { create: vi.fn().mockResolvedValue({}) },
-    productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn().mockResolvedValue([]),
+    productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn(async (sql: { text?: string }) => (sql.text?.includes('product_slug_redirects') ? [{ id: 'resolved', slug: 'resolved', name: 'resolved' }] : [])) /* CV2-17 resolver */,
   };
   const cfg = config(opts.enabled);
   const db = prisma as unknown as PrismaService;

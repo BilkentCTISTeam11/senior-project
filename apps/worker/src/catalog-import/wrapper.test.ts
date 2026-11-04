@@ -248,7 +248,7 @@ describe('wave-2 flags', () => {
     [
       'an unknown kind',
       ['plan', '--kind', 'other', ...ok],
-      /--kind must be seed, attach, bulk, surface or object/,
+      /--kind must be seed, attach, bulk, surface, object or slug-refold/,
     ],
     [
       '--kind attach with verify',
@@ -1131,5 +1131,135 @@ describe('--kind object (CV2-16c1)', () => {
     ]);
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/--rehearsal works with plan, report/);
+  });
+});
+
+describe('--kind slug-refold (CV2-17)', () => {
+  const refold = (mode: string, extra: string[] = [], env: Record<string, string> = {}) =>
+    wrapper([mode, '--kind', 'slug-refold', ...extra], env);
+  const ROWS = 'b'.repeat(64);
+  const RUN = '33333333-3333-3333-3333-333333333333';
+
+  it('passes plan, apply and revert through on the live profile', async () => {
+    const plan = await refold('plan', ['--scope', 'importer', '--only', 'ambientcg:tiles071']);
+    expect(plan.code, plan.err).toBe(0);
+    expect(plan.ran).toMatch(
+      /importer plan --profile live .*--kind slug-refold --scope importer --only ambientcg:tiles071/,
+    );
+    const apply = await refold('apply', [
+      '--scope',
+      'vendor',
+      '--plan-sha256',
+      SHA,
+      '--ack',
+      ACK,
+      '--yes',
+    ]);
+    expect(apply.code, apply.err).toBe(0);
+    expect(apply.ran).toMatch(
+      /importer apply --profile live .*--kind slug-refold --scope vendor --yes/,
+    );
+    const revert = await refold('revert', [
+      '--run',
+      RUN,
+      '--rows-sha256',
+      ROWS,
+      '--ack',
+      `${RUN}:${ROWS.slice(0, 12)}`,
+      '--yes',
+    ]);
+    expect(revert.code, revert.err).toBe(0);
+    expect(revert.ran).toMatch(
+      /importer revert --profile live .*--kind slug-refold --run 3{8}-.* --rows-sha256 b{64} --yes/,
+    );
+  });
+
+  it('apply and revert need the api RUNNING on this image (the former-slug resolver)', async () => {
+    const r = await refold(
+      'apply',
+      ['--scope', 'importer', '--plan-sha256', SHA, '--ack', ACK, '--yes'],
+      { STUB_API_ID: '' },
+    );
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/it is down/);
+    expect(r.ran).toBe('');
+  });
+
+  it('refuses foreign flags, a missing scope, a bad revert ack and the refold flags on other kinds', async () => {
+    const cases: [string[], RegExp][] = [
+      [['plan', '--kind', 'slug-refold'], /--scope must be importer or vendor/],
+      [['plan', '--kind', 'slug-refold', '--scope', 'all'], /--scope must be importer or vendor/],
+      [
+        ['upload', '--kind', 'slug-refold', '--scope', 'vendor'],
+        /works with plan, apply and revert only/,
+      ],
+      [['plan', '--kind', 'slug-refold', '--scope', 'vendor', '--wave'], /takes --scope, --only/],
+      [
+        ['plan', '--kind', 'slug-refold', '--scope', 'vendor', '--rehearsal'],
+        /takes --scope, --only/,
+      ],
+      [['plan', '--kind', 'slug-refold', '--scope', 'vendor', '--only', 'a b'], /--only must be/],
+      [
+        [
+          'revert',
+          '--kind',
+          'slug-refold',
+          '--run',
+          RUN,
+          '--rows-sha256',
+          ROWS,
+          '--ack',
+          ACK,
+          '--yes',
+        ],
+        /--ack of revert must be/,
+      ],
+      [
+        [
+          'revert',
+          '--kind',
+          'slug-refold',
+          '--rows-sha256',
+          ROWS,
+          '--ack',
+          `${RUN}:${ROWS.slice(0, 12)}`,
+          '--yes',
+        ],
+        /needs --run RUN_ID/,
+      ],
+      [
+        [
+          'revert',
+          '--kind',
+          'slug-refold',
+          '--run',
+          RUN,
+          '--rows-sha256',
+          ROWS,
+          '--ack',
+          `${RUN}:${ROWS.slice(0, 12)}`,
+        ],
+        /needs --yes/,
+      ],
+      [
+        ['apply', '--kind', 'slug-refold', '--scope', 'vendor', '--plan-sha256', SHA, '--ack', ACK],
+        /needs --yes/,
+      ],
+      [['plan', '--kind', 'surface', '--scope', 'vendor'], /belong to --kind slug-refold/],
+      [
+        ['revert', '--kind', 'surface', '--plan-sha256', SHA, '--ack', ACK, '--yes'],
+        /revert belongs to --kind slug-refold/,
+      ],
+      [
+        ['plan', '--kind', 'slug-refold', '--scope', 'vendor', '--profile', 'scratch'],
+        /--profile is fixed to 'live'/,
+      ],
+    ];
+    for (const [args, text] of cases) {
+      const r = await wrapper(args);
+      expect(r.code, args.join(' ')).toBe(1);
+      expect(r.err, args.join(' ')).toMatch(text);
+      expect(r.ran).toBe('');
+    }
   });
 });

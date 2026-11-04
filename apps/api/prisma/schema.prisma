@@ -681,6 +681,8 @@ model Product {
   configTemplate       ProductConfigTemplate?
   /// CV3-01b: the immutable revisions of this template (kept while the product exists).
   configTemplateRevs   ProductConfigTemplateRev[]
+  /// CV2-17: former slugs of this product (each resolves to it; the live slug always wins).
+  slugRedirects        ProductSlugRedirect[]
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -1967,4 +1969,40 @@ model CatalogSourceTexture {
 
   @@index([batchId], map: "catalog_source_textures_batch_idx")
   @@map("catalog_source_textures")
+}
+
+/// CV2-17 §5.1: one slug refold run (scope importer | vendor | manual). The run and its redirect rows are the audit record and the
+/// source of `refold-slugs revert --run`; `rows_sha256` = sha256(stableJson(applied rows {productId, old, new})).
+model SlugRefoldRun {
+  id         String    @id
+  scope      String
+  planSha256 String    @map("plan_sha256")
+  rowsSha256 String    @map("rows_sha256")
+  status     String
+  toolCommit String    @map("tool_commit")
+  counts     Json
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  revertedAt DateTime? @map("reverted_at") @db.Timestamptz
+
+  redirects ProductSlugRedirect[]
+
+  @@map("slug_refold_runs")
+}
+
+/// CV2-17 §5.1: a former product slug. The product's live slug always wins over a redirect; an old slug resolves to the product's
+/// current slug through `product_id` (chains collapse). ON DELETE CASCADE: hard-deleting the product frees the old slug.
+model ProductSlugRedirect {
+  oldSlug   String   @id @map("old_slug")
+  newSlug   String   @map("new_slug")
+  productId String   @map("product_id")
+  runId     String   @map("run_id")
+  reason    String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  product Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  run     SlugRefoldRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+
+  @@index([productId], map: "product_slug_redirects_product_id_idx")
+  @@index([runId], map: "product_slug_redirects_run_id_idx")
+  @@map("product_slug_redirects")
 }
