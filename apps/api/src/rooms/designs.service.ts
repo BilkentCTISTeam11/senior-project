@@ -333,10 +333,14 @@ export class DesignsService {
       // turn re-reads the designs' stamp after its own write, so the opposite order is a 409 there.
       const [locked] = await tx.$queryRaw<{ updated_at: Date; document: unknown }[]>`
         SELECT updated_at, document FROM rooms WHERE id = ${design.roomId} FOR SHARE`;
+      let toWrite = scene;
       if (locked && locked.updated_at.getTime() !== roomUpdatedAt.getTime()) {
-        // Merge with CV3: the same options as `evaluate` (templates and the run geometry baseline under the locked room).
+        // Merge with CV3: the scene is normalised again under the locked room (its run poses, CV3-03 §7) and validated
+        // with the same options as `evaluate` (templates and the run geometry baseline under the locked room); that
+        // scene is the one written, so no run pose of the older room is stored.
         const lockedRoom = RoomDocumentSchema.parse(locked.document);
-        const recheck = validateScene(lockedRoom, scene, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates));
+        toWrite = this.normalise(lockedRoom, submitted, catalogue, storedScene);
+        const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates));
         if (!recheck.ok)
           throw new BadRequestException({
             code: 'PLACEMENT_BLOCKED',
@@ -349,9 +353,9 @@ export class DesignsService {
       const written = await tx.design.updateMany({
         where: { id, version: input.baseVersion, deletedAt: null },
         data: {
-          scene: scene as unknown as Prisma.InputJsonValue,
+          scene: toWrite as unknown as Prisma.InputJsonValue,
           version: { increment: 1 },
-          itemCount: scene.items.length,
+          itemCount: toWrite.items.length,
           ...(input.name ? { name: input.name } : {}),
         },
       });

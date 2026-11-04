@@ -3031,17 +3031,17 @@ const state: EditorState = {
     const item = scene?.items.find((i) => i.id === id);
     const product = item && products[item.productId];
     if (!room || !scene || !item || !product) return { ok: false, reason: 'NOT_FOUND' };
-    // Merge with CV3: a run member or slot guest belongs to its run; a copy would be a second member at the same offset.
-    if (isRunLocked(scene, id)) {
-      set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 });
-      return { ok: false, reason: 'RUN_LOCKED' };
-    }
-    // The plan has not loaded yet: refuse quietly rather than guess (the toolbar/shortcut works once it has).
-    if (limit === undefined) return { ok: false, reason: 'LIMIT_UNKNOWN' };
     const refuse = (reason: string, notice: string): PlacementResult<string> => {
       set({ placementNotice: notice, placementNoticeSeq: get().placementNoticeSeq + 1 });
       return { ok: false, reason };
     };
+    // Merge with CV3: a run member or slot guest belongs to its run; a copy would be a second member at the same offset.
+    if (isRunLocked(scene, id)) return refuse('RUN_LOCKED', RUN_LOCKED);
+    // Merge review: a configured free-standing module is not copied either (its copy would need the custom-furniture
+    // feature and a current revision); refused like a product swap.
+    if (isCustomFurnitureItem(item)) return refuse(CUSTOM_SWAP_REFUSED, CUSTOM_SWAP_REFUSED);
+    // The plan has not loaded yet: refuse quietly rather than guess (the toolbar/shortcut works once it has).
+    if (limit === undefined) return { ok: false, reason: 'LIMIT_UNKNOWN' };
     const decision = placeDecision(product, countedPlacements(scene, room), limit);
     if (decision === 'no3d') return refuse('NO_3D', 'editor.no3dModel');
     if (decision === 'quota') return refuse('QUOTA', 'editor.placementLimit');

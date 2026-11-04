@@ -257,7 +257,24 @@ describe('duplicateItem (58-A)', () => {
     expect(state().placementNotice).toBe('editor.duplicateNoSpace');
   });
 
-  it('does nothing in a read-only design', () => {
+  it('refuses a configured free-standing module and a run member, changing nothing (main c2d8d123 merge review)', () => {
+    const config = { templateRev: 1, width: 0.6, depth: 0.6, height: 0.86, options: {} };
+    load({
+      ...emptyScene('r'),
+      items: [
+        placed('m', 'chair', { x: 2, y: 0, z: 2.5 }, { config }),
+        placed('k', 'chair', { x: 4, y: 0, z: 2.5 }, { config, runId: 'run', runOffset: 0 }),
+      ],
+      kitchenRuns: [{ id: 'run', kind: 'BASE', wall: { wallId: 'w0' }, fixedEnd: 'START', inset: 0 }],
+    });
+    const before = state().scene;
+    expect(duplicate('m')).toEqual({ ok: false, reason: 'editor.customFurniture.swapRefused' });
+    expect(state().placementNotice).toBe('editor.customFurniture.swapRefused');
+    expect(duplicate('k')).toEqual({ ok: false, reason: 'RUN_LOCKED' });
+    expect(state().scene).toBe(before);
+  });
+
+    it('does nothing in a read-only design', () => {
     load({ ...emptyScene('r'), items: [placed('c', 'chair', { x: 2, y: 0, z: 2.5 })] });
     useEditorStore.setState({ readOnly: true });
     expect(duplicate('c').ok).toBe(false);

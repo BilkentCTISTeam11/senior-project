@@ -705,11 +705,20 @@ export function runGeometryBaselineOf(
   const polygon = ensureCounterClockwise(room.floorPolygon);
   // Review m6: the caller's tolerances, so the baseline and the live check judge alike.
   const ctx = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options }, layout);
+  const surfaceIndex = surfaceItemIndex(scene);
   for (const item of scene.items) {
     if (!scope.has(item.id)) continue;
     const p = placedEntryOf(item, products, polygon);
     if (!p) continue;
-    for (const issue of itemIssues(p, ctx)) if (RUN_SOFTENED_ITEM_CODES.has(issue.code)) keys.add(geometryKey(issue, signatures));
+    // 61-H (merge review): a SURFACE guest inherits its host's too-tall copy, as in `validateScene`, so the baseline key
+    // and the live key name the same code.
+    let tooTall = selfTooTall(p, room);
+    if (p.anchor === 'SURFACE') {
+      const rawHost = surfaceHostOf(p.item, surfaceIndex);
+      const host = rawHost ? placedEntryOf(rawHost, products, polygon) : null;
+      tooTall = host !== null && selfTooTall(host, room);
+    }
+    for (const issue of itemIssues(p, ctx, tooTall)) if (RUN_SOFTENED_ITEM_CODES.has(issue.code)) keys.add(geometryKey(issue, signatures));
   }
   return keys;
 }

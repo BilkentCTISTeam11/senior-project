@@ -42,7 +42,7 @@ import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
 import { focusEditorMenu } from '../capturedAccessibility';
 import { availableVariants, hasFamily } from '../variants';
 import { type EditorProduct } from '../editor.api';
-import { dimsOf, recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, useEditorStore } from '../editor.store';
+import { dimsOf, isCustomFurnitureItem, recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, useEditorStore } from '../editor.store';
 import { selectRecessCutouts, selectRecessPreview } from '../recessSelectors';
 import { isTouchFirst } from '../../lib/device';
 import { ItemMeasurement } from './MeasurementOverlay';
@@ -402,8 +402,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       <ToolbarButton
         ref={duplicateButton}
         label={t('editor.duplicate')}
-        // Merge with CV3: a run member or slot guest is not duplicated (`duplicateItem` refuses it with RUN_LOCKED).
-        unavailable={locked ? t(RUN_LOCKED) : undefined}
+        // Merge with CV3: a run member or slot guest, or a configured module, is not duplicated (`duplicateItem` refuses it).
+        unavailable={locked ? t(RUN_LOCKED) : isCustomFurnitureItem(item) ? t('editor.customFurniture.swapRefused') : undefined}
         onClick={() => {
           const result = duplicateItem(item.id);
           // The toolbar remounts for the selected copy; keep keyboard focus on its Duplicate button.

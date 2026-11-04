@@ -764,3 +764,8 @@ Both behaviours are kept; the judgement calls:
 9. **Guards and pins.** `itemDims.guard` and `itemWalls.guard` list the 57/58/60/61 lines (curtains, effective products,
    duplicate); `recessGateOff`'s digest is re-pinned (with ITEM_DUPLICATE_ID filtered it is 61-H's f0004086…, with the two
    61-H codes mapped back it is CV3's 71844c60…).
+10. **Merge review fixes.** `duplicateItem` also refuses a configured free-standing module (`CUSTOM_SWAP_REFUSED`, button
+    unavailable); the save's `FOR SHARE` re-check normalises the scene again under the locked room and writes that one
+    (no run pose of the older room is stored); `runGeometryBaselineOf` passes a SURFACE guest its host's too-tall flag, so
+    baseline and live keys match. Tests: `editor.duplicate.test.ts`, `designs-capabilities.spec.ts`,
+    `runs/tooTallGuest.test.ts`.
