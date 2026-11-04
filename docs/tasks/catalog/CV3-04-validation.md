@@ -51,3 +51,19 @@ Both steps ran on the dev database `keyif_cv3` (localhost:5432) only, through th
   - the four partition-run members moved with the partition back (perf-p1/p2 base: x 1.916/2.516 → 1.5/2.1,
     z 1.537 → 1.65; perf-p3/p4 wall: z 1.662 → 1.775);
   - every other item (modules, lamp) has the same pose and config as before: no other phone-saved change was lost.
+
+## Owner iPhone check (2026-11-04, hotspot 172.20.10.8, perf design v8)
+| Check | Result |
+|---|---|
+| Continuous worktop, 20 mm front overhang, butt L corner, stops at tall units | pass |
+| Recessed plinth, cornice on wall runs, plinth returns at open ends | pass; owner asked whether the cornice also covers the sides (open ends) — open |
+| Run parts fade with their wall, partition parts stay opaque | pass |
+| Tap on worktop selects the module (incl. dishwasher) | pass |
+| CostSheet worktop/plinth/cornice rows | pass |
+| Smooth fade re-check | pass |
+| Low Power, normal use | pass, no stutter |
+| Low Power, fast zoom (optional stress) | p10 ≈ 16, p50 ≈ 24 (same profile as 03; typical-use gate only) |
+| Normal mode | pass, no stutter |
+
+Owner noted two-finger pan (pre-existing since the project start, CameraRig `TWO: DOLLY_PAN`) was undiscoverable →
+ClickUp z8tj1hv0ue (gesture onboarding / help).
