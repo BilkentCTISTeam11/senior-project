@@ -23,6 +23,7 @@ import {
   type TextureCreditRow,
 } from './credits';
 import { PUBLIC_WHERE } from './products.service';
+import { redirectedProductId } from './slug-redirect';
 
 export interface CreditGroup {
   source: CreditSource;
@@ -90,12 +91,17 @@ export class CreditsService {
     models: ModelCredit[];
     textures: TextureCredit[];
   }> {
-    const products = await this.prisma.$queryRaw<
-      { id: string; slug: string; name: string }[]
-    >(Prisma.sql`
-      SELECT p.id, p.slug, p.name FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
-      WHERE p.slug = ${slug} AND ${PUBLIC_WHERE}`);
-    const product = products[0];
+    // CV2-17 §5.1: the live slug first; else a former slug resolves to its product under the same PUBLIC_WHERE (200 with the
+    // canonical `productSlug`). A hidden target is 404 like an unknown slug.
+    const visibleBy = (match: Prisma.Sql) =>
+      this.prisma.$queryRaw<{ id: string; slug: string; name: string }[]>(Prisma.sql`
+        SELECT p.id, p.slug, p.name FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
+        WHERE ${match} AND ${PUBLIC_WHERE}`);
+    let product = (await visibleBy(Prisma.sql`p.slug = ${slug}`))[0];
+    if (!product) {
+      const id = await redirectedProductId(this.prisma, slug);
+      if (id) product = (await visibleBy(Prisma.sql`p.id = ${id}`))[0];
+    }
     if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
 
     const [rows, textureRows] = await Promise.all([

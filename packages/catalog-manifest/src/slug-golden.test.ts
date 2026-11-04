@@ -69,7 +69,7 @@ describe('CV2-17 committed slugs before/after the fold', () => {
       'Øre',
       'ı',
       'İ',
-      'i̇',
+      'i\u0307',
       '·',
       '/',
     ];

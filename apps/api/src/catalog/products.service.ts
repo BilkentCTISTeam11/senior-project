@@ -20,6 +20,7 @@ import {
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { assembleRecess, currentValidatedAssetOf } from './recess';
+import { redirectedProductId } from './slug-redirect';
 
 export { PUBLIC_WHERE };
 
@@ -400,8 +401,19 @@ export class ProductsService {
 
   /** FR-CAT-03: product detail incl. media, variants, current asset, vendor block + locations, vendor's other listings. */
   async detailBySlug(slug: string, viewerUserId?: string) {
-    const p = await this.prisma.product.findFirst({
-      where: { slug, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
+    // CV2-17 §5.1: the live slug first; else a former slug resolves to its product under the same visibility rule (200 with the
+    // canonical `slug`; the clients replace the URL). A hidden target is 404 like an unknown slug.
+    const visible = { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } as const;
+    const p =
+      (await this.loadDetail({ slug, ...visible })) ??
+      (await redirectedProductId(this.prisma, slug).then((id) => (id ? this.loadDetail({ id, ...visible }) : null)));
+    if (!p) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    return this.detailOf(p, viewerUserId);
+  }
+
+  private loadDetail(where: Prisma.ProductWhereInput) {
+    return this.prisma.product.findFirst({
+      where,
       include: {
         surface: true,
         opening: true,
@@ -460,8 +472,9 @@ export class ProductsService {
         },
       },
     });
-    if (!p) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+  }
 
+  private async detailOf(p: NonNullable<Awaited<ReturnType<ProductsService['loadDetail']>>>, viewerUserId?: string) {
     // CV2-05v-2b: one card per family, never the product's own family.
     const others = await otherFromVendorIds(this.prisma, p.vendorId, p.id, 6);
     const [otherCards, family] = await Promise.all([others.length ? this.cardsByIds(others) : [], familyForDetail(this.prisma, p.id)]);

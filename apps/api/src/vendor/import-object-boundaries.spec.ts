@@ -29,6 +29,7 @@ function setup(rows: Partial<Record<ImportField, string>>[], products: Product[]
       create: vi.fn().mockResolvedValue({}), update: vi.fn().mockResolvedValue({}) },
     productVariant: { findMany: vi.fn(async ({ where }: { where: { product?: { kind?: unknown } } }) =>
       repository.variants.filter(v => where.product?.kind === undefined || v.product.kind === where.product.kind)), update: vi.fn().mockResolvedValue({}) },
+    productSlugRedirect: { findUnique: vi.fn().mockResolvedValue(null) },
     category: { findMany: vi.fn().mockResolvedValue([{ id: 'leaf', name: 'Leaf', slug: 'leaf' }]) },
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   };
@@ -119,5 +120,13 @@ describe('CSV authoritative all-kind matching and real rebuilt apply path', () =
     await service.validate('vendor', { id: 'import' }, mapping); await service.commit('vendor', { id: 'import' });
     expect(prisma.product.create).toHaveBeenCalledWith({ data: expect.objectContaining({ slug: 'new-chair-2', sku: 'NEW' }) });
     expect(prisma.product.findUnique).toHaveBeenNthCalledWith(1, { where: { slug: 'new-chair' }, select: { id: true } });
+  });
+
+  it('CV2-17: never re-mints a former slug held in product_slug_redirects', async () => {
+    const { service, prisma } = setup([newProduct()]);
+    prisma.productSlugRedirect.findUnique.mockResolvedValueOnce({ oldSlug: 'new-chair' }).mockResolvedValue(null);
+    await service.validate('vendor', { id: 'import' }, mapping); await service.commit('vendor', { id: 'import' });
+    expect(prisma.productSlugRedirect.findUnique).toHaveBeenNthCalledWith(1, { where: { oldSlug: 'new-chair' }, select: { oldSlug: true } });
+    expect(prisma.product.create).toHaveBeenCalledWith({ data: expect.objectContaining({ slug: 'new-chair-2', sku: 'NEW' }) });
   });
 });
