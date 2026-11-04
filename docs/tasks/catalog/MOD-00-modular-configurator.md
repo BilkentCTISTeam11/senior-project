@@ -1,6 +1,6 @@
 # MOD-00 — Modular product configurator (modular sofas; wardrobes via CV3-09)
 
-ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.5, 2026-11-02** — MOD-1b sync (one system per product, 16 pairs, own revision guard). Rev 2.4: MOD-1a review sync: 40-char OptionId, payload in bytes, transform-aware layout severity ([MOD-1a](MOD-1a-contracts.md)). Rev 2.3: — owner decisions D8–D10 on the MOD-0 result (§0a): v1 = Bagley, per-module finish, prices as listed. Rev 2.2: MOD-0 findings applied ([MOD-0-survey.md](MOD-0-survey.md)): corner by rotation, module type from the render, corner sofas; rev 2.1 recorded owner decisions D1–D7 (§0a). Docs only, no code.
+ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.5.1, 2026-11-04** (connector nudge = z only, MOD-2 review). Rev 2.5, 2026-11-02 — MOD-1b sync (one system per product, 16 pairs, own revision guard). Rev 2.4: MOD-1a review sync: 40-char OptionId, payload in bytes, transform-aware layout severity ([MOD-1a](MOD-1a-contracts.md)). Rev 2.3: — owner decisions D8–D10 on the MOD-0 result (§0a): v1 = Bagley, per-module finish, prices as listed. Rev 2.2: MOD-0 findings applied ([MOD-0-survey.md](MOD-0-survey.md)): corner by rotation, module type from the render, corner sofas; rev 2.1 recorded owner decisions D1–D7 (§0a). Docs only, no code.
 Rev 1 had an independent architect review ([MOD-00-architect-review.md](MOD-00-architect-review.md), APPROVE WITH
 CHANGES, F1–F19); all findings are accepted and applied (§12).
 Source: `origin/main` 597abde3 (worktree `renoda-modular`, branch `docs/modular-configurator`).
@@ -149,7 +149,8 @@ ModularSystemProduct   systemId, moduleKey, finishKey, productId, variantId?   (
   - Same-side joins are never valid.
   - Join maths: the child is rotated so that its connector side points opposite the parent's, then translated so the
     two connector points coincide.
-- **Default connector table** (from `moduleType` + `footprint`; admin may nudge `x`/`z` within ±0.1 m before freezing):
+- **Default connector table** (from `moduleType` + `footprint`; admin may nudge only `z` of LEFT/RIGHT connectors within
+  ±0.1 m before freezing; FRONT is fixed, since connectors must stay on their face within 5 mm; MOD-2 §3.1):
 
 | Type | Connectors |
 |---|---|
