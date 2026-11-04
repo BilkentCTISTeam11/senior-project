@@ -17,3 +17,7 @@ export const productShareUrl = (slug: string) => `${WEB_URL.replace(/\/$/, '')}/
 
 /** F15: only an explicit `false` hides the contact action. */
 export const canInquire = (product: { vendor: { contactPrefs?: { inquiry?: boolean } | null } }) => product.vendor.contactPrefs?.inquiry !== false;
+
+/** CV2-16b1a: a SURFACE detail's price unit (per m² or per litre); null for an object. */
+export const detailPriceUnit = (product: Pick<ProductDetail, 'kind' | 'surface'>) =>
+  product.kind === 'SURFACE' ? (product.surface?.priceUnit ?? null) : null;

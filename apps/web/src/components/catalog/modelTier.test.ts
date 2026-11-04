@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  autoUpgradeArmed,
   boundsFitDistance,
   createFitMeasure,
+  hdReducer,
+  INITIAL_HD_STATE,
+  wantsHd,
+  type HdState,
   restartFitMeasure,
   shouldUpgrade,
   stepFitMeasure,
@@ -118,5 +123,52 @@ describe('fit measurement', () => {
     stepFitMeasure(m, 2.4, 4);
     stepFitMeasure(m, 2.41, 4);
     expect(m.fitted).toBe(4);
+  });
+});
+
+describe('HD preference (CV2-15c)', () => {
+  const run = (...events: ('closeUp' | 'toggle')[]): HdState =>
+    events.reduce(hdReducer, INITIAL_HD_STATE);
+
+  it('starts in auto without HD and armed for the close-up', () => {
+    expect(INITIAL_HD_STATE).toEqual({ mode: 'auto', closeUp: false });
+    expect(wantsHd(INITIAL_HD_STATE)).toBe(false);
+    expect(autoUpgradeArmed(INITIAL_HD_STATE)).toBe(true);
+  });
+
+  it('a close-up in auto wants HD', () => {
+    expect(wantsHd(run('closeUp'))).toBe(true);
+    expect(run('closeUp').mode).toBe('auto');
+  });
+
+  it('toggle from auto without a close-up turns HD on by the user', () => {
+    const s = run('toggle');
+    expect(s.mode).toBe('user-on');
+    expect(wantsHd(s)).toBe(true);
+    expect(autoUpgradeArmed(s)).toBe(false);
+  });
+
+  it('toggle after an automatic upgrade turns it off by the user', () => {
+    const s = run('closeUp', 'toggle');
+    expect(s.mode).toBe('user-off');
+    expect(wantsHd(s)).toBe(false);
+    expect(autoUpgradeArmed(s)).toBe(false);
+  });
+
+  it('an explicit off wins: later close-ups never re-enable HD, only the toggle does', () => {
+    const off = run('closeUp', 'toggle', 'closeUp', 'closeUp');
+    expect(off.mode).toBe('user-off');
+    expect(wantsHd(off)).toBe(false);
+    expect(hdReducer(off, 'closeUp')).toBe(off);
+    const on = hdReducer(off, 'toggle');
+    expect(on.mode).toBe('user-on');
+    expect(wantsHd(on)).toBe(true);
+    expect(wantsHd(hdReducer(on, 'toggle'))).toBe(false);
+  });
+
+  it('a close-up while the user has HD on changes nothing', () => {
+    const on = run('toggle');
+    expect(hdReducer(on, 'closeUp')).toBe(on);
+    expect(hdReducer(run('closeUp'), 'closeUp')).toEqual(run('closeUp'));
   });
 });

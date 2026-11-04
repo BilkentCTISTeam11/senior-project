@@ -199,6 +199,8 @@
     "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar."
   },
   "catalog": {
+    "indicative": "Tahmini",
+    "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin.",
     "searchPlaceholder": "Ürün, satıcı ya da malzeme ara",
     "all": "Tümü",
     "empty": "Bu seçimde ürün yok.",
@@ -1418,6 +1420,12 @@
     }
   },
   "credits": {
+    "texture": "Doku",
+    "texturesTitle": "Dokular ve malzemeler",
+    "textureSources": {
+      "ambientcg": "ambientCG",
+      "polyhaven": "Poly Haven"
+    },
     "title": "Lisanslar ve katkılar",
     "intro": "Katalogdaki modeller ve fotoğraflar açık veri kümelerinden ve üretilmiş 3B modellerden gelir. Aşağıdaki her kayıt yazarı, lisansı ve orijinalin değiştirilip değiştirilmediğini belirtir.",
     "productTitle": "Katkılar ve lisanslar",

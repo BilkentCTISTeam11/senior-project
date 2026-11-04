@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { type Sheet, useEditorStore } from '../editor.store';
 import { type MeasurementKind } from '../measure';
 import { useMediaQuery } from '../../lib/useMediaQuery';
+import { LowLightDot, useLowLight } from '../defaultSpotsUi';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
 import { ZoomButtons } from './ZoomButtons';
@@ -91,6 +92,9 @@ export function ToolRail() {
   const setSheetSnap = useEditorStore((s) => s.setSheetSnap);
   const wide = useMediaQuery('(min-width: 768px)');
   const canPlace = mode !== 'FLOOR_PLAN';
+  // The dot is visual only; the trigger is described by the same state for screen readers (its name stays "Özelleştir").
+  const { low } = useLowLight();
+  const lowLightId = useId();
   const catalogOpen = sheet === 'catalog';
 
   // Phone footprint: 48 px buttons at right-3. Full-width banners keep `--tool-rail-clearance` (styles.css) clear of it.
@@ -102,12 +106,19 @@ export function ToolRail() {
     >
       <DropdownMenu
         label={t('editor.customization')}
-        icon={<SlidersHorizontal className="size-5" aria-hidden />}
+        icon={
+          <span className="relative inline-flex">
+            <SlidersHorizontal className="size-5" aria-hidden />
+            {/* CV2-16c2 §2.6: the Lighting tool sits in this menu, so its low-light dot shows on the trigger too. */}
+            <LowLightDot className="absolute -right-1 -top-1" />
+          </span>
+        }
         panelClassName="right-0 top-full mt-2"
         // S2: on a phone the rail (z-10) sits under an open sheet (z-20); its menu must not open beneath a half/full one.
         onOpen={() => {
           if (!wide && sheet !== null) setSheetSnap('small');
         }}
+        describedBy={low ? lowLightId : undefined}
       >
         {(close) => (
           <>
@@ -122,6 +133,7 @@ export function ToolRail() {
                 }}
               >
                 {t(labelKey)}
+                {key === 'lighting' && <LowLightDot className="ml-2 align-middle" />}
               </MenuItem>
             ))}
             <MenuSeparator />
@@ -139,6 +151,11 @@ export function ToolRail() {
           </>
         )}
       </DropdownMenu>
+      {low && (
+        <span id={lowLightId} className="sr-only">
+          {t('editor.lowLightAnnounce')}
+        </span>
+      )}
       <Fab
         label={t('editor.addProduct')}
         active={catalogOpen}

@@ -102,6 +102,14 @@ async function unmount() {
 const hdButton = () =>
   container.querySelector<HTMLButtonElement>('[data-testid="product-viewer-hd"]');
 const highGroup = () => container.querySelector('group[name="viewer-high-tier"]');
+const lowGroup = () => container.querySelector('group[name="viewer-low-tier"]');
+/** The props React last rendered on a DOM stand-in (booleans like `visible` are not reflected as attributes). */
+function propsOf(element: Element | null): Record<string, unknown> | undefined {
+  if (!element) return undefined;
+  const key = Object.keys(element).find((k) => k.startsWith('__reactProps$'));
+  return key ? (element as unknown as Record<string, Record<string, unknown>>)[key] : undefined;
+}
+const pressed = () => hdButton()?.getAttribute('aria-pressed');
 const primitives = () => container.querySelectorAll('primitive').length;
 async function pressHd() {
   await act(async () => hdButton()!.click());
@@ -174,7 +182,9 @@ describe('ProductViewerCanvas tiering', () => {
     expect(primitives()).toBe(1);
     expect(highGroup()).not.toBeNull();
     expect(calls.tiers).toEqual(['low', 'high']);
-    expect(hdButton()).toBeNull();
+    // CV2-15c: the button stays as a pressed toggle.
+    expect(pressed()).toBe('true');
+    expect(hdButton()?.hasAttribute('aria-disabled')).toBe(false);
     expect(r3f.boundsFit).toHaveBeenCalledTimes(1);
   });
 
@@ -235,6 +245,187 @@ describe('ProductViewerCanvas tiering', () => {
     await unmount();
     expect(r3f.clear).not.toHaveBeenCalled();
     expect(low.geometryDispose).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProductViewerCanvas HD toggle (CV2-15c)', () => {
+  it('starts unpressed; off after the swap keeps the primary visible until the derivative is ready, then disposes it', async () => {
+    await render(viewer());
+    await frames(1);
+    expect(pressed()).toBe('false');
+    await pressHd();
+    expect(pressed()).toBe('true');
+    await completeUpgrade();
+    expect(calls.tiers).toEqual(['low', 'high']);
+    expect(lowGroup()).toBeNull();
+    const status = () => container.querySelector('[role="status"]')!.textContent;
+    expect(status()).toBe('catalog.modelHdDone');
+
+    await pressHd();
+    // Switching back: the derivative is mounted hidden beside the still-visible primary; no loading box, no gap.
+    expect(pressed()).toBe('false');
+    expect(hdButton()!.getAttribute('aria-disabled')).toBe('true');
+    expect(propsOf(highGroup())?.visible).toBe(true);
+    expect(propsOf(lowGroup())?.visible).toBe(false);
+    expect(container.querySelector('mesh[name="loading-box"]')).toBeNull();
+    expect(calls.tiers).toEqual(['low', 'high']);
+    expect(high.geometryDispose).not.toHaveBeenCalled();
+    // Presses during the switch are ignored.
+    await pressHd();
+    expect(pressed()).toBe('false');
+
+    await frames(1);
+    expect(highGroup()).toBeNull();
+    expect(propsOf(lowGroup())?.visible).toBe(true);
+    expect(primitives()).toBe(1);
+    expect(calls.tiers).toEqual(['low', 'high', 'low']);
+    expect(high.geometryDispose).toHaveBeenCalledTimes(1);
+    expect(high.materialDispose).toHaveBeenCalledTimes(1);
+    expect(high.textureDispose).toHaveBeenCalledTimes(3);
+    expect(r3f.clear).toHaveBeenCalledTimes(1);
+    expect(r3f.clear).toHaveBeenCalledWith(HIGH);
+    expect(low.geometryDispose).not.toHaveBeenCalled();
+    expect(low.textureDispose).not.toHaveBeenCalled();
+    expect(r3f.boundsFit).toHaveBeenCalledTimes(1);
+    expect(hdButton()!.hasAttribute('aria-disabled')).toBe(false);
+    expect(status()).toBe('catalog.modelHdOff');
+    expect(calls.error).not.toHaveBeenCalled();
+  });
+
+  it('on again reloads and swaps; each cycle is disposed exactly once', async () => {
+    await render(viewer());
+    await frames(1);
+    await pressHd();
+    await completeUpgrade();
+    await pressHd();
+    await frames(1);
+    expect(high.geometryDispose).toHaveBeenCalledTimes(1);
+    const requests = r3f.gltfRequests.filter((u) => u === HIGH).length;
+    await pressHd();
+    expect(pressed()).toBe('true');
+    expect(hdButton()!.textContent).toBe('catalog.modelHdLoading');
+    expect(r3f.gltfRequests.filter((u) => u === HIGH).length).toBeGreaterThan(requests);
+    await completeUpgrade();
+    expect(calls.tiers).toEqual(['low', 'high', 'low', 'high']);
+    expect(lowGroup()).toBeNull();
+    await unmount();
+    expect(high.geometryDispose).toHaveBeenCalledTimes(2);
+    expect(high.textureDispose).toHaveBeenCalledTimes(6);
+    expect(r3f.clear).toHaveBeenCalledTimes(2);
+    expect(r3f.clear).not.toHaveBeenCalledWith(LOW);
+    expect(low.geometryDispose).not.toHaveBeenCalled();
+  });
+
+  it('an explicit off after a desktop auto-upgrade wins: zooming closer never re-enables HD, the toggle does', async () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const { camera, controls } = r3f.state;
+    controls.minDistance = 0.7;
+    camera.position.set(0, 0, 3);
+    await render(viewer({ autoUpgrade: true }));
+    for (let i = 0; i < 6; i++) {
+      now += 100;
+      await frames(1);
+    }
+    camera.position.set(0, 0, 1.5);
+    now += 16;
+    await frames(1);
+    expect(r3f.gltfRequests).toContain(HIGH);
+    expect(pressed()).toBe('true');
+    await completeUpgrade();
+    expect(calls.tiers.at(-1)).toBe('high');
+
+    await pressHd();
+    await frames(1);
+    expect(calls.tiers.at(-1)).toBe('low');
+    const requests = r3f.gltfRequests.filter((u) => u === HIGH).length;
+    // Zoom out, let it settle, then come close again: the user's "off" holds.
+    camera.position.set(0, 0, 3);
+    for (let i = 0; i < 6; i++) {
+      now += 100;
+      await frames(1);
+    }
+    camera.position.set(0, 0, 0.8);
+    now += 16;
+    await frames(3);
+    await settle();
+    expect(r3f.gltfRequests.filter((u) => u === HIGH).length).toBe(requests);
+    expect(pressed()).toBe('false');
+    expect(calls.tiers.at(-1)).toBe('low');
+
+    await pressHd();
+    await completeUpgrade();
+    expect(calls.tiers.at(-1)).toBe('high');
+    expect(pressed()).toBe('true');
+  });
+
+  it('with auto-upgrade armed, on then off before any close-up: zooming in never re-enables HD', async () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const { camera, controls } = r3f.state;
+    controls.minDistance = 0.7;
+    camera.position.set(0, 0, 3);
+    await render(viewer({ autoUpgrade: true }));
+    await frames(1);
+    await pressHd();
+    await completeUpgrade();
+    expect(calls.tiers).toEqual(['low', 'high']);
+    await pressHd();
+    await frames(1);
+    expect(calls.tiers).toEqual(['low', 'high', 'low']);
+    const requests = r3f.gltfRequests.filter((u) => u === HIGH).length;
+    // Settle the fit (no close-up so far: the trigger has never fired), then zoom well past the threshold.
+    for (let i = 0; i < 6; i++) {
+      now += 100;
+      await frames(1);
+    }
+    camera.position.set(0, 0, 0.8);
+    now += 16;
+    await frames(3);
+    await settle();
+    expect(r3f.gltfRequests.filter((u) => u === HIGH).length).toBe(requests);
+    expect(pressed()).toBe('false');
+    expect(calls.tiers.at(-1)).toBe('low');
+    expect(highGroup()).toBeNull();
+  });
+
+  it('a lost context after on then off takes the recover path', async () => {
+    await render(viewer());
+    await frames(1);
+    await pressHd();
+    await completeUpgrade();
+    await pressHd();
+    await frames(1);
+    expect(r3f.clear).toHaveBeenCalledTimes(1);
+    const lost = new Event('webglcontextlost', { cancelable: true });
+    await act(async () => r3f.state.gl.domElement.dispatchEvent(lost));
+    expect(lost.defaultPrevented).toBe(true);
+    expect(calls.error).not.toHaveBeenCalled();
+    expect(hdButton()).toBeNull();
+    expect(calls.tiers.at(-1)).toBe('low');
+    expect(primitives()).toBe(1);
+    await unmount();
+    expect(high.geometryDispose).toHaveBeenCalledTimes(1);
+    expect(r3f.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('a user "on" before any close-up is not undone by zooming', async () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    r3f.state.controls.minDistance = 0.7;
+    r3f.state.camera.position.set(0, 0, 3);
+    await render(viewer({ autoUpgrade: true }));
+    await frames(1);
+    await pressHd();
+    await completeUpgrade();
+    for (let i = 0; i < 6; i++) {
+      now += 100;
+      await frames(1);
+    }
+    r3f.state.camera.position.set(0, 0, 0.8);
+    await frames(3);
+    expect(calls.tiers).toEqual(['low', 'high']);
+    expect(pressed()).toBe('true');
   });
 });
 
@@ -403,7 +594,8 @@ describe('ProductViewerCanvas modal environment and accessibility', () => {
     expect(status()).toBe('catalog.modelHdDone');
   });
 
-  it('moves focus to the given target when the focused HD button disappears', async () => {
+  it('moves focus to the given target when the focused HD button disappears (failed primary)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const target = document.createElement('button');
     document.body.appendChild(target);
     const restoreFocus = vi.fn(() => target.focus());
@@ -411,7 +603,8 @@ describe('ProductViewerCanvas modal environment and accessibility', () => {
     await frames(1);
     hdButton()!.focus();
     await pressHd();
-    await completeUpgrade();
+    await act(async () => setGltfFailed(HIGH, new Error('aborted')));
+    await settle();
     expect(hdButton()).toBeNull();
     expect(restoreFocus).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(target);
@@ -429,9 +622,12 @@ describe('ProductViewerCanvas modal environment and accessibility', () => {
       />,
     );
     await frames(1);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     hdButton()!.focus();
     await pressHd();
-    await completeUpgrade();
+    await act(async () => setGltfFailed(HIGH, new Error('aborted')));
+    await settle();
+    expect(hdButton()).toBeNull();
     expect(document.activeElement?.getAttribute('aria-label')).toBe('common.close');
     await unmount();
     vi.unstubAllGlobals();
@@ -445,6 +641,61 @@ describe('ProductViewerCanvas modal environment and accessibility', () => {
     );
     expect(container.querySelector('[role="alert"]')?.textContent).toBe('productPreview.error');
     expect(container.querySelector('[data-testid="r3f-canvas"]')).toBeNull();
+  });
+});
+
+describe('useUpgradeLifecycle release cycles (CV2-15c)', () => {
+  it('a scene loaded after a release (an "on" racing the release) is still disposed on unmount', async () => {
+    const clear = vi.fn();
+    const first = fakeGltf();
+    const second = fakeGltf();
+    let life: UpgradeLifecycle | null = null;
+    function Probe() {
+      const value = useUpgradeLifecycle(HIGH, clear);
+      useEffect(() => {
+        life = value;
+      }, [value]);
+      return null;
+    }
+    await render(<Probe />);
+    act(() => {
+      life!.markStarted();
+      life!.setLoaded(first.gltf.scene as Object3D);
+      // The user pressed "on" (markStarted) before this release ran: the started flag is reset here.
+      life!.markStarted();
+      life!.release();
+    });
+    expect(first.geometryDispose).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledTimes(1);
+    // The new HighTier mounts and records its scene without another markStarted.
+    act(() => life!.setLoaded(second.gltf.scene as Object3D));
+    await unmount();
+    expect(second.geometryDispose).toHaveBeenCalledTimes(1);
+    expect(second.textureDispose).toHaveBeenCalledTimes(2);
+    expect(clear).toHaveBeenCalledTimes(2);
+    expect(first.geometryDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing is recorded after the final disposal', async () => {
+    const clear = vi.fn();
+    const late = fakeGltf();
+    let life: UpgradeLifecycle | null = null;
+    function Probe() {
+      const value = useUpgradeLifecycle(HIGH, clear);
+      useEffect(() => {
+        life = value;
+      }, [value]);
+      return null;
+    }
+    await render(<Probe />);
+    act(() => life!.markStarted());
+    const kept = life!;
+    await unmount();
+    expect(clear).toHaveBeenCalledTimes(1);
+    kept.setLoaded(late.gltf.scene as Object3D);
+    kept.release();
+    expect(late.geometryDispose).not.toHaveBeenCalled();
+    expect(clear).toHaveBeenCalledTimes(1);
   });
 });
 

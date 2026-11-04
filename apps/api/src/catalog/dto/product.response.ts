@@ -1,7 +1,7 @@
 import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
 import { ApiProperty } from '@nestjs/swagger';
 import { RECESS_PLACEMENT_REASONS, type RecessPlacementReason } from '@keyif/scene-engine';
-import { AnchorType, AssetTier, FamilyAxis, FixtureType, ProductKind, VariantType } from '../../generated/prisma/client';
+import { AnchorType, AssetTier, FamilyAxis, FixtureType, ProductKind, SurfacePriceUnit, VariantType } from '../../generated/prisma/client';
 import { type FamilyChip, type FamilyMember, type FamilySwatch, type ProductCardFamily, type ProductFamilyDetail } from '../product-families.query';
 import { type ProductCard, type ProductPage } from '../products.service';
 
@@ -89,6 +89,9 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: String }) name!: string;
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
+  @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
+  @ApiProperty({ enum: SurfacePriceUnit, nullable: true, description: 'CV2-16b1a: a SURFACE price per m² or per litre; null for an object.' })
+  priceUnit!: SurfacePriceUnit | null;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
@@ -162,6 +165,7 @@ export class ProductBatchResponse {
   @ApiProperty({ type: String }) name!: string;
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
+  @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
@@ -252,6 +256,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: String }) description!: string;
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
+  @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;

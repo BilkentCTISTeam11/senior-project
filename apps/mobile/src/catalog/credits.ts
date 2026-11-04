@@ -1,4 +1,4 @@
-import { unwrap, type CatalogCredits, type ModelCredit, type ProductCredits } from '@keyif/api-client';
+import { unwrap, type CatalogCredits, type ModelCredit, type ProductCredits, type TextureCredit } from '@keyif/api-client';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { client } from '../api/client';
 
@@ -29,6 +29,16 @@ export const isUnmodified = (changes: string) => changes.trim().toLowerCase() ==
 
 /** Only http(s) links are ever opened from a credit. */
 export const isHttpUrl = (url: string | null | undefined): url is string => !!url && /^https?:\/\//i.test(url);
+
+/** CV2-16b1a: one line per texture source (a paint's normal and roughness maps of one source share it). */
+export function textureSourceCredits(textures: readonly TextureCredit[] | undefined): TextureCredit[] {
+  const seen = new Map<string, TextureCredit>();
+  for (const texture of textures ?? []) {
+    const key = [texture.source, texture.licenceId, texture.author, texture.sourceUrl, texture.changes].join('|');
+    if (!seen.has(key)) seen.set(key, texture);
+  }
+  return [...seen.values()];
+}
 
 type ImageCredit = ModelCredit['images'][number];
 /** Photos of one product that share author, licence and change note are credited together. */

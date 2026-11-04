@@ -1,0 +1,683 @@
+{
+  "codeNote": "RS-NNN are Renoda Stüdyo palette numbers, not a manufacturer's colour code",
+  "colours": [
+    {
+      "code": "RS-001",
+      "family": "beyaz",
+      "hex": "#f7f7f4",
+      "key": "kar-beyazi",
+      "nameTr": "Kar Beyazı",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "code": "RS-002",
+      "family": "beyaz",
+      "hex": "#e3ebee",
+      "key": "buz-beyazi",
+      "nameTr": "Buz Beyazı",
+      "styleTags": [
+        "modern",
+        "iskandinav"
+      ]
+    },
+    {
+      "code": "RS-003",
+      "family": "kırık beyaz",
+      "hex": "#e3e2db",
+      "key": "tebesir-beyazi",
+      "nameTr": "Tebeşir Beyazı",
+      "styleTags": [
+        "minimal",
+        "iskandinav"
+      ]
+    },
+    {
+      "code": "RS-004",
+      "family": "kırık beyaz",
+      "hex": "#efe3de",
+      "key": "inci-beyazi",
+      "nameTr": "İnci Beyazı",
+      "styleTags": [
+        "klasik",
+        "minimal"
+      ]
+    },
+    {
+      "code": "RS-005",
+      "family": "kırık beyaz",
+      "hex": "#f8f2e6",
+      "key": "sut-beyazi",
+      "nameTr": "Süt Beyazı",
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ]
+    },
+    {
+      "code": "RS-006",
+      "family": "kırık beyaz",
+      "hex": "#d9d4c4",
+      "key": "kirec-beyazi",
+      "nameTr": "Kireç Beyazı",
+      "styleTags": [
+        "doğal",
+        "iskandinav"
+      ]
+    },
+    {
+      "code": "RS-007",
+      "family": "kırık beyaz",
+      "hex": "#e6d5c3",
+      "key": "keten-beyazi",
+      "nameTr": "Keten Beyazı",
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ]
+    },
+    {
+      "code": "RS-008",
+      "family": "krem",
+      "hex": "#efe3c6",
+      "key": "fildisi",
+      "nameTr": "Fildişi",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ]
+    },
+    {
+      "code": "RS-009",
+      "family": "krem",
+      "hex": "#f6e4ae",
+      "key": "vanilya",
+      "nameTr": "Vanilya",
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ]
+    },
+    {
+      "code": "RS-010",
+      "family": "krem",
+      "hex": "#e9d2a2",
+      "key": "krem",
+      "nameTr": "Krem",
+      "styleTags": [
+        "sıcak",
+        "doğal"
+      ]
+    },
+    {
+      "code": "RS-011",
+      "family": "bej",
+      "hex": "#d5c09c",
+      "key": "kum-beji",
+      "nameTr": "Kum Beji",
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ]
+    },
+    {
+      "code": "RS-012",
+      "family": "bej",
+      "hex": "#cbb08a",
+      "key": "biskuvi",
+      "nameTr": "Bisküvi",
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ]
+    },
+    {
+      "code": "RS-013",
+      "family": "bej",
+      "hex": "#c1a68d",
+      "key": "kahve-kopugu",
+      "nameTr": "Kahve Köpüğü",
+      "styleTags": [
+        "sıcak",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-014",
+      "family": "bej",
+      "hex": "#b4a898",
+      "key": "mantar",
+      "nameTr": "Mantar",
+      "styleTags": [
+        "doğal",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-015",
+      "family": "bej",
+      "hex": "#b8935f",
+      "key": "deve-tuyu",
+      "nameTr": "Deve Tüyü",
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ]
+    },
+    {
+      "code": "RS-016",
+      "family": "kahverengi",
+      "hex": "#9e8c7c",
+      "key": "vizon",
+      "nameTr": "Vizon",
+      "styleTags": [
+        "çağdaş",
+        "klasik"
+      ]
+    },
+    {
+      "code": "RS-017",
+      "family": "kahverengi",
+      "hex": "#a8735a",
+      "key": "kil",
+      "nameTr": "Kil",
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ]
+    },
+    {
+      "code": "RS-018",
+      "family": "kahverengi",
+      "hex": "#8a6a4c",
+      "key": "toprak",
+      "nameTr": "Toprak",
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ]
+    },
+    {
+      "code": "RS-019",
+      "family": "kahverengi",
+      "hex": "#8c5636",
+      "key": "tarcin",
+      "nameTr": "Tarçın",
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ]
+    },
+    {
+      "code": "RS-020",
+      "family": "kahverengi",
+      "hex": "#5e4231",
+      "key": "ceviz",
+      "nameTr": "Ceviz",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ]
+    },
+    {
+      "code": "RS-021",
+      "family": "gri",
+      "hex": "#d2d4d3",
+      "key": "sis-grisi",
+      "nameTr": "Sis Grisi",
+      "styleTags": [
+        "minimal",
+        "iskandinav"
+      ]
+    },
+    {
+      "code": "RS-022",
+      "family": "gri",
+      "hex": "#bdc1c3",
+      "key": "gumus-grisi",
+      "nameTr": "Gümüş Grisi",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "code": "RS-023",
+      "family": "gri",
+      "hex": "#a7adb2",
+      "key": "guvercin-grisi",
+      "nameTr": "Güvercin Grisi",
+      "styleTags": [
+        "modern",
+        "iskandinav"
+      ]
+    },
+    {
+      "code": "RS-024",
+      "family": "gri",
+      "hex": "#b3ada5",
+      "key": "duman-grisi",
+      "nameTr": "Duman Grisi",
+      "styleTags": [
+        "çağdaş",
+        "doğal"
+      ]
+    },
+    {
+      "code": "RS-025",
+      "family": "gri",
+      "hex": "#9c978d",
+      "key": "tas-grisi",
+      "nameTr": "Taş Grisi",
+      "styleTags": [
+        "doğal",
+        "endüstriyel"
+      ]
+    },
+    {
+      "code": "RS-026",
+      "family": "gri",
+      "hex": "#8e8f8c",
+      "key": "beton-grisi",
+      "nameTr": "Beton Grisi",
+      "styleTags": [
+        "endüstriyel",
+        "modern"
+      ]
+    },
+    {
+      "code": "RS-027",
+      "family": "gri",
+      "hex": "#737880",
+      "key": "kursun-grisi",
+      "nameTr": "Kurşun Grisi",
+      "styleTags": [
+        "endüstriyel",
+        "modern"
+      ]
+    },
+    {
+      "code": "RS-028",
+      "family": "antrasit",
+      "hex": "#5a5d61",
+      "key": "fume",
+      "nameTr": "Füme",
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ]
+    },
+    {
+      "code": "RS-029",
+      "family": "antrasit",
+      "hex": "#3f4347",
+      "key": "antrasit",
+      "nameTr": "Antrasit",
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ]
+    },
+    {
+      "code": "RS-030",
+      "family": "antrasit",
+      "hex": "#2e3033",
+      "key": "grafit",
+      "nameTr": "Grafit",
+      "styleTags": [
+        "endüstriyel",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-031",
+      "family": "mavi",
+      "hex": "#caddea",
+      "key": "buz-mavisi",
+      "nameTr": "Buz Mavisi",
+      "styleTags": [
+        "iskandinav",
+        "minimal"
+      ]
+    },
+    {
+      "code": "RS-032",
+      "family": "mavi",
+      "hex": "#a3c3db",
+      "key": "gok-mavisi",
+      "nameTr": "Gök Mavisi",
+      "styleTags": [
+        "iskandinav",
+        "modern"
+      ]
+    },
+    {
+      "code": "RS-033",
+      "family": "mavi",
+      "hex": "#9aafbd",
+      "key": "sis-mavisi",
+      "nameTr": "Sis Mavisi",
+      "styleTags": [
+        "iskandinav",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-034",
+      "family": "mavi",
+      "hex": "#6b8293",
+      "key": "celik-mavisi",
+      "nameTr": "Çelik Mavisi",
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ]
+    },
+    {
+      "code": "RS-035",
+      "family": "mavi",
+      "hex": "#4fa3a5",
+      "key": "turkuaz",
+      "nameTr": "Turkuaz",
+      "styleTags": [
+        "modern",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-036",
+      "family": "mavi",
+      "hex": "#3f7ba3",
+      "key": "deniz-mavisi",
+      "nameTr": "Deniz Mavisi",
+      "styleTags": [
+        "modern",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-037",
+      "family": "mavi",
+      "hex": "#2c5a68",
+      "key": "petrol-mavisi",
+      "nameTr": "Petrol Mavisi",
+      "styleTags": [
+        "çağdaş",
+        "klasik"
+      ]
+    },
+    {
+      "code": "RS-038",
+      "family": "lacivert",
+      "hex": "#27334f",
+      "key": "lacivert",
+      "nameTr": "Lacivert",
+      "styleTags": [
+        "klasik",
+        "modern"
+      ]
+    },
+    {
+      "code": "RS-039",
+      "family": "yeşil",
+      "hex": "#cde2d2",
+      "key": "nane",
+      "nameTr": "Nane",
+      "styleTags": [
+        "iskandinav",
+        "modern"
+      ]
+    },
+    {
+      "code": "RS-040",
+      "family": "yeşil",
+      "hex": "#b8c88c",
+      "key": "fistik-yesili",
+      "nameTr": "Fıstık Yeşili",
+      "styleTags": [
+        "doğal",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-041",
+      "family": "yeşil",
+      "hex": "#a3b298",
+      "key": "adacayi",
+      "nameTr": "Adaçayı",
+      "styleTags": [
+        "doğal",
+        "iskandinav"
+      ]
+    },
+    {
+      "code": "RS-042",
+      "family": "yeşil",
+      "hex": "#8aa398",
+      "key": "okaliptus",
+      "nameTr": "Okaliptüs",
+      "styleTags": [
+        "doğal",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-043",
+      "family": "haki",
+      "hex": "#8a845e",
+      "key": "haki",
+      "nameTr": "Haki",
+      "styleTags": [
+        "doğal",
+        "endüstriyel"
+      ]
+    },
+    {
+      "code": "RS-044",
+      "family": "haki",
+      "hex": "#6f6f45",
+      "key": "zeytin",
+      "nameTr": "Zeytin",
+      "styleTags": [
+        "doğal",
+        "klasik"
+      ]
+    },
+    {
+      "code": "RS-045",
+      "family": "haki",
+      "hex": "#55633f",
+      "key": "yosun-yesili",
+      "nameTr": "Yosun Yeşili",
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ]
+    },
+    {
+      "code": "RS-046",
+      "family": "yeşil",
+      "hex": "#3a5a47",
+      "key": "cam-yesili",
+      "nameTr": "Çam Yeşili",
+      "styleTags": [
+        "doğal",
+        "klasik"
+      ]
+    },
+    {
+      "code": "RS-047",
+      "family": "sarı",
+      "hex": "#efdd8c",
+      "key": "limon-sarisi",
+      "nameTr": "Limon Sarısı",
+      "styleTags": [
+        "modern",
+        "sıcak"
+      ]
+    },
+    {
+      "code": "RS-048",
+      "family": "sarı",
+      "hex": "#e2c686",
+      "key": "bugday",
+      "nameTr": "Buğday",
+      "styleTags": [
+        "sıcak",
+        "doğal"
+      ]
+    },
+    {
+      "code": "RS-049",
+      "family": "hardal",
+      "hex": "#c6962c",
+      "key": "hardal",
+      "nameTr": "Hardal",
+      "styleTags": [
+        "sıcak",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-050",
+      "family": "turuncu",
+      "hex": "#f1c3a3",
+      "key": "seftali",
+      "nameTr": "Şeftali",
+      "styleTags": [
+        "sıcak",
+        "modern"
+      ]
+    },
+    {
+      "code": "RS-051",
+      "family": "turuncu",
+      "hex": "#e3866a",
+      "key": "mercan",
+      "nameTr": "Mercan",
+      "styleTags": [
+        "sıcak",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-052",
+      "family": "kiremit",
+      "hex": "#b05437",
+      "key": "kiremit",
+      "nameTr": "Kiremit",
+      "styleTags": [
+        "sıcak",
+        "doğal"
+      ]
+    },
+    {
+      "code": "RS-053",
+      "family": "kırmızı",
+      "hex": "#a3303a",
+      "key": "nar-kirmizisi",
+      "nameTr": "Nar Kırmızısı",
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ]
+    },
+    {
+      "code": "RS-054",
+      "family": "pembe",
+      "hex": "#ebd0cb",
+      "key": "pudra",
+      "nameTr": "Pudra",
+      "styleTags": [
+        "sıcak",
+        "minimal"
+      ]
+    },
+    {
+      "code": "RS-055",
+      "family": "pembe",
+      "hex": "#c08a86",
+      "key": "gul-kurusu",
+      "nameTr": "Gül Kurusu",
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ]
+    },
+    {
+      "code": "RS-056",
+      "family": "mor",
+      "hex": "#b3a5c8",
+      "key": "lavanta",
+      "nameTr": "Lavanta",
+      "styleTags": [
+        "iskandinav",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-057",
+      "family": "siyah",
+      "hex": "#202124",
+      "key": "gece-siyahi",
+      "nameTr": "Gece Siyahı",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "code": "RS-058",
+      "family": "bordo",
+      "hex": "#6a2632",
+      "key": "bordo",
+      "nameTr": "Bordo",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ]
+    },
+    {
+      "code": "RS-059",
+      "family": "mor",
+      "hex": "#4a2d45",
+      "key": "murdum",
+      "nameTr": "Mürdüm",
+      "styleTags": [
+        "klasik",
+        "çağdaş"
+      ]
+    },
+    {
+      "code": "RS-060",
+      "family": "yeşil",
+      "hex": "#1c5546",
+      "key": "zumrut-yesili",
+      "nameTr": "Zümrüt Yeşili",
+      "styleTags": [
+        "klasik",
+        "çağdaş"
+      ]
+    }
+  ],
+  "note": "CV2-16b1a generic paint palette (owner 0a/0b): 60 HEX colours on one shared CC0 plaster map; prices follow round50(250 + 300 * (1 - L*/100)) in the boya LITRE band. Hand-curated; changing it changes the frozen surface set (regenerate and re-pin).",
+  "revision": "cv216-paint-1",
+  "schemaVersion": 1,
+  "sharedMap": {
+    "assetId": "PaintedPlaster017",
+    "licence": {
+      "author": "ambientCG",
+      "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+      "id": "CC0-1.0",
+      "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+      "url": "https://docs.ambientcg.com/license/"
+    },
+    "normalPath": "apps/web/public/textures/paint/plaster-normal.png",
+    "normalSha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+    "roughnessPath": "apps/web/public/textures/paint/plaster-roughness.png",
+    "roughnessSha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+    "source": "ambientcg"
+  }
+}

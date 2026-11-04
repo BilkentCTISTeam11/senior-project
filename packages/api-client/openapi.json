@@ -472,6 +472,45 @@
         ],
         "type": "object"
       },
+      "BindOwnerDto": {
+        "properties": {
+          "email": {
+            "description": "The mailbox that takes over the vendor (lower-cased and trimmed).",
+            "example": "owner@example.com",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "BindOwnerResponse": {
+        "properties": {
+          "email": {
+            "description": "The normalised owner e-mail now on the account.",
+            "type": "string"
+          },
+          "emailVerified": {
+            "description": "Always false: unverified until the owner sets a password from the reset mail.",
+            "type": "boolean"
+          },
+          "rebind": {
+            "description": "True when an earlier, never completed binding was replaced.",
+            "type": "boolean"
+          },
+          "vendorId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendorId",
+          "email",
+          "emailVerified",
+          "rebind"
+        ],
+        "type": "object"
+      },
       "BulkReviewedDto": {
         "properties": {
           "ids": {
@@ -949,12 +988,20 @@
           "pageSize": {
             "type": "number"
           },
+          "textureGroups": {
+            "description": "CV2-16b1a: texture licence summary (credited sources only); `groups` stays models only.",
+            "items": {
+              "$ref": "#/components/schemas/TextureCreditGroupResponse"
+            },
+            "type": "array"
+          },
           "total": {
             "type": "number"
           }
         },
         "required": [
           "groups",
+          "textureGroups",
           "items",
           "page",
           "pageSize",
@@ -4382,6 +4429,10 @@
           "price": {
             "type": "number"
           },
+          "priceIndicative": {
+            "description": "CV2-16b1a: the price is an estimate (\"Tahmini\"): the vendor is importer-bound.",
+            "type": "boolean"
+          },
           "recessEligible": {
             "description": "Current VALIDATED asset with an admitted rectangular depth inside its measured height.",
             "type": "boolean"
@@ -4443,6 +4494,7 @@
           "name",
           "price",
           "currency",
+          "priceIndicative",
           "width",
           "depth",
           "height",
@@ -4590,6 +4642,22 @@
           "price": {
             "type": "number"
           },
+          "priceIndicative": {
+            "description": "CV2-16b1a: the price is an estimate (\"Tahmini\"): the vendor is importer-bound.",
+            "type": "boolean"
+          },
+          "priceUnit": {
+            "description": "CV2-16b1a: a SURFACE price per m² or per litre; null for an object.",
+            "enum": [
+              "M2",
+              "LITRE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reviewCount": {
             "type": "number"
           },
@@ -4616,6 +4684,8 @@
           "name",
           "price",
           "currency",
+          "priceIndicative",
+          "priceUnit",
           "width",
           "depth",
           "height",
@@ -4670,12 +4740,20 @@
           },
           "productSlug": {
             "type": "string"
+          },
+          "textures": {
+            "description": "CV2-16b1a: credited texture sources of a surface product (empty otherwise).",
+            "items": {
+              "$ref": "#/components/schemas/TextureCreditResponse"
+            },
+            "type": "array"
           }
         },
         "required": [
           "productSlug",
           "productName",
-          "models"
+          "models",
+          "textures"
         ],
         "type": "object"
       },
@@ -5022,6 +5100,10 @@
           "price": {
             "type": "number"
           },
+          "priceIndicative": {
+            "description": "CV2-16b1a: the price is an estimate (\"Tahmini\"): the vendor is importer-bound.",
+            "type": "boolean"
+          },
           "recessEligible": {
             "description": "Current VALIDATED asset with an admitted rectangular depth inside its measured height.",
             "type": "boolean"
@@ -5087,6 +5169,7 @@
           "description",
           "price",
           "currency",
+          "priceIndicative",
           "width",
           "depth",
           "height",
@@ -6905,6 +6988,107 @@
           "planCode"
         ],
         "type": "object"
+      },
+      "TextureCreditGroupResponse": {
+        "properties": {
+          "attribution": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productCount": {
+            "description": "Publicly visible products using this source.",
+            "type": "number"
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TextureCreditSource"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "attribution",
+          "productCount"
+        ],
+        "type": "object"
+      },
+      "TextureCreditResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Fixed credit line of the source (sources-cv216.json); not stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slot": {
+            "description": "color, normal, roughness or thumbnail.",
+            "type": "string"
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TextureCreditSource"
+              }
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "slot",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "sourceUrl",
+          "changes"
+        ],
+        "type": "object"
+      },
+      "TextureCreditSource": {
+        "enum": [
+          "ambientcg",
+          "polyhaven"
+        ],
+        "type": "string"
       },
       "ThreadDetailResponse": {
         "properties": {
@@ -12597,6 +12781,62 @@
           }
         ],
         "summary": "Approve a pending application (PENDING → APPROVED); the applicant is notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/{id}/bind-owner": {
+      "post": {
+        "operationId": "AdminVendorsController_bindOwner_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindOwnerDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindOwnerResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VENDOR_NOT_IMPORTED, VENDOR_ALREADY_BOUND or EMAIL_TAKEN"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bind an importer-bound vendor to its real owner mailbox (superadmin); a password reset mail follows",
         "tags": [
           "admin"
         ]

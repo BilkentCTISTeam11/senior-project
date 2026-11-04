@@ -1,0 +1,5188 @@
+{
+  "items": [
+    {
+      "bucket": "plank-light",
+      "colours": [
+        "bej",
+        "kahverengi"
+      ],
+      "compareGroup": "oak-plank",
+      "key": "woodfloor051",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Plank – Açık Doğal",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.8,
+        "y": 1.8
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "compare oak-plank: owner 2026-11-03 keeps both candidates as separate products",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "doğal",
+        "iskandinav"
+      ],
+      "tags": [
+        "brown",
+        "clean",
+        "floor",
+        "indoor",
+        "light",
+        "modern",
+        "parquet",
+        "plank",
+        "polished",
+        "smooth",
+        "staggered",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "mese-plank",
+      "upstreamId": "WoodFloor051",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "plank-medium",
+      "colours": [
+        "kahverengi"
+      ],
+      "compareGroup": "oak-plank",
+      "key": "wood-floor",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Geniş Plank – Bal Tonu",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.7,
+        "y": 1.7
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "compare oak-plank: owner 2026-11-03 keeps both candidates as separate products",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ],
+      "tags": [
+        "wood",
+        "floor",
+        "wooden",
+        "wooden flooring",
+        "grain",
+        "wood grain",
+        "interior design",
+        "interior",
+        "flooring"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "mese-plank",
+      "upstreamId": "wood_floor",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "plank-light",
+      "colours": [
+        "bej",
+        "krem"
+      ],
+      "key": "woodfloor047",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Plank – Kum Beji",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.3,
+        "y": 1.3
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "iskandinav",
+        "minimal"
+      ],
+      "tags": [
+        "brown",
+        "floor",
+        "light",
+        "smooth",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "mese-plank",
+      "upstreamId": "WoodFloor047",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "plank-medium",
+      "colours": [
+        "bej",
+        "kahverengi"
+      ],
+      "key": "woodfloor040",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Budaklı Plank – Doğal",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.9,
+        "y": 1.9
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ],
+      "tags": [
+        "floor",
+        "parquet",
+        "planks",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "mese-plank",
+      "upstreamId": "WoodFloor040",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "plank-medium",
+      "colours": [
+        "kahverengi"
+      ],
+      "key": "woodfloor049",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Plank – Orta Kahve",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.3,
+        "y": 1.3
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "tags": [
+        "brown",
+        "floor",
+        "smooth",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "mese-plank",
+      "upstreamId": "WoodFloor049",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "plank-dark",
+      "colours": [
+        "kahverengi"
+      ],
+      "key": "woodfloor046",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Plank – Koyu Ceviz Tonu",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.3,
+        "y": 1.3
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "tags": [
+        "brown",
+        "dark",
+        "floor",
+        "smooth",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "ceviz-egzotik",
+      "upstreamId": "WoodFloor046"
+    },
+    {
+      "bucket": "plank-dark",
+      "colours": [
+        "kahverengi",
+        "siyah"
+      ],
+      "key": "woodfloor048",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Plank – Wenge Tonu",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.3,
+        "y": 1.3
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "tags": [
+        "brown",
+        "dark",
+        "floor",
+        "smooth",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "ceviz-egzotik",
+      "upstreamId": "WoodFloor048"
+    },
+    {
+      "bucket": "plank-dark",
+      "colours": [
+        "gri",
+        "kahverengi"
+      ],
+      "key": "woodfloor041",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Budaklı Plank – Füme",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.9,
+        "y": 1.9
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "endüstriyel",
+        "doğal"
+      ],
+      "tags": [
+        "floor",
+        "parquet",
+        "planks",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "mese-plank",
+      "upstreamId": "WoodFloor041"
+    },
+    {
+      "bucket": "plank-dark",
+      "colours": [
+        "kahverengi",
+        "bordo"
+      ],
+      "key": "plank-flooring-04",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Dar Plank – Maun Tonu",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2,
+        "y": 2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "tags": [
+        "wooden planks",
+        "plank flooring",
+        "wooden flooring",
+        "plank",
+        "timber",
+        "coated",
+        "varnished",
+        "wooden floor",
+        "wood",
+        "grain"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "ceviz-egzotik",
+      "upstreamId": "plank_flooring_04"
+    },
+    {
+      "bucket": "herringbone",
+      "colours": [
+        "kahverengi"
+      ],
+      "compareGroup": "herringbone",
+      "key": "woodfloor053",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Balıksırtı – Doğal",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.8,
+        "y": 1.8
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "compare herringbone: owner 2026-11-03 keeps both candidates as separate products",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik",
+        "doğal"
+      ],
+      "tags": [
+        "floor",
+        "parquet",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "baliksirti-chevron",
+      "upstreamId": "WoodFloor053",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "herringbone",
+      "colours": [
+        "kahverengi",
+        "bej"
+      ],
+      "compareGroup": "herringbone",
+      "key": "herringbone-parquet",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Balıksırtı – Cilalı Bal",
+      "physicalSize": {
+        "unit": "m",
+        "x": 3.4,
+        "y": 3.4
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "compare herringbone: owner 2026-11-03 keeps both candidates as separate products",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "tags": [
+        "smooth",
+        "wood",
+        "coated",
+        "shiny",
+        "plank",
+        "herringbone",
+        "wooden planks",
+        "parquet flooring",
+        "flooring",
+        "polished",
+        "pattern",
+        "interior design"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "baliksirti-chevron",
+      "upstreamId": "herringbone_parquet",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "herringbone",
+      "colours": [
+        "krem",
+        "bej"
+      ],
+      "key": "woodfloor036",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Balıksırtı – Açık Budaklı",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.9,
+        "y": 1.9
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "iskandinav",
+        "doğal"
+      ],
+      "tags": [
+        "floor",
+        "herringbone",
+        "parquet",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "baliksirti-chevron",
+      "upstreamId": "WoodFloor036",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "chevron",
+      "colours": [
+        "kahverengi"
+      ],
+      "key": "woodfloor052",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Chevron – Doğal",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.8,
+        "y": 1.8
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "screen failure not_tileable under rev 4 although its 2 x 2 tiling looks seamless (module boundary on the edge); replaced",
+        "verdict": "reject"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "tags": [
+        "floor",
+        "parquet",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "baliksirti-chevron",
+      "upstreamId": "WoodFloor052",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "chevron",
+      "colours": [
+        "kahverengi"
+      ],
+      "key": "woodfloor057",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Chevron – Karışık Ton",
+      "physicalSize": {
+        "unit": "m",
+        "x": 3.2,
+        "y": 3.2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "doğal"
+      ],
+      "tags": [
+        "floor",
+        "parquet",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "baliksirti-chevron",
+      "upstreamId": "WoodFloor057",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "plank-light",
+      "colours": [
+        "bej",
+        "krem"
+      ],
+      "key": "laminate-floor-02",
+      "leaf": "parke",
+      "materials": [
+        "lamine görünüm"
+      ],
+      "nameTr": "Lamine Görünüm Parke – Açık Meşe Tonu",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.7,
+        "y": 1.7
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "modern",
+        "iskandinav"
+      ],
+      "tags": [
+        "even",
+        "flat",
+        "wooden",
+        "floor",
+        "laminate",
+        "smooth",
+        "tiles",
+        "brown",
+        "wood",
+        "planks"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "lamine-gorunum",
+      "upstreamId": "laminate_floor_02",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "plank-medium",
+      "colours": [
+        "kahverengi"
+      ],
+      "key": "laminate-floor-03",
+      "leaf": "parke",
+      "materials": [
+        "lamine görünüm"
+      ],
+      "nameTr": "Lamine Görünüm Parke – Doğal Kahve",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2.08,
+        "y": 2.08
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ],
+      "tags": [
+        "flat",
+        "planks",
+        "wood",
+        "floor",
+        "even",
+        "lines",
+        "synthetic",
+        "varnished",
+        "wooden"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "lamine-gorunum",
+      "upstreamId": "laminate_floor_03",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "plank-light",
+      "colours": [
+        "bej",
+        "kahverengi"
+      ],
+      "key": "wooden-floor-02",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Rustik Plank – Açık Karışık",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.942,
+        "y": 1.942
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ],
+      "tags": [
+        "wood planks",
+        "hardwood",
+        "wooden",
+        "wood",
+        "wooden flooring",
+        "wooden plank",
+        "wooden floor",
+        "wooden knots",
+        "grain",
+        "wood grain",
+        "planks",
+        "interior flooring",
+        "hardwood flooring",
+        "timber"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "mese-plank",
+      "upstreamId": "wooden_floor_02",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "plank-medium",
+      "colours": [
+        "sarı",
+        "kahverengi"
+      ],
+      "key": "woodfloor045",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Plank – Bal Sarısı",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.3,
+        "y": 1.3
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "sıcak",
+        "doğal"
+      ],
+      "tags": [
+        "floor",
+        "parquet",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "mese-plank",
+      "upstreamId": "WoodFloor045",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri-yikama",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "plank-dark",
+      "colours": [
+        "kahverengi"
+      ],
+      "key": "woodfloor032",
+      "leaf": "parke",
+      "materials": [
+        "ahşap"
+      ],
+      "nameTr": "Ahşap Parke Kare Desen – Koyu",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2.55,
+        "y": 2.55
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: approximate bucket (plank-dark bucket for a strip parquet)",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik"
+      ],
+      "tags": [
+        "brown",
+        "clean",
+        "floor",
+        "parquet",
+        "shiny",
+        "smooth",
+        "wood"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "ceviz-egzotik",
+      "upstreamId": "WoodFloor032"
+    },
+    {
+      "bucket": "20x20",
+      "colours": [
+        "beyaz"
+      ],
+      "key": "tiles107",
+      "leaf": "fayans",
+      "materials": [
+        "seramik"
+      ],
+      "nameTr": "Seramik Karo 12,5×12,5 – Beyaz",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1,
+        "y": 1
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: approximate bucket (20x20 bucket, tiles 12.5 cm)",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "minimal",
+        "modern"
+      ],
+      "tags": [
+        "tiles",
+        "white"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "seramik",
+      "upstreamId": "Tiles107"
+    },
+    {
+      "bucket": "20x20",
+      "colours": [
+        "siyah"
+      ],
+      "key": "tiles106",
+      "leaf": "fayans",
+      "materials": [
+        "seramik"
+      ],
+      "nameTr": "Seramik Karo 12,5×12,5 – Parlak Siyah",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1,
+        "y": 1
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: approximate bucket (20x20 bucket, tiles 12.5 cm)",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ],
+      "tags": [
+        "black",
+        "tiles"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "seramik",
+      "upstreamId": "Tiles106"
+    },
+    {
+      "bucket": "subway",
+      "colours": [
+        "beyaz"
+      ],
+      "key": "tiles036",
+      "leaf": "fayans",
+      "materials": [
+        "seramik"
+      ],
+      "nameTr": "Seramik Karo 10×10 – Açık Gri",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1,
+        "y": 1
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: approximate bucket (20x20 bucket, tiles 10 cm)",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "10 × 10 square tiles across the map; module taken as a 10 × 10 cm wall tile",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik",
+        "minimal"
+      ],
+      "tags": [
+        "bathroom",
+        "bright",
+        "clean",
+        "light",
+        "smooth",
+        "subway",
+        "tiles",
+        "white"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "seramik",
+      "upstreamId": "Tiles036"
+    },
+    {
+      "bucket": "subway",
+      "colours": [
+        "yeşil"
+      ],
+      "key": "tiles032",
+      "leaf": "fayans",
+      "materials": [
+        "seramik"
+      ],
+      "nameTr": "Seramik Metro Karo 10×30 – Zümrüt Yeşili",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.2,
+        "y": 1.2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "4 tiles across and 12 rows (3:1 tiles); module 10 × 30 cm metro tile",
+      "source": "ambientcg",
+      "styleTags": [
+        "çağdaş",
+        "klasik"
+      ],
+      "tags": [
+        "bathroom",
+        "clean",
+        "dark",
+        "green",
+        "reflective",
+        "shiny",
+        "smooth",
+        "subway",
+        "tiles"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "seramik",
+      "upstreamId": "Tiles032",
+      "variants": [
+        {
+          "chromaScale": 1,
+          "colours": [
+            "mavi"
+          ],
+          "hueShiftDeg": 50,
+          "key": "petrol",
+          "kind": "recolour",
+          "nameTr": "Petrol Mavisi"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "lacivert"
+          ],
+          "hueShiftDeg": 100,
+          "key": "lacivert",
+          "kind": "recolour",
+          "nameTr": "Lacivert"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "hardal",
+            "sarı"
+          ],
+          "hueShiftDeg": -90,
+          "key": "hardal",
+          "kind": "recolour",
+          "nameTr": "Hardal"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "bordo"
+          ],
+          "hueShiftDeg": -150,
+          "key": "bordo",
+          "kind": "recolour",
+          "nameTr": "Bordo"
+        },
+        {
+          "chromaScale": 0.6,
+          "colours": [
+            "haki"
+          ],
+          "hueShiftDeg": -40,
+          "key": "haki",
+          "kind": "recolour",
+          "nameTr": "Haki"
+        },
+        {
+          "chromaScale": 0.8,
+          "colours": [
+            "mor"
+          ],
+          "hueShiftDeg": 150,
+          "key": "mor",
+          "kind": "recolour",
+          "nameTr": "Mor"
+        },
+        {
+          "chromaScale": 0.15,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        }
+      ]
+    },
+    {
+      "bucket": "hex",
+      "colours": [
+        "beyaz"
+      ],
+      "key": "tiles071",
+      "leaf": "fayans",
+      "materials": [
+        "mozaik"
+      ],
+      "nameTr": "Altıgen Mozaik – Beyaz",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.45,
+        "y": 0.45
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ],
+      "tags": [
+        "bathroom",
+        "hexagon",
+        "mosaic",
+        "tiled",
+        "tiles",
+        "white"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "mozaik-desenli",
+      "upstreamId": "Tiles071"
+    },
+    {
+      "bucket": "hex",
+      "colours": [
+        "hardal",
+        "turuncu"
+      ],
+      "key": "tiles064",
+      "leaf": "fayans",
+      "materials": [
+        "mozaik"
+      ],
+      "nameTr": "Altıgen Mozaik – Hardal",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.45,
+        "y": 0.45
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "çağdaş",
+        "sıcak"
+      ],
+      "tags": [
+        "hexagon",
+        "mosaic",
+        "orange",
+        "tiled",
+        "tiles",
+        "yellow"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "mozaik-desenli",
+      "upstreamId": "Tiles064",
+      "variants": [
+        {
+          "chromaScale": 1,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 100,
+          "key": "yesil",
+          "kind": "recolour",
+          "nameTr": "Yeşil"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "mavi"
+          ],
+          "hueShiftDeg": 180,
+          "key": "mavi",
+          "kind": "recolour",
+          "nameTr": "Mavi"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "kiremit"
+          ],
+          "hueShiftDeg": -30,
+          "key": "kiremit",
+          "kind": "recolour",
+          "nameTr": "Kiremit"
+        },
+        {
+          "chromaScale": 0.8,
+          "colours": [
+            "mor"
+          ],
+          "hueShiftDeg": -110,
+          "key": "mor",
+          "kind": "recolour",
+          "nameTr": "Mor"
+        },
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "lacivert"
+          ],
+          "hueShiftDeg": -150,
+          "key": "lacivert",
+          "kind": "recolour",
+          "nameTr": "Lacivert"
+        },
+        {
+          "chromaScale": 0.15,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        }
+      ]
+    },
+    {
+      "bucket": "mosaic",
+      "colours": [
+        "beyaz"
+      ],
+      "key": "tiles128a",
+      "leaf": "fayans",
+      "materials": [
+        "mozaik"
+      ],
+      "nameTr": "Altıgen Mini Mozaik – Beyaz",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.35,
+        "y": 0.35
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "14 hexagons across (16 rows); module 2.5 cm hexagon mosaic",
+      "source": "ambientcg",
+      "styleTags": [
+        "minimal",
+        "klasik"
+      ],
+      "tags": [
+        "bathroom",
+        "penny",
+        "round",
+        "tiles"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "mozaik-desenli",
+      "upstreamId": "Tiles128A"
+    },
+    {
+      "bucket": "mosaic",
+      "colours": [
+        "bej",
+        "kahverengi"
+      ],
+      "key": "rounded-square-tiled-wall",
+      "leaf": "fayans",
+      "materials": [
+        "mozaik"
+      ],
+      "nameTr": "Kare Mozaik – Toprak Tonu",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2,
+        "y": 2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "çağdaş",
+        "doğal"
+      ],
+      "tags": [
+        "wall",
+        "tiles",
+        "rounded square",
+        "ceramic",
+        "building facade",
+        "small tiles",
+        "cladding",
+        "patterned cladding"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "mozaik-desenli",
+      "upstreamId": "rounded_square_tiled_wall",
+      "variants": [
+        {
+          "chromaScale": 1,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 90,
+          "key": "yesil",
+          "kind": "recolour",
+          "nameTr": "Adaçayı"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "mavi"
+          ],
+          "hueShiftDeg": 170,
+          "key": "mavi",
+          "kind": "recolour",
+          "nameTr": "Mavi"
+        },
+        {
+          "chromaScale": 1.4,
+          "colours": [
+            "kiremit"
+          ],
+          "hueShiftDeg": -25,
+          "key": "kiremit",
+          "kind": "recolour",
+          "nameTr": "Kiremit"
+        }
+      ]
+    },
+    {
+      "bucket": "patterned",
+      "colours": [
+        "lacivert",
+        "beyaz"
+      ],
+      "key": "tiles101",
+      "leaf": "fayans",
+      "materials": [
+        "seramik"
+      ],
+      "nameTr": "Desenli Seramik Karo – Lacivert Beyaz",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1,
+        "y": 1
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik"
+      ],
+      "tags": [
+        "clean",
+        "painted",
+        "pattern",
+        "tiles"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "mozaik-desenli",
+      "upstreamId": "Tiles101",
+      "variants": [
+        {
+          "chromaScale": 1,
+          "colours": [
+            "yeşil",
+            "beyaz"
+          ],
+          "hueShiftDeg": -120,
+          "key": "yesil",
+          "kind": "recolour",
+          "nameTr": "Yeşil Beyaz"
+        },
+        {
+          "chromaScale": 0.8,
+          "colours": [
+            "kiremit",
+            "beyaz"
+          ],
+          "hueShiftDeg": 170,
+          "key": "kiremit",
+          "kind": "recolour",
+          "nameTr": "Kiremit Beyaz"
+        },
+        {
+          "chromaScale": 0.15,
+          "colours": [
+            "gri",
+            "beyaz"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri Beyaz"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "mor",
+            "beyaz"
+          ],
+          "hueShiftDeg": 40,
+          "key": "mor",
+          "kind": "recolour",
+          "nameTr": "Mor Beyaz"
+        }
+      ]
+    },
+    {
+      "bucket": "patterned",
+      "colours": [
+        "bej",
+        "kahverengi"
+      ],
+      "key": "tiles131",
+      "leaf": "fayans",
+      "materials": [
+        "çimento karo"
+      ],
+      "nameTr": "Çimento Karo Desenli – Toprak",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.5,
+        "y": 1.5
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "tags": [
+        "detailed",
+        "floor",
+        "intricate",
+        "mosaic",
+        "stone",
+        "tiled",
+        "tiles",
+        "yellow"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "mozaik-desenli",
+      "upstreamId": "Tiles131",
+      "variants": [
+        {
+          "chromaScale": 0.2,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "mavi"
+          ],
+          "hueShiftDeg": 180,
+          "key": "mavi",
+          "kind": "recolour",
+          "nameTr": "Mavi"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 100,
+          "key": "yesil",
+          "kind": "recolour",
+          "nameTr": "Yeşil"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "bordo"
+          ],
+          "hueShiftDeg": -40,
+          "key": "bordo",
+          "kind": "recolour",
+          "nameTr": "Bordo"
+        }
+      ]
+    },
+    {
+      "bucket": "patterned",
+      "colours": [
+        "siyah",
+        "beyaz"
+      ],
+      "key": "tiles012",
+      "leaf": "fayans",
+      "materials": [
+        "porselen"
+      ],
+      "nameTr": "Porselen Dama Karo 30×30 – Siyah Beyaz",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.2,
+        "y": 1.2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "4 × 4 checker squares, no grout; module 30 × 30 cm",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik"
+      ],
+      "tags": [
+        "black",
+        "checker",
+        "floor",
+        "marble",
+        "pattern",
+        "tiles",
+        "white"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "porselen",
+      "upstreamId": "Tiles012"
+    },
+    {
+      "bucket": "60x60",
+      "colours": [
+        "bej"
+      ],
+      "key": "interior-tiles",
+      "leaf": "fayans",
+      "materials": [
+        "porselen"
+      ],
+      "nameTr": "Porselen Karo 60×60 Çapraz – Kum Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.9,
+        "y": 1.9
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "tags": [
+        "tiles",
+        "tiled",
+        "floor",
+        "indoor flooring",
+        "grout lines",
+        "square tiles",
+        "ceramic",
+        "ceramic tiles",
+        "beige",
+        "squares",
+        "speckle"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "porselen",
+      "upstreamId": "interior_tiles",
+      "variants": [
+        {
+          "chromaScale": 0.2,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        }
+      ]
+    },
+    {
+      "bucket": "60x60",
+      "colours": [
+        "bej"
+      ],
+      "key": "floor-tiles-08",
+      "leaf": "fayans",
+      "materials": [
+        "porselen"
+      ],
+      "nameTr": "Porselen Karo 60×60 – Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.5,
+        "y": 1.5
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "doğal",
+        "minimal"
+      ],
+      "tags": [
+        "tiles",
+        "square",
+        "ceramic",
+        "regular",
+        "grid",
+        "beige"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "porselen",
+      "upstreamId": "floor_tiles_08"
+    },
+    {
+      "bucket": "60x60",
+      "colours": [
+        "antrasit",
+        "siyah"
+      ],
+      "key": "tiles052",
+      "leaf": "fayans",
+      "materials": [
+        "porselen"
+      ],
+      "nameTr": "Porselen Karo 60×60 – Antrasit",
+      "physicalSize": {
+        "unit": "m",
+        "x": 4.8,
+        "y": 4.8
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "8 × 8 square tiles; module 60 × 60 cm",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ],
+      "tags": [
+        "black",
+        "clean",
+        "square",
+        "tiles"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "porselen",
+      "upstreamId": "Tiles052"
+    },
+    {
+      "bucket": "60x120",
+      "colours": [
+        "antrasit",
+        "gri"
+      ],
+      "key": "tiles050",
+      "leaf": "fayans",
+      "materials": [
+        "porselen"
+      ],
+      "nameTr": "Porselen Karo Karışık Ebat – Antrasit Bordo Damarlı",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2.8,
+        "y": 2.8
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: multi-format layout, scale taken from the largest plate as 120 × 60 cm",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "multi-format layout; the largest plate (0.43 of the map width) taken as 120 × 60 cm",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "tags": [
+        "dark",
+        "grey",
+        "large",
+        "tiles"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "buyuk-format",
+      "upstreamId": "Tiles050"
+    },
+    {
+      "bucket": "30x60",
+      "colours": [
+        "bej"
+      ],
+      "key": "tiles143",
+      "leaf": "fayans",
+      "materials": [
+        "porselen"
+      ],
+      "nameTr": "Taş Görünüm Karo – Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2,
+        "y": 2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: approximate bucket (30x60 bucket, tiles about 44 x 33 cm)",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "doğal"
+      ],
+      "tags": [
+        "beige",
+        "flooring",
+        "grid",
+        "limestone",
+        "rectangular",
+        "rough",
+        "stained",
+        "stone",
+        "tan",
+        "tiles",
+        "urban",
+        "wall"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "porselen",
+      "upstreamId": "Tiles143",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        }
+      ]
+    },
+    {
+      "bucket": "travertine",
+      "colours": [
+        "bej"
+      ],
+      "key": "travertine001",
+      "leaf": "tas",
+      "materials": [
+        "traverten"
+      ],
+      "nameTr": "Traverten – Klasik Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.2,
+        "y": 1.2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik",
+        "doğal"
+      ],
+      "tags": [
+        "beige",
+        "marble",
+        "stone",
+        "travertine"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "traverten",
+      "upstreamId": "Travertine001"
+    },
+    {
+      "bucket": "travertine",
+      "colours": [
+        "krem",
+        "beyaz"
+      ],
+      "key": "travertine009",
+      "leaf": "tas",
+      "materials": [
+        "traverten"
+      ],
+      "nameTr": "Traverten – Açık Krem",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.2,
+        "y": 1.2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "minimal",
+        "doğal"
+      ],
+      "tags": [
+        "beige",
+        "light",
+        "marble",
+        "stone",
+        "travertine",
+        "white"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "traverten",
+      "upstreamId": "Travertine009",
+      "variants": [
+        {
+          "chromaScale": 0.2,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gumus",
+          "kind": "recolour",
+          "nameTr": "Gümüş Gri"
+        }
+      ]
+    },
+    {
+      "bucket": "travertine",
+      "colours": [
+        "kahverengi",
+        "gri"
+      ],
+      "key": "travertine004",
+      "leaf": "tas",
+      "materials": [
+        "traverten"
+      ],
+      "nameTr": "Traverten – Kahve Gri",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.2,
+        "y": 1.2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "doğal"
+      ],
+      "tags": [
+        "brown",
+        "gray",
+        "marble",
+        "stone",
+        "travertine"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "traverten",
+      "upstreamId": "Travertine004"
+    },
+    {
+      "bucket": "terrazzo",
+      "colours": [
+        "bej"
+      ],
+      "compareGroup": "terrazzo",
+      "key": "tiles109",
+      "leaf": "tas",
+      "materials": [
+        "terrazzo"
+      ],
+      "nameTr": "Terrazzo Karo – Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.85,
+        "y": 1.85
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "compare terrazzo: owner 2026-11-03 keeps both candidates as separate products",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "çağdaş",
+        "sıcak"
+      ],
+      "tags": [
+        "bathroom",
+        "beige",
+        "clean",
+        "flooring",
+        "indoor",
+        "kitchen",
+        "modern",
+        "stone",
+        "terrazzo",
+        "tiles"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "terrazzo",
+      "upstreamId": "Tiles109"
+    },
+    {
+      "bucket": "terrazzo",
+      "colours": [
+        "bej",
+        "kahverengi"
+      ],
+      "compareGroup": "terrazzo",
+      "key": "terrazzo-tiles",
+      "leaf": "tas",
+      "materials": [
+        "terrazzo"
+      ],
+      "nameTr": "Terrazzo Karo – Toprak",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2,
+        "y": 2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "compare terrazzo: owner 2026-11-03 keeps both candidates as separate products",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "çağdaş"
+      ],
+      "tags": [
+        "floor",
+        "home decor",
+        "flooring",
+        "terrazzo",
+        "decorative tiles",
+        "speckled tiles",
+        "speckled",
+        "square tiles",
+        "tiled",
+        "interior",
+        "grid"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "terrazzo",
+      "upstreamId": "terrazzo_tiles",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        }
+      ]
+    },
+    {
+      "bucket": "terrazzo",
+      "colours": [
+        "bej",
+        "krem"
+      ],
+      "key": "terrazzo019l",
+      "leaf": "tas",
+      "materials": [
+        "terrazzo"
+      ],
+      "nameTr": "Terrazzo – İri Taneli Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.8,
+        "y": 0.8
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "çağdaş",
+        "doğal"
+      ],
+      "tags": [
+        "beige",
+        "floor",
+        "stone",
+        "terrazzo"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "terrazzo",
+      "upstreamId": "Terrazzo019L",
+      "variants": [
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        }
+      ]
+    },
+    {
+      "bucket": "marble",
+      "colours": [
+        "krem",
+        "bej"
+      ],
+      "key": "marble-01",
+      "leaf": "tas",
+      "materials": [
+        "mermer"
+      ],
+      "nameTr": "Mermer Karo – Krem",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.5,
+        "y": 1.5
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "klasik"
+      ],
+      "tags": [
+        "marble",
+        "smooth",
+        "even",
+        "tiles"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "mermer",
+      "upstreamId": "marble_01"
+    },
+    {
+      "bucket": "marble",
+      "colours": [
+        "bej",
+        "pembe"
+      ],
+      "key": "tiles078",
+      "leaf": "tas",
+      "materials": [
+        "mermer"
+      ],
+      "nameTr": "Mermer Karo – Pembe Bej",
+      "physicalSize": null,
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "no stated size and no visible module to measure (rule 2)",
+        "verdict": "reject"
+      },
+      "scaleEvidence": "measured",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik"
+      ],
+      "tags": [
+        "floor",
+        "marble",
+        "stone",
+        "tiled",
+        "tiles",
+        "tiling"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "mermer",
+      "upstreamId": "Tiles078"
+    },
+    {
+      "bucket": "marble",
+      "colours": [
+        "siyah",
+        "bej"
+      ],
+      "key": "tiles074",
+      "leaf": "tas",
+      "materials": [
+        "mermer"
+      ],
+      "nameTr": "Mermer Dama Karo – Siyah Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2.1,
+        "y": 2.1
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "screen failure not_tileable under rev 4 although its 2 x 2 tiling looks seamless (module boundary on the edge); replaced",
+        "verdict": "reject"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik"
+      ],
+      "tags": [
+        "floor",
+        "marble",
+        "stone",
+        "tiled",
+        "tiles",
+        "tiling"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "mermer",
+      "upstreamId": "Tiles074"
+    },
+    {
+      "bucket": "marble",
+      "colours": [
+        "siyah"
+      ],
+      "key": "tiles075",
+      "leaf": "tas",
+      "materials": [
+        "mermer"
+      ],
+      "nameTr": "Mermer Karo – Siyah",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.35,
+        "y": 1.35
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "tags": [
+        "floor",
+        "marble",
+        "stone",
+        "tiled",
+        "tiles",
+        "tiling"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "mermer",
+      "upstreamId": "Tiles075"
+    },
+    {
+      "bucket": "marble",
+      "colours": [
+        "siyah",
+        "krem"
+      ],
+      "key": "tiles076",
+      "leaf": "tas",
+      "materials": [
+        "mermer"
+      ],
+      "nameTr": "Mermer Desenli Karo Meander – Siyah Krem",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.85,
+        "y": 1.85
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik"
+      ],
+      "tags": [
+        "floor",
+        "marble",
+        "stone",
+        "tiled",
+        "tiles",
+        "tiling"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "mermer",
+      "upstreamId": "Tiles076"
+    },
+    {
+      "bucket": "marble",
+      "colours": [
+        "siyah",
+        "krem"
+      ],
+      "key": "tiles077",
+      "leaf": "tas",
+      "materials": [
+        "mermer"
+      ],
+      "nameTr": "Mermer Desenli Dalga – Siyah Krem",
+      "physicalSize": {
+        "unit": "m",
+        "x": 3,
+        "y": 3
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "çağdaş"
+      ],
+      "tags": [
+        "floor",
+        "marble",
+        "stone",
+        "tiled",
+        "tiles",
+        "tiling"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "mermer",
+      "upstreamId": "Tiles077"
+    },
+    {
+      "bucket": "granite",
+      "colours": [
+        "gri",
+        "antrasit"
+      ],
+      "key": "granite-tile",
+      "leaf": "tas",
+      "materials": [
+        "granit"
+      ],
+      "nameTr": "Granit Karo – Gri",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2.3,
+        "y": 2.3
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "tags": [
+        "granite",
+        "tiles",
+        "tiled",
+        "stone tile",
+        "granite tile",
+        "flooring",
+        "interior",
+        "home decor",
+        "square tiles",
+        "grid",
+        "decorative tiles"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "granit",
+      "upstreamId": "granite_tile"
+    },
+    {
+      "bucket": "granite",
+      "colours": [
+        "kahverengi"
+      ],
+      "key": "granite-tile-02",
+      "leaf": "tas",
+      "materials": [
+        "granit"
+      ],
+      "nameTr": "Granit Karo – Kahve",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.88,
+        "y": 1.88
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "klasik"
+      ],
+      "tags": [
+        "home decor",
+        "tiled",
+        "decorative tiles",
+        "grid",
+        "interior",
+        "square tiles",
+        "stone tile",
+        "flooring",
+        "decor",
+        "multicoloured",
+        "rectangular",
+        "modern design",
+        "luxury"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL"
+      ],
+      "tier": "granit",
+      "upstreamId": "granite_tile_02"
+    },
+    {
+      "bucket": "onyx",
+      "colours": [
+        "bej",
+        "krem"
+      ],
+      "key": "onyx012",
+      "leaf": "tas",
+      "materials": [
+        "oniks"
+      ],
+      "nameTr": "Oniks – Bal Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.2,
+        "y": 1.2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: onyx has no stated size anywhere in the sources; scale judged, not measured; kept to fill the pinned onyx bucket",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "slab without module: scale judged from 2-6 cm vein bands (owner review)",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "tags": [
+        "beige",
+        "marble",
+        "onyx",
+        "smooth",
+        "stone"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "oniks",
+      "upstreamId": "Onyx012"
+    },
+    {
+      "bucket": "textured",
+      "colours": [
+        "beyaz"
+      ],
+      "key": "wallpaper001a",
+      "leaf": "duvar-kagidi",
+      "materials": [
+        "duvar kağıdı"
+      ],
+      "nameTr": "Duvar Kağıdı Talaşlı Doku – Beyaz",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.6,
+        "y": 0.6
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: CC0 woodchip wallpaper without stated size; scale judged",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "woodchip without module: scale judged from 2-5 mm chips (owner review)",
+      "source": "ambientcg",
+      "styleTags": [
+        "minimal",
+        "klasik"
+      ],
+      "tags": [
+        "wallpaper",
+        "woodchip"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "duz-doku",
+      "upstreamId": "Wallpaper001A"
+    },
+    {
+      "bucket": "textured",
+      "colours": [
+        "kırık beyaz"
+      ],
+      "key": "wallpaper002a",
+      "leaf": "duvar-kagidi",
+      "materials": [
+        "duvar kağıdı"
+      ],
+      "nameTr": "Duvar Kağıdı İnce Talaşlı Doku – Kırık Beyaz",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.6,
+        "y": 0.6
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: CC0 woodchip wallpaper without stated size; scale judged",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "woodchip without module: scale judged from 1-3 mm chips (owner review)",
+      "source": "ambientcg",
+      "styleTags": [
+        "minimal"
+      ],
+      "tags": [
+        "wallpaper",
+        "woodchip"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "duz-doku",
+      "upstreamId": "Wallpaper002A"
+    },
+    {
+      "bucket": "textured",
+      "colours": [
+        "mavi"
+      ],
+      "key": "rough-linen",
+      "leaf": "duvar-kagidi",
+      "materials": [
+        "duvar kağıdı"
+      ],
+      "nameTr": "Duvar Kağıdı Keten Dokulu – Gök Mavisi",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.270708,
+        "y": 0.2713
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "bytes_over_cap:roughness (> 800 KB); replaced",
+        "verdict": "reject"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "iskandinav",
+        "doğal"
+      ],
+      "tags": [
+        "blue",
+        "fine",
+        "textile",
+        "fabric",
+        "woven",
+        "linen",
+        "weave",
+        "crosshatch"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "desenli",
+      "upstreamId": "rough_linen",
+      "variants": [
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "bej"
+          ],
+          "hueShiftDeg": -170,
+          "key": "bej",
+          "kind": "recolour",
+          "nameTr": "Bej"
+        },
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": -110,
+          "key": "adacayi",
+          "kind": "recolour",
+          "nameTr": "Adaçayı"
+        },
+        {
+          "chromaScale": 0.2,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "pembe"
+          ],
+          "hueShiftDeg": 120,
+          "key": "pudra",
+          "kind": "recolour",
+          "nameTr": "Pudra"
+        }
+      ]
+    },
+    {
+      "bucket": "textured",
+      "colours": [
+        "bej",
+        "kahverengi"
+      ],
+      "key": "hessian-380",
+      "leaf": "duvar-kagidi",
+      "materials": [
+        "duvar kağıdı"
+      ],
+      "nameTr": "Duvar Kağıdı Hasır Dokulu – Doğal",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.273866,
+        "y": 0.2738
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: fabric scan (Poly Haven textile) used as a wallpaper print look",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ],
+      "tags": [
+        "burlap",
+        "rough",
+        "brown",
+        "natural",
+        "fine",
+        "sack",
+        "hessian",
+        "jute",
+        "rustic",
+        "textile",
+        "sackcloth"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "desenli",
+      "upstreamId": "hessian_380",
+      "variants": [
+        {
+          "chromaScale": 0.2,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "haki"
+          ],
+          "hueShiftDeg": 50,
+          "key": "zeytin",
+          "kind": "recolour",
+          "nameTr": "Zeytin"
+        },
+        {
+          "chromaScale": 0.8,
+          "colours": [
+            "mavi"
+          ],
+          "hueShiftDeg": 170,
+          "key": "mavi",
+          "kind": "recolour",
+          "nameTr": "Mavi"
+        },
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "pembe"
+          ],
+          "hueShiftDeg": -60,
+          "key": "pudra",
+          "kind": "recolour",
+          "nameTr": "Pudra"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 100,
+          "key": "yesil",
+          "kind": "recolour",
+          "nameTr": "Yeşil"
+        }
+      ]
+    },
+    {
+      "bucket": "plain",
+      "colours": [
+        "krem",
+        "bej"
+      ],
+      "key": "terlenka",
+      "leaf": "duvar-kagidi",
+      "materials": [
+        "duvar kağıdı"
+      ],
+      "nameTr": "Duvar Kağıdı Düz Kumaş Doku – Krem",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.265708,
+        "y": 0.2663
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: fabric scan (Poly Haven textile) used as a wallpaper print look",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "minimal",
+        "doğal"
+      ],
+      "tags": [
+        "beige",
+        "fine",
+        "flexible",
+        "cream",
+        "terlenka",
+        "weave",
+        "woven",
+        "synthetic",
+        "polyester",
+        "fashion",
+        "apparel",
+        "textile"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "duz-doku",
+      "upstreamId": "terlenka",
+      "variants": [
+        {
+          "chromaScale": 1.4,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 100,
+          "key": "adacayi",
+          "kind": "recolour",
+          "nameTr": "Adaçayı"
+        },
+        {
+          "chromaScale": 1.2,
+          "colours": [
+            "mavi"
+          ],
+          "hueShiftDeg": 180,
+          "key": "mavi",
+          "kind": "recolour",
+          "nameTr": "Mavi"
+        },
+        {
+          "chromaScale": 1.4,
+          "colours": [
+            "pembe"
+          ],
+          "hueShiftDeg": -50,
+          "key": "pudra",
+          "kind": "recolour",
+          "nameTr": "Pudra"
+        },
+        {
+          "chromaScale": 0.15,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 1.6,
+          "colours": [
+            "hardal"
+          ],
+          "hueShiftDeg": 40,
+          "key": "hardal",
+          "kind": "recolour",
+          "nameTr": "Hardal"
+        },
+        {
+          "chromaScale": 1.2,
+          "colours": [
+            "mor"
+          ],
+          "hueShiftDeg": -110,
+          "key": "lavanta",
+          "kind": "recolour",
+          "nameTr": "Lavanta"
+        }
+      ]
+    },
+    {
+      "bucket": "patterned",
+      "colours": [
+        "gri"
+      ],
+      "key": "poly-wool-herringbone",
+      "leaf": "duvar-kagidi",
+      "materials": [
+        "duvar kağıdı"
+      ],
+      "nameTr": "Duvar Kağıdı Balıksırtı Doku – Gri",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.270079,
+        "y": 0.2757
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: fabric scan (Poly Haven textile) used as a wallpaper print look",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "tags": [
+        "grey",
+        "rough",
+        "textile",
+        "poly wool",
+        "fabric blend",
+        "polyester",
+        "wool",
+        "woven"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "desenli",
+      "upstreamId": "poly_wool_herringbone"
+    },
+    {
+      "bucket": "patterned",
+      "colours": [
+        "bordo",
+        "kırmızı"
+      ],
+      "key": "quatrefoil-jacquard-fabric",
+      "leaf": "duvar-kagidi",
+      "materials": [
+        "duvar kağıdı"
+      ],
+      "nameTr": "Duvar Kağıdı Dörtyaprak Desen – Bordo",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.280119,
+        "y": 0.2838
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: fabric scan (Poly Haven textile) used as a wallpaper print look",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "klasik"
+      ],
+      "tags": [
+        "red",
+        "patterned",
+        "floral",
+        "jacquard",
+        "quatrefoil pattern",
+        "red fabric",
+        "burgundy",
+        "material",
+        "fabric",
+        "woven",
+        "brocade",
+        "damask",
+        "matelasse",
+        "complex weave"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "premium",
+      "upstreamId": "quatrefoil_jacquard_fabric",
+      "variants": [
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "lacivert"
+          ],
+          "hueShiftDeg": -120,
+          "key": "lacivert",
+          "kind": "recolour",
+          "nameTr": "Lacivert"
+        },
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 150,
+          "key": "zumrut",
+          "kind": "recolour",
+          "nameTr": "Zümrüt"
+        },
+        {
+          "chromaScale": 0.6,
+          "colours": [
+            "bej",
+            "hardal"
+          ],
+          "hueShiftDeg": 60,
+          "key": "altin",
+          "kind": "recolour",
+          "nameTr": "Altın Bej"
+        },
+        {
+          "chromaScale": 0.15,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 0.8,
+          "colours": [
+            "mor"
+          ],
+          "hueShiftDeg": -50,
+          "key": "mor",
+          "kind": "recolour",
+          "nameTr": "Mor"
+        }
+      ]
+    },
+    {
+      "bucket": "textured",
+      "colours": [
+        "hardal",
+        "sarı"
+      ],
+      "key": "waffle-pique-cotton",
+      "leaf": "duvar-kagidi",
+      "materials": [
+        "duvar kağıdı"
+      ],
+      "nameTr": "Duvar Kağıdı Kare Örgü Doku – Hardal",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.280787,
+        "y": 0.2768
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: fabric scan (Poly Haven textile) used as a wallpaper print look",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "çağdaş",
+        "sıcak"
+      ],
+      "tags": [
+        "yellow",
+        "squares",
+        "cotton",
+        "woven",
+        "waffle weave",
+        "waffle pique",
+        "grid pattern",
+        "grid",
+        "textile"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "desenli",
+      "upstreamId": "waffle_pique_cotton",
+      "variants": [
+        {
+          "chromaScale": 0.35,
+          "colours": [
+            "krem"
+          ],
+          "hueShiftDeg": 0,
+          "key": "krem",
+          "kind": "recolour",
+          "nameTr": "Krem"
+        },
+        {
+          "chromaScale": 0.55,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 70,
+          "key": "yesil",
+          "kind": "recolour",
+          "nameTr": "Yeşil"
+        },
+        {
+          "chromaScale": 0.55,
+          "colours": [
+            "mavi"
+          ],
+          "hueShiftDeg": 160,
+          "key": "mavi",
+          "kind": "recolour",
+          "nameTr": "Mavi"
+        },
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "kiremit"
+          ],
+          "hueShiftDeg": -35,
+          "key": "kiremit",
+          "kind": "recolour",
+          "nameTr": "Kiremit"
+        },
+        {
+          "chromaScale": 0.7,
+          "colours": [
+            "pembe"
+          ],
+          "hueShiftDeg": -70,
+          "key": "pudra",
+          "kind": "recolour",
+          "nameTr": "Pudra"
+        }
+      ]
+    },
+    {
+      "bucket": "cut",
+      "colours": [
+        "krem",
+        "bej"
+      ],
+      "key": "carpet016",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Yün Görünüm Halı – Krem",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.7,
+        "y": 1.7
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "doğal",
+        "iskandinav"
+      ],
+      "tags": [
+        "beige",
+        "carpet",
+        "fabric",
+        "floor",
+        "soft",
+        "white",
+        "wool"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "yun-gorunum",
+      "upstreamId": "Carpet016",
+      "variants": [
+        {
+          "chromaScale": 0.2,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 90,
+          "key": "adacayi",
+          "kind": "recolour",
+          "nameTr": "Adaçayı"
+        }
+      ]
+    },
+    {
+      "bucket": "loop",
+      "colours": [
+        "kiremit",
+        "kırmızı"
+      ],
+      "key": "carpet015",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Bukle Halı – Kiremit",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.4,
+        "y": 0.4
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "sıcak"
+      ],
+      "tags": [
+        "carpet",
+        "fabric",
+        "red"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "bukle",
+      "upstreamId": "Carpet015",
+      "variants": [
+        {
+          "chromaScale": 0.7,
+          "colours": [
+            "lacivert"
+          ],
+          "hueShiftDeg": -150,
+          "key": "lacivert",
+          "kind": "recolour",
+          "nameTr": "Lacivert"
+        },
+        {
+          "chromaScale": 0.7,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 120,
+          "key": "yesil",
+          "kind": "recolour",
+          "nameTr": "Yeşil"
+        },
+        {
+          "chromaScale": 0.15,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "hardal"
+          ],
+          "hueShiftDeg": 50,
+          "key": "hardal",
+          "kind": "recolour",
+          "nameTr": "Hardal"
+        }
+      ]
+    },
+    {
+      "bucket": "tile",
+      "colours": [
+        "lacivert",
+        "mavi"
+      ],
+      "key": "carpet006",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "karo halı"
+      ],
+      "nameTr": "Karo Halı 50×50 – Lacivert Dama",
+      "physicalSize": {
+        "unit": "m",
+        "x": 3,
+        "y": 3
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "6 × 6 checker squares; module 50 × 50 cm carpet tile",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "tags": [
+        "blue",
+        "carpet",
+        "checker",
+        "dark",
+        "square"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "karo-hali",
+      "upstreamId": "Carpet006",
+      "variants": [
+        {
+          "chromaScale": 0.15,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "bordo"
+          ],
+          "hueShiftDeg": 130,
+          "key": "bordo",
+          "kind": "recolour",
+          "nameTr": "Bordo"
+        },
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": -90,
+          "key": "yesil",
+          "kind": "recolour",
+          "nameTr": "Yeşil"
+        }
+      ]
+    },
+    {
+      "bucket": "loop",
+      "colours": [
+        "antrasit",
+        "gri"
+      ],
+      "key": "carpet004",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "karo halı"
+      ],
+      "nameTr": "Desenli Halı Noktalı – Antrasit",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1,
+        "y": 1
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: patterned carpet, dot pitch assumed 6.25 cm",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "16 × 16 dot repeat; pitch taken as 6.25 cm (owner review)",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "tags": [
+        "carpet",
+        "dark",
+        "fabric",
+        "floor",
+        "grey",
+        "mat",
+        "rug"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "bukle",
+      "upstreamId": "Carpet004"
+    },
+    {
+      "bucket": "loop",
+      "colours": [
+        "mavi"
+      ],
+      "key": "terry-cloth",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Bukle Halı İnce Halkalı – Saks Mavisi",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.367054,
+        "y": 0.3632
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: fabric scan (Poly Haven textile) used as a carpet look",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "modern"
+      ],
+      "tags": [
+        "blue",
+        "absorbent",
+        "microfiber",
+        "terry cloth",
+        "terry",
+        "woven",
+        "textile",
+        "soft",
+        "plush",
+        "raised loops",
+        "looped fibers"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "bukle",
+      "upstreamId": "terry_cloth",
+      "variants": [
+        {
+          "chromaScale": 0.15,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 0.8,
+          "colours": [
+            "bordo"
+          ],
+          "hueShiftDeg": 120,
+          "key": "bordo",
+          "kind": "recolour",
+          "nameTr": "Bordo"
+        },
+        {
+          "chromaScale": 0.8,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": -110,
+          "key": "yesil",
+          "kind": "recolour",
+          "nameTr": "Yeşil"
+        },
+        {
+          "chromaScale": 0.5,
+          "colours": [
+            "bej"
+          ],
+          "hueShiftDeg": 170,
+          "key": "kum",
+          "kind": "recolour",
+          "nameTr": "Kum Beji"
+        }
+      ]
+    },
+    {
+      "bucket": "cut",
+      "colours": [
+        "kırmızı",
+        "bordo"
+      ],
+      "key": "velour-velvet",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Kadife Görünüm Halı – Kırmızı",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.284228,
+        "y": 0.2735
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "px_unequal: its 2k maps differ in pixel size; replaced",
+        "verdict": "reject"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "tags": [
+        "red",
+        "luxury",
+        "royal",
+        "patchey",
+        "velvet",
+        "velveteen",
+        "microsuede",
+        "napped",
+        "upholstery",
+        "fashion",
+        "soft",
+        "plush"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "yun-gorunum",
+      "upstreamId": "velour_velvet",
+      "variants": [
+        {
+          "chromaScale": 0.8,
+          "colours": [
+            "lacivert"
+          ],
+          "hueShiftDeg": -140,
+          "key": "lacivert",
+          "kind": "recolour",
+          "nameTr": "Lacivert"
+        },
+        {
+          "chromaScale": 0.8,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 150,
+          "key": "zumrut",
+          "kind": "recolour",
+          "nameTr": "Zümrüt"
+        },
+        {
+          "chromaScale": 0.9,
+          "colours": [
+            "hardal"
+          ],
+          "hueShiftDeg": 60,
+          "key": "hardal",
+          "kind": "recolour",
+          "nameTr": "Hardal"
+        },
+        {
+          "chromaScale": 0.8,
+          "colours": [
+            "mor"
+          ],
+          "hueShiftDeg": -40,
+          "key": "mor",
+          "kind": "recolour",
+          "nameTr": "Mor"
+        }
+      ]
+    },
+    {
+      "bucket": "cut",
+      "colours": [
+        "gri",
+        "beyaz"
+      ],
+      "key": "carpet003",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Desenli Halı Kareli – Gri",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1,
+        "y": 1
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: patterned carpet without stated size; grid pitch assumed 12.5 cm",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "8 x 8 grid pattern; pitch taken as 12.5 cm (owner review)",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ],
+      "tags": [
+        "carpet",
+        "fabric",
+        "floor",
+        "grey",
+        "mat",
+        "rug"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "bukle",
+      "upstreamId": "Carpet003"
+    },
+    {
+      "bucket": "cut",
+      "colours": [
+        "bej",
+        "krem"
+      ],
+      "key": "carpet008",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Desenli Halı Kare Motif – Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1,
+        "y": 1
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "bytes_over_cap:color (> 400 KB); replaced",
+        "verdict": "reject"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "4 x 4 square motifs; pitch taken as 25 cm (owner review)",
+      "source": "ambientcg",
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "tags": [
+        "beige",
+        "carpet",
+        "pattern",
+        "square"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "bukle",
+      "upstreamId": "Carpet008",
+      "variants": [
+        {
+          "chromaScale": 0.2,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 80,
+          "key": "adacayi",
+          "kind": "recolour",
+          "nameTr": "Adaçayı"
+        }
+      ]
+    },
+    {
+      "bucket": "loop",
+      "colours": [
+        "bej",
+        "haki"
+      ],
+      "key": "tatami-mat",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Hasır Görünüm Halı – Doğal",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.8,
+        "y": 1.8
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: tatami (woven mat) scan used as a sisal-look carpet",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "doğal",
+        "minimal"
+      ],
+      "tags": [
+        "floor",
+        "mat",
+        "tatami",
+        "japanese",
+        "woven",
+        "traditional",
+        "padding",
+        "cultural"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "bukle",
+      "upstreamId": "tatami_mat",
+      "variants": [
+        {
+          "chromaScale": 0.2,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 1.3,
+          "colours": [
+            "haki"
+          ],
+          "hueShiftDeg": 30,
+          "key": "zeytin",
+          "kind": "recolour",
+          "nameTr": "Zeytin"
+        }
+      ]
+    },
+    {
+      "bucket": "cut",
+      "colours": [
+        "lacivert"
+      ],
+      "key": "carpet012",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Düz Halı – Gece Mavisi",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.5,
+        "y": 0.5
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "bytes_over_cap:color (> 400 KB); replaced by tatami-mat",
+        "verdict": "reject"
+      },
+      "scaleEvidence": "measured",
+      "scaleNote": "plain cut pile without module: scale judged from 2-4 mm tufts (owner review)",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "tags": [
+        "blue",
+        "carpet",
+        "dark",
+        "plain"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "yun-gorunum",
+      "upstreamId": "Carpet012",
+      "variants": [
+        {
+          "chromaScale": 1,
+          "colours": [
+            "bordo"
+          ],
+          "hueShiftDeg": 150,
+          "key": "bordo",
+          "kind": "recolour",
+          "nameTr": "Bordo"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": -100,
+          "key": "yesil",
+          "kind": "recolour",
+          "nameTr": "Orman Yeşili"
+        }
+      ]
+    },
+    {
+      "bucket": "cut",
+      "colours": [
+        "turuncu",
+        "kiremit"
+      ],
+      "key": "caban",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Keçe Görünüm Halı – Tarçın",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.273992,
+        "y": 0.2733
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "bytes_over_cap:roughness (> 800 KB); replaced",
+        "verdict": "reject"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "sıcak"
+      ],
+      "tags": [
+        "orange",
+        "fluffy",
+        "textile",
+        "fabric",
+        "fleece",
+        "soft",
+        "fuzzy",
+        "fibrous",
+        "napped",
+        "cozy",
+        "warm",
+        "woolen"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "yun-gorunum",
+      "upstreamId": "caban",
+      "variants": [
+        {
+          "chromaScale": 0.15,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "hardal"
+          ],
+          "hueShiftDeg": 25,
+          "key": "hardal",
+          "kind": "recolour",
+          "nameTr": "Hardal"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "bordo"
+          ],
+          "hueShiftDeg": -35,
+          "key": "bordo",
+          "kind": "recolour",
+          "nameTr": "Bordo"
+        }
+      ]
+    },
+    {
+      "bucket": "cut",
+      "colours": [
+        "yeşil",
+        "haki"
+      ],
+      "key": "ribbed-corduroy",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Fitilli Halı – Yosun Yeşili",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.266404,
+        "y": 0.2667
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "bytes_over_cap:roughness (> 800 KB); replaced",
+        "verdict": "reject"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "doğal"
+      ],
+      "tags": [
+        "green",
+        "striped",
+        "fabric",
+        "textile",
+        "corduroy",
+        "woven",
+        "corded velveteen",
+        "wales"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "bukle",
+      "upstreamId": "ribbed_corduroy",
+      "variants": [
+        {
+          "chromaScale": 0.15,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "lacivert"
+          ],
+          "hueShiftDeg": 100,
+          "key": "lacivert",
+          "kind": "recolour",
+          "nameTr": "Lacivert"
+        },
+        {
+          "chromaScale": 0.8,
+          "colours": [
+            "kahverengi"
+          ],
+          "hueShiftDeg": -90,
+          "key": "kahve",
+          "kind": "recolour",
+          "nameTr": "Kahve"
+        }
+      ]
+    },
+    {
+      "bucket": "plain",
+      "colours": [
+        "yeşil"
+      ],
+      "key": "stretch-poplin",
+      "leaf": "duvar-kagidi",
+      "materials": [
+        "duvar kağıdı"
+      ],
+      "nameTr": "Duvar Kağıdı Düz Kumaş Doku – Fıstık Yeşili",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.291023,
+        "y": 0.2808
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: fabric scan (Poly Haven textile) used as a wallpaper print look",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "doğal",
+        "çağdaş"
+      ],
+      "tags": [
+        "green",
+        "fine",
+        "flexible",
+        "tight weave",
+        "textile",
+        "cotton",
+        "stretch cotton",
+        "poplin",
+        "woven",
+        "tightweave"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "duz-doku",
+      "upstreamId": "stretch_poplin",
+      "variants": [
+        {
+          "chromaScale": 0.15,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        },
+        {
+          "chromaScale": 0.5,
+          "colours": [
+            "mavi"
+          ],
+          "hueShiftDeg": 90,
+          "key": "mavi",
+          "kind": "recolour",
+          "nameTr": "Puslu Mavi"
+        },
+        {
+          "chromaScale": 0.5,
+          "colours": [
+            "hardal"
+          ],
+          "hueShiftDeg": -50,
+          "key": "hardal",
+          "kind": "recolour",
+          "nameTr": "Soluk Hardal"
+        },
+        {
+          "chromaScale": 0.45,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 0,
+          "key": "adacayi",
+          "kind": "recolour",
+          "nameTr": "Adaçayı"
+        }
+      ]
+    },
+    {
+      "bucket": "cut",
+      "colours": [
+        "bej",
+        "krem"
+      ],
+      "key": "curly-teddy-natural",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Uzun Tüylü Halı – Doğal Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.335804,
+        "y": 0.3309
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "owner review: fabric scan (Poly Haven textile) used as a carpet look",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "sıcak",
+        "iskandinav"
+      ],
+      "tags": [
+        "beige",
+        "fluffy",
+        "blanket",
+        "fleece",
+        "plush",
+        "softbox",
+        "fuzzy",
+        "shaggy",
+        "textile",
+        "napped",
+        "woolly"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "yun-gorunum",
+      "upstreamId": "curly_teddy_natural"
+    },
+    {
+      "bucket": "cut",
+      "colours": [
+        "gri"
+      ],
+      "key": "jogging-melange",
+      "leaf": "hali-kaplama",
+      "materials": [
+        "halı"
+      ],
+      "nameTr": "Keçe Halı Melanj – Açık Gri",
+      "physicalSize": {
+        "unit": "m",
+        "x": 0.273497,
+        "y": 0.2733
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "px_unequal: its 2k maps differ in pixel size; replaced",
+        "verdict": "reject"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "minimal",
+        "modern"
+      ],
+      "tags": [
+        "white",
+        "grey",
+        "tracksuit",
+        "joggers",
+        "melange",
+        "sweatpants",
+        "cozy",
+        "comfortable",
+        "cotton blend",
+        "soft",
+        "textile",
+        "fine weave",
+        "athletic",
+        "sportswear"
+      ],
+      "targets": [
+        "FLOOR"
+      ],
+      "tier": "karo-hali",
+      "upstreamId": "jogging_melange"
+    },
+    {
+      "bucket": "microcement",
+      "colours": [
+        "gri",
+        "beyaz"
+      ],
+      "compareGroup": "concrete",
+      "key": "concrete046",
+      "leaf": "beton-mikrocement",
+      "materials": [
+        "mikrobeton"
+      ],
+      "nameTr": "Mikrobeton – Açık Gri",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2.4,
+        "y": 2.4
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "compare concrete: owner 2026-11-03 keeps both candidates as separate products",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "minimal",
+        "modern"
+      ],
+      "tags": [
+        "concrete",
+        "gray",
+        "grey",
+        "plain",
+        "smooth",
+        "wall",
+        "white"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL",
+        "CEILING"
+      ],
+      "tier": "mikrobeton",
+      "upstreamId": "Concrete046"
+    },
+    {
+      "bucket": "concrete",
+      "colours": [
+        "gri"
+      ],
+      "compareGroup": "concrete",
+      "key": "climbing-wall-base",
+      "leaf": "beton-mikrocement",
+      "materials": [
+        "sıva"
+      ],
+      "nameTr": "Beton Görünüm Sıva – Gri",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2,
+        "y": 2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "compare concrete: owner 2026-11-03 keeps both candidates as separate products",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "endüstriyel"
+      ],
+      "tags": [
+        "bouldering",
+        "rock climbing",
+        "grip",
+        "concrete",
+        "climbing surface",
+        "climbing",
+        "holes",
+        "climbing gym"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL",
+        "CEILING"
+      ],
+      "tier": "beton-gorunum-siva",
+      "upstreamId": "climbing_wall_base"
+    },
+    {
+      "bucket": "plaster",
+      "colours": [
+        "gri"
+      ],
+      "key": "concrete034",
+      "leaf": "beton-mikrocement",
+      "materials": [
+        "sıva"
+      ],
+      "nameTr": "Beton Görünüm Sıva – Perdahlı Açık Gri",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.1,
+        "y": 0.55
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "minimal"
+      ],
+      "tags": [
+        "concrete",
+        "grey",
+        "light",
+        "plaster",
+        "smooth"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL",
+        "CEILING"
+      ],
+      "tier": "beton-gorunum-siva",
+      "upstreamId": "Concrete034"
+    },
+    {
+      "bucket": "concrete",
+      "colours": [
+        "gri"
+      ],
+      "key": "concrete045",
+      "leaf": "beton-mikrocement",
+      "materials": [
+        "beton"
+      ],
+      "nameTr": "Brüt Beton Görünüm Panel – Gri",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2,
+        "y": 2
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "endüstriyel",
+        "modern"
+      ],
+      "tags": [
+        "concrete",
+        "industrial",
+        "modern",
+        "pattern"
+      ],
+      "targets": [
+        "WALL",
+        "CEILING"
+      ],
+      "tier": "beton-gorunum-siva",
+      "upstreamId": "Concrete045"
+    },
+    {
+      "bucket": "concrete",
+      "colours": [
+        "bej",
+        "kahverengi"
+      ],
+      "key": "concrete040",
+      "leaf": "beton-mikrocement",
+      "materials": [
+        "sıva"
+      ],
+      "nameTr": "Beton Görünüm Sıva – Kum",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.4,
+        "y": 1.4
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "endüstriyel",
+        "doğal"
+      ],
+      "tags": [
+        "brown",
+        "concrete",
+        "rough"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL",
+        "CEILING"
+      ],
+      "tier": "beton-gorunum-siva",
+      "upstreamId": "Concrete040"
+    },
+    {
+      "bucket": "concrete",
+      "colours": [
+        "gri",
+        "beyaz"
+      ],
+      "key": "rough-concrete",
+      "leaf": "beton-mikrocement",
+      "materials": [
+        "sıva"
+      ],
+      "nameTr": "Beton Görünüm Sıva – Kaba Doku",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.23,
+        "y": 1.23
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "endüstriyel"
+      ],
+      "tags": [
+        "rough",
+        "concrete",
+        "dry",
+        "plaster",
+        "coarse",
+        "white",
+        "grey"
+      ],
+      "targets": [
+        "WALL",
+        "CEILING"
+      ],
+      "tier": "beton-gorunum-siva",
+      "upstreamId": "rough_concrete"
+    },
+    {
+      "bucket": "plaster",
+      "colours": [
+        "kırık beyaz"
+      ],
+      "key": "white-plaster-02",
+      "leaf": "beton-mikrocement",
+      "materials": [
+        "sıva"
+      ],
+      "nameTr": "Sıva Düz Perdah – Kırık Beyaz",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1,
+        "y": 1
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "minimal"
+      ],
+      "tags": [
+        "smooth",
+        "flat",
+        "even"
+      ],
+      "targets": [
+        "WALL",
+        "CEILING"
+      ],
+      "tier": "beton-gorunum-siva",
+      "upstreamId": "white_plaster_02"
+    },
+    {
+      "bucket": "microcement",
+      "colours": [
+        "bej"
+      ],
+      "key": "beige-wall-001",
+      "leaf": "beton-mikrocement",
+      "materials": [
+        "mikrobeton"
+      ],
+      "nameTr": "Mikrobeton Duvar – Kum Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 3,
+        "y": 3
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "sıcak",
+        "minimal"
+      ],
+      "tags": [
+        "beige",
+        "painted",
+        "smooth",
+        "suburb",
+        "house",
+        "home"
+      ],
+      "targets": [
+        "FLOOR",
+        "WALL",
+        "CEILING"
+      ],
+      "tier": "mikrobeton",
+      "upstreamId": "beige_wall_001",
+      "variants": [
+        {
+          "chromaScale": 1,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 80,
+          "key": "adacayi",
+          "kind": "recolour",
+          "nameTr": "Adaçayı"
+        },
+        {
+          "chromaScale": 1,
+          "colours": [
+            "pembe"
+          ],
+          "hueShiftDeg": -45,
+          "key": "gul",
+          "kind": "recolour",
+          "nameTr": "Gül Kurusu"
+        }
+      ]
+    },
+    {
+      "bucket": "plaster",
+      "colours": [
+        "bej"
+      ],
+      "key": "beige-wall-002",
+      "leaf": "beton-mikrocement",
+      "materials": [
+        "sıva"
+      ],
+      "nameTr": "Sıva Serpme Doku – Bej",
+      "physicalSize": {
+        "unit": "m",
+        "x": 3,
+        "y": 3
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "2k maps are 2048 x 512 while the stated size is 3 x 3 m (aspect_mismatch); no replacement satisfies rule 2 in this leaf",
+        "verdict": "reject"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "doğal"
+      ],
+      "tags": [
+        "beige",
+        "painted",
+        "suburb",
+        "house",
+        "spikey",
+        "textured",
+        "home"
+      ],
+      "targets": [
+        "WALL",
+        "CEILING"
+      ],
+      "tier": "beton-gorunum-siva",
+      "upstreamId": "beige_wall_002",
+      "variants": [
+        {
+          "chromaScale": 1,
+          "colours": [
+            "yeşil"
+          ],
+          "hueShiftDeg": 80,
+          "key": "adacayi",
+          "kind": "recolour",
+          "nameTr": "Adaçayı"
+        },
+        {
+          "chromaScale": 0.25,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri"
+        }
+      ]
+    },
+    {
+      "bucket": "brick-white",
+      "colours": [
+        "beyaz"
+      ],
+      "key": "bricks060",
+      "leaf": "duvar-kaplama",
+      "materials": [
+        "tuğla"
+      ],
+      "nameTr": "Tuğla Görünüm Kaplama – Beyaz",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.05,
+        "y": 1.05
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "iskandinav",
+        "endüstriyel"
+      ],
+      "tags": [
+        "brick",
+        "bricks",
+        "bright",
+        "light",
+        "wall",
+        "white"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "tugla-gorunum",
+      "upstreamId": "Bricks060"
+    },
+    {
+      "bucket": "brick-white",
+      "colours": [
+        "krem",
+        "beyaz"
+      ],
+      "key": "bricks093",
+      "leaf": "duvar-kaplama",
+      "materials": [
+        "tuğla"
+      ],
+      "nameTr": "Tuğla Kaplama – Krem Beyaz",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2.1,
+        "y": 1.05
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern"
+      ],
+      "tags": [
+        "beige",
+        "bricks",
+        "city",
+        "modern",
+        "stones",
+        "wall",
+        "white"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "gercek-tugla",
+      "upstreamId": "Bricks093"
+    },
+    {
+      "bucket": "brick-red",
+      "colours": [
+        "kırmızı",
+        "kiremit"
+      ],
+      "key": "bricks059",
+      "leaf": "duvar-kaplama",
+      "materials": [
+        "tuğla"
+      ],
+      "nameTr": "Tuğla Görünüm Kaplama – Kırmızı",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.05,
+        "y": 1.05
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "endüstriyel"
+      ],
+      "tags": [
+        "bricks",
+        "red",
+        "wall"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "tugla-gorunum",
+      "upstreamId": "Bricks059",
+      "variants": [
+        {
+          "chromaScale": 0.2,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "brick-red",
+      "colours": [
+        "kiremit",
+        "turuncu"
+      ],
+      "key": "bricks051",
+      "leaf": "duvar-kaplama",
+      "materials": [
+        "tuğla"
+      ],
+      "nameTr": "Tuğla Kaplama – Kiremit",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.25,
+        "y": 1.25
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "endüstriyel",
+        "sıcak"
+      ],
+      "tags": [
+        "brick",
+        "bricks",
+        "modern",
+        "orange",
+        "red",
+        "wall"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "gercek-tugla",
+      "upstreamId": "Bricks051",
+      "variants": [
+        {
+          "chromaScale": 0.2,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "brick-red",
+      "colours": [
+        "kırmızı"
+      ],
+      "key": "bricks086",
+      "leaf": "duvar-kaplama",
+      "materials": [
+        "tuğla"
+      ],
+      "nameTr": "Tuğla Kaplama – Klasik Kırmızı",
+      "physicalSize": {
+        "unit": "m",
+        "x": 2.6,
+        "y": 1.3
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "endüstriyel",
+        "klasik"
+      ],
+      "tags": [
+        "bricks",
+        "modern",
+        "orange",
+        "red"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "gercek-tugla",
+      "upstreamId": "Bricks086",
+      "variants": [
+        {
+          "chromaScale": 0.2,
+          "colours": [
+            "gri"
+          ],
+          "hueShiftDeg": 0,
+          "key": "gri",
+          "kind": "recolour",
+          "nameTr": "Gri Yıkama"
+        }
+      ]
+    },
+    {
+      "bucket": "brick-red",
+      "colours": [
+        "turuncu",
+        "kırmızı"
+      ],
+      "key": "bricks028",
+      "leaf": "duvar-kaplama",
+      "materials": [
+        "tuğla"
+      ],
+      "nameTr": "Tuğla Kaplama – Turuncu Kırmızı",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.75,
+        "y": 1.75
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "endüstriyel"
+      ],
+      "tags": [
+        "bricks",
+        "modern",
+        "orange",
+        "red",
+        "wall"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "gercek-tugla",
+      "upstreamId": "Bricks028"
+    },
+    {
+      "bucket": "brick-grey",
+      "colours": [
+        "gri"
+      ],
+      "key": "bricks061",
+      "leaf": "duvar-kaplama",
+      "materials": [
+        "tuğla"
+      ],
+      "nameTr": "Tuğla Görünüm Kaplama – Gri",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.05,
+        "y": 1.05
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "tags": [
+        "brick",
+        "bricks",
+        "grey",
+        "stone",
+        "wall"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "tugla-gorunum",
+      "upstreamId": "Bricks061"
+    },
+    {
+      "bucket": "brick-grey",
+      "colours": [
+        "antrasit",
+        "siyah"
+      ],
+      "key": "bricks056",
+      "leaf": "duvar-kaplama",
+      "materials": [
+        "tuğla"
+      ],
+      "nameTr": "Tuğla Görünüm Kaplama – Antrasit",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.05,
+        "y": 1.05
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "tags": [
+        "black",
+        "bricks",
+        "grey",
+        "wall"
+      ],
+      "targets": [
+        "WALL"
+      ],
+      "tier": "tugla-gorunum",
+      "upstreamId": "Bricks056"
+    },
+    {
+      "bucket": "mineral",
+      "colours": [
+        "beyaz"
+      ],
+      "key": "officeceiling001",
+      "leaf": "tavan-kaplama",
+      "materials": [
+        "taşyünü",
+        "asma tavan"
+      ],
+      "nameTr": "Taşyünü Asma Tavan 60×60 – Beyaz",
+      "physicalSize": {
+        "unit": "m",
+        "x": 3.85,
+        "y": 3.85
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "minimal",
+        "modern"
+      ],
+      "tags": [
+        "ceiling",
+        "office"
+      ],
+      "targets": [
+        "CEILING"
+      ],
+      "tier": "tasyunu-60x60",
+      "upstreamId": "OfficeCeiling001"
+    },
+    {
+      "bucket": "mineral",
+      "colours": [
+        "beyaz"
+      ],
+      "key": "officeceiling002",
+      "leaf": "tavan-kaplama",
+      "materials": [
+        "taşyünü",
+        "asma tavan"
+      ],
+      "nameTr": "Taşyünü Asma Tavan 60×60 – Aydınlatma Panelli",
+      "physicalSize": {
+        "unit": "m",
+        "x": 3.85,
+        "y": 3.85
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "ambientcg",
+      "styleTags": [
+        "modern"
+      ],
+      "tags": [
+        "ceiling",
+        "office"
+      ],
+      "targets": [
+        "CEILING"
+      ],
+      "tier": "tasyunu-60x60",
+      "upstreamId": "OfficeCeiling002"
+    },
+    {
+      "bucket": "wood",
+      "colours": [
+        "beyaz"
+      ],
+      "key": "white-planks-clean",
+      "leaf": "tavan-kaplama",
+      "materials": [
+        "asma tavan"
+      ],
+      "nameTr": "Ahşap Tavan Lambri – Beyaz Boyalı",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.8,
+        "y": 1.8
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "iskandinav",
+        "minimal"
+      ],
+      "tags": [
+        "painted",
+        "painted wood",
+        "wood",
+        "wood wall",
+        "wooden",
+        "wooden planks",
+        "white",
+        "paneling"
+      ],
+      "targets": [
+        "CEILING"
+      ],
+      "tier": "ahsap-akustik",
+      "upstreamId": "white_planks_clean"
+    },
+    {
+      "bucket": "wood",
+      "colours": [
+        "krem",
+        "bej"
+      ],
+      "key": "hinoki-planks",
+      "leaf": "tavan-kaplama",
+      "materials": [
+        "asma tavan"
+      ],
+      "nameTr": "Ahşap Tavan Lambri – Açık Budaklı",
+      "physicalSize": {
+        "unit": "m",
+        "x": 1.89,
+        "y": 1.89
+      },
+      "review": {
+        "by": "claude-orchestrator-agent",
+        "note": "interior-plausible, tileable CC0 source, no commercial pattern or logo",
+        "verdict": "accept"
+      },
+      "scaleEvidence": "stated",
+      "source": "polyhaven",
+      "styleTags": [
+        "doğal",
+        "iskandinav"
+      ],
+      "tags": [
+        "grain",
+        "wood",
+        "wooden planks",
+        "wooden plank",
+        "hinoki",
+        "knotty wood",
+        "knots",
+        "wooden",
+        "wooden knots",
+        "timber",
+        "plank",
+        "lumber",
+        "wood siding"
+      ],
+      "targets": [
+        "CEILING"
+      ],
+      "tier": "ahsap-akustik",
+      "upstreamId": "hinoki_planks"
+    }
+  ],
+  "note": "CV2-16b1b W1b selection: ambientCG and Poly Haven CC0 surfaces, reviewed by claude-orchestrator-agent; items marked \"owner review\" in review.note await the owner; compare groups await the owner pick.",
+  "revision": "w1b-sel-1",
+  "schemaVersion": 1,
+  "wave": "w1b"
+}

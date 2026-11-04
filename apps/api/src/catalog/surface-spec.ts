@@ -6,58 +6,10 @@ import {
 } from '../generated/prisma/client';
 import { type CreateProductDto, type UpdateProductDto } from './dto/vendor-product.dto';
 import { BadRequestException } from '@nestjs/common';
-import { z } from 'zod';
+import { surfaceSpecProblem } from '@keyif/catalog-manifest/surface-spec';
 
-export const surfaceSpecSchema = z
-  .object({
-    targets: z
-      .array(z.enum(['FLOOR', 'WALL', 'CEILING']))
-      .min(1)
-      .max(3)
-      // surface_spec_targets_valid refuses duplicates in the database; answer 400 with the field instead of a 500.
-      .refine((targets) => new Set(targets).size === targets.length, { message: 'Targets must be unique.' }),
-    priceUnit: z.enum(['M2', 'LITRE']),
-    repeatWidth: z.number().finite().min(0.05).max(5),
-    repeatHeight: z.number().finite().min(0.05).max(5),
-    colorMapUrl: z.string().nullable().optional(),
-    normalMapUrl: z.string().nullable().optional(),
-    roughnessMapUrl: z.string().nullable().optional(),
-    paintHex: z
-      .string()
-      .regex(/^#[\da-f]{6}$/i)
-      .nullable()
-      .optional(),
-    paintCode: z.string().max(40).nullable().optional(),
-    coverageM2PerLitre: z.number().finite().min(1).max(30).nullable().optional(),
-    coats: z.number().int().min(1).max(3).default(2),
-  })
-  .superRefine((s, ctx) => {
-    if (s.priceUnit === 'LITRE') {
-      if (!s.paintHex)
-        ctx.addIssue({ code: 'custom', path: ['paintHex'], message: 'Paint colour is required.' });
-      if (!s.coverageM2PerLitre)
-        ctx.addIssue({
-          code: 'custom',
-          path: ['coverageM2PerLitre'],
-          message: 'Coverage is required.',
-        });
-      for (const key of ['colorMapUrl', 'normalMapUrl', 'roughnessMapUrl'] as const)
-        if (s[key])
-          ctx.addIssue({ code: 'custom', path: [key], message: 'Paint cannot have textures.' });
-    }
-  });
-/** The first problem of a surface spec (null = fine). `active`: an M2 finish also needs its colour map to be published. */
-export function surfaceSpecProblem(spec: unknown, active = false): { field: string; message: string } | null {
-  const result = surfaceSpecSchema.safeParse(spec);
-  if (!result.success)
-    return {
-      field: String(result.error.issues[0]?.path[0] ?? 'surface'),
-      message: result.error.issues[0]?.message ?? 'Invalid surface spec.',
-    };
-  if (active && result.data.priceUnit === 'M2' && !result.data.colorMapUrl)
-    return { field: 'colorMapUrl', message: 'Upload a colour map before publishing.' };
-  return null;
-}
+/** CV2-16b1a §3: the rules live in `@keyif/catalog-manifest/surface-spec` (shared with the importer); these are the same objects. */
+export { surfaceSpecSchema, surfaceSpecProblem } from '@keyif/catalog-manifest/surface-spec';
 
 export function assertSurfaceSpec(kind: string, spec: unknown, active = false): void {
   if (kind !== 'SURFACE') return;

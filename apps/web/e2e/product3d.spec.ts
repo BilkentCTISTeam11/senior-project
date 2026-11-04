@@ -125,7 +125,8 @@ test.describe('CV2-15 viewer tiers on /embed (browser, not embedded)', () => {
     await expect(page.getByTestId('product-viewer-hd')).toBeVisible();
     await zoomIn(page, page.locator('canvas'));
     await expect(main).toHaveAttribute('data-model-tier', 'high');
-    await expect(page.getByTestId('product-viewer-hd')).toHaveCount(0);
+    // CV2-15c: the HD button stays as a pressed toggle after the automatic upgrade.
+    await expect(page.getByTestId('product-viewer-hd')).toHaveAttribute('aria-pressed', 'true');
     await frames(page, 30);
     expect(glbs).toEqual(['low', 'primary']);
     await expect(main).toHaveAttribute('data-state', 'ready');
@@ -214,7 +215,7 @@ test('product page 3D modal: derivative first, one primary on close-up, local li
   expect(errors).toEqual([]);
 });
 
-test('phone browser product page 3D modal: zoom never upgrades, HD does, focus returns to close', async ({
+test('phone browser product page 3D modal: zoom never upgrades, HD does and stays a pressed toggle', async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', 'touch policy');
@@ -225,15 +226,15 @@ test('phone browser product page 3D modal: zoom never upgrades, HD does, focus r
   const dialog = page.getByTestId('product-model-viewer');
   const hd = dialog.getByTestId('product-viewer-hd');
   await expect(hd).toBeVisible();
-  await expect(hd).toHaveAttribute('aria-label', 'HD – yüksek ayrıntılı modeli yükle');
+  await expect(hd).toHaveAttribute('aria-label', 'HD – yüksek ayrıntılı model');
   await frames(page);
   await zoomIn(page, dialog.locator('canvas'));
   expect(glbs).toEqual(['low']);
   await hd.focus();
   await hd.tap();
   await expect(dialog).toHaveAttribute('data-model-tier', 'high');
-  await expect(hd).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Kapat' })).toBeFocused();
+  await expect(hd).toHaveAttribute('aria-pressed', 'true');
+  await expect(hd).toBeFocused();
   await expect(dialog.getByTestId('product-viewer-hd-status')).toHaveText(
     'Yüksek ayrıntılı model yüklendi',
   );

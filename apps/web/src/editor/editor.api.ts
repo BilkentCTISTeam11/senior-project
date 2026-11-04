@@ -18,6 +18,8 @@ export interface EditorProduct {
   name: string;
   price: number;
   currency: string;
+  /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
+  priceIndicative?: boolean;
   width: number;
   depth: number;
   height: number;

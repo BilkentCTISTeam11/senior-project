@@ -74,6 +74,9 @@ function slugify(input: string): string {
     .slice(0, 70);
 }
 
+/** Object keys under `catalog/` belong to the catalogue importer (content-addressed, possibly shared); never vendor-deleted. */
+export const isImporterOwnedObjectKey = (key: string): boolean => key.startsWith('catalog/');
+
 /**
  * FR-VND-01/02/05/06 + FR-SUB-03: vendor product management, web-only (FR-VND-14).
  * Every query is scoped by the tenant id from the token (FR-ACC-13).
@@ -420,7 +423,9 @@ export class VendorProductsController {
     const image = await this.prisma.productImage.findFirst({ where: { id: imageId, productId: product.id } });
     if (!image) return;
     await this.prisma.productImage.delete({ where: { id: image.id } });
-    await this.storage.delete(image.objectKey);
+    // CV2-16b1a: a `catalog/` key is content-addressed and owned by the catalogue importer (other rows may share it, and
+    // its rollback accounts for it); only the vendor's own uploads are removed from storage.
+    if (!isImporterOwnedObjectKey(image.objectKey)) await this.storage.delete(image.objectKey);
   }
 
   // ───────────────────────── internals ─────────────────────────

@@ -2441,6 +2441,13 @@
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda hazır modeller",
       "renoda-sam3d": "Renoda Stüdyo (üretilmiş 3B)"
+    },
+    "texture": "Doku",
+    "texturesTitle": "Dokular ve malzemeler",
+    "textureLine": "Doku: {{sources}}, {{licence}}",
+    "textureSources": {
+      "ambientcg": "ambientCG",
+      "polyhaven": "Poly Haven"
     }
   },
   "health": {
@@ -2490,8 +2497,9 @@
     "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
     "modelHd": "HD",
     "modelHdLoading": "HD yükleniyor…",
-    "modelHdLabel": "HD – yüksek ayrıntılı modeli yükle",
+    "modelHdLabel": "HD – yüksek ayrıntılı model",
     "modelHdDone": "Yüksek ayrıntılı model yüklendi",
+    "modelHdOff": "Standart model gösteriliyor",
     "anchor": "Yerleşim",
     "anchors": {
       "FLOOR": "zemin",
@@ -2528,7 +2536,9 @@
       "unavailableOption": "Şu an yok",
       "moreOptions_one": "{{count}} seçenek daha",
       "moreOptions_other": "{{count}} seçenek daha"
-    }
+    },
+    "indicative": "Tahmini",
+    "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin."
   },
   "favorites": {
     "title": "Favorilerim",
@@ -2777,6 +2787,19 @@
     "glowOnly": "sadece parlıyor",
     "allLamps": "Tüm lambalar",
     "allLampsOnOff": "Tüm lambaları aç/kapat",
+    "defaultSpots": "Varsayılan spotlar",
+    "defaultSpotsCount_one": "{{count}} tavan spotu",
+    "defaultSpotsCount_other": "{{count}} tavan spotu",
+    "defaultSpotsOnOff": "Varsayılan spotları aç/kapat",
+    "defaultSpotsRemove": "Varsayılan spotları kaldır",
+    "defaultSpotsAdded_one": "{{count}} tavan spotu eklendi",
+    "defaultSpotsAdded_other": "{{count}} tavan spotu eklendi",
+    "defaultSpotsUndo": "Kaldır",
+    "lowLight": "Aydınlatma yetersiz (≈{{lux}} lx; önerilen en az {{min}} lx).",
+    "lowLightNoSun": "Güneş olmadan ≈{{lux}} lx.",
+    "lowLightAdvice": "Lamba ekleyin veya açın.",
+    "lowLightAnnounce": "Aydınlatma yetersiz",
+    "defaultSpotsHeldOff": "Varsayılan spotlar kapalı; önce onları açın.",
     "lampPriorityHint": "Açık {{total}} lambadan en fazla {{slots}} ışık gerçek ışık verir; yakın spotlar tek ışıkta birleştirilir. Sıra: önce “Öncelikli gölge kaynağı” olarak seçtiğiniz lamba, sonra avize, sarkıt ve tavan lambası, spot ve panel armatür, lambader ve lineer armatür, masa lambası, aplik ve LED şerit; aynı türde odanın merkezine en yakın olan önce gelir. Işık almayanlar yalnızca parlar.",
     "lightState": {
       "lit": "ışık veriyor",

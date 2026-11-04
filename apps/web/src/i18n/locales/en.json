@@ -2441,6 +2441,13 @@
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda fixtures",
       "renoda-sam3d": "Renoda Studio (generated 3D)"
+    },
+    "texture": "Texture",
+    "texturesTitle": "Textures and materials",
+    "textureLine": "Texture: {{sources}}, {{licence}}",
+    "textureSources": {
+      "ambientcg": "ambientCG",
+      "polyhaven": "Poly Haven"
     }
   },
   "health": {
@@ -2490,8 +2497,9 @@
     "modelViewerHint": "Drag to rotate · scroll to zoom",
     "modelHd": "HD",
     "modelHdLoading": "Loading HD…",
-    "modelHdLabel": "HD – load high-detail model",
+    "modelHdLabel": "HD – high-detail model",
     "modelHdDone": "High-detail model loaded",
+    "modelHdOff": "Standard model shown",
     "anchor": "Anchor",
     "anchors": {
       "FLOOR": "floor",
@@ -2528,7 +2536,9 @@
       "unavailableOption": "Not available",
       "moreOptions_one": "{{count}} more option",
       "moreOptions_other": "{{count}} more options"
-    }
+    },
+    "indicative": "Estimate",
+    "indicativeHint": "Estimated price; ask the vendor for a quote."
   },
   "favorites": {
     "title": "Favorites",
@@ -2777,6 +2787,19 @@
     "glowOnly": "glow only",
     "allLamps": "All lamps",
     "allLampsOnOff": "Switch all lamps on/off",
+    "defaultSpots": "Default spots",
+    "defaultSpotsCount_one": "{{count}} ceiling spot",
+    "defaultSpotsCount_other": "{{count}} ceiling spots",
+    "defaultSpotsOnOff": "Switch default spots on/off",
+    "defaultSpotsRemove": "Remove default spots",
+    "defaultSpotsAdded_one": "{{count}} ceiling spot added",
+    "defaultSpotsAdded_other": "{{count}} ceiling spots added",
+    "defaultSpotsUndo": "Remove",
+    "lowLight": "Lighting is too low (≈{{lux}} lx; at least {{min}} lx recommended).",
+    "lowLightNoSun": "Without daylight ≈{{lux}} lx.",
+    "lowLightAdvice": "Add or switch on lamps.",
+    "lowLightAnnounce": "Lighting is too low",
+    "defaultSpotsHeldOff": "Default spots are off; switch them on first.",
     "lampPriorityHint": "Of the {{total}} lamps that are on, at most {{slots}} lights cast real light; nearby spots are merged into one light. Order: the lamp chosen as priority shadow source, then chandeliers, pendants and ceiling lights, spots and panel lights, floor lamps and linear lights, table lamps, wall lamps and LED strips; within a kind, the one nearest the room centre comes first. Lamps without a light only glow.",
     "lightState": {
       "lit": "casts light",

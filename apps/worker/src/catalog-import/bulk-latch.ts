@@ -16,15 +16,41 @@ export interface WaveIdentity {
   reportSha256: string;
 }
 export const BULK_HALT_PREFIX = 'catalog_import.bulk_halted.';
-export const bulkHaltKey = (wave: WaveIdentity) =>
-  `${BULK_HALT_PREFIX}${wave.selectionSha256}.${wave.reportSha256}`;
+/** CV2-16b1a: the surface wave's latch (same table and lock, its own key prefix and refusal code `surface_halted`). */
+export const SURFACE_HALT_PREFIX = 'catalog_import.surface_halted.';
+/** A latch family: the key prefix and the code a halted wave throws. */
+export interface HaltLatch {
+  prefix: string;
+  code: string;
+}
+export const BULK_LATCH: HaltLatch = Object.freeze({
+  prefix: BULK_HALT_PREFIX,
+  code: 'bulk_halted',
+});
+export const SURFACE_LATCH: HaltLatch = Object.freeze({
+  prefix: SURFACE_HALT_PREFIX,
+  code: 'surface_halted',
+});
+/** CV2-16c1: the object wave's latch (`catalog_import.object_halted.<set>.<report>`, refusal code `object_halted`). */
+export const OBJECT_HALT_PREFIX = 'catalog_import.object_halted.';
+export const OBJECT_LATCH: HaltLatch = Object.freeze({
+  prefix: OBJECT_HALT_PREFIX,
+  code: 'object_halted',
+});
+export const haltKey = (wave: WaveIdentity, latch: HaltLatch = BULK_LATCH) =>
+  `${latch.prefix}${wave.selectionSha256}.${wave.reportSha256}`;
+export const bulkHaltKey = (wave: WaveIdentity) => haltKey(wave, BULK_LATCH);
 
-/** Throws `bulk_halted` when the wave is halted. Callable inside or outside a transaction. */
-export async function assertBulkNotHalted(client: pg.Client, wave: WaveIdentity) {
+/** Throws the latch's code (`bulk_halted` by default) when the wave is halted. Callable inside or outside a transaction. */
+export async function assertBulkNotHalted(
+  client: pg.Client,
+  wave: WaveIdentity,
+  latch: HaltLatch = BULK_LATCH,
+) {
   const rows = await client.query('SELECT 1 FROM system_settings WHERE key=$1', [
-    bulkHaltKey(wave),
+    haltKey(wave, latch),
   ]);
-  if (rows.rowCount) throw new Error('bulk_halted');
+  if (rows.rowCount) throw new Error(latch.code);
 }
 
 /** Writes (or refreshes) the mark in its own transaction under the importer lock. */
@@ -33,11 +59,12 @@ export async function haltBulk(
   target: ImportTarget,
   wave: WaveIdentity,
   by: string,
+  latch: HaltLatch = BULK_LATCH,
 ) {
   await transaction(client, target, async () => {
     await client.query(
       "INSERT INTO system_settings(key,value,updated_at) VALUES($1,$2::jsonb,(now() AT TIME ZONE 'UTC')) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value,updated_at=EXCLUDED.updated_at",
-      [bulkHaltKey(wave), JSON.stringify({ by, at: new Date().toISOString() })],
+      [haltKey(wave, latch), JSON.stringify({ by, at: new Date().toISOString() })],
     );
   });
 }
@@ -47,10 +74,11 @@ export async function clearBulkHalt(
   client: pg.Client,
   target: ImportTarget,
   wave: WaveIdentity,
+  latch: HaltLatch = BULK_LATCH,
 ): Promise<boolean> {
   return transaction(client, target, async () => {
     const rows = await client.query('DELETE FROM system_settings WHERE key=$1 RETURNING key', [
-      bulkHaltKey(wave),
+      haltKey(wave, latch),
     ]);
     return rows.rowCount === 1;
   });

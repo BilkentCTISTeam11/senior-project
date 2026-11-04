@@ -1,0 +1,148 @@
+{
+  "leaves": {
+    "beton-mikrocement": [
+      {
+        "key": "beton-gorunum-siva",
+        "nameTr": "beton görünüm sıva",
+        "t": 0.3
+      },
+      {
+        "key": "mikrobeton",
+        "nameTr": "mikrobeton",
+        "t": 0.6
+      }
+    ],
+    "duvar-kagidi": [
+      {
+        "key": "duz-doku",
+        "nameTr": "düz/doku",
+        "t": 0.2
+      },
+      {
+        "key": "desenli",
+        "nameTr": "desenli",
+        "t": 0.5
+      },
+      {
+        "key": "premium",
+        "nameTr": "premium",
+        "t": 0.8
+      }
+    ],
+    "duvar-kaplama": [
+      {
+        "key": "tugla-gorunum",
+        "nameTr": "tuğla görünüm",
+        "t": 0.3
+      },
+      {
+        "key": "gercek-tugla",
+        "nameTr": "gerçek tuğla",
+        "t": 0.6
+      }
+    ],
+    "fayans": [
+      {
+        "key": "seramik",
+        "nameTr": "seramik",
+        "t": 0.1
+      },
+      {
+        "key": "porselen",
+        "nameTr": "porselen",
+        "t": 0.35
+      },
+      {
+        "key": "buyuk-format",
+        "nameTr": "büyük format",
+        "t": 0.6
+      },
+      {
+        "key": "mozaik-desenli",
+        "nameTr": "mozaik/desenli",
+        "t": 0.8
+      }
+    ],
+    "hali-kaplama": [
+      {
+        "key": "karo-hali",
+        "nameTr": "karo halı",
+        "t": 0.3
+      },
+      {
+        "key": "bukle",
+        "nameTr": "bukle",
+        "t": 0.5
+      },
+      {
+        "key": "yun-gorunum",
+        "nameTr": "yün görünüm",
+        "t": 0.8
+      }
+    ],
+    "parke": [
+      {
+        "key": "lamine-gorunum",
+        "nameTr": "lamine görünüm",
+        "t": 0.1
+      },
+      {
+        "key": "mese-plank",
+        "nameTr": "meşe plank",
+        "t": 0.4
+      },
+      {
+        "key": "baliksirti-chevron",
+        "nameTr": "balıksırtı/chevron",
+        "t": 0.7
+      },
+      {
+        "key": "ceviz-egzotik",
+        "nameTr": "ceviz/egzotik",
+        "t": 0.9
+      }
+    ],
+    "tas": [
+      {
+        "key": "terrazzo",
+        "nameTr": "terrazzo",
+        "t": 0.2
+      },
+      {
+        "key": "traverten",
+        "nameTr": "traverten",
+        "t": 0.35
+      },
+      {
+        "key": "granit",
+        "nameTr": "granit",
+        "t": 0.45
+      },
+      {
+        "key": "mermer",
+        "nameTr": "mermer",
+        "t": 0.65
+      },
+      {
+        "key": "oniks",
+        "nameTr": "oniks",
+        "t": 0.95
+      }
+    ],
+    "tavan-kaplama": [
+      {
+        "key": "tasyunu-60x60",
+        "nameTr": "taşyünü 60×60",
+        "t": 0.2
+      },
+      {
+        "key": "ahsap-akustik",
+        "nameTr": "ahşap/akustik",
+        "t": 0.6
+      }
+    ]
+  },
+  "note": "CV2-16b1b §7: price = round50(min + (max − min)·t) inside the leaf band of seed-import-defaults-cv216.json, TRY per m², shown as \"tahmini\". The tier of a product is set in the selection file at review time.",
+  "revision": "cv216-surface-tiers-1",
+  "schemaVersion": 1
+}

@@ -32,6 +32,7 @@ import {
   recessOf,
   type RecessCutout,
   SPOT_DEFAULT_ANGLE_DEG,
+  fixtureOn,
   wallMountPoint,
   wallsOf,
 } from '@keyif/scene-engine';
@@ -361,7 +362,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
     [dragging, item, room, scene, products],
   );
   const isFixture = product.fixtureType !== 'NONE';
-  const lightOn = scene?.lighting.fixtures?.find((fixture) => fixture.itemId === item.id)?.on ?? true;
+  const lightOn = scene ? fixtureOn(scene, item) : true;
   // CV2-14d: the bulb says whether this lamp really lights the room, only glows (outside the light slots) or is off.
   const litIds = useLitFixtureIds(room, scene, products);
   const lightState: 'lit' | 'glow' | 'off' = !lightOn ? 'off' : litIds.has(item.id) ? 'lit' : 'glow';

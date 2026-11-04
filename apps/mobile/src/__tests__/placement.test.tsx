@@ -72,11 +72,11 @@ test('new room forwards place to both creation routes', async () => {
   await fireEvent.press(screen.getByTestId('rooms-new-template'));
   expect(router.replace).toHaveBeenCalledWith(`/rooms/templates?place=${id}`);
 });
-test('template creation forwards place to the editor', async () => {
+test('template creation opens the editor with newRoom (CV2-16c2) and forwards place', async () => {
   const screen = await renderScreen(<Templates />);
   await fireEvent.press(screen.getByTestId('room-template-bedroom-small'));
   await fireEvent.press(screen.getByTestId('rooms-template-use'));
-  await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/editor/design?place=${id}`));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/editor/design?newRoom=1&place=${id}`));
 });
 test('product without a model hides placement and guests return to the product after authentication', async () => {
   const noModel = { ...(useProduct as jest.Mock)().data, asset: null };

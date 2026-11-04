@@ -7,7 +7,8 @@ import { api } from '../../api/client';
 import i18n from '../../i18n';
 import { resetCatalogMemory } from '../catalogMemory';
 import { useEditorStore } from '../editor.store';
-import { oak, surfaceRoom, surfaceScene } from '../surfaceProducts.fixtures';
+import { type EditorProduct } from '../editor.api';
+import { oak, paint, surfaceRoom, surfaceScene } from '../surfaceProducts.fixtures';
 import { SurfacePicker } from './SurfaceCatalog';
 
 vi.mock('../../api/client', () => ({ api: vi.fn() }));
@@ -16,6 +17,8 @@ vi.mock('../../lib/device', () => ({ deviceTier: () => 'desktop' }));
 let root: Root;
 let container: HTMLDivElement;
 let client: QueryClient;
+/** What the catalogue listing and batch return; reset to the oak fixture before each test. */
+let catalogue: EditorProduct[] = [oak];
 function Panel() {
   const ref = useEditorStore((s) => s.scene!.floor);
   return (
@@ -29,28 +32,27 @@ function Panel() {
 }
 beforeEach(async () => {
   resetCatalogMemory();
+  catalogue = [oak];
   await i18n.changeLanguage('tr');
-  useEditorStore
-    .getState()
-    .load({
-      designId: 'd',
-      roomId: 'room',
-      name: 'd',
-      version: 1,
-      room: surfaceRoom,
-      scene: surfaceScene(),
-      products: [oak],
-    });
+  useEditorStore.getState().load({
+    designId: 'd',
+    roomId: 'room',
+    name: 'd',
+    version: 1,
+    room: surfaceRoom,
+    scene: surfaceScene(),
+    products: [oak],
+  });
   vi.mocked(api)
     .mockReset()
     .mockImplementation(async (path) =>
       path.startsWith('/products/batch')
-        ? [oak]
+        ? catalogue
         : {
-            items: [oak],
+            items: catalogue,
             page: 1,
             pageSize: 24,
-            total: 1,
+            total: catalogue.length,
           },
     );
   container = document.createElement('div');
@@ -153,4 +155,37 @@ it('60-B: a pointer pick of a catalogue finish lowers the phone sheet to small; 
   expect(useEditorStore.getState().scene!.floor.productId).toBe(oak.id);
   expect(useEditorStore.getState().sheetSnap).toBe('small');
   vi.unstubAllGlobals();
+});
+
+it('shows the 512 px thumbnail on an M2 card, the colour map only without one, and a swatch for paint', async () => {
+  const thumb = 'https://example.test/oak-thumb-512.webp';
+  catalogue = [
+    { ...oak, thumbnailUrl: thumb },
+    {
+      ...oak,
+      id: '00000000-0000-4000-8000-000000000010',
+      name: 'Ceviz parke',
+      surface: { ...oak.surface!, colorMapUrl: 'https://example.test/walnut-1k.jpg' },
+    },
+    {
+      ...paint,
+      thumbnailUrl: 'https://example.test/paint-thumb.webp',
+      surface: { ...paint.surface!, targets: ['FLOOR'], paintHex: '#f4f1ea' },
+    },
+  ];
+  await click('Katalog');
+  await waitForCards();
+  await act(async () => {
+    await vi.waitFor(() => expect(container.textContent).toContain('Beyaz boya'), {
+      timeout: 2000,
+    });
+  });
+  const sources = [
+    ...container.querySelectorAll<HTMLImageElement>('[data-testid="surface-card-thumb"]'),
+  ].map((img) => img.getAttribute('src'));
+  expect(sources).toEqual([thumb, 'https://example.test/walnut-1k.jpg']);
+  const allSources = [...container.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+  expect(allSources).not.toContain(oak.surface!.colorMapUrl);
+  expect(allSources).not.toContain('https://example.test/paint-thumb.webp');
+  expect(container.querySelectorAll('[data-testid="surface-paint-swatch"]')).toHaveLength(1);
 });

@@ -12,7 +12,8 @@ import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
 import { useEditorDeepLink } from './useEditorDeepLink';
-import { usePlaceProduct } from './usePlaceProduct';
+import { useEditorIntents } from './usePlaceProduct';
+import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
 
 const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
@@ -34,7 +35,9 @@ export function EditorPage() {
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null && !s.readOnly);
   useEditorDeepLink(designId, loaded);
   const [shareOpen, setShareOpen] = useState(false);
-  const { notice: placeNotice, limit: placementLimit } = usePlaceProduct(designId, loaded);
+  const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, loaded);
+  // The notice goes once no default spot is left (removed, or the placement undone).
+  const liveSpots = useDefaultSpotCount();
   // Task 58-A: duplicate (toolbar and Ctrl+D) reads the same plan limit as the catalogue from the store; undefined
   // while the plan is loading, and cleared when the editor goes away.
   useEffect(() => {
@@ -140,6 +143,7 @@ export function EditorPage() {
         onSave={doSave}
         saveError={saveError}
         placeNotice={placeNotice}
+        spotsNotice={spotsAdded > 0 && liveSpots > 0 ? <DefaultSpotsNotice count={spotsAdded} onDismiss={dismissSpots} /> : null}
         onShare={() => setShareOpen(true)}
       />
       {shareOpen && (

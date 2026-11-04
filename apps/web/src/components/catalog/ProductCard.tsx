@@ -2,10 +2,11 @@ import { Box, BrickWall } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { formatPrice, type ProductCard as ProductCardData } from '../../catalog/catalog.api';
+import { formatPrice, priceUnitSuffix, type ProductCard as ProductCardData } from '../../catalog/catalog.api';
 import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catalog/family';
 import { cn } from '../../lib/cn';
 import { FavoriteIconButton } from './FavoriteButton';
+import { IndicativeBadge } from './IndicativeBadge';
 
 /** Visible swatch size (px) is 24; the touch/click target around it is 44 (`size-11`). */
 const SWATCH_LIMIT = 6;
@@ -159,13 +160,15 @@ export function ProductCardView({
         <div className={cn('flex flex-col pt-2.5', !product.family && 'flex-1')}>
           <p className="line-clamp-2 text-[15px] font-semibold leading-snug">{product.name}</p>
           <p className="mt-0.5 text-xs text-ink-500">{product.vendor.companyName}</p>
-          <p className="mt-1 text-sm font-semibold">
+          <p className="mt-1 text-sm font-semibold" data-testid="card-price">
             {product.family && product.family.priceMin < product.family.priceMax
               ? t('catalog.family.priceFrom', {
                   price: formatPrice(product.family.priceMin, product.currency),
                   suffix: trAblativeSuffix(product.family.priceMin),
                 })
               : formatPrice(product.price, product.currency)}
+            {priceUnitSuffix(product.priceUnit)}
+            {product.priceIndicative && <IndicativeBadge />}
           </p>
         </div>
       </Link>

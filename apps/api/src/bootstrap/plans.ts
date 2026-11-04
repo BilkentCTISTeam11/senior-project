@@ -37,7 +37,7 @@ export function planDefinitions(env: NodeJS.ProcessEnv = process.env): PlanDefin
       price: 0,
       roomQuota: num(env, 'PLAN_FREE_USER_ROOMS', 1),
       designQuota: num(env, 'PLAN_FREE_USER_DESIGNS', 1),
-      placementQuota: num(env, 'PLAN_FREE_USER_PLACEMENTS', 15),
+      placementQuota: num(env, 'PLAN_FREE_USER_PLACEMENTS', 50),
       captureEnabled: false,
       aiEnabled: false,
       aiAllowance: 0,

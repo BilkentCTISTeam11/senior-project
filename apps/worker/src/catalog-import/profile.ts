@@ -1,5 +1,11 @@
 /** No ambient configuration loading. Resolve and validate before creating any connection. */
-export type ImportProfile = 'e2e' | 'local-catalog' | 'live' | 'live-rehearsal';
+export type ImportProfile = 'e2e' | 'local-catalog' | 'live' | 'live-rehearsal' | 'scratch';
+/**
+ * CV2-16b1a §6: the `scratch` profile is a throw-away local database that a reviewed runner creates and drops. Its name comes from
+ * `CATALOG_IMPORT_SCRATCH_DB` and must match this pattern, which never accepts a named database (`keyif`, `keyif_catalog`,
+ * `keyif_catalog_e2e`, `keyif_mobile*`, `keyif_editor`, `keyif_restore_rehearsal`) nor the 16a runner names (`cv216_<hex>`).
+ */
+export const SCRATCH_DATABASE_PATTERN = /^keyif_cv216_scratch_[a-f0-9]{8}$/;
 /**
  * CV2-05f3 (B1): the live-class profiles talk to the production-shaped stack: host `postgres`, bucket `renoda-demo`, the R2 endpoint and
  * `https://assets.renoda.app`. `live-rehearsal` is the restored live copy (database `keyif_restore_rehearsal`) with the real, already uploaded objects.
@@ -51,7 +57,18 @@ export function resolveProfile(
   const fail = () => {
     throw new Error('unexpected_target');
   };
-  if (!['e2e', 'local-catalog', 'live', 'live-rehearsal'].includes(profile)) return fail();
+  if (!['e2e', 'local-catalog', 'live', 'live-rehearsal', 'scratch'].includes(profile))
+    return fail();
+  // The scratch profile is never reachable with a live or rehearsal switch, nor in a production process.
+  if (
+    profile === 'scratch' &&
+    (!SCRATCH_DATABASE_PATTERN.test(env.CATALOG_IMPORT_SCRATCH_DB ?? '') ||
+      env.CATALOG_IMPORT_LIVE !== undefined ||
+      env.CATALOG_IMPORT_REHEARSAL !== undefined ||
+      env.NODE_ENV === 'production' ||
+      options.remoteAssets)
+  )
+    return fail();
   let url: URL;
   try {
     url = new URL(env.DATABASE_URL ?? '');
@@ -65,7 +82,9 @@ export function resolveProfile(
         ? REHEARSAL_DATABASE
         : profile === 'e2e'
           ? 'keyif_catalog_e2e'
-          : 'keyif_catalog';
+          : profile === 'scratch'
+            ? env.CATALOG_IMPORT_SCRATCH_DB!
+            : 'keyif_catalog';
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   const liveClass = isLiveClass(profile);
   const bucket = liveClass ? 'renoda-demo' : 'keyif-catalog';
@@ -122,7 +141,7 @@ export function resolveProfile(
 
 /**
  * `live-rehearsal` mode and flag allowlist (spec 4.11), checked before any input is read: `plan`, `report`, `apply`, `rollback` (without
- * `--purge-objects`), `deactivate`, `reactivate`, `snapshot`, with `--kind bulk` or `--kind attach`. Everything else is `unexpected_target`:
+ * `--purge-objects`), `deactivate`, `reactivate`, `snapshot`, with `--kind bulk`, `--kind attach`, (CV2-16b1a) `--kind surface` or (CV2-16c1) `--kind object`. Everything else is `unexpected_target`:
  * `upload`, `probe`, `local-seed`, `generate`, `stage`, `verify`, `cleanup-demo-objects`, `--purge-objects`, `--assets`, `--metadata`, the seed kind.
  * Other profiles are not restricted here.
  */
@@ -135,7 +154,12 @@ export const REHEARSAL_MODES: readonly string[] = Object.freeze([
   'reactivate',
   'snapshot',
 ]);
-export const REHEARSAL_KINDS: readonly string[] = Object.freeze(['bulk', 'attach']);
+export const REHEARSAL_KINDS: readonly string[] = Object.freeze([
+  'bulk',
+  'attach',
+  'surface',
+  'object',
+]);
 export const REHEARSAL_REFUSED_FLAGS: readonly string[] = Object.freeze([
   '--purge-objects',
   '--assets',

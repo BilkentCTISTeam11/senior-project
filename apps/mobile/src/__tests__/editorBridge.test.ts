@@ -2,6 +2,8 @@ import {
   BUILT_ACTIONS,
   createWebViewTrust,
   editorUrl,
+  isNewRoomFlag,
+  newRoomEditorSearch,
   hostMessageScript,
   injectedBootstrap,
   isAllowedWebOrigin,
@@ -142,4 +144,17 @@ it('editorUrl drops unknown panels and non-UUID focus, including query injection
   expect(url.searchParams.has('panel')).toBe(false);
   expect(url.searchParams.has('focus')).toBe(false);
   expect(url.searchParams.has('admin')).toBe(false);
+});
+
+it('CV2-16c2: editorUrl carries newRoom=1 (before place); creation screens open newRoomEditorSearch', () => {
+  const place = '0192f0a1-7c3e-7000-8000-000000000000';
+  expect(editorUrl('http://h:5173', 'abc', { perf: false, newRoom: true })).toBe('http://h:5173/editor/abc?perf=0&newRoom=1');
+  expect(editorUrl('http://h:5173', 'abc', { perf: false, newRoom: true, place })).toBe(`http://h:5173/editor/abc?perf=0&newRoom=1&place=${place}`);
+  expect(editorUrl('http://h:5173', 'abc', { perf: false, newRoom: false })).toBe('http://h:5173/editor/abc?perf=0');
+  expect(newRoomEditorSearch(undefined)).toBe('?newRoom=1');
+  expect(newRoomEditorSearch('bad&x=1')).toBe('?newRoom=1');
+  expect(newRoomEditorSearch(place)).toBe(`?newRoom=1&place=${place}`);
+  expect(isNewRoomFlag('1')).toBe(true);
+  expect(isNewRoomFlag('0')).toBe(false);
+  expect(isNewRoomFlag(undefined)).toBe(false);
 });

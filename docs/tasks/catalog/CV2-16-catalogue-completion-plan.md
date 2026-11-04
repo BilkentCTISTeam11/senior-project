@@ -269,7 +269,12 @@ emission and do not need one.
 - The gate verifies each package's `LICENSE.txt` and its packaging JSON (`"license": "CC-BY-4.0"`), and pins `package_hash` and the dataset commit.
 - The codepawl repack is used for triage only.
 
-**Origin.** New sources (`renoda-blender`/`renoda-fixture` ceiling, `nvidia-simready`, `polyhaven`) clear the origin rule through
+**Origin — amended 2026-11-03 (ADR, CV2-16c1 §4, architect review).** The receipt-bound `originPolicy` path binds an A-04 receipt
+(`gate.ts:393-402`), so it serves only the A-09 seed path. CV2-16 object waves (`--kind object`) take the origin rule from a reviewed
+code constant `OBJECT_ORIGIN_RULES[source][mount]` (first row: `renoda-blender` ceiling → `bottom-centre`), pinned and reviewed like
+`SURFACE_SET_PINS`; `verify` measures it with `assetFactsViolations`; `catalog_source_models.derivation` stores
+`{originRule, measuredBounds, receiptSha256}`. Records never declare their own origin; the pinned `category-roles.json` is untouched.
+Superseded (history): New sources (`renoda-blender`/`renoda-fixture` ceiling, `nvidia-simready`, `polyhaven`) clear the origin rule through
 the receipt-bound `originPolicy` path (CV2-05a4). This covers `plafonyer` and `avize-sarkit`, which are null for every source today.
 
 **Acceptance.**

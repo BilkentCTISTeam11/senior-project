@@ -812,7 +812,8 @@ model ProductImage {
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  catalogSourceImage CatalogSourceImage?
+  catalogSourceImage   CatalogSourceImage?
+  catalogSourceTexture CatalogSourceTexture?
 
   @@index([productId, sortOrder])
   @@map("product_images")
@@ -1697,6 +1698,7 @@ model CatalogImportBatch {
   products CatalogSourceProduct[]
   models   CatalogSourceModel[]
   families CatalogSourceFamily[]
+  textures CatalogSourceTexture[]
 
   @@map("catalog_import_batches")
 }
@@ -1723,11 +1725,15 @@ model CatalogSourceProduct {
   productKey        String  @map("product_key")
   familyOriginalKey String? @map("family_original_key")
   productId         String  @unique @map("product_id")
+  /// CV2-16b1a: sha256 of the frozen surface record (CV2-16c1: also of the frozen object record of `renoda-blender`; NULL for the legacy
+  /// object sources); the surface/object plan's NOOP test.
+  recordSha256      String? @map("record_sha256")
 
   batch   CatalogImportBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
   product Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
   models  CatalogSourceModel[]
   families CatalogSourceFamily[]
+  textures CatalogSourceTexture[]
 
   @@unique([source, productKey])
   /// CV2-05v-6a: backs the composite FK of catalog_source_families (key and anchor name the same source product).
@@ -1808,4 +1814,34 @@ model CatalogSourceImage {
 
   @@unique([sourceModelId, sha256])
   @@map("catalog_source_images")
+}
+
+/// CV2-16b1a: texture provenance of an imported SURFACE product (the shared renderer maps and the thumbnail object).
+/// Unique (source_product_id, slot, COALESCE(variant_key, '')) is an expression index of migration
+/// 20261102130000_catalog_surface_provenance (Prisma cannot express it).
+model CatalogSourceTexture {
+  id              String   @id
+  batchId         String   @map("batch_id")
+  sourceProductId String   @map("source_product_id")
+  slot            String
+  variantKey      String?  @map("variant_key")
+  shared          Boolean
+  sha256          String
+  objectKey       String?  @map("object_key")
+  productImageId  String?  @unique @map("product_image_id")
+  source          String
+  assetId         String   @map("asset_id")
+  licenceId       String   @map("licence_id")
+  licenceUrl      String   @map("licence_url")
+  author          String
+  sourceUrl       String   @map("source_url")
+  changes         String
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  batch         CatalogImportBatch   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  sourceProduct CatalogSourceProduct @relation(fields: [sourceProductId], references: [id], onDelete: Restrict)
+  image         ProductImage?        @relation(fields: [productImageId], references: [id], onDelete: Cascade)
+
+  @@index([batchId], map: "catalog_source_textures_batch_idx")
+  @@map("catalog_source_textures")
 }

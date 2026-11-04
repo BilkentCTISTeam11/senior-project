@@ -42,3 +42,4 @@ export * from './capturedEdits';
 export * from './proxyPicker';
 export * from './captureChecks';
 export * from './openingCasters';
+export * from './defaultSpots';

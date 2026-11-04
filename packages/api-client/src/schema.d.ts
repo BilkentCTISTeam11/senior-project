@@ -1713,6 +1713,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/vendors/{id}/bind-owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bind an importer-bound vendor to its real owner mailbox (superadmin); a password reset mail follows */
+        post: operations["AdminVendorsController_bindOwner_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/vendors/{id}/checklist": {
         parameters: {
             query?: never;
@@ -4366,6 +4383,22 @@ export interface components {
             type: "MATERIAL" | "COLOUR" | "FINISH";
             value: string;
         };
+        BindOwnerDto: {
+            /**
+             * @description The mailbox that takes over the vendor (lower-cased and trimmed).
+             * @example owner@example.com
+             */
+            email: string;
+        };
+        BindOwnerResponse: {
+            /** @description The normalised owner e-mail now on the account. */
+            email: string;
+            /** @description Always false: unverified until the owner sets a password from the reset mail. */
+            emailVerified: boolean;
+            /** @description True when an earlier, never completed binding was replaced. */
+            rebind: boolean;
+            vendorId: string;
+        };
         BulkReviewedDto: {
             ids: string[];
         };
@@ -4507,6 +4540,8 @@ export interface components {
             items: components["schemas"]["CreditItemResponse"][];
             page: number;
             pageSize: number;
+            /** @description CV2-16b1a: texture licence summary (credited sources only); `groups` stays models only. */
+            textureGroups: components["schemas"]["TextureCreditGroupResponse"][];
             total: number;
         };
         CategoryParentResponse: {
@@ -5466,6 +5501,8 @@ export interface components {
             name: string;
             opening: components["schemas"]["OpeningSpecResponse"] | null;
             price: number;
+            /** @description CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound. */
+            priceIndicative: boolean;
             /** @description Current VALIDATED asset with an admitted rectangular depth inside its measured height. */
             recessEligible: boolean;
             /**
@@ -5514,6 +5551,13 @@ export interface components {
             mountable: boolean;
             name: string;
             price: number;
+            /** @description CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound. */
+            priceIndicative: boolean;
+            /**
+             * @description CV2-16b1a: a SURFACE price per m² or per litre; null for an object.
+             * @enum {string|null}
+             */
+            priceUnit: "M2" | "LITRE" | null;
             reviewCount: number;
             slug: string;
             thumbnailUrl: string | null;
@@ -5530,6 +5574,8 @@ export interface components {
             models: components["schemas"]["ModelCreditResponse"][];
             productName: string;
             productSlug: string;
+            /** @description CV2-16b1a: credited texture sources of a surface product (empty otherwise). */
+            textures: components["schemas"]["TextureCreditResponse"][];
         };
         ProductDecisionDto: {
             /** @description Shown to the vendor. */
@@ -5598,6 +5644,8 @@ export interface components {
             opening: components["schemas"]["OpeningSpecResponse"] | null;
             otherFromVendor: components["schemas"]["ProductCardResponse"][];
             price: number;
+            /** @description CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound. */
+            priceIndicative: boolean;
             /** @description Current VALIDATED asset with an admitted rectangular depth inside its measured height. */
             recessEligible: boolean;
             /**
@@ -6066,6 +6114,30 @@ export interface components {
             /** @example vendor_pro_monthly */
             planCode: string;
         };
+        TextureCreditGroupResponse: {
+            attribution: string;
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            /** @description Publicly visible products using this source. */
+            productCount: number;
+            source: components["schemas"]["TextureCreditSource"];
+        };
+        TextureCreditResponse: {
+            /** @description Fixed credit line of the source (sources-cv216.json); not stored free text. */
+            attribution: string;
+            author: string;
+            changes: string;
+            licenceId: string;
+            licenceName: string;
+            licenceUrl: string | null;
+            /** @description color, normal, roughness or thumbnail. */
+            slot: string;
+            source: components["schemas"]["TextureCreditSource"];
+            sourceUrl: string | null;
+        };
+        /** @enum {string} */
+        TextureCreditSource: "ambientcg" | "polyhaven";
         ThreadDetailResponse: {
             messages: components["schemas"]["MessageResponse"][];
             thread: components["schemas"]["ThreadSummaryResponse"];
@@ -8841,6 +8913,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminVendorsController_bindOwner_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindOwnerDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BindOwnerResponse"];
+                };
+            };
+            /** @description VENDOR_NOT_IMPORTED, VENDOR_ALREADY_BOUND or EMAIL_TAKEN */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
