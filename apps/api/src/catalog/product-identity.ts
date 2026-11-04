@@ -6,7 +6,7 @@ import { Prisma } from '../generated/prisma/client';
  * The only Prisma surface the identity helpers need; satisfied by PrismaService and by a transaction client. CV2-17: includes the
  * slug redirects, because a former slug (`product_slug_redirects.old_slug`) is taken too.
  */
-export type ProductIdentityDb = Pick<Prisma.TransactionClient, 'product' | 'productSlugRedirect'>;
+export type ProductIdentityDb = Pick<Prisma.TransactionClient, 'product' | '$queryRaw'>;
 
 /** True when a write lost the race for a slug another write took after `uniqueSlug` found it free. */
 export function isSlugConflict(error: unknown): boolean {
@@ -20,15 +20,15 @@ export function slugify(input: string): string {
 }
 
 /**
- * True when `slug` is held by a product (live or deleted) or is a former slug of one (CV2-17 `product_slug_redirects`). The resolver
- * prefers the live slug, so the race between this check and a concurrent refold insert is harmless (CV2-17 §5.1 S4).
+ * True when `slug` is held by a product (live or deleted) or is a former slug of one (CV2-17 `product_slug_redirects`). One statement
+ * (security review L1: no two parallel reads on one client, which a transaction client does not allow). The resolver prefers the live
+ * slug, so the race between this check and a concurrent refold insert is harmless (CV2-17 §5.1 S4).
  */
 export async function isSlugTaken(db: ProductIdentityDb, slug: string): Promise<boolean> {
-  const [product, redirect] = await Promise.all([
-    db.product.findUnique({ where: { slug }, select: { id: true } }),
-    db.productSlugRedirect.findUnique({ where: { oldSlug: slug }, select: { oldSlug: true } }),
-  ]);
-  return product !== null || redirect !== null;
+  const rows = await db.$queryRaw<{ taken: boolean }[]>(Prisma.sql`
+    SELECT EXISTS (SELECT 1 FROM products WHERE slug = ${slug})
+        OR EXISTS (SELECT 1 FROM product_slug_redirects WHERE old_slug = ${slug}) AS taken`);
+  return rows[0]?.taken === true;
 }
 
 /** Slugs are globally unique over every product kind (`products.slug` is unique), live or deleted, and never reuse a former slug. */

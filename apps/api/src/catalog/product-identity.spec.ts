@@ -53,21 +53,23 @@ describe('CV2-17 API slugify (shared Turkish fold)', () => {
 });
 
 describe('CV2-17 taken set', () => {
-  const db = (productSlugs: string[], redirectSlugs: string[]) =>
-    ({
-      product: {
-        findUnique: vi.fn(async ({ where }: { where: { slug: string } }) =>
-          productSlugs.includes(where.slug) ? { id: 'p' } : null,
-        ),
-      },
-      productSlugRedirect: {
-        findUnique: vi.fn(async ({ where }: { where: { oldSlug: string } }) =>
-          redirectSlugs.includes(where.oldSlug) ? { oldSlug: where.oldSlug } : null,
-        ),
-      },
-    }) as unknown as ProductIdentityDb;
+  const db = (productSlugs: string[], redirectSlugs: string[]) => {
+    const $queryRaw = vi.fn(async (sql: { text: string; values: unknown[] }) => {
+      const slug = String(sql.values[0]);
+      return [{ taken: productSlugs.includes(slug) || redirectSlugs.includes(slug) }];
+    });
+    return { product: {}, $queryRaw } as unknown as ProductIdentityDb & {
+      $queryRaw: typeof $queryRaw;
+    };
+  };
 
-  it('a former slug is taken like a live one', async () => {
+  it('a former slug is taken like a live one, in one statement (L1)', async () => {
+    const one = db([], []);
+    await isSlugTaken(one, 'kase');
+    expect(one.$queryRaw).toHaveBeenCalledOnce();
+    expect(one.$queryRaw.mock.calls[0]![0].text).toMatch(
+      /EXISTS .*products.* OR EXISTS .*product_slug_redirects/s,
+    );
     expect(await isSlugTaken(db([], ['kase']), 'kase')).toBe(true);
     expect(await isSlugTaken(db(['kase'], []), 'kase')).toBe(true);
     expect(await isSlugTaken(db([], []), 'kase')).toBe(false);
