@@ -3,6 +3,7 @@ import {
   KitchenRunSchema,
   PlacedItemConfigSchema,
   PlacedItemSchema,
+  SCENE_CAPABILITIES,
   SceneDocumentSchema,
   emptyScene,
   parseSceneCapabilities,
@@ -24,6 +25,8 @@ describe('CV3-01a scene fields', () => {
     expect(KitchenRunSchema.parse({ ...run, fixedEnd: 'END', inset: 0.3, corners: { start: 'r2', end: 'r3' } }).corners).toEqual({ start: 'r2', end: 'r3' });
     expect(KitchenRunSchema.parse({ ...run, corners: {} }).corners).toEqual({});
     expect(KitchenRunSchema.parse({ ...run, wall: { structureId: 's1', side: 'B' } }).wall).toEqual({ structureId: 's1', side: 'B' });
+    // CV3-04 (ADR-04-1): the run's worktop finish.
+    expect(KitchenRunSchema.parse({ ...run, worktop: { finish: 'oak' } }).worktop).toEqual({ finish: 'oak' });
   });
 
   it('keeps legacy scenes unchanged (no CV3 keys added)', () => {
@@ -92,6 +95,9 @@ describe('CV3-01a scene fields', () => {
     ['a plinth too high', { ...run, plinth: { height: 0.25, recess: 0.05, finish: 'oak' } }],
     ['a cornice without finish', { ...run, cornice: { height: 0.05 } }],
     ['a corner run id over 64 chars', { ...run, corners: { end: 'x'.repeat(65) } }],
+    ['a worktop without finish (CV3-04)', { ...run, worktop: {} }],
+    ['a worktop with an upstand (CV3-04 O2: no upstand in v1)', { ...run, worktop: { finish: 'oak', upstand: 0.1 } }],
+    ['a worktop finish that is not an option id', { ...run, worktop: { finish: 'Oak Laminate' } }],
   ])('rejects a run with %s', (_label, value) => {
     expect(KitchenRunSchema.safeParse(value).success).toBe(false);
   });
@@ -123,6 +129,15 @@ describe('CV3-01a scene capabilities', () => {
     for (const extra of [{ config: { ...config, options: {} } }, { runId: 'r1' }, { slot: { hostItemId: 'h', key: 'k' } }, { runOffset: 0.4 }])
       expect(requiredSceneCapabilities({ ...scene, items: [{ ...PlacedItemSchema.parse(item), ...extra }] })).toEqual(['custom-furniture-v1']);
     expect(requiredSceneCapabilities({ ...scene, kitchenRuns: [KitchenRunSchema.parse(run)] })).toEqual(['custom-furniture-v1']);
+  });
+
+  it('CV3-04: requires custom-furniture-v2 too only when a run has a worktop', () => {
+    const scene = emptyScene('room');
+    const plain = KitchenRunSchema.parse({ ...run, plinth: { height: 0.1, recess: 0.05, finish: 'oak' }, cornice: { height: 0.05, finish: 'oak' } });
+    const worktop = KitchenRunSchema.parse({ ...run, id: 'r2', worktop: { finish: 'oak' } });
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2']);
+    expect(requiredSceneCapabilities({ ...scene, kitchenRuns: [plain] })).toEqual(['custom-furniture-v1']);
+    expect(requiredSceneCapabilities({ ...scene, kitchenRuns: [plain, worktop] })).toEqual(['custom-furniture-v1', 'custom-furniture-v2']);
   });
 
   it('parses the header: absent or empty is none, keys are trimmed', () => {

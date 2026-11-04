@@ -38,6 +38,13 @@ export interface CustomFurnitureBaseline {
   geometry?: ReadonlySet<string>;
   /** CV3-03d review m1/m4: the stored run members' poses (`runMemoryOf`), the memory of every derivation. */
   runPoses?: RunMemory;
+  /**
+   * CV3-04a review mn7: the stored runs' part finishes, `runId:lineId:field:id` (04b review mn-3: per line, so a run moved
+   * to another line does not keep a foreign finish; `lineId` is empty for a stored run without a template member). An
+   * unchanged finish that is not (or no longer) a visible option of that line is a WARNING even when the stored scene
+   * raised no issue for it (an empty run checks no finish).
+   */
+  runFinishes?: ReadonlySet<string>;
 }
 
 /** An issue and, for a count limit, the key and count its downgrade compares. */
@@ -188,6 +195,21 @@ function rawIssues(scene: Scene, templates?: TemplateCatalog | null): RawIssue[]
   return issues;
 }
 
+/** The part finishes of a scene's runs, as `runId:lineId:field:id` (review mn7, 04b mn-3). */
+function runFinishesOf(scene: Scene, templates: TemplateCatalog | null): Set<string> {
+  const lineOf = new Map<string, string>();
+  for (const item of scene.items) {
+    if (item.runId === undefined || item.slot !== undefined || lineOf.has(item.runId)) continue;
+    const line = templates?.get(item.productId)?.lineId;
+    if (line !== undefined) lineOf.set(item.runId, line);
+  }
+  const out = new Set<string>();
+  for (const run of scene.kitchenRuns ?? [])
+    for (const [field, id] of [['plinth', run.plinth?.finish], ['worktop', run.worktop?.finish], ['cornice', run.cornice?.finish]] as const)
+      if (id !== undefined) out.add(`${run.id}:${lineOf.get(run.id) ?? ''}:${field}:${id}`);
+  return out;
+}
+
 /**
  * The stored scene's baseline. CV3-01b §6.1: with the template catalogue of this load, so `validateScene` checks the
  * templates against it. `templates` is required (review C3): a caller that has no catalogue passes `null` on purpose,
@@ -200,6 +222,7 @@ export function customFurnitureBaselineOf(stored: Scene, templates: TemplateCata
     counts: new Map(raw.flatMap((r) => (r.limit ? [[r.limit.key, r.limit.count] as const] : []))),
     identities: stored.items.map(customFieldsOf),
     runPoses: runMemoryOf(stored),
+    runFinishes: runFinishesOf(stored, templates),
     ...(templates ? { templates } : {}),
   };
 }
@@ -216,9 +239,12 @@ export function customFurnitureIssues(
 ): PlacementIssue[] {
   return rawIssues(scene, templates).map(({ issue, limit }) => {
     const stored = limit && baseline?.counts.get(limit.key);
+    const d = issue.details;
+    const finishes = issue.code === 'RUN_PART_INVALID' && d?.reason === 'unknown-finish'
+      ? [`${d.runId}:${d.lineId ?? ''}:${d.field}:${d.id}`, `${d.runId}::${d.field}:${d.id}`] : [];
     const kept = limit
       ? stored !== undefined && limit.count <= stored
-      : baseline?.issues.has(issueKey(issue)) === true;
+      : baseline?.issues.has(issueKey(issue)) === true || finishes.some((key) => baseline?.runFinishes?.has(key) === true);
     return kept ? { ...issue, severity: 'WARNING' } : issue;
   });
 }

@@ -89,6 +89,7 @@ const ISSUE_CODES = {
   CORNER_CONFLICT: true, SLOT_GUEST_IN_RUN: true, RUN_DETACHED: true, RUN_OVERFLOW: true, RUN_SPAN_OVERLAP: true,
   RUN_OPENING_CONFLICT: true, WALL_UNIT_OVER_WINDOW: true, RUN_STACK_CONFLICT: true, CORNER_MISMATCH: true,
   CORNER_COLLISION: true, BLIND_CORNER_CLEARANCE: true, RUN_GAP: true, CORNER_GAP: true, CORNER_DEAD: true,
+  RUN_PART_INVALID: true, WORKTOP_CUTOUT_UNCUT: true, WORKTOP_CORNER_OPEN: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {

@@ -22,6 +22,10 @@ import {
   changedCustomFurniture,
   configReasonsOf,
   applyRunPoses,
+  deriveRuns,
+  runCostLinesOf,
+  runParts,
+  type RunCostLine,
   runMemoryOf,
   customFurnitureBaselineOf,
   runGeometryBaselineOf,
@@ -471,7 +475,19 @@ export class DesignsService {
       }
     const priced = new Map([...catalogue.priced].filter(([id]) => published.has(id)));
     const templates: TemplateCatalog = new Map([...catalogue.templates].filter(([id]) => published.has(id)));
-    return { scene: normalised, cost: summarizeCost(normalised, priced, room, templates) };
+    // CV3-04 §7: the share lists the run quantities (lengths, no prices). 04b review MJ-1 / mn-4: they come from the
+    // poses the share shows (derived with the whole catalogue, as `normalise` did), with the parts of published modules
+    // and the cutouts of published guests only, and never fail the share: on an error there are none (class-only log).
+    const dims = new Map([...catalogue.dims].filter(([id]) => published.has(id)));
+    let runLines: RunCostLine[] = [];
+    if (normalised.kitchenRuns?.length)
+      try {
+        const { scene: derived, layout } = deriveRuns(room, normalised, catalogue.dims, catalogue.templates);
+        runLines = runCostLinesOf(derived, layout, runParts(room, derived, layout, templates, dims), templates, dims);
+      } catch (error) {
+        this.logger.warn(`share of design ${designId}: run lines failed (${(error as Error)?.constructor?.name ?? 'Error'}); showing none`);
+      }
+    return { scene: normalised, cost: summarizeCost(normalised, priced, room, templates, dims, { runLines }) };
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -741,15 +757,27 @@ export class DesignsService {
   ) {
     const roomDoc = loadedRoom ?? RoomDocumentSchema.parse((await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document);
     const { dims, priced, templates } = catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
+    const baseline = customFurnitureBaselineOf(stored, templates);
+    // CV3-04b review (security 2, n-7): the run parts once, from the derivation `validateScene` makes (same memory), for
+    // both the W issues and the run lines.
+    let parts: ReturnType<typeof runParts> | undefined;
+    let runLines: RunCostLine[] = [];
+    if (scene.kitchenRuns?.length) {
+      const { scene: derived, layout } = deriveRuns(roomDoc, scene, dims, templates, scene, baseline.runPoses);
+      parts = runParts(roomDoc, derived, layout, templates, dims);
+      runLines = runCostLinesOf(derived, layout, parts, templates, dims);
+    }
     const validation = validateScene(roomDoc, scene, dims, {
       previousAnchors: previousAnchorsOf(stored),
       previousSurfaceBindings: previousSurfaceBindingsOf(stored),
       // CV3-03 §6.3: the stored scene's run geometry under the current room, so a room edit on unchanged run content
       // only warns (`runGeometryBaselineOf`).
-      previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates), geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },
+      previousCustomFurniture: { ...baseline, geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },
       templates,
+      ...(parts ? { runParts: parts } : {}),
     });
-    const cost = summarizeCost(scene, priced, roomDoc, templates);
+    // CV3-04b §7: the run lines (no price, no vendor) with their recess cutouts named by the dims.
+    const cost = summarizeCost(scene, priced, roomDoc, templates, dims, { runLines });
     return { validation, cost, dims };
   }
 

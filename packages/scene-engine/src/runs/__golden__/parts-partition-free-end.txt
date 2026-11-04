@@ -1,0 +1,8 @@
+# pb open=end@16000
+pb:WORKTOP:0 slab=pb:WORKTOP:0 16000x6200x400 cut=0,0 e:lengthA+widthA y=8200..8600 worktop.white-stone white-stone q=29500,0 29500,16000 23300,16000 23300,0
+pb:PLINTH:0 slab=pb:PLINTH:0 16000x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=24180,0 24180,16000 24000,16000 24000,0
+pb:PLINTH_RETURN:0 slab=pb:PLINTH_RETURN:0 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=29500,15820 29500,16000 24180,16000 24180,15820
+# pw open=-
+pw:CORNICE:0 slab=pw:CORNICE:0 16000x600x180 cut=0,0 e:- y=21700..22300 front.white-matt white-matt q=26180,0 26180,16000 26000,16000 26000,0
+pw:CORNICE_RETURN:0 slab=pw:CORNICE_RETURN:0 3320x600x180 cut=0,0 e:- y=21700..22300 front.white-matt white-matt q=29500,15820 29500,16000 26180,16000 26180,15820
+inRun a,b

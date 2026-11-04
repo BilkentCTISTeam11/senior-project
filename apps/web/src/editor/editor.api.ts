@@ -236,9 +236,10 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
 /**
  * CV3-01a Part D: the scene capabilities this editor saves without loss, declared on every design write. CV3-03c: this
  * build round-trips the CV3 scene fields as of 03 (runs in the frame-independent shape, `runOffset`), so it declares
- * `custom-furniture-v1`; the API refuses to let it overwrite a scene that needs a later key.
+ * `custom-furniture-v1`; the API refuses to let it overwrite a scene that needs a later key. CV3-04c: it also round-trips
+ * `KitchenRun.worktop` (`custom-furniture-v2`).
  */
-export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1'];
+export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2'];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
 export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>) =>

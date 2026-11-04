@@ -74,6 +74,9 @@ export interface RoomView {
  * FR-ROOM-01/02/04/05/06/07/08: rooms are stored as one client-independent document
  * (NFR-MNT-01) plus a few indexed columns; openings are also rows for reporting.
  */
+/** The largest room extent (m) on either axis; far beyond any real room, small enough for exact float geometry. */
+export const ROOM_EXTENT_MAX = 1000;
+
 @Injectable()
 export class RoomsService {
   private readonly log = new Logger(RoomsService.name);
@@ -584,6 +587,17 @@ export class RoomsService {
         details: issues,
       });
     }
+    // CV3-04b security review (CWE-835 defence in depth): the room's extent is capped, so every coordinate after the
+    // origin shift below is at most ROOM_EXTENT_MAX m. Interior walls and columns must lie inside the room and are
+    // size-capped, so they inherit the bound.
+    const extentX = Math.max(...polygon.map((p) => p[0])) - Math.min(...polygon.map((p) => p[0]));
+    const extentZ = Math.max(...polygon.map((p) => p[1])) - Math.min(...polygon.map((p) => p[1]));
+    if (!(extentX <= ROOM_EXTENT_MAX && extentZ <= ROOM_EXTENT_MAX))
+      throw new BadRequestException({
+        code: 'POLYGON_INVALID',
+        message: `A room may be at most ${ROOM_EXTENT_MAX} m across.`,
+        details: [{ code: 'POLYGON_TOO_LARGE', message: `A room may be at most ${ROOM_EXTENT_MAX} m across.`, extent: Math.max(extentX, extentZ) }],
+      });
     // Re-anchoring and rounding never touch wall ids; any future simplification must go through reconcileWallIds.
     const roomWalls = wallIdsFor(polygon);
     // Re-anchor at the origin so every room starts at (0,0): keeps templates and configurator rooms comparable.

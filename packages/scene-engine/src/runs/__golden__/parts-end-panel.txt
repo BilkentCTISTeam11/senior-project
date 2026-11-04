@@ -1,0 +1,4 @@
+# r open=-
+r:WORKTOP:0 slab=r:WORKTOP:0 12180x6200x400 cut=0,0 e:lengthA+widthA y=8200..8600 worktop.white-stone white-stone q=0,0 12180,0 12180,6200 0,6200
+r:PLINTH:0 slab=r:PLINTH:0 12000x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=0,5320 12000,5320 12000,5500 0,5500
+inRun a,b,e

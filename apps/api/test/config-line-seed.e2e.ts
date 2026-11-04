@@ -9,7 +9,7 @@ import { main, seedInContext } from '../src/config-lines/seed/cli';
 import { loadRenodaStandardLine, type SeedLineData } from '../src/config-lines/seed/line-data';
 import { runLineSeed, stableJson, type LineSeedOptions } from '../src/config-lines/seed/line-seed';
 import { type AdminRole } from '../src/generated/prisma/client';
-import { buildPerfKitchenScene, devKitchenServices, PERF_DESIGN_NAME, PERF_EMAIL, PERF_EXPECTED_ISSUES, PERF_LAMP_SLUG, PERF_PARTITION, PERF_ROOM, perfLamp, perfPartitionId, perfTemplates, perfWallIds, seedPerfKitchen } from '../prisma/dev/perf-kitchen';
+import { buildPerfKitchenScene, devKitchenServices, PERF_DESIGN_NAME, PERF_EMAIL, PERF_EXPECTED_ISSUES, PERF_LAMP_SLUG, PERF_PARTITION, PERF_ROOM, perfLamp, perfPartitionId, perfTemplates, perfWallIds, perfWorktopIds, seedPerfKitchen } from '../prisma/dev/perf-kitchen';
 import { bearer, createTestApp, registerUser, type TestApp, unique } from './helpers/app';
 import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
 import { cv3E2eDatabase } from './helpers/recess-fixture';
@@ -24,7 +24,7 @@ describe('CV3-02c config-line seed', () => {
   // keyif_cv3_e2e locally; the throwaway `keyif` Postgres of GitHub Actions CI (see assertE2eDatabase).
   const DATABASE = cv3E2eDatabase();
   const api = '/api/v1';
-  const CV3 = { 'X-Scene-Capabilities': 'custom-furniture-v1' };
+  const CV3 = { 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2' };
   const emails: string[] = [];
   const data = loadRenodaStandardLine();
   let t: TestApp;
@@ -353,7 +353,9 @@ describe('CV3-02c config-line seed', () => {
       const roomDocument = (await t.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document;
       const partitionId = perfPartitionId(roomDocument);
       expect(partitionId).not.toBeNull();
-      const scene = buildPerfKitchenScene(roomId, await perfTemplates(t.prisma), lamp, perfWallIds(roomDocument), partitionId);
+      const scene = buildPerfKitchenScene(roomId, await perfTemplates(t.prisma), lamp, perfWallIds(roomDocument), partitionId, await perfWorktopIds(t.prisma));
+      // CV3-04 §10: a line without the worktop options is refused with a clear message.
+      expect(() => buildPerfKitchenScene(roomId, new Map(), lamp, perfWallIds(roomDocument), partitionId, [])).toThrow(/no visible worktop option "oak"; run the config-line seed/);
       expect(scene.items).toHaveLength(30);
       expect(scene.items.filter((i) => i.anchor === 'CEILING').map((i) => i.productId)).toEqual([lamp!.productId]);
       expect(scene.items.filter((i) => i.config)).toHaveLength(29);
@@ -383,6 +385,17 @@ describe('CV3-02c config-line seed', () => {
         expect(checked.body.validation.issues.map((i: { code: string; severity: string; itemIds: string[] }) => `${i.code}:${i.severity}:${i.itemIds.join(',')}`))
           .toEqual([...PERF_EXPECTED_ISSUES]);
         expect(checked.body.validation.ok).toBe(true);
+        // CV3-04b §10: worktops and plinths on the four base runs, cornices on the four wall runs (quantities only).
+        const runLines = checked.body.cost.runLines as { runId: string; kind: string; worktop?: { finish: string; slabs: number }; plinth?: { finish: string }; cornice?: { finish: string } }[];
+        expect(runLines.filter((l) => l.kind === 'BASE').map((l) => [l.runId, l.worktop?.finish, l.plinth?.finish])).toEqual([
+          ['perf-run-b3', 'oak', 'anthracite-matt'], ['perf-run-b0', 'oak', 'anthracite-matt'], ['perf-run-b1', 'oak', 'anthracite-matt'], ['perf-run-pb', 'white-quartz', 'anthracite-matt'],
+        ]);
+        expect(runLines.filter((l) => l.kind === 'WALL').map((l) => l.cornice?.finish)).toEqual(['white-matt', 'white-matt', 'white-matt', 'white-matt']);
+        // Run lines add nothing to the total: it is exactly the priced items and surfaces (04b review mn-5).
+        const priced = (checked.body.cost.lines as { unitPrice: number }[]).reduce((n, l) => n + l.unitPrice, 0)
+          + (checked.body.cost.surfaceLines as { total: number }[]).reduce((n, l) => n + l.total, 0);
+        expect(checked.body.cost.total).toBeCloseTo(priced, 6);
+        expect(runLines.length).toBeGreaterThan(0);
         // §11 03b: the seeded runs scene saves, stored with derived poses (wall units top-aligned at 1.45 + 0.72).
         const saved = await t.http().put(`${api}/designs/${designId}`).set(as).set(CV3).send({ scene, baseVersion: 1 });
         expect(saved.status, JSON.stringify(saved.body).slice(0, 400)).toBe(200);

@@ -539,6 +539,12 @@ export const KitchenRunSchema = z
       .strict()
       .optional(),
     cornice: z.object({ height: z.number().min(0.02).max(0.2), finish: ConfigOptionIdSchema }).strict().optional(),
+    /**
+     * CV3-04 (ADR-04-1): the run's worktop finish, a `worktop` option id of the run's line (BASE runs only). The worktop
+     * is derived per run, never stored; absent means the line's first visible worktop option. Needs
+     * `custom-furniture-v2`.
+     */
+    worktop: z.object({ finish: ConfigOptionIdSchema }).strict().optional(),
   })
   .strict();
 export type KitchenRun = z.infer<typeof KitchenRunSchema>;
