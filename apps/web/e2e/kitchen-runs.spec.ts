@@ -55,6 +55,11 @@ async function r3f(page: Page) {
   });
 }
 
+/** The R3F root is ready (its first render can take several seconds on a loaded machine; the default 5 s poll is too tight). */
+async function waitForR3f(page: Page) {
+  await expect.poll(() => r3f(page), { timeout: 20_000 }).toBe(true);
+}
+
 async function store(page: Page, fn: string, arg?: unknown) {
   return page.evaluate(
     async ({ fn, arg }) => {
@@ -93,7 +98,7 @@ test('run modules fade with their wall; free floor furniture stays; the save dec
   }).items.filter((p) => p.anchorType === 'FLOOR' && p.width <= 1.2 && p.depth <= 1);
   expect(floor.length).toBeGreaterThan(0);
   await setup(page);
-  await expect.poll(() => r3f(page)).toBe(true);
+  await waitForR3f(page);
   // One run on each room wall (by its stable id), one member each; a free floor item in the middle. The member product
   // is given a BASE template entry, so the engine derives the members' poses (on their walls) when the store loads them.
   await store(
@@ -214,7 +219,7 @@ test('CV3-03d: a partition run renders on its face and never fades, while a room
     items: { id: string; anchorType: string; width: number; depth: number }[];
   }).items.filter((p) => p.anchorType === 'FLOOR' && p.width <= 1.2 && p.depth <= 1);
   await setup(page, { structures: [{ id: 'p', kind: 'WALL', shape: 'RECT', x: 2, z: 1.6, width: 2, depth: 0.1, rotationY: 0 }] });
-  await expect.poll(() => r3f(page)).toBe(true);
+  await waitForR3f(page);
   // A run on each room wall and one on each partition face, one member each; poses are derived on load.
   const placed = (await store(
     page,
@@ -329,7 +334,7 @@ async function tapFromAbove(page: Page, point: { x: number; y: number; z: number
 test('CV3-04c: run parts render, fade with their wall (the partition run never), take no tap, and the share route mounts the layer', async ({ page }) => {
   test.setTimeout(150_000);
   const { designId, headers } = await setup(page, { structures: [{ id: 'perf-partition', kind: 'WALL', shape: 'RECT', x: 2, z: 2.0, width: 1.6, depth: 0.1, rotationY: 0 }] });
-  await expect.poll(() => r3f(page)).toBe(true);
+  await waitForR3f(page);
   expect(await loadPerfKitchen(page)).toBe(29);
   // run-part:<runId>:<group>: worktop and plinth on the four base runs, a cornice on the four wall runs.
   await expect.poll(async () => (await runPartsOf(page)).map((p) => p.name)).toEqual([
@@ -369,7 +374,7 @@ test('CV3-04c: run parts render, fade with their wall (the partition run never),
   expect(share.ok()).toBeTruthy();
   const { token } = (await share.json()) as { token: string };
   await page.goto(`/share/${token}`);
-  await expect.poll(() => r3f(page), { timeout: 20_000 }).toBe(true);
+  await waitForR3f(page);
   await expect.poll(() => store(page, 'return !!s.getState().room')).toBe(true);
   expect(await loadPerfKitchen(page, true)).toBe(29);
   await expect.poll(async () => (await runPartsOf(page)).length).toBe(12);
@@ -423,7 +428,7 @@ test('CV3-04c share: a saved kitchen with worktop, plinth and cornice renders it
   expect(pub.design.cost.runLines?.map((l) => l.runId)).toEqual(['b0', 'w0']);
 
   await page.goto(`/share/${token}`);
-  await expect.poll(() => r3f(page), { timeout: 20_000 }).toBe(true);
+  await waitForR3f(page);
   await expect
     .poll(async () => (await runPartsOf(page)).map((p) => p.name), { timeout: 20_000 })
     .toEqual(['run-part:b0:plinth', 'run-part:b0:worktop', 'run-part:w0:cornice']);
