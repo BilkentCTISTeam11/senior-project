@@ -306,6 +306,11 @@ describe('CV3-03b kitchen runs on the server', () => {
     codes: string[];
     /** Hand-computed poses the re-save must store (re-derived for the edited room). */
     derived?: (scene: SceneDocument) => void;
+    /**
+     * Task 61-H (owner, 2026-11-04): a room edit that leaves an item above the ceiling is refused with this code
+     * (no "save anyway"), so the design keeps its stored content and stays clean.
+     */
+    refused?: string;
   };
   const W = (d: Awaited<ReturnType<typeof fresh>>, i: number) => d.walls[i]!;
   const cases: Case[] = [
@@ -335,6 +340,8 @@ describe('CV3-03b kitchen runs on the server', () => {
       // A 0.6 m drop over both: the tall unit pokes through, and the wall run's top comes down to 2.0 m onto the panel.
       edit: () => ({ ceilingAreas: [{ id: 'drop', x: 0, z: 0, width: 1.7, depth: 0.7, elevation: 0.6 }] }),
       codes: ['RUN_STACK_CONFLICT', 'VERTICAL_BOUNDARY'],
+      // 61-H: the tall unit would poke through the drop, so the room edit itself is refused.
+      refused: 'ROOM_ITEMS_ABOVE_CEILING',
     },
     {
       label: 'raised area under a base run → STEP_STRADDLE',
@@ -405,7 +412,16 @@ describe('CV3-03b kitchen runs on the server', () => {
     const first = await d.put(c.scene(d));
     expect(first.status, JSON.stringify(first.body).slice(0, 600)).toBe(200);
     expect(blocks(first.body.validation.issues)).toEqual([]);
+    const before = c.refused ? await d.get() : null;
     const patched = await t.http().patch(`${api}/rooms/${d.roomId}`).set(d.as).send(c.edit(d));
+    if (c.refused) {
+      expect(patched.status, JSON.stringify(patched.body).slice(0, 400)).toBe(400);
+      expect(patched.body.code).toBe(c.refused);
+      const unchanged = await d.get();
+      expect(blocks(unchanged.body.validation.issues)).toEqual([]);
+      expect(unchanged.body.scene).toEqual(before!.body.scene);
+      return;
+    }
     expect(patched.status, JSON.stringify(patched.body).slice(0, 400)).toBe(200);
     const read = await d.get();
     const warned = codes(read.body.validation.issues);
