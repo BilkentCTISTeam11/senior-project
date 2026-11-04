@@ -37,7 +37,9 @@ Perf design now has a 1.6 m partition with two base and two wall units on its ki
 | Smooth fade of room-wall runs (re-check) | pass |
 | General look | pass |
 
-Note: interior walls never fading is existing editor behaviour (RoomShell). Revisit with P3 home-level designs,
-where partitions separate rooms and occlusion fading would also apply to them and their runs.
+Note: interior walls never fading is existing editor behaviour (RoomShell). In the P3 home model
+(renoda-roomplan P3-0-home-model.md) walls between rooms are each room's own perimeter wall, so they fade like
+today's room walls and their runs fade with them. "Interior wall" stays a partition inside one room; P3-4 decides
+whether such a partition makes a separate room. No change needed now.
 
 CV3-03 closed on the owner's phone test.
