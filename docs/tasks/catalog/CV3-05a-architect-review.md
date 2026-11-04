@@ -430,3 +430,112 @@ Fix the three Majors below before 05a1b starts, because the store, the drag code
   - `endMin` / wall-end clearance;
   - fixed-end and implicit-corner fallbacks;
   - the R3 interim.
+
+## 05a1b re-check (befb62f2)
+
+Reviewer: the same architect sub-agent, 2026-11-04. Read-only. The web store tests pass: `kitchen*`, `runs*` and
+`buildRunMember` (5 files, 63 tests). Re-read:
+- `kitchen.store.ts`, `kitchen.ts`;
+- the `editor.store.ts` / `EditorPage.tsx` / `runs.ts` / `PlacedItemMesh.tsx` diffs;
+- the engine's `cornerChange.ts` after 13b61494.
+
+**Verdict: approve 05a1b with changes. Nothing is Blocking.** The channel matches ADR-05a-1:
+- one path, `commitRun → check → write`;
+- full validation with the server's baselines;
+- one undo step per action;
+- a refusal changes no scene state.
+
+One Major finding (setCorner silently deleting surface guests) should be fixed before 05a4 exposes the corner chips.
+The other findings are Minor.
+
+### Your earlier findings
+- **M1/M2, store side: resolved.**
+  - `startRunDrag` / `moveRunDrag` / `endRunDrag(pointerId)` / `cancelRunDrag` exist.
+  - `setDragging(false)` and `cancelDrag` route to them when `runDrag` is set (`editor.store.ts` diff).
+  - The window-capture cancel and the imperative `controls.enabled` remain 05a3 work, as planned.
+- **M6: resolved.**
+  - `blockIdentity` = code | runId | key ?? sorted itemIds, and `newBlocks` (`kitchen.ts:85-96`).
+  - `deps.validate` is the full `validateEditorScene`, walkway included, memoised per scene and inputs.
+  - Dedicated `endRunDrag`: the last valid position is checked against the pre-drag scene, and a new BLOCK reverts
+    (`kitchen.store.ts:930-948`).
+  - `saveSkipped` includes `dragging`, and `doSave` flushes a stepper chain first (`EditorPage.tsx` diff).
+- **M7: resolved.**
+  - `cornerChangePlan` shifts the contiguous corner-end chain by Δ, ripples, narrows and then drops the far forced
+    filler, and refuses `overflow`.
+  - With R-mn1 a chain that reaches its far wall does not slide: the span goes to `freed`, and `setCorner` fills it
+    with `planRunFill`.
+  - An implicit corner gets the reciprocal `corners` entries (`plan.link`).
+- **m5: resolved.** `setLook` moves the plinth and cornice finishes that equalled the run's old (modal) front.
+- **m6: resolved, with a note (n4).** Stepper presses coalesce for 600 ms. Undo, redo, save, every commit and a drag
+  start flush first.
+- **m9: resolved.** `reattachRun` takes `inset` from the mean of the members' cached poses.
+- **m16: resolved.** `runLockNotice` / `runContentNotice` are used in:
+  - `replaceItem`, `swapFamilyMember`, `moveItem`, `setItemAnchor`, `setRotation`;
+  - the toolbar and `Draggable`.
+
+  Slot guests and flag-off keep `editor.run.locked`. No bare `isRunLocked` gate is left except the toolbar's layout
+  flag.
+
+### Implementer choices
+- **fillRun never grows an open far end: accept.**
+  - Extending a run toward a door or into open floor is a design decision, and the insert chips cover it.
+  - The `free` result lets the sheet name what is left.
+- **removeModule keeps the gap when the tail is wall-anchored: accept.**
+  - It matches R-mn1: a delete never pulls a scribed chain off its wall.
+  - Update the owner phone card ("delete closes the gap" → "closes it unless the run ends at a wall; then 'Boşluğu
+    doldur' is offered").
+  - The 05a4 sheet should offer that fill inline next to the RUN_GAP.
+- **setCorner creates a new corner member id: change it (Major B1, below).**
+- **Quota and the 60-module limit refuse only on growth; the 8-run limit is absolute: accept, with one caveat.**
+  - 8 is the schema maximum (`kitchenRuns.max(8)`), so absolute is right.
+  - The 60-module growth rule matches the server's count baseline (C1).
+  - The quota is different: the server checks `used > limit` on every save, with no growth rule
+    (`entitlements.service.ts:99-100`, `designs.service.ts:312`). So an over-quota design accepts edits the server will
+    not save.
+  - That is pre-existing behaviour for downgraded plans. Keep the growth rule, so the user can still delete, and make
+    sure the sheet shows the quota banner: it already exists via `QUOTA_EXCEEDED` → `/plans`. Fix the comment in
+    `check()`, which says the design "may still be edited", so nobody reads it as saveable.
+- **Generic commit notice selection: accept.**
+  - `runContentNotice` returns `locked` when only slot guests changed or the flag is off, else `useKitchen`.
+  - When `changesRunContent` trips on a new or re-run item rather than a changed one, it returns `useKitchen`, which is
+    the right pointer.
+- **removeRun is refused when the partner holds the wall corner unit: accept as safe; improve in 05a4.**
+  - The refusal comes from parity: the partner's corner module would lose its link, which raises
+    `CORNER_MODULE_MISPLACED`.
+  - The UX is opaque. The delete confirm should offer "köşe modülü de kaldırılır". Implement it as
+    `cornerChangePlan(..., NONE)` on that vertex, then the removal, in one `commitRun`.
+- **Two separate straight kitchens meeting at a vertex are refused via parity: accept for now.**
+  - The second kitchen's run reaching the existing run's vertex creates an implicit `CORNER_COLLISION`, and the parity
+    check refuses it.
+  - Better (05a2 or 05a4): the planner sees a same-kind run on the adjacent wall that reaches the vertex
+    (`IMPLICIT_CORNER_REACH`). It then either stops the new run short by the plain-corner joiner reserve, or offers to
+    link it as a corner. The summary says which.
+
+### Major
+- **B1 — `setCorner` silently deletes user items standing on the replaced corner module.**
+  - `withoutItems` removes the old corner module and, transitively, every slot or SURFACE guest on it
+    (`kitchen.store.ts:960-975`). A vase or plant on the L corner's worktop disappears without the confirm that
+    `requestRemoveItem` gives elsewhere.
+  - The new module always gets a fresh id, even when the choice keeps the module type and owner, so re-picking the
+    same choice also deletes those items.
+  - Fix:
+    1. Return `{ok: true, changed: false}` when the choice equals the current one.
+    2. When the replacement stays in the same run, keep the old id: reconfigure it (width, `blindSide`, product) the way
+       `changeModuleTemplate` does.
+    3. Otherwise re-host SURFACE guests onto the new module, or carry them to free placement, and return a count. If a
+       guest cannot be kept, the UI confirms first.
+  - Add a store test: a vase on an L, L → BLIND (same owner), and the vase is kept.
+
+### Minor
+- **n1:** `moveModule(id, t, {transient: true})` and `commitRun(…, {transient: true})` are public, and outside a drag or
+  stepper chain they write an unchecked scene with no undo entry, which autosave can then send. Accept `transient`
+  only while `runDrag` or `runSteps` is active (else refuse `dragging`), or make them internal.
+- **n2:** undo and redo during a run drag restore `past` while `runDrag` is still set; the next `endRunDrag` then checks
+  against a stale start. Ignore undo and redo while `dragging`, or cancel the drag first.
+- **n3:** `setCorner` with the same choice as now still removes and re-adds the module, and adds an undo step. It is
+  covered by B1 (1).
+- **n4:** a refused stepper chain reverts **every** press of the chain at flush. Run the full check per press (it is
+  memoised) and coalesce only the undo entry. The stepper can then disable the next press with its reason, as the
+  module sheet spec wants.
+- **n5:** `cornerChangePlan` ripples without obstacles; a door or window in the way becomes a generic "new BLOCK"
+  refusal. Return `obstacle` from the engine for a clearer text (`runObstacles` is at hand).
