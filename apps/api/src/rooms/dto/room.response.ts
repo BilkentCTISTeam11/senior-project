@@ -92,6 +92,8 @@ export class ErrorResponse {
 export class DesignFeaturesResponse {
   @ApiProperty({ description: 'CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).' })
   customFurniture!: boolean;
+  @ApiProperty({ description: 'MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED).' })
+  modular!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {

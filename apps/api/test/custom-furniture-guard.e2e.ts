@@ -70,10 +70,10 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
     await t.close();
   });
 
-  it('GET reports features.customFurniture = false by default', async () => {
+  it('GET reports features.customFurniture (and MOD-1a features.modular) = false by default', async () => {
     const d = await fresh();
     const res = await t.http().get(`${path}/designs/${d.id}`).set(bearer(d.token)).expect(200);
-    expect(res.body.features).toEqual({ customFurniture: false });
+    expect(res.body.features).toEqual({ customFurniture: false, modular: false });
   });
 
   it('an ordinary scene saves and checks without the header (old clients)', async () => {
@@ -202,7 +202,7 @@ describe('CV3-01a scene-capability guard and custom-furniture flag', () => {
     const other = await registerUser(t);
     users.push((await t.prisma.user.findUniqueOrThrow({ where: { email: other.email } })).id);
     const res = await t.http().post(`${path}/copy-invites/${invite.body.code}/accept`).set(bearer(other.accessToken)).expect(422);
-    expect(res.body.code).toBe('FEATURE_DISABLED');
+    expect(res.body).toMatchObject({ code: 'FEATURE_DISABLED', details: { feature: 'custom-furniture-v1' } });
     expect(await t.prisma.design.count({ where: { user: { email: other.email } } })).toBe(0);
   });
 

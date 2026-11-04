@@ -4,6 +4,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { AppConfigService } from '../config/app-config.service';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
 import { DesignsService } from './designs.service';
+import { EmptyModularCatalogProvider } from './modular-catalog.provider';
 
 const room = {
   schemaVersion: 1,
@@ -104,6 +105,7 @@ function setup(saved = proposed, enabled = true) {
     prisma as unknown as PrismaService,
     { assertUser: vi.fn() } as unknown as EntitlementsService,
     { get: () => false } as unknown as AppConfigService, // recess gate off
+    new EmptyModularCatalogProvider(),
   );
   return {
     service,

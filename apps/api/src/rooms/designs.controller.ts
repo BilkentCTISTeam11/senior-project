@@ -44,10 +44,18 @@ const SceneWrite = () =>
     ApiUnprocessableEntityResponse({
       type: ErrorResponse,
       description:
-        'FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), ' +
+        'FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while ' +
+        'CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is ' +
+        'off; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with ' +
+        'no system it is refused), ' +
         'CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), ' +
         'CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), ' +
         'CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), ' +
+        'COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, ' +
+        'COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, ' +
+        'COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, ' +
+        'COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the ' +
+        'modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), ' +
         'SCENE_ITEM_LIMIT (details.count, details.limit: 400), ' +
         'SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID',
     }),

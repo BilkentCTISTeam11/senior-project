@@ -123,4 +123,26 @@ describe('EditorPage opens a CV3 design editable since 03c (C-F10 read-only stay
     expect(mocks.shell.props!.saveError ?? null).not.toBe('apiErrors.SCENE_CAPABILITY_REQUIRED');
     act(() => root.unmount());
   });
+  it('MOD-1a: a design whose only modular content is a composition record opens read-only (modular-v1 not declared)', async () => {
+    mocks.mutateAsync.mockReset();
+    const composition = {
+      id: 'c1', systemId: '0b9a7c1e-6f1d-4a5b-9c2e-3d4f5a6b7c8d', systemRev: 1, finishKey: 'dove', anchorItemId: 'k0',
+      position: { x: 1, z: 1 }, rotationY: 0, modules: [{ itemId: 'k0', moduleKey: 'seat' }],
+    };
+    useEditorStore.setState({ designId: null });
+    mocks.design = { data: { id: 'd', roomId: 'r', name: 'Salon', version: 3, scene: { ...emptyScene('r'), compositions: [composition] } } };
+    mocks.room = { data: { id: 'r', document: roomDoc } };
+    vi.mocked((await import('./editor.api')).fetchProductsBatch).mockResolvedValue([]);
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<EditorPage />));
+    await act(async () => undefined);
+    const state = useEditorStore.getState();
+    expect(state.designId).toBe('d');
+    expect(state.readOnly).toBe(true);
+    // The record is kept as loaded (never dropped by this build).
+    expect(state.scene!.compositions).toEqual([composition]);
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
 });

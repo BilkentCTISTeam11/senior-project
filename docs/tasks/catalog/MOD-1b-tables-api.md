@@ -3,7 +3,7 @@
 ClickUp: `z8tj1hu2e3`. Parent: [MOD-00](MOD-00-modular-configurator.md) rev 2.4 (§3.1, §7, §8). Builds on:
 [MOD-1a](MOD-1a-contracts.md) rev 2, which provides the payload schema, `validateModularRevPayload`,
 `ModularCatalog` and `ModularCatalogProvider`.
-- **Status:** spec rev 2, 2026-11-02, docs only. Rev 1 had an independent architect/security review (APPROVE WITH
+- **Status:** spec rev 2.1, 2026-11-04 (§6.1 from the MOD-1a security review); rev 2, 2026-11-02, docs only. Rev 1 had an independent architect/security review (APPROVE WITH
   CHANGES: 1 blocking, 5 major, 9 minor/nit), all applied (§11). The owner gave the go on 2026-11-02 ("devam et").
 - **Precedent:** CV3-01b on `feature/cv3-01a` (HEAD 686c5ed3): the `config-lines` module and the migration
   `20261030120000_cv3_config_templates`. Line references are from that HEAD and from main 7ff80a19, and are
@@ -280,6 +280,15 @@ without the trigger.
 - the API e2e on `keyif_catalog_e2e` with Redis DB 6;
 - `test:migration-chain`;
 - the api-client `check`.
+
+### 6.1 Security (MOD-1a security review, 2026-11-04)
+- **No probing of other systems:** a system that is not ACTIVE (DRAFT, HIDDEN) is loaded only when the **stored**
+  scene already pins it. Otherwise it is treated as missing (`COMPOSITION_SYSTEM_UNKNOWN`), and issue details never
+  carry `status`, `currentRev`, module keys, connector reasons or mapping details for a system the caller cannot see.
+  Test: `/check` with a guessed DRAFT/HIDDEN `systemId` is indistinguishable from a random uuid.
+- **Share view:** the public share filter also drops composition records whose system is not ACTIVE (members stay as
+  plain items), so anonymous viewers never see non-public system ids. Until MOD-3 renders groups, the share view may
+  simply strip `compositions`.
 
 ## 9. Risks
 | Risk | Mitigation |

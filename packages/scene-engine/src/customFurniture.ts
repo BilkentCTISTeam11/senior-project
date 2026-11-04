@@ -329,7 +329,8 @@ export function templateIssues(
  * its modules (configured, in an existing run) and its slotted appliances (a valid configured host, the first in their
  * `(host, key)`) are free. MOD-1a §4.1: a composition without a catalogue-free issue (`structuralCompositionIssues`)
  * counts as one and its members are free. Every other item, structurally broken CV3 items and members of a broken
- * composition included, counts as one.
+ * composition included, counts as one. Security (MOD-1a review): composition members are free on structural validity
+ * alone, so every write path must refuse the catalogue BLOCKs (the API's `assertCompositions`) before the quota check.
  */
 export function placementCount(scene: Scene & Pick<SceneDocument, 'compositions'>): number {
   const runs = new Set((scene.kitchenRuns ?? []).map((run) => run.id));

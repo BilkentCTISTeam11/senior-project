@@ -785,6 +785,8 @@ export function structuralCompositionIssues(scene: Scene): PlacementIssue[] {
 /**
  * §4.1: the compositions without a catalogue-free issue count as one placement each, and their members (the items
  * listed in `modules` whose `compositionId` is the record's id) are free.
+ * Security (MOD-1a review): members are free on structural validity alone (no catalogue), so every write path must refuse
+ * the catalogue BLOCKs (the API's `assertCompositions`) before it checks the quota; otherwise a fake system saves quota-free.
  */
 export function compositionPlacements(scene: Scene): { groups: number; free: ReadonlySet<Item> } {
   const { valid } = structuralState(scene);

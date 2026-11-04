@@ -1,7 +1,8 @@
 # MOD-1a — Contracts: composition scene fields, engine, validation, capability, flag, quota, filter, payload
 
 ClickUp: `z8tj1hu2e3`. Parent spec: [MOD-00](MOD-00-modular-configurator.md) rev 2.3 (§3.2, §4, §8). Status:
-**spec rev 2.1, 2026-11-04** (CV3-03/04 sync: `custom-furniture-v2` key, `runOffset`; CV3 still not on main, branch
+**spec rev 2.2, 2026-11-04** (implementation sync: save-only composition refusals, moved group needs a system, lazy
+provider call; earlier rev 2.1: (CV3-03/04 sync: `custom-furniture-v2` key, `runOffset`; CV3 still not on main, branch
 at 4e708d8b behind origin/main 8af52ce0), docs only; rev 1 had an independent architect review (APPROVE WITH CHANGES, 2 major, 7
 minor/nit), all applied (§10). Owner go for MOD-1a spec: 2026-11-02 ("başla").
 
@@ -211,7 +212,14 @@ All numbers in bytes; target = `0.9 × DESIGN_BODY_LIMIT` = 0.9 × 196,608 = **1
   - CV3 keeps its existing changed-detection (`changedCustomFurniture`) and its `CONFIG_REQUIRED` refusal; MOD uses
     `changedCompositions`.
   - A changed feature whose flag is off → 422 `FEATURE_DISABLED {feature}`.
-  - Unchanged content, including transform-only moves, stays saveable with the flag off.
+  - Unchanged content, including transform-only moves, passes the flag rule with the flag off. A moved group still
+    needs its system revision to lay out: with no system loaded (the 1a empty provider) it is refused 422
+    `COMPOSITION_SYSTEM_UNKNOWN` (part 1 review M1); an unmoved one saves with a WARNING.
+  - **Composition refusals (implementation decision):** on **save**, every BLOCK `COMPOSITION_*` issue becomes 422
+    with that code (fixed order, details `{compositionIds, itemIds ≤ 10}`), like CV3's `CONFIG_*`. **Check** never
+    throws on them: it returns the full validation so the configurator can list every issue.
+  - The provider is called only when the submitted or stored scene has compositions or a `compositionId`; otherwise
+    `modular` is an empty Map (still passed).
 - **`evaluate`** (:642) passes `modular` and `previousModular: modularBaselineOf(stored, modular)` to `validateScene`.
 - **Features object:** `DesignDetail.features` += `modular: boolean`, and the share payload's `features` gets the same
   field.
@@ -266,7 +274,8 @@ All numbers in bytes; target = `0.9 × DESIGN_BODY_LIMIT` = 0.9 × 196,608 = **1
   invalid = per member, mixed with a CV3 run and slot guests); filter drop/strip incl. the slot cascade.
 - **API** (designs/sharing e2e or service tests):
   - **Flags:** each flag on and off, for save, check and copy invite.
-  - **Saveable without the flag:** an unchanged composition and a transform-only move, with the flag off.
+  - **Saveable without the flag:** an unchanged composition and (with a fixture provider) a transform-only move, with
+    the flag off; with the empty provider a moved group is refused `COMPOSITION_SYSTEM_UNKNOWN`.
   - **Refused:** a new composition with the empty provider gives 422 with `COMPOSITION_SYSTEM_UNKNOWN`.
   - **Capability:** a missing header gives 409 `SCENE_CAPABILITY_REQUIRED`.
   - **Responses:** `features.modular` in GET and share; the share filter strips members.
