@@ -242,3 +242,74 @@ Fix:
 8. **Parts.**
    - Order a → b → c is right, with two moves: i18n into 04a (m1) and the e2e options seed in 04b (m15).
    - The seed steps are gated on the owner's go, and the flag stays off until 06. Both are correct.
+
+## 04a re-check (24b38ff3)
+
+Reviewer: the same independent architect sub-agent, 2026-11-04. Read-only. I read the commit diff against spec rev 2
+(§3, §4, §6 and §14) and ran `vitest run src/runs src/carcass` in `packages/scene-engine`: 11 files, 215 tests, all
+passing. I also read four goldens: `parts-l-90`, `parts-open-135`, `parts-partition-free-end` and `parts-u-blind`.
+
+**Verdict: PASS. 04a may stand as committed.** ADR-04-1 and ADR-04-2 match spec rev 2. M1–M6 are resolved at the engine
+level; M1 is resolved on the engine side only, and the web selector is still 04c's job. The implementer's six deviations
+are all sound. Two of them need a one-line spec correction. Five small follow-ups remain, and none needs a 04a fix
+commit before 04b.
+
+### ADR-04-1: the run worktop and `custom-furniture-v2`
+
+- The schema has `worktop: {finish}` and it is strict (`scene-schema/src/index.ts:542-547`). The tests reject an empty
+  worktop, an upstand and a non-id finish.
+- `SCENE_CAPABILITIES` holds both keys. `requiredSceneCapabilities` returns v1 and v2 only when some run has `worktop`,
+  and v2 always comes with v1 because any run makes the scene custom (`capabilities.ts:20-28`).
+- The API guard, the copy gate and the web read-only check need no change, because all three call that function. The
+  web still declares v1 only (`editor.api.ts:227`), as §3 intends until 04c.
+- Flag rule: unchanged. `worktop` is part of `stable(run)`.
+- `RUN_PART_INVALID` sits inside `runStructuralIssues` (`runs/structural.ts:46-75`, `:140-143`), so the stored-scene
+  baseline applies (S class).
+
+### M1–M6 at the 04a level
+
+| Finding | Status | Evidence |
+|---|---|---|
+| M1 stale layout | **Resolved, engine side.** `validateScene` calls `runParts` with its own current-scene `layout` (`validation.ts:1026-1027`), and `runParts` documents that it must never be fed the fade layout. The memoised `runPartsFor` web selector is 04c. | `parts.ts:574-578` |
+| M2 `inRun` vs proxy | **Resolved.** `carcass/plan.ts` `moduleCarcassPlan`/`moduleCarcassInput` is the single decision, and the web's `configuredModulePlan` now calls it. `inRun` means the member produced at least one zone cell from a carcass layout with no issues. | `plan.ts:23-53`; `ConfiguredItemMesh.tsx:46-59`; `parts.ts:600-607` |
+| M3 hidden finishes, key, empty options | **Resolved.** Only visible ids are valid. The key is `reason:field:id`, and `issueKey` includes `details.key`. The finish checks run only when one line is known with `lineCarcassKnown`. The kind checks (`*-on-wall`, `cornice-on-base`) run regardless. | `structural.ts:56-74`, `:140` |
+| M4 cost groundwork | **Groundwork in place.** Leg B carries the joiner piece's `slab` key. `shareSlab` refuses to share past 3.6 m, and the greedy split subtracts the leg length when the shared end is the fixed end. The joint counts themselves are 04b. | `parts.ts:820-835`, `:779-784`; golden `parts-l-90` `q:WORKTOP:1 slab=p:WORKTOP:0` |
+| M5 end classes | **Resolved, with one residual (n1).** A room-wall end closes only at a non-reflex vertex, using the same orientation contract as `corners.ts`. A face end closes only at the attached end of an attached partition. A non-merging neighbour closes an end, and so does a checked corner partner's member found by probe. The goldens include a partition free end and a reflex end. | `parts.ts:458-478`, `:480-505` |
+| M6 reach caps | **Resolved.** The owner's reach is measured beyond its member face and, for an L, includes the leg-B back scribe. It is capped against `ownerOffsetMin` + `WORKTOP_CORNER_REACH`. The joiner is capped at the reach. If either side fails, `WORKTOP_CORNER_OPEN` is raised as a WARNING with `angle` or `gap`, and the m7 crossing loop also falls back to open. The 135° golden is open with the issue. | `parts.ts:357-403`, `:609-643` |
+
+### The implementer's deviations
+
+1. **`RunPart.frame`** (origin, u and w axes, length axis). Accepted. It is a derived output that is never stored or sent
+   over the API, and the cut list and UVs need it.
+2. **`ownerOffsetMin` as the minimum.** Accepted, and it is the correct choice. `ownerWallMin` *excludes* the blind pull
+   (`runs/types.ts:110`) and `ownerOffsetMin` includes it (`corners.ts:160`). The spec text in §4.4 ("`ownerWallMin`,
+   which includes the blind pull") is wrong and should say `ownerOffsetMin`.
+3. **Plinth and cornice corner reach rules.** Accepted. The owner strip is cut at the joiner strip's front face, and the
+   joiner strip at the owner strip's back face. Both go through the same cap. In a 90° corner without an L the owner
+   plinth is *shortened*, so its extension is negative and it never enters the toe space (m5); the L-shaped toe joint is
+   visible in `parts-u-blind`, `b:PLINTH:2` and `c:PLINTH:0`.
+4. **Open-corner joiner trim** (`trimClear`). Accepted. The joiner's square end is pulled back just enough that the two
+   slabs never overlap, and the end is then classified open (banding, return, `openEnds`).
+5. **END_PANEL breaks the plinth.** Accepted. This follows from the rule that a member with no plinth zone ends the
+   plinth (it reaches the floor), and the neighbouring ends are closed by the neighbour rule.
+6. **A default worktop on every BASE run.** Accepted. It is §3's "absent means the first visible option". The
+   consequence is that `WORKTOP_CORNER_OPEN` and `WORKTOP_CUTOUT_UNCUT` can now appear on any CV3 scene with a BASE run.
+   Both are WARNINGs, so they never block. The 04b perf-seed e2e must still show `CORNER_GAP` as the only issue (§9),
+   which also exercises the blind corner's 5 mm pull on the owner cap.
+
+### Follow-ups (minor, none blocking)
+
+- **n1 — An end at an obtuse vertex is classed closed.** `wallEndClosed` closes any end at a non-reflex vertex. At an
+  obtuse vertex (beyond `CORNER_ANGLE_TOL`) the next wall leans away, so the module side is partly exposed. In
+  `parts-open-135`, `q`'s corner end gets no banding, no return and no `openEnds` entry. Fix: close a wall end only when
+  the vertex angle is ≤ 90° + `CORNER_ANGLE_TOL` (for room walls), else classify it open. Fold this into 04b or 04c,
+  with one golden change.
+- **n2 — Feasibility is checked on a different input than the module renders.** Cells come from the layout with
+  `toeRecess := plinth.recess`, while the module's proxy decision uses the line's own `toeRecess`. Admin-side checks make
+  a mismatch practically unreachable. For exactness, also require the unmodified `carcassLayout(input)` to have no
+  issues before adding the member to `inRun`.
+- **n3 — Leg B's back-edge scribe is not recorded.** `endCutsDeci` is 0 for `w`-axis pieces, so the scribe angle is lost
+  for a future cut list. Record it now, for example as `scribeDeci`, or note it for CV3-10.
+- **n4 — Slab attribution in the spec.** §7 says a slab goes to "the run with its longest piece"; the code always gives
+  the joiner's key. Amend §7 to "the joiner run". It is simpler, deterministic, and the same in practice.
+- **n5 — Spec wording in §4.4.** Replace `ownerWallMin` with `ownerOffsetMin` (deviation 2).
