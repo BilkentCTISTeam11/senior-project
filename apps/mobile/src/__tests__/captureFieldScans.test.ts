@@ -30,7 +30,8 @@ const scans = [
       { code: 'LEVEL_CHANGE', params: { heightCm: 40 } },
       { code: 'STAIRS', params: { count: 2 } },
       { code: 'OPEN_PLAN', params: { labels: ['livingRoom', 'diningRoom', 'kitchen'] } },
-      { code: 'POSSIBLE_BULKHEAD', params: { count: 3 } },
+      // P3-2g-h R2: the three POSSIBLE_BULKHEAD boxes were the kitchen uppers (over the oven, the fridge and the
+      // peninsula); A1 makes them wall cabinets, so the hint is gone.
     ],
   },
   {

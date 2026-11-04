@@ -1104,7 +1104,18 @@
         "openingsLeave": "Leave",
         "openingsClose": "Close",
         "openingsLoadError": "The room could not be loaded.",
-        "openingsReadOnly": "The home isn't loaded yet; the openings are read-only for now."
+        "openingsReadOnly": "The home isn't loaded yet; the openings are read-only for now.",
+        "ceilingArea": {
+          "row": "Dropped ceiling · {{w}} × {{d}} m · {{drop}} cm",
+          "cabinet": "It is a cabinet",
+          "note": "If it is really a cabinet: the dropped ceiling is removed and the scanned object is shown again.",
+          "noteNoObject": "If it is really a cabinet: only the dropped ceiling is removed; this room has no object left from it.",
+          "removed": "The dropped ceiling will be removed and the object shown again. Remember to save.",
+          "removedNoObject": "The dropped ceiling will be removed. Remember to save.",
+          "undo": "Undo",
+          "retypeFailed": "The object is back, but its type could not be changed",
+          "rowHint": "Shows it on the plan"
+        }
       }
     },
     "objects": {
@@ -1525,7 +1536,8 @@
         "rotation": "Not aligned with the room axes",
         "limit": "Only 20 structures can be saved",
         "bulkhead": "Only the largest qualifying bulkhead becomes a dropped ceiling",
-        "duplicate": "Same as a scanned interior wall"
+        "duplicate": "Same as a scanned interior wall",
+        "wall": "Not made a dropped ceiling because it crosses an interior wall"
       }
     },
     "consentChanges": {

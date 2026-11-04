@@ -1101,7 +1101,18 @@
         "openingsLeave": "Çık",
         "openingsClose": "Kapat",
         "openingsLoadError": "Oda yüklenemedi.",
-        "openingsReadOnly": "Ev bilgisi henüz yüklenmedi; açıklıklar şimdilik yalnızca görüntülenebilir."
+        "openingsReadOnly": "Ev bilgisi henüz yüklenmedi; açıklıklar şimdilik yalnızca görüntülenebilir.",
+        "ceilingArea": {
+          "row": "Tavan basamağı · {{w}} × {{d}} m · {{drop}} cm",
+          "cabinet": "Bu bir dolap",
+          "note": "Aslında dolapsa: tavan basamağı kaldırılır, taranan eşya yeniden gösterilir.",
+          "noteNoObject": "Aslında dolapsa: yalnızca tavan basamağı kaldırılır; bu odada ondan kalan bir eşya yok.",
+          "removed": "Tavan basamağı kaldırılacak, eşya yeniden gösterilecek. Kaydetmeyi unutma.",
+          "removedNoObject": "Tavan basamağı kaldırılacak. Kaydetmeyi unutma.",
+          "undo": "Geri al",
+          "retypeFailed": "Eşya geri geldi ama türü değiştirilemedi",
+          "rowHint": "Plandaki yerini gösterir"
+        }
       }
     },
     "objects": {
@@ -1517,7 +1528,8 @@
         "rotation": "Odanın eksenlerine hizalı değil",
         "limit": "En fazla 20 yapı elemanı kaydedilebilir",
         "bulkhead": "Yalnızca uygun olan en büyük kutu asma tavana dönüşür",
-        "duplicate": "Taranmış bir iç duvarla aynı"
+        "duplicate": "Taranmış bir iç duvarla aynı",
+        "wall": "Bir iç duvarla kesiştiği için tavan basamağı yapılmadı"
       }
     },
     "consentChanges": {

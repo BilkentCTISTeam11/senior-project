@@ -69,7 +69,10 @@ export function buildCapturePayload(state: CapturePayloadState, level = deriveLe
   const derived = deriveRoomStructure(input, state.meta, state.typeConfirmed ?? [], state.structureOptOut ?? [], level.savedArea);
   const convertedIds = [...derived.convertedIds, ...level.convertedIds];
   const payloadInput = state.saveColors ? state.input : stripCaptureColors(state.input);
-  const remaining = payloadInput.capturedObjects.filter((_, index) => !convertedIds.includes(index));
+  // P3-2g-h A3/R4: a bulkhead made a ceiling area stays as a hidden object (the home sheet's "Bu bir dolap" shows it
+  // again); columns and walls made from objects, and the level's source, are removed.
+  const remaining = payloadInput.capturedObjects.flatMap((object, index) => derived.bulkheadIds.includes(index) ? [{ ...object, visible: false }]
+    : convertedIds.includes(index) ? [] : [object]);
   const { structures: _hosts, structureOpenings: _hostOpenings, ...rest } = payloadInput;
   const structures = [...interior.structures, ...derived.structures];
   const payload: CaptureRoomInput = {
@@ -85,6 +88,8 @@ export function buildCapturePayload(state: CapturePayloadState, level = deriveLe
   const hostIds = interior.structures.map((host) => host.id);
   return {
     payload, convertedIds, interiorDropped: interior.dropped,
+    /** P3-2g-h A3: the converted bulkheads, sent as hidden objects (so the scan summary keeps them too). */
+    bulkheadIds: derived.bulkheadIds,
     /** Every scanned interior wall sent (hosts and plain walls); the last fallback removes them all (§6.4). */
     hostIds,
     /** P3-2g-g R9: the plain walls sent (no structure opening); the first fallback removes only these. */
@@ -221,7 +226,7 @@ export async function saveCapture(): Promise<string | null> {
   try {
     let roomId = state.roomId;
     if (!roomId) {
-      const { payload, convertedIds, interiorDropped, hostIds, plainIds, wallsRemoved } = buildCapturePayload({ ...state, input: state.input }, level);
+      const { payload, convertedIds, bulkheadIds, interiorDropped, hostIds, plainIds, wallsRemoved } = buildCapturePayload({ ...state, input: state.input }, level);
       const body = {
         ...payload,
         name: state.name.trim(),
@@ -261,7 +266,8 @@ export async function saveCapture(): Promise<string | null> {
           roomId, savedAt: Date.now(), hints: state.hints,
           warnings: warningsWithInteriorDrops(state.warnings, dropped, { saved: wallsSent, removed: wallsLeftOut }),
           objects: state.input.capturedObjects.flatMap((object, index) => {
-            if (convertedIds.includes(index)) return [];
+            // Aligned with the saved objects: a bulkhead kept hidden (A3) stays, other converted objects are left out.
+            if (convertedIds.includes(index) && !bulkheadIds.includes(index)) return [];
             const attrs = state.meta?.objects[index]?.attributes;
             // V1 raw scans have no attributes; older stored objects also lack rawCategory.
             return [{

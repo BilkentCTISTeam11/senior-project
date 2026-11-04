@@ -851,6 +851,24 @@ it('omits scanned attributes from retyped summaries but keeps them for a hidden 
   expect(body).not.toHaveProperty('objectEdited');
 });
 
+it('P3-2g-h A3: a bulkhead kept hidden stays in the summary, so the other objects keep their attributes', async () => {
+  await AsyncStorage.clear();
+  const raw = sampleScanV2();
+  const ceiling = raw.walls[0]!.dimensions.y;
+  raw.objects[0] = { ...raw.objects[0]!, category: 'storage', attributes: undefined,
+    dimensions: { x: 2, y: 0.3, z: 0.5 }, transform: captureTransform(2.5, ceiling - 0.15, 3.7) };
+  reviewCapture(raw, true, 'Bulkhead summary');
+  expect(useCaptureStore.getState().meta!.objects[0]!.classification).toMatchObject({ ruleId: 'S2' });
+  await saveCapture();
+  const body = (client.POST as jest.Mock).mock.calls[0]![1].body;
+  expect(body.ceilingAreas).toHaveLength(1);
+  expect(body.capturedObjects[0]).toMatchObject({ category: 'structure.bulkhead', visible: false });
+  const entry = (await readCaptureSummaries('customer'))[0]!;
+  const saved = body.capturedObjects.map((object: object, i: number) => ({ ...object, id: `o-${i}` }));
+  expect(entry.objects.map((object) => object.category)).toEqual(saved.map((object: { category: string }) => object.category));
+  expect(summaryStorage.summaryObjectAttributes(entry, saved, 1)).toEqual({ tableType: 'coffee', tableShapeType: 'rectangular' });
+});
+
 it('keeps attributes for context-classified and confirmed summaries while POST stays on the allow-list', async () => {
   await AsyncStorage.clear();
   const raw = sampleScanV2();
@@ -1978,11 +1996,14 @@ it('building part switches, live ceiling edits, geometry-only payload and summar
   expect(Object.keys(body.ceilingAreas[0]).sort()).toEqual(['id', 'x', 'z', 'width', 'depth', 'elevation'].sort());
   expect(body.structures[0].id).toBe('s-0');
   expect(body.ceilingAreas[0].id).toBe('c-0');
-  expect(body.capturedObjects).toHaveLength(1);
-  expect(body.capturedObjects[0].category).toBe(original.capturedObjects[0]!.category);
+  // P3-2g-h A3: the bulkhead made the ceiling area stays as a hidden object (colour stripped); the column is removed.
+  expect(body.capturedObjects).toHaveLength(2);
+  expect(body.capturedObjects[0]).toMatchObject({ category: 'structure.bulkhead', visible: false });
+  expect(body.capturedObjects[0]).not.toHaveProperty('colorHex');
+  expect(body.capturedObjects[1].category).toBe(original.capturedObjects[0]!.category);
+  // The summary lists the same objects as the saved room (the hidden bulkhead too), so attributes stay aligned.
   const summary = (await readCaptureSummaries('customer')).find((entry) => entry.roomId === 'room');
-  expect(summary!.objects).toHaveLength(1);
-  expect(summary!.objects[0]?.category).toBe(body.capturedObjects[0].category);
+  expect(summary!.objects.map((object) => object.category)).toEqual(body.capturedObjects.map((object: { category: string }) => object.category));
   await act(async () => { expect(await saveCapture()).toBe('design'); });
   expect(client.POST).toHaveBeenCalledTimes(1);
 });

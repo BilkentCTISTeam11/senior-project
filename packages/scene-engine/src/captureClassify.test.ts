@@ -106,6 +106,91 @@ describe('storage precedence and operational geometry', () => {
     expect(rule({ ...bulkhead, position: at(3, 1.6, 0.3) }, { ...ctx, ceilingHeight: 2.2 })).toBe('S2');
     expect(rule({ ...bulkhead, position: at(3, 1.599, 0.3) }, { ...ctx, ceilingHeight: 2.2 })).toBe('S15');
   });
+  describe('P3-2g-h A1: upper kitchen cabinets before S2', () => {
+    // The 2026-11-03 oven upper: 0.38 m deep, bottom 2.27 m, top at the ceiling, against the wall (S2 before A1).
+    const upper = box('storage', { width: 0.66, depth: 0.38, height: 0.43, position: at(3, 2.27, 0.19) });
+    const oven = box('oven', { width: 0.6, depth: 0.6, height: 0.86, position: at(3, 0.33, 0.3) });
+    // A hung upper (bottom ≤ 1.90 m, top below the ceiling): the distance route applies.
+    const hung = box('storage', { width: 0.8, depth: 0.35, height: 0.7, position: at(3, 1.5, 0.175) });
+    it('a ceiling-height upper over a raised-floor oven is a wall cabinet; alone it stays a bulkhead', () => {
+      expect(rule(upper)).toBe('S2');
+      expect(classify(upper, ctx, [oven])).toEqual({ key: 'kitchen.wall_cabinet', ruleId: 'S7', confidence: 'high' });
+      // No section label is needed (the kitchen floor is often an unreported platform).
+      expect(classify(upper, section('livingRoom'), [oven]).key).toBe('kitchen.wall_cabinet');
+    });
+    it('depth 0.25–0.60 and bottom ≥ 1.30 are inclusive', () => {
+      const low = { ...hung, position: at(3, 1.3, 0.175) };
+      expect(rule({ ...low, depth: 0.25 }, ctx, [oven])).toBe('S7');
+      expect(rule({ ...low, depth: 0.249 }, ctx, [oven])).not.toBe('S7');
+      expect(rule({ ...low, depth: 0.6 }, ctx, [oven])).toBe('S7');
+      expect(rule({ ...low, depth: 0.601 }, ctx, [oven])).not.toBe('S7');
+      expect(rule({ ...low, position: at(3, 1.299, 0.175) }, ctx, [oven])).not.toBe('S7');
+    });
+    it('above 1.90 m only when the top is within 0.10 m of the ceiling', () => {
+      const high = { ...upper, height: 0.3, position: at(3, 1.9, 0.19) };
+      expect(rule(high, ctx, [oven])).toBe('S7');
+      expect(rule({ ...high, position: at(3, 1.901, 0.19) }, ctx, [oven])).toBe('S15');
+      expect(rule({ ...high, position: at(3, 2.3, 0.19), height: 0.3 }, ctx, [oven])).toBe('S7'); // top 2.60 = ceiling − 0.10
+      expect(rule({ ...high, position: at(3, 2.3, 0.19), height: 0.299 }, ctx, [oven])).toBe('S15');
+    });
+    it('up to 1.90 m: a kitchen object within 1.0 m, standing on the floor (bottom under 0.5 m), or a sink or hob', () => {
+      // hung spans x 2.6–3.4; the oven's near edge 1.0 m away.
+      expect(rule(hung, ctx, [{ ...oven, position: at(4.7, 0.33, 0.3) }])).toBe('S7');
+      expect(rule(hung, ctx, [{ ...oven, position: at(4.701, 0.33, 0.3) }])).toBe('S15');
+      expect(rule(hung, ctx, [{ ...oven, position: at(4, 0.5, 0.3) }])).toBe('S15');
+      for (const raw of ['refrigerator', 'dishwasher']) expect(rule(hung, ctx, [box(raw, { position: at(4, 0, 1) })])).toBe('S7');
+      for (const raw of ['sink', 'stove']) expect(rule(hung, ctx, [box(raw, { height: 0.2, position: at(4, 1, 0.3) })])).toBe('S7');
+      expect(rule(hung, ctx, [box('sofa', { position: at(4, 0, 1) })])).toBe('S15');
+    });
+    it('a storage base: over it by ≥ 30 %, or within 1.0 m only when 0.5–0.7 m deep', () => {
+      const base = (patch: Partial<ClassifyObject>) => box('storage', { width: 1, depth: 0.6, height: 0.9, position: at(4, 0.33, 0.3), ...patch });
+      expect(rule(hung, ctx, [base({})])).toBe('S7');
+      expect(rule(hung, ctx, [base({ depth: 0.5 })])).toBe('S7');
+      expect(rule(hung, ctx, [base({ depth: 0.7 })])).toBe('S7');
+      expect(rule(hung, ctx, [base({ depth: 0.35 })])).toBe('S15');
+      expect(rule(hung, ctx, [base({ depth: 0.35, position: at(3, 0.33, 0.3) })])).toBe('S7'); // overlap
+      expect(rule(hung, ctx, [base({ height: 1.2, position: at(4, 0.33, 0.3) })])).toBe('S15');
+      // A base scanned together with its platform: on the floor, top 1.0–1.25 m (the 2026-10-09 peninsula, 1.18 m).
+      expect(rule(hung, ctx, [base({ height: 1.18, position: at(4, 0, 0.3) })])).toBe('S7');
+      expect(rule(hung, ctx, [base({ height: 1.251, position: at(4, 0, 0.3) })])).toBe('S15');
+    });
+    it('above 1.90 m: only ≥ 30 % over a floor-standing base or appliance (no distance route, no sink or hob)', () => {
+      expect(rule(upper, ctx, [{ ...oven, position: at(3.5, 0.33, 0.3) }])).toBe('S2'); // 0.16 m of 0.66 m over it
+      expect(rule(upper, ctx, [{ ...oven, position: at(3.3, 0.33, 0.3) }])).toBe('S7');
+      expect(rule(upper, ctx, [box('refrigerator', { width: 0.7, depth: 0.7, height: 2.3, position: at(3, 0, 0.35) })])).toBe('S7');
+      expect(rule(upper, ctx, [box('sink', { height: 0.2, position: at(3, 1, 0.3) })])).toBe('S2');
+      expect(rule(upper, ctx, [box('storage', { depth: 0.6, height: 0.9, position: at(3.9, 0.33, 0.3) })])).toBe('S2');
+    });
+    it('a kitchen soffit stacked on uppers stays a bulkhead', () => {
+      const lower = box('storage', { width: 0.66, depth: 0.38, height: 0.8, position: at(3, 1.45, 0.19) });
+      const soffit = { ...upper, height: 0.38, position: at(3, 2.32, 0.19) };
+      expect(rule(soffit, ctx, [oven, lower])).toBe('S2');
+      expect(rule(lower, ctx, [oven, soffit])).toBe('S7');
+      expect(rule(soffit, ctx, [oven, { ...lower, position: at(3, 1.42, 0.19) }])).toBe('S2'); // gap 0.10
+      expect(rule(soffit, ctx, [oven, { ...lower, position: at(3, 1.419, 0.19) }])).toBe('S7');
+    });
+    it('a corridor bulkhead next to a shoe cabinet stays a bulkhead', () => {
+      const shoes = box('storage', { width: 1, depth: 0.35, height: 1, position: at(3, 0, 0.9) });
+      expect(rule(upper, ctx, [shoes])).toBe('S2');
+      expect(rule(upper, ctx, [box('storage', { height: 0.9, position: at(3, 0, 3) })])).toBe('S2');
+    });
+    it('nothing with a toilet, bathtub or shower within 2 m marks a kitchen', () => {
+      const basin = box('sink', { width: 0.6, depth: 0.4, height: 0.3, position: at(3, 1, 1) });
+      const vanity = box('storage', { width: 0.6, depth: 0.5, height: 0.85, position: at(3, 0, 0.25) });
+      expect(rule(hung, ctx, [basin])).toBe('S7');
+      expect(rule(hung, ctx, [basin, box('toilet', { width: 0.4, depth: 0.6, position: at(3, 0, 3.5) })])).toBe('S15');
+      expect(rule(hung, ctx, [basin, box('toilet', { width: 0.4, depth: 0.6, position: at(3, 0, 3.501) })])).toBe('S7');
+      // A bathroom: bathtub, basin and a vanity under a box at the ceiling.
+      const bathtub = box('bathtub', { width: 1.7, depth: 0.7, height: 0.55, position: at(3, 0, 2) });
+      expect(rule(upper, ctx, [vanity, basin, bathtub])).toBe('S2');
+      expect(rule(upper, ctx, [vanity, basin])).toBe('S7');
+      const shower = { ...box('storage', { width: 0.9, depth: 0.9, height: 0.1, position: at(3, 0, 2) }), category: 'bathroom.shower_tray', userCorrected: true };
+      expect(rule(hung, ctx, [basin, shower])).toBe('S15');
+    });
+    it('only raw storage', () => {
+      expect(rule({ ...upper, rawCategory: undefined, category: 'storage' }, ctx, [oven])).toBeNull();
+    });
+  });
   it('S3 column excludes corner and run; S4 corner duct survives that exclusion', () => {
     const column = box('storage', { width: 0.6, depth: 0.6, height: 2.5, position: at(3, 0.1) });
     expect(classify(column)).toMatchObject({ ruleId: 'S3', confidence: 'low' });

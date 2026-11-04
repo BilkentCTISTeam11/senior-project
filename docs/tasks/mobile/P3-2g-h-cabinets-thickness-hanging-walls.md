@@ -296,3 +296,45 @@ cap.
 **Checks.**
 - interiorWalls, captureFieldScans and interiorWallsFlow: 92 passed.
 - Full mobile jest: 1937 passed.
+
+### Part A (2026-11-04)
+
+**Cabinet rule (`upperKitchenCabinets` in scene-engine).** The classifier and the scan hint share this rule.
+- **"Floor-standing"** means a bottom below 0.5 m. Both field kitchens stand on a 0.33 m platform that the scan does
+  not report.
+- **Sink and hob** count at any height through the 1 m distance route, because they sit on the worktop.
+- **Bottom above 1.90 m.** This is allowed only when the top is within 0.10 m of the ceiling. Such a box needs:
+  - ≥ 30% plan overlap with a floor-standing base or appliance below it;
+  - that object's top no more than 0.10 m above the box's bottom.
+
+  No distance route and no sink route apply here. A box sitting on another upper cabinet is a soffit and stays S2.
+- **Raw storage as a base.** It counts by ≥ 30% overlap. Through the distance route it counts only when it is 0.5–0.7 m
+  deep.
+- **Platform scanned with the base.** A floor-standing storage box with its top at 1.0–1.25 m also counts as a base.
+  This covers the 10-09 peninsula, where the platform and the base were scanned as one box.
+- **Bathroom exclusion.** No kitchen is assumed within 2 m of a toilet, bathtub, shower tray or shower enclosure.
+
+**Field results.**
+- **11-03:** the oven, peninsula and fridge uppers are S7, with no ceiling area.
+- **10-09 open plan:** the three uppers are S7, and the POSSIBLE_BULKHEAD hint is gone.
+- **10-09 ground floor:** unchanged.
+
+**A2.** It checks WALL structures only. A column under a dropped ceiling is normal. A refused bulkhead gets the reason
+`'wall'`.
+
+**A3.** Converted bulkheads stay as hidden objects. The scan summary leaves out only the other converted objects, so
+the object attributes line up again.
+
+**A4.**
+- An area is linked to its object by a hidden `structure.bulkhead` whose footprint edges and drop match within 3 cm.
+- **Save sequence.** Save sends `ceilingAreas: []` and the visibility change. Then
+  `PATCH /rooms/:id/captured-objects/:objectId {category: kitchen.wall_cabinet}` runs. The sheet takes its state from
+  that answer.
+- **Retype failure** (a network error or a 409): the save is kept and the `retypeFailed` line is shown.
+- **Saved rooms with no linked object:** only the area is removed.
+
+**Checks.**
+- scene-engine: 657 passed.
+- Mobile: 1941 passed.
+- Web: 1109 passed.
+- tsc and eslint: clean.

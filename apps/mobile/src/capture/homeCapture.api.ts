@@ -59,9 +59,10 @@ export function fetchReviewRoom(roomId: string): Promise<RoomDetail> {
 }
 /**
  * P3-2g-f §12 item 7: the interior walls and their openings, sent together (ids kept) whenever either changed; §12 A2:
- * `capturedObjectVisibility` (objects turned into walls, or shown again), only when a visibility changed.
+ * `capturedObjectVisibility` (objects turned into walls, or shown again), only when a visibility changed. P3-2g-h A4:
+ * `ceilingAreas: []` when "Bu bir dolap" removed the dropped ceiling.
  */
-export type RoomInteriorBody = Pick<JsonBody<ApiPaths['/api/v1/rooms/{id}']['patch']>, 'structures' | 'structureOpenings' | 'capturedObjectVisibility'>;
+export type RoomInteriorBody = Pick<JsonBody<ApiPaths['/api/v1/rooms/{id}']['patch']>, 'structures' | 'structureOpenings' | 'capturedObjectVisibility' | 'ceilingAreas'>;
 /**
  * Full-replace openings PATCH (ids kept), guarded by `baseUpdatedAt` (409 ROOM_CHANGED); the home is refetched after.
  * `interior` (P3-2g-f) replaces the structures and their openings, and sets object visibility; omitted, the server keeps them.

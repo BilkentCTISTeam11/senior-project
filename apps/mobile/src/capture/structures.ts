@@ -8,7 +8,7 @@ import { axisAlignedFootprint } from './footprints';
 import type { CapturedObjectMeta, CaptureMeta, CaptureRoomInput } from './types';
 
 type CeilingArea = RoomDocument['ceilingAreas'][number];
-export type StructureReason = 'confirm' | 'off' | 'height' | 'size' | 'outside' | 'opening' | 'headroom' | 'drop' | 'rotation' | 'limit' | 'bulkhead' | 'duplicate';
+export type StructureReason = 'confirm' | 'off' | 'height' | 'size' | 'outside' | 'opening' | 'headroom' | 'drop' | 'rotation' | 'limit' | 'bulkhead' | 'duplicate' | 'wall';
 export interface StructureCandidate {
   index: number;
   enabled: boolean;
@@ -20,6 +20,8 @@ export interface DerivedRoomStructure {
   ceilingAreas: CeilingArea[];
   /** Original object indices, never raw RoomPlan identifiers. */
   convertedIds: number[];
+  /** P3-2g-h A3/R4: the converted bulkheads (in `convertedIds`); saved as hidden objects, never removed. */
+  bulkheadIds: number[];
   candidates: StructureCandidate[];
 }
 
@@ -59,6 +61,25 @@ export function isStructureTrusted(object: CaptureRoomInput['capturedObjects'][n
     && meta?.classification?.ruleId === 'S2' && meta.classification.confidence === 'high');
 }
 
+/** P3-2g-h R3: a ceiling area crosses a wall when it reaches more than 2 cm into it. */
+const CROSSING = 0.02;
+/**
+ * P3-2g-h R3: how far a ceiling area reaches into a structure, measured perpendicular to a WALL (across its thickness);
+ * for a column, the smaller of the two directions. 0 when they only touch.
+ */
+export function wallPenetration(area: CeilingArea, structure: RoomStructure): number {
+  const corners: Vec2[] = [[area.x, area.z], [area.x + area.width, area.z], [area.x + area.width, area.z + area.depth], [area.x, area.z + area.depth]];
+  const shared = clipConvex(corners, structureCorners(structure));
+  if (shared.length < 3 || Math.abs(polygonArea(shared)) < 1e-9) return 0;
+  const cos = Math.cos(structure.rotationY), sin = Math.sin(structure.rotationY);
+  const extent = ([ax, az]: Vec2) => {
+    const along = shared.map(([x, z]) => x * ax + z * az);
+    return Math.max(...along) - Math.min(...along);
+  };
+  const across = extent([sin, cos]);
+  return structure.kind === 'WALL' ? across : Math.min(across, extent([cos, -sin]));
+}
+
 /** P3-2g §6.1: the share of `a`'s footprint that `b` covers. */
 function coveredShare(a: RoomStructure, b: RoomStructure): number {
   const area = Math.abs(polygonArea(structureCorners(a)));
@@ -77,7 +98,7 @@ function coveredShare(a: RoomStructure, b: RoomStructure): number {
 export function deriveRoomStructure(
   input: CaptureRoomInput, meta: CaptureMeta | null, typeConfirmed: readonly boolean[] = [], optOut: readonly boolean[] = [], raisedArea?: RoomDocument['raisedAreas'][number],
 ): DerivedRoomStructure {
-  const result: DerivedRoomStructure = { structures: [], ceilingAreas: [], convertedIds: [], candidates: [] };
+  const result: DerivedRoomStructure = { structures: [], ceilingAreas: [], convertedIds: [], bulkheadIds: [], candidates: [] };
   const hosts = (input.structures ?? []) as RoomStructure[];
   const hostOpenings: StructureOpening[] = (input.structureOpenings ?? []).map((opening, i) => ({
     ...opening, id: `so-check-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE',
@@ -158,10 +179,19 @@ export function deriveRoomStructure(
     }
     candidate.reason = reason ?? (!trusted ? 'confirm' : optOut[index] ? 'off' : undefined);
   }
-  bulkheads.sort((a, b) => b.area.width * b.area.depth - a.area.width * a.area.depth || a.candidate.index - b.candidate.index);
-  bulkheads.forEach(({ area, candidate }, index) => {
-    if (index === 0) { result.ceilingAreas.push(area); candidate.converted = true; result.convertedIds.push(candidate.index); }
-    else candidate.reason = 'bulkhead';
+  // P3-2g-h A2/R3: before the largest is picked, an area crossing a kept interior wall (scanned, or made from an object)
+  // stays an object. Columns are left out: a column standing under a dropped ceiling is ordinary.
+  const solids = [...hosts, ...result.structures].filter((structure) => structure.kind === 'WALL');
+  const free = bulkheads.filter(({ area, candidate }) => {
+    if (!solids.some((structure) => wallPenetration(area, structure) > CROSSING + 1e-9)) return true;
+    candidate.reason = 'wall';
+    return false;
+  });
+  free.sort((a, b) => b.area.width * b.area.depth - a.area.width * a.area.depth || a.candidate.index - b.candidate.index);
+  free.forEach(({ area, candidate }, index) => {
+    if (index === 0) {
+      result.ceilingAreas.push(area); candidate.converted = true; result.convertedIds.push(candidate.index); result.bulkheadIds.push(candidate.index);
+    } else candidate.reason = 'bulkhead';
   });
   result.candidates.sort((a, b) => a.index - b.index);
   return result;

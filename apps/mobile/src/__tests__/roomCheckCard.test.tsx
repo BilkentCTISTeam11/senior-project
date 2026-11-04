@@ -24,7 +24,7 @@ const props = () => ({ room: room(), document, timedOut: false, retry, onSelect:
 beforeEach(async () => {
   jest.clearAllMocks(); await i18n.changeLanguage('en');
   jest.mocked(confirmCaptureCheck).mockResolvedValue(undefined);
-  jest.mocked(changeCapturedObjectType).mockResolvedValue(undefined);
+  jest.mocked(changeCapturedObjectType).mockResolvedValue(undefined as never);
   jest.mocked(openRoom).mockResolvedValue(undefined);
   jest.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
   jest.spyOn(toast, 'show').mockImplementation(() => {});
