@@ -1,6 +1,6 @@
 /**
  * CV3-04 §4.5–§4.6 — run parts → mesh data. One prism per part (top, bottom and the four outer sides, 12 triangles),
- * merged per group and material: `worktop:<key>`, `plinth:<key>` (plinth and returns), `cornice:<key>`. A worktop with
+ * merged per group and material: `worktop:<key>`, `plinth:<key>` (plinth and returns), `cornice:<key>` (cornice and returns). A worktop with
  * cutouts is split into `u` columns at the cutout edges and those into solid `w` intervals; only the outer faces and the
  * hole walls are emitted, never the internal coplanar faces (m8: they would show while the run fades). UVs are in metres
  * along each piece's length axis. World coordinates.
@@ -12,7 +12,9 @@ import type { RunPart, RunPartRole } from './parts';
 
 type V3 = [number, number, number];
 
-const GROUP: Readonly<Record<RunPartRole, string>> = { WORKTOP: 'worktop', PLINTH: 'plinth', PLINTH_RETURN: 'plinth', CORNICE: 'cornice' };
+const GROUP: Readonly<Record<RunPartRole, string>> = {
+  WORKTOP: 'worktop', PLINTH: 'plinth', PLINTH_RETURN: 'plinth', CORNICE: 'cornice', CORNICE_RETURN: 'cornice',
+};
 
 /** The mesh group of a part (`worktop`, `plinth` or `cornice`). */
 export const runPartGroup = (part: Pick<RunPart, 'role'>): string => GROUP[part.role];

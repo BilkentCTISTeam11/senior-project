@@ -28,7 +28,8 @@ export interface RunCostLine {
     cutouts: { guestId: string; categorySlug: string | null }[];
   };
   plinth?: { finish: string | null; lengthM: number; returns: number };
-  cornice?: { finish: string | null; lengthM: number; heightM: number };
+  /** O7: `returns` counts the cornice returns at open ends, like the plinth's. */
+  cornice?: { finish: string | null; lengthM: number; heightM: number; returns: number };
 }
 
 const UNITS = 10_000;
@@ -170,6 +171,7 @@ export function runCostLinesOf(
         finish: cornices[0]!.finishId,
         lengthM: m3(cornices.reduce((sum, p) => sum + p.sizeMm[0] / UNITS, 0)),
         heightM: m3(Math.max(...cornices.map((p) => p.sizeMm[1] / UNITS))),
+        returns: parts.filter((p) => p.role === 'CORNICE_RETURN').length,
       };
     lines.push(line);
   }

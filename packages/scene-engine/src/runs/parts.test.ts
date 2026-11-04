@@ -270,6 +270,23 @@ describe('CV3-04a cornice', () => {
     expect(partsOfRun(none, 'q')).toEqual([]);
   });
 
+  it('O7: returns at open ends like the plinth (a free end, an L leg B without a joiner), none at a closed end; small gaps bridged', () => {
+    const room = rectRoom(4, 3);
+    const straight = parts(room, [m('u1', 'w', 0, 'wall'), m('u2', 'w', 0.6, 'wall')], [run('w', 'w0', { kind: 'WALL', cornice })]);
+    const ret = partsOfRun(straight, 'w', 'CORNICE_RETURN');
+    expect(ret).toHaveLength(1); // the wall end at u = 0 is closed, the free end at 1.2 open
+    expect([r4(Math.min(...xs(ret[0]!))), r4(Math.max(...xs(ret[0]!))), r4(Math.min(...zs(ret[0]!))), r4(Math.max(...zs(ret[0]!)))]).toEqual([1.182, 1.2, 0, 0.332]);
+    expect(ret[0]!.y).toEqual(partsOfRun(straight, 'w', 'CORNICE')[0]!.y);
+    expect(runPartsToMeshData(partsOfRun(straight, 'w')).size).toBe(1); // merged with the fascia
+    const legB = parts(cornerRoom(90), [m('c', 'q', 0, 'wallCorner', corner)], [run('q', 'w1', { kind: 'WALL', cornice })]);
+    expect(partsOfRun(legB, 'q', 'CORNICE_RETURN')).toHaveLength(2); // the leg-B end and the leg-A free end
+    const bridged = parts(room, [m('u1', 'w', 0, 'wall'), m('u2', 'w', 0.62, 'wall')], [run('w', 'w0', { kind: 'WALL', cornice })]);
+    expect([partsOfRun(bridged, 'w', 'CORNICE').length, partsOfRun(bridged, 'w', 'CORNICE_RETURN').length]).toEqual([1, 1]);
+    // A closed corner joins the fascias: no return there.
+    const joined = L(90, [m('c', 'q', 0, 'wallCorner', corner)], [m('p1', 'p', 0.6, 'wall')], 'WALL', { cornice });
+    expect(partsOfRun(joined, 'q', 'CORNICE_RETURN')).toHaveLength(1); // only the free leg-A end
+  });
+
   it('is clipped to the ceiling and dropped below 0.02 m', () => {
     const heights = (ceiling: number) =>
       partsOfRun(parts(rectRoom(4, 3, { ceilingHeight: ceiling }), [m('u', 'w', 0, 'wall')], [run('w', 'w0', { kind: 'WALL', cornice })]), 'w', 'CORNICE').map((p) => r4(p.y[1] - p.y[0]));
@@ -591,7 +608,7 @@ describe('CV3-04a properties', () => {
   it('random kitchens (L, plain 80–135°, blind, U): finite, no overlap within a group, zones covered once, deterministic', () => {
     const r = rng(404);
     let valid = 0;
-    const group = (p: RunPart) => (p.role === 'PLINTH_RETURN' ? 'PLINTH' : p.role);
+    const group = (p: RunPart) => (p.role === 'PLINTH_RETURN' ? 'PLINTH' : p.role === 'CORNICE_RETURN' ? 'CORNICE' : p.role);
     for (let k = 0; k < 260; k++) {
       const { room, items, runs, label } = randomKitchen(r);
       const scene = kitchen(room, items, runs);

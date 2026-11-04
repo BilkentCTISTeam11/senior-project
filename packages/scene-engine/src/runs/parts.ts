@@ -42,7 +42,7 @@ import {
 import { alongInterval } from './frame';
 import type { CornerResolution, RunLayout, RunMember, RunsLayout } from './types';
 
-export type RunPartRole = 'WORKTOP' | 'PLINTH' | 'PLINTH_RETURN' | 'CORNICE';
+export type RunPartRole = 'WORKTOP' | 'PLINTH' | 'PLINTH_RETURN' | 'CORNICE' | 'CORNICE_RETURN';
 
 /**
  * A run part, ready for the mesh and a cut list. Lengths in metres; `sizeMm` and the cutouts in 0.1 mm units (even
@@ -292,9 +292,9 @@ function mergeRole(c: Ctx, cells: readonly Cell[]): Strip[] {
     const last = strips.length ? strips[strips.length - 1]! : undefined;
     const same = last && near(last.w0, cell.w0) && near(last.w1, cell.w1) && near(last.y0, cell.y0) && near(last.y1, cell.y1);
     const gap = last ? cell.u0 - last.u1 : Infinity;
-    // m9: a gap below FILLER_RANGE[0] with nothing in it is bridged by the worktop and the plinth.
-    const bridged =
-      cell.role !== 'CORNICE' && gap < FILLER_RANGE[0] && !c.members.some((x) => x.a0 < cell.u0 - RUN_EPS && x.a1 > last!.u1 + RUN_EPS);
+    // m9: a gap below FILLER_RANGE[0] with nothing in it is bridged by the worktop and the plinth; O7: by the cornice too,
+    // which now returns at its open ends (two returns in a 2 cm slot would be worse than the bridge).
+    const bridged = gap < FILLER_RANGE[0] && !c.members.some((x) => x.a0 < cell.u0 - RUN_EPS && x.a1 > last!.u1 + RUN_EPS);
     if (last && same && (gap <= RUN_EPS || bridged)) {
       last.u1 = Math.max(last.u1, cell.u1);
       last.cells.push(cell);
@@ -715,11 +715,12 @@ export function runParts(
         ctx: c, role: s.role, axis: s.axis, u0: s.u0, u1: s.u1, w0: s.w0, w1: s.w1, y0: s.y0, y1: s.y1, lo: s.lo, hi: s.hi,
         edges, look: looks[s.role], cutouts: [],
       };
-      if (s.role === 'PLINTH')
+      // §4.3 and owner decision O7: a plinth, and a cornice, turns back to the wall at every open end (a butt return).
+      if (s.role === 'PLINTH' || s.role === 'CORNICE')
         for (const side of ['lo', 'hi'] as const) {
           if (!open(side)) continue;
-          const ret = plinthReturn(s, side, panelT);
-          if (ret) pieces.push({ ...base, ...ret, role: 'PLINTH_RETURN', lo: null, hi: null, edges: {}, cutouts: [] });
+          const ret = stripReturn(s, side, panelT);
+          if (ret) pieces.push({ ...base, ...ret, role: s.role === 'PLINTH' ? 'PLINTH_RETURN' : 'CORNICE_RETURN', lo: null, hi: null, edges: {}, cutouts: [] });
         }
       if (s.axis === 'u' && s.role !== 'CORNICE')
         for (const side of ['lo', 'hi'] as const)
@@ -764,7 +765,7 @@ export function runParts(
   for (const share of shares) shareSlab(share);
 
   // Keys by role then u, per run; then the slabs (leg B shares the joiner piece's).
-  const ROLE_ORDER: Readonly<Record<RunPartRole, number>> = { WORKTOP: 0, PLINTH: 1, PLINTH_RETURN: 2, CORNICE: 3 };
+  const ROLE_ORDER: Readonly<Record<RunPartRole, number>> = { WORKTOP: 0, PLINTH: 1, PLINTH_RETURN: 2, CORNICE: 3, CORNICE_RETURN: 4 };
   for (const c of ctxs.values()) {
     const pieces = c.pieces;
     const minU = (p: Piece) => Math.min(cutOr(p.lo, p.u0, p.w0), cutOr(p.lo, p.u0, p.w1));
@@ -829,8 +830,11 @@ function alignedCutouts(
   return rects;
 }
 
-/** A plinth return at an open end: from the plinth's back face to the wall, flush with the outer side (§4.3). */
-function plinthReturn(s: Strip, side: Side, panelT: number): Pick<Piece, 'axis' | 'u0' | 'u1' | 'w0' | 'w1'> | null {
+/**
+ * A plinth (or, O7, cornice) return at an open end: from the strip's back face to the wall, flush with the outer side,
+ * `panelT` thick and as high as the strip (§4.3). On an L leg B it runs from the leg's end back to the module's back.
+ */
+function stripReturn(s: Strip, side: Side, panelT: number): Pick<Piece, 'axis' | 'u0' | 'u1' | 'w0' | 'w1'> | null {
   if (s.axis === 'w') {
     if (side !== 'hi' || s.backU === undefined || s.u0 - s.backU <= RUN_EPS) return null;
     return { axis: 'u', u0: s.backU, u1: s.u0, w0: s.w1 - panelT, w1: s.w1 };

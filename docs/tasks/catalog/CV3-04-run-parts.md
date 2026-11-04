@@ -16,6 +16,7 @@ ClickUp: `z8tj1hrvff` (parent `z8tj1hrvfa`). Status: **spec rev 2.1, 2026-11-04*
 | O4 (Q5) | **The five recommended worktop finishes** at launch (§5). |
 | O5 (Q2) | *Recommendation adopted; the owner may revisit:* front overhang 20 mm, sides flush (0), nothing against walls, at most 3.6 m per slab. |
 | O6 (Q6) | *Recommendation adopted; the owner may revisit:* plinth and cornice take a front (kapak) colour, defaulting to the run's fronts. The cornice is off by default, per run. No light pelmet in v1. |
+| O7 (2026-11-04, after the phone check) | The cornice also turns the corner and **closes the open ends of WALL runs**, like the plinth: a `CORNICE_RETURN` at each open end (same end classes: open, obtuse wall end, partition free end, L leg B; none at a corner joint or a wall-closed end), a butt return, no mitre. |
 
 Plan: [CV3-00](CV3-00-custom-furniture-plan.md), **rev 3.2**, which records ADR-04-1 in §4.2/§4.3. The relevant
 sections are:
@@ -323,6 +324,16 @@ function runPartsToMeshData(parts: readonly RunPart[]): Map<string /* group:mate
 - **Where the W codes come from (review mn4):** `validateScene` computes `runParts` itself unless the caller passes the
   result for the same scene (`ValidationOptions.runParts`); 04c's `runPartsFor` selector passes it, so the editor computes
   the parts once.
+
+**As implemented (O7, cornice returns):**
+- `RunPartRole` gains `CORNICE_RETURN`: at each open end of a cornice strip, a `panelT` return from the fascia's back face
+  to the wall, flush with the outer side and as high as the (ceiling-clipped) fascia; on a wall corner's leg B from the
+  leg's end back to the module's back (the plinth return's rule, `stripReturn`).
+- The cornice's end classes are the plinth's; a closed corner joins the fascias (no return). Gaps below
+  `FILLER_RANGE[0]` are now bridged by the cornice too, so a 2 cm slot never gets two returns.
+- Mesh: returns merge into `cornice:<key>` (still ≤ 1 mesh per WALL run). Cost: `RunCostLine.cornice.returns`.
+- Goldens updated deliberately: `parts-wall-cornice` (one return per run at the free ends) and
+  `parts-partition-free-end` (the face run's free end). The perf design's data is unchanged; its returns are derived.
 
 ## 5. Line data (04a, O4)
 
