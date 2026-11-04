@@ -2134,6 +2134,61 @@
         ],
         "type": "object"
       },
+      "CreateModularRevisionDto": {
+        "properties": {
+          "baseRev": {
+            "description": "The current revision the new one is based on (null for the first); the new revision is (baseRev ?? 0) + 1 (409 when it moved).",
+            "minimum": 1,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK}}; at most 32 kB.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "baseRev",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "CreateModularSystemDto": {
+        "properties": {
+          "categoryId": {
+            "description": "The `moduler-kanepe` category or one of its descendants.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "slug": {
+            "description": "Not `revisions` or `by-product`.",
+            "maxLength": 80,
+            "minLength": 2,
+            "pattern": "^[a-z0-9-]{2,80}$",
+            "type": "string"
+          },
+          "vendorId": {
+            "description": "The vendor that owns the products (for ABO, the import vendor).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendorId",
+          "name",
+          "slug",
+          "categoryId"
+        ],
+        "type": "object"
+      },
       "CreateModuleDto": {
         "properties": {
           "config": {
@@ -4763,6 +4818,1093 @@
         },
         "type": "object"
       },
+      "ModularBoundsMemberResponse": {
+        "properties": {
+          "cx": {
+            "type": "number"
+          },
+          "cz": {
+            "type": "number"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "itemId": {
+            "type": "string"
+          },
+          "rotationY": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "itemId",
+          "cx",
+          "cz",
+          "width",
+          "depth",
+          "rotationY"
+        ],
+        "type": "object"
+      },
+      "ModularBoundsRectResponse": {
+        "properties": {
+          "maxX": {
+            "type": "number"
+          },
+          "maxZ": {
+            "type": "number"
+          },
+          "minX": {
+            "type": "number"
+          },
+          "minZ": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "minX",
+          "minZ",
+          "maxX",
+          "maxZ"
+        ],
+        "type": "object"
+      },
+      "ModularBoundsResponse": {
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ModularBoundsMemberResponse"
+            },
+            "type": "array"
+          },
+          "rect": {
+            "$ref": "#/components/schemas/ModularBoundsRectResponse"
+          }
+        },
+        "required": [
+          "rect",
+          "members"
+        ],
+        "type": "object"
+      },
+      "ModularCoverageCellResponse": {
+        "properties": {
+          "finishKey": {
+            "type": "string"
+          },
+          "footprintDeltaCm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModularFootprintDeltaResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "moduleKey": {
+            "type": "string"
+          },
+          "problems": {
+            "description": "footprint, category, vendor, deleted, hidden.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "mapped",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "variantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ModularFootprintDeltaResponse": {
+        "properties": {
+          "dd": {
+            "description": "Product depth minus module depth, cm.",
+            "type": "number"
+          },
+          "dw": {
+            "description": "Product width minus module width, cm.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "dw",
+          "dd"
+        ],
+        "type": "object"
+      },
+      "ModularMappingProductResponse": {
+        "properties": {
+          "deletedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "depth": {
+            "description": "Metres.",
+            "type": "number"
+          },
+          "height": {
+            "description": "Metres.",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "INACTIVE",
+              "DELETED"
+            ],
+            "type": "string"
+          },
+          "takenDownAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "description": "Metres.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "width",
+          "depth",
+          "height",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ModularMappingRemoveEntryDto": {
+        "properties": {
+          "finishKey": {
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "type": "string"
+          },
+          "moduleKey": {
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey"
+        ],
+        "type": "object"
+      },
+      "ModularMappingRowResponse": {
+        "properties": {
+          "finishKey": {
+            "type": "string"
+          },
+          "moduleKey": {
+            "type": "string"
+          },
+          "product": {
+            "$ref": "#/components/schemas/ModularMappingProductResponse"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModularMappingVariantResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "variantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey",
+          "productId",
+          "variantId",
+          "product",
+          "variant"
+        ],
+        "type": "object"
+      },
+      "ModularMappingSetEntryDto": {
+        "properties": {
+          "finishKey": {
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "type": "string"
+          },
+          "moduleKey": {
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "type": "string"
+          },
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "variantId": {
+            "description": "null maps the product itself (no variant).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey",
+          "productId",
+          "variantId"
+        ],
+        "type": "object"
+      },
+      "ModularMappingVariantResponse": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "available"
+        ],
+        "type": "object"
+      },
+      "ModularMappingWriteResponse": {
+        "properties": {
+          "categoryId": {
+            "type": "string"
+          },
+          "changed": {
+            "description": "False when every entry already matched (no version bump, no audit row).",
+            "type": "boolean"
+          },
+          "contentVersion": {
+            "description": "Compare-and-set token of the admin writes.",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currentRev": {
+            "description": "NULL only while DRAFT and before the first revision.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SOFA",
+              "WARDROBE"
+            ],
+            "type": "string"
+          },
+          "moderatedVersion": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "publishedRev": {
+            "description": "The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vendorId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "slug",
+          "name",
+          "kind",
+          "categoryId",
+          "status",
+          "currentRev",
+          "publishedRev",
+          "contentVersion",
+          "moderatedVersion",
+          "createdAt",
+          "updatedAt",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "ModularPresetLayoutResponse": {
+        "properties": {
+          "bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModularBoundsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/ModularPresetModuleResponse"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "ok",
+          "reasons",
+          "modules",
+          "bounds"
+        ],
+        "type": "object"
+      },
+      "ModularPresetModuleResponse": {
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "mapped": {
+            "description": "Whether the module is mapped in the default finish.",
+            "type": "boolean"
+          },
+          "moduleKey": {
+            "type": "string"
+          },
+          "rotationY": {
+            "description": "Radians.",
+            "type": "number"
+          },
+          "x": {
+            "description": "Metres, preset laid out at the origin.",
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "itemId",
+          "moduleKey",
+          "x",
+          "z",
+          "rotationY",
+          "mapped"
+        ],
+        "type": "object"
+      },
+      "ModularPublicMappingResponse": {
+        "properties": {
+          "finishKey": {
+            "type": "string"
+          },
+          "moduleKey": {
+            "type": "string"
+          },
+          "product": {
+            "$ref": "#/components/schemas/ModularPublicProductResponse"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModularPublicVariantResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey",
+          "product",
+          "variant"
+        ],
+        "type": "object"
+      },
+      "ModularPublicProductResponse": {
+        "properties": {
+          "glb": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "mobileGlb": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "thumbnail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "price",
+          "thumbnail",
+          "glb",
+          "mobileGlb"
+        ],
+        "type": "object"
+      },
+      "ModularPublicSystemResponse": {
+        "properties": {
+          "currentRev": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SOFA",
+              "WARDROBE"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "kind",
+          "currentRev"
+        ],
+        "type": "object"
+      },
+      "ModularPublicVariantResponse": {
+        "properties": {
+          "available": {
+            "description": "Unavailable variants are listed (the configurator shows them disabled).",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "priceDelta": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "priceDelta",
+          "available"
+        ],
+        "type": "object"
+      },
+      "ModularPublicViewResponse": {
+        "properties": {
+          "mapping": {
+            "description": "Publicly visible products only.",
+            "items": {
+              "$ref": "#/components/schemas/ModularPublicMappingResponse"
+            },
+            "type": "array"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "The current revision payload (payloadVersion 1).",
+            "type": "object"
+          },
+          "system": {
+            "$ref": "#/components/schemas/ModularPublicSystemResponse"
+          }
+        },
+        "required": [
+          "system",
+          "payload",
+          "mapping"
+        ],
+        "type": "object"
+      },
+      "ModularRetiredRowResponse": {
+        "properties": {
+          "finishKey": {
+            "type": "string"
+          },
+          "moduleKey": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "variantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey",
+          "productId",
+          "variantId"
+        ],
+        "type": "object"
+      },
+      "ModularRevisionCreatedResponse": {
+        "properties": {
+          "contentVersion": {
+            "type": "number"
+          },
+          "currentRev": {
+            "type": "number"
+          },
+          "systemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "systemId",
+          "currentRev",
+          "contentVersion"
+        ],
+        "type": "object"
+      },
+      "ModularRevisionListItemResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "rev": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rev",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ModularRevisionReadResponse": {
+        "properties": {
+          "payload": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "rev": {
+            "type": "number"
+          },
+          "systemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "systemId",
+          "rev",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "ModularRevisionResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdById": {
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "The payload, read with the schema of its payloadVersion.",
+            "type": "object"
+          },
+          "payloadVersion": {
+            "type": "number"
+          },
+          "rev": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rev",
+          "payloadVersion",
+          "payload",
+          "createdAt",
+          "createdById"
+        ],
+        "type": "object"
+      },
+      "ModularSystemDetailResponse": {
+        "properties": {
+          "categoryId": {
+            "type": "string"
+          },
+          "contentVersion": {
+            "description": "Compare-and-set token of the admin writes.",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currentRev": {
+            "description": "NULL only while DRAFT and before the first revision.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "currentRevision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModularRevisionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SOFA",
+              "WARDROBE"
+            ],
+            "type": "string"
+          },
+          "mapping": {
+            "description": "Rows of keys a later revision dropped stay listed (ignored by the palette).",
+            "items": {
+              "$ref": "#/components/schemas/ModularMappingRowResponse"
+            },
+            "type": "array"
+          },
+          "moderatedVersion": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "publishedRev": {
+            "description": "The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "revisions": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ModularRevisionListItemResponse"
+            },
+            "type": "array"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vendorId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "slug",
+          "name",
+          "kind",
+          "categoryId",
+          "status",
+          "currentRev",
+          "publishedRev",
+          "contentVersion",
+          "moderatedVersion",
+          "createdAt",
+          "updatedAt",
+          "currentRevision",
+          "revisions",
+          "mapping"
+        ],
+        "type": "object"
+      },
+      "ModularSystemPageResponse": {
+        "properties": {
+          "items": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ModularSystemSummaryResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "ModularSystemResponse": {
+        "properties": {
+          "categoryId": {
+            "type": "string"
+          },
+          "contentVersion": {
+            "description": "Compare-and-set token of the admin writes.",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currentRev": {
+            "description": "NULL only while DRAFT and before the first revision.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SOFA",
+              "WARDROBE"
+            ],
+            "type": "string"
+          },
+          "moderatedVersion": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "publishedRev": {
+            "description": "The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vendorId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "slug",
+          "name",
+          "kind",
+          "categoryId",
+          "status",
+          "currentRev",
+          "publishedRev",
+          "contentVersion",
+          "moderatedVersion",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ModularSystemSummaryResponse": {
+        "properties": {
+          "categoryId": {
+            "type": "string"
+          },
+          "contentVersion": {
+            "description": "Compare-and-set token of the admin writes.",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currentRev": {
+            "description": "NULL only while DRAFT and before the first revision.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SOFA",
+              "WARDROBE"
+            ],
+            "type": "string"
+          },
+          "mappingCount": {
+            "type": "number"
+          },
+          "moderatedVersion": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "publishedRev": {
+            "description": "The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vendorId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "slug",
+          "name",
+          "kind",
+          "categoryId",
+          "status",
+          "currentRev",
+          "publishedRev",
+          "contentVersion",
+          "moderatedVersion",
+          "createdAt",
+          "updatedAt",
+          "mappingCount"
+        ],
+        "type": "object"
+      },
+      "ModularValidateResponse": {
+        "properties": {
+          "coverage": {
+            "description": "Module × finish of the current payload.",
+            "items": {
+              "$ref": "#/components/schemas/ModularCoverageCellResponse"
+            },
+            "type": "array"
+          },
+          "currentRev": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "issues": {
+            "description": "validateModularRevPayload reasons of the current payload (`no-revision` without one).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/ModularPresetLayoutResponse"
+            },
+            "type": "array"
+          },
+          "retired": {
+            "description": "Mapping rows whose keys the current payload no longer has.",
+            "items": {
+              "$ref": "#/components/schemas/ModularRetiredRowResponse"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "systemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "systemId",
+          "status",
+          "currentRev",
+          "issues",
+          "presets",
+          "coverage",
+          "retired"
+        ],
+        "type": "object"
+      },
       "NoteDto": {
         "properties": {
           "note": {
@@ -6640,6 +7782,37 @@
         ],
         "type": "object"
       },
+      "PutModularMappingDto": {
+        "properties": {
+          "contentVersion": {
+            "description": "The system contentVersion the change was made from (compare-and-set).",
+            "minimum": 1,
+            "type": "number"
+          },
+          "remove": {
+            "description": "Module × finish pairs to unmap (a pair not mapped is ignored).",
+            "items": {
+              "$ref": "#/components/schemas/ModularMappingRemoveEntryDto"
+            },
+            "maxItems": 800,
+            "type": "array"
+          },
+          "set": {
+            "description": "Module × finish -> product (and variant); upserted.",
+            "items": {
+              "$ref": "#/components/schemas/ModularMappingSetEntryDto"
+            },
+            "maxItems": 800,
+            "type": "array"
+          }
+        },
+        "required": [
+          "contentVersion",
+          "set",
+          "remove"
+        ],
+        "type": "object"
+      },
       "QuestionDto": {
         "properties": {
           "body": {
@@ -8386,6 +9559,33 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "UpdateModularSystemDto": {
+        "properties": {
+          "contentVersion": {
+            "description": "The contentVersion the change was made from (compare-and-set: 409 when it moved meanwhile).",
+            "minimum": 1,
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "description": "DRAFT -> ACTIVE and ACTIVE <-> HIDDEN only; ACTIVE runs the preconditions.",
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "contentVersion"
         ],
         "type": "object"
       },
@@ -11558,6 +12758,450 @@
           }
         ],
         "summary": "Start a request (SUBMITTED → IN_PROGRESS) or reject it with a note",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems": {
+      "get": {
+        "operationId": "AdminModularSystemsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "DRAFT",
+                "ACTIVE",
+                "HIDDEN"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page number (100 systems per page, newest first).",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularSystemPageResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Modular systems, newest first, 100 per page",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminModularSystemsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateModularSystemDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularSystemResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_SLUG_TAKEN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_CATEGORY_INVALID; MODULAR_VENDOR_INVALID (no such vendor)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a DRAFT system of a vendor under moduler-kanepe (or a descendant)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}": {
+      "get": {
+        "operationId": "AdminModularSystemsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularSystemDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One system: current payload, revision list and the mapping with product name, dims and status",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminModularSystemsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModularSystemDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularSystemResponse"
+                }
+              }
+            },
+            "description": "The system; values equal to the stored ones change nothing (no version bump, no audit)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOTHING_TO_UPDATE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_SYSTEM_VERSION_CONFLICT (details.contentVersion)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_STATUS_INVALID (details.reasons: path:<from>-><to>; ACTIVE preconditions no-revision, payload:<reason>, coverage:<preset>, hidden:<module>:<finish>, footprint:<module>:<finish>)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change name or status (DRAFT -> ACTIVE, ACTIVE <-> HIDDEN; ACTIVE runs the preconditions); compare-and-set on contentVersion",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}/mapping": {
+      "put": {
+        "operationId": "AdminModularSystemsController_putMapping_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutModularMappingDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularMappingWriteResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_SYSTEM_VERSION_CONFLICT (details.contentVersion)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_MAPPING_INVALID (details.entries: [{index, reason}], reasons key_unknown, footprint {dw, dd} (cm), product_shape, vendor, category, variant_owner, taken, deleted, duplicate; a commit-time refusal has no index); MODULAR_ACTIVE_COVERAGE (details.presets)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set and remove module × finish -> product (variant) rows in one transaction (≤ 800 each); compare-and-set on contentVersion",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}/revisions": {
+      "post": {
+        "operationId": "AdminModularSystemsController_createRevision_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateModularRevisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularRevisionCreatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_REVISION_CONFLICT (details.currentRev)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Append revision (baseRev ?? 0) + 1 and move the system to it; baseRev is the compare-and-set token",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}/validate": {
+      "post": {
+        "operationId": "AdminModularSystemsController_validate_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularValidateResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "No writes: payload issues, each preset laid out (transforms, bounds) and the module × finish coverage matrix",
         "tags": [
           "admin"
         ]
@@ -16640,6 +18284,138 @@
         ]
       }
     },
+    "/api/v1/modular-systems/by-product/{productId}": {
+      "get": {
+        "operationId": "ModularSystemsController_byProduct_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularPublicViewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND (flag off, product not mapped or not visible, system not ACTIVE)"
+          }
+        },
+        "summary": "The ACTIVE system a publicly visible product is mapped to, with its payload and visible mapping (flag on only)",
+        "tags": [
+          "modular-systems"
+        ]
+      }
+    },
+    "/api/v1/modular-systems/revisions": {
+      "get": {
+        "description": "Returns the found pairs (a DRAFT system is never served; HIDDEN systems stay readable). Cache-Control is `private, max-age=31536000, immutable` when at least one pair was asked for and every pair was found, otherwise `private, no-store`.",
+        "operationId": "ModularSystemsController_revisions_v1",
+        "parameters": [
+          {
+            "description": "Comma-separated systemId:rev (at most 16, no repeats), given once",
+            "in": "query",
+            "name": "pairs",
+            "required": false,
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModularRevisionReadResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PAIRS_INVALID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pinned system revisions by (systemId, rev); immutable, flag-independent",
+        "tags": [
+          "modular-systems"
+        ]
+      }
+    },
+    "/api/v1/modular-systems/{slug}": {
+      "get": {
+        "operationId": "ModularSystemsController_bySlug_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularPublicViewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND (flag off, unknown or not ACTIVE)"
+          }
+        },
+        "summary": "An ACTIVE system by slug, with its payload and visible mapping (flag on only)",
+        "tags": [
+          "modular-systems"
+        ]
+      }
+    },
     "/api/v1/plans": {
       "get": {
         "operationId": "PlansController_list_v1",
@@ -19711,7 +21487,7 @@
             "description": ""
           },
           "409": {
-            "description": "SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to"
+            "description": "SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to, or PRODUCT_MODULAR_MAPPED {constraint} when it would break the listing's modular system mapping (category outside the system subtree, bundle)"
           }
         },
         "security": [

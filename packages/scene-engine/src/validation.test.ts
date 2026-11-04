@@ -1345,6 +1345,11 @@ describe('MOD-1a validateScene: COMPOSITION_* codes', () => {
     const swapped = { ...straight, modules: straight.modules.map((m) => (m.itemId === 'm0' ? { ...m, finishKey: 'linen' } : m)) };
     const changed = sceneOf(withItems(valid, (i) => (i.id === 'm0' ? { ...i, productId: productOf('laf-loveseat', 'linen') } : i)).items, [swapped]);
     expect(codesOf(run(changed, { catalog: stale, stored: valid }))).toEqual(['COMPOSITION_REVISION_STALE:BLOCK']);
+    // MOD-1b review LOW-1: only an ACTIVE system names its current revision.
+    const detail = (status: 'ACTIVE' | 'HIDDEN') =>
+      run(valid, { catalog: catalogOf({ 1: bagley, 2: bagley }, { currentRev: 2, status }) }).issues.find((i) => i.code === 'COMPOSITION_REVISION_STALE')?.details;
+    expect(detail('ACTIVE')).toEqual({ compositionId: 'c1', currentRev: 2 });
+    expect(detail('HIDDEN')).toEqual({ compositionId: 'c1' });
   });
 
   it('LAYOUT_MISMATCH and SELF_OVERLAP are transform-aware', () => {

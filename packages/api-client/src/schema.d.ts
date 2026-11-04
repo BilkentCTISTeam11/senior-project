@@ -760,6 +760,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/modular-systems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Modular systems, newest first, 100 per page */
+        get: operations["AdminModularSystemsController_list_v1"];
+        put?: never;
+        /** Create a DRAFT system of a vendor under moduler-kanepe (or a descendant) */
+        post: operations["AdminModularSystemsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modular-systems/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One system: current payload, revision list and the mapping with product name, dims and status */
+        get: operations["AdminModularSystemsController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change name or status (DRAFT -> ACTIVE, ACTIVE <-> HIDDEN; ACTIVE runs the preconditions); compare-and-set on contentVersion */
+        patch: operations["AdminModularSystemsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/modular-systems/{id}/mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set and remove module × finish -> product (variant) rows in one transaction (≤ 800 each); compare-and-set on contentVersion */
+        put: operations["AdminModularSystemsController_putMapping_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modular-systems/{id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Append revision (baseRev ?? 0) + 1 and move the system to it; baseRev is the compare-and-set token */
+        post: operations["AdminModularSystemsController_createRevision_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modular-systems/{id}/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** No writes: payload issues, each preset laid out (transforms, bounds) and the module × finish coverage matrix */
+        post: operations["AdminModularSystemsController_validate_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/overview": {
         parameters: {
             query?: never;
@@ -2688,6 +2775,60 @@ export interface paths {
         };
         /** Store locations of approved vendors as markers (FR-MAP-01), optional city/category filters (FR-MAP-02) */
         get: operations["VendorsPublicController_locations_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modular-systems/by-product/{productId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ACTIVE system a publicly visible product is mapped to, with its payload and visible mapping (flag on only) */
+        get: operations["ModularSystemsController_byProduct_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modular-systems/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pinned system revisions by (systemId, rev); immutable, flag-independent
+         * @description Returns the found pairs (a DRAFT system is never served; HIDDEN systems stay readable). Cache-Control is `private, max-age=31536000, immutable` when at least one pair was asked for and every pair was found, otherwise `private, no-store`.
+         */
+        get: operations["ModularSystemsController_revisions_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modular-systems/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An ACTIVE system by slug, with its payload and visible mapping (flag on only) */
+        get: operations["ModularSystemsController_bySlug_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5022,6 +5163,29 @@ export interface components {
             /** @example bedroom-small */
             templateKey: string;
         };
+        CreateModularRevisionDto: {
+            /** @description The current revision the new one is based on (null for the first); the new revision is (baseRev ?? 0) + 1 (409 when it moved). */
+            baseRev: number | null;
+            /** @description Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK}}; at most 32 kB. */
+            payload: {
+                [key: string]: unknown;
+            };
+        };
+        CreateModularSystemDto: {
+            /**
+             * Format: uuid
+             * @description The `moduler-kanepe` category or one of its descendants.
+             */
+            categoryId: string;
+            name: string;
+            /** @description Not `revisions` or `by-product`. */
+            slug: string;
+            /**
+             * Format: uuid
+             * @description The vendor that owns the products (for ABO, the import vendor).
+             */
+            vendorId: string;
+        };
         CreateModuleDto: {
             /** @description Type-specific content, validated per type */
             config?: Record<string, never>;
@@ -5765,6 +5929,292 @@ export interface components {
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        ModularBoundsMemberResponse: {
+            cx: number;
+            cz: number;
+            depth: number;
+            itemId: string;
+            rotationY: number;
+            width: number;
+        };
+        ModularBoundsRectResponse: {
+            maxX: number;
+            maxZ: number;
+            minX: number;
+            minZ: number;
+        };
+        ModularBoundsResponse: {
+            members: components["schemas"]["ModularBoundsMemberResponse"][];
+            rect: components["schemas"]["ModularBoundsRectResponse"];
+        };
+        ModularCoverageCellResponse: {
+            finishKey: string;
+            footprintDeltaCm?: components["schemas"]["ModularFootprintDeltaResponse"] | null;
+            moduleKey: string;
+            /** @description footprint, category, vendor, deleted, hidden. */
+            problems?: string[];
+            productId?: string;
+            productName?: string;
+            /** @enum {string} */
+            state: "mapped" | "missing";
+            variantId?: string | null;
+        };
+        ModularFootprintDeltaResponse: {
+            /** @description Product depth minus module depth, cm. */
+            dd: number;
+            /** @description Product width minus module width, cm. */
+            dw: number;
+        };
+        ModularMappingProductResponse: {
+            /** Format: date-time */
+            deletedAt?: string | null;
+            /** @description Metres. */
+            depth: number;
+            /** @description Metres. */
+            height: number;
+            id: string;
+            name: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE" | "DELETED";
+            /** Format: date-time */
+            takenDownAt?: string | null;
+            /** @description Metres. */
+            width: number;
+        };
+        ModularMappingRemoveEntryDto: {
+            finishKey: string;
+            moduleKey: string;
+        };
+        ModularMappingRowResponse: {
+            finishKey: string;
+            moduleKey: string;
+            product: components["schemas"]["ModularMappingProductResponse"];
+            productId: string;
+            variant: components["schemas"]["ModularMappingVariantResponse"] | null;
+            variantId: string | null;
+        };
+        ModularMappingSetEntryDto: {
+            finishKey: string;
+            moduleKey: string;
+            /** Format: uuid */
+            productId: string;
+            /**
+             * Format: uuid
+             * @description null maps the product itself (no variant).
+             */
+            variantId: string | null;
+        };
+        ModularMappingVariantResponse: {
+            available: boolean;
+            id: string;
+            name: string;
+        };
+        ModularMappingWriteResponse: {
+            categoryId: string;
+            /** @description False when every entry already matched (no version bump, no audit row). */
+            changed: boolean;
+            /** @description Compare-and-set token of the admin writes. */
+            contentVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description NULL only while DRAFT and before the first revision. */
+            currentRev: number | null;
+            id: string;
+            /** @enum {string} */
+            kind: "SOFA" | "WARDROBE";
+            moderatedVersion: number | null;
+            name: string;
+            /** @description The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only. */
+            publishedRev: number | null;
+            slug: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "HIDDEN";
+            /** Format: date-time */
+            updatedAt: string;
+            vendorId: string;
+        };
+        ModularPresetLayoutResponse: {
+            bounds: components["schemas"]["ModularBoundsResponse"] | null;
+            key: string;
+            modules: components["schemas"]["ModularPresetModuleResponse"][];
+            ok: boolean;
+            reasons: string[];
+        };
+        ModularPresetModuleResponse: {
+            itemId: string;
+            /** @description Whether the module is mapped in the default finish. */
+            mapped: boolean;
+            moduleKey: string;
+            /** @description Radians. */
+            rotationY: number;
+            /** @description Metres, preset laid out at the origin. */
+            x: number;
+            z: number;
+        };
+        ModularPublicMappingResponse: {
+            finishKey: string;
+            moduleKey: string;
+            product: components["schemas"]["ModularPublicProductResponse"];
+            variant: components["schemas"]["ModularPublicVariantResponse"] | null;
+        };
+        ModularPublicProductResponse: {
+            glb: string | null;
+            id: string;
+            mobileGlb: string | null;
+            name: string;
+            price: number;
+            thumbnail: string | null;
+        };
+        ModularPublicSystemResponse: {
+            currentRev: number;
+            id: string;
+            /** @enum {string} */
+            kind: "SOFA" | "WARDROBE";
+            name: string;
+            slug: string;
+        };
+        ModularPublicVariantResponse: {
+            /** @description Unavailable variants are listed (the configurator shows them disabled). */
+            available: boolean;
+            id: string;
+            name: string;
+            priceDelta: number;
+        };
+        ModularPublicViewResponse: {
+            /** @description Publicly visible products only. */
+            mapping: components["schemas"]["ModularPublicMappingResponse"][];
+            /** @description The current revision payload (payloadVersion 1). */
+            payload: {
+                [key: string]: unknown;
+            };
+            system: components["schemas"]["ModularPublicSystemResponse"];
+        };
+        ModularRetiredRowResponse: {
+            finishKey: string;
+            moduleKey: string;
+            productId: string;
+            variantId: string | null;
+        };
+        ModularRevisionCreatedResponse: {
+            contentVersion: number;
+            currentRev: number;
+            systemId: string;
+        };
+        ModularRevisionListItemResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            rev: number;
+        };
+        ModularRevisionReadResponse: {
+            payload: {
+                [key: string]: unknown;
+            };
+            rev: number;
+            systemId: string;
+        };
+        ModularRevisionResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            createdById: string;
+            /** @description The payload, read with the schema of its payloadVersion. */
+            payload: {
+                [key: string]: unknown;
+            };
+            payloadVersion: number;
+            rev: number;
+        };
+        ModularSystemDetailResponse: {
+            categoryId: string;
+            /** @description Compare-and-set token of the admin writes. */
+            contentVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description NULL only while DRAFT and before the first revision. */
+            currentRev: number | null;
+            currentRevision: components["schemas"]["ModularRevisionResponse"] | null;
+            id: string;
+            /** @enum {string} */
+            kind: "SOFA" | "WARDROBE";
+            /** @description Rows of keys a later revision dropped stay listed (ignored by the palette). */
+            mapping: components["schemas"]["ModularMappingRowResponse"][];
+            moderatedVersion: number | null;
+            name: string;
+            /** @description The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only. */
+            publishedRev: number | null;
+            /** @description Newest first. */
+            revisions: components["schemas"]["ModularRevisionListItemResponse"][];
+            slug: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "HIDDEN";
+            /** Format: date-time */
+            updatedAt: string;
+            vendorId: string;
+        };
+        ModularSystemPageResponse: {
+            /** @description Newest first. */
+            items: components["schemas"]["ModularSystemSummaryResponse"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        ModularSystemResponse: {
+            categoryId: string;
+            /** @description Compare-and-set token of the admin writes. */
+            contentVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description NULL only while DRAFT and before the first revision. */
+            currentRev: number | null;
+            id: string;
+            /** @enum {string} */
+            kind: "SOFA" | "WARDROBE";
+            moderatedVersion: number | null;
+            name: string;
+            /** @description The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only. */
+            publishedRev: number | null;
+            slug: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "HIDDEN";
+            /** Format: date-time */
+            updatedAt: string;
+            vendorId: string;
+        };
+        ModularSystemSummaryResponse: {
+            categoryId: string;
+            /** @description Compare-and-set token of the admin writes. */
+            contentVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description NULL only while DRAFT and before the first revision. */
+            currentRev: number | null;
+            id: string;
+            /** @enum {string} */
+            kind: "SOFA" | "WARDROBE";
+            mappingCount: number;
+            moderatedVersion: number | null;
+            name: string;
+            /** @description The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only. */
+            publishedRev: number | null;
+            slug: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "HIDDEN";
+            /** Format: date-time */
+            updatedAt: string;
+            vendorId: string;
+        };
+        ModularValidateResponse: {
+            /** @description Module × finish of the current payload. */
+            coverage: components["schemas"]["ModularCoverageCellResponse"][];
+            currentRev: number | null;
+            /** @description validateModularRevPayload reasons of the current payload (`no-revision` without one). */
+            issues: string[];
+            presets: components["schemas"]["ModularPresetLayoutResponse"][];
+            /** @description Mapping rows whose keys the current payload no longer has. */
+            retired: components["schemas"]["ModularRetiredRowResponse"][];
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "HIDDEN";
+            systemId: string;
+        };
         NoteDto: {
             /** @description Empty clears the note */
             note: string;
@@ -6210,6 +6660,14 @@ export interface components {
             name: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        PutModularMappingDto: {
+            /** @description The system contentVersion the change was made from (compare-and-set). */
+            contentVersion: number;
+            /** @description Module × finish pairs to unmap (a pair not mapped is ignored). */
+            remove: components["schemas"]["ModularMappingRemoveEntryDto"][];
+            /** @description Module × finish -> product (and variant); upserted. */
+            set: components["schemas"]["ModularMappingSetEntryDto"][];
         };
         QuestionDto: {
             body: string;
@@ -6661,6 +7119,16 @@ export interface components {
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
             /** @enum {string} */
             status: "IN_PROGRESS" | "REJECTED";
+        };
+        UpdateModularSystemDto: {
+            /** @description The contentVersion the change was made from (compare-and-set: 409 when it moved meanwhile). */
+            contentVersion: number;
+            name?: string;
+            /**
+             * @description DRAFT -> ACTIVE and ACTIVE <-> HIDDEN only; ACTIVE runs the preconditions.
+             * @enum {string}
+             */
+            status?: "DRAFT" | "ACTIVE" | "HIDDEN";
         };
         UpdateModuleDto: {
             config?: Record<string, never>;
@@ -8234,6 +8702,297 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AdminModularSystemsController_list_v1: {
+        parameters: {
+            query?: {
+                vendorId?: string;
+                status?: "DRAFT" | "ACTIVE" | "HIDDEN";
+                /** @description Page number (100 systems per page, newest first). */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularSystemPageResponse"];
+                };
+            };
+        };
+    };
+    AdminModularSystemsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateModularSystemDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularSystemResponse"];
+                };
+            };
+            /** @description MODULAR_SLUG_TAKEN */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MODULAR_CATEGORY_INVALID; MODULAR_VENDOR_INVALID (no such vendor) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AdminModularSystemsController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularSystemDetailResponse"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AdminModularSystemsController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateModularSystemDto"];
+            };
+        };
+        responses: {
+            /** @description The system; values equal to the stored ones change nothing (no version bump, no audit). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularSystemResponse"];
+                };
+            };
+            /** @description NOTHING_TO_UPDATE */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MODULAR_SYSTEM_VERSION_CONFLICT (details.contentVersion) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MODULAR_STATUS_INVALID (details.reasons: path:<from>-><to>; ACTIVE preconditions no-revision, payload:<reason>, coverage:<preset>, hidden:<module>:<finish>, footprint:<module>:<finish>) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AdminModularSystemsController_putMapping_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutModularMappingDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularMappingWriteResponse"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MODULAR_SYSTEM_VERSION_CONFLICT (details.contentVersion) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MODULAR_MAPPING_INVALID (details.entries: [{index, reason}], reasons key_unknown, footprint {dw, dd} (cm), product_shape, vendor, category, variant_owner, taken, deleted, duplicate; a commit-time refusal has no index); MODULAR_ACTIVE_COVERAGE (details.presets) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AdminModularSystemsController_createRevision_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateModularRevisionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularRevisionCreatedResponse"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MODULAR_REVISION_CONFLICT (details.currentRev) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AdminModularSystemsController_validate_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularValidateResponse"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -11321,6 +12080,97 @@ export interface operations {
             };
         };
     };
+    ModularSystemsController_byProduct_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularPublicViewResponse"];
+                };
+            };
+            /** @description NOT_FOUND (flag off, product not mapped or not visible, system not ACTIVE) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ModularSystemsController_revisions_v1: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated systemId:rev (at most 16, no repeats), given once */
+                pairs?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularRevisionReadResponse"][];
+                };
+            };
+            /** @description PAIRS_INVALID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ModularSystemsController_bySlug_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularPublicViewResponse"];
+                };
+            };
+            /** @description NOT_FOUND (flag off, unknown or not ACTIVE) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     PlansController_list_v1: {
         parameters: {
             query?: {
@@ -13209,7 +14059,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to */
+            /** @description SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to, or PRODUCT_MODULAR_MAPPED {constraint} when it would break the listing's modular system mapping (category outside the system subtree, bundle) */
             409: {
                 headers: {
                     [name: string]: unknown;

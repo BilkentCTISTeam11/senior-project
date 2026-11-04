@@ -832,7 +832,10 @@ function catalogueRaw(
       continue;
     }
     if (entry.status !== 'ACTIVE') push('catalogue', 'COMPOSITION_SYSTEM_UNAVAILABLE', memberIds, { status: entry.status });
-    if (comp.systemRev !== entry.currentRev) push('catalogue', 'COMPOSITION_REVISION_STALE', memberIds, { currentRev: entry.currentRev });
+    // MOD-1b review LOW-1: a system that is not ACTIVE names no current revision (the reader may only see what it
+    // already pins), so the detail is left out.
+    if (comp.systemRev !== entry.currentRev)
+      push('catalogue', 'COMPOSITION_REVISION_STALE', memberIds, entry.status === 'ACTIVE' ? { currentRev: entry.currentRev } : {});
     const rev = entry.revisions.get(comp.systemRev);
     if (!rev) {
       push('layout', 'COMPOSITION_SYSTEM_UNKNOWN', memberIds, { reason: 'revision' });
