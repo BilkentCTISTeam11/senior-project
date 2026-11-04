@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 import { _roots, act, advance, createRoot, events, extend, type ReconcilerRoot } from '@react-three/fiber';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { type BufferGeometry, type Group, type Material, type Mesh, type MeshStandardMaterial, PerspectiveCamera, PlaneGeometry } from 'three';
-import { moduleCarcassInput, type RecessCutout, type TemplateCatalog } from '@keyif/scene-engine';
+import { carcassLayout, moduleCarcassInput, partsToMeshData, type RecessCutout, type TemplateCatalog } from '@keyif/scene-engine';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
-import { useEditorStore } from '../editor.store';
+import { selectRunParts, useEditorStore } from '../editor.store';
+import { RunPartsLayer } from './RunPartsLayer';
 import { configuredModulePlan, ConfiguredItemMesh } from './ConfiguredItemMesh';
 import { PlacedItemMesh } from './PlacedItemMesh';
 import { shellFade } from './shellFade';
-import { lineCatalog, lineProducts, PERF_ROOM, PERF_RUNS_ROOM, perfRunsScene, perfScene, productIdOf } from './cabinetTestKit';
+import { lineCatalog, lineProducts, PERF_PARTITION_ROOM, PERF_ROOM, PERF_RUNS_ROOM, perfPartitionScene, perfRunsScene, perfScene, productIdOf } from './cabinetTestKit';
 
 // CV3-02 §9/§12: configured modules in a real R3F tree with a stubbed renderer (as fixtureGlow.test.tsx).
 vi.mock('../../lib/device', () => ({ isTouchFirst: () => false, deviceTier: () => 'desktop' }));
@@ -72,10 +73,17 @@ async function mount(children: React.ReactNode) {
   });
   await act(async () => root!.render(children));
 }
-const mountScene = async (scene: SceneDocument, templates?: TemplateCatalog, room?: typeof PERF_ROOM) => {
+const mountScene = async (scene: SceneDocument, templates?: TemplateCatalog, room?: typeof PERF_ROOM, parts = false) => {
   load(scene, templates, room);
-  await mount(<Items />);
+  await mount(parts ? <><Items /><RunPartsLayer /></> : <Items />);
 };
+/** CV3-04 perf figures, printed once at the end (the R3F smoke numbers for the validation doc). */
+const perfReport: string[] = [];
+afterAll(() => {
+  if (perfReport.length) console.info(`[CV3-04 perf] ${perfReport.join(' | ')}`);
+});
+const carcassTris = (plan: NonNullable<ReturnType<typeof configuredModulePlan>>) =>
+  (partsToMeshData(carcassLayout(plan.input).parts).carcass?.indices.length ?? 0) / 3;
 
 const sceneRoot = () => _roots.get(canvas)!.store.getState().scene;
 const itemGroup = (id: string) => sceneRoot().getObjectByName(`placed-item-${id}`) as Group;
@@ -142,23 +150,119 @@ describe('CV3-03 §10 perf scene with real runs', () => {
     return { meshes: meshes.length, tris: meshes.reduce((sum, mesh) => sum + triangles(mesh), 0) };
   };
 
-  it('the six-run kitchen draws the same modules as the 02 baseline (meshes equal, tris within 1 %) and fades with its walls', async () => {
+  const runPartMeshes = () => {
+    const found: Mesh[] = [];
+    sceneRoot().traverse((o) => (o as Mesh).isMesh && (o as Mesh).userData.runPart && found.push(o as Mesh));
+    return found;
+  };
+
+  it('CV3-04 §9: modules shed their zones to the run parts; draws ≤ 03 baseline + 14, tris ≤ baseline + 400', async () => {
+    // The 03 baseline: the same 25 modules, each drawing its own plinth and worktop zone (no run parts).
     await mountScene(PERF);
     const baseline = totals(PERF);
     await act(async () => root!.unmount());
     const runs = perfRunsScene();
-    await mountScene(runs, undefined, PERF_RUNS_ROOM);
-    const derived = totals(runs);
-    expect(derived.meshes).toBeLessThanOrEqual(100);
-    expect(derived.meshes).toBe(baseline.meshes);
-    expect(Math.abs(derived.tris - baseline.tris) / baseline.tris).toBeLessThanOrEqual(0.01);
-    // D10: wall 0 fades; its base members (floor-anchored) fade with it, the right-wall run does not.
-    shellFade.walls = [0.3, 1, 1, 1];
+    await mountScene(runs, undefined, PERF_RUNS_ROOM, true);
+    const modules = totals(runs);
+    const parts = runPartMeshes();
+    const draws = modules.meshes + parts.length;
+    const tris = modules.tris + parts.reduce((sum, mesh) => sum + triangles(mesh), 0);
+    // Every module still draws its carcass (the dishwasher door, whose only carcass parts were its zones, loses that
+    // mesh); the run members draw no plinth or worktop of their own.
+    expect(modules.meshes).toBe(baseline.meshes - 1);
+    expect(modules.tris).toBeLessThan(baseline.tris);
+    expect(modules.meshes).toBeLessThanOrEqual(100);
+    // 3 base runs × (worktop + plinth) + 3 wall runs × cornice.
+    expect(parts.map((mesh) => mesh.name).sort()).toEqual([
+      'run-part:perf-run-b0:plinth', 'run-part:perf-run-b0:worktop', 'run-part:perf-run-b1:plinth', 'run-part:perf-run-b1:worktop',
+      'run-part:perf-run-b3:plinth', 'run-part:perf-run-b3:worktop', 'run-part:perf-run-w0:cornice', 'run-part:perf-run-w1:cornice',
+      'run-part:perf-run-w3:cornice',
+    ]);
+    expect(draws).toBeLessThanOrEqual(baseline.meshes + 14);
+    expect(tris).toBeLessThanOrEqual(baseline.tris + 400);
+    perfReport.push(`six-run: baseline ${baseline.meshes} draws / ${baseline.tris} tris → modules ${modules.meshes} / ${modules.tris} + parts ${parts.length} / ${tris - modules.tris} = ${draws} draws / ${tris} tris`);
+  });
+
+  it('D10: run parts fade with their wall (applyItemFade), stay ≥ 0.5 while a member is selected, and a partition run never fades', async () => {
+    await mountScene(perfPartitionScene(), undefined, PERF_PARTITION_ROOM, true);
+    const part = (name: string) => runPartMeshes().find((mesh) => mesh.name === name)!;
+    const opacity = (name: string) => materialOf(part(name)).opacity;
+    // Wall 0 fades: the back run's worktop and plinth with it, the right-wall run and the partition run do not.
+    shellFade.walls = [0.2, 1, 1, 1];
     await act(async () => advance(performance.now()));
-    const back = slotMeshes(itemGroup('perf-02'));
-    const right = slotMeshes(itemGroup('perf-11'));
-    expect(back.every((mesh) => materialOf(mesh).opacity < 1)).toBe(true);
-    expect(right.some((mesh) => materialOf(mesh).opacity < 1 && !materialOf(mesh).userData.glass)).toBe(false);
+    expect(opacity('run-part:perf-run-b0:worktop')).toBeCloseTo(0.2, 6);
+    expect(materialOf(part('run-part:perf-run-b0:worktop')).transparent).toBe(true);
+    expect(opacity('run-part:perf-run-b1:worktop')).toBe(1);
+    expect(opacity('run-part:perf-run-pb:worktop')).toBe(1);
+    // m10: a selected member keeps its whole run's parts at least half visible.
+    await act(async () => useEditorStore.setState({ selectedId: 'perf-02' }));
+    await act(async () => advance(performance.now()));
+    expect(opacity('run-part:perf-run-b0:worktop')).toBeCloseTo(0.5, 6);
+    // Face runs never fade, whatever the walls do.
+    shellFade.walls = [0.1, 0.1, 0.1, 0.1];
+    await act(async () => useEditorStore.setState({ selectedId: null }));
+    await act(async () => advance(performance.now()));
+    expect(opacity('run-part:perf-run-pb:worktop')).toBe(1);
+    expect(opacity('run-part:perf-run-pw:cornice')).toBe(1);
+    // Back to full: opaque again (the transparent flip recompiles once).
+    shellFade.walls = [1, 1, 1, 1];
+    await act(async () => advance(performance.now()));
+    expect(materialOf(part('run-part:perf-run-b0:worktop')).transparent).toBe(false);
+    expect(opacity('run-part:perf-run-b0:worktop')).toBe(1);
+  });
+
+  it('run parts take no pointer, shadows: the worktop casts, plinth and cornice only receive; materials are per run', async () => {
+    await mountScene(perfRunsScene(), undefined, PERF_RUNS_ROOM, true);
+    const meshes = runPartMeshes();
+    for (const mesh of meshes) {
+      const hits: unknown[] = [];
+      mesh.raycast(new THREE.Raycaster(new THREE.Vector3(1, 5, 0.3), new THREE.Vector3(0, -1, 0)), hits as never);
+      expect(hits, mesh.name).toEqual([]);
+      expect(mesh.receiveShadow).toBe(true);
+      expect(mesh.castShadow, mesh.name).toBe(mesh.userData.runPart === 'worktop');
+    }
+    const worktops = meshes.filter((mesh) => mesh.userData.runPart === 'worktop');
+    expect(new Set(worktops.map((mesh) => mesh.material)).size).toBe(worktops.length);
+    // The oak worktop and the anthracite plinth (the perf seed's finishes).
+    expect(`#${materialOf(worktops[0]!).color.getHexString()}`).toMatch(/^#(b98b5a|ffffff)$/);
+  });
+
+  it('the layer rebuilds geometry on a part change and disposes what it replaces, and everything on unmount', async () => {
+    await mountScene(perfRunsScene(), undefined, PERF_RUNS_ROOM, true);
+    const before = runPartMeshes().find((mesh) => mesh.name === 'run-part:perf-run-b3:worktop')!;
+    const geometryGone = disposed(before.geometry);
+    const materialGone = disposed(before.material as Material);
+    // A finish change on the run: new look (and material); a member width change: new geometry.
+    await act(async () => {
+      const scene = useEditorStore.getState().scene!;
+      useEditorStore.setState({
+        scene: { ...scene, kitchenRuns: scene.kitchenRuns!.map((r) => (r.id === 'perf-run-b3' ? { ...r, worktop: { finish: 'black-compact' } } : r)) },
+      });
+    });
+    const recoloured = runPartMeshes().find((mesh) => mesh.name === 'run-part:perf-run-b3:worktop')!;
+    expect(materialGone.value).toBe(true);
+    expect(`#${materialOf(recoloured).color.getHexString()}`).toBe('#1d1d1f');
+    expect(geometryGone.value).toBe(true); // the material key is part of the mesh map key
+    const last = disposed(recoloured.geometry);
+    await act(async () => root!.unmount());
+    root = undefined;
+    expect(last.value).toBe(true);
+  });
+
+  it('inRun comes from the engine: a proxy member is not in the run and keeps its own zones', async () => {
+    const scene = perfRunsScene();
+    const bad = { ...scene, items: scene.items.map((i) => (i.id === 'perf-08' ? { ...i, config: { ...i.config!, templateRev: 9 } } : i)) };
+    await mountScene(bad, undefined, PERF_RUNS_ROOM, true);
+    const state = useEditorStore.getState();
+    const inRun = selectRunParts(state).result.inRun;
+    expect(inRun.has('perf-08')).toBe(false);
+    expect(inRun.has('perf-09')).toBe(true);
+    expect(slotMeshes(itemGroup('perf-08'))).toHaveLength(0); // the proxy box
+    // In the run, a base module lacks its plinth and worktop zone: fewer carcass triangles than standalone.
+    const alone = carcassTris(configuredModulePlan(state.templates.get(productIdOf('alt-dolap')), productIdOf('alt-dolap'), scene.items.find((i) => i.id === 'perf-09')!.config!, false)!);
+    const inside = carcassTris(configuredModulePlan(state.templates.get(productIdOf('alt-dolap')), productIdOf('alt-dolap'), scene.items.find((i) => i.id === 'perf-09')!.config!, true)!);
+    expect(inside).toBe(alone - 24);
+    expect(triangles(slotOf(itemGroup('perf-09'), 'carcass'))).toBe(inside);
   });
 });
 

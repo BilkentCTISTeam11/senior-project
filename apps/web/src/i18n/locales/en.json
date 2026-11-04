@@ -2774,6 +2774,18 @@
     "variant": "Option",
     "noVariants": "This product has no vendor-defined options.",
     "costTitle": "Cost summary",
+    "costRuns": {
+      "title": "Kitchen run quantities (priced on quote)",
+      "worktop": "Worktop",
+      "plinth": "Plinth",
+      "cornice": "Cornice",
+      "length": "{{length}} m",
+      "joints_one": "{{count}} joint",
+      "joints_other": "{{count}} joints",
+      "cutouts_one": "{{count}} cutout",
+      "cutouts_other": "{{count}} cutouts",
+      "note": "Worktop, plinth and cornice are not in this total; they are priced on quote."
+    },
     "costConfigured": {
       "title": "Made to measure (priced on quote)",
       "size": "{{width}} × {{height}} × {{depth}} cm",

@@ -13,7 +13,7 @@ import {
   type TemplateCatalogEntry,
 } from '@keyif/scene-engine';
 import { cabinetLookOf, type CabinetLook } from '../materials';
-import { useEditorStore } from '../editor.store';
+import { selectRunParts, useEditorStore } from '../editor.store';
 import { createCabinetMaterial } from './cabinetMaterials';
 import { requestLampShadowRefresh } from './lampShadows';
 import { toGeometry } from './meshData';
@@ -47,6 +47,7 @@ export function configuredModulePlan(
   entry: TemplateCatalogEntry | undefined,
   productId: string,
   config: PlacedItemConfig,
+  inRun = false,
 ): ConfiguredModulePlan | null {
   const plan = entry ? moduleCarcassPlan(entry, productId, config) : null;
   if (!entry || !plan) return null;
@@ -55,8 +56,8 @@ export function configuredModulePlan(
     return id === undefined ? undefined : entry.lineOptions[kind].find((o) => o.id === id);
   };
   const handle = option('handle');
-  // Kitchen runs draw plinth and worktop from 04c (`runPartsFor(...).inRun`); until then every module draws its own.
-  const input: CarcassInput = { ...plan.input, inRun: false };
+  // CV3-04 §4.8 (M2): in a run whose parts draw its plinth and worktop zone (`runPartsFor(...).inRun`), it leaves them out.
+  const input: CarcassInput = { ...plan.input, inRun };
   const looks: ConfiguredModulePlan['looks'] = {
     carcass: cabinetLookOf('carcass', option('carcass')),
     front: cabinetLookOf('front', option('frontFinish')),
@@ -140,8 +141,13 @@ export function ConfiguredItemMesh({
   fallback: ReactNode;
 }) {
   const entry = useEditorStore((s) => s.templates.get(item.productId));
+  // CV3-04 §8.8: the same predicate the run used for its cells, so a zone is never drawn twice and never missing.
+  const inRun = useEditorStore((s) => selectRunParts(s).result.inRun.has(item.id));
   const config = item.config;
-  const plan = useMemo(() => (config ? configuredModulePlan(entry, item.productId, config) : null), [entry, item.productId, config]);
+  const plan = useMemo(
+    () => (config ? configuredModulePlan(entry, item.productId, config, inRun) : null),
+    [entry, item.productId, config, inRun],
+  );
   return plan ? <ConfiguredModule plan={plan} cutouts={cutouts} fallback={fallback} /> : <>{fallback}</>;
 }
 

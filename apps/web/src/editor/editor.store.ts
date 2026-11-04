@@ -102,6 +102,7 @@ import {
   isRunLocked,
   runCarriedGuests,
   RUN_LOCKED,
+  runPartsFor,
   withGeometry,
   type EditorFurnitureBaseline,
 } from './runs';
@@ -612,6 +613,16 @@ export function recessRootGeometryMapOf(products: Record<string, EditorProduct>)
  * (C1): an item kept with the same product and anchor after its category rule was narrowed is then
  * only a WARNING, exactly as on the server.
  */
+const EMPTY_TEMPLATES: TemplateCatalog = new Map();
+
+/**
+ * CV3-04 §8.2: the run parts of the current scene through the one memoised selector, with exactly the inputs
+ * `validateEditorScene` gives it (the baseline's catalogue and run memory, the products' dims), so the layer, `inRun`,
+ * the W issues and the CostSheet all read one computation.
+ */
+export const selectRunParts = (s: Pick<EditorState, 'room' | 'scene' | 'products' | 'customFurnitureBaseline'>) =>
+  runPartsFor(s.room, s.scene, s.customFurnitureBaseline.templates ?? EMPTY_TEMPLATES, dimsOf(s.products), s.customFurnitureBaseline.runPoses);
+
 export function validateEditorScene(
   room: RoomDocument,
   scene: SceneDocument,
@@ -622,6 +633,7 @@ export function validateEditorScene(
   options: ValidationOptions = {},
 ): ValidationResult {
   const dims = dimsOf(products);
+  const templates = customBaseline.templates ?? EMPTY_TEMPLATES;
   return validateScene(room, scene, dims, {
     recessRootGeometry: recessRootGeometryMapOf(products),
     ...options,
@@ -630,7 +642,9 @@ export function validateEditorScene(
     // CV3-03 §8.8: the server's S baseline plus the geometric one (the saved scene under the current room, memoised).
     previousCustomFurniture: withGeometry(customBaseline, room, dims),
     // CV3-01b-2 review C3: the editor always runs the template rules (an empty catalogue when the design has none).
-    templates: customBaseline.templates ?? new Map(),
+    templates,
+    // CV3-04 §6/§8.2: the run W issues from the same memoised `runPartsFor` the layer draws (computed once per change).
+    ...(scene.kitchenRuns?.length ? { runParts: runPartsFor(room, scene, templates, dims, customBaseline.runPoses).result } : {}),
   });
 }
 

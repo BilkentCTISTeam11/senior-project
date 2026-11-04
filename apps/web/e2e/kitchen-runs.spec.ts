@@ -44,7 +44,7 @@ async function setup(page: Page, roomPatch?: Record<string, unknown>) {
   }, accessToken);
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
-  return { designId };
+  return { designId, headers };
 }
 
 async function r3f(page: Page) {
@@ -86,7 +86,7 @@ const fadeOf = (page: Page, ids: string[]) =>
     });
   }, ids);
 
-test('run modules fade with their wall; free floor furniture stays; the save declares custom-furniture-v1', async ({ page }) => {
+test('run modules fade with their wall; free floor furniture stays; the save declares custom-furniture-v1 and v2', async ({ page }) => {
   test.setTimeout(120_000);
   const floor = ((await (await page.request.get('/api/v1/products?has3d=true&pageSize=40')).json()) as {
     items: { id: string; anchorType: string; width: number; depth: number }[];
@@ -205,7 +205,7 @@ test('run modules fade with their wall; free floor furniture stays; the save dec
   const request = page.waitForRequest((r) => r.method() === 'PUT' && /\/api\/v1\/designs\//.test(r.url()));
   await store(page, 's.getState().setFloor("floor/walnut")');
   await page.getByRole('button', { name: 'Kaydet' }).click();
-  expect((await request).headers()['x-scene-capabilities']).toBe('custom-furniture-v1');
+  expect((await request).headers()['x-scene-capabilities']).toBe('custom-furniture-v1,custom-furniture-v2');
 });
 
 test('CV3-03d: a partition run renders on its face and never fades, while a room-wall run fades with its wall', async ({ page }) => {
@@ -258,4 +258,119 @@ test('CV3-03d: a partition run renders on its face and never fades, while a room
   await expect.poll(async () => (await fadeOf(page, ids)).slice(0, 4).some((a) => a >= 0 && a < 1), { timeout: 15_000 }).toBe(true);
   const fades = await fadeOf(page, ids);
   expect(fades.slice(4)).toEqual([1, 1, 1]);
+});
+
+/**
+ * CV3-04c (§8, §9): the run parts of the perf kitchen (worktop, plinth, cornice) on the real renderer. The Renoda line
+ * catalogue and the perf scene come from the test kit the unit tests use (served by Vite), loaded into the store: the
+ * parts need real template revisions, and no line has to be seeded for that.
+ */
+async function loadPerfKitchen(page: Page, readOnly = false) {
+  return store(
+    page,
+    `return import(arg.kit).then((kit) => {
+       const st = s.getState();
+       const walls = st.room.walls.map((w) => w.id);
+       const sid = st.room.structures[0].id;
+       const base = kit.perfPartitionScene();
+       const scene = { ...base,
+         kitchenRuns: base.kitchenRuns.map((r) => ({ ...r, wall: 'wallId' in r.wall ? { wallId: walls[Number(r.wall.wallId.slice(1))] } : { ...r.wall, structureId: sid } })) };
+       st.load({ designId: st.designId, roomId: st.roomId, name: st.name, version: st.version, room: st.room, scene,
+         products: kit.lineProducts(), templates: kit.lineCatalog(), customFurnitureEnabled: true,
+         ...(arg.readOnly ? { readOnly: true, publicCost: { currency: 'TRY', surfaceLines: [], lines: [], configuredLines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] } } : {}) });
+       s.setState({ selectedId: null });
+       return s.getState().scene.items.length;
+     });`,
+    { kit: '/src/editor/three/cabinetTestKit.ts', readOnly },
+  );
+}
+
+/** The run-part meshes: name, opacity over its own, cast shadow. */
+const runPartsOf = (page: Page) =>
+  page.evaluate(async () => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+    const out: { name: string; alpha: number; cast: boolean }[] = [];
+    _roots.get(document.querySelector('canvas')).store.getState().scene.traverse(
+      (o: { isMesh?: boolean; name: string; castShadow: boolean; userData: { runPart?: string }; material: { opacity: number; userData: { itemOpacity?: number } } }) => {
+        if (!o.isMesh || !o.userData.runPart) return;
+        const own = o.material.userData.itemOpacity ?? 1;
+        out.push({ name: o.name, alpha: Math.round((o.material.opacity / own) * 100) / 100, cast: o.castShadow });
+      },
+    );
+    return out.sort((a, b) => (a.name < b.name ? -1 : 1));
+  });
+
+/**
+ * Looks down at `point` from above and `back` metres towards the wall (so the ray goes on into the room past it), taps it
+ * and returns the selection afterwards.
+ */
+async function tapFromAbove(page: Page, point: { x: number; y: number; z: number }, back = 0.001) {
+  const screen = (await page.evaluate(async (p) => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+    const three = await import(/* @vite-ignore */ resources.find((n) => n.includes('/three.js') && !n.includes('three_examples'))!);
+    const { camera, controls, size } = _roots.get(document.querySelector('canvas')).store.getState();
+    controls.minPolarAngle = 0;
+    controls.maxPolarAngle = Math.PI;
+    camera.position.set(p.x, 4, p.z - p.back);
+    controls.target.set(p.x, p.y, p.z);
+    controls.update();
+    camera.updateMatrixWorld();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const v = new three.Vector3(p.x, p.y, p.z).project(camera);
+    return { x: ((v.x + 1) / 2) * size.width, y: ((1 - v.y) / 2) * size.height };
+  }, { ...point, back })) as { x: number; y: number };
+  await store(page, 's.setState({ selectedId: null })');
+  await page.locator('canvas').click({ position: screen });
+  return store(page, 'return s.getState().selectedId');
+}
+
+test('CV3-04c: run parts render, fade with their wall (the partition run never), take no tap, and show on the share page', async ({ page }) => {
+  test.setTimeout(150_000);
+  const { designId, headers } = await setup(page, { structures: [{ id: 'perf-partition', kind: 'WALL', shape: 'RECT', x: 2, z: 2.0, width: 1.6, depth: 0.1, rotationY: 0 }] });
+  await expect.poll(() => r3f(page)).toBe(true);
+  expect(await loadPerfKitchen(page)).toBe(29);
+  // run-part:<runId>:<group>: worktop and plinth on the four base runs, a cornice on the four wall runs.
+  await expect.poll(async () => (await runPartsOf(page)).map((p) => p.name)).toEqual([
+    'run-part:perf-run-b0:plinth', 'run-part:perf-run-b0:worktop', 'run-part:perf-run-b1:plinth', 'run-part:perf-run-b1:worktop',
+    'run-part:perf-run-b3:plinth', 'run-part:perf-run-b3:worktop', 'run-part:perf-run-pb:plinth', 'run-part:perf-run-pb:worktop',
+    'run-part:perf-run-pw:cornice', 'run-part:perf-run-w0:cornice', 'run-part:perf-run-w1:cornice', 'run-part:perf-run-w3:cornice',
+  ]);
+  expect((await runPartsOf(page)).filter((p) => p.cast).map((p) => p.name.split(':')[2])).toEqual(['worktop', 'worktop', 'worktop', 'worktop']);
+  // D10: some room wall fades in the default view; its run's parts follow its members, the partition runs stay at 1.
+  await expect.poll(async () => (await fadeOf(page, ['perf-02', 'perf-11', 'perf-08']).then((f) => f.some((a) => a >= 0 && a < 1))), { timeout: 15_000 }).toBe(true);
+  const wallOf: Record<string, string> = { 'perf-02': 'perf-run-b0', 'perf-11': 'perf-run-b1', 'perf-08': 'perf-run-b3' };
+  await expect
+    .poll(async () => {
+      const [fades, parts] = [await fadeOf(page, Object.keys(wallOf)), await runPartsOf(page)];
+      return Object.keys(wallOf).every((id, k) => Math.abs(parts.find((p) => p.name === `run-part:${wallOf[id]}:worktop`)!.alpha - fades[k]!) <= 0.02);
+    }, { timeout: 15_000 })
+    .toBe(true);
+  const parts = await runPartsOf(page);
+  expect(parts.some((p) => p.alpha < 1)).toBe(true);
+  expect(parts.filter((p) => p.name.includes(':perf-run-p')).map((p) => p.alpha)).toEqual([1, 1, 1]);
+
+  // m11: a tap on the worktop over a module selects the module beneath; a tap on the 20 mm front overhang beside the
+  // dishwasher's handle (nothing under it but the floor, no wall unit over it) selects nothing.
+  const sink = (await store(page, 'const i = s.getState().scene.items.find((x) => x.id === "perf-03"); return [i.position.x, i.position.z]')) as [number, number];
+  expect(await tapFromAbove(page, { x: sink[0], y: 0.86, z: 0.5 })).toBe('perf-03'); // in front of the wall units
+  expect(await tapFromAbove(page, { x: 2.35, y: 0.86, z: 0.615 }, 0.5)).toBeNull();
+
+  // §8.9: the CostSheet lists the run quantities (custom furniture on).
+  await store(page, 's.getState().openSheet("cost")');
+  const rows = page.getByTestId('cost-run-lines').locator('li');
+  await expect(rows).toHaveCount(12);
+  await expect(rows.first()).toHaveText(/^Tezgâh · Meşe laminat · \d+,\d{2} m · \d+ ek$/);
+  await store(page, 's.getState().openSheet(null)');
+
+  // The share page draws the same layer (read-only): its own route, with the kitchen loaded into its store.
+  const share = await page.request.post(`/api/v1/designs/${designId}/shares`, { headers, data: {} });
+  expect(share.ok()).toBeTruthy();
+  const { token } = (await share.json()) as { token: string };
+  await page.goto(`/share/${token}`);
+  await expect.poll(() => r3f(page), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => store(page, 'return !!s.getState().room')).toBe(true);
+  expect(await loadPerfKitchen(page, true)).toBe(29);
+  await expect.poll(async () => (await runPartsOf(page)).length).toBe(12);
 });

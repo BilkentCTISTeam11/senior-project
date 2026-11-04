@@ -488,6 +488,23 @@ summarizeCost(scene, products, room?, templates?, dims?)   // runLines only with
 10. **Share and WebView.** The share page renders the same layer. There are no new bridge messages; perf is reported
     through `perf` and `?perf=1`.
 
+**As implemented (04c):**
+- `runPartsFor(room, scene, templates, dims, memory)` (`editor/runs.ts`) and the store's `selectRunParts`: one
+  derivation and one `runParts` per change, keyed on the room, catalogue, dims and run memory (by identity) and on the
+  runs, the members (product, config, offset) and the members' slot and SURFACE guests (pose, parent). It feeds the
+  layer, each module's `inRun` (`configuredModulePlan(…, inRun)`), `validateEditorScene` (`ValidationOptions.runParts`)
+  and the CostSheet (`summarizeCost(…, { runLines })`).
+- `RunPartsLayer` (a Viewport sibling of the item loop): a group per run, meshes `run-part:<runId>:<group>`, materials
+  per run from `cabinetLookOf('worktop' | 'front', {materialKey, colourHex})`, fade through `itemFadeAlpha` +
+  `applyItemFade` (its transparent flip recompiles), ≥ 0.5 while a member or its guest is selected, interior-face runs
+  never fade, no raycast, worktop casts, plinth and cornice receive; an explicit `requestLampShadowRefresh` on geometry
+  change (store changes already redraw the sun map).
+- The editor declares `custom-furniture-v1,custom-furniture-v2`. The CostSheet lists run rows (flag-gated,
+  `cost.runLines ?? []`); the share uses the server's cost (its run lines) and draws the layer from its own store, which
+  holds the published modules only (the server's share lines count the published modules at the full-catalogue poses).
+- R3F smoke (perf kitchen, six runs with plinth/oak worktop/cornice): 03 baseline 65 draws / 2784 tris; with run parts
+  73 draws (+8) / 2628 tris (−156): the modules shed their zones (the dishwasher door loses its carcass mesh).
+
 ## 9. Performance budget and tests
 
 **Budget (m14).**

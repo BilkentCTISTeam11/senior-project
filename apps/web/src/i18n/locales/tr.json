@@ -2774,6 +2774,18 @@
     "variant": "Seçenek",
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
     "costTitle": "Maliyet özeti",
+    "costRuns": {
+      "title": "Mutfak dizisi ölçüleri (fiyat teklifle)",
+      "worktop": "Tezgâh",
+      "plinth": "Baza",
+      "cornice": "Korniş",
+      "length": "{{length}} m",
+      "joints_one": "{{count}} ek",
+      "joints_other": "{{count}} ek",
+      "cutouts_one": "{{count}} kesim",
+      "cutouts_other": "{{count}} kesim",
+      "note": "Tezgâh, baza ve korniş toplama girmez; fiyatı teklifle belirlenir."
+    },
     "costConfigured": {
       "title": "Ölçüye özel (fiyat teklifle)",
       "size": "{{width}} × {{height}} × {{depth}} cm",
