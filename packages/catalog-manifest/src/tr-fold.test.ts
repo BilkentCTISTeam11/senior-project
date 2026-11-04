@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { slugBase, trFold } from './tr-fold';
 
@@ -73,5 +74,32 @@ describe('CV2-17 trFold / slugBase', () => {
       types: './dist/tr-fold.d.ts',
     });
     expect(file('tsup.config.ts')).toContain("'src/tr-fold.ts'");
+  });
+
+  it('no toLocale*Case call without a locale in apps/*/src or packages/*/src (the lint rule, as a grep)', () => {
+    const repo = new URL('../../../', import.meta.url).pathname;
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        if (['node_modules', 'dist', 'generated', 'build', 'coverage'].includes(name)) continue;
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (
+          /\.(ts|tsx|js|mjs|cjs)$/.test(name) &&
+          /toLocale(Lower|Upper)Case\(\)/.test(readFileSync(path, 'utf8'))
+        )
+          offenders.push(path.slice(repo.length));
+      }
+    };
+    for (const top of ['apps', 'packages'])
+      for (const pkg of readdirSync(join(repo, top))) {
+        const src = join(repo, top, pkg, 'src');
+        try {
+          if (statSync(src).isDirectory()) walk(src);
+        } catch {
+          // no src directory
+        }
+      }
+    expect(offenders).toEqual([]);
   });
 });
