@@ -725,3 +725,42 @@ and door removed (`requestRemoveOpening`, the shell toolbar's real PATCH path) �
 5. **Design-stamp conflict.** Its own code `409 ROOM_DESIGNS_CHANGED` ("Bu odanın bir tasarımı aynı anda kaydedildi; oda
    kaydedilmedi. Tekrar kaydetmeyi deneyin."), mapped in the form without a room reload. A store flag `roomSavePending` is
    set for the whole room save; `EditorPage` skips autosave (and does not arm its timer) while it is set.
+
+### Merge notes (main c2d8d123)
+
+Main brought CV3 (PR #66: kitchen runs and configured modules, interior-wall runs, placement limits) into the 61-H branch.
+Both behaviours are kept; the judgement calls:
+
+1. **Validator.** CV3 moved the per-item room checks into `itemIssues(p, ctx)`. The 61-H vertical check (`verticalFit`,
+   TOO_TALL_FOR_ROOM / VERTICAL_BOUNDARY with `details.reason`) and the 57-D curtain rod standoff and message moved into it.
+   `itemIssues` takes the too-tall flag as a third argument; `validateScene` passes it (a SURFACE guest inherits its
+   host's), the geometric baseline (`runGeometryBaselineOf`) lets it default to the item's own (`selfTooTall`). The 57-D
+   "curtain off the wall" BLOCK/legacy WARNING needs the anchor baseline, so it stays in `validateScene` right after
+   `itemIssues` (its position in the issue list moved, nothing else).
+2. **Run modules above the ceiling block.** A run member is checked like any item, at its configured size. TOO_TALL_FOR_ROOM
+   joins `RUN_SOFTENED_ITEM_CODES` next to VERTICAL_BOUNDARY, so CV3's rule ("a room edit on unchanged run content only
+   warns", with a stored geometric baseline) treats both copies of the same fact alike; it only applies to legacy data,
+   since a room save that puts a module above the ceiling is refused (point 3).
+3. **Room-save gate (`ceilingOverflows` / `newCeilingOffenders`).** Kitchen runs are derived under each room first
+   (`deriveRuns` with the template catalogue, which `assertDesignsFit` now loads), so a wall run is topped under the lower
+   ceiling by its own rule (CV3 O1) and a tall base column or a wall unit taller than the room is reported. Item sizes go
+   through `itemDims`. A run member's overflow counts even when its run pushed it below the floor (a wall unit taller
+   than the room). Tests: `ceilingCheck.runs.test.ts`.
+4. **Re-placement excludes runs.** `settleFloorItems`, `resupportGuests`, `liftUnderCeiling` and `keepHangingDrops` skip run
+   members and their slot guests (`runOwnedPredicate`), as `pinFixedItems` already did: their poses come only from
+   `deriveRuns`. Free items use `effectiveProduct`, so a configured free module is measured at its configured size.
+5. **Editor pipeline.** `relevelForRoom` takes `{ templates, runPoses }` and derives the run poses after the floor settle
+   (main's order for `setRoom`); `load` derives them after `pinFixedItems`, then lifts, settles and re-supports (61-H).
+   `roomChangeImpact` and the room form (preview, `fitsUnder`) pass the open design's custom-furniture baseline and
+   template catalogue; `validateEditorScene` gained CV3's baseline argument (`emptyFurnitureBaseline()` where none exists).
+6. **Duplicate (58-A).** A run member or slot guest is not duplicated (`RUN_LOCKED`, the toolbar button shows it as
+   unavailable); `moveItem` keeps CV3's run lock in front of the 57-D curtain handling.
+7. **Design save.** The 61-H `FOR SHARE` recheck runs with the same validator options as `evaluate` (templates and the run
+   geometry baseline under the locked room, `validationOptions`). The stored run poses are the ones derived under the room
+   validated first; the next save or load re-derives them.
+8. **Autosave.** CV3's "outdated build" and "too large" stops are kept in `doSave`; it no longer clears the autosave timer
+   itself (it is read by an effect through `doSaveRef`, and the React compiler lint refuses the write), an autosave after a
+   too-large save returns early instead.
+9. **Guards and pins.** `itemDims.guard` and `itemWalls.guard` list the 57/58/60/61 lines (curtains, effective products,
+   duplicate); `recessGateOff`'s digest is re-pinned (with ITEM_DUPLICATE_ID filtered it is 61-H's f0004086…, with the two
+   61-H codes mapped back it is CV3's 71844c60…).

@@ -4,7 +4,9 @@
  * Pure; the room form calls it debounced for a parseable, in-range draft (N1).
  */
 import {
+  effectiveProduct,
   geometricSize,
+  itemDims,
   dropOf,
   isAboveCeiling,
   isCurtain,
@@ -15,10 +17,12 @@ import {
   type PlacementIssue,
   type PreviousAnchors,
   type PreviousSurfaceBindings,
+  type TemplateCatalog,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
-import { dimsOf, relevelForRoom, validateEditorScene } from './editor.store';
+import { dimsOf, emptyFurnitureBaseline, relevelForRoom, validateEditorScene } from './editor.store';
+import { type EditorFurnitureBaseline } from './runs';
 
 export interface RoomChangeImpact {
   /** The design as it would be after the edit (what `setRoom` will commit). */
@@ -58,9 +62,19 @@ export function roomChangeImpact(
   newRoom: RoomDocument,
   scene: SceneDocument,
   products: Record<string, EditorProduct>,
-  baselines: { previousAnchors?: PreviousAnchors; previousSurfaceBindings?: PreviousSurfaceBindings } = {},
+  baselines: {
+    previousAnchors?: PreviousAnchors;
+    previousSurfaceBindings?: PreviousSurfaceBindings;
+    /** Merge with CV3: the open design's custom-furniture baseline and template catalogue (kitchen runs). */
+    customFurnitureBaseline?: EditorFurnitureBaseline;
+    templates?: TemplateCatalog;
+  } = {},
 ): RoomChangeImpact {
-  const next = relevelForRoom(oldRoom, newRoom, scene, products);
+  const customBaseline = baselines.customFurnitureBaseline ?? emptyFurnitureBaseline();
+  const next = relevelForRoom(oldRoom, newRoom, scene, products, {
+    templates: baselines.templates ?? customBaseline.templates ?? new Map(),
+    runPoses: customBaseline.runPoses,
+  });
   const validate = (room: RoomDocument, s: SceneDocument) =>
     validateEditorScene(
       room,
@@ -68,6 +82,7 @@ export function roomChangeImpact(
       products,
       baselines.previousAnchors ?? new Map(),
       baselines.previousSurfaceBindings ?? new Map(),
+      customBaseline,
       { skipWalkway: true },
     );
   const known = new Set(validate(oldRoom, scene).issues.map(key));
@@ -78,7 +93,7 @@ export function roomChangeImpact(
   const loweredWallItems: string[] = [];
   for (const item of next.items) {
     const old = before.get(item.id);
-    const product = products[item.productId];
+    const product = effectiveProduct(item, products[item.productId]);
     if (!old || !product) continue;
     if (isHangingItem(item, product)) {
       const size = geometricSize(product);
@@ -99,9 +114,11 @@ export function roomChangeImpact(
     })
     .map((rail) => rail.id);
   // 61-H: the same predicate as the validator and the server, "new or worse" against the current state.
+  // Merge with CV3: configured items (kitchen modules) at their configured size.
   const aboveCeiling: string[] = [];
+  const dims = dimsOf(products);
   for (const item of next.items) {
-    const d = dimsOf(products).get(item.productId);
+    const d = itemDims(item, dims);
     if (!d) continue;
     const fit = verticalFit(newRoom, next, item, d);
     if (!isAboveCeiling(fit)) continue;

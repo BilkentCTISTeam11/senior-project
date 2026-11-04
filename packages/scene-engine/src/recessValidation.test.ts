@@ -132,7 +132,7 @@ describe('root capability: acceptsRecessed, carriesItems and wall units', () => 
   });
 
   it('never lets a WALL kitchen or vanity unit host a recess', () => {
-    for (const slug of ['mutfak-dolabi', 'lavabo-dolabi']) {
+    for (const slug of ['mutfak-dolabi', 'lavabo-dolabi', 'mutfak-modulu']) {
       const wall = hostItem({ anchor: 'WALL', wallIndex: 0, position: { x: 4, y: 0, z: 0.3 } });
       const products = productMap(counterDims({ categorySlug: slug }), sinkDims());
       const guest = sinkAt('s', wall);

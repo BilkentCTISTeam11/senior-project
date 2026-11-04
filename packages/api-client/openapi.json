@@ -838,6 +838,7 @@
                   "type": "number"
                 },
                 "id": {
+                  "description": "On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a).",
                   "type": "string"
                 },
                 "kind": {
@@ -1122,6 +1123,678 @@
         ],
         "type": "object"
       },
+      "ConfigLineCarcassResponse": {
+        "properties": {
+          "backT": {
+            "description": "Back panel thickness, metres.",
+            "type": "number"
+          },
+          "panelT": {
+            "description": "Carcass panel thickness, metres.",
+            "type": "number"
+          },
+          "plinthH": {
+            "description": "Plinth height; also the plinth height of kitchen runs of this line, metres.",
+            "type": "number"
+          },
+          "toeRecess": {
+            "description": "Plinth toe recess from the front, metres.",
+            "type": "number"
+          },
+          "wallUnitBottom": {
+            "description": "Wall unit bottom above the floor, metres.",
+            "type": "number"
+          },
+          "worktopT": {
+            "description": "Worktop thickness, metres.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "panelT",
+          "backT",
+          "plinthH",
+          "worktopT",
+          "toeRecess",
+          "wallUnitBottom"
+        ],
+        "type": "object"
+      },
+      "ConfigLineDetailResponse": {
+        "properties": {
+          "carcassDefaults": {
+            "additionalProperties": true,
+            "description": "Carcass defaults in metres.",
+            "type": "object"
+          },
+          "contentVersion": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "KITCHEN",
+              "STORAGE"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "description": "Option catalogue per finish kind.",
+            "type": "object"
+          },
+          "ownerKind": {
+            "enum": [
+              "PLATFORM",
+              "VENDOR"
+            ],
+            "type": "string"
+          },
+          "ownerVendorId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigLineTemplateResponse"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "ownerVendorId",
+          "ownerKind",
+          "name",
+          "kind",
+          "status",
+          "carcassDefaults",
+          "options",
+          "contentVersion",
+          "createdAt",
+          "updatedAt",
+          "templates"
+        ],
+        "type": "object"
+      },
+      "ConfigLineOptionsReadResponse": {
+        "properties": {
+          "carcassDefaults": {
+            "$ref": "#/components/schemas/ConfigLineCarcassResponse"
+          },
+          "contentVersion": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "description": "Option catalogue per finish kind; hidden entries are included and flagged.",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "contentVersion",
+          "options",
+          "carcassDefaults"
+        ],
+        "type": "object"
+      },
+      "ConfigLinePaletteResponse": {
+        "properties": {
+          "carcassDefaults": {
+            "$ref": "#/components/schemas/ConfigLineCarcassResponse"
+          },
+          "contentVersion": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "KITCHEN",
+              "STORAGE"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "description": "Option catalogue per finish kind, hidden entries left out.",
+            "type": "object"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE"
+            ],
+            "type": "string"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigPaletteTemplateResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "kind",
+          "status",
+          "contentVersion",
+          "carcassDefaults",
+          "options",
+          "templates"
+        ],
+        "type": "object"
+      },
+      "ConfigLineResponse": {
+        "properties": {
+          "carcassDefaults": {
+            "additionalProperties": true,
+            "description": "Carcass defaults in metres.",
+            "type": "object"
+          },
+          "contentVersion": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "KITCHEN",
+              "STORAGE"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "description": "Option catalogue per finish kind.",
+            "type": "object"
+          },
+          "ownerKind": {
+            "enum": [
+              "PLATFORM",
+              "VENDOR"
+            ],
+            "type": "string"
+          },
+          "ownerVendorId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "ownerVendorId",
+          "ownerKind",
+          "name",
+          "kind",
+          "status",
+          "carcassDefaults",
+          "options",
+          "contentVersion",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ConfigLineSummaryResponse": {
+        "properties": {
+          "contentVersion": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "KITCHEN",
+              "STORAGE"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerKind": {
+            "enum": [
+              "PLATFORM",
+              "VENDOR"
+            ],
+            "type": "string"
+          },
+          "ownerVendorId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "templateCount": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "kind",
+          "status",
+          "ownerKind",
+          "ownerVendorId",
+          "contentVersion",
+          "createdAt",
+          "updatedAt",
+          "templateCount"
+        ],
+        "type": "object"
+      },
+      "ConfigLineTemplateResponse": {
+        "properties": {
+          "currentRev": {
+            "type": "number"
+          },
+          "currentRevision": {
+            "$ref": "#/components/schemas/ConfigRevisionResponse"
+          },
+          "moduleType": {
+            "enum": [
+              "BASE",
+              "BASE_SINK",
+              "BASE_DRAWER",
+              "BASE_CORNER_L",
+              "BASE_CORNER_BLIND",
+              "WALL",
+              "WALL_CORNER",
+              "TALL",
+              "TALL_APPLIANCE",
+              "FILLER",
+              "END_PANEL"
+            ],
+            "type": "string"
+          },
+          "product": {
+            "$ref": "#/components/schemas/ConfigTemplateProductResponse"
+          },
+          "productId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "moduleType",
+          "currentRev",
+          "product",
+          "currentRevision"
+        ],
+        "type": "object"
+      },
+      "ConfigPaletteTemplateResponse": {
+        "properties": {
+          "anchorType": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "currentRev": {
+            "type": "number"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "moduleType": {
+            "enum": [
+              "BASE",
+              "BASE_SINK",
+              "BASE_DRAWER",
+              "BASE_CORNER_L",
+              "BASE_CORNER_BLIND",
+              "WALL",
+              "WALL_CORNER",
+              "TALL",
+              "TALL_APPLIANCE",
+              "FILLER",
+              "END_PANEL"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "payloadVersion": {
+            "type": "number"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "slug",
+          "moduleType",
+          "anchorType",
+          "width",
+          "height",
+          "depth",
+          "currentRev",
+          "payloadVersion",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "ConfigRevisionCreatedResponse": {
+        "properties": {
+          "currentRev": {
+            "type": "number"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "width": {
+            "description": "The product (default configuration) width after this revision, metres.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "productId",
+          "currentRev",
+          "width",
+          "height",
+          "depth"
+        ],
+        "type": "object"
+      },
+      "ConfigRevisionHistoryResponse": {
+        "properties": {
+          "currentRev": {
+            "type": "number"
+          },
+          "items": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ConfigRevisionResponse"
+            },
+            "type": "array"
+          },
+          "lineId": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "lineId",
+          "currentRev",
+          "items"
+        ],
+        "type": "object"
+      },
+      "ConfigRevisionReadResponse": {
+        "properties": {
+          "payload": {
+            "additionalProperties": true,
+            "description": "The stored payload; read it with the schema of its payloadVersion.",
+            "type": "object"
+          },
+          "payloadVersion": {
+            "type": "number"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "rev": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "productId",
+          "rev",
+          "payloadVersion",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "ConfigRevisionResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdById": {
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "The payload, read with the schema of its payloadVersion.",
+            "type": "object"
+          },
+          "payloadVersion": {
+            "type": "number"
+          },
+          "rev": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rev",
+          "payloadVersion",
+          "payload",
+          "createdById",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ConfigTemplateCreatedResponse": {
+        "properties": {
+          "currentRev": {
+            "type": "number"
+          },
+          "lineId": {
+            "type": "string"
+          },
+          "moduleType": {
+            "enum": [
+              "BASE",
+              "BASE_SINK",
+              "BASE_DRAWER",
+              "BASE_CORNER_L",
+              "BASE_CORNER_BLIND",
+              "WALL",
+              "WALL_CORNER",
+              "TALL",
+              "TALL_APPLIANCE",
+              "FILLER",
+              "END_PANEL"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "slug",
+          "lineId",
+          "moduleType",
+          "currentRev"
+        ],
+        "type": "object"
+      },
+      "ConfigTemplateProductResponse": {
+        "properties": {
+          "anchorType": {
+            "enum": [
+              "FLOOR",
+              "WALL",
+              "CEILING",
+              "SURFACE"
+            ],
+            "type": "string"
+          },
+          "deletedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "depth": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "INACTIVE",
+              "DELETED"
+            ],
+            "type": "string"
+          },
+          "takenDownAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "status",
+          "width",
+          "height",
+          "depth",
+          "anchorType"
+        ],
+        "type": "object"
+      },
       "ConfirmCaptureCheckDto": {
         "properties": {
           "checkedAt": {
@@ -1199,6 +1872,14 @@
       },
       "CostResponse": {
         "properties": {
+          "configuredLines": {
+            "description": "CV3-01b: configured modules for a quote {itemId, productId, name, lineId, moduleType, width, height, depth, templateRev, runId?}; no price, no vendor.",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
           "currency": {
             "type": "string"
           },
@@ -1240,6 +1921,7 @@
           "surfaceLines",
           "currency",
           "lines",
+          "configuredLines",
           "vendors",
           "total",
           "itemCount",
@@ -1284,6 +1966,131 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "CreateConfigLineDto": {
+        "properties": {
+          "carcassDefaults": {
+            "additionalProperties": true,
+            "description": "Carcass defaults in metres (panelT, backT, plinthH, worktopT, toeRecess, wallUnitBottom).",
+            "type": "object"
+          },
+          "kind": {
+            "enum": [
+              "KITCHEN",
+              "STORAGE"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "description": "Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may be hidden, shown again or relabelled (labelTr, labelEn), never removed, re-keyed or changed in colourHex, materialKey or tier.",
+            "type": "object"
+          },
+          "slug": {
+            "maxLength": 64,
+            "minLength": 2,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CreateConfigRevisionDto": {
+        "properties": {
+          "baseRev": {
+            "description": "The current revision the new one is based on; the new revision is baseRev + 1 (409 when it moved).",
+            "minimum": 1,
+            "type": "number"
+          },
+          "depth": {
+            "description": "New default depth in metres; omitted keeps the current one.",
+            "type": "number"
+          },
+          "height": {
+            "description": "New default height in metres; omitted keeps the current one.",
+            "type": "number"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?}; at most 32 kB (layout is refused until 02 defines it).",
+            "type": "object"
+          },
+          "width": {
+            "description": "New default width in metres (the product width); omitted keeps the current one. Must resolve under the payload.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "baseRev",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "CreateConfigTemplateDto": {
+        "properties": {
+          "depth": {
+            "description": "Default configuration depth in metres.",
+            "type": "number"
+          },
+          "description": {
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "height": {
+            "description": "Default configuration height in metres.",
+            "type": "number"
+          },
+          "moduleType": {
+            "description": "Sets the product anchorType (base/tall/filler: FLOOR, wall units: WALL).",
+            "enum": [
+              "BASE",
+              "BASE_SINK",
+              "BASE_DRAWER",
+              "BASE_CORNER_L",
+              "BASE_CORNER_BLIND",
+              "WALL",
+              "WALL_CORNER",
+              "TALL",
+              "TALL_APPLIANCE",
+              "FILLER",
+              "END_PANEL"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 140,
+            "minLength": 2,
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "Revision payload version 1: {params: {width|height|depth: {min, max, step?, standard?}}, options, finishKinds, slots?}; at most 32 kB (layout is refused until 02 defines it).",
+            "type": "object"
+          },
+          "width": {
+            "description": "Default configuration width in metres (the product width); must resolve under the payload.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "moduleType",
+          "width",
+          "height",
+          "depth",
+          "payload"
         ],
         "type": "object"
       },
@@ -1534,6 +2341,7 @@
                   "type": "number"
                 },
                 "id": {
+                  "description": "On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a).",
                   "type": "string"
                 },
                 "kind": {
@@ -1859,6 +2667,7 @@
                   "type": "number"
                 },
                 "id": {
+                  "description": "On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a).",
                   "type": "string"
                 },
                 "kind": {
@@ -2153,6 +2962,79 @@
         ],
         "type": "object"
       },
+      "DesignDetailResponse": {
+        "properties": {
+          "cost": {
+            "$ref": "#/components/schemas/CostResponse"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "features": {
+            "$ref": "#/components/schemas/DesignFeaturesResponse"
+          },
+          "id": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "scene": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/ValidationResponse"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "roomId",
+          "name",
+          "version",
+          "itemCount",
+          "thumbnailUrl",
+          "scene",
+          "createdAt",
+          "updatedAt",
+          "validation",
+          "cost",
+          "features"
+        ],
+        "type": "object"
+      },
+      "DesignFeaturesResponse": {
+        "properties": {
+          "customFurniture": {
+            "description": "CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "customFurniture"
+        ],
+        "type": "object"
+      },
       "DesignResponse": {
         "properties": {
           "createdAt": {
@@ -2199,63 +3081,6 @@
           "scene",
           "createdAt",
           "updatedAt"
-        ],
-        "type": "object"
-      },
-      "DesignSaveResponse": {
-        "properties": {
-          "cost": {
-            "$ref": "#/components/schemas/CostResponse"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "itemCount": {
-            "type": "number"
-          },
-          "name": {
-            "type": "string"
-          },
-          "roomId": {
-            "type": "string"
-          },
-          "scene": {
-            "additionalProperties": true,
-            "type": "object"
-          },
-          "thumbnailUrl": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "validation": {
-            "$ref": "#/components/schemas/ValidationResponse"
-          },
-          "version": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "id",
-          "roomId",
-          "name",
-          "version",
-          "itemCount",
-          "thumbnailUrl",
-          "scene",
-          "createdAt",
-          "updatedAt",
-          "validation",
-          "cost"
         ],
         "type": "object"
       },
@@ -2412,6 +3237,31 @@
           "code",
           "name",
           "period"
+        ],
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "code": {
+            "description": "Stable machine-readable code, e.g. SCENE_CAPABILITY_REQUIRED",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "message": {
+            "description": "English, for developers; clients show their own text for the code",
+            "type": "string"
+          },
+          "statusCode": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "statusCode",
+          "code",
+          "message"
         ],
         "type": "object"
       },
@@ -4336,13 +5186,29 @@
             "type": "array"
           },
           "available": {
+            "description": "Placeable now. CV3-01b: a platform template product is available while its line is ACTIVE.",
             "type": "boolean"
           },
           "carriesItems": {
             "type": "boolean"
           },
+          "categoryId": {
+            "description": "Category id (CV3-01b: template slots accept guests by category id).",
+            "type": "string"
+          },
           "categorySlug": {
             "type": "string"
+          },
+          "configTemplate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductConfigTemplateResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV3-01b: set for a configurable template product (absent once it is deleted; null while its line is DRAFT)."
           },
           "currency": {
             "type": "string"
@@ -4509,6 +5375,7 @@
           "currentValidatedAsset",
           "fixtureType",
           "categorySlug",
+          "categoryId",
           "thumbnailUrl",
           "available",
           "vendor",
@@ -4723,6 +5590,46 @@
           "id",
           "slug",
           "name"
+        ],
+        "type": "object"
+      },
+      "ProductConfigTemplateResponse": {
+        "properties": {
+          "currentRev": {
+            "type": "number"
+          },
+          "lineId": {
+            "type": "string"
+          },
+          "lineStatus": {
+            "enum": [
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "moduleType": {
+            "enum": [
+              "BASE",
+              "BASE_SINK",
+              "BASE_DRAWER",
+              "BASE_CORNER_L",
+              "BASE_CORNER_BLIND",
+              "WALL",
+              "WALL_CORNER",
+              "TALL",
+              "TALL_APPLIANCE",
+              "FILLER",
+              "END_PANEL"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "lineId",
+          "lineStatus",
+          "moduleType",
+          "currentRev"
         ],
         "type": "object"
       },
@@ -5629,8 +6536,30 @@
       },
       "PublicShareResponse": {
         "properties": {
+          "configLines": {
+            "description": "CV3-01b: option catalogues of their lines: non-hidden entries plus the hidden ones the shown configs use.",
+            "items": {
+              "$ref": "#/components/schemas/ConfigLineOptionsReadResponse"
+            },
+            "type": "array"
+          },
+          "configRevisions": {
+            "description": "CV3-01b: the revisions the shown configured modules pin.",
+            "items": {
+              "$ref": "#/components/schemas/ConfigRevisionReadResponse"
+            },
+            "type": "array"
+          },
           "design": {
             "$ref": "#/components/schemas/PublicDesignResponse"
+          },
+          "features": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DesignFeaturesResponse"
+              }
+            ],
+            "description": "CV3-01b-2: the gated features this environment offers (the share view lists configured modules only with customFurniture)."
           },
           "products": {
             "items": {
@@ -5645,7 +6574,10 @@
         "required": [
           "design",
           "room",
-          "products"
+          "products",
+          "configRevisions",
+          "configLines",
+          "features"
         ],
         "type": "object"
       },
@@ -7250,6 +8182,41 @@
         },
         "type": "object"
       },
+      "UpdateConfigLineDto": {
+        "properties": {
+          "carcassDefaults": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "contentVersion": {
+            "description": "The line contentVersion the change was made from (compare-and-set: 409 when it moved meanwhile).",
+            "minimum": 1,
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "description": "Option catalogue {frontFinish|handle|carcass|worktop: [{id, labelTr, labelEn, colourHex?, materialKey?, tier?, hidden?}]}; at most 64 per kind and 32 kB. Existing entries may be hidden, shown again or relabelled (labelTr, labelEn), never removed, re-keyed or changed in colourHex, materialKey or tier.",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "contentVersion"
+        ],
+        "type": "object"
+      },
       "UpdateDraftDto": {
         "properties": {
           "rules": {
@@ -7857,7 +8824,7 @@
             "type": "array"
           },
           "structures": {
-            "description": "Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all",
+            "description": "Replaces the columns and interior walls (task 40); omit to leave them unchanged, an empty array removes them all. An id that does not name a structure of this room is replaced by a server id (CV3-01a).",
             "items": {
               "properties": {
                 "depth": {
@@ -7865,6 +8832,7 @@
                   "type": "number"
                 },
                 "id": {
+                  "description": "On create, 1–64 characters of [A-Za-z0-9_-] (capture ids are always replaced by server ids). On update an id is kept only when it names a structure of this room; any other is replaced by a server id, and structureOpenings in the same request that name the sent id follow it (CV3-01a).",
                   "type": "string"
                 },
                 "kind": {
@@ -7907,6 +8875,15 @@
               ],
               "type": "object"
             },
+            "type": "array"
+          },
+          "wallIds": {
+            "description": "CV3-01a: one id per edge of `floorPolygon`, sent only with it (else WALL_IDS_INVALID). An id is kept when it names a wall of this room and is not repeated; any other is replaced by a new one. Send it with every edit that adds or removes a corner; without it ids carry over only when the walls clearly stay in place.",
+            "items": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            "maxItems": 40,
             "type": "array"
           }
         },
@@ -9748,6 +10725,319 @@
           }
         ],
         "summary": "Change a field (label, type, required, options, order)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/config-lines": {
+      "get": {
+        "operationId": "AdminConfigLinesController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConfigLineSummaryResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Configurable lines with their template counts",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminConfigLinesController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConfigLineDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigLineResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "description": "CONFIG_LINE_SLUG_TAKEN, PLATFORM_OWNER_PLAN_MISSING, PLATFORM_OWNER_CONFLICT"
+          },
+          "422": {
+            "description": "CONFIG_OPTIONS_INVALID, CONFIG_CARCASS_INVALID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a platform line (DRAFT); creates the SUSPENDED platform owner on first use",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/config-lines/{id}": {
+      "get": {
+        "operationId": "AdminConfigLinesController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigLineDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One line: option catalogue, carcass defaults, templates and their current revisions",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminConfigLinesController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConfigLineDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigLineResponse"
+                }
+              }
+            },
+            "description": "The line; values equal to the stored ones change nothing (no version bump, no audit)."
+          },
+          "400": {
+            "description": "NOTHING_TO_UPDATE (no field sent)"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "CONFIG_LINE_VERSION_CONFLICT; CONFIG_CARCASS_FROZEN (carcass defaults after DRAFT); CONFIG_LINE_PUBLISHED (back to DRAFT)"
+          },
+          "422": {
+            "description": "CONFIG_OPTIONS_INVALID; CONFIG_CARCASS_INVALID (incl. leaving DRAFT without all six keys, or new defaults a template cannot be built with: details.infeasible)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change name, status, carcass defaults or options (add, hide or relabel only); compare-and-set on contentVersion",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/config-lines/{id}/templates": {
+      "post": {
+        "operationId": "AdminConfigLinesController_createTemplate_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConfigTemplateDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigTemplateCreatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "description": "NOT_FOUND (line)"
+          },
+          "409": {
+            "description": "CONFIG_LINE_NOT_PLATFORM, CONFIG_CATEGORY_MISSING"
+          },
+          "422": {
+            "description": "CONFIG_PAYLOAD_INVALID (incl. well-known option registry issues and feasibility: the first infeasible combination in details.infeasible)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a template product (price 0, mutfak-modulu, platform owner) with revision 1, moderated at write",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/config-templates/{productId}/revisions": {
+      "get": {
+        "operationId": "AdminConfigTemplatesController_revisions_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigRevisionHistoryResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revision history of a template, newest first",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminConfigTemplatesController_createRevision_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConfigRevisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigRevisionCreatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "description": "NOT_FOUND (template)"
+          },
+          "409": {
+            "description": "REVISION_CONFLICT (details.currentRev)"
+          },
+          "422": {
+            "description": "CONFIG_PAYLOAD_INVALID (incl. well-known option registry issues and feasibility: the first infeasible combination in details.infeasible)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Append revision baseRev + 1 and move the template to it (optionally with a new default size)",
         "tags": [
           "admin"
         ]
@@ -13799,6 +15089,150 @@
         ]
       }
     },
+    "/api/v1/config-lines/{id}/options": {
+      "get": {
+        "operationId": "ConfigLinesController_options_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigLineOptionsReadResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND (unknown or DRAFT line)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A line option catalogue, hidden entries included and flagged; flag-independent (stored designs)",
+        "tags": [
+          "config-lines"
+        ]
+      }
+    },
+    "/api/v1/config-lines/{slug}": {
+      "get": {
+        "operationId": "ConfigLinesController_palette_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigLinePaletteResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND (flag off, unknown or not ACTIVE)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The palette of an ACTIVE line: non-hidden options and placeable templates with current revisions (flag on only)",
+        "tags": [
+          "config-lines"
+        ]
+      }
+    },
+    "/api/v1/config-templates/revisions": {
+      "get": {
+        "description": "Returns the found pairs (a DRAFT line is never served). Cache-Control is `private, max-age=31536000, immutable` when at least one pair was asked for and every pair was found, otherwise `private, no-store`.",
+        "operationId": "ConfigLinesController_revisions_v1",
+        "parameters": [
+          {
+            "description": "Comma-separated productId:rev (at most 100), given once; missing or empty answers []",
+            "in": "query",
+            "name": "pairs",
+            "required": false,
+            "schema": {
+              "example": "0190…:1,0190…:2"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConfigRevisionReadResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PAIRS_INVALID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pinned template revisions by (productId, rev); immutable, flag-independent",
+        "tags": [
+          "config-lines"
+        ]
+      }
+    },
     "/api/v1/copy-invites/{code}": {
       "get": {
         "operationId": "SharingController_preview_v1",
@@ -14111,7 +15545,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DesignSaveResponse"
+                  "$ref": "#/components/schemas/DesignDetailResponse"
                 }
               }
             },
@@ -14182,6 +15616,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Comma-separated scene capabilities the client can save without loss (e.g. custom-furniture-v1). Absent or empty means none. Keys are case-sensitive and trimmed; unknown keys are ignored. A request whose stored or submitted scene needs an undeclared key is refused with 409 SCENE_CAPABILITY_REQUIRED and nothing is written.",
+            "in": "header",
+            "name": "x-scene-capabilities",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -14199,11 +15642,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DesignSaveResponse"
+                  "$ref": "#/components/schemas/DesignDetailResponse"
                 }
               }
             },
             "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "SCENE_INVALID (details: schema issues), SCENE_ROOM_MISMATCH, PLACEMENT_BLOCKED"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "SCENE_CAPABILITY_REQUIRED (details.missing: string[]); on save also VERSION_CONFLICT (details.currentVersion)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the JSON body is over 192 kB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [
@@ -14225,6 +15708,15 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated scene capabilities the client can save without loss (e.g. custom-furniture-v1). Absent or empty means none. Keys are case-sensitive and trimmed; unknown keys are ignored. A request whose stored or submitted scene needs an undeclared key is refused with 409 SCENE_CAPABILITY_REQUIRED and nothing is written.",
+            "in": "header",
+            "name": "x-scene-capabilities",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -14250,6 +15742,46 @@
               }
             },
             "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "SCENE_INVALID (details: schema issues), SCENE_ROOM_MISMATCH, PLACEMENT_BLOCKED"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "SCENE_CAPABILITY_REQUIRED (details.missing: string[]); on save also VERSION_CONFLICT (details.currentVersion)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE: the JSON body is over 192 kB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [
@@ -15370,10 +16902,10 @@
         "operationId": "ProductsController_batch_v1",
         "parameters": [
           {
-            "description": "Comma-separated product ids (max 100)",
+            "description": "Comma-separated product ids (max 100), given once",
             "in": "query",
             "name": "ids",
-            "required": true,
+            "required": false,
             "schema": {}
           }
         ],
@@ -15390,6 +16922,16 @@
               }
             },
             "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "IDS_INVALID (ids repeated or not a string)"
           },
           "default": {
             "content": {
@@ -16280,6 +17822,42 @@
           }
         ],
         "summary": "Correct a captured type for every design of the room",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/{id}/wall-ids": {
+      "post": {
+        "operationId": "RoomsController_ensureWallIds_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Give a room saved before wall ids its ids (idempotent; geometry unchanged); a lost race returns ROOM_CHANGED (409)",
         "tags": [
           "rooms"
         ]

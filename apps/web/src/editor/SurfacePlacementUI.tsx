@@ -8,6 +8,7 @@ import { useEditorStore } from './editor.store';
 import { selectRecessCutouts } from './recessSelectors';
 import { shellLabel } from './shellSelection';
 import { useRecessRenderRefused } from './three/recessRenderIssues';
+import { removalPlan } from './runs';
 
 /** Shared notice and keyboard/touch affordances. Confirmation stays inside the WebView. */
 export function SurfacePlacementUI() {
@@ -162,13 +163,17 @@ export function SurfacePlacementUI() {
 
 function DeleteSurfaceConfirm({ target }: { target: string }) {
   const { t } = useTranslation();
-  const count = useEditorStore(
-    (s) => s.scene?.items.filter((i) => i.parentItemId === target).length ?? 0,
-  );
+  // CV3-03c review m5: everything the delete takes (guests on it or built into it) and whether a kitchen run goes too.
+  const count = useEditorStore((s) => (s.scene ? [...removalPlan(s.scene, target).removed].filter((id) => id !== target).length : 0));
+  const runGoes = useEditorStore((s) => (s.scene ? removalPlan(s.scene, target).runsRemoved.length > 0 : false));
+  const body = [
+    count > 0 ? t('editor.surface.deleteGuests', { count }) : '',
+    runGoes ? t('editor.run.deleteRun') : '',
+  ].filter(Boolean).join(' ');
   return (
     <ConfirmDeleteDialog
       title={t('editor.surface.deleteTitle')}
-      body={t('editor.surface.deleteGuests', { count })}
+      body={body}
       onCancel={() => useEditorStore.getState().cancelRemoveItem()}
       onConfirm={() => useEditorStore.getState().confirmRemoveItem()}
     />

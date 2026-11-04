@@ -9,30 +9,36 @@ import {
   RoomDocumentSchema,
   SceneDocumentSchema,
   type SceneDocument,
+  type RoomWall,
   CeilingAreaSchema,
   CeilingFrameSchema,
   RaisedAreaSchema,
   RoomStructureSchema,
   SCHEMA_VERSION,
+  WALL_ID_PATTERN,
   rectangularRoomPolygon,
   type Vec2,
 } from '@keyif/scene-schema';
 import {
   captureStatus,
-  captureFingerprint,
   captureReportView,
   type CaptureReport,
   type CaptureStatus,
   ensureCounterClockwise,
   newCeilingOffenders,
   openingsAboveCeiling,
+  mintWallIds,
   openingsOverlap,
   reanchorStructures,
+  reconcileWallIds,
+  roomCaptureFingerprint,
+  signedArea,
   validateCeilingAreas,
   validatePolygon,
   validateRaisedAreas,
   validateStructures,
   validateStructureOpenings,
+  wallAttachmentOf,
   wallsOf,
 } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
@@ -121,6 +127,7 @@ export class RoomsService {
   }
 
   async createRect(userId: string, dto: CreateRectRoomDto): Promise<RoomView> {
+    assertCreateStructureIds(dto.structures);
     const polygon = rectangularRoomPolygon(dto.width, dto.depth);
     return this.create(
       userId,
@@ -138,6 +145,7 @@ export class RoomsService {
   }
 
   async createPolygon(userId: string, dto: CreatePolygonRoomDto): Promise<RoomView> {
+    assertCreateStructureIds(dto.structures);
     return this.create(
       userId,
       dto.name,
@@ -211,6 +219,9 @@ export class RoomsService {
     if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
     if (dto.baseUpdatedAt !== undefined && Date.parse(dto.baseUpdatedAt) !== existing.updatedAt.getTime())
       throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+    // CV3-01a: wall ids describe the edges of the polygon sent with them, one id per edge.
+    if (dto.wallIds != null && dto.wallIds.length !== dto.floorPolygon?.length)
+      throw new BadRequestException({ code: 'WALL_IDS_INVALID', message: 'Send one wall id per edge of floorPolygon.' });
     // Renames must work even for legacy documents and cannot overwrite geometry.
     if (dto.name !== undefined && Object.keys(dto).every((key) => key === 'name' || key === 'baseUpdatedAt' || dto[key as keyof UpdateRoomDto] === undefined)) {
       const result = await this.prisma.room.updateMany({
@@ -227,6 +238,10 @@ export class RoomsService {
       return this.view(room, room._count.designs);
     }
     const current = RoomDocumentSchema.parse(existing.document);
+    // Reversing a clockwise ring would move every wall-keyed record (and wall id) to another wall.
+    if (dto.floorPolygon && signedArea(dto.floorPolygon.map(([x, z]) => [round(x), round(z)] as Vec2)) < 0
+      && hasWallKeyedData(current))
+      throw new BadRequestException({ code: 'POLYGON_WINDING', message: 'The floor polygon must be counter-clockwise.' });
     const polygon = dto.floorPolygon ?? current.floorPolygon;
     const ceilingHeight = dto.ceilingHeight ?? current.ceilingHeight;
     const openings = dto.openings
@@ -257,16 +272,19 @@ export class RoomsService {
     const ceilingFrameInput = dto.ceilingFrame !== undefined ? dto.ceilingFrame : current.ceilingFrame;
     // When only the polygon is re-sent, columns keep their place like the areas, and an interior
     // wall attached to a room wall moves with that wall (re-checked in buildDocument either way).
+    // Structure ids follow the opening-id rule: kept only when they name a structure of this room.
+    const structureIds = new Map<string, string>();
     const structuresInput =
       dto.structures !== undefined
-        ? dto.structures
+        ? keepRoomIds(dto.structures, new Set((current.structures ?? []).map((s) => s.id)), structureIds)
         : dto.floorPolygon
           ? reanchorStructures(current.structures ?? [], current.floorPolygon, dto.floorPolygon)
           : (current.structures ?? []);
     // Ids are unique across both opening lists: scene finishes and fitted products are keyed by them.
     const structureOpenings = dto.structureOpenings
       ? this.buildStructureOpenings(
-          dto.structureOpenings,
+          // An opening sent with a new interior wall follows that wall's minted id.
+          dto.structureOpenings.map((o) => ({ ...o, structureId: structureIds.get(o.structureId) ?? o.structureId })),
           new Set((current.structureOpenings ?? []).map((o) => o.id)),
           new Set(openings.map((o) => o.id)),
         )
@@ -290,6 +308,7 @@ export class RoomsService {
       structureOpenings,
       // Carried-over openings follow their wall out; ones the client just sent must be valid.
       dto.structureOpenings === undefined,
+      (input) => reconcileWallIds(current.floorPolygon, current.walls, input, dto.wallIds ?? undefined).walls,
     );
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
     // by this user, so its geometry edits are not queued for capture checks (they would only raise a "check" badge). A scanned room
@@ -302,7 +321,7 @@ export class RoomsService {
     const changed =
       existing.source === RoomSource.CAPTURE &&
       scannedByUser &&
-      captureFingerprint(current) !== captureFingerprint(document);
+      roomCaptureFingerprint(current) !== roomCaptureFingerprint(document);
     const room = await this.prisma.$transaction(async (tx) => {
       const result = await tx.room.updateMany({
         where: { id, userId, deletedAt: null, updatedAt: existing.updatedAt },
@@ -385,12 +404,14 @@ export class RoomsService {
     });
     if (designs.length === 0) return stamp;
     const items = designs.flatMap((d) => d.scene.items);
-    const { dims } = await this.designs.catalogFor(
+    // Merge with CV3: the template catalogue too, so kitchen runs are derived under each room as the save derives them.
+    const { dims, templates } = await this.designs.catalogFor(
       { ...(designs[0]!.scene as SceneDocument), items },
       new Set(items.map((i) => i.productId)),
+      { templates: true },
     );
     const offenders = designs
-      .map((d) => ({ id: d.id, name: d.name, ...newCeilingOffenders(current, next, d.scene, dims) }))
+      .map((d) => ({ id: d.id, name: d.name, ...newCeilingOffenders(current, next, d.scene, dims, undefined, templates) }))
       .filter((d) => d.items.length > 0 || d.captured.length > 0);
     if (offenders.length === 0) return stamp;
     this.log.log({ event: 'room.ceiling_check.refused', roomId, designs: offenders.length });
@@ -464,6 +485,38 @@ export class RoomsService {
       to: key,
     });
     return this.view(room, room._count.designs);
+  }
+
+  /**
+   * CV3-01a: gives a room saved before wall ids its ids, without touching its geometry (an older room
+   * may fail today's geometry checks). Idempotent: a room that has them is returned unchanged. Uses the
+   * same `updatedAt` compare-and-set as `update`, so an open editor tab sees ROOM_CHANGED and reloads.
+   */
+  async ensureWallIds(userId: string, id: string): Promise<RoomView> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const existing = await this.prisma.room.findFirst({
+        where: { id, userId, deletedAt: null },
+        include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+      });
+      if (!existing) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      const current = RoomDocumentSchema.parse(existing.document);
+      if (current.walls) return this.view(existing, existing._count.designs);
+      const document = RoomDocumentSchema.parse({ ...current, walls: mintWallIds(current.floorPolygon.length) });
+      const room = await this.prisma.$transaction(async (tx) => {
+        const result = await tx.room.updateMany({
+          where: { id, userId, deletedAt: null, updatedAt: existing.updatedAt },
+          data: { document: document as unknown as Prisma.InputJsonValue },
+        });
+        if (result.count === 0) return null;
+        return tx.room.findUniqueOrThrow({
+          where: { id },
+          include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
+        });
+      });
+      // A lost race is retried once: the other write has usually minted the ids already.
+      if (room) return this.view(room, room._count.designs);
+    }
+    throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
   }
 
   async confirmCaptureCheck(userId: string, id: string, key: string, checkedAt: string): Promise<RoomView> {
@@ -560,7 +613,7 @@ export class RoomsService {
     return this.view(room, 0);
   }
 
-  /** Internal copy path: remap opening ids with the scene and omit captured object data. */
+  /** Internal copy path: remap opening ids with the scene and omit captured object data. Wall ids are per room and kept. */
   async copyDocument(
     tx: Prisma.TransactionClient,
     userId: string,
@@ -614,6 +667,8 @@ export class RoomsService {
     surfaceColors?: RoomDocument['surfaceColors'],
     structureOpeningsInput: NonNullable<RoomDocument['structureOpenings']> = [],
     dropOrphanOpenings = false,
+    // CV3-01a: gets the normalised polygon before re-anchoring (the stored frame); new rooms mint.
+    wallIdsFor: (polygon: readonly Vec2[]) => RoomWall[] = (polygon) => mintWallIds(polygon.length),
   ): RoomDocument {
     const polygon = ensureCounterClockwise(
       polygonInput.map(([x, z]) => [round(x), round(z)] as Vec2),
@@ -626,6 +681,8 @@ export class RoomsService {
         details: issues,
       });
     }
+    // Re-anchoring and rounding never touch wall ids; any future simplification must go through reconcileWallIds.
+    const roomWalls = wallIdsFor(polygon);
     // Re-anchor at the origin so every room starts at (0,0): keeps templates and configurator rooms comparable.
     const minX = Math.min(...polygon.map((p) => p[0]));
     const minZ = Math.min(...polygon.map((p) => p[1]));
@@ -750,6 +807,7 @@ export class RoomsService {
       ...(structures.length > 0 ? { structures } : {}),
       ...(surfaceColors === undefined ? {} : { surfaceColors }),
       ...(structureOpenings.length > 0 ? { structureOpenings } : {}),
+      walls: roomWalls,
     });
     if (!parsed.success) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Invalid room document.', details: parsed.error.issues });
     const document = parsed.data;
@@ -881,6 +939,54 @@ function openingRow(o: RoomDocument['openings'][number]) {
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** Openings, wall colours, attached interior walls or wall ids: data that names a wall by its index or id. */
+function hasWallKeyedData(room: RoomDocument): boolean {
+  return room.walls !== undefined
+    || room.openings.length > 0
+    || (room.surfaceColors?.walls?.length ?? 0) > 0
+    || (room.structures ?? []).some((s) => s.kind === 'WALL' && wallAttachmentOf(s, room.floorPolygon) !== null);
+}
+
+/**
+ * The opening-id rule for client-sent records (`structures`): an id is kept only when it names a record
+ * of this room and is not repeated, else minted. `minted` maps a new client id (first use) to its
+ * minted id. Malformed values pass through for the schema errors.
+ */
+function keepRoomIds(value: unknown, existing: ReadonlySet<string>, minted: Map<string, string>): unknown {
+  if (!Array.isArray(value)) return value;
+  const used = new Set<string>();
+  return value.map((item: unknown) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
+    const sent = (item as { id?: unknown }).id;
+    // A missing or non-string id is malformed: the schema answers STRUCTURE_SCHEMA, as on create.
+    if (typeof sent !== 'string') return item;
+    if (existing.has(sent) && !used.has(sent)) {
+      used.add(sent);
+      return item;
+    }
+    const id = randomUUID();
+    if (!existing.has(sent) && !minted.has(sent)) minted.set(sent, id);
+    return { ...item, id };
+  });
+}
+
+/**
+ * Create keeps the client's structure ids (capture replaces them), and CV3 stores `{structureId, side}`
+ * references, so a client id gets the wall-id charset and length. Stored rooms are not re-checked; a
+ * non-string id is left to the schema (STRUCTURE_SCHEMA).
+ */
+function assertCreateStructureIds(value: unknown): void {
+  if (!Array.isArray(value)) return;
+  const details = value.flatMap((item: unknown, index) => {
+    const id = item !== null && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
+    return typeof id === 'string' && !WALL_ID_PATTERN.test(id)
+      ? [{ code: 'STRUCTURE_SCHEMA', path: `${index}.id`, message: 'A structure id is 1–64 characters of A–Z, a–z, 0–9, _ or -.' }]
+      : [];
+  });
+  if (details.length > 0)
+    throw new BadRequestException({ code: 'STRUCTURE_INVALID', message: details[0]!.message, details });
+}
 
 /** Capture ids are local indices. Preserve malformed values for the existing schema errors. */
 function captureIds(value: unknown): unknown {

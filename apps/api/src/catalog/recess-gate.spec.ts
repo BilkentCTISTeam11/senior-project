@@ -122,6 +122,7 @@ function world(opts: { enabled: boolean; assets?: Row[]; defaultDepth?: number |
   });
   const withAssets = (args: { include?: { assets?: never } }) => hydrate({ ...base, __spec: args.include?.assets }, all);
   const prisma = {
+    productConfigTemplate: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async (args: { where: Row; include: { assets?: never; bundleMembers?: { include: { memberProduct: { include: { assets?: never } } } } } }) => {
         if ((args.where as { vendorId?: string }).vendorId) return []; // "other from vendor"

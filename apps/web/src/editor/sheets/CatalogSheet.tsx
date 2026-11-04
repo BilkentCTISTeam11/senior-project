@@ -156,7 +156,8 @@ export function CatalogSheet({
     !(currentFamilyId && p.family?.id === currentFamilyId);
   // Offset pagination can repeat a card when the catalogue changes between page requests: the first one wins.
   const items = uniqueById(allItems.filter(listable));
-  // CV2-16c2: the counted placements (default spots up to the room's cap are free), as the server counts them.
+  // CV2-16c2 + CV3 §9: the counted placements (default spots up to the room's cap, run modules and slotted appliances
+  // are free), as the server counts them.
   const itemCount = useEditorStore((s) => (s.scene ? countedPlacements(s.scene, s.room) : 0));
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;

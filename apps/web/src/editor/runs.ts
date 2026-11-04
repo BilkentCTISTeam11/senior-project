@@ -1,0 +1,263 @@
+/**
+ * CV3-03c (§8) — the editor side of the kitchen run engine: locks until 05a, the generic commit guard, the geometric
+ * baseline (memoised on the room and the saved scene), guests the run engine already carried, and the D10 fade map.
+ */
+import {
+  applyRunPoses,
+  customFurnitureBaselineOf,
+  filterSceneItems,
+  layoutRuns,
+  runGeometryBaselineOf,
+  runOwnedPredicate,
+  type CustomFurnitureBaseline,
+  type ProductDims,
+  itemWallSegment,
+  type RunMemory,
+  type RunsLayout,
+  type TemplateCatalog,
+  type WallSegment,
+} from '@keyif/scene-engine';
+import type { KitchenRun, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
+
+/** The notice of a refused edit of a run member or its slot guest (tr/en `editor.run.locked`). */
+export const RUN_LOCKED = 'editor.run.locked';
+
+/** True when `id` is a run member or a slot guest of one: until 05a only deletion may change it. */
+export function isRunLocked(scene: Pick<SceneDocument, 'items'> | null | undefined, id: string): boolean {
+  if (!scene) return false;
+  const item = scene.items.find((i) => i.id === id);
+  return !!item && runOwnedPredicate(scene)(item);
+}
+
+/** What a run-owned item may not change before 05a: its product, place, run fields and size. */
+const lockedFields = (i: PlacedItem) =>
+  JSON.stringify([
+    i.productId, i.anchor, i.position, i.rotationY, i.wallIndex ?? null, i.runId ?? null, i.runOffset ?? null, i.slot ?? null,
+    i.parentItemId ?? null, i.config ? [i.config.width, i.config.height, i.config.depth] : null,
+  ]);
+
+const stable = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+/** A run of `after` is unchanged, or only lost `corners` entries (the partner of a deleted run, m10). */
+function prunedOnly(before: KitchenRun, after: KitchenRun): boolean {
+  const { corners: a, ...restAfter } = after;
+  const { corners: b, ...restBefore } = before;
+  if (stable(restAfter) !== stable(restBefore)) return false;
+  return (['start', 'end'] as const).every((side) => a?.[side] === undefined || a[side] === b?.[side]);
+}
+
+/**
+ * §8.5 (m9): a generic `commit` that changes run content other than by deletion: a run-owned item moved, resized,
+ * re-anchored or swapped, a new item put into a run, or a run edited. Deleting members (and with the last one the run
+ * and the partner's corner entry) is allowed.
+ */
+export function changesRunContent(before: SceneDocument, after: SceneDocument): boolean {
+  const owned = runOwnedPredicate(before);
+  const afterById = new Map(after.items.map((i) => [i.id, i] as const));
+  for (const item of before.items) {
+    if (!owned(item)) continue;
+    const next = afterById.get(item.id);
+    if (next && next !== item && lockedFields(next) !== lockedFields(item)) return true;
+  }
+  // New, or newly run-owned (review m2): an item that is owned in `after`, or has a `runOffset`, but was not owned before.
+  const beforeById = new Map(before.items.map((i) => [i.id, i] as const));
+  const nowOwned = runOwnedPredicate(after);
+  if (
+    after.items.some((i) => {
+      const old = beforeById.get(i.id);
+      return (nowOwned(i) || i.runOffset !== undefined) && (!old || !owned(old));
+    })
+  )
+    return true;
+  const beforeRuns = new Map((before.kitchenRuns ?? []).map((r) => [r.id, r] as const));
+  if (
+    (after.kitchenRuns ?? []).some((r) => {
+      const old = beforeRuns.get(r.id);
+      return !old || (old !== r && !prunedOnly(old, r));
+    })
+  )
+    return true;
+  // A run removed while an item still names it (review m2): only deleting its last member removes a run.
+  const remaining = new Set((after.kitchenRuns ?? []).map((r) => r.id));
+  return after.items.some((i) => i.runId !== undefined && beforeRuns.has(i.runId) && !remaining.has(i.runId));
+}
+
+/** The editor's custom-furniture baseline: the server's, plus the saved scene the geometric baseline is built from. */
+export type EditorFurnitureBaseline = CustomFurnitureBaseline & { saved?: SceneDocument };
+
+export function editorFurnitureBaseline(saved: SceneDocument, templates: TemplateCatalog): EditorFurnitureBaseline {
+  return { ...customFurnitureBaselineOf(saved, templates), saved };
+}
+
+const geometryMemo = new WeakMap<SceneDocument, WeakMap<RoomDocument, { dims: ReadonlyMap<string, ProductDims>; keys: Set<string> }>>();
+
+/**
+ * §8.8: the same S and geometric baselines as the server. The geometric one depends on the current room and the saved
+ * scene; it is memoised on both (and the catalogue), so a drag never recomputes it.
+ */
+export function withGeometry(
+  baseline: EditorFurnitureBaseline,
+  room: RoomDocument,
+  dims: ReadonlyMap<string, ProductDims>,
+): CustomFurnitureBaseline {
+  const saved = baseline.saved;
+  if (!saved?.kitchenRuns?.length) return baseline;
+  let byRoom = geometryMemo.get(saved);
+  if (!byRoom) geometryMemo.set(saved, (byRoom = new WeakMap()));
+  let hit = byRoom.get(room);
+  if (!hit || !sameDims(hit.dims, dims)) {
+    hit = { dims, keys: runGeometryBaselineOf(room, saved, dims, baseline.templates ?? null) };
+    byRoom.set(room, hit);
+  }
+  return { ...baseline, geometry: hit.keys };
+}
+
+const sameDims = (a: ReadonlyMap<string, ProductDims>, b: ReadonlyMap<string, ProductDims>) =>
+  a === b || (a.size === b.size && [...a].every(([id, d]) => b.get(id) === d));
+
+/** The scene with its run poses derived (I5, I6), as the server stores it (§7). */
+export function deriveRunPoses(
+  room: RoomDocument,
+  scene: SceneDocument,
+  dims: ReadonlyMap<string, ProductDims>,
+  templates: TemplateCatalog,
+  before: SceneDocument = scene,
+  memory?: RunMemory,
+): SceneDocument {
+  return scene.kitchenRuns?.length ? applyRunPoses(room, scene, dims, templates, before, memory) : scene;
+}
+
+/**
+ * The guests `applyRunPoses` already carries with their host (rev 2.1 I6): slot guests and SURFACE guests whose host chain
+ * reaches a run member. The editor's own `carryGuests` must leave them alone, or they would move twice.
+ */
+export function runCarriedGuests(scene: Pick<SceneDocument, 'items'>): Set<string> {
+  const byId = new Map(scene.items.map((i) => [i.id, i] as const));
+  const carried = new Set<string>();
+  for (const item of scene.items) {
+    let hostId = item.runId === undefined ? item.slot?.hostItemId ?? (item.anchor === 'SURFACE' ? item.parentItemId : undefined) : undefined;
+    for (let depth = 0; hostId !== undefined && depth < 16; depth++) {
+      const host = byId.get(hostId);
+      if (!host) break;
+      if (host.runId !== undefined) {
+        carried.add(item.id);
+        break;
+      }
+      hostId = host.slot?.hostItemId ?? (host.anchor === 'SURFACE' ? host.parentItemId : undefined);
+    }
+  }
+  return carried;
+}
+
+/** The D10 fade of a scene: the wall each item follows, and the run member each guest hangs on (its fade root). */
+export interface RunFade {
+  walls: ReadonlyMap<string, number>;
+  roots: ReadonlyMap<string, string>;
+  /**
+   * The run frames and membership the map came from: frames only (03d review n1). Its key leaves out member depth and
+   * height, so member poses here may be older than the scene; the wall resolver reads only frames and membership.
+   */
+  layout: Pick<RunsLayout, 'runs' | 'memberOf'> | null;
+}
+const EMPTY_FADE: RunFade = { walls: new Map(), roots: new Map(), layout: null };
+
+/**
+ * Review m6: the fade depends only on the room, the runs and the run-related items (members, and guests with their
+ * hosts), so the memo is keyed on those, not on the scene object: moving an unrelated free item never re-lays the runs.
+ */
+const fadeMemo = new WeakMap<RoomDocument, { templates: TemplateCatalog; key: string; fade: RunFade }>();
+
+function fadeKey(scene: SceneDocument): string {
+  const related = scene.items.filter((i) => i.runId !== undefined || i.slot !== undefined || i.parentItemId !== undefined);
+  return JSON.stringify([
+    scene.kitchenRuns,
+    related.map((i) => [i.id, i.runId, i.runOffset, i.slot?.hostItemId, i.parentItemId, i.anchor, i.productId, i.config?.width, i.rotationY]),
+  ]);
+}
+
+/**
+ * §8.6 (D10): the wall each item follows (members of resolved runs on room walls, their slot guests and the SURFACE
+ * guests whose root is a member) and, for every such guest, the member it hangs on. Interior-wall runs and free items
+ * have no entry.
+ */
+const fadeByScene = new WeakMap<SceneDocument, { room: RoomDocument; templates: TemplateCatalog; fade: RunFade }>();
+
+export function runFade(room: RoomDocument | null, scene: SceneDocument | null, templates: TemplateCatalog): RunFade {
+  if (!room || !scene?.kitchenRuns?.length) return EMPTY_FADE;
+  // Every item's selector asks for the same scene: answer it once per scene object.
+  const same = fadeByScene.get(scene);
+  if (same && same.room === room && same.templates === templates) return same.fade;
+  const fade = fadeFor(room, scene, templates);
+  fadeByScene.set(scene, { room, templates, fade });
+  return fade;
+}
+
+function fadeFor(room: RoomDocument, scene: SceneDocument, templates: TemplateCatalog): RunFade {
+  const key = fadeKey(scene);
+  const hit = fadeMemo.get(room);
+  if (hit && hit.templates === templates && hit.key === key) return hit.fade;
+  const layout = layoutRuns(room, scene, null, templates);
+  const walls = layout.fadeWall;
+  const byId = new Map(scene.items.map((i) => [i.id, i] as const));
+  const roots = new Map<string, string>();
+  for (const id of walls.keys()) {
+    let item = byId.get(id);
+    for (let depth = 0; item && item.runId === undefined && depth < 16; depth++) {
+      const hostId = item.slot?.hostItemId ?? (item.anchor === 'SURFACE' ? item.parentItemId : undefined);
+      item = hostId === undefined ? undefined : byId.get(hostId);
+    }
+    if (item && item.id !== id) roots.set(id, item.id);
+  }
+  const fade = { walls, roots, layout };
+  fadeMemo.set(room, { templates, key, fade });
+  return fade;
+}
+
+/** The fade-wall map alone (see `runFade`). */
+export const runFadeWalls = (room: RoomDocument | null, scene: SceneDocument | null, templates: TemplateCatalog): ReadonlyMap<string, number> =>
+  runFade(room, scene, templates).walls;
+
+/**
+ * What deleting `id` removes (review m4/m5): the item, every item standing on or built into a removed one (`parentItemId`
+ * and `slot.hostItemId`, transitively), and, through `filterSceneItems`, a run left empty with its partner's corner
+ * entry. `scene` is the scene after the removal.
+ */
+export function removalPlan(scene: SceneDocument, id: string): { removed: Set<string>; runsRemoved: string[]; scene: SceneDocument } {
+  const gone = new Set([id]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const item of scene.items) {
+      if (gone.has(item.id)) continue;
+      const host = item.slot?.hostItemId ?? item.parentItemId;
+      if (host !== undefined && gone.has(host)) {
+        gone.add(item.id);
+        grew = true;
+      }
+    }
+  }
+  const after = filterSceneItems(scene, (item) => !gone.has(item.id));
+  const kept = new Set(after.items.map((item) => item.id));
+  const runs = new Set((after.kitchenRuns ?? []).map((run) => run.id));
+  return {
+    removed: new Set(scene.items.filter((item) => !kept.has(item.id)).map((item) => item.id)),
+    runsRemoved: (scene.kitchenRuns ?? []).filter((run) => !runs.has(run.id)).map((run) => run.id),
+    scene: after,
+  };
+}
+
+/**
+ * CV3-03 §9.2 (03d): the wall a WALL item hangs on, through the engine's one resolver: a run member's run frame wall
+ * (a room wall or an interior-wall face), else `walls[wallIndex]`.
+ */
+export function itemWallOf(
+  room: RoomDocument,
+  scene: SceneDocument | null,
+  templates: TemplateCatalog,
+  item: Pick<PlacedItem, 'id' | 'runId' | 'wallIndex'>,
+): WallSegment | null {
+  return itemWallSegment(item, room, runFade(room, scene, templates).layout);
+}

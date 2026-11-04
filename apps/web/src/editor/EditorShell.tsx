@@ -1,6 +1,7 @@
 import { EditorAnnouncements } from './capturedAccessibility';
 import { CapturedObjectToolbar } from './CapturedObjectToolbar';
 import { catalogCategoryForCaptureKey, effectiveAnchor, toCaptureKey } from '@keyif/scene-schema';
+import { effectiveProduct } from '@keyif/scene-engine';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
@@ -98,7 +99,7 @@ export function EditorShell({
       : undefined;
 
   // 60-E: what "Değiştir" ranks equivalents against — the placed product, or the captured object's box in its branch.
-  const replacingProduct = replacingItem ? store.products[replacingItem.productId] : undefined;
+  const replacingProduct = replacingItem ? effectiveProduct(replacingItem, store.products[replacingItem.productId]) : undefined;
   const replaceReference: EquivalentReference | undefined = replacingCaptured
     ? {
         categorySlug: catalogCategoryForCaptureKey(
@@ -239,7 +240,7 @@ export function EditorShell({
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">
               {saveError}{' '}
-              {saveError === t('editor.conflict') && (
+              {(saveError === t('editor.conflict') || saveError === t('apiErrors.SCENE_CAPABILITY_REQUIRED')) && (
                 <button
                   type="button"
                   className="underline"

@@ -1,0 +1,189 @@
+## 0.3x0.36x0.35
+side-l SIDE carcass x 3600x3300x180 @-1410,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @1410,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 2640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 2640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x2640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 2640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x2970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @1025,1055,1900 g- e- hw
+
+## 0.4x0.36x0.35
+side-l SIDE carcass x 3600x3300x180 @-1910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @1910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 3640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 3640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x3640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 3640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x3970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @1525,1055,1900 g- e- hw
+
+## 0.45x0.36x0.35
+side-l SIDE carcass x 3600x3300x180 @-2160,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2160,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 4140x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 4140x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x4140x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 4140x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x4470x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @1775,1055,1900 g- e- hw
+
+## 0.5x0.36x0.35
+side-l SIDE carcass x 3600x3300x180 @-2410,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2410,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 4640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 4640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x4640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 4640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x4970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2025,1055,1900 g- e- hw
+
+## 0.6x0.36x0.35
+side-l SIDE carcass x 3600x3300x180 @-2910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 5640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x5640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 5640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x5970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,1055,1900 g- e- hw
+
+## 0.8x0.36x0.35
+side-l SIDE carcass x 3600x3300x180 @-3910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @3910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 7640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 7640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x7640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 7640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x3976x180 @-1997,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 3570x3978x180 @1996,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @-468,1055,1900 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @467,1055,1900 g- e- hw
+
+## 0.9x0.36x0.35
+side-l SIDE carcass x 3600x3300x180 @-4410,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @4410,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 8640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 8640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x8640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 8640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x4476x180 @-2247,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 3570x4478x180 @2246,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @-468,1055,1900 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @467,1055,1900 g- e- hw
+
+## 1x0.36x0.35
+side-l SIDE carcass x 3600x3300x180 @-4910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @4910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 9640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 9640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x9640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 9640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x4976x180 @-2497,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 3570x4978x180 @2496,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @-468,1055,1900 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @467,1055,1900 g- e- hw
+
+## 1.2x0.36x0.35
+side-l SIDE carcass x 3600x3300x180 @-5910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @5910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 11640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 11640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x11640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 11640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x5976x180 @-2997,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 3570x5978x180 @2996,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @-468,1055,1900 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @467,1055,1900 g- e- hw
+
+## default hinge=L
+side-l SIDE carcass x 3600x3300x180 @-2910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 5640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x5640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 5640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x5970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,1055,1900 g- e- hw
+
+## default hinge=R
+side-l SIDE carcass x 3600x3300x180 @-2910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 5640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x5640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 5640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x5970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @-2525,1055,1900 g- e- hw
+
+## default shelves=0
+side-l SIDE carcass x 3600x3300x180 @-2910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 5640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x5640x80 @0,1800,-1710 g- e-
+door-1 DOOR front z 3570x5970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,1055,1900 g- e- hw
+
+## default shelves=1
+side-l SIDE carcass x 3600x3300x180 @-2910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 5640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x5640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 5640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x5970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,1055,1900 g- e- hw
+
+## default glass=false
+side-l SIDE carcass x 3600x3300x180 @-2910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 5640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x5640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 5640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x5970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,1055,1900 g- e- hw
+
+## default glass=true
+side-l SIDE carcass x 3600x3300x180 @-2910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 5640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x5640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 5640x3020x180 @0,1800,-160 gL e:lengthA
+door-1-stile-l DOOR front z 3570x600x180 @-2685,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+door-1-stile-r DOOR front z 3570x600x180 @2685,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+door-1-rail-b DOOR front z 600x4770x180 @0,315,1660 gW e:lengthA+lengthB+widthA+widthB
+door-1-rail-t DOOR front z 600x4770x180 @0,3285,1660 gW e:lengthA+lengthB+widthA+widthB
+door-1-glass GLASS_PANE glass z 2370x4770x40 @0,1800,1660 g- e-
+handle-1 HANDLE handle z 1280x120x300 @2525,1055,1900 g- e- hw
+
+## default inRun
+side-l SIDE carcass x 3600x3300x180 @-2910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 5640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x5640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 5640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x5970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,1055,1900 g- e- hw
+
+## default knob
+side-l SIDE carcass x 3600x3300x180 @-2910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 5640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x5640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 5640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x5970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 300x300x300 @2435,565,1900 g- e- hw
+
+## default gola
+side-l SIDE carcass x 3600x3300x180 @-2910,1800,-100 gL e:lengthA
+side-r SIDE carcass x 3600x3300x180 @2910,1800,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x3220x180 @0,90,-60 gL e:lengthA
+top TOP carcass y 5640x3220x180 @0,3510,-60 gL e:lengthA
+back BACK carcass z 3600x5640x80 @0,1800,-1710 g- e-
+shelf-1 SHELF carcass y 5640x3020x180 @0,1800,-160 gL e:lengthA
+door-1 DOOR front z 3570x5970x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB

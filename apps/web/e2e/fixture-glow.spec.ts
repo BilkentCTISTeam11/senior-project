@@ -1,5 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { keepModuleEntries } from './moduleEntries';
 import path from 'node:path';
+
+test.beforeEach(keepModuleEntries);
 
 /**
  * CV2-14b/d: `on` fixtures glow, lamps outside the 6 light slots are marked "glow only", one button turns every lamp

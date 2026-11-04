@@ -12,6 +12,16 @@
  * optional fields are allowed without a bump.
  */
 import { z } from 'zod';
+import {
+  CONFIG_DIMENSION_MAX,
+  CONFIG_OPTIONS_MAX,
+  ConfigOptionIdSchema,
+  ConfigOptionKeySchema,
+  ConfigOptionValueSchema,
+  noReservedOptionKeys,
+} from './configPrimitives';
+
+export * from './configPrimitives';
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -191,6 +201,17 @@ export const StructureOpeningSchema = z.object({
 });
 export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
 
+/**
+ * CV3-01a: a stable identity for one room wall. `RoomDocument.walls[i]` describes edge
+ * `floorPolygon[i] → floorPolygon[i+1]`. Ids are minted by the server, unique per room and kept by
+ * room copies; `wallIndex` stays the key of all older wall-keyed data. Template seeds never carry them.
+ * The pattern admits `__proto__`: code that keys anything by wall id uses a `Map` (or
+ * `Object.create(null)`), never a plain object.
+ */
+export const WALL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export const RoomWallSchema = z.object({ id: z.string().regex(WALL_ID_PATTERN) });
+export type RoomWall = z.infer<typeof RoomWallSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -215,7 +236,20 @@ export const RoomDocumentSchema = z.object({
   /** Doors/windows in interior walls (task 50-E). Absent/empty means none, as for `structures`. */
   structureOpenings: z.array(StructureOpeningSchema).optional(),
   surfaceColors: SurfaceColorsSchema.optional(),
+  /** CV3-01a: one entry per polygon edge, in edge order. Absent on rooms saved before wall ids. */
+  walls: z.array(RoomWallSchema).optional(),
 }).superRefine((room, ctx) => {
+  if (room.walls) {
+    if (room.walls.length !== room.floorPolygon.length) ctx.addIssue({
+      code: 'custom', path: ['walls'],
+      message: 'There must be exactly one wall per polygon edge.',
+    });
+    const ids = new Set<string>();
+    room.walls.forEach(({ id }, index) => {
+      if (ids.has(id)) ctx.addIssue({ code: 'custom', path: ['walls', index, 'id'], message: 'Wall ids must be unique.' });
+      ids.add(id);
+    });
+  }
   const seen = new Set<number>();
   room.surfaceColors?.walls?.forEach(({ wallIndex }, index) => {
     if (seen.has(wallIndex) || wallIndex >= room.floorPolygon.length) ctx.addIssue({
@@ -232,9 +266,55 @@ export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 export const PlacementOriginSchema = z.enum(['MANUAL', 'AI']);
 export type PlacementOrigin = z.infer<typeof PlacementOriginSchema>;
 
+// CV3-01a (custom furniture): per-field shapes only. Cross-item rules (run and slot references, corners, limits) are
+// `validateScene` BLOCK issues, so a stored or filtered scene always parses. The shared option id/key/value shapes live
+// in ./configPrimitives (CV3-01b: the template revision schema reuses them without an import cycle).
+const ConfigOptionsSchema = z
+  .custom<unknown>(noReservedOptionKeys)
+  .pipe(
+    z
+      .record(ConfigOptionKeySchema, ConfigOptionValueSchema)
+      .refine((o) => Object.keys(o).length <= CONFIG_OPTIONS_MAX),
+  );
+
+/**
+ * The highest template revision a config may pin (CV3-01b-2 review S1): it fits the `integer` column with room to spare and
+ * equals the revisions read's 9-digit bound, so a crafted value is a 400, never a database error.
+ */
+export const CONFIG_TEMPLATE_REV_MAX = 999_999_999;
+
+/**
+ * CV3-03 ADR-03-1: a run's length bound, metres. Runs, insets and member offsets are frame-independent: they never change
+ * when the room or a structure is edited, and every member pose is derived from them (`applyRunPoses`).
+ */
+export const RUN_MAX_M = 30;
+
+/** A configured module (CV3): its own size in metres within a template revision's ranges (checked by `resolveConfig`). */
+export const PlacedItemConfigSchema = z
+  .object({
+    templateRev: z.number().int().positive().max(CONFIG_TEMPLATE_REV_MAX),
+    width: z.number().positive().max(CONFIG_DIMENSION_MAX.width),
+    height: z.number().positive().max(CONFIG_DIMENSION_MAX.height),
+    depth: z.number().positive().max(CONFIG_DIMENSION_MAX.depth),
+    options: ConfigOptionsSchema.default({}),
+    frontFinish: ConfigOptionIdSchema.optional(),
+    handle: ConfigOptionIdSchema.optional(),
+    carcass: ConfigOptionIdSchema.optional(),
+    worktop: ConfigOptionIdSchema.optional(),
+  })
+  .strict();
+export type PlacedItemConfig = z.infer<typeof PlacedItemConfigSchema>;
+
+/** An appliance or sink in a configured host's slot (CV3). */
+export const PlacedItemSlotSchema = z
+  .object({ hostItemId: z.string().min(1).max(64), key: ConfigOptionIdSchema })
+  .strict();
+export type PlacedItemSlot = z.infer<typeof PlacedItemSlotSchema>;
+
 /**
  * A catalog product placed in the design. Scale is always 1 (FR-VND-07) and
- * therefore not stored. Dimensions come from the product record, never from here.
+ * therefore not stored. Dimensions come from the product record, never from here,
+ * except for a configured module (CV3 `config`).
  */
 export const PlacedItemSchema = z.object({
   id: z.string().min(1),
@@ -250,6 +330,17 @@ export const PlacedItemSchema = z.object({
   /** For SURFACE anchors: the placed item whose top surface hosts this one. */
   parentItemId: z.string().min(1).optional(),
   origin: PlacementOriginSchema.default('MANUAL'),
+  /** CV3: a configured module; its size comes from here instead of the product (`itemDims`). */
+  config: PlacedItemConfigSchema.optional(),
+  /** CV3: the kitchen run that owns this item; its `wallIndex` is then derived from the run, not authoritative. */
+  runId: z.string().min(1).max(64).optional(),
+  /** CV3: the configured host slot this item sits in. */
+  slot: PlacedItemSlotSchema.optional(),
+  /**
+   * CV3-03 (ADR-03-1): metres from the run's fixed end to this member's near edge. Frame-independent; the member's
+   * `position`, `rotationY` and `wallIndex` are a cache derived from it (`applyRunPoses`).
+   */
+  runOffset: z.number().min(0).max(RUN_MAX_M).optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
@@ -424,6 +515,42 @@ const CapturedEditsSchema = z
     });
   });
 
+/** A run's wall: a room wall by its stable id (CV3-01a Part A) or one face of an interior wall. */
+export const KitchenRunWallRefSchema = z.union([
+  z.object({ wallId: z.string().min(1).max(64) }).strict(),
+  z.object({ structureId: z.string().min(1).max(64), side: z.enum(['A', 'B']) }).strict(),
+]);
+export type KitchenRunWallRef = z.infer<typeof KitchenRunWallRefSchema>;
+
+/**
+ * CV3 (ADR-03-1): a row of base or wall modules along one wall or interior-wall face. Only room-independent quantities are
+ * stored: the wall end the run is measured from (`fixedEnd`), its distance from that end (`inset`) and, per wall vertex,
+ * the run that meets this one there (`corners`). The span follows the members (`PlacedItem.runOffset`); there is no
+ * stored length. Replaces the 01a `start`/`end`/`corner` fields outright (never on `main`, no legacy reader).
+ */
+export const KitchenRunSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    kind: z.enum(['BASE', 'WALL']),
+    wall: KitchenRunWallRefSchema,
+    /** The wall end the run is measured from. */
+    fixedEnd: z.enum(['START', 'END']).default('START'),
+    /** Metres from that wall end to the run's fixed end. */
+    inset: z.number().min(0).max(RUN_MAX_M).default(0),
+    /** The run that meets this one at the wall's start / end vertex (reciprocity is a `validateScene` rule). */
+    corners: z
+      .object({ start: z.string().min(1).max(64).optional(), end: z.string().min(1).max(64).optional() })
+      .strict()
+      .optional(),
+    plinth: z
+      .object({ height: z.number().min(0.05).max(0.2), recess: z.number().min(0).max(0.1), finish: ConfigOptionIdSchema })
+      .strict()
+      .optional(),
+    cornice: z.object({ height: z.number().min(0.02).max(0.2), finish: ConfigOptionIdSchema }).strict().optional(),
+  })
+  .strict();
+export type KitchenRun = z.infer<typeof KitchenRunSchema>;
+
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   roomId: z.string().min(1),
@@ -443,6 +570,8 @@ export const SceneDocumentSchema = z.object({
   structureFinishes: z.array(StructureFinishSchema).optional(),
   /** Optional (54-C): curtain rails on room walls; curtains hang only from these. */
   curtainRails: z.array(CurtainRailSchema).optional(),
+  /** Optional (CV3): kitchen runs; absent on every scene without custom furniture. */
+  kitchenRuns: z.array(KitchenRunSchema).max(8).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),
@@ -464,6 +593,12 @@ export const SceneDocumentSchema = z.object({
     .default({ preset: 'DAYLIGHT', fixtureItemId: null }),
 });
 export type SceneDocument = z.infer<typeof SceneDocumentSchema>;
+
+/**
+ * CV3-01a Part F: the API accepts a design save or check body up to this many bytes (JSON, exactly `PUT /designs/:id`
+ * and `POST /designs/:id/check`); every other route keeps 100 kB.
+ */
+export const DESIGN_BODY_LIMIT = 192 * 1024;
 
 // ───────────────────────────── helpers ─────────────────────────────
 
@@ -494,3 +629,5 @@ export * from './taxonomy';
 export * from './taxonomy/catalog';
 
 export * from './retypeCapturedObject';
+export * from './capabilities';
+export * from './configTemplates';

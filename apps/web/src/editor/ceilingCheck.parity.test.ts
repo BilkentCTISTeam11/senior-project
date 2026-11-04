@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type PlacedItem, type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { ceilingOverflows, newCeilingOffenders, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { dimsOf, recessRootGeometryMapOf, relevelForRoom, useEditorStore, validateEditorScene } from './editor.store';
+import { dimsOf, emptyFurnitureBaseline, recessRootGeometryMapOf, relevelForRoom, useEditorStore, validateEditorScene } from './editor.store';
 import { roomChangeImpact } from './roomChangeImpact';
 
 /**
@@ -120,7 +120,7 @@ const loadArgs = (room: RoomDocument, scene: SceneDocument, readOnly = false) =>
 function views(oldRoom: RoomDocument, newRoom: RoomDocument, scene: SceneDocument) {
   const server = [...ceilingOverflows(newRoom, scene, dimsOf(products), recessRootGeometryMapOf(products)).keys()].sort();
   const relevelled = relevelForRoom(oldRoom, newRoom, scene, products);
-  const edit = aboveIds(validateEditorScene(newRoom, relevelled, products, new Map(), new Map(), { skipWalkway: true }).issues);
+  const edit = aboveIds(validateEditorScene(newRoom, relevelled, products, new Map(), new Map(), emptyFurnitureBaseline(), { skipWalkway: true }).issues);
   useEditorStore.getState().load(loadArgs(newRoom, scene));
   const load = aboveIds(useEditorStore.getState().validation!.issues);
   const impact = roomChangeImpact(oldRoom, newRoom, scene, products).aboveCeiling.sort();

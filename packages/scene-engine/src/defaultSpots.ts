@@ -10,6 +10,7 @@ import {
   isDefaultSpot,
   SPOT_LUMEN_BY_PRODUCT_ID,
 } from './defaultSpotProduct';
+import { placementCount } from './customFurniture';
 import { distancePointToSegment } from './geometry';
 import {
   lightBudget,
@@ -518,12 +519,16 @@ export function exemptDefaultSpotIds(
   return ids;
 }
 
-/** The number of placements that count toward the per-design limit: every item except the exempt default spots (§2.5). */
+/**
+ * The number of placements that count toward the per-design limit (§2.5): the CV3 §9 count (`placementCount`: a kitchen run
+ * is one placement, its modules and slotted appliances are free) of every item except the exempt default spots.
+ */
 export function countedPlacements(
-  scene: Pick<SceneDocument, 'items' | 'lighting'>,
+  scene: Pick<SceneDocument, 'items' | 'lighting' | 'kitchenRuns'>,
   room: Pick<RoomDocument, 'floorPolygon'> | null | undefined,
 ): number {
-  return scene.items.length - exemptDefaultSpotIds(scene, room).size;
+  const exempt = exemptDefaultSpotIds(scene, room);
+  return placementCount({ ...scene, items: scene.items.filter((item) => !exempt.has(item.id)) });
 }
 
 /** A product's lumen for the estimate: the default spot's own, else the internal per-type table, else the fallback. */

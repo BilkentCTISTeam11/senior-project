@@ -113,6 +113,7 @@ describe('defaultWallMountHeight', () => {
       tablo: { reference: 'centre', heightM: 1.5 },
       'duvar-rafi': { reference: 'bottom', heightM: 1.2 },
       'mutfak-dolabi': { reference: 'bottom', heightM: 1.45 },
+      'mutfak-modulu': { reference: 'bottom', heightM: 1.45 },
       'lavabo-dolabi': { reference: 'bottom', heightM: 0.5 },
       davlumbaz: { reference: 'bottom', heightM: 1.55 },
       klima: { reference: 'bottom', heightM: 2.1 },
@@ -127,6 +128,7 @@ describe('defaultWallMountHeight', () => {
 
   it('uses bottom references as they are', () => {
     expect(defaultWallMountHeight('mutfak-dolabi', 0.7, 2.7)).toBeCloseTo(1.45);
+    expect(defaultWallMountHeight('mutfak-modulu', 0.7, 2.7)).toBeCloseTo(1.45);
     expect(defaultWallMountHeight('lavabo-dolabi', 0.5, 2.7)).toBeCloseTo(0.5);
   });
 

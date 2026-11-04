@@ -18,6 +18,7 @@ export * from './geometricSize';
 export * from './openings';
 export * from './openingProducts';
 export * from './structureOpenings';
+export * from './wallIds';
 export * from './curtainRails';
 export * from './elevation';
 
@@ -43,4 +44,12 @@ export * from './capturedEdits';
 export * from './proxyPicker';
 export * from './captureChecks';
 export * from './openingCasters';
+
+export * from './itemDims';
+export * from './customFurniture';
+export * from './sceneFilter';
+export * from './config';
+export * from './templateCatalog';
+export * from './carcass';
+export * from './runs';
 export * from './defaultSpots';

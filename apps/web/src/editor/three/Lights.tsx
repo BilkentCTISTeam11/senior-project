@@ -1,3 +1,4 @@
+import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type DirectionalLight, type Object3D, type PointLight, type SpotLight } from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
@@ -6,6 +7,7 @@ import {
   geometricSize,
   INTERIOR_BASE_COLOR,
   INTERIOR_SLOTS,
+  effectiveProduct,
   interiorBaseIntensity,
   isCurtain,
   lightBudget,
@@ -171,7 +173,7 @@ function WindowFills({
     }
     const curtains = new Map<string, number>();
     for (const item of scene.items) {
-      const product = products[item.productId];
+      const product = effectiveProduct(item, products[item.productId]);
       if (product && isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug }))
         curtains.set(item.id, geometricSize(product).width);
     }
@@ -217,6 +219,21 @@ function WindowFillSlot({ fill, park }: { fill: WindowFillLight | undefined; par
   );
 }
 
+/**
+ * CV3-02b review 3a: frames the sun's shadow map is redrawn for after a change. More than one, so a change whose
+ * objects reach the scene a frame later (a React commit after the store write, a fade applied in another `useFrame`)
+ * is in the map too.
+ */
+export const SUN_SHADOW_REFRESH_FRAMES = 3;
+
+/** Editor store fields that change only the view or the UI around it, never what casts a shadow (see ExteriorLight). */
+export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
+  'orbiting', 'hoveredItemId', 'hoveredCapturedId', 'hoveredHandle', 'hoveredWall', 'zoomAtLimit', 'cameraRequest',
+  'selectedId', 'placementNotice', 'placementNoticeSeq',
+  // Merge with task 58: the shell selection and hover only tint the shell.
+  'selectedShell', 'hoveredShell',
+]);
+
 function ExteriorLight({
   room,
   exterior,
@@ -240,7 +257,42 @@ function ExteriorLight({
       ),
     [room, exterior, budget],
   );
+  // The sun's shadow camera is fixed to the room, so its map does not depend on the view: it is drawn on demand, not
+  // every frame (CV3-02b review 3a). Any editor store change (items, room, structure and opening drafts, products,
+  // lighting, camera mode, a drag), a loaded model or recess mask, and an item or wall group appearing or disappearing
+  // in a fade (`requestLampShadowRefresh`) redraw it for a few frames; a drag in progress redraws it every frame.
+  const pending = useRef(SUN_SHADOW_REFRESH_FRAMES);
   useEffect(() => {
+    const refresh = () => {
+      pending.current = SUN_SHADOW_REFRESH_FRAMES;
+    };
+    // Phone round 2: not for view-only changes (an orbit starting or ending, hover, zoom limits, the selection, a notice):
+    // they change nothing the sun's map holds, and a pinch, an orbit or a tap made one each. Anything that does show or
+    // hide a caster (a fade, a selected item kept half-visible) asks through `requestLampShadowRefresh` itself.
+    const offStore = useEditorStore.subscribe((state, previous) => {
+      for (const key in state)
+        if (state[key as keyof typeof state] !== previous[key as keyof typeof previous] && !VIEW_ONLY_KEYS.has(key)) {
+          refresh();
+          return;
+        }
+    });
+    const offModels = onLampShadowRefresh(refresh);
+    return () => {
+      offStore();
+      offModels();
+    };
+  }, []);
+  useFrame(() => {
+    const sun = light.current;
+    if (!sun) return;
+    sun.shadow.autoUpdate = false;
+    if (useEditorStore.getState().dragging) pending.current = Math.max(pending.current, 1);
+    if (pending.current <= 0) return;
+    pending.current -= 1;
+    sun.shadow.needsUpdate = true;
+  });
+  useEffect(() => {
+    pending.current = SUN_SHADOW_REFRESH_FRAMES;
     if (!light.current) return;
     light.current.target.position.set(...params.target);
     light.current.target.updateMatrixWorld();

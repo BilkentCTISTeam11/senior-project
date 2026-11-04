@@ -52,12 +52,15 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false,
     updatedAt: new Date(),
   };
   const prisma = {
+    productConfigTemplate: { findMany: vi.fn(async () => []) },
     design: {
       findFirst: vi.fn(async () => stored),
-      update: vi.fn(async ({ data }: { data: { scene: SceneDocument } }) => {
+      updateMany: vi.fn(async ({ where, data }: { where: { version: number }; data: { scene: SceneDocument } }) => {
+        if (where.version !== stored.version) return { count: 0 };
         stored = { ...stored, scene: data.scene, version: stored.version + 1 };
-        return stored;
+        return { count: 1 };
       }),
+      findUniqueOrThrow: vi.fn(async () => stored),
     },
     room: { findUniqueOrThrow: vi.fn(async () => ({ document: roomDocument, updatedAt: ROOM_STAMP })) },
     // 61-H review 1: the design-save transaction locks the room row; unchanged room by default.
@@ -190,7 +193,7 @@ describe('design save vs a concurrent room edit (61-H review 1)', () => {
   // the locked room. The lock semantics themselves (a room PATCH holds the row while it writes, FOR SHARE waits) are
   // PostgreSQL's; an integration test would need a second connection racing on keyif_editor_light, not done here.
   const internals = (service: DesignsService) =>
-    service as unknown as { prisma: { $queryRaw: ReturnType<typeof vi.fn>; design: { update: ReturnType<typeof vi.fn> } } };
+    service as unknown as { prisma: { $queryRaw: ReturnType<typeof vi.fn>; design: { updateMany: ReturnType<typeof vi.fn> } } };
 
   it('locks the room row FOR SHARE inside the save transaction', async () => {
     const service = setup(['FLOOR', 'WALL']);
@@ -208,7 +211,7 @@ describe('design save vs a concurrent room edit (61-H review 1)', () => {
     await expect(service.save('u', 'd', { scene, baseVersion: 1 })).rejects.toMatchObject({
       response: { code: 'PLACEMENT_BLOCKED' },
     });
-    expect(internals(service).prisma.design.update).not.toHaveBeenCalled();
+    expect(internals(service).prisma.design.updateMany).not.toHaveBeenCalled();
   });
 
   it('a room changed after the check that still fits: the save goes through', async () => {
@@ -217,6 +220,6 @@ describe('design save vs a concurrent room edit (61-H review 1)', () => {
       { updated_at: new Date('2026-11-04T10:00:05Z'), document: { ...room, ceilingHeight: 2.5 } },
     ]);
     await service.save('u', 'd', { scene, baseVersion: 1 });
-    expect(internals(service).prisma.design.update).toHaveBeenCalledTimes(1);
+    expect(internals(service).prisma.design.updateMany).toHaveBeenCalledTimes(1);
   });
 });

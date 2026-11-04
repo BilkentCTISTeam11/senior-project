@@ -26,7 +26,6 @@ import {
   railMount,
   DEFAULT_FIXTURE_COLOR,
   validateStructures,
-  type MeshData,
   type OpeningRect,
   type WallSegment,
   ceilingVisible,
@@ -49,7 +48,7 @@ import { Model, type ModelGlass } from './PlacedItemMesh';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { registerOpeningGlass, useOpeningGlass } from './glazedOpenings';
-import { shellFade } from './shellFade';
+import { SHELL_FADE_PRIORITY, shellFade } from './shellFade';
 import { CeilingKornis } from './CeilingKornis';
 import { ceilingColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
@@ -59,15 +58,8 @@ import { isPaintProduct, PAINT_NORMAL_SCALE, usePaintRelief } from './paintRelie
 import { useEditorStore } from '../editor.store';
 import { arcVisible } from './doorArc';
 import { draggedStructure } from '../structures';
-
-function toGeometry(m: MeshData): BufferGeometry {
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(m.positions, 3));
-  g.setAttribute('normal', new BufferAttribute(m.normals, 3));
-  g.setAttribute('uv', new BufferAttribute(m.uvs, 2));
-  g.setIndex(new BufferAttribute(m.indices, 1));
-  return g;
-}
+import { toGeometry } from './meshData';
+import { requestLampShadowRefresh } from './lampShadows';
 
 const FADE_SPEED = 10; // per second
 const MATERIAL_TRANSITION_MS = 300;
@@ -394,7 +386,10 @@ function FittedOpeningCaster({ opening, wall, fullLeaf, glassHole }: FittedCaste
  * goes transparent while the wall fades out, so the rim is never half-transparent over a standing wall.
  */
 function applyAlpha(group: Group, alpha: number, modeBase = 1): void {
-  group.visible = alpha > 0.02;
+  const visible = alpha > 0.02;
+  // Openings and curtain rails in a wall group cast shadows: static shadow maps redraw when the group comes or goes.
+  if (group.visible !== visible) requestLampShadowRefresh();
+  group.visible = visible;
   group.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
@@ -911,7 +906,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       const g = groups.current[w.index];
       if (!g) continue;
       const a = alphas.current[w.index]!;
-      g.visible = a > 0.02;
       applyAlpha(g, a, base);
     }
     // 54-E: share the fade with items fixed to a wall or the ceiling (see shellFade.ts).
@@ -925,7 +919,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       cornerAlphas.current[k] = a;
       applyAlpha(group, a, base);
     });
-  });
+  }, SHELL_FADE_PRIORITY);
 
   return (
     <group>

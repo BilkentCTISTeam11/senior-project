@@ -4,7 +4,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ensureCounterClockwise,
   polygonArea,
   validateCeilingAreas,
   validateRaisedAreas,
@@ -186,6 +185,24 @@ const defaultAreaDraft = (xs: number[], zs: number[]): AreaDraft => ({
 });
 const defaultFrameDraft = (): FrameDraft => ({ width: '30', elevation: '15' });
 
+/**
+ * Resizes an axis-aligned rectangle in place: each corner moves to the same side of the new
+ * `width` × `depth` box from the min corner, and the corner order (so every wall's index and id)
+ * stays as stored. A captured room may start at any corner; rebuilding from (minX, minZ) would move
+ * its openings, attached interior walls and wall ids to the neighbouring wall (CV3-01a §3.2).
+ * Scaling keeps the winding, so no re-normalising: every stored room went through the API's
+ * `buildDocument` and is counter-clockwise (a clockwise update would be POLYGON_WINDING).
+ */
+function resizeRectangle(polygon: readonly Vec2[], width: number, depth: number): Vec2[] {
+  const xs = polygon.map(([x]) => x);
+  const zs = polygon.map(([, z]) => z);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  return polygon.map(([x, z]) => [
+    x - x0 < (x1 - x0) / 2 ? x0 : x0 + width,
+    z - z0 < (z1 - z0) / 2 ? z0 : z0 + depth,
+  ]);
+}
+
 function isAxisAlignedRect(polygon: Vec2[]): boolean {
   if (polygon.length !== 4) return false;
   return wallsOf(polygon).every((w) => Math.abs(w.dir[0]) < 1e-6 || Math.abs(w.dir[1]) < 1e-6);
@@ -203,19 +220,15 @@ function withWallLength(polygon: Vec2[], index: number, length: number): Vec2[] 
   return next;
 }
 
-/** The rectangle a width/depth draft describes (same corner as the room), or null when out of range. */
-function rectPolygon(xs: number[], zs: number[], widthCm: string, depthCm: string): Vec2[] | null {
+/**
+ * The rectangle a width/depth draft describes, or null when out of range. Merge with CV3: resized in place
+ * (`resizeRectangle`, CV3-01a §3.2), so corner order, wall indices and wall ids stay as stored.
+ */
+function rectPolygon(initial: readonly Vec2[], widthCm: string, depthCm: string): Vec2[] | null {
   const w = Number(widthCm) / 100;
   const d = Number(depthCm) / 100;
   if (!Number.isFinite(w) || !Number.isFinite(d) || w < 1 || w > 30 || d < 1 || d > 30) return null;
-  const x0 = Math.min(...xs);
-  const z0 = Math.min(...zs);
-  return ensureCounterClockwise([
-    [x0, z0],
-    [x0 + w, z0],
-    [x0 + w, z0 + d],
-    [x0, z0 + d],
-  ]);
+  return resizeRectangle(initial, w, d);
 }
 
 /**
@@ -240,7 +253,7 @@ function draftRoomOf(
   if (!room) return null;
   const ceilingHeight = Number(d.ceilingCm) / 100;
   if (d.ceilingCm.trim() === '' || !Number.isFinite(ceilingHeight) || ceilingHeight < 2 || ceilingHeight > 6) return null;
-  const outline = d.rect ? rectPolygon(d.xs, d.zs, d.widthCm, d.depthCm) : d.polygon;
+  const outline = d.rect ? rectPolygon(room.floorPolygon, d.widthCm, d.depthCm) : d.polygon;
   if (!outline) return null;
   const sameOutline =
     outline.length === room.floorPolygon.length &&
@@ -271,6 +284,8 @@ function computeImpact(draft: RoomDocument): RoomChangeImpact | null {
   return roomChangeImpact(s.room, draft, s.scene, s.products, {
     previousAnchors: s.validationBaseline,
     previousSurfaceBindings: s.surfaceValidationBaseline,
+    customFurnitureBaseline: s.customFurnitureBaseline,
+    templates: s.templates,
   });
 }
 
@@ -278,8 +293,8 @@ function computeImpact(draft: RoomDocument): RoomChangeImpact | null {
 function fitsUnder(draft: RoomDocument | null): boolean {
   const s = useEditorStore.getState();
   if (!draft || !s.room || !s.scene) return false;
-  const next = relevelForRoom(s.room, draft, s.scene, s.products);
-  return validateEditorScene(draft, next, s.products, s.validationBaseline, s.surfaceValidationBaseline, { skipWalkway: true }).ok;
+  const next = relevelForRoom(s.room, draft, s.scene, s.products, { templates: s.templates, runPoses: s.customFurnitureBaseline.runPoses });
+  return validateEditorScene(draft, next, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline, { skipWalkway: true }).ok;
 }
 
 /**
@@ -401,7 +416,7 @@ export function DimensionsTab() {
 
   if (!room || !roomId) return null;
 
-  const nextPolygon = (): Vec2[] | null => (rect ? rectPolygon(xs, zs, widthCm, depthCm) : polygon);
+  const nextPolygon = (): Vec2[] | null => (rect ? rectPolygon(initial, widthCm, depthCm) : polygon);
 
   const applyWall = (index: number) => {
     const length = Number(wallCm[index]) / 100;
@@ -489,6 +504,11 @@ export function DimensionsTab() {
             name: name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
             ceilingHeight: ceiling,
             floorPolygon,
+            // The editor never adds or removes a corner, so the loaded ids still name these walls. Sent
+            // only when the room has them: an API without wall ids would reject the field (CV3-01a).
+            ...(room.walls?.length === floorPolygon.length
+              ? { wallIds: room.walls.map((wall) => wall.id) }
+              : {}),
             raisedAreas,
             ceilingAreas,
             ceilingFrame: frame,

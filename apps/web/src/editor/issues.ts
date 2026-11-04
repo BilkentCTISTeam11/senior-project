@@ -21,7 +21,12 @@ export function issueText(
         ? 'editor.issues.VERTICAL_BOUNDARY_ABOVE'
       : issue.code === 'CURTAIN_NOT_ON_RAIL' && issue.details?.reason === 'legacy-anchor'
         ? 'editor.issues.CURTAIN_LEGACY_ANCHOR'
-        : `editor.issues.${issue.code}`);
+      : issue.code === 'RUN_OPENING_CONFLICT' && issue.details?.kind === 'window'
+        ? 'editor.issues.RUN_OPENING_CONFLICT_WINDOW'
+        : // The design-wide built-in limit names no item; the per-module one names its host.
+          issue.code === 'SLOT_LIMIT' && issue.itemIds.length === 0
+          ? 'editor.issues.SLOT_LIMIT_DESIGN'
+          : `editor.issues.${issue.code}`);
   return t(key, { ...issue.details, defaultValue: issue.message });
 }
 

@@ -83,6 +83,9 @@
     "TEMPLATE_UNKNOWN": "Room template not found.",
     "PLACEMENT_BLOCKED": "Some products overlap a wall, a door or another product.",
     "VERSION_CONFLICT": "The design was changed elsewhere. Refresh the page.",
+    "SCENE_CAPABILITY_REQUIRED": "The app was updated. Reload the page.",
+    "PAYLOAD_TOO_LARGE": "This design is too large to save. Remove some items and save again.",
+    "SCENE_ITEM_LIMIT": "A design can hold at most 400 items.",
     "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
     "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
     "RETYPE_ANCHOR": "This type does not support the manual item’s placement.",
@@ -618,7 +621,8 @@
         "APPROVED": "Active",
         "REJECTED": "Rejected",
         "SUSPENDED": "Suspended",
-        "documentsRequested": "Documents requested"
+        "documentsRequested": "Documents requested",
+        "platform": "Platform (system)"
       },
       "columns": {
         "store": "Store",
@@ -2727,6 +2731,10 @@
   },
   "editor": {
     "replaceAnchorRefused": "This product does not allow the current placement type",
+    "customFurniture": {
+      "swapRefused": "Made-to-measure modules cannot be swapped or remounted yet.",
+      "disabled": "Custom furniture is turned off: this module cannot be changed."
+    },
     "addProduct": "Add product",
     "no3dModel": "This product has no 3D model, so it can't be added to a room.",
     "placements": "{{count}} items placed",
@@ -2818,6 +2826,11 @@
     "variant": "Option",
     "noVariants": "This product has no vendor-defined options.",
     "costTitle": "Cost summary",
+    "costConfigured": {
+      "title": "Made to measure (priced on quote)",
+      "size": "{{width}} × {{height}} × {{depth}} cm",
+      "note": "Made-to-measure modules are not in this total; they are priced on quote."
+    },
     "costEmpty": "No products placed yet.",
     "subtotal": "Subtotal",
     "grandTotal": "Grand total",
@@ -3158,7 +3171,49 @@
       "CEILING_ITEM_LOW": "This ceiling item hangs {{bottomCm}} cm above the floor, lower than {{minCm}} cm; people may bump into it. Shorten its drop in the 'Drop' field of the selection toolbar, or drag the handle.",
       "CEILING_ITEM_CLASH": "This ceiling item reaches into the furniture below it. Shorten its drop in the 'Drop' field of the selection toolbar or by dragging the handle, or move one of them.",
       "OPENING_ABOVE_CEILING_one": "{{count}} door/window is taller than the ceiling ({{headCm}} cm, ceiling {{ceilingCm}} cm); it is cut at the ceiling.",
-      "OPENING_ABOVE_CEILING_other": "{{count}} doors/windows are taller than the ceiling (up to {{headCm}} cm, ceiling {{ceilingCm}} cm); they are cut at the ceiling."
+      "OPENING_ABOVE_CEILING_other": "{{count}} doors/windows are taller than the ceiling (up to {{headCm}} cm, ceiling {{ceilingCm}} cm); they are cut at the ceiling.",
+      "RUN_UNKNOWN": "This module belongs to a kitchen run that does not exist.",
+      "RUN_ITEM_UNCONFIGURED": "Only configured modules can be part of a kitchen run.",
+      "SLOT_HOST_INVALID": "This item needs a configured module to sit in.",
+      "CORNER_NOT_RECIPROCAL": "A kitchen corner must join two runs that point at each other.",
+      "RUN_DUPLICATE_ID": "Two kitchen runs have the same id.",
+      "RUN_ITEM_LIMIT": "A design can hold at most {{limit}} kitchen modules.",
+      "SLOT_DUPLICATE": "This place already holds a built-in item.",
+      "SLOT_LIMIT": "A module can hold at most {{limit}} built-in items.",
+      "ITEM_DUPLICATE_ID": "Two items have the same id.",
+      "CONFIG_REQUIRED": "A configurable module needs its size and options.",
+      "CONFIG_TEMPLATE_UNKNOWN": "This module refers to a template that does not exist.",
+      "CONFIG_LINE_UNAVAILABLE": "This module is not available any more.",
+      "CONFIG_REVISION_STALE": "This module was updated; choose its size and options again.",
+      "CONFIG_INVALID": "This module does not allow this size or these options.",
+      "CONFIG_REVISION_RETIRED": "This module was made with an older or retired version of its template.",
+      "RUN_MODULE_NOT_TEMPLATE": "Only modules of a kitchen line can be part of a kitchen run.",
+      "SLOT_KEY_UNKNOWN": "This module has no such place for a built-in item.",
+      "SLOT_GUEST_NOT_ACCEPTED": "This item does not fit this place in the module.",
+      "RUN_ITEM_UNPLACED": "This module has no position in its kitchen run.",
+      "RUN_OFFSET_ORPHAN": "This module has a run position but no kitchen run.",
+      "RUN_KIND_MISMATCH": "This module does not belong in this kind of kitchen run.",
+      "RUN_LINE_MIXED": "All modules of a kitchen run must come from one line.",
+      "RUN_MODULE_OVERLAP": "Two modules of this kitchen run overlap.",
+      "RUN_PLINTH_MISMATCH": "The plinth height must be the line's plinth height.",
+      "CORNER_INVALID": "This kitchen corner is not possible here.",
+      "CORNER_MODULE_MISPLACED": "A corner module must stand at a kitchen corner, facing it.",
+      "CORNER_CONFLICT": "Only one of the two runs at a corner can hold the corner module.",
+      "SLOT_GUEST_IN_RUN": "A built-in item cannot also be a run module.",
+      "RUN_DETACHED": "This kitchen run is no longer on its wall.",
+      "RUN_OVERFLOW": "This module reaches past the end of its wall.",
+      "RUN_SPAN_OVERLAP": "Two kitchen runs on this wall overlap.",
+      "RUN_OPENING_CONFLICT": "This kitchen run crosses a door.",
+      "RUN_OPENING_CONFLICT_WINDOW": "A window sill is lower than the worktop here.",
+      "WALL_UNIT_OVER_WINDOW": "This module covers a window.",
+      "RUN_STACK_CONFLICT": "This wall unit runs into a tall unit.",
+      "CORNER_MISMATCH": "This kitchen corner does not fit the room corner.",
+      "CORNER_COLLISION": "The modules at this corner collide.",
+      "BLIND_CORNER_CLEARANCE": "Pull the blind corner module further out so its door opens.",
+      "RUN_GAP": "There is a {{width}} m gap in this kitchen run.",
+      "CORNER_GAP": "There is a {{gap}} m gap at this kitchen corner.",
+      "CORNER_DEAD": "Part of this module is hidden behind the corner.",
+      "SLOT_LIMIT_DESIGN": "A design can hold at most {{limit}} built-in items."
     },
     "addLightingProduct": "Add lighting product",
     "surface": {
@@ -3389,6 +3444,10 @@
       "dropClamped": "The drop can be at most {{max}} cm; it was set to {{max}} cm",
       "dropAdjusted": "Drop set to {{cm}} cm",
       "dropReadout": "Drop {{cm}} cm"
+    },
+    "run": {
+      "locked": "Modules of a kitchen run can only be deleted for now.",
+      "deleteRun": "This is the last module of its kitchen run: the run is deleted too."
     }
   },
   "messages": {

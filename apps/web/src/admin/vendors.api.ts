@@ -29,6 +29,8 @@ export interface AdminVendorRow {
   user: { email: string; name: string; emailVerified: boolean };
   locations: { id: string; name: string; city: string; district: string | null }[];
   _count: { products: number; documents: number };
+  /** CV3-01b: the platform line owner (always SUSPENDED; its status never changes from the console). */
+  isPlatform?: boolean;
 }
 
 export interface AdminLocation {
@@ -89,6 +91,8 @@ export interface AdminVendorDetail {
   latestAppeal: { id: string; status: string; submittedAt: string | null } | null;
   notes: AdminNoteView[];
   _count: { products: number };
+  /** CV3-01b: the platform line owner (always SUSPENDED; its status never changes from the console). */
+  isPlatform?: boolean;
 }
 
 export type AccountHealth = 'GOOD' | 'ATTENTION' | 'RISK';

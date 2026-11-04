@@ -9,6 +9,7 @@ import { AuditModule } from './audit/audit.module';
 import { SettingsModule } from './settings/settings.module';
 import { AuthModule } from './auth/auth.module';
 import { CatalogModule } from './catalog/catalog.module';
+import { ConfigLinesModule } from './config-lines/config-lines.module';
 import { StorageModule } from './storage/storage.module';
 import { AppConfigModule } from './config/app-config.module';
 import { AppConfigService } from './config/app-config.service';
@@ -66,6 +67,7 @@ import { VendorModule } from './vendor/vendor.module';
     VendorModule,
     AdminModule,
     CatalogModule,
+    ConfigLinesModule,
     AssetsModule,
     RoomsModule,
     SharingModule,

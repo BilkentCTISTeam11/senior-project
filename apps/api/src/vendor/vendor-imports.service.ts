@@ -1,5 +1,6 @@
 import { isObjectProduct } from '../catalog/object-product';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
 import { AnchorType, ImportStatus, type Prisma, ProductStatus } from '../generated/prisma/client';
 import { uploadFileName } from '../common/upload-name';
 import { isSkuConflict } from './sku';
@@ -325,8 +326,9 @@ export class VendorImportsService {
         where: { product: { vendorId, deletedAt: null }, sku: { not: null } },
         select: { id: true, sku: true, stock: true, productId: true, product: { select: { kind: true } } },
       }),
+      // CV3-01b §3.4: the configurable-module leaf is not importable (CATEGORY_UNKNOWN; a DB trigger enforces it too).
       this.prisma.category.findMany({
-        where: { children: { none: {} } },
+        where: { children: { none: {} }, slug: { not: CONFIG_MODULE_CATEGORY_SLUG } },
         select: { id: true, name: true, slug: true },
       }),
     ]);

@@ -9,12 +9,16 @@
 import { type CapturedObject, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { effectiveCapturedObjects } from './capturedEdits';
 import { isAboveCeiling, liftUnderCeiling, localCeilingOver, verticalFit, type FitProduct } from './ceilingFit';
+import { itemDims } from './itemDims';
 import { pinFixedItems } from './mountRules';
 import { floorElevationAt } from './raisedAreas';
 import { isRecessGuest, recessPlacement, type RecessRootGeometryMap } from './recessPlacement';
 import { surfaceHostOf, surfaceItemIndex } from './surfaceBindings';
 import { itemSurfaceSupport, surfaceGuestBase } from './surfacePlacement';
 import { SURFACE_BASE_TOLERANCE } from './surfaceSupport';
+import { deriveRuns } from './runs/layout';
+import { runOwnedPredicate } from './runs/frame';
+import { type TemplateCatalog } from './templateCatalog';
 import { type ProductDims } from './validation';
 
 type Dims = ReadonlyMap<string, ProductDims>;
@@ -40,13 +44,15 @@ export function resupportGuests(
   rootGeometry?: RecessRootGeometryMap,
 ): SceneDocument {
   const index = surfaceItemIndex({ items: scene.items });
+  // Merge with CV3: a run's slot guests move only with their run (`deriveRuns` carries them).
+  const runOwned = runOwnedPredicate(scene);
   let changed = false;
   const items = scene.items.map((guest) => {
-    if (guest.anchor !== 'SURFACE') return guest;
+    if (guest.anchor !== 'SURFACE' || runOwned(guest)) return guest;
     if (scene.items.filter((i) => i.id === guest.id).length > 1) return guest;
     const host = surfaceHostOf(guest, index);
-    const hd = host && dims.get(host.productId);
-    const gd = dims.get(guest.productId);
+    const hd = host && itemDims(host, dims);
+    const gd = itemDims(guest, dims);
     if (!host || !hd || !gd) return guest;
     let y: number | null = null;
     if (isRecessGuest(gd)) {
@@ -69,9 +75,12 @@ export function resupportGuests(
  * be judged at the old podium height). Returns the same scene object when nothing moves.
  */
 export function settleFloorItems(room: Pick<RoomDocument, 'raisedAreas'>, scene: SceneDocument): SceneDocument {
+  // Merge with CV3: base-run modules stand where their run puts them (`deriveRuns`: on the local floor at their own
+  // centre); they are not re-levelled here.
+  const runOwned = runOwnedPredicate(scene);
   let changed = false;
   const items = scene.items.map((item) => {
-    if (item.anchor !== 'FLOOR') return item;
+    if (item.anchor !== 'FLOOR' || runOwned(item)) return item;
     const y = floorElevationAt(room, item.position.x, item.position.z);
     if (Math.abs(y - item.position.y) < 1e-9) return item;
     changed = true;
@@ -96,20 +105,30 @@ export function adaptForLoad(
   );
 }
 
-/** Items above the ceiling after `adaptForLoad`, by how far (metres, positive only). Unknown products are skipped. */
+/**
+ * Items above the ceiling after `adaptForLoad`, by how far (metres, positive only). Unknown products are skipped.
+ * Merge with CV3: kitchen runs are derived under `room` first (`deriveRuns`, as the validator and the server's save do),
+ * so a wall run is topped under the new ceiling by its own rule and a run module that still pokes through (a tall base
+ * column, a wall unit taller than the room) is reported; configured items are measured at their configured size.
+ */
 export function ceilingOverflows(
   room: RoomDocument,
   scene: SceneDocument,
   dims: Dims,
   rootGeometry?: RecessRootGeometryMap,
+  templates?: TemplateCatalog | null,
 ): Map<string, number> {
-  const adapted = adaptForLoad(room, scene, dims, rootGeometry);
+  const derived = scene.kitchenRuns?.length ? deriveRuns(room, scene, dims, templates).scene : scene;
+  const adapted = adaptForLoad(room, derived, dims, rootGeometry);
+  const runOwned = runOwnedPredicate(adapted);
   const out = new Map<string, number>();
   for (const item of adapted.items) {
-    const d = dims.get(item.productId);
+    const d = itemDims(item, dims);
     if (!d) continue;
     const fit = verticalFit(room, adapted, item, d);
-    if (isAboveCeiling(fit)) out.set(item.id, fit.overflow);
+    // A wall run tops its units at the local ceiling (`deriveRuns`), so a unit taller than the room ends below the floor
+    // and still pokes through: for run members the overflow counts either way.
+    if (isAboveCeiling(fit) || (runOwned(item) && fit.overflow > 1e-6)) out.set(item.id, fit.overflow);
   }
   return out;
 }
@@ -145,11 +164,15 @@ export function newCeilingOffenders(
   scene: SceneDocument,
   dims: Dims,
   rootGeometry?: RecessRootGeometryMap,
+  templates?: TemplateCatalog | null,
 ): { items: string[]; captured: string[] } {
   const worse = (before: Map<string, number>, after: Map<string, number>) =>
     [...after].filter(([id, overflow]) => overflow > Math.max(0, before.get(id) ?? 0) + 1e-6).map(([id]) => id);
   return {
-    items: worse(ceilingOverflows(oldRoom, scene, dims, rootGeometry), ceilingOverflows(newRoom, scene, dims, rootGeometry)),
+    items: worse(
+      ceilingOverflows(oldRoom, scene, dims, rootGeometry, templates),
+      ceilingOverflows(newRoom, scene, dims, rootGeometry, templates),
+    ),
     captured: worse(capturedOverflows(oldRoom, scene), capturedOverflows(newRoom, scene)),
   };
 }

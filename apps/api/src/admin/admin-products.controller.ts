@@ -1,4 +1,4 @@
-import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiConflictResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
 import { AdminAreas } from './admin-access';
@@ -16,6 +16,7 @@ import { StorageService } from '../storage/storage.service';
 import { AdminFamilyResponse, UpdateFamilyMemberDto } from './admin-product-family.dto';
 import { AdminProductFamilyService } from './admin-product-family.service';
 import { AdminProductModerationService, type QueueView } from './admin-product-moderation.service';
+import { PLATFORM_PRODUCT_LOCKED } from '../config-lines/platform-owner';
 
 class ProductQueueQuery extends PageQueryDto {
   @ApiPropertyOptional({ enum: ['queue', 'taken_down'], default: 'queue' })
@@ -233,6 +234,7 @@ export class AdminProductsController {
   @ApiOperation({ summary: 'Ask the vendor to fix the listing (e-mail); the product stays live and leaves the queue' })
   async requestChanges(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ProductDecisionDto, @CurrentUser() admin: AuthUser) {
     const note = dto.note.trim();
+    await this.assertNotPlatformProduct(id);
     const product = await this.prisma.$transaction(async (tx) => {
       const row = await this.claimReview(tx, id, admin);
       await this.audit.record(
@@ -250,6 +252,7 @@ export class AdminProductsController {
   @ApiOperation({ summary: 'Take a product down: hidden from customers until restored; reason required, vendor notified' })
   async takeDown(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ProductDecisionDto, @CurrentUser() admin: AuthUser) {
     const note = dto.note.trim();
+    await this.assertNotPlatformProduct(id);
     const product = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.$executeRaw`
         UPDATE products SET taken_down_at = now(), takedown_reason = ${note}, taken_down_by_id = ${admin.id},
@@ -297,6 +300,15 @@ export class AdminProductsController {
     const to = await this.vendorEmail(product.vendorId);
     if (to) void this.mail.sendProductRestored(to, product.name);
     return { id, takenDown: false };
+  }
+
+  /**
+   * CV3-01b §3.3: a platform line product is authored through the config-line API (its vendor is the SUSPENDED platform
+   * owner, its e-mail a `.invalid` address); vendor-facing decisions on it are refused with 409.
+   */
+  private async assertNotPlatformProduct(id: string): Promise<void> {
+    const platform = await this.prisma.product.count({ where: { id, vendor: { platform: { isNot: null } } } });
+    if (platform > 0) throw new ConflictException(PLATFORM_PRODUCT_LOCKED);
   }
 
   /** The product family a product belongs to (CV2-05v-3c: take-down and restore audit rows carry it), or null. */

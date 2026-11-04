@@ -30,6 +30,7 @@ export interface ProductDimsSource extends ProductWithBounds {
   categorySlug?: string;
   /** Task 61 review (C2): the product's fixture type; tells a rod-hung ceiling item from a flush fixture. */
   fixtureType?: string;
+  categoryId?: string;
   /** Geometry and support map for ordinary use: the server's strict-current row, the editor's displayed model. */
   asset?: (NonNullable<ProductWithBounds['asset']> & { heightMap?: unknown }) | null;
   /** Server-derived and gate-aware (0 / false / null while recess is off); never read from a raw asset. */
@@ -65,6 +66,7 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
     carriesItems: source.carriesItems ?? false,
     categorySlug: source.categorySlug,
     fixtureType: source.fixtureType,
+    ...(source.categoryId !== undefined ? { categoryId: source.categoryId } : {}),
     heightMap: source.asset?.heightMap as ProductDims['heightMap'] | undefined,
     acceptsRecessed: source.acceptsRecessed ?? false,
     ...resolved,

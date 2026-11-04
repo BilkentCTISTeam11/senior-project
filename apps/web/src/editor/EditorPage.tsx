@@ -5,7 +5,7 @@ import { useNavigate, useParams } from 'react-router';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { ToastViewport } from '../components/ui/Toast';
-import { fetchProductsBatch, useDesign, useRoom, useSaveDesign } from './editor.api';
+import { fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { blockedSaveReason } from './issues';
 import { EditorShell } from './EditorShell';
@@ -32,10 +32,14 @@ export function EditorPage() {
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
   const store = useEditorStore();
-  const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null && !s.readOnly);
-  useEditorDeepLink(designId, loaded);
+  // CV3-01a (review C-F10): a design that needs a scene capability this build lacks opens read-only, so nothing is
+  // edited that could never be saved.
+  const outdatedScene = design.data ? missingSceneCapabilities(design.data.scene).length > 0 : false;
+  const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null && (!s.readOnly || outdatedScene));
+  const editable = loaded && !outdatedScene;
+  useEditorDeepLink(designId, editable);
   const [shareOpen, setShareOpen] = useState(false);
-  const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, loaded);
+  const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable);
   // The notice goes once no default spot is left (removed, or the placement undone).
   const liveSpots = useDefaultSpotCount();
   // Task 58-A: duplicate (toolbar and Ctrl+D) reads the same plan limit as the catalogue from the store; undefined
@@ -46,6 +50,10 @@ export function EditorPage() {
   }, [placementLimit]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // CV3-01a: the API refused this build's save (the design needs a scene capability it lacks): no further saves.
+  const outdated = useRef(false);
+  // A save refused as too large (413) stops autosave until a manual save succeeds.
+  const autosaveOff = useRef(false);
 
   // Load: design + room + catalog snapshot for every product in the scene.
   useEffect(() => {
@@ -54,7 +62,9 @@ export function EditorPage() {
     // Items, plus the surface and door/window products the scene refers to (46b, 50-A).
     const ids = editorProductIds(design.data.scene, room.data.document);
     fetchProductsBatch(ids)
-      .then((products) => {
+      // CV3-01b §6.1: the template catalogue from the §5 reads (no request without template products).
+      .then(async (products) => ({ products, templates: await fetchTemplateCatalog(design.data!.scene, products) }))
+      .then(({ products, templates }) => {
         if (!active) return;
         useEditorStore.getState().load({
           designId: design.data!.id,
@@ -64,7 +74,14 @@ export function EditorPage() {
           room: room.data!.document,
           scene: design.data!.scene,
           products,
+          templates,
+          customFurnitureEnabled: design.data!.features?.customFurniture ?? false,
+          readOnly: outdatedScene,
         });
+        if (outdatedScene) {
+          outdated.current = true;
+          setSaveError(t('apiErrors.SCENE_CAPABILITY_REQUIRED'));
+        }
       })
       .catch((e) => {
         if (active) setLoadError(toErrorText(t, e));
@@ -72,7 +89,7 @@ export function EditorPage() {
     return () => {
       active = false;
     };
-  }, [design.data, room.data, loaded, t]);
+  }, [design.data, room.data, loaded, outdatedScene, t]);
 
   /** Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). */
   const doSave = async (autosave = false): Promise<string | null> => {
@@ -81,6 +98,14 @@ export function EditorPage() {
     if (save.isPending) return t('editor.roomHeight.designSaveBusy');
     // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
     if (autosave && s.roomSavePending) return null;
+    // CV3 (merge): after a too-large save, autosave stays off until a manual save succeeds (a pending autosave timer
+    // is not cleared from here: doSave is read by an effect through doSaveRef, so it must not write the timer ref).
+    if (autosave && autosaveOff.current) return null;
+    if (outdated.current) {
+      const message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
+      setSaveError(message);
+      return message;
+    }
     setSaveError(null);
     let message: string;
     try {
@@ -91,9 +116,18 @@ export function EditorPage() {
         autosave,
       });
       s.markSaved(result.version, result.scene, { scene: s.scene, name: s.name });
+      autosaveOff.current = false;
       return null;
     } catch (e) {
       if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
+      else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
+        outdated.current = true;
+        message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
+      }
+      else if (isApiError(e) && (e.code === 'PAYLOAD_TOO_LARGE' || e.statusCode === 413)) {
+        autosaveOff.current = true;
+        message = t('apiErrors.PAYLOAD_TOO_LARGE');
+      }
       else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
         message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
       else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
@@ -124,7 +158,7 @@ export function EditorPage() {
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
-    if (!store.readOnly && dirty && lastChangeAt && !roomSavePending)
+    if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt && !roomSavePending)
       timer.current = window.setTimeout(() => void doSave(true), AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);

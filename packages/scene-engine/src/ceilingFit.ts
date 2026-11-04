@@ -13,9 +13,11 @@ import { ceilingElevationAt } from './ceilingAreas';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
+import { effectiveProduct } from './itemDims';
 import { isHeightAdjustable, type HeightSubject } from './mountRules';
 import { ensureCounterClockwise } from './polygon';
 import { floorElevationAt } from './raisedAreas';
+import { runOwnedPredicate } from './runs/frame';
 
 /** Metres: the lowest a hanging item's bottom may be dragged to above its local floor (owner Q2). */
 export const HANG_MIN_BOTTOM = 1.0;
@@ -114,8 +116,11 @@ export function keepHangingDrops(
 ): SceneDocument {
   if (sameRoomCeiling(oldRoom, newRoom)) return scene;
   let changed = false;
+  // Merge with CV3: run members and their slot guests move only with their run (`deriveRuns`), as in `pinFixedItems`.
+  const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item) => {
-    const product = products[item.productId];
+    if (runOwned(item)) return item;
+    const product = effectiveProduct(item, products[item.productId]);
     if (!product || !isHangingItem(item, product)) return item;
     const size = geometricSize(product);
     const oldCeiling = localCeilingOver(oldRoom, item, size);
@@ -150,9 +155,13 @@ export function liftUnderCeiling(
   products: Readonly<Record<string, FitProduct>>,
 ): SceneDocument {
   let changed = false;
+  // Merge with CV3: a run wall module is placed by its run (`deriveRuns` tops it under the local ceiling); one that still
+  // pokes through is reported, never moved here.
+  const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item) => {
     if (item.anchor !== 'CEILING' && item.anchor !== 'WALL') return item;
-    const product = products[item.productId];
+    if (runOwned(item)) return item;
+    const product = effectiveProduct(item, products[item.productId]);
     if (!product || !isHeightAdjustable({ ...product, anchor: item.anchor })) return item;
     const size = geometricSize(product);
     const ceiling = localCeilingOver(room, item, size);

@@ -24,6 +24,7 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags
 import { Throttle } from '@nestjs/throttler';
 import { type Request } from 'express';
 import sharp, { type Metadata, type Sharp } from 'sharp';
+import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -534,6 +535,9 @@ export class VendorProductsController {
     const cat = await this.prisma.category.findUnique({ where: { id: categoryId }, include: { _count: { select: { children: true } } } });
     if (!cat) throw new BadRequestException({ code: 'CATEGORY_UNKNOWN', message: 'Unknown category.' });
     if (cat._count.children > 0) throw new BadRequestException({ code: 'CATEGORY_NOT_LEAF', message: 'Pick the most specific category.' });
+    // CV3-01b §3.4: the configurable-module leaf holds platform template products only (a DB trigger enforces it too).
+    if (cat.slug === CONFIG_MODULE_CATEGORY_SLUG)
+      throw new BadRequestException({ code: 'CATEGORY_RESERVED', message: 'This category is reserved for configurable modules.' });
   }
 
   /** Variant columns from the input; reaching stock 0 switches the combination off (V14 auto-pause). */

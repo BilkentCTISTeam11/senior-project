@@ -185,7 +185,7 @@ function AccountView({
           <Link to={`/admin/vendors/${vendor.id}/review`} className={adminLinkButton}>
             {t('admin.vendorReview.account.application')}
           </Link>
-          <DecisionButtons vendor={vendor} actions={VENDOR_ACTIONS[vendor.status]} />
+          <DecisionButtons vendor={vendor} actions={vendor.isPlatform ? [] : VENDOR_ACTIONS[vendor.status]} />
         </>
       }
     >

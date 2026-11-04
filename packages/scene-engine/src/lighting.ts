@@ -3,6 +3,7 @@ import { railAt } from './curtainRails';
 import { fixtureOn, lumenScale } from './defaultSpotProduct';
 import { placedItemRotationY } from './geometry';
 import { wallsOf } from './polygon';
+import { itemDims } from './itemDims';
 
 export type FixtureType =
   | 'NONE'
@@ -411,7 +412,7 @@ export function resolveFixtureLights(input: {
     input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
   const candidates = input.scene.items.flatMap((item) => {
-    const dims = input.fixtures.get(item.productId);
+    const dims = itemDims(item, input.fixtures);
     if (!dims || !isFixtureType(dims.fixtureType) || dims.fixtureType === 'NONE') return [];
     const override = fixtureOverrides.get(item.id);
     // CV2-16c2: the item's own switch and, for a default spot, the design-wide default-spots switch.

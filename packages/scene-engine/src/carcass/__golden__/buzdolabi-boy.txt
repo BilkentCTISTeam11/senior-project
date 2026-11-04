@@ -1,0 +1,176 @@
+## 0.6x2.01x0.6
+side-l SIDE carcass x 19100x5800x180 @-2910,10550,-100 gL e:lengthA
+side-r SIDE carcass x 19100x5800x180 @2910,10550,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,20010,-60 gL e:lengthA
+back BACK carcass z 19100x5640x80 @0,10550,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+door-1 DOOR front z 7178x5970x180 @0,4604,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 10764x5970x180 @0,13590,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 1096x5970x180 @0,19536,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,7153,3150 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @2525,9248,3150 g- e- hw
+handle-3 HANDLE handle z 120x1280x300 @0,19685,3150 g- e- hw
+
+## 0.6x2.17x0.6
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+door-1 DOOR front z 7178x5970x180 @0,4604,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 10764x5970x180 @0,13590,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 2696x5970x180 @0,20336,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,7153,3150 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @2525,9248,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,20028,3150 g- e- hw
+
+## 0.6x2.35x0.6
+side-l SIDE carcass x 22500x5800x180 @-2910,12250,-100 gL e:lengthA
+side-r SIDE carcass x 22500x5800x180 @2910,12250,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,23410,-60 gL e:lengthA
+back BACK carcass z 22500x5640x80 @0,12250,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+door-1 DOOR front z 7178x5970x180 @0,4604,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 10764x5970x180 @0,13590,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 4496x5970x180 @0,21236,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,7153,3150 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @2525,9248,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,20028,3150 g- e- hw
+
+## 0.6x2.4x0.6
+side-l SIDE carcass x 23000x5800x180 @-2910,12500,-100 gL e:lengthA
+side-r SIDE carcass x 23000x5800x180 @2910,12500,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,23910,-60 gL e:lengthA
+back BACK carcass z 23000x5640x80 @0,12500,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+door-1 DOOR front z 7178x5970x180 @0,4604,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 10764x5970x180 @0,13590,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 4996x5970x180 @0,21486,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,7153,3150 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @2525,9248,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,20028,3150 g- e- hw
+
+## default hinge=L
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+door-1 DOOR front z 7178x5970x180 @0,4604,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 10764x5970x180 @0,13590,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 2696x5970x180 @0,20336,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,7153,3150 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @2525,9248,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,20028,3150 g- e- hw
+
+## default hinge=R
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+door-1 DOOR front z 7178x5970x180 @0,4604,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 10764x5970x180 @0,13590,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 2696x5970x180 @0,20336,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @-2525,7153,3150 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @-2525,9248,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @-2525,20028,3150 g- e- hw
+
+## default fridgeSplit=700
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+door-1 DOOR front z 5978x5970x180 @0,4004,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 11964x5970x180 @0,12990,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 2696x5970x180 @0,20336,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,5953,3150 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @2525,8048,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,20028,3150 g- e- hw
+
+## default fridgeSplit=820
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+door-1 DOOR front z 7178x5970x180 @0,4604,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 10764x5970x180 @0,13590,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 2696x5970x180 @0,20336,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,7153,3150 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @2525,9248,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,20028,3150 g- e- hw
+
+## default fridgeSplit=1000
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+door-1 DOOR front z 8978x5970x180 @0,5504,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 8964x5970x180 @0,14490,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 2696x5970x180 @0,20336,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,8953,3150 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @2525,11048,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,20028,3150 g- e- hw
+
+## default inRun
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+door-1 DOOR front z 7178x5970x180 @0,4604,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 10764x5970x180 @0,13590,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 2696x5970x180 @0,20336,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 1280x120x300 @2525,7153,3150 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @2525,9248,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,20028,3150 g- e- hw
+
+## default knob
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+door-1 DOOR front z 7178x5970x180 @0,4604,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 10764x5970x180 @0,13590,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 2696x5970x180 @0,20336,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 300x300x300 @2435,7643,3150 g- e- hw
+handle-2 HANDLE handle z 300x300x300 @2435,8758,3150 g- e- hw
+handle-3 HANDLE handle z 300x300x300 @2435,19538,3150 g- e- hw
+
+## default gola
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+divider DIVIDER carcass y 5640x5720x180 @0,19070,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+door-1 DOOR front z 6878x5970x180 @0,4454,2910 gL e:lengthA+lengthB+widthA+widthB
+door-2 DOOR front z 10764x5970x180 @0,13590,2910 gL e:lengthA+lengthB+widthA+widthB
+door-3 DOOR front z 2696x5970x180 @0,20336,2910 gL e:lengthA+lengthB+widthA+widthB
+gola-rail RAIL handle y 5640x200x300 @0,8050,2700 g- e- hw

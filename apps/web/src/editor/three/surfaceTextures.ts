@@ -20,7 +20,7 @@ const previewCache = new Map<string, string>();
 
 // ───────────────────────── helpers ─────────────────────────
 
-function rng(seed: number) {
+export function rng(seed: number) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -36,13 +36,13 @@ function hex(c: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function shade(c: string, amount: number): string {
+export function shade(c: string, amount: number): string {
   const [r, g, b] = hex(c);
   const f = (v: number) => Math.max(0, Math.min(255, Math.round(v + amount * 255)));
   return `rgb(${f(r)}, ${f(g)}, ${f(b)})`;
 }
 
-function rgba(c: string, alpha: number): string {
+export function rgba(c: string, alpha: number): string {
   const [r, g, b] = hex(c);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
@@ -111,7 +111,7 @@ type Painter = (
   def: MaterialDef,
 ) => void;
 
-function grainLine(
+export function grainLine(
   ctx: CanvasRenderingContext2D,
   size: number,
   y: number,
