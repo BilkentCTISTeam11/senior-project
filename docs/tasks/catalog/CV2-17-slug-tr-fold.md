@@ -413,6 +413,9 @@ Where the code differs from or refines the text above (reviewers: check these fi
   `slug_edited`, `already_refolded`). Vendor rows are only products whose current name folds differently under a legacy minter
   (the fold changes nothing for the rest); SKIP codes `already_refolded`, `already_folded` (minted by the new code), `legacy_fallback_tail`,
   `name_changed`. `--only` is part of the digest (`{scope, only, rows}`).
+- **Review fixes:** importer SKIP `already_folded`; both scopes SKIP `slug_reverted_manually` / `old_slug_held_by_redirect` when the
+  live slug is a former slug; `isSlugTaken` and the resolver are single statements (security L1/L2: every miss costs one query); the
+  migration inverse also deletes its `_prisma_migrations` row.
 - **Apply guards:** a plan with any CONFLICT is refused (`plan_conflict`, exit 3); an all-SKIP plan writes no run row (`runId: null`).
   On a local profile `--ack` must also equal the digest prefix.
 - **Wrapper:** `apply`/`revert --kind slug-refold` need the api RUNNING on this checkout's image (the resolver must be serving).

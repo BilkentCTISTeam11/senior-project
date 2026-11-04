@@ -128,3 +128,35 @@ Re-run on the rebased branch:
 Not run: the CI migration-chain runner (`test/run-migration-chain.cjs`) creates `chain_<hex>` databases, which this task's database rule
 does not allow; CI runs it. Both scratch databases were dropped (`pg_database` has no `keyif_cv216_scratch_%` left).
 
+
+## 9. Review fixes (code review "ship after one fix", security/API review "ship"), 2026-11-04
+
+Commits on the rebased branch (base c2d8d123): `e0cbfdda` migration inverse also deletes its `_prisma_migrations` row; `7858b053`
+planner SKIP codes; `a4a0d458` `isSlugTaken` in one statement (L1); `6ee394e1` one-statement resolver with equal miss cost (L2).
+
+- **Inverse → deploy** (scratch `keyif_cv216_scratch_3ce89303`): `migrate deploy` (56 migrations; both tables, history row 1) →
+  inverse with an `APPLIED` run: `ERROR: CV2-17 inverse refused: a slug refold run is not reverted`, rolled back → inverse:
+  `BEGIN DO DROP TABLE DROP TABLE DELETE 1 COMMIT`, both tables NULL, history row 0 → `migrate deploy` again: "Applying migration
+  `20261104120000_product_slug_redirects`", both tables back, history row finished; `migrate diff` to the schema empty;
+  `migrate status` "Database schema is up to date!".
+- **Planner:** importer product already on the folded slug without a redirect → SKIP `already_folded` (was `slug_edited`); a live
+  slug that is its own former slug (refold set back by hand) → SKIP `slug_reverted_manually`, another product's former slug → SKIP
+  `old_slug_held_by_redirect`, in both scopes (before: a permanent exit 3 from the redirect key clash). Unit tests +3; the DB-check
+  adds the set-back case (plan SKIP, apply writes no run).
+- **L1:** `isSlugTaken` is `SELECT EXISTS(products.slug) OR EXISTS(product_slug_redirects.old_slug)`; one `$queryRaw` per candidate.
+- **L2:** `resolveVisibleProduct` (one statement: live slug, else a redirect when no product holds the slug live, both under the public
+  visibility rule) is used by `detailBySlug` and `credits forProduct`; every miss costs that one query. The e2e adds: the old slug of a
+  taken-down product and an unknown slug give the same 404 body and header set on detail and credits.
+
+Re-run:
+
+| check | result |
+|---|---|
+| `@keyif/catalog-manifest` | 745 passed, 4 skipped |
+| `@keyif/api` unit | 812 passed (70 files) |
+| `@keyif/worker` unit | 761 passed, 3 skipped |
+| typecheck (manifest, api, worker, web) | 0 errors; `eslint .` clean |
+| API e2e (scratch `keyif_cv216_scratch_3ce89303` + bootstrap) | `catalog-slug-redirects` **9/9**; with `catalog-credits`, `product-family`, `product-family-collapse`, `vendor-stock-import`, `auth`: 81 passed, 10 skipped. `catalog-placement.e2e.ts` needs a dev-seeded APPROVED vendor (`findFirstOrThrow` in its `beforeAll`) and fails on a bootstrap-only database, unrelated to CV2-17 |
+| DB-check rehearsal (scratch `keyif_cv216_scratch_6e021189`) | **9/9**: A = 104 RENAME, digest D0 `4adbcdca…6f07` (unchanged); B = 8 RENAME / 2 SKIP; importer canary `9db47806-d636-4847-92a4-65a2dfa7ce1b` reverted → D0; canary `8ac95bbc-382c-401a-9e91-540a8e15c01a` + full `e423ccac-4339-4645-bb3d-ce11638ea9d9` (103); set-back case SKIP `slug_reverted_manually`; vendor canary `cfb9abdb-25cd-46dc-98cb-6aa5f73d5fcd` + full `856217e5-38d1-4a13-8337-79f90047a7c9`; all 5 runs reverted, fingerprint = pre-apply; final importer `0709f3f4-13f6-4a42-8fc6-a2025788141c`, vendor `b6482924-984d-4536-861c-ba732cc2a133` |
+
+All scratch databases were dropped (`pg_database` has no `keyif_cv216_scratch_%`).
