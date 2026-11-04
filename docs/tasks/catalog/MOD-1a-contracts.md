@@ -1,7 +1,8 @@
 # MOD-1a — Contracts: composition scene fields, engine, validation, capability, flag, quota, filter, payload
 
 ClickUp: `z8tj1hu2e3`. Parent spec: [MOD-00](MOD-00-modular-configurator.md) rev 2.3 (§3.2, §4, §8). Status:
-**spec rev 2, 2026-11-02**, docs only; rev 1 had an independent architect review (APPROVE WITH CHANGES, 2 major, 7
+**spec rev 2.1, 2026-11-04** (CV3-03/04 sync: `custom-furniture-v2` key, `runOffset`; CV3 still not on main, branch
+at 4e708d8b behind origin/main 8af52ce0), docs only; rev 1 had an independent architect review (APPROVE WITH CHANGES, 2 major, 7
 minor/nit), all applied (§10). Owner go for MOD-1a spec: 2026-11-02 ("başla").
 
 **Hard dependency:** CV3-01a (`CV3-01a-contracts.md` rev 2.2) and CV3-01b (`CV3-01b-config-tables.md` rev 2.2) merged
@@ -53,11 +54,13 @@ Out of scope:
   (§2.3) is mandatory.
 
 ### 2.3 `capabilities.ts`
-- `SCENE_CAPABILITIES = ['custom-furniture-v1', 'modular-v1']`.
+- `modular-v1` is appended to CV3's array, which is `['custom-furniture-v1', 'custom-furniture-v2']` as of CV3-04
+  (4e708d8b). Re-read it at merge time; MOD only appends.
 - `requiredSceneCapabilities(scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'>)` adds
   `modular-v1` when `compositions` is non-empty or any item has `compositionId`. Order is stable, following the array.
 - New `SCENE_CAPABILITY_FLAGS: Record<SceneCapability, FeatureFlagKey>`:
-  `{'custom-furniture-v1': 'CUSTOM_FURNITURE_ENABLED', 'modular-v1': 'MODULAR_ENABLED'}`. `FeatureFlagKey` is a
+  `{'custom-furniture-v1': 'CUSTOM_FURNITURE_ENABLED', 'custom-furniture-v2': 'CUSTOM_FURNITURE_ENABLED',
+  'modular-v1': 'MODULAR_ENABLED'}`; every CV3 key maps to CV3's flag. `FeatureFlagKey` is a
   string-literal union exported from the same file. A test asserts every capability has a flag.
 
 ## 3. Engine (`packages/scene-engine`)
@@ -106,7 +109,8 @@ They split into two groups:
   - `LAYOUT_MISMATCH` (1 mm, 0.001 rad), `SELF_OVERLAP` (> 1 cm, on oriented boxes, touching faces excluded),
     `OPEN_END`, `UNEVEN_FLOOR`.
 
-`COMPOSITION_MEMBER_INVALID` refuses members that have `config`, `runId` or `slot`. CV3's `isCustomFurnitureItem`
+`COMPOSITION_MEMBER_INVALID` refuses members that carry any CV3 field (`config`, `runId`, `slot`, `runOffset` as of
+CV3-03; the CV3 predicate is the source of truth). CV3's `isCustomFurnitureItem`
 (today in `apps/web/src/editor/editor.store.ts:773`) moves to `packages/scene-engine/src/customFurniture.ts`, is
 exported, and the web re-imports it. Members also may not have `parentItemId` or an anchor other than FLOOR.
 
@@ -156,7 +160,7 @@ This is used by MOD-1b's revision insert and by the fixtures.
 
 ## 4. Counting, filtering, payload
 
-### 4.1 `placementCount` (customFurniture.ts:295 on CV3 HEAD; MOD extends it in place)
+### 4.1 `placementCount` (customFurniture.ts:341 on CV3 4e708d8b; MOD extends it in place)
 - A composition with **no structural issue** (§3.2, catalogue-free) counts as **1**, and its members are free.
   Members are exactly the items listed in `modules[].itemId` whose `compositionId` equals the record id. An item
   with a `compositionId` but no listing counts 1.
