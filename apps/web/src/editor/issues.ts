@@ -17,6 +17,8 @@ export function issueText(
     recessKey ??
     (issue.code === 'ITEM_OVERLAP' && issue.details?.kind === 'chair-under-table'
       ? 'editor.issues.CHAIR_UNDER_TABLE'
+      : issue.code === 'VERTICAL_BOUNDARY' && issue.details?.reason === 'above-ceiling'
+        ? 'editor.issues.VERTICAL_BOUNDARY_ABOVE'
       : issue.code === 'CURTAIN_NOT_ON_RAIL' && issue.details?.reason === 'legacy-anchor'
         ? 'editor.issues.CURTAIN_LEGACY_ANCHOR'
         : `editor.issues.${issue.code}`);
@@ -74,4 +76,20 @@ export function blockedSaveReason(t: TFunction, details: unknown): string | null
       Array.isArray((issue as PlacementIssue).itemIds),
   );
   return block ? issueText(t, { ...block, message: typeof block.message === 'string' ? block.message : '' }) : null;
+}
+
+/**
+ * Task 61-H: the room save's `OPENING_ABOVE_CEILING` (400) body as text: the title, the fix and one line per door or
+ * window (`details { ceilingCm, openings: [{ type, wallIndex, headCm }] }`).
+ */
+export function openingAboveCeilingText(t: TFunction, details: unknown): string {
+  const d = (details ?? {}) as { ceilingCm?: number; openings?: { type?: string; wallIndex?: number; headCm?: number }[] };
+  const lines = (d.openings ?? []).map((o) =>
+    t('editor.roomHeight.errorOpening', {
+      type: t(`editor.openingTypes.${o.type ?? 'OPENING'}`),
+      wall: (o.wallIndex ?? 0) + 1,
+      headCm: o.headCm ?? '',
+    }),
+  );
+  return [t('editor.roomHeight.openingsAboveTitle', { ceilingCm: d.ceilingCm ?? '' }), ...lines].join(' ');
 }

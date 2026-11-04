@@ -476,3 +476,228 @@ sheet stays where it is after a chip pick (no auto-collapse).
   the room (orbits). If the real phone still fails, next step is a larger target / handle priority near it.
 - Tests: `handleDrag.test.ts` (3); e2e `61-I: tap the chandelier, then drag its drop handle with a finger`
   (mobile). Evidence: `61-evidence/61I-drop-handle-finger-mobile.png`.
+
+## 61-H — anything above the new ceiling blocks the save
+
+Status: **spec rev 2** (2026-11-04: owner decisions on Q1–Q3 and the architect review applied). Supersedes D2 and owner
+Q1 ("warning only") for things above the ceiling, and the 61-C "Yine de kaydet" two-step. Owner (TR): "odanın dışına
+çıkan kapı, pencere, dolap, tablo gibi … bütün ürün ve elementlerde … oda boyu kısaltılırsa warning değil hata versin.
+kaydetmeye izin vermesin." Verified on HEAD `34d929f5`; task 61 is not on `origin/main` (`ceilingFit.ts` absent
+there), so no live design was ever saved under the TOO_TALL WARNING; on main a too-tall item is still the
+`VERTICAL_BOUNDARY` BLOCK.
+
+**Owner decisions (2026-11-04), replacing rev 1's open questions.**
+- **Q1** Other designs of the same room: if any of them has an item above the new ceiling, the room save is refused.
+  Checked server-side; the error names the designs.
+- **Q2** Captured (scanned) objects above the new ceiling **also block** the save, like catalogue products.
+- **Q3** Every room-change error blocks, including an item left outside a shrunk room (`ROOM_BOUNDARY`) and a wall item
+  lowered into a door frame zone. The whole "Yine de kaydet" two-step (`needsConfirm`, the armed state, "Vazgeç", the
+  400 ms double-tap guard) and its tests are removed. Any new BLOCK caused by the room change disables the save and
+  lists the reasons.
+- **Auto-adapt stays.** Wall items (paintings, AC units) are lowered under the ceiling, chandeliers shortened (bottom ≥
+  1.90 m or flush), rails/korniş lowered, flush ceiling items follow the ceiling. These are not errors when they fit
+  after adapting; the preview still names each moved item ("N duvar ürünü aşağı alınacak: …").
+
+**Not errors (already adapted, they fit afterwards):** chandelier drop shortening (`keepHangingDrops`,
+`ceilingFit.ts:108-138`), wall items lowered (`wallReproject.ts:87-101,230-239`), rails/korniş (`railHeight`
+clamps the rod under the ceiling, `curtainRails.ts:108-113`), flush ceiling items (`pinFixedItems`,
+`mountRules.ts:107-123`), columns/interior walls (extruded to the ceiling). The error is what still pokes out.
+
+### H1. Rule and issue codes
+
+**One global rule: no product may be above the ceiling, ever.** Not tied to the room change: the validator is
+stateless and is the server's only design gate (`designs.service.ts:250-259`), a "room-change-only" severity would
+need state, and placement in an unchanged room is already refused (S4, `editor.store.ts:1378,2933`).
+- `validation.ts:500-507` `TOO_TALL_FOR_ROOM` → **BLOCK** (code and copy kept, they tell the user it cannot be
+  fixed by moving). Every above-ceiling case is then a BLOCK: `VERTICAL_BOUNDARY` already is (`:509-515`). The `tooTall`
+  set now only picks the message copy (a comment says so).
+- `VERTICAL_BOUNDARY` gets `details.reason: 'above-ceiling' | 'below-floor'`, so the impact and the copy can tell the
+  two apart.
+- **One predicate** (`verticalFit(room, scene, item, dims)` in `ceilingFit.ts`, used by the validator and by every
+  helper below): `belowFloor = y < localFloor − 1e-6`; `overflow = max(y, localFloor) + height − (localCeilingOver(item)
+  + recess)`, where `localFloor = floorElevationAt` for FLOOR/SURFACE and 0 for WALL/CEILING (`validation.ts:482-496`),
+  and `recess` is the spot's slab recess (54-B). Above the ceiling = `!belowFloor && overflow > 1e-6`.
+- `CEILING_ITEM_LOW` / `CEILING_ITEM_CLASH` stay WARNING (nothing is above the ceiling).
+- `OPENING_ABOVE_CEILING` stays a **WARNING in `validateScene`** (`:834-851`): it is room-level, a design cannot fix
+  a door, and a BLOCK would freeze every design of a scanned room whose door was measured above the ceiling. New
+  ones are refused at the **room** save instead (H4). Interior-wall openings: already refused
+  (`STRUCTURE_OPENING_FIT`, `structureOpenings.ts:156`, `rooms.service.ts:684-691`); unchanged.
+- **Stated exception (architect 5): openings are checked against `room.ceilingHeight` only.** Ceiling frames and
+  dropped areas are ignored for doors and windows, as in `validation.ts:838` and `structureOpenings.ts:156`; a frame
+  would otherwise flag every existing door.
+- **Captured objects (Q2)** are room data the design cannot move vertically (only hide or replace, `capturedEdits`), so
+  they are not a design-save BLOCK (a scanned object measured slightly above the ceiling would freeze every design of
+  that room). They are checked at the **room** save, like openings: a visible effective captured object (per design,
+  `effectiveCapturedObjects`) whose top is newly above the new local ceiling refuses the room save. Fix: hide or replace
+  it in that design, or raise the ceiling.
+
+**Engine helpers** (`packages/scene-engine/src/ceilingCheck.ts`, new, exported), shared by web and API, pure. One model,
+not three (architect 1): the server check is the validator's predicate applied to the **load pipeline**.
+- `resupportGuests(room, scene, dims, rootGeometry?)`: the load's guest re-support, moved from `editor.store.ts:2037-2043`
+  (ordinary guests via `itemSurfaceSupport` + `surfaceGuestBase`, recess guests via `recessPlacement`; only a y change
+  above `SURFACE_BASE_TOLERANCE` is applied). The store's `load` calls it, so load and server share it.
+- `adaptForLoad(room, scene, dims, rootGeometry?)` = `pinFixedItems` → `liftUnderCeiling` → `resupportGuests`, the
+  vertical part of the store's `load` (`hangCurtains` only moves a curtain's x/z onto its rod: its y is the same
+  `rod − height` that `pinFixedItems` gives). FLOOR items keep their stored y; the predicate uses `max(y, floor)`.
+- `ceilingOverflows(room, scene, dims, rootGeometry?) : Map<itemId, metres>` = `verticalFit` over
+  `adaptForLoad(room, scene)`, positive entries only (below-floor items excluded).
+- `capturedOverflows(room, scene) : Map<capturedId, metres>`: visible effective captured objects, top `y + height`
+  against `localCeilingOver` over their footprint.
+- `newCeilingOffenders(oldRoom, newRoom, scene, dims, rootGeometry?) : { items, captured }`: ids whose overflow under the
+  new room is `> max(0, overflow under the old room) + 1e-6` ("new or worse").
+- `openingsAboveCeiling(oldRoom, newRoom) : RoomOpening[]`: room-wall openings with `head − newCeiling > max(0, oldHead −
+  oldCeiling) + 1e-6`. The old opening is matched by id, falling back to the same (wallIndex, offset, width, type) when
+  the id is missing (architect 6: `buildOpenings`, `rooms.service.ts:709`, gives a fresh id to an opening re-sent
+  without a known id); an unmatched opening counts from 0.
+
+### H2. Room form (`apps/web/src/editor/sheets/DimensionsTab.tsx`, `roomChangeImpact.ts`)
+
+- `roomChangeImpact` keeps running `relevelForRoom` (the `setRoom` pipeline) and adds:
+  - `aboveCeiling: string[]` = items with `verticalFit(newRoom, next, item)` above the ceiling and new or worse against
+    `verticalFit(oldRoom, scene, old)`;
+  - `capturedAbove: string[]` = `newCeilingOffenders(...).captured` for the open design;
+  - `openings` = `openingsAboveCeiling(oldRoom, newRoom)` ids;
+  - `blocked` = items of every other new BLOCK (ROOM_BOUNDARY, OPENING_FRAME_COLLISION, …), excluding `aboveCeiling`.
+  `tooTall` is folded into `aboveCeiling`.
+- **Every one of these is a hard block (Q3).** `blockers(impact)` lists them; with any blocker (or the interior-wall
+  pre-check) the save button is `aria-disabled`; a press (or Enter) shows the error at once and moves focus to it
+  (existing A-S3 path, `focusErrorTick`). `save()` recomputes the impact synchronously and returns before the PATCH.
+  **"Yine de kaydet", `needsConfirm`, the armed state, "Vazgeç", `ARM_GUARD_MS` and their tests are removed.**
+- Error block: one `<div data-room-error data-testid="room-errors">` (danger style) in the always-mounted polite
+  `room-status` region, shown once the draft has settled (`ANNOUNCE_DEBOUNCE_MS`, as A-S1) and immediately on a press.
+  The interior-wall message is one line of it. Content (architect 9, lean v1): a title, a fix line, then one line per
+  offender (max 5, then "+N"): product name + short reason; openings by type, wall number and head height; captured
+  objects by category. Referenced from the fields' and the save button's `aria-describedby`. Heading text + icon, not
+  colour only.
+- The amber notice line keeps only adaptations (shortened chandeliers, lowered wall items, lowered rails), now with
+  names: "Bu değişiklikle: 2 duvar ürünü aşağı alınacak: Tablo, Klima · …".
+- **Pending design save (architect 4, no `designId`).** Before the PATCH, if the open design is dirty, the form awaits the
+  editor's save (`flushDesignSave`, registered by `EditorPage`). If that save fails (another BLOCK, a version
+  conflict), the room save is refused with "Önce açık tasarımı kaydedin: …" (consistent with Q3). The server then checks
+  every design of the room, the open one included, from its stored (just saved) copy.
+- Server errors: `ROOM_ITEMS_ABOVE_CEILING` → `otherDesignsAboveCeiling` with `details.designs[].name`;
+  `OPENING_ABOVE_CEILING` → title + opening lines (also in `useOpeningsPersist`); `409 ROOM_CHANGED` → the existing
+  409 path (refresh + `apiErrors.ROOM_CHANGED`, already handled by status code in both callers).
+- Copy (`editor.roomHeight.*`, tr/en, en with `_one/_other` where counted): `errorsTitle` "Kaydedilemez: bu değişiklik
+  tasarımda hata oluşturuyor." / "Can't save: this change causes errors in the design.", `errorsFix` "Tavanı/ölçüyü geri
+  alın ya da aşağıdakileri alçaltın, taşıyın veya kaldırın.", per-line reasons `reasonAboveCeiling` "tavanın üstüne
+  çıkıyor", `reasonOutside` "odanın dışında kalıyor", `reasonDoorFrame` "kapı/pencere çerçevesine giriyor", `reasonOther`
+  "kaydı engelliyor", `errorOpening` "{{type}}, duvar {{wall}} (üst kenarı {{headCm}} cm)", `errorCaptured` "Taranan
+  {{name}}: tavanın üstüne çıkıyor; tasarımda gizleyin", `errorsMore` "+{{count}} daha", `otherDesignsAboveCeiling`
+  "Bu odanın şu tasarımlarında yeni tavana sığmayan ürün var: {{names}}. O tasarımı açıp ürünü alçaltın veya kaldırın ya
+  da tavanı yükseltin.", `designSaveFirst` "Önce açık tasarım kaydedilmeli: {{reason}}". `editor.issues.TOO_TALL_FOR_ROOM`
+  "… odadan ({{ceilingCm}} cm) yüksek; tasarım bu haliyle kaydedilemez. Ürünü kaldırın, daha alçak bir ürün seçin ya da
+  tavanı yükseltin." New `editor.issues.VERTICAL_BOUNDARY_ABOVE` "Bu ürün tavanın üstüne çıkıyor; alçaltın veya
+  taşıyın." chosen in `issueText` by `details.reason`.
+
+### H3. Design save and existing data
+
+- Design save: no code change; `designs.service.ts:250-259` refuses any BLOCK, now including TOO_TALL
+  (`PLACEMENT_BLOCKED`; `blockedSaveReason` names it). `check` behaves the same.
+- **Why "new or worse" (architect 8):** `main` lets a room be lowered without any check, so designs with items above the
+  ceiling (and doors above it) can already exist live. Refusing every room save while such a legacy offender exists would
+  lock the room (even a rename-free unrelated edit); "new or worse" refuses only what this edit makes worse, and still
+  lets an edit improve a legacy offender without fixing it in full.
+- A stored design that now validates as BLOCK loads as today: `load` lifts adjustable wall/ceiling items, what still
+  pokes out shows a red ring and a BLOCK pill with the TOO_TALL/ABOVE text, autosave is refused with that reason until
+  the item is lowered, moved or removed. Existing BLOCK items still move (`newIssuesFor` only refuses new ones). Shared
+  and read-only views load it too (they never save). No migration.
+- Store nit (architect 8): `newIssuesWithCode(..., 'TOO_TALL_FOR_ROOM')` next to `newIssuesFor(..., 'BLOCK')` is
+  redundant now and is removed.
+
+### H4. API (`apps/api/src/rooms/rooms.service.ts`)
+
+- No `designId` (architect 4). Reason it is not needed: the form flushes the open design first; if that design cannot
+  be saved, the room save is refused anyway (Q3).
+- `update`, after `buildDocument`, skipped for the rename-only path:
+  1. `openingsAboveCeiling(current, document)` non-empty → `400 OPENING_ABOVE_CEILING`, `details { ceilingCm,
+     openings: [{ id, type, wallIndex, headCm }] }`. Every PATCH (form, openings tab, another client).
+  2. If the ceiling shape (`ceilingHeight`, `ceilingAreas`, `ceilingFrame`, `floorPolygon`) or `raisedAreas` changed:
+     read `max(design.updatedAt)` of the room's live designs, then load them selecting only `id, name, scene`
+     (architect 2), get dims with **one** `DesignsService.catalogFor` call over the product ids of all of them
+     (`productFilter` = those ids), run `newCeilingOffenders(current, document, scene, dims)` per design. Any item or
+     captured offender → `400 ROOM_ITEMS_ABOVE_CEILING`, `details { count, designs: [{ id, name, itemIds, capturedIds }] }`
+     (max 10 listed, `count` is the total). The room is not written.
+  3. **Race (architect 3):** inside the room-update transaction, re-read `max(design.updatedAt)`; if it changed, throw
+     `409 ROOM_CHANGED` (the client's 409 path refreshes and says so).
+- Out of scope (architect 8): room create, template/copy (`copyDocument`), capture import (`createCapture`) and
+  `retypeCapturedObject` — none of them lowers the ceiling under existing designs.
+- Known gaps: other designs are checked for above-ceiling only (Q1), not for other new BLOCKs (an item outside a shrunk
+  outline): their wall items would need the outline reprojection the server does not model. An outline + ceiling edit in
+  one save is checked at stored x/z for other designs. A floor item stored on a raised area that the same edit removes is
+  judged at its stored y (the load path does not relevel floor items).
+
+### H5. Tests
+
+- Engine (`ceilingFitValidation.test.ts`, `ceilingFit.test.ts`, new `ceilingCheck.test.ts`): TOO_TALL is BLOCK;
+  VERTICAL_BOUNDARY `details.reason`; `ceilingOverflows` for floor, raised area, dropped area, wall item, tall
+  chandelier, flush spot (never), curtain taller/shorter than the room, guest on a floor host; a SURFACE guest on a
+  shelf; `newCeilingOffenders` new / worse / improved legacy; captured; `openingsAboveCeiling` new, worse, unchanged
+  legacy, raised, re-ided (fallback match).
+- Web: parity — for the 61 fixtures (wardrobe, painting, chandelier, AC, guest on a lowered shelf, ceiling-frame edit
+  over a wall item) `ceilingOverflows(new, scene)` keys equal the above-ceiling issues of `validateEditorScene(new,
+  relevelForRoom(...))` and of the store after `load(new room, scene)`; `roomChangeImpact.aboveCeiling`;
+  `DimensionsTab.roomHeight`: 285→200 with wardrobe and door 210 → aria-disabled, error lists both, press focuses it, no
+  PATCH; an AC lowered into the door frame zone (285→235) is a hard block too; remove the blockers → one-click save;
+  pending design save is flushed first and a failed flush refuses; server `ROOM_ITEMS_ABOVE_CEILING` /
+  `OPENING_ABOVE_CEILING` mapped; a legacy BLOCK design still loads (editable and read-only).
+- API (`rooms-height.spec.ts`): 285→200 refused while another design has the wardrobe (names it); a raised-area podium
+  under a wardrobe in another design; allowed after the wardrobe is removed; deleted designs ignored; door 210 →
+  `OPENING_ABOVE_CEILING`; legacy door already above + unrelated edit passes; openings-tab PATCH making a door taller
+  refused; a PATCH from another client (no form) refused the same way; one `catalogFor` call; 12 offending designs → 10
+  listed, `count` 12; the 409 race; captured object above.
+- Playwright `e2e/room-height.spec.ts` (desktop + mobile), 285 → 200: (1) save refused with the reasons; (2) remove the
+  wardrobe and lower or remove the door → the save goes through; (3) a second design with a tall item blocks too, by
+  server message. Evidence `61-evidence/61H-*-{desktop,mobile}.png`.
+
+### Implementation notes (61-H, 2026-11-04)
+
+**Engine.**
+- `ceilingFit.ts`: `verticalFit(room, scene, item, size) → { belowFloor, overflow }` and `isAboveCeiling`. The validator's
+  vertical check now calls it (no second copy of the rule). `TOO_TALL_FOR_ROOM` is a BLOCK; `VERTICAL_BOUNDARY` has
+  `details.reason` (`above-ceiling` / `below-floor`) and a split English message. `recessGateOff` digest re-pinned on
+  purpose: with those two changes mapped back to their old form the old digest is reproduced.
+- New `ceilingCheck.ts` (exported): `resupportGuests`, `adaptForLoad`, `ceilingOverflows`, `capturedOverflow(s)`,
+  `newCeilingOffenders`, `openingsAboveCeiling` as in H1. Tests `ceilingCheck.test.ts` (12).
+
+**Web.**
+- `load` now uses the engine's `resupportGuests` for the guest re-support (same rule as before, moved), so the server's
+  `adaptForLoad` is the load pipeline. `newIssuesWithCode` removed (two call sites, redundant with the BLOCK check).
+- `roomChangeImpact`: `aboveCeiling` (`verticalFit`, new or worse), `capturedAbove`, `openings` (`openingsAboveCeiling`),
+  `blocked: {id, code}[]` (other new BLOCKs, not repeating `aboveCeiling`). `tooTall` removed.
+- `DimensionsTab`: "Yine de kaydet", `needsConfirm`, the armed state, "Vazgeç" and the 400 ms guard are gone. `impactErrors`
+  builds one line per offender; any line (or the interior-wall pre-check) makes the save `aria-disabled`. The error block
+  (`data-testid="room-errors"`, `data-room-error`) sits in the polite `room-status` region, shows ~800 ms after the last
+  edit or at once on a press, and takes focus on a press. Max 5 lines, then "+N daha". The amber preview only lists
+  adaptations, with product names. Server codes `ROOM_ITEMS_ABOVE_CEILING` and `OPENING_ABOVE_CEILING` are mapped (the
+  latter also in `useOpeningsPersist`, via `openingAboveCeilingText` in `issues.ts`).
+- Pending design save: `EditorPage` registers `flushDesignSave` in the store (its `doSave`, now returning the error
+  text or null). The form awaits it when the design is dirty; a failure refuses the room save with
+  `designSaveFirst`. No `designId` in the PATCH.
+- `issueText` picks `editor.issues.VERTICAL_BOUNDARY_ABOVE` for `reason: 'above-ceiling'`.
+
+**API.** `RoomsService.update` (non-rename path): `assertOpeningsFit` on every PATCH; `assertDesignsFit` when the ceiling
+or floor shape changed (aggregate `max(updatedAt)` → `findMany` selecting `id, name, scene` → one `catalogFor` with the
+item product ids as `productFilter` → `newCeilingOffenders` per design); inside the transaction the stamp is re-read and
+a change throws `409 ROOM_CHANGED`. Refusals are logged (`room.ceiling_check.refused`). `DesignsService` is injected
+(same module, no cycle).
+
+**Tests.** Engine: `ceilingCheck.test.ts` (12) + updated `ceilingFitValidation`/`ceilingFit`/`recessGateOff`. Web:
+`ceilingCheck.parity.test.ts` (5: spec scenario, guest on a lowered wall shelf, ceiling-frame edit over wall items,
+podium wardrobe — server helper = relevel = load = impact; legacy BLOCK design loads editable and read-only),
+`DimensionsTab.roomHeight.test.tsx` rewritten (14), `editor.roomHeight`/`editor.family` updated. API:
+`rooms-height.spec.ts` (13), `designs-placement.spec.ts` (TOO_TALL → 400), `rooms.service.spec.ts` wiring.
+Playwright `room-height.spec.ts`: (1) refused with reasons, (2) wardrobe removed (store `removeItem`, the toolbar action)
+and door removed (`requestRemoveOpening`, the shell toolbar's real PATCH path) → saves, then the 61-D drop steps;
+(3) a second design (API) with the wardrobe → server message. Evidence `61-evidence/61H-200-{blocked,saved,other-design}-
+{desktop,mobile}.png`.
+
+**Deviations / notes.**
+- The e2e's second design needs a paid plan (free plan: one design); the test switches its fresh user with the existing
+  dev endpoint `POST /users/me/plan` (`user_premium_monthly`), as `prisma/dev/spike-scenes.ts` does.
+- Playwright treats an `aria-disabled` button as disabled, so the e2e presses the blocked save with `force: true`.
+- A room with no designs is not checked for captured objects server-side (nothing to protect; the form always has a
+  design open).
+- The open design's server check uses its stored (just flushed) copy through the load pipeline, while the form uses
+  `relevelForRoom`; they agree on the parity fixtures. Known difference (H4): a floor item on a raised area removed in the
+  same edit is judged at its stored y by the server.

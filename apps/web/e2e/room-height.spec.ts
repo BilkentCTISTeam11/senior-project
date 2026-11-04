@@ -1,11 +1,12 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * Task 61-C/D: lowering a 285 cm room to 200 cm in "Odayı özelleştir" previews what happens to the design (too-tall
- * wardrobe, door above the ceiling, shortened chandelier, lowered wall item), asks "Yine de kaydet", and the design
- * still saves; then the chandelier's drop is dragged with the orange handle / typed in "Sarkma (cm)" and undone.
- * Review fixes: the armed state ("Kaydedilmedi." message, amber button, "Vazgeç", Enter submits) and the new copy.
- * Desktop and phone (touch drag on the enlarged target). Setup pattern as in mobile-editor-ux.spec.ts.
+ * Task 61-C/D/H: lowering a 285 cm room to 200 cm in "Odayı özelleştir" previews what the design adapts (shortened
+ * chandelier, lowered wall item) and refuses the save while anything would end up above the ceiling (61-H, owner Q1–Q3:
+ * the too-tall wardrobe, the 210 cm door, and a tall item in another design of the room, by server message). With the
+ * wardrobe and the door removed the save goes through; then the chandelier's drop is dragged with the orange handle /
+ * typed in "Sarkma (cm)" and undone. Desktop and phone (touch drag on the enlarged target). Setup pattern as in
+ * mobile-editor-ux.spec.ts.
  *
  * Catalogue stand-ins (dev DB): the 218 cm "Arca" wardrobe for the spec's 240 cm wardrobe and a wall painting ("tablo")
  * for the AC — both cover the same rules (too tall for 200 cm; a wall item whose top is above 200 cm).
@@ -75,6 +76,7 @@ async function settledScreenOf(page: Page, point: Vec3) {
 
 interface Listed {
   id: string;
+  name: string;
   height: number;
   depth: number;
   anchorType: string;
@@ -98,8 +100,11 @@ const item = (id: string, productId: string, x: number, y: number, z: number, ex
   ...extra,
 });
 
-/** 285 cm room (door 210 cm on wall 0) with a chandelier (30 cm drop), a tall wardrobe and a high wall item. */
-async function setup(page: Page) {
+/**
+ * 285 cm room (door 210 cm on wall 0) with a chandelier (30 cm drop), a tall wardrobe and a high wall item. Without
+ * `withWardrobe`/`withDoor` those are left out; `otherDesign` adds a second design of the room holding the wardrobe.
+ */
+async function setup(page: Page, { withWardrobe = true, withDoor = true, otherDesign = false } = {}) {
   await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
   const [chandelier, wardrobe, wallItem] = await Promise.all([
     first(page.request, 'avize-sarkit', (p) => p.anchorType === 'CEILING' && p.height < 1 && p.has3d),
@@ -118,7 +123,9 @@ async function setup(page: Page) {
     data: {
       name: 'Height room',
       ...ROOM,
-      openings: [{ wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.5, swing: 'INWARD_LEFT' }],
+      openings: withDoor
+        ? [{ wallIndex: 0, type: 'DOOR', width: 0.9, height: 2.1, sillHeight: 0, offset: 1.5, swing: 'INWARD_LEFT' }]
+        : [],
     },
   });
   expect(room.ok(), await room.text()).toBeTruthy();
@@ -127,31 +134,43 @@ async function setup(page: Page) {
   expect(created.ok()).toBeTruthy();
   const { id: designId, version } = (await created.json()) as { id: string; version: number };
   const top = ROOM.ceilingHeight;
+  const tall = item('w', wardrobe!.id, 2.3, 0, ROOM.depth - wardrobe!.depth / 2 - 0.02);
+  const sceneWith = (items: object[]) => ({
+    schemaVersion: 1,
+    roomId,
+    items,
+    floor: { key: 'floor/oak-light' },
+    defaultWall: { key: 'wall/paint-white' },
+    walls: [],
+    openings: [],
+    lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
+  });
   const saved = await page.request.put(`/api/v1/designs/${designId}`, {
     headers,
     data: {
       baseVersion: version,
-      scene: {
-        schemaVersion: 1,
-        roomId,
-        items: [
-          item('c', chandelier!.id, 2.3, top - chandelier!.height - DROP, 1.7, { anchor: 'CEILING' }),
-          item('w', wardrobe!.id, 2.3, 0, ROOM.depth - wardrobe!.depth / 2 - 0.02),
-          item('a', wallItem!.id, ROOM.width - wallItem!.depth / 2 - 0.01, 2.0, 1.8, {
-            anchor: 'WALL',
-            wallIndex: 1,
-            rotationY: -Math.PI / 2,
-          }),
-        ],
-        floor: { key: 'floor/oak-light' },
-        defaultWall: { key: 'wall/paint-white' },
-        walls: [],
-        openings: [],
-        lighting: { preset: 'DAYLIGHT', fixtureItemId: null },
-      },
+      scene: sceneWith([
+        item('c', chandelier!.id, 2.3, top - chandelier!.height - DROP, 1.7, { anchor: 'CEILING' }),
+        ...(withWardrobe ? [tall] : []),
+        item('a', wallItem!.id, ROOM.width - wallItem!.depth / 2 - 0.01, 2.0, 1.8, {
+          anchor: 'WALL',
+          wallIndex: 1,
+          rotationY: -Math.PI / 2,
+        }),
+      ]),
     },
   });
   expect(saved.ok(), await saved.text()).toBeTruthy();
+  if (otherDesign) {
+    // The free plan allows one design: switch this test user to the premium plan for a second one (dev endpoint).
+    const plan = await page.request.post('/api/v1/users/me/plan', { headers, data: { planCode: 'user_premium_monthly' } });
+    expect(plan.ok(), await plan.text()).toBeTruthy();
+    const other = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Misafir odası' } });
+    expect(other.ok(), await other.text()).toBeTruthy();
+    const { id, version: v } = (await other.json()) as { id: string; version: number };
+    const stored = await page.request.put(`/api/v1/designs/${id}`, { headers, data: { baseVersion: v, scene: sceneWith([tall]) } });
+    expect(stored.ok(), await stored.text()).toBeTruthy();
+  }
   await page.goto('/');
   await page.evaluate(
     (token) => localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })),
@@ -162,8 +181,19 @@ async function setup(page: Page) {
   await expect
     .poll(() => inPage<boolean>(page, 'return Boolean(root && root.scene && store.getState().scene)'), { timeout: 20_000 })
     .toBe(true);
-  return { designId, headers, chandelierHeight: chandelier!.height };
+  return { designId, roomId, headers, chandelierHeight: chandelier!.height, wardrobeName: wardrobe!.name };
 }
+
+/** Opens "Odayı özelleştir" and types a ceiling height. */
+async function lowerCeiling(page: Page, cm: string) {
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Odayı özelleştir' }).click();
+  const ceiling = page.getByLabel('Tavan yüksekliği (cm)');
+  await ceiling.fill(cm);
+  return ceiling;
+}
+const storedCeiling = async (page: Page, roomId: string, headers: Record<string, string>) =>
+  ((await (await page.request.get(`/api/v1/rooms/${roomId}`, { headers })).json()) as { ceilingHeight: number }).ceilingHeight;
 
 /** The chandelier's position.y and drop below the flat ceiling (the room has no dropped areas). */
 const chandelierNow = (page: Page) =>
@@ -195,73 +225,59 @@ async function touchDrag(
   await cdp.detach();
 }
 
-test('285 -> 200 cm: the form warns, "Yine de kaydet" saves, the chandelier follows; its drop drags and undoes', async ({
+test('285 -> 200 cm: refused with the reasons; without the wardrobe and the door it saves; the drop drags and undoes', async ({
   page,
   isMobile,
 }) => {
   test.setTimeout(180_000);
   const tag = isMobile ? 'mobile' : 'desktop';
-  const { designId, headers, chandelierHeight } = await setup(page);
+  const { designId, roomId, headers, chandelierHeight, wardrobeName } = await setup(page);
   expect((await chandelierNow(page)).drop).toBeCloseTo(DROP, 3);
   await page.waitForTimeout(800);
   await page.screenshot({ path: evidence(`285-before-${tag}.png`) });
 
-  // C: open "Odayı özelleştir", lower the ceiling and read the live, polite preview.
-  await page.getByRole('button', { name: 'Özelleştir' }).click();
-  await page.getByRole('menuitem', { name: 'Odayı özelleştir' }).click();
-  const ceiling = page.getByLabel('Tavan yüksekliği (cm)');
-  await ceiling.fill('200');
+  // 1. Lower the ceiling: the adaptations are named, the errors block the save and say why.
+  const ceiling = await lowerCeiling(page, '200');
   const impact = page.getByTestId('room-impact');
-  // Review A-S2: the visible box is not live; a visually hidden polite node announces the settled preview.
   await expect(impact).not.toHaveAttribute('role', /.+/);
   await expect(impact).toContainText('Bu değişiklikle:');
-  await expect(impact).toContainText('1 ürün tavana sığmıyor');
-  await expect(impact).toContainText('1 kapı/pencere tavandan yüksek');
-  await expect(impact).toContainText('1 avizenin sarkması kısaltılacak');
-  await expect(impact).toContainText('1 duvar ürünü aşağı alınacak');
-  const announcer = page.getByTestId('room-announce');
-  await expect(announcer).toHaveAttribute('aria-live', 'polite');
-  await expect(announcer).toContainText('1 ürün tavana sığmıyor');
-  const summaryId = await impact.locator('> div').getAttribute('id');
-  expect(await ceiling.getAttribute('aria-describedby')).toContain(summaryId!);
-
-  // First save only arms the explicit confirm; the room is unchanged until "Yine de kaydet".
+  await expect(impact).toContainText('1 avizenin sarkması kısaltılacak:');
+  await expect(impact).toContainText('1 duvar ürünü aşağı alınacak:');
+  const errors = page.getByTestId('room-errors');
+  await expect(errors).toContainText('Kaydedilemez: bu değişiklik tasarımda hata oluşturuyor.');
+  await expect(errors).toContainText(`${wardrobeName}: tavanın üstüne çıkıyor`);
+  await expect(errors).toContainText('Kapı, duvar 1: üst kenarı 210 cm, tavanın üstünde');
+  await expect(page.getByTestId('room-status')).toHaveAttribute('aria-live', 'polite');
+  expect(await ceiling.getAttribute('aria-describedby')).toContain((await errors.getAttribute('id'))!);
   const save = page.getByTestId('room-save');
   await expect(save).toHaveText('Ölçüleri kaydet');
-  await save.click();
-  const anyway = page.getByRole('button', { name: 'Yine de kaydet' });
-  await expect(anyway).toBeVisible();
-  // Review A-B1: the armed button looks different and points at the "Kaydedilmedi." message in the polite region.
-  await expect(save).toHaveAttribute('data-armed', 'true');
-  const armed = page.getByTestId('room-armed');
-  await expect(armed).toContainText('Kaydedilmedi.');
-  await expect(armed).toContainText("Bu değişiklikleri uygulamak için 'Yine de kaydet'e basın.");
-  await expect(page.getByTestId('room-status')).toHaveAttribute('aria-live', 'polite');
-  expect(await save.getAttribute('aria-describedby')).toContain((await armed.getAttribute('id'))!);
-  expect(await inPage<number>(page, 'return store.getState().room.ceilingHeight')).toBe(ROOM.ceilingHeight);
-
-  // "Vazgeç" disarms (focus back on the save button); a second save arms again.
-  const cancel = page.getByRole('button', { name: 'Vazgeç' });
-  await expect(cancel).toBeVisible();
-  await cancel.click();
-  await expect(save).toHaveText('Ölçüleri kaydet');
-  await expect(save).not.toHaveAttribute('data-armed', 'true');
-  await expect(armed).toHaveCount(0);
-  await expect(save).toBeFocused();
-  // Enter in the ceiling field submits the form: it arms the confirm again.
+  await expect(save).toHaveAttribute('aria-disabled', 'true');
+  // No "Yine de kaydet" any more: a press points at the reasons; Enter does the same. (`force`: Playwright treats an
+  // aria-disabled button as disabled; a user can still press it, it stays focusable.)
+  await save.click({ force: true });
+  await expect(errors).toBeFocused();
   await ceiling.press('Enter');
-  await expect(anyway).toBeVisible();
-  await expect(armed).toBeVisible();
-  await impact.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: evidence(`200-form-warning-${tag}.png`) });
-  await save.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: evidence(`200-armed-${tag}.png`) });
+  await expect(errors).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Yine de kaydet' })).toHaveCount(0);
+  await errors.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: evidence(`61H-200-blocked-${tag}.png`) });
   expect(await inPage<number>(page, 'return store.getState().room.ceilingHeight')).toBe(ROOM.ceilingHeight);
-  // Past the 400 ms double-tap guard.
-  await page.waitForTimeout(450);
-  await anyway.click();
+  expect(await storedCeiling(page, roomId, headers)).toBe(ROOM.ceilingHeight);
+
+  // 2. Remove the wardrobe (the item toolbar's action) and the door (the shell toolbar's "Kaldır", a room PATCH).
+  await inPage(page, `store.getState().removeItem('w')`);
+  const doorId = await inPage<string>(page, 'return store.getState().room.openings[0].id');
+  await inPage(page, `store.getState().requestRemoveOpening(arg)`, doorId);
+  await expect.poll(() => inPage<number>(page, 'return store.getState().room.openings.length')).toBe(0);
+  await expect(errors).toHaveCount(0);
+  await expect(save).not.toHaveAttribute('aria-disabled', 'true');
+  expect(await inPage<boolean>(page, 'return store.getState().dirty')).toBe(true);
+  await save.click();
   await expect(page.getByText('Oda ölçüleri güncellendi.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Oda ölçüleri güncellendi.', { exact: false })).toContainText('1 duvar ürünü aşağı alınacak:');
+  await page.screenshot({ path: evidence(`61H-200-saved-${tag}.png`) });
   expect(await inPage<number>(page, 'return store.getState().room.ceilingHeight')).toBe(2);
+  expect(await storedCeiling(page, roomId, headers)).toBe(2);
 
   // The chandelier keeps a 1.90 m bottom or goes flush (here: flush; 200 − its height < 190).
   const after = await chandelierNow(page);
@@ -272,7 +288,8 @@ test('285 -> 200 cm: the form warns, "Yine de kaydet" saves, the chandelier foll
     'const v = store.getState().validation; return { ok: v.ok, codes: v.issues.map((i) => i.code) };',
   );
   expect(issues.ok).toBe(true);
-  expect(issues.codes).toEqual(expect.arrayContaining(['TOO_TALL_FOR_ROOM', 'OPENING_ABOVE_CEILING']));
+  expect(issues.codes).not.toContain('TOO_TALL_FOR_ROOM');
+  expect(issues.codes).not.toContain('OPENING_ABOVE_CEILING');
 
   await page.getByRole('dialog', { name: 'Odayı özelleştir' }).getByRole('button', { name: 'Kapat', exact: true }).click();
   await expect.poll(() => inPage<string | null>(page, 'return store.getState().sheet')).toBeNull();
@@ -324,7 +341,7 @@ test('285 -> 200 cm: the form warns, "Yine de kaydet" saves, the chandelier foll
   await page.getByRole('button', { name: 'Geri al', exact: true }).click();
   await expect.poll(async () => (await chandelierNow(page)).y).toBeCloseTo(before.y, 6);
 
-  // The design saves (warnings only) and the server stores the followed chandelier (after the drop undo: unchanged).
+  // The design saves and the server stores the followed chandelier (after the drop undo: unchanged).
   await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
   await expect.poll(() => inPage<boolean>(page, 'return store.getState().dirty'), { timeout: 15_000 }).toBe(false);
   await expect(page.getByText('Kaydedilemedi', { exact: false })).toHaveCount(0);
@@ -334,6 +351,24 @@ test('285 -> 200 cm: the form warns, "Yine de kaydet" saves, the chandelier foll
     (i) => i.id === 'c',
   )!.position.y;
   expect(storedY).toBeCloseTo(after.y, 6);
+});
+
+test('61-H: a tall item in another design of the room refuses the save, by server message', async ({ page, isMobile }) => {
+  test.setTimeout(120_000);
+  const tag = isMobile ? 'mobile' : 'desktop';
+  const { roomId, headers } = await setup(page, { withWardrobe: false, withDoor: false, otherDesign: true });
+  await lowerCeiling(page, '200');
+  // The open design fits (only adaptations): the form lets the save through, the server checks the other design.
+  await expect(page.getByTestId('room-impact')).toContainText('1 avizenin sarkması kısaltılacak:');
+  const save = page.getByTestId('room-save');
+  await expect(save).not.toHaveAttribute('aria-disabled', 'true');
+  await save.click();
+  const alert = page.getByRole('alert').filter({ hasText: 'Bu odanın şu tasarımlarında' });
+  await expect(alert).toContainText('yeni tavana sığmayan ürün var: “Misafir odası”');
+  await alert.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: evidence(`61H-200-other-design-${tag}.png`) });
+  expect(await inPage<number>(page, 'return store.getState().room.ceilingHeight')).toBe(ROOM.ceilingHeight);
+  expect(await storedCeiling(page, roomId, headers)).toBe(ROOM.ceilingHeight);
 });
 
 /**

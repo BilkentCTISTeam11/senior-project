@@ -11,6 +11,7 @@ import {
   useUpdateRoom,
 } from '../rooms/rooms.api';
 import { useEditorStore } from './editor.store';
+import { openingAboveCeilingText } from './issues';
 import { refreshRoom } from './refreshRoom';
 import { focusEditorMenu } from './capturedAccessibility';
 import { shellLabel } from './shellSelection';
@@ -121,7 +122,9 @@ export function useOpeningsPersist() {
             ? t('editor.structures.blocksOpening')
             : e.code === 'STRUCTURE_OPENING_INVALID' // task 50-E: junction, fit or overlap in an interior wall
               ? t('editor.structureOpeningInvalid')
-              : e.message,
+              : e.code === 'OPENING_ABOVE_CEILING' // task 61-H: a door/window taller than the room's ceiling
+                ? openingAboveCeilingText(t, e.details)
+                : e.message,
       );
       return false;
     }

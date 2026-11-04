@@ -14,19 +14,20 @@ import {
   type RaisedAreaIssue,
   type StructureIssue,
 } from '@keyif/scene-engine';
-import { type CeilingFrame, type RaisedArea, type RoomDocument, type Vec2 } from '@keyif/scene-schema';
+import { type CeilingFrame, type RaisedArea, type RoomDocument, type SceneDocument, type Vec2 } from '@keyif/scene-schema';
 import { type TFunction } from 'i18next';
 import { AlertTriangle } from 'lucide-react';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
-import { cn } from '../../lib/cn';
 import { useUpdateRoom } from '../../rooms/rooms.api';
 import { useRoom } from '../editor.api';
 import { useEditorStore } from '../editor.store';
+import { openingAboveCeilingText } from '../issues';
 import { toErrorText } from '../../lib/errorText';
 import { roomChangeImpact, type RoomChangeImpact } from '../roomChangeImpact';
+import { capturedLabel } from '../capturedEdits';
 
 /** Task 61-C (N1): the visible impact preview waits this long after the last keystroke. */
 const IMPACT_DEBOUNCE_MS = 250;
@@ -35,33 +36,74 @@ const IMPACT_DEBOUNCE_MS = 250;
  * keystroke (through a separate visually hidden live node), so typing "200" is not read out three times.
  */
 const ANNOUNCE_DEBOUNCE_MS = 800;
-/** Review A-B1: a second activation this soon after "Yine de kaydet" appeared is ignored (no double-tap bypass). */
-const ARM_GUARD_MS = 400;
-/** Event-time clock for the arm guard (only ever called from handlers). */
-const clock = () => Date.now();
+/** Task 61-H (architect 9): at most this many offender lines; the rest is "+N daha". */
+const MAX_ERROR_LINES = 5;
 
-/** Task 61-C: the counts line of the impact preview ("2 ürün tavana sığmıyor · 1 kapı/pencere tavandan yüksek · …"). */
-export function impactSummary(t: TFunction, impact: RoomChangeImpact): string {
-  return [
-    ['impactTooTall', impact.tooTall.length],
-    ['impactOpenings', impact.openings.length],
-    // Review C1: new BLOCKs (the room saves, design autosave would not until they move).
-    ['impactBlocks', impact.blocked.length || impact.newBlocks],
-    ['impactShortened', impact.shortened.length],
-    ['impactLowered', impact.loweredWallItems.length],
-    ['impactRails', impact.railsLowered.length],
-  ]
-    .filter(([, count]) => (count as number) > 0)
-    .map(([key, count]) => t(`editor.roomHeight.${key as string}`, { count: count as number }))
-    .join(' · ');
-}
+type ProductNames = Record<string, { name?: string } | undefined>;
+const nameOf = (scene: SceneDocument, products: ProductNames, id: string) => {
+  const item = scene.items.find((i) => i.id === id);
+  return (item && products[item.productId]?.name) || id;
+};
+const namesOf = (scene: SceneDocument, products: ProductNames, ids: string[]) =>
+  ids.map((id) => nameOf(scene, products, id)).join(', ');
 
 /**
- * 61-C "Yine de kaydet" triggers: new too-tall products, new doors/windows above the ceiling and (review C1) new BLOCKs.
- * Notices alone (a shortened drop, a lowered wall item or rail) save in one click.
+ * Task 61-C/H: the adaptations line of the impact preview (they are not errors: the item fits after it moved), naming
+ * each moved product: "2 duvar ürünü aşağı alınacak: Tablo, Klima · 1 avizenin sarkması kısaltılacak: Avize".
  */
-export const needsConfirm = (impact: RoomChangeImpact | null): boolean =>
-  Boolean(impact && (impact.tooTall.length > 0 || impact.openings.length > 0 || impact.newBlocks > 0));
+export function impactSummary(t: TFunction, impact: RoomChangeImpact, products: ProductNames = {}): string {
+  const lines: string[] = [];
+  if (impact.shortened.length)
+    lines.push(t('editor.roomHeight.impactShortened', { count: impact.shortened.length, names: namesOf(impact.scene, products, impact.shortened) }));
+  if (impact.loweredWallItems.length)
+    lines.push(t('editor.roomHeight.impactLowered', { count: impact.loweredWallItems.length, names: namesOf(impact.scene, products, impact.loweredWallItems) }));
+  if (impact.railsLowered.length) lines.push(t('editor.roomHeight.impactRails', { count: impact.railsLowered.length }));
+  return lines.join(' · ');
+}
+
+const BLOCK_REASON: Partial<Record<string, string>> = {
+  ROOM_BOUNDARY: 'reasonOutside',
+  OPENING_FRAME_COLLISION: 'reasonDoorFrame',
+  VERTICAL_BOUNDARY: 'reasonFloor',
+  STEP_STRADDLE: 'reasonStep',
+};
+
+/**
+ * Task 61-H (owner Q3): every error the draft would cause, one short line each (product name + reason, doors/windows by
+ * type, wall and head height, scanned objects by category). Each one blocks the room save; there is no "Yine de kaydet".
+ */
+export function impactErrors(
+  t: TFunction,
+  impact: RoomChangeImpact | null,
+  room: RoomDocument,
+  draft: RoomDocument | null,
+  products: ProductNames,
+  locale: string,
+): string[] {
+  if (!impact || !draft) return [];
+  const item = (id: string, reason: string) =>
+    t('editor.roomHeight.errorItem', { name: nameOf(impact.scene, products, id), reason: t(`editor.roomHeight.${reason}`) });
+  const openings = impact.openings.map((id) => {
+    const o = draft.openings.find((x) => x.id === id);
+    return o
+      ? t('editor.roomHeight.errorOpening', {
+          type: t(`editor.openingTypes.${o.type}`),
+          wall: o.wallIndex + 1,
+          headCm: Math.round((o.sillHeight + o.height) * 100),
+        })
+      : '';
+  });
+  const captured = impact.capturedAbove.map((id) => {
+    const object = room.capturedObjects.find((c) => c.id === id);
+    return t('editor.roomHeight.errorCaptured', { name: object ? capturedLabel(object, locale) : id });
+  });
+  return [
+    ...impact.aboveCeiling.map((id) => item(id, 'reasonAboveCeiling')),
+    ...openings,
+    ...captured,
+    ...impact.blocked.map(({ id, code }) => item(id, BLOCK_REASON[code] ?? 'reasonOther')),
+  ].filter(Boolean);
+}
 
 /** Interior-wall doors/windows that the draft ceiling newly leaves too short (B3: the server rejects the room). */
 function structureOpeningsTooTall(room: RoomDocument, ceiling: number): boolean {
@@ -237,7 +279,7 @@ function computeImpact(draft: RoomDocument): RoomChangeImpact | null {
  * lengths (free-form), and the ceiling height. Saves through PATCH /rooms/:id and re-validates the scene.
  */
 export function DimensionsTab() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const room = useEditorStore((s) => s.room);
   const roomId = useEditorStore((s) => s.roomId);
@@ -272,28 +314,26 @@ export function DimensionsTab() {
     [],
   );
   const [saved, setSaved] = useState(false);
-  // Task 61-C: what the draft would do to the design, the "Yine de kaydet" confirm and the counts shown after save.
+  // Task 61-C/H: what the draft would do to the design, and the notices shown after save.
   // Review N2: the preview re-runs when the design, its products or the validation baselines change.
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
   const validationBaseline = useEditorStore((s) => s.validationBaseline);
   const surfaceValidationBaseline = useEditorStore((s) => s.surfaceValidationBaseline);
-  // Both are keyed by the draft they were made for, so any edit of the draft drops them without an effect reset.
+  // Keyed by the draft it was made for, so any edit of the draft drops it without an effect reset.
   const [impactFor, setImpactFor] = useState<{ key: string; impact: RoomChangeImpact | null } | null>(null);
-  const [confirmedFor, setConfirmedFor] = useState<string | null>(null);
   const [savedSummary, setSavedSummary] = useState('');
   // Review A-S2: the debounced text of the visually hidden live node (the visible preview box is not live).
   const [announcement, setAnnouncement] = useState('');
-  // Review A-S1: the interior-wall error is shown (politely) once the draft has settled, not on every keystroke.
-  const [structureShownFor, setStructureShownFor] = useState<string | null>(null);
+  // Review A-S1 / 61-H: the error block is shown (politely) once the draft has settled, not on every keystroke, and at
+  // once on a press of the blocked save button.
+  const [errorsShownFor, setErrorsShownFor] = useState<string | null>(null);
   // Review A-S3: a press of the blocked save button moves focus to the error that blocks it.
   const [focusErrorTick, setFocusErrorTick] = useState(0);
-  const armedAt = useRef(0);
   const formRef = useRef<HTMLFormElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const impactId = useId();
-  const structureErrorId = useId();
-  const armedId = useId();
+  const errorsId = useId();
 
   const draftRoom = draftRoomOf(room, {
     rect,
@@ -309,18 +349,15 @@ export function DimensionsTab() {
   const draftKey = draftRoom ? JSON.stringify(draftRoom) : '';
   const structureBlocked = Boolean(room && draftRoom && structureOpeningsTooTall(room, draftRoom.ceilingHeight));
 
-  // Review N1: every draft edit disarms "Yine de kaydet", so 200 -> 201 -> 200 does not come back armed. Done while
-  // rendering (React's "adjust state on a prop change" pattern), so it also covers the add/remove/mode buttons.
-  const [lastDraftKey, setLastDraftKey] = useState(draftKey);
-  if (lastDraftKey !== draftKey) {
-    setLastDraftKey(draftKey);
-    if (confirmedFor !== null) setConfirmedFor(null);
-  }
-
   const impact = impactFor && draftKey && impactFor.key === draftKey ? impactFor.impact : null;
-  // A pending "Yine de kaydet" holds only for the exact draft it was asked for (61-C).
-  const confirming = draftKey !== '' && confirmedFor === draftKey;
-  const structureShown = structureBlocked && structureShownFor === draftKey;
+  // 61-H: every error the draft causes (the interior-wall one included) blocks the save.
+  const errorLines = room
+    ? [
+        ...impactErrors(t, impact, room, draftRoom, products, i18n.language),
+        ...(structureBlocked ? [t('editor.roomHeight.structureOpeningTooTall')] : []),
+      ]
+    : [];
+  const errorsShown = errorLines.length > 0 && errorsShownFor === draftKey;
   useEffect(() => {
     if (!draftRoom) return;
     const timer = setTimeout(
@@ -332,18 +369,19 @@ export function DimensionsTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey, scene, room, products, validationBaseline, surfaceValidationBaseline]);
 
-  const impactText = impact ? impactSummary(t, impact) : '';
+  const impactText = impact ? impactSummary(t, impact, products) : '';
   const impactLine = impactText ? `${t('editor.roomHeight.impactTitle')} ${impactText}` : '';
   // A-S2: the preview box updates after 250 ms; the live node only once it has held still, ~800 ms after the edit.
   useEffect(() => {
     const timer = setTimeout(() => setAnnouncement(impactLine), ANNOUNCE_DEBOUNCE_MS - IMPACT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [impactLine]);
-  // A-S1: the interior-wall error appears in the polite status region once the draft has settled.
+  // A-S1 / 61-H: the error block appears in the polite status region once the draft has settled.
+  // The draft counts as settled ~800 ms after its last edit; its errors (if any) show from then on.
   useEffect(() => {
-    const timer = setTimeout(() => setStructureShownFor(structureBlocked ? draftKey : null), ANNOUNCE_DEBOUNCE_MS);
+    const timer = setTimeout(() => setErrorsShownFor(draftKey), ANNOUNCE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [draftKey, structureBlocked]);
+  }, [draftKey]);
   useEffect(() => {
     if (focusErrorTick === 0) return;
     const error = formRef.current?.querySelector<HTMLElement>('[data-room-error], [role="alert"]');
@@ -365,8 +403,6 @@ export function DimensionsTab() {
   };
 
   const save = async () => {
-    // A-B1: a double tap must not arm and confirm in one go.
-    if (confirming && clock() - armedAt.current < ARM_GUARD_MS) return;
     setSaved(false);
     setFieldError('');
     setServerAreaIssues([]);
@@ -410,15 +446,24 @@ export function DimensionsTab() {
       setFieldError(t('editor.roomHeight.structureOpeningTooTall'));
       return;
     }
-    // 61-C: new too-tall products, doors/windows above the ceiling or (review C1) new BLOCKs need an explicit second
-    // click ("Yine de kaydet"). Recomputed here, so a click inside the preview's debounce window still sees the current
-    // draft.
+    // 61-H (owner Q3): any error the draft causes refuses the save. Recomputed here, so a press inside the preview's
+    // debounce window still sees the current draft.
     const pending = draftRoom ? computeImpact(draftRoom) : null;
-    if (needsConfirm(pending) && !confirming) {
+    if (impactErrors(t, pending, room, draftRoom, products, i18n.language).length > 0) {
       setImpactFor({ key: draftKey, impact: pending });
-      setConfirmedFor(draftKey);
-      armedAt.current = clock();
+      setErrorsShownFor(draftKey);
+      setFocusErrorTick((n) => n + 1);
       return;
+    }
+    // 61-H (architect 4): the open design is saved first, so the server checks every design of the room from its
+    // stored copy. If it cannot be saved (another error, a conflict) the room is not saved either.
+    const editor = useEditorStore.getState();
+    if (editor.dirty && editor.flushDesignSave) {
+      const designError = await editor.flushDesignSave();
+      if (designError) {
+        setFieldError(t('editor.roomHeight.designSaveFirst', { reason: designError }));
+        return;
+      }
     }
     try {
       const result = await update.mutateAsync({
@@ -446,8 +491,7 @@ export function DimensionsTab() {
             : null,
       );
       setSaved(true);
-      setSavedSummary(pending ? impactSummary(t, pending) : '');
-      setConfirmedFor(null);
+      setSavedSummary(pending ? impactSummary(t, pending, products) : '');
       setName(null);
     } catch (error) {
       if (isApiError(error) && error.statusCode === 409) {
@@ -487,6 +531,14 @@ export function DimensionsTab() {
         const details = error.details as CeilingAreaIssue[];
         setServerCeilingAreaIssues(details.filter((d) => !d.code.startsWith('CEILING_FRAME')));
         setServerFrameIssues(details.filter((d) => d.code.startsWith('CEILING_FRAME')));
+      } else if (isApiError(error) && error.code === 'ROOM_ITEMS_ABOVE_CEILING') {
+        // 61-H (owner Q1): another design of this room has a product the new ceiling would cut.
+        const designs = ((error.details as { designs?: { name?: string }[] } | undefined)?.designs ?? [])
+          .map((d) => `“${d.name ?? ''}”`)
+          .join(', ');
+        setFieldError(t('editor.roomHeight.otherDesignsAboveCeiling', { names: designs }));
+      } else if (isApiError(error) && error.code === 'OPENING_ABOVE_CEILING') {
+        setFieldError(openingAboveCeilingText(t, error.details));
       } else if (isApiError(error) && error.code === 'STRUCTURE_OPENING_INVALID') {
         // Review N7: this form only changes the outline, the ceiling and the raised/dropped areas, never an interior-wall
         // opening, so a STRUCTURE_OPENING_INVALID here can only be the new ceiling cutting one (B3). Elsewhere the code
@@ -549,33 +601,30 @@ export function DimensionsTab() {
   ];
 
   const describedBy =
-    [impactText ? impactId : null, structureShown ? structureErrorId : null].filter(Boolean).join(' ') || undefined;
+    [impactText ? impactId : null, errorsShown ? errorsId : null].filter(Boolean).join(' ') || undefined;
   const blocked = Boolean(
     (areaDraft && (!parsedArea || raisedIssues.length > 0)) ||
       (ceilingDropDraft?.mode === 'area' && !parsedCeilingArea) ||
       (ceilingDropDraft?.mode === 'frame' && !parsedFrame) ||
       combinedCeilingIssues.length > 0 ||
-      structureBlocked,
+      errorLines.length > 0,
   );
   // A-S3: the save button stays focusable while blocked; a press (or Enter in a field) points at the reason instead.
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (update.isPending) return;
     if (blocked) {
-      if (structureBlocked) setStructureShownFor(draftKey);
+      setErrorsShownFor(draftKey);
       setFocusErrorTick((n) => n + 1);
       return;
     }
     void save();
   };
-  const disarm = () => {
-    setConfirmedFor(null);
-    saveRef.current?.focus();
-  };
-  const armedSummary = confirming && impact ? `${t('editor.roomHeight.impactTitle')} ${impactSummary(t, impact)}` : '';
+  const shownLines = errorLines.slice(0, MAX_ERROR_LINES);
+  const moreLines = errorLines.length - shownLines.length;
 
   return (
-    // A-N2: a real form, so Enter in a field saves (or arms the confirm). Editor shortcuts ignore keys typed into an
+    // A-N2: a real form, so Enter in a field saves (or points at the error that blocks it). Editor shortcuts ignore keys typed into an
     // input (`editorKeydown`). noValidate: the min/max hints must not raise native bubbles; the form validates itself.
     <form ref={formRef} className="space-y-4" noValidate onSubmit={submit}>
       <p className="text-xs text-ink-500">{t('editor.dimensionsHint')}</p>
@@ -858,26 +907,28 @@ export function DimensionsTab() {
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only" data-testid="room-announce">
         {announcement}
       </div>
-      {/* A-B1/A-S1: always mounted polite region (a region mounted later is not reliably announced) for the armed
-          "Yine de kaydet" message and the settled interior-wall error. Only the save-time error below is an alert. */}
+      {/* A-S1 / 61-H: always mounted polite region (a region mounted later is not reliably announced) for the settled
+          error block. Only the save-time error below is an alert. */}
       <div role="status" aria-live="polite" className="space-y-2" data-testid="room-status">
-        {structureShown && (
-          <p
-            id={structureErrorId}
+        {errorsShown && (
+          <div
+            id={errorsId}
             data-room-error
-            className="rounded-xl border border-danger-600/30 bg-danger-600/10 px-4 py-3 text-sm text-danger-600"
+            data-testid="room-errors"
+            className="flex gap-2 rounded-xl border border-danger-600/30 bg-danger-600/10 px-4 py-3 text-sm text-danger-600"
           >
-            {t('editor.roomHeight.structureOpeningTooTall')}
-          </p>
-        )}
-        {confirming && armedSummary && (
-          <p
-            id={armedId}
-            data-testid="room-armed"
-            className="rounded-xl border-2 border-warning-600 bg-warning-600/10 px-4 py-3 text-sm font-medium text-warning-800"
-          >
-            {t('editor.roomHeight.armedMessage', { summary: armedSummary })}
-          </p>
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <div className="min-w-0 space-y-1">
+              <p className="font-semibold">{t('editor.roomHeight.errorsTitle')}</p>
+              <p>{t('editor.roomHeight.errorsFix')}</p>
+              <ul className="list-disc space-y-0.5 pl-4">
+                {shownLines.map((line, index) => (
+                  <li key={index}>{line}</li>
+                ))}
+                {moreLines > 0 && <li>{t('editor.roomHeight.errorsMore', { count: moreLines })}</li>}
+              </ul>
+            </div>
+          </div>
         )}
       </div>
       {fieldError && <Alert tone="danger">{fieldError}</Alert>}
@@ -887,39 +938,19 @@ export function DimensionsTab() {
           {savedSummary && ` ${t('editor.roomHeight.impactTitle')} ${savedSummary}`}
         </Alert>
       )}
-      <div className="flex gap-2">
-        {confirming && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="h-11 shrink-0 rounded-lg"
-            data-testid="room-cancel-confirm"
-            onClick={disarm}
-          >
-            {t('editor.roomHeight.cancelConfirm')}
-          </Button>
-        )}
-        <Button
-          ref={saveRef}
-          type="submit"
-          block
-          size="sm"
-          variant={confirming ? 'secondary' : 'primary'}
-          // A-B1: the armed button looks different (amber outline), not only its label.
-          className={cn(
-            'h-11 rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
-            confirming && 'border-2 border-warning-600 bg-warning-600/10 text-warning-800 hover:bg-warning-600/20',
-          )}
-          loading={update.isPending}
-          aria-disabled={blocked ? true : undefined}
-          aria-describedby={[describedBy, confirming && armedSummary ? armedId : null].filter(Boolean).join(' ') || undefined}
-          data-testid="room-save"
-          data-armed={confirming ? 'true' : undefined}
-        >
-          {t(confirming ? 'editor.roomHeight.saveAnyway' : 'editor.applyDimensions')}
-        </Button>
-      </div>
+      <Button
+        ref={saveRef}
+        type="submit"
+        block
+        size="sm"
+        className="h-11 rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        loading={update.isPending}
+        aria-disabled={blocked ? true : undefined}
+        aria-describedby={describedBy}
+        data-testid="room-save"
+      >
+        {t('editor.applyDimensions')}
+      </Button>
     </form>
   );
 }

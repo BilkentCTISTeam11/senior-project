@@ -156,14 +156,15 @@ function reset(items: PlacedItem[], r: RoomDocument = roomOf(2.85), extra: Parti
 beforeEach(() => reset([]));
 
 describe('setRoom follows a ceiling change (B)', () => {
-  it('285 -> 200 cm: chandelier flush, wardrobe and door warn, AC lowered, design saves', () => {
+  it('285 -> 200 cm: chandelier shortened, AC lowered, the too-tall wardrobe is a BLOCK (61-H), the door warns', () => {
     reset(scenario());
     state().setRoom(roomOf(2.0));
     expect(itemOf('c').position.y).toBeCloseTo(1.4, 6);
     expect(itemOf('a').position.y).toBeCloseTo(1.7, 6);
     expect(itemOf('w').position.y).toBe(0);
     const v = state().validation!;
-    expect(v.ok).toBe(true);
+    expect(v.ok).toBe(false);
+    expect(v.issues.filter((i) => i.severity === 'BLOCK').map((i) => [i.code, i.itemIds])).toEqual([['TOO_TALL_FOR_ROOM', ['w']]]);
     expect(codes()).toEqual(
       expect.arrayContaining(['TOO_TALL_FOR_ROOM', 'CEILING_ITEM_LOW', 'OPENING_ABOVE_CEILING']),
     );
@@ -214,13 +215,13 @@ describe('setRoom follows a ceiling change (B)', () => {
     expect(itemOf('k').position.y).toBeCloseTo(1.96 - 1.5, 6);
   });
 
-  it('a curtain longer than the room rests on the floor with a warning, not a BLOCK (E)', () => {
+  it('a curtain longer than the room rests on the floor and blocks (E, 61-H)', () => {
     const rail = { id: 'r', wallIndex: 2, offset: 1, length: 2, height: 2.81, mount: 'CEILING' as const };
     reset([onWall('k', 'curtain', 2, 2, 2.81 - 2.1)], roomOf(2.85), { curtainRails: [rail] });
     state().setRoom(roomOf(2.0));
     expect(itemOf('k').position.y).toBe(0);
     expect(codes()).toContain('TOO_TALL_FOR_ROOM');
-    expect(state().validation!.ok).toBe(true);
+    expect(state().validation!.ok).toBe(false);
   });
 });
 
@@ -360,19 +361,22 @@ describe('roomChangeImpact (B4)', () => {
     const before = state().scene;
     const impact = roomChangeImpact(roomOf(2.85), roomOf(2.0), state().scene!, products);
     expect(state().scene).toBe(before);
-    expect(impact.tooTall).toEqual(['w']);
+    expect(impact.aboveCeiling).toEqual(['w']);
+    expect(impact.capturedAbove).toEqual([]);
     expect(impact.openings).toEqual(['door']);
     expect(impact.shortened).toEqual(['c']);
     expect(impact.loweredWallItems).toEqual(['a']);
     expect(impact.railsLowered).toEqual(['r']);
-    expect(impact.newBlocks).toBe(0);
+    // The wardrobe's TOO_TALL is the only new BLOCK and is reported once, as above the ceiling.
+    expect(impact.newBlocks).toBe(1);
+    expect(impact.blocked).toEqual([]);
     expect(itemOf('c', impact.scene).position.y).toBeCloseTo(1.4, 6);
   });
 
   it('is empty for an unchanged ceiling', () => {
     reset(scenario());
     const impact = roomChangeImpact(roomOf(2.85), roomOf(2.85), state().scene!, products);
-    expect(impact).toMatchObject({ tooTall: [], openings: [], shortened: [], loweredWallItems: [], railsLowered: [], newIssues: [] });
+    expect(impact).toMatchObject({ aboveCeiling: [], capturedAbove: [], openings: [], blocked: [], shortened: [], loweredWallItems: [], railsLowered: [], newIssues: [] });
   });
 });
 
@@ -382,11 +386,14 @@ describe('autosave error names the real BLOCK (S7)', () => {
     const details = {
       ok: false,
       issues: [
-        { code: 'TOO_TALL_FOR_ROOM', severity: 'WARNING', itemIds: ['w'], message: 'tall' },
+        { code: 'CEILING_ITEM_LOW', severity: 'WARNING', itemIds: ['w'], message: 'low' },
         { code: 'VERTICAL_BOUNDARY', severity: 'BLOCK', itemIds: ['x'], message: 'above' },
       ],
     };
     expect(blockedSaveReason(t, details)).toBe('editor.issues.VERTICAL_BOUNDARY|above');
+    // 61-H: an above-ceiling VERTICAL_BOUNDARY gets its own copy.
+    const above = { issues: [{ ...details.issues[1], details: { reason: 'above-ceiling' } }] };
+    expect(blockedSaveReason(t, above)).toBe('editor.issues.VERTICAL_BOUNDARY_ABOVE|above');
     expect(blockedSaveReason(t, { issues: [details.issues[0]] })).toBeNull();
     expect(blockedSaveReason(t, undefined)).toBeNull();
     expect(blockedSaveReason(t, 'nope')).toBeNull();

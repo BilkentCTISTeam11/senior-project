@@ -15,7 +15,7 @@ vi.mock('../../api/client', async (original) => ({
 }));
 vi.mock('react-i18next', async (original) => ({
   ...await original<typeof ReactI18next>(),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'tr' } }),
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const saved: RoomView = {

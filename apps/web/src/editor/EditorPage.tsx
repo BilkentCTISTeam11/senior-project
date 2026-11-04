@@ -74,10 +74,13 @@ export function EditorPage() {
     };
   }, [design.data, room.data, loaded, t]);
 
-  const doSave = async (autosave = false) => {
+  /** Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). */
+  const doSave = async (autosave = false): Promise<string | null> => {
     const s = useEditorStore.getState();
-    if (s.readOnly || !s.scene || !s.designId || save.isPending) return;
+    if (s.readOnly || !s.scene || !s.designId) return t('common.error');
+    if (save.isPending) return t('editor.roomHeight.designSaveBusy');
     setSaveError(null);
+    let message: string;
     try {
       const result = await save.mutateAsync({
         scene: s.scene,
@@ -86,17 +89,31 @@ export function EditorPage() {
         autosave,
       });
       s.markSaved(result.version, result.scene, { scene: s.scene, name: s.name });
+      return null;
     } catch (e) {
-      if (isApiError(e) && e.code === 'VERSION_CONFLICT') setSaveError(t('editor.conflict'));
+      if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
       else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
-        setSaveError(
-          t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') }),
-        );
-      else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED')
+        message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
+      else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
         navigate('/plans', { state: { reason: 'quota' } });
-      else setSaveError(toErrorText(t, e));
+        return t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
+      } else message = toErrorText(t, e);
+      setSaveError(message);
+      return message;
     }
   };
+  const saveNow = async () => {
+    await doSave();
+  };
+  // Task 61-H: the room form saves the open design before a room PATCH (the latest doSave, through a ref).
+  const doSaveRef = useRef(doSave);
+  useEffect(() => {
+    doSaveRef.current = doSave;
+  });
+  useEffect(() => {
+    useEditorStore.setState({ flushDesignSave: () => doSaveRef.current() });
+    return () => useEditorStore.setState({ flushDesignSave: undefined });
+  }, []);
 
   // Autosave after idle (FR-DSN-11); also warn on unload when dirty (NFR-REL-02).
   const dirty = useEditorStore((s) => s.dirty);
@@ -140,7 +157,7 @@ export function EditorPage() {
     <>
       <EditorShell
         saving={save.isPending}
-        onSave={doSave}
+        onSave={saveNow}
         saveError={saveError}
         placeNotice={placeNotice}
         spotsNotice={spotsAdded > 0 && liveSpots > 0 ? <DefaultSpotsNotice count={spotsAdded} onDismiss={dismissSpots} /> : null}
@@ -152,7 +169,7 @@ export function EditorPage() {
           name={store.name}
           dirty={dirty}
           saving={save.isPending}
-          onSave={doSave}
+          onSave={saveNow}
           onClose={() => setShareOpen(false)}
           image
         />

@@ -30,7 +30,6 @@ import {
   surfaceContainsPoint,
   surfaceHostOf,
   surfaceItemIndex,
-  SURFACE_BASE_TOLERANCE,
   type SurfaceSpot,
   alongWall,
   backFaceMidpoint,
@@ -49,6 +48,7 @@ import {
   pinFixedItems,
   keepHangingDrops,
   liftUnderCeiling,
+  resupportGuests,
   localCeilingOver,
   dropOf,
   dropRange,
@@ -425,6 +425,12 @@ export interface EditorState {
    * (not loaded yet).
    */
   placementLimit: number | null | undefined;
+  /**
+   * Task 61-H: saves the open design now (EditorPage's save, the same as Ctrl+S); resolves to an error text, or null when
+   * it saved. The room form awaits it before a room PATCH, so the server checks every design of the room from its
+   * stored copy. Undefined outside EditorPage (tests, read-only views).
+   */
+  flushDesignSave: (() => Promise<string | null>) | undefined;
   /**
    * CV2-05v-3b: switches a placed item to a sibling of its product family (colour, material or size option), keeping its
    * id and pose, in ONE undo step. `current` is the freshly fetched present product (defaults to the cached one). The mount
@@ -1194,16 +1200,6 @@ function newIssuesFor(
   return newIssuesWhere(before, after, itemId, (issue) => issue.severity === severity);
 }
 
-/** Task 61: issues with `code` that involve `itemId` and were not there before (e.g. a new TOO_TALL_FOR_ROOM). */
-function newIssuesWithCode(
-  before: ValidationResult,
-  after: ValidationResult | null,
-  itemId: string,
-  code: PlacementIssue['code'],
-): number {
-  return newIssuesWhere(before, after, itemId, (issue) => issue.code === code);
-}
-
 function newIssuesWhere(
   before: ValidationResult,
   after: ValidationResult | null,
@@ -1374,9 +1370,8 @@ export function findDuplicatePlacement(
     seen.add(key);
     if (overOriginal(candidate.position)) continue;
     const after = validate(withDuplicate(scene, item.id, candidate));
-    // Task 61 (S4): a copy that would be too tall for the room is refused like a new BLOCK.
-    if (newIssuesFor(before, after, copyId, 'BLOCK') > 0 || newIssuesWithCode(before, after, copyId, 'TOO_TALL_FOR_ROOM') > 0)
-      continue;
+    // Task 61 (S4): a copy that would be too tall for the room is refused like a new BLOCK (61-H: TOO_TALL is a BLOCK).
+    if (newIssuesFor(before, after, copyId, 'BLOCK') > 0) continue;
     const overlaps = after.issues.filter(
       (issue) => OVERLAP_CODES.has(issue.code) && issue.itemIds.includes(copyId) && !known.has(issueKey(issue)),
     );
@@ -1975,6 +1970,7 @@ const state: EditorState = {
   validationBaseline: new Map(),
   surfaceValidationBaseline: new Map(),
   placementLimit: undefined,
+  flushDesignSave: undefined,
   selectedId: null,
   selectedCapturedId: null,
   selectedShell: null,
@@ -2034,16 +2030,9 @@ const state: EditorState = {
     // Task 61 (S5, owner Q4): a chandelier or wall item saved under a higher ceiling (another design of this room)
     // goes flush with the ceiling when it pokes through; not dirty, not undoable, baselines from the saved scene.
     const pinned = hangCurtains(liftUnderCeiling(room, pinFixedItems(room, attached, map), map), room, map);
-    const snappedItems = pinned.items.map((item) => {
-      if (item.anchor !== 'SURFACE') return item;
-      const snapped = supportGuest(room, pinned.items, map, item);
-      return snapped && Math.abs(snapped.position.y - item.position.y) > SURFACE_BASE_TOLERANCE
-        ? snapped
-        : item;
-    });
-    const scene = snappedItems.some((item, index) => item !== pinned.items[index])
-      ? { ...pinned, items: snappedItems }
-      : pinned;
+    // 61-H: the guest re-support is the shared engine step, so the server's room-save check (`adaptForLoad`) models
+    // exactly this load.
+    const scene = resupportGuests(room, pinned, dimsOf(map), recessRootGeometryMapOf(map));
     const validationBaseline = previousAnchorsOf(saved);
     const surfaceValidationBaseline = previousSurfaceBindingsOf(saved);
     set({
@@ -2930,7 +2919,7 @@ const state: EditorState = {
     // Same-size swaps are silent; a new collision or boundary BLOCK, or a new WARNING, is announced and one tap undoes it.
     const after = get().validation;
     const notice =
-      newIssuesFor(before, after, itemId, 'BLOCK') > 0 || newIssuesWithCode(before, after, itemId, 'TOO_TALL_FOR_ROOM') > 0
+      newIssuesFor(before, after, itemId, 'BLOCK') > 0
         ? 'editor.family.sizeBlocked'
         : newIssuesFor(before, after, itemId, 'WARNING') > 0
           ? 'editor.family.sizeChanged'

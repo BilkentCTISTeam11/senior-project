@@ -6,22 +6,31 @@
 import {
   geometricSize,
   dropOf,
+  isAboveCeiling,
   isCurtain,
   isHangingItem,
+  capturedOverflows,
+  openingsAboveCeiling,
+  verticalFit,
   type PlacementIssue,
   type PreviousAnchors,
   type PreviousSurfaceBindings,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
-import { relevelForRoom, validateEditorScene } from './editor.store';
+import { dimsOf, relevelForRoom, validateEditorScene } from './editor.store';
 
 export interface RoomChangeImpact {
   /** The design as it would be after the edit (what `setRoom` will commit). */
   scene: SceneDocument;
-  /** Items that become too tall for the room (`TOO_TALL_FOR_ROOM`, new with this edit). */
-  tooTall: string[];
-  /** Room-wall doors/windows whose head would be above the new ceiling height and was not above the old one. */
+  /**
+   * Task 61-H: items that the edit puts above the ceiling, or further above it ("new or worse"), after the design has
+   * adapted (`relevelForRoom`), by the validator's own predicate (`verticalFit`). Includes too-tall products.
+   */
+  aboveCeiling: string[];
+  /** Owner Q2: visible captured objects of this design newly (or further) above the ceiling. */
+  capturedAbove: string[];
+  /** Room-wall doors/windows newly (or further) above the new ceiling height (`openingsAboveCeiling`). */
   openings: string[];
   /** Chandeliers/pendants whose drop gets shorter (D4) or that go flush. */
   shortened: string[];
@@ -34,11 +43,11 @@ export interface RoomChangeImpact {
   /** How many of `newIssues` are BLOCKs (the design would not save until they are fixed). */
   newBlocks: number;
   /**
-   * Review C1: the items in those new BLOCKs (e.g. a 2.10 m wardrobe on a raised area under a 2.20 m ceiling, or a
-   * wall item lowered into a door's frame zone). The room saves, but design autosave fails until they move, so the
-   * form shows them and asks "Yine de kaydet".
+   * Task 61-H (owner Q3): the items of the other new BLOCKs (an item left outside a shrunk room, a wall item lowered
+   * into a door's frame zone), with the first such issue's code as the reason. `aboveCeiling` items are not repeated.
+   * Every entry blocks the room save, like `aboveCeiling`, `capturedAbove` and `openings`.
    */
-  blocked: string[];
+  blocked: { id: string; code: PlacementIssue['code'] }[];
 }
 
 const key = (issue: Pick<PlacementIssue, 'code' | 'itemIds'>) => `${issue.code}|${[...issue.itemIds].sort().join(',')}`;
@@ -89,24 +98,38 @@ export function roomChangeImpact(
       return old !== undefined && rail.height < old.height - MOVED;
     })
     .map((rail) => rail.id);
-  const head = (o: RoomDocument['openings'][number]) => o.sillHeight + o.height;
-  const openings = newRoom.openings
-    .filter((o) => head(o) > newRoom.ceilingHeight + 1e-6)
-    .filter((o) => {
-      const was = oldRoom.openings.find((p) => p.id === o.id);
-      return !was || head(was) <= oldRoom.ceilingHeight + 1e-6;
-    })
-    .map((o) => o.id);
+  // 61-H: the same predicate as the validator and the server, "new or worse" against the current state.
+  const aboveCeiling: string[] = [];
+  for (const item of next.items) {
+    const d = dimsOf(products).get(item.productId);
+    if (!d) continue;
+    const fit = verticalFit(newRoom, next, item, d);
+    if (!isAboveCeiling(fit)) continue;
+    const old = before.get(item.id);
+    const was = old ? verticalFit(oldRoom, scene, old, d) : null;
+    if (fit.overflow > Math.max(0, was && !was.belowFloor ? was.overflow : 0) + 1e-6) aboveCeiling.push(item.id);
+  }
+  const capturedBefore = capturedOverflows(oldRoom, scene);
+  const capturedAbove = [...capturedOverflows(newRoom, next)]
+    .filter(([id, overflow]) => overflow > Math.max(0, capturedBefore.get(id) ?? 0) + 1e-6)
+    .map(([id]) => id);
+  const above = new Set(aboveCeiling);
+  const blocked = new Map<string, PlacementIssue['code']>();
+  for (const issue of newIssues) {
+    if (issue.severity !== 'BLOCK') continue;
+    for (const id of issue.itemIds) if (!above.has(id) && !blocked.has(id)) blocked.set(id, issue.code);
+  }
 
   return {
     scene: next,
-    tooTall: newIssues.filter((i) => i.code === 'TOO_TALL_FOR_ROOM').flatMap((i) => i.itemIds),
-    openings,
+    aboveCeiling,
+    capturedAbove,
+    openings: openingsAboveCeiling(oldRoom, newRoom).map((o) => o.id),
     shortened,
     loweredWallItems,
     railsLowered,
     newIssues,
     newBlocks: newIssues.filter((i) => i.severity === 'BLOCK').length,
-    blocked: [...new Set(newIssues.filter((i) => i.severity === 'BLOCK').flatMap((i) => i.itemIds))],
+    blocked: [...blocked].map(([id, code]) => ({ id, code })),
   };
 }
