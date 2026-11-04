@@ -29,6 +29,8 @@ export * from './productDims';
 export * from './mountRules';
 export * from './wallMount';
 export * from './wallReproject';
+export * from './ceilingFit';
+export * from './ceilingCheck';
 
 export * from './surfaceSupport';
 export * from './surfaceBindings';
@@ -41,6 +43,7 @@ export * from './capturedEdits';
 
 export * from './proxyPicker';
 export * from './captureChecks';
+export * from './openingCasters';
 
 export * from './itemDims';
 export * from './customFurniture';

@@ -1,0 +1,11 @@
+# p open=start@19000
+p:WORKTOP:0 slab=p:WORKTOP:0 12000x6200x400 cut=0,0 e:lengthA+widthB y=8200..8600 worktop.white-stone white-stone q=0,21000 0,9000 6200,9000 6200,21000
+p:PLINTH:0 slab=p:PLINTH:0 12000x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=5320,21000 5320,9000 5500,9000 5500,21000
+p:PLINTH_RETURN:0 slab=p:PLINTH_RETURN:0 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=0,21000 0,20820 5320,20820 5320,21000
+# q open=end@15000
+q:WORKTOP:0 slab=q:WORKTOP:0 15000x6200x400 cut=0,0 e:lengthA+widthA y=8200..8600 worktop.white-stone white-stone q=0,0 15000,0 15000,6200 0,6200
+q:WORKTOP:1 slab=p:WORKTOP:0 2800x6200x400 cut=0,0 e:lengthA y=8200..8600 worktop.white-stone white-stone q=0,6200 6200,6200 6200,9000 0,9000
+q:PLINTH:0 slab=q:PLINTH:0 9680x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=5320,5320 15000,5320 15000,5500 5320,5500
+q:PLINTH:1 slab=q:PLINTH:1 3500x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=5320,5500 5500,5500 5500,9000 5320,9000
+q:PLINTH_RETURN:0 slab=q:PLINTH_RETURN:0 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=14820,0 15000,0 15000,5320 14820,5320
+inRun l,p1,p2,q2

@@ -17,6 +17,10 @@ export function issueText(
     recessKey ??
     (issue.code === 'ITEM_OVERLAP' && issue.details?.kind === 'chair-under-table'
       ? 'editor.issues.CHAIR_UNDER_TABLE'
+      : issue.code === 'VERTICAL_BOUNDARY' && issue.details?.reason === 'above-ceiling'
+        ? 'editor.issues.VERTICAL_BOUNDARY_ABOVE'
+      : issue.code === 'CURTAIN_NOT_ON_RAIL' && issue.details?.reason === 'legacy-anchor'
+        ? 'editor.issues.CURTAIN_LEGACY_ANCHOR'
       : issue.code === 'RUN_OPENING_CONFLICT' && issue.details?.kind === 'window'
         ? 'editor.issues.RUN_OPENING_CONFLICT_WINDOW'
         : // The design-wide built-in limit names no item; the per-module one names its host.
@@ -58,4 +62,39 @@ export function groupIssues(
     existing.details = { ...existing.details, pairs: Number(existing.details?.pairs ?? 1) + 1 };
   }
   return result;
+}
+
+/**
+ * Task 61 (S7): the localised text of the first BLOCK in a `PLACEMENT_BLOCKED` response body
+ * (`details.issues`, the server's `blockedDetails`), or null when the body carries none, so the save error
+ * names the real problem instead of the generic "overlaps a wall, a door or another product".
+ */
+export function blockedSaveReason(t: TFunction, details: unknown): string | null {
+  const issues = (details as { issues?: unknown } | null | undefined)?.issues;
+  if (!Array.isArray(issues)) return null;
+  const block = issues.find(
+    (issue): issue is PlacementIssue =>
+      typeof issue === 'object' &&
+      issue !== null &&
+      (issue as PlacementIssue).severity === 'BLOCK' &&
+      typeof (issue as PlacementIssue).code === 'string' &&
+      Array.isArray((issue as PlacementIssue).itemIds),
+  );
+  return block ? issueText(t, { ...block, message: typeof block.message === 'string' ? block.message : '' }) : null;
+}
+
+/**
+ * Task 61-H: the room save's `OPENING_ABOVE_CEILING` (400) body as text: the title, the fix and one line per door or
+ * window (`details { ceilingCm, openings: [{ type, wallIndex, headCm }] }`).
+ */
+export function openingAboveCeilingText(t: TFunction, details: unknown): string {
+  const d = (details ?? {}) as { ceilingCm?: number; openings?: { type?: string; wallIndex?: number; headCm?: number }[] };
+  const lines = (d.openings ?? []).map((o) =>
+    t('editor.roomHeight.errorOpening', {
+      type: t(`editor.openingTypes.${o.type ?? 'OPENING'}`),
+      wall: (o.wallIndex ?? 0) + 1,
+      headCm: o.headCm ?? '',
+    }),
+  );
+  return [t('editor.roomHeight.openingsAboveTitle', { ceilingCm: d.ceilingCm ?? '' }), ...lines].join(' ');
 }

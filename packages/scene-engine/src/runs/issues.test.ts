@@ -6,7 +6,7 @@ import { applyRunPoses } from './layout';
 import { dims, faced, item, member, rectRoom, run, sceneOf, templates } from './runs.testkit';
 
 const T = templates();
-const RUN_CODES = /^(RUN_|CORNER_|BLIND_|WALL_UNIT_|SLOT_GUEST_IN_RUN|ITEM_OVERLAP|ROOM_BOUNDARY|VERTICAL_BOUNDARY|STEP_STRADDLE|OPENING_FRAME|DOOR_SWING|STRUCTURE_COLLISION|WALL_PENETRATION)/;
+const RUN_CODES = /^(RUN_|CORNER_|BLIND_|WALL_UNIT_|SLOT_GUEST_IN_RUN|ITEM_OVERLAP|ROOM_BOUNDARY|VERTICAL_BOUNDARY|TOO_TALL_FOR_ROOM|STEP_STRADDLE|OPENING_FRAME|DOOR_SWING|STRUCTURE_COLLISION|WALL_PENETRATION)/;
 
 function check(room: RoomDocument, scene: SceneDocument, stored?: SceneDocument) {
   return validateScene(room, scene, dims, {
@@ -124,8 +124,9 @@ describe('CV3-03 geometric run codes (G) and the geometric baseline (§6.3)', ()
     // A column added in the span and a lowered ceiling over a tall unit are softened the same way.
     const tall = applyRunPoses(room, kitchen([member('t', 'r0', 0, 'tall'), member('a', 'r0', 1)], [run('r0', 'w0')]), dims, T);
     const column = rectRoom(4, 3, { structures: [{ id: 'c', kind: 'COLUMN', shape: 'RECT', x: 1.3, z: 0.3, width: 0.3, depth: 0.3, rotationY: 0 }], ceilingHeight: 2 });
-    expect(codes(column, tall)).toEqual(['RUN_GAP:WARNING', 'STRUCTURE_COLLISION:BLOCK', 'VERTICAL_BOUNDARY:BLOCK']);
-    expect(codes(column, tall, tall)).toEqual(['RUN_GAP:WARNING', 'STRUCTURE_COLLISION:WARNING', 'VERTICAL_BOUNDARY:WARNING']);
+    // Task 61-H (merge): a tall unit taller than the whole room reports TOO_TALL_FOR_ROOM, softened like VERTICAL_BOUNDARY.
+    expect(codes(column, tall)).toEqual(['RUN_GAP:WARNING', 'STRUCTURE_COLLISION:BLOCK', 'TOO_TALL_FOR_ROOM:BLOCK']);
+    expect(codes(column, tall, tall)).toEqual(['RUN_GAP:WARNING', 'STRUCTURE_COLLISION:WARNING', 'TOO_TALL_FOR_ROOM:WARNING']);
     // A raised area drawn under a base run.
     const step = rectRoom(4, 3, { raisedAreas: [{ id: 'r', x: 0, z: 0, width: 1.3, depth: 3, elevation: 0.1 }] });
     expect(codes(step, tall, tall)).toContain('STEP_STRADDLE:WARNING');

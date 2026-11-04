@@ -120,7 +120,8 @@ test('growing the room keeps a wall mirror in the middle of its wall', async ({
   await expect(page.getByTestId('editor')).toBeVisible();
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
   await page.getByRole('menuitem', { name: /Odayı özelleştir/ }).click();
-  await page.getByText('Ölçüler', { exact: true }).first().click();
+  // 60-F: the room sheet is titled like its menu item.
+  await expect(page.getByRole('dialog', { name: 'Odayı özelleştir' })).toBeVisible();
   await page.getByLabel('Genişlik (cm)').fill('800');
   await page.getByLabel('Derinlik (cm)').fill('600');
   await page.getByRole('button', { name: 'Ölçüleri kaydet' }).click();

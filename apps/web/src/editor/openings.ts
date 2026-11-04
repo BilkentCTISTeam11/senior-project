@@ -1,4 +1,4 @@
-import { type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
+import { type RoomDocument, type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
 
 /** Door leaf shapes (FR-DSN-07 spirit: a small curated set, no free-form geometry). */
@@ -68,6 +68,25 @@ export function resolveOpeningProduct(
   const product = finish?.productId ? products[finish.productId] : undefined;
   if (!product?.available || product.opening?.openingType !== opening.type) return null;
   return { product, glbUrl: product.asset?.glbUrl ?? null, variantId: finish?.variantId ?? null };
+}
+
+/**
+ * Task 57: openings (outer and interior-wall) that draw a fitted door/window product's model, so the
+ * sunlight (RoomShell's shadow stand-in) and the window fill (Lights) follow the product, not the
+ * procedural style. The opening being placed (`draftId`) draws its procedural preview, so it is left
+ * out. Callers further keep only the ids whose model has loaded (`useOpeningGlass`): until then, or if
+ * it fails, the procedural fallback is on screen and its finish style decides both.
+ */
+export function fittedOpeningIds(
+  room: Pick<RoomDocument, 'openings' | 'structureOpenings'>,
+  scene: Pick<SceneDocument, 'openings'>,
+  products: Record<string, EditorProduct>,
+  draftId: string | null,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const opening of [...room.openings, ...(room.structureOpenings ?? [])])
+    if (opening.id !== draftId && resolveOpeningProduct(scene, opening, products)?.glbUrl) ids.add(opening.id);
+  return ids;
 }
 
 /** Slightly darker shade of a hex colour (for recessed panels / frame edges). */

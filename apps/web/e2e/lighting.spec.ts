@@ -73,7 +73,7 @@ test('fixture controls persist a chandelier setting', async ({ page }) => {
   await slider.press('ArrowRight');
   await panel.getByRole('button', { name: 'Sıcak 2700 K' }).click();
   // Phones: the panel is a bottom sheet over a dimmed viewport — close it before reaching Kaydet.
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await saveAndWait(page);
 
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
@@ -104,6 +104,7 @@ test('fixture controls persist a chandelier setting', async ({ page }) => {
 
 test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists (§11)', async ({
   page,
+  isMobile,
 }) => {
   test.setTimeout(90_000);
   const { designId, headers } = await setup(page);
@@ -114,6 +115,8 @@ test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists
   const catalog = page.getByRole('dialog', { name: 'Katalog' });
   await catalog.getByRole('searchbox', { name: 'Ara' }).fill('Gömme LED Spot');
   await catalog.locator('button').filter({ hasText: 'Gömme LED Spot' }).first().click();
+  // 60-G: on a phone the add leaves the catalogue at small instead of closing it; close it here.
+  if (isMobile) await catalog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // Placing a SPOT auto-selects it: its toolbar carries a cone-angle field no other fixture has.
@@ -131,7 +134,7 @@ test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
   await saveAndWait(page);
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
@@ -253,7 +256,7 @@ test('night colors the exterior and follows undo, redo, and reload', async ({ pa
   const nightColor = await canvasColor(page, canvas);
   expect(dayColor[0] - nightColor[0]).toBeGreaterThan(35);
   expect(Math.max(...nightColor) - Math.min(...nightColor)).toBeLessThanOrEqual(2);
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
   await page.getByRole('button', { name: 'Geri al' }).click();
   await expect.poll(() => canvasColor(page, canvas)).toEqual(dayColor);
@@ -294,10 +297,21 @@ test('switching to Gece visibly darkens the room, and Gündüz restores it (§12
   await expect(day).toHaveAttribute('aria-checked', 'true');
   await expect(night).toHaveAttribute('aria-checked', 'false');
 
+  // The daylight reading once the first frames have settled (two consecutive samples agree): a reading
+  // taken while materials are still compiling can come out darker than the night one.
   let dayBrightness = 0;
+  let previous = Number.NaN;
   await expect
-    .poll(async () => (dayBrightness = await averageBrightness(page, canvas)), { timeout: 20_000 })
-    .toBeGreaterThan(0);
+    .poll(
+      async () => {
+        dayBrightness = await averageBrightness(page, canvas);
+        const settled = dayBrightness > 0 && Math.abs(dayBrightness - previous) <= 0.5;
+        previous = dayBrightness;
+        return settled;
+      },
+      { timeout: 20_000, intervals: [400] },
+    )
+    .toBe(true);
 
   await night.click();
   await expect(night).toHaveAttribute('aria-checked', 'true');
@@ -318,7 +332,7 @@ test('switching to Gece visibly darkens the room, and Gündüz restores it (§12
   // Leave it on Gece, then save and reload to check the choice persists.
   await night.click();
   await expect(night).toHaveAttribute('aria-checked', 'true');
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await saveAndWait(page);
 
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
@@ -359,7 +373,7 @@ test('exterior-light controls replace presets and persist their settings', async
   await elevation.press('Home');
   await expect(elevation).toHaveValue('5');
 
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await saveAndWait(page);
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   expect(saved.ok()).toBeTruthy();

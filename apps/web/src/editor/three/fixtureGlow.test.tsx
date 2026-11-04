@@ -10,7 +10,7 @@ import { useEditorStore } from '../editor.store';
 import { loadScene, product, sceneOf, state } from '../recessTestKit';
 import { fixtureProps, useLitFixtureIds } from './fixtureLights';
 import { onLampShadowRefresh } from './lampShadows';
-import { PlacedItemMesh } from './PlacedItemMesh';
+import { Model, type ModelGlass, PlacedItemMesh } from './PlacedItemMesh';
 
 // CV2-14b: the self-glow of `on` fixtures, asserted on the material uniforms (never on pixels) in a real R3F tree with a
 // stubbed renderer and procedural GLBs.
@@ -35,6 +35,12 @@ vi.mock('@react-three/drei', async () => {
       const body = new Mesh(new BoxGeometry(0.3, 0.4, 0.3), material);
       body.position.y = 0.2;
       scene.add(body);
+      if (url.includes('glass')) {
+        // Task 57-B: a see-through part (a glass shade or pane).
+        const pane = new Mesh(new BoxGeometry(0.2, 0.2, 0.01), new MeshStandardMaterial({ transparent: true, opacity: 0.35 }));
+        pane.name = 'Shade';
+        scene.add(pane);
+      }
       if (url.includes('glowmesh')) {
         const glow = new Mesh(new BoxGeometry(0.1, 0.1, 0.1), new MeshStandardMaterial({ emissive: '#ffffff' }));
         glow.name = 'Glow';
@@ -398,5 +404,60 @@ describe('lit set: shadows and proxies (CV2-14b)', () => {
       expect(params.width).toBeCloseTo(0.9 * w);
       expect(params.height).toBeCloseTo(0.9 * d);
     }
+  });
+});
+
+describe('glass and fitted openings cast no sun shadow (task 57-B)', () => {
+  const paneOf = (x: number, z: number) => meshesOf(groupOf(x, z)).find((mesh) => mesh.name === 'Shade')!;
+
+  it('glass never casts a shadow, on a lamp switched on and off or on any other model', async () => {
+    await mount(
+      [lamp('glasslamp', 'TABLE_LAMP'), product('glasscabinet', { anchorType: 'FLOOR', fixtureType: 'NONE', width: 0.3, depth: 0.3, height: 0.4 })],
+      [placed('l1', 'glasslamp', 2, 2), placed('c1', 'glasscabinet', 3, 3)],
+      { fixtures: [{ itemId: 'l1', on: false, intensity: 1 }] },
+    );
+    expect(bodyOf(2, 2).castShadow).toBe(true);
+    expect(paneOf(2, 2).castShadow).toBe(false);
+    await setLight('l1', { on: true });
+    expect(bodyOf(2, 2).castShadow).toBe(false);
+    await setLight('l1', { on: false });
+    expect(bodyOf(2, 2).castShadow).toBe(true);
+    expect(paneOf(2, 2).castShadow).toBe(false);
+    expect(bodyOf(3, 3).castShadow).toBe(true);
+    expect(paneOf(3, 3).castShadow).toBe(false);
+  });
+
+  it('castShadows={false} turns every mesh off, and onGlass reports the glass', async () => {
+    const reports: Record<string, (ModelGlass | null)[]> = { glass: [], plain: [] };
+    const emission = { on: false, color: '#ffffff', strength: 0, brightness: 1 };
+    root = createRoot(canvas);
+    await root.configure({
+      gl: stubRenderer(canvas) as never,
+      camera: new PerspectiveCamera(50, 1, 0.05, 200),
+      size: SIZE,
+      frameloop: 'never',
+      events: (store) => ({ ...events(store), connect: () => {}, disconnect: () => {} }),
+    });
+    const tree = (castShadows: boolean) => (
+      <>
+        <Model url="https://cdn/window-glass.glb" variantValue={null} fixture={false} emission={emission} touch={false} cutouts={[]} castShadows={castShadows} onGlass={(g) => reports.glass!.push(g)} />
+        <Model url="https://cdn/door-plain.glb" variantValue={null} fixture={false} emission={emission} touch={false} cutouts={[]} castShadows={castShadows} onGlass={(g) => reports.plain!.push(g)} />
+      </>
+    );
+    await act(async () => root!.render(tree(false)));
+    const meshes = meshesOf(sceneRoot());
+    expect(meshes.length).toBe(3);
+    expect(meshes.every((mesh) => !mesh.castShadow)).toBe(true);
+    // The pane's x/y bounds in the model's parent frame; a model without glass reports null bounds.
+    const bounds = reports.glass!.at(-1)!.bounds!;
+    expect([bounds.minX, bounds.maxX, bounds.minY, bounds.maxY].map((v) => Math.round(v * 100) / 100)).toEqual([-0.1, 0.1, -0.1, 0.1]);
+    expect(reports.plain!.at(-1)).toEqual({ bounds: null });
+    await act(async () => root!.render(tree(true)));
+    const casting = meshesOf(sceneRoot()).filter((mesh) => mesh.castShadow);
+    expect(casting).toHaveLength(2);
+    expect(casting.some((mesh) => mesh.name === 'Shade')).toBe(false);
+    await act(async () => root!.unmount());
+    root = undefined;
+    expect(reports.glass!.at(-1)).toBeNull();
   });
 });

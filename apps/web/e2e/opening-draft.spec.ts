@@ -115,7 +115,7 @@ for (const { type, style, styleLabel, width, height, sillHeight } of [
     // Since task 39 a size is applied with this button (or Enter), not on blur.
     await panel.getByRole('button', { name: 'Ölçüleri uygula' }).click();
     await expect(panel.getByText('Ölçüler uygulandı. Yerleştirmek için Onayla’ya basın.')).toBeVisible();
-    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
     await dragDraft(page, isMobile, type);
     panel = await openOpenings(page);
     await panel.getByRole('button', { name: 'Onayla', exact: true }).click();
@@ -135,7 +135,7 @@ for (const { type, style, styleLabel, width, height, sillHeight } of [
     expect(opening.height).toBeCloseTo(height / 100);
     expect(opening.sillHeight).toBeCloseTo(sillHeight / 100);
 
-    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
     await page.getByRole('button', { name: 'Kaydet' }).click();
     await expect.poll(async () => {
       const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
@@ -160,7 +160,7 @@ test('cancelling a styled draft leaves no opening or orphan finish', async ({ pa
   await panel.getByRole('button', { name: 'Antrasit', exact: true }).click();
   await panel.getByRole('button', { name: 'İptal', exact: true }).click();
   await expect(panel.getByText('Bu odada kapı veya pencere tanımlı değil.')).toBeVisible();
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
   await expect.poll(async () => {
     const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });

@@ -3,35 +3,37 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { type DirectionalLight, type Object3D, type PointLight, type SpotLight } from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import {
-  DAYLIGHT_WHITE,
   exteriorLight,
+  geometricSize,
+  INTERIOR_BASE_COLOR,
   INTERIOR_SLOTS,
+  effectiveProduct,
+  interiorBaseIntensity,
+  isCurtain,
   lightBudget,
+  maxWindowFills,
   resolveExterior,
+  windowFillSlots,
   type resolveFixtureLights,
   roomBounds,
   SPOT_PENUMBRA,
   type DeviceTier,
+  type WindowFillLight,
+  windowFillLights,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
+import { fittedOpeningIds } from '../openings';
 import { drawnAsArea, shadowSlotsOf, useResolvedLights } from './fixtureLights';
+import { glassShare, useOpeningGlass } from './glazedOpenings';
 import { onLampShadowRefresh } from './lampShadows';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
 
-// Task 17: tuned down from 1.8 now that the shell actually blocks the sun (task 12/27's own note:
-// 1.8 was set so daylit walls were not black when nothing cast a shadow yet). At 1.8 the uniform
-// hemisphere fill nearly matched the direct sun's own contribution, so a shadowed wall read almost
-// as bright as a sunlit one; measured against real renders (see task 17 report) so the sunny side of
-// a window-lit room reads clearly brighter than the rest, while a room with no window on the sun
-// side stays dim but readable.
-export const AMBIENT_FILL = 1.0;
-// Moonlit skylight is far dimmer than daylight skylight in real life, so night mode's fill drops
-// with it (task 12) — not to black, so the room stays readable and interior lamps still stand out.
-export const AMBIENT_FILL_NIGHT = 0.35;
-const hemisphereIntensity = (isMoon: boolean) => 0.9 * (isMoon ? AMBIENT_FILL_NIGHT : AMBIENT_FILL);
+// Task 57-A: the window fills are RectAreaLights, whose shaders need the LTC lookup tables. Once, before
+// any of them renders.
+RectAreaLightUniformsLib.init();
 
 export function Lights({
   room,
@@ -56,9 +58,10 @@ export function Lights({
   return (
     <>
       <ExteriorLight room={room} exterior={exterior} budget={budget} />
-      <hemisphereLight
-        args={[DAYLIGHT_WHITE, '#b8a892', hemisphereIntensity(exterior.mode === 'MOON')]}
-      />
+      {/* Task 57-A: a low, neutral base in every camera mode instead of the old sky-white hemisphere,
+          which lit a sealed room as if it had no ceiling. Daylight comes in through the openings. */}
+      <ambientLight color={INTERIOR_BASE_COLOR} intensity={interiorBaseIntensity(exterior.mode)} />
+      <WindowFills room={room} scene={scene} products={products} exterior={exterior} max={maxWindowFills(tier)} />
       <InteriorLights
         room={room}
         scene={scene}
@@ -134,6 +137,89 @@ function AreaLights({
 }
 
 /**
+ * Task 57-A: daylight entering through each window, glazed door and open passage, as an area light
+ * just inside the opening facing into the room (`windowFillLights`). The slots mounted are the fills
+ * needed rounded up to a bucket of 0, 2 or 4 (`windowFillSlots`), unused ones at intensity 0: a sealed
+ * room pays for no area light, and adding a window only recompiles the lit materials' shaders when the
+ * room crosses a bucket. RectAreaLights cast no shadow and only light Standard/Physical materials.
+ *
+ * A fitted door/window product counts only once its model has loaded (`useOpeningGlass`); until then,
+ * or if it fails, the procedural fallback's finish style decides, as for RoomShell's sun stand-in.
+ */
+function WindowFills({
+  room,
+  scene,
+  products,
+  exterior,
+  max,
+}: {
+  room: RoomDocument;
+  scene: SceneDocument;
+  products: Record<string, EditorProduct>;
+  exterior: ReturnType<typeof resolveExterior>;
+  max: number;
+}) {
+  const openDoors = useEditorStore((s) => s.openDoors);
+  const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
+  const glass = useOpeningGlass();
+  const fills = useMemo(() => {
+    const loaded = new Set(
+      [...fittedOpeningIds(room, scene, products, draftOpeningId)].filter((id) => glass.has(id)),
+    );
+    const glazedOpenings = new Map<string, number>();
+    for (const o of room.openings) {
+      const share = loaded.has(o.id) ? glassShare(glass.get(o.id)!, o.width, o.height) : 0;
+      if (share > 0) glazedOpenings.set(o.id, share);
+    }
+    const curtains = new Map<string, number>();
+    for (const item of scene.items) {
+      const product = effectiveProduct(item, products[item.productId]);
+      if (product && isCurtain({ anchor: item.anchor, categorySlug: product.categorySlug }))
+        curtains.set(item.id, geometricSize(product).width);
+    }
+    return windowFillLights(room, scene, exterior, {
+      max,
+      fittedOpeningIds: loaded,
+      glazedOpenings,
+      openDoors,
+      curtains,
+    });
+  }, [room, scene, products, exterior, max, openDoors, draftOpeningId, glass]);
+  const slots = windowFillSlots(fills.length, max);
+  const park = useParkPosition(room);
+  return (
+    <>
+      {Array.from({ length: slots }, (_, slot) => (
+        <WindowFillSlot key={slot} fill={fills[slot]} park={park} />
+      ))}
+    </>
+  );
+}
+
+/** Where an unused light waits: the room's centre at half height. */
+function useParkPosition(room: RoomDocument): [number, number, number] {
+  return useMemo(() => {
+    const b = roomBounds(room);
+    return [b.cx, b.height / 2, b.cz];
+  }, [room]);
+}
+
+function WindowFillSlot({ fill, park }: { fill: WindowFillLight | undefined; park: [number, number, number] }) {
+  return (
+    <rectAreaLight
+      name="window-fill"
+      position={fill?.position ?? park}
+      rotation={[0, fill?.rotationY ?? 0, 0]}
+      width={fill?.width ?? 1}
+      height={fill?.height ?? 1}
+      intensity={fill?.intensity ?? 0}
+      color={fill?.color ?? '#ffffff'}
+      userData={{ openingId: fill?.openingId ?? null }}
+    />
+  );
+}
+
+/**
  * CV3-02b review 3a: frames the sun's shadow map is redrawn for after a change. More than one, so a change whose
  * objects reach the scene a frame later (a React commit after the store write, a fade applied in another `useFrame`)
  * is in the map too.
@@ -144,6 +230,8 @@ export const SUN_SHADOW_REFRESH_FRAMES = 3;
 export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
   'orbiting', 'hoveredItemId', 'hoveredCapturedId', 'hoveredHandle', 'hoveredWall', 'zoomAtLimit', 'cameraRequest',
   'selectedId', 'placementNotice', 'placementNoticeSeq',
+  // Merge with task 58: the shell selection and hover only tint the shell.
+  'selectedShell', 'hoveredShell',
 ]);
 
 function ExteriorLight({
@@ -250,7 +338,7 @@ function InteriorLights({
   areaLights: boolean;
 }) {
   const shadowLights = useRef<(PointLight | SpotLight | null)[]>([]);
-  const parked = roomBounds(room);
+  const park = useParkPosition(room);
   // A slot without a lamp stops re-rendering its shadow map every frame, but the map must exist:
   // a shadow-casting light whose map was never rendered leaves an unbound depth sampler and the
   // whole scene stops drawing. Render every map once, on mount. This is also why a slot's
@@ -299,7 +387,7 @@ function InteriorLights({
             shadowLights.current[slot * 2 + 1] = light;
           }}
           light={drawnAsArea(resolved[slot], areaLights) ? undefined : resolved[slot]}
-          park={[parked.cx, parked.height / 2, parked.cz]}
+          park={park}
           budget={budget}
           castsShadow={shadowSlots.has(slot)}
           touch={tier === 'touch'}

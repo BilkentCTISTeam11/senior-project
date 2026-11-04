@@ -28,6 +28,10 @@ import {
   type ModularCatalog,
   configReasonsOf,
   applyRunPoses,
+  deriveRuns,
+  runCostLinesOf,
+  runParts,
+  type RunCostLine,
   runMemoryOf,
   customFurnitureBaselineOf,
   runGeometryBaselineOf,
@@ -53,6 +57,7 @@ import {
   openingProductIds,
   roomOpenings,
   validateScene,
+  type ValidationOptions,
   type ValidationResult,
 } from '@keyif/scene-engine';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
@@ -110,6 +115,8 @@ export const COMPOSITION_REFUSALS = [
  */
 export const SCENE_FEATURE_CHECKS = {
   'custom-furniture-v1': 'assertCustomFurniture',
+  // CV3-04: `custom-furniture-v2` (worktops) is CV3 content too; the CV3 check covers it (run once, see below).
+  'custom-furniture-v2': 'assertCustomFurniture',
   'modular-v1': 'assertModular',
 } as const satisfies Record<SceneCapability, string>;
 
@@ -359,6 +366,7 @@ export class DesignsService {
     await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, roomDoc));
     // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
     const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue, roomDoc);
+    const roomUpdatedAt = room.updatedAt;
     if (!validation.ok) {
       throw new BadRequestException({
         code: 'PLACEMENT_BLOCKED',
@@ -373,14 +381,38 @@ export class DesignsService {
     const newlyPlaced = placeEventItems(storedScene.items, scene, roomDoc, dims);
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Task 61-H (review 1): a room edit committed after the check above (e.g. a lower ceiling) must not let this save
+      // through unchecked. Lock the room row (a room PATCH holds it while it writes, so this waits for it and then sees
+      // the new room); if it changed since the validation, validate again against the locked room. The room PATCH in
+      // turn re-reads the designs' stamp after its own write, so the opposite order is a 409 there.
+      const [locked] = await tx.$queryRaw<{ updated_at: Date; document: unknown }[]>`
+        SELECT updated_at, document FROM rooms WHERE id = ${design.roomId} FOR SHARE`;
+      let toWrite = scene;
+      if (locked && locked.updated_at.getTime() !== roomUpdatedAt.getTime()) {
+        // Merge with CV3: the scene is normalised again under the locked room (its run poses, CV3-03 §7) and validated
+        // with the same options as `evaluate` (templates and the run geometry baseline under the locked room); that
+        // scene is the one written, so no run pose of the older room is stored.
+        const lockedRoom = RoomDocumentSchema.parse(locked.document);
+        toWrite = this.normalise(lockedRoom, submitted, catalogue, storedScene);
+        const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates, {
+          catalog: catalogue.modular,
+          visible: catalogue.visible,
+        }));
+        if (!recheck.ok)
+          throw new BadRequestException({
+            code: 'PLACEMENT_BLOCKED',
+            message: recheck.issues.find((i) => i.severity === 'BLOCK')!.message,
+            details: blockedDetails(recheck),
+          });
+      }
       // Compare-and-set on the version (S-F3): two saves from one base version cannot both land, so a stale tab can
       // never overwrite content the capability guard just let through.
       const written = await tx.design.updateMany({
         where: { id, version: input.baseVersion, deletedAt: null },
         data: {
-          scene: scene as unknown as Prisma.InputJsonValue,
+          scene: toWrite as unknown as Prisma.InputJsonValue,
           version: { increment: 1 },
-          itemCount: scene.items.length,
+          itemCount: toWrite.items.length,
           ...(input.name ? { name: input.name } : {}),
         },
       });
@@ -521,7 +553,19 @@ export class DesignsService {
       }
     const priced = new Map([...catalogue.priced].filter(([id]) => published.has(id)));
     const templates: TemplateCatalog = new Map([...catalogue.templates].filter(([id]) => published.has(id)));
-    return { scene: normalised, cost: summarizeCost(normalised, priced, room, templates) };
+    // CV3-04 §7: the share lists the run quantities (lengths, no prices). 04b review MJ-1 / mn-4: they come from the
+    // poses the share shows (derived with the whole catalogue, as `normalise` did), with the parts of published modules
+    // and the cutouts of published guests only, and never fail the share: on an error there are none (class-only log).
+    const dims = new Map([...catalogue.dims].filter(([id]) => published.has(id)));
+    let runLines: RunCostLine[] = [];
+    if (normalised.kitchenRuns?.length)
+      try {
+        const { scene: derived, layout } = deriveRuns(room, normalised, catalogue.dims, catalogue.templates);
+        runLines = runCostLinesOf(derived, layout, runParts(room, derived, layout, templates, dims), templates, dims);
+      } catch (error) {
+        this.logger.warn(`share of design ${designId}: run lines failed (${(error as Error)?.constructor?.name ?? 'Error'}); showing none`);
+      }
+    return { scene: normalised, cost: summarizeCost(normalised, priced, room, templates, dims, { runLines }) };
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -582,7 +626,8 @@ export class DesignsService {
    * `SCENE_CAPABILITIES` order, each with its own change detection.
    */
   private async assertFeatures(stored: SceneDocument, scene: SceneDocument): Promise<void> {
-    for (const key of SCENE_CAPABILITIES) await this[SCENE_FEATURE_CHECKS[key]](stored, scene);
+    // Each check once, even when several capabilities share it (custom-furniture-v1/v2).
+    for (const check of new Set(SCENE_CAPABILITIES.map((key) => SCENE_FEATURE_CHECKS[key]))) await this[check](stored, scene);
   }
 
   /** 422 `FEATURE_DISABLED {feature}`: changed content of a feature whose flag is off. */
@@ -757,6 +802,8 @@ export class DesignsService {
         allowedAnchors: placement.allowedAnchors,
         carriesItems: placement.carriesItems,
         categorySlug: p.category.slug,
+        // Task 61 review (C2): rod-hung vs flush ceiling fixtures for the headroom warnings, as on the web.
+        fixtureType: p.fixtureType,
         categoryId: p.categoryId,
         asset: p.assets[0],
         acceptsRecessed: placement.acceptsRecessed,
@@ -843,24 +890,50 @@ export class DesignsService {
     loadedRoom?: RoomDocument,
   ) {
     const roomDoc = loadedRoom ?? RoomDocumentSchema.parse((await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document);
-    const { dims, priced, templates, modular, visible } =
-      catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
-    // MOD-1a §5: the modular catalogue is always passed (an empty one gives COMPOSITION_SYSTEM_UNKNOWN), and so are the
-    // products the reader may see (the public-visibility set of this load).
-    const context = { room: roomDoc, visibleProductIds: visible };
+    const { dims, priced, templates, modular, visible } = catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
+    const baseline = customFurnitureBaselineOf(stored, templates);
+    // CV3-04b review (security 2, n-7): the run parts once, from the derivation `validateScene` makes (same memory), for
+    // both the W issues and the run lines.
+    let parts: ReturnType<typeof runParts> | undefined;
+    let runLines: RunCostLine[] = [];
+    if (scene.kitchenRuns?.length) {
+      const { scene: derived, layout } = deriveRuns(roomDoc, scene, dims, templates, scene, baseline.runPoses);
+      parts = runParts(roomDoc, derived, layout, templates, dims);
+      runLines = runCostLinesOf(derived, layout, parts, templates, dims);
+    }
     const validation = validateScene(roomDoc, scene, dims, {
+      ...this.validationOptions(roomDoc, stored, dims, templates, { catalog: modular, visible }),
+      ...(parts ? { runParts: parts } : {}),
+    });
+    // CV3-04b §7: the run lines (no price, no vendor) with their recess cutouts named by the dims.
+    const cost = summarizeCost(scene, priced, roomDoc, templates, dims, { runLines });
+    return { validation, cost, dims };
+  }
+
+  /**
+   * The validator options of a save or check against `roomDoc` (also the 61-H re-check under the locked room, which
+   * leaves `runParts` to `validateScene`).
+   */
+  private validationOptions(
+    roomDoc: RoomDocument,
+    stored: SceneDocument,
+    dims: ReadonlyMap<string, ProductDims>,
+    templates: TemplateCatalog | null | undefined,
+    modular: { catalog: ModularCatalog; visible: ReadonlySet<string> },
+  ): ValidationOptions {
+    return {
       previousAnchors: previousAnchorsOf(stored),
       previousSurfaceBindings: previousSurfaceBindingsOf(stored),
       // CV3-03 §6.3: the stored scene's run geometry under the current room, so a room edit on unchanged run content
       // only warns (`runGeometryBaselineOf`).
-      previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates), geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },
-      templates,
-      modular,
-      previousModular: modularBaselineOf(stored, modular, context),
-      visibleProductIds: visible,
-    });
-    const cost = summarizeCost(scene, priced, roomDoc, templates);
-    return { validation, cost, dims };
+      previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates ?? null), geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },
+      templates: templates ?? undefined,
+      // MOD-1a §5: the modular catalogue is always passed (an empty one gives COMPOSITION_SYSTEM_UNKNOWN), and so are the
+      // products the reader may see (the public-visibility set of this load).
+      modular: modular.catalog,
+      previousModular: modularBaselineOf(stored, modular.catalog, { room: roomDoc, visibleProductIds: modular.visible }),
+      visibleProductIds: modular.visible,
+    };
   }
 
   private async owned(userId: string, id: string): Promise<Design> {

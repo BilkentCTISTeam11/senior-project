@@ -37,7 +37,7 @@ test('decor lives in the catalogue tree; the lighting shortcut opens its branch 
   await whole.getByRole('button', { name: 'Tümü', exact: true }).click();
   await expect(whole.getByRole('button', { name: 'Oturma', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Katalog', exact: true })).toBeVisible();
-  await whole.getByRole('button', { name: 'Vazgeç', exact: true }).last().click();
+  await whole.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();

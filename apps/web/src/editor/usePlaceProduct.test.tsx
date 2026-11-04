@@ -7,10 +7,10 @@ import { fetchProductsBatch } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { DEFAULT_SPOT_PRODUCT_ID, defaultSpotLayout } from '@keyif/scene-engine';
 import { emptyScene, rectangularRoomPolygon, type RoomDocument } from '@keyif/scene-schema';
+import { placeDecision } from './placementLimit';
 import {
   defaultSpotsEligible,
   newRoomSearch,
-  placeDecision,
   placementSearch,
   useEditorIntents,
   usableDefaultSpot,

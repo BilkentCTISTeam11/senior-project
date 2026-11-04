@@ -19,8 +19,8 @@ const composition = CompositionSchema.parse({
 const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-1' } });
 
 describe('MOD-1a scene capabilities', () => {
-  it('modular-v1 is appended after the CV3 key', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'modular-v1']);
+  it('modular-v1 is appended after the CV3 keys', () => {
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1']);
   });
 
   it('every capability has a flag', () => {
@@ -28,6 +28,7 @@ describe('MOD-1a scene capabilities', () => {
     expect(Object.keys(SCENE_CAPABILITY_FLAGS).sort()).toEqual([...SCENE_CAPABILITIES].sort());
     expect(SCENE_CAPABILITY_FLAGS['modular-v1']).toBe('MODULAR_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['custom-furniture-v1']).toBe('CUSTOM_FURNITURE_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['custom-furniture-v2']).toBe('CUSTOM_FURNITURE_ENABLED');
   });
 
   it('the capability set for each scene shape, in SCENE_CAPABILITIES order', () => {

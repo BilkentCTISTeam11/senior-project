@@ -1,25 +1,23 @@
-import { type ReactNode, useEffect, useMemo } from 'react';
-import { type BufferGeometry, Group, Mesh, type MeshStandardMaterial } from 'three';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { BoxGeometry, type BufferGeometry, Group, Mesh, MeshBasicMaterial, type MeshStandardMaterial } from 'three';
 import { type ConfigFinishKind, type PlacedItem, type PlacedItemConfig } from '@keyif/scene-schema';
 import {
-  allowedFinishIds,
-  carcassInputOf,
   carcassLayout,
-  handleStyleOf,
   LINE_CARCASS_KEYS,
   MATERIAL_SLOTS,
+  moduleCarcassPlan,
   partsToMeshData,
-  resolveConfig,
   type CarcassInput,
   type MaterialSlot,
   type RecessCutout,
   type TemplateCatalogEntry,
 } from '@keyif/scene-engine';
 import { cabinetLookOf, type CabinetLook } from '../materials';
-import { useEditorStore } from '../editor.store';
+import { selectRunParts, useEditorStore } from '../editor.store';
 import { createCabinetMaterial } from './cabinetMaterials';
 import { requestLampShadowRefresh } from './lampShadows';
 import { toGeometry } from './meshData';
+import { filterRecessRaycast } from './recessMaterials';
 import { useRecessMasks } from './useRecessMasks';
 
 /** What a configured module is drawn from, and the keys that decide when its geometry and its materials are rebuilt. */
@@ -43,38 +41,24 @@ const sortedEntries = (options: Readonly<Record<string, unknown>>) =>
  * with hidden finishes allowed (a stored item keeps its look); line availability and staleness are validation warnings,
  * not a reason to draw a box. Null when the catalogue lacks the template or the pinned revision, when the line's own
  * carcass was not read (`lineCarcassKnown`, CV3-02a review 13: never draw a plausible but wrong carcass) or when
- * `resolveConfig` rejects the config.
+ * `resolveConfig` rejects the config. CV3-04 §4.2 (M2): that decision is the engine's `moduleCarcassPlan`, shared with
+ * the run parts, so a module and its run always agree.
  */
 export function configuredModulePlan(
   entry: TemplateCatalogEntry | undefined,
   productId: string,
   config: PlacedItemConfig,
+  inRun = false,
 ): ConfiguredModulePlan | null {
-  if (!entry?.lineCarcassKnown) return null;
-  const payload = entry.revisions.get(config.templateRev);
-  if (!payload) return null;
-  const resolved = resolveConfig(
-    {
-      productId,
-      rev: config.templateRev,
-      payload,
-      finishes: allowedFinishIds(payload.finishKinds, entry.lineOptions, { includeHidden: true }),
-      carcass: { moduleType: entry.moduleType, line: entry.lineCarcass },
-    },
-    config,
-    productId,
-  );
-  if (!resolved.ok) return null;
+  const plan = entry ? moduleCarcassPlan(entry, productId, config) : null;
+  if (!entry || !plan) return null;
   const option = (kind: ConfigFinishKind) => {
-    const id = resolved.config[kind];
+    const id = plan.config[kind];
     return id === undefined ? undefined : entry.lineOptions[kind].find((o) => o.id === id);
   };
   const handle = option('handle');
-  const input = carcassInputOf(entry.moduleType, payload, resolved.config, entry.lineCarcass, {
-    handle: handleStyleOf(handle?.materialKey),
-    // Kitchen runs arrive in 03; until then every module draws its own plinth and worktop zone.
-    inRun: false,
-  });
+  // CV3-04 §4.8 (M2): in a run whose parts draw its plinth and worktop zone (`runPartsFor(...).inRun`), it leaves them out.
+  const input: CarcassInput = { ...plan.input, inRun };
   const looks: ConfiguredModulePlan['looks'] = {
     carcass: cabinetLookOf('carcass', option('carcass')),
     front: cabinetLookOf('front', option('frontFinish')),
@@ -158,8 +142,13 @@ export function ConfiguredItemMesh({
   fallback: ReactNode;
 }) {
   const entry = useEditorStore((s) => s.templates.get(item.productId));
+  // CV3-04 §8.8: the same predicate the run used for its cells, so a zone is never drawn twice and never missing.
+  const inRun = useEditorStore((s) => selectRunParts(s).result.inRun.has(item.id));
   const config = item.config;
-  const plan = useMemo(() => (config ? configuredModulePlan(entry, item.productId, config) : null), [entry, item.productId, config]);
+  const plan = useMemo(
+    () => (config ? configuredModulePlan(entry, item.productId, config, inRun) : null),
+    [entry, item.productId, config, inRun],
+  );
   return plan ? <ConfiguredModule plan={plan} cutouts={cutouts} fallback={fallback} /> : <>{fallback}</>;
 }
 
@@ -187,5 +176,49 @@ function ConfiguredModule({
     requestLampShadowRefresh();
   }, [geometries]);
   useRecessMasks(group, cutouts);
+  const pickBox = useInRunPickBox(group, plan.input, cutouts);
+  useEffect(
+    () => () => {
+      pickBox?.geometry.dispose();
+      (pickBox?.material as MeshBasicMaterial | undefined)?.dispose();
+    },
+    [pickBox],
+  );
   return geometries ? <primitive object={group} /> : <>{fallback}</>;
+}
+
+/**
+ * CV3-04c review 1: a module in a run hands its worktop zone to the run, whose parts take no pointer (m11). Without a
+ * stand-in, a click on the worktop over a module whose carcass has no top there (the dishwasher door's only carcass
+ * parts were its zones) would fall through to the floor on desktop. An invisible box over the module's envelope picks
+ * it, filtered in a recess opening like the module's own triangles ('above', as the touch hit box).
+ */
+function useInRunPickBox(group: Group, input: CarcassInput, cutouts: readonly RecessCutout[]): Mesh | null {
+  const { inRun, width, height, depth } = input;
+  const box = useMemo(() => {
+    if (!inRun) return null;
+    // Never drawn (no draw call); its own material, since the item fade writes opacity on every material it finds.
+    const mesh = new Mesh(new BoxGeometry(width, height, depth), new MeshBasicMaterial({ visible: false }));
+    mesh.name = 'cabinet-pick';
+    mesh.userData.pickBox = true;
+    mesh.position.set(0, height / 2, 0);
+    return mesh;
+  }, [inRun, width, height, depth]);
+  useLayoutEffect(() => {
+    if (!box) return;
+    group.add(box);
+    return () => {
+      group.remove(box);
+    };
+  }, [group, box]);
+  const cutoutsRef = useRef(cutouts);
+  useLayoutEffect(() => {
+    cutoutsRef.current = cutouts;
+  }, [cutouts]);
+  const hasCutouts = cutouts.length > 0;
+  useLayoutEffect(() => {
+    if (!box || !hasCutouts) return;
+    return filterRecessRaycast(box, () => cutoutsRef.current, 'above');
+  }, [box, hasCutouts]);
+  return box;
 }

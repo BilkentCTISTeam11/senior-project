@@ -45,7 +45,7 @@ export function templates(extra: Partial<TemplateCatalogEntry> = {}): TemplateCa
   return new Map(
     Object.entries(MODULES).map(([id, moduleType]) => [id, {
       lineId: id === 'other' ? 'line-2' : 'line', lineStatus: 'ACTIVE', moduleType, currentRev: 1, available: true,
-      revisions: new Map(), lineOptions: { frontFinish: [], handle: [], carcass: [], worktop: [] },
+      revisions: new Map(), lineOptions: { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak' }], handle: [], carcass: [], worktop: [] },
       lineCarcass: { ...CARCASS_DEFAULTS }, lineCarcassKnown: true, ...extra,
     } satisfies TemplateCatalogEntry]),
   );

@@ -5,6 +5,13 @@
 import {
   applyRunPoses,
   customFurnitureBaselineOf,
+  deriveRuns,
+  isRecessGuest,
+  itemDims,
+  runCostLinesOf,
+  runParts,
+  type RunCostLine,
+  type RunPartsResult,
   filterSceneItems,
   layoutRuns,
   runGeometryBaselineOf,
@@ -260,4 +267,72 @@ export function itemWallOf(
   item: Pick<PlacedItem, 'id' | 'runId' | 'wallIndex'>,
 ): WallSegment | null {
   return itemWallSegment(item, room, runFade(room, scene, templates).layout);
+}
+
+/**
+ * CV3-04 §8.2 (M1): the run parts of the **current** scene, as `validateScene` builds them (the same derivation, memory
+ * and `runParts` call), with its cost lines. One memoised selector serves the run-parts layer, each module's `inRun`, the
+ * editor's run W issues (passed to `validateScene` as `runParts`) and the CostSheet. It recomputes only when the room,
+ * the catalogue, the dims, the memory, the runs, a member (config, offset, product) or a recess guest (parent, pose)
+ * changes, so moving a free item never does.
+ */
+export interface RunPartsSelection {
+  scene: SceneDocument;
+  layout: RunsLayout;
+  result: RunPartsResult;
+  runLines: RunCostLine[];
+}
+
+const EMPTY_PARTS: RunPartsSelection = {
+  scene: { schemaVersion: 1, roomId: '', items: [], floor: { key: '' }, defaultWall: { key: '' }, walls: [], openings: [] } as unknown as SceneDocument,
+  layout: { runs: new Map(), corners: [], memberOf: new Map(), fadeWall: new Map() },
+  result: { runs: new Map(), inRun: new Set(), issues: [] },
+  runLines: [],
+};
+
+/**
+ * The selector's key: everything the parts read beyond the room, catalogue, dims and memory (by identity): the runs, the
+ * members and the recess guests standing on a member (their holes; 04c review 5: a vase or a slot guest changes no part).
+ */
+export function runPartsKey(scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>, dims: ReadonlyMap<string, ProductDims>): string {
+  const members = new Set(scene.items.filter((i) => i.runId !== undefined).map((i) => i.id));
+  const related = scene.items.filter(
+    (i) =>
+      i.runId !== undefined ||
+      (i.anchor === 'SURFACE' && i.parentItemId !== undefined && members.has(i.parentItemId) && isRecessGuest(itemDims(i, dims) ?? undefined)),
+  );
+  return JSON.stringify([
+    scene.kitchenRuns,
+    related.map((i) => [i.id, i.productId, i.runId, i.runOffset, i.config, i.slot, i.parentItemId, i.anchor, i.position, i.rotationY, i.wallIndex]),
+  ]);
+}
+
+const partsMemo = new WeakMap<RoomDocument, { templates: TemplateCatalog; dims: ReadonlyMap<string, ProductDims>; memory: RunMemory | undefined; key: string; value: RunPartsSelection }>();
+const partsByScene = new WeakMap<SceneDocument, { room: RoomDocument; templates: TemplateCatalog; dims: ReadonlyMap<string, ProductDims>; memory: RunMemory | undefined; value: RunPartsSelection }>();
+/** How often the parts were computed (tests: the key holds). */
+export const runPartsComputations = { count: 0 };
+
+export function runPartsFor(
+  room: RoomDocument | null,
+  scene: SceneDocument | null,
+  templates: TemplateCatalog,
+  dims: ReadonlyMap<string, ProductDims>,
+  memory?: RunMemory,
+): RunPartsSelection {
+  if (!room || !scene?.kitchenRuns?.length) return EMPTY_PARTS;
+  const same = partsByScene.get(scene);
+  if (same && same.room === room && same.templates === templates && same.dims === dims && same.memory === memory) return same.value;
+  const key = runPartsKey(scene, dims);
+  const hit = partsMemo.get(room);
+  let value: RunPartsSelection;
+  if (hit && hit.templates === templates && hit.dims === dims && hit.memory === memory && hit.key === key) value = hit.value;
+  else {
+    runPartsComputations.count++;
+    const derived = deriveRuns(room, scene, dims, templates, scene, memory);
+    const result = runParts(room, derived.scene, derived.layout, templates, dims);
+    value = { scene: derived.scene, layout: derived.layout, result, runLines: runCostLinesOf(derived.scene, derived.layout, result, templates, dims) };
+    partsMemo.set(room, { templates, dims, memory, key, value });
+  }
+  partsByScene.set(scene, { room, templates, dims, memory, value });
+  return value;
 }

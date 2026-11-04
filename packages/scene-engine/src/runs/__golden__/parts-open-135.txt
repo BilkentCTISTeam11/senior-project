@@ -1,0 +1,12 @@
+# p open=start@27800,end@33800
+p:WORKTOP:0 slab=p:WORKTOP:0 6000x6200x400 cut=0,0 e:lengthA+widthA+widthB y=8200..8600 worktop.white-stone white-stone q=-8627,8627 -4384,4384 0,8768 -4243,13011
+p:PLINTH:0 slab=p:PLINTH:0 6000x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=-4865,12389 -622,8146 -495,8273 -4738,12516
+p:PLINTH_RETURN:0 slab=p:PLINTH_RETURN:0 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=-8627,8627 -8499,8499 -4738,12261 -4865,12389
+p:PLINTH_RETURN:1 slab=p:PLINTH_RETURN:1 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=-4511,4511 -4384,4384 -622,8146 -750,8273
+# q open=start@0,end@6000
+q:WORKTOP:0 slab=q:WORKTOP:0 6000x6200x400 cut=0,0 e:lengthA+widthA+widthB y=8200..8600 worktop.white-stone white-stone q=0,0 6000,0 6000,6200 0,6200
+q:PLINTH:0 slab=q:PLINTH:0 6000x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=0,5320 6000,5320 6000,5500 0,5500
+q:PLINTH_RETURN:0 slab=q:PLINTH_RETURN:0 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=0,0 180,0 180,5320 0,5320
+q:PLINTH_RETURN:1 slab=q:PLINTH_RETURN:1 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=5820,0 6000,0 6000,5320 5820,5320
+inRun p1,q1
+WORKTOP_CORNER_OPEN WARNING [q1,p1] {"runId":"q","reason":"angle","key":"angle:1"}
