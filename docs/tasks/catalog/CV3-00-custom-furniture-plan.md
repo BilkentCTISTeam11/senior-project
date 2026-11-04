@@ -29,6 +29,7 @@ Brief: [CV3-HANDOFF-2026-10-29.md](CV3-HANDOFF-2026-10-29.md).
 | D8 | Q1–Q9 (§11) | **All recommendations accepted** by the owner ("hepsini onaylıyorum"): 3 vendors per request; capability + il/ilçe matching; reference rates until ≥ 3 vendor rate cards, then a median band; free plan 3 open requests, capability free at launch; appliance supply toggle; legal text before CV3-07/08; ClickUp parent + subtasks; platform vendor row for the Renoda line; stable wall edge ids decided with the roomplan window. |
 | D10 | Faded walls (2026-11-03) | **Modules of a kitchen run fade with the run's wall** when the camera looks through it (today only wall/ceiling-mounted items fade). Implemented in CV3-03. Dark finishes stay dark in unlit rooms (CV3-02 §15). |
 | D11 | Interior layout (2026-11-03) | Kitchen v1 keeps today's options (shelf count, drawers, doors, glass, fridge split). Per-shelf heights and inner drawers come to kitchen modules once the CV3-09 interior grid exists, so one interior system serves both. Free-form panel-by-panel furniture is outside the plan; revisit later. |
+| D12 | Recess and live deploy (2026-11-04) | Owner approved turning `RECESS_ENABLED` on for CV3-06 (sink/hob recessed into the worktop) and the live deploy of `main` after PR #66 (CV3-01a..03, flag still off), through `infra/deploy.sh` after a manual backup, run by the owner on the ai-server. |
 
 ## 1. Verified current state (what we build on)
 
