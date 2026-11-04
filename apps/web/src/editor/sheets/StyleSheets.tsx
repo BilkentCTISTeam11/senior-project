@@ -9,6 +9,8 @@ import {
   BASEBOARD_THICKNESS_MIN,
   DAY_PRESET,
   DEFAULT_BASEBOARD_THICKNESS,
+  fixtureOn,
+  isDefaultSpot,
   lightBudget,
   NIGHT_PRESET,
   resolveExterior,
@@ -26,7 +28,8 @@ import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { deviceTier } from '../../lib/device';
 import { type OpeningInput, type StructureOpeningInput, useUpdateRoom } from '../../rooms/rooms.api';
-import { resolveLights } from '../three/fixtureLights';
+import { resolveLights, shadowSlotsOf } from '../three/fixtureLights';
+import { DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
 import { OpeningProductPicker } from './OpeningProductPicker';
 import {
   CEILING_MATERIALS,
@@ -1115,6 +1118,8 @@ function LightingTab() {
   const setFixture = useEditorStore((s) => s.setFixture);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   const setAllFixturesOn = useEditorStore((s) => s.setAllFixturesOn);
+  const lightQuality = useEditorStore((s) => s.lightQuality);
+  const setLightQuality = useEditorStore((s) => s.setLightQuality);
   if (!scene || !room) return null;
   const fixtures = scene.items.filter(
     (i) => products[i.productId]?.fixtureType && products[i.productId]!.fixtureType !== 'NONE',
@@ -1123,13 +1128,20 @@ function LightingTab() {
   // The same cached resolution the viewport lights and the toolbar use (CV2-14 review 7).
   const tier = deviceTier();
   const { resolved, litIds } = resolveLights(room, scene, products, tier);
+  // CV2-16a: in `high` an area light casts no shadow; its shadow goes to the next real light (as the viewport draws it).
+  const shadowSlots = shadowSlotsOf(resolved, tier === 'desktop' && lightQuality === 'high', lightBudget(tier).interiorShadows);
   const shadowCasters = new Set(
-    resolved.filter((light) => light.castShadow).map((light) => light.itemId),
+    resolved.filter((light) => shadowSlots.has(light.slot)).map((light) => light.itemId),
   );
-  // CV2-14d: an `on` lamp outside the lit set only glows.
-  const isOn = (id: string) => scene.lighting.fixtures?.find((entry) => entry.itemId === id)?.on ?? true;
-  const onCount = fixtures.filter((fixture) => isOn(fixture.id)).length;
-  const allOn = fixtures.length > 0 && onCount === fixtures.length;
+  // CV2-14d: an `on` lamp outside the lit set only glows. CV2-16c2: "on" also follows the default-spots switch (`fixtureOn`).
+  const isOn = (id: string) => {
+    const item = fixtures.find((fixture) => fixture.id === id);
+    return item ? fixtureOn(scene, item) : true;
+  };
+  // "All lamps" leaves the default-spots switch alone, so default spots held off by it are not part of its count.
+  const switchable = fixtures.filter((fixture) => !(scene.lighting.defaultSpotsOn === false && isDefaultSpot(scene, fixture)));
+  const onCount = switchable.filter((fixture) => isOn(fixture.id)).length;
+  const allOn = switchable.length > 0 && onCount === switchable.length;
   const glowOnlyCount = fixtures.filter((fixture) => isOn(fixture.id) && !litIds.has(fixture.id)).length;
   const option = (active: boolean) =>
     cn(
@@ -1138,6 +1150,7 @@ function LightingTab() {
     );
   return (
     <>
+      <LowLightBanner />
       <button type="button" onClick={() => openCatalog('aydinlatma')} className="mb-3 w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">
         {t('editor.addLightingProduct')}
       </button>
@@ -1320,9 +1333,36 @@ function LightingTab() {
                     : 'bg-ink-200 text-ink-600',
               )}
             >
-              {allOn ? t('editor.on') : onCount > 0 ? `${onCount}/${fixtures.length}` : t('editor.off')}
+              {allOn ? t('editor.on') : onCount > 0 ? `${onCount}/${switchable.length}` : t('editor.off')}
             </button>
           </div>
+          <DefaultSpotsControls />
+          {/* CV2-16a: area lights for panel/linear fixtures, desktop only (never offered on touch). */}
+          {tier === 'desktop' && (
+            <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-ink-200 bg-white p-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{t('editor.lightQuality')}</p>
+                <p id="light-quality-hint" className="text-xs text-ink-500">
+                  {t('editor.lightQualityHint')}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={lightQuality === 'high'}
+                aria-label={t('editor.lightQuality')}
+                aria-describedby="light-quality-hint"
+                data-testid="light-quality"
+                onClick={() => setLightQuality(lightQuality === 'high' ? 'standard' : 'high')}
+                className={cn(
+                  'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
+                  lightQuality === 'high' ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600',
+                )}
+              >
+                {lightQuality === 'high' ? t('editor.on') : t('editor.off')}
+              </button>
+            </div>
+          )}
           {glowOnlyCount > 0 && (
             <p data-testid="lamp-priority-hint" className="text-xs text-ink-500">
               {t('editor.lampPriorityHint', { slots: lightBudget(tier).interiorSlots, total: onCount })}
@@ -1330,7 +1370,9 @@ function LightingTab() {
           )}
           {fixtures.map((fixture) => {
             const light = scene.lighting.fixtures?.find((entry) => entry.itemId === fixture.id);
-            const on = light?.on ?? true;
+            const on = fixtureOn(scene, fixture);
+            // A default spot held off by the default-spots switch: its own switch would change nothing visible.
+            const heldOff = scene.lighting.defaultSpotsOn === false && isDefaultSpot(scene, fixture);
             const intensity = light?.intensity ?? 1;
             const percent = Math.round(intensity * 100);
             const product = products[fixture.productId]!;
@@ -1349,13 +1391,20 @@ function LightingTab() {
                         {t('editor.glowOnly')}
                       </span>
                     )}
+                    {heldOff && (
+                      <p id={`held-off-${fixture.id}`} className="mt-1 text-xs text-ink-500">
+                        {t('editor.defaultSpotsHeldOff')}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={on}
                     aria-label={t('editor.lightOnOff', { name: product.name })}
-                    onClick={() => setFixtureLight(fixture.id, { on: !on })}
+                    aria-disabled={heldOff || undefined}
+                    aria-describedby={heldOff ? `held-off-${fixture.id}` : undefined}
+                    onClick={() => !heldOff && setFixtureLight(fixture.id, { on: !on })}
                     className={cn(
                       'min-h-11 min-w-11 rounded-full px-3 text-xs font-medium',
                       on ? 'bg-amber-400 text-ink-950' : 'bg-ink-200 text-ink-600',

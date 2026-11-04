@@ -464,7 +464,9 @@
       "LED_STRIP": "LED strip",
       "FLOOR_LAMP": "Floor lamp",
       "TABLE_LAMP": "Table lamp",
-      "SCONCE": "Sconce"
+      "SCONCE": "Sconce",
+      "PANEL": "Panel light",
+      "LINEAR": "Linear light"
     },
     "variantTypes": {
       "MATERIAL": "Material",
@@ -1247,7 +1249,9 @@
         "LED_STRIP": "LED strip",
         "FLOOR_LAMP": "Floor lamp",
         "TABLE_LAMP": "Table lamp",
-        "SCONCE": "Sconce"
+        "SCONCE": "Sconce",
+        "PANEL": "Panel light",
+        "LINEAR": "Linear light"
       },
       "title": "Anchor and Fixture Dictionary",
       "subtitle": "Manage placement type names and category rules.",
@@ -2443,6 +2447,13 @@
       "abo": "Amazon Berkeley Objects",
       "renoda-fixture": "Renoda fixtures",
       "renoda-sam3d": "Renoda Studio (generated 3D)"
+    },
+    "texture": "Texture",
+    "texturesTitle": "Textures and materials",
+    "textureLine": "Texture: {{sources}}, {{licence}}",
+    "textureSources": {
+      "ambientcg": "ambientCG",
+      "polyhaven": "Poly Haven"
     }
   },
   "health": {
@@ -2473,6 +2484,11 @@
     "mountableBadge": "Wall-mount",
     "emptyMountable": "No wall-mountable products for this selection.",
     "modelViewerHint": "Drag to rotate · scroll to zoom",
+    "modelHd": "HD",
+    "modelHdLoading": "Loading HD…",
+    "modelHdLabel": "HD – high-detail model",
+    "modelHdDone": "High-detail model loaded",
+    "modelHdOff": "Standard model shown",
     "anchor": "Anchor",
     "anchors": {
       "FLOOR": "floor",
@@ -2509,7 +2525,9 @@
       "unavailableOption": "Not available",
       "moreOptions_one": "{{count}} more option",
       "moreOptions_other": "{{count}} more options"
-    }
+    },
+    "indicative": "Estimate",
+    "indicativeHint": "Estimated price; ask the vendor for a quote."
   },
   "favorites": {
     "title": "Favorites",
@@ -2748,6 +2766,8 @@
     },
     "fixture": "Fixture",
     "priorityShadowSource": "Priority shadow source",
+    "lightQuality": "Realistic panel light",
+    "lightQualityHint": "Panel and linear lights shine from their whole face. Uses more graphics power; computers only.",
     "lamps": "Lamps",
     "noFixture": "No lighting product in the room yet. Add a chandelier or floor lamp from the catalog.",
     "noFixtureLight": "Automatic",
@@ -2758,7 +2778,20 @@
     "glowOnly": "glow only",
     "allLamps": "All lamps",
     "allLampsOnOff": "Switch all lamps on/off",
-    "lampPriorityHint": "Only {{slots}} of the {{total}} lamps that are on cast real light. Order: the lamp chosen as priority shadow source, then chandeliers, pendants and ceiling lights, spots, floor lamps, table lamps, wall lamps and LED strips; within a kind, the one nearest the room centre comes first. The others only glow.",
+    "defaultSpots": "Default spots",
+    "defaultSpotsCount_one": "{{count}} ceiling spot",
+    "defaultSpotsCount_other": "{{count}} ceiling spots",
+    "defaultSpotsOnOff": "Switch default spots on/off",
+    "defaultSpotsRemove": "Remove default spots",
+    "defaultSpotsAdded_one": "{{count}} ceiling spot added",
+    "defaultSpotsAdded_other": "{{count}} ceiling spots added",
+    "defaultSpotsUndo": "Remove",
+    "lowLight": "Lighting is too low (≈{{lux}} lx; at least {{min}} lx recommended).",
+    "lowLightNoSun": "Without daylight ≈{{lux}} lx.",
+    "lowLightAdvice": "Add or switch on lamps.",
+    "lowLightAnnounce": "Lighting is too low",
+    "defaultSpotsHeldOff": "Default spots are off; switch them on first.",
+    "lampPriorityHint": "Of the {{total}} lamps that are on, at most {{slots}} lights cast real light; nearby spots are merged into one light. Order: the lamp chosen as priority shadow source, then chandeliers, pendants and ceiling lights, spots and panel lights, floor lamps and linear lights, table lamps, wall lamps and LED strips; within a kind, the one nearest the room centre comes first. Lamps without a light only glow.",
     "lightState": {
       "lit": "casts light",
       "off": "off"

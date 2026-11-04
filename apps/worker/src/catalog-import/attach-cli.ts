@@ -6,6 +6,7 @@
 import { planAttach, attachSummary, attachExitCode, applyAttach } from './attach.js';
 import { attachKillSwitch, type AttachSwitchMode } from './attach-rollback.js';
 import { buildAttachReport } from './attach-report.js';
+import { assertAttachFixtureOverrides } from './attach-cv216.js';
 import { loadAttachSet, type AttachDeps } from './attach-inputs.js';
 import { publicVerifier } from './public-http.js';
 import { resolveProfile } from './profile.js';
@@ -59,6 +60,8 @@ export async function runAttach(
       set = await loadAttachSet(scratch, deps, { needBytes: mode === 'upload' });
     }
   } else if (flags.has('--scratch')) throw new Error('invalid_arguments');
+  // CV2-16a: a new attach run (not the committed wave-2 inputs) never writes into a leaf whose CV2-16 fixture type it would ignore.
+  if (set && (mode === 'plan' || mode === 'apply')) assertAttachFixtureOverrides(set.base);
   const target = resolveProfile(env, flags.get('--profile') ?? '', {
     mutating,
     ack: flags.get('--ack'),

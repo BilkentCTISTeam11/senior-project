@@ -1,0 +1,26 @@
+#!/bin/bash
+# usage: bash main.sh <control|drive|verify> <TL>
+set -euo pipefail
+PH="${1:?}"; TL="${2:?}"
+C="$HOME/catalog-assets"; I="$C/cv2-05f-incoming-v1"; B="$C/cv2-05f-20261029"; T="$B/tools-reviewed-v1"; L="$B/logs"
+R() { python3 -I -B -u "$T/run-cv2-05f.py" "$@"; }
+case "$PH" in
+control)
+  set -o noclobber
+  cp "$C/cv2-05f-20261029-pilot/inputs.json" "$B/inputs.json"
+  R control --base "$B" --tools-list-sha256 "$TL" --concurrency 2 --blkio --inputs-json "$B/inputs.json" | tee "$L/control.json"
+  sha256sum "$B"/control-v1/* ;;
+drive)
+  CS=$(python3 -I -B -c "import json;print(json.load(open('$L/control.json'))['sha256'])")
+  ( while true; do echo "$(date +%s) load=$(cut -d' ' -f1 /proc/loadavg) freeGiB=$(df -BG --output=avail $B | tail -1 | tr -dc 0-9)"; docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}' 2>/dev/null | grep '^cv2-05f-' || true; sleep 30; done >> "$L/drive-stats.log" ) &
+  SAMP=$!; trap 'kill $SAMP 2>/dev/null || true' EXIT
+  date -u +%FT%TZ; df -h "$B" | tail -1
+  R drive --base "$B" --tools-list-sha256 "$TL" --control "$B/control-v1/control.json" --control-sha256 "$CS" --through s4 | tee "$L/drive.json"
+  date -u +%FT%TZ; df -h "$B" | tail -1
+  echo DRIVE_DONE ;;
+verify)
+  CS=$(python3 -I -B -c "import json;print(json.load(open('$L/control.json'))['sha256'])")
+  R verify --base "$B" --tools-list-sha256 "$TL" --control "$B/control-v1/control.json" --control-sha256 "$CS" --through s4 | tee "$L/verify-s4.json"
+  R pilot-report --base "$B" --tools-list-sha256 "$TL" --control "$B/control-v1/control.json" --control-sha256 "$CS" | tee "$L/drive-report.json"
+  echo VERIFY_DONE ;;
+esac

@@ -1,0 +1,22 @@
+import json, os, collections
+B = os.path.expanduser('~/catalog-assets/cv2-05f-20261029')
+r = json.load(open(B + '/bundle-v2.report.json'))
+print('accepted', r['accepted'], 'quarantined', r['quarantined'], 'candidates', r['candidates'])
+print('perPrimaryReason', json.dumps(r['perPrimaryReason']))
+print('frontFlagged', len(r['frontFlagged']), 'accepted', r['frontFlaggedAccepted'], 'blocking', r['frontFlaggedBlocking'])
+print('families', r['families'], 'unmapped', r['unmappedToolCodes'], 'policy', r['policySha256'][:16])
+print('categoryCorrections', r['categoryCorrections']['count'], 'mountOverrides', r['mountOverrides']['count'])
+def load(p):
+    return {x['sourceId']: x for x in map(json.loads, open(p))}
+a = load(B + '/bundle-v1/final-manifest-v1.jsonl'); b = load(B + '/bundle-v2/final-manifest-v1.jsonl')
+rel = []; new_q = []; reasons_changed = 0
+for k in b:
+    sa, sb = a[k]['status'], b[k]['status']
+    if sa != sb:
+        (rel if sb == 'accepted' else new_q).append((k, b[k]['categorySlug'], a[k]['reasons'], b[k]['reasons']))
+    elif a[k]['reasons'] != b[k]['reasons']: reasons_changed += 1
+print('quarantined -> accepted', len(rel), '; accepted -> quarantined', len(new_q), '; same status, other reasons', reasons_changed)
+c = collections.Counter(tuple(x[2]) for x in rel); print('released by old reasons', dict(c))
+c = collections.Counter(tuple(x[3]) for x in new_q); print('newly quarantined by new reasons', dict(c))
+print('newly quarantined by category', dict(collections.Counter(x[1] for x in new_q)))
+print('NEWQ', ' '.join(x[0][4:] for x in new_q))

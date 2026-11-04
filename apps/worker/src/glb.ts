@@ -45,11 +45,14 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
   'meshopt.encoder': MeshoptEncoder,
 });
 
+// The meshopt WASM modules load asynchronously: a cold worker that reads or writes a meshopt GLB before they are ready throws inside the decoder.
 export async function readGlb(buffer: Buffer): Promise<Document> {
+  await MeshoptDecoder.ready;
   return io.readBinary(new Uint8Array(buffer));
 }
 
 export async function writeGlb(doc: Document): Promise<Buffer> {
+  await MeshoptEncoder.ready;
   return Buffer.from(await io.writeBinary(doc));
 }
 

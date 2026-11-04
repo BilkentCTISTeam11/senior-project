@@ -18,7 +18,7 @@ import type {
   FamilyAttachPlan,
 } from '@keyif/catalog-manifest/family-attach';
 import type { AttachPlanBase } from './attach.js';
-import type { ImportTarget } from './profile.js';
+import { isLiveClass, type ImportTarget } from './profile.js';
 import { httpRequest, LOCAL_HTTP_POLICY, R2_HTTP_POLICY } from './public-http.js';
 import type { ObjectStore } from './target.js';
 import { headObject } from './upload.js';
@@ -223,7 +223,7 @@ export async function buildAttachReport(
   // Public URL: a deterministic sample of GLBs fetched and re-hashed.
   const sample = { requested: options.sample ?? 0, ok: 0, failed: 0 };
   if (sample.requested > 0) {
-    const policy = target.profile === 'live' ? R2_HTTP_POLICY : LOCAL_HTTP_POLICY;
+    const policy = isLiveClass(target.profile) ? R2_HTTP_POLICY : LOCAL_HTTP_POLICY;
     const step = Math.max(1, Math.floor(glbs.length / sample.requested));
     for (let i = 0; i < glbs.length && sample.ok + sample.failed < sample.requested; i += step) {
       const object = glbs[i]!;

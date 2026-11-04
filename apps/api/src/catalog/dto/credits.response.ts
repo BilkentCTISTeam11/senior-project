@@ -1,6 +1,11 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { IsEnum, IsInt, IsOptional, Max, Min } from 'class-validator';
-import { CREDIT_SOURCES, type CreditSource } from '../credits';
+import {
+  CREDIT_SOURCES,
+  TEXTURE_CREDIT_SOURCE_IDS,
+  type CreditSource,
+  type TextureCreditSource,
+} from '../credits';
 
 /** CV2-05g: read-only attribution views built from import provenance. No editing surface exists. */
 export class CreditsQueryDto {
@@ -87,6 +92,35 @@ export class ModelCreditResponse {
   @ApiProperty({ type: ImageCreditResponse, isArray: true }) images!: ImageCreditResponse[];
 }
 
+export class TextureCreditResponse {
+  @ApiProperty({ enum: TEXTURE_CREDIT_SOURCE_IDS, enumName: 'TextureCreditSource' })
+  source!: TextureCreditSource;
+  @ApiProperty({ type: String, description: 'color, normal, roughness or thumbnail.' })
+  slot!: string;
+  @ApiProperty({ type: String }) licenceId!: string;
+  @ApiProperty({ type: String }) licenceName!: string;
+  @ApiProperty({ type: String, nullable: true }) licenceUrl!: string | null;
+  @ApiProperty({ type: String }) author!: string;
+  @ApiProperty({
+    type: String,
+    description: 'Fixed credit line of the source (sources-cv216.json); not stored free text.',
+  })
+  attribution!: string;
+  @ApiProperty({ type: String, nullable: true }) sourceUrl!: string | null;
+  @ApiProperty({ type: String }) changes!: string;
+}
+
+export class TextureCreditGroupResponse {
+  @ApiProperty({ enum: TEXTURE_CREDIT_SOURCE_IDS, enumName: 'TextureCreditSource' })
+  source!: TextureCreditSource;
+  @ApiProperty({ type: String }) licenceId!: string;
+  @ApiProperty({ type: String }) licenceName!: string;
+  @ApiProperty({ type: String, nullable: true }) licenceUrl!: string | null;
+  @ApiProperty({ type: String }) attribution!: string;
+  @ApiProperty({ type: Number, description: 'Publicly visible products using this source.' })
+  productCount!: number;
+}
+
 export class ProductCreditsResponse {
   @ApiProperty({ type: String }) productSlug!: string;
   @ApiProperty({ type: String }) productName!: string;
@@ -96,6 +130,12 @@ export class ProductCreditsResponse {
     description: 'Empty for products without import provenance.',
   })
   models!: ModelCreditResponse[];
+  @ApiProperty({
+    type: TextureCreditResponse,
+    isArray: true,
+    description: 'CV2-16b1a: credited texture sources of a surface product (empty otherwise).',
+  })
+  textures!: TextureCreditResponse[];
 }
 
 export class CreditGroupResponse {
@@ -126,6 +166,13 @@ export class CatalogCreditsResponse {
     description: 'Licence summary over the whole public catalogue.',
   })
   groups!: CreditGroupResponse[];
+  @ApiProperty({
+    type: TextureCreditGroupResponse,
+    isArray: true,
+    description:
+      'CV2-16b1a: texture licence summary (credited sources only); `groups` stays models only.',
+  })
+  textureGroups!: TextureCreditGroupResponse[];
   @ApiProperty({ type: CreditItemResponse, isArray: true }) items!: CreditItemResponse[];
   @ApiProperty({ type: Number }) page!: number;
   @ApiProperty({ type: Number }) pageSize!: number;

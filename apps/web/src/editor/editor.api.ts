@@ -23,7 +23,6 @@ import { api, isApiError } from '../api/client';
 import { useEditorStore } from './editor.store';
 import { showToast } from '../components/ui/Toast';
 import { type OpeningSpec, type SurfaceSpec } from './surfaceProducts';
-import { deviceTier } from '../lib/device';
 import { type FamilyAxis, type ProductFamilyDetail } from '../catalog/family';
 
 export interface EditorProduct {
@@ -35,6 +34,8 @@ export interface EditorProduct {
   name: string;
   price: number;
   currency: string;
+  /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
+  priceIndicative?: boolean;
   width: number;
   depth: number;
   height: number;
@@ -159,7 +160,7 @@ export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]
       api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}`, { anonymous: true }),
     ),
   );
-  return mapMobileAssetUrls(pages.flat(), deviceTier());
+  return mapEditorAssetUrls(pages.flat());
 }
 
 /** The revisions read answers at most this many pairs per request (CV3-01b §5). */
@@ -197,26 +198,39 @@ export async function fetchTemplateCatalog(
 }
 
 /**
- * Touch gets the lighter mobile derivative for ordinary items. CV2-09b1: `currentValidatedAsset.glbUrl` (the primary
- * model recess participants use) is never replaced by `mobileGlbUrl`, because derivative geometry equivalence is not
- * established; a positive-depth recessed guest also keeps its primary url in `asset`/`assetVersions`, so it never falls
- * back to a legacy or pinned derivative. Roots and every ordinary product keep today's mapping. The gate-aware guest
- * signal is `resolvedRecessDepth`, which is 0 while the API gate is off.
+ * CV2-15: every device tier gets the lighter 1024 derivative (`mobileGlbUrl`) for ordinary items. CV2-09b1:
+ * `currentValidatedAsset.glbUrl` (the primary model recess participants use) is never replaced by `mobileGlbUrl`,
+ * because derivative geometry equivalence is not established; a positive-depth recessed guest also keeps its primary
+ * url in `asset`/`assetVersions`, so it never falls back to a legacy or pinned derivative. Roots and every ordinary
+ * product are mapped. The gate-aware guest signal is `resolvedRecessDepth`, which is 0 while the API gate is off.
+ * Bundle members (`bundleMembers[].product`) get the same rule, one level deep.
  */
-export function mapMobileAssetUrls(products: EditorProduct[], tier: 'touch' | 'desktop'): EditorProduct[] {
-  if (tier === 'desktop') return products;
-  return products.map((product) =>
-    (product.resolvedRecessDepth ?? 0) > 0
-      ? product
-      : {
-          ...product,
-          asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
-          assetVersions: product.assetVersions.map((asset) => ({
-            ...asset,
-            glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
+export function mapEditorAssetUrls(products: EditorProduct[]): EditorProduct[] {
+  return products.map((product) => {
+    const mapped = mapEditorProductAsset(product);
+    return product.bundleMembers
+      ? {
+          ...mapped,
+          bundleMembers: product.bundleMembers.map((member) => ({
+            ...member,
+            product: mapEditorProductAsset(member.product),
           })),
-        },
-  );
+        }
+      : mapped;
+  });
+}
+
+function mapEditorProductAsset(product: EditorProduct): EditorProduct {
+  return (product.resolvedRecessDepth ?? 0) > 0
+    ? product
+    : {
+        ...product,
+        asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
+        assetVersions: product.assetVersions.map((asset) => ({
+          ...asset,
+          glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
+        })),
+      };
 }
 
 /**

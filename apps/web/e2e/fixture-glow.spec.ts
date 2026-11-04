@@ -279,7 +279,7 @@ test('evening preset: lamps glow when on and not when off; the panel marks lamps
     const master = panel.getByRole('button', { name: MASTER });
     await expect(master).toHaveAttribute('aria-pressed', 'true');
     const hint = panel.getByTestId('lamp-priority-hint');
-    await expect(hint).toContainText('11 açık lambadan yalnızca 6 tanesi gerçekten ışık verir');
+    await expect(hint).toContainText('Açık 11 lambadan en fazla 6 ışık gerçek ışık verir');
     await expect(hint).toContainText('avize, sarkıt ve tavan lambası, spot, lambader, masa lambası, aplik ve LED şerit');
     await expect(hint).toContainText('odanın merkezine en yakın');
     const badges = panel.getByTestId('glow-only-badge');

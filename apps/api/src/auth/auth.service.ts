@@ -389,25 +389,43 @@ export class AuthService {
         if (!user || user.deletedAt) return;
         // CV3-01b §3.3: no reset link for the platform line owner (the same silent answer as an unknown address).
         if (await isPlatformAccount(this.prisma, user.id)) return;
-        const now = new Date();
-        const raw = randomBytes(32).toString('base64url');
-        await this.prisma.$transaction([
-          this.prisma.userToken.updateMany({
-            where: { userId: user.id, type: UserTokenType.PASSWORD_RESET, usedAt: null },
-            data: { usedAt: now },
-          }),
-          this.prisma.userToken.create({
-            data: {
-              userId: user.id,
-              type: UserTokenType.PASSWORD_RESET,
-              tokenHash: sha256(raw),
-              expiresAt: new Date(now.getTime() + PASSWORD_RESET_TTL_MS),
-            },
-          }),
-        ]);
-        await this.mail.sendPasswordReset(user.email, user.name, raw);
+        const raw = await this.prisma.$transaction((tx) =>
+          this.issuePasswordResetToken(tx, user.id),
+        );
+        await this.sendPasswordResetMail(user.email, user.name, raw);
       })
       .catch((err: unknown) => this.log.error({ err }, 'password reset request failed'));
+  }
+
+  /**
+   * Revokes the user's open reset links and creates a fresh one on the caller's transaction client, so the token row
+   * commits (or rolls back) together with the caller's other writes (CV2-16b1a bind-owner). Returns the raw token; only
+   * its hash is stored. Mail it with {@link sendPasswordResetMail} after the commit.
+   */
+  async issuePasswordResetToken(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    now = new Date(),
+  ): Promise<string> {
+    const raw = randomBytes(32).toString('base64url');
+    await tx.userToken.updateMany({
+      where: { userId, type: UserTokenType.PASSWORD_RESET, usedAt: null },
+      data: { usedAt: now },
+    });
+    await tx.userToken.create({
+      data: {
+        userId,
+        type: UserTokenType.PASSWORD_RESET,
+        tokenHash: sha256(raw),
+        expiresAt: new Date(now.getTime() + PASSWORD_RESET_TTL_MS),
+      },
+    });
+    return raw;
+  }
+
+  /** Sends the reset link for a raw token from {@link issuePasswordResetToken}. */
+  sendPasswordResetMail(email: string, name: string, rawToken: string): Promise<void> {
+    return this.mail.sendPasswordReset(email, name, rawToken);
   }
 
   async resetPassword(rawToken: string, password: string): Promise<void> {

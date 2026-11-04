@@ -13,6 +13,9 @@ COPY packages ./packages
 COPY apps/web ./apps/web
 ARG VITE_MAPTILER_KEY=
 ENV VITE_MAPTILER_KEY=$VITE_MAPTILER_KEY
+# CV2-16c2 ops guard: `off` stops placing default ceiling spots in new rooms (existing spots stay). Empty = on.
+ARG VITE_DEFAULT_SPOTS=
+ENV VITE_DEFAULT_SPOTS=$VITE_DEFAULT_SPOTS
 RUN pnpm --filter './packages/*' build && pnpm --filter @keyif/web exec vite build
 
 FROM caddy:2-alpine AS runtime

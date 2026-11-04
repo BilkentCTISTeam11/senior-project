@@ -1,6 +1,7 @@
 import type { components } from '../../../../packages/api-client/src/schema';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, isApiError } from '../api/client';
+import { categoryTreeKey } from '../catalog/categories.api';
 import { type HomeModuleType, type ModuleState, type ResolvedModule } from '../catalog/home.api';
 
 /** Faz 4 — content & platform: categories (A12), home curation (A13), policies (A17), settings & status (A18). */
@@ -154,20 +155,26 @@ function useContentMutation<T, R = unknown>(fn: (vars: T) => Promise<R>, scope: 
 }
 
 // A12 — categories
+/**
+ * CV2-16a: a category write also refreshes the public and sparse category trees (`['categories']` and `['categories', 'sparse']`,
+ * one prefix), which the catalogue, the pickers and the name lookups read.
+ */
+const categoryTrees = [categoryTreeKey] as const;
 export const useAdminCategories = () => useQuery({ queryKey: [...key, 'categories'], queryFn: () => api<AdminCategory[]>('/admin/categories') });
 export const useAdminCategory = (id: string | undefined) =>
   useQuery({ queryKey: [...key, 'categories', id], queryFn: () => api<CategoryDetail>(`/admin/categories/${id}`), enabled: Boolean(id) });
 
 export const useCreateCategory = () =>
-  useContentMutation((body: { name: string; nameEn?: string | null; roomTypes?: RoomType[]; parentId?: string | null }) => api<AdminCategory>('/admin/categories', { method: 'POST', body }), 'categories');
+  useContentMutation((body: { name: string; nameEn?: string | null; roomTypes?: RoomType[]; parentId?: string | null }) => api<AdminCategory>('/admin/categories', { method: 'POST', body }), 'categories', categoryTrees);
 export const useUpdateCategory = () =>
   useContentMutation(
     ({ id, ...body }: { id: string; name?: string; nameEn?: string | null; roomTypes?: RoomType[]; slug?: string; parentId?: string | null; status?: CategoryStatus }) =>
       api(`/admin/categories/${id}`, { method: 'PATCH', body }),
     'categories',
+    categoryTrees,
   );
-export const useReorderCategories = () => useContentMutation((ids: string[]) => api('/admin/categories/reorder', { method: 'POST', body: { ids } }), 'categories');
-export const useDeleteCategory = () => useContentMutation((id: string) => api(`/admin/categories/${id}`, { method: 'DELETE' }), 'categories');
+export const useReorderCategories = () => useContentMutation((ids: string[]) => api('/admin/categories/reorder', { method: 'POST', body: { ids } }), 'categories', categoryTrees);
+export const useDeleteCategory = () => useContentMutation((id: string) => api(`/admin/categories/${id}`, { method: 'DELETE' }), 'categories', categoryTrees);
 
 export type FieldInput = { key: string; label: string; type: FieldType; required: boolean; options: string[] };
 export const useSaveField = () =>

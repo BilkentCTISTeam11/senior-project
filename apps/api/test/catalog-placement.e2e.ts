@@ -264,3 +264,188 @@ describe('CV2-07a placement API/SQL', () => {
     );
   });
 });
+
+/**
+ * CV2-05f3a: the bulk mount widening of migration 20261031090000_catalog_mount_widening_bulk, seen through the API on the migrated
+ * database. One product per widened category carries the category's seed default anchor (the live seed products of spec 3.10 and the
+ * corrected bulk anchors at their default); the effective set and `mountable` are compared before (the frozen pre-state rule, through the
+ * same TS helpers and SQL twins) and after (the rule the migration left in the database, through the API).
+ */
+describe('CV2-05f3a widened bulk categories', () => {
+  type Case = {
+    slug: string;
+    defaultAnchor: AnchorType;
+    before: AnchorType[];
+    after: AnchorType[];
+    effectiveAfter: AnchorType[];
+    mountableAfter: boolean;
+  };
+  const CASES: Case[] = [
+    {
+      slug: 'klima',
+      defaultAnchor: 'WALL',
+      before: ['WALL'],
+      after: ['WALL', 'FLOOR'],
+      effectiveAfter: ['FLOOR', 'WALL'],
+      mountableAfter: true,
+    },
+    {
+      slug: 'dolap',
+      defaultAnchor: 'FLOOR',
+      before: ['FLOOR'],
+      after: ['FLOOR', 'WALL'],
+      effectiveAfter: ['FLOOR', 'WALL'],
+      mountableAfter: true,
+    },
+    {
+      slug: 'vantilator',
+      defaultAnchor: 'FLOOR',
+      before: ['FLOOR'],
+      after: ['FLOOR', 'SURFACE'],
+      effectiveAfter: ['FLOOR', 'SURFACE'],
+      mountableAfter: false,
+    },
+    {
+      slug: 'vazo-obje',
+      defaultAnchor: 'SURFACE',
+      before: ['SURFACE'],
+      after: ['SURFACE', 'FLOOR', 'WALL'],
+      effectiveAfter: ['FLOOR', 'WALL', 'SURFACE'],
+      mountableAfter: true,
+    },
+  ];
+  let t: TestApp | undefined;
+  const stamp = unique('widebulk');
+  const products = new Map<string, { id: string; slug: string }>();
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    const vendor = await t.prisma.vendorProfile.findFirstOrThrow({ where: { status: 'APPROVED' } });
+    for (const c of CASES) {
+      const category = await t.prisma.category.findUniqueOrThrow({ where: { slug: c.slug } });
+      const product = await t.prisma.product.create({
+        data: {
+          vendorId: vendor.id,
+          categoryId: category.id,
+          name: `${stamp} ${c.slug}`,
+          slug: `${stamp}-${c.slug}`,
+          status: 'ACTIVE',
+          price: 100,
+          width: 0.6,
+          depth: 0.4,
+          height: 0.8,
+          anchorType: c.defaultAnchor,
+        },
+      });
+      products.set(c.slug, { id: product.id, slug: product.slug });
+    }
+  });
+
+  afterAll(async () => {
+    if (!t) return;
+    try {
+      const ids = [...products.values()].map((p) => p.id);
+      if (ids.length) {
+        await t.prisma.interactionEvent.deleteMany({ where: { productId: { in: ids } } });
+        await t.prisma.product.deleteMany({ where: { id: { in: ids } } });
+      }
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('the migrated rules hold exactly the widened sets in the widened order, defaults unchanged', async () => {
+    for (const c of CASES) {
+      const rule = await t!.prisma.categoryPlacementRule.findFirstOrThrow({
+        where: { category: { slug: c.slug } },
+      });
+      expect(rule.allowedAnchors, c.slug).toEqual(c.after);
+      expect(rule.defaultAnchor, c.slug).toBe(c.defaultAnchor);
+    }
+  });
+
+  it.each(CASES)(
+    '$slug: effective anchors and mountable before and after, TS helper, SQL twin and API agree',
+    async (c) => {
+      const db = t!.prisma;
+      const product = { kind: 'OBJECT', isBundle: false, anchorType: c.defaultAnchor };
+      const sqlFor = async (allowedAnchors: AnchorType[]) =>
+        (
+          await db.$queryRaw<
+            {
+              mountable: boolean;
+              floor: boolean;
+              wall: boolean;
+              ceiling: boolean;
+              surface: boolean;
+            }[]
+          >(Prisma.sql`
+            WITH category_placement_rules AS (SELECT 'rule' AS category_id, ${allowedAnchors}::"AnchorType"[] AS allowed_anchors)
+            SELECT ${mountableSql()} AS mountable, ${allowsAnchorSql('FLOOR')} AS floor, ${allowsAnchorSql('WALL')} AS wall,
+              ${allowsAnchorSql('CEILING')} AS ceiling, ${allowsAnchorSql('SURFACE')} AS surface
+            FROM (SELECT 'OBJECT'::text AS kind, false AS is_bundle, ${c.defaultAnchor}::"AnchorType" AS anchor_type, 'rule' AS category_id) p`)
+        )[0]!;
+      for (const [label, allowedAnchors] of [
+        ['before', c.before],
+        ['after', c.after],
+      ] as const) {
+        const anchors = effectiveAnchors(product, { allowedAnchors });
+        const sql = await sqlFor(allowedAnchors);
+        expect([sql.floor, sql.wall, sql.ceiling, sql.surface], `${c.slug} ${label}`).toEqual(
+          ANCHOR_ORDER.map((anchor) => anchors.includes(anchor)),
+        );
+        expect(sql.mountable, `${c.slug} ${label}`).toBe(isMountable(product, { allowedAnchors }));
+      }
+      expect(effectiveAnchors(product, { allowedAnchors: c.before })).toEqual(
+        ANCHOR_ORDER.filter((a) => c.before.includes(a)),
+      );
+      expect(isMountable(product, { allowedAnchors: c.before })).toBe(false);
+      expect(effectiveAnchors(product, { allowedAnchors: c.after })).toEqual(c.effectiveAfter);
+      expect(isMountable(product, { allowedAnchors: c.after })).toBe(c.mountableAfter);
+
+      const created = products.get(c.slug)!;
+      const detail = await t!.http().get(`/api/v1/products/${created.slug}`).expect(200);
+      expect(detail.body.allowedAnchors, c.slug).toEqual(c.effectiveAfter);
+      expect(detail.body.mountable, c.slug).toBe(c.mountableAfter);
+      const listed = await t!
+        .http()
+        .get('/api/v1/products')
+        .query({
+          category: c.slug,
+          allowsAnchor: c.effectiveAfter.at(-1) ?? 'FLOOR',
+          pageSize: 60,
+        })
+        .expect(200);
+      expect(listed.body.items.map((i: { id: string }) => i.id)).toContain(created.id);
+      // the widened anchors the category gained are listed as allowed, the one it never had is not
+      for (const anchor of c.after.filter((a) => !c.before.includes(a))) {
+        const gained = await t!
+          .http()
+          .get('/api/v1/products')
+          .query({ category: c.slug, allowsAnchor: anchor, pageSize: 60 })
+          .expect(200);
+        expect(
+          gained.body.items.map((i: { id: string }) => i.id),
+          `${c.slug} ${anchor}`,
+        ).toContain(created.id);
+      }
+      const never = await t!
+        .http()
+        .get('/api/v1/products')
+        .query({ category: c.slug, allowsAnchor: 'CEILING', pageSize: 60 })
+        .expect(200);
+      expect(never.body.items.map((i: { id: string }) => i.id)).not.toContain(created.id);
+    },
+  );
+
+  it('mountable listing: klima, dolap and vazo-obje products appear, vantilator does not', async () => {
+    const result = await t!
+      .http()
+      .get('/api/v1/products')
+      .query({ mountable: 'true', pageSize: 60, q: stamp })
+      .expect(200);
+    const found = new Set(result.body.items.map((i: { id: string }) => i.id));
+    for (const c of CASES)
+      expect(found.has(products.get(c.slug)!.id), c.slug).toBe(c.mountableAfter);
+  });
+});

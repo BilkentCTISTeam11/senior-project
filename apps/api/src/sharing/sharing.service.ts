@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { requiredSceneCapabilities, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
-import { filterSceneItems, placementCount } from '@keyif/scene-engine';
+import { countedPlacements, filterSceneItems } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -255,8 +255,9 @@ export class SharingService {
         });
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);
-      await this.entitlements.assertUser(userId, 'design.place', placementCount(scene), tx); // §9: a kitchen run is one placement
       const document = RoomDocumentSchema.parse(invite.design.room.document);
+      // CV2-16c2: the copied design's default spots are exempt under the same room-based cap as a save.
+      await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, document), tx);
       const openingIds = new Map(document.openings.map((o) => [o.id, randomUUID()]));
       const room = await this.rooms.copyDocument(tx, userId, invite.design.room, openingIds);
       const design = await tx.design.create({

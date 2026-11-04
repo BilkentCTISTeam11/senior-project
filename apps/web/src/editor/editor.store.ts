@@ -76,7 +76,6 @@ import {
   itemDims,
   itemRootGeometry,
   effectiveProduct,
-  placementCount,
   customFurnitureBaselineOf,
   type TemplateCatalog,
   resolveExterior,
@@ -92,6 +91,10 @@ import {
   type WallSegment,
   reprojectWallItems,
   repairDetachedWallItems,
+  countedPlacements,
+  DEFAULT_SPOT_COLOR_TEMP,
+  defaultSpotItemId,
+  isDefaultSpot,
 } from '@keyif/scene-engine';
 import { buildPlacedItem } from './buildPlacedItem';
 import {
@@ -188,6 +191,8 @@ export interface EditorState {
     origin: { x: number; y: number; z: number },
     direction: { x: number; y: number; z: number },
     grabOffset?: { x: number; z: number },
+    /** Metres the grabbed point sits above the guest's grab plane (a TV grabbed on its screen); the ray is followed there. */
+    grabLift?: number,
   ) => void;
   requestRemoveItem: (id: string) => void;
   cancelRemoveItem: () => void;
@@ -287,6 +292,11 @@ export interface EditorState {
   planZoom: number;
   /** Which cm overlays are on: room walls, product dimensions, spacing (per viewer, remembered in localStorage). */
   measurements: MeasurementPrefs;
+  /**
+   * CV2-16a: `high` draws panel and linear lights as real area lights (desktop only, remembered in localStorage like
+   * `measurements`); `standard` keeps the downward cone. Not offered on touch.
+   */
+  lightQuality: LightQuality;
 
   load: (args: {
     designId: string;
@@ -336,6 +346,7 @@ export interface EditorState {
   requestCamera: (kind: CameraRequestKind) => void;
   setZoomAtLimit: (limit: ZoomAtLimit) => void;
   toggleMeasurement: (kind: MeasurementKind) => void;
+  setLightQuality: (quality: LightQuality) => void;
   setDragging: (dragging: boolean, pointerId?: number) => void;
   cancelDrag: () => void;
 
@@ -434,6 +445,15 @@ export interface EditorState {
   ) => void;
   /** CV2-14d: switches every fixture on or off in ONE history step (a no-op, and no step, when none changes). */
   setAllFixturesOn: (on: boolean) => void;
+  /**
+   * CV2-16c2 §2.4: places the default ceiling spots of a new room in ONE commit (one undo step): CEILING items flush under the local
+   * ceiling, lamp entries at 3000 K, `lighting.defaultSpotIds` and `defaultSpotsOn: true`. Returns how many were placed.
+   */
+  addDefaultSpots: (product: EditorProduct, points: readonly (readonly [number, number])[]) => number;
+  /** CV2-16c2: the "Varsayılan spotlar" switch; off keeps the spots placed and priced, without light or glow. One commit. */
+  setDefaultSpotsOn: (on: boolean) => void;
+  /** CV2-16c2: "Varsayılan spotları kaldır": removes every default spot in one commit. */
+  removeDefaultSpots: () => void;
   undo: () => void;
   redo: () => void;
   /**
@@ -573,6 +593,26 @@ function readMeasurementsPref(): MeasurementPrefs {
 function writeMeasurementsPref(prefs: MeasurementPrefs): void {
   try {
     localStorage.setItem(MEASUREMENTS_KEY, JSON.stringify(prefs));
+  } catch {
+    /* not remembered this time */
+  }
+}
+
+export type LightQuality = 'standard' | 'high';
+export const LIGHT_QUALITY_KEY = 'keyif.editor.lightQuality';
+
+// Same per-viewer convenience as the measurements: a missing or throwing storage reads as `standard`.
+function readLightQualityPref(): LightQuality {
+  try {
+    return localStorage.getItem(LIGHT_QUALITY_KEY) === 'high' ? 'high' : 'standard';
+  } catch {
+    return 'standard';
+  }
+}
+
+function writeLightQualityPref(quality: LightQuality): void {
+  try {
+    localStorage.setItem(LIGHT_QUALITY_KEY, quality);
   } catch {
     /* not remembered this time */
   }
@@ -822,7 +862,7 @@ export function capturedReplaceRefusal(
   if (product.isBundle) return 'editor.surface.bundleRefused';
   const anchor = effectiveAnchor(object);
   if (!allowedAnchorsOf(product).includes(anchor)) return 'editor.replaceAnchorRefused';
-  if (limit !== null && placementCount(scene) >= limit) return 'editor.placementLimit';
+  if (limit !== null && countedPlacements(scene, room) >= limit) return 'editor.placementLimit';
   if (anchor === 'WALL') {
     const refusal = wallMountRefusal(
       product,
@@ -954,6 +994,7 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
       ...(!isFixture && s.lighting.fixtures
         ? { fixtures: s.lighting.fixtures.filter((fixture) => fixture.itemId !== item.id) }
         : {}),
+      ...pruneDefaultSpotIds(s.lighting, new Set([item.id])),
     },
   }));
   return { ok: true, value: undefined };
@@ -978,6 +1019,20 @@ function newIssuesFor(
   return (after?.issues ?? []).filter(
     (issue) => issue.severity === severity && issue.itemIds.includes(itemId) && !known.has(issueKey(issue)),
   ).length;
+}
+
+/**
+ * CV2-16c2: the default-spot keys of a lighting block with the given items taken out of `defaultSpotIds` (both keys set to
+ * `undefined` once no listed id is left, so a removed or replaced spot is never exempt or switched by the default-spots switch
+ * again). Spread over the lighting block; returns nothing to change when no listed id is removed.
+ */
+function pruneDefaultSpotIds(
+  lighting: SceneDocument['lighting'],
+  removed: ReadonlySet<string>,
+): Partial<SceneDocument['lighting']> {
+  if (!lighting.defaultSpotIds?.some((id) => removed.has(id))) return {};
+  const defaultSpotIds = lighting.defaultSpotIds.filter((id) => !removed.has(id));
+  return defaultSpotIds.length ? { defaultSpotIds } : { defaultSpotIds: undefined, defaultSpotsOn: undefined };
 }
 
 function newId(): string {
@@ -1506,21 +1561,28 @@ const state: EditorState = {
     set({ surfacePick: null, selectedId: guest.id, placementNotice: null });
     return true;
   },
-  moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }) => {
+  moveSurfaceGuest: (id, origin, direction, grabOffset = { x: 0, z: 0 }, grabLift = 0) => {
     const { room, scene, products } = get();
     const guest = scene?.items.find((i) => i.id === id);
     if (!room || !scene || !guest || guest.anchor !== 'SURFACE') return;
     const spots = rayPlanesOf(get().surfaceDragSpots);
-    const hit = surfaceRayHit(
-      origin,
-      direction,
-      spots,
-      scene.items,
-      dimsOf(products),
-      room.floorPolygon,
-    );
+    // The pointer ray lifted to the grabbed point's height, and shifted by the grab offset: it meets each host-top
+    // plane where the guest's CENTRE would be when the grabbed point follows the pointer, so the host-top containment
+    // test is made for the guest itself, not for the ray's crossing of the top plane (which for a point grabbed high
+    // on a tall guest lies far behind it). Host choice therefore follows the guest's centre.
+    const lifted = { x: origin.x, y: origin.y - grabLift, z: origin.z };
+    const hitAt = (from: typeof origin) =>
+      surfaceRayHit(from, direction, spots, scene.items, dimsOf(products), room.floorPolygon);
+    let hit = hitAt({ x: lifted.x + grabOffset.x, y: lifted.y, z: lifted.z + grabOffset.z });
+    if (!hit) {
+      // A fast or off-centre drag past the edge: the centre is off every host, but while the grabbed point is still
+      // over the guest's current host, the guest is clamped there, flush to the edge, instead of stopping short.
+      const under = hitAt(lifted);
+      if (under && under.host.id === guest.parentItemId)
+        hit = { ...under, position: { ...under.position, x: under.position.x + grabOffset.x, z: under.position.z + grabOffset.z } };
+    }
     if (!hit) return;
-    const proposed = { ...guest, parentItemId: hit.host.id, position: { ...hit.position, x: hit.position.x + grabOffset.x, z: hit.position.z + grabOffset.z } };
+    const proposed = { ...guest, parentItemId: hit.host.id, position: hit.position };
     const supported = supportGuest(
       room,
       scene.items,
@@ -1592,6 +1654,7 @@ const state: EditorState = {
   zoomAtLimit: { in: false, out: false },
   planZoom: 1,
   measurements: readMeasurementsPref(),
+  lightQuality: readLightQualityPref(),
   draftOpeningId: null,
   structureDrafts: null,
   activeOpeningId: null,
@@ -1911,6 +1974,10 @@ const state: EditorState = {
     const next = { ...get().measurements, [kind]: !get().measurements[kind] };
     writeMeasurementsPref(next);
     set({ measurements: next });
+  },
+  setLightQuality: (quality) => {
+    writeLightQualityPref(quality);
+    set({ lightQuality: quality });
   },
   setZoomAtLimit: (limit) =>
     set((s) =>
@@ -2319,6 +2386,8 @@ const state: EditorState = {
         ...(!isFixture && s.lighting.fixtures
           ? { fixtures: s.lighting.fixtures.filter((fixture) => fixture.itemId !== itemId) }
           : {}),
+        // CV2-16c2: a replaced default spot is an ordinary item from now on.
+        ...pruneDefaultSpotIds(s.lighting, new Set([itemId])),
       },
     }));
     return { ok: true, value: undefined };
@@ -2599,6 +2668,7 @@ const state: EditorState = {
           ...(s.lighting.fixtures
             ? { fixtures: s.lighting.fixtures.filter((fixture) => !removed.has(fixture.itemId)) }
             : {}),
+          ...pruneDefaultSpotIds(s.lighting, removed),
         },
       };
     });
@@ -2953,6 +3023,8 @@ const state: EditorState = {
       const ids = scene.items
         .filter((item) => {
           const fixtureType = products[item.productId]?.fixtureType;
+          // CV2-16c2: default spots held off by the default-spots switch are that switch's, not "all lamps".
+          if (scene.lighting.defaultSpotsOn === false && isDefaultSpot(scene, item)) return false;
           return fixtureType !== undefined && fixtureType !== 'NONE';
         })
         .map((item) => item.id);
@@ -2970,6 +3042,77 @@ const state: EditorState = {
       ];
       return { ...scene, lighting: { ...scene.lighting, fixtures: next } };
     }),
+  addDefaultSpots: (product, points) => {
+    const { room, scene } = get();
+    if (!room || !scene || points.length === 0 || !product.asset?.glbUrl) return 0;
+    const prefix = newId();
+    const items: PlacedItem[] = points.map(([x, z], index) => {
+      const position = { x, y: 0, z };
+      return {
+        id: defaultSpotItemId(prefix, index),
+        productId: product.id,
+        variantId: null,
+        assetVersion: product.asset?.version ?? 1,
+        position: { x, y: pinnedHeight(room, { position, anchor: 'CEILING' }, product, 0) ?? 0, z },
+        rotationY: 0,
+        anchor: 'CEILING',
+        origin: 'MANUAL',
+      };
+    });
+    get().addProducts([product]);
+    get().commit((s) => ({
+      ...s,
+      items: [...s.items, ...items],
+      lighting: {
+        ...s.lighting,
+        fixtures: [
+          ...(s.lighting.fixtures ?? []),
+          ...items.map((item) => ({ itemId: item.id, on: true, intensity: 1, colorTemp: DEFAULT_SPOT_COLOR_TEMP })),
+        ],
+        defaultSpotIds: [...(s.lighting.defaultSpotIds ?? []), ...items.map((item) => item.id)],
+        defaultSpotsOn: true,
+      },
+    }));
+    return items.length;
+  },
+  setDefaultSpotsOn: (on) =>
+    get().commit((s) => {
+      const spots = new Set(s.items.filter((item) => isDefaultSpot(s, item)).map((item) => item.id));
+      if (spots.size === 0) return s;
+      // Switching on also clears a default spot's own "off", so "on" means every default spot shines (one commit).
+      const ownOff = on && (s.lighting.fixtures ?? []).some((f) => spots.has(f.itemId) && f.on === false);
+      if ((s.lighting.defaultSpotsOn ?? true) === on && !ownOff) return s;
+      return {
+        ...s,
+        lighting: {
+          ...s.lighting,
+          defaultSpotsOn: on,
+          ...(ownOff
+            ? { fixtures: s.lighting.fixtures!.map((f) => (spots.has(f.itemId) && f.on === false ? { ...f, on: true } : f)) }
+            : {}),
+        },
+      };
+    }),
+  removeDefaultSpots: () => {
+    const scene = get().scene;
+    if (!scene) return;
+    const ids = scene.items.filter((item) => isDefaultSpot(scene, item)).map((item) => item.id);
+    if (!ids.length) return;
+    const removed = new Set(ids);
+    get().commit((s) => ({
+      ...s,
+      items: s.items.filter((item) => !removed.has(item.id)),
+      lighting: {
+        ...s.lighting,
+        ...(s.lighting.fixtureItemId && removed.has(s.lighting.fixtureItemId) ? { fixtureItemId: null } : {}),
+        ...(s.lighting.fixtures ? { fixtures: s.lighting.fixtures.filter((f) => !removed.has(f.itemId)) } : {}),
+        ...pruneDefaultSpotIds(s.lighting, removed),
+      },
+    }));
+    const { selectedId, hoveredItemId } = get();
+    if (selectedId && removed.has(selectedId)) set({ selectedId: null });
+    if (hoveredItemId && removed.has(hoveredItemId)) set({ hoveredItemId: null });
+  },
   undo: () => {
     const { past, scene, room, products } = get();
     const prev = past[past.length - 1];

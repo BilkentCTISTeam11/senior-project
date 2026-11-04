@@ -1,11 +1,12 @@
 import { pickCurrentValidated, productPlacement } from '@keyif/scene-engine';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type ProductKind, type ProductOpeningSpec, type ProductSurfaceSpec } from '../generated/prisma/client';
+import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type ProductKind, type ProductOpeningSpec, type ProductSurfaceSpec, type SurfacePriceUnit } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { publicContactPrefs } from './contact-prefs';
 import { allowsAnchorSql, mountableSql, PLACEMENT_CATEGORY_SELECT } from './placement';
+import { cardPriceUnit, IMPORT_VENDOR_SELECT, isPriceIndicative } from './price-indicative';
 import {
   type ProductCardFamily,
   collapsedCountSql,
@@ -29,6 +30,10 @@ export interface ProductCard {
   name: string;
   price: number;
   currency: string;
+  /** CV2-16b1a: the price is an importer's estimate ("Tahmini"): the vendor is importer-bound. */
+  priceIndicative: boolean;
+  /** CV2-16b1a: a SURFACE's unit (per m² or per litre); null for an object. */
+  priceUnit: SurfacePriceUnit | null;
   width: number;
   depth: number;
   height: number;
@@ -169,7 +174,8 @@ export class ProductsService {
       this.prisma.product.findMany({
         where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT },
         include: {
-          vendor: { select: { id: true, slug: true, companyName: true } },
+          vendor: { select: { id: true, slug: true, companyName: true, ...IMPORT_VENDOR_SELECT } },
+          surface: { select: { priceUnit: true } },
           category: { select: { ...PLACEMENT_CATEGORY_SELECT, id: true, name: true } },
           images: { orderBy: { sortOrder: 'asc' }, select: { url: true, width: true, height: true } },
           assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true, isCurrent: true, status: true }, orderBy: { version: 'desc' }, take: 1 },
@@ -192,6 +198,8 @@ export class ProductsService {
         name: p.name,
         price: Number(p.price),
         currency: p.currency,
+        priceIndicative: isPriceIndicative(p.vendor),
+        priceUnit: cardPriceUnit(p.kind, p.surface),
         width: p.width,
         depth: p.depth,
         height: p.height,
@@ -204,7 +212,7 @@ export class ProductsService {
         bundleItemCount: p._count.bundleMembers,
         averageScore: Number(p.averageScore),
         reviewCount: p.reviewCount,
-        vendor: p.vendor,
+        vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
         category: { id: p.category.id, slug: p.category.slug, name: p.category.name },
         family: families.get(p.id) ?? null,
       }));
@@ -241,7 +249,7 @@ export class ProductsService {
       } | null;
     };
     images: { url: string }[];
-    vendor: { id: string; slug: string; companyName: string; status: string };
+    vendor: { id: string; slug: string; companyName: string; status: string; catalogImportVendor?: { id: string } | null };
     variants: {
       id: string;
       name: string;
@@ -280,6 +288,7 @@ export class ProductsService {
       name: p.name,
       price: Number(p.price),
       currency: p.currency,
+      priceIndicative: isPriceIndicative(p.vendor),
       width: p.width,
       depth: p.depth,
       height: p.height,
@@ -337,7 +346,7 @@ export class ProductsService {
     const memberInclude = {
       surface: true,
       opening: true,
-      vendor: { select: { id: true, slug: true, companyName: true, status: true } },
+      vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT } },
       category: { select: PLACEMENT_CATEGORY_SELECT },
       images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
       variants: { orderBy: { sortOrder: 'asc' as const } },
@@ -347,7 +356,8 @@ export class ProductsService {
       where: { id: { in: ids } },
       include: {
         ...memberInclude,
-        vendor: { select: { id: true, slug: true, companyName: true, status: true, ...PLATFORM_BINDING_SELECT } },
+        // CV3-01b §3.3 platform binding plus CV2-16b1a import binding (priceIndicative), as the member include has it.
+        vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT, ...PLATFORM_BINDING_SELECT } },
         configTemplate: { select: TEMPLATE_REF_SELECT },
         bundleMembers: {
           orderBy: { sortOrder: 'asc' },
@@ -405,6 +415,7 @@ export class ProductsService {
             averageRating: true,
             ratingCount: true,
             contactPrefs: true,
+            ...IMPORT_VENDOR_SELECT,
             locations: {
               select: {
                 id: true,
@@ -470,6 +481,7 @@ export class ProductsService {
     const assets = object ? p.assets : [];
     const asset = assets[0];
     const { currentValidated, ...recess } = assembleRecess({ enabled: this.config.get('RECESS_ENABLED') && object, isBundle: p.isBundle, rule: p.category.placementRule, assets });
+    const { catalogImportVendor: _importVendor, ...vendor } = p.vendor;
     return {
       kind: p.kind,
       surface: p.surface,
@@ -480,6 +492,7 @@ export class ProductsService {
       description: p.description,
       price: Number(p.price),
       currency: p.currency,
+      priceIndicative: isPriceIndicative(p.vendor),
       width: p.width,
       depth: p.depth,
       height: p.height,
@@ -514,7 +527,7 @@ export class ProductsService {
         : null,
       currentValidatedAsset: currentValidatedAssetOf(currentValidated),
       ...recess,
-      vendor: { ...p.vendor, contactPrefs: publicContactPrefs(p.vendor.contactPrefs), averageRating: Number(p.vendor.averageRating) },
+      vendor: { ...vendor, contactPrefs: publicContactPrefs(vendor.contactPrefs), averageRating: Number(vendor.averageRating) },
       category: {
         id: p.category.id,
         slug: p.category.slug,

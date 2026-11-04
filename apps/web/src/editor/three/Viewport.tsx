@@ -4,7 +4,7 @@ import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
-import { sceneBackground } from '@keyif/scene-engine';
+import { fixtureOn, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { CameraRig } from './CameraRig';
 import { clickClearsSelection } from './deselect';
@@ -159,7 +159,12 @@ function SceneContents() {
             blocked={blocked.has(item.id)}
             warned={warned.has(item.id)}
             editable={editable}
-            {...fixtureProps(product, fixtureOverrides.get(item.id), litIds.has(item.id))}
+            {...fixtureProps(
+              product,
+              // CV2-16c2: "on" also follows the default-spots switch, so a switched-off default spot neither lights nor glows.
+              { ...fixtureOverrides.get(item.id), on: fixtureOn(scene, item) },
+              litIds.has(item.id),
+            )}
           />
         );
       })}

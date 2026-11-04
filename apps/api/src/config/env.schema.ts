@@ -45,7 +45,7 @@ export const envSchema = z.object({
 
   PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(1),
   PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(1),
-  PLAN_FREE_USER_PLACEMENTS: z.coerce.number().int().default(15),
+  PLAN_FREE_USER_PLACEMENTS: z.coerce.number().int().default(50),
   PLAN_FREE_VENDOR_LISTINGS: z.coerce.number().int().default(10),
 
   ASSET_MAX_TRIANGLES: z.coerce.number().int().default(50_000),

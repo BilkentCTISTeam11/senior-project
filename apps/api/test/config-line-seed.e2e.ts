@@ -12,6 +12,7 @@ import { type AdminRole } from '../src/generated/prisma/client';
 import { buildPerfKitchenScene, devKitchenServices, PERF_DESIGN_NAME, PERF_EMAIL, PERF_EXPECTED_ISSUES, PERF_LAMP_SLUG, PERF_PARTITION, PERF_ROOM, perfLamp, perfPartitionId, perfTemplates, perfWallIds, perfWorktopIds, seedPerfKitchen } from '../prisma/dev/perf-kitchen';
 import { bearer, createTestApp, registerUser, type TestApp, unique } from './helpers/app';
 import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
+import { cv3E2eDatabase } from './helpers/recess-fixture';
 
 /**
  * CV3-02c: the Renoda standard line seed (`config-line:seed`) and the 02b performance design, on `keyif_cv3_e2e` only
@@ -20,7 +21,8 @@ import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
  * the platform owner rows (and with them the seeded line) before and after it runs.
  */
 describe('CV3-02c config-line seed', () => {
-  const DATABASE = 'keyif_cv3_e2e';
+  // keyif_cv3_e2e locally; the throwaway `keyif` Postgres of GitHub Actions CI (see assertE2eDatabase).
+  const DATABASE = cv3E2eDatabase();
   const api = '/api/v1';
   const CV3 = { 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2' };
   const emails: string[] = [];

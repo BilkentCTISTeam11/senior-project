@@ -1,0 +1,21 @@
+"""PREVIEW anchors for the barrier-2 sample smoke (NOT the frozen r4): per new family the accepted member preferring no front information, more distinct images, more triangles, lowest id.
+Writes anchors.txt, siblings.txt (accepted non-anchors) and prints accepted anchors per category."""
+import json, os, collections
+B = os.path.expanduser('~/catalog-assets/cv2-05f-20261029')
+sib = set(json.load(open(B + '/control-v1/sibling_of_seeded.json'))['modelIds'])
+fam = collections.defaultdict(list); acc_all = []
+for l in open(B + '/bundle-v2/final-manifest-v1.jsonl'):
+    r = json.loads(l)
+    if r['status'] != 'accepted': continue
+    acc_all.append(r['sourceId'])
+    if r['modelId'] in sib: continue
+    flags = {f['code'] for f in r['flags']}
+    key = (1 if 'front_unscreened' in flags else 0, -r['distinctEligibleImages'], -r['primary']['triangles'], r['sourceId'])
+    fam[r['familyKey']].append((key, r['sourceId'], r['categorySlug']))
+anchors = {}; cat = collections.Counter()
+for k, members in fam.items():
+    _, sid, slug = min(members); anchors[sid] = slug; cat[slug] += 1
+a = sorted(anchors); s = sorted(set(acc_all) - set(a))
+open(B + '/logs/anchors-v2.txt', 'w').write('\n'.join(a) + '\n'); open(B + '/logs/siblings-v2.txt', 'w').write('\n'.join(s) + '\n')
+print('anchors', len(a), 'siblings(accepted non-anchors)', len(s), 'accepted', len(acc_all))
+print('anchors per category', json.dumps(dict(sorted(cat.items())), sort_keys=True))

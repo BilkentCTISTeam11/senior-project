@@ -75,12 +75,21 @@ export function editorLinkQuery(options: EditorLinkOptions): string {
   return `${isValidEditorPanel(options.panel) ? `&panel=${encodeURIComponent(options.panel)}` : ''}${isValidDesignId(options.focus) ? `&focus=${encodeURIComponent(options.focus)}` : ''}`;
 }
 
+/** CV2-16c2: only the literal `1` asks the editor for the default ceiling spots of a new room. */
+export function isNewRoomFlag(value: unknown): boolean {
+  return value === '1' || value === true;
+}
+/** CV2-16c2: the editor route query of a new room (`newRoom=1`, then a validated `place`), as the creation screens open it. */
+export function newRoomEditorSearch(place: unknown): string {
+  return `?newRoom=1${isValidDesignId(place) ? `&place=${place}` : ''}`;
+}
+
 export function editorUrl(
   webUrl: string,
   designId: string,
-  options: { perf: boolean; appWeb?: boolean; place?: string } & EditorLinkOptions,
+  options: { perf: boolean; appWeb?: boolean; place?: string; newRoom?: boolean } & EditorLinkOptions,
 ): string {
   const base = webUrl.replace(/\/+$/, '');
-  const query = `perf=${options.perf ? 1 : 0}${options.appWeb ? '&host=app-web' : ''}${isValidDesignId(options.place) ? `&place=${options.place}` : ''}`;
+  const query = `perf=${options.perf ? 1 : 0}${options.appWeb ? '&host=app-web' : ''}${options.newRoom ? '&newRoom=1' : ''}${isValidDesignId(options.place) ? `&place=${options.place}` : ''}`;
   return `${base}/editor/${encodeURIComponent(designId)}?${query}${editorLinkQuery(options)}`;
 }

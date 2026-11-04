@@ -16,3 +16,4 @@ export * from './strict-json';
 export * from './a09-supplement';
 export * from './a09-additions';
 export * from './selection-r4';
+export * from './live-placement';

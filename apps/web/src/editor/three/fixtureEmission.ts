@@ -124,20 +124,33 @@ export function applyFixtureEmission(
   return { shadowChanged };
 }
 
-/** The light proxy of a lit flush ceiling fixture: a thin disc just under its base (CV2-14b). */
-export interface FixtureProxyShape {
-  kind: 'disc';
-  radius: number;
-  /** Local y of the disc above the item origin (the model's lowest point). */
-  offsetY: number;
-}
+/**
+ * The light proxy of a lit flush ceiling fixture, just under its base: a thin disc (CV2-14b), or for a PANEL/LINEAR light its
+ * footprint rectangle (CV2-16a).
+ */
+export type FixtureProxyShape =
+  | {
+      kind: 'disc';
+      radius: number;
+      /** Local y of the disc above the item origin (the model's lowest point). */
+      offsetY: number;
+    }
+  | { kind: 'rect'; width: number; depth: number; offsetY: number };
+
+/** CV2-16a: the fixture types whose proxy is their footprint rectangle (a panel's diffuser, a batten's lens). */
+const RECT_PROXY_TYPES = new Set(['PANEL', 'LINEAR']);
 
 /**
  * Pose of the light proxy, derived from the item (not from the light position). Only a flush fixture (height <= 0.3 m) gets
  * one; a hung fixture (chandelier, pendant) has none and relies on the emissive glow (CV2-14 review 1: a stand-in sphere
  * covered the model's own bulb).
  */
-export function fixtureProxyShape(size: { width: number; depth: number; height: number }): FixtureProxyShape | null {
+export function fixtureProxyShape(
+  size: { width: number; depth: number; height: number },
+  fixtureType?: string,
+): FixtureProxyShape | null {
   if (size.height > 0.3) return null;
+  if (fixtureType !== undefined && RECT_PROXY_TYPES.has(fixtureType))
+    return { kind: 'rect', width: 0.9 * size.width, depth: 0.9 * size.depth, offsetY: -0.004 };
   return { kind: 'disc', radius: 0.4 * Math.min(size.width, size.depth), offsetY: -0.004 };
 }

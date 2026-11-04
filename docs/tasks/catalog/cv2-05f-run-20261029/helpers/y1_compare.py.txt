@@ -1,0 +1,38 @@
+"""Y1: the pilot's S1-S4 outputs for ids that final-v1 (05a7/A-06, old image) already has must be BYTE-EQUAL. Prints per id and stage; exit 1 on any mismatch."""
+import json, os, sys
+from pathlib import Path
+C = Path(os.path.expanduser('~/catalog-assets'))
+B = C / 'cv2-05f-20261029'; P = C / 'cv2-05f-20261029-pilot'
+final = {}
+for l in (C / 'a09-20261026/final-v1/final-manifest-v1.jsonl').read_text().splitlines():
+    if l.strip():
+        r = json.loads(l); final[r['sourceId']] = r
+ids = [l.strip() for l in (B / 'logs/pilot-y1-ids.txt').read_text().split() if l.strip()]
+bad = []
+rows = []
+for shard in sorted((P / 's4-v1').glob('shard-*')):
+    items = json.loads((shard / 'SUMMARY.json').read_text())['items']
+    for cid in ids:
+        sid = 'abo-' + cid
+        if sid not in items: continue
+        it = items[sid]
+        rec = final[sid]
+        if it['status'] != 'numeric_pass':
+            bad.append((cid, 's1-s4', f"pilot status {it['status']} codes {it.get('codes')} last_stage {it.get('last_stage')}")); rows.append((cid, it['status'])); continue
+        q3 = json.loads(Path(it['receipts']['s3']['path']).read_text()); q4 = json.loads(Path(it['receipts']['s4']['path']).read_text())
+        s3sha, p, m = q3['output']['sha256'], q4['primary'], q4['mobile']
+        rp, rm = rec['primary'], rec['mobile']
+        ok_s3 = s3sha == rp['sha256']
+        ok_p = p['sha256'] == rp['sha256']
+        ok_m = m['sha256'] == rm['sha256'] and m['bytes'] == rm['bytes']
+        tri = (m['stats']['triangleCount'], rm['triangles']); tex = (m['stats']['maxTextureSize'], rm['maxTexturePx'])
+        rows.append((cid, 'S3 primary' + ('=' if ok_s3 else '!='), 'S4 primary' + ('=' if ok_p else '!='), 'S4 mobile' + ('=' if ok_m else '!='), q3.get('action'), 'mobile tri ours/final', tri, 'tex', tex))
+        if not ok_s3: bad.append((cid, 'S3', f'A-04 output {s3sha} != final-v1 primary {rp["sha256"]}'))
+        elif not ok_p: bad.append((cid, 'S4', f'primary {p["sha256"]} != final-v1 {rp["sha256"]}'))
+        if not ok_m: bad.append((cid, 'S4', f'mobile sha {m["sha256"]} bytes {m["bytes"]} tri {tri} tex {tex} != final-v1 {rm["sha256"]} bytes {rm["bytes"]}'))
+for r in rows: print(*r)
+missing = [c for c in ids if not any(r[0] == c for r in rows)]
+for c in missing: bad.append((c, 's0', 'not in the pilot'))
+print('Y1 ids', len(ids), 'compared', len(rows), 'MISMATCHES', len(bad))
+for b in bad: print('MISMATCH', *b)
+sys.exit(1 if bad else 0)

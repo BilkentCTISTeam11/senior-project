@@ -28,6 +28,10 @@ vi.mock('react', async (original) => ({
   useRef: (value: unknown) => ({ current: value }),
   useMemo: (compute: () => unknown) => compute(),
   useState: (value: unknown) => [typeof value === 'function' ? value() : value, vi.fn()],
+  // PlacedItemMesh is called as a plain function here, outside a React render: its CV2-15 deferred model url and the
+  // recess-root preload effect need these two hooks stubbed too (the value passes through; effects never run).
+  useDeferredValue: (value: unknown) => value,
+  useEffect: vi.fn(),
 }));
 vi.mock('../editor.store', async (original) => {
   const actual = await original<typeof EditorStoreModule>();

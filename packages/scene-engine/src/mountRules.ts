@@ -26,9 +26,10 @@ export interface HeightSubject {
 }
 type HeightProduct = Omit<HeightSubject, 'anchor'> & ProductWithBounds;
 
-/** Ceiling fixtures fixed flush to the ceiling (recessed spots, cove LED strips). Chandeliers and
- *  pendants, and any other ceiling item, keep their rod and can be lowered. */
-const FLUSH_FIXTURES = new Set(['SPOT', 'LED_STRIP']);
+/** Ceiling fixtures fixed flush to the ceiling (recessed spots, cove LED strips, CV2-16a panels and linear lights; a suspended
+ *  linear variant gets its drop from 16e0 params). Chandeliers and pendants, and any other ceiling item, keep their rod and can be
+ *  lowered. */
+const FLUSH_FIXTURES = new Set(['SPOT', 'LED_STRIP', 'PANEL', 'LINEAR']);
 /** Wall items that hang from the ceiling line (a curtain rail), not at a chosen height. */
 const CEILING_HUNG_CATEGORIES = new Set(['perde']);
 

@@ -2,7 +2,7 @@ import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { pointerRay } from './pointerRay';
 import { Edges, useGLTF } from '@react-three/drei';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { Color, type Group, type Material, type Mesh, MeshStandardMaterial, Plane, Raycaster, type Texture, Vector3 } from 'three';
@@ -27,6 +27,7 @@ import {
   recessOf,
   type RecessCutout,
   SPOT_DEFAULT_ANGLE_DEG,
+  fixtureOn,
   wallMountPoint,
   wallsOf,
   effectiveProduct,
@@ -121,15 +122,26 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   );
   const fixtureType = props.product.fixtureType;
   const discShape = useMemo(
-    () => (lit && modelHasGlow === false && CEILING_PROXY_TYPES.has(fixtureType as FixtureType) ? fixtureProxyShape(geometricSize(props.product)) : null),
+    () => (lit && modelHasGlow === false && CEILING_PROXY_TYPES.has(fixtureType as FixtureType) ? fixtureProxyShape(geometricSize(props.product), fixtureType) : null),
     [lit, modelHasGlow, fixtureType, props.product],
   );
   const brightness = props.glowBrightness ?? 1;
+  // CV3-01b: a configured module has no model url (it is built from its carcass parts).
+  const url = modelUrlOf(props.item, props.product, recess.participant);
+  // CV2-15: a url change of the same product (a root becoming a recess participant swaps the 1024 derivative for the
+  // primary) renders in the background; the deferred render suspends on the new url, so the committed model stays on
+  // screen until it has loaded and a url change never shows the loading Proxy. A different product (replace, family
+  // swap) is not deferred: the keyed boundary below remounts and shows the Proxy while the new model loads.
+  const deferredUrl = useDeferredValue(url);
+  const deferredProductId = useDeferredValue(props.product.id);
+  const shownUrl = deferredProductId === props.product.id ? deferredUrl : url;
+  useRecessRootPreload(props.item.id, props.product);
+  // Refusal is keyed to the target url: a report from the still-shown previous model is ignored.
   const refuse = (refused: string) => {
+    if (refused !== url) return;
     setRefusedUrl(refused);
     useEditorStore.setState({ placementNotice: 'editor.recess.renderUnsupported' });
   };
-  const url = modelUrlOf(props.item, props.product, recess.participant);
   const cutouts = recess.cutouts;
   const modelRefused = refusedUrl === url && cutouts.length > 0;
   return (
@@ -141,15 +153,16 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
           cutouts={cutouts}
           fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
         />
-      ) : url && !modelRefused ? (
+      ) : url && shownUrl && !modelRefused ? (
         <ModelErrorBoundary
+          key={props.product.id}
           fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
         >
           <Suspense
             fallback={<Proxy product={props.product} tone="loading" emits={props.emitsLight ?? false} cutouts={cutouts} />}
           >
             <Model
-              url={url}
+              url={shownUrl}
               variantValue={variantColour(props)}
               fixture={fixtureType !== 'NONE'}
               emission={emission}
@@ -201,6 +214,23 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
 });
 
 const NO_CUTOUTS: readonly RecessCutout[] = [];
+
+/**
+ * CV2-15: while a recess guest is being placed, a candidate host of that pick starts downloading its strict-current
+ * primary model, which it renders as soon as a preview opening reaches it (its `asset` may be the 1024 derivative).
+ */
+function useRecessRootPreload(itemId: string, product: EditorProduct) {
+  const pickingRecessGuest = useEditorStore(
+    (s) =>
+      s.surfacePick !== null &&
+      s.surfacePick.hostIds.has(itemId) &&
+      isRecessGuest(dimsOf(s.products).get(s.surfacePick.guest.productId)),
+  );
+  const primary = product.acceptsRecessed ? (product.currentValidatedAsset?.glbUrl ?? null) : null;
+  useEffect(() => {
+    if (pickingRecessGuest && primary) useGLTF.preload(primary);
+  }, [pickingRecessGuest, primary]);
+}
 
 /**
  * CV2-09b2: the openings this item must show and whether it takes part in recess geometry. Everything comes from the
@@ -268,7 +298,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const isFixture = product.fixtureType !== 'NONE';
   // CV3-03c review m1: a run member or its slot guest keeps only what 05a does not own (variant, light, delete).
   const locked = isRunLocked(scene, item.id);
-  const lightOn = scene?.lighting.fixtures?.find((fixture) => fixture.itemId === item.id)?.on ?? true;
+  const lightOn = scene ? fixtureOn(scene, item) : true;
   // CV2-14d: the bulb says whether this lamp really lights the room, only glows (outside the light slots) or is off.
   const litIds = useLitFixtureIds(room, scene, products);
   const lightState: 'lit' | 'glow' | 'off' = !lightOn ? 'off' : litIds.has(item.id) ? 'lit' : 'glow';
@@ -703,7 +733,7 @@ function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; c
       castShadow={false}
       receiveShadow={false}
     >
-      <circleGeometry args={[shape.radius, 32]} />
+      {shape.kind === 'rect' ? <planeGeometry args={[shape.width, shape.depth]} /> : <circleGeometry args={[shape.radius, 32]} />}
       <meshBasicMaterial color={tinted} toneMapped={false} />
     </mesh>
   );
@@ -1243,6 +1273,7 @@ export function Draggable({
     plane: Plane;
     offset: Vector3;
     grabHeight: number;
+    surfaceLift: number;
     /** Wall item: the wall `alongOffset` was measured on, and the grab point's distance from the item's centre along it. */
     wallIndex?: number;
     alongOffset: number;
@@ -1281,7 +1312,12 @@ export function Draggable({
     }
     // The grab plane is the physical host top for a recessed guest (its own y is the derived base, C20); the move
     // ray uses the same top planes (`rayPlanesOf`), so the grabbed point stays under the cursor.
-    const y = item.anchor !== 'SURFACE' ? (item.anchor === 'WALL' ? item.position.y : e.point.y) : surfaceGrabPlaneY(item, useEditorStore.getState().products);
+    // A surface guest is grabbed at the point under the cursor, like a floor item: grabbing a tall guest (a TV's screen)
+    // on its base plane would put the hit behind the guest, off its host's top, and every move would be refused.
+    // `surfaceLift` is that point's height over the guest's grab plane (host top for a recess guest, C20), so the move
+    // ray is followed at the same lift.
+    const surfaceBase = item.anchor === 'SURFACE' ? surfaceGrabPlaneY(item, useEditorStore.getState().products) : 0;
+    const y = item.anchor === 'WALL' ? item.position.y : item.anchor === 'SURFACE' ? Math.max(surfaceBase, e.point.y) : e.point.y;
     const plane = new Plane(new Vector3(0, 1, 0), -y);
     const hit = new Vector3();
     if (!e.ray.intersectPlane(plane, hit)) return;
@@ -1304,6 +1340,7 @@ export function Draggable({
       pointerId: e.pointerId,
       plane,
       grabHeight: y - item.position.y,
+      surfaceLift: y - surfaceBase,
       offset: new Vector3(item.position.x - hit.x, 0, item.position.z - hit.z),
       wallIndex: item.wallIndex,
       alongOffset,
@@ -1343,10 +1380,12 @@ export function Draggable({
           d.wallIndex = wall.index;
           d.alongOffset = 0; // a new wall: the item centres on the cursor
         }
-        const point = wallMountPoint(wall, onWall.along + d.alongOffset, size);
+        // Only the along-wall coordinate is rounded: rounding x/z would pull the back face up to 0.5 mm into
+        // the wall for half of all depths, which the validator reports as outside the room (live bug 2026-11-02).
+        const point = wallMountPoint(wall, round(onWall.along + d.alongOffset), size);
         moveItem(
           item.id,
-          { x: round(point.x), y: item.position.y, z: round(point.z) },
+          { x: point.x, y: item.position.y, z: point.z },
           wall.index,
           { snap: false },
         );
@@ -1356,7 +1395,7 @@ export function Draggable({
     if (item.anchor === 'SURFACE') {
       useEditorStore
         .getState()
-        .moveSurfaceGuest(item.id, raycaster.ray.origin, raycaster.ray.direction, d.offset);
+        .moveSurfaceGuest(item.id, raycaster.ray.origin, raycaster.ray.direction, d.offset, d.surfaceLift);
       return;
     }
     if (item.anchor === 'FLOOR') {
@@ -1389,10 +1428,14 @@ export function Draggable({
           size.width,
         ) ?? (item.wallIndex === undefined ? undefined : walls[item.wallIndex]);
       if (!best) return;
-      ({ x, z } = wallMountPoint(best, alongWall(best, x, z), size));
+      // Exact back-face offset, rounded along the wall only (see the wall-face branch above).
+      ({ x, z } = wallMountPoint(best, round(alongWall(best, x, z)), size));
       wallIndex = best.index;
+    } else {
+      x = round(x);
+      z = round(z);
     }
-    moveItem(item.id, { x: round(x), y: item.position.y, z: round(z) }, wallIndex, {
+    moveItem(item.id, { x, y: item.position.y, z }, wallIndex, {
       snap: false,
     });
   };

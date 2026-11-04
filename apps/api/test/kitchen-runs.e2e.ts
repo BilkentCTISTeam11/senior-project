@@ -7,6 +7,7 @@ import { type Prisma } from '../src/generated/prisma/client';
 import { perfTemplates, type PerfTemplate } from '../prisma/dev/perf-kitchen';
 import { adminToken, bearer, createTestApp, registerUser, type TestApp, unique } from './helpers/app';
 import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
+import { cv3E2eDatabase } from './helpers/recess-fixture';
 
 /**
  * CV3-03b (§7, §11): server normalisation of kitchen runs on save, check and the public share, and the geometric
@@ -16,7 +17,8 @@ import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
  * app's own config instance.
  */
 describe('CV3-03b kitchen runs on the server', () => {
-  const DATABASE = 'keyif_cv3_e2e';
+  // keyif_cv3_e2e locally; the throwaway `keyif` Postgres of GitHub Actions CI (see assertE2eDatabase).
+  const DATABASE = cv3E2eDatabase();
   const api = '/api/v1';
   const CV3 = { 'X-Scene-Capabilities': 'custom-furniture-v1' };
   const emails: string[] = [];
@@ -224,7 +226,7 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(blocks(res.body.details.issues)).toEqual(['RUN_LINE_MIXED']);
   });
 
-  it('three runs are three placements (free plan: 15)', async () => {
+  it('three runs are three placements (free plan pinned to 15, whatever PLAN_FREE_USER_PLACEMENTS is)', async () => {
     // The free plan's quota is DB state other suites or runs may have changed: pin it to 15 here and restore it after.
     const free = await t.prisma.planDefinition.findFirstOrThrow({ where: { code: 'user_free' } });
     await t.prisma.planDefinition.update({ where: { id: free.id }, data: { placementQuota: 15 } });
@@ -237,6 +239,8 @@ describe('CV3-03b kitchen runs on the server', () => {
 
   async function threePlacements() {
     const d = await fresh();
+    const limit = (await t.http().get(`${api}/users/me`).set(d.as).expect(200)).body.entitlements.placementsPerDesign.limit as number;
+    expect(limit).toBeGreaterThanOrEqual(15);
     const runs = [run('r0', d.walls[0]!), run('r1', d.walls[1]!), run('r3', d.walls[3]!, { fixedEnd: 'END' })];
     const members = [
       ...[0, 0.6, 1.2, 1.8].map((at, i) => module({ key: 'alt-dolap', run: 'r0', at }, `r0-${i}`)),
@@ -247,11 +251,12 @@ describe('CV3-03b kitchen runs on the server', () => {
       id: `c${i}`, productId: ordinary, variantId: null, assetVersion: 1, position: { x: 1.2 + (i % 4) * 0.5, y: 0, z: 1.0 + Math.floor(i / 4) * 0.45 },
       rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL',
     });
-    // 3 runs + 12 ordinary items = 15 placements: saves. One more ordinary item exceeds the plan.
+    // 3 runs + 12 ordinary items = 15 placements (8 modules free): saves. Filling the plan to one over its limit is
+    // refused before validation, counting the 3 runs and none of the modules.
     const fits = await d.put(d.scene([...members, ...Array.from({ length: 12 }, (_, i) => chair(i))], runs));
     expect(fits.status, JSON.stringify(fits.body).slice(0, 400)).toBe(200);
-    const over = await d.put(d.scene([...members, ...Array.from({ length: 13 }, (_, i) => chair(i))], runs));
-    expect([over.status, over.body.code]).toEqual([403, 'QUOTA_EXCEEDED']);
+    const over = await d.put(d.scene([...members, ...Array.from({ length: limit - 2 }, (_, i) => chair(i))], runs));
+    expect([over.status, over.body.code, over.body.details?.used, over.body.details?.limit]).toEqual([403, 'QUOTA_EXCEEDED', limit + 1, limit]);
   }
 
   it('no capability header is 409; flag off is 422', async () => {
