@@ -556,6 +556,11 @@ export async function snapshotSurface(
     `SELECT id,slug FROM products WHERE id=ANY($1::text[]) OR slug=ANY($2::text[]) ORDER BY id${lock}`,
     [ids.map((i) => i.productId), ids.map((i) => i.slug)],
   );
+  // CV2-17: a former slug (product_slug_redirects) holds its slug for its product; the live slug wins when both exist.
+  const formerSlugs = await client.query(
+    `SELECT old_slug,product_id FROM product_slug_redirects WHERE old_slug=ANY($1::text[]) ORDER BY old_slug`,
+    [ids.map((i) => i.slug)],
+  );
   const wanted = new Set(ids.map((i) => i.productId));
   const categories: Record<string, SurfaceSnapshot['categories'][string]> = {};
   for (const slug of [...new Set(loaded.set.records.map((r) => r.categorySlug))].sort()) {
@@ -586,7 +591,10 @@ export async function snapshotSurface(
       ]),
     ),
     productIds: products.rows.filter((r) => wanted.has(r.id)).map((r) => r.id as string),
-    slugs: Object.fromEntries(products.rows.map((r) => [r.slug as string, r.id as string])),
+    slugs: Object.fromEntries([
+      ...formerSlugs.rows.map((r) => [r.old_slug as string, r.product_id as string]),
+      ...products.rows.map((r) => [r.slug as string, r.id as string]),
+    ]),
     categories,
   };
 }
