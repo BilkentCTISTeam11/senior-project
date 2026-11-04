@@ -224,8 +224,10 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(blocks(res.body.details.issues)).toEqual(['RUN_LINE_MIXED']);
   });
 
-  it('three runs are three placements (free plan: 15)', async () => {
+  it('three runs are three placements (the free plan limit, PLAN_FREE_USER_PLACEMENTS: 15 locally, 50 in CI)', async () => {
     const d = await fresh();
+    const limit = (await t.http().get(`${api}/users/me`).set(d.as).expect(200)).body.entitlements.placementsPerDesign.limit as number;
+    expect(limit).toBeGreaterThanOrEqual(15);
     const runs = [run('r0', d.walls[0]!), run('r1', d.walls[1]!), run('r3', d.walls[3]!, { fixedEnd: 'END' })];
     const members = [
       ...[0, 0.6, 1.2, 1.8].map((at, i) => module({ key: 'alt-dolap', run: 'r0', at }, `r0-${i}`)),
@@ -236,11 +238,12 @@ describe('CV3-03b kitchen runs on the server', () => {
       id: `c${i}`, productId: ordinary, variantId: null, assetVersion: 1, position: { x: 1.2 + (i % 4) * 0.5, y: 0, z: 1.0 + Math.floor(i / 4) * 0.45 },
       rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL',
     });
-    // 3 runs + 12 ordinary items = 15 placements: saves. One more ordinary item exceeds the plan.
+    // 3 runs + 12 ordinary items = 15 placements (8 modules free): saves. Filling the plan to one over its limit is
+    // refused before validation, counting the 3 runs and none of the modules.
     const fits = await d.put(d.scene([...members, ...Array.from({ length: 12 }, (_, i) => chair(i))], runs));
     expect(fits.status, JSON.stringify(fits.body).slice(0, 400)).toBe(200);
-    const over = await d.put(d.scene([...members, ...Array.from({ length: 13 }, (_, i) => chair(i))], runs));
-    expect([over.status, over.body.code]).toEqual([403, 'QUOTA_EXCEEDED']);
+    const over = await d.put(d.scene([...members, ...Array.from({ length: limit - 2 }, (_, i) => chair(i))], runs));
+    expect([over.status, over.body.code, over.body.details?.used, over.body.details?.limit]).toEqual([403, 'QUOTA_EXCEEDED', limit + 1, limit]);
   });
 
   it('no capability header is 409; flag off is 422', async () => {
