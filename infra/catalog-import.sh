@@ -60,7 +60,8 @@
 #   infra/catalog-import.sh apply      --kind slug-refold --scope importer|vendor [--only KEY|ID] --plan-sha256 SHA --ack 12HEX --yes
 #   infra/catalog-import.sh revert     --kind slug-refold --run RUN_ID --rows-sha256 SHA --ack RUN_ID:12HEX --yes
 #
-# Rehearsal (spec 4.11): `--rehearsal` runs plan, report, apply, rollback, deactivate, reactivate or snapshot (`--kind bulk`, `attach`, `surface` or `object`) against the
+# Rehearsal (spec 4.11): `--rehearsal` runs plan, report, apply, rollback, deactivate, reactivate or snapshot (`--kind bulk`, `attach`, `surface` or `object`),
+# or (CV2-17) plan, apply or revert `--kind slug-refold`, against the
 # RESTORED live copy `keyif_restore_rehearsal`: the database URL is the live one with only the database name replaced, the importer runs with the
 # `live-rehearsal` profile (CATALOG_IMPORT_REHEARSAL=1, never CATALOG_IMPORT_LIVE), and the object store is reached with the READ-ONLY R2 token of
 # ~/.config/renoda/r2-readonly.env (R2_RO_ACCESS_KEY_ID, R2_RO_SECRET_ACCESS_KEY; mode 0600). A missing file is a refusal, never a fallback to the
@@ -91,7 +92,7 @@ BULK_MODES=(verify stage snapshot plan upload apply report rollback deactivate r
 SURFACE_MODES=(verify snapshot plan upload apply report rollback deactivate reactivate)
 OBJECT_MODES=(verify snapshot plan upload apply report rollback deactivate reactivate)
 SLUG_REFOLD_MODES=(plan apply revert)
-REHEARSAL_MODES=(plan report apply rollback deactivate reactivate snapshot)
+REHEARSAL_MODES=(plan report apply rollback deactivate reactivate snapshot revert)
 RO_TOKEN_FILE="${HOME:-/nonexistent}/.config/renoda/r2-readonly.env"
 # CV2-05v-6c capability probe, run INSIDE the api container (node is there; nothing else is needed). Exit 0: both capabilities are
 # reported; 3: the api answers but a capability is missing; 4: it cannot be read (down, not ok, malformed). Prints what it found.
@@ -260,7 +261,7 @@ main() {
   # CV2-17: the slug refold flags belong to --kind slug-refold only, and that kind takes no other kind's flags.
   if [[ "$kind" == slug-refold ]]; then
     in_list "$mode" "${SLUG_REFOLD_MODES[@]}" || die "--kind slug-refold works with plan, apply and revert only"
-    [[ -z "$scratch$upload_sha$batch$sample$conditional$metadata$set_name$max_chunks$wave$after_canary$chunk$chunk_products" && "$rehearsal" -eq 0 ]] \
+    [[ -z "$scratch$upload_sha$batch$sample$conditional$metadata$set_name$max_chunks$wave$after_canary$chunk$chunk_products" ]] \
       || die "--kind slug-refold takes --scope, --only, --plan-sha256, --ack, --yes, --run and --rows-sha256 only"
     if [[ "$mode" == revert ]]; then
       [[ "$run_id" =~ ^[a-f0-9-]{36}$ && "$rows_sha" =~ ^[a-f0-9]{64}$ ]] || die "revert --kind slug-refold needs --run RUN_ID and --rows-sha256 SHA"
@@ -338,8 +339,8 @@ main() {
     [[ -z "$scratch" && -z "$plan_sha$upload_sha$ack$batch$sample$conditional$metadata$kind$max_chunks$wave$after_canary$chunk$chunk_products$scope$only$run_id$rows_sha" && "$rehearsal" -eq 0 ]] || die "$mode takes no arguments"
   fi
   if [[ "$rehearsal" -eq 1 ]]; then
-    [[ "$kind" == bulk || "$kind" == attach || "$kind" == surface || "$kind" == object ]] || die "--rehearsal works with --kind bulk, attach, surface or object only"
-    in_list "$mode" "${REHEARSAL_MODES[@]}" || die "--rehearsal works with plan, report, apply, rollback, deactivate, reactivate and snapshot only (no upload, probe, verify or stage)"
+    [[ "$kind" == bulk || "$kind" == attach || "$kind" == surface || "$kind" == object || "$kind" == slug-refold ]] || die "--rehearsal works with --kind bulk, attach, surface, object or slug-refold only"
+    in_list "$mode" "${REHEARSAL_MODES[@]}" || die "--rehearsal works with plan, report, apply, rollback, deactivate, reactivate, snapshot and (slug-refold) revert only (no upload, probe, verify or stage)"
   fi
 
   # ---- the checkout and the image it was built into (deploy.sh exports IMAGE_TAG only inside its own process) ----
@@ -465,7 +466,9 @@ main() {
     api_image_check "$image_id" "${compose[@]}"
   fi
   # CV2-17: old product links resolve only through the api's former-slug resolver, so a refold (or its revert) needs that api serving.
-  if [[ "$kind" == slug-refold && ( "$mode" == apply || "$mode" == revert ) ]]; then
+  # A rehearsal (CV2-17 follow-up) writes only the restored copy keyif_restore_rehearsal, which the serving api never reads, so it skips
+  # this check exactly like the bulk, surface, object and attach rehearsals.
+  if [[ "$kind" == slug-refold && ( "$mode" == apply || "$mode" == revert ) && "$rehearsal" -eq 0 ]]; then
     api_image_check "$image_id" "${compose[@]}"
   fi
   if [[ "$kind" == attach && "$mode" == apply && "$rehearsal" -eq 0 ]]; then

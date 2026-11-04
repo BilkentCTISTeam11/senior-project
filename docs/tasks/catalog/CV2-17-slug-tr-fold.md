@@ -312,10 +312,30 @@ a no-op and §6.5 is skipped (recorded).
 migration adds two empty tables), then `infra/deploy.sh origin/main` after the owner's go. Verify `GET /products/<new-form slug>` is 404
 and `<old slug>` is 200 (nothing renamed yet); `SELECT count(*) FROM slug_refold_runs` = 0.
 
+### 6.3a Rehearsal on the restored live copy (`--rehearsal`, G-R2; before §6.4)
+
+After the deploy and before the live refold, the whole sequence runs once on the restored live copy `keyif_restore_rehearsal`
+(CV2-05h restore procedure) through the wrapper's rehearsal path, with the same guards as the bulk/attach/surface/object rehearsals:
+`--rehearsal` selects the `live-rehearsal` profile (database pinned to `keyif_restore_rehearsal`, the live URL with only the database
+name replaced, `CATALOG_IMPORT_REHEARSAL=1` and never `CATALOG_IMPORT_LIVE`, the read-only R2 token), the digest and ack gating is the
+live one, a rehearsal write needs HEAD contained in origin/main, and `keyif` is never a target. The api image check is skipped, as for
+every rehearsal kind: the rehearsal writes only the restored copy, which the serving api never reads.
+
+```bash
+infra/catalog-import.sh plan   --kind slug-refold --rehearsal --scope importer                     # A on the copy; record D0
+infra/catalog-import.sh plan   --kind slug-refold --rehearsal --scope importer --only ambientcg:tiles071
+infra/catalog-import.sh apply  --kind slug-refold --rehearsal --scope importer --only ambientcg:tiles071 --plan-sha256 "$P" --ack "${P:0:12}" --yes
+infra/catalog-import.sh revert --kind slug-refold --rehearsal --run "$R" --rows-sha256 "$ROWS" --ack "$R:${ROWS:0:12}" --yes   # canary revert → plan = D0
+# canary again, full apply (fresh digest), --scope vendor plan (B) + canary + full; then revert every run (vendor first)
+```
+Record run ids, digests and counts in `CV2-17-validation.md`; the live §6.4 digest must equal the rehearsal D0 only if the copy is
+current (same live state). (The scratch-profile rehearsal of §6.2 stays the dev-machine check; the scratch profile is never used in a
+production image.)
+
 ### 6.4 Refold, scope `importer` (G-B1 then G-A1)
 1. Fresh pre-refold dump `pre-cv217-$(stamp).dump` per §1.3 (owner accepts name, size, sha256 = G-B1). It also covers §6.5.
-2. Re-run §6.1; then `infra/catalog-import.sh refold-slugs --scope importer plan` — exit 0, `rename=104`, digest equals the rehearsal
-   **pre-canary** digest (same committed sets, same live state).
+2. Re-run §6.1; then `infra/catalog-import.sh refold-slugs --scope importer plan` — exit 0, `rename=104`, digest equals the §6.3a
+   rehearsal **pre-canary** digest when the restored copy matches the live state (same committed sets).
 3. **Canary:** owner go G-A1-canary quoting the `--only` digest; `apply --scope importer --only ambientcg:tiles071` (one row); record
    `run_id` and `rows_sha256`. Check: `/p/altigen-mozaik-beyaz-0af75d35` renders; `/p/alt-gen-mozaik-beyaz-0af75d35` lands on it (web
    and phone); a favourite of that product still shows; a design using it still loads.
