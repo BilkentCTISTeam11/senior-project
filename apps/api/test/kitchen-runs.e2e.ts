@@ -7,6 +7,7 @@ import { type Prisma } from '../src/generated/prisma/client';
 import { perfTemplates, type PerfTemplate } from '../prisma/dev/perf-kitchen';
 import { adminToken, bearer, createTestApp, registerUser, type TestApp, unique } from './helpers/app';
 import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
+import { cv3E2eDatabase } from './helpers/recess-fixture';
 
 /**
  * CV3-03b (§7, §11): server normalisation of kitchen runs on save, check and the public share, and the geometric
@@ -16,7 +17,8 @@ import { E2E_ADMIN_EMAIL } from './helpers/e2e-admin';
  * app's own config instance.
  */
 describe('CV3-03b kitchen runs on the server', () => {
-  const DATABASE = 'keyif_cv3_e2e';
+  // keyif_cv3_e2e locally; the throwaway `keyif` Postgres of GitHub Actions CI (see assertE2eDatabase).
+  const DATABASE = cv3E2eDatabase();
   const api = '/api/v1';
   const CV3 = { 'X-Scene-Capabilities': 'custom-furniture-v1' };
   const emails: string[] = [];
