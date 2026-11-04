@@ -342,7 +342,9 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
       setTransitioning(false);
       publishZoomLimits();
     }
-  });
+    // With the orbit controls (-1), before the shell fade (SHELL_FADE_PRIORITY): a flight's pose is the one the walls fade
+    // for in the same frame (phone round 2, review N1).
+  }, -1);
 
   // 3D top-down and the wall view are the ordinary 3D camera with a different starting position: the
   // overhead one needs a minimum polar angle of 0 (not 10°) to be reachable, the eye-level one a maximum

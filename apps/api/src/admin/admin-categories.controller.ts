@@ -8,6 +8,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CategoryFieldType, CategoryStatus, type Prisma, Role, RoomType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { categoryReserved, isReservedCategorySlug } from '../catalog/reserved-category';
 
 /** FR-CAT-01: three levels (0, 1, 2). */
 const MAX_DEPTH = 2;
@@ -168,6 +169,7 @@ export class AdminCategoriesController {
   async create(@Body() dto: CreateCategoryDto, @CurrentUser() admin: AuthUser) {
     const parent = dto.parentId ? await this.prisma.category.findUnique({ where: { id: dto.parentId } }) : null;
     if (dto.parentId && !parent) throw new BadRequestException({ code: 'CATEGORY_PARENT', message: 'No such parent category.' });
+    if (isReservedCategorySlug(parent?.slug) || isReservedCategorySlug(dto.slug)) throw categoryReserved();
     const depth = parent ? parent.depth + 1 : 0;
     if (depth > MAX_DEPTH) throw new BadRequestException({ code: 'CATEGORY_DEPTH', message: 'Categories have at most three levels.' });
     const slug = dto.slug ?? (await this.freeSlug(slugify(dto.name)));
@@ -192,10 +194,18 @@ export class AdminCategoriesController {
     const category = await this.prisma.category.findUnique({ where: { id } });
     if (!category) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Category not found.' });
     const moving = dto.parentId !== undefined && dto.parentId !== category.parentId;
+    // CV3-01b: the configurable-module leaf keeps its slug, parent and (HIDDEN) status; no other row takes its slug.
+    const reserved = isReservedCategorySlug(category.slug);
+    if (
+      (reserved && (moving || (dto.slug && dto.slug !== category.slug) || (dto.status && dto.status !== category.status))) ||
+      (!reserved && isReservedCategorySlug(dto.slug))
+    )
+      throw categoryReserved();
     let newDepth = category.depth;
     if (moving) {
       const parent = dto.parentId ? await this.prisma.category.findUnique({ where: { id: dto.parentId } }) : null;
       if (dto.parentId && !parent) throw new BadRequestException({ code: 'CATEGORY_PARENT', message: 'No such parent category.' });
+      if (isReservedCategorySlug(parent?.slug)) throw categoryReserved();
       const subtree = await this.subtree(id);
       if (parent && subtree.some((n) => n.id === parent.id)) {
         throw new BadRequestException({ code: 'CATEGORY_CYCLE', message: 'A category cannot move under itself.' });
@@ -275,8 +285,9 @@ export class AdminCategoriesController {
   async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() admin: AuthUser): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       // Locked so a product cannot be filed into it between the check and the delete.
-      const [row] = await tx.$queryRaw<{ name: string }[]>`SELECT name FROM categories WHERE id = ${id} FOR UPDATE`;
+      const [row] = await tx.$queryRaw<{ name: string; slug: string }[]>`SELECT name, slug FROM categories WHERE id = ${id} FOR UPDATE`;
       if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Category not found.' });
+      if (isReservedCategorySlug(row.slug)) throw categoryReserved();
       const [products, children] = await Promise.all([tx.product.count({ where: { categoryId: id } }), tx.category.count({ where: { parentId: id } })]);
       if (products > 0 || children > 0) {
         throw new ConflictException({ code: 'CATEGORY_IN_USE', message: 'This category holds products or subcategories; hide it instead.', details: { products, children } });

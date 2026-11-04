@@ -18,6 +18,7 @@ import {
   otherFromVendorIds,
 } from './product-families.query';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
+import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
 import { assembleRecess, currentValidatedAssetOf } from './recess';
 
 export { PUBLIC_WHERE };
@@ -237,6 +238,7 @@ export class ProductsService {
     deletedAt: Date | null;
     takenDownAt: Date | null;
     isBundle: boolean;
+    categoryId: string;
     category: {
       slug: string;
       placementRule: {
@@ -294,6 +296,8 @@ export class ProductsService {
       ...productPlacement(p, p.category.placementRule),
       fixtureType: p.fixtureType,
       categorySlug: p.category.slug,
+      /** CV3-01b §6.4: a template slot accepts guests by category id. */
+      categoryId: p.categoryId,
       thumbnailUrl: p.images[0]?.url ?? null,
       available: p.status === 'ACTIVE' && !p.deletedAt && !p.takenDownAt && p.vendor.status === 'APPROVED',
       isBundle: p.isBundle,
@@ -352,6 +356,9 @@ export class ProductsService {
       where: { id: { in: ids } },
       include: {
         ...memberInclude,
+        // CV3-01b §3.3 platform binding plus CV2-16b1a import binding (priceIndicative), as the member include has it.
+        vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT, ...PLATFORM_BINDING_SELECT } },
+        configTemplate: { select: TEMPLATE_REF_SELECT },
         bundleMembers: {
           orderBy: { sortOrder: 'asc' },
           include: { memberProduct: { include: memberInclude } },
@@ -363,6 +370,12 @@ export class ProductsService {
     // A bundle's members stay OBJECTs (bundle_members_object_parents); a SURFACE id is returned as itself.
     return rows.map((p) => ({
       ...this.toEditorProduct(p, recessOn),
+      // CV3-01b §5: a template product carries its small mutable template facts (not once deleted: it is then unknown
+      // to the editor, as to the save path); the §3.3 allow-list makes a platform product of an ACTIVE line available.
+      // Review S5: a DRAFT line is unpublished, so its line id and revision are not served (`configTemplate: null`).
+      ...(p.configTemplate && !p.deletedAt
+        ? { configTemplate: p.configTemplate.line.status === 'DRAFT' ? null : toTemplateRef(p.configTemplate), available: placeable(p) }
+        : {}),
       familyId: family.get(p.id)?.familyId ?? null,
       familyAxis: (family.get(p.id)?.familyAxis ?? null) as FamilyAxis | null,
       familyMemberCount: family.get(p.id)?.familyMemberCount ?? 0,

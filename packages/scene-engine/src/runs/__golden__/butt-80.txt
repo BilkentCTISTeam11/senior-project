@@ -1,0 +1,4 @@
+q1 @4060,0,3000 r0 w-
+p1 @4717,0,9475 r10000 w-
+--
+CORNER_DEAD WARNING [q1] {"runId":"q"}

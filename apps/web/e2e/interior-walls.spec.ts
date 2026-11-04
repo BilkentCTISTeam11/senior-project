@@ -1,4 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { keepModuleEntries } from './moduleEntries';
+
+test.beforeEach(keepModuleEntries);
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 

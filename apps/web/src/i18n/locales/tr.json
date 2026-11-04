@@ -83,6 +83,9 @@
     "TEMPLATE_UNKNOWN": "Oda şablonu bulunamadı.",
     "PLACEMENT_BLOCKED": "Bazı ürünler duvara, kapıya veya başka bir ürüne çakışıyor.",
     "VERSION_CONFLICT": "Tasarım başka bir yerde değiştirildi. Sayfayı yenile.",
+    "SCENE_CAPABILITY_REQUIRED": "Uygulama güncellendi, sayfayı yenileyin.",
+    "PAYLOAD_TOO_LARGE": "Tasarım kaydedilemeyecek kadar büyük. Birkaç ürünü kaldırıp tekrar kaydet.",
+    "SCENE_ITEM_LIMIT": "Bu tasarımda en fazla 400 ürün olabilir.",
     "ROOM_CHANGED": "Oda başka yerde değişti; güncel hali yüklendi, tekrar dene.",
     "RETYPE_KEY_INVALID": "Bu taranan eşya için geçerli bir tür seç.",
     "RETYPE_ANCHOR": "Bu tür, elle eklenen eşyanın yerleşimini desteklemiyor.",
@@ -618,7 +621,8 @@
         "APPROVED": "Aktif",
         "REJECTED": "Reddedildi",
         "SUSPENDED": "Askıya alındı",
-        "documentsRequested": "Belge istendi"
+        "documentsRequested": "Belge istendi",
+        "platform": "Platform (sistem)"
       },
       "columns": {
         "store": "Mağaza",
@@ -2710,6 +2714,10 @@
   },
   "editor": {
     "replaceAnchorRefused": "Bu ürün mevcut yerleşim türüne uygun değil",
+    "customFurniture": {
+      "swapRefused": "Ölçüye göre yapılan modüller şimdilik değiştirilemez veya taşınamaz.",
+      "disabled": "Özel mobilya şu an kapalı: bu modül değiştirilemez."
+    },
     "addProduct": "Ürün ekle",
     "no3dModel": "Bu ürünün 3D modeli olmadığı için odaya eklenemez.",
     "placements": "{{count}} ürün yerleştirildi",
@@ -2799,6 +2807,11 @@
     "variant": "Seçenek",
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
     "costTitle": "Maliyet özeti",
+    "costConfigured": {
+      "title": "Ölçüye özel (fiyat teklifle)",
+      "size": "{{width}} × {{height}} × {{depth}} cm",
+      "note": "Ölçüye özel modüller toplama girmez; fiyatı teklifle belirlenir."
+    },
     "costEmpty": "Henüz ürün yerleştirilmedi.",
     "subtotal": "Ara toplam",
     "grandTotal": "Genel toplam",
@@ -3130,7 +3143,49 @@
       "WALL_ITEM_DETACHED": "Bu duvar eşyası duvardan {{gap}} m uzakta duruyor; duvara yeniden monte edin.",
       "WALL_TOO_SHORT": "Bu eşya ({{width}} m) bulunduğu duvardan ({{length}} m) geniş. Eşya silinmedi; duvarı uzatın veya eşyayı başka bir duvara taşıyın.",
       "UNKNOWN_PRODUCT": "Bu ürün artık mevcut değil.",
-      "CURTAIN_NOT_ON_RAIL": "Perde yalnızca kornişe takılabilir. Önce pencerenin kartından korniş ekleyin."
+      "CURTAIN_NOT_ON_RAIL": "Perde yalnızca kornişe takılabilir. Önce pencerenin kartından korniş ekleyin.",
+      "RUN_UNKNOWN": "Bu modül, var olmayan bir mutfak dizisine bağlı.",
+      "RUN_ITEM_UNCONFIGURED": "Mutfak dizisinde yalnızca ölçüsü ve seçenekleri ayarlanmış modüller olabilir.",
+      "SLOT_HOST_INVALID": "Bu eşya ancak ayarlanmış bir modülün içine yerleşebilir.",
+      "CORNER_NOT_RECIPROCAL": "Bir mutfak köşesi, birbirine bağlanan iki diziyi birleştirmeli.",
+      "RUN_DUPLICATE_ID": "İki mutfak dizisinin kimliği aynı.",
+      "RUN_ITEM_LIMIT": "Bir tasarımda en fazla {{limit}} mutfak modülü olabilir.",
+      "SLOT_DUPLICATE": "Bu yerde zaten bir gömme eşya var.",
+      "SLOT_LIMIT": "Bir modülde en fazla {{limit}} gömme eşya olabilir.",
+      "ITEM_DUPLICATE_ID": "İki eşyanın kimliği aynı.",
+      "CONFIG_REQUIRED": "Ayarlanabilir bir modülün ölçüsü ve seçenekleri seçilmeli.",
+      "CONFIG_TEMPLATE_UNKNOWN": "Bu modülün şablonu bulunamadı.",
+      "CONFIG_LINE_UNAVAILABLE": "Bu modül artık sunulmuyor.",
+      "CONFIG_REVISION_STALE": "Bu modül güncellendi; ölçüsünü ve seçeneklerini yeniden seçin.",
+      "CONFIG_INVALID": "Bu modül bu ölçüye veya bu seçeneklere izin vermiyor.",
+      "CONFIG_REVISION_RETIRED": "Bu modül, şablonunun eski veya kaldırılmış bir sürümüyle yapılmış.",
+      "RUN_MODULE_NOT_TEMPLATE": "Mutfak dizisinde yalnızca bir mutfak serisinin modülleri olabilir.",
+      "SLOT_KEY_UNKNOWN": "Bu modülde gömme eşya için böyle bir yer yok.",
+      "SLOT_GUEST_NOT_ACCEPTED": "Bu eşya, modüldeki bu yere uymuyor.",
+      "RUN_ITEM_UNPLACED": "Bu modülün mutfak dizisinde bir konumu yok.",
+      "RUN_OFFSET_ORPHAN": "Bu modülün dizi konumu var ama bir mutfak dizisi yok.",
+      "RUN_KIND_MISMATCH": "Bu modül bu tür bir mutfak dizisine ait değil.",
+      "RUN_LINE_MIXED": "Bir mutfak dizisindeki tüm modüller aynı seriden olmalı.",
+      "RUN_MODULE_OVERLAP": "Bu mutfak dizisindeki iki modül çakışıyor.",
+      "RUN_PLINTH_MISMATCH": "Baza yüksekliği, serinin baza yüksekliği olmalı.",
+      "CORNER_INVALID": "Bu mutfak köşesi burada kurulamaz.",
+      "CORNER_MODULE_MISPLACED": "Köşe modülü bir mutfak köşesinde, köşeye dönük durmalı.",
+      "CORNER_CONFLICT": "Köşedeki iki diziden yalnızca biri köşe modülünü taşıyabilir.",
+      "SLOT_GUEST_IN_RUN": "Gömme bir eşya aynı zamanda dizi modülü olamaz.",
+      "RUN_DETACHED": "Bu mutfak dizisi artık duvarında değil.",
+      "RUN_OVERFLOW": "Bu modül duvarın sonunu aşıyor.",
+      "RUN_SPAN_OVERLAP": "Bu duvardaki iki mutfak dizisi çakışıyor.",
+      "RUN_OPENING_CONFLICT": "Bu mutfak dizisi bir kapının önünden geçiyor.",
+      "RUN_OPENING_CONFLICT_WINDOW": "Pencere denizliği burada tezgâhtan daha alçak.",
+      "WALL_UNIT_OVER_WINDOW": "Bu modül bir pencereyi kapatıyor.",
+      "RUN_STACK_CONFLICT": "Bu üst dolap bir boy dolabına çarpıyor.",
+      "CORNER_MISMATCH": "Bu mutfak köşesi odanın köşesine uymuyor.",
+      "CORNER_COLLISION": "Bu köşedeki modüller çakışıyor.",
+      "BLIND_CORNER_CLEARANCE": "Kapağı açılabilsin diye kör köşe modülünü köşeden biraz daha uzaklaştırın.",
+      "RUN_GAP": "Bu mutfak dizisinde {{width}} m boşluk var.",
+      "CORNER_GAP": "Bu mutfak köşesinde {{gap}} m boşluk var.",
+      "CORNER_DEAD": "Bu modülün bir kısmı köşenin arkasında kalıyor.",
+      "SLOT_LIMIT_DESIGN": "Bir tasarımda en fazla {{limit}} gömme eşya olabilir."
     },
     "addLightingProduct": "Aydınlatma ürünü ekle",
     "surface": {
@@ -3281,6 +3336,10 @@
       "loadFailed": "Seçenekler yüklenemedi.",
       "retry": "Tekrar dene",
       "swapping": "Değiştiriliyor…"
+    },
+    "run": {
+      "locked": "Mutfak dizisindeki modüller şimdilik yalnızca silinebilir.",
+      "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek."
     }
   },
   "messages": {

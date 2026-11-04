@@ -66,7 +66,8 @@
       "import": "./dist/object-import.js",
       "require": "./dist/object-import.cjs",
       "default": "./dist/object-import.js"
-    }
+    },
+    "./data/renoda-standard-line.v1.json": "./data/renoda-standard-line.v1.json"
   },
   "typesVersions": {
     "*": {

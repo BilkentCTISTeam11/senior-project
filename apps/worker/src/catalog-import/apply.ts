@@ -11,6 +11,7 @@ import {
   type PlanSource,
 } from '@keyif/catalog-manifest/seed-import';
 import type { ImportTarget } from './profile.js';
+import { assertImportableCategory } from './reserved-categories.js';
 import { requireVendorFreePlan, scopeOfSource, snapshot } from './snapshot.js';
 /**
  * Review m9 (owner decision 2026-10-28): the importer vendors get a password hash of a secret that exists only inside
@@ -413,7 +414,7 @@ export async function apply(client: pg.Client, input: ApplyInput) {
         [row.vendorSlug],
       );
       const category = await client.query('SELECT id FROM categories WHERE slug=$1', [
-        m.categorySlug,
+        assertImportableCategory(m.categorySlug),
       ]);
       await insertRecord(
         client,

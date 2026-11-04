@@ -9,6 +9,8 @@ import { ApiError, api } from '../../api/client';
 import { type RoomView } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { DimensionsTab } from './DimensionsTab';
+import { interiorWallFromAttachment, reanchorStructures, wallAttachmentOf, wallsOf } from '@keyif/scene-engine';
+import { type Vec2 } from '@keyif/scene-schema';
 
 vi.mock('../../api/client', async (original) => ({
   ...await original<typeof ApiClient>(), api: vi.fn(),
@@ -151,4 +153,46 @@ it('a failed conflict refresh keeps drafts but asks for a reload without claimin
   expect(container.textContent).toContain('apiErrors.CONFLICT');
   expect(container.textContent).toContain('editor.conflictReloadHint');
   expect(container.textContent).not.toContain('apiErrors.ROOM_CHANGED');
+});
+
+it('sends no wallIds for a room loaded without them (an older API would reject the field)', async () => {
+  await save();
+  expect(vi.mocked(api).mock.calls[0]![1]?.body).not.toHaveProperty('wallIds');
+});
+
+// CV3-01a §3.2: captures start at the lexicographic-minimum corner and may then be reversed, so a
+// stored rectangle can start at any corner. A resize must keep that order, or every opening,
+// attached interior wall and wall id lands on the neighbouring wall.
+it.each([
+  ['from (4, 0)', [[4, 0], [4, 3], [0, 3], [0, 0]], [[5, 0], [5, 3], [0, 3], [0, 0]]],
+  ['from (4, 3)', [[4, 3], [0, 3], [0, 0], [4, 0]], [[5, 3], [0, 3], [0, 0], [5, 0]]],
+] as [string, Vec2[], Vec2[]][])('resizing a captured rectangle stored %s keeps every wall in place', async (_name, stored, resized) => {
+  act(() => root.unmount());
+  const walls = [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }];
+  const east = wallsOf(stored).findIndex((wall) => wall.start[0] === 4 && wall.end[0] === 4);
+  const attached = interiorWallFromAttachment(stored, { wallIndex: east, offset: 1.5 }, { length: 1, thickness: 0.1 }, 'iw')!;
+  const door = { id: 'door', wallIndex: east, type: 'DOOR' as const, width: 0.9, height: 2, sillHeight: 0, offset: 0.5, swing: 'NONE' as const };
+  const document = { ...saved.document, source: 'CAPTURE' as const, originClass: 'A' as const, floorPolygon: stored, walls, openings: [door], structures: [attached] };
+  const room = { ...saved, source: 'CAPTURE' as const, document };
+  act(() => useEditorStore.setState({ room: document }));
+  qc.setQueryData(['room', saved.id], room);
+  vi.mocked(api).mockResolvedValue(room);
+  act(() => { root = createRoot(container); root.render(<QueryClientProvider client={qc}><DimensionsTab /></QueryClientProvider>); });
+  const width = container.querySelector<HTMLInputElement>('input[type="number"]')!;
+  expect(width.value).toBe('400');
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(width, '500');
+    width.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await save();
+  const body = vi.mocked(api).mock.calls[0]![1]?.body as { floorPolygon: Vec2[]; wallIds: string[] };
+  expect(body.floorPolygon).toEqual(resized);
+  expect(body.wallIds).toEqual(['w0', 'w1', 'w2', 'w3']);
+  // What the server then does with the stored data (openings keep wallIndex, interior walls re-anchor by index):
+  const after = wallsOf(body.floorPolygon)[east]!;
+  expect([after.start[0], after.end[0]]).toEqual([5, 5]);
+  expect(door.offset + door.width).toBeLessThanOrEqual(after.length);
+  const [moved] = reanchorStructures([attached], stored, body.floorPolygon);
+  expect(wallAttachmentOf(moved!, body.floorPolygon)?.wallIndex).toBe(east);
+  expect(moved!.x).toBeCloseTo(4.5);
 });

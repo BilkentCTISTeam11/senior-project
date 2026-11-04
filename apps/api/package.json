@@ -19,6 +19,7 @@
     "prisma:studio": "prisma studio",
     "seed": "tsx prisma/seed.ts",
     "seed:bootstrap": "tsx prisma/seed-bootstrap.ts",
+    "config-line:seed": "nest build && node dist/config-lines/seed/cli.js",
     "generate:fixture-models": "tsx prisma/seed/generateFixtureModels.ts",
     "generate:building-elements": "tsx prisma/seed/generateBuildingElementModels.ts",
     "test:promotion-locks:reviewed": "vitest run --config vitest.promotion-locks.config.ts",

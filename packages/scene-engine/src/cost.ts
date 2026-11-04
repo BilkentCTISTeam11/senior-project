@@ -6,6 +6,7 @@
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea } from './surfaces';
+import type { TemplateCatalog } from './templateCatalog';
 
 export interface PricedProduct {
   surface?: { priceUnit: 'M2' | 'LITRE'; coverageM2PerLitre?: number | null; coats?: number };
@@ -17,6 +18,8 @@ export interface PricedProduct {
   currency: string;
   vendor: { id: string; slug: string; companyName: string };
   variants: { id: string; name: string; priceDelta: number }[];
+  /** CV3-01b: set when the product is a configurable template; it is never priced by its list price or vendor. */
+  configTemplate?: { lineId: string };
 }
 
 export interface CostLine {
@@ -52,25 +55,79 @@ export interface SurfaceCostLine {
   total: number;
   vendorId: string;
 }
+/**
+ * CV3-01b §7: a configured module, listed for a quote ("Ölçüye özel (fiyat teklifle)"): built from the catalogue snapshot
+ * only, with no price and no vendor, so it never reaches totals, vendor subtotals, inquiry flags or inquiry snapshots.
+ */
+export interface ConfiguredCostLine {
+  itemId: string;
+  productId: string;
+  name: string;
+  lineId: string;
+  moduleType: string;
+  width: number;
+  height: number;
+  depth: number;
+  templateRev: number;
+  runId?: string;
+}
+
 export interface CostSummary {
   surfaceLines: SurfaceCostLine[];
   currency: string;
   lines: CostLine[];
+  /** CV3-01b §7: configured modules of the snapshot (no price, no vendor). */
+  configuredLines: ConfiguredCostLine[];
   vendors: VendorSubtotal[];
   total: number;
   itemCount: number;
-  /** Items whose product is missing from the catalog snapshot (deleted listing). */
+  /** Items whose product is missing from the catalog snapshot (deleted listing), and template products placed without
+   *  a `config` (CV3-01b §6.2: refused on save, never priced if a stored scene holds one), and configured items whose
+   *  product is not a template of the snapshot (CV3-01b §7). */
   unpriced: string[];
 }
 
-export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string, PricedProduct>, room?: RoomDocument): CostSummary {
+/**
+ * `templates` (CV3-01b §6.1) names the template products of the snapshot; without it no configured line is listed (an
+ * inquiry snapshot never needs them).
+ */
+export function summarizeCost(
+  scene: SceneDocument,
+  products: ReadonlyMap<string, PricedProduct>,
+  room?: RoomDocument,
+  templates?: TemplateCatalog,
+): CostSummary {
   const lines: CostLine[] = [];
+  const configuredLines: ConfiguredCostLine[] = [];
   const grouped = new Map<string, SurfaceCostLine>();
   const unpriced: string[] = [];
   let currency = 'TRY';
   for (const item of scene.items) {
+    // CV3-01a/01b §7: a configured module is never priced by its product's list price or vendor; it is listed for a
+    // quote when both the snapshot and the template catalogue have its product, otherwise it is unpriced.
+    if (item.config) {
+      const p = products.get(item.productId);
+      const template = templates?.get(item.productId);
+      if (!p || !template) unpriced.push(item.id);
+      else
+        configuredLines.push({
+          itemId: item.id,
+          productId: item.productId,
+          name: p.name,
+          lineId: template.lineId,
+          moduleType: template.moduleType,
+          width: item.config.width,
+          height: item.config.height,
+          depth: item.config.depth,
+          templateRev: item.config.templateRev,
+          ...(item.runId !== undefined ? { runId: item.runId } : {}),
+        });
+      continue;
+    }
     const p = products.get(item.productId);
-    if (!p) {
+    // CV3-01b §6.2: a template product without a config never enters `lines` or `vendors` (its 0 price and the
+    // platform owner must not reach the summary, inquiry flags or snapshots).
+    if (!p || p.configTemplate || templates?.has(item.productId)) {
       unpriced.push(item.id);
       continue;
     }
@@ -176,6 +233,7 @@ export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string
     currency,
     surfaceLines,
     lines,
+    configuredLines,
     vendors,
     total: round2(vendors.reduce((s, v) => s + v.subtotal, 0)),
     itemCount: lines.length,

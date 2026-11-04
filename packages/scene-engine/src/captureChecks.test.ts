@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { RoomDocumentSchema, type CapturedObject, type RoomDocument } from '@keyif/scene-schema';
-import { captureChecks, captureReport, captureReportView, captureStatus } from './captureChecks';
+import { captureChecks, captureReport, captureReportView, captureStatus, roomCaptureFingerprint } from './captureChecks';
 const room = (): RoomDocument =>
   RoomDocumentSchema.parse({
     schemaVersion: 1,
@@ -318,4 +318,10 @@ it('CHECK_ERROR keys identify each failing target and rule without exception tex
   ]);
   expect(errors.map((i) => i.target.id)).toEqual(['first', 'first', 'second', 'second']);
   expect(JSON.stringify(errors)).not.toContain('Private scan');
+});
+it('minting wall ids (CV3-01a) does not change the room capture fingerprint', () => {
+  const plain = room();
+  const walls = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  expect(roomCaptureFingerprint({ ...plain, walls })).toBe(roomCaptureFingerprint(plain));
+  expect(roomCaptureFingerprint({ ...plain, walls, ceilingHeight: 2.9 })).not.toBe(roomCaptureFingerprint(plain));
 });

@@ -135,4 +135,6 @@ describe('gate off: populated-but-inert recess metadata changes nothing', () => 
 // sha256 of the issues over the population, identical for the pre-change HEAD engine and this one (checked at commit c00a2e1).
 // CV2-12b: re-pinned on purpose for the new WARNING codes WALL_ITEM_DETACHED / WALL_TOO_SHORT. With those two codes filtered
 // out the digest is still e0b80461...71b6, so nothing else about ordinary placement changed.
-const EXPECTED_DIGEST = '61d7b73cdba593b2414ae9ae20f5e659118f4661a6f42eee853516995e7ce142';
+// CV3-01a-2: re-pinned on purpose for the new BLOCK ITEM_DUPLICATE_ID (the population has ambiguous duplicate ids). With
+// that code filtered out the digest is still 61d7b73c...e142, so nothing else changed.
+const EXPECTED_DIGEST = '71844c6049d2c7f00a7482fbe61394c566302fa3dab34270ad70a22e4f722bed';

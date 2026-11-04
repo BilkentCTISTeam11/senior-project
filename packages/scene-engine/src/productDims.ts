@@ -28,6 +28,7 @@ export interface ProductDimsSource extends ProductWithBounds {
   allowedAnchors?: AnchorType[];
   carriesItems?: boolean;
   categorySlug?: string;
+  categoryId?: string;
   /** Geometry and support map for ordinary use: the server's strict-current row, the editor's displayed model. */
   asset?: (NonNullable<ProductWithBounds['asset']> & { heightMap?: unknown }) | null;
   /** Server-derived and gate-aware (0 / false / null while recess is off); never read from a raw asset. */
@@ -62,6 +63,7 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
     allowedAnchors: source.allowedAnchors,
     carriesItems: source.carriesItems ?? false,
     categorySlug: source.categorySlug,
+    ...(source.categoryId !== undefined ? { categoryId: source.categoryId } : {}),
     heightMap: source.asset?.heightMap as ProductDims['heightMap'] | undefined,
     acceptsRecessed: source.acceptsRecessed ?? false,
     ...resolved,

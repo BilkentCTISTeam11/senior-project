@@ -1,0 +1,83 @@
+## 0.03x0.36x0.35
+filler-return FILLER carcass x 3600x3320x180 @-60,1800,-90 gL e:lengthA
+filler-front FILLER front z 3600x300x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.03x0.54x0.35
+filler-return FILLER carcass x 5400x3320x180 @-60,2700,-90 gL e:lengthA
+filler-front FILLER front z 5400x300x180 @0,2700,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.03x0.72x0.35
+filler-return FILLER carcass x 7200x3320x180 @-60,3600,-90 gL e:lengthA
+filler-front FILLER front z 7200x300x180 @0,3600,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.03x0.9x0.35
+filler-return FILLER carcass x 9000x3320x180 @-60,4500,-90 gL e:lengthA
+filler-front FILLER front z 9000x300x180 @0,4500,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.05x0.36x0.35
+filler-return FILLER carcass x 3600x3320x180 @-160,1800,-90 gL e:lengthA
+filler-front FILLER front z 3600x500x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.05x0.54x0.35
+filler-return FILLER carcass x 5400x3320x180 @-160,2700,-90 gL e:lengthA
+filler-front FILLER front z 5400x500x180 @0,2700,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.05x0.72x0.35
+filler-return FILLER carcass x 7200x3320x180 @-160,3600,-90 gL e:lengthA
+filler-front FILLER front z 7200x500x180 @0,3600,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.05x0.9x0.35
+filler-return FILLER carcass x 9000x3320x180 @-160,4500,-90 gL e:lengthA
+filler-front FILLER front z 9000x500x180 @0,4500,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.1x0.36x0.35
+filler-return FILLER carcass x 3600x3320x180 @-410,1800,-90 gL e:lengthA
+filler-front FILLER front z 3600x1000x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.1x0.54x0.35
+filler-return FILLER carcass x 5400x3320x180 @-410,2700,-90 gL e:lengthA
+filler-front FILLER front z 5400x1000x180 @0,2700,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.1x0.72x0.35
+filler-return FILLER carcass x 7200x3320x180 @-410,3600,-90 gL e:lengthA
+filler-front FILLER front z 7200x1000x180 @0,3600,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.1x0.9x0.35
+filler-return FILLER carcass x 9000x3320x180 @-410,4500,-90 gL e:lengthA
+filler-front FILLER front z 9000x1000x180 @0,4500,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.15x0.36x0.35
+filler-return FILLER carcass x 3600x3320x180 @-660,1800,-90 gL e:lengthA
+filler-front FILLER front z 3600x1500x180 @0,1800,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.15x0.54x0.35
+filler-return FILLER carcass x 5400x3320x180 @-660,2700,-90 gL e:lengthA
+filler-front FILLER front z 5400x1500x180 @0,2700,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.15x0.72x0.35
+filler-return FILLER carcass x 7200x3320x180 @-660,3600,-90 gL e:lengthA
+filler-front FILLER front z 7200x1500x180 @0,3600,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.15x0.9x0.35
+filler-return FILLER carcass x 9000x3320x180 @-660,4500,-90 gL e:lengthA
+filler-front FILLER front z 9000x1500x180 @0,4500,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## default doors=0
+filler-return FILLER carcass x 7200x3320x180 @-160,3600,-90 gL e:lengthA
+filler-front FILLER front z 7200x500x180 @0,3600,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## default panelOnly=true
+filler-return FILLER carcass x 7200x3320x180 @-160,3600,-90 gL e:lengthA
+filler-front FILLER front z 7200x500x180 @0,3600,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## default inRun
+filler-return FILLER carcass x 7200x3320x180 @-160,3600,-90 gL e:lengthA
+filler-front FILLER front z 7200x500x180 @0,3600,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## default knob
+filler-return FILLER carcass x 7200x3320x180 @-160,3600,-90 gL e:lengthA
+filler-front FILLER front z 7200x500x180 @0,3600,1660 gL e:lengthA+lengthB+widthA+widthB
+
+## default gola
+filler-return FILLER carcass x 7200x3320x180 @-160,3600,-90 gL e:lengthA
+filler-front FILLER front z 7200x500x180 @0,3600,1660 gL e:lengthA+lengthB+widthA+widthB

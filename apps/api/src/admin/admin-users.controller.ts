@@ -12,6 +12,7 @@ import { Prisma, Role, UserStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminAreas } from './admin-access';
+import { isPlatformAccount } from '../config-lines/platform-owner';
 
 /**
  * A24 risk signals, all from existing tables: the most times one identical message was sent (30 days), how many
@@ -287,6 +288,9 @@ export class AdminUsersController {
 
   /** Customers only: vendor accounts have their own decisions (A03/A04), admins are managed on A14. */
   private async customer(id: string) {
+    // CV3-01b review S6: the platform line owner's account is managed by the system (it never signs in).
+    if (await isPlatformAccount(this.prisma, id))
+      throw new ConflictException({ code: 'PLATFORM_ACCOUNT_LOCKED', message: 'The platform line owner account is managed by the system.' });
     const user = await this.prisma.user.findFirst({ where: { id, role: Role.END_USER, deletedAt: null } });
     if (!user) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Customer not found.' });
     return user;

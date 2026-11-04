@@ -24,7 +24,6 @@ import {
   CURTAIN_RAIL_STANDOFF,
   DEFAULT_FIXTURE_COLOR,
   validateStructures,
-  type MeshData,
   nextWallVisibility,
   surfaceVisible,
   WALL_THICKNESS,
@@ -38,7 +37,7 @@ import { OpeningMesh } from './OpeningMesh';
 import { Model } from './PlacedItemMesh';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { SHADOW_ONLY_LAYER } from './shadowLayers';
-import { shellFade } from './shellFade';
+import { SHELL_FADE_PRIORITY, shellFade } from './shellFade';
 import { resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
@@ -46,15 +45,8 @@ import { surfaceMaps } from './surfaceTextures';
 import { isPaintProduct, PAINT_NORMAL_SCALE, usePaintRelief } from './paintRelief';
 import { useEditorStore } from '../editor.store';
 import { draggedStructure } from '../structures';
-
-function toGeometry(m: MeshData): BufferGeometry {
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(m.positions, 3));
-  g.setAttribute('normal', new BufferAttribute(m.normals, 3));
-  g.setAttribute('uv', new BufferAttribute(m.uvs, 2));
-  g.setIndex(new BufferAttribute(m.indices, 1));
-  return g;
-}
+import { toGeometry } from './meshData';
+import { requestLampShadowRefresh } from './lampShadows';
 
 const FADE_SPEED = 10; // per second
 const MATERIAL_TRANSITION_MS = 300;
@@ -316,7 +308,10 @@ function ShadowCaster({
 
 /** Fades a group of wall-body meshes to `alpha` (times each material's own base opacity). */
 function applyAlpha(group: Group, alpha: number): void {
-  group.visible = alpha > 0.02;
+  const visible = alpha > 0.02;
+  // Openings and curtain rails in a wall group cast shadows: static shadow maps redraw when the group comes or goes.
+  if (group.visible !== visible) requestLampShadowRefresh();
+  group.visible = visible;
   group.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
@@ -826,7 +821,6 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       const g = groups.current[w.index];
       if (!g) continue;
       const a = alphas.current[w.index]!;
-      g.visible = a > 0.02;
       applyAlpha(g, a);
     }
     // 54-E: share the fade with items fixed to a wall or the ceiling (see shellFade.ts).
@@ -840,7 +834,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       cornerAlphas.current[k] = a;
       applyAlpha(group, a);
     });
-  });
+  }, SHELL_FADE_PRIORITY);
 
   return (
     <group>

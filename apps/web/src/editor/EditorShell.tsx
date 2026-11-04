@@ -200,7 +200,7 @@ export function EditorShell({
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">
               {saveError}{' '}
-              {saveError === t('editor.conflict') && (
+              {(saveError === t('editor.conflict') || saveError === t('apiErrors.SCENE_CAPABILITY_REQUIRED')) && (
                 <button
                   type="button"
                   className="underline"

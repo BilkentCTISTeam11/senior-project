@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
-import type { PlacementIssue } from '@keyif/scene-engine';
+import type { IssueCode, PlacementIssue } from '@keyif/scene-engine';
+import en from '../i18n/locales/en.json';
+import tr from '../i18n/locales/tr.json';
 import { groupIssues, issueText } from './issues';
 
 /** A tiny translator: the key, or the default value when the key is the generic issue key. */
@@ -65,5 +67,60 @@ describe('groupIssues', () => {
     const margin: PlacementIssue = { ...overlap('y1', 'h'), details: { reason: 'recess-margin' } };
     const hostDisabled: PlacementIssue = { ...overlap('y1', 'h'), details: { reason: 'recess-host-disabled' } };
     expect(groupIssues([margin, hostDisabled, overlap('y1', 'y2')], hostOf)).toHaveLength(3);
+  });
+});
+
+/**
+ * CV3-03c phone round 2: every code the engine can put in a `PlacementIssue` has its own tr and en text (the owner saw
+ * the engine's English "There is a gap at this kitchen corner."). `satisfies Record<IssueCode, true>` makes typecheck
+ * fail when the engine adds a code that is not listed here.
+ */
+const ISSUE_CODES = {
+  ROOM_BOUNDARY: true, VERTICAL_BOUNDARY: true, STEP_STRADDLE: true, ANCHOR_SURFACE: true, ANCHOR_NO_LONGER_ALLOWED: true,
+  SURFACE_HOST_NO_LONGER_ALLOWED: true, DOOR_SWING: true, DOOR_CLEARANCE: true, WALKWAY_CLEARANCE: true, ITEM_OVERLAP: true,
+  CAPTURED_OVERLAP: true, STRUCTURE_COLLISION: true, WALL_PENETRATION: true, OPENING_FRAME_COLLISION: true,
+  CURTAIN_NOT_ON_WINDOW: true, WALL_ITEM_DETACHED: true, WALL_TOO_SHORT: true, CURTAIN_NOT_ON_RAIL: true, UNKNOWN_PRODUCT: true,
+  RUN_UNKNOWN: true, RUN_ITEM_UNCONFIGURED: true, SLOT_HOST_INVALID: true, CORNER_NOT_RECIPROCAL: true, RUN_DUPLICATE_ID: true,
+  RUN_ITEM_LIMIT: true, SLOT_DUPLICATE: true, SLOT_LIMIT: true, ITEM_DUPLICATE_ID: true, CONFIG_REQUIRED: true,
+  CONFIG_TEMPLATE_UNKNOWN: true, CONFIG_LINE_UNAVAILABLE: true, CONFIG_REVISION_STALE: true, CONFIG_INVALID: true,
+  CONFIG_REVISION_RETIRED: true, RUN_MODULE_NOT_TEMPLATE: true, SLOT_KEY_UNKNOWN: true, SLOT_GUEST_NOT_ACCEPTED: true,
+  RUN_ITEM_UNPLACED: true, RUN_OFFSET_ORPHAN: true, RUN_KIND_MISMATCH: true, RUN_LINE_MIXED: true, RUN_MODULE_OVERLAP: true,
+  RUN_PLINTH_MISMATCH: true, CORNER_INVALID: true, CORNER_MODULE_MISPLACED: true,
+  CORNER_CONFLICT: true, SLOT_GUEST_IN_RUN: true, RUN_DETACHED: true, RUN_OVERFLOW: true, RUN_SPAN_OVERLAP: true,
+  RUN_OPENING_CONFLICT: true, WALL_UNIT_OVER_WINDOW: true, RUN_STACK_CONFLICT: true, CORNER_MISMATCH: true,
+  CORNER_COLLISION: true, BLIND_CORNER_CLEARANCE: true, RUN_GAP: true, CORNER_GAP: true, CORNER_DEAD: true,
+} as const satisfies Record<IssueCode, true>;
+
+describe('issue texts (CV3-03c phone round 2)', () => {
+  const resolve = (locale: Record<string, unknown>, key: string) =>
+    key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], locale);
+  // The extra keys issueText picks for sub-kinds.
+  const keys = [...Object.keys(ISSUE_CODES), 'CHAIR_UNDER_TABLE', 'RUN_OPENING_CONFLICT_WINDOW', 'SLOT_LIMIT_DESIGN'].map((code) => `editor.issues.${code}`);
+
+  it.each([['tr', tr], ['en', en]] as const)('every engine issue code has a %s text', (_, locale) => {
+    const missing = keys.filter((key) => typeof resolve(locale, key) !== 'string' || !(resolve(locale, key) as string).trim());
+    expect(missing).toEqual([]);
+  });
+
+  it('localises the kitchen corner gap with its width, and a low window sill apart from a door', () => {
+    const corner: PlacementIssue = {
+      code: 'CORNER_GAP', severity: 'WARNING', itemIds: ['m'], message: 'There is a gap at this kitchen corner.',
+      details: { runId: 'r', gap: 0.05, suggestion: 'shift' },
+    };
+    expect(issueText(t, corner)).toBe('editor.issues.CORNER_GAP|There is a gap at this kitchen corner.');
+    const sill: PlacementIssue = {
+      code: 'RUN_OPENING_CONFLICT', severity: 'BLOCK', itemIds: ['m'], message: 'A window sill is lower than the worktop here.',
+      details: { runId: 'r', openingId: 'o', kind: 'window', key: 'o:window' },
+    };
+    expect(issueText(t, sill)).toContain('editor.issues.RUN_OPENING_CONFLICT_WINDOW|');
+    expect(issueText(t, { ...sill, details: { ...sill.details, kind: 'door' } })).toContain('editor.issues.RUN_OPENING_CONFLICT|');
+  });
+
+  it('tells the per-module built-in limit from the design-wide one (review R2-N1)', () => {
+    const limit = (itemIds: string[]): PlacementIssue => ({
+      code: 'SLOT_LIMIT', severity: 'BLOCK', itemIds, message: 'limit', details: { count: 5, limit: 4 },
+    });
+    expect(issueText(t, limit(['host']))).toBe('editor.issues.SLOT_LIMIT|limit');
+    expect(issueText(t, limit([]))).toBe('editor.issues.SLOT_LIMIT_DESIGN|limit');
   });
 });

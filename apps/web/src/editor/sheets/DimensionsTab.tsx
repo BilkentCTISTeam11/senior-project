@@ -4,7 +4,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ensureCounterClockwise,
   polygonArea,
   validateCeilingAreas,
   validateRaisedAreas,
@@ -94,6 +93,24 @@ const defaultAreaDraft = (xs: number[], zs: number[]): AreaDraft => ({
 });
 const defaultFrameDraft = (): FrameDraft => ({ width: '30', elevation: '15' });
 
+/**
+ * Resizes an axis-aligned rectangle in place: each corner moves to the same side of the new
+ * `width` × `depth` box from the min corner, and the corner order (so every wall's index and id)
+ * stays as stored. A captured room may start at any corner; rebuilding from (minX, minZ) would move
+ * its openings, attached interior walls and wall ids to the neighbouring wall (CV3-01a §3.2).
+ * Scaling keeps the winding, so no re-normalising: every stored room went through the API's
+ * `buildDocument` and is counter-clockwise (a clockwise update would be POLYGON_WINDING).
+ */
+function resizeRectangle(polygon: readonly Vec2[], width: number, depth: number): Vec2[] {
+  const xs = polygon.map(([x]) => x);
+  const zs = polygon.map(([, z]) => z);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  return polygon.map(([x, z]) => [
+    x - x0 < (x1 - x0) / 2 ? x0 : x0 + width,
+    z - z0 < (z1 - z0) / 2 ? z0 : z0 + depth,
+  ]);
+}
+
 function isAxisAlignedRect(polygon: Vec2[]): boolean {
   if (polygon.length !== 4) return false;
   return wallsOf(polygon).every((w) => Math.abs(w.dir[0]) < 1e-6 || Math.abs(w.dir[1]) < 1e-6);
@@ -160,14 +177,7 @@ export function DimensionsTab() {
       const d = Number(depthCm) / 100;
       if (!Number.isFinite(w) || !Number.isFinite(d) || w < 1 || w > 30 || d < 1 || d > 30)
         return null;
-      const x0 = Math.min(...xs);
-      const z0 = Math.min(...zs);
-      return ensureCounterClockwise([
-        [x0, z0],
-        [x0 + w, z0],
-        [x0 + w, z0 + d],
-        [x0, z0 + d],
-      ]);
+      return resizeRectangle(initial, w, d);
     }
     return polygon;
   };
@@ -227,6 +237,11 @@ export function DimensionsTab() {
           name: name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
           ceilingHeight: ceiling,
           floorPolygon,
+          // The editor never adds or removes a corner, so the loaded ids still name these walls. Sent
+          // only when the room has them: an API without wall ids would reject the field (CV3-01a).
+          ...(room.walls?.length === floorPolygon.length
+            ? { wallIds: room.walls.map((wall) => wall.id) }
+            : {}),
           raisedAreas,
           ceilingAreas,
           ceilingFrame: frame,

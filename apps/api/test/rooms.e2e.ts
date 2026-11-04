@@ -290,10 +290,12 @@ describe('rooms and designs', () => {
       .set(bearer(token))
       .send({ structures: [column, wall] })
       .expect(200);
+    // Structure ids are server-owned (CV3-01a §3.3 rule 9); later edits re-send the ones the room got.
     expect(saved.body.document.structures).toEqual([
-      { ...column, rotationY: 0 },
-      { ...wall, shape: 'RECT' },
+      { ...column, id: expect.any(String), rotationY: 0 },
+      { ...wall, id: expect.any(String), shape: 'RECT' },
     ]);
+    [column.id, wall.id] = saved.body.document.structures.map((s: { id: string }) => s.id);
 
     // Re-sending the polygon at another origin moves them with the room, not with the world.
     const shifted = await t
@@ -330,7 +332,7 @@ describe('rooms and designs', () => {
       .expect(400);
     expect(outside.body.code).toBe('STRUCTURE_INVALID');
     expect(outside.body.details).toContainEqual(
-      expect.objectContaining({ code: 'STRUCTURE_OUTSIDE', structureId: 'col' }),
+      expect.objectContaining({ code: 'STRUCTURE_OUTSIDE', structureId: column.id }),
     );
     const inDoorway = await t
       .http()

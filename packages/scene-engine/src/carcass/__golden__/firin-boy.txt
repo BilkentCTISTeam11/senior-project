@@ -1,0 +1,139 @@
+## 0.6x2x0.6
+side-l SIDE carcass x 19000x5800x180 @-2910,10500,-100 gL e:lengthA
+side-r SIDE carcass x 19000x5800x180 @2910,10500,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,19910,-60 gL e:lengthA
+back BACK carcass z 19000x5640x80 @0,10500,-2960 g- e-
+shelf-oven SHELF carcass y 5640x5720x180 @0,8110,-60 gL e:lengthA
+divider DIVIDER carcass y 5640x5720x180 @0,14240,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+drawer-1 DRAWER_FRONT front z 3576x5970x180 @0,2803,2910 gL e:lengthA+lengthB+widthA+widthB
+drawer-2 DRAWER_FRONT front z 3578x5970x180 @0,6396,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 5820x5970x180 @0,17075,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 120x1280x300 @0,4192,3150 g- e- hw
+handle-2 HANDLE handle z 120x1280x300 @0,7785,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,15205,3150 g- e- hw
+
+## 0.6x2.17x0.6
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+shelf-oven SHELF carcass y 5640x5720x180 @0,8110,-60 gL e:lengthA
+divider DIVIDER carcass y 5640x5720x180 @0,14240,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+drawer-1 DRAWER_FRONT front z 3576x5970x180 @0,2803,2910 gL e:lengthA+lengthB+widthA+widthB
+drawer-2 DRAWER_FRONT front z 3578x5970x180 @0,6396,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7520x5970x180 @0,17925,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 120x1280x300 @0,4192,3150 g- e- hw
+handle-2 HANDLE handle z 120x1280x300 @0,7785,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,15205,3150 g- e- hw
+
+## 0.6x2.35x0.6
+side-l SIDE carcass x 22500x5800x180 @-2910,12250,-100 gL e:lengthA
+side-r SIDE carcass x 22500x5800x180 @2910,12250,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,23410,-60 gL e:lengthA
+back BACK carcass z 22500x5640x80 @0,12250,-2960 g- e-
+shelf-oven SHELF carcass y 5640x5720x180 @0,8110,-60 gL e:lengthA
+divider DIVIDER carcass y 5640x5720x180 @0,14240,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+drawer-1 DRAWER_FRONT front z 3576x5970x180 @0,2803,2910 gL e:lengthA+lengthB+widthA+widthB
+drawer-2 DRAWER_FRONT front z 3578x5970x180 @0,6396,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 9320x5970x180 @0,18825,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 120x1280x300 @0,4192,3150 g- e- hw
+handle-2 HANDLE handle z 120x1280x300 @0,7785,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,15205,3150 g- e- hw
+
+## 0.6x2.4x0.6
+side-l SIDE carcass x 23000x5800x180 @-2910,12500,-100 gL e:lengthA
+side-r SIDE carcass x 23000x5800x180 @2910,12500,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,23910,-60 gL e:lengthA
+back BACK carcass z 23000x5640x80 @0,12500,-2960 g- e-
+shelf-oven SHELF carcass y 5640x5720x180 @0,8110,-60 gL e:lengthA
+divider DIVIDER carcass y 5640x5720x180 @0,14240,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+drawer-1 DRAWER_FRONT front z 3576x5970x180 @0,2803,2910 gL e:lengthA+lengthB+widthA+widthB
+drawer-2 DRAWER_FRONT front z 3578x5970x180 @0,6396,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 9820x5970x180 @0,19075,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 120x1280x300 @0,4192,3150 g- e- hw
+handle-2 HANDLE handle z 120x1280x300 @0,7785,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,15205,3150 g- e- hw
+
+## default drawers=1
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+shelf-oven SHELF carcass y 5640x5720x180 @0,8110,-60 gL e:lengthA
+divider DIVIDER carcass y 5640x5720x180 @0,14240,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+drawer-1 DRAWER_FRONT front z 7170x5970x180 @0,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7520x5970x180 @0,17925,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 120x1280x300 @0,7785,3150 g- e- hw
+handle-2 HANDLE handle z 1280x120x300 @2525,15205,3150 g- e- hw
+
+## default drawers=2
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+shelf-oven SHELF carcass y 5640x5720x180 @0,8110,-60 gL e:lengthA
+divider DIVIDER carcass y 5640x5720x180 @0,14240,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+drawer-1 DRAWER_FRONT front z 3576x5970x180 @0,2803,2910 gL e:lengthA+lengthB+widthA+widthB
+drawer-2 DRAWER_FRONT front z 3578x5970x180 @0,6396,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7520x5970x180 @0,17925,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 120x1280x300 @0,4192,3150 g- e- hw
+handle-2 HANDLE handle z 120x1280x300 @0,7785,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,15205,3150 g- e- hw
+
+## default inRun
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+shelf-oven SHELF carcass y 5640x5720x180 @0,8110,-60 gL e:lengthA
+divider DIVIDER carcass y 5640x5720x180 @0,14240,-60 gL e:lengthA
+drawer-1 DRAWER_FRONT front z 3576x5970x180 @0,2803,2910 gL e:lengthA+lengthB+widthA+widthB
+drawer-2 DRAWER_FRONT front z 3578x5970x180 @0,6396,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7520x5970x180 @0,17925,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 120x1280x300 @0,4192,3150 g- e- hw
+handle-2 HANDLE handle z 120x1280x300 @0,7785,3150 g- e- hw
+handle-3 HANDLE handle z 1280x120x300 @2525,15205,3150 g- e- hw
+
+## default knob
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+shelf-oven SHELF carcass y 5640x5720x180 @0,8110,-60 gL e:lengthA
+divider DIVIDER carcass y 5640x5720x180 @0,14240,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+drawer-1 DRAWER_FRONT front z 3576x5970x180 @0,2803,2910 gL e:lengthA+lengthB+widthA+widthB
+drawer-2 DRAWER_FRONT front z 3578x5970x180 @0,6396,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7520x5970x180 @0,17925,2910 gL e:lengthA+lengthB+widthA+widthB
+handle-1 HANDLE handle z 300x300x300 @0,4192,3150 g- e- hw
+handle-2 HANDLE handle z 300x300x300 @0,7785,3150 g- e- hw
+handle-3 HANDLE handle z 300x300x300 @2435,14715,3150 g- e- hw
+
+## default gola
+side-l SIDE carcass x 20700x5800x180 @-2910,11350,-100 gL e:lengthA
+side-r SIDE carcass x 20700x5800x180 @2910,11350,-100 gL e:lengthA
+bottom BOTTOM carcass y 5640x5720x180 @0,1090,-60 gL e:lengthA
+top TOP carcass y 5640x5720x180 @0,21610,-60 gL e:lengthA
+back BACK carcass z 20700x5640x80 @0,11350,-2960 g- e-
+shelf-oven SHELF carcass y 5640x5720x180 @0,8110,-60 gL e:lengthA
+divider DIVIDER carcass y 5640x5720x180 @0,14240,-60 gL e:lengthA
+plinth PLINTH carcass z 1000x6000x180 @0,500,2410 gW e-
+drawer-1 DRAWER_FRONT front z 3276x5970x180 @0,2653,2910 gL e:lengthA+lengthB+widthA+widthB
+drawer-2 DRAWER_FRONT front z 3278x5970x180 @0,6246,2910 gL e:lengthA+lengthB+widthA+widthB
+door-1 DOOR front z 7520x5970x180 @0,17925,2910 gL e:lengthA+lengthB+widthA+widthB
+gola-1 RAIL handle y 5640x200x300 @0,4442,2700 g- e- hw
+gola-2 RAIL handle y 5640x200x300 @0,8035,2700 g- e- hw

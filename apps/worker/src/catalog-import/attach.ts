@@ -39,6 +39,7 @@ import {
 } from './apply.js';
 import { assertNotHalted } from './attach-latch.js';
 import { attachScope, attachSnapshot, requireAttachVendorFreePlan } from './attach-snapshot.js';
+import { assertImportableCategory } from './reserved-categories.js';
 import type { ImportTarget } from './profile.js';
 
 /** The plan input without the snapshot (the snapshot is read per run and per chunk). */
@@ -337,7 +338,7 @@ async function writeChunk(
     if (!categoryIds.has(slug))
       categoryIds.set(
         slug,
-        (await client.query('SELECT id FROM categories WHERE slug=$1', [slug])).rows[0].id,
+        (await client.query('SELECT id FROM categories WHERE slug=$1', [assertImportableCategory(slug)])).rows[0].id,
       );
     return categoryIds.get(slug)!;
   };

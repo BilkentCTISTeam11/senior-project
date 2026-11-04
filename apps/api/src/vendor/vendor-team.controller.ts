@@ -25,6 +25,7 @@ import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { Role, VendorInviteStatus, VendorMemberRole } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { emailReserved, isReservedEmail } from '../common/reserved-identity';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 
@@ -131,6 +132,7 @@ export class VendorTeamController {
   @ApiOperation({ summary: 'Invite a colleague by e-mail; the link lets them create their account' })
   async invite(@VendorId() vendorId: string, @Body() dto: InviteDto, @CurrentUser() user: AuthUser) {
     const email = dto.email.toLowerCase().trim();
+    if (isReservedEmail(email)) throw emailReserved(); // CV3-01b S2: system-owned `.invalid` addresses
     // A vendor account that no longer belongs to any team (the person was removed) can be invited again.
     const taken = await this.prisma.user.findUnique({
       where: { email },

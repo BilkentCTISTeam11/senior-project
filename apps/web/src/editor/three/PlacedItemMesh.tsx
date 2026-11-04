@@ -5,7 +5,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Color, type Group, type Material, type Mesh, MeshStandardMaterial, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
   alongWall,
@@ -30,6 +30,8 @@ import {
   fixtureOn,
   wallMountPoint,
   wallsOf,
+  effectiveProduct,
+  itemDims,
 } from '@keyif/scene-engine';
 import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
 import { availableVariants, hasFamily } from '../variants';
@@ -39,14 +41,8 @@ import { selectRecessCutouts, selectRecessPreview } from '../recessSelectors';
 import { isTouchFirst } from '../../lib/device';
 import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
-import {
-  createRecessState,
-  filterRecessRaycast,
-  installRecessMasks,
-  type RecessPickMode,
-  shouldRefreshLampShadows,
-  writeRecessCutouts,
-} from './recessMaterials';
+import { filterRecessRaycast } from './recessMaterials';
+import { useRecessMasks } from './useRecessMasks';
 import { setRecessRenderRefused } from './recessRenderIssues';
 import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
@@ -63,7 +59,10 @@ import {
   prepareFixturePart,
   syncEmissiveTint,
 } from './fixtureEmission';
-import { applyItemFade, itemFadeAlpha } from './shellFade';
+import { applyItemFade, itemFadeAlpha, shellFade } from './shellFade';
+import { isRunLocked, itemWallOf, RUN_LOCKED, runFade } from '../runs';
+import { isMultiTouchGesture, watchTouchGesture } from './touchGesture';
+import { ConfiguredItemMesh } from './ConfiguredItemMesh';
 
 interface Props {
   item: PlacedItem;
@@ -83,13 +82,23 @@ interface Props {
   glowBrightness?: number;
 }
 
-/** GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01). */
-export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
+/**
+ * GLB when available (FR-DSN-02); bounding-box proxy while loading or when no asset (FR-DSN-14, NFR-REL-01); a
+ * configured module's own carcass geometry (CV3-02 §9).
+ */
+export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
+  // CV3-02 §9: the configured size is applied here, not in the scene loop, so the loop passes the store's own product
+  // object and this memo holds; the copy changes only with the product or the config object.
+  const config = listed.item.config;
+  const product = useMemo(() => effectiveProduct({ config }, listed.product), [config, listed.product]);
+  const props = { ...listed, product };
   const surfaceCandidate = useEditorStore(
     (s) => s.surfacePick?.hostIds.has(props.item.id) ?? false,
   );
   const activeSurfaceHost = useEditorStore((s) => s.surfacePick?.preview?.parentItemId === props.item.id);
   const room = useEditorStore((s) => s.room);
+  // 03d review n5: a locked run member offers no height handle (its height is the run's, until 05a).
+  const locked = useEditorStore((s) => isRunLocked(s.scene, props.item.id));
   const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
   // A per-item selector, not a prop from the scene loop: only this item re-renders when hover moves.
   const hovered = useEditorStore((s) => s.hoveredItemId === props.item.id);
@@ -117,11 +126,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
     [lit, modelHasGlow, fixtureType, props.product],
   );
   const brightness = props.glowBrightness ?? 1;
-  const url = recess.participant
-    ? (props.product.currentValidatedAsset?.glbUrl ?? null)
-    : (props.product.assetVersions.find((a) => a.version === props.item.assetVersion)?.glbUrl ??
-      props.product.asset?.glbUrl ??
-      null);
+  // CV3-01b: a configured module has no model url (it is built from its carcass parts).
+  const url = modelUrlOf(props.item, props.product, recess.participant);
   // CV2-15: a url change of the same product (a root becoming a recess participant swaps the 1024 derivative for the
   // primary) renders in the background; the deferred render suspends on the new url, so the committed model stays on
   // screen until it has loaded and a url change never shows the loading Proxy. A different product (replace, family
@@ -141,7 +147,13 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
   return (
     <Draggable {...props} touch={touch} cutouts={cutouts}>
       {modelRefused && <RefusedMarker itemId={props.item.id} />}
-      {url && shownUrl && !modelRefused ? (
+      {props.item.config ? (
+        <ConfiguredItemMesh
+          item={props.item}
+          cutouts={cutouts}
+          fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
+        />
+      ) : url && shownUrl && !modelRefused ? (
         <ModelErrorBoundary
           key={props.product.id}
           fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
@@ -192,6 +204,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(props: Props) {
       {props.selected &&
         props.editable &&
         room &&
+        !locked &&
         (props.item.anchor === 'WALL' || props.item.anchor === 'CEILING') &&
         isHeightAdjustable({ ...props.product, anchor: props.item.anchor }) && (
           <VerticalHeightHandle item={props.item} product={props.product} />
@@ -231,7 +244,7 @@ function useRecessRole(item: PlacedItem): { participant: boolean; cutouts: reado
     return active && active.hostId === item.id ? active.cutout : null;
   });
   const guest = useEditorStore(
-    (s) => item.anchor === 'SURFACE' && isRecessGuest(dimsOf(s.products).get(item.productId)),
+    (s) => item.anchor === 'SURFACE' && isRecessGuest(itemDims(item, dimsOf(s.products))),
   );
   const cutouts = useMemo(() => {
     const saved = entry?.cutouts ?? NO_CUTOUTS;
@@ -239,59 +252,6 @@ function useRecessRole(item: PlacedItem): { participant: boolean; cutouts: reado
     return preview && saved.length < RECESS_MAX_CUTOUTS ? [...saved, preview] : saved;
   }, [entry, preview]);
   return { participant: guest || entry !== undefined || preview !== null, cutouts };
-}
-
-/**
- * Installs the shader discard (colour, depth and distance passes) and the picking filter on `target` while it has
- * openings, and keeps the uniforms current. The patch is applied once, when the first opening appears (or at mount),
- * and stays: later count or pose changes only write uniforms, never shader source or `needsUpdate`.
- */
-function useRecessMasks(
-  target: Object3D | null,
-  cutouts: readonly RecessCutout[],
-  options: { pick?: RecessPickMode; onUnsupported?: () => void; blocked?: boolean } = {},
-) {
-  const { pick = 'band', onUnsupported, blocked = false } = options;
-  const { invalidate } = useThree();
-  const [armed, setArmed] = useState(cutouts.length > 0);
-  if (cutouts.length > 0 && !armed) setArmed(true);
-  // A new state per target: a re-cloned model starts with its own uniform objects.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const state = useMemo(() => createRecessState(), [target]);
-  const refuse = useRef(onUnsupported);
-  useLayoutEffect(() => {
-    refuse.current = onUnsupported;
-  }, [onUnsupported]);
-  useLayoutEffect(() => {
-    if (!target || !armed) return;
-    // A material that could not be cloned is the cached GLTF's own: never hook it, refuse the model instead.
-    if (blocked) {
-      refuse.current?.();
-      return;
-    }
-    const install = installRecessMasks(target, state, { pick });
-    if (state.unsupported > 0) refuse.current?.();
-    return () => install.dispose();
-  }, [target, armed, state, pick, blocked]);
-  const written = useRef<{ state: unknown; count: number } | null>(null);
-  useLayoutEffect(() => {
-    if (!target || !armed || blocked) return;
-    writeRecessCutouts(state, cutouts);
-    const previous = written.current;
-    written.current = { state, count: cutouts.length };
-    const store = useEditorStore.getState();
-    // Static lamp shadow maps must notice a mask change, but not on every pointer move of a drag or a pick preview.
-    if (
-      shouldRefreshLampShadows({
-        first: previous?.state !== state,
-        countChanged: previous?.count !== cutouts.length,
-        dragging: store.dragging,
-        picking: store.surfacePick !== null,
-      })
-    )
-      requestLampShadowRefresh();
-    invalidate();
-  }, [target, armed, blocked, state, cutouts, invalidate]);
 }
 
 /** Marks a host that is shown as a placeholder (see recessRenderIssues.ts) for as long as it is mounted. */
@@ -310,7 +270,7 @@ export function SelectedItemToolbar() {
   const mode = useEditorStore((s) => s.cameraMode);
   const sheet = useEditorStore((s) => s.sheet);
   const item = scene?.items.find((candidate) => candidate.id === selectedId);
-  const product = item && products[item.productId];
+  const product = item && effectiveProduct(item, products[item.productId]);
   const wallPick = useEditorStore((s) => s.wallPick);
   const surfacePick = useEditorStore((s) => s.surfacePick);
   return item && product && !sheet && !wallPick && !surfacePick && mode !== 'WALKTHROUGH' ? (
@@ -336,6 +296,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
     [dragging, item, room, scene, products],
   );
   const isFixture = product.fixtureType !== 'NONE';
+  // CV3-03c review m1: a run member or its slot guest keeps only what 05a does not own (variant, light, delete).
+  const locked = isRunLocked(scene, item.id);
   const lightOn = scene ? fixtureOn(scene, item) : true;
   // CV2-14d: the bulb says whether this lamp really lights the room, only glows (outside the light slots) or is off.
   const litIds = useLitFixtureIds(room, scene, products);
@@ -343,7 +305,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
 
   return (
     <FloatingSelectionToolbar>
-      {item.anchor !== 'WALL' && (
+      {item.anchor !== 'WALL' && !locked && (
         <>
           <ToolbarButton
             label={t('editor.rotateLeft')}
@@ -360,11 +322,11 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           <RotationAngleInput item={item} />
         </>
       )}
-      {(item.anchor === 'WALL' || item.anchor === 'CEILING') &&
+      {(item.anchor === 'WALL' || item.anchor === 'CEILING') && !locked &&
         isHeightAdjustable({ ...product, anchor: item.anchor }) && (
           <HeightInput item={item} product={product} />
         )}
-      {(availableVariants(product).length > 0 || hasFamily(product)) && (
+      {(availableVariants(product).length > 0 || (!locked && hasFamily(product))) && (
         <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
           <Palette className="size-4" />
         </ToolbarButton>
@@ -392,7 +354,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         <SpotRecessInput item={item} product={product} scene={scene} />
       )}
       {/* At the end, so it stays put when the rotate controls hide on the wall (U3). */}
-      <MountSwitch item={item} product={product} />
+      {!locked && <MountSwitch item={item} product={product} />}
       {item.anchor === 'SURFACE' && (
         <ToolbarButton
           large
@@ -407,7 +369,11 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
           <MoveUpRight className="size-4" aria-hidden />
         </ToolbarButton>
       )}
-      <ToolbarButton label={t('editor.replace')} onClick={() => startReplace(item.id)}>
+      <ToolbarButton
+        label={t('editor.replace')}
+        unavailable={locked ? t(RUN_LOCKED) : undefined}
+        onClick={() => (locked ? useEditorStore.setState({ placementNotice: RUN_LOCKED }) : startReplace(item.id))}
+      >
         <Repeat2 className="size-4" />
       </ToolbarButton>
       <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
@@ -778,6 +744,21 @@ function variantColour(p: Props): string | null {
   return v && v.type === 'COLOUR' && /^#([0-9a-f]{3}){1,2}$/i.test(v.value) ? v.value : null;
 }
 
+/**
+ * The model drawn for an item, or null for the proxy box: a recess participant's strict-current model, else the
+ * placed asset version's. CV3-01a-2 (review C-F7): a configured module never draws the template's model; CV3-02 §9
+ * `ConfiguredItemMesh` builds its carcass, or falls back to the proxy box at its configured size.
+ */
+export function modelUrlOf(
+  item: Pick<PlacedItem, 'config' | 'assetVersion'>,
+  product: Pick<EditorProduct, 'currentValidatedAsset' | 'assetVersions' | 'asset'>,
+  recessParticipant: boolean,
+): string | null {
+  if (item.config) return null;
+  if (recessParticipant) return product.currentValidatedAsset?.glbUrl ?? null;
+  return product.assetVersions.find((a) => a.version === item.assetVersion)?.glbUrl ?? product.asset?.glbUrl ?? null;
+}
+
 export function Model({
   url,
   variantValue,
@@ -1146,8 +1127,9 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
         if (useEditorStore.getState().surfacePick) return;
         e.stopPropagation();
         if (e.button !== 0 || !room) return;
-        const wall =
-          item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];
+        // CV3-03 §9.2: the item's wall through the one resolver (a run member on a face has no wall index).
+        const { scene: current, templates } = useEditorStore.getState();
+        const wall = itemWallOf(room, current, templates, item);
         const normal =
           item.anchor === 'WALL' && wall
             ? new Vector3(wall.inwardNormal[0], 0, wall.inwardNormal[1])
@@ -1240,15 +1222,23 @@ export function Draggable({
     if (!touch || !hasCutouts || !box) return;
     return filterRecessRaycast(box, () => cutoutsRef.current, 'above');
   }, [touch, hasCutouts]);
-  const { camera, gl } = useThree();
+  const { camera, gl, controls } = useThree();
   // 54-E: an item fixed to a wall or the ceiling fades with that surface (floor furniture never
   // does). Re-applied every frame while faded, since a re-render resets declarative opacities.
   // The selected one stays at least half visible, so what is being edited is clear.
   const faded = useRef(1);
+  // CV3-03 D10: a run module (and its guests) fades with its run's room wall.
+  const fadeWall = useEditorStore((s) => runFade(s.room, s.scene, s.templates).walls.get(item.id));
+  // Review m8: a guest of the selected run module stays as visible as its host.
+  const hostSelected = useEditorStore((s) => {
+    const root = runFade(s.room, s.scene, s.templates).roots.get(item.id);
+    return root !== undefined && s.selectedId === root;
+  });
   useFrame(() => {
     const g = group.current;
     if (!g) return;
-    const alpha = selected ? Math.max(0.5, itemFadeAlpha(item)) : itemFadeAlpha(item);
+    const base = itemFadeAlpha(item, shellFade, fadeWall);
+    const alpha = selected || hostSelected ? Math.max(0.5, base) : base;
     if (alpha === 1 && faded.current === 1) return;
     faded.current = alpha;
     applyItemFade(g, alpha);
@@ -1263,9 +1253,13 @@ export function Draggable({
   // Frozen mid-drag (of this item, another item, or a handle) so the overlay does not jump around
   // while the pointer is busy elsewhere; only the frontmost item under the pointer gets it, via the
   // usual stopPropagation (a handle mounted over this same item stops its own event first).
+  // No new hover during a pinch either (CV3-03c phone test): its fingers sweep across the modules, and every hover change
+  // is a store change, a commit and an outline mounted mid-zoom. Leaving is never gated: R3F reports it once (it drops
+  // the object from its hovered set first), so a skipped out left the yellow outline on until another item took the
+  // hover (phone round 2).
   const onPointerOver = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    if (!editable || useEditorStore.getState().dragging) return;
+    if (!editable || useEditorStore.getState().dragging || isMultiTouchGesture()) return;
     setHoveredItem(item.id);
   };
   const onPointerOut = (e: ThreeEvent<PointerEvent>) => {
@@ -1285,6 +1279,9 @@ export function Draggable({
     alongOffset: number;
   } | null>(null);
   const raycaster = useMemo(() => new Raycaster(), []);
+  /** A finger down on a locked run module: selected (with the lock notice) when it lifts as a one-finger tap. */
+  const lockedTap = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  useEffect(watchTouchGesture, []);
 
   useEffect(() => useEditorStore.subscribe((store) => {
     const current = dragState.current;
@@ -1298,8 +1295,21 @@ export function Draggable({
     e.stopPropagation();
     if (useEditorStore.getState().dragging) return;
     if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection
+    const locked = isRunLocked(useEditorStore.getState().scene, item.id);
+    // CV3-03c phone test: a locked module is never dragged, so a finger on it may be the first of a pinch, which the
+    // orbit controls zoom with. It is selected (and says it is locked) only when it lifts as a one-finger tap.
+    if (locked && e.pointerType === 'touch') {
+      lockedTap.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+      holdOrbitWhileDown(controls, e.pointerId);
+      return;
+    }
     select(item.id);
     if (e.button !== 0) return;
+    // CV3-03c review m1: a run member (or its slot guest) is locked until 05a; say so once per gesture, never drag it.
+    if (locked) {
+      notifyRunLocked();
+      return;
+    }
     // The grab plane is the physical host top for a recessed guest (its own y is the derived base, C20); the move
     // ray uses the same top planes (`rayPlanesOf`), so the grabbed point stays under the cursor.
     // A surface guest is grabbed at the point under the cursor, like a floor item: grabbing a tall guest (a TV's screen)
@@ -1430,7 +1440,21 @@ export function Draggable({
     });
   };
 
+  const onPointerCancel = (e: ThreeEvent<PointerEvent>) => {
+    if (lockedTap.current?.pointerId === e.pointerId) lockedTap.current = null;
+    onPointerUp(e);
+  };
+
   const onPointerUp = (e: ThreeEvent<PointerEvent>) => {
+    const tap = lockedTap.current;
+    if (tap && tap.pointerId === e.pointerId) {
+      lockedTap.current = null;
+      if (isMultiTouchGesture() || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP_SLOP_PX) return;
+      e.stopPropagation();
+      select(item.id);
+      notifyRunLocked();
+      return;
+    }
     if (!dragState.current || dragState.current.pointerId !== e.pointerId) return;
     e.stopPropagation();
     dragState.current = null;
@@ -1462,7 +1486,7 @@ export function Draggable({
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerCancel={onPointerCancel}
       onPointerOver={onPointerOver}
       onPointerOut={onPointerOut}
       onClick={(event) => {
@@ -1481,3 +1505,41 @@ export function Draggable({
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
+
+/** How far a finger may travel and still count as a tap on a locked run module (CSS px). */
+const TAP_SLOP_PX = 10;
+
+/**
+ * CV3-03c phone round 2: a finger on a locked module is not captured (it never drags), so the orbit controls took it: the
+ * few pixels every tap moves turned the camera, and damping carried the turn on after the lift, so each tap on a kitchen
+ * module nudged the view. A finger on furniture that drags is captured and never turns the camera; a locked module now
+ * behaves the same: one-finger rotation is off until that finger lifts or is cancelled. A second finger (pinch: dolly
+ * and pan) is not affected.
+ */
+function holdOrbitWhileDown(controls: unknown, pointerId: number) {
+  const orbit = controls as { enableRotate?: boolean } | null;
+  if (!orbit || orbit.enableRotate !== true) return;
+  orbit.enableRotate = false;
+  const release = () => {
+    orbit.enableRotate = true;
+    window.removeEventListener('pointerup', end, true);
+    window.removeEventListener('pointercancel', end, true);
+    window.removeEventListener('pointerdown', next, true);
+  };
+  const end = (e: PointerEvent) => {
+    if (e.pointerId === pointerId) release();
+  };
+  // Review R2-S1: a lift that never arrives (a system gesture, the app going to the background, an overlay taking the
+  // touch) must not leave rotation off for good. The first finger of the next gesture ends the hold before the orbit
+  // controls see it (capture on the window); a locked module under it starts a new one.
+  const next = (e: PointerEvent) => {
+    if (e.pointerType === 'touch' && e.isPrimary && e.pointerId !== pointerId) release();
+  };
+  window.addEventListener('pointerup', end, true);
+  window.addEventListener('pointercancel', end, true);
+  window.addEventListener('pointerdown', next, true);
+}
+
+/** CV3-03c review m1: a run member (or its slot guest) is locked until 05a. */
+const notifyRunLocked = () =>
+  useEditorStore.setState((s) => ({ placementNotice: RUN_LOCKED, placementNoticeSeq: s.placementNoticeSeq + 1 }));

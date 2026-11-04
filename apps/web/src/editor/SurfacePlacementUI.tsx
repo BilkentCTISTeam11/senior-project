@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useEditorStore } from './editor.store';
 import { selectRecessCutouts } from './recessSelectors';
 import { useRecessRenderRefused } from './three/recessRenderIssues';
+import { removalPlan } from './runs';
 
 /** Shared notice and keyboard/touch affordances. Confirmation stays inside the WebView. */
 export function SurfacePlacementUI() {
@@ -152,9 +153,9 @@ function DeleteSurfaceConfirm({ target }: { target: string }) {
   const { t } = useTranslation();
   const id = useId();
   const dialog = useRef<HTMLDivElement>(null);
-  const count = useEditorStore(
-    (s) => s.scene?.items.filter((i) => i.parentItemId === target).length ?? 0,
-  );
+  // CV3-03c review m5: everything the delete takes (guests on it or built into it) and whether a kitchen run goes too.
+  const count = useEditorStore((s) => (s.scene ? [...removalPlan(s.scene, target).removed].filter((id) => id !== target).length : 0));
+  const runGoes = useEditorStore((s) => (s.scene ? removalPlan(s.scene, target).runsRemoved.length > 0 : false));
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     dialog.current?.querySelector('button')?.focus();
@@ -188,7 +189,9 @@ function DeleteSurfaceConfirm({ target }: { target: string }) {
           {t('editor.surface.deleteTitle')}
         </h2>
         <p id={`${id}-desc`} className="my-4 text-sm">
-          {t('editor.surface.deleteGuests', { count })}
+          {count > 0 && t('editor.surface.deleteGuests', { count })}
+          {count > 0 && runGoes && ' '}
+          {runGoes && t('editor.run.deleteRun')}
         </p>
         <div className="flex justify-end gap-4">
           <Button variant="secondary" onClick={() => useEditorStore.getState().cancelRemoveItem()}>

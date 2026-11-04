@@ -3,7 +3,7 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import type { CaptureCheck, CaptureReport, CaptureStatus, CostSummary, ValidationResult } from '@keyif/scene-engine';
 import { CapabilityClass, RoomSource } from '../../generated/prisma/client';
 import type { RoomView } from '../rooms.service';
-import type { DesignSaveResult, DesignView } from '../designs.service';
+import type { DesignDetail, DesignSaveResult, DesignView } from '../designs.service';
 
 export class CaptureCheckTargetResponse {
   @ApiProperty({ enum: ['room', 'wall', 'opening', 'object', 'structure', 'raisedArea', 'ceilingArea'] }) kind!: CaptureCheck['target']['kind'];
@@ -65,6 +65,11 @@ export class CostResponse implements CostSummary {
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) surfaceLines!: CostSummary['surfaceLines'];
   @ApiProperty() currency!: string;
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) lines!: CostSummary['lines'];
+  @ApiProperty({
+    type: 'array', items: { type: 'object', additionalProperties: true },
+    description: 'CV3-01b: configured modules for a quote {itemId, productId, name, lineId, moduleType, width, height, depth, templateRev, runId?}; no price, no vendor.',
+  })
+  configuredLines!: CostSummary['configuredLines'];
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) vendors!: CostSummary['vendors'];
   @ApiProperty() total!: number;
   @ApiProperty() itemCount!: number;
@@ -74,6 +79,23 @@ export class CostResponse implements CostSummary {
 export class DesignSaveResponse extends DesignResponse implements DesignSaveResult {
   @ApiProperty({ type: ValidationResponse }) validation!: ValidationResponse;
   @ApiProperty({ type: CostResponse }) cost!: CostResponse;
+}
+
+/** The API error body (`HttpExceptionFilter`), as the design write routes return it. */
+export class ErrorResponse {
+  @ApiProperty() statusCode!: number;
+  @ApiProperty({ description: 'Stable machine-readable code, e.g. SCENE_CAPABILITY_REQUIRED' }) code!: string;
+  @ApiProperty({ description: 'English, for developers; clients show their own text for the code' }) message!: string;
+  @ApiPropertyOptional({ type: 'object', additionalProperties: true }) details?: Record<string, unknown>;
+}
+
+export class DesignFeaturesResponse {
+  @ApiProperty({ description: 'CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).' })
+  customFurniture!: boolean;
+}
+
+export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {
+  @ApiProperty({ type: DesignFeaturesResponse }) features!: DesignFeaturesResponse;
 }
 
 export class DesignCheckResponse {

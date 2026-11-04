@@ -116,7 +116,8 @@ describe('design sharing', () => {
     expect(row.tokenHash).toBe(hashToken(one.token));
     expect(JSON.stringify(row)).not.toContain(one.token);
     const res = await t.http().get(`${path}/public/shares/${one.token}`).expect(200);
-    expect(Object.keys(res.body).sort()).toEqual(['design', 'products', 'room']);
+    expect(Object.keys(res.body).sort()).toEqual(['configLines', 'configRevisions', 'design', 'features', 'products', 'room']);
+    expect([res.body.configLines, res.body.configRevisions]).toEqual([[], []]);
     expect(Object.keys(res.body.design).sort()).toEqual([
       'cost',
       'id',
