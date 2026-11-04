@@ -14,12 +14,18 @@ import {
   emptyScene,
   requiredSceneCapabilities,
   RoomDocumentSchema,
+  SCENE_CAPABILITIES,
+  type SceneCapability,
   type RoomDocument,
   type SceneDocument,
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
 import {
+  changedCompositions,
   changedCustomFurniture,
+  compositionIssues,
+  modularBaselineOf,
+  type ModularCatalog,
   configReasonsOf,
   applyRunPoses,
   deriveRuns,
@@ -58,6 +64,7 @@ import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef 
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ModularCatalogProvider } from './modular-catalog.provider';
 import { placeEventItems } from './place-events';
 
 /** CV2-09a1 per-product recess metadata, server-derived from catalogue data only; never client authority. */
@@ -77,12 +84,53 @@ export const MAX_SCENE_ITEMS = 400;
 /** CV3-01b §6.3: the `CONFIG_*` refusals of new or changed items, in the order one is chosen when several apply. */
 const CONFIG_REFUSALS = ['CONFIG_REQUIRED', 'CONFIG_TEMPLATE_UNKNOWN', 'CONFIG_LINE_UNAVAILABLE', 'CONFIG_REVISION_STALE', 'CONFIG_INVALID'] as const;
 
-/** The scene's catalogue snapshot (`catalogFor`): engine dims, prices, recess fields and the template catalogue. */
+/** A composition record or an item naming one (what the modular catalogue is needed for). */
+const hasModularContent = (scene: SceneDocument): boolean =>
+  (scene.compositions?.length ?? 0) > 0 || scene.items.some((item) => item.compositionId !== undefined);
+
+/**
+ * MOD-1a §5: the `COMPOSITION_*` refusals of a save or check (every BLOCK the composition rules give), in the order one
+ * is chosen when several apply: catalogue-free shape first, then the catalogue, then the layout.
+ */
+export const COMPOSITION_REFUSALS = [
+  'COMPOSITION_DUPLICATE_ID',
+  'COMPOSITION_UNKNOWN',
+  'COMPOSITION_MEMBER_MISMATCH',
+  'COMPOSITION_MEMBER_INVALID',
+  'COMPOSITION_INVALID',
+  'COMPOSITION_SYSTEM_UNKNOWN',
+  'COMPOSITION_SYSTEM_UNAVAILABLE',
+  'COMPOSITION_REVISION_STALE',
+  'COMPOSITION_MEMBER_MISSING',
+  'COMPOSITION_FINISH_MISMATCH',
+  'COMPOSITION_LAYOUT_MISMATCH',
+  'COMPOSITION_SELF_OVERLAP',
+  'COMPOSITION_OPEN_END',
+] as const;
+
+/**
+ * MOD-1a §5: one explicit feature check per scene capability (`assertFeatures`), by the name of the `DesignsService`
+ * method that runs it. A `Record` over `SceneCapability`, so a new capability without a check does not compile (and a
+ * test asserts the keys).
+ */
+export const SCENE_FEATURE_CHECKS = {
+  'custom-furniture-v1': 'assertCustomFurniture',
+  // CV3-04: `custom-furniture-v2` (worktops) is CV3 content too; the CV3 check covers it (run once, see below).
+  'custom-furniture-v2': 'assertCustomFurniture',
+  'modular-v1': 'assertModular',
+} as const satisfies Record<SceneCapability, string>;
+
+/**
+ * The scene's catalogue snapshot (`catalogFor`): engine dims, prices, recess fields, the template catalogue, the modular
+ * catalogue (MOD-1a) and the ids of the loaded products the public catalogue shows (`placeable`, within `productFilter`).
+ */
 export interface SceneCatalogue {
   dims: Map<string, ProductDims>;
   priced: Map<string, PricedProduct>;
   recess: Map<string, ProductRecessFields>;
   templates: TemplateCatalog;
+  modular: ModularCatalog;
+  visible: ReadonlySet<string>;
 }
 
 /** Issues echoed in a `PLACEMENT_BLOCKED` body before it is truncated (as `SCENE_INVALID` truncates its list). */
@@ -127,7 +175,7 @@ export interface DesignSaveResult extends DesignView {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean };
+  features: { customFurniture: boolean; modular: boolean };
 }
 
 /**
@@ -143,6 +191,7 @@ export class DesignsService {
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
     private readonly config: AppConfigService,
+    private readonly modularCatalogs: ModularCatalogProvider,
   ) {}
 
   async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
@@ -167,7 +216,7 @@ export class DesignsService {
   }
 
   private features(): DesignDetail['features'] {
-    return { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED') };
+    return { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'), modular: this.config.get('MODULAR_ENABLED') };
   }
 
   /**
@@ -238,13 +287,14 @@ export class DesignsService {
       });
     const storedScene = SceneDocumentSchema.parse(design.scene);
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
-    await this.assertCustomFurniture(storedScene, submitted);
+    await this.assertFeatures(storedScene, submitted);
     this.assertItemCount(submitted);
     this.assertRunItems(storedScene, submitted);
-    // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options) serves the CONFIG_* checks
-    // and the validation below.
+    // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options, modular systems) serves the
+    // CONFIG_* and COMPOSITION_* checks and the validation below.
     const catalogue = await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene });
     this.assertConfiguredItems(storedScene, submitted, catalogue);
+    this.assertCompositions(storedScene, submitted, catalogue);
 
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
@@ -344,7 +394,10 @@ export class DesignsService {
         // scene is the one written, so no run pose of the older room is stored.
         const lockedRoom = RoomDocumentSchema.parse(locked.document);
         toWrite = this.normalise(lockedRoom, submitted, catalogue, storedScene);
-        const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates));
+        const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates, {
+          catalog: catalogue.modular,
+          visible: catalogue.visible,
+        }));
         if (!recheck.ok)
           throw new BadRequestException({
             code: 'PLACEMENT_BLOCKED',
@@ -410,11 +463,13 @@ export class DesignsService {
     const parsed = result.data;
     const stored = SceneDocumentSchema.parse(design.scene);
     this.assertSceneCapabilities(stored, parsed, capabilities);
-    await this.assertCustomFurniture(stored, parsed);
+    await this.assertFeatures(stored, parsed);
     this.assertItemCount(parsed);
     this.assertRunItems(stored, parsed);
     const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored });
     this.assertConfiguredItems(stored, parsed, catalogue);
+    // MOD-1a review: check never throws on composition BLOCKs; it returns them in the validation, so the configurator can
+    // list every issue. Save refuses them (`assertCompositions`).
     const room = await this.prisma.room.findUniqueOrThrow({ where: { id: design.roomId } });
     const roomDoc = RoomDocumentSchema.parse(room.document);
     // CV3-03 §7: the same normalisation (and its re-parse) as a save, so check answers what a save would store.
@@ -566,6 +621,55 @@ export class DesignsService {
   }
 
   /**
+   * MOD-1a §5: new or changed content of a gated feature needs that feature's flag (`SCENE_CAPABILITY_FLAGS`); unchanged
+   * stored content stays saveable with the flag off. One explicit check per capability (`SCENE_FEATURE_CHECKS`), in
+   * `SCENE_CAPABILITIES` order, each with its own change detection.
+   */
+  private async assertFeatures(stored: SceneDocument, scene: SceneDocument): Promise<void> {
+    // Each check once, even when several capabilities share it (custom-furniture-v1/v2).
+    for (const check of new Set(SCENE_CAPABILITIES.map((key) => SCENE_FEATURE_CHECKS[key]))) await this[check](stored, scene);
+  }
+
+  /** 422 `FEATURE_DISABLED {feature}`: changed content of a feature whose flag is off. */
+  private featureDisabled(feature: SceneCapability, message: string): UnprocessableEntityException {
+    return new UnprocessableEntityException({ code: 'FEATURE_DISABLED', message, details: { feature } });
+  }
+
+  /**
+   * MOD-1a §5: a new or structurally changed composition (`changedCompositions`: transforms are ignored, so moving a
+   * stored group is no change) needs `MODULAR_ENABLED`.
+   */
+  private assertModular(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('MODULAR_ENABLED')) return;
+    if (changedCompositions(stored, scene).length) throw this.featureDisabled('modular-v1', 'Modular furniture is not available yet.');
+  }
+
+  /**
+   * MOD-1a §5: every BLOCK of the composition rules (`compositionIssues`, with the stored scene's baseline under the same
+   * catalogue) refuses the save with its code, before the quota (members are free on structural validity alone), as `assertConfiguredItems` does for `CONFIG_*`. Unchanged
+   * compositions only warn where the engine downgrades them (a stored composition of an unknown system included).
+   */
+  private assertCompositions(stored: SceneDocument, scene: SceneDocument, { modular, visible }: SceneCatalogue): void {
+    if (!hasModularContent(scene)) return;
+    // No `room`: only COMPOSITION_UNEVEN_FLOOR reads it, and that is always a WARNING (never a refusal).
+    const context = { visibleProductIds: visible };
+    const blocks = compositionIssues(scene, modular, modularBaselineOf(stored, modular, context), context).filter(
+      (issue) => issue.severity === 'BLOCK',
+    );
+    const code = COMPOSITION_REFUSALS.find((c) => blocks.some((issue) => issue.code === c));
+    if (!code) return;
+    const refused = blocks.filter((issue) => issue.code === code);
+    throw new UnprocessableEntityException({
+      code,
+      message: refused[0]!.message,
+      details: {
+        compositionIds: [...new Set(refused.map((issue) => String(issue.details?.compositionId)))],
+        itemIds: [...new Set(refused.flatMap((issue) => issue.itemIds))].slice(0, 10),
+      },
+    });
+  }
+
+  /**
    * CV3-01a Part E: new or changed custom-furniture content needs `CUSTOM_FURNITURE_ENABLED`; unchanged stored content
    * stays saveable, so turning the flag off never blocks autosave. CV3-01b §6.2: an item whose product is a
    * configurable template is custom-furniture content even without CV3 fields (so the flag applies), and a new or
@@ -576,11 +680,7 @@ export class DesignsService {
     const templates = await this.templateProductIds(scene);
     const changed = changedCustomFurniture(stored, scene, templates);
     if (!changed.items.length && !changed.runs.length) return;
-    if (!this.config.get('CUSTOM_FURNITURE_ENABLED'))
-      throw new UnprocessableEntityException({
-        code: 'FEATURE_DISABLED',
-        message: 'Custom furniture is not available yet.',
-      });
+    if (!this.config.get('CUSTOM_FURNITURE_ENABLED')) throw this.featureDisabled('custom-furniture-v1', 'Custom furniture is not available yet.');
     const unconfigured = changed.items.filter((item) => !item.config && templates.has(item.productId));
     if (unconfigured.length)
       throw new UnprocessableEntityException({
@@ -671,10 +771,12 @@ export class DesignsService {
     const dims = new Map<string, ProductDims>();
     const priced = new Map<string, PricedProduct>();
     const recess = new Map<string, ProductRecessFields>();
+    const shown = new Set<string>();
     for (const p of rows) {
       // Same visibility as the public catalogue (PUBLIC_WHERE): a taken-down product or an unapproved vendor prices
       // nothing new. CV3-01b §3.3: a platform template product of an ACTIVE line is let back in (`placeable`).
       const visible = placeable(p);
+      if (visible) shown.add(p.id);
       if (p.kind === 'SURFACE') {
         priced.set(p.id, {
           surface: visible && p.surface ? p.surface : undefined,
@@ -728,8 +830,15 @@ export class DesignsService {
         })),
       });
     }
-    const templates = options.templates ? await this.templateCatalogFor(rows, items) : new Map();
-    return { dims, priced, recess, templates };
+    const [templates, modular] = await Promise.all([
+      options.templates ? this.templateCatalogFor(rows, items) : new Map(),
+      // MOD-1a §5: always a catalogue (empty when no system is loaded), never absent: the engine fails open without one. The
+      // provider is asked only when the submitted or the stored scene holds modular content.
+      hasModularContent(scene) || (options.stored && hasModularContent(options.stored))
+        ? this.modularCatalogs.forScene(scene, options.stored, productFilter)
+        : Promise.resolve<ModularCatalog>(new Map()),
+    ]);
+    return { dims, priced, recess, templates, modular, visible: shown };
   }
 
   /**
@@ -781,7 +890,7 @@ export class DesignsService {
     loadedRoom?: RoomDocument,
   ) {
     const roomDoc = loadedRoom ?? RoomDocumentSchema.parse((await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } })).document);
-    const { dims, priced, templates } = catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
+    const { dims, priced, templates, modular, visible } = catalogue ?? (await this.catalogFor(scene, productFilter, { templates: true, stored }));
     const baseline = customFurnitureBaselineOf(stored, templates);
     // CV3-04b review (security 2, n-7): the run parts once, from the derivation `validateScene` makes (same memory), for
     // both the W issues and the run lines.
@@ -793,7 +902,7 @@ export class DesignsService {
       runLines = runCostLinesOf(derived, layout, parts, templates, dims);
     }
     const validation = validateScene(roomDoc, scene, dims, {
-      ...this.validationOptions(roomDoc, stored, dims, templates),
+      ...this.validationOptions(roomDoc, stored, dims, templates, { catalog: modular, visible }),
       ...(parts ? { runParts: parts } : {}),
     });
     // CV3-04b §7: the run lines (no price, no vendor) with their recess cutouts named by the dims.
@@ -810,6 +919,7 @@ export class DesignsService {
     stored: SceneDocument,
     dims: ReadonlyMap<string, ProductDims>,
     templates: TemplateCatalog | null | undefined,
+    modular: { catalog: ModularCatalog; visible: ReadonlySet<string> },
   ): ValidationOptions {
     return {
       previousAnchors: previousAnchorsOf(stored),
@@ -818,6 +928,11 @@ export class DesignsService {
       // only warns (`runGeometryBaselineOf`).
       previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates ?? null), geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },
       templates: templates ?? undefined,
+      // MOD-1a §5: the modular catalogue is always passed (an empty one gives COMPOSITION_SYSTEM_UNKNOWN), and so are the
+      // products the reader may see (the public-visibility set of this load).
+      modular: modular.catalog,
+      previousModular: modularBaselineOf(stored, modular.catalog, { room: roomDoc, visibleProductIds: modular.visible }),
+      visibleProductIds: modular.visible,
     };
   }
 

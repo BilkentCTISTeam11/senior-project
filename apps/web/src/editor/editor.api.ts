@@ -117,7 +117,7 @@ export interface DesignWithEvaluation extends DesignView {
   validation: ValidationResult;
   cost: CostSummary;
   /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
-  features?: { customFurniture: boolean };
+  features?: { customFurniture: boolean; modular: boolean };
 }
 
 export interface RoomView {
@@ -237,12 +237,13 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * CV3-01a Part D: the scene capabilities this editor saves without loss, declared on every design write. CV3-03c: this
  * build round-trips the CV3 scene fields as of 03 (runs in the frame-independent shape, `runOffset`), so it declares
  * `custom-furniture-v1`; the API refuses to let it overwrite a scene that needs a later key. CV3-04c: it also round-trips
- * `KitchenRun.worktop` (`custom-furniture-v2`).
+ * `KitchenRun.worktop` (`custom-furniture-v2`). MOD-1a: `modular-v1` is not declared until MOD-3, so a design holding a
+ * composition (record or member) opens read-only.
  */
 export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2'];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
-export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>) =>
+export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'>) =>
   requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key));
 
 export function useSaveDesign(id: string | undefined) {

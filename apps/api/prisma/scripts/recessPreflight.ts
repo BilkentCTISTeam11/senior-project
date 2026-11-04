@@ -16,6 +16,7 @@ import { config as loadEnv } from 'dotenv';
 import { resolve } from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
+  modularBaselineOf,
   previousAnchorsOf,
   previousSurfaceBindingsOf,
   validateScene,
@@ -24,6 +25,7 @@ import {
 } from '@keyif/scene-engine';
 import { RoomDocumentSchema, SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { DesignsService } from '../../src/rooms/designs.service';
+import { EmptyModularCatalogProvider } from '../../src/rooms/modular-catalog.provider';
 import { PrismaClient } from '../../src/generated/prisma/client';
 import type { AppConfigService } from '../../src/config/app-config.service';
 import type { EntitlementsService } from '../../src/entitlements/entitlements.service';
@@ -88,15 +90,23 @@ export interface PreflightReport {
 
 export async function runPreflight(db: PreflightDb): Promise<PreflightReport> {
   const safe = readOnlyDb(db);
-  const off = new DesignsService(safe, {} as EntitlementsService, gateConfig(false));
-  const on = new DesignsService(safe, {} as EntitlementsService, gateConfig(true));
+  const off = new DesignsService(safe, {} as EntitlementsService, gateConfig(false), new EmptyModularCatalogProvider());
+  const on = new DesignsService(safe, {} as EntitlementsService, gateConfig(true), new EmptyModularCatalogProvider());
   const rooms = new Map((await db.room.findMany({ select: { id: true, document: true } })).map((r) => [r.id, r.document]));
   const designs = await db.design.findMany({ where: { deletedAt: null }, select: { id: true, roomId: true, userId: true, scene: true }, orderBy: { id: 'asc' } });
   const report: PreflightReport = { designs: designs.length, designsWithNewIssues: 0, skipped: [], counts: {}, rows: [] };
   const evaluate = async (service: DesignsService, room: ReturnType<typeof RoomDocumentSchema.parse>, scene: SceneDocument): Promise<ValidationResult> => {
-    const { dims } = await service.catalogFor(scene);
-    // The saved scene is its own baseline, exactly as `get` evaluates a stored design.
-    return validateScene(room, scene, dims, { previousAnchors: previousAnchorsOf(scene), previousSurfaceBindings: previousSurfaceBindingsOf(scene) });
+    const { dims, modular, visible } = await service.catalogFor(scene);
+    // The saved scene is its own baseline, exactly as `get` evaluates a stored design. MOD-1a: the modular catalogue is
+    // passed as on the server (the composition issues are the same with the gate off and on, so they cancel in the diff).
+    const context = { room, visibleProductIds: visible };
+    return validateScene(room, scene, dims, {
+      previousAnchors: previousAnchorsOf(scene),
+      previousSurfaceBindings: previousSurfaceBindingsOf(scene),
+      modular,
+      previousModular: modularBaselineOf(scene, modular, context),
+      visibleProductIds: visible,
+    });
   };
   for (const design of designs) {
     try {

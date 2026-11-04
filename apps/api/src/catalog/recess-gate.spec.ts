@@ -10,6 +10,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
 import { PLACEMENT_CATEGORY_SELECT } from './placement';
 import { ProductsService } from './products.service';
+import { EmptyModularCatalogProvider } from '../rooms/modular-catalog.provider';
 
 /**
  * CV2-09a1 gate and parity matrix through the real services: every select/where the services send is
@@ -150,7 +151,7 @@ function world(opts: { enabled: boolean; assets?: Row[]; defaultDepth?: number |
   return {
     prisma,
     products: new ProductsService(db, cfg),
-    designs: new DesignsService(db, {} as EntitlementsService, cfg),
+    designs: new DesignsService(db, {} as EntitlementsService, cfg, new EmptyModularCatalogProvider()),
   };
 }
 

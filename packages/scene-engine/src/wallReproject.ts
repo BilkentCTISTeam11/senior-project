@@ -168,7 +168,8 @@ export function reprojectWallItems(
   const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item): PlacedItem => {
     // CV3: run members and their slot guests move only with their run (CV3-03 `applyRunPoses`, M2), never on their own.
-    if (runOwned(item)) return item;
+    // MOD-1a §3.3: composition members move only with their group.
+    if (runOwned(item) || item.compositionId !== undefined) return item;
     const dims = itemDims(item, products);
     if (!dims) return item;
 
@@ -264,7 +265,7 @@ export function repairDetachedWallItems(
   let changed = false;
   const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item): PlacedItem => {
-    if (item.anchor !== 'WALL' || runOwned(item)) return item;
+    if (item.anchor !== 'WALL' || runOwned(item) || item.compositionId !== undefined) return item;
     const dims = itemDims(item, products);
     if (!dims) return item;
     const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];

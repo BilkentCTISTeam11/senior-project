@@ -4,6 +4,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { AppConfigService } from '../config/app-config.service';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
 import { DesignsService } from './designs.service';
+import { EmptyModularCatalogProvider } from './modular-catalog.provider';
 
 const scene = SceneDocumentSchema.parse({ ...emptyScene('room'), items: [{
   id: 'item', productId: 'product', variantId: null, assetVersion: 1,
@@ -32,7 +33,7 @@ function setup(product: unknown) {
     $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(prisma)),
   };
   const entitlements = { assertUser: vi.fn() };
-  return { prisma, service: new DesignsService(prisma as unknown as PrismaService, entitlements as unknown as EntitlementsService, { get: () => false } as unknown as AppConfigService) };
+  return { prisma, service: new DesignsService(prisma as unknown as PrismaService, entitlements as unknown as EntitlementsService, { get: () => false } as unknown as AppConfigService, new EmptyModularCatalogProvider()) };
 }
 
 describe('furniture scene identity and numeric boundary', () => {

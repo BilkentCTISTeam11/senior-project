@@ -21,6 +21,7 @@ import {
 import {
   capturedEditFor,
   effectiveCapturedObjects,
+  isCustomFurnitureItem,
   carryGuests,
   clampSurfaceGuest,
   itemSurfaceSupport,
@@ -930,11 +931,14 @@ const WALL_RELEASE_STEP = 0.02;
  */
 function settleOnFloor(
   room: RoomDocument,
-  item: Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallIndex'>,
+  item: Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallIndex' | 'compositionId'>,
   product: EditorProduct,
   position: { x: number; y: number; z: number },
   snap: boolean,
 ): { x: number; y: number; z: number } {
+  // MOD-1a §3.3: a modular group member is placed by its group's layout, never snapped or clamped on its own (that
+  // would pull it out of the layout); MOD-3's group operations replace this. It still rests on the local floor.
+  if (item.compositionId !== undefined) return { x: position.x, y: floorElevationAt(room, position.x, position.z), z: position.z };
   const size = geometricSize(product);
   const rotationY = placedItemRotationY(item, room.floorPolygon);
   let { x, z } = position;
@@ -1045,12 +1049,10 @@ function standOnFloor(room: RoomDocument, item: PlacedItem, product: EditorProdu
 }
 
 /**
- * CV3-01a-2 (review C-F3): a configured module, a run module or a slotted appliance. Its config describes its own
- * product, so a replace, family swap or remount would carry it onto another product; refused until 03 defines how a
- * configured item is swapped.
+ * CV3-01a-2 (review C-F3): a configured module, a run module or a slotted appliance (`isCustomFurnitureItem`, the engine's
+ * predicate since MOD-1a). Its config describes its own product, so a replace, family swap or remount would carry it onto
+ * another product; refused until 03 defines how a configured item is swapped.
  */
-export const isCustomFurnitureItem = (item: Pick<PlacedItem, 'config' | 'runId' | 'slot'>) =>
-  item.config !== undefined || item.runId !== undefined || item.slot !== undefined;
 const CUSTOM_SWAP_REFUSED = 'editor.customFurniture.swapRefused';
 
 /** The anchors a product may be placed on (CV2-07a); older payloads only carry its default. */

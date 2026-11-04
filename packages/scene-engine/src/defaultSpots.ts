@@ -524,7 +524,7 @@ export function exemptDefaultSpotIds(
  * is one placement, its modules and slotted appliances are free) of every item except the exempt default spots.
  */
 export function countedPlacements(
-  scene: Pick<SceneDocument, 'items' | 'lighting' | 'kitchenRuns'>,
+  scene: Pick<SceneDocument, 'items' | 'lighting' | 'kitchenRuns' | 'compositions'>,
   room: Pick<RoomDocument, 'floorPolygon'> | null | undefined,
 ): number {
   const exempt = exemptDefaultSpotIds(scene, room);

@@ -19,6 +19,8 @@ import {
   SLOT_GUESTS_PER_HOST,
 } from './customFurniture';
 import { filterSceneItems } from './sceneFilter';
+import { countedPlacements } from './defaultSpots';
+import { bagley, compositionOf, membersOf, straightModules } from './compositionTestKit';
 import { validateScene, type ProductDims } from './validation';
 
 const room: RoomDocument = {
@@ -298,5 +300,58 @@ describe('CV3-03c review M1: deleting a linked run is not a change of its partne
     // Unlinking two runs that both stay is still a change.
     const unlinked = scene(stored.items, [run('r1'), run('r2', { corners: { start: 'r1' } })]);
     expect(changedCustomFurniture(stored, unlinked).runs.map((r) => r.id)).toEqual(['r1']);
+  });
+});
+
+describe('MOD-1a placementCount and filterSceneItems with compositions', () => {
+  const comp = compositionOf(straightModules(['laf-loveseat', 'armless-chair', 'raf-loveseat']));
+  const members = membersOf(comp, bagley);
+  const withComp = (items: PlacedItem[], compositions = [comp], kitchenRuns?: KitchenRun[]): SceneDocument => ({
+    ...scene(items, kitchenRuns), compositions,
+  });
+
+  it('a structurally valid composition counts 1 and its members are free', () => {
+    expect(placementCount(withComp(members))).toBe(1);
+    expect(placementCount(withComp([...members, item('sofa')]))).toBe(2);
+  });
+
+  it('a structurally invalid composition counts every member, and an unlisted claimant counts 1', () => {
+    expect(placementCount(withComp(members, [{ ...comp, anchorItemId: 'ghost' }]))).toBe(3);
+    expect(placementCount(withComp(members.map((m) => (m.id === 'm1' ? { ...m, runOffset: 0.2 } : m))))).toBe(3);
+    expect(placementCount(withComp(members.slice(0, 2)))).toBe(2);
+    expect(placementCount(withComp([...members, { ...members[0]!, id: 'extra' }]))).toBe(4);
+    expect(placementCount(withComp(members, [comp, comp]))).toBe(3);
+    // Catalogue-free: a composition naming an unknown system still counts 1 (the save refuses it when new).
+    expect(placementCount(withComp(members, [{ ...comp, systemId: '00000000-0000-4000-8000-000000000000' }]))).toBe(1);
+  });
+
+  it('mixes with a CV3 run and slot guests', () => {
+    const cv3 = [item('a1', { config, runId: 'r1' }), item('a2', { config, runId: 'r1' }), item('g', { slot: { hostItemId: 'a1', key: 'oven' } })];
+    expect(placementCount(withComp([...members, ...cv3, item('lamp')], [comp], [run('r1')]))).toBe(1 + 1 + 1);
+    // countedPlacements passes compositions through (default-spot exemption on top).
+    expect(countedPlacements({ ...withComp(members), lighting: emptyScene('r').lighting }, null)).toBe(1);
+  });
+
+  it('filterSceneItems drops a composition that lost a member and strips the survivors', () => {
+    const s = withComp([...members, item('c1')]);
+    const filtered = filterSceneItems(s, (i) => i.id !== 'm1');
+    expect(filtered.compositions).toEqual([]);
+    expect(filtered.items.map((i) => [i.id, i.compositionId])).toEqual([['m0', undefined], ['m2', undefined], ['c1', undefined]]);
+    expect(filtered.items[0]).not.toHaveProperty('compositionId');
+    expect(SceneDocumentSchema.parse(filtered)).toEqual(filtered);
+    // Nothing removed: kept as it is, issues and all.
+    const broken = withComp(members, [{ ...comp, anchorItemId: 'ghost' }]);
+    expect(filterSceneItems(broken, () => true)).toEqual(broken);
+    expect(filterSceneItems(withComp([...members, item('c1')]), (i) => i.id !== 'c1').compositions).toEqual([comp]);
+  });
+
+  it('filterSceneItems: a member removed by the slot cascade dissolves its group too', () => {
+    // A (structurally invalid) member that is also a slot guest of a host that is filtered out.
+    const guest = { ...members[1]!, slot: { hostItemId: 'a1', key: 'oven' } };
+    const s = withComp([members[0]!, guest, members[2]!, item('a1', { config, runId: 'r1' })], [comp], [run('r1')]);
+    const filtered = filterSceneItems(s, (i) => i.id !== 'a1');
+    expect(filtered.items.map((i) => i.id)).toEqual(['m0', 'm2']);
+    expect(filtered.compositions).toEqual([]);
+    expect(filtered.items.every((i) => i.compositionId === undefined)).toBe(true);
   });
 });

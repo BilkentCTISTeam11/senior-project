@@ -1,5 +1,12 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { requiredSceneCapabilities, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
+import {
+  requiredSceneCapabilities,
+  RoomDocumentSchema,
+  SCENE_CAPABILITIES,
+  type SceneCapability,
+  type SceneDocument,
+  SceneDocumentSchema,
+} from '@keyif/scene-schema';
 import { countedPlacements, filterSceneItems } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
@@ -141,8 +148,45 @@ export class SharingService {
       configRevisions: config.revisions,
       configLines: config.lines,
       // Review C2: the share view lists configured modules (as the editor does) only while custom furniture is on.
-      features: { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED') },
+      // MOD-1a: the share view ignores `compositions` until MOD-3 (members render as plain items).
+      features: { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'), modular: this.config.get('MODULAR_ENABLED') },
     };
+  }
+
+  /**
+   * CV3-01a-2 (S-F5), MOD-1a §5: while a gated feature is off, its content does not spread into other accounts through a
+   * copy (422 `FEATURE_DISABLED {feature}`). One explicit check per capability, keyed by `SceneCapability` so a new one
+   * without a check does not compile.
+   */
+  private async assertCopyFeatures(tx: Prisma.TransactionClient, scene: SceneDocument): Promise<void> {
+    const needs = new Set(requiredSceneCapabilities(scene));
+    const refusals: Record<SceneCapability, { flag: boolean; uses: () => Promise<boolean>; message: string }> = {
+      // CV3-01b §6.2 / review S7: a configurable template product is custom furniture even as a plain item.
+      'custom-furniture-v1': {
+        flag: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+        uses: async () =>
+          needs.has('custom-furniture-v1') ||
+          (scene.items.length > 0 &&
+            (await tx.productConfigTemplate.count({ where: { productId: { in: [...new Set(scene.items.map((i) => i.productId))] } } })) > 0),
+        message: 'This design uses custom furniture, which is not available yet.',
+      },
+      // CV3-04: worktops imply `custom-furniture-v1`, so the entry above already refuses them; kept for the key.
+      'custom-furniture-v2': {
+        flag: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+        uses: async () => needs.has('custom-furniture-v2'),
+        message: 'This design uses custom furniture, which is not available yet.',
+      },
+      'modular-v1': {
+        flag: this.config.get('MODULAR_ENABLED'),
+        uses: async () => needs.has('modular-v1'),
+        message: 'This design uses modular furniture, which is not available yet.',
+      },
+    };
+    for (const feature of SCENE_CAPABILITIES) {
+      const { flag, uses, message } = refusals[feature];
+      if (!flag && (await uses()))
+        throw new UnprocessableEntityException({ code: 'FEATURE_DISABLED', message, details: { feature } });
+    }
   }
 
   async createInvite(userId: string, designId: string) {
@@ -241,18 +285,7 @@ export class SharingService {
         });
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
       const scene = SceneDocumentSchema.parse(invite.design.scene);
-      // CV3-01a-2 (S-F5): while custom furniture is off, it does not spread into other accounts through a copy. CV3-01b
-      // §6.2 / review S7: a configurable template product is custom furniture even as a plain item.
-      if (
-        !this.config.get('CUSTOM_FURNITURE_ENABLED') &&
-        (requiredSceneCapabilities(scene).length > 0 ||
-          (scene.items.length > 0 &&
-            (await tx.productConfigTemplate.count({ where: { productId: { in: [...new Set(scene.items.map((i) => i.productId))] } } })) > 0))
-      )
-        throw new UnprocessableEntityException({
-          code: 'FEATURE_DISABLED',
-          message: 'This design uses custom furniture, which is not available yet.',
-        });
+      await this.assertCopyFeatures(tx, scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);
       const document = RoomDocumentSchema.parse(invite.design.room.document);

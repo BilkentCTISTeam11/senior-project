@@ -2,11 +2,39 @@
  * CV3-01a Part B — removing items from a scene without leaving dangling custom-furniture references: an item goes
  * together with its slot guests, a kitchen run left without items is dropped, and so is a corner that joined it.
  * Lighting references to removed items stay (as with the raw filter before; they are not CV3 content). Used where a scene is narrowed
- * for someone else (the public share shows published products only).
+ * for someone else (the public share shows published products only). MOD-1a §4.2: a modular group that loses a member
+ * is dissolved into loose items.
  */
 import type { SceneDocument } from '@keyif/scene-schema';
 
-export function filterSceneItems<S extends Pick<SceneDocument, 'items' | 'kitchenRuns'>>(
+export function filterSceneItems<S extends Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'>>(
+  scene: S,
+  keep: (item: SceneDocument['items'][number]) => boolean,
+): S {
+  return withoutBrokenCompositions(scene, filterCustomFurniture(scene, keep));
+}
+
+/**
+ * MOD-1a §4.2, after the slot cascade: a composition that lost any member is dropped and the survivors lose their
+ * `compositionId` (they become loose items); a composition that lost none is kept, also when it has issues.
+ */
+function withoutBrokenCompositions<S extends Pick<SceneDocument, 'items' | 'compositions'>>(original: S, filtered: S): S {
+  if (!original.compositions) return filtered;
+  const kept = new Set(filtered.items.map((item) => item.id));
+  const removed = new Set(original.items.filter((item) => !kept.has(item.id)).map((item) => item.id));
+  const dropped = new Set(
+    original.compositions.filter((c) => c.modules.some((m) => removed.has(m.itemId))).map((c) => c.id),
+  );
+  if (!dropped.size) return filtered;
+  const items = filtered.items.map((item) => {
+    if (item.compositionId === undefined || !dropped.has(item.compositionId)) return item;
+    const { compositionId: _compositionId, ...rest } = item;
+    return rest;
+  });
+  return { ...filtered, items, compositions: original.compositions.filter((c) => !dropped.has(c.id)) };
+}
+
+function filterCustomFurniture<S extends Pick<SceneDocument, 'items' | 'kitchenRuns'>>(
   scene: S,
   keep: (item: SceneDocument['items'][number]) => boolean,
 ): S {

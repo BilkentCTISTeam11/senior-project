@@ -18,6 +18,12 @@ export const envSchema = z.object({
   RECESS_ENABLED: bool.default(false),
   /** CV3 custom furniture: while false, new or changed CV3 scene content is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. */
   CUSTOM_FURNITURE_ENABLED: bool.default(false),
+  /**
+   * MOD-1a modular sofas: while false, new or structurally changed compositions are refused (422 FEATURE_DISABLED); unchanged
+   * stored ones stay saveable. A moved group is unchanged for the flag rule, but it still needs a loaded system revision to
+   * lay out; with no system it is refused (422 COMPOSITION_SYSTEM_UNKNOWN).
+   */
+  MODULAR_ENABLED: bool.default(false),
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
