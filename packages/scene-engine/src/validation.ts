@@ -54,6 +54,7 @@ import { customFurnitureIssues, issueKey, templateIssues, type CustomFurnitureBa
 import type { TemplateCatalog } from './templateCatalog';
 import { deriveRuns } from './runs/layout';
 import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
+import { runParts, type RunPartsResult } from './runs/parts';
 import { itemWallSegment } from './runs/walls';
 import type { RunsLayout } from './runs/types';
 
@@ -212,7 +213,11 @@ export type IssueCode =
   | 'BLIND_CORNER_CLEARANCE'
   | 'RUN_GAP'
   | 'CORNER_GAP'
-  | 'CORNER_DEAD';
+  | 'CORNER_DEAD'
+  // CV3-04 run parts: structural (runs/structural.ts) and warnings (runs/parts.ts)
+  | 'RUN_PART_INVALID'
+  | 'WORKTOP_CUTOUT_UNCUT'
+  | 'WORKTOP_CORNER_OPEN';
 
 export interface PlacementIssue {
   code: IssueCode;
@@ -253,6 +258,11 @@ export interface ValidationOptions {
    * path (never merged into the shared dims). The server's dims are already strict-current.
    */
   recessRootGeometry?: RecessRootGeometryMap;
+  /**
+   * CV3-04a review mn4: a precomputed `runParts` result of this very scene (derived poses, the same templates and dims);
+   * its issues are used as they are. Without it `validateScene` computes it.
+   */
+  runParts?: RunPartsResult;
   /** CV3-01a: the stored scene's custom-furniture issues (`customFurnitureBaselineOf`); those stay WARNINGs. */
   previousCustomFurniture?: CustomFurnitureBaseline;
   /**
@@ -263,7 +273,7 @@ export interface ValidationOptions {
 }
 
 const DEFAULTS: Required<
-  Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates'>
+  Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts'>
 > = {
   walkwayWidth: 0.6,
   wallTolerance: 0.05,
@@ -1149,6 +1159,9 @@ export function validateScene(
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
   issues.push(...runIssues(layout));
+  // CV3-04 §6: the run-part warnings, from the same `runParts` call the renderer uses. Review mn4: a caller that already
+  // holds the result for this scene (the editor's `runPartsFor` selector, 04c) passes it instead of computing it again.
+  if (layout.runs.size) issues.push(...(opt.runParts ?? runParts(room, scene, layout, templates, products)).issues);
   if (templates) issues.push(...templateIssues(scene, templates, products, opt.previousCustomFurniture));
 
   // §6.3 steps 3–4: a G issue, or a softened per-item issue of a scope item, whose key the stored scene's geometric

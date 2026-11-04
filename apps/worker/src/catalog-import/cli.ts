@@ -19,6 +19,7 @@ import type { AttachDeps } from './attach-inputs.js';
 import { runBulk } from './bulk-cli.js';
 import type { BulkDeps } from './bulk-set.js';
 import { runObject, type ObjectDeps } from './object-cli.js';
+import { runSlugRefold } from './slug-refold-cli.js';
 import { runSurface, type SurfaceDeps } from './surface-cli.js';
 import {
   openBundle,
@@ -74,6 +75,8 @@ const MODES = [
   'rollback',
   'deactivate',
   'reactivate',
+  // CV2-17: `revert --kind slug-refold` only.
+  'revert',
 ];
 const BOOLEAN_FLAGS = new Set(['--yes', '--purge-objects', '--self-check', '--smoke']);
 
@@ -233,9 +236,11 @@ export async function run(
     kind !== 'attach' &&
     kind !== 'bulk' &&
     kind !== 'surface' &&
-    kind !== 'object'
+    kind !== 'object' &&
+    kind !== 'slug-refold'
   )
     throw new Error('invalid_arguments');
+  if (mode === 'revert' && kind !== 'slug-refold') throw new Error('invalid_arguments');
   if (mode === 'render' && kind !== 'surface') throw new Error('invalid_arguments');
   if (mode === 'freeze' && kind !== 'object') throw new Error('invalid_arguments');
   // CV2-16b1b: the surface wave selector and the derive input of `generate --set w1b` belong to the surface kind only.
@@ -247,8 +252,15 @@ export async function run(
   assertRehearsalInvocation(flags.get('--profile'), mode!, kind, flags.keys());
   // CV2-16b1a: the throw-away `scratch` profile is the surface and (CV2-16c1) object importers' only (seed, attach and bulk keep their
   // reviewed profiles).
-  if (flags.get('--profile') === 'scratch' && kind !== 'surface' && kind !== 'object')
+  if (
+    flags.get('--profile') === 'scratch' &&
+    kind !== 'surface' &&
+    kind !== 'object' &&
+    kind !== 'slug-refold'
+  )
     throw new Error('unexpected_target');
+  // CV2-17: the slug refold (`refold-slugs`); its own flag allowlist and profile handling.
+  if (kind === 'slug-refold') return runSlugRefold(mode!, flags, env);
   if (kind === 'attach') return runAttach(mode!, flags, env, deps);
   if (kind === 'bulk') return runBulk(mode!, flags, env, deps);
   // CV2-16b1a: the surface importer (paint W1a); `generate` here is the surface set's, never the seed's.
@@ -530,6 +542,8 @@ const CODE_PREFIXES = [
   // CV2-16c1 (`object_` is listed above)
   'freeze_',
   'origin_',
+  // CV2-17
+  'refold_',
 ];
 export function cliFailure(error: unknown): { code: string; exitCode: number } {
   const message = error instanceof Error ? error.message : '';
@@ -548,7 +562,9 @@ export function cliFailure(error: unknown): { code: string; exitCode: number } {
         ? 5
         : code === 'plan_stale'
           ? 4
-          : code === 'plan_conflict'
+          : code === 'plan_conflict' ||
+              code === 'slug_taken' ||
+              code === 'slug_changed_during_apply'
             ? 3
             : 2,
   };

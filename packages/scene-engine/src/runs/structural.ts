@@ -4,7 +4,7 @@
  */
 import { CONFIG_MODULE_ANCHOR, type ConfigModuleType, type KitchenRun, type SceneDocument } from '@keyif/scene-schema';
 import { runPlinthHeightOf } from '../carcass/constants';
-import type { TemplateCatalog } from '../templateCatalog';
+import type { TemplateCatalog, TemplateCatalogEntry } from '../templateCatalog';
 import type { PlacementIssue } from '../validation';
 import { RUN_EPS } from './constants';
 import { fixedSideOf } from './frame';
@@ -41,6 +41,42 @@ function endOf(run: KitchenRun, members: readonly Placed[], side: RunSide): Plac
   for (const m of members)
     if (!best || (atFixed ? m.t0 < best.t0 : m.t1 > best.t1)) best = m;
   return best;
+}
+
+type PartField = 'plinth' | 'cornice' | 'worktop';
+type PartReason = 'plinth-on-wall' | 'worktop-on-wall' | 'cornice-on-base' | 'unknown-finish';
+
+/**
+ * CV3-04 §6 `RUN_PART_INVALID` (S, M3): a plinth or worktop on a WALL run, a cornice on a BASE run, or a finish that is
+ * not a **visible** option of the run's line (`frontFinish` for the plinth and the cornice, `worktop` for the worktop).
+ * The finish checks run only with the line's reads known (`entry`: one line, `lineCarcassKnown`). The key names the id,
+ * so a stored run keeping a now-hidden finish is a WARNING (the stored baseline has the key), a switch to another bad id
+ * a BLOCK.
+ */
+function runPartIssues(run: KitchenRun, entry: TemplateCatalogEntry | undefined): Issue[] {
+  const issues: Issue[] = [];
+  const push = (reason: PartReason, field: PartField, id: string) =>
+    issues.push({
+      code: 'RUN_PART_INVALID', itemIds: [], message: 'This kitchen run part is not possible here.',
+      // 04b review mn-3: an unknown finish names the line it was checked against (the stored-finish softening is per line).
+      // The key carries it too, so the issue baseline cannot soften a finish checked against another line.
+      details: {
+        runId: run.id, reason, field, id,
+        ...(reason === 'unknown-finish' && entry ? { lineId: entry.lineId, key: `${reason}:${field}:${id}@${entry.lineId}` } : { key: `${reason}:${field}:${id}` }),
+      },
+    });
+  const visible = (kind: 'frontFinish' | 'worktop', id: string) => entry!.lineOptions[kind].some((o) => o.id === id && !o.hidden);
+  const fields: [PartField, string | undefined, 'frontFinish' | 'worktop', boolean][] = [
+    ['plinth', run.plinth?.finish, 'frontFinish', run.kind === 'BASE'],
+    ['worktop', run.worktop?.finish, 'worktop', run.kind === 'BASE'],
+    ['cornice', run.cornice?.finish, 'frontFinish', run.kind === 'WALL'],
+  ];
+  for (const [field, id, kind, allowed] of fields) {
+    if (id === undefined) continue;
+    if (!allowed) push(field === 'cornice' ? 'cornice-on-base' : field === 'plinth' ? 'plinth-on-wall' : 'worktop-on-wall', field, id);
+    else if (entry && !visible(kind, id)) push('unknown-finish', field, id);
+  }
+  return issues;
 }
 
 export function runStructuralIssues(scene: Scene, templates: TemplateCatalog | null | undefined): Issue[] {
@@ -106,11 +142,10 @@ export function runStructuralIssues(scene: Scene, templates: TemplateCatalog | n
       }
       if (!reach || m.t1 > reach.t1) reach = m;
     }
-    if (run.plinth && lines.size === 1) {
-      const entry = members.map((m) => templates?.get(m.item.productId)).find((e) => e?.lineCarcassKnown);
-      if (entry && Math.abs(run.plinth.height - runPlinthHeightOf(entry.lineCarcass)) > 1e-6)
-        issues.push({ code: 'RUN_PLINTH_MISMATCH', itemIds: [], message: "The plinth height must be the line's plinth height.", details: { runId } });
-    }
+    const entry = lines.size === 1 ? members.map((m) => templates?.get(m.item.productId)).find((e) => e?.lineCarcassKnown) : undefined;
+    if (run.plinth && entry && Math.abs(run.plinth.height - runPlinthHeightOf(entry.lineCarcass)) > 1e-6)
+      issues.push({ code: 'RUN_PLINTH_MISMATCH', itemIds: [], message: "The plinth height must be the line's plinth height.", details: { runId } });
+    issues.push(...runPartIssues(run, entry));
 
     // Corners (I7): only on room walls, between runs of one kind, and at a fixed end only with no inset.
     for (const side of ['start', 'end'] as const) {

@@ -243,7 +243,8 @@ async function phaseM5(admin) {
   try {
     const dirs = migrationDirs();
     const before = dirs.slice(0, dirs.indexOf(M5));
-    must(before.length && dirs.indexOf(M5) === dirs.length - 1, 'M5 must be the last migration');
+    // M5 is replayed on a copy built up to the migration before it; later migrations are not applied here.
+    must(dirs.includes(M5) && before.length > 0, `M5 ${M5} missing from the migration directory`);
     for (const d of before) await c.query(migrationSql(d));
     // Fixtures of every importer kind, the surface one included (rows M5 must leave untouched).
     await c.query(`

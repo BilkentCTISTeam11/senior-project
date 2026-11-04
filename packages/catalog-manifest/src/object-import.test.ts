@@ -169,7 +169,7 @@ describe('CV2-16c1 object records (§2, §4)', () => {
     expect(DEFAULT_SPOT_PRODUCT_ID).toBe(ids.productId);
     expect(DEFAULT_SPOT_PHOTOMETRY).toEqual({ lumen: 1000, colorTemp: 3000 });
   });
-  it('folds the dotless ı before seedSlug for object slugs only (Sıva → siva)', () => {
+  it('folds the dotless ı in object slugs (Sıva → siva)', () => {
     const name = 'Sıva Üstü İnce LED Spot Ø100';
     expect(objectSlug(name, 'renoda-blender:spot-slim-100')).toMatch(
       /^siva-ustu-ince-led-spot-100-[a-f0-9]{8}$/,
@@ -178,8 +178,10 @@ describe('CV2-16c1 object records (§2, §4)', () => {
     // Unique slugs and names per member.
     expect(new Set(records.map((r) => objectIds(r).slug)).size).toBe(9);
     expect(new Set(records.map((r) => r.nameTr)).size).toBe(9);
-    // seedSlug itself is unchanged (seed and surface slugs keep their bytes).
-    expect(seedSlug(name, 'renoda-blender:spot-slim-100')).toMatch(/^s-va-ustu-/);
+    // CV2-17: objectSlug is seedSlug (which folds ı itself now); the bytes are unchanged.
+    expect(seedSlug(name, 'renoda-blender:spot-slim-100')).toBe(
+      objectSlug(name, 'renoda-blender:spot-slim-100'),
+    );
   });
   it('the source is an enum of OBJECT_SOURCES (S3)', () => {
     expect(

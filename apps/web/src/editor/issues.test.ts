@@ -91,6 +91,7 @@ const ISSUE_CODES = {
   CORNER_COLLISION: true, BLIND_CORNER_CLEARANCE: true, RUN_GAP: true, CORNER_GAP: true, CORNER_DEAD: true,
   // Task 61 (merge of main c2d8d123): the room-height codes.
   TOO_TALL_FOR_ROOM: true, CEILING_ITEM_LOW: true, CEILING_ITEM_CLASH: true, OPENING_ABOVE_CEILING: true,
+  RUN_PART_INVALID: true, WORKTOP_CUTOUT_UNCUT: true, WORKTOP_CORNER_OPEN: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {

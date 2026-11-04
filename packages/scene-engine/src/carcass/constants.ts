@@ -158,6 +158,25 @@ export const CABINET_MATERIAL_KEYS = {
 } as const satisfies Record<MaterialSlot, readonly string[]>;
 export type CabinetMaterialKey = (typeof CABINET_MATERIAL_KEYS)[MaterialSlot][number];
 
+/**
+ * CV3-04 §5: the worktop material keys of the run worktop (`worktop` line options name one). Kept apart from
+ * `CABINET_MATERIAL_KEYS`: a module has no worktop slot (`MaterialSlot` is unchanged, so module budgets are too).
+ */
+export const WORKTOP_MATERIAL_KEYS = [
+  'worktop.white-stone',
+  'worktop.grey-concrete',
+  'worktop.oak',
+  'worktop.black-compact',
+  'worktop.white-quartz',
+] as const;
+export type WorktopMaterialKey = (typeof WORKTOP_MATERIAL_KEYS)[number];
+/** CV3-04 §3: the worktop key drawn when the run's line offers no visible worktop option. */
+export const WORKTOP_DEFAULT_MATERIAL_KEY: WorktopMaterialKey = 'worktop.white-stone';
+/** CV3-04 §3: what a plinth or cornice shows when no finish names anything (the front slot's default look). */
+export const FRONT_DEFAULT_MATERIAL_KEY = 'front.white-matt';
+/** The material keys drawn with wood grain (their UVs follow the part's length). */
+export const GRAIN_MATERIAL_KEYS: ReadonlySet<string> = new Set(['front.oak-light', 'front.walnut', 'carcass.oak-light', 'worktop.oak']);
+
 /** Handle geometry: a bar, a knob, or gola (no handle part; a recessed rail on the carcass). */
 export type HandleStyle = 'bar' | 'knob' | 'gola';
 

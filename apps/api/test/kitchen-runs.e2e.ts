@@ -226,7 +226,18 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(blocks(res.body.details.issues)).toEqual(['RUN_LINE_MIXED']);
   });
 
-  it('three runs are three placements (the free plan limit, PLAN_FREE_USER_PLACEMENTS: 15 locally, 50 in CI)', async () => {
+  it('three runs are three placements (free plan pinned to 15, whatever PLAN_FREE_USER_PLACEMENTS is)', async () => {
+    // The free plan's quota is DB state other suites or runs may have changed: pin it to 15 here and restore it after.
+    const free = await t.prisma.planDefinition.findFirstOrThrow({ where: { code: 'user_free' } });
+    await t.prisma.planDefinition.update({ where: { id: free.id }, data: { placementQuota: 15 } });
+    try {
+      await threePlacements();
+    } finally {
+      await t.prisma.planDefinition.update({ where: { id: free.id }, data: { placementQuota: free.placementQuota } });
+    }
+  });
+
+  async function threePlacements() {
     const d = await fresh();
     const limit = (await t.http().get(`${api}/users/me`).set(d.as).expect(200)).body.entitlements.placementsPerDesign.limit as number;
     expect(limit).toBeGreaterThanOrEqual(15);
@@ -246,7 +257,7 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(fits.status, JSON.stringify(fits.body).slice(0, 400)).toBe(200);
     const over = await d.put(d.scene([...members, ...Array.from({ length: limit - 2 }, (_, i) => chair(i))], runs));
     expect([over.status, over.body.code, over.body.details?.used, over.body.details?.limit]).toEqual([403, 'QUOTA_EXCEEDED', limit + 1, limit]);
-  });
+  }
 
   it('no capability header is 409; flag off is 422', async () => {
     const d = await fresh();
@@ -503,5 +514,134 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('PLACEMENT_BLOCKED');
     expect(blocks(res.body.details.issues)).toEqual(expect.arrayContaining(['ROOM_BOUNDARY', 'RUN_OVERFLOW']));
+  });
+
+  // ───────────────────────── CV3-04b: run parts (§7, §9) ─────────────────────────
+
+  const V2 = { 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2' };
+  const parts = { plinth: { height: 0.1, recess: 0.05, finish: 'anthracite-matt' }, worktop: { finish: 'oak' } };
+  const cornice = { height: 0.06, finish: 'white-matt' };
+  /** Three base modules with plinth and oak worktop on wall 0, two wall units with a cornice above them. */
+  const partsScene = (d: Awaited<ReturnType<typeof fresh>>, extra: Partial<KitchenRun> = {}) =>
+    d.scene(
+      [...[0, 0.6, 1.2].map((at, i) => module({ key: 'alt-dolap', run: 'b0', at }, `b0-${i}`)), ...[0, 0.6].map((at, i) => module({ key: 'ust-dolap', run: 'w0', at }, `w0-${i}`))],
+      [run('b0', d.walls[0]!, { ...parts, ...extra }), run('w0', d.walls[0]!, { kind: 'WALL', cornice })],
+    );
+  const EXPECTED_RUN_LINES = [
+    {
+      runId: 'b0', kind: 'BASE',
+      worktop: { finish: 'oak', lengthM: 1.8, areaM2: 1.116, slabs: 1, joints: 0, cornerJoints: 0, cutouts: [] },
+      plinth: { finish: 'anthracite-matt', lengthM: 1.8, returns: 1, returnsLengthM: 0.532 },
+    },
+    { runId: 'w0', kind: 'WALL', cornice: { finish: 'white-matt', lengthM: 1.2, heightM: 0.06, returns: 1, returnsLengthM: 0.332 } },
+  ];
+  const lineIdOf = async () => (await t.prisma.productConfigTemplate.findFirstOrThrow({ where: { productId: templates.get('alt-dolap')!.productId } })).lineId;
+
+  it('04b: a scene with worktop, plinth and cornice saves; runLines appear in save, check, GET and the share', async () => {
+    const d = await fresh();
+    const scene = partsScene(d);
+    const lineId = await lineIdOf();
+    const expected = EXPECTED_RUN_LINES.map((l) => ({ ...l, lineId }));
+    const saved = await d.put(scene, V2);
+    expect(saved.status, JSON.stringify(saved.body).slice(0, 400)).toBe(200);
+    expect(blocks(saved.body.validation.issues)).toEqual([]);
+    expect(saved.body.cost.runLines).toEqual(expected);
+    // Quantities only: no price and no vendor reach the totals.
+    expect([saved.body.cost.total, saved.body.cost.vendors]).toEqual([0, []]);
+    const checked = await t.http().post(`${api}/designs/${d.id}/check`).set(d.as).set(V2).send({ scene });
+    expect(checked.body.cost.runLines).toEqual(expected);
+    expect((await d.get()).body.cost.runLines).toEqual(expected);
+    const share = await t.http().post(`${api}/designs/${d.id}/shares`).set(d.as).send({}).expect(201);
+    const pub = (await t.http().get(`${api}/public/shares/${share.body.token}`).expect(200)).body;
+    expect(pub.design.cost.runLines).toEqual(expected);
+    expect(pub.design.scene.kitchenRuns).toEqual(scene.kitchenRuns);
+  });
+
+  it('04b: an inquiry snapshot never carries runLines', async () => {
+    const d = await fresh();
+    const chair: PlacedItem = { id: 'c', productId: ordinary, variantId: null, assetVersion: 1, position: { x: 2, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' };
+    const scene = partsScene(d);
+    expect((await d.put({ ...scene, items: [...scene.items, chair] }, V2)).status).toBe(200);
+    const opened = await t.http().post(`${api}/inquiries`).set(d.as).send({ productId: ordinary, body: 'Mutfak', designId: d.id }).expect(201);
+    const summary = opened.body.messages.at(-1).attachedDesign.summary as Record<string, unknown>;
+    expect(summary.lines).toHaveLength(1);
+    expect(summary).not.toHaveProperty('runLines');
+    expect(summary).not.toHaveProperty('configuredLines');
+  });
+
+  it('04b capability: worktop with a v1-only header is 409; a stored v2 scene saved v1-only is 409; v1+v2 saves', async () => {
+    const d = await fresh();
+    const before = await d.version();
+    const v1only = await d.put(partsScene(d));
+    expect([v1only.status, v1only.body.code]).toEqual([409, 'SCENE_CAPABILITY_REQUIRED']);
+    expect(await d.version()).toBe(before);
+    expect((await d.put(partsScene(d), V2)).status).toBe(200);
+    // The stored scene needs v2: a v1-only client may not overwrite it, even with a scene without a worktop.
+    const plain = await d.put(straight(2)(d));
+    expect([plain.status, plain.body.code]).toEqual([409, 'SCENE_CAPABILITY_REQUIRED']);
+    expect((await d.put(straight(2)(d), V2)).status).toBe(200);
+  });
+
+  it('04b flag off: changing a worktop is 422; an unchanged one is not a change', async () => {
+    const d = await fresh();
+    expect((await d.put(partsScene(d), V2)).status).toBe(200);
+    const stored = SceneDocumentSchema.parse((await d.get()).body.scene);
+    flagOn = false;
+    try {
+      const changed = { ...stored, kitchenRuns: stored.kitchenRuns!.map((r) => (r.id === 'b0' ? { ...r, worktop: { finish: 'white-quartz' } } : r)) };
+      const res = await d.put(changed, V2);
+      expect([res.status, res.body.code]).toEqual([422, 'FEATURE_DISABLED']);
+      expect((await d.put(stored, V2)).status).toBe(200);
+    } finally {
+      flagOn = true;
+    }
+  });
+
+  it.each([
+    ['plinth-on-wall', (d: Awaited<ReturnType<typeof fresh>>) => d.scene([module({ key: 'ust-dolap', run: 'w0', at: 0 }, 'u')], [run('w0', d.walls[0]!, { kind: 'WALL', plinth: parts.plinth })])],
+    ['worktop-on-wall', (d: Awaited<ReturnType<typeof fresh>>) => d.scene([module({ key: 'ust-dolap', run: 'w0', at: 0 }, 'u')], [run('w0', d.walls[0]!, { kind: 'WALL', worktop: { finish: 'oak' } })])],
+    ['cornice-on-base', (d: Awaited<ReturnType<typeof fresh>>) => d.scene([module({ key: 'alt-dolap', run: 'b0', at: 0 }, 'a')], [run('b0', d.walls[0]!, { cornice })])],
+    ['unknown-finish', (d: Awaited<ReturnType<typeof fresh>>) => d.scene([module({ key: 'alt-dolap', run: 'b0', at: 0 }, 'a')], [run('b0', d.walls[0]!, { worktop: { finish: 'marble' } })])],
+  ] as const)('04b RUN_PART_INVALID %s is 400 PLACEMENT_BLOCKED', async (reason, make) => {
+    const d = await fresh();
+    const res = await d.put(make(d), V2);
+    expect([res.status, res.body.code]).toEqual([400, 'PLACEMENT_BLOCKED']);
+    const issue = res.body.details.issues.find((i: Issue & { details: { reason: string } }) => i.code === 'RUN_PART_INVALID');
+    expect([issue.severity, issue.details.reason]).toEqual(['BLOCK', reason]);
+  });
+
+  it('04b: a stored finish hidden later re-saves as a WARNING; a new run with a hidden finish is 400', async () => {
+    const d = await fresh();
+    const scene = partsScene(d, { worktop: { finish: 'black-compact' } });
+    expect((await d.put(scene, V2)).status).toBe(200);
+    const lineId = await lineIdOf();
+    const line = await t.prisma.configLine.findUniqueOrThrow({ where: { id: lineId }, select: { options: true } });
+    const options = line.options as { worktop: { id: string; hidden?: boolean }[] };
+    await t.prisma.configLine.update({
+      where: { id: lineId },
+      data: { options: { ...options, worktop: options.worktop.map((o) => (o.id === 'black-compact' ? { ...o, hidden: true } : o)) } as unknown as Prisma.InputJsonValue },
+    });
+    try {
+      const stored = SceneDocumentSchema.parse((await d.get()).body.scene);
+      const again = await d.put(stored, V2);
+      expect(again.status, JSON.stringify(again.body).slice(0, 400)).toBe(200);
+      expect(again.body.validation.issues.filter((i: Issue) => i.code === 'RUN_PART_INVALID').map((i: Issue) => i.severity)).toEqual(['WARNING']);
+      const other = await fresh();
+      const fresh400 = await other.put(partsScene(other, { worktop: { finish: 'black-compact' } }), V2);
+      expect([fresh400.status, fresh400.body.code]).toEqual([400, 'PLACEMENT_BLOCKED']);
+      // 04b review mn-6: a new run in the same design, with the finish its other run keeps, is still a BLOCK.
+      const stored2 = SceneDocumentSchema.parse((await d.get()).body.scene);
+      const added = {
+        ...stored2,
+        items: [...stored2.items, module({ key: 'alt-dolap', run: 'b1', at: 0.6 }, 'b1-0')],
+        kitchenRuns: [...stored2.kitchenRuns!, run('b1', d.walls[1]!, { worktop: { finish: 'black-compact' } })],
+      };
+      const blocked = await d.put(added, V2);
+      expect([blocked.status, blocked.body.code]).toEqual([400, 'PLACEMENT_BLOCKED']);
+      expect(blocked.body.details.issues.filter((i: Issue & { details: { runId: string } }) => i.code === 'RUN_PART_INVALID').map((i: Issue & { details: { runId: string } }) => [i.details.runId, i.severity]))
+        .toEqual([['b0', 'WARNING'], ['b1', 'BLOCK']]);
+    } finally {
+      await t.prisma.configLine.update({ where: { id: lineId }, data: { options: options as unknown as Prisma.InputJsonValue } });
+    }
   });
 });

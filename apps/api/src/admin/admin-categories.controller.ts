@@ -1,3 +1,4 @@
+import { slugBase } from '@keyif/catalog-manifest/tr-fold';
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags, PartialType } from '@nestjs/swagger';
 import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
@@ -99,15 +100,8 @@ class FieldDto {
 
 class UpdateFieldDto extends PartialType(FieldDto) {}
 
-const TR_FOLD: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', i̇: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };
-
-export const slugify = (name: string): string =>
-  name
-    .toLocaleLowerCase('tr')
-    .replace(/[çğıöşüâîû]|i̇/g, (c) => TR_FOLD[c] ?? c)
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80) || 'kategori';
+/** CV2-17: the shared Turkish fold (same output as before for Turkish; other accents now fold instead of splitting). */
+export const slugify = (name: string): string => slugBase(name, 80) || 'kategori';
 
 const SLUG_TAKEN = { code: 'CATEGORY_SLUG_TAKEN', message: 'Another category uses this URL key.' };
 

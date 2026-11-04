@@ -769,3 +769,7 @@ Both behaviours are kept; the judgement calls:
     (no run pose of the older room is stored); `runGeometryBaselineOf` passes a SURFACE guest its host's too-tall flag, so
     baseline and live keys match. Tests: `editor.duplicate.test.ts`, `designs-capabilities.spec.ts`,
     `runs/tooTallGuest.test.ts`.
+11. **Merge of main c9ffaa9e (CV3-04 cornice, CV2-17 slug).** Cornices and their returns are run parts, not items: CV3
+    clips them to the lowest ceiling over the module (and drops one thinner than its minimum), so the 61-H gate, which
+    checks items only, never blocks a room edit for a cornice. Test in `ceilingCheck.runs.test.ts`. `evaluate` keeps its
+    precomputed `runParts` and `validationOptions`; the locked-room re-check lets `validateScene` compute the parts.

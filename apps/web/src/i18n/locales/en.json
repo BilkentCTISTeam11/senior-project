@@ -20,6 +20,8 @@
     "USDZ_SOURCE_CONVERSION": "The USDZ file could not be converted."
   },
   "apiErrors": {
+    "POLYGON_INVALID": "The room's shape is invalid: walls must not cross and every corner must be distinct.",
+    "POLYGON_TOO_LARGE": "A room can be at most 1000 m across.",
     "INQUIRY_DISABLED": "This vendor is not taking product inquiries right now.",
     "VENDOR_MEMBERSHIP_ENDED": "You are no longer on this vendor team; you have been signed out.",
     "NOT_FOUND": "Not found. It may have been deleted, or you may not have access.",
@@ -2826,6 +2828,18 @@
     "variant": "Option",
     "noVariants": "This product has no vendor-defined options.",
     "costTitle": "Cost summary",
+    "costRuns": {
+      "title": "Kitchen run quantities (priced on quote)",
+      "worktop": "Worktop",
+      "plinth": "Plinth",
+      "cornice": "Cornice",
+      "length": "{{length}} m",
+      "joints_one": "{{count}} joint",
+      "joints_other": "{{count}} joints",
+      "cutouts_one": "{{count}} cutout",
+      "cutouts_other": "{{count}} cutouts",
+      "note": "Worktop, plinth and cornice are not in this total; they are priced on quote."
+    },
     "costConfigured": {
       "title": "Made to measure (priced on quote)",
       "size": "{{width}} × {{height}} × {{depth}} cm",
@@ -3213,6 +3227,9 @@
       "RUN_GAP": "There is a {{width}} m gap in this kitchen run.",
       "CORNER_GAP": "There is a {{gap}} m gap at this kitchen corner.",
       "CORNER_DEAD": "Part of this module is hidden behind the corner.",
+      "RUN_PART_INVALID": "This kitchen run part (plinth, worktop or cornice, or its finish) is not possible here.",
+      "WORKTOP_CUTOUT_UNCUT": "The worktop cannot be cut for this built-in item here.",
+      "WORKTOP_CORNER_OPEN": "The worktop cannot close this kitchen corner.",
       "SLOT_LIMIT_DESIGN": "A design can hold at most {{limit}} built-in items."
     },
     "addLightingProduct": "Add lighting product",

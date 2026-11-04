@@ -160,6 +160,16 @@ describe('CV3-02a envelope contract (§3)', () => {
       }
   });
 
+  it('CV3-04 §4.8: in a run a module loses exactly its PLINTH and WORKTOP_STUB parts, every config of every template', () => {
+    for (const t of data.templates)
+      for (const c of configurations(t))
+        for (const handle of ['bar', 'knob', 'gola'] as const) {
+          const alone = carcassLayout(inputOf(t, { ...c, handle })).parts;
+          const run = carcassLayout(inputOf(t, { ...c, handle, inRun: true })).parts;
+          expect(run, `${t.seedKey} ${JSON.stringify(c)} ${handle}`).toEqual(alone.filter((p) => p.role !== 'PLINTH' && p.role !== 'WORKTOP_STUB'));
+        }
+  });
+
   it('corner modules: width = leg A, depth = leg B, backs at −Z and −X', () => {
     const parts = carcassLayout(inputOf(template('l-kose-alt'))).parts;
     const backA = parts.find((p) => p.key === 'back-a')!;

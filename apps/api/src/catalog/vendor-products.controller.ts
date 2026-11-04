@@ -1,6 +1,7 @@
 import { assertKindUnchanged, assertProductSpecs, surfaceUpdateData } from './surface-spec';
 import { assertFamilyMemberNotBundle, vendorFamilyContexts } from './product-families.query';
 import { assertSurfaceReady, surfaceCategoryEligible } from './surface-readiness';
+import { withFreshSlug } from './product-identity';
 import {
   BadRequestException,
   Body,
@@ -30,7 +31,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { EntitlementsService } from '../entitlements/entitlements.service';
-import { AssetStatus, Prisma, ProductStatus, Role } from '../generated/prisma/client';
+import { AssetStatus, ProductStatus, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
@@ -55,25 +56,6 @@ type SerializableProduct = {
   [k: string]: unknown;
 };
 
-/** True when a write lost the race for a slug another write took after `uniqueSlug` found it free. */
-function isSlugConflict(error: unknown): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false;
-  return `${JSON.stringify(error.meta ?? {})} ${error.message}`.toLowerCase().includes('slug');
-}
-
-function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .replace(/[ıİ]/g, 'i')
-    .replace(/ş/g, 's')
-    .replace(/ğ/g, 'g')
-    .replace(/ç/g, 'c')
-    .replace(/ö/g, 'o')
-    .replace(/ü/g, 'u')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 70);
-}
 
 /** Object keys under `catalog/` belong to the catalogue importer (content-addressed, possibly shared); never vendor-deleted. */
 export const isImporterOwnedObjectKey = (key: string): boolean => key.startsWith('catalog/');
@@ -573,28 +555,9 @@ export class VendorProductsController {
     if (clash) throw new ConflictException({ code: 'SKU_TAKEN', message: 'You already have a product with this stock code.' });
   }
 
-  /**
-   * Creates with a free slug. Two listings with the same name can both find the same slug free; the database takes the
-   * first, and the other picks the next free one (a few tries), so it then fails only for a real reason such as its SKU.
-   */
-  private async withFreshSlug<T>(name: string, create: (slug: string) => Promise<T>): Promise<T> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await create(await this.uniqueSlug(name));
-      } catch (error) {
-        if (attempt >= 3 || !isSlugConflict(error)) throw error;
-      }
-    }
-  }
-
-  private async uniqueSlug(name: string): Promise<string> {
-    const base = slugify(name) || 'urun';
-    for (let i = 0; i < 50; i++) {
-      const candidate = i === 0 ? base : `${base}-${i + 1}`;
-      const taken = await this.prisma.product.findUnique({ where: { slug: candidate }, select: { id: true } });
-      if (!taken) return candidate;
-    }
-    return `${base}-${Date.now().toString(36)}`;
+  /** Creates with a free slug (CV2-17: the shared `product-identity` minter, which also skips former slugs). */
+  private withFreshSlug<T>(name: string, create: (slug: string) => Promise<T>): Promise<T> {
+    return withFreshSlug(this.prisma, name, create);
   }
 
   private serialize(p: SerializableProduct) {

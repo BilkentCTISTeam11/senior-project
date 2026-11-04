@@ -346,11 +346,10 @@ export interface ObjectIds {
 export const objectObjectKey = (source: string, assetId: string, sha: string, ext: string) =>
   `catalog/objects/${source}/${assetId}/${sha}.${ext}`;
 /**
- * The object slug: `seedSlug` with the Turkish dotless ı folded to i first (NFKD leaves ı alone, so "Sıva" would become `s-va`). Object
- * products only; seed and surface slugs are unchanged.
+ * The object slug: `seedSlug` (since CV2-17 it folds the Turkish dotless ı itself, so the local pre-replace is gone; the bytes are
+ * unchanged: "Sıva" → `siva`). Kept as a name for the object planner and its tests.
  */
-export const objectSlug = (name: string, productKey: string) =>
-  seedSlug(name.replace(/ı/g, 'i'), productKey);
+export const objectSlug = (name: string, productKey: string) => seedSlug(name, productKey);
 /** Ids by uuid5 of fixed names `object:<productKey>:…` (§4); the slug by `seedSlug`; keys content-addressed. */
 export function objectIds(
   record: Pick<

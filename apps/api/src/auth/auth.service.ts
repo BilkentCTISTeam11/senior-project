@@ -1,3 +1,4 @@
+import { slugBase } from '@keyif/catalog-manifest/tr-fold';
 import {
   BadRequestException,
   ConflictException,
@@ -50,18 +51,9 @@ function ttlToSeconds(ttl: string): number {
   return { s: n, m: n * 60, h: n * 3600, d: n * 86400 }[m[2] as 's' | 'm' | 'h' | 'd'];
 }
 
+/** CV2-17 D4: new vendor slugs use the shared Turkish fold (existing vendor slugs are never rewritten). */
 function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .replace(/[ıİ]/g, 'i')
-    .replace(/ş/g, 's')
-    .replace(/ğ/g, 'g')
-    .replace(/ç/g, 'c')
-    .replace(/ö/g, 'o')
-    .replace(/ü/g, 'u')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
+  return slugBase(input, 60);
 }
 
 @Injectable()

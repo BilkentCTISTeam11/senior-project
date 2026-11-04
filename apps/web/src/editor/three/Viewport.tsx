@@ -16,6 +16,7 @@ import { RoomMeasurements, SpacingLines } from './MeasurementOverlay';
 import { PlacedItemMesh, SelectedItemToolbar } from './PlacedItemMesh';
 import { CapturedObjectsMesh } from './CapturedObjectsMesh';
 import { RoomShell } from './RoomShell';
+import { RunPartsLayer } from './RunPartsLayer';
 import { WalkthroughRig } from './WalkthroughRig';
 import { fixtureProps, useLitFixtureIds } from './fixtureLights';
 import { Lights } from './Lights';
@@ -162,6 +163,8 @@ function SceneContents() {
       {showRoomMeasurements && mode !== 'WALKTHROUGH' && (
         <RoomMeasurements room={room} mode={mode} />
       )}
+      {/* CV3-04 §8.3: the run parts, a sibling of the item loop (worktop, plinth, cornice per run). */}
+      <RunPartsLayer />
       {scene.items.map((item) => {
         // The store's own product object: PlacedItemMesh applies a configured size itself, so its memo holds (CV3-02 §9).
         const product = products[item.productId];

@@ -1,5 +1,5 @@
 import { Box, ExternalLink, MapPin, Star } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatDims, formatPrice, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
@@ -27,6 +27,12 @@ export function ProductPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
   const product = useProduct(slug);
+  // CV2-17: a former slug answers with the product's canonical slug; the address bar then shows the canonical one (history replaced).
+  const canonicalSlug = product.isPlaceholderData ? undefined : product.data?.slug;
+  useEffect(() => {
+    if (slug && canonicalSlug && canonicalSlug !== slug)
+      void navigate(`/p/${canonicalSlug}`, { replace: true });
+  }, [slug, canonicalSlug, navigate]);
   const [imageIndex, setImageIndex] = useState(0);
   const [variantId, setVariantId] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);

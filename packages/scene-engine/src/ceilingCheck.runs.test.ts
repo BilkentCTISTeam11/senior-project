@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { liftUnderCeiling } from './ceilingFit';
 import { ceilingOverflows, newCeilingOffenders, resupportGuests, settleFloorItems } from './ceilingCheck';
 import { applyRunPoses } from './runs/layout';
+import { validateScene } from './validation';
 import { dims, faced, member, rectRoom, run, sceneOf, templates } from './runs/runs.testkit';
 
 const T = templates();
@@ -38,5 +39,24 @@ describe('61-H ceiling check with CV3 kitchen runs', () => {
     const fit = Object.fromEntries([...dims].map(([id, d]) => [id, { ...d, fixtureType: d.fixtureType ?? '' }]));
     expect(liftUnderCeiling(room(2.0), wallRun, fit)).toBe(wallRun);
     expect(resupportGuests(room(2.7), base, dims)).toBe(base);
+  });
+
+  it('CV3-04 (main c9ffaa9e merge): a wall run cornice under a lower ceiling is clipped by its run, never blocked', () => {
+    const cornice = { height: 0.06, finish: 'white-matt' };
+    const stored = applyRunPoses(
+      room(2.7),
+      faced(room(2.7), sceneOf([member('u', 'r0', 0, 'wall')], [run('r0', 'w0', { kind: 'WALL', cornice })])),
+      dims,
+      T,
+    );
+    const u = stored.items.find((i) => i.id === 'u')!;
+    // Just above the unit's top: the unit fits, only the cornice would reach past the new ceiling.
+    const ceiling = Math.round((u.position.y + u.config!.height + 0.02) * 1000) / 1000;
+    expect(newCeilingOffenders(room(2.7), room(ceiling), stored, dims, undefined, T).items).toEqual([]);
+    // The synthetic catalogue has no revisions or finishes (CONFIG_* / RUN_PART_INVALID); no vertical code blocks.
+    const vertical = validateScene(room(ceiling), stored, dims, { templates: T, skipWalkway: true }).issues.filter(
+      (i) => i.code === 'VERTICAL_BOUNDARY' || i.code === 'TOO_TALL_FOR_ROOM',
+    );
+    expect(vertical).toEqual([]);
   });
 });

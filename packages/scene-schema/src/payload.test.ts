@@ -31,6 +31,8 @@ function worstCase(): SceneDocument {
     id: uuid(60_000 + i), kind: 'BASE' as const, wall: { wallId: uuid(80_000 + i) },
     fixedEnd: 'START' as const, inset: float(0), corners: { start: uuid(60_000 + ((i + 7) % 8)), end: uuid(60_000 + ((i + 1) % 8)) },
     plinth: { height: 0.1, recess: 0.05, finish: 'plinth-oak' }, cornice: { height: 0.05, finish: 'cornice-oak' },
+    // CV3-04: the run worktop finish (the worst case carries every run field).
+    worktop: { finish: 'worktop-white-quartz-x' },
   }));
   // 4 built-ins in each of 15 modules: the scene-wide slot cap (60).
   const appliances = Array.from({ length: 60 }, (_, i) => ({

@@ -177,6 +177,8 @@ export function perfRunsScene(): SceneDocument {
       ...(corners.start ? { start: runId(...corners.start) } : {}),
       ...(corners.end ? { end: runId(...corners.end) } : {}),
     },
+    // CV3-04 §10 (dev seed `PERF_RUN_PARTS`, copied): plinth and oak worktop on the base runs, a cornice on the wall runs.
+    ...(hung ? { cornice: { ...PERF_RUN_PARTS.cornice } } : { plinth: { ...PERF_RUN_PARTS.plinth }, worktop: { finish: PERF_RUN_PARTS.worktop } }),
   });
   return {
     ...emptyScene('perf-room'),
@@ -191,6 +193,14 @@ export function perfRunsScene(): SceneDocument {
     ],
   };
 }
+
+/** CV3-04 §10: the dev seed's `PERF_RUN_PARTS` (copied). */
+export const PERF_RUN_PARTS = {
+  plinth: { height: 0.1, recess: 0.05, finish: 'anthracite-matt' },
+  worktop: 'oak',
+  partitionWorktop: 'white-quartz',
+  cornice: { height: 0.06, finish: 'white-matt' },
+} as const;
 
 /** CV3-03d (dev seed `PERF_PARTITION`, copied): the partition across the perf room; face B looks at the kitchen. */
 export const PERF_PARTITION_ROOM: RoomDocument = {
@@ -214,6 +224,10 @@ export function perfPartitionScene(): SceneDocument {
       module('perf-p1', 'alt-dolap', 'perf-run-pb', 0, false), module('perf-p2', 'alt-dolap', 'perf-run-pb', 0.6, false),
       module('perf-p3', 'ust-dolap', 'perf-run-pw', 0, true), module('perf-p4', 'ust-dolap', 'perf-run-pw', 0.6, true),
     ],
-    kitchenRuns: [...base.kitchenRuns!, face('perf-run-pb', 'BASE'), face('perf-run-pw', 'WALL')],
+    kitchenRuns: [
+      ...base.kitchenRuns!,
+      { ...face('perf-run-pb', 'BASE'), worktop: { finish: PERF_RUN_PARTS.partitionWorktop } },
+      { ...face('perf-run-pw', 'WALL'), cornice: { ...PERF_RUN_PARTS.cornice } },
+    ],
   };
 }

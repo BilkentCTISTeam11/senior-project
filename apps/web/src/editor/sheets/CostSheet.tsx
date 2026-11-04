@@ -1,12 +1,12 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
-import { type PricedProduct, summarizeCost } from '@keyif/scene-engine';
+import { type PricedProduct, type RunCostLine, summarizeCost } from '@keyif/scene-engine';
 import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
 import { formatPrice } from '../../catalog/catalog.api';
 import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { Button } from '../../components/ui/Button';
-import { useEditorStore } from '../editor.store';
+import { selectRunParts, useEditorStore } from '../editor.store';
 import { SurfaceCostLines } from './SurfaceCostLines';
 import { Sheet } from './Sheet';
 
@@ -17,6 +17,7 @@ export function useCostSummary() {
   const products = useEditorStore((s) => s.products);
   const room = useEditorStore((s) => s.room);
   const templates = useEditorStore((s) => s.templates);
+  const runLines = useEditorStore((s) => selectRunParts(s).runLines);
   return useMemo(() => {
     if (publicCost) return publicCost;
     if (!scene) return null;
@@ -42,8 +43,10 @@ export function useCostSummary() {
         })),
       });
     }
-    return summarizeCost(scene, priced, room ?? undefined, templates);
-  }, [scene, products, room, publicCost, templates]);
+    // CV3-04 §8.2: the run lines come from the one `runPartsFor` selector (the layer's computation, with the editor's
+    // dims), never a second run of the engine.
+    return summarizeCost(scene, priced, room ?? undefined, templates, undefined, { runLines });
+  }, [scene, products, room, publicCost, templates, runLines]);
 }
 
 /** Screen 13 — Cost summary panel [FR-DSN-15/16 · FR-SCAN-10 · NFR-LEG-05]: one group per vendor, grand total, "Satıcılara sor". */
@@ -59,10 +62,12 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
   if (!cost) return null;
   // CV3-01b §7: configured modules are quoted, never priced; listed only while custom furniture is on.
   const configured = customFurniture ? (cost.configuredLines ?? []) : [];
+  // CV3-04 §8.9 (m2): run quantities, read as optional (an older API, a stored share cost) and flag-gated like the above.
+  const runLines = customFurniture ? (cost.runLines ?? []) : [];
   return (
     <Sheet title={t('editor.costTitle')} onClose={onClose}>
       {/* Review C1: a kitchen-only design is not "no products placed". */}
-      {cost.vendors.length === 0 && configured.length === 0 && <p className="text-sm text-ink-500">{t('editor.costEmpty')}</p>}
+      {cost.vendors.length === 0 && configured.length === 0 && runLines.length === 0 && <p className="text-sm text-ink-500">{t('editor.costEmpty')}</p>}
       <div className="space-y-3">
         {cost.vendors.map((v) => (
           <section key={v.vendorId} className="rounded-xl bg-white p-3.5 ring-1 ring-ink-200">
@@ -131,6 +136,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
           <p className="mt-2 text-xs text-ink-500">{t('editor.costConfigured.note')}</p>
         </section>
       )}
+      {runLines.length > 0 && <RunCostRows lines={runLines} />}
       <div className="mt-4 flex items-baseline gap-2 border-t border-ink-200 pt-3">
         <p className="flex-1 text-[15px] font-semibold">{t('editor.grandTotal')}</p>
         <p className="text-base font-semibold text-emerald-600">
@@ -154,5 +160,60 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
       {dirty && <p className="mt-1.5 text-center text-xs text-ink-500">{t('editor.saveFirst')}</p>}
       <p className="mt-3 text-xs text-ink-500">{t('editor.capturedNotPriced')}</p>
     </Sheet>
+  );
+}
+
+/**
+ * CV3-04 §8.9: the run quantities as rows ("Tezgâh · Meşe laminat · 4,12 m · 1 ek · 2 kesim", "Baza · 6,30 m",
+ * "Korniş · 3,40 m"); no price (05b/07 price them on the server).
+ */
+function RunCostRows({ lines }: { lines: readonly RunCostLine[] }) {
+  const { t, i18n } = useTranslation();
+  const templates = useEditorStore((s) => s.templates);
+  const metres = new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const finishLabel = (lineId: string, kind: 'worktop' | 'frontFinish', id: string | null) => {
+    if (id === null) return null;
+    for (const entry of templates.values())
+      if (entry.lineId === lineId) {
+        const option = entry.lineOptions[kind].find((o) => o.id === id);
+        return option ? (i18n.language.startsWith('tr') ? option.labelTr : option.labelEn) : id;
+      }
+    return id;
+  };
+  const rows: { key: string; text: string }[] = [];
+  for (const line of lines) {
+    if (line.worktop) {
+      const w = line.worktop;
+      rows.push({
+        key: `${line.runId}:worktop`,
+        text: [
+          t('editor.costRuns.worktop'), finishLabel(line.lineId, 'worktop', w.finish), t('editor.costRuns.length', { length: metres.format(w.lengthM) }),
+          // 04c review 8: joints and cutouts only when there are any (no "0 ek").
+          ...(w.joints + w.cornerJoints ? [t('editor.costRuns.joints', { count: w.joints + w.cornerJoints })] : []),
+          ...(w.cutouts.length ? [t('editor.costRuns.cutouts', { count: w.cutouts.length })] : []),
+        ].filter(Boolean).join(' · '),
+      });
+    }
+    if (line.plinth)
+      rows.push({
+        key: `${line.runId}:plinth`,
+        text: [t('editor.costRuns.plinth'), finishLabel(line.lineId, 'frontFinish', line.plinth.finish), t('editor.costRuns.length', { length: metres.format(line.plinth.lengthM) })].filter(Boolean).join(' · '),
+      });
+    if (line.cornice)
+      rows.push({
+        key: `${line.runId}:cornice`,
+        text: [t('editor.costRuns.cornice'), finishLabel(line.lineId, 'frontFinish', line.cornice.finish), t('editor.costRuns.length', { length: metres.format(line.cornice.lengthM) })].filter(Boolean).join(' · '),
+      });
+  }
+  return (
+    <section className="mt-3 rounded-xl bg-white p-3.5 ring-1 ring-ink-200" aria-labelledby="cost-runs" data-testid="cost-run-lines">
+      <h3 id="cost-runs" className="mb-2 text-sm font-semibold">{t('editor.costRuns.title')}</h3>
+      <ul className="space-y-1.5">
+        {rows.map((row) => (
+          <li key={row.key} className="text-[13px] text-ink-700">{row.text}</li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-ink-500">{t('editor.costRuns.note')}</p>
+    </section>
   );
 }

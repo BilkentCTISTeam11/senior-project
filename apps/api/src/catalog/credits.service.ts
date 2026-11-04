@@ -23,6 +23,7 @@ import {
   type TextureCreditRow,
 } from './credits';
 import { PUBLIC_WHERE } from './products.service';
+import { resolveVisibleProduct } from './slug-redirect';
 
 export interface CreditGroup {
   source: CreditSource;
@@ -90,12 +91,9 @@ export class CreditsService {
     models: ModelCredit[];
     textures: TextureCredit[];
   }> {
-    const products = await this.prisma.$queryRaw<
-      { id: string; slug: string; name: string }[]
-    >(Prisma.sql`
-      SELECT p.id, p.slug, p.name FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
-      WHERE p.slug = ${slug} AND ${PUBLIC_WHERE}`);
-    const product = products[0];
+    // CV2-17 §5.1: one statement resolves the live slug, else a former slug, under PUBLIC_WHERE (200 with the canonical
+    // `productSlug`). Every miss costs that one query and is 404 like an unknown slug.
+    const product = await resolveVisibleProduct(this.prisma, slug);
     if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
 
     const [rows, textureRows] = await Promise.all([

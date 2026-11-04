@@ -7,6 +7,10 @@ import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
+import type { ProductDims } from './validation';
+import { runCostLines, type RunCostLine } from './runs/runCost';
+
+export type { RunCostLine } from './runs/runCost';
 
 export interface PricedProduct {
   surface?: { priceUnit: 'M2' | 'LITRE'; coverageM2PerLitre?: number | null; coats?: number };
@@ -78,6 +82,12 @@ export interface CostSummary {
   lines: CostLine[];
   /** CV3-01b §7: configured modules of the snapshot (no price, no vendor). */
   configuredLines: ConfiguredCostLine[];
+  /**
+   * CV3-04 §7: the runs' worktop, plinth and cornice quantities (no price, no vendor). Only with `room` and `templates`
+   * (so an inquiry, which passes no templates, never has them); cutouts need `dims`. `summarizeCost` always sets it; the
+   * type is optional (04b review mn-7) because an older API and a stored share cost lack it: read `runLines ?? []`.
+   */
+  runLines?: RunCostLine[];
   vendors: VendorSubtotal[];
   total: number;
   itemCount: number;
@@ -88,14 +98,20 @@ export interface CostSummary {
 }
 
 /**
- * `templates` (CV3-01b §6.1) names the template products of the snapshot; without it no configured line is listed (an
- * inquiry snapshot never needs them).
+ * `templates` (CV3-01b §6.1) names the template products of the snapshot; without it no configured line and no run line
+ * is listed (an inquiry snapshot never needs them). `dims` (CV3-04 §7) lets the run lines list the recess cutouts.
  */
 export function summarizeCost(
   scene: SceneDocument,
   products: ReadonlyMap<string, PricedProduct>,
   room?: RoomDocument,
   templates?: TemplateCatalog,
+  dims?: ReadonlyMap<string, ProductDims>,
+  /**
+   * 04b review: `runLines` precomputed by the caller (`runCostLinesOf`, from the parts it already holds), or `false` to
+   * leave them out (the editor until 04c feeds them from its `runPartsFor` selector). Omitted: computed here.
+   */
+  options: { runLines?: RunCostLine[] | false } = {},
 ): CostSummary {
   const lines: CostLine[] = [];
   const configuredLines: ConfiguredCostLine[] = [];
@@ -234,6 +250,9 @@ export function summarizeCost(
     surfaceLines,
     lines,
     configuredLines,
+    // A run line never reaches the total, the vendors or an inquiry (§7, M4).
+    runLines:
+      options.runLines === false || !room || !templates ? [] : (options.runLines ?? runCostLines(room, scene, templates, dims)),
     vendors,
     total: round2(vendors.reduce((s, v) => s + v.subtotal, 0)),
     itemCount: lines.length,

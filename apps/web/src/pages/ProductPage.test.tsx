@@ -17,6 +17,7 @@ const scene = vi.hoisted(() => ({
   kind: 'OBJECT' as 'OBJECT' | 'SURFACE',
   priceUnit: 'M2' as 'M2' | 'LITRE',
   textures: [] as CreditsApi.TextureCredit[],
+  placeholder: false,
 }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
@@ -59,6 +60,7 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
   useProduct: () => ({
     isPending: false,
     isError: false,
+    isPlaceholderData: scene.placeholder,
     data: {
       id: 'p1',
       slug: 'clock',
@@ -104,10 +106,12 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
 }));
 
 const mounted: { root: Root; container: HTMLElement }[] = [];
-async function mount() {
+let lastRouter: ReturnType<typeof createMemoryRouter> | null = null;
+async function mount(path = '/p/clock') {
   const router = createMemoryRouter([{ path: '/p/:slug', Component: ProductPage }], {
-    initialEntries: ['/p/clock'],
+    initialEntries: [path],
   });
+  lastRouter = router;
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -126,6 +130,20 @@ afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
   }
+  scene.placeholder = false;
+});
+
+it('CV2-17: a former slug is replaced by the canonical slug the API answers with (history replaced, not pushed)', async () => {
+  const container = await mount('/p/old-clock');
+  expect(lastRouter!.state.location.pathname).toBe('/p/clock');
+  expect(lastRouter!.state.historyAction).toBe('REPLACE');
+  expect(container.querySelector('h1')!.textContent).toBe('Clock');
+});
+
+it('CV2-17: placeholder data (a family switch in flight) never triggers the canonical replace', async () => {
+  scene.placeholder = true;
+  await mount('/p/sibling-loading');
+  expect(lastRouter!.state.location.pathname).toBe('/p/sibling-loading');
 });
 
 it('shows the ask-the-vendor action when the vendor accepts inquiries', async () => {

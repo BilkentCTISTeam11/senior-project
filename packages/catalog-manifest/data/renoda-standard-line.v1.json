@@ -1,5 +1,5 @@
 {
-  "note": "CV3-02 §11 frozen Renoda standard kitchen line, version 1. Shared by the engine tests (02a), the seed CLI (02c, which resolves acceptsCategorySlugs to category ids and stores the payloads as template revisions) and the web fixture (02b). Sizes in metres; fridgeSplit in mm from the floor. A change here is a reviewed geometry/data change: write a new version file instead of editing this one once seeded. Worktop options are empty on purpose: 04 adds its worktop entries and worktop.* material keys (options are add-only, so no new line is needed). Sinks and hobs bind as CV2-09 recess guests (CV3-00 §4.3), not as slots.",
+  "note": "CV3-02 §11 frozen Renoda standard kitchen line, version 1. Shared by the engine tests (02a), the seed CLI (02c, which resolves acceptsCategorySlugs to category ids and stores the payloads as template revisions) and the web fixture (02b). Sizes in metres; fridgeSplit in mm from the floor. A change here is a reviewed geometry/data change: write a new version file instead of editing this one once seeded. CV3-04a added the five worktop entries and their worktop.* material keys (options are add-only, so no new line or template revision is needed; the finish is stored on the run, ADR-04-1). Sinks and hobs bind as CV2-09 recess guests (CV3-00 §4.3), not as slots.",
   "version": 1,
   "line": {
     "slug": "renoda-standart",
@@ -124,7 +124,48 @@
           "tier": 1
         }
       ],
-      "worktop": []
+      "worktop": [
+        {
+          "id": "white-stone",
+          "labelTr": "Beyaz taş görünümlü laminat",
+          "labelEn": "White stone-look laminate",
+          "colourHex": "#e9e6df",
+          "materialKey": "worktop.white-stone",
+          "tier": 0
+        },
+        {
+          "id": "grey-concrete",
+          "labelTr": "Gri beton görünümlü laminat",
+          "labelEn": "Grey concrete-look laminate",
+          "colourHex": "#9b9a96",
+          "materialKey": "worktop.grey-concrete",
+          "tier": 0
+        },
+        {
+          "id": "oak",
+          "labelTr": "Meşe laminat",
+          "labelEn": "Oak laminate",
+          "colourHex": "#b98b5a",
+          "materialKey": "worktop.oak",
+          "tier": 0
+        },
+        {
+          "id": "black-compact",
+          "labelTr": "Siyah kompakt",
+          "labelEn": "Black compact",
+          "colourHex": "#1d1d1f",
+          "materialKey": "worktop.black-compact",
+          "tier": 1
+        },
+        {
+          "id": "white-quartz",
+          "labelTr": "Beyaz kuvars",
+          "labelEn": "White quartz",
+          "colourHex": "#f3f2ee",
+          "materialKey": "worktop.white-quartz",
+          "tier": 2
+        }
+      ]
     }
   },
   "templates": [

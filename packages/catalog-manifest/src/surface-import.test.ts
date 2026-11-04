@@ -223,8 +223,8 @@ describe('CV2-16b1a frozen surface set (§4)', () => {
       uuid5('surface:renoda-paint:kar-beyazi:texture:thumbnail'),
     );
     expect(ids.slug).toBe(seedSlug('İç Cephe Boyası – Kar Beyazı', 'renoda-paint:kar-beyazi'));
-    // seedSlug keeps the 05b rule as it is: dotless ı has no ASCII decomposition and is dropped.
-    expect(ids.slug).toMatch(/^ic-cephe-boyas-kar-beyaz-[a-f0-9]{8}$/);
+    // CV2-17: seedSlug folds the dotless ı (before: `ic-cephe-boyas-kar-beyaz-…`).
+    expect(ids.slug).toMatch(/^ic-cephe-boyasi-kar-beyazi-[a-f0-9]{8}$/);
     expect(ids.thumbnailKey).toBe(
       `catalog/surfaces/renoda-paint/kar-beyazi/${r.images[0]!.sha256}.webp`,
     );
