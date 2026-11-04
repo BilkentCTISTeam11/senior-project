@@ -965,6 +965,13 @@
         "finishing": "Finishing the home…",
         "warningRooms": "Over 20 rooms; the phone may struggle.",
         "warningThermal": "The phone is getting warm. Take a short break after this room.",
+        "previewContinue": "Continue",
+        "previewSummary": "Merged · rooms: {{n}} · floors: {{k}}",
+        "previewNotSaved": "This preview is not saved",
+        "previewPartial": "Some rooms could not be placed; they are shown at the side",
+        "previewLevel": "Floor {{n}}",
+        "previewAllLevels": "All",
+        "previewLevelPicker": "Floor shown",
         "errors": {
           "SCENE_TOO_LARGE": "the room is too big, scan it in two parts",
           "TRACKING_LOST": "tracking was lost",

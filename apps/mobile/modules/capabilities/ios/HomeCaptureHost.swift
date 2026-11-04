@@ -2,6 +2,7 @@ import ARKit
 import AVFoundation
 import QuartzCore
 import RoomPlan
+import SceneKit
 import UIKit
 
 // P3-2b home scanner (docs/tasks/mobile/P3-2-multi-room-capture.md §2.2, §2.3, §3.1). Production code, derived
@@ -12,6 +13,8 @@ import UIKit
 // is written. CON-12: geometry JSON only. No image, depth, ARFrame, mesh, USDZ, texture, CapturedRoomData
 // archive, CapturedRoom/CapturedStructure encoding or ARWorldMap is stored or sent. CapturedRoom values stay in
 // memory for StructureBuilder only and are released at teardown. The ARSession delegate is never set.
+// P3-2k: after the end work, an in-memory SceneKit preview draws the merged rooms as flat-coloured boxes from plain
+// numbers (HomeCapturePreviewPanel); it is never saved, exported or rendered to an image.
 
 enum HomeCaptureOutcome {
   case finished([String: Any])
@@ -91,9 +94,9 @@ private func homeCapturePreviewInput(_ room: CapturedRoom, index: Int, floorY: D
 
 @MainActor
 final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCaptureSessionDelegate {
-  /// P3-2k Part A: the preview phase exists but stays off until Part B adds its view and "Devam"; with false the
-  /// host completes right after the end work, exactly as before.
-  private static let previewEnabled = false
+  /// P3-2k: after "Evi bitir" (or a tracking failure) the merged preview shows until "Devam"; with false the host
+  /// completes right after the end work, as before P3-2k.
+  private static let previewEnabled = true
   private var machine = HomeCapturePhaseMachine()
   private let labels: [String: String]
   let ownerKey: String
@@ -139,6 +142,12 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private(set) var previewModel = HomeCapturePreviewModel.empty
   /// The preview opened: the end work is done and leaving it must not write the session end again (R5).
   private var previewShown = false
+  /// P3-2k K3: the visible preview (SCNView, status and "Devam"); removed on background and at teardown (R7).
+  private var previewPanel: HomeCapturePreviewPanel?
+  private var previewDeactivateObserver: NSObjectProtocol?
+  private var previewActivateObserver: NSObjectProtocol?
+  /// The scanning controls, hidden while the preview shows.
+  private var controlStacks: [UIView] = []
 
   private let statusLabel = UILabel()
   private let warningLabel = UILabel()
@@ -222,6 +231,7 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       stack.translatesAutoresizingMaskIntoConstraints = false
       view.addSubview(stack)
     }
+    controlStacks = [top, bottom]
     let safe = view.safeAreaLayoutGuide
     NSLayoutConstraint.activate([
       top.topAnchor.constraint(equalTo: safe.topAnchor, constant: 8),
@@ -377,13 +387,16 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private func backgrounded() {
     guard machine.phase != .closed, machine.phase != .ready else { return }
     // The room being built finishes inside its background task; a room still being scanned is discarded.
-    // In the preview the end work is already done: nothing needs background time (R7).
+    // In the preview the end work is already done: nothing needs background time; the SCNView goes first (R7).
+    if machine.phase == .preview { removePreviewPanel() }
     if machine.phase != .preview, endTask == nil { endTask = HomeCaptureBackgroundTask("home-capture-end") }
     perform(machine.handle(.requestEnd("background", keepRoom: false)))
   }
 
   private func thermalChanged() {
-    switch ProcessInfo.processInfo.thermalState {
+    let state = ProcessInfo.processInfo.thermalState
+    previewPanel?.limitFrameRate(state == .serious || state == .critical) // R7
+    switch state {
     case .critical:
       perform(machine.handle(.requestEnd("thermal", keepRoom: true)))
     case .serious:
@@ -758,18 +771,84 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     catch { NSLog("Home capture session end write failed") }
     store.setActive(ownerKey, sessionId: sessionId, false)
     onEvent("onHomeCaptureLayout", ["sessionId": sessionId, "revision": layout.revision])
-    perform(machine.handle(.endWorkDone(reason: reason, preview: Self.previewEnabled && !previewModel.isEmpty)))
+    // The preview opens only in an active foreground scene: an end finished in the background (or with the scene
+    // inactive) completes at once, so no SCNView is ever added off screen (R7).
+    perform(machine.handle(.endWorkDone(reason: reason, preview: Self.previewEnabled && !previewModel.isEmpty
+                                          && previewSceneActive)))
   }
 
   /// P3-2k: the session has ended; the preview shows until "Devam", an end request or an interrupt.
+  /// The host's scene is in the foreground and active (the preview's precondition).
+  private var previewSceneActive: Bool {
+    view.window?.windowScene?.activationState == .foregroundActive
+  }
+
   private func showPreview() {
+    // The scene left the foreground between the end work and here: complete without drawing anything.
+    guard previewSceneActive else { perform(machine.handle(.closePreview)); return }
     previewShown = true
     // R8: the screen may sleep again; R7: nothing needs background time; the camera view is gone.
     if let previous = previousIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = previous }
     previousIdleTimerDisabled = nil
     endTask?.end(); endTask = nil
     captureView.isHidden = true
-    // Part B adds the SCNView, the status line and "Devam" (closePreview).
+    for stack in controlStacks { stack.isHidden = true }
+    let model = previewModel
+    let levels = model.stories.count > 1
+      ? model.stories.indices.map { text("previewLevel", ["n": String($0 + 1)]) } + [text("previewAllLevels")]
+      : []
+    let summary = text("previewSummary", ["n": String(model.rooms.count), "k": String(model.levels)])
+    let panel = HomeCapturePreviewPanel(model: model, summary: summary,
+                                        status: text(model.partial ? "previewPartial" : "previewNotSaved"),
+                                        continueTitle: text("previewContinue"), levelTitles: levels,
+                                        levelPickerLabel: text("previewLevelPicker"))
+    panel.continueButton.addTarget(self, action: #selector(closePreview), for: .touchUpInside)
+    panel.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(panel)
+    NSLayoutConstraint.activate([
+      panel.topAnchor.constraint(equalTo: view.topAnchor),
+      panel.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      panel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      panel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+    ])
+    previewPanel = panel
+    let state = ProcessInfo.processInfo.thermalState
+    panel.limitFrameRate(state == .serious || state == .critical)
+    // R7: an inactive scene (control centre, app switcher) stops drawing; background removes the view.
+    if let scene = view.window?.windowScene {
+      previewDeactivateObserver = NotificationCenter.default.addObserver(
+        forName: UIScene.willDeactivateNotification, object: scene, queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.previewPanel?.pauseRendering() }
+      }
+      previewActivateObserver = NotificationCenter.default.addObserver(
+        forName: UIScene.didActivateNotification, object: scene, queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.previewPanel?.resumeRendering() }
+      }
+    }
+    // K4: focus "Devam", then announce the summary once VoiceOver has read the button.
+    panel.accessibilityViewIsModal = true
+    view.layoutIfNeeded()
+    UIAccessibility.post(notification: .screenChanged, argument: panel.continueButton)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, self.machine.phase == .preview, self.previewPanel != nil else { return }
+        UIAccessibility.post(notification: .announcement, argument: summary)
+      }
+    }
+  }
+
+  /// R7: the SCNView and its scene leave memory (background, teardown); idempotent. The panel's text stays until
+  /// the host is dismissed, so the closing animation is not blank.
+  private func removePreviewPanel() {
+    for observer in [previewDeactivateObserver, previewActivateObserver].compactMap({ $0 }) {
+      NotificationCenter.default.removeObserver(observer)
+    }
+    previewDeactivateObserver = nil
+    previewActivateObserver = nil
+    previewPanel?.releaseScene()
+    previewPanel = nil
   }
 
   @objc private func closePreview() {
@@ -844,10 +923,316 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     captureView.captureSession.delegate = nil
     arSession.pause()
     rooms.removeAll()
+    removePreviewPanel()
     previewModel = .empty
     buildTask?.end(); buildTask = nil
     structureTask?.end(); structureTask = nil
     endTask?.end(); endTask = nil
+  }
+}
+
+// MARK: - Merged preview view (P3-2k K3, K4, R7)
+
+/// RoomPlan walls, doors, windows and openings have zero depth. Walls draw 8 cm thick; doors, windows and openings
+/// 10 cm, so they stand out of their wall on both sides and never share a face with it.
+private let homeCapturePreviewWallDepth: Float = 0.08
+private let homeCapturePreviewInsetDepth: Float = 0.10
+private let homeCapturePreviewSlabDepth: CGFloat = 0.03
+/// Room tints repeat after this many rooms (shared materials).
+private let homeCapturePreviewTints = 8
+
+private func homeCapturePreviewFloat(_ m: simd_double4x4) -> simd_float4x4 {
+  simd_float4x4(columns: (SIMD4<Float>(m.columns.0), SIMD4<Float>(m.columns.1), SIMD4<Float>(m.columns.2),
+                          SIMD4<Float>(m.columns.3)))
+}
+
+/// The merged 3D preview: flat-coloured boxes and floor slabs from the in-memory box model, orbit/pinch/pan through
+/// SceneKit's camera control, a level control when the home has more than one story, a status line and "Devam".
+/// It only draws numbers: no file, image or export; the SCNView is hidden from VoiceOver.
+@MainActor
+private final class HomeCapturePreviewPanel: UIView {
+  let continueButton = UIButton(type: .system)
+  private let sceneView = SCNView(frame: .zero, options: nil)
+  private let cameraNode = SCNNode()
+  private let model: HomeCapturePreviewModel
+  /// One flattened node per room and opacity: its story (nil: none) and whether it is in the unplaced strip.
+  private var roomNodes: [(story: Int?, unplaced: Bool, node: SCNNode)] = []
+  private var geometries: [String: SCNGeometry] = [:]
+  private var materials: [String: SCNMaterial] = [:]
+  private let unitBox = SCNBox(width: 1, height: 1, length: 1, chamferRadius: 0)
+
+  init(model: HomeCapturePreviewModel, summary: String, status: String, continueTitle: String, levelTitles: [String],
+       levelPickerLabel: String) {
+    self.model = model
+    super.init(frame: .zero)
+    backgroundColor = .systemBackground
+
+    sceneView.translatesAutoresizingMaskIntoConstraints = false
+    sceneView.backgroundColor = UIColor(white: 0.16, alpha: 1)
+    sceneView.antialiasingMode = .multisampling2X
+    sceneView.allowsCameraControl = true
+    sceneView.defaultCameraController.interactionMode = .orbitTurntable
+    // K4: no motion beyond the user's own gestures; with Reduce Motion the orbit also stops when the finger lifts.
+    sceneView.defaultCameraController.inertiaEnabled = !UIAccessibility.isReduceMotionEnabled
+    sceneView.isPlaying = false
+    sceneView.rendersContinuously = false
+    sceneView.accessibilityElementsHidden = true
+    sceneView.isAccessibilityElement = false
+    sceneView.scene = buildScene()
+    addSubview(sceneView)
+
+    let summaryLabel = UILabel(), statusLabel = UILabel()
+    summaryLabel.text = summary
+    statusLabel.text = status
+    summaryLabel.font = UIFontMetrics(forTextStyle: .headline).scaledFont(
+      for: .systemFont(ofSize: 17, weight: .semibold), maximumPointSize: 28)
+    statusLabel.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15), maximumPointSize: 24)
+    statusLabel.textColor = model.partial ? .systemOrange : .secondaryLabel
+    for label in [summaryLabel, statusLabel] {
+      label.numberOfLines = 0
+      label.adjustsFontForContentSizeCategory = true
+    }
+
+    continueButton.setTitle(continueTitle, for: .normal)
+    continueButton.accessibilityLabel = continueTitle
+    continueButton.accessibilityIdentifier = "home-capture-preview-continue"
+    continueButton.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(
+      for: .systemFont(ofSize: 17, weight: .semibold), maximumPointSize: 28)
+    continueButton.titleLabel?.adjustsFontForContentSizeCategory = true
+    continueButton.titleLabel?.numberOfLines = 0
+    continueButton.setTitleColor(.white, for: .normal)
+    continueButton.backgroundColor = .systemBlue
+    continueButton.layer.cornerRadius = 10
+
+    var arranged: [UIView] = []
+    var initialLevel: Int?
+    if !levelTitles.isEmpty {
+      // R12: a segmented "Kat 1 / 2 / …" plus the whole home.
+      let control = UISegmentedControl(items: levelTitles)
+      // Segments run bottom to top; the start is the lowest story, so "Kat 1" is what shows first.
+      let start = 0
+      control.selectedSegmentIndex = start
+      control.accessibilityLabel = levelPickerLabel
+      control.setTitleTextAttributes(
+        [.font: UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15), maximumPointSize: 22)],
+        for: .normal)
+      control.addAction(UIAction { [weak self, weak control] _ in
+        guard let self, let control else { return }
+        self.show(level: control.selectedSegmentIndex)
+      }, for: .valueChanged)
+      control.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+      arranged.append(control)
+      initialLevel = start
+    }
+    arranged += [summaryLabel, statusLabel, continueButton]
+    let stack = UIStackView(arrangedSubviews: arranged)
+    stack.axis = .vertical
+    stack.spacing = 8
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(stack)
+    let safe = safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      sceneView.topAnchor.constraint(equalTo: safe.topAnchor),
+      sceneView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      sceneView.trailingAnchor.constraint(equalTo: trailingAnchor),
+      sceneView.bottomAnchor.constraint(equalTo: stack.topAnchor, constant: -12),
+      stack.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+      stack.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
+      stack.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
+      continueButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+    ])
+    show(level: initialLevel)
+  }
+
+  required init?(coder: NSCoder) { return nil }
+
+  /// R7: an inactive scene draws nothing: no inertia, no frames, the view hidden until the scene is active again.
+  func pauseRendering() {
+    sceneView.defaultCameraController.stopInertia()
+    sceneView.isPlaying = false
+    sceneView.rendersContinuously = false
+    sceneView.isHidden = true
+  }
+
+  func resumeRendering() {
+    guard sceneView.scene != nil else { return }
+    sceneView.isHidden = false
+  }
+
+  /// The field of view applies to the narrower side, so the framed bounds fit in portrait and landscape.
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let size = sceneView.bounds.size
+    let direction: SCNCameraProjectionDirection = size.width <= size.height ? .horizontal : .vertical
+    if let camera = cameraNode.camera, camera.projectionDirection != direction { camera.projectionDirection = direction }
+  }
+
+  /// R7: at most 30 frames per second while the phone is hot.
+  func limitFrameRate(_ limited: Bool) {
+    sceneView.preferredFramesPerSecond = limited ? 30 : 60
+  }
+
+  /// R7: drops the scene and leaves the view hierarchy.
+  func releaseScene() {
+    pauseRendering()
+    sceneView.scene = nil
+    sceneView.removeFromSuperview()
+    roomNodes.removeAll()
+    geometries.removeAll()
+    materials.removeAll()
+    continueButton.isEnabled = false
+  }
+
+  private func buildScene() -> SCNScene {
+    let scene = SCNScene()
+    var groups: [String: (story: Int?, unplaced: Bool, translucent: Bool, node: SCNNode)] = [:]
+    func group(_ room: Int, _ story: Int?, _ unplaced: Bool, translucent: Bool) -> SCNNode {
+      let key = "\(room)-\(translucent)"
+      if let entry = groups[key] { return entry.node }
+      let node = SCNNode()
+      groups[key] = (story, unplaced, translucent, node)
+      return node
+    }
+    for box in model.boxes {
+      let translucent = box.kind == .object || box.kind == .opening
+      group(box.room, box.story, box.unplaced, translucent: translucent).addChildNode(boxNode(box))
+    }
+    for slab in model.slabs {
+      guard let node = slabNode(slab) else { continue }
+      group(slab.room, slab.story, slab.unplaced, translucent: false).addChildNode(node)
+    }
+    // R7: one draw-call batch per room (per opacity), built from shared geometry and materials.
+    for key in groups.keys.sorted() {
+      guard let entry = groups[key] else { continue }
+      let flat = entry.node.flattenedClone()
+      if entry.translucent { flat.renderingOrder = 1 } // After every opaque room.
+      scene.rootNode.addChildNode(flat)
+      roomNodes.append((entry.story, entry.unplaced, flat))
+    }
+
+    let camera = SCNCamera()
+    camera.fieldOfView = 50
+    camera.projectionDirection = .horizontal
+    camera.automaticallyAdjustsZRange = true
+    cameraNode.camera = camera
+    let headlight = SCNNode()
+    headlight.light = SCNLight()
+    headlight.light?.type = .directional
+    headlight.light?.intensity = 700
+    cameraNode.addChildNode(headlight)
+    scene.rootNode.addChildNode(cameraNode)
+    let ambient = SCNNode()
+    ambient.light = SCNLight()
+    ambient.light?.type = .ambient
+    ambient.light?.intensity = 450
+    scene.rootNode.addChildNode(ambient)
+    return scene
+  }
+
+  private func boxNode(_ box: HomeCapturePreviewBox) -> SCNNode {
+    var size = SIMD3<Float>(box.size)
+    switch box.kind {
+    case .wall:
+      size.z = max(size.z, homeCapturePreviewWallDepth)
+      // Two rooms' copies of a shared wall overlap; a per-room millimetre keeps their tops apart.
+      size.y += Float(box.room % 4) * 0.002
+    case .door, .window, .opening: size.z = max(size.z, homeCapturePreviewInsetDepth)
+    case .object: break
+    }
+    size = simd_max(size, SIMD3<Float>(repeating: 0.01))
+    let node = SCNNode(geometry: geometry(box.kind, room: box.room))
+    node.simdTransform = homeCapturePreviewFloat(box.transform) * simd_float4x4(diagonal: SIMD4<Float>(size, 1))
+    return node
+  }
+
+  /// The floor polygon extruded downwards from its top at `slab.y` (SCNShape draws in x/y and extrudes along z).
+  private func slabNode(_ slab: HomeCapturePreviewSlab) -> SCNNode? {
+    guard slab.points.count >= 3, let first = slab.points.first else { return nil }
+    let path = UIBezierPath()
+    path.move(to: CGPoint(x: first.x, y: -first.y))
+    for point in slab.points.dropFirst() { path.addLine(to: CGPoint(x: point.x, y: -point.y)) }
+    path.close()
+    let shape = SCNShape(path: path, extrusionDepth: homeCapturePreviewSlabDepth)
+    shape.materials = [material("slab\(slab.room % homeCapturePreviewTints)")]
+    let node = SCNNode(geometry: shape)
+    node.eulerAngles.x = -.pi / 2 // path (x, -z) -> home (x, z); the extrusion becomes the slab's thickness.
+    node.position.y = Float(slab.y) - Float(homeCapturePreviewSlabDepth) / 2 + Float(slab.room % 4) * 0.001
+    return node
+  }
+
+  /// A unit box shared per kind (and per room tint for walls); each node scales it to its size.
+  private func geometry(_ kind: HomeCapturePreviewKind, room: Int) -> SCNGeometry {
+    let key = kind == .wall ? "wall\(room % homeCapturePreviewTints)" : kind.rawValue
+    if let cached = geometries[key] { return cached }
+    let geometry = (unitBox.copy() as? SCNGeometry) ?? SCNBox(width: 1, height: 1, length: 1, chamferRadius: 0)
+    geometry.materials = [material(key)]
+    geometries[key] = geometry
+    return geometry
+  }
+
+  /// Flat colours only: light neutral walls tinted per room, darker doors and windows, translucent objects.
+  private func material(_ key: String) -> SCNMaterial {
+    if let cached = materials[key] { return cached }
+    let material = SCNMaterial()
+    material.lightingModel = .lambert
+    var transparency: CGFloat = 1
+    let color: UIColor
+    if key.hasPrefix("wall") || key.hasPrefix("slab") {
+      let tint = CGFloat(Int(key.dropFirst(4)) ?? 0) / CGFloat(homeCapturePreviewTints)
+      color = key.hasPrefix("wall") ? UIColor(hue: tint, saturation: 0.12, brightness: 0.95, alpha: 1)
+        : UIColor(hue: tint, saturation: 0.22, brightness: 0.72, alpha: 1)
+      material.isDoubleSided = key.hasPrefix("slab")
+    } else {
+      switch HomeCapturePreviewKind(rawValue: key) {
+      case .door: color = UIColor(red: 0.42, green: 0.32, blue: 0.25, alpha: 1)
+      case .window: color = UIColor(red: 0.28, green: 0.42, blue: 0.56, alpha: 1)
+      case .opening: color = UIColor(white: 0.32, alpha: 1); transparency = 0.6
+      default: color = UIColor(red: 0.96, green: 0.62, blue: 0.22, alpha: 1); transparency = 0.35
+      }
+    }
+    material.diffuse.contents = color
+    if transparency < 1 {
+      material.transparency = transparency
+      material.blendMode = .alpha
+      material.writesToDepthBuffer = false
+    }
+    materials[key] = material
+    return material
+  }
+
+  /// The level control: a story index into `model.stories`, past the end (or nil) for the whole home. Unplaced
+  /// rooms in the side strip always show.
+  private func show(level: Int?) {
+    let story = level.flatMap { $0 < model.stories.count ? model.stories[$0] : nil }
+    for entry in roomNodes {
+      entry.node.isHidden = !(story == nil || entry.unplaced || entry.story == nil || entry.story == story)
+    }
+    frameCamera(shownBounds())
+  }
+
+  /// Bounds of every shown node (placed rooms of the level, rooms without a story and the unplaced strip); the
+  /// flattened nodes sit at the root with identity transforms, so their bounding boxes are home-frame.
+  private func shownBounds() -> (min: SIMD3<Double>, max: SIMD3<Double>)? {
+    var points: [SIMD3<Double>] = []
+    for entry in roomNodes where !entry.node.isHidden {
+      let (low, high) = entry.node.boundingBox
+      points.append(SIMD3(Double(low.x), Double(low.y), Double(low.z)))
+      points.append(SIMD3(Double(high.x), Double(high.y), Double(high.z)))
+    }
+    return homeCapturePreviewBounds(points)
+  }
+
+  /// K3: an isometric view from above one corner that frames the shown bounds.
+  private func frameCamera(_ bounds: (min: SIMD3<Double>, max: SIMD3<Double>)?) {
+    guard let bounds, let camera = cameraNode.camera else { return }
+    let low = SIMD3<Float>(bounds.min), high = SIMD3<Float>(bounds.max)
+    let centre = (low + high) / 2
+    let radius = max(simd_length(high - low) / 2, 1)
+    let distance = radius / sin(Float(camera.fieldOfView) * .pi / 360) * 1.05
+    cameraNode.simdPosition = centre + simd_normalize(SIMD3<Float>(1, 1, 1)) * distance
+    cameraNode.simdLook(at: centre)
+    sceneView.pointOfView = cameraNode
+    sceneView.defaultCameraController.target = SCNVector3(centre)
   }
 }
 

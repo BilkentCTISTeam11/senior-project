@@ -252,3 +252,51 @@ Each part gets its own review. Both need a native rebuild.
 - withdraw consent while the preview is open → INTERRUPTED;
 - an interrupt does not write a second `end` to `session.json`;
 - check that the floor chosen for each room is right.
+
+### Part B (2026-11-04)
+
+**View.** `HomeCapturePreviewPanel` is a private class in `HomeCaptureHost.swift` (no new file, see Part A); SceneKit
+is imported there only, never in `HomeCaptureMath.swift`.
+- Shared unit `SCNBox` geometry per kind (walls per room tint, 8 tints), scaled per node; one `flattenedClone()` per
+  room and opacity (opaque / translucent), so translucent objects and openings blend after the opaque surfaces.
+- Draw thickness: walls 8 cm, doors/windows/openings 10 cm (they stand out of their wall on both sides). Shared
+  walls overlap; a per-room 2 mm height step keeps the two tops apart. Slabs are 3 cm `SCNShape` extrusions of the
+  floor polygon, top at the model's `y`, with a 1 mm per-room step.
+- Lambert flat colours, an ambient light and a headlight on the camera; no images or files.
+- Translucent room nodes have `renderingOrder = 1` (drawn after every opaque room).
+- Camera: `allowsCameraControl` (turntable orbit, pinch, pan), an isometric (1, 1, 1) view framing the bounds of
+  every shown node (the level's rooms, rooms without a story, the unplaced strip), re-framed on a level change. The
+  field of view applies to the narrower side (updated in `layoutSubviews`). Inertia off with Reduce Motion; no
+  auto-rotation exists.
+- Levels (more than one story): segmented "Kat 1 … Kat N" ordered bottom to top plus "Tümü" (whole home); it starts
+  on the lowest story ("Kat 1"), so labels and start agree. Unplaced side-strip rooms always show.
+- Text: the summary TR "{n} oda, {k} kat birleştirildi" / EN "Merged · rooms: {n} · floors: {k}" (EN avoids
+  "1 rooms"; Turkish takes the singular after numbers), rooms in the model and placed stories, then "Bazı odalar
+  yerleştirilemedi; yanda ayrı gösteriliyor" (orange) when partial, else "Bu önizleme kaydedilmez". "Devam" →
+  `closePreview`.
+
+**Accessibility.** The SCNView is `accessibilityElementsHidden`; the panel is `accessibilityViewIsModal`; after
+`layoutIfNeeded()`, `.screenChanged` focuses "Devam"; the summary is announced 1 s later (only while the preview
+still shows).
+
+**Foreground only.** `endWorkDone` asks for a preview only when the host's scene is `.foregroundActive`, and
+`showPreview` checks again first (else `closePreview` → complete). An end that finishes in the background task (swipe
+home during `.finishing`, or a pending finish in `.stopping`/`.building`) therefore never adds an SCNView.
+
+**Lifecycle (R7).** `UIScene.willDeactivateNotification` → `stopInertia()`, `isPlaying = false`,
+`rendersContinuously = false`, SCNView hidden; `didActivateNotification` shows it again. Background releases the
+scene and removes the SCNView before the machine completes; teardown does the same. The panel's text and (disabled)
+"Devam" stay until the host is dismissed, so the closing animation is not blank. Scanning
+controls and `captureView` are hidden. Thermal `serious`/`critical` → 30 fps.
+
+**Labels.** New `capture.home.native.*` keys: `previewContinue`, `previewSummary`, `previewNotSaved`,
+`previewPartial`, `previewLevel`, `previewAllLevels`, `previewLevelPicker` (TR/EN), added to `NATIVE_LABELS`.
+
+**Gate.** `previewEnabled = true`.
+
+**Guard additions.** Whole host: no `drawHierarchy`, `render(in:`, `SCNRenderer`, `.snapshot`; the activation check
+is present in `finishEnd` and before `previewShown` in `showPreview`; `stopInertia()`, both scene observers and
+`accessibilityViewIsModal`.
+
+**Checks** (after the review fixes). HomeCaptureTests prod + DEBUG pass; guards Home 8 (new: preview view draws numbers only), Probe 4,
+Detector 1 OK; mobile tsc, eslint, full Jest (106 suites) pass; xcodebuild Debug device build succeeded.

@@ -117,6 +117,9 @@ const NATIVE_LABELS = [
   'finishHome', 'finishRoom', 'nextRoom', 'changeFloor', 'changeFloorHint', 'floorUp', 'floorDown', 'cancel',
   'removeLastRoom', 'scanning', 'processing', 'roomSaved', 'roomNumbered', 'roomLost', 'roomRemoved', 'removeFailed',
   'storyHintUp', 'storyHintDown', 'finishing', 'warningRooms', 'warningThermal',
+  // P3-2k merged preview after "Evi bitir".
+  'previewContinue', 'previewSummary', 'previewNotSaved', 'previewPartial', 'previewLevel', 'previewAllLevels',
+  'previewLevelPicker',
 ] as const;
 const NATIVE_ERRORS = ['SCENE_TOO_LARGE', 'TRACKING_LOST', 'INTERRUPTED', 'BUILD_FAILED', 'STORAGE_FAILED', 'TOO_MANY_ROOMS'] as const;
 const PLACEHOLDERS = { n: '{n}', k: '{k}', name: '{name}', reason: '{reason}' };

@@ -88,6 +88,27 @@ it.each(['tr', 'en'])('passes %s labels with the native {placeholders} and every
   await i18n.changeLanguage('en');
 });
 
+it.each([
+  ['tr', 'Devam', '3 oda, 2 kat birleştirildi', 'Bu önizleme kaydedilmez', 'Bazı odalar yerleştirilemedi', 'Kat 2'],
+  ['en', 'Continue', 'Merged · rooms: 3 · floors: 2', 'This preview is not saved', 'Some rooms could not be placed', 'Floor 2'],
+])('passes the %s merged-preview labels with single-brace placeholders (P3-2k)', async (language, cont, summary, notSaved, partial, level) => {
+  await i18n.changeLanguage(language);
+  const labels = homeCaptureLabels();
+  const fill = (text: string | undefined, values: Record<string, string>) =>
+    Object.entries(values).reduce((acc, [name, value]) => acc.replaceAll(`{${name}}`, value), text ?? '');
+  expect(labels.previewContinue).toBe(cont);
+  expect(labels.previewSummary).toContain('{n}');
+  expect(labels.previewSummary).toContain('{k}');
+  expect(labels.previewSummary).not.toContain('{{');
+  expect(fill(labels.previewSummary, { n: '3', k: '2' })).toBe(summary);
+  expect(labels.previewNotSaved).toBe(notSaved);
+  expect(labels.previewPartial?.startsWith(partial)).toBe(true);
+  expect(fill(labels.previewLevel, { n: '2' })).toBe(level);
+  expect(labels.previewAllLevels).toBeTruthy();
+  expect(labels.previewLevelPicker).toBeTruthy();
+  await i18n.changeLanguage('en');
+});
+
 it('rejects UNSUPPORTED without the bridge', async () => {
   (requireOptionalNativeModule as jest.Mock).mockReturnValue(null);
   await expect(startHomeCapture({ ownerKey: 'o', sessionId: 's', homeName: 'h' })).rejects.toMatchObject({ code: 'UNSUPPORTED' });

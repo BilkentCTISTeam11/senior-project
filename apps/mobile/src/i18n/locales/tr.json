@@ -962,6 +962,13 @@
         "finishing": "Ev tamamlanıyor…",
         "warningRooms": "20 odayı geçtin; telefon zorlanabilir.",
         "warningThermal": "Telefon ısınıyor. Bu odadan sonra kısa bir mola ver.",
+        "previewContinue": "Devam",
+        "previewSummary": "{{n}} oda, {{k}} kat birleştirildi",
+        "previewNotSaved": "Bu önizleme kaydedilmez",
+        "previewPartial": "Bazı odalar yerleştirilemedi; yanda ayrı gösteriliyor",
+        "previewLevel": "Kat {{n}}",
+        "previewAllLevels": "Tümü",
+        "previewLevelPicker": "Gösterilen kat",
         "errors": {
           "SCENE_TOO_LARGE": "oda çok büyük, iki parçada tara",
           "TRACKING_LOST": "konum takibi kayboldu",

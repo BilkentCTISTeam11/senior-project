@@ -132,6 +132,48 @@ class HomeCaptureReleaseGuardTests(unittest.TestCase):
         # The machine (endWorkDone -> complete/showPreview) closes; finishEnd itself must not.
         self.assertNotIn('machine.close()', finish)
 
+    def test_preview_view_draws_numbers_only(self):
+        # P3-2k K3/K4/R7: the SceneKit preview lives in the host (SceneKit only there), draws flat colours from the
+        # in-memory model, never renders to an image or a file, and follows the accessibility and GPU rules.
+        host = (IOS / 'HomeCaptureHost.swift').read_text(encoding='utf-8')
+        self.assertIn('import SceneKit', host)
+        self.assertNotIn('import SceneKit', (IOS / 'HomeCaptureMath.swift').read_text(encoding='utf-8'))
+        panel = host.split('private final class HomeCapturePreviewPanel', 1)[1].split('\n}\n', 1)[0]
+        code = '\n'.join(line for _, line in code_lines(panel))
+        for banned in ['snapshot', 'UIImage', 'UIGraphics', 'CGImage', 'FileManager', 'write(', 'URL(', 'Data(',
+                       'SCNScene(named', 'SCNScene(url', 'SCNSceneSource', 'write(to', 'MDLAsset', 'SCNTechnique',
+                       'SCNProgram', 'shaderModifiers', 'UserDefaults']:
+            self.assertNotIn(banned, code, banned)
+        # Material contents are colours only.
+        for line in code.splitlines():
+            if '.contents' in line:
+                self.assertRegex(line, r'diffuse\.contents = color$', line)
+        for required in ['accessibilityElementsHidden = true', 'rendersContinuously = false', 'isPlaying = false',
+                         'flattenedClone()', 'preferredFramesPerSecond', 'allowsCameraControl = true',
+                         'isReduceMotionEnabled']:
+            self.assertIn(required, code, required)
+        self.assertIn('private static let previewEnabled = true', host)
+        # Nothing in the host renders the screen or the scene to pixels.
+        host_code = '\n'.join(line for _, line in code_lines(host))
+        for banned in ['drawHierarchy', 'render(in:', 'SCNRenderer', '.snapshot', 'snapshotView']:
+            self.assertNotIn(banned, host_code, banned)
+        # The preview opens only in an active foreground scene, checked when the end work is done and again on show.
+        self.assertIn('activationState == .foregroundActive', host_code)
+        finish = host.split('private func finishEnd()', 1)[1].split('\n  }\n', 1)[0]
+        self.assertIn('previewSceneActive', finish)
+        show = host.split('private func showPreview()', 1)[1].split('\n  }\n', 1)[0]
+        for required in ['UIScene.willDeactivateNotification', 'UIScene.didActivateNotification', '.screenChanged',
+                         'argument: panel.continueButton', 'captureView.isHidden = true', '#selector(closePreview)',
+                         'accessibilityViewIsModal = true']:
+            self.assertIn(required, show, required)
+        self.assertIn('guard previewSceneActive else', show.split('previewShown = true', 1)[0])
+        self.assertIn('stopInertia()', code)
+        # Background removes the SCNView before the machine completes; teardown releases it.
+        background = host.split('private func backgrounded()', 1)[1].split('\n  }\n', 1)[0]
+        self.assertLess(background.index('removePreviewPanel()'), background.index('perform(machine.handle('))
+        teardown = host.split('func tearDown()', 1)[1].split('\n  }\n', 1)[0]
+        self.assertIn('removePreviewPanel()', teardown)
+
     def test_guard_detects_violations(self):
         self.assertEqual(len(forbidden_lines('let map = try await session.getCurrentWorldMap()')), 1)
         self.assertEqual(len(forbidden_lines('let data = try JSONEncoder().encode(room)')), 1)
