@@ -392,6 +392,9 @@ function planCorner(ctxs: ReadonlyMap<string, Ctx>, corner: CornerResolution, ro
   return plan;
 }
 
+/** The bisection steps of the open-corner trim (64 halvings exceed the precision of any finite span). */
+const TRIM_STEPS_MAX = 64;
+
 /** The plan quad of a strip in the world. */
 function stripQuad(s: Strip): Vec2[] {
   return [toWorld(s.ctx, stripLo(s, s.w0), s.w0), toWorld(s.ctx, stripHi(s, s.w0), s.w0), toWorld(s.ctx, stripHi(s, s.w1), s.w1), toWorld(s.ctx, stripLo(s, s.w1), s.w1)];
@@ -409,8 +412,11 @@ function trimClear(s: Strip, side: Side, owner: Strip): void {
   const limit = side === 'lo' ? s.u1 - RUN_EPS : s.u0 + RUN_EPS;
   if (!clear(limit)) return;
   let [bad, good] = [from, limit];
-  while (Math.abs(good - bad) > 1e-5) {
+  // 04b security review (CWE-835): at most 64 halvings, and stop when the midpoint no longer moves (huge coordinates,
+  // where adjacent doubles are farther apart than the 1e-5 precision).
+  for (let step = 0; step < TRIM_STEPS_MAX && Math.abs(good - bad) > 1e-5; step++) {
     const mid = (bad + good) / 2;
+    if (mid === bad || mid === good) break;
     if (clear(mid)) good = mid;
     else bad = mid;
   }
@@ -633,7 +639,8 @@ export function runParts(
       if (plan) plans.push(plan);
     }
   }
-  for (let changed = true; changed; ) {
+  // Each pass only opens corner plans (never closes one), so it ends after at most `plans.length` passes.
+  for (let changed = true, pass = 0; changed && pass <= plans.length; pass++) {
     changed = false;
     const cuts = new Map<Strip, { lo: Cut | null; hi: Cut | null; plans: CornerPlan[] }>();
     for (const plan of plans)
@@ -721,7 +728,9 @@ export function runParts(
             const entry: RunOpenEnd = { side: side === 'lo' ? 'start' : 'end', u: Math.round(u * U) / U };
             if (!openEnds.some((e) => e.side === entry.side && Math.abs(e.u - entry.u) <= RUN_EPS)) openEnds.push(entry);
           }
-      if (s.axis === 'w' && s.role !== 'CORNICE' && open('hi')) {
+      // Review n-2: one entry per L module, taken from its worktop leg (the plinth leg only when it has no worktop leg).
+      const legWorktop = (id: string) => c.strips.some((o) => o.axis === 'w' && o.role === 'WORKTOP' && o.cells[0]!.memberId === id);
+      if (s.axis === 'w' && (s.role === 'WORKTOP' || (s.role === 'PLINTH' && !legWorktop(s.cells[0]!.memberId))) && open('hi')) {
         const memberId = s.cells[0]!.memberId;
         if (!openEnds.some((e) => e.side === 'legB' && e.memberId === memberId))
           openEnds.push({ side: 'legB', u: Math.round((s.backU ?? s.u0) * U) / U, w: Math.round(s.w1 * U) / U, memberId });
@@ -740,9 +749,11 @@ export function runParts(
         const p = hits[0]!;
         const rectLo = Math.max(cutOr(p.lo, p.u0, p.w0), cutOr(p.lo, p.u0, p.w1));
         const rectHi = Math.min(cutOr(p.hi, p.u1, p.w0), cutOr(p.hi, p.u1, p.w1));
-        // Review n4: a hole must keep 1 mm of worktop to the front and back edges (no zero-width side wall).
-        if (r.w0 < p.w0 + HOLE_EDGE_MIN || r.w1 > p.w1 - HOLE_EDGE_MIN) reason = 'outside';
-        else if (r.u0 < rectLo - 1e-9 || r.u1 > rectHi + 1e-9) reason = 'joint';
+        // Review n4 (04b n-1): a hole keeps 1 mm of worktop to the piece's front and back edges (no zero-width side wall):
+        // the `w` edges of a `u` piece, the `u` edges of an L leg B.
+        const [wMin, uMin] = p.axis === 'u' ? [HOLE_EDGE_MIN, 1e-9] : [1e-9, HOLE_EDGE_MIN];
+        if (r.w0 < p.w0 + wMin || r.w1 > p.w1 - wMin) reason = 'outside';
+        else if (r.u0 < rectLo + uMin - 2e-9 || r.u1 > rectHi - uMin + 2e-9) reason = p.axis === 'u' ? 'joint' : 'outside';
         else p.cutouts.push({ guestId: r.guestId, u0: r.u0, u1: r.u1, w0: r.w0, w1: r.w1 });
       }
       if (reason) uncut(result, runId, r.guestId, r.hostId, reason);

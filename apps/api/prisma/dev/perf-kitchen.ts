@@ -171,11 +171,6 @@ export interface PerfLamp {
 }
 
 /**
- * The design's scene for `roomId` with room wall ids `wallIds` (by edge index): every module a valid config of its
- * seeded template at its envelope size, a member of its run at `runOffset` = `from`. Poses are only approximate here
- * (the cache); the server derives them (`DesignsService.normalise`).
- */
-/**
  * CV3-04 §10: the run parts of the perf kitchen. B3, B0 and B1 carry a 0.10 m anthracite plinth (0.05 m recess) and an oak
  * worktop; the partition base run PB a white quartz worktop and the default plinth; the four wall runs a 0.06 m white
  * cornice.
@@ -194,6 +189,12 @@ export async function perfWorktopIds(prisma: PrismaService): Promise<string[]> {
   return worktop.filter((o) => !o.hidden).map((o) => o.id);
 }
 
+/**
+ * The design's scene for `roomId` with room wall ids `wallIds` (by edge index): every module a valid config of its
+ * seeded template at its envelope size, a member of its run at `runOffset` = `from`. Poses are only approximate here
+ * (the cache); the server derives them (`DesignsService.normalise`).
+ * CV3-04 §10: `worktopIds` are the line's visible worktop option ids (`perfWorktopIds`).
+ */
 export function buildPerfKitchenScene(
   roomId: string,
   templates: ReadonlyMap<string, PerfTemplate>,

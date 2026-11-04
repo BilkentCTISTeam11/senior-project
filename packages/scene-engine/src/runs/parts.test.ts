@@ -8,8 +8,9 @@ import { validateScene, type ProductDims } from '../validation';
 import { customFurnitureBaselineOf } from '../customFurniture';
 import { applyRunPoses, deriveRuns } from './layout';
 import { cutsCross, runParts, type RunPart, type RunPartsResult } from './parts';
+import { summarizeCost } from '../cost';
 import { runPartMesh, runPartsToMeshData } from './partsMesh';
-import { CATALOG, LINE, lineCatalog, lineDims, lineMember as m, partsOf, partsOfRun } from './parts.testkit';
+import { CATALOG, LINE, lineCatalog, lineDims, lineMember as m, partsOf, partsOfRun, randomKitchen } from './parts.testkit';
 import { cornerRoom, faced, item, rectRoom, rng, roomOf, run, sceneOf } from './runs.testkit';
 import { moduleCarcassInput } from '../carcass/plan';
 
@@ -432,7 +433,18 @@ describe('CV3-04a review fixes', () => {
     const r = withSink(room, items, [run('r', 'w0')], 'm3', 3.32);
     const pieces = partsOfRun(r, 'r', 'WORKTOP');
     expect(pieces.map((p) => p.sizeMm[0])).toEqual([27000, 18000]);
-    for (const p of pieces) expect(cutsCross(null, null, { u0: 0, u1: p.sizeMm[0] / 1e4, w0: 0, w1: 0.62 })).toBe(false);
+  });
+
+  it('mn5 (04b mn-5): a split next to a slanted corner cut keeps every piece a convex quad', () => {
+    // An 80° corner in a 6 m room: the joiner p is cut along the owner's front line and split once (4.5 m of modules).
+    const t = (80 * Math.PI) / 180;
+    const room = roomOf([[6 * Math.cos(t), 6 * Math.sin(t)], [0, 0], [6, 0], [6, 6]]);
+    const p = [0, 1, 2, 3, 4].map((i) => m(`p${i}`, 'p', 0.715 + i * 0.9, 'base', { size: { width: 0.9 } }));
+    const r = parts(room, [m('q1', 'q', 0.106), ...p], [run('p', 'w0', { fixedEnd: 'END', corners: { end: 'q' } }), run('q', 'w1', { corners: { start: 'p' } })]);
+    const pieces = partsOfRun(r, 'p', 'WORKTOP');
+    expect(pieces).toHaveLength(2);
+    expect(pieces.some((x) => x.endCutsDeci.some((c) => c !== 0))).toBe(true);
+    for (const x of pieces) expect(convex(x.quad), x.key).toBe(true);
   });
 
   it('n4: a hole closer than 1 mm to the front or back edge is outside', () => {
@@ -456,6 +468,17 @@ describe('CV3-04a review fixes', () => {
       .issues.filter((i) => i.code === 'RUN_PART_INVALID').map((i) => i.severity)).toEqual(['BLOCK']);
   });
 
+  it('04b mn-3: a stored finish kept on a run moved to another line is a BLOCK (the softening is per line)', () => {
+    const room = rectRoom(4, 3);
+    const noOak = { ...LINE.options, worktop: LINE.options.worktop.filter((o) => o.id !== 'oak') };
+    const catalog = new Map([...CATALOG].map(([id, e]) => [id, id === 'drawer' ? { ...e, lineId: 'renoda-2', lineOptions: noOak } : e]));
+    const stored = kitchen(room, [m('a', 'r', 0)], [run('r', 'w0', { worktop: { finish: 'oak' } })]);
+    const moved = kitchen(room, [m('d', 'r', 0, 'drawer')], [run('r', 'w0', { worktop: { finish: 'oak' } })]);
+    const issues = validateScene(room, moved, lineDims, { skipWalkway: true, templates: catalog, previousCustomFurniture: customFurnitureBaselineOf(stored, catalog) })
+      .issues.filter((i) => i.code === 'RUN_PART_INVALID');
+    expect(issues.map((i) => [i.severity, i.details!.lineId, i.details!.key])).toEqual([['BLOCK', 'renoda-2', 'unknown-finish:worktop:oak@renoda-2']]);
+  });
+
   it('mn4: validateScene uses a precomputed runParts result of the same scene', () => {
     const room = cornerRoom(135);
     const scene = kitchen(room, [m('q1', 'q', 0), m('p1', 'p', 0.62)], [
@@ -468,6 +491,68 @@ describe('CV3-04a review fixes', () => {
     const pre = runParts(room, derived, layout, CATALOG, lineDims);
     expect(own({ runParts: pre })).toEqual(own({}));
     expect(own({ runParts: { ...pre, issues: [] } })).toEqual([]);
+  });
+});
+
+/** Every turn of a quad goes the same way (strictly). */
+function convex(quad: readonly Vec2[]): boolean {
+  const turns = quad.map((a, i) => {
+    const b = quad[(i + 1) % 4]!, c = quad[(i + 2) % 4]!;
+    return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+  });
+  return turns.every((x) => x > 1e-12) || turns.every((x) => x < -1e-12);
+}
+
+const scaled = (room: RoomDocument, k: number): RoomDocument => ({ ...room, floorPolygon: room.floorPolygon.map(([x, z]) => [x * k, z * k] as Vec2) });
+
+describe('CV3-04b review fixes', () => {
+  it('SEC (CWE-835): the open-corner trim ends in a room scaled to 1e11 m (and the same corner still opens)', () => {
+    for (const k of [1, 1e10, 1e11, 1e13]) {
+      const room = scaled(cornerRoom(120), k);
+      const scene = kitchen(room, [m('q1', 'q', 0), m('p1', 'p', 0.4)], [
+        run('p', 'w0', { fixedEnd: 'END', corners: { end: 'q' } }), run('q', 'w1', { corners: { start: 'p' } }),
+      ]);
+      const started = performance.now();
+      const r = partsOf(room, scene);
+      expect(performance.now() - started, `${k}`).toBeLessThan(500);
+      if (k === 1) expect(codes(r)).toEqual(['WORKTOP_CORNER_OPEN:angle']);
+    }
+  });
+
+  it('SEC: runParts and summarizeCost terminate fast on random kitchens with 1e11 m coordinates', () => {
+    const r = rng(1311);
+    const started = performance.now();
+    for (let k = 0; k < 40; k++) {
+      const { room, items, runs } = randomKitchen(r);
+      const big = scaled(room, 1e11);
+      const scene = kitchen(big, items, runs);
+      const res = partsOf(big, scene);
+      for (const [, x] of res.runs) for (const p of x.parts) expect(p.quad.flat().every(Number.isFinite)).toBe(true);
+      summarizeCost(scene, new Map(), big, CATALOG, lineDims);
+    }
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
+
+  it('arch n2: a member whose own layout is not buildable is not in the run, even when the run recess would be', () => {
+    // A line whose toe recess is not exact geometry (0.0501 m): the module renders as a proxy; the run's 0.05 m recess
+    // must not make it count.
+    const odd = lineCatalog({ lineCarcass: { ...LINE.line, toeRecess: 0.0501 } });
+    const room = rectRoom(4, 3);
+    const r = partsOf(room, kitchen(room, [m('a', 'r', 0)], [run('r', 'w0', { plinth: { height: 0.1, recess: 0.05, finish: 'white-matt' } })]), odd);
+    expect(r.inRun.size).toBe(0);
+    expect(partsOfRun(r, 'r')).toEqual([]);
+  });
+
+  it('n5: an open-corner trim leaves a joiner piece at another height alone', () => {
+    const corner = (raised: boolean) => {
+      const room = { ...cornerRoom(90), raisedAreas: raised ? [{ id: 'step', x: 0, z: 0.6, width: 0.7, depth: 0.7, elevation: 0.05 }] : [] };
+      return parts(room, [m('q1', 'q', 0.4), m('p1', 'p', 0.6)], [
+        run('p', 'w0', { fixedEnd: 'END', corners: { end: 'q' } }), run('q', 'w1', { corners: { start: 'p' } }),
+      ]);
+    };
+    const start = (r: RunPartsResult) => r4(Math.min(...zs(partsOfRun(r, 'p', 'WORKTOP')[0]!)));
+    expect(start(corner(false))).toBe(0.62); // trimmed clear of the owner's 20 mm overhang
+    expect(start(corner(true))).toBe(0.6); // a step higher: no collision, no trim
   });
 });
 
@@ -484,55 +569,6 @@ describe('CV3-04a properties', () => {
     }
     return true;
   };
-
-  /** A random kitchen: an L/plain corner at 80–135° (optionally an L module or a blind corner), or a U of three runs. */
-  function randomKitchen(r: () => number): { room: RoomDocument; items: PlacedItem[]; runs: KitchenRun[]; label: string } {
-    const widths = [0.3, 0.4, 0.45, 0.5, 0.6, 0.8, 0.9];
-    const fill = (items: PlacedItem[], runId: string, from: number, to: number, tall = 0.1) => {
-      let t = from;
-      for (let i = 0; i < 6; i++) {
-        const w = widths[Math.floor(r() * widths.length)]!;
-        if (t + w > to) break;
-        items.push(m(`${runId}${i}`, runId, t, r() < tall ? 'tall' : 'base', { size: { width: w } }));
-        t += w + (r() < 0.25 ? Math.round(r() * 8) / 100 : 0);
-      }
-    };
-    const kind = r();
-    if (kind < 0.25) {
-      const width = 2.4 + Math.round(r() * 12) / 10;
-      const room = rectRoom(width, 3);
-      const items: PlacedItem[] = [];
-      const pick = () => [0, 0.6, 0.62, 0.7][Math.floor(r() * 4)]!;
-      const [a0, b0, b1, c0] = [pick(), pick(), pick(), pick()];
-      fill(items, 'a', a0, 2.4, 0);
-      fill(items, 'b', b0, width - b1, 0);
-      fill(items, 'c', c0, 2.4, 0);
-      return {
-        room, items, label: `U ${width} ${a0}/${b0}/${b1}/${c0}`,
-        runs: [
-          run('a', 'w3', { fixedEnd: 'END', corners: { end: 'b' } }), run('b', 'w0', { corners: { start: 'a', end: 'c' } }), run('c', 'w1', { corners: { start: 'b' } }),
-        ],
-      };
-    }
-    const deg = [80, 85, 87, 90, 90, 93, 95, 100, 120, 135][Math.floor(r() * 10)]!;
-    const room = cornerRoom(deg);
-    const items: PlacedItem[] = [];
-    const corner = deg === 90 ? r() : 1;
-    let t: number;
-    if (corner < 0.3) {
-      items.push(m('qL', 'q', 0, 'cornerL'));
-      t = 0.9;
-    } else if (corner < 0.5) {
-      items.push(m('qB', 'q', 0.055 + Math.round(r() * 3) / 100, 'blind', { options: { blindSide: 'L' } }));
-      t = items[0]!.runOffset! + 1.0;
-    } else t = 0.05 + r() * 0.3;
-    fill(items, 'q', t, 3.4, 0.15);
-    fill(items, 'p', 0.6 + Math.round(r() * 30) / 100 + (corner < 0.3 ? 0.3 : 0), 3.4, 0);
-    return {
-      room, items, label: `${deg}° ${corner < 0.3 ? 'L' : corner < 0.5 ? 'blind' : 'plain'}`,
-      runs: [run('p', 'w0', { fixedEnd: 'END', corners: { end: 'q' } }), run('q', 'w1', { corners: { start: 'p' } })],
-    };
-  }
 
   /** Points spread over a member's worktop zone (both legs of an L), in the world. */
   function zonePoints(it: PlacedItem): Vec2[] {

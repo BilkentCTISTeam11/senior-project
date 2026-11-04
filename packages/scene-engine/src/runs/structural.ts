@@ -58,7 +58,12 @@ function runPartIssues(run: KitchenRun, entry: TemplateCatalogEntry | undefined)
   const push = (reason: PartReason, field: PartField, id: string) =>
     issues.push({
       code: 'RUN_PART_INVALID', itemIds: [], message: 'This kitchen run part is not possible here.',
-      details: { runId: run.id, reason, field, id, key: `${reason}:${field}:${id}` },
+      // 04b review mn-3: an unknown finish names the line it was checked against (the stored-finish softening is per line).
+      // The key carries it too, so the issue baseline cannot soften a finish checked against another line.
+      details: {
+        runId: run.id, reason, field, id,
+        ...(reason === 'unknown-finish' && entry ? { lineId: entry.lineId, key: `${reason}:${field}:${id}@${entry.lineId}` } : { key: `${reason}:${field}:${id}` }),
+      },
     });
   const visible = (kind: 'frontFinish' | 'worktop', id: string) => entry!.lineOptions[kind].some((o) => o.id === id && !o.hidden);
   const fields: [PartField, string | undefined, 'frontFinish' | 'worktop', boolean][] = [

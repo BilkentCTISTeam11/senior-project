@@ -84,10 +84,10 @@ export interface CostSummary {
   configuredLines: ConfiguredCostLine[];
   /**
    * CV3-04 §7: the runs' worktop, plinth and cornice quantities (no price, no vendor). Only with `room` and `templates`
-   * (so an inquiry, which passes no templates, never has them); cutouts need `dims`. Clients read it as optional: an
-   * older API and a stored share cost lack it.
+   * (so an inquiry, which passes no templates, never has them); cutouts need `dims`. `summarizeCost` always sets it; the
+   * type is optional (04b review mn-7) because an older API and a stored share cost lack it: read `runLines ?? []`.
    */
-  runLines: RunCostLine[];
+  runLines?: RunCostLine[];
   vendors: VendorSubtotal[];
   total: number;
   itemCount: number;
@@ -107,6 +107,11 @@ export function summarizeCost(
   room?: RoomDocument,
   templates?: TemplateCatalog,
   dims?: ReadonlyMap<string, ProductDims>,
+  /**
+   * 04b review: `runLines` precomputed by the caller (`runCostLinesOf`, from the parts it already holds), or `false` to
+   * leave them out (the editor until 04c feeds them from its `runPartsFor` selector). Omitted: computed here.
+   */
+  options: { runLines?: RunCostLine[] | false } = {},
 ): CostSummary {
   const lines: CostLine[] = [];
   const configuredLines: ConfiguredCostLine[] = [];
@@ -246,7 +251,8 @@ export function summarizeCost(
     lines,
     configuredLines,
     // A run line never reaches the total, the vendors or an inquiry (§7, M4).
-    runLines: room && templates ? runCostLines(room, scene, templates, dims) : [],
+    runLines:
+      options.runLines === false || !room || !templates ? [] : (options.runLines ?? runCostLines(room, scene, templates, dims)),
     vendors,
     total: round2(vendors.reduce((s, v) => s + v.subtotal, 0)),
     itemCount: lines.length,

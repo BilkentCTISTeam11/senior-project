@@ -597,6 +597,17 @@ describe('CV3-03b kitchen runs on the server', () => {
       const other = await fresh();
       const fresh400 = await other.put(partsScene(other, { worktop: { finish: 'black-compact' } }), V2);
       expect([fresh400.status, fresh400.body.code]).toEqual([400, 'PLACEMENT_BLOCKED']);
+      // 04b review mn-6: a new run in the same design, with the finish its other run keeps, is still a BLOCK.
+      const stored2 = SceneDocumentSchema.parse((await d.get()).body.scene);
+      const added = {
+        ...stored2,
+        items: [...stored2.items, module({ key: 'alt-dolap', run: 'b1', at: 0.6 }, 'b1-0')],
+        kitchenRuns: [...stored2.kitchenRuns!, run('b1', d.walls[1]!, { worktop: { finish: 'black-compact' } })],
+      };
+      const blocked = await d.put(added, V2);
+      expect([blocked.status, blocked.body.code]).toEqual([400, 'PLACEMENT_BLOCKED']);
+      expect(blocked.body.details.issues.filter((i: Issue & { details: { runId: string } }) => i.code === 'RUN_PART_INVALID').map((i: Issue & { details: { runId: string } }) => [i.details.runId, i.severity]))
+        .toEqual([['b0', 'WARNING'], ['b1', 'BLOCK']]);
     } finally {
       await t.prisma.configLine.update({ where: { id: lineId }, data: { options: options as unknown as Prisma.InputJsonValue } });
     }

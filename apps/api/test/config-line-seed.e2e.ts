@@ -389,7 +389,11 @@ describe('CV3-02c config-line seed', () => {
           ['perf-run-b3', 'oak', 'anthracite-matt'], ['perf-run-b0', 'oak', 'anthracite-matt'], ['perf-run-b1', 'oak', 'anthracite-matt'], ['perf-run-pb', 'white-quartz', 'anthracite-matt'],
         ]);
         expect(runLines.filter((l) => l.kind === 'WALL').map((l) => l.cornice?.finish)).toEqual(['white-matt', 'white-matt', 'white-matt', 'white-matt']);
-        expect(checked.body.cost.total).toBe(checked.body.cost.vendors.reduce((n: number, v: { subtotal: number }) => n + v.subtotal, 0));
+        // Run lines add nothing to the total: it is exactly the priced items and surfaces (04b review mn-5).
+        const priced = (checked.body.cost.lines as { unitPrice: number }[]).reduce((n, l) => n + l.unitPrice, 0)
+          + (checked.body.cost.surfaceLines as { total: number }[]).reduce((n, l) => n + l.total, 0);
+        expect(checked.body.cost.total).toBeCloseTo(priced, 6);
+        expect(runLines.length).toBeGreaterThan(0);
         // §11 03b: the seeded runs scene saves, stored with derived poses (wall units top-aligned at 1.45 + 0.72).
         const saved = await t.http().put(`${api}/designs/${designId}`).set(as).set(CV3).send({ scene, baseVersion: 1 });
         expect(saved.status, JSON.stringify(saved.body).slice(0, 400)).toBe(200);

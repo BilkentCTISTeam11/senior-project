@@ -434,6 +434,24 @@ summarizeCost(scene, products, room?, templates?, dims?)   // runLines only with
   refuses without `oak`/`white-quartz`; the dev seed saves with `custom-furniture-v1,custom-furniture-v2`. The dev re-seed
   itself still waits for the owner's go (§10).
 
+**As implemented (04b review fixes, [API/security](CV3-04b-api-security-review.md), [code](CV3-04b-code-review.md)):**
+- **Termination (CWE-835):** the open-corner trim bisects at most 64 times and stops when the midpoint no longer moves;
+  the corner-crossing pass is capped at the number of corner plans; `splitWorktop` keeps its 64-step guard. A property
+  test runs `runParts` and `summarizeCost` on kitchens scaled to 1e11 m. The room-extent cap is handled outside 04.
+- **One computation:** `evaluate` derives the runs once (with the stored memory, as `validateScene`), computes
+  `runParts` once and passes it to validation (`ValidationOptions.runParts`) and to the cost (`runCostLinesOf` →
+  `summarizeCost(…, { runLines })`).
+- **The share:** run lines come from the poses it shows (derived with the whole catalogue), with the parts of published
+  modules and the cutouts of published guests only, inside a guard: on an error the share has no run lines and logs the
+  error class.
+- **Cutouts** follow the attributed slab (an L leg-B hole is listed with the joiner).
+- **Joints** need at least 0.1 m of shared edge (`JOINT_MIN_CONTACT`): pieces meeting at a point or over a few
+  centimetres at an empty corner square are no joint.
+- **`RUN_PART_INVALID unknown-finish`** carries `details.lineId`, and its key is `unknown-finish:field:id@lineId`; the
+  stored-finish softening is per line (`runId:lineId:field:id`, empty line for a stored run without a template member).
+- **`runLines`** is optional in `CostSummary` and in the OpenAPI document (read `?? []`); `summarizeCost` always sets it.
+  The editor turns it off (`{ runLines: false }`) until 04c feeds it from the `runPartsFor` selector with its dims.
+
 ## 8. Web (04c)
 
 1. **Capability.** `SUPPORTED_SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2']`.
@@ -634,7 +652,7 @@ from gaps).
 | M1 stale `runFade` layout | Accepted: one memoised `runPartsFor` selector on the current scene, used by the layer, `inRun`, the CostSheet and the W issues; key tests (§8.2, §9) |
 | M2 `inRun` vs the proxy path | Accepted: `moduleCarcassInput` moved into the engine and shared with the web; `inRun` := produced ≥ 1 zone cell from a feasible layout; proxy test (§4.2) |
 | M3 hidden finishes, coarse key, empty options | Accepted: visible ids only, stored baseline forgives; the id in `details.key`; checks only with `lineCarcassKnown` (§6) |
-| M4 negative joints, slab attribution | Accepted: `joints = max(0, slabs − 1)`, a separate `cornerJoints`; each slab attributed to the run with its longest piece; Σ property test (§7) |
+| M4 negative joints, slab attribution | Accepted: `joints = max(0, slabs − 1)`, a separate `cornerJoints`; each slab attributed to the run with its longest piece; Σ property test (§7). *Superseded by rev 2.1 §7: joints are abutting slab pairs, a slab goes to the run whose piece key it carries.* |
 | M5 wall-end classes | Accepted: closed only at a non-reflex room vertex or where a face end meets a wall; partition free ends and reflex ends are open; a tall partner at a checked corner closes; goldens (§4.3) |
 | M6 obtuse reach, unbounded owner | Accepted: reach measured beyond the member face on both sides; owner capped at `ownerWallMin` + reach; new W `WORKTOP_CORNER_OPEN` (`angle`/`gap`); 120°/135°/owner-gap tests (§4.4) |
 | m1 i18n in 04a | Accepted (§6, §11) |

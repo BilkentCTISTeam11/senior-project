@@ -41,7 +41,9 @@ export function useCostSummary() {
         })),
       });
     }
-    return summarizeCost(scene, priced, room ?? undefined, templates);
+    // CV3-04b review mn-2: no run lines here until 04c feeds them from the `runPartsFor` selector (with the editor's
+    // dims), so the always-mounted shell does not run the run engine a second time per edit.
+    return summarizeCost(scene, priced, room ?? undefined, templates, undefined, { runLines: false });
   }, [scene, products, room, publicCost, templates]);
 }
 

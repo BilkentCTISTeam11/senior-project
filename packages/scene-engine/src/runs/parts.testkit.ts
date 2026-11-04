@@ -2,13 +2,13 @@
  * Test-only (CV3-04): a template catalogue of the frozen Renoda line (real revisions, options and carcass), keyed by the
  * product ids of `runs.testkit` (`base`, `cornerL`, `wall`, …), and helpers to read run parts.
  */
-import type { ConfigModuleType, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import type { ConfigModuleType, KitchenRun, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { loadRenodaLine } from '../carcass/lineData.testkit';
 import type { TemplateCatalog, TemplateCatalogEntry } from '../templateCatalog';
 import type { ProductDims } from '../validation';
 import { deriveRuns } from './layout';
 import { runParts, type RunPart, type RunPartsResult } from './parts';
-import { member as runMember } from './runs.testkit';
+import { cornerRoom, member as runMember, rectRoom, run } from './runs.testkit';
 
 export const LINE = loadRenodaLine();
 
@@ -90,6 +90,55 @@ export function partLine(p: RunPart): string {
     `q=${p.quad.map(([x, z]) => `${mm(x)},${mm(z)}`).join(' ')}`,
     ...(cutouts ? [`holes=${cutouts}`] : []),
   ].join(' ');
+}
+
+/** A random kitchen: an L/plain corner at 80–135° (optionally an L module or a blind corner), or a U of three runs. */
+export function randomKitchen(r: () => number): { room: RoomDocument; items: PlacedItem[]; runs: KitchenRun[]; label: string } {
+  const widths = [0.3, 0.4, 0.45, 0.5, 0.6, 0.8, 0.9];
+  const fill = (items: PlacedItem[], runId: string, from: number, to: number, tall = 0.1) => {
+    let t = from;
+    for (let i = 0; i < 6; i++) {
+      const w = widths[Math.floor(r() * widths.length)]!;
+      if (t + w > to) break;
+      items.push(lineMember(`${runId}${i}`, runId, t, r() < tall ? 'tall' : 'base', { size: { width: w } }));
+      t += w + (r() < 0.25 ? Math.round(r() * 8) / 100 : 0);
+    }
+  };
+  const kind = r();
+  if (kind < 0.25) {
+    const width = 2.4 + Math.round(r() * 12) / 10;
+    const room = rectRoom(width, 3);
+    const items: PlacedItem[] = [];
+    const pick = () => [0, 0.6, 0.62, 0.7][Math.floor(r() * 4)]!;
+    const [a0, b0, b1, c0] = [pick(), pick(), pick(), pick()];
+    fill(items, 'a', a0, 2.4, 0);
+    fill(items, 'b', b0, width - b1, 0);
+    fill(items, 'c', c0, 2.4, 0);
+    return {
+      room, items, label: `U ${width} ${a0}/${b0}/${b1}/${c0}`,
+      runs: [
+        run('a', 'w3', { fixedEnd: 'END', corners: { end: 'b' } }), run('b', 'w0', { corners: { start: 'a', end: 'c' } }), run('c', 'w1', { corners: { start: 'b' } }),
+      ],
+    };
+  }
+  const deg = [80, 85, 87, 90, 90, 93, 95, 100, 120, 135][Math.floor(r() * 10)]!;
+  const room = cornerRoom(deg);
+  const items: PlacedItem[] = [];
+  const corner = deg === 90 ? r() : 1;
+  let t: number;
+  if (corner < 0.3) {
+    items.push(lineMember('qL', 'q', 0, 'cornerL'));
+    t = 0.9;
+  } else if (corner < 0.5) {
+    items.push(lineMember('qB', 'q', 0.055 + Math.round(r() * 3) / 100, 'blind', { options: { blindSide: 'L' } }));
+    t = items[0]!.runOffset! + 1.0;
+  } else t = 0.05 + r() * 0.3;
+  fill(items, 'q', t, 3.4, 0.15);
+  fill(items, 'p', 0.6 + Math.round(r() * 30) / 100 + (corner < 0.3 ? 0.3 : 0), 3.4, 0);
+  return {
+    room, items, label: `${deg}° ${corner < 0.3 ? 'L' : corner < 0.5 ? 'blind' : 'plain'}`,
+    runs: [run('p', 'w0', { fixedEnd: 'END', corners: { end: 'q' } }), run('q', 'w1', { corners: { start: 'p' } })],
+  };
 }
 
 export type { SceneDocument };
