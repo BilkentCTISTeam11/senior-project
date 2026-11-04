@@ -33,7 +33,8 @@ export const PERF_DESIGN_NAME = 'CV3 perf — U mutfak';
 export const PERF_ROOM_NAME = 'CV3 perf — mutfak';
 export const PERF_EMAIL = 'perf@keyif.local';
 const PERF_PLAN = 'user_premium_monthly';
-const CAPABILITIES: ReadonlySet<string> = new Set(['custom-furniture-v1']);
+// CV3-04: the perf runs carry `worktop`, so the seed saves with both keys.
+const CAPABILITIES: ReadonlySet<string> = new Set(['custom-furniture-v1', 'custom-furniture-v2']);
 
 /** The room: walls 0 (z = 0, back), 1 (x = 4.0, right), 2 (z = 3.2, door), 3 (x = 0, left). */
 export const PERF_ROOM = {
@@ -174,13 +175,37 @@ export interface PerfLamp {
  * seeded template at its envelope size, a member of its run at `runOffset` = `from`. Poses are only approximate here
  * (the cache); the server derives them (`DesignsService.normalise`).
  */
+/**
+ * CV3-04 §10: the run parts of the perf kitchen. B3, B0 and B1 carry a 0.10 m anthracite plinth (0.05 m recess) and an oak
+ * worktop; the partition base run PB a white quartz worktop and the default plinth; the four wall runs a 0.06 m white
+ * cornice.
+ */
+export const PERF_RUN_PARTS = {
+  plinth: { height: 0.1, recess: 0.05, finish: 'anthracite-matt' },
+  worktop: 'oak',
+  partitionWorktop: 'white-quartz',
+  cornice: { height: 0.06, finish: 'white-matt' },
+} as const;
+
+/** The visible `worktop` option ids of the perf line (empty until the line seed adds them, CV3-04 §5). */
+export async function perfWorktopIds(prisma: PrismaService): Promise<string[]> {
+  const line = await prisma.configLine.findFirst({ where: { slug: PERF_LINE_SLUG }, select: { options: true } });
+  const worktop = (line?.options as { worktop?: { id: string; hidden?: boolean }[] } | null)?.worktop ?? [];
+  return worktop.filter((o) => !o.hidden).map((o) => o.id);
+}
+
 export function buildPerfKitchenScene(
   roomId: string,
   templates: ReadonlyMap<string, PerfTemplate>,
   lamp: PerfLamp | null | undefined,
   wallIds: readonly string[],
-  partitionId?: string | null,
+  partitionId: string | null | undefined,
+  worktopIds: readonly string[],
 ): SceneDocument {
+  // CV3-04 §10: the worktops name line options; a line seeded before 04 has none, so say so instead of saving a BLOCK.
+  for (const id of [PERF_RUN_PARTS.worktop, PERF_RUN_PARTS.partitionWorktop])
+    if (!worktopIds.includes(id))
+      throw new Error(`perf kitchen: the line has no visible worktop option "${id}"; run the config-line seed (CV3-04 worktop options) first`);
   const items: PlacedItem[] = PERF_MODULES.map((mod, i) => {
     const t = templates.get(mod.seedKey);
     if (!t) throw new Error(`perf kitchen: template "${mod.seedKey}" is not seeded`);
@@ -221,6 +246,10 @@ export function buildPerfKitchenScene(
     if (!id) throw new Error(`perf kitchen: the room has no id for wall ${wall}`);
     return id;
   };
+  const parts = (kind: KitchenRun['kind']) =>
+    kind === 'BASE'
+      ? { plinth: { ...PERF_RUN_PARTS.plinth }, worktop: { finish: PERF_RUN_PARTS.worktop } }
+      : { cornice: { ...PERF_RUN_PARTS.cornice } };
   const kitchenRuns: KitchenRun[] = PERF_RUNS.map((r) => ({
     id: runId(r.key),
     kind: r.kind,
@@ -231,6 +260,7 @@ export function buildPerfKitchenScene(
       ...(r.corners.start ? { start: runId(r.corners.start) } : {}),
       ...(r.corners.end ? { end: runId(r.corners.end) } : {}),
     },
+    ...parts(r.kind),
   }));
   // CV3-03d (§7, §9): a base and a wall run on the partition's kitchen-side face (B), from its axis start.
   if (partitionId) {
@@ -254,8 +284,11 @@ export function buildPerfKitchenScene(
       module('alt-dolap', 'perf-p1', 0, false), module('alt-dolap', 'perf-p2', 0.6, false),
       module('ust-dolap', 'perf-p3', 0, true), module('ust-dolap', 'perf-p4', 0.6, true),
     );
-    for (const [kind, id] of [['BASE', PERF_PARTITION_RUNS.base], ['WALL', PERF_PARTITION_RUNS.wall]] as const)
-      kitchenRuns.push({ id, kind, wall: { structureId: partitionId, side: 'B' }, fixedEnd: 'START', inset: 0 });
+    kitchenRuns.push(
+      // PB: its own worktop finish and the default plinth (no `plinth`, CV3-04 §10).
+      { id: PERF_PARTITION_RUNS.base, kind: 'BASE', wall: { structureId: partitionId, side: 'B' }, fixedEnd: 'START', inset: 0, worktop: { finish: PERF_RUN_PARTS.partitionWorktop } },
+      { id: PERF_PARTITION_RUNS.wall, kind: 'WALL', wall: { structureId: partitionId, side: 'B' }, fixedEnd: 'START', inset: 0, cornice: { ...PERF_RUN_PARTS.cornice } },
+    );
   }
   return SceneDocumentSchema.parse({ ...emptyScene(roomId), items, kitchenRuns });
 }
@@ -424,7 +457,7 @@ export async function seedPerfKitchen(
     roomDocument = (await prisma.room.findUniqueOrThrow({ where: { id: room.id }, select: { document: true } })).document;
     log(`perf room: ${room.id} partition added`);
   }
-  const built = buildPerfKitchenScene(room.id, await perfTemplates(prisma), lamp, perfWallIds(roomDocument), perfPartitionId(roomDocument, stored.scene));
+  const built = buildPerfKitchenScene(room.id, await perfTemplates(prisma), lamp, perfWallIds(roomDocument), perfPartitionId(roomDocument, stored.scene), await perfWorktopIds(prisma));
   const { validation } = await designs.check(user.id, design.id, built, CAPABILITIES);
   const blocks = validation.issues.filter((i) => i.severity === 'BLOCK');
   log(`perf design check: ok=${validation.ok}, ${validation.issues.length} issues (${blocks.length} BLOCK)${validation.issues.length ? `: ${validation.issues.map((i) => `${i.code}:${i.severity}`).join(', ')}` : ''}`);

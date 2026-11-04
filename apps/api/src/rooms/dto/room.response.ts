@@ -70,6 +70,14 @@ export class CostResponse implements CostSummary {
     description: 'CV3-01b: configured modules for a quote {itemId, productId, name, lineId, moduleType, width, height, depth, templateRev, runId?}; no price, no vendor.',
   })
   configuredLines!: CostSummary['configuredLines'];
+  @ApiProperty({
+    type: 'array', items: { type: 'object', additionalProperties: true },
+    description:
+      'CV3-04: kitchen run quantities for a quote {runId, kind, lineId, worktop?: {finish, lengthM, areaM2, slabs, joints, ' +
+      'cornerJoints, cutouts: [{guestId, categorySlug}]}, plinth?: {finish, lengthM, returns}, cornice?: {finish, lengthM, ' +
+      'heightM}}; no price, no vendor, never in the total. Absent from an older API and a stored share cost: read as optional.',
+  })
+  runLines!: CostSummary['runLines'];
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) vendors!: CostSummary['vendors'];
   @ApiProperty() total!: number;
   @ApiProperty() itemCount!: number;

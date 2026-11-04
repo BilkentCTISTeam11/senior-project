@@ -10,5 +10,6 @@ export * from './ops';
 export { itemWallSegment } from './walls';
 export { runKindAccepts, runStructuralIssues } from './structural';
 export { RUN_GEOMETRIC_CODES, runIssues } from './issues';
-export { runParts, type RunOpenEnd, type RunPart, type RunPartRole, type RunPartsResult } from './parts';
+export { cutsCross, runParts, type RunOpenEnd, type RunPart, type RunPartRole, type RunPartsResult } from './parts';
 export { runPartGroup, runPartMesh, runPartsToMeshData } from './partsMesh';
+export { runCostLines, worktopJoints, type RunCostLine } from './runCost';

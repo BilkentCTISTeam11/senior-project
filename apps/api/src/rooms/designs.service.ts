@@ -469,7 +469,9 @@ export class DesignsService {
       }
     const priced = new Map([...catalogue.priced].filter(([id]) => published.has(id)));
     const templates: TemplateCatalog = new Map([...catalogue.templates].filter(([id]) => published.has(id)));
-    return { scene: normalised, cost: summarizeCost(normalised, priced, room, templates) };
+    // CV3-04 §7: the share lists the run quantities (lengths, no prices); the cutouts of published guests only.
+    const dims = new Map([...catalogue.dims].filter(([id]) => published.has(id)));
+    return { scene: normalised, cost: summarizeCost(normalised, priced, room, templates, dims) };
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -747,7 +749,8 @@ export class DesignsService {
       previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates), geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },
       templates,
     });
-    const cost = summarizeCost(scene, priced, roomDoc, templates);
+    // CV3-04b §7: the dims let the run lines name their recess cutouts (`runLines`; no price, no vendor).
+    const cost = summarizeCost(scene, priced, roomDoc, templates, dims);
     return { validation, cost, dims };
   }
 

@@ -392,7 +392,9 @@ summarizeCost(scene, products, room?, templates?, dims?)   // runLines only with
   - Its bounding length (1 mm rounding) and area are counted once.
 - **Counts per run:**
   - `slabs` = the slabs attributed to the run;
-  - `joints = max(0, slabs − 1)`, the internal slab-to-slab joints;
+  - `joints` = the internal slab-to-slab joints: pairs of **abutting** slabs both attributed to the run (rev 2.1, 04b).
+    This equals `max(0, slabs − 1)` for a continuous worktop; slabs separated by a tall unit or a gap do not touch, so
+    they are no joint (the plain formula would count one and break the Σ property below);
   - `cornerJoints` = the butt joints at this run's owner/joiner corners where it is the **joiner**. This is a separate
     field and is never subtracted.
   - Plinth and cornice give metres; `returns` is the plinth return count.
@@ -414,6 +416,23 @@ summarizeCost(scene, products, room?, templates?, dims?)   // runLines only with
   The public share includes the lengths, with no prices.
 - **Web types (m2).** `runLines` is read as optional (`cost.runLines ?? []`). An older API and the share's stored cost
   may lack it. 04b updates the web fixtures that build a `CostSummary`.
+
+**As implemented (04b):**
+- `summarizeCost(scene, products, room?, templates?, dims?)` returns `runLines` (engine `runs/runCost.ts`:
+  `runCostLines`, `worktopJoints`). It derives the poses and calls the same `runParts` as rendering.
+- Lengths are the parts' bounding lengths (1 mm); `areaM2` is the plan area of the attributed pieces (0.0001 m²);
+  `heightM` is the cornice height after the ceiling clip. A run line has `worktop`/`plinth`/`cornice` only when the run
+  has such parts; a detached run or a run without a known line gives no line.
+- A slab goes to the run whose piece key it carries (the joiner for an L leg B sharing its slab). A joint between slabs of
+  two runs is a corner joint, counted on that corner's joiner.
+- The API passes the catalogue dims in `evaluate` and in the share (published products only), so cutouts name their
+  guests' `categorySlug`; the inquiry snapshot copies named fields only and passes no templates.
+- `CostResponse.runLines` is documented in OpenAPI (untyped objects, like the other cost lines); the client is
+  regenerated. Web fixtures needed no change: none builds a `CostSummary` literal (the share's stored cost is cast and is
+  read as optional in 04c).
+- Perf seed code: `PERF_RUN_PARTS`, `perfWorktopIds`; `buildPerfKitchenScene` takes the line's visible worktop ids and
+  refuses without `oak`/`white-quartz`; the dev seed saves with `custom-furniture-v1,custom-furniture-v2`. The dev re-seed
+  itself still waits for the owner's go (§10).
 
 ## 8. Web (04c)
 
