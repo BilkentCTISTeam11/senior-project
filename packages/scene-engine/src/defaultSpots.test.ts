@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  KitchenRunSchema,
   parseRoomDocument,
   parseSceneDocument,
   type RoomDocument,
@@ -427,6 +428,14 @@ describe('countedPlacements / defaultSpotCap (§2.5)', () => {
   const layout = defaultSpotLayout(room);
   const base = sceneOf(room, layout);
   const other = (id: string, productId = 'chair') => ({ ...base.items[0]!, id, productId });
+  it('merge with CV3 §9: a kitchen run is one placement, its modules and slotted appliances are free, spots stay exempt', () => {
+    const config = { templateRev: 1, width: 0.6, height: 0.72, depth: 0.56, options: {} };
+    const modules = [other('m1', 'module'), other('m2', 'module')].map((m) => ({ ...m, config, runId: 'r1' }));
+    const oven = { ...other('oven', 'oven'), slot: { hostItemId: 'm1', key: 'oven' } };
+    const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w0' } });
+    const scene = { ...base, items: [...base.items, ...modules, oven, other('sofa')], kitchenRuns: [run] } as SceneDocument;
+    expect(countedPlacements(scene, room)).toBe(2);
+  });
   it('the cap is a closed form of the floor area: clamp(⌈A⌉ + 4, 1, 36), 0 for a degenerate floor', () => {
     expect(defaultSpotCap(room)).toBe(24);
     expect(defaultSpotCap(rect(1, 1))).toBe(5);
