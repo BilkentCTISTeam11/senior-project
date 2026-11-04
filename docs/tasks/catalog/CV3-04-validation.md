@@ -34,3 +34,20 @@ Both steps ran on the dev database `keyif_cv3` (localhost:5432) only, through th
 - Not done: moving the partition back (a room edit beyond the approved design re-seed). Decision needed: move the
   partition back to the seed position (x 2.0, z 2.0) with a room PATCH and re-run the re-seed, or keep the owner's
   partition and change the seed's lamp position.
+
+### b, second run) Partition moved back, perf design re-seeded — applied
+- Owner decision (2026-11-04): move the partition back to the seed position, then re-run the re-seed.
+- Room `01a18dcb-0351-71cc-956b-caf4d86f9463` (dev `keyif_cv3`), through `RoomsService.update` as the perf user, PATCH
+  body `{"structures":[{"id":"9f2693a0-cf21-4415-954d-3631a706b476","kind":"WALL","shape":"RECT","x":2,"z":2,"width":1.6,"depth":0.1,"rotationY":0}]}`
+  (the room's only structure, id kept).
+  - Before: x 2.586463308361621, z 1.7968645668309695, 1.6 × 0.1 m, rotationY 0.
+  - After: x 2, z 2, 1.6 × 0.1 m, rotationY 0; the rest of the room document is unchanged (compared without
+    `structures`).
+- Re-seed (gate + `seedPerfKitchen`, as before): `perf design check: ok=true, 1 issues (0 BLOCK): CORNER_GAP:WARNING`
+  (exactly `PERF_EXPECTED_ISSUES`) → `perf design: 01a18dcb-0356-7303-9ee3-e5ab2e32d730 written (30 items, room 01a18dcb-0351-71cc-956b-caf4d86f9463)`.
+- Design version 7 → 8, 30 items before and after. What changed:
+  - `kitchenRuns`: B3, B0 and B1 got `plinth {0.10, 0.05, anthracite-matt}` and `worktop {oak}`; PB got
+    `worktop {white-quartz}` (default plinth); W3, W0, W1 and PW got `cornice {0.06, white-matt}`;
+  - the four partition-run members moved with the partition back (perf-p1/p2 base: x 1.916/2.516 → 1.5/2.1,
+    z 1.537 → 1.65; perf-p3/p4 wall: z 1.662 → 1.775);
+  - every other item (modules, lamp) has the same pose and config as before: no other phone-saved change was lost.
