@@ -481,8 +481,17 @@ part of it is shorter than 0.30 (exclusive). Golden pins:
   the 0.36 short unit and 1.80 m gives none. Under 2.20 m the summary adds `ceilingCheck`.
 - *Talls (mn1):* a tall or built-in fridge whose template minimum height does not fit under the ceiling is dropped
   (`tallTooHigh`).
-- *Fridge (R3 interim):* no base filler beside a tall unit; the tall stands at the wall and the summary says
-  `tallScribe`. D13 replaces this with the "Boy dolgu" tall filler.
+- *Fridge and talls (R3, D13):*
+  - a full-height "Boy dolgu" (`boy-dolgu`, FILLER 0.03–0.15 × 2.00–2.40, front and carcass finishes; role
+    `tallFiller`) scribes a tall stack to its wall: 5 cm, widening to 15 cm to close a leftover;
+  - never a base filler beside a tall unit;
+  - a line without the template keeps the interim (the tall straight to the wall, `tallScribe` in the summary).
+- *End panels (R12, D13):* `yan-panel` revision 2 offers `frontFinish`; a panel of a revision that offers it is drawn
+  in the front finish (`CarcassInput.frontPanel`), and stored revision-1 panels keep the carcass. The planner writes
+  the look's front finish on new panels.
+- *Line data (D13):* add-only on `renoda-standard-line.v1.json`: the `boy-dolgu` template is appended, and the
+  `yan-panel` payload changes. The dev seed needs `--apply --revise-templates` (it creates `boy-dolgu` and revises
+  `yan-panel`); the live seed is not covered.
 - *Sink and cooking zone (P1, P6):*
   - the cooking zone is scored, not gated: worktop to the sink ≥ 0.40 (0.60–1.20 preferred, ≤ 2.00 measured along the
     fronts round corners); landing ≥ 0.30 each side and ≥ 0.40 to a side wall;
@@ -872,9 +881,7 @@ parmakla yakınlaştırın/kaydırın". Dismissal is stored in `localStorage`, w
 None open. The answers are OD1–OD7 in the header.
 
 ## 13. Follow-ups (not in 05a)
-- **R12 (owner-gated, line v1.1):** give `yan-panel` the `frontFinish` kind (template revision via
-  `--revise-templates`) and default it to the run fronts. It needs the owner's go for the dev and live seed; stored
-  members keep their pinned revision (C1 warning only).
+- **R12:** done under CV3-00 D13 (see "As implemented (05a1a)"); the live seed still needs the owner's go.
 - **CV3-06:**
   - R13: hob (not under a window, not in a corner, landings, no wall unit above; hood clearance 0.65 / 0.75 m);
   - R14: dishwasher next to the sink, not first after a corner; the sink-under-low-sill W;

@@ -26,12 +26,12 @@ describe('config-line seed CLI arguments', () => {
 describe('Renoda standard line data', () => {
   const data = loadRenodaStandardLine();
 
-  it('is the frozen v1 line: 17 templates with unique seed keys, all six carcass keys', () => {
+  it('is the v1 line: 18 templates (D13 added boy-dolgu) with unique seed keys, all six carcass keys', () => {
     expect(data.version).toBe(1);
     expect(data.line).toMatchObject({ slug: 'renoda-standart', kind: 'KITCHEN' });
     expect(Object.keys(data.line.carcassDefaults).sort()).toEqual(['backT', 'panelT', 'plinthH', 'toeRecess', 'wallUnitBottom', 'worktopT']);
-    expect(data.templates).toHaveLength(17);
-    expect(new Set(data.templates.map((t) => t.seedKey)).size).toBe(17);
+    expect(data.templates).toHaveLength(18);
+    expect(new Set(data.templates.map((t) => t.seedKey)).size).toBe(18);
   });
 
   it('names its appliance categories by slug and resolves them to ids', () => {

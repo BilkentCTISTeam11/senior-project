@@ -19,6 +19,7 @@ import {
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
+import { FLOOR_TALL_MIN_HEIGHT } from '../carcass/constants';
 import { ceilingElevationAt } from '../ceilingAreas';
 import { allowedFinishIds, resolveConfig, type ConfigRejection } from '../config';
 import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from '../polygon';
@@ -82,7 +83,7 @@ const EPS = 1e-6;
 // ───────────────────────────── roles (§4.1) ─────────────────────────────
 
 export type KitchenRole =
-  | 'baseFill' | 'sinkBase' | 'drawerBase' | 'baseFiller' | 'cornerL' | 'cornerBlind' | 'wallFill' | 'wallFiller'
+  | 'baseFill' | 'sinkBase' | 'drawerBase' | 'baseFiller' | 'tallFiller' | 'cornerL' | 'cornerBlind' | 'wallFill' | 'wallFiller'
   | 'wallCorner' | 'fridgeTall' | 'ovenTall' | 'tall' | 'endPanel';
 
 export interface KitchenRoleEntry {
@@ -96,6 +97,8 @@ export interface KitchenRoles {
   sinkBase?: KitchenRoleEntry;
   drawerBase?: KitchenRoleEntry;
   baseFiller?: KitchenRoleEntry;
+  /** D13: the full-height filler ("Boy dolgu") beside tall units. */
+  tallFiller?: KitchenRoleEntry;
   cornerL?: KitchenRoleEntry;
   cornerBlind?: KitchenRoleEntry;
   wallFiller?: KitchenRoleEntry;
@@ -136,7 +139,8 @@ export function kitchenRoles(catalog: TemplateCatalog, lineId: string): KitchenR
         break;
       case 'BASE_SINK': set('sinkBase'); break;
       case 'BASE_DRAWER': set('drawerBase'); break;
-      case 'FILLER': set('baseFiller'); break;
+      // D13: a filler taller than the tall threshold is the tall filler; the base filler fits under the worktop.
+      case 'FILLER': set(payload.params.height.max > FLOOR_TALL_MIN_HEIGHT + EPS ? 'tallFiller' : 'baseFiller'); break;
       case 'BASE_CORNER_L': set('cornerL'); break;
       case 'BASE_CORNER_BLIND': set('cornerBlind'); break;
       case 'WALL':
@@ -1271,13 +1275,16 @@ function placeFridge(ctx: Ctx, runs: PRun[]): KitchenPlanSummary['fridge'] {
   const solo = fridge.kind === 'SOLO' ? FRIDGE_WALL_CLEARANCE + fridge.width : 0;
   const tallWidth = (t: KitchenRoleEntry) => (inRange(0.6, t.payload.params.width) ? 0.6 : t.payload.params.width.min);
   const tallW = talls.reduce((s, t) => s + tallWidth(t), 0);
-  // R3 interim (05a1a re-check): no base filler beside a tall unit; the tall stands at the wall, scribed on site.
+  // D13: a full-height "Boy dolgu" scribes a tall stack to its wall (never a base filler beside a tall unit, R3). A
+  // line without one keeps the R3 interim: the tall stands at the wall, scribed on site (`tallScribe`).
   const panel = solo && talls.length && req.endPanels ? ctx.panelT : 0;
-  const total = solo + panel + tallW;
+  const tallFiller = !solo && talls.length ? roles.tallFiller : undefined;
+  const scribeAt = (r: PRun, side: Side) => (tallFiller && r.ends[side] === 'wall' ? FRIDGE_SCRIBE : 0);
 
   const fits = (r: PRun, side: Side) => {
     if (r.kind !== 'BASE' || r.ends[side] === 'corner' || r.corner[side]) return false;
     if (talls.some((t) => r.w.tallH < t.payload.params.height.min - EPS)) return false;
+    const total = solo + panel + tallW + scribeAt(r, side);
     const [a, b] = side === 'lo' ? [r.s0, r.s0 + total] : [r.s1 - total, r.s1];
     const [A, B] = bounds(r);
     if (a < A - EPS || b > B + EPS) return false;
@@ -1318,6 +1325,9 @@ function placeFridge(ctx: Ctx, runs: PRun[]): KitchenPlanSummary['fridge'] {
     else r.s1 = gap[0];
     r.ends[side] = 'open';
     if (panel) span(panel);
+  } else if (atWall && tallFiller) {
+    const [u0, u1] = span(FRIDGE_SCRIBE);
+    r.mods.push({ u0, u1, role: 'tallFiller', height: clampHeight(r.w.tallH, tallFiller), options: {}, fixed: true, tall: true });
   } else if (atWall) ctx.warnings.push({ code: 'tallScribe', wallKey: r.w.cw.key });
   talls.forEach((t, k) => {
     const [u0, u1] = span(tallWidth(t));
@@ -1337,7 +1347,20 @@ function placeFridge(ctx: Ctx, runs: PRun[]): KitchenPlanSummary['fridge'] {
       ? Math.min(B, ...others.filter((m) => m.u0 >= at - EPS).map((m) => m.u0), ...r.w.base.filter((o) => o.u0 >= at - EPS).map((o) => o.u0))
       : Math.max(A, ...others.filter((m) => m.u1 <= at + EPS).map((m) => m.u1), ...r.w.base.filter((o) => o.u1 <= at + EPS).map((o) => o.u1));
     const left = Math.abs(next - at);
-    if (left > EPS && left < (solo ? 0.3 : FRIDGE_SCRIBE + EPS) - EPS) {
+    const filler = stack.find((m) => m.role === 'tallFiller');
+    // A tall filler at the wall widens (to its 0.15 maximum) to close the leftover; the talls move with it.
+    if (filler && left > EPS && left < 0.3 - EPS && filler.u1 - filler.u0 + left <= FILLER_RANGE[1] + EPS) {
+      for (const m of stack) {
+        if (m === filler) {
+          if (dir > 0) m.u1 += left;
+          else m.u0 -= left;
+        } else {
+          m.u0 += dir * left;
+          m.u1 += dir * left;
+        }
+      }
+      at += dir * left;
+    } else if (!filler && left > EPS && left < (solo ? 0.3 : FRIDGE_SCRIBE + EPS) - EPS) {
       for (const m of stack) {
         m.u0 += dir * left;
         m.u1 += dir * left;

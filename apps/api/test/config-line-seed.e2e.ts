@@ -132,16 +132,16 @@ describe('CV3-02c config-line seed', () => {
   describe('dry run, apply, re-run, payload change', () => {
     let lineId: string;
 
-    it('a dry run plans one line and 17 templates and writes nothing', async () => {
+    it('a dry run plans one line and 18 templates and writes nothing', async () => {
       const before = await snapshot();
       const dry = await run({ activate: true });
       expect(dry.applied).toBe(false);
-      expect(ops(dry.plan.writes)).toEqual(['line.create', ...Array(17).fill('template.create'), 'line.activate']);
-      expect(dry.lines.at(-1)).toBe('dry run: 19 writes planned, nothing written (pass --apply)');
+      expect(ops(dry.plan.writes)).toEqual(['line.create', ...Array(18).fill('template.create'), 'line.activate']);
+      expect(dry.lines.at(-1)).toBe('dry run: 20 writes planned, nothing written (pass --apply)');
       expect(await snapshot()).toBe(before);
     });
 
-    it('apply creates the line and its 17 templates once, through the service', async () => {
+    it('apply creates the line and its 18 templates once, through the service', async () => {
       // Other suites' audit rows of the same e2e admin stay until the global teardown: count only this run's.
       const since = new Date();
       const done = await run({ apply: true, activate: true });
@@ -161,10 +161,10 @@ describe('CV3-02c config-line seed', () => {
       expect((line.templates.find((tp) => tp.seedKey === 'firin-alti')!.currentRevision.payload as { slots: unknown[] }).slots).toEqual([
         { key: 'firin', kind: 'OVEN_UNDER', acceptsCategoryIds: [firin.id] },
       ]);
-      expect(await t.prisma.productConfigTemplateRev.count({ where: { product: { configTemplate: { lineId } } } })).toBe(17);
+      expect(await t.prisma.productConfigTemplateRev.count({ where: { product: { configTemplate: { lineId } } } })).toBe(18);
       const audit = await t.prisma.adminAuditLog.groupBy({ by: ['action'], where: { actorId: (await actor()).id, action: { startsWith: 'config.' }, createdAt: { gte: since } }, _count: true });
       expect(Object.fromEntries(audit.map((a) => [a.action, a._count]))).toEqual({
-        'config.platform_owner.create': 1, 'config.line.create': 1, 'config.template.create': 17, 'config.line.update': 1,
+        'config.platform_owner.create': 1, 'config.line.create': 1, 'config.template.create': 18, 'config.line.update': 1,
       });
       // The editor's read serves the line with its carcass (flag-independent).
       const options = await t.http().get(`${api}/config-lines/${lineId}/options`).set(bearer((await registerUser(t)).accessToken)).expect(200);
@@ -204,7 +204,7 @@ describe('CV3-02c config-line seed', () => {
       expect(stableJson(after.currentRevision.payload)).toBe(stableJson(original));
       expect(after.product.width).toBe(0.6);
       expect(await t.prisma.productConfigTemplateRev.count({ where: { productId: alt.productId } })).toBe(3);
-      expect(await t.prisma.productConfigTemplateRev.count({ where: { product: { configTemplate: { lineId } } } })).toBe(19);
+      expect(await t.prisma.productConfigTemplateRev.count({ where: { product: { configTemplate: { lineId } } } })).toBe(20);
       expect((await run({ apply: true, reviseTemplates: true })).plan.writes).toEqual([]);
     });
 
@@ -321,9 +321,9 @@ describe('CV3-02c config-line seed', () => {
       const held = await t.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
       expect(Number(held[0]!.n)).toBe(0);
       const next = await run({ apply: true, activate: true });
-      expect(ops(next.plan.writes)).toEqual([...Array(8).fill('template.create'), 'line.activate']);
+      expect(ops(next.plan.writes)).toEqual([...Array(9).fill('template.create'), 'line.activate']);
       expect(await t.prisma.configLine.findUniqueOrThrow({ where: { slug: 'renoda-standart' }, include: { _count: { select: { templates: true } } } })).toMatchObject({
-        status: 'ACTIVE', _count: { templates: 17 },
+        status: 'ACTIVE', _count: { templates: 18 },
       });
       expect((await run({ apply: true, activate: true })).plan.writes).toEqual([]);
     });
@@ -331,11 +331,11 @@ describe('CV3-02c config-line seed', () => {
     it('two concurrent runs create the line and its templates exactly once', async () => {
       await purgePlatformOwner();
       const results = await Promise.all([run({ apply: true, activate: true }), run({ apply: true, activate: true })]);
-      expect(results.map((r) => r.plan.writes.length).sort((a, b) => a - b)).toEqual([0, 19]);
+      expect(results.map((r) => r.plan.writes.length).sort((a, b) => a - b)).toEqual([0, 20]);
       expect(new Set(results.map((r) => r.lineId)).size).toBe(1);
       expect(await t.prisma.configLine.count({ where: { slug: 'renoda-standart' } })).toBe(1);
-      expect(await t.prisma.productConfigTemplate.count({ where: { line: { slug: 'renoda-standart' } } })).toBe(17);
-      expect(await t.prisma.productConfigTemplateRev.count({ where: { product: { configTemplate: { line: { slug: 'renoda-standart' } } } } })).toBe(17);
+      expect(await t.prisma.productConfigTemplate.count({ where: { line: { slug: 'renoda-standart' } } })).toBe(18);
+      expect(await t.prisma.productConfigTemplateRev.count({ where: { product: { configTemplate: { line: { slug: 'renoda-standart' } } } } })).toBe(18);
     });
 
     it('the 25-module U kitchen plus the partition runs (03d) with its ceiling lamp passes the server check with CUSTOM_FURNITURE_ENABLED on', async () => {
@@ -371,6 +371,7 @@ describe('CV3-02c config-line seed', () => {
       ]);
       expect(scene.kitchenRuns!.slice(6).map((r) => r.wall)).toEqual([{ structureId: partitionId, side: 'B' }, { structureId: partitionId, side: 'B' }]);
       expect(scene.items.filter((i) => i.config).every((i) => i.runId !== undefined && i.runOffset !== undefined)).toBe(true);
+      // The perf design uses the 17 v1 templates (D13's boy-dolgu is not in it).
       expect(new Set(scene.items.filter((i) => i.config).map((i) => i.productId)).size).toBe(17);
 
       flagOn = false;

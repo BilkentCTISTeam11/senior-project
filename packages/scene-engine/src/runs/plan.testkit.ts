@@ -32,7 +32,7 @@ export function ok(result: KitchenPlan | KitchenPlanRefusal): KitchenPlan {
 }
 
 const SHORT: Record<string, string> = {
-  baseFill: '', sinkBase: 'sink ', drawerBase: 'drawer ', baseFiller: 'F', cornerL: 'L', cornerBlind: 'B', wallFill: '', wallFiller: 'F',
+  baseFill: '', sinkBase: 'sink ', drawerBase: 'drawer ', baseFiller: 'F', tallFiller: 'F', cornerL: 'L', cornerBlind: 'B', wallFill: '', wallFiller: 'F',
   wallCorner: 'WC', fridgeTall: 'fridge ', ovenTall: 'oven ', tall: 'tall ', endPanel: 'panel',
 };
 const cm = (m: number) => Math.round(m * 1000) / 1000;

@@ -34,8 +34,8 @@ describe('§4.1 roles', () => {
       baseFill: r.baseFill?.productId, sinkBase: r.sinkBase?.productId, drawerBase: r.drawerBase?.productId, baseFiller: r.baseFiller?.productId,
       cornerL: r.cornerL?.productId, cornerBlind: r.cornerBlind?.productId, wallFiller: r.wallFiller?.productId, wallCorner: r.wallCorner?.productId,
       fridgeTall: r.fridgeTall?.productId, ovenTall: r.ovenTall?.productId, tall: r.tall?.productId, endPanel: r.endPanel?.productId,
-      wallFills: r.wallFills.map((x) => x.productId),
-    }).toEqual({
+      wallFills: r.wallFills.map((x) => x.productId), tallFiller: r.tallFiller?.productId,
+    }).toEqual({ tallFiller: 'tallFiller',
       baseFill: 'base', sinkBase: 'sink', drawerBase: 'drawer', baseFiller: 'filler', cornerL: 'cornerL', cornerBlind: 'blind',
       wallFiller: 'wallFiller', wallCorner: 'wallCorner', fridgeTall: 'fridge', ovenTall: 'tallOven', tall: 'tall', endPanel: 'endPanel',
       wallFills: ['wall', 'wallShort'],
@@ -247,17 +247,31 @@ const validateIssues = (room: RoomDocument, scene: ReturnType<typeof sceneOf>) =
 const validateCodes = (room: RoomDocument, scene: ReturnType<typeof sceneOf>) => validateIssues(room, scene).map((i) => i.code);
 
 describe('§4.3 fridge, heights and ceiling close', () => {
-  it('Ankastre (R3 interim): the fridge stands at the wall, no base filler beside it, the scribe is noted; hinge away from the worktop', () => {
+  it('Ankastre (D13): a full-height Boy dolgu scribes the fridge to the wall; no base filler beside it; hinge away from the worktop', () => {
     const room = rectRoom(4.2, 3, { ceilingHeight: 2.6, openings: [window('win', 0, 1.5, 1.2, 0.9)] });
     const p = ok(plan(room, request({ picks: [w('w0')], fridge: { kind: 'BUILT_IN' } })));
     const base = onWall(room, p, 'w0', 'BASE');
-    expect(base[0]).toBe('fridge 60 [0, 0.6]');
-    expect(p.members.filter((m) => m.role === 'baseFiller').every((m) => m.runOffset > 1)).toBe(true);
-    expect(p.summary.warnings).toContainEqual({ code: 'tallScribe', wallKey: 'w:w0' });
+    expect(base.slice(0, 2)).toEqual(['F5 [0, 0.05]', 'fridge 60 [0.05, 0.65]']);
+    const filler = p.members.find((m) => m.config.width === 0.05 && m.runOffset === 0)!;
+    expect([filler.role, filler.productId, filler.config.height]).toEqual(['tallFiller', 'tallFiller', 2.35]);
+    expect(p.summary.warnings.some((x) => x.code === 'tallScribe')).toBe(false);
     const fridge = p.members.find((m) => m.role === 'fridgeTall')!;
     expect([fridge.config.height, fridge.config.options.hinge]).toEqual([2.35, 'L']);
-    expect(onWall(room, p, 'w0', 'WALL')[0]).toMatch(/\[0\.6, /);
+    expect(onWall(room, p, 'w0', 'WALL')[0]).toMatch(/\[0\.65, /);
     expect(blocks(room, p)).toEqual([]);
+    // A line without the tall filler keeps the R3 interim: the tall at the wall, the scribe noted.
+    const noTallFiller = new Map(CATALOG);
+    noTallFiller.delete('tallFiller');
+    const q = ok(planKitchenWith(noTallFiller, room, request({ picks: [w('w0')], fridge: { kind: 'BUILT_IN' } })));
+    expect(onWall(room, q, 'w0', 'BASE')[0]).toBe('fridge 60 [0, 0.6]');
+    expect(q.summary.warnings).toContainEqual({ code: 'tallScribe', wallKey: 'w:w0' });
+  });
+
+  it('D13/R12: a planned end panel carries the front finish', () => {
+    const room = rectRoom(4.2, 3, { ceilingHeight: 2.6 });
+    const p = ok(plan(room, request({ picks: [w('w0')], look: { frontFinish: 'anthracite-matt' } })));
+    const panel = p.members.find((m) => m.role === 'endPanel')!;
+    expect([panel.config.frontFinish, panel.config.carcass]).toEqual(['anthracite-matt', 'white']);
   });
 
   it('mn1: no tall unit or built-in fridge under a ceiling below its template minimum', () => {
