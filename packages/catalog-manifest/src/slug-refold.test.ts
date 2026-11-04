@@ -119,6 +119,7 @@ describe('CV2-17 importer scope', () => {
     }
     return s;
   };
+  const tiles = () => pairs.find((p) => p.productKey === 'ambientcg:tiles071')!;
   it('has the 104 W1a/W1b pairs incl. the two live examples', () => {
     expect(pairs).toHaveLength(104);
     const tiles = pairs.find((p) => p.productKey === 'ambientcg:tiles071')!;
@@ -173,6 +174,27 @@ describe('CV2-17 importer scope', () => {
     r.redirects.push({ oldSlug: tiles.new, newSlug: 'x', productId: 'someone-else' });
     expect(planImporterRefold(pairs, r, tiles.productKey).rows[0]).toMatchObject({
       class: 'CONFLICT',
+    });
+  });
+  it('a product already on the folded slug without a redirect is SKIP already_folded (review fix 2)', () => {
+    const s = live({ 'ambientcg:tiles071': tiles().new });
+    expect(planImporterRefold(pairs, s, 'ambientcg:tiles071').rows[0]).toMatchObject({
+      class: 'SKIP',
+      code: 'already_folded',
+    });
+  });
+  it('a refold set back by hand (live slug = own redirect old_slug) is SKIP slug_reverted_manually, never exit 3 (review fix 3)', () => {
+    const t = tiles();
+    const own = live();
+    own.redirects.push({ oldSlug: t.old, newSlug: t.new, productId: t.productId });
+    const row = planImporterRefold(pairs, own, t.productKey).rows[0]!;
+    expect(row).toMatchObject({ class: 'SKIP', code: 'slug_reverted_manually' });
+    expect(planImporterRefold(pairs, own).counts.CONFLICT).toBe(0);
+    const foreign = live();
+    foreign.redirects.push({ oldSlug: t.old, newSlug: 'x', productId: 'someone-else' });
+    expect(planImporterRefold(pairs, foreign, t.productKey).rows[0]).toMatchObject({
+      class: 'SKIP',
+      code: 'old_slug_held_by_redirect',
     });
   });
   it('rows_sha256 covers only the RENAME rows', () => {
@@ -259,6 +281,20 @@ describe('CV2-17 vendor scope', () => {
       code: 'already_refolded',
     });
     expect(after.planSha256).not.toBe(before.planSha256);
+  });
+  it('vendor: a refold set back by hand is SKIP slug_reverted_manually', () => {
+    const s = snap();
+    s.redirects.push({ oldSlug: 'k-se', newSlug: 'kase', productId: 'cv-unused' });
+    expect(planVendorRefold(s, 'v02').rows[0]).toMatchObject({
+      class: 'SKIP',
+      code: 'old_slug_held_by_redirect',
+    });
+    const own = snap();
+    own.redirects.push({ oldSlug: 'k-se', newSlug: 'kase', productId: 'v02' });
+    expect(planVendorRefold(own, 'v02').rows[0]).toMatchObject({
+      class: 'SKIP',
+      code: 'slug_reverted_manually',
+    });
   });
   it('--only narrows to one product and refuses an unknown id', () => {
     expect(planVendorRefold(snap(), 'v01').rows).toHaveLength(1);

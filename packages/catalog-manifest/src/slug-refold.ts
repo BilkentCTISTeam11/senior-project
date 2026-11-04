@@ -159,6 +159,16 @@ function finish(scope: RefoldScope, only: string | null, rows: RefoldRow[]): Ref
 
 const redirectedTo = (s: RefoldSnapshot, productId: string, slug: string) =>
   s.redirects.some((r) => r.productId === productId && r.newSlug === slug);
+/**
+ * The live slug is itself a former slug (`product_slug_redirects.old_slug`): the product was refolded and its slug set back by hand
+ * (own redirect), or the invariant "no former slug equals a live slug" is broken (another product's redirect). Renaming would insert a
+ * second redirect row with the same key, so these are SKIP rows with a clear code, never a permanent `slug_taken`.
+ */
+const liveSlugIsRedirect = (s: RefoldSnapshot, productId: string, slug: string): string | null => {
+  const r = s.redirects.find((x) => x.oldSlug === slug);
+  if (!r) return null;
+  return r.productId === productId ? 'slug_reverted_manually' : 'old_slug_held_by_redirect';
+};
 const isTaken = (
   s: RefoldSnapshot,
   slug: string,
@@ -200,9 +210,14 @@ export function planImporterRefold(
     if (!live) return row('SKIP', 'not_imported', null);
     if (live.boundKey !== p.productKey) return row('SKIP', 'not_bound', null, live.slug);
     if (live.deleted) return row('SKIP', 'deleted', null, live.slug);
-    if (live.slug === p.new && redirectedTo(snapshot, p.productId, p.new))
-      return row('SKIP', 'already_refolded');
+    if (live.slug === p.new)
+      return row(
+        'SKIP',
+        redirectedTo(snapshot, p.productId, p.new) ? 'already_refolded' : 'already_folded',
+      );
     if (live.slug !== p.old) return row('SKIP', 'slug_edited', null, live.slug);
+    const reverted = liveSlugIsRedirect(snapshot, p.productId, live.slug);
+    if (reverted) return row('SKIP', reverted, null);
     if (isTaken(snapshot, p.new, p.productId, reserved, redirectOld))
       return row('CONFLICT', 'slug_taken');
     reserved.add(p.new);
@@ -214,7 +229,7 @@ export function planImporterRefold(
 /**
  * vendor scope (D3, S2/S3). A product is in the plan only when its current name folds differently under some legacy minter (otherwise
  * the fold changes nothing for it). Then: RENAME when its live slug is that minter's legacy base plus an allowed `-N` tail; SKIP
- * `already_refolded`, `legacy_fallback_tail` (the `Date.now()` tail) or `name_changed` (no legacy form matches: the name was edited
+ * `already_refolded`, `slug_reverted_manually` / `old_slug_held_by_redirect` (the live slug is a former slug), `legacy_fallback_tail` (the `Date.now()` tail) or `name_changed` (no legacy form matches: the name was edited
  * after creation); CONFLICT `slug_taken` when no free target exists in the minter's range.
  */
 export function planVendorRefold(snapshot: RefoldSnapshot, only: string | null = null): RefoldPlan {
@@ -242,6 +257,11 @@ export function planVendorRefold(snapshot: RefoldSnapshot, only: string | null =
       affected.some((m) => p.slug.startsWith(newBaseOf(p.name, m)))
     ) {
       rows.push(row('SKIP', 'already_refolded', p.slug));
+      continue;
+    }
+    const reverted = liveSlugIsRedirect(snapshot, p.id, p.slug);
+    if (reverted) {
+      rows.push(row('SKIP', reverted, null));
       continue;
     }
     // Minted by the new code (the shared fold) and never refolded: nothing to do, listed for the record.

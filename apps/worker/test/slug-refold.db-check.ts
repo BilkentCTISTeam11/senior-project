@@ -312,6 +312,20 @@ describe('CV2-17 refold-slugs on a scratch database', () => {
     };
   });
 
+  it('a refold set back by hand is SKIP slug_reverted_manually (plan exit 0, apply writes nothing for it)', async () => {
+    await db.query('UPDATE products SET slug=$2 WHERE id=$1', [tiles.productId, tiles.old]);
+    try {
+      const p = await plan('importer', 'ambientcg:tiles071');
+      expect(p.rows[0]).toMatchObject({ class: 'SKIP', code: 'slug_reverted_manually' });
+      expect(last(await apply('importer', p.planSha256, 'ambientcg:tiles071'))).toMatchObject({
+        runId: null,
+        renamed: 0,
+      });
+    } finally {
+      await db.query('UPDATE products SET slug=$2 WHERE id=$1', [tiles.productId, tiles.new]);
+    }
+  });
+
   it('S5: a unique violation during apply is exit 3 slug_taken and writes nothing', async () => {
     const b = await plan('vendor', 'cv217-v03');
     const before = await slugFingerprint();
