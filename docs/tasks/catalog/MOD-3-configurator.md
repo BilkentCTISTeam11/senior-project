@@ -269,7 +269,7 @@ Each path gets a store test.
   - **Handoff:** the native → editor `compose` handoff.
 
 ## 4. Deviations from MOD-00, recorded
-1. **No composite ghost in v1 (owner acknowledgement requested).** MOD-00 §5.3 says MOD-3 ships its own minimal
+1. **No composite ghost in v1 (owner D11, 2026-11-04: accepted).** MOD-00 §5.3 says MOD-3 ships its own minimal
    ghost when CV2-12 is missing. The editor has no ghost for any product today, so groups place directly in a
    searched free spot (§3.4) and can then be dragged. A ghost is added with CV2-12. MOD-00 is revised to rev 2.6 once
    the owner agrees.
