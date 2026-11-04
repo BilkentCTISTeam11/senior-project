@@ -12,6 +12,7 @@ export default defineConfig({
   // frozen set and the CV2-16 overlays).
   // `object-import` is the CV2-16c1 object record schema, frozen set, verify rules and planner: importer-only (it embeds the frozen
   // object set and the CV2-16 overlays).
+  // `tr-fold` (CV2-17) is the shared Turkish slug fold: the API loads it, so it has zero imports and embeds nothing.
   // `r4-freeze` is the CV2-05f2d freeze/acceptance core: local tooling only (it embeds the seed data through `bulk-import`), so the freeze code stays out of `dist/index.*`.
   entry: [
     'src/index.ts',
@@ -24,6 +25,7 @@ export default defineConfig({
     'src/surface-spec.ts',
     'src/surface-import.ts',
     'src/object-import.ts',
+    'src/tr-fold.ts',
   ],
   format: ['esm', 'cjs'],
   // Every entry is self-contained (as the CJS output always was): ESM code splitting would move the seed data that `seed-import` and

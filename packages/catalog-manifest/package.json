@@ -67,7 +67,13 @@
       "require": "./dist/object-import.cjs",
       "default": "./dist/object-import.js"
     },
-    "./data/renoda-standard-line.v1.json": "./data/renoda-standard-line.v1.json"
+    "./data/renoda-standard-line.v1.json": "./data/renoda-standard-line.v1.json",
+    "./tr-fold": {
+      "types": "./dist/tr-fold.d.ts",
+      "import": "./dist/tr-fold.js",
+      "require": "./dist/tr-fold.cjs",
+      "default": "./dist/tr-fold.js"
+    }
   },
   "typesVersions": {
     "*": {
@@ -82,6 +88,9 @@
       ],
       "object-import": [
         "./dist/object-import.d.ts"
+      ],
+      "tr-fold": [
+        "./dist/tr-fold.d.ts"
       ]
     }
   },
