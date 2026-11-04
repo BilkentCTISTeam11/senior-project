@@ -10,6 +10,7 @@
  */
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
+import { CEILING_EDGE_THICKNESS } from './extrude';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
 import { isHeightAdjustable, type HeightSubject } from './mountRules';
@@ -173,3 +174,34 @@ export function liftUnderCeiling(
 export function tallerThanRoom(room: Pick<RoomDocument, 'ceilingHeight'>, height: number): boolean {
   return height > room.ceilingHeight + 1e-6;
 }
+
+/**
+ * Task 61-H: the one vertical predicate (the validator's VERTICAL_BOUNDARY / TOO_TALL_FOR_ROOM test, the room form's
+ * impact and the server's room-save check all use it). `localFloor` is the floor elevation under a FLOOR/SURFACE item
+ * and 0 for wall and ceiling items; the ceiling is the lowest local ceiling over the footprint plus a recessed spot's
+ * slab recess (54-B). `overflow` is how far the item's top is above that ceiling (negative when it fits).
+ */
+export function verticalFit(
+  room: CeilingRoom & Pick<RoomDocument, 'raisedAreas'>,
+  scene: Pick<SceneDocument, 'lighting'>,
+  item: FitItem & Pick<PlacedItem, 'id'>,
+  size: FitSize,
+): { belowFloor: boolean; overflow: number } {
+  const localFloor =
+    item.anchor === 'FLOOR' || item.anchor === 'SURFACE' ? floorElevationAt(room, item.position.x, item.position.z) : 0;
+  const recess =
+    item.anchor === 'CEILING'
+      ? Math.min(
+          CEILING_EDGE_THICKNESS,
+          Math.max(0, scene.lighting.fixtures?.find((f) => f.itemId === item.id)?.recess ?? 0),
+        )
+      : 0;
+  return {
+    belowFloor: item.position.y < localFloor - 1e-6,
+    overflow: Math.max(item.position.y, localFloor) + size.height - (localCeilingOver(room, item, size) + recess),
+  };
+}
+
+/** Task 61-H: whether `verticalFit` says the item pokes through the ceiling (and is not below the floor). */
+export const isAboveCeiling = (fit: { belowFloor: boolean; overflow: number }): boolean =>
+  !fit.belowFloor && fit.overflow > 1e-6;

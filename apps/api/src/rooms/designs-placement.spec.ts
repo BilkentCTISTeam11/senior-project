@@ -153,13 +153,14 @@ describe('room height change on save (task 61)', () => {
   const low: RoomDocument = { ...room, ceilingHeight: 0.6 };
   const at = (y: number): SceneDocument => ({ ...scene, items: [{ ...scene.items[0]!, position: { ...scene.items[0]!.position, y } }] });
 
-  it('saves a design whose only problem is an item taller than the room (TOO_TALL_FOR_ROOM WARNING)', async () => {
+  it('refuses a design with an item taller than the room (61-H: TOO_TALL_FOR_ROOM is a BLOCK), naming it', async () => {
     const service = setup(['FLOOR', 'WALL'], false, false, low);
-    const saved = await service.save('u', 'd', { scene: at(0), baseVersion: 1 });
-    expect(saved.validation.ok).toBe(true);
-    expect(saved.validation.issues).toContainEqual(
-      expect.objectContaining({ code: 'TOO_TALL_FOR_ROOM', severity: 'WARNING' }),
-    );
+    await expect(service.save('u', 'd', { scene: at(0), baseVersion: 1 })).rejects.toMatchObject({
+      response: {
+        code: 'PLACEMENT_BLOCKED',
+        details: { issues: expect.arrayContaining([expect.objectContaining({ code: 'TOO_TALL_FOR_ROOM', severity: 'BLOCK' })]) },
+      },
+    });
   });
 
   it('still refuses VERTICAL_BOUNDARY (the same item lifted off its lowest position)', async () => {

@@ -47,10 +47,9 @@ import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { structureCorners } from './structures';
 import { interiorWallFaces } from './structureOpenings';
 import { walkwayClearance } from './walkway';
-import { CEILING_EDGE_THICKNESS } from './extrude';
 import { CURTAIN_RAIL_STANDOFF, railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
-import { HEADROOM_BOTTOM, isHangingItem, localCeilingOver, tallerThanRoom } from './ceilingFit';
+import { HEADROOM_BOTTOM, isHangingItem, tallerThanRoom, verticalFit } from './ceilingFit';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
 export const CAPTURED_FLOOR_TOUCH = 0.15;
@@ -345,7 +344,8 @@ export function validateScene(
 
   // Task 61 (B1): items taller than the room allows anywhere (`tallerThanRoom`) that rest at their lowest
   // legal y (their local floor; 0 for wall and ceiling items). Moving them cannot help, so poking through
-  // the ceiling is a TOO_TALL_FOR_ROOM WARNING for them; a SURFACE guest inherits it from its host.
+  // the ceiling gets the TOO_TALL_FOR_ROOM copy (61-H: a BLOCK like every above-ceiling case; this set only picks
+  // the message); a SURFACE guest inherits it from its host.
   const tooTall = new Set(
     placed
       .filter((p) => {
@@ -475,32 +475,19 @@ export function validateScene(
     }
 
     // Floor/surface items cannot penetrate their local floor, and no item may stick through the
-    // local ceiling — flat everywhere except under a dropped ceiling area (task 15).
-    const localFloor =
-      p.anchor === 'FLOOR' || p.anchor === 'SURFACE' ? floorElevationAt(room, p.fp.cx, p.fp.cz) : 0;
-    // The lowest ceiling sampled anywhere over the footprint, not just its centre — a footprint that
-    // straddles a dropped-ceiling area or the ceiling frame's lowered border can have its centre in
-    // the full-height region while a corner sits under the lower one; the minimum keeps that corner
-    // from silently poking through.
-    const localCeiling = localCeilingOver(room, p.item, p.dims);
-    // 54-B: a recessed ceiling spot sits partly inside the ceiling slab, at most its thickness.
-    const recess =
-      p.anchor === 'CEILING'
-        ? Math.min(
-            CEILING_EDGE_THICKNESS,
-            Math.max(0, scene.lighting.fixtures?.find((f) => f.itemId === p.id)?.recess ?? 0),
-          )
-        : 0;
-    const belowFloor = p.item.position.y < localFloor - 1e-6;
-    if (belowFloor || Math.max(p.item.position.y, localFloor) + p.dims.height > localCeiling + recess + 1e-6) {
+    // local ceiling — flat everywhere except under a dropped ceiling area (task 15). Task 61-H: the one shared
+    // predicate (`verticalFit`): the lowest ceiling sampled over the whole footprint (a corner under a dropped area or
+    // the ceiling frame counts) plus a recessed spot's slab recess (54-B).
+    const fit = verticalFit(room, scene, { ...p.item, id: p.id }, p.dims);
+    if (fit.belowFloor || fit.overflow > 1e-6) {
       verticalIssueIds.add(p.id);
-      // Task 61 (D2/B1): a room edit made this item impossible to fit anywhere: a WARNING, so the design
-      // still saves. Fixable cases (a dropped area or frame, a raised area, below the floor) stay BLOCK.
+      // Task 61-H: every above-ceiling case is a BLOCK. The `tooTall` set only picks the message copy: an item taller
+      // than the room anywhere gets TOO_TALL_FOR_ROOM ("remove it, choose a lower one or raise the ceiling").
       const host = p.anchor === 'SURFACE' ? surfaceHosts.get(p.id) : undefined;
-      if (!belowFloor && (p.anchor === 'SURFACE' ? host !== undefined && tooTall.has(host) : tooTall.has(p.id))) {
+      if (!fit.belowFloor && (p.anchor === 'SURFACE' ? host !== undefined && tooTall.has(host) : tooTall.has(p.id))) {
         issues.push({
           code: 'TOO_TALL_FOR_ROOM',
-          severity: 'WARNING',
+          severity: 'BLOCK',
           itemIds: [p.id],
           message: 'This item is taller than the room.',
           details: { heightCm: Math.round(p.dims.height * 100), ceilingCm: Math.round(room.ceilingHeight * 100) },
@@ -510,7 +497,8 @@ export function validateScene(
           code: 'VERTICAL_BOUNDARY',
           severity: 'BLOCK',
           itemIds: [p.id],
-          message: 'Part of this item is below the floor or above the ceiling.',
+          message: fit.belowFloor ? 'Part of this item is below the floor.' : 'Part of this item is above the ceiling.',
+          details: { reason: fit.belowFloor ? 'below-floor' : 'above-ceiling' },
         });
       }
     }

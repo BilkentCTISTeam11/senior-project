@@ -59,11 +59,11 @@ const check = (r: RoomDocument, items: PlacedItem[], extra: Partial<SceneDocumen
 const issuesOf = (r: ReturnType<typeof check>, code: string) => r.issues.filter((i) => i.code === code);
 
 describe('TOO_TALL_FOR_ROOM vs VERTICAL_BOUNDARY (B1)', () => {
-  it('a floor item taller than the room, on the floor, is a WARNING', () => {
+  it('a floor item taller than the room, on the floor, is a BLOCK with the TOO_TALL copy (61-H)', () => {
     const v = check(room(2.0), [item('w', 'wardrobe', { x: 2, y: 0, z: 2 })]);
-    expect(v.ok).toBe(true);
+    expect(v.ok).toBe(false);
     expect(issuesOf(v, 'TOO_TALL_FOR_ROOM')).toEqual([
-      expect.objectContaining({ severity: 'WARNING', itemIds: ['w'], details: { heightCm: 240, ceilingCm: 200 } }),
+      expect.objectContaining({ severity: 'BLOCK', itemIds: ['w'], details: { heightCm: 240, ceilingCm: 200 } }),
     ]);
     expect(issuesOf(v, 'VERTICAL_BOUNDARY')).toEqual([]);
   });
@@ -71,7 +71,9 @@ describe('TOO_TALL_FOR_ROOM vs VERTICAL_BOUNDARY (B1)', () => {
   it('stays a BLOCK when it only fails under a dropped area (fixable by moving)', () => {
     const dropped = room(2.85, { ceilingAreas: [{ id: 'a', x: 1, z: 1, width: 2, depth: 2, elevation: 0.55 }] });
     const v = check(dropped, [item('w', 'wardrobe', { x: 2, y: 0, z: 2 })]);
-    expect(issuesOf(v, 'VERTICAL_BOUNDARY')).toEqual([expect.objectContaining({ severity: 'BLOCK' })]);
+    expect(issuesOf(v, 'VERTICAL_BOUNDARY')).toEqual([
+      expect.objectContaining({ severity: 'BLOCK', details: { reason: 'above-ceiling' } }),
+    ]);
     expect(issuesOf(v, 'TOO_TALL_FOR_ROOM')).toEqual([]);
   });
 
@@ -86,17 +88,17 @@ describe('TOO_TALL_FOR_ROOM vs VERTICAL_BOUNDARY (B1)', () => {
     const lifted = check(room(2.0), [item('w', 'wardrobe', { x: 2, y: 0.1, z: 2 })]);
     expect(issuesOf(lifted, 'VERTICAL_BOUNDARY')).toHaveLength(1);
     const sunk = check(room(2.0), [item('w', 'wardrobe', { x: 2, y: -0.1, z: 2 })]);
-    expect(issuesOf(sunk, 'VERTICAL_BOUNDARY')).toHaveLength(1);
+    expect(issuesOf(sunk, 'VERTICAL_BOUNDARY')).toEqual([expect.objectContaining({ details: { reason: 'below-floor' } })]);
     expect(issuesOf(sunk, 'TOO_TALL_FOR_ROOM')).toEqual([]);
   });
 
-  it('a wall item taller than the room at y = 0 is a WARNING', () => {
+  it('a wall item taller than the room at y = 0 is a BLOCK (61-H)', () => {
     const v = check(room(2.0), [item('p', 'panel', { x: 2, y: 0, z: 3.975 }, { wallIndex: 2 })]);
-    expect(issuesOf(v, 'TOO_TALL_FOR_ROOM')).toHaveLength(1);
-    expect(v.ok).toBe(true);
+    expect(issuesOf(v, 'TOO_TALL_FOR_ROOM')).toEqual([expect.objectContaining({ severity: 'BLOCK' })]);
+    expect(v.ok).toBe(false);
   });
 
-  it('a SURFACE guest on a too-tall host inherits the WARNING; on a fitting host it stays a BLOCK', () => {
+  it('a SURFACE guest on a too-tall host inherits the TOO_TALL copy; on a fitting host it stays a BLOCK', () => {
     const host = item('w', 'wardrobe', { x: 2, y: 0, z: 2 });
     const guest = item('g', 'vase', { x: 2, y: 2.4, z: 2 }, { parentItemId: 'w' });
     const v = check(room(2.0), [guest, host]);
@@ -106,12 +108,12 @@ describe('TOO_TALL_FOR_ROOM vs VERTICAL_BOUNDARY (B1)', () => {
     expect(issuesOf(fitting, 'VERTICAL_BOUNDARY').map((i) => i.itemIds)).toEqual([['g']]);
   });
 
-  it('a curtain taller than the room hangs to the floor with a WARNING (Part E)', () => {
+  it('a curtain taller than the room hangs to the floor and blocks (Part E, 61-H)', () => {
     const rail = { id: 'r', wallIndex: 2, offset: 1, length: 2, height: 1.96, mount: 'CEILING' as const };
     const curtain = item('c', 'curtain', { x: 2, y: 0, z: 4 - 0.22 }, { wallIndex: 2 });
     const v = check(room(2.0), [curtain], { curtainRails: [rail] });
     expect(issuesOf(v, 'TOO_TALL_FOR_ROOM').map((i) => i.itemIds)).toEqual([['c']]);
-    expect(v.ok).toBe(true);
+    expect(v.ok).toBe(false);
     // Longer than its rod (1.96 m) but shorter than the room: it rests on the floor with no vertical issue.
     const short = check(room(2.0), [item('s', 'shortCurtain', { x: 2, y: 0, z: 4 - 0.22 }, { wallIndex: 2 })], {
       curtainRails: [rail],

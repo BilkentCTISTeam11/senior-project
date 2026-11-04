@@ -222,16 +222,16 @@ describe('285 -> 200 cm scenario (spec probe)', () => {
     expect(v.issues.map((i) => i.code)).not.toContain('OPENING_ABOVE_CEILING');
   });
 
-  it('at 200 cm: chandelier flush, wardrobe and door warn, AC lowered, the design still saves', () => {
+  it('at 200 cm: chandelier shortened, AC lowered, the too-tall wardrobe blocks the design (61-H), the door warns', () => {
     const after = relevel(room(2.85), room(2.0), before);
     expect(y(after, 'chandelier')).toBeCloseTo(1.4, 6);
     expect(y(after, 'ac')).toBeCloseTo(1.7, 6);
     expect(y(after, 'wardrobe')).toBe(0);
     const v = validateScene(room(2.0), after, dims, { skipWalkway: true });
-    expect(v.ok).toBe(true);
+    expect(v.ok).toBe(false);
     const byCode = (code: string) => v.issues.filter((i) => i.code === code);
     expect(byCode('TOO_TALL_FOR_ROOM')).toEqual([
-      expect.objectContaining({ severity: 'WARNING', itemIds: ['wardrobe'], details: { heightCm: 240, ceilingCm: 200 } }),
+      expect.objectContaining({ severity: 'BLOCK', itemIds: ['wardrobe'], details: { heightCm: 240, ceilingCm: 200 } }),
     ]);
     expect(byCode('CEILING_ITEM_LOW')).toEqual([
       expect.objectContaining({ severity: 'WARNING', itemIds: ['chandelier'], details: { bottomCm: 140, minCm: 190 } }),

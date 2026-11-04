@@ -1,0 +1,156 @@
+/**
+ * Task 61-H — what sticks out above a room's ceiling, for the room-save gate (web form and API).
+ *
+ * One model (architect review 1): the server's check is the validator's own vertical predicate (`verticalFit`) applied
+ * to the scene as the editor's `load` would adapt it under that room (`adaptForLoad`: pin fixed items → lift poking
+ * wall/ceiling items flush → re-support surface guests). The editor's `load` uses `resupportGuests` from here too.
+ * Pure; no relevel of floor items (the load path does not relevel them; the predicate uses `max(y, floor)`).
+ */
+import { type CapturedObject, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { effectiveCapturedObjects } from './capturedEdits';
+import { isAboveCeiling, liftUnderCeiling, localCeilingOver, verticalFit, type FitProduct } from './ceilingFit';
+import { pinFixedItems } from './mountRules';
+import { isRecessGuest, recessPlacement, type RecessRootGeometryMap } from './recessPlacement';
+import { surfaceHostOf, surfaceItemIndex } from './surfaceBindings';
+import { itemSurfaceSupport, surfaceGuestBase } from './surfacePlacement';
+import { SURFACE_BASE_TOLERANCE } from './surfaceSupport';
+import { type ProductDims } from './validation';
+
+type Dims = ReadonlyMap<string, ProductDims>;
+
+/** The height-rule view of engine dims (the web's `EditorProduct` maps to the same values through `productDimsOf`). */
+function fitProductsOf(dims: Dims): Record<string, FitProduct> {
+  const out: Record<string, FitProduct> = {};
+  for (const [id, d] of dims)
+    out[id] = { width: d.width, depth: d.depth, height: d.height, fixtureType: d.fixtureType ?? '', categorySlug: d.categorySlug };
+  return out;
+}
+
+/**
+ * The load-time guest re-support (moved from the editor store's `load`): every SURFACE guest is put back on its host's
+ * top (a recessed guest at its derived base) when that differs by more than `SURFACE_BASE_TOLERANCE`; a guest whose host
+ * or support cannot be resolved keeps its pose (the validator reports it). Each guest is resolved against the input
+ * items. Returns the same scene object when nothing moves.
+ */
+export function resupportGuests(
+  room: Pick<RoomDocument, 'floorPolygon'>,
+  scene: SceneDocument,
+  dims: Dims,
+  rootGeometry?: RecessRootGeometryMap,
+): SceneDocument {
+  const index = surfaceItemIndex({ items: scene.items });
+  let changed = false;
+  const items = scene.items.map((guest) => {
+    if (guest.anchor !== 'SURFACE') return guest;
+    if (scene.items.filter((i) => i.id === guest.id).length > 1) return guest;
+    const host = surfaceHostOf(guest, index);
+    const hd = host && dims.get(host.productId);
+    const gd = dims.get(guest.productId);
+    if (!host || !hd || !gd) return guest;
+    let y: number | null = null;
+    if (isRecessGuest(gd)) {
+      const placement = recessPlacement(scene, dims, guest, host, room.floorPolygon, rootGeometry);
+      if (placement.supported) y = placement.baseY;
+    } else if (!gd.recessPlacementReason) {
+      const support = itemSurfaceSupport(host, hd, guest, gd, room.floorPolygon);
+      if (support.supported) y = surfaceGuestBase(support.topY);
+    }
+    if (y === null || Math.abs(y - guest.position.y) <= SURFACE_BASE_TOLERANCE) return guest;
+    changed = true;
+    return { ...guest, position: { ...guest.position, y } };
+  });
+  return changed ? { ...scene, items } : scene;
+}
+
+/** The vertical part of the editor's `load` under `room` (curtains: `hangCurtains` only moves x/z, y is the rod rule). */
+export function adaptForLoad(
+  room: RoomDocument,
+  scene: SceneDocument,
+  dims: Dims,
+  rootGeometry?: RecessRootGeometryMap,
+): SceneDocument {
+  const fit = fitProductsOf(dims);
+  return resupportGuests(room, liftUnderCeiling(room, pinFixedItems(room, scene, fit), fit), dims, rootGeometry);
+}
+
+/** Items above the ceiling after `adaptForLoad`, by how far (metres, positive only). Unknown products are skipped. */
+export function ceilingOverflows(
+  room: RoomDocument,
+  scene: SceneDocument,
+  dims: Dims,
+  rootGeometry?: RecessRootGeometryMap,
+): Map<string, number> {
+  const adapted = adaptForLoad(room, scene, dims, rootGeometry);
+  const out = new Map<string, number>();
+  for (const item of adapted.items) {
+    const d = dims.get(item.productId);
+    if (!d) continue;
+    const fit = verticalFit(room, adapted, item, d);
+    if (isAboveCeiling(fit)) out.set(item.id, fit.overflow);
+  }
+  return out;
+}
+
+/** How far a captured object's top is above the lowest local ceiling over its footprint (negative when it fits). */
+export function capturedOverflow(room: RoomDocument, object: CapturedObject): number {
+  const ceiling = localCeilingOver(
+    room,
+    { position: object.position, rotationY: object.rotationY, anchor: 'FLOOR' },
+    { width: object.width, depth: object.depth },
+  );
+  return object.position.y + object.height - ceiling;
+}
+
+/** Owner Q2: visible captured objects of this design (after its `capturedEdits`) above the ceiling, by how far. */
+export function capturedOverflows(room: RoomDocument, scene: Pick<SceneDocument, 'capturedEdits' | 'items'>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const object of effectiveCapturedObjects(room, scene)) {
+    if (!object.visible) continue;
+    const overflow = capturedOverflow(room, object);
+    if (overflow > 1e-6) out.set(object.id, overflow);
+  }
+  return out;
+}
+
+/**
+ * Items and captured objects of one design that a room edit puts above the ceiling, or further above it ("new or
+ * worse": a legacy offender may be improved by raising the ceiling without being fixed in full).
+ */
+export function newCeilingOffenders(
+  oldRoom: RoomDocument,
+  newRoom: RoomDocument,
+  scene: SceneDocument,
+  dims: Dims,
+  rootGeometry?: RecessRootGeometryMap,
+): { items: string[]; captured: string[] } {
+  const worse = (before: Map<string, number>, after: Map<string, number>) =>
+    [...after].filter(([id, overflow]) => overflow > Math.max(0, before.get(id) ?? 0) + 1e-6).map(([id]) => id);
+  return {
+    items: worse(ceilingOverflows(oldRoom, scene, dims, rootGeometry), ceilingOverflows(newRoom, scene, dims, rootGeometry)),
+    captured: worse(capturedOverflows(oldRoom, scene), capturedOverflows(newRoom, scene)),
+  };
+}
+
+type Opening = RoomDocument['openings'][number];
+const head = (o: Opening) => o.sillHeight + o.height;
+const sameGeometry = (a: Opening, b: Opening) =>
+  a.wallIndex === b.wallIndex && a.type === b.type && Math.abs(a.offset - b.offset) < 1e-6 && Math.abs(a.width - b.width) < 1e-6;
+
+/**
+ * Room-wall doors/windows that a room edit puts above the ceiling or further above it. Stated exception (61-H H1):
+ * openings are checked against `room.ceilingHeight` only — ceiling frames and dropped areas are ignored, as in the
+ * validator's OPENING_ABOVE_CEILING and `validateStructureOpenings`. The old opening is matched by id, falling back to
+ * the same (wallIndex, offset, width, type) because the server re-ids an opening re-sent without a known id.
+ */
+export function openingsAboveCeiling(
+  oldRoom: Pick<RoomDocument, 'openings' | 'ceilingHeight'>,
+  newRoom: Pick<RoomDocument, 'openings' | 'ceilingHeight'>,
+): Opening[] {
+  return newRoom.openings.filter((o) => {
+    const overflow = head(o) - newRoom.ceilingHeight;
+    if (overflow <= 1e-6) return false;
+    const was = oldRoom.openings.find((p) => p.id === o.id) ?? oldRoom.openings.find((p) => sameGeometry(p, o));
+    const before = was ? head(was) - oldRoom.ceilingHeight : 0;
+    return overflow > Math.max(0, before) + 1e-6;
+  });
+}

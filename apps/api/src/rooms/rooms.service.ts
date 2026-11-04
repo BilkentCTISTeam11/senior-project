@@ -7,6 +7,8 @@ import {
   RetypeCapturedObjectError,
   type RoomDocument,
   RoomDocumentSchema,
+  SceneDocumentSchema,
+  type SceneDocument,
   CeilingAreaSchema,
   CeilingFrameSchema,
   RaisedAreaSchema,
@@ -22,6 +24,8 @@ import {
   type CaptureReport,
   type CaptureStatus,
   ensureCounterClockwise,
+  newCeilingOffenders,
+  openingsAboveCeiling,
   openingsOverlap,
   reanchorStructures,
   validateCeilingAreas,
@@ -35,6 +39,7 @@ import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { DesignsService } from './designs.service';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
   type CaptureRoomDto,
@@ -46,6 +51,16 @@ import {
   type StructureOpeningInputDto,
   type UpdateRoomDto,
 } from './dto/room.dto';
+
+/** 61-H: at most this many designs are named in a `ROOM_ITEMS_ABOVE_CEILING` error (`count` has the total). */
+const MAX_LISTED_DESIGNS = 10;
+
+/** 61-H: whether an edit changes anything the ceiling check depends on (ceiling, dropped areas, frame, floor shape). */
+function ceilingShapeChanged(a: RoomDocument, b: RoomDocument): boolean {
+  const shape = (r: RoomDocument) =>
+    JSON.stringify([r.ceilingHeight, r.ceilingAreas ?? [], r.ceilingFrame ?? null, r.raisedAreas ?? [], r.floorPolygon]);
+  return shape(a) !== shape(b);
+}
 
 export interface RoomView {
   id: string;
@@ -76,6 +91,7 @@ export class RoomsService {
     private readonly entitlements: EntitlementsService,
     @InjectQueue(ROOM_CAPTURE_QUEUE) private readonly captureQueue: Queue<ValidateRoomCaptureJob>,
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
+    private readonly designs: DesignsService,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -278,6 +294,10 @@ export class RoomsService {
     // A design-share copy (`copyDocument`) keeps source CAPTURE but has no scanned objects and no capture status: nothing was scanned
     // by this user, so its geometry edits are not queued for capture checks (they would only raise a "check" badge). A scanned room
     // always has a status from creation on; a pre-M8 scan without one is still checked while it has scanned objects.
+    // Task 61-H: nothing may end up above the ceiling. Doors/windows (room walls, `ceilingHeight` only) for every PATCH;
+    // the room's designs when the ceiling or floor shape changed (owner Q1).
+    this.assertOpeningsFit(current, document);
+    const designsStamp = ceilingShapeChanged(current, document) ? await this.assertDesignsFit(id, current, document) : undefined;
     const scannedByUser = existing.captureStatus !== null || current.capturedObjects.length > 0;
     const changed =
       existing.source === RoomSource.CAPTURE &&
@@ -296,6 +316,9 @@ export class RoomsService {
       });
       if (result.count === 0)
         throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
+      // 61-H (architect 3): a design saved since the check was not checked; refuse and let the client reload.
+      if (designsStamp !== undefined && (await this.designsStamp(id, tx)) !== designsStamp)
+        throw new ConflictException({ code: 'ROOM_CHANGED', message: 'A design of this room changed. Reload and try again.' });
       if (dto.openings) {
         await tx.roomOpening.deleteMany({ where: { roomId: id } });
         await tx.roomOpening.createMany({
@@ -309,6 +332,74 @@ export class RoomsService {
     });
     if (changed) await this.enqueueCapture(room.id);
     return this.view(room, room._count.designs);
+  }
+
+  /** 61-H: refuses a room-wall door/window that this edit puts above the ceiling (`openingsAboveCeiling`). */
+  private assertOpeningsFit(current: RoomDocument, next: RoomDocument): void {
+    const openings = openingsAboveCeiling(current, next);
+    if (openings.length === 0) return;
+    throw new BadRequestException({
+      code: 'OPENING_ABOVE_CEILING',
+      message: 'A door or window would be taller than the ceiling. Lower it or raise the ceiling.',
+      details: {
+        ceilingCm: Math.round(next.ceilingHeight * 100),
+        openings: openings.map((o) => ({
+          id: o.id,
+          type: o.type,
+          wallIndex: o.wallIndex,
+          headCm: Math.round((o.sillHeight + o.height) * 100),
+        })),
+      },
+    });
+  }
+
+  /** The newest `updatedAt` of the room's live designs (ms), or 0 without any (61-H race guard). */
+  private async designsStamp(roomId: string, client: Pick<PrismaService, 'design'> = this.prisma): Promise<number> {
+    const result = await client.design.aggregate({ where: { roomId, deletedAt: null }, _max: { updatedAt: true } });
+    return result._max.updatedAt?.getTime() ?? 0;
+  }
+
+  /**
+   * 61-H (owner Q1/Q2): refuses a room edit that puts an item or a visible scanned object of any live design of this room
+   * above the ceiling, or further above it (`newCeilingOffenders`: the validator's predicate on the editor's load
+   * pipeline). One catalogue query for all designs (architect 2). Returns the designs' stamp for the race guard.
+   */
+  private async assertDesignsFit(roomId: string, current: RoomDocument, next: RoomDocument): Promise<number> {
+    const stamp = await this.designsStamp(roomId);
+    const rows = await this.prisma.design.findMany({
+      where: { roomId, deletedAt: null },
+      select: { id: true, name: true, scene: true },
+      orderBy: { updatedAt: 'desc' },
+    });
+    const designs = rows.flatMap((row) => {
+      const parsed = SceneDocumentSchema.safeParse(row.scene);
+      if (!parsed.success) {
+        this.log.warn({ event: 'room.ceiling_check.unparsed_design', roomId, designId: row.id });
+        return [];
+      }
+      return [{ id: row.id, name: row.name, scene: parsed.data }];
+    });
+    if (designs.length === 0) return stamp;
+    const items = designs.flatMap((d) => d.scene.items);
+    const { dims } = await this.designs.catalogFor(
+      { ...(designs[0]!.scene as SceneDocument), items },
+      new Set(items.map((i) => i.productId)),
+    );
+    const offenders = designs
+      .map((d) => ({ id: d.id, name: d.name, ...newCeilingOffenders(current, next, d.scene, dims) }))
+      .filter((d) => d.items.length > 0 || d.captured.length > 0);
+    if (offenders.length === 0) return stamp;
+    this.log.log({ event: 'room.ceiling_check.refused', roomId, designs: offenders.length });
+    throw new BadRequestException({
+      code: 'ROOM_ITEMS_ABOVE_CEILING',
+      message: 'Designs of this room have products that would not fit under the new ceiling.',
+      details: {
+        count: offenders.length,
+        designs: offenders
+          .slice(0, MAX_LISTED_DESIGNS)
+          .map((d) => ({ id: d.id, name: d.name, itemIds: d.items, capturedIds: d.captured })),
+      },
+    });
   }
 
   async retypeCapturedObject(

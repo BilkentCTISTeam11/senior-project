@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
+import { DesignsService } from './designs.service';
 const document = RoomDocumentSchema.parse({
   schemaVersion: 1,
   source: 'CAPTURE',
@@ -47,6 +48,7 @@ const tx = {
   $executeRaw: vi.fn(),
   userConsent: { findMany: vi.fn(), create: vi.fn() },
   roomOpening: { deleteMany: vi.fn(), createMany: vi.fn() },
+  design: { aggregate: vi.fn(), findMany: vi.fn() },
 };
 const prisma = { ...tx, $transaction: vi.fn() };
 let service: RoomsService;
@@ -59,6 +61,7 @@ beforeEach(async () => {
       { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
+      { provide: DesignsService, useValue: { catalogFor: vi.fn() } },
     ],
   }).compile();
   service = module.get(RoomsService);
@@ -67,6 +70,8 @@ beforeEach(async () => {
   tx.room.updateMany.mockResolvedValue({ count: 1 });
   tx.room.findUniqueOrThrow.mockImplementation(async () => ({ ...record, ...tx.room.updateMany.mock.calls.at(-1)?.[0].data }));
   prisma.$transaction.mockImplementation(async (fn) => fn(tx));
+  tx.design.aggregate.mockResolvedValue({ _max: { updatedAt: null } });
+  tx.design.findMany.mockResolvedValue([]);
 });
 it('Nest wiring resolves the room-capture queue; rename never enqueues', async () => {
   await service.update('owner', 'room', { name: 'renamed' });

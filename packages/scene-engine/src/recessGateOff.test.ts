@@ -135,4 +135,6 @@ describe('gate off: populated-but-inert recess metadata changes nothing', () => 
 // sha256 of the issues over the population, identical for the pre-change HEAD engine and this one (checked at commit c00a2e1).
 // CV2-12b: re-pinned on purpose for the new WARNING codes WALL_ITEM_DETACHED / WALL_TOO_SHORT. With those two codes filtered
 // out the digest is still e0b80461...71b6, so nothing else about ordinary placement changed.
-const EXPECTED_DIGEST = '61d7b73cdba593b2414ae9ae20f5e659118f4661a6f42eee853516995e7ce142';
+// Task 61-H: re-pinned on purpose: VERTICAL_BOUNDARY gets `details.reason` and a split message, TOO_TALL_FOR_ROOM is a
+// BLOCK. With those two mapped back to their old form the digest is still 61d7b73c...e142.
+const EXPECTED_DIGEST = 'f0004086cd6bc436be3e9c2b725bc9fd381b993963110effc766133a6ddabd67';
