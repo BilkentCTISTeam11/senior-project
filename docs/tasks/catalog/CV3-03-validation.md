@@ -26,3 +26,18 @@ Owner findings (open):
 ## 03c, round 2 stress (owner, same session)
 Deliberate worst-case play: normal mode down to p50 ≈ 48, p10 34.8; Low Power p10 13.2. Gate (p10 ≥ 25 Low Power)
 not met under stress; typical use passes. Investigating the worst-case path.
+
+## 03d (2026-11-04, 1f2b40a2, hotspot 172.20.10.8)
+Perf design now has a 1.6 m partition with two base and two wall units on its kitchen-side face (8 runs, 30 items).
+| Check | Result |
+|---|---|
+| Partition wall units top-aligned with the room-wall units | pass |
+| Partition runs stay opaque (interior walls never fade) | pass; owner asked whether interior walls should fade — see note |
+| Lock on tap, one Turkish notice, no height handle | pass |
+| Smooth fade of room-wall runs (re-check) | pass |
+| General look | pass |
+
+Note: interior walls never fading is existing editor behaviour (RoomShell). Revisit with P3 home-level designs,
+where partitions separate rooms and occlusion fading would also apply to them and their runs.
+
+CV3-03 closed on the owner's phone test.
