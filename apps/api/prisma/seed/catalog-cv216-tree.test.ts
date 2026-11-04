@@ -148,16 +148,24 @@ describe('CV2-16a M2 catalog_cv216_tree (no database)', () => {
     const migrations = readdirSync(resolve(__dirname, '../migrations'))
       .filter((name) => /^\d/.test(name))
       .sort();
-    // M1 and M2 are adjacent; only the provenance migrations (CV2-16b1a M4, CV2-16c1 M5; no category row) may follow them.
+    // M1 and M2 are adjacent; the provenance migrations (CV2-16b1a M4, CV2-16c1 M5; no category row) follow them, and any later
+    // migration (CV2-17 product_slug_redirects onward) writes no category row either.
     const m1 = migrations.indexOf('20261102120000_catalog_cv216_fixture_enum');
     expect(migrations.slice(m1, m1 + 2)).toEqual([
       '20261102120000_catalog_cv216_fixture_enum',
       '20261102120100_catalog_cv216_tree',
     ]);
-    expect(migrations.slice(m1 + 2)).toEqual([
+    expect(migrations.slice(m1 + 2, m1 + 4)).toEqual([
       '20261102130000_catalog_surface_provenance',
       '20261103120000_catalog_object_provenance',
     ]);
+    for (const later of migrations.slice(m1 + 4)) {
+      const body = readFileSync(resolve(__dirname, '../migrations', later, 'migration.sql'), 'utf8')
+        .split('\n')
+        .filter((line) => !line.startsWith('--'))
+        .join('\n');
+      expect(body, later).not.toMatch(/\b(INSERT INTO|UPDATE|DELETE FROM)\s+"?categor/i);
+    }
     // W0b (M3 retype) is a separate release: it is not in this migration chain.
     expect(migrations.some((m) => m.includes('cv216_fixture_retype'))).toBe(false);
   });
