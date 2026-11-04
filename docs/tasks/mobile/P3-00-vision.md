@@ -221,3 +221,12 @@ Decided (owner, 2026-11-04):
   The proposal is recorded in P3-8:
   - DXF plans first, with a PDF sheet made from them;
   - IFC later.
+- **Multi-room web editor (decision 5).** The RoomPlan window owns it (owner, 2026-11-04).
+- **What can be edited.** Room designs stay editable, at every scope: one room, several rooms, or the whole home. The
+  villa and building views are **display only**, but they can be rotated and zoomed in the 3D world, the same way a
+  room can.
+- **Stress test.** Large homes and buildings will be stress-tested separately (performance budget, §4).
+- **Architect and interior-architect agents.** These are written for reviews in `docs/agents/`
+  (`building-architect.md`, `interior-architect.md`).
+  - The in-app AI assistant (Haiku) may use a condensed form of them.
+  - That work is handed to the AI window and needs the owner's go there.
