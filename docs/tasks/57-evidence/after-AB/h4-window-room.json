@@ -1,0 +1,36 @@
+{
+  "product": {
+    "id": "01a19c1e-ca11-7491-8f46-d860143a88c5",
+    "name": "Tek Kanat PVC Pencere",
+    "W": 1,
+    "H": 1.2
+  },
+  "procedural/SUN": {
+    "topWindow": 167.7,
+    "topWall": 38.5,
+    "topRoom": 47.6,
+    "walkRoom": 49.5,
+    "walkWindowPatch": 49.9
+  },
+  "procedural/MOON": {
+    "topWindow": 43.2,
+    "topWall": 11.1,
+    "topRoom": 13.2,
+    "walkRoom": 13.6,
+    "walkWindowPatch": 48.3
+  },
+  "product/SUN": {
+    "topWindow": 167.7,
+    "topWall": 38.5,
+    "topRoom": 47.6,
+    "walkRoom": 52.7,
+    "walkWindowPatch": 178.6
+  },
+  "product/MOON": {
+    "topWindow": 43.2,
+    "topWall": 11.1,
+    "topRoom": 13.2,
+    "walkRoom": 13.6,
+    "walkWindowPatch": 48.3
+  }
+}

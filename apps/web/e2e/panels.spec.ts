@@ -53,7 +53,8 @@ test('only one panel is open at a time: a tool from the menu replaces the catalo
   await catalogButton.click();
   await expect(page.getByRole('dialog', { name: 'Katalog' })).toBeVisible();
 
-  for (const tool of ['Zemin', 'Duvar', 'Tavan']) {
+  // 60-F: the ceiling is a chip of "Duvar ve tavan", not a menu item.
+  for (const tool of ['Zemin', 'Duvar ve tavan']) {
     // The menu opens over the open catalog and its items stay clickable.
     await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
     await page.getByRole('menuitem', { name: tool, exact: true }).click();

@@ -1,0 +1,267 @@
+{
+  "poly": [
+    [
+      0,
+      0
+    ],
+    [
+      8,
+      0
+    ],
+    [
+      8,
+      2
+    ],
+    [
+      9,
+      2
+    ],
+    [
+      9,
+      4
+    ],
+    [
+      8,
+      4
+    ],
+    [
+      8,
+      6
+    ],
+    [
+      0,
+      6
+    ]
+  ],
+  "orbit-side-above-h": {
+    "cameraMode": "ORBIT",
+    "cam": [
+      12,
+      2.78,
+      7.5
+    ],
+    "groups": {
+      "ceiling-plane(y=h)": {
+        "count": 1,
+        "visible": 0,
+        "opacities": [
+          0
+        ]
+      },
+      "shell-roof-corner": {
+        "count": 18,
+        "visible": 3,
+        "opacities": [
+          1,
+          0
+        ]
+      },
+      "shell-roof-band": {
+        "count": 16,
+        "visible": 6,
+        "opacities": [
+          1,
+          0
+        ]
+      },
+      "shadow-caster": {
+        "count": 99,
+        "visible": 99,
+        "opacities": [
+          1
+        ]
+      }
+    }
+  },
+  "orbit-side-below-h": {
+    "cameraMode": "ORBIT",
+    "cam": [
+      12,
+      2.6,
+      7.5
+    ],
+    "groups": {
+      "ceiling-plane(y=h)": {
+        "count": 1,
+        "visible": 1,
+        "opacities": [
+          1
+        ]
+      },
+      "shell-roof-corner": {
+        "count": 18,
+        "visible": 3,
+        "opacities": [
+          1,
+          0
+        ]
+      },
+      "shell-roof-band": {
+        "count": 16,
+        "visible": 6,
+        "opacities": [
+          1,
+          0
+        ]
+      },
+      "shadow-caster": {
+        "count": 99,
+        "visible": 99,
+        "opacities": [
+          1
+        ]
+      }
+    }
+  },
+  "orbit-high": {
+    "cameraMode": "ORBIT",
+    "cam": [
+      13,
+      6,
+      9
+    ],
+    "groups": {
+      "ceiling-plane(y=h)": {
+        "count": 1,
+        "visible": 0,
+        "opacities": [
+          0
+        ]
+      },
+      "shell-roof-corner": {
+        "count": 18,
+        "visible": 3,
+        "opacities": [
+          1,
+          0
+        ]
+      },
+      "shell-roof-band": {
+        "count": 16,
+        "visible": 6,
+        "opacities": [
+          1,
+          0
+        ]
+      },
+      "shadow-caster": {
+        "count": 99,
+        "visible": 99,
+        "opacities": [
+          1
+        ]
+      }
+    }
+  },
+  "dollhouse-default": {
+    "cameraMode": "DOLLHOUSE",
+    "cam": [
+      16.1,
+      9.83,
+      13.12
+    ],
+    "groups": {
+      "ceiling-plane(y=h)": {
+        "count": 1,
+        "visible": 0,
+        "opacities": [
+          0
+        ]
+      },
+      "shadow-caster": {
+        "count": 99,
+        "visible": 99,
+        "opacities": [
+          1
+        ]
+      }
+    }
+  },
+  "dollhouse-side-above-h": {
+    "cameraMode": "DOLLHOUSE",
+    "cam": [
+      12,
+      2.78,
+      7.5
+    ],
+    "groups": {
+      "ceiling-plane(y=h)": {
+        "count": 1,
+        "visible": 0,
+        "opacities": [
+          0
+        ]
+      },
+      "shadow-caster": {
+        "count": 99,
+        "visible": 99,
+        "opacities": [
+          1
+        ]
+      }
+    }
+  },
+  "dollhouse-high": {
+    "cameraMode": "DOLLHOUSE",
+    "cam": [
+      13,
+      6,
+      9
+    ],
+    "groups": {
+      "ceiling-plane(y=h)": {
+        "count": 1,
+        "visible": 0,
+        "opacities": [
+          0
+        ]
+      },
+      "shadow-caster": {
+        "count": 99,
+        "visible": 99,
+        "opacities": [
+          1
+        ]
+      }
+    }
+  },
+  "walk-up": {
+    "cameraMode": "WALKTHROUGH",
+    "cam": [
+      6,
+      1.6,
+      3
+    ],
+    "groups": {
+      "ceiling-plane(y=h)": {
+        "count": 1,
+        "visible": 1,
+        "opacities": [
+          1
+        ]
+      },
+      "shell-roof-corner": {
+        "count": 18,
+        "visible": 0,
+        "opacities": [
+          0
+        ]
+      },
+      "shell-roof-band": {
+        "count": 16,
+        "visible": 6,
+        "opacities": [
+          1,
+          0
+        ]
+      },
+      "shadow-caster": {
+        "count": 99,
+        "visible": 99,
+        "opacities": [
+          1
+        ]
+      }
+    }
+  }
+}

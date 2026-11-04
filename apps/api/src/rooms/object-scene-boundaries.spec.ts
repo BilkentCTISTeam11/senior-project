@@ -22,6 +22,7 @@ function setup(product: unknown) {
     productConfigTemplate: { findMany: vi.fn(async () => []) },
     product: { findMany: vi.fn().mockResolvedValue([product]), updateMany: vi.fn() },
     room: { findUniqueOrThrow: vi.fn().mockResolvedValue({ document: room }) },
+    $queryRaw: vi.fn(async () => []), // 61-H: the save transaction's room row lock (no row: no recheck)
     design: {
       findFirst: vi.fn().mockResolvedValue(design),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),

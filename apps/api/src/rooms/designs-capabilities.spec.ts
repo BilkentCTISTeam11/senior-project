@@ -100,7 +100,7 @@ const setup = (
       findUnique: vi.fn(async () => ({ version: flags.raced ? 2 : current.version })),
       findUniqueOrThrow: vi.fn(async () => current),
     },
-    room: { findUniqueOrThrow: vi.fn(async () => ({ document: room })) },
+    room: { findUniqueOrThrow: vi.fn(async () => ({ document: room, updatedAt: new Date(0) })) },
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => [{
@@ -117,6 +117,8 @@ const setup = (
       updateMany: vi.fn(),
     },
     interactionEvent: { createMany: vi.fn() },
+    // 61-H (merge): the save transaction's room row lock (no row: no recheck).
+    $queryRaw: vi.fn(async () => []),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
   const assertUser = vi.fn();
@@ -124,7 +126,7 @@ const setup = (
     get: (key: string) => (key === 'CUSTOM_FURNITURE_ENABLED' ? flags.custom ?? false : false),
   } as unknown as AppConfigService;
   const service = new DesignsService(prisma as unknown as PrismaService, { assertUser } as unknown as EntitlementsService, config);
-  return { service, update, assertUser };
+  return { service, update, assertUser, prisma };
 };
 const save = (service: DesignsService, scene: unknown, capabilities?: ReadonlySet<string>) =>
   service.save('u', 'd', { scene, baseVersion: 1 }, capabilities);
@@ -367,6 +369,18 @@ describe('CV3-03b server normalisation (§7)', () => {
     const written = (update.mock.calls[0]![0] as { data: { scene: SceneDocument } }).data.scene;
     expect(written.items.map((i) => [i.runOffset, i.config!.width, i.rotationY, i.position.y])).toEqual([[0.7, 0.6, 0, 0], [1.3, 0.6, 0, 0]]);
     expect(written.items[0]!.position.x).toBeCloseTo(1.0, 9);
+    expect(written.items[0]!.position.z).toBeCloseTo(0.28, 9);
+  });
+
+  it('a room changed under the save lock: the scene is normalised again under the locked room, and that is written (merge review)', async () => {
+    const { service, update, prisma } = setup(plain, { template: true, custom: true });
+    // The same walls (same ids), one metre further east: the run's fixed end moves with wall w0.
+    const shifted: RoomDocument = { ...room, floorPolygon: [[1, 0], [6, 0], [6, 4], [1, 4]] };
+    prisma.$queryRaw.mockResolvedValueOnce([{ updated_at: new Date(1), document: shifted }] as never);
+    await save(service, kitchen, CV3);
+    const written = (update.mock.calls[0]![0] as { data: { scene: SceneDocument } }).data.scene;
+    expect(written.items[0]!.position.x).toBeCloseTo(2.0, 9);
+    expect(written.items[1]!.position.x).toBeCloseTo(2.6, 9);
     expect(written.items[0]!.position.z).toBeCloseTo(0.28, 9);
   });
 

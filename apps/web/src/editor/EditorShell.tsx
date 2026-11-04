@@ -1,6 +1,7 @@
 import { EditorAnnouncements } from './capturedAccessibility';
 import { CapturedObjectToolbar } from './CapturedObjectToolbar';
 import { catalogCategoryForCaptureKey, effectiveAnchor, toCaptureKey } from '@keyif/scene-schema';
+import { effectiveProduct } from '@keyif/scene-engine';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
@@ -21,10 +22,16 @@ import { groupIssues, issueText } from './issues';
 import { recessGuestIdsOf } from './recessSelectors';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
+import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
+import { useOpeningRemovePersister } from './useOpeningsPersist';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
+
+/** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
+export const LIFTED_BOTTOM =
+  'bottom-[max(0.75rem,env(safe-area-inset-bottom),calc(var(--editor-sheet-h,0px)+0.5rem))]';
 
 export function EditorShell({
   saving = false,
@@ -49,6 +56,8 @@ export function EditorShell({
   const dirty = store.dirty;
   // 53-A: saves a column/interior wall dragged in 3D, and says why when it can't.
   const structureMoveError = useStructureMovePersister();
+  // 58-C: the shell toolbar's "Kaldır" / Delete on a door or window, and why a toolbar room change failed.
+  const shellActionError = useOpeningRemovePersister();
   useEffect(() => {
     if (!store.readOnly) return;
     const key = (event: KeyboardEvent) => {
@@ -76,6 +85,8 @@ export function EditorShell({
   const warnings = validation?.issues.filter((i) => i.severity === 'WARNING') ?? [];
   const mode = store.cameraMode;
   const closeSheet = () => store.openSheet(null);
+  // 60-A (B2): `--editor-sheet-h` is the open phone sheet's settled height (0 on md+, where this changes nothing).
+  const sheetLifted = store.sheet !== null && store.sheetSnap === 'small';
   const walking = mode === 'WALKTHROUGH';
   const readOnly = store.readOnly;
   const replacingCaptured =
@@ -85,6 +96,28 @@ export function EditorShell({
   const replacingItem =
     store.replaceTarget?.kind === 'item'
       ? store.scene?.items.find((item) => item.id === store.replaceTarget?.id)
+      : undefined;
+
+  // 60-E: what "Değiştir" ranks equivalents against — the placed product, or the captured object's box in its branch.
+  const replacingProduct = replacingItem ? effectiveProduct(replacingItem, store.products[replacingItem.productId]) : undefined;
+  const replaceReference: EquivalentReference | undefined = replacingCaptured
+    ? {
+        categorySlug: catalogCategoryForCaptureKey(
+          toCaptureKey(replacingCaptured.category, undefined, replacingCaptured.rawCategory),
+        ),
+        width: replacingCaptured.width,
+        depth: replacingCaptured.depth,
+        height: replacingCaptured.height,
+      }
+    : replacingProduct
+      ? {
+          categorySlug: replacingProduct.categorySlug,
+          width: replacingProduct.width,
+          depth: replacingProduct.depth,
+          height: replacingProduct.height,
+          price: replacingProduct.price,
+          anchorType: replacingProduct.anchorType,
+        }
       : undefined;
 
   const status = saving
@@ -102,6 +135,13 @@ export function EditorShell({
         {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
       </div>
 
+      {shellActionError && !structureMoveError && (
+        <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
+          <div role="alert" className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-medium text-white shadow-lg">
+            {shellActionError}
+          </div>
+        </div>
+      )}
       {structureMoveError && (
         <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
           <div role="alert" className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-medium text-white shadow-lg">
@@ -227,7 +267,7 @@ export function EditorShell({
           warnings.slice(0, 2).map((i, k) => (
             <p
               key={`w${k}`}
-              className="rounded-full bg-warning-600 px-3 py-1 text-xs font-medium text-white shadow"
+              className="rounded-full bg-warning-800 px-3 py-1 text-xs font-medium text-white shadow"
             >
               {issueText(t, i, recessGuestIds)}
             </p>
@@ -275,6 +315,7 @@ export function EditorShell({
           allowsAnchor={
             replacingCaptured ? effectiveAnchor(replacingCaptured) : replacingItem?.anchor
           }
+          reference={replaceReference}
         />
       )}
       {!readOnly &&
@@ -282,7 +323,6 @@ export function EditorShell({
         (store.sheet === 'room' ||
           store.sheet === 'floor' ||
           store.sheet === 'wall' ||
-          store.sheet === 'ceiling' ||
           store.sheet === 'openings' ||
           store.sheet === 'structures' ||
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
@@ -312,7 +352,11 @@ export function EditorShell({
       ) : (
         <div
           data-testid="editor-bottom-row"
-          className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8"
+          className={cn(
+            'pointer-events-none absolute inset-x-3 z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8',
+            // B2: over a small phone sheet the row rides on top of it, so undo stays one tap away after a pick.
+            sheetLifted ? LIFTED_BOTTOM : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]',
+          )}
         >
           <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
             <CameraMenu />

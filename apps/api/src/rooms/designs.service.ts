@@ -51,6 +51,7 @@ import {
   openingProductIds,
   roomOpenings,
   validateScene,
+  type ValidationOptions,
   type ValidationResult,
 } from '@keyif/scene-engine';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
@@ -315,6 +316,7 @@ export class DesignsService {
     await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, roomDoc));
     // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
     const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue, roomDoc);
+    const roomUpdatedAt = room.updatedAt;
     if (!validation.ok) {
       throw new BadRequestException({
         code: 'PLACEMENT_BLOCKED',
@@ -329,14 +331,35 @@ export class DesignsService {
     const newlyPlaced = placeEventItems(storedScene.items, scene, roomDoc, dims);
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Task 61-H (review 1): a room edit committed after the check above (e.g. a lower ceiling) must not let this save
+      // through unchecked. Lock the room row (a room PATCH holds it while it writes, so this waits for it and then sees
+      // the new room); if it changed since the validation, validate again against the locked room. The room PATCH in
+      // turn re-reads the designs' stamp after its own write, so the opposite order is a 409 there.
+      const [locked] = await tx.$queryRaw<{ updated_at: Date; document: unknown }[]>`
+        SELECT updated_at, document FROM rooms WHERE id = ${design.roomId} FOR SHARE`;
+      let toWrite = scene;
+      if (locked && locked.updated_at.getTime() !== roomUpdatedAt.getTime()) {
+        // Merge with CV3: the scene is normalised again under the locked room (its run poses, CV3-03 §7) and validated
+        // with the same options as `evaluate` (templates and the run geometry baseline under the locked room); that
+        // scene is the one written, so no run pose of the older room is stored.
+        const lockedRoom = RoomDocumentSchema.parse(locked.document);
+        toWrite = this.normalise(lockedRoom, submitted, catalogue, storedScene);
+        const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates));
+        if (!recheck.ok)
+          throw new BadRequestException({
+            code: 'PLACEMENT_BLOCKED',
+            message: recheck.issues.find((i) => i.severity === 'BLOCK')!.message,
+            details: blockedDetails(recheck),
+          });
+      }
       // Compare-and-set on the version (S-F3): two saves from one base version cannot both land, so a stale tab can
       // never overwrite content the capability guard just let through.
       const written = await tx.design.updateMany({
         where: { id, version: input.baseVersion, deletedAt: null },
         data: {
-          scene: scene as unknown as Prisma.InputJsonValue,
+          scene: toWrite as unknown as Prisma.InputJsonValue,
           version: { increment: 1 },
-          itemCount: scene.items.length,
+          itemCount: toWrite.items.length,
           ...(input.name ? { name: input.name } : {}),
         },
       });
@@ -677,6 +700,8 @@ export class DesignsService {
         allowedAnchors: placement.allowedAnchors,
         carriesItems: placement.carriesItems,
         categorySlug: p.category.slug,
+        // Task 61 review (C2): rod-hung vs flush ceiling fixtures for the headroom warnings, as on the web.
+        fixtureType: p.fixtureType,
         categoryId: p.categoryId,
         asset: p.assets[0],
         acceptsRecessed: placement.acceptsRecessed,
@@ -768,17 +793,32 @@ export class DesignsService {
       runLines = runCostLinesOf(derived, layout, parts, templates, dims);
     }
     const validation = validateScene(roomDoc, scene, dims, {
-      previousAnchors: previousAnchorsOf(stored),
-      previousSurfaceBindings: previousSurfaceBindingsOf(stored),
-      // CV3-03 §6.3: the stored scene's run geometry under the current room, so a room edit on unchanged run content
-      // only warns (`runGeometryBaselineOf`).
-      previousCustomFurniture: { ...baseline, geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },
-      templates,
+      ...this.validationOptions(roomDoc, stored, dims, templates),
       ...(parts ? { runParts: parts } : {}),
     });
     // CV3-04b §7: the run lines (no price, no vendor) with their recess cutouts named by the dims.
     const cost = summarizeCost(scene, priced, roomDoc, templates, dims, { runLines });
     return { validation, cost, dims };
+  }
+
+  /**
+   * The validator options of a save or check against `roomDoc` (also the 61-H re-check under the locked room, which
+   * leaves `runParts` to `validateScene`).
+   */
+  private validationOptions(
+    roomDoc: RoomDocument,
+    stored: SceneDocument,
+    dims: ReadonlyMap<string, ProductDims>,
+    templates: TemplateCatalog | null | undefined,
+  ): ValidationOptions {
+    return {
+      previousAnchors: previousAnchorsOf(stored),
+      previousSurfaceBindings: previousSurfaceBindingsOf(stored),
+      // CV3-03 §6.3: the stored scene's run geometry under the current room, so a room edit on unchanged run content
+      // only warns (`runGeometryBaselineOf`).
+      previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates ?? null), geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },
+      templates: templates ?? undefined,
+    };
   }
 
   private async owned(userId: string, id: string): Promise<Design> {

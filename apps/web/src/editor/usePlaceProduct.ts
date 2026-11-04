@@ -6,6 +6,10 @@ import { type RoomSource } from '@keyif/scene-schema';
 import { useMe } from '../auth/auth.api';
 import { fetchProductsBatch, type EditorProduct } from './editor.api';
 import { type EditorState, useEditorStore } from './editor.store';
+import { placeDecision } from './placementLimit';
+
+// Task 58-A moved `placeDecision` to `placementLimit.ts` (shared with duplicate); re-exported for existing importers.
+export { placeDecision };
 
 export function placementSearch(value: unknown): string {
   return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
@@ -19,13 +23,6 @@ export function placementSearch(value: unknown): string {
 export function newRoomSearch(place: unknown): string {
   const placed = placementSearch(place);
   return placed ? `?newRoom=1&${placed.slice(1)}` : '?newRoom=1';
-}
-
-/** `itemCount` is the number of COUNTED placements (`countedPlacements`: default spots up to the room's cap are free). */
-export function placeDecision(product: Pick<EditorProduct, 'asset'> | undefined, itemCount: number, limit: number | null) {
-  if (!product?.asset?.glbUrl) return 'no3d';
-  if (limit !== null && itemCount >= limit) return 'quota';
-  return 'place';
 }
 
 const NEW_ROOM_SOURCES: ReadonlySet<RoomSource> = new Set(['TEMPLATE', 'CONFIGURATOR_RECT', 'CONFIGURATOR_POLYGON']);
@@ -129,5 +126,7 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean) 
     })();
   }, [designId, loaded, productId, newRoom, me.data, setParams, t]);
   const dismissSpots = useCallback(() => setSpotsAdded(0), []);
-  return { notice, spotsAdded, dismissSpots };
+  // The plan limit for the editor's own placements (duplicate, task 58-A): null is unlimited, undefined not loaded yet.
+  const limit: number | null | undefined = me.data ? me.data.entitlements.placementsPerDesign.limit : undefined;
+  return { notice, spotsAdded, dismissSpots, limit };
 }

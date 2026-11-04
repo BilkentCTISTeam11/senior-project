@@ -361,13 +361,15 @@ export function devKitchenServices(env: NodeJS.ProcessEnv = process.env) {
   const config = new AppConfigService({ get: (key: keyof Env) => values[key] } as unknown as ConstructorParameters<typeof AppConfigService>[0]);
   const prisma = new PrismaService(config);
   const entitlements = new EntitlementsService(prisma);
+  // Task 61-H (merge): the room service checks the room's designs through the designs service.
+  const designs = new DesignsService(prisma, entitlements, config);
   return {
     prisma,
     databaseUrl: values.DATABASE_URL,
     lines: new ConfigLinesService(prisma, new AuditService(prisma), config),
     entitlements,
-    rooms: new RoomsService(prisma, entitlements, null as never, captureConsentVersionProvider.useValue),
-    designs: new DesignsService(prisma, entitlements, config),
+    rooms: new RoomsService(prisma, entitlements, null as never, captureConsentVersionProvider.useValue, designs),
+    designs,
   };
 }
 export type DevKitchenServices = ReturnType<typeof devKitchenServices>;

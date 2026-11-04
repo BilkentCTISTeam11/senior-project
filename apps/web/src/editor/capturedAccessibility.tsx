@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { useEditorStore } from './editor.store';
 import { selectEffectiveCapturedObjects } from './capturedSelectors';
 import { capturedLabel } from './capturedEdits';
+import { shellLabel } from './shellSelection';
 
 export function focusEditorMenu() {
   if (typeof document !== 'undefined')
@@ -15,6 +16,12 @@ export function EditorAnnouncements() {
   const capturedId = useEditorStore((s) => s.selectedCapturedId);
   const selectedId = useEditorStore((s) => s.selectedId);
   const notice = useEditorStore((s) => s.capturedNotice);
+  // 58-C (S11): a selected door, window, wall, floor or structure is announced too ("Kapı 1 seçildi").
+  const shell = useEditorStore((s) => s.selectedShell);
+  const room = useEditorStore((s) => s.room);
+  const shellName = shell ? shellLabel(t, room, shell) : '';
+  // "Seçim bırakıldı", "Kapı 1 silindi": said once nothing is selected any more.
+  const shellNotice = useEditorStore((s) => s.shellNotice);
   const productName = useEditorStore((s) => {
     const item = s.scene?.items.find((candidate) => candidate.id === s.selectedId);
     return item ? s.products[item.productId]?.name : undefined;
@@ -24,9 +31,13 @@ export function EditorAnnouncements() {
     ? t('editor.selectedScanned', { name: capturedLabel(captured, i18n.language) })
     : selectedId && productName
       ? t('editor.selectedItem', { name: productName })
-      : notice === 'hidden'
-        ? t('editor.hiddenCapturedNotice')
-        : '';
+      : shellName
+        ? t('editor.shell.selected', { name: shellName })
+        : notice === 'hidden'
+          ? t('editor.hiddenCapturedNotice')
+          : shellNotice
+            ? t(shellNotice.key, { name: shellNotice.name })
+            : '';
   return (
     <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
       {message}

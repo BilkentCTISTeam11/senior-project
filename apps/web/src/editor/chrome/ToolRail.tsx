@@ -6,7 +6,6 @@ import {
   Lightbulb,
   type LucideIcon,
   Paintbrush,
-  PanelTop,
   Plus,
   Ruler,
   SlidersHorizontal,
@@ -15,6 +14,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Sheet, useEditorStore } from '../editor.store';
 import { type MeasurementKind } from '../measure';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { LowLightDot, useLowLight } from '../defaultSpotsUi';
 import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
@@ -24,8 +24,7 @@ type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog'>;
 
 const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
   { key: 'floor', Icon: LayoutGrid, labelKey: 'editor.floor' },
-  { key: 'wall', Icon: BrickWall, labelKey: 'editor.wall' },
-  { key: 'ceiling', Icon: PanelTop, labelKey: 'editor.ceiling' },
+  { key: 'wall', Icon: BrickWall, labelKey: 'editor.wallsAndCeiling' },
   { key: 'openings', Icon: DoorOpen, labelKey: 'editor.openings' },
   { key: 'structures', Icon: Columns3, labelKey: 'editor.structures.title' },
   { key: 'lighting', Icon: Lightbulb, labelKey: 'editor.lighting' },
@@ -90,6 +89,8 @@ export function ToolRail() {
   const mode = useEditorStore((s) => s.cameraMode);
   const openSheet = useEditorStore((s) => s.openSheet);
   const openCatalog = useEditorStore((s) => s.openCatalog);
+  const setSheetSnap = useEditorStore((s) => s.setSheetSnap);
+  const wide = useMediaQuery('(min-width: 768px)');
   const canPlace = mode !== 'FLOOR_PLAN';
   // The dot is visual only; the trigger is described by the same state for screen readers (its name stays "Özelleştir").
   const { low } = useLowLight();
@@ -113,6 +114,10 @@ export function ToolRail() {
           </span>
         }
         panelClassName="right-0 top-full mt-2"
+        // S2: on a phone the rail (z-10) sits under an open sheet (z-20); its menu must not open beneath a half/full one.
+        onOpen={() => {
+          if (!wide && sheet !== null) setSheetSnap('small');
+        }}
         describedBy={low ? lowLightId : undefined}
       >
         {(close) => (
