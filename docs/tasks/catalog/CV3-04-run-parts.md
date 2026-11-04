@@ -1,6 +1,7 @@
 # CV3-04 — Run parts: worktop, plinth, cornice, end panels, linear cost lines
 
-ClickUp: `z8tj1hrvff` (parent `z8tj1hrvfa`). Status: **spec rev 2, 2026-11-04**.
+ClickUp: `z8tj1hrvff` (parent `z8tj1hrvfa`). Status: **spec rev 2.1, 2026-11-04** (rev 2.1: the 04a review fixes; see the
+"As implemented (04a)" block after §4.8 and the corrected §4.3, §4.4 and §7 text).
 - Rev 1 had an independent architect review ([CV3-04-architect-review.md](CV3-04-architect-review.md), approve with
   changes: M1–M6, m1–m15). All findings are applied; the disposition is in §14.
 - The owner answered the rev 1 questions (below). No code has changed yet.
@@ -194,18 +195,28 @@ function runPartsToMeshData(parts: readonly RunPart[]): Map<string /* group:mate
 - **End classes (M5).** An end of a plinth or worktop piece is **closed** when it is:
   - a corner joint end (§4.4);
   - against a wall continuing beyond the run end: at `u = 0` or `u = L` (within `RUN_EPS`) of a **room** wall whose
-    vertex there is **not reflex**. On a face, the face end must meet another wall: the attached end of an attached
-    partition, by the 03d axis rule;
+    vertex there is **not reflex and at most 90° + `CORNER_ANGLE_TOL`** (rev 2.1, 04a review mn2: at an obtuse vertex the
+    square end shows a wedge, so it is open). On a face, the face end must meet another wall: the attached end of an
+    attached partition, by the 03d axis rule;
   - next to another member of the run that does not merge (END_PANEL, tall, proxy);
   - within `RUN_EPS` of a checked corner partner's tall or END_PANEL member.
 
-  Every other end is **open**, including the free end of a partition and an end at a reflex vertex. An open end gets:
+  Rev 2.1 (04a review MJ1, mn6): an end capped by the run's own END_PANEL (its worktop stub is the piece's last cell)
+  and the end of the higher (or deeper) worktop at a floor or depth step are **banded only**: no return and no
+  `openEnds` entry.
+
+  Every other end is **open**, including the free end of a partition, an end at a reflex or obtuse vertex and the far
+  end of an L leg B without a closed corner (`openEnds` entry `{side: 'legB', u, w, memberId}`, 04a review mn1). An open
+  end gets:
   - a worktop ending flush (`WORKTOP_SIDE_OVERHANG` 0) with `widthA/B` banding;
   - a `PLINTH_RETURN` from the plinth's back face to the wall, flush with the outer side, `panelT` thick and `plinthH`
     high;
   - an entry in `openEnds` (05a proposes an END_PANEL module there, O3).
 - **Slab length.** The worktop is split into slabs of at most `WORKTOP_MAX_PIECE`.
-  - The split is greedy from the fixed end, at member boundaries, and never inside a cutout band ± `CUTOUT_JOINT_CLEAR`.
+  - The split is greedy from the fixed end, at member boundaries, and never inside a cutout band ± `CUTOUT_JOINT_CLEAR`,
+    nor where it would meet an end cut. Rev 2.1 (04a review mn5): the only exception is a stretch where **every**
+    boundary within `WORKTOP_MAX_PIECE` lies in a band (several sinks side by side). The slab limit wins: the farthest
+    such boundary is used and the cutout gets `WORKTOP_CUTOUT_UNCUT {reason: 'joint'}`.
   - A shared slab (§4.4) counts its leg-B length.
   - It raises no issue.
   - Plinth and cornice are not split.
@@ -216,8 +227,8 @@ function runPartsToMeshData(parts: readonly RunPart[]): Map<string /* group:mate
   by §4.3.
 - **Reach (M6).** Every extension is measured **beyond the member's own face**:
   - **Owner.** The corner-end piece extends to the **joiner wall line** and is cut along it, scribing it to the wall.
-    It stops when the extension beyond its member exceeds the geometric minimum (`ownerWallMin`, which includes the
-    blind pull) by more than `WORKTOP_CORNER_REACH`.
+    It stops when the extension beyond its member exceeds the geometric minimum (`ownerOffsetMin`, which includes the
+    blind pull; `ownerWallMin` does not) by more than `WORKTOP_CORNER_REACH`.
   - **Joiner.** The first piece extends back to the **owner boundary line** and is cut along it. The boundary is
     `w_O = D_L` (the end of L leg B), or `w_O = d_o + overhang` otherwise. It stops when that extension exceeds
     `WORKTOP_CORNER_REACH`.
@@ -291,6 +302,28 @@ function runPartsToMeshData(parts: readonly RunPart[]): Map<string /* group:mate
     golden configs.
   - The 02 goldens are unchanged.
 
+**As implemented (04a, rev 2.1 after the [code review](CV3-04a-code-review.md) and the architect re-check):**
+- **`RunPart.frame`** `{origin, u, w, lengthAxis}`: the piece-local plan frame. `origin` is the corner of the piece's
+  bounding box (lowest `u` and `w` in its run frame); `u`/`w` are the run frame's unit axes; `lengthAxis` is `w` for L leg
+  B and plinth returns, else `u`. Cutout `uMm`/`wMm` are measured from `origin`.
+- **`endCutsDeci`** on a `lengthAxis: 'w'` piece (L leg B) holds the back-edge scribe to the joiner wall at index 0
+  (arch n3).
+- **`RunOpenEnd`** is `{side: 'start' | 'end', u}` or `{side: 'legB', u, w, memberId}` (the L module; `u` its back, `w`
+  the leg end).
+- **Open-corner trim.** When a worktop corner stays open and the joiner's square end overlaps the owner's piece (the
+  owner's front overhang), the joiner piece is shortened square just enough not to overlap; pieces at different heights
+  are never trimmed.
+- **Plinth and cornice corners** use the same reach rules per role (owner to the joiner strip's front face, joiner to the
+  owner strip's back face) and raise no issue when they cannot close.
+- **`inRun`** additionally requires the module's own layout (the line's toe recess, as it renders alone) to be buildable
+  (arch n2); the run's `plinth.recess` only moves the plinth cell.
+- **Holes** closer than 1 mm to the worktop's front or back edge are `outside` (review n4).
+- **`RUN_PART_INVALID` baseline (review mn7):** a part finish the stored run already had (`runId:field:id`) is a WARNING
+  even when the stored scene raised no issue for it (an empty run checks no finish).
+- **Where the W codes come from (review mn4):** `validateScene` computes `runParts` itself unless the caller passes the
+  result for the same scene (`ValidationOptions.runParts`); 04c's `runPartsFor` selector passes it, so the editor computes
+  the parts once.
+
 ## 5. Line data (04a, O4)
 
 **Worktop options.** These entries are added to `renoda-standard-line.v1.json`. Options are add-only and the data note
@@ -329,7 +362,9 @@ dev runs are separate (§10).
   - The server answers 400 `PLACEMENT_BLOCKED`. There are no new HTTP codes.
   - A room edit cannot cause it (scene and catalogue only), so autosave is unaffected.
 - **W codes** come from the same `runParts` call as rendering. On the server that is `evaluate`; in the editor it is the
-  §8.2 selector.
+  §8.2 selector, whose result is passed to `validateScene` as `ValidationOptions.runParts` (rev 2.1, review mn4).
+- **Empty runs (rev 2.1, review mn7):** a finish on a run without members is not checked (no line is known); the stored
+  run's finishes are in the baseline, so adding the first module keeps an unchanged hidden finish a WARNING.
 - **Placement.** `RUN_PART_INVALID` goes in `runStructuralIssues`. The W codes are pushed after `runIssues`.
 - **No length or joint issue.** No `CUTOUT_CONFLICT` either: the CV2-09 recess rules already cover overlaps and margins
   on a host.
@@ -351,8 +386,9 @@ CostSummary += { runLines: RunCostLine[] };
 summarizeCost(scene, products, room?, templates?, dims?)   // runLines only with room + templates; cutouts need dims
 ```
 - **Slab attribution.**
-  - Each physical slab is attributed to **one** run: the run holding its longest render piece. For an L corner, the
-    leg-B slab shared with the joiner goes to the joiner.
+  - Each physical slab is attributed to **one** run: the run whose piece key the slab carries. For an L corner, the
+    leg-B piece carries the joiner piece's key, so the shared slab goes to the **joiner** run (rev 2.1, arch re-check
+    n4).
   - Its bounding length (1 mm rounding) and area are counted once.
 - **Counts per run:**
   - `slabs` = the slabs attributed to the run;

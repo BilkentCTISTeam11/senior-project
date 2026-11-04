@@ -38,6 +38,11 @@ export interface CustomFurnitureBaseline {
   geometry?: ReadonlySet<string>;
   /** CV3-03d review m1/m4: the stored run members' poses (`runMemoryOf`), the memory of every derivation. */
   runPoses?: RunMemory;
+  /**
+   * CV3-04a review mn7: the stored runs' part finishes (`runId:field:id`). An unchanged finish that is not (or no longer)
+   * a visible option is a WARNING even when the stored scene raised no issue for it (an empty run checks no finish).
+   */
+  runFinishes?: ReadonlySet<string>;
 }
 
 /** An issue and, for a count limit, the key and count its downgrade compares. */
@@ -188,6 +193,15 @@ function rawIssues(scene: Scene, templates?: TemplateCatalog | null): RawIssue[]
   return issues;
 }
 
+/** The part finishes of a scene's runs, as `runId:field:id` (review mn7). */
+function runFinishesOf(scene: Scene): Set<string> {
+  const out = new Set<string>();
+  for (const run of scene.kitchenRuns ?? [])
+    for (const [field, id] of [['plinth', run.plinth?.finish], ['worktop', run.worktop?.finish], ['cornice', run.cornice?.finish]] as const)
+      if (id !== undefined) out.add(`${run.id}:${field}:${id}`);
+  return out;
+}
+
 /**
  * The stored scene's baseline. CV3-01b §6.1: with the template catalogue of this load, so `validateScene` checks the
  * templates against it. `templates` is required (review C3): a caller that has no catalogue passes `null` on purpose,
@@ -200,6 +214,7 @@ export function customFurnitureBaselineOf(stored: Scene, templates: TemplateCata
     counts: new Map(raw.flatMap((r) => (r.limit ? [[r.limit.key, r.limit.count] as const] : []))),
     identities: stored.items.map(customFieldsOf),
     runPoses: runMemoryOf(stored),
+    runFinishes: runFinishesOf(stored),
     ...(templates ? { templates } : {}),
   };
 }
@@ -216,9 +231,11 @@ export function customFurnitureIssues(
 ): PlacementIssue[] {
   return rawIssues(scene, templates).map(({ issue, limit }) => {
     const stored = limit && baseline?.counts.get(limit.key);
+    const finish = issue.code === 'RUN_PART_INVALID' && issue.details?.reason === 'unknown-finish'
+      ? `${issue.details.runId}:${issue.details.field}:${issue.details.id}` : undefined;
     const kept = limit
       ? stored !== undefined && limit.count <= stored
-      : baseline?.issues.has(issueKey(issue)) === true;
+      : baseline?.issues.has(issueKey(issue)) === true || (finish !== undefined && baseline?.runFinishes?.has(finish) === true);
     return kept ? { ...issue, severity: 'WARNING' } : issue;
   });
 }

@@ -27,6 +27,7 @@ import { wallAttachmentOf } from '../structures';
 import type { TemplateCatalog, TemplateCatalogEntry } from '../templateCatalog';
 import type { PlacementIssue, ProductDims } from '../validation';
 import {
+  CORNER_ANGLE_TOL,
   CORNER_GAP_TOL,
   CORNICE_MIN_H,
   CUTOUT_ALIGN_TOL_DEG,
@@ -72,11 +73,12 @@ export interface RunPart {
   frame: { origin: Vec2; u: Vec2; w: Vec2; lengthAxis: 'u' | 'w' };
 }
 
-export interface RunOpenEnd {
-  /** The wall end side of the piece end: `start` = its low-u end, `end` = its high-u end. */
-  side: 'start' | 'end';
-  u: number;
-}
+/**
+ * An exposed end where 05a proposes an END_PANEL (O3). `start` / `end`: a piece's low-u / high-u end at `u`. `legB`
+ * (04a review mn1): the far end of an L corner's leg B, at `w` across the run, the leg running from its module's back
+ * at `u`; `memberId` names the L module.
+ */
+export type RunOpenEnd = { side: 'start' | 'end'; u: number } | { side: 'legB'; u: number; w: number; memberId: string };
 
 export interface RunPartsResult {
   runs: Map<string, { parts: RunPart[]; openEnds: RunOpenEnd[] }>;
@@ -90,7 +92,12 @@ type PartsRoom = Pick<RoomDocument, 'floorPolygon' | 'structures' | 'ceilingArea
 type PartsScene = Pick<SceneDocument, 'items' | 'kitchenRuns'>;
 type ZoneRole = 'WORKTOP' | 'PLINTH' | 'CORNICE';
 type Side = 'lo' | 'hi';
-type EndClass = 'open' | 'closed' | 'corner';
+/**
+ * How a piece end is finished. `open`: exposed (worktop banding, a plinth return, an `openEnds` entry). `panel` (review
+ * MJ1): capped by an END_PANEL module of the run, so only the worktop edge over it is banded. `step` (review mn6): the
+ * higher worktop at a floor or depth step, banded only. `closed` / `corner`: against a wall, a module or a corner joint.
+ */
+type EndClass = 'open' | 'panel' | 'step' | 'closed' | 'corner';
 /** A straight cut `u = a + b·w` in a run's frame. */
 interface Cut { a: number; b: number }
 interface WorldLine { p: Vec2; v: Vec2 }
@@ -395,6 +402,7 @@ function stripQuad(s: Strip): Vec2[] {
  * reaches over it), shorten it square, just enough (to 0.1 mm), so two slabs never overlap.
  */
 function trimClear(s: Strip, side: Side, owner: Strip): void {
+  if (Math.min(s.y1, owner.y1) - Math.max(s.y0, owner.y0) <= RUN_EPS) return; // different heights never collide (review n5)
   const clear = (u: number) => !convexPolygonsOverlap(stripQuad({ ...s, ...(side === 'lo' ? { u0: u } : { u1: u }) }), stripQuad(owner), 1e-6);
   const from = side === 'lo' ? s.u0 : s.u1;
   if (clear(from)) return;
@@ -410,11 +418,19 @@ function trimClear(s: Strip, side: Side, owner: Strip): void {
   else s.u1 = good;
 }
 
-/** m7: a strip cut at both ends whose cut lines cross inside its `w` range falls back to square ends. */
-function crossing(lo: Cut | null, hi: Cut | null, s: Strip): boolean {
-  if (!lo || !hi) return false;
-  return [s.w0, s.w1].some((w) => cutAt(hi, w) - cutAt(lo, w) <= RUN_EPS);
+/**
+ * m7: a piece whose low-u and high-u edges (`lo`/`hi` cut lines, or the square ends `u0`/`u1`) meet or cross inside its
+ * `w` range is not a convex quad; its corner cuts fall back to square ends. Exported for its direct test (review mn3).
+ */
+export function cutsCross(
+  lo: { a: number; b: number } | null,
+  hi: { a: number; b: number } | null,
+  s: { u0: number; u1: number; w0: number; w1: number },
+): boolean {
+  if (!lo && !hi) return false;
+  return [s.w0, s.w1].some((w) => (hi ? cutAt(hi, w) : s.u1) - (lo ? cutAt(lo, w) : s.u0) <= RUN_EPS);
 }
+const crossing = (lo: Cut | null, hi: Cut | null, s: Strip) => !!lo && !!hi && cutsCross(lo, hi, s);
 
 // ───────────────────────────── end classes (§4.3, M5) ─────────────────────────────
 
@@ -459,7 +475,10 @@ function wallEndClosed(c: Ctx, room: PartsRoom, u: number): boolean {
     const v = atStart ? frame.roomWallIndex : (frame.roomWallIndex + 1) % k;
     const a = walls[(v - 1 + k) % k]!;
     const b = walls[v]!;
-    return a.dir[0] * b.dir[1] - a.dir[1] * b.dir[0] > 0; // not reflex (the corners.ts rule)
+    if (!(a.dir[0] * b.dir[1] - a.dir[1] * b.dir[0] > 0)) return false; // reflex (the corners.ts rule)
+    // Review mn2 / arch n1: an obtuse vertex leans away, so the square end shows a wedge; only ≤ 90° + tolerance closes.
+    const cos = Math.max(-1, Math.min(1, -(a.dir[0] * b.dir[0] + a.dir[1] * b.dir[1])));
+    return (Math.acos(cos) * 180) / Math.PI <= 90 + CORNER_ANGLE_TOL + 1e-9;
   }
   // A face end meets a wall only at the attached end of an attached partition (03d axis rule).
   const structure = (room.structures ?? []).find((s) => s.id === frame.structureId);
@@ -480,8 +499,16 @@ function classify(s: Strip, side: Side, room: PartsRoom, corners: readonly Corne
     // Next to a member of the run that does not merge (END_PANEL, tall, proxy, a step).
     const own = new Set(s.cells.map((x) => x.memberId));
     const reach = FILLER_RANGE[0];
-    if (c.members.some(({ m, a0, a1 }) => !own.has(m.item.id) && (side === 'lo' ? a1 > u - reach && a0 < u + RUN_EPS : a0 < u + reach && a1 > u - RUN_EPS)))
+    const next = c.members.filter(({ m, a0, a1 }) => !own.has(m.item.id) && (side === 'lo' ? a1 > u - reach && a0 < u + RUN_EPS : a0 < u + reach && a1 > u - RUN_EPS));
+    if (next.length) {
+      // Review mn6: the higher (or deeper) worktop at a floor or depth step shows its end: banded, nothing else.
+      if (s.role === 'WORKTOP') {
+        const ids = new Set(next.map(({ m }) => m.item.id));
+        const lower = c.strips.some((o) => o !== s && o.role === 'WORKTOP' && o.cells.some((x) => ids.has(x.memberId)) && (o.y1 < s.y1 - RUN_EPS || o.w1 < s.w1 - RUN_EPS));
+        if (lower) return 'step';
+      }
       return 'closed';
+    }
     if (wallEndClosed(c, room, u)) return 'closed';
   }
   // Against a checked corner partner's member (a tall unit or an end panel at the corner).
@@ -492,6 +519,11 @@ function classify(s: Strip, side: Side, room: PartsRoom, corners: readonly Corne
     if (s.axis === 'u' && at !== side) continue;
     const partner = ctxs.get(corner.runs[0] === c.run.id ? corner.runs[1] : corner.runs[0]);
     if (partner?.members.some(({ m }) => points.some((p) => insideConvex(p, memberFootprint(m), RUN_EPS)))) return 'closed';
+  }
+  // Review MJ1: the run's own END_PANEL caps this end (its worktop stub merged into the piece).
+  if (s.axis === 'u') {
+    const id = endCell(s, side).memberId;
+    if (c.members.some(({ m }) => m.item.id === id && m.moduleType === 'END_PANEL')) return 'panel';
   }
   return 'open';
 }
@@ -575,7 +607,9 @@ export function runParts(
       if (!m.derived || !m.pose || !m.item.config) continue;
       const entry = templates.get(m.item.productId);
       const input = moduleCarcassInput(entry, m.item.productId, m.item.config);
-      if (!input) continue;
+      // Arch re-check n2: the member counts only when the module itself (the line's own toe recess, as it would render
+      // alone) is buildable; the run's recess then only moves its plinth cell.
+      if (!input || carcassLayout(input).issues.length) continue;
       if (l.run.kind === 'BASE') {
         const recess = snapEven(l.run.plinth?.recess ?? input.line.toeRecess);
         const layoutOf = carcassLayout({ ...input, line: { ...input.line, toeRecess: recess }, inRun: false });
@@ -584,7 +618,6 @@ export function runParts(
         if (own.length) result.inRun.add(m.item.id);
         cells.push(...own);
       } else if (l.run.cornice && (m.moduleType === 'WALL' || m.moduleType === 'WALL_CORNER')) {
-        if (carcassLayout(input).issues.length) continue;
         cells.push(...corniceCells(c, room, m, input.line, l.run.cornice.height));
       }
     }
@@ -662,9 +695,10 @@ export function runParts(
       for (const side of ['lo', 'hi'] as const) if (!s.ends[side]) s.ends[side] = classify(s, side, room, layout.corners, ctxs);
       const edges: RunPart['edges'] = s.role === 'WORKTOP' ? { lengthA: true } : {};
       const open = (side: Side) => s.ends[side] === 'open';
+      const banded = (side: Side) => s.ends[side] === 'open' || s.ends[side] === 'panel' || s.ends[side] === 'step';
       if (s.role === 'WORKTOP') {
-        if (open('lo')) edges.widthB = true;
-        if (open('hi')) edges.widthA = true;
+        if (banded('lo')) edges.widthB = true;
+        if (banded('hi')) edges.widthA = true;
         if (s.axis === 'u') {
           if (open('lo')) s.u0 -= WORKTOP_SIDE_OVERHANG;
           if (open('hi')) s.u1 += WORKTOP_SIDE_OVERHANG;
@@ -687,6 +721,11 @@ export function runParts(
             const entry: RunOpenEnd = { side: side === 'lo' ? 'start' : 'end', u: Math.round(u * U) / U };
             if (!openEnds.some((e) => e.side === entry.side && Math.abs(e.u - entry.u) <= RUN_EPS)) openEnds.push(entry);
           }
+      if (s.axis === 'w' && s.role !== 'CORNICE' && open('hi')) {
+        const memberId = s.cells[0]!.memberId;
+        if (!openEnds.some((e) => e.side === 'legB' && e.memberId === memberId))
+          openEnds.push({ side: 'legB', u: Math.round((s.backU ?? s.u0) * U) / U, w: Math.round(s.w1 * U) / U, memberId });
+      }
       s.pieces = s.role === 'WORKTOP' && s.axis === 'u' ? splitWorktop(s, base, rects, shares) : [base];
       pieces.push(...s.pieces);
     }
@@ -701,7 +740,8 @@ export function runParts(
         const p = hits[0]!;
         const rectLo = Math.max(cutOr(p.lo, p.u0, p.w0), cutOr(p.lo, p.u0, p.w1));
         const rectHi = Math.min(cutOr(p.hi, p.u1, p.w0), cutOr(p.hi, p.u1, p.w1));
-        if (r.w0 < p.w0 - 1e-9 || r.w1 > p.w1 + 1e-9) reason = 'outside';
+        // Review n4: a hole must keep 1 mm of worktop to the front and back edges (no zero-width side wall).
+        if (r.w0 < p.w0 + HOLE_EDGE_MIN || r.w1 > p.w1 - HOLE_EDGE_MIN) reason = 'outside';
         else if (r.u0 < rectLo - 1e-9 || r.u1 > rectHi + 1e-9) reason = 'joint';
         else p.cutouts.push({ guestId: r.guestId, u0: r.u0, u1: r.u1, w0: r.w0, w1: r.w1 });
       }
@@ -713,11 +753,11 @@ export function runParts(
   for (const share of shares) shareSlab(share);
 
   // Keys by role then u, per run; then the slabs (leg B shares the joiner piece's).
-  const ROLE_ORDER: RunPartRole[] = ['WORKTOP', 'PLINTH', 'PLINTH_RETURN', 'CORNICE'];
+  const ROLE_ORDER: Readonly<Record<RunPartRole, number>> = { WORKTOP: 0, PLINTH: 1, PLINTH_RETURN: 2, CORNICE: 3 };
   for (const c of ctxs.values()) {
     const pieces = c.pieces;
     const minU = (p: Piece) => Math.min(cutOr(p.lo, p.u0, p.w0), cutOr(p.lo, p.u0, p.w1));
-    pieces.sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || minU(a) - minU(b) || a.w0 - b.w0);
+    pieces.sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || minU(a) - minU(b) || a.w0 - b.w0);
     const counts = new Map<RunPartRole, number>();
     for (const p of pieces) {
       const n = counts.get(p.role) ?? 0;
@@ -734,6 +774,8 @@ export function runParts(
 }
 
 const cutOr = (cut: Cut | null, fallback: number, w: number) => (cut ? cutAt(cut, w) : fallback);
+/** The least worktop left between a hole and the piece's front or back edge. */
+const HOLE_EDGE_MIN = 0.001;
 
 interface Rect { guestId: string; hostId: string; u0: number; u1: number; w0: number; w1: number }
 
@@ -805,7 +847,10 @@ function splitWorktop(s: Strip, base: Piece, rects: readonly Rect[], shares: rea
   for (let guard = 0; guard < 64; guard++) {
     const left = fromLo ? hi - start : start - lo;
     if (left <= budget + 1e-9) break;
-    const reachable = boundaries.filter((b) => (fromLo ? b > start + RUN_EPS && b - start <= budget + 1e-9 : b < start - RUN_EPS && start - b <= budget + 1e-9));
+    // Review mn5: a joint never meets an end cut (the pieces stay convex quads).
+    const reachable = boundaries.filter(
+      (b) => (fromLo ? b > start + RUN_EPS && b - start <= budget + 1e-9 : b < start - RUN_EPS && start - b <= budget + 1e-9) && !cutsCross(s.lo, null, { ...s, u1: b }) && !cutsCross(null, s.hi, { ...s, u0: b }),
+    );
     if (!reachable.length) break;
     const allowed = reachable.filter((b) => !banned(b));
     const pool = allowed.length ? allowed : reachable;
@@ -854,7 +899,8 @@ function toRunPart(p: Piece): RunPart {
   const [len, wid] = lengthAxis === 'u' ? [uMax - uMin, p.w1 - p.w0] : [p.w1 - p.w0, uMax - uMin];
   const height = p.y1 - p.y0;
   const sizeMm: [number, number, number] = p.role === 'WORKTOP' ? [evenMm(len), evenMm(wid), evenMm(height)] : [evenMm(len), evenMm(height), evenMm(wid)];
-  const deci = (cut: Cut | null) => (cut && p.axis === 'u' ? Math.round((Math.atan(cut.b) * 1800) / Math.PI) + 0 : 0);
+  // Review arch n3: on L leg B (`lengthAxis: 'w'`) index 0 is the back-edge scribe to the joiner wall.
+  const deci = (cut: Cut | null) => (cut ? Math.round((Math.atan(cut.b) * 1800) / Math.PI) + 0 : 0);
   const mm = (metres: number) => Math.round(metres * U) + 0;
   return {
     key: p.key!,

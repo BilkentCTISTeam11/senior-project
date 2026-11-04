@@ -19,7 +19,8 @@ function golden(room: RoomDocument, items: PlacedItem[], runs: KitchenRun[], gue
   const r = partsOf(room, { ...derived, items: [...derived.items, ...guests] }, CATALOG, dims);
   const out: string[] = [];
   for (const [runId, { parts, openEnds }] of r.runs) {
-    out.push(`# ${runId} open=${openEnds.map((e) => `${e.side}@${Math.round(e.u * 10000)}`).join(',') || '-'}`);
+    const end = (e: (typeof openEnds)[number]) => `${e.side}@${Math.round(e.u * 10000)}${e.side === 'legB' ? `/${Math.round(e.w * 10000)}:${e.memberId}` : ''}`;
+    out.push(`# ${runId} open=${openEnds.map(end).join(',') || '-'}`);
     out.push(...parts.map(partLine));
   }
   out.push(`inRun ${[...r.inRun].sort().join(',') || '-'}`);
@@ -70,6 +71,9 @@ const cases: Record<string, () => string> = {
     ]),
   'reflex-end': () =>
     golden(roomOf([[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]]), [m('a', 'r', 0), m('b', 'r', 0.6)], [run('r', 'w2', { fixedEnd: 'END' })]),
+  // 04a review MJ1 / mn1: an END_PANEL capping the free end; an L leg B without a joiner.
+  'end-panel': () => golden(rectRoom(4, 3), [m('a', 'r', 0), m('b', 'r', 0.6, 'drawer'), m('e', 'r', 1.2, 'endPanel')], [run('r', 'w0')]),
+  'l-no-joiner': () => golden(cornerRoom(90), [m('l', 'q', 0, 'cornerL'), m('q2', 'q', 0.9)], [run('q', 'w1')]),
   'wall-cornice': () =>
     golden(cornerRoom(90), [
       m('c', 'q', 0, 'wallCorner', { size: { width: 0.6, height: 0.72, depth: 0.6 } }), m('q2', 'q', 0.6, 'wall'), m('p1', 'p', 0.6, 'wall'),

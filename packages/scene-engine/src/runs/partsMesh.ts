@@ -112,7 +112,9 @@ export function runPartsToMeshData(parts: readonly RunPart[]): Map<string, MeshD
   const groups = new Map<string, MeshData[]>();
   for (const part of parts) {
     const key = `${runPartGroup(part)}:${part.materialKey}`;
-    groups.set(key, [...(groups.get(key) ?? []), runPartMesh(part)]);
+    const list = groups.get(key) ?? [];
+    list.push(runPartMesh(part));
+    groups.set(key, list);
   }
   return new Map([...groups].map(([key, meshes]) => [key, mergeMeshData(meshes)]));
 }
