@@ -287,6 +287,21 @@ describe('CV3-04a cornice', () => {
     expect(partsOfRun(joined, 'q', 'CORNICE_RETURN')).toHaveLength(1); // only the free leg-A end
   });
 
+  it('O7 review: a cornice return at an obtuse wall end; under a ceiling lowered only against the wall, fascia and returns share one clip', () => {
+    // 100°: the wall end at the vertex is obtuse, so open, and it gets a return (95° stays closed).
+    const ret = (deg: number) => partsOfRun(parts(cornerRoom(deg), [m('u1', 'q', 0, 'wall')], [run('q', 'w1', { kind: 'WALL', cornice })]), 'q', 'CORNICE_RETURN');
+    expect(ret(100)).toHaveLength(2);
+    expect(ret(95)).toHaveLength(1);
+    // A dropped area 0.2 m deep along the back wall (ceiling 2.20 there, 2.70 elsewhere): the fascia, 0.33 m off the wall,
+    // is under the full height, but its return reaches the wall, so both stop at 2.20 (the cornice is 0.03 m, not 0.06).
+    const low = rectRoom(4, 3, { ceilingAreas: [{ id: 'drop', x: 0, z: 0, width: 4, depth: 0.2, elevation: 0.5 }] });
+    const r = parts(low, [m('u1', 'w', 0, 'wall')], [run('w', 'w0', { kind: 'WALL', cornice })]);
+    const [fascia] = partsOfRun(r, 'w', 'CORNICE');
+    const [back] = partsOfRun(r, 'w', 'CORNICE_RETURN');
+    expect([r4(fascia!.y[0]), r4(fascia!.y[1])]).toEqual([2.17, 2.2]);
+    expect(back!.y).toEqual(fascia!.y);
+  });
+
   it('is clipped to the ceiling and dropped below 0.02 m', () => {
     const heights = (ceiling: number) =>
       partsOfRun(parts(rectRoom(4, 3, { ceilingHeight: ceiling }), [m('u', 'w', 0, 'wall')], [run('w', 'w0', { kind: 'WALL', cornice })]), 'w', 'CORNICE').map((p) => r4(p.y[1] - p.y[0]));

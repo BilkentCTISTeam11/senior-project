@@ -510,9 +510,9 @@ describe('CV3-03b kitchen runs on the server', () => {
     {
       runId: 'b0', kind: 'BASE',
       worktop: { finish: 'oak', lengthM: 1.8, areaM2: 1.116, slabs: 1, joints: 0, cornerJoints: 0, cutouts: [] },
-      plinth: { finish: 'anthracite-matt', lengthM: 1.8, returns: 1 },
+      plinth: { finish: 'anthracite-matt', lengthM: 1.8, returns: 1, returnsLengthM: 0.532 },
     },
-    { runId: 'w0', kind: 'WALL', cornice: { finish: 'white-matt', lengthM: 1.2, heightM: 0.06, returns: 1 } },
+    { runId: 'w0', kind: 'WALL', cornice: { finish: 'white-matt', lengthM: 1.2, heightM: 0.06, returns: 1, returnsLengthM: 0.332 } },
   ];
   const lineIdOf = async () => (await t.prisma.productConfigTemplate.findFirstOrThrow({ where: { productId: templates.get('alt-dolap')!.productId } })).lineId;
 

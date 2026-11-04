@@ -248,10 +248,19 @@ function corniceCells(c: Ctx, room: PartsRoom, m: RunMember, line: LineCarcass, 
           [-W / 2 + WALL_LEG_DEPTH - pT, -W / 2 + WALL_LEG_DEPTH, -D / 2 + WALL_LEG_DEPTH, D / 2, true],
         ]
       : [[-W / 2, W / 2, D / 2 - pT, D / 2, false]];
+  // O7 review 1: the fascia and its returns share one clip, the lowest ceiling over the whole module footprint (the
+  // returns reach back to the wall, where a ceiling frame or a dropped area may be lower than over the fascia).
+  const module = localToFrame(c, m, -W / 2, W / 2, -D / 2, D / 2);
+  let moduleCeiling = Infinity;
+  for (const fu of [0, 0.5, 1])
+    for (const fw of [0, 0.5, 1]) {
+      const [x, z] = toWorld(c, module.u[0] + (module.u[1] - module.u[0]) * fu, module.w[0] + (module.w[1] - module.w[0]) * fw);
+      moduleCeiling = Math.min(moduleCeiling, ceilingElevationAt(room, x, z));
+    }
   const cells: Cell[] = [];
   for (const [x0, x1, z0, z1, legB] of boxes) {
     const box = localToFrame(c, m, x0, x1, z0, z1);
-    let ceiling = Infinity;
+    let ceiling = moduleCeiling;
     for (const u of [box.u[0], (box.u[0] + box.u[1]) / 2, box.u[1]])
       for (const w of [box.w[0], box.w[1]]) {
         const [x, z] = toWorld(c, u, w);

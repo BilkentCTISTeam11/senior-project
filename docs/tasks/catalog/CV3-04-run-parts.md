@@ -188,12 +188,12 @@ function runPartsToMeshData(parts: readonly RunPart[]): Map<string /* group:mate
 - **Merge.** Cells of one role merge when they share the `w` range and `y` band (within `RUN_EPS`), touch along `u`,
   and have the same finish.
 - **Gaps.**
-  - A gap smaller than `FILLER_RANGE[0]` (0.03 m) is **bridged** by the worktop and the plinth (m9). `RUN_GAP` (`shift`)
+  - A gap smaller than `FILLER_RANGE[0]` (0.03 m) is **bridged** by the worktop and the plinth (m9), and (O7) by the cornice. `RUN_GAP` (`shift`)
     still warns. Two returns and a split slab in a 2 cm slot would be worse than the real install.
   - A larger gap breaks both.
   - A tall member breaks the worktop only.
   - A step in floor or depth breaks every role, with square ends.
-- **End classes (M5).** An end of a plinth or worktop piece is **closed** when it is:
+- **End classes (M5).** An end of a plinth, worktop or (O7) cornice piece is **closed** when it is:
   - a corner joint end (§4.4);
   - against a wall continuing beyond the run end: at `u = 0` or `u = L` (within `RUN_EPS`) of a **room** wall whose
     vertex there is **not reflex and at most 90° + `CORNER_ANGLE_TOL`** (rev 2.1, 04a review mn2: at an obtuse vertex the
@@ -212,6 +212,8 @@ function runPartsToMeshData(parts: readonly RunPart[]): Map<string /* group:mate
   - a worktop ending flush (`WORKTOP_SIDE_OVERHANG` 0) with `widthA/B` banding;
   - a `PLINTH_RETURN` from the plinth's back face to the wall, flush with the outer side, `panelT` thick and `plinthH`
     high;
+  - on a cornice (O7), a `CORNICE_RETURN` from the fascia's back face to the wall, `panelT` thick and as high as the
+    fascia;
   - an entry in `openEnds` (05a proposes an END_PANEL module there, O3).
 - **Slab length.** The worktop is split into slabs of at most `WORKTOP_MAX_PIECE`.
   - The split is greedy from the fixed end, at member boundaries, and never inside a cutout band ± `CUTOUT_JOINT_CLEAR`,
@@ -332,6 +334,10 @@ function runPartsToMeshData(parts: readonly RunPart[]): Map<string /* group:mate
 - The cornice's end classes are the plinth's; a closed corner joins the fascias (no return). Gaps below
   `FILLER_RANGE[0]` are now bridged by the cornice too, so a 2 cm slot never gets two returns.
 - Mesh: returns merge into `cornice:<key>` (still ≤ 1 mesh per WALL run). Cost: `RunCostLine.cornice.returns`.
+- O7 review: the fascia and its returns share one ceiling clip, the lowest ceiling over the whole module footprint
+  (the returns reach the wall, where a ceiling frame or dropped area may be lower). `cornice.returns` is optional (a
+  stored share cost from before O7 lacks it; read `?? 0`). Both `plinth` and `cornice` lines carry
+  `returnsLengthM` (the summed return lengths, wall to back face) for the pricer.
 - Goldens updated deliberately: `parts-wall-cornice` (one return per run at the free ends) and
   `parts-partition-free-end` (the face run's free end). The perf design's data is unchanged; its returns are derived.
 
@@ -691,7 +697,7 @@ from gaps).
 | m6 leg-B scribe and grain | Accepted (§4.4, §4.1) |
 | m7 pieces cut at both ends | Accepted: square fallback + `WORKTOP_CORNER_OPEN`; in the property generator (§4.4, §9) |
 | m8 internal faces | Accepted: outer faces and hole walls only; budget ≤ 32 per cutout (§4.5, §4.6) |
-| m9 small gaps | Accepted: gaps < 0.03 m bridged by worktop **and** plinth (a 2 cm slot with two returns is worse); `RUN_GAP` still warns (§4.3) |
+| m9 small gaps | Accepted: gaps < 0.03 m bridged by worktop **and** plinth (a 2 cm slot with two returns is worse); `RUN_GAP` still warns (§4.3). O7: the cornice is bridged too |
 | m10 floating parts while selected | Accepted as documented behaviour (§8.5) |
 | m11 tap-through on overhang | Accepted as documented behaviour + Playwright case (§8.7, §9) |
 | m12 line refs | Accepted: §2 corrected; `boxMesh` noted |
