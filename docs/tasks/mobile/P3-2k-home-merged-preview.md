@@ -204,3 +204,51 @@ teardown still runs `interrupt()`.
 2. **B:** the SCNView UI, accessibility, labels with their Jest tests, and E14.
 
 Each part gets its own review. Both need a native rebuild.
+
+## 9. Implementation notes
+
+### Part A (2026-11-04)
+
+**Where the model lives.**
+- The box model is a new section of `HomeCaptureMath.swift`, which imports only Foundation and simd.
+- It is not a separate file, because `Pods.xcodeproj` lists source files explicitly and a new file would need `pod
+  install`.
+- The guard checks the section with a memory-only test, which bans:
+  - file writes, `URL(` and `Data(`;
+  - SceneKit and UserDefaults;
+  - `Codable` and encoders.
+
+**Model.**
+- **Inputs.** Each room keeps plain inputs, built at save time and held in memory only.
+- **Placement.** `layout.placedRooms` shares `resolvedStory` with layout.json, and a test asserts that the two match.
+- **Floor slabs** are polygons.
+- **Inset side.** Each wall is moved toward whichever side has its probe point inside the floor polygon. This works
+  for L-shaped rooms; the centroid is used only as a fallback.
+- **Cap.** At most 2,000 elements. They are dropped in this order:
+  1. objects;
+  2. doors, windows and openings;
+  3. slabs;
+  4. walls.
+
+  Within each kind, later rooms lose theirs first.
+
+**Phase machine.**
+- New phase `.preview` and new events `endWorkDone`, `closePreview` and `structureBuilt`.
+- `finishEnd` runs `endSession` → `setActive(false)` → the layout nudge → `endWorkDone`.
+- An interrupt during the preview does not write `endSession` a second time. If a consent purge removed the folder,
+  it resolves `INTERRUPTED`.
+
+**Gate.**
+- `previewEnabled = false`, so behaviour is unchanged until Part B.
+- While the gate is off, `rebuildPreview` does nothing.
+- The extra layout nudge only schedules the uploader, which merges concurrent calls into one run.
+
+**Checks.**
+- HomeCaptureTests: pass, in both the production and the DEBUG build.
+- Guards: Home 7, Probe 4 and Detector 1, all OK.
+- Xcode build: succeeded.
+
+**Added to E14** (phone only):
+- withdraw consent while the preview is open → INTERRUPTED;
+- an interrupt does not write a second `end` to `session.json`;
+- check that the floor chosen for each room is right.

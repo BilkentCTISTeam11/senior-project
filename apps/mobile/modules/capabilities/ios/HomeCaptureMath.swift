@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 // P3-2b home capture (docs/tasks/mobile/P3-2-multi-room-capture.md §3.2): pure, host-testable maths and the
 // scanner phase machine. Foundation only (no RoomPlan, no UIKit), numbers only. Walls are RoomWallSnapshot
@@ -278,6 +279,24 @@ struct HomeCaptureLayout {
     }
   }
 
+  /// The story layout.json gives a placed room: its own from the latest run, else the story whose floor is nearest.
+  private func resolvedStory(_ index: Int, floorY y: Double, stories: [(story: Int, floorY: Double)]) -> Int? {
+    if storyRooms.contains(index), let story = rooms[index]?.story { return story }
+    return stories.min(by: { abs($0.floorY - y) < abs($1.floorY - y) })?.story
+  }
+
+  /// Placement and story of every placed room, exactly as layout.json states them (P3-2k preview).
+  func placedRooms(roomFloorY: [Int: Double], stairs: Set<Int>) -> [Int: HomeCapturePreviewPlacement] {
+    let stories = stories(roomFloorY: roomFloorY, stairs: stairs)
+    var result: [Int: HomeCapturePreviewPlacement] = [:]
+    for (index, room) in rooms {
+      guard let placement = room.placement, let y = floorY(index, roomFloorY: roomFloorY) else { continue }
+      result[index] = HomeCapturePreviewPlacement(placement: placement,
+                                                  story: resolvedStory(index, floorY: y, stories: stories))
+    }
+    return result
+  }
+
   /// layout.json. Heights are home-frame metres relative to the datum; yaw is radians; x and z are the placement
   /// translation, so home = rotateY(p, yaw) + (x, z). A placed room outside the latest run takes the story whose
   /// floor is nearest to its own.
@@ -292,8 +311,7 @@ struct HomeCaptureLayout {
                             "x": homeCaptureNumber(placement.translationX), "z": homeCaptureNumber(placement.translationZ),
                             "floorY": homeCaptureNumber(y)]
       entry["rms"] = room.rms.map { homeCaptureNumber($0) } ?? NSNull()
-      if storyRooms.contains(index), let story = room.story { entry["story"] = story }
-      else if let nearest = stories.min(by: { abs($0.floorY - y) < abs($1.floorY - y) }) { entry["story"] = nearest.story }
+      if let story = resolvedStory(index, floorY: y, stories: stories) { entry["story"] = story }
       return entry
     }
     var value: [String: Any] = [
@@ -328,7 +346,12 @@ func homeCaptureChip(forSectionLabels labels: [String]) -> String? {
 
 // MARK: - Phase machine (§2.2, §2.3)
 
-enum HomeCapturePhase: String { case ready, scanning, stopping, building, between, finishing, closed }
+/// `preview` (P3-2k): the session has ended and its durable end work is done; only "Devam", an end request or an
+/// interrupt leaves it.
+enum HomeCapturePhase: String { case ready, scanning, stopping, building, between, finishing, preview, closed }
+
+/// End reasons after which the merged preview may open (P3-2k R6); never background, thermal or restartFailed.
+let homeCapturePreviewReasons: Set<String> = ["finished", "trackingFailure"]
 
 enum HomeCaptureEvent: Equatable {
   /// The host is on screen and the scene is active: the first room starts.
@@ -348,6 +371,12 @@ enum HomeCaptureEvent: Equatable {
   /// About 2 s after that room's didStartWith (re-review A): a late end of the abandoned session would have arrived
   /// by now, so a later end is the current room's own and must count.
   case abandonGraceElapsed(generation: Int)
+  /// P3-2k R5: the durable end work (session end, inactive, layout nudge) is done. `preview`: the host can show one.
+  case endWorkDone(reason: String, preview: Bool)
+  /// "Devam" in the preview.
+  case closePreview
+  /// A StructureBuilder run returned (P3-2k R4: ignored during the preview).
+  case structureBuilt
 }
 
 enum HomeCaptureAction: Equatable {
@@ -369,6 +398,12 @@ enum HomeCaptureAction: Equatable {
   case end(String)
   /// Close before any room started (no session to keep).
   case fail(String)
+  /// P3-2k: open the merged preview (the end work is already done).
+  case showPreview
+  /// P3-2k: resolve with the ended session (after the end work, with or without a preview).
+  case complete
+  /// Fold the StructureBuilder result into the layout.
+  case applyStructure
 }
 
 /// Pure scanner state machine; the host performs the actions. Every ending keeps the rooms already built.
@@ -458,6 +493,16 @@ struct HomeCapturePhaseMachine {
       return []
     case (.requestEnd(let reason, _), .between):
       return end(reason)
+    case (.endWorkDone(let reason, let preview), .finishing):
+      guard preview && homeCapturePreviewReasons.contains(reason) else { phase = .closed; return [.complete] }
+      phase = .preview
+      return [.showPreview]
+    case (.closePreview, .preview), (.requestEnd, .preview):
+      // Background, thermal or a second end request close the preview; the session already has its end.
+      phase = .closed
+      return [.complete]
+    case (.structureBuilt, let current):
+      return current == .preview || current == .closed ? [] : [.applyStructure]
     default:
       return []
     }
@@ -473,4 +518,284 @@ struct HomeCapturePhaseMachine {
     if gateArmed { gateArmed = false; actions.append(.cancelGate) }
     return actions + [.end(reason)]
   }
+}
+
+// MARK: - Merged preview box model (P3-2k §8 R1–R3, R10)
+
+// Numbers only, in memory only: the host turns each CapturedRoom into plain surfaces (kind, 4×4 transform, size)
+// and a floor polygon right after the room is built; this reduction places them with the layout.json placements.
+// Nothing here writes a file, encodes, exports or touches images.
+
+/// Most boxes plus floor slabs in one preview (§3 K1). Drop order over the cap: objects, then doors/windows/openings,
+/// then slabs, then walls.
+let homeCapturePreviewCap = 2000
+/// Walls, doors, windows and openings move this far into their own room so shared walls do not z-fight (R3).
+let homeCapturePreviewInset = 0.01
+/// Gap between the placed home and the unplaced side strip, and between strip rooms (R1).
+let homeCapturePreviewStripGap = 2.0
+let homeCapturePreviewStripSpacing = 1.0
+
+enum HomeCapturePreviewKind: String, Sendable { case wall, door, window, opening, object }
+
+/// One RoomPlan surface or object in its room's own frame.
+struct HomeCapturePreviewSurface: Sendable {
+  let kind: HomeCapturePreviewKind
+  let transform: simd_double4x4
+  /// width, height, depth (RoomPlan `dimensions`).
+  let size: SIMD3<Double>
+}
+
+/// One live room in its own frame: surfaces, the floor polygon (room-frame points) and its floor y.
+struct HomeCapturePreviewRoom: Sendable {
+  let index: Int
+  let floorY: Double
+  let surfaces: [HomeCapturePreviewSurface]
+  let floorPolygon: [SIMD3<Double>]
+}
+
+/// A placed room's layout.json placement (room frame -> home frame) and story.
+struct HomeCapturePreviewPlacement: Sendable {
+  let placement: RoomRigidFit
+  let story: Int?
+}
+
+struct HomeCapturePreviewBox: Sendable {
+  let kind: HomeCapturePreviewKind
+  /// Capture room index (colour tint, R3).
+  let room: Int
+  /// nil for a room in the unplaced side strip.
+  let story: Int?
+  let unplaced: Bool
+  /// Home frame, metres above the datum.
+  let transform: simd_double4x4
+  let size: SIMD3<Double>
+}
+
+/// A floor slab: the room's floor polygon in the home frame (x, z), its top at `y`.
+struct HomeCapturePreviewSlab: Sendable {
+  let room: Int
+  let story: Int?
+  let unplaced: Bool
+  let points: [SIMD2<Double>]
+  let y: Double
+}
+
+struct HomeCapturePreviewModel: Sendable {
+  let boxes: [HomeCapturePreviewBox]
+  let slabs: [HomeCapturePreviewSlab]
+  /// Every live room in the model, and those drawn in the side strip.
+  let rooms: [Int]
+  let unplacedRooms: [Int]
+  /// Stories of the placed rooms, ascending.
+  let stories: [Int]
+  /// Items left out by the cap.
+  let dropped: Int
+
+  static let empty = HomeCapturePreviewModel(boxes: [], slabs: [], rooms: [], unplacedRooms: [], stories: [], dropped: 0)
+
+  var isEmpty: Bool { boxes.isEmpty && slabs.isEmpty }
+  /// Some rooms could not be placed: status "Bazı odalar yerleştirilemedi" (R2).
+  var partial: Bool { !unplacedRooms.isEmpty }
+  var levels: Int { max(1, stories.count) }
+
+  /// The level toggle: one story's rooms plus the side strip; nil shows everything.
+  func boxes(onStory story: Int?) -> [HomeCapturePreviewBox] {
+    guard let story else { return boxes }
+    return boxes.filter { $0.unplaced || $0.story == story }
+  }
+
+  func slabs(onStory story: Int?) -> [HomeCapturePreviewSlab] {
+    guard let story else { return slabs }
+    return slabs.filter { $0.unplaced || $0.story == story }
+  }
+
+  /// Axis-aligned home-frame bounds of what one story shows (nil: everything); nil when nothing is shown.
+  func bounds(onStory story: Int?) -> (min: SIMD3<Double>, max: SIMD3<Double>)? {
+    var points: [SIMD3<Double>] = []
+    for box in boxes(onStory: story) { points += homeCapturePreviewCorners(box.transform, box.size) }
+    for slab in slabs(onStory: story) { points += slab.points.map { SIMD3($0.x, slab.y, $0.y) } }
+    return homeCapturePreviewBounds(points)
+  }
+}
+
+/// RoomRigidFit as a 4×4 matrix: (x, z) -> (c·x + s·z + tx, −s·x + c·z + tz), y -> y + ty.
+func homeCapturePreviewMatrix(_ fit: RoomRigidFit) -> simd_double4x4 {
+  let c = cos(fit.yaw), s = sin(fit.yaw)
+  return simd_double4x4(columns: (SIMD4(c, 0, -s, 0), SIMD4(0, 1, 0, 0), SIMD4(s, 0, c, 0),
+                                  SIMD4(fit.translationX, fit.translationY, fit.translationZ, 1)))
+}
+
+func homeCapturePreviewTranslation(_ x: Double, _ y: Double, _ z: Double) -> simd_double4x4 {
+  var matrix = matrix_identity_double4x4
+  matrix.columns.3 = SIMD4(x, y, z, 1)
+  return matrix
+}
+
+func homeCapturePreviewCorners(_ transform: simd_double4x4, _ size: SIMD3<Double>) -> [SIMD3<Double>] {
+  var corners: [SIMD3<Double>] = []
+  for sx in [-0.5, 0.5] { for sy in [-0.5, 0.5] { for sz in [-0.5, 0.5] {
+    let p = transform * SIMD4(sx * size.x, sy * size.y, sz * size.z, 1)
+    corners.append(SIMD3(p.x, p.y, p.z))
+  } } }
+  return corners
+}
+
+func homeCapturePreviewBounds(_ points: [SIMD3<Double>]) -> (min: SIMD3<Double>, max: SIMD3<Double>)? {
+  guard var low = points.first else { return nil }
+  var high = low
+  for point in points.dropFirst() { low = simd_min(low, point); high = simd_max(high, point) }
+  return (low, high)
+}
+
+private func homeCapturePreviewFinite(_ matrix: simd_double4x4) -> Bool {
+  [matrix.columns.0, matrix.columns.1, matrix.columns.2, matrix.columns.3].allSatisfy {
+    $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.w.isFinite
+  }
+}
+
+private func homeCapturePreviewFinite(_ value: SIMD3<Double>) -> Bool {
+  value.x.isFinite && value.y.isFinite && value.z.isFinite
+}
+
+/// How far either side of a wall the interior test looks (R3); larger than the inset so a wall a few millimetres off
+/// the floor polygon's edge still finds its side.
+let homeCapturePreviewSideProbe = 0.05
+
+/// Even-odd point-in-polygon on the floor plane (x, z).
+func homeCapturePreviewContains(_ polygon: [SIMD3<Double>], x: Double, z: Double) -> Bool {
+  guard polygon.count >= 3 else { return false }
+  var inside = false
+  var j = polygon.count - 1
+  for i in polygon.indices {
+    let a = polygon[i], b = polygon[j]
+    if (a.z > z) != (b.z > z) && x < (b.x - a.x) * (z - a.z) / (b.z - a.z) + a.x { inside.toggle() }
+    j = i
+  }
+  return inside
+}
+
+/// R3: a wall-bound surface moves `inset` along its horizontal normal into its own room. The side is the one whose
+/// probe point (centre ± probe · normal) lies inside the floor polygon, so inner-corner walls of L-shaped rooms go
+/// the right way; when the polygon cannot decide (missing, or both or neither probe inside), the side facing the
+/// room's centroid is used.
+private func homeCapturePreviewInset(_ surface: HomeCapturePreviewSurface, polygon: [SIMD3<Double>],
+                                     centroid: SIMD3<Double>, inset: Double) -> simd_double4x4 {
+  guard surface.kind != .object, inset > 0 else { return surface.transform }
+  var normal = SIMD3(surface.transform.columns.2.x, 0, surface.transform.columns.2.z)
+  let length = simd_length(normal)
+  guard length > 1e-6 else { return surface.transform }
+  normal /= length
+  let centre = SIMD3(surface.transform.columns.3.x, 0, surface.transform.columns.3.z)
+  let probe = max(inset, homeCapturePreviewSideProbe)
+  let plus = centre + probe * normal, minus = centre - probe * normal
+  let plusInside = homeCapturePreviewContains(polygon, x: plus.x, z: plus.z)
+  let minusInside = homeCapturePreviewContains(polygon, x: minus.x, z: minus.z)
+  let towardPlus: Bool
+  if plusInside != minusInside { towardPlus = plusInside }
+  else { towardPlus = simd_dot(normal, SIMD3(centroid.x, 0, centroid.z) - centre) >= 0 }
+  let shift = (towardPlus ? inset : -inset) * normal
+  var moved = surface.transform
+  moved.columns.3 += SIMD4(shift.x, 0, shift.z, 0)
+  return moved
+}
+
+/// R1–R3: every live room's surfaces and floor slab in the home frame.
+/// - A placed room uses its layout.json placement; heights are relative to `datumY` (home y = 0 is the datum).
+/// - A room without a placement (or every room, while there is no datum) goes to a side strip beyond +X of the
+///   placed rooms, its floor at y = 0, with `story` nil.
+/// - Over `cap`, the drop order is objects, then doors/windows/openings, then slabs, then walls; inside a kind the
+///   latest rooms lose theirs first.
+func homeCapturePreviewModel(rooms: [HomeCapturePreviewRoom], placements: [Int: HomeCapturePreviewPlacement],
+                             datumY: Double?, cap: Int = homeCapturePreviewCap,
+                             inset: Double = homeCapturePreviewInset) -> HomeCapturePreviewModel {
+  struct Local { let room: HomeCapturePreviewRoom; let surfaces: [(HomeCapturePreviewSurface, simd_double4x4)]
+                 let polygon: [SIMD3<Double>] }
+  var locals: [Local] = []
+  for room in rooms.sorted(by: { $0.index < $1.index }) {
+    let surfaces = room.surfaces.filter { homeCapturePreviewFinite($0.transform) && homeCapturePreviewFinite($0.size) }
+    let polygon = room.floorPolygon.filter(homeCapturePreviewFinite)
+    let anchors = polygon.count >= 3 ? polygon
+      : surfaces.filter { $0.kind == .wall }.map { SIMD3($0.transform.columns.3.x, 0, $0.transform.columns.3.z) }
+    let centroid = anchors.isEmpty ? SIMD3<Double>(0, 0, 0) : anchors.reduce(SIMD3<Double>(0, 0, 0), +) / Double(anchors.count)
+    let placed = surfaces.map {
+      ($0, homeCapturePreviewInset($0, polygon: polygon, centroid: centroid, inset: inset))
+    }
+    guard !placed.isEmpty || polygon.count >= 3 else { continue }
+    locals.append(Local(room: room, surfaces: placed, polygon: polygon))
+  }
+
+  var boxes: [HomeCapturePreviewBox] = []
+  var slabs: [HomeCapturePreviewSlab] = []
+  func emit(_ local: Local, _ transform: simd_double4x4, story: Int?, unplaced: Bool) {
+    for (surface, matrix) in local.surfaces {
+      boxes.append(HomeCapturePreviewBox(kind: surface.kind, room: local.room.index, story: story, unplaced: unplaced,
+                                         transform: transform * matrix, size: surface.size))
+    }
+    guard local.polygon.count >= 3 else { return }
+    let points = local.polygon.map { transform * SIMD4($0.x, $0.y, $0.z, 1) }
+    let top = (transform * SIMD4(0, local.room.floorY.isFinite ? local.room.floorY : 0, 0, 1)).y
+    slabs.append(HomeCapturePreviewSlab(room: local.room.index, story: story, unplaced: unplaced,
+                                        points: points.map { SIMD2($0.x, $0.z) }, y: top))
+  }
+
+  var unplaced: [Local] = []
+  var stories = Set<Int>()
+  for local in locals {
+    guard let datumY, datumY.isFinite, let entry = placements[local.room.index] else { unplaced.append(local); continue }
+    let fit = entry.placement
+    let home = homeCapturePreviewMatrix(RoomRigidFit(yaw: fit.yaw, translationX: fit.translationX,
+                                                     translationY: fit.translationY - datumY,
+                                                     translationZ: fit.translationZ, rms: fit.rms))
+    guard homeCapturePreviewFinite(home) else { unplaced.append(local); continue }
+    emit(local, home, story: entry.story, unplaced: false)
+    if let story = entry.story { stories.insert(story) }
+  }
+
+  // The side strip starts beyond the placed home, centred on its depth (bounds only needed when there is a strip).
+  var placedPoints: [SIMD3<Double>] = []
+  if !unplaced.isEmpty {
+    for box in boxes { placedPoints += homeCapturePreviewCorners(box.transform, box.size) }
+    for slab in slabs { placedPoints += slab.points.map { SIMD3($0.x, slab.y, $0.y) } }
+  }
+  let placedBounds = homeCapturePreviewBounds(placedPoints)
+  var cursor = placedBounds.map { $0.max.x + homeCapturePreviewStripGap } ?? 0
+  let stripZ = placedBounds.map { ($0.min.z + $0.max.z) / 2 } ?? 0
+  for local in unplaced {
+    var points: [SIMD3<Double>] = []
+    for (surface, matrix) in local.surfaces { points += homeCapturePreviewCorners(matrix, surface.size) }
+    points += local.polygon
+    guard let extent = homeCapturePreviewBounds(points) else { continue }
+    let floor = local.room.floorY.isFinite ? local.room.floorY : extent.min.y
+    let shift = homeCapturePreviewTranslation(cursor - extent.min.x, -floor, stripZ - (extent.min.z + extent.max.z) / 2)
+    emit(local, shift, story: nil, unplaced: true)
+    cursor += (extent.max.x - extent.min.x) + homeCapturePreviewStripSpacing
+  }
+
+  // The cap, in drop order: objects, then doors/windows/openings, then slabs, then walls; later rooms first.
+  let limit = max(0, cap)
+  let total = boxes.count + slabs.count
+  if total > limit {
+    func tier(_ kind: HomeCapturePreviewKind) -> Int {
+      switch kind {
+      case .wall: return 0
+      case .door, .window, .opening: return 2
+      case .object: return 3
+      }
+    }
+    var budget = limit
+    func keep<T>(_ items: [T], room: (T) -> Int) -> [T] {
+      let ordered = items.enumerated().sorted { (room($0.element), $0.offset) < (room($1.element), $1.offset) }
+      let taken = ordered.prefix(budget).sorted { $0.offset < $1.offset }.map(\.element)
+      budget -= taken.count
+      return taken
+    }
+    let walls = keep(boxes.filter { tier($0.kind) == 0 }) { $0.room }
+    slabs = keep(slabs) { $0.room }
+    let openings = keep(boxes.filter { tier($0.kind) == 2 }) { $0.room }
+    let objects = keep(boxes.filter { tier($0.kind) == 3 }) { $0.room }
+    boxes = walls + openings + objects
+  }
+  return HomeCapturePreviewModel(boxes: boxes, slabs: slabs, rooms: locals.map(\.room.index),
+                                 unplacedRooms: unplaced.map(\.room.index), stories: stories.sorted(),
+                                 dropped: total - boxes.count - slabs.count)
 }

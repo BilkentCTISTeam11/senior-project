@@ -4,6 +4,7 @@ Source-level guard over the new production files:
 - they are not DEBUG-only and never reference the DEBUG-only probe or structure serializer;
 - no ARWorldMap, no CapturedRoomData export/encode/archive, no USDZ/mesh/texture export, no camera image or depth,
   and no Codable encoding of CapturedRoom or CapturedStructure (comments are ignored);
+- the P3-2k preview box model (HomeCaptureMath.swift) is memory only: no file, RoomPlan or UIKit;
 - the bridge registers the seven functions and both events outside `#if DEBUG`, with the input validation calls.
 """
 from pathlib import Path
@@ -107,6 +108,29 @@ class HomeCaptureReleaseGuardTests(unittest.TestCase):
         utilities = (IOS / 'CaptureUtilities.swift').read_text(encoding='utf-8')
         self.assertEqual(debug_only_lines(utilities, ['homeCapture']), [])
         self.assertRegex(utilities, r'case room, ar, objectCapture, reconstruction, homeCapture')
+
+    def test_preview_model_is_memory_only(self):
+        # P3-2k K6/R10: the merged-preview box model lives in HomeCaptureMath.swift (Foundation + simd only, so the
+        # standalone test compiles it); it never touches files, RoomPlan or UIKit.
+        math = (IOS / 'HomeCaptureMath.swift').read_text(encoding='utf-8')
+        code = '\n'.join(line for _, line in code_lines(math))
+        self.assertIn('func homeCapturePreviewModel(', code)
+        imports = sorted(set(re.findall(r'^import (\w+)', math, re.M)))
+        self.assertEqual(imports, ['Foundation', 'simd'])
+        for banned in ['FileManager', 'write(to:', '.write(', 'Data(', 'URL(', 'SceneKit', 'SCNScene', 'UserDefaults',
+                       'Codable', 'Encodable', 'JSONEncoder']:
+            self.assertNotIn(banned, code, banned)
+        # The host only feeds it numbers and keeps the model in memory; it is released at teardown.
+        host = (IOS / 'HomeCaptureHost.swift').read_text(encoding='utf-8')
+        teardown = host.split('func tearDown()', 1)[1].split('\n  }\n', 1)[0]
+        self.assertIn('previewModel = .empty', teardown)
+        # R5: the durable end work comes before the preview phase is entered.
+        finish = host.split('private func finishEnd()', 1)[1].split('\n  }\n', 1)[0]
+        order = [finish.index(step) for step in ['store.endSession(', 'store.setActive(', '"onHomeCaptureLayout"',
+                                                 '.endWorkDone(']]
+        self.assertEqual(order, sorted(order))
+        # The machine (endWorkDone -> complete/showPreview) closes; finishEnd itself must not.
+        self.assertNotIn('machine.close()', finish)
 
     def test_guard_detects_violations(self):
         self.assertEqual(len(forbidden_lines('let map = try await session.getCurrentWorldMap()')), 1)

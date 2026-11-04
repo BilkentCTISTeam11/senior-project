@@ -24,6 +24,8 @@ private struct HomeCaptureRoom {
   var room: CapturedRoom?
   let walls: [RoomWallSnapshot]
   let floorY: Double
+  /// P3-2k: the room's surfaces as plain numbers for the merged preview (memory only).
+  let preview: HomeCapturePreviewRoom
   var chip: String?
   var removed = false
   var final = false
@@ -55,8 +57,43 @@ private struct HomeCaptureStructureRun: Sendable {
   let stories: [Int]
 }
 
+private func homeCapturePreviewDouble(_ m: simd_float4x4) -> simd_double4x4 {
+  simd_double4x4(columns: (SIMD4<Double>(m.columns.0), SIMD4<Double>(m.columns.1), SIMD4<Double>(m.columns.2),
+                           SIMD4<Double>(m.columns.3)))
+}
+
+/// P3-2k: a built room reduced to plain numbers for the preview box model (HomeCaptureMath.swift): each surface's
+/// and object's transform and dimensions, and the largest floor's polygon, all in the room's own frame.
+private func homeCapturePreviewInput(_ room: CapturedRoom, index: Int, floorY: Double) -> HomeCapturePreviewRoom {
+  var surfaces: [HomeCapturePreviewSurface] = []
+  let groups: [(HomeCapturePreviewKind, [CapturedRoom.Surface])] = [
+    (.wall, room.walls), (.door, room.doors), (.window, room.windows), (.opening, room.openings),
+  ]
+  for (kind, items) in groups {
+    for item in items {
+      surfaces.append(HomeCapturePreviewSurface(kind: kind, transform: homeCapturePreviewDouble(item.transform),
+                                                size: SIMD3<Double>(item.dimensions)))
+    }
+  }
+  for object in room.objects {
+    surfaces.append(HomeCapturePreviewSurface(kind: .object, transform: homeCapturePreviewDouble(object.transform),
+                                              size: SIMD3<Double>(object.dimensions)))
+  }
+  var polygon: [SIMD3<Double>] = []
+  if let floor = room.floors.max(by: { $0.dimensions.x * $0.dimensions.z < $1.dimensions.x * $1.dimensions.z }) {
+    polygon = floor.polygonCorners.map {
+      let p = floor.transform * simd_float4($0, 1)
+      return SIMD3<Double>(Double(p.x), Double(p.y), Double(p.z))
+    }
+  }
+  return HomeCapturePreviewRoom(index: index, floorY: floorY, surfaces: surfaces, floorPolygon: polygon)
+}
+
 @MainActor
 final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCaptureSessionDelegate {
+  /// P3-2k Part A: the preview phase exists but stays off until Part B adds its view and "Devam"; with false the
+  /// host completes right after the end work, exactly as before.
+  private static let previewEnabled = false
   private var machine = HomeCapturePhaseMachine()
   private let labels: [String: String]
   let ownerKey: String
@@ -98,6 +135,10 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private var sceneObserver: NSObjectProtocol?
   private let sceneActivation = RoomCaptureSceneActivation()
   private var previousIdleTimerDisabled: Bool?
+  /// P3-2k R2: the latest merged-preview model, rebuilt on every layout change; memory only, released at teardown.
+  private(set) var previewModel = HomeCapturePreviewModel.empty
+  /// The preview opened: the end work is done and leaving it must not write the session end again (R5).
+  private var previewShown = false
 
   private let statusLabel = UILabel()
   private let warningLabel = UILabel()
@@ -336,7 +377,8 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private func backgrounded() {
     guard machine.phase != .closed, machine.phase != .ready else { return }
     // The room being built finishes inside its background task; a room still being scanned is discarded.
-    if endTask == nil { endTask = HomeCaptureBackgroundTask("home-capture-end") }
+    // In the preview the end work is already done: nothing needs background time (R7).
+    if machine.phase != .preview, endTask == nil { endTask = HomeCaptureBackgroundTask("home-capture-end") }
     perform(machine.handle(.requestEnd("background", keepRoom: false)))
   }
 
@@ -402,6 +444,9 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
         if let last = rooms.last(where: { !$0.removed }) { savedStatus(last.index) }
       case .end(let reason): performEnd(reason)
       case .fail(let code): complete(.failure(code))
+      case .showPreview: showPreview()
+      case .complete: completeEnded()
+      case .applyStructure: break // Handled in structureBuilt.
       }
     }
     updateControls()
@@ -565,7 +610,8 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     let walls = placementWalls(room)
     let floors = room.floors.map { Double($0.transform.columns.3.y) }.filter(\.isFinite)
     let floorY = floors.min() ?? walls.map { $0.y - $0.height / 2 }.min() ?? 0
-    rooms.append(HomeCaptureRoom(index: index, room: room, walls: walls, floorY: floorY, chip: selectedChip))
+    rooms.append(HomeCaptureRoom(index: index, room: room, walls: walls, floorY: floorY,
+                                 preview: homeCapturePreviewInput(room, index: index, floorY: floorY), chip: selectedChip))
     onEvent("onHomeCaptureRoom", ["sessionId": sessionId, "index": index])
     layout.add(index, liveFloorY: liveFloorY)
     persistLayout(touch: true)
@@ -611,11 +657,21 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
 
   private func persistLayout(touch: Bool) {
     if touch { layout.touch() }
+    rebuildPreview()
     guard layout.revision > 0 else { return }
     do {
       try store.writeLayout(ownerKey, sessionId: sessionId, json: layout.json(roomFloorY: liveFloorY, stairs: stairRooms))
       onEvent("onHomeCaptureLayout", ["sessionId": sessionId, "revision": layout.revision])
     } catch { NSLog("Home capture layout write failed") }
+  }
+
+  /// P3-2k R1/R2: the preview follows the placements layout.json holds; rebuilt after every room build and layout
+  /// change, so it never waits for a final StructureBuilder run.
+  private func rebuildPreview() {
+    guard Self.previewEnabled else { return } // Part A: nothing shows it yet; the pure model is unit-tested.
+    previewModel = homeCapturePreviewModel(rooms: liveRooms.map(\.preview),
+                                           placements: layout.placedRooms(roomFloorY: liveFloorY, stairs: stairRooms),
+                                           datumY: layout.datumY)
   }
 
   /// One run at a time; rooms built during a run are folded into one follow-up run.
@@ -655,6 +711,8 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     guard machine.phase != .closed else { return }
     structureRunning = false
     structureTask = nil
+    // P3-2k R4: a run returning during the preview changes nothing (no layout, write or new run).
+    guard machine.handle(.structureBuilt).contains(.applyStructure) else { return }
     // Only a successful run counts as done; a failed one is retried by the next room or the end.
     if case .success = result { structureInputs = indices }
     // Rooms removed while the run was in progress are left out of the fit.
@@ -694,10 +752,38 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private func finishEnd() {
     guard machine.phase == .finishing, let reason = endReason else { return }
     finishWatchdog?.cancel(); finishWatchdog = nil
+    // P3-2k R5: all durable work happens before any preview: the session end, inactive (the uploader may start;
+    // a pending purge deletes the folder now) and the layout nudge.
     do { try store.endSession(ownerKey, sessionId: sessionId, reason: reason) }
     catch { NSLog("Home capture session end write failed") }
     store.setActive(ownerKey, sessionId: sessionId, false)
-    machine.close()
+    onEvent("onHomeCaptureLayout", ["sessionId": sessionId, "revision": layout.revision])
+    perform(machine.handle(.endWorkDone(reason: reason, preview: Self.previewEnabled && !previewModel.isEmpty)))
+  }
+
+  /// P3-2k: the session has ended; the preview shows until "Devam", an end request or an interrupt.
+  private func showPreview() {
+    previewShown = true
+    // R8: the screen may sleep again; R7: nothing needs background time; the camera view is gone.
+    if let previous = previousIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = previous }
+    previousIdleTimerDisabled = nil
+    endTask?.end(); endTask = nil
+    captureView.isHidden = true
+    // Part B adds the SCNView, the status line and "Devam" (closePreview).
+  }
+
+  @objc private func closePreview() {
+    perform(machine.handle(.closePreview))
+  }
+
+  /// Resolves the ended session. After a preview the end is already written; when a consent purge removed the
+  /// folder meanwhile, the scan resolves as interrupted (R5).
+  private func completeEnded() {
+    let reason = endReason ?? "interrupted"
+    if previewShown && (try? store.sessionFolder(ownerKey, sessionId: sessionId)) == nil {
+      complete(.failure("INTERRUPTED"))
+      return
+    }
     complete(.finished(["sessionId": sessionId, "rooms": liveRooms.count, "endReason": reason]))
   }
 
@@ -721,6 +807,11 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   /// JS teardown or an unexpected dismissal: the rooms on disk are kept, the session ends as interrupted.
   func interrupt() {
     guard completion != nil else { return }
+    if machine.phase == .preview {
+      // P3-2k R5: the end work is done; no second endSession.
+      completeEnded()
+      return
+    }
     if sessionCreated {
       // iOS review 1: also after performEnd (final run still pending) the session gets its end and resolves.
       let reason = endReason ?? "interrupted"
@@ -753,6 +844,7 @@ final class HomeCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     captureView.captureSession.delegate = nil
     arSession.pause()
     rooms.removeAll()
+    previewModel = .empty
     buildTask?.end(); buildTask = nil
     structureTask?.end(); structureTask = nil
     endTask?.end(); endTask = nil

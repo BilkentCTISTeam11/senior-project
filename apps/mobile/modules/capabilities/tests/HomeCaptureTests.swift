@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 // Standalone host-side checks for P3-2b home capture (docs/tasks/mobile/P3-2-multi-room-capture.md §8.1); outside
 // the pod's ios source glob (no XCTest target). Synthetic data only; temporary files go to a task-specific /tmp
@@ -51,6 +52,8 @@ struct HomeCaptureTests {
     try gauge()
     try layoutAnchorAndStories()
     phases()
+    previewPhases()
+    previewModel()
     try store()
     print("HomeCaptureTests: all checks passed")
   }
@@ -333,6 +336,243 @@ struct HomeCaptureTests {
     check(m.roomGeneration == 1 && m.handle(.sessionEnded(error: "TRACKING_LOST")) == [.cancelStopWatchdog,
           .roomLost("TRACKING_LOST")], "room 1 has no previous session: an early error counts")
     print("Home capture phase machine: OK")
+  }
+
+  // MARK: - P3-2k preview phase
+
+  static func toPreview(_ reason: String = "finished") -> HomeCapturePhaseMachine {
+    var m = HomeCapturePhaseMachine()
+    _ = m.handle(.begin); _ = m.handle(.finishRoom); _ = m.handle(.sessionEnded(error: nil))
+    _ = m.handle(.built(ok: true, code: nil))
+    return m
+  }
+
+  static func previewPhases() {
+    // finish -> end work -> preview -> Devam.
+    var m = toPreview()
+    check(m.handle(.requestEnd("finished", keepRoom: true)) == [.end("finished")] && m.phase == .finishing, "end")
+    check(m.handle(.structureBuilt) == [.applyStructure], "the final run is applied while finishing")
+    check(m.handle(.endWorkDone(reason: "finished", preview: true)) == [.showPreview] && m.phase == .preview,
+          "the preview opens after the end work")
+    // R4: a run returning during the preview is ignored; scanning events change nothing.
+    check(m.handle(.structureBuilt).isEmpty && m.phase == .preview, "structureBuilt ignored in preview")
+    for event: HomeCaptureEvent in [.finishRoom, .nextRoom, .didStart, .sessionEnded(error: nil), .stopWatchdog,
+                                    .restartTimeout, .built(ok: true, code: nil),
+                                    .endWorkDone(reason: "finished", preview: true)] {
+      check(m.handle(event).isEmpty && m.phase == .preview, "preview ignores \(event)")
+    }
+    check(m.handle(.closePreview) == [.complete] && m.phase == .closed, "Devam completes")
+    check(m.handle(.closePreview).isEmpty && m.handle(.structureBuilt).isEmpty, "closed stays closed")
+
+    // R4: an end request (background, thermal, Evi bitir again) closes the preview and completes, with no second
+    // end (no .end action, so the host writes no second session end).
+    for reason in ["background", "thermal", "finished", "interrupted"] {
+      m = toPreview()
+      _ = m.handle(.requestEnd("finished", keepRoom: true))
+      _ = m.handle(.endWorkDone(reason: "finished", preview: true))
+      check(m.handle(.requestEnd(reason, keepRoom: reason == "thermal")) == [.complete] && m.phase == .closed,
+            "preview + requestEnd(\(reason))")
+    }
+
+    // R6: only finished and trackingFailure open the preview; preview false (Part A gate) completes at once.
+    for (reason, opens) in [("finished", true), ("trackingFailure", true), ("background", false), ("thermal", false),
+                            ("restartFailed", false), ("deviceTooHot", false), ("interrupted", false)] {
+      m = toPreview()
+      _ = m.handle(.requestEnd(reason, keepRoom: false))
+      check(m.phase == .finishing, "finishing \(reason)")
+      let actions = m.handle(.endWorkDone(reason: reason, preview: true))
+      check(actions == (opens ? [.showPreview] : [.complete]) && m.phase == (opens ? .preview : .closed),
+            "preview for \(reason): \(opens)")
+    }
+    m = toPreview()
+    _ = m.handle(.requestEnd("finished", keepRoom: true))
+    check(m.handle(.endWorkDone(reason: "finished", preview: false)) == [.complete] && m.phase == .closed, "gate off")
+
+    // endWorkDone outside finishing does nothing; structure runs apply in every scanning phase.
+    m = toPreview()
+    check(m.handle(.endWorkDone(reason: "finished", preview: true)).isEmpty && m.phase == .between, "not finishing")
+    check(m.handle(.structureBuilt) == [.applyStructure], "between applies runs")
+    // Interrupt (host): in .preview the host skips the session end; the machine just closes.
+    m = toPreview()
+    _ = m.handle(.requestEnd("trackingFailure", keepRoom: false))
+    _ = m.handle(.endWorkDone(reason: "trackingFailure", preview: true))
+    check(m.phase == .preview, "trackingFailure preview")
+    m.close()
+    check(m.phase == .closed && m.handle(.closePreview).isEmpty, "interrupt closes the preview")
+    print("Home capture preview phases: OK")
+  }
+
+  // MARK: - P3-2k preview box model
+
+  static func surface(_ kind: HomeCapturePreviewKind, _ x: Double, _ y: Double, _ z: Double, yaw: Double = 0,
+                      _ w: Double, _ h: Double, _ d: Double) -> HomeCapturePreviewSurface {
+    let c = cos(yaw * .pi / 180), s = sin(yaw * .pi / 180)
+    let t = simd_double4x4(columns: (SIMD4(c, 0, -s, 0), SIMD4(0, 1, 0, 0), SIMD4(s, 0, c, 0), SIMD4(x, y, z, 1)))
+    return HomeCapturePreviewSurface(kind: kind, transform: t, size: SIMD3(w, h, d))
+  }
+
+  /// A 6 x 4 m room around its origin, floor at y = -1.4: 4 walls, one door, one window, `objects` objects.
+  static func previewRoom(_ index: Int, objects: Int = 1, floorY: Double = -1.4) -> HomeCapturePreviewRoom {
+    let h = 2.5, y = floorY + h / 2
+    var surfaces = [
+      surface(.wall, 0, y, -2, 6, h, 0), surface(.wall, 0, y, 2, 6, h, 0),
+      surface(.wall, -3, y, 0, yaw: 90, 4, h, 0), surface(.wall, 3, y, 0, yaw: 90, 4, h, 0),
+      surface(.door, 3, floorY + 1, 0.5, yaw: 90, 0.9, 2, 0), surface(.window, 0, y, 2, 1.2, 1.2, 0),
+    ]
+    for k in 0..<objects { surfaces.append(surface(.object, -1 + 0.01 * Double(k), floorY + 0.4, 0, 1, 0.8, 0.6)) }
+    let polygon = [SIMD3(-3, floorY, -2), SIMD3(3, floorY, -2), SIMD3(3, floorY, 2), SIMD3(-3, floorY, 2)]
+    return HomeCapturePreviewRoom(index: index, floorY: floorY, surfaces: surfaces, floorPolygon: polygon)
+  }
+
+  static func centre(_ box: HomeCapturePreviewBox) -> SIMD3<Double> {
+    SIMD3(box.transform.columns.3.x, box.transform.columns.3.y, box.transform.columns.3.z)
+  }
+
+  static func previewModel() {
+    // The placement transform matches homeCaptureApply, with heights above the datum.
+    let placement = fit(90, 5, 0.3, 2)
+    let datum = -1.4
+    var model = homeCapturePreviewModel(rooms: [previewRoom(0)], placements: [0: HomeCapturePreviewPlacement(
+      placement: placement, story: 0)], datumY: datum, inset: 0)
+    check(model.boxes.count == 7 && model.slabs.count == 1 && model.dropped == 0 && !model.partial, "counts")
+    check(model.boxes.filter { $0.kind == .wall }.count == 4 && model.boxes.filter { $0.kind == .door }.count == 1
+          && model.boxes.filter { $0.kind == .window }.count == 1 && model.boxes.filter { $0.kind == .object }.count == 1,
+          "kinds")
+    let east = model.boxes[3]
+    let expected = homeCaptureApply(placement, x: 3, y: -1.4 + 1.25, z: 0)
+    let got = centre(east)
+    check(near(got.x, expected.x) && near(got.y, expected.y - datum) && near(got.z, expected.z), "placement transform")
+    // The wall's yaw turns with the placement (90° + 90°: its X axis points along -X).
+    check(near(east.transform.columns.0.x, -1) && near(east.transform.columns.0.z, 0, 1e-9), "rotation composed")
+    check(near(model.slabs[0].y, 0.3) && model.slabs[0].points.count == 4, "slab top = room floor + ty above the datum")
+    let corner = homeCaptureApply(placement, x: -3, y: 0, z: -2)
+    check(near(model.slabs[0].points[0].x, corner.x) && near(model.slabs[0].points[0].y, corner.z), "slab in home frame")
+    guard let b = model.bounds(onStory: nil) else { fatalError("FAIL: no bounds") }
+    // The room turned 90°: 4 m along X, 6 m along Z, centred on (5, 2); 2.5 m tall from 0.3 m above the datum.
+    check(near(b.min.x, 3) && near(b.max.x, 7) && near(b.min.z, -1) && near(b.max.z, 5) && near(b.min.y, 0.3)
+          && near(b.max.y, 2.8), "bounds \(b)")
+
+    // R3: walls move 1 cm into their own room; a shared plane splits into two.
+    model = homeCapturePreviewModel(rooms: [previewRoom(0), previewRoom(1)], placements: [
+      0: HomeCapturePreviewPlacement(placement: fit(0, 0, 0, 0), story: 0),
+      1: HomeCapturePreviewPlacement(placement: fit(0, 6, 0, 0), story: 0),
+    ], datumY: datum)
+    let shared0 = model.boxes.first { $0.room == 0 && $0.kind == .wall && near(centre($0).x, 2.99) }
+    let shared1 = model.boxes.first { $0.room == 1 && $0.kind == .wall && near(centre($0).x, 3.01) }
+    check(shared0 != nil && shared1 != nil, "shared wall inset 1 cm each way")
+    let north0 = model.boxes.first { $0.room == 0 && $0.kind == .wall && near(centre($0).x, 0) && centre($0).z > 0 }
+    check(north0.map { near(centre($0).z, 1.99) } == true, "inset toward the interior on z too")
+    let door = model.boxes.first { $0.kind == .door && $0.room == 0 }
+    check(door.map { near(centre($0).x, 2.99) } == true, "the door follows its wall")
+    let object = model.boxes.first { $0.kind == .object && $0.room == 0 }
+    check(object.map { near(centre($0).x, -1) } == true, "objects are not inset")
+
+    // R3 in an L-shaped room: the vertex centroid (2.67, 2.67) lies on the wrong side of both inner-corner walls;
+    // the floor-polygon test still moves them into the room.
+    let lPolygon = [SIMD3(0.0, 0, 0), SIMD3(6.0, 0, 0), SIMD3(6.0, 0, 2), SIMD3(2.0, 0, 2), SIMD3(2.0, 0, 6),
+                    SIMD3(0.0, 0, 6)]
+    let lRoom = HomeCapturePreviewRoom(index: 0, floorY: 0, surfaces: [
+      surface(.wall, 4, 1.25, 2, 4, 2.5, 0),            // inner corner, along x at z = 2: interior is z < 2
+      surface(.wall, 2, 1.25, 4, yaw: 90, 4, 2.5, 0),   // inner corner, along z at x = 2: interior is x < 2
+      surface(.wall, 3, 1.25, 0, 6, 2.5, 0),            // outer wall at z = 0: interior is z > 0
+    ], floorPolygon: lPolygon)
+    model = homeCapturePreviewModel(rooms: [lRoom], placements: [
+      0: HomeCapturePreviewPlacement(placement: fit(0, 0, 0, 0), story: 0)], datumY: 0)
+    let lWalls = model.boxes.filter { $0.kind == .wall }.map(centre)
+    check(lWalls.count == 3 && near(lWalls[0].z, 1.99) && near(lWalls[1].x, 1.99) && near(lWalls[2].z, 0.01),
+          "L-shaped inner-corner walls inset into the room \(lWalls)")
+    check(homeCapturePreviewContains(lPolygon, x: 1, z: 5) && !homeCapturePreviewContains(lPolygon, x: 4, z: 4),
+          "point in L polygon")
+    // Without a polygon the centroid decides (the fallback).
+    let noFloor = HomeCapturePreviewRoom(index: 0, floorY: 0, surfaces: [surface(.wall, 3, 1.25, 0, yaw: 90, 4, 2.5, 0),
+                                                                         surface(.wall, -3, 1.25, 0, yaw: 90, 4, 2.5, 0)],
+                                         floorPolygon: [])
+    model = homeCapturePreviewModel(rooms: [noFloor], placements: [
+      0: HomeCapturePreviewPlacement(placement: fit(0, 0, 0, 0), story: 0)], datumY: 0)
+    let fallbackX = model.boxes.map { centre($0).x }
+    check(fallbackX.count == 2 && near(fallbackX[0], 2.99) && near(fallbackX[1], -2.99), "centroid fallback")
+
+    // Cap: objects dropped first, then doors/windows/openings, then slabs, then walls; later rooms first.
+    let big = [previewRoom(0, objects: 30), previewRoom(1, objects: 30)]
+    let both: [Int: HomeCapturePreviewPlacement] = [0: HomeCapturePreviewPlacement(placement: fit(0, 0, 0, 0), story: 0),
+                                                    1: HomeCapturePreviewPlacement(placement: fit(0, 6, 0, 0), story: 0)]
+    model = homeCapturePreviewModel(rooms: big, placements: both, datumY: datum, cap: 20)
+    // 8 walls + 2 slabs + 4 doors/windows = 14; 6 of the 60 objects remain, all room 0's.
+    check(model.boxes.count + model.slabs.count == 20 && model.dropped == 54, "cap total \(model.dropped)")
+    check(model.boxes.filter { $0.kind == .object }.count == 6 && model.boxes.filter { $0.kind == .object }.allSatisfy { $0.room == 0 },
+          "objects dropped first, later rooms first")
+    check(model.boxes.filter { $0.kind == .wall }.count == 8 && model.slabs.count == 2, "walls and slabs kept")
+    model = homeCapturePreviewModel(rooms: big, placements: both, datumY: datum, cap: 9)
+    check(model.boxes.count == 8 && model.boxes.allSatisfy { $0.kind == .wall } && model.slabs.map(\.room) == [0],
+          "a tight cap keeps walls, then room 0's slab")
+    model = homeCapturePreviewModel(rooms: big, placements: both, datumY: datum, cap: 3)
+    check(model.boxes.count == 3 && model.boxes.allSatisfy { $0.kind == .wall && $0.room == 0 } && model.slabs.isEmpty,
+          "walls of the earliest room last")
+    model = homeCapturePreviewModel(rooms: (0..<40).map { previewRoom($0, objects: 60) },
+                                    placements: [:], datumY: datum)
+    check(model.boxes.count + model.slabs.count == homeCapturePreviewCap && model.dropped == 40 * 67 - 2000,
+          "the 2,000 cap")
+
+    // Stories: the level filter keeps one story plus the side strip; bounds follow it.
+    let unplacedRoom = previewRoom(2, floorY: 0.7)
+    model = homeCapturePreviewModel(rooms: [previewRoom(0), previewRoom(1, floorY: 1.6), unplacedRoom], placements: [
+      0: HomeCapturePreviewPlacement(placement: fit(0, 0, 0, 0), story: 0),
+      1: HomeCapturePreviewPlacement(placement: fit(0, 0, 0, 0), story: 1),
+    ], datumY: datum)
+    check(model.stories == [0, 1] && model.levels == 2 && model.rooms == [0, 1, 2], "stories")
+    check(model.boxes(onStory: 1).allSatisfy { $0.room != 0 } && model.boxes(onStory: 1).contains { $0.room == 1 }
+          && model.boxes(onStory: 1).contains { $0.room == 2 }, "story filter keeps the strip")
+    check(model.boxes(onStory: 0).allSatisfy { $0.room != 1 } && model.slabs(onStory: 0).map(\.room) == [0, 2],
+          "story 0")
+    check(model.boxes(onStory: nil).count == model.boxes.count, "nil shows every story")
+    guard let upper = model.bounds(onStory: 1), let lower = model.bounds(onStory: 0) else { fatalError("FAIL: bounds") }
+    check(near(upper.max.y, 1.6 + 1.4 + 2.5) && near(lower.max.y, 2.5), "bounds per story")
+
+    // Unplaced rooms go to a side strip beyond +X, floor on y = 0, story nil.
+    check(model.unplacedRooms == [2] && model.partial, "unplaced listed, partial")
+    let strip = model.boxes.filter { $0.room == 2 }
+    check(strip.allSatisfy { $0.unplaced && $0.story == nil }, "strip boxes flagged")
+    let placedMaxX = model.boxes.filter { !$0.unplaced }.map { centre($0).x }.max() ?? 0
+    let stripMinX = strip.flatMap { homeCapturePreviewCorners($0.transform, $0.size) }.map(\.x).min() ?? 0
+    check(stripMinX >= placedMaxX + homeCapturePreviewStripGap - 0.02, "strip beyond the home \(stripMinX)")
+    check(model.slabs.first { $0.room == 2 }.map { near($0.y, 0) } == true, "strip floor at 0")
+    // No datum (nothing placed yet): every room is in the strip, side by side.
+    model = homeCapturePreviewModel(rooms: [previewRoom(0), previewRoom(1)], placements: [:], datumY: nil)
+    check(model.unplacedRooms == [0, 1] && model.stories.isEmpty && model.levels == 1, "no datum")
+    let firstMax = model.boxes.filter { $0.room == 0 }.flatMap { homeCapturePreviewCorners($0.transform, $0.size) }.map(\.x).max()!
+    let secondMin = model.boxes.filter { $0.room == 1 }.flatMap { homeCapturePreviewCorners($0.transform, $0.size) }.map(\.x).min()!
+    check(secondMin >= firstMax + homeCapturePreviewStripSpacing - 0.02, "strip rooms do not overlap")
+
+    // Non-finite surfaces are skipped; a room with nothing left is left out; empty input.
+    var broken = previewRoom(0, objects: 0)
+    broken = HomeCapturePreviewRoom(index: 0, floorY: broken.floorY,
+                                    surfaces: broken.surfaces + [surface(.wall, .nan, 0, 0, 1, 1, 0)],
+                                    floorPolygon: broken.floorPolygon)
+    let empty = HomeCapturePreviewRoom(index: 5, floorY: 0, surfaces: [surface(.object, 0, .infinity, 0, 1, 1, 1)],
+                                       floorPolygon: [])
+    model = homeCapturePreviewModel(rooms: [broken, empty], placements: [
+      0: HomeCapturePreviewPlacement(placement: fit(0, 0, 0, 0), story: 0)], datumY: datum)
+    check(model.boxes.count == 6 && model.rooms == [0] && !model.partial, "non-finite skipped")
+    check(homeCapturePreviewModel(rooms: [], placements: [:], datumY: nil).isEmpty
+          && HomeCapturePreviewModel.empty.bounds(onStory: nil) == nil, "empty model")
+
+    // layout.placedRooms carries layout.json's placement and story.
+    var layout = HomeCaptureLayout()
+    layout.add(0, liveFloorY: [0: -1.4])
+    layout.add(1, liveFloorY: [0: -1.4, 1: -1.4])
+    let a = room("a-"), bWalls = room("b-")
+    let truthB = fit(20, 7, 0, -1)
+    let structure = [a, homeCaptureTransformWalls(bWalls, truthB)]
+    check(layout.apply(walls: [0: a, 1: bWalls], structure: structure, structureStories: [0, 1]), "apply")
+    let placed = layout.placedRooms(roomFloorY: [0: -1.4, 1: -1.4], stairs: [])
+    let json = layout.json(roomFloorY: [0: -1.4, 1: -1.4], stairs: [])
+    let entries = json["rooms"] as! [[String: Any]]
+    for entry in entries {
+      let index = entry["index"] as! Int
+      check(placed[index]?.story == entry["story"] as? Int, "placedRooms story = layout.json story")
+    }
+    samePlacement(placed[1]?.placement, truthB)
+    print("Home capture preview model: OK")
   }
 
   // MARK: - Store and bridge validation
