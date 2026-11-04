@@ -225,6 +225,17 @@ describe('CV3-03b kitchen runs on the server', () => {
   });
 
   it('three runs are three placements (free plan: 15)', async () => {
+    // The free plan's quota is DB state other suites or runs may have changed: pin it to 15 here and restore it after.
+    const free = await t.prisma.planDefinition.findFirstOrThrow({ where: { code: 'user_free' } });
+    await t.prisma.planDefinition.update({ where: { id: free.id }, data: { placementQuota: 15 } });
+    try {
+      await threePlacements();
+    } finally {
+      await t.prisma.planDefinition.update({ where: { id: free.id }, data: { placementQuota: free.placementQuota } });
+    }
+  });
+
+  async function threePlacements() {
     const d = await fresh();
     const runs = [run('r0', d.walls[0]!), run('r1', d.walls[1]!), run('r3', d.walls[3]!, { fixedEnd: 'END' })];
     const members = [
@@ -241,7 +252,7 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(fits.status, JSON.stringify(fits.body).slice(0, 400)).toBe(200);
     const over = await d.put(d.scene([...members, ...Array.from({ length: 13 }, (_, i) => chair(i))], runs));
     expect([over.status, over.body.code]).toEqual([403, 'QUOTA_EXCEEDED']);
-  });
+  }
 
   it('no capability header is 409; flag off is 422', async () => {
     const d = await fresh();
