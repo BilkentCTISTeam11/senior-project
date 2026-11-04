@@ -7,10 +7,11 @@
 --
 -- Prisma migrations are forward-only here. INVERSE (the lines marked --|; an operator runs them in one transaction) is allowed only
 -- after every run is reverted (no run in status APPLIED or PARTIALLY_REVERTED): otherwise old product links stop resolving. The first
--- line refuses when such a run exists.
+-- line refuses when such a run exists; the last one removes the history row so a later `prisma migrate deploy` re-applies it.
 --| DO $$ BEGIN IF EXISTS (SELECT 1 FROM slug_refold_runs WHERE status <> 'REVERTED') THEN RAISE EXCEPTION 'CV2-17 inverse refused: a slug refold run is not reverted'; END IF; END $$;
 --| DROP TABLE "product_slug_redirects";
 --| DROP TABLE "slug_refold_runs";
+--| DELETE FROM _prisma_migrations WHERE migration_name = '20261104120000_product_slug_redirects';
 SET LOCAL lock_timeout = '10s';   -- house pattern (20261102130000_catalog_surface_provenance)
 
 CREATE TABLE "slug_refold_runs" (
