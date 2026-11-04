@@ -587,3 +587,29 @@ describe('WALL_ITEM_DETACHED', () => {
     ).not.toContain('WALL_ITEM_DETACHED');
   });
 });
+
+describe('MOD-1a §3.3: composition members are skipped by the per-item repairs', () => {
+  it('reprojectWallItems leaves a member against a wall in place', () => {
+    const sofa = item('s', 'sofa', 2.5, 0.45);
+    const before = scene([sofa, { ...sofa, id: 'm', compositionId: 'c1' }]);
+    const next = reprojectWallItems(small, big, before, products);
+    expect(next.items[0]!.position.x).toBeCloseTo(4, 6);
+    expect(next.items[1]).toBe(before.items[1]);
+  });
+
+  it('repairDetachedWallItems leaves a member alone', () => {
+    const detached = { ...wallItem(small, 'w', 'mirror', 0, 2.5), position: { x: 2.5, y: 1.2, z: 1.5 } };
+    const before = scene([detached, { ...detached, id: 'm', compositionId: 'c1' }]);
+    const next = repairDetachedWallItems(small, before, products);
+    expect(next.items[0]!.position.z).toBeCloseTo(0.025, 6);
+    expect(next.items[1]).toBe(before.items[1]);
+  });
+
+  it('pinFixedItems leaves a member alone', () => {
+    const curtain = wallItem(small, 'c', 'curtain', 0, 2.5, 0.1);
+    const before = scene([curtain, { ...curtain, id: 'm', compositionId: 'c1' }]);
+    const next = pinFixedItems(small, before, Object.fromEntries([...products]));
+    expect(next.items[0]!.position.y).toBeCloseTo(0.4, 6);
+    expect(next.items[1]).toBe(before.items[1]);
+  });
+});

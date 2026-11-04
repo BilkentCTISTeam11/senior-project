@@ -20,8 +20,10 @@ import {
   ConfigOptionValueSchema,
   noReservedOptionKeys,
 } from './configPrimitives';
+import { CompositionSchema, MODULAR_LIMITS } from './modular';
 
 export * from './configPrimitives';
+export * from './modular';
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -341,6 +343,8 @@ export const PlacedItemSchema = z.object({
    * `position`, `rotationY` and `wallIndex` are a cache derived from it (`applyRunPoses`).
    */
   runOffset: z.number().min(0).max(RUN_MAX_M).optional(),
+  /** MOD-1a: the composition (`SceneDocument.compositions`) this item is a member of; cross-item rules are `validateScene`. */
+  compositionId: z.string().min(1).max(64).optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
@@ -564,6 +568,8 @@ export const SceneDocumentSchema = z.object({
   curtainRails: z.array(CurtainRailSchema).optional(),
   /** Optional (CV3): kitchen runs; absent on every scene without custom furniture. */
   kitchenRuns: z.array(KitchenRunSchema).max(8).optional(),
+  /** Optional (MOD-1a): placed modular groups; absent on every scene without one. */
+  compositions: z.array(CompositionSchema).max(MODULAR_LIMITS.compositions).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),

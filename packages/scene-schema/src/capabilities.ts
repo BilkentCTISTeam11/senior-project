@@ -6,23 +6,41 @@
  */
 import type { SceneDocument } from './index';
 
-export const SCENE_CAPABILITIES = ['custom-furniture-v1'] as const;
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'modular-v1'] as const;
 export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
+
+/** The server and web feature flags that gate new or changed scene content, one per feature (MOD-1a §2.3). */
+export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED';
+
+/** The flag each capability's content is gated by; every capability has one (a test asserts it). */
+export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFlagKey>> = {
+  'custom-furniture-v1': 'CUSTOM_FURNITURE_ENABLED',
+  'modular-v1': 'MODULAR_ENABLED',
+};
 
 /** Request header carrying the client's comma-separated capability keys. */
 export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
 
 /**
- * The capabilities a scene needs to be saved without loss. CV3-03 (ADR-03-1): `custom-furniture-v1` means "round-trips the
- * CV3 scene fields as of 03" (runs in the frame-independent shape, `runOffset`); any later CV3 field gets a new key.
+ * The capabilities a scene needs to be saved without loss, in `SCENE_CAPABILITIES` order. CV3-03 (ADR-03-1):
+ * `custom-furniture-v1` means "round-trips the CV3 scene fields as of 03" (runs in the frame-independent shape,
+ * `runOffset`); any later CV3 field gets a new key. MOD-1a: `modular-v1` when the scene has a composition record or
+ * an item with `compositionId`.
  */
-export function requiredSceneCapabilities(scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>): SceneCapability[] {
+export function requiredSceneCapabilities(
+  scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'>,
+): SceneCapability[] {
   const custom =
     (scene.kitchenRuns?.length ?? 0) > 0 ||
     scene.items.some(
       (item) => item.config !== undefined || item.runId !== undefined || item.slot !== undefined || item.runOffset !== undefined,
     );
-  return custom ? ['custom-furniture-v1'] : [];
+  const modular = (scene.compositions?.length ?? 0) > 0 || scene.items.some((item) => item.compositionId !== undefined);
+  const needed = new Set<SceneCapability>([
+    ...(custom ? (['custom-furniture-v1'] as const) : []),
+    ...(modular ? (['modular-v1'] as const) : []),
+  ]);
+  return SCENE_CAPABILITIES.filter((key) => needed.has(key));
 }
 
 /** The keys of an `X-Scene-Capabilities` header value; absent or empty is none, unknown keys are kept (and ignored). */

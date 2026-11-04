@@ -53,6 +53,7 @@ import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { itemDims, itemRootGeometry } from './itemDims';
 import { customFurnitureIssues, issueKey, templateIssues, type CustomFurnitureBaseline } from './customFurniture';
 import type { TemplateCatalog } from './templateCatalog';
+import { compositionReport, structuralCompositionIssues, type ModularBaseline, type ModularCatalog } from './compositions';
 import { deriveRuns } from './runs/layout';
 import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
 import { itemWallSegment } from './runs/walls';
@@ -199,7 +200,23 @@ export type IssueCode =
   | 'BLIND_CORNER_CLEARANCE'
   | 'RUN_GAP'
   | 'CORNER_GAP'
-  | 'CORNER_DEAD';
+  | 'CORNER_DEAD'
+  // MOD-1a modular compositions (compositions.ts)
+  | 'COMPOSITION_UNKNOWN'
+  | 'COMPOSITION_DUPLICATE_ID'
+  | 'COMPOSITION_MEMBER_MISMATCH'
+  | 'COMPOSITION_MEMBER_INVALID'
+  | 'COMPOSITION_INVALID'
+  | 'COMPOSITION_SYSTEM_UNKNOWN'
+  | 'COMPOSITION_SYSTEM_UNAVAILABLE'
+  | 'COMPOSITION_REVISION_STALE'
+  | 'COMPOSITION_REVISION_RETIRED'
+  | 'COMPOSITION_FINISH_MISMATCH'
+  | 'COMPOSITION_MEMBER_MISSING'
+  | 'COMPOSITION_LAYOUT_MISMATCH'
+  | 'COMPOSITION_SELF_OVERLAP'
+  | 'COMPOSITION_OPEN_END'
+  | 'COMPOSITION_UNEVEN_FLOOR';
 
 export interface PlacementIssue {
   code: IssueCode;
@@ -247,10 +264,27 @@ export interface ValidationOptions {
    * was built with; with neither, those rules are not run (the server always passes one).
    */
   templates?: TemplateCatalog;
+  /**
+   * MOD-1a §3.2: the modular catalogue for the catalogue-dependent `COMPOSITION_*` rules. Defaults to the one the
+   * baseline was built with; with neither, only the catalogue-free composition rules run. Server callers must always
+   * pass one (an empty Map when no system is loaded): a composition then gets `COMPOSITION_SYSTEM_UNKNOWN`, never a
+   * silent pass.
+   */
+  modular?: ModularCatalog;
+  /** MOD-1a: the stored scene's composition baseline (`modularBaselineOf`). */
+  previousModular?: ModularBaseline;
+  /**
+   * MOD-1a: the product ids the reader may see, for `COMPOSITION_MEMBER_MISSING` (the server passes them); absent =
+   * that code is not evaluated. The dims map is not used for it.
+   */
+  visibleProductIds?: ReadonlySet<string>;
 }
 
 const DEFAULTS: Required<
-  Omit<ValidationOptions, 'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates'>
+  Omit<
+    ValidationOptions,
+    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'modular' | 'previousModular' | 'visibleProductIds'
+  >
 > = {
   walkwayWidth: 0.6,
   wallTolerance: 0.05,
@@ -749,6 +783,7 @@ export function validateScene(
 ): ValidationResult {
   const opt = { ...DEFAULTS, ...options };
   const templates = opt.templates ?? opt.previousCustomFurniture?.templates;
+  const modular = opt.modular ?? opt.previousModular?.catalog;
   // CV3-03 §6.3 step 1: derive the run poses first (the server stores exactly these) and lay the runs out once.
   // 03d review m1/m4: the stored members' poses are the memory (face-swap vote, detached poses), as on the server.
   const { scene, layout } = deriveRuns(room, input, products, templates, input, opt.previousCustomFurniture?.runPoses);
@@ -758,6 +793,15 @@ export function validateScene(
 
   const surfaceIndex = surfaceItemIndex(scene);
   const surfaceHosts = new Map<string, string>();
+
+  // MOD-1a §3.2: the composition rules, and the groups laid out cleanly on this validation (their members are exempt
+  // from ITEM_OVERLAP against each other; COMPOSITION_SELF_OVERLAP covers them). Without a catalogue: structural only.
+  const compositions = modular
+    ? compositionReport(scene, modular, opt.previousModular, {
+        room,
+        ...(opt.visibleProductIds ? { visibleProductIds: opt.visibleProductIds } : {}),
+      })
+    : { issues: structuralCompositionIssues(scene), cleanLayouts: new Set<string>() };
 
   // Resolve footprints once.
   const placed: PlacedEntry[] = [];
@@ -924,6 +968,9 @@ export function validateScene(
     layout.corners.flatMap((c) => (c.checked ? [`${c.ownerItemId}|${c.joinerItemId}`, `${c.joinerItemId}|${c.ownerItemId}`] : [])),
   );
   const overlapExempt = (a: PlacedEntry, b: PlacedEntry) =>
+    (a.item.compositionId !== undefined &&
+      a.item.compositionId === b.item.compositionId &&
+      compositions.cleanLayouts.has(a.item.compositionId)) ||
     (derivedRun.has(a.id) && derivedRun.get(a.id) === derivedRun.get(b.id)) ||
     cornerPairs.has(`${a.id}|${b.id}`) ||
     a.item.slot?.hostItemId === b.id ||
@@ -1039,6 +1086,7 @@ export function validateScene(
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
   issues.push(...runIssues(layout));
   if (templates) issues.push(...templateIssues(scene, templates, products, opt.previousCustomFurniture));
+  issues.push(...compositions.issues);
 
   // §6.3 steps 3–4: a G issue, or a softened per-item issue of a scope item, whose key the stored scene's geometric
   // baseline holds is a WARNING (free items keep today's behaviour: the baseline only holds scope keys).

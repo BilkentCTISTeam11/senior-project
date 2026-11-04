@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type PlacedItem,
   type RoomDocument,
   type SceneDocument,
   type Vec2,
@@ -21,6 +22,19 @@ import {
 } from './geometry';
 import { wallsOf } from './polygon';
 import { previousAnchorsOf } from './anchors';
+import { changedCompositions, compositionIssues, modularBaselineOf, modularMappingKey, type ModularCatalog } from './compositions';
+import {
+  bagley,
+  bagleyMapping,
+  bagleyProducts,
+  catalogOf,
+  compositionOf,
+  membersOf,
+  productOf,
+  revisionOf,
+  sceneOf,
+  straightModules,
+} from './compositionTestKit';
 import {
   productKind,
   type ProductDims,
@@ -1226,5 +1240,171 @@ describe('effective anchors (CV2-07a)', () => {
     expect(productKind(rugDims)).toBe('rug');
     expect(productKind(rugDims, 'FLOOR')).toBe('rug');
     expect(productKind(rugDims, 'WALL')).not.toBe('rug');
+  });
+});
+
+// ───────────────────────────── MOD-1a modular compositions ─────────────────────────────
+
+describe('MOD-1a validateScene: COMPOSITION_* codes', () => {
+  const big: RoomDocument = { ...room, floorPolygon: rectangularRoomPolygon(10, 10), openings: [] };
+  const dims = bagleyProducts();
+  const straight = compositionOf(straightModules(['laf-loveseat', 'armless-chair', 'raf-loveseat']));
+  const valid = sceneOf(membersOf(straight, bagley), [straight]);
+  const catalog = catalogOf({ 1: bagley });
+  const run = (scene: SceneDocument, opts: { catalog?: ModularCatalog | null; stored?: SceneDocument; products?: Map<string, ProductDims> } = {}) => {
+    const modular = opts.catalog === null ? undefined : (opts.catalog ?? catalog);
+    const previousModular = opts.stored ? modularBaselineOf(opts.stored, modular ?? null, { room: big }) : undefined;
+    return validateScene(big, scene, opts.products ?? dims, { skipWalkway: true, modular, previousModular });
+  };
+  const codesOf = (result: ReturnType<typeof validateScene>) =>
+    result.issues.filter((i) => i.code.startsWith('COMPOSITION_') || i.code === 'ITEM_OVERLAP').map((i) => `${i.code}:${i.severity}`);
+  /** New (no stored scene) and unchanged (the same scene stored) severities of one scene. */
+  const both = (scene: SceneDocument, opts: Parameters<typeof run>[1] = {}) => ({
+    fresh: codesOf(run(scene, opts)),
+    unchanged: codesOf(run(scene, { ...opts, stored: scene })),
+  });
+  const withItems = (s: SceneDocument, map: (item: PlacedItem) => PlacedItem) => ({ ...s, items: s.items.map(map) });
+
+  it('a laid-out composition has no issue', () => {
+    expect(codesOf(run(valid))).toEqual([]);
+    expect(run(valid).ok).toBe(true);
+  });
+
+  it('structural codes BLOCK whether new or unchanged', () => {
+    const unknown = sceneOf([...valid.items, { ...valid.items[0]!, id: 'loose', position: { x: 8, y: 0, z: 8 }, compositionId: 'ghost' }], [straight]);
+    expect(both(unknown)).toEqual({ fresh: ['COMPOSITION_UNKNOWN:BLOCK'], unchanged: ['COMPOSITION_UNKNOWN:BLOCK'] });
+    const duplicate = sceneOf(valid.items, [straight, straight]);
+    expect(both(duplicate).unchanged).toContain('COMPOSITION_DUPLICATE_ID:BLOCK');
+    const missing = sceneOf(valid.items.slice(0, 2), [straight]);
+    expect(both(missing)).toMatchObject({ fresh: expect.arrayContaining(['COMPOSITION_MEMBER_MISMATCH:BLOCK']), unchanged: expect.arrayContaining(['COMPOSITION_MEMBER_MISMATCH:BLOCK']) });
+    const cv3 = withItems(valid, (i) => (i.id === 'm1' ? { ...i, runOffset: 0.5 } : i));
+    expect(both(cv3).unchanged).toContain('COMPOSITION_MEMBER_INVALID:BLOCK');
+    const wall = withItems(valid, (i) => (i.id === 'm1' ? { ...i, anchor: 'WALL' as const } : i));
+    expect(codesOf(run(wall))).toContain('COMPOSITION_MEMBER_INVALID:BLOCK');
+    const chain = { ...straight, anchorItemId: 'ghost' };
+    expect(both(sceneOf(valid.items, [chain]))).toEqual({ fresh: ['COMPOSITION_INVALID:BLOCK'], unchanged: ['COMPOSITION_INVALID:BLOCK'] });
+    const polarity = { ...straight, modules: straight.modules.map((m) => (m.itemId === 'm2' ? { ...m, attach: { toItemId: 'm1', toConnector: 'l', connector: 'l' } } : m)) };
+    const invalid = run(sceneOf(valid.items, [polarity])).issues.find((i) => i.code === 'COMPOSITION_INVALID');
+    expect(invalid).toMatchObject({ severity: 'BLOCK', details: { compositionId: 'c1', reasons: 'chain,polarity' } });
+    const finish = { ...straight, finishKey: 'velvet' };
+    expect(run(sceneOf(valid.items, [finish])).issues.find((i) => i.code === 'COMPOSITION_INVALID')?.details?.reasons).toBe('finish');
+  });
+
+  it('no catalogue entry: SYSTEM_UNKNOWN BLOCK when new, WARNING when unchanged; no modular option: structural only', () => {
+    expect(both(valid, { catalog: new Map() })).toEqual({ fresh: ['COMPOSITION_SYSTEM_UNKNOWN:BLOCK'], unchanged: ['COMPOSITION_SYSTEM_UNKNOWN:WARNING'] });
+    expect(codesOf(run(valid, { catalog: null }))).toEqual([]);
+    // The baseline's catalogue is used when none is given.
+    const result = validateScene(big, valid, dims, { skipWalkway: true, previousModular: modularBaselineOf(valid, new Map()) });
+    expect(codesOf(result)).toEqual(['COMPOSITION_SYSTEM_UNKNOWN:WARNING']);
+  });
+
+  it('SYSTEM_UNAVAILABLE, FINISH_MISMATCH and MEMBER_MISSING: BLOCK when new, WARNING when unchanged', () => {
+    expect(both(valid, { catalog: catalogOf({ 1: bagley }, { status: 'HIDDEN' }) })).toEqual({
+      fresh: ['COMPOSITION_SYSTEM_UNAVAILABLE:BLOCK'], unchanged: ['COMPOSITION_SYSTEM_UNAVAILABLE:WARNING'],
+    });
+    const drifted = withItems(valid, (i) => (i.id === 'm0' ? { ...i, productId: productOf('laf-loveseat', 'linen') } : i));
+    expect(both(drifted)).toEqual({ fresh: ['COMPOSITION_FINISH_MISMATCH:BLOCK'], unchanged: ['COMPOSITION_FINISH_MISMATCH:WARNING'] });
+    // MEMBER_MISSING reads the explicit visible-product set, never the dims map.
+    const visibleProductIds = new Set([...dims.keys()].filter((id) => id !== productOf('armless-chair', 'dove')));
+    const issue = (scene: SceneDocument, stored?: SceneDocument) => {
+      const baseline = stored ? modularBaselineOf(stored, catalog, { visibleProductIds }) : undefined;
+      return compositionIssues(scene, catalog, baseline, { visibleProductIds }).map((i) => `${i.code}:${i.severity}`);
+    };
+    expect(issue(valid)).toEqual(['COMPOSITION_MEMBER_MISSING:BLOCK']);
+    expect(issue(valid, valid)).toEqual(['COMPOSITION_MEMBER_MISSING:WARNING']);
+    expect(compositionIssues(valid, catalog)).toEqual([]);
+    const viaScene = validateScene(big, valid, dims, { skipWalkway: true, modular: catalog, visibleProductIds });
+    expect(codesOf(viaScene)).toEqual(['COMPOSITION_MEMBER_MISSING:BLOCK']);
+    expect(codesOf(run(valid))).toEqual([]);
+  });
+
+  it('review M1: without a checkable layout, SYSTEM_UNKNOWN warns only while identity and transforms are unchanged', () => {
+    const unknown = new Map() as ModularCatalog;
+    const memberMoved = withItems(valid, (i) => (i.id === 'm2' ? { ...i, position: { ...i.position, x: i.position.x + 2 } } : i));
+    const groupMoved = {
+      ...withItems(valid, (i) => ({ ...i, position: { ...i.position, x: i.position.x + 1 } })),
+      compositions: [{ ...straight, position: { x: straight.position.x + 1, z: straight.position.z } }],
+    };
+    expect(codesOf(run(valid, { catalog: unknown, stored: valid }))).toEqual(['COMPOSITION_SYSTEM_UNKNOWN:WARNING']);
+    expect(codesOf(run(memberMoved, { catalog: unknown, stored: valid }))).toEqual(['COMPOSITION_SYSTEM_UNKNOWN:BLOCK']);
+    expect(codesOf(run(groupMoved, { catalog: unknown, stored: valid }))).toEqual(['COMPOSITION_SYSTEM_UNKNOWN:BLOCK']);
+    // The pinned revision is not loaded (`reason: 'revision'`): same rule.
+    const noRevision = catalogOf({ 2: bagley }, { currentRev: 2 });
+    const pinned = run(valid, { catalog: noRevision, stored: valid }).issues.find((i) => i.code === 'COMPOSITION_SYSTEM_UNKNOWN');
+    expect(pinned).toMatchObject({ severity: 'WARNING', details: { reason: 'revision' } });
+    expect(codesOf(run(valid, { catalog: noRevision }))).toEqual(['COMPOSITION_REVISION_STALE:BLOCK', 'COMPOSITION_SYSTEM_UNKNOWN:BLOCK']);
+    expect(codesOf(run(memberMoved, { catalog: noRevision, stored: valid }))).toEqual([
+      'COMPOSITION_REVISION_RETIRED:WARNING', 'COMPOSITION_SYSTEM_UNKNOWN:BLOCK',
+    ]);
+  });
+
+  it('a REVISION_STALE baseline reads REVISION_RETIRED when unchanged', () => {
+    const stale = catalogOf({ 1: bagley, 2: bagley }, { currentRev: 2 });
+    expect(both(valid, { catalog: stale })).toEqual({ fresh: ['COMPOSITION_REVISION_STALE:BLOCK'], unchanged: ['COMPOSITION_REVISION_RETIRED:WARNING'] });
+    // A changed composition on the stale revision is refused again.
+    const swapped = { ...straight, modules: straight.modules.map((m) => (m.itemId === 'm0' ? { ...m, finishKey: 'linen' } : m)) };
+    const changed = sceneOf(withItems(valid, (i) => (i.id === 'm0' ? { ...i, productId: productOf('laf-loveseat', 'linen') } : i)).items, [swapped]);
+    expect(codesOf(run(changed, { catalog: stale, stored: valid }))).toEqual(['COMPOSITION_REVISION_STALE:BLOCK']);
+  });
+
+  it('LAYOUT_MISMATCH and SELF_OVERLAP are transform-aware', () => {
+    const apart = withItems(valid, (i) => (i.id === 'm2' ? { ...i, position: { ...i.position, x: i.position.x + 0.3 } } : i));
+    expect(both(apart)).toEqual({ fresh: ['COMPOSITION_LAYOUT_MISMATCH:BLOCK'], unchanged: ['COMPOSITION_LAYOUT_MISMATCH:WARNING'] });
+    // Moving the group of a stored mismatched composition re-blocks it; the flag rule still sees no change.
+    const shifted = {
+      ...withItems(apart, (i) => ({ ...i, position: { ...i.position, x: i.position.x + 1 } })),
+      compositions: [{ ...straight, position: { x: straight.position.x + 1, z: straight.position.z } }],
+    };
+    expect(codesOf(run(shifted, { stored: apart }))).toEqual(['COMPOSITION_LAYOUT_MISMATCH:BLOCK']);
+    expect(changedCompositions(apart, shifted)).toEqual([]);
+    // Moving a valid group as a whole keeps the layout: no issue.
+    const moved = {
+      ...withItems(valid, (i) => ({ ...i, position: { ...i.position, x: i.position.x + 1 } })),
+      compositions: [{ ...straight, position: { x: straight.position.x + 1, z: straight.position.z } }],
+    };
+    expect(codesOf(run(moved, { stored: valid }))).toEqual([]);
+    expect(changedCompositions(valid, moved)).toEqual([]);
+    // Two modules whose connectors are nudged 10 cm in overlap by 20 cm.
+    const chair = bagley.modules.find((m) => m.key === 'armless-chair')!;
+    const nudged = revisionOf([...bagley.modules, { ...chair, key: 'nudged', connectors: chair.connectors.map((c) => ({ ...c, x: c.x - Math.sign(c.x) * 0.1 })) }]);
+    const mapping = new Map([...bagleyMapping, [modularMappingKey('nudged', 'dove'), { productId: productOf('armless-chair', 'dove'), variantId: null }]]);
+    const overlapping = compositionOf(straightModules(['laf-loveseat', 'nudged', 'nudged', 'raf-loveseat']));
+    const scene = sceneOf(membersOf(overlapping, nudged, mapping), [overlapping]);
+    const overlapCatalog = catalogOf({ 1: nudged }, { mapping });
+    expect(both(scene, { catalog: overlapCatalog })).toEqual({ fresh: ['COMPOSITION_SELF_OVERLAP:BLOCK'], unchanged: ['COMPOSITION_SELF_OVERLAP:WARNING'] });
+  });
+
+  it('OPEN_END follows rules.openEnd when new and warns when unchanged; UNEVEN_FLOOR warns', () => {
+    const lone = compositionOf(straightModules(['armless-chair']));
+    const open = sceneOf(membersOf(lone, bagley), [lone]);
+    expect(both(open)).toEqual({ fresh: ['COMPOSITION_OPEN_END:WARNING'], unchanged: ['COMPOSITION_OPEN_END:WARNING'] });
+    const strict = catalogOf({ 1: { ...bagley, rules: { maxModules: 8, openEnd: 'BLOCK' } } });
+    expect(both(open, { catalog: strict })).toEqual({ fresh: ['COMPOSITION_OPEN_END:BLOCK'], unchanged: ['COMPOSITION_OPEN_END:WARNING'] });
+    const stepped: RoomDocument = { ...big, raisedAreas: [{ id: 'step', x: 0, z: 0, width: 4, depth: 10, elevation: 0.1 }] };
+    const result = validateScene(stepped, valid, dims, { skipWalkway: true, modular: catalog });
+    expect(result.issues.filter((i) => i.code.startsWith('COMPOSITION_')).map((i) => `${i.code}:${i.severity}`)).toEqual(['COMPOSITION_UNEVEN_FLOOR:WARNING']);
+  });
+
+  it('a redundant override is not a change', () => {
+    const redundant = { ...valid, compositions: [{ ...straight, modules: straight.modules.map((m) => ({ ...m, finishKey: 'dove' })) }] };
+    expect(changedCompositions(valid, redundant)).toEqual([]);
+    expect(codesOf(run(redundant, { stored: valid }))).toEqual([]);
+    expect(changedCompositions(valid, { ...valid, compositions: [{ ...straight, systemRev: 2 }] })).toEqual(['c1']);
+    expect(changedCompositions(sceneOf([]), valid)).toEqual(['c1']);
+    expect(changedCompositions(valid, sceneOf([]))).toEqual([]);
+  });
+
+  it('ITEM_OVERLAP is skipped within one cleanly laid-out composition only', () => {
+    // Products 6 cm wider than the frozen footprints: neighbours overlap as plain items.
+    const wide = bagleyProducts(0.06);
+    expect(codesOf(run(valid, { products: wide }))).toEqual([]);
+    expect(codesOf(run(valid, { products: wide, catalog: null }))).toEqual(['ITEM_OVERLAP:WARNING', 'ITEM_OVERLAP:WARNING']);
+    expect(codesOf(run(valid, { products: wide, catalog: new Map() }))).toEqual(['ITEM_OVERLAP:WARNING', 'ITEM_OVERLAP:WARNING', 'COMPOSITION_SYSTEM_UNKNOWN:BLOCK']);
+    // A mismatched layout loses the exemption.
+    const nudged = withItems(valid, (i) => (i.id === 'm2' ? { ...i, position: { ...i.position, x: i.position.x - 0.002 } } : i));
+    expect(codesOf(run(nudged, { products: wide }))).toEqual(['ITEM_OVERLAP:WARNING', 'ITEM_OVERLAP:WARNING', 'COMPOSITION_LAYOUT_MISMATCH:BLOCK']);
+    // A loose item overlapping a member still warns.
+    const intruder = sceneOf([...valid.items, { ...valid.items[1]!, id: 'loose', compositionId: undefined }], [straight]);
+    expect(codesOf(run(intruder)).filter((c) => c.startsWith('ITEM_OVERLAP'))).toHaveLength(1);
   });
 });
