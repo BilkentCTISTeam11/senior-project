@@ -875,9 +875,8 @@ export function deriveSiblingName(anchorName: string, label: string): string {
   return `${anchorPart.join('')}, ${label}`;
 }
 /**
- * The sibling slug: the seed slug function applied to the sibling name and its model key (suffix = sha256(modelKey)[:8]). The Turkish
- * dotless ı (which NFKD does not decompose, so `seedSlug` would drop it: `k-rm-z`) becomes i here and only here; `seedSlug`
- * itself is unchanged because the 267 seeded slugs are pinned.
+ * The sibling slug: the seed slug function applied to the sibling name and its model key (suffix = sha256(modelKey)[:8]). Since CV2-17
+ * `seedSlug` folds the Turkish dotless ı itself (shared `slugBase`), so the former local ı/İ pre-replace is gone with the same bytes.
  */
 export const deriveSiblingSlug = (name: string, modelKey: string): string =>
-  seedSlug(name.replace(/ı/gu, 'i').replace(/İ/gu, 'I'), modelKey);
+  seedSlug(name, modelKey);

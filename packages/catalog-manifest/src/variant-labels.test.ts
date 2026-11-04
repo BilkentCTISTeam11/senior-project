@@ -1190,7 +1190,7 @@ describe('sibling names and slugs', () => {
     expect(() => deriveSiblingName('Sofa', 'x'.repeat(41))).toThrow('sibling_name_label_invalid');
   });
 
-  it('keeps the Turkish dotless i in sibling slugs (seedSlug itself is unchanged)', () => {
+  it('keeps the Turkish dotless i in sibling slugs (seedSlug folds it since CV2-17)', () => {
     expect(deriveSiblingSlug('Modern Sofa, Kırmızı', 'k')).toMatch(
       /^modern-sofa-kirmizi-[0-9a-f]{8}$/,
     );
@@ -1204,8 +1204,8 @@ describe('sibling names and slugs', () => {
       /^modern-sofa-inci-cok-renkli-[0-9a-f]{8}$/,
     );
     expect(deriveSiblingSlug('IŞIK ılık', 'k')).toMatch(/^isik-ilik-[0-9a-f]{8}$/);
-    // the seed slug function stays as it was (the 267 seeded slugs are pinned)
-    expect(seedSlug('Kırmızı', 'k')).toMatch(/^k-rm-z-[0-9a-f]{8}$/);
+    // CV2-17: the seed slug function folds ı too (before: `k-rm-z`); the 267 seeded slugs have no ı and are unchanged
+    expect(seedSlug('Kırmızı', 'k')).toMatch(/^kirmizi-[0-9a-f]{8}$/);
   });
 
   it('builds the slug with the seed slug function (suffix = sha256(modelKey)[:8])', () => {
