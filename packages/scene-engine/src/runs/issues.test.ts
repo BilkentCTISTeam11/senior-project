@@ -88,7 +88,8 @@ describe('CV3-03 geometric run codes (G) and the geometric baseline (§6.3)', ()
     ['RUN_DETACHED', () => kitchen([member('a', 'r0', 0, 'base', { position: { x: 1, y: 0, z: 1 } })], [run('r0', 'gone')]), room, ['RUN_DETACHED:BLOCK:wall-missing']],
     ['RUN_OVERFLOW', () => kitchen([member('a', 'r0', 3.8)], [run('r0', 'w0')]), room, ['ROOM_BOUNDARY:BLOCK', 'RUN_GAP:WARNING', 'RUN_OVERFLOW:BLOCK']],
     ['RUN_SPAN_OVERLAP', () => kitchen([member('a', 'r0', 1.6), member('b', 'r1', 1.6)], [run('r0', 'w0'), run('r1', 'w0', { fixedEnd: 'END' })]), room, ['ITEM_OVERLAP:WARNING', 'RUN_GAP:WARNING', 'RUN_GAP:WARNING', 'RUN_SPAN_OVERLAP:BLOCK']],
-    ['RUN_STACK_CONFLICT', tallAndUnit, room, ['RUN_GAP:WARNING', 'RUN_STACK_CONFLICT:BLOCK']],
+    // CV3-05a ADR-05a-3: the wall run's gap before `u` lies under the tall unit, so it is explained (no RUN_GAP).
+    ['RUN_STACK_CONFLICT', tallAndUnit, room, ['RUN_STACK_CONFLICT:BLOCK']],
     ['RUN_OPENING_CONFLICT (door)', () => kitchen([member('a', 'r0', 0), member('b', 'r0', 0.6)], [run('r0', 'w0')]),
       rectRoom(4, 3, { openings: [{ id: 'd', wallIndex: 0, type: 'DOOR', width: 0.8, height: 2, sillHeight: 0, offset: 0.9, swing: 'INWARD_LEFT' }] }),
       ['DOOR_SWING:BLOCK', 'OPENING_FRAME_COLLISION:BLOCK', 'RUN_OPENING_CONFLICT:BLOCK:door']],

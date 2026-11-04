@@ -4,12 +4,12 @@
  * sweep on envelope boxes, so it holds at any angle; the closed forms of §5.3 are its test oracle at ok angles.
  */
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
-import { wallsOf } from '../polygon';
+import { wallsOf, type WallSegment } from '../polygon';
 import { BLIND_PART_W } from '../carcass/constants';
 import { BLIND_PULL_MIN, CORNER_ANGLE_TOL, IMPLICIT_CORNER_REACH, RUN_EPS, SWEEP_FAR } from './constants';
 import { alongInterval, fixedSideOf } from './frame';
 import { sweepClear } from './sweep';
-import type { CornerResolution, CornerType, RunLayout, RunMember, RunSide } from './types';
+import type { CornerResolution, CornerStatus, CornerType, RunLayout, RunMember, RunSide } from './types';
 
 const CORNER_FAMILY = new Set(['BASE_CORNER_L', 'BASE_CORNER_BLIND', 'WALL_CORNER']);
 
@@ -116,16 +116,7 @@ function broken(vertex: number, runs: [string, string], owner: string, joiner: s
 }
 
 function resolvePair(polygon: readonly Vec2[], walls: ReturnType<typeof wallsOf>, { P, Q, vertex, linked }: Pair): CornerResolution {
-  const n = walls.length;
-  const wp = walls[(vertex - 1 + n) % n]!;
-  const wq = walls[vertex]!;
-  const v = polygon[vertex]!;
-  const uP: Vec2 = [-wp.dir[0], -wp.dir[1]];
-  const uQ: Vec2 = wq.dir;
-  const cos = Math.max(-1, Math.min(1, uP[0] * uQ[0] + uP[1] * uQ[1]));
-  const angleDeg = (Math.acos(cos) * 180) / Math.PI;
-  const cross = wp.dir[0] * wq.dir[1] - wp.dir[1] * wq.dir[0];
-  const status = cross <= 0 ? 'reflex' : Math.abs(angleDeg - 90) <= CORNER_ANGLE_TOL ? 'ok' : 'angle';
+  const { v, wp, wq, angleDeg, status } = cornerVertex(polygon, vertex, walls);
   const base: CornerResolution = {
     vertex, runs: [P.run.id, Q.run.id], linked, status, angleDeg, owner: Q.run.id, joiner: P.run.id, type: 'NONE',
     ownerOffsetMin: 0, joinerReserve: 0, checked: false,
@@ -147,32 +138,20 @@ function resolvePair(polygon: readonly Vec2[], walls: ReturnType<typeof wallsOf>
   const type: CornerType = status !== 'ok' ? 'NONE' : qCorner ? (isLCorner(q.member) ? 'L' : 'BLIND') : pCorner ? 'BLIND' : 'NONE';
   const assign = (ownerIsQ: boolean): CornerResolution => {
     const [o, j] = ownerIsQ ? [q, p] : [p, q];
-    const [uo, uj] = ownerIsQ ? [uQ, uP] : [uP, uQ];
-    const [no, nj] = ownerIsQ ? [wq.inwardNormal, wp.inwardNormal] : [wp.inwardNormal, wq.inwardNormal];
-    const wo = o.member.width, d_o = o.member.depth, wj = j.member.width, dj = j.member.depth;
-    const R = SWEEP_FAR;
-    // The joiner wall's outside, and the band from it to the joiner's front plane (its envelope includes the fronts).
-    const jOutside = box(v, uj, nj, -R, R, -R, 0);
-    const jBand = box(v, uj, nj, -R, R, 0, dj);
-    const ownerFront: Vec2[] = [add(v, uo, 0, no, d_o), add(v, uo, wo, no, d_o)];
-    const wallMin = sweepClear(jOutside, box(v, uo, no, 0, wo, 0, d_o), uo);
-    const coveredTo = sweepClear(jBand, ownerFront, uo);
-    const ownerOffsetMin = type === 'BLIND' ? Math.max(wallMin, coveredTo + BLIND_PULL_MIN - BLIND_PART_W) : wallMin;
-    // The joiner clears the owner run's whole band along its wall (conservative; exactly the §5.3 closed forms at ok angles).
-    const joinerReserve = sweepClear(box(v, uo, no, -R, R, 0, d_o), box(v, uj, nj, 0, wj, 0, dj), uj);
+    const offsets = cornerOffsets(v, wp, wq, ownerIsQ, type, o.member, j.member);
     return {
       ...base,
       owner: ownerIsQ ? Q.run.id : P.run.id,
       joiner: ownerIsQ ? P.run.id : Q.run.id,
       type,
-      ownerOffsetMin,
-      joinerReserve,
+      ownerOffsetMin: offsets.ownerOffsetMin,
+      joinerReserve: offsets.joinerReserve,
       ownerItemId: o.member.item.id,
       joinerItemId: j.member.item.id,
       ownerOffset: o.distance,
       joinerOffset: j.distance,
-      ownerWallMin: wallMin,
-      ownerCoveredTo: coveredTo,
+      ownerWallMin: offsets.ownerWallMin,
+      ownerCoveredTo: offsets.ownerCoveredTo,
       checked: true,
     };
   };
@@ -185,6 +164,86 @@ function resolvePair(polygon: readonly Vec2[], walls: ReturnType<typeof wallsOf>
   const pOwns = assign(false);
   const sq = shortfall(qOwns), sp = shortfall(pOwns);
   return sq <= RUN_EPS || !(sp < sq - RUN_EPS) ? qOwns : pOwns;
+}
+
+/** The two end modules' plan sizes that a corner's offsets depend on. */
+export interface CornerLeg { width: number; depth: number }
+
+/**
+ * The offsets of one corner assignment (owner Q or P), from the vertex `v`, the walls `wp` (ending at `v`) and `wq`
+ * (starting there) and the owner's and joiner's end modules. Shared by `resolvePair` and `planCorner` (CV3-05a §4.2).
+ */
+export function cornerOffsets(
+  v: Vec2,
+  wp: Pick<WallSegment, 'dir' | 'inwardNormal'>,
+  wq: Pick<WallSegment, 'dir' | 'inwardNormal'>,
+  ownerIsQ: boolean,
+  type: CornerType,
+  o: CornerLeg,
+  j: CornerLeg,
+): { ownerOffsetMin: number; joinerReserve: number; ownerWallMin: number; ownerCoveredTo: number } {
+  const uP: Vec2 = [-wp.dir[0], -wp.dir[1]];
+  const uQ: Vec2 = wq.dir;
+  const [uo, uj] = ownerIsQ ? [uQ, uP] : [uP, uQ];
+  const [no, nj] = ownerIsQ ? [wq.inwardNormal, wp.inwardNormal] : [wp.inwardNormal, wq.inwardNormal];
+  const wo = o.width, d_o = o.depth, wj = j.width, dj = j.depth;
+  const R = SWEEP_FAR;
+  // The joiner wall's outside, and the band from it to the joiner's front plane (its envelope includes the fronts).
+  const jOutside = box(v, uj, nj, -R, R, -R, 0);
+  const jBand = box(v, uj, nj, -R, R, 0, dj);
+  const ownerFront: Vec2[] = [add(v, uo, 0, no, d_o), add(v, uo, wo, no, d_o)];
+  const wallMin = sweepClear(jOutside, box(v, uo, no, 0, wo, 0, d_o), uo);
+  const coveredTo = sweepClear(jBand, ownerFront, uo);
+  const ownerOffsetMin = type === 'BLIND' ? Math.max(wallMin, coveredTo + BLIND_PULL_MIN - BLIND_PART_W) : wallMin;
+  // The joiner clears the owner run's whole band along its wall (conservative; exactly the §5.3 closed forms at ok angles).
+  const joinerReserve = sweepClear(box(v, uo, no, -R, R, 0, d_o), box(v, uj, nj, 0, wj, 0, dj), uj);
+  return { ownerOffsetMin, joinerReserve, ownerWallMin: wallMin, ownerCoveredTo: coveredTo };
+}
+
+/** A room vertex's angle and status as the corner rules read it (`reflex` by the polygon winding, as `resolvePair`). */
+export function cornerVertex(
+  polygon: readonly Vec2[],
+  vertex: number,
+  walls: readonly WallSegment[] = wallsOf(polygon),
+): { v: Vec2; wp: WallSegment; wq: WallSegment; angleDeg: number; status: Exclude<CornerStatus, 'not-adjacent'> } {
+  const n = walls.length;
+  const wp = walls[(vertex - 1 + n) % n]!;
+  const wq = walls[vertex]!;
+  const uP: Vec2 = [-wp.dir[0], -wp.dir[1]];
+  const cos = Math.max(-1, Math.min(1, uP[0] * wq.dir[0] + uP[1] * wq.dir[1]));
+  const angleDeg = (Math.acos(cos) * 180) / Math.PI;
+  const cross = wp.dir[0] * wq.dir[1] - wp.dir[1] * wq.dir[0];
+  const status = cross <= 0 ? 'reflex' : Math.abs(angleDeg - 90) <= CORNER_ANGLE_TOL ? 'ok' : 'angle';
+  return { v: polygon[vertex]!, wp, wq, angleDeg, status };
+}
+
+/** CV3-05a §4.2: a corner choice: the module type and the run that owns the corner (P ends at the vertex, Q starts there). */
+export interface CornerChoice { type: CornerType; owner: 'P' | 'Q' }
+
+/** §4.2 pinned end-module sizes of a planned corner (the Renoda line). */
+export const PLANNED_CORNER_LEGS: Readonly<Record<'BASE' | 'WALL', Readonly<Record<CornerType | 'joiner', CornerLeg>>>> = {
+  BASE: { L: { width: 0.9, depth: 0.9 }, BLIND: { width: 1.0, depth: 0.6 }, NONE: { width: 0.6, depth: 0.6 }, joiner: { width: 0.6, depth: 0.6 } },
+  WALL: { L: { width: 0.6, depth: 0.6 }, BLIND: { width: 0.6, depth: 0.35 }, NONE: { width: 0.6, depth: 0.35 }, joiner: { width: 0.6, depth: 0.35 } },
+};
+
+/**
+ * CV3-05a §4.2 (M7): the owner minimum and the joiner reserve of a forced corner assignment at `vertex`, measured from
+ * the vertex along each wall. The same sweep as `resolvePair` (no behaviour change; the corner goldens pin it). `type` L
+ * on a WALL run means the WALL_CORNER module. `ends` default to the pinned line sizes.
+ */
+export function planCorner(
+  room: Pick<RoomDocument, 'floorPolygon'>,
+  vertex: number,
+  kind: 'BASE' | 'WALL',
+  choice: CornerChoice,
+  ends?: { owner?: CornerLeg; joiner?: CornerLeg },
+): { ownerOffsetMin: number; joinerReserve: number; angleDeg: number; status: Exclude<CornerStatus, 'not-adjacent'> } {
+  const c = cornerVertex(room.floorPolygon, vertex);
+  const legs = PLANNED_CORNER_LEGS[kind];
+  const o = ends?.owner ?? legs[choice.type];
+  const j = ends?.joiner ?? legs.joiner;
+  const offsets = cornerOffsets(c.v, c.wp, c.wq, choice.owner === 'Q', choice.type, o, j);
+  return { ownerOffsetMin: offsets.ownerOffsetMin, joinerReserve: offsets.joinerReserve, angleDeg: c.angleDeg, status: c.status };
 }
 
 /** The editing limits of a checked corner, in each run's own `t`. */
