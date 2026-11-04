@@ -26,6 +26,10 @@ import type { CaptureRoomInput, Confidence, DroppedOpening, HostIssue } from './
  * P3-2g-g: every other RoomPlan wall that is not part of the floor outline is kept too, as a "plain" interior wall
  * with no opening (`placeInteriorWalls`); a mostly-open line between two areas is left out as open plan.
  *
+ * P3-2g-h B: a wall seen from one side keeps the thickness its other pieces show. A second face that is dropped thickens
+ * the wall it lies beside (B1), and a short piece square across a wall's free end is an end cap whose length becomes
+ * the wall's thickness (B2). A thicker wall that is refused falls back to the thin one (B3).
+ *
  * Reanchoring (P3-2g §4.3, `reanchorStructures`): a host whose attached end was snapped exactly square to the outline
  * is read as attached by `wallAttachmentOf` and follows that wall when the room is resized. A host that was not
  * snapped (more than 3° off square, a fit failure, or no end on the outline) is free-standing for reanchoring and keeps
@@ -119,6 +123,17 @@ export const MAX_STRUCTURE_OPENINGS = 20;
 const DEFAULT_DEPTH = 0.1;
 const MIN_DEPTH = 0.08;
 const MIN_WALL = 0.2;
+/** P3-2g-h B1/B2: a face or cap changes a wall only when it thickens it by more than this (a face inside the wall's own
+ * 0.10 m tells nothing new). */
+const THICKEN_MIN = 0.01;
+const MAX_DEPTH = 0.5;
+/** P3-2g-h B2 (R7): an end cap is square to its wall within 5°, 0.20–0.50 m long (0.35 m without a parallel face about
+ * one cap length from the wall), and meets the wall's free end within half its thickness plus 2 cm. */
+const SQUARE_SIN = Math.sin((5 * Math.PI) / 180);
+const CAP_MAX = 0.5;
+const CAP_ALONE = 0.35;
+const CAP_MEET = 0.02;
+const CAP_FACE = 0.05;
 const EPS = 1e-9;
 
 const dot = (a: Vec2, b: Vec2) => a[0] * b[0] + a[1] * b[1];
@@ -126,6 +141,14 @@ const cross = (a: Vec2, b: Vec2) => a[0] * b[1] - a[1] * b[0];
 const sub = (a: Vec2, b: Vec2): Vec2 => [a[0] - b[0], a[1] - b[1]];
 const along = (origin: Vec2, dir: Vec2, t: number): Vec2 => [origin[0] + dir[0] * t, origin[1] + dir[1] * t];
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+/**
+ * P3-2g-h: a wall between face offsets `lo` and `hi` (across its axis): its depth (0.08–0.50 m) and centre offset. Within
+ * the range it is centred halfway; clamped, it keeps the `anchor` face (the kept wall's own face) where it is.
+ */
+const faceBand = (lo: number, hi: number, anchor: 'lo' | 'hi') => {
+  const depth = clamp(hi - lo, MIN_DEPTH, MAX_DEPTH);
+  return { depth, centre: anchor === 'lo' ? lo + depth / 2 : hi - depth / 2 };
+};
 const unit = (v: Vec2): Vec2 | null => {
   const length = Math.hypot(v[0], v[1]);
   return length > EPS ? [v[0] / length, v[1] / length] : null;
@@ -149,6 +172,13 @@ interface Span {
   /** P3-2g-g: the plain pieces in this span (none for a host alone), and those it met at a T. */
   sources: Set<string>;
   links: Set<string>;
+  /** P3-2g-h: whether `depth` is measured (the wall's faces lie at ± depth/2), not the default for a single face. */
+  thick: boolean;
+  /** P3-2g-h B1/B2: the dropped second faces and end caps that gave it its thickness (also in `links`). */
+  thickeners: Set<string>;
+  /** A plain piece's raw extent on its axis (before `clipSpan` extended an end to the outline). */
+  rawLo?: number;
+  rawHi?: number;
 }
 
 function crossings(walls: readonly WallSegment[], origin: Vec2, dir: Vec2) {
@@ -269,6 +299,7 @@ interface Host {
   plain: boolean;
   sources: Set<string>;
   links: Set<string>;
+  thickeners: Set<string>;
 }
 
 /** P3-2g-g R2: a piece of a plain raw wall that lies inside the room and off the outline (one per clipped interval). */
@@ -282,6 +313,8 @@ interface PlainPiece {
   hi: number;
   loEnd: SpanEnd;
   hiEnd: SpanEnd;
+  rawLo: number;
+  rawHi: number;
 }
 
 /**
@@ -321,7 +354,7 @@ function plainPieces(walls: readonly WallSegment[], polygon: Vec2[], parents: re
         if (Math.min(b, rawHi) - Math.max(a, rawLo) < MIN_WALL - EPS) continue;
         const span = clipSpan(walls, origin, dir, rawLo, rawHi, t0);
         if (!span || span === 'band' || span.hi - span.lo < MIN_WALL - EPS || duplicate(origin, dir, span.lo, span.hi)) continue;
-        pieces.push({ id: `${parent.key}#${n++}`, key: parent.key, order: parent.order, origin, dir, ...span });
+        pieces.push({ id: `${parent.key}#${n++}`, key: parent.key, order: parent.order, origin, dir, ...span, rawLo, rawHi });
       }
     }
   }
@@ -336,6 +369,8 @@ interface PassInput {
   candidates: InteriorCandidate[];
   pieces: PlainPiece[];
   openPlanSlots: ReadonlySet<number>;
+  /** P3-2g-h B3: pieces that may not thicken a wall (its thicker form was refused). */
+  noThicken: ReadonlySet<string>;
 }
 interface PassOutcome {
   result: InteriorWallsResult;
@@ -349,6 +384,10 @@ interface PassOutcome {
   refused: string[][];
   /** Plain pieces left out after the T passes: under `MIN_WALL`, or a stub (R4). Not counted as refused. */
   discarded: string[];
+  /** P3-2g-h B3: the second faces and caps of thickened plain walls that were refused (retried thin). */
+  thinned: string[];
+  /** Every piece that thickened a wall in this pass. */
+  thickeners: Set<string>;
 }
 
 /**
@@ -359,6 +398,10 @@ interface PassOutcome {
  * whose merge or T would lose an opening the hosts keep without plain walls, is left out and the pass is re-run without
  * it, so the T ends made towards it are undone. An open-plan wall (R6) is re-run the same way, its openings dropped as
  * `OPEN_PLAN`.
+ *
+ * P3-2g-h B3: thickness never costs a wall or an opening. When a wall thickened by a dropped face or an end cap is
+ * refused, or costs an opening, the pass is re-run with those pieces barred from thickening: the face is dropped as
+ * before and the cap stays a piece of its own.
  */
 export function placeInteriorWalls({ floorPolygon, ceilingHeight, openings, candidates, walls: parents = [] }: InteriorWallsInput): InteriorWallsResult {
   const polygon = ensureCounterClockwise(floorPolygon);
@@ -366,9 +409,10 @@ export function placeInteriorWalls({ floorPolygon, ceilingHeight, openings, cand
   const hostKeys = new Set(candidates.flatMap((candidate) => candidate.parent ? [candidate.parent.key] : []));
   const pieces = plainPieces(walls, polygon, parents, hostKeys, ceilingHeight);
   const excluded = new Set<string>();
+  const noThicken = new Set<string>();
   const openPlanSlots = new Set<number>();
   const run = (withPlain: boolean) => wallPass({
-    polygon, walls, ceilingHeight, openings, candidates, openPlanSlots,
+    polygon, walls, ceilingHeight, openings, candidates, openPlanSlots, noThicken,
     pieces: withPlain ? pieces.filter((piece) => !excluded.has(piece.id)) : [],
   });
   const done = (outcome: PassOutcome): InteriorWallsResult => outcome.result;
@@ -383,7 +427,8 @@ export function placeInteriorWalls({ floorPolygon, ceilingHeight, openings, cand
     baseline = run(false);
   }
   if (!pieces.length) return done(baseline);
-  for (let round = 0; round <= 2 * pieces.length + candidates.length + 2; round++) {
+  // Each round leaves out a piece, bars one from thickening (at most two rounds per piece) or settles open plan.
+  for (let round = 0; round <= 3 * pieces.length + candidates.length + 2; round++) {
     const outcome = run(true);
     // R5: a plain wall may not cost a host an opening. An opening the hosts alone keep is lost (or its wall turned open
     // plan, which the hosts alone did not find, e.g. a host end cut back to a plain wall's face): the plain pieces that
@@ -392,23 +437,25 @@ export function placeInteriorWalls({ floorPolygon, ceilingHeight, openings, cand
       ...[...baseline.kept].filter((slot) => !outcome.kept.has(slot)).flatMap((slot) => [...(outcome.links.get(slot) ?? [])]),
       ...outcome.openPlan.flatMap((wall) => wall.linked),
     ]);
+    // B3: a piece that only thickened the wall is barred from thickening, not left out.
     if (culprits.size) {
-      culprits.forEach((id) => excluded.add(id));
+      culprits.forEach((id) => (outcome.thickeners.has(id) ? noThicken : excluded).add(id));
       continue;
     }
-    if (outcome.refused.length || outcome.discarded.length) {
+    if (outcome.refused.length || outcome.discarded.length || outcome.thinned.length) {
       [...outcome.refused.flat(), ...outcome.discarded].forEach((id) => excluded.add(id));
+      outcome.thinned.forEach((id) => noThicken.add(id));
       continue;
     }
     // Open plan with no plain wall involved is the hosts' own (normally already found by the baseline).
     if (outcome.openPlan.length) { commitOpenPlan(outcome); continue; }
     return done(outcome);
   }
-  // Not reached in practice (every round leaves out at least one piece); the hosts alone are always valid.
+  // Not reached in practice (every round leaves out or thins at least one piece); the hosts alone are always valid.
   return done(baseline);
 }
 
-function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces, openPlanSlots }: PassInput): PassOutcome {
+function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces, openPlanSlots, noThicken }: PassInput): PassOutcome {
   const drops = new Map<number, DroppedOpening>();
   const drop = (candidate: InteriorCandidate, reason: 'NO_WALL' | 'OFF_WALL' | 'COVERED' | 'LIMIT' | 'OPEN_PLAN' | HostIssue) => {
     if (reason === 'NO_WALL') drops.set(candidate.slot, candidate.noWall);
@@ -420,6 +467,8 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
   const sillClamped = new Set<InteriorCandidate>();
   const refused: string[][] = [];
   const discarded: string[] = [];
+  const thinned: string[] = [];
+  const thickeners = new Set<string>();
 
   // §4.1 candidates and §4.2 spans, one per parent wall and span; then the plain pieces (P3-2g-g A1).
   const spans: Span[] = [];
@@ -440,11 +489,11 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
     const same = spans.find((other) => other.key === parent.key && Math.abs(other.lo - span.lo) < 1e-6 && Math.abs(other.hi - span.hi) < 1e-6);
     const member = { candidate, point: candidate.centre };
     if (same) same.members.push(member);
-    else spans.push({ key: parent.key, order: parent.order, origin: parent.centre, dir: parent.dir, ...span, depth: DEFAULT_DEPTH, members: [member], sources: new Set(), links: new Set() });
+    else spans.push({ key: parent.key, order: parent.order, origin: parent.centre, dir: parent.dir, ...span, depth: DEFAULT_DEPTH, members: [member], sources: new Set(), links: new Set(), thick: false, thickeners: new Set() });
   }
   for (const piece of pieces) {
     const { id, ...geometry } = piece;
-    spans.push({ ...geometry, depth: DEFAULT_DEPTH, members: [], sources: new Set([id]), links: new Set() });
+    spans.push({ ...geometry, depth: DEFAULT_DEPTH, members: [], sources: new Set([id]), links: new Set(), thick: false, thickeners: new Set() });
   }
 
   // §4.4 face pairs: two walls parallel within 5°, ≤ 0.30 m apart and overlapping by ≥ 50 % of the shorter. P3-2g-g R3:
@@ -458,7 +507,8 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
     if (Math.abs(cos) < PAIR_COS) return null;
     const bDir: Vec2 = cos < 0 ? [-b.dir[0], -b.dir[1]] : b.dir;
     const normal: Vec2 = [-a.dir[1], a.dir[0]];
-    const gap = Math.abs(dot(sub(midpoint(b), a.origin), normal));
+    const offset = dot(sub(midpoint(b), a.origin), normal);
+    const gap = Math.abs(offset);
     if (gap > WIDE_PAIR_GAP + EPS) return null;
     const ends = (span: Span, axisOrigin: Vec2, axisDir: Vec2) => [span.lo, span.hi]
       .map((t) => dot(sub(along(span.origin, span.dir, t), axisOrigin), axisDir)).sort((x, y) => x - y) as [number, number];
@@ -476,7 +526,16 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
     const dir = unit([a.dir[0] + bDir[0], a.dir[1] + bDir[1]]);
     if (!dir) return null;
     const ma = midpoint(a), mb = midpoint(b);
-    const origin: Vec2 = [(ma[0] + mb[0]) / 2, (ma[1] + mb[1]) / 2];
+    let origin: Vec2 = [(ma[0] + mb[0]) / 2, (ma[1] + mb[1]) / 2];
+    let depth = gap < MIN_DEPTH ? DEFAULT_DEPTH : Math.min(gap, MAX_DEPTH);
+    // P3-2g-h: a thick wall (a measured pair, B1 or B2) pairs by its faces, not its axis: the union of both face bands
+    // (± depth/2 for a thick wall, the line for a single face), so a later face never thins it again.
+    if (a.thick || b.thick) {
+      const aHalf = a.thick ? a.depth / 2 : 0, bHalf = b.thick ? b.depth / 2 : 0;
+      const band = faceBand(Math.min(-aHalf, offset - bHalf), Math.max(aHalf, offset + bHalf), offset >= 0 ? 'lo' : 'hi');
+      origin = along(origin, normal, band.centre - dot(sub(origin, a.origin), normal));
+      depth = band.depth;
+    }
     const all = [...ends(a, origin, dir), ...ends(b, origin, dir)];
     const members = [...a.members, ...b.members];
     // A host keeps its first opening as the reference point; a plain pair uses the middle of its overlap (R2).
@@ -484,21 +543,109 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
     const span = clipSpan(walls, origin, dir, Math.min(...all), Math.max(...all), dot(sub(reference, origin), dir));
     if (!span || span === 'band') return null;
     return {
-      key: a.key, order: Math.min(a.order, b.order), origin, dir, ...span, depth: gap < MIN_DEPTH ? DEFAULT_DEPTH : Math.min(gap, 0.5), members,
+      key: a.key, order: Math.min(a.order, b.order), origin, dir, ...span, depth, members,
       sources: new Set([...a.sources, ...b.sources]), links: new Set([...a.links, ...b.links]),
+      thick: a.thick || b.thick || gap >= MIN_DEPTH, thickeners: new Set([...a.thickeners, ...b.thickeners]),
     };
   };
-  for (let changed = true; changed;) {
-    changed = false;
-    for (let i = 0; i < spans.length && !changed; i++)
-      for (let j = i + 1; j < spans.length && !changed; j++) {
-        const result = mergePair(spans[i]!, spans[j]!);
-        if (result === 'a') spans.splice(i, 1);
-        else if (result === 'b') spans.splice(j, 1);
-        else if (result) { spans.splice(j, 1); spans[i] = result; }
-        changed = !!result;
-      }
-  }
+  const mayThicken = (span: Span) => ![...span.sources].some((id) => noThicken.has(id));
+  /**
+   * P3-2g-h B1 (R6): `kept` re-laid with its faces moved out to `lo`/`hi` (offsets across it from its axis): the depth is
+   * their distance (0.08–0.50 m), centred halfway (`faceBand`; clamped, its own `anchor` face stays), with the same
+   * extent along it (re-clipped on the moved axis). Null when that is no thicker, or the moved axis has no span. A single
+   * face's own line is its face (offset 0).
+   */
+  const relaid = (kept: Span, lo: number, hi: number, anchor: 'lo' | 'hi', ids: Iterable<string>): Span | null => {
+    const { depth, centre } = faceBand(lo, hi, anchor);
+    if (depth <= kept.depth + THICKEN_MIN + EPS) return null;
+    const normal: Vec2 = [-kept.dir[1], kept.dir[0]];
+    const origin = along(kept.origin, normal, centre);
+    const reference = kept.members[0]?.point ?? along(kept.origin, kept.dir, (kept.lo + kept.hi) / 2);
+    const span = clipSpan(walls, origin, kept.dir, kept.lo, kept.hi, dot(sub(reference, origin), kept.dir));
+    if (!span || span === 'band') return null;
+    const added = [...ids];
+    return {
+      ...kept, origin, ...span, depth, thick: true,
+      thickeners: new Set([...kept.thickeners, ...added]), links: new Set([...kept.links, ...added]),
+    };
+  };
+  /** B1: the wall `kept` with the dropped second face `face` as its other face. */
+  const withFace = (kept: Span, face: Span): Span | null => {
+    if (!mayThicken(face)) return null;
+    const g = dot(sub(midpoint(face), kept.origin), [-kept.dir[1], kept.dir[0]]);
+    const half = kept.thick ? kept.depth / 2 : 0;
+    const ids = [...face.sources, ...face.thickeners];
+    const next = relaid(kept, Math.min(-half, g), Math.max(half, g), g >= 0 ? 'lo' : 'hi', ids);
+    if (next) ids.forEach((id) => thickeners.add(id));
+    return next;
+  };
+  const pairs = () => {
+    for (let changed = true; changed;) {
+      changed = false;
+      for (let i = 0; i < spans.length && !changed; i++)
+        for (let j = i + 1; j < spans.length && !changed; j++) {
+          const result = mergePair(spans[i]!, spans[j]!);
+          if (result === 'a' || result === 'b') {
+            const [face, kept] = result === 'a' ? [i, j] : [j, i];
+            spans[kept] = withFace(spans[kept]!, spans[face]!) ?? spans[kept]!;
+            spans.splice(face, 1);
+          } else if (result) { spans.splice(j, 1); spans[i] = result; }
+          changed = !!result;
+        }
+    }
+  };
+  pairs();
+
+  // P3-2g-h B2 (R7): end caps, on the raw pieces before the near-miss and L pass. A cap is a single plain piece, square
+  // (within 5°) to a longer wall and 0.20–0.50 m long, whose near end lies within half the wall's thickness plus 2 cm of
+  // its face and of its free end, and whose far end is free or on the outline. The wall then reaches from its face away
+  // from the cap to the cap's far end (at most 0.50 m, that face kept), its end goes out to the cap's line (never back
+  // inside its scanned extent), and the cap is dropped. A cap over 0.35 m, or one on a wall that carries openings, also
+  // needs a parallel face at the cap's far end (else it is a real L return).
+  const capped = (cap: Span): boolean => {
+    if (cap.rawLo === undefined || cap.rawHi === undefined || cap.members.length || cap.thick || cap.sources.size !== 1 || !mayThicken(cap)) return false;
+    const capLo = Math.max(cap.lo, cap.rawLo), capHi = Math.min(cap.hi, cap.rawHi);
+    const length = capHi - capLo;
+    if (length < MIN_WALL - EPS || length > CAP_MAX + EPS) return false;
+    let best: { wall: Span; next: Span } | null = null;
+    for (const wall of spans) {
+      if (wall === cap || Math.abs(dot(cap.dir, wall.dir)) > SQUARE_SIN || wall.hi - wall.lo <= length + EPS) continue;
+      if (best && wall.hi - wall.lo <= best.wall.hi - best.wall.lo) continue;
+      const normal: Vec2 = [-wall.dir[1], wall.dir[0]];
+      const half = wall.thick ? wall.depth / 2 : 0;
+      const reach = wall.depth / 2 + CAP_MEET;
+      const ends = ([[capLo, cap.loEnd], [capHi, cap.hiEnd]] as const).map(([t, end]) => {
+        const point = along(cap.origin, cap.dir, t);
+        const v = dot(sub(point, wall.origin), normal);
+        return { u: dot(sub(point, wall.origin), wall.dir), v, off: Math.max(0, Math.abs(v) - half), end };
+      });
+      const [near, far] = ends[0]!.off <= ends[1]!.off ? [ends[0]!, ends[1]!] : [ends[1]!, ends[0]!];
+      const side = Math.sign(far.v - near.v);
+      if (near.off > reach + EPS || side * far.v < half - reach - EPS || near.end.kind !== 'raw' || (far.end.kind !== 'raw' && far.end.kind !== 'edge')) continue;
+      const atHi = Math.abs(near.u - wall.hi) <= Math.abs(near.u - wall.lo);
+      if (Math.abs(near.u - (atHi ? wall.hi : wall.lo)) > reach + EPS || (atHi ? wall.hiEnd : wall.loEnd).kind !== 'raw') continue;
+      if ((length > CAP_ALONE + EPS || wall.members.length) && !spans.some((other) => {
+        if (other === wall || other === cap || Math.abs(dot(other.dir, wall.dir)) < PAIR_COS) return false;
+        const us = [other.lo, other.hi].map((t) => dot(sub(along(other.origin, other.dir, t), wall.origin), wall.dir));
+        return Math.abs(dot(sub(midpoint(other), wall.origin), normal) - far.v) <= CAP_FACE + EPS
+          && Math.min(...us) <= near.u + NEAR_MISS && Math.max(...us) >= near.u - NEAR_MISS;
+      })) continue;
+      const end = atHi ? Math.max(near.u, wall.hi) : Math.min(near.u, wall.lo);
+      const moved: Span = { ...wall, ...(atHi ? { hi: end } : { lo: end }) };
+      const fixed = -side * half;
+      const next = relaid(moved, Math.min(fixed, near.v, far.v), Math.max(fixed, near.v, far.v), side > 0 ? 'lo' : 'hi', cap.sources)
+        // A thick wall the cap only closes: the end moves, the thickness stays.
+        ?? (wall.thick ? { ...moved, thickeners: new Set([...wall.thickeners, ...cap.sources]), links: new Set([...wall.links, ...cap.sources]) } : null);
+      if (next) best = { wall, next };
+    }
+    if (!best) return false;
+    cap.sources.forEach((id) => thickeners.add(id));
+    spans[spans.indexOf(best.wall)] = best.next;
+    spans.splice(spans.indexOf(cap), 1);
+    return true;
+  };
+  // A capped wall is paired again: the parallel face that backed a long cap is now its second face.
+  while ([...spans].sort((a, b) => a.order - b.order).some(capped)) pairs();
 
   // §4.3 near-miss extension to another wall's face (a T): a free end ≤ 0.15 m short of it. A plain wall also meets a
   // wall whose end it reaches within half its own thickness (an L corner).
@@ -548,6 +695,8 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
     };
     const fail = (issue: HostIssue) => {
       if (span.members.length) span.members.forEach(({ candidate }) => drop(candidate, issue));
+      // B3: a thickened plain wall is retried thin first.
+      else if (span.thickeners.size) thinned.push(...span.thickeners);
       else refused.push([...span.sources]);
     };
     const build = (g: typeof geo) => {
@@ -596,7 +745,7 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
       key: span.key, order: span.order, start: built.start, dir: geo.dir, length: built.length, depth: span.depth,
       startKind: geo.startEnd.kind, endKind: geo.endEnd.kind,
       members: span.members.map(({ candidate, point }) => ({ candidate, along: dot(sub(point, built.start), geo.dir) })),
-      placed: [], plain: !span.members.length, sources: span.sources, links: new Set(span.links),
+      placed: [], plain: !span.members.length, sources: span.sources, links: new Set(span.links), thickeners: span.thickeners,
     });
   }
 
@@ -647,7 +796,8 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
     // R4: a plain wall under 0.5 m with both ends free is a stub.
     const stub = host.plain && host.length < STUB - EPS && host.startKind === 'raw' && host.endKind === 'raw';
     if (host.length >= MIN_WALL - EPS && !stub) continue;
-    if (host.plain) discarded.push(...host.sources);
+    if (host.plain && host.thickeners.size) thinned.push(...host.thickeners);
+    else if (host.plain) discarded.push(...host.sources);
     else host.members.forEach(({ candidate }) => drop(candidate, 'SIZE'));
     hosts.splice(hosts.indexOf(host), 1);
   }
@@ -815,7 +965,8 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
     const issue = validateStructures({ floorPolygon: polygon, openings: outer, structures })
       .some((candidate) => candidate.structureId === structure.id);
     if (issue || validateStructureOpenings({ ceilingHeight, structures, structureOpenings: hostOpenings() }).length) {
-      refused.push([...host.sources]);
+      if (host.thickeners.size) thinned.push(...host.thickeners);
+      else refused.push([...host.sources]);
       return;
     }
     plainAccepted.push({ host, structure });
@@ -842,7 +993,7 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
   return {
     result: { structures, structureOpenings, drops, merged, sillsClamped },
     kept: new Set(kept.flatMap(({ host }) => host.placed.map(({ candidate }) => candidate.slot))),
-    links, openPlan, refused, discarded,
+    links, openPlan, refused, discarded, thinned, thickeners,
   };
 }
 

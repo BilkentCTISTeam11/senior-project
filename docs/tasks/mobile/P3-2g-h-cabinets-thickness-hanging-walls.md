@@ -259,3 +259,40 @@ level ids, are still removed (`flow.ts:69`).
 4. B4.
 
 Rebuild the `scene-engine` dist for device builds.
+
+## 11. Implementation notes
+
+### Part B1/B2 (2026-11-04)
+
+**Thick spans pair by face bands.** When either span is thick, `mergePair` uses the union of the face bands. Without
+this, a capped wall was thinned again when pairing re-ran.
+
+**Cap depth.**
+- The depth runs from the wall's face away from the cap to the cap's far end. This replaces the cap's length from R7.
+- The 2026-11-04 pier comes out **0.436 × 0.255 m**.
+- A cap that crosses the wall's line spans from its near end to its far end.
+
+**Wall end.** The end never extends past the scanned extent.
+
+**Corroboration.**
+- A cap on a wall that carries openings always needs corroboration.
+- Without corroboration, a cap must be ≤ 0.35 m.
+- Corroboration means a parallel face at the cap's far end, within 0.05 m.
+
+**Clamp.** The 0.5 m clamp keeps the kept wall's own face fixed.
+
+**`THICKEN_MIN`.** A face thickens a wall only by more than 1 cm. The ground-floor face EDC8BE sits 1.8 mm away.
+
+**Ends that get a cap.**
+- A cap only attaches at a wall end that is `raw`.
+- The cap's own near end must be raw, and its far end raw or on the outline.
+
+**Field fixtures.** On 10-09 open-plan, 10-09 ground floor and 11-03 salon, the output is byte-identical to before.
+The 11-03 W12 is an outline edge, so B2 does not apply to it.
+
+**Known risk.** A real short return (≤ 0.35 m) at the free end of a plain wall without openings is taken as an end
+cap.
+
+**Checks.**
+- interiorWalls, captureFieldScans and interiorWallsFlow: 92 passed.
+- Full mobile jest: 1937 passed.

@@ -1,5 +1,6 @@
-import { interiorWallAxis, validateStructureOpenings, validateStructures, wallAttachmentOf, wallsOf } from '@keyif/scene-engine';
+import { distancePointToSegment, interiorWallAxis, validateStructureOpenings, validateStructures, wallAttachmentOf, wallsOf } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type RoomStructure, type StructureOpening, type Vec2, type Vec3 } from '@keyif/scene-schema';
+import salonRoom from '../capture/__fixtures__/field/salon-room-2026-11-03.json';
 import { recheckInteriorWalls } from '../capture/interiorWalls';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { captureTransform } from '../capture/sample';
@@ -527,5 +528,113 @@ describe('P3-2g-g plain interior walls', () => {
     const west = wallsOf(input.floorPolygon).find((wall) => wall.start[0] === 0 && wall.end[0] === 0)!;
     const door = { type: 'DOOR' as const, wallIndex: west.index, width: 0.9, height: 2.1, sillHeight: 0, swing: 'NONE' as const, offset: Math.abs(2 - west.start[1]) - 0.45 };
     expect(recheckInteriorWalls({ ...room, openings: [door] })).toEqual({ structures: [], structureOpenings: [], dropped: [], wallsRemoved: 1 });
+  });
+});
+
+/**
+ * P3-2g-h B (spec rev 2, R6/R7): a wall seen from one side keeps the thickness its other pieces show. Faces are face
+ * lines: a single wall's own line is one face; B1 puts the depth between it and the dropped second face, B2 reaches from
+ * the wall's face away from an end cap to the cap's far end.
+ */
+describe('P3-2g-h wall thickness from partial faces', () => {
+  const widths = (structures: RoomStructure[]) => structures.map((structure) => structure.width);
+  const ends = (structure: RoomStructure) => span(structure).map((p) => [Number(p[0].toFixed(4)), Number(p[1].toFixed(4))]);
+
+  describe('B1: a dropped second face keeps the thickness', () => {
+    it('a plain wall with a 1.5 m face 0.25 m beside it: 0.25 m thick, centred between the faces, its own extent', () => {
+      const { structures } = run(scan([wallFrom('long', [0, 2], 0, 2.5), wallFrom('face', [0.5, 2.25], 0, 1.5)], []));
+      expect(structures).toEqual([expect.objectContaining({ depth: expect.closeTo(0.25, 9), z: expect.closeTo(2.125, 9), width: expect.closeTo(2.498, 6) })]);
+    });
+    it('a host keeps its door and moves halfway towards its second face', () => {
+      const host = wallFrom('host', [0, 2], 0, 2.5);
+      const { structures, structureOpenings } = run(scan([host, wallFrom('face', [1, 2.2], 0, 1.2)], [['doors', on('door', host, 0.6)]]));
+      expect(structures).toEqual([expect.objectContaining({ depth: expect.closeTo(0.2, 9), z: expect.closeTo(2.1, 9), width: expect.closeTo(2.498, 6) })]);
+      expect(structureOpenings).toEqual([expect.objectContaining({ type: 'DOOR', width: 0.9 })]);
+    });
+  });
+
+  describe('B2: end caps (R7)', () => {
+    // The 2026-11-04 pier at the hall passage: W3 runs on from an outline corner along x = 3.193 (z 1.055 → 1.491), W4
+    // (0.205 m) along z = 1.441 from x 2.938 to W3's face. One pier, W3 long with W4's length as its thickness.
+    const pierRoom = () => room([[0, 1.055], [3.193, 1.055], [3.193, 0], [6, 0], [6, 4], [0, 4]]);
+    const w3 = () => wallFrom('w3', [3.193, 1.055], -Math.PI / 2, 0.436);
+    it('the 2026-11-04 pier: W3 + W4 are one wall 0.44 × 0.255 m, from W3\'s scanned face on x = 3.193 to W4\'s far end', () => {
+      const { structures, input } = run(scan([w3(), wallFrom('w4', [2.938, 1.441], 0, 0.205)], [], pierRoom()));
+      expect(structures).toEqual([expect.objectContaining({ width: expect.closeTo(0.436, 9), depth: expect.closeTo(0.255, 9), x: expect.closeTo(3.193 - 0.1275, 9) })]);
+      // From the outline corner to W3's own end (W4's line lies inside it, so the end does not move back).
+      expect(ends(structures[0]!)).toEqual([[3.0655, 1.055], [3.0655, 1.491]]);
+      expect(wallAttachmentOf(structures[0]!, input.floorPolygon)).toEqual({ wallIndex: 0, offset: expect.closeTo(3.0655, 9) });
+      // W3 alone stays a 0.10 m wall on its line.
+      expect(run(scan([w3()], [], pierRoom())).structures).toEqual([expect.objectContaining({ depth: 0.1, x: expect.closeTo(3.193, 9) })]);
+    });
+    it('a 0.45 m L return with no parallel face is not a cap: two thin walls', () => {
+      const { structures } = run(scan([wallFrom('a', [2, 2], 0, 2), wallFrom('return', [4, 2], -Math.PI / 2, 0.45)], []));
+      expect(structures).toHaveLength(2);
+      structures.forEach((structure) => expect(structure.depth).toBe(0.1));
+    });
+    it('a 0.45 m cap backed by a parallel face 0.45 m away is one 0.45 m wall, the face dropped', () => {
+      const { structures } = run(scan([wallFrom('a', [2, 2], 0, 2), wallFrom('cap', [4, 2], -Math.PI / 2, 0.45), wallFrom('b', [2.8, 2.45], 0, 1.15)], []));
+      expect(structures).toEqual([expect.objectContaining({ depth: expect.closeTo(0.45, 9), z: expect.closeTo(2.225, 9) })]);
+      // The end stays at the scanned end, which is the cap's line (x 4.0).
+      expect(Math.max(...span(structures[0]!).map((p) => p[0]))).toBeCloseTo(4, 6);
+    });
+    it('a later face beside a capped wall does not thin it again (pairing by face bands)', () => {
+      // `b` (1.75 m, 0.45 m off, ends 0.25 m apart) is no pair of `a` alone; it backs the cap, then pairs with the
+      // 0.45 m wall by its faces: the wall stays 0.45 m at z 2.225.
+      const { structures } = run(scan([wallFrom('a', [2, 2], 0, 2), wallFrom('cap', [4, 2], -Math.PI / 2, 0.45), wallFrom('b', [2.25, 2.45], 0, 1.75)], []));
+      expect(structures).toEqual([expect.objectContaining({ depth: expect.closeTo(0.45, 9), z: expect.closeTo(2.225, 9) })]);
+    });
+    it('a cap across the wall\'s line spans from its near end to its far end', () => {
+      const { structures } = run(scan([wallFrom('a', [0, 2], 0, 2), wallFrom('cap', [1.97, 1.95], -Math.PI / 2, 0.3)], []));
+      expect(structures).toEqual([expect.objectContaining({ depth: expect.closeTo(0.3, 9), z: expect.closeTo(2.1, 9), width: expect.closeTo(1.998, 9) })]);
+    });
+    describe('a wall with openings is capped only with a parallel face', () => {
+      const host = () => wallFrom('host', [0, 2], 0, 2);
+      const door = (): [Kind, ReturnType<typeof on>] => ['doors', on('door', host(), 0.8)];
+      it('a 0.25 m return on a host is not a cap', () => {
+        const { structures } = run(scan([host(), wallFrom('return', [2, 2], -Math.PI / 2, 0.25)], [door()]));
+        expect(structures.map((structure) => structure.depth)).toEqual([0.1, 0.1]);
+      });
+      it('a 0.4 m cap backed by a face 0.4 m away thickens the host; its door keeps its offset', () => {
+        const alone = run(scan([host()], [door()])).structureOpenings[0]!.offset;
+        const { structures, structureOpenings } = run(scan([host(), wallFrom('cap', [2, 2], -Math.PI / 2, 0.4), wallFrom('b', [0.9, 2.4], 0, 1.1)], [door()]));
+        expect(structures).toEqual([expect.objectContaining({ depth: expect.closeTo(0.4, 9), z: expect.closeTo(2.2, 9) })]);
+        expect(structureOpenings).toEqual([expect.objectContaining({ type: 'DOOR', offset: expect.closeTo(alone, 9) })]);
+      });
+    });
+    it('B2 does not apply to 2026-11-03 W12: it is part of the floor outline, so the thick wall keeps 0.3236 m and ends on it', () => {
+      const { input } = normalizeCapture(salonRoom as unknown as CaptureResultV2);
+      const thick = (input.structures as RoomStructure[]).filter((structure) => structure.depth > 0.1);
+      expect(thick).toEqual([expect.objectContaining({ depth: expect.closeTo(0.3236, 4), width: expect.closeTo(1.7902, 4) })]);
+      // Outline edge 2 runs over W12 (B2DBBF, z 2.679 → 2.356) and the wall below it; the west end sits on it, 2 mm in.
+      const edge = wallsOf(input.floorPolygon).find((wall) => wall.start[0] === 1.246 && wall.start[1] === 2.679)!;
+      expect(distancePointToSegment(span(thick[0]!)[0], edge.start, edge.end)).toBeCloseTo(0.002, 3);
+      expect(input.structures).toHaveLength(5);
+    });
+  });
+
+  describe('B3: thickness never costs a wall or an opening', () => {
+    const south = () => room().walls[0]!;
+    // The outer door on the south wall runs from x 3.10 to 4.00: a 0.10 m wall on x = 3 clears it, a thicker one does not.
+    it('a plain wall thickened over an outer door falls back to the thin wall', () => {
+      const walls = () => [wallFrom('p', [3, 0], -Math.PI / 2, 2), wallFrom('face', [3.25, 0.4], -Math.PI / 2, 1.2)];
+      expect(run(scan(walls(), [])).structures).toEqual([expect.objectContaining({ depth: expect.closeTo(0.25, 9), x: expect.closeTo(3.125, 9) })]);
+      expect(run(scan(walls(), [['doors', on('outer', south(), 3.55)]])).structures).toEqual([expect.objectContaining({ depth: 0.1, x: expect.closeTo(3, 9) })]);
+    });
+    it('a host thickened over an outer door falls back to the thin wall and keeps its door', () => {
+      const host = wallFrom('host', [3, 0], -Math.PI / 2, 2);
+      const { structures, structureOpenings } = run(scan([host, wallFrom('face', [3.25, 0.4], -Math.PI / 2, 1.2)],
+        [['doors', on('outer', south(), 3.55)], ['doors', on('door', host, 1.4)]]));
+      expect(structures).toEqual([expect.objectContaining({ depth: 0.1, x: expect.closeTo(3, 9) })]);
+      expect(structureOpenings).toEqual([expect.objectContaining({ type: 'DOOR', width: 0.9 })]);
+    });
+    it('a capped wall over an outer door falls back to the thin wall, and the cap is kept', () => {
+      const walls = () => [wallFrom('p', [3, 0], -Math.PI / 2, 2), wallFrom('cap', [3.06, 1.95], 0, 0.3)];
+      // The cap runs from 0.06 to 0.36 m off the wall's line: 0.36 m thick.
+      expect(run(scan(walls(), [])).structures).toEqual([expect.objectContaining({ depth: expect.closeTo(0.36, 9), x: expect.closeTo(3.18, 9) })]);
+      const { structures } = run(scan(walls(), [['doors', on('outer', south(), 3.55)]]));
+      expect(structures.map((structure) => structure.depth)).toEqual([0.1, 0.1]);
+      expect(widths(structures)).toEqual([expect.closeTo(1.898, 6), expect.closeTo(0.31, 6)]);
+    });
   });
 });
