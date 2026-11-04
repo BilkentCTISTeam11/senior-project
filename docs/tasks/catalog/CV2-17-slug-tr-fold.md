@@ -1,6 +1,7 @@
 # CV2-17 — Turkish fold for product slugs (dotless ı) and the live re-slug
 
-Status: SPEC rev 3 (2026-11-04): architect review ("revise first") adopted in full — review log §9. Rev 2: owner decisions D1–D4
+Status: SPEC rev 3 (2026-11-04), IMPLEMENTED on `feat/cv2-17-slug-tr` (§10 implementation notes; evidence `CV2-17-validation.md`):
+architect review ("revise first") adopted in full — review log §9. Rev 2: owner decisions D1–D4
 recorded (§8). Rev 1: investigation and options. Base `origin/main` 8af52ce0 (PR #65, CV2-16b1b merged).
 Size S (code) + M (live procedure, two refold scopes).
 
@@ -226,6 +227,10 @@ placeholder), `navigate('/p/'+slug, {replace:true})`; mobile `product/[slug].tsx
 returned product id. Favourites/designs unchanged (by id).
 
 #### Worker command `refold-slugs --scope importer|vendor`
+
+Implemented as importer kind `--kind slug-refold` (`plan | apply | revert`): `infra/catalog-import.sh plan --kind slug-refold --scope
+importer|vendor [--only KEY|ID]`, `apply … --plan-sha256 SHA --ack SHA[:12] --yes`, `revert --kind slug-refold --run RUN_ID
+--rows-sha256 ROWS --ack RUN_ID:ROWS[:12] --yes`. "refold-slugs X" below means `infra/catalog-import.sh X --kind slug-refold`.
 In `apps/worker/src/catalog-import/`, wrapped by `infra/catalog-import.sh`. Scopes are planned, digested, canaried, applied and reverted
 separately.
 
@@ -331,7 +336,7 @@ and `<old slug>` is 200 (nothing renamed yet); `SELECT count(*) FROM slug_refold
 
 ### 6.6 Rollback
 - Data, per run, newest first (vendor runs, then the importer full run, then the canary run): find runs with the §6.1 query, then
-  `infra/catalog-import.sh refold-slugs revert --run "$R" --ack "$R:${ROWS:0:12}" --yes; echo "exit $?"`. Exit 3 = some rows skipped
+  `infra/catalog-import.sh revert --kind slug-refold --run "$R" --rows-sha256 "$ROWS" --ack "$R:${ROWS:0:12}" --yes; echo "exit $?"`. Exit 3 = some rows skipped
   (slug changed since): they are listed, stay redirected, run `PARTIALLY_REVERTED`; decide per row. No plan file is needed: the run and
   redirect rows in the DB are the record.
 - Code: revert the PR only after every run is `REVERTED` (the resolver must stay while renamed slugs exist). Schema inverse (`DROP TABLE`
@@ -353,7 +358,7 @@ API:
   vendor-not-approved likewise 404.
 - taken set: `uniqueSlug`/`withFreshSlug` skip redirect slugs; **vendor import (`vendor-imports.service.ts` `uniqueSlug`) avoids redirect
   slugs**; importer snapshots report `slug_taken` for a redirect slug.
-Worker (`refold-slugs` on the e2e DB `keyif_catalog_e2e`, Redis DB 6):
+Worker (`refold-slugs` on a scratch DB `keyif_cv216_scratch_<8hex>`; implemented as `apps/worker/test/slug-refold.db-check.ts`):
 - plan: digest includes SKIP rows and classes; `--only` digest; importer digest equals the committed-set digest before the canary and
   differs after it.
 - apply: run row + redirect rows with `new_slug`/`run_id`; compare-and-set; stale digest exit 4; a unique violation injected between plan
@@ -393,4 +398,26 @@ Owner's reply, verbatim: **"1 b 2 evet. 3 evet. 4 tamam"**.
 |---|---|---|---|
 | 1 | 2026-11-04 | investigation | options (a)/(b)/(c), recommendation (b) |
 | 2 | 2026-11-04 | owner | D1–D4 recorded (§8) |
-| 3 | 2026-11-04 | architect review ("revise first"), all findings adopted | **B1** durable runs: `slug_refold_runs`, redirects carry `new_slug` + `run_id`, revert by run with compare-and-set and `run_id:rows_sha256[:12]` ack, tables are the audit record. **S1** 200 + canonical slug instead of 301, live slug wins, same visibility rule (404, no leak), chains collapse via product_id; refinement of D1. **S2** vendor candidates = all unbound non-deleted products with a legacy slug the fold changes; B counted by the command. **S3** tail = `slice(L.length)` `^-(\d+)$`; frozen byte-exact legacy copies; own SKIP for the `Date.now()` tail. **S4** redirect slugs taken everywhere incl. vendor-imports, `ProductIdentityDb` widened, live-wins makes the race harmless. **S5** unique violation on apply → exit 3 `slug_taken`, re-plan. **S6** digest over rows + classes incl. SKIP; equals rehearsal only before the canary. Migration: two tables, inverse `DROP TABLE` after both reverts, CASCADE frees old slugs. Nits: lint/grep rule instead of LANG test; ı replace repeated after normalize; ø/æ/ß/ł documented; §7 tests added. One deviation flagged: #7 tails are N = 2…100 (its loop is `i < 100`), not 2…50, to keep the legacy copy byte-exact. |
+| 3 | 2026-11-04 | architect review ("revise first"), all findings adopted; rev 3 accepted, #7 tails 2…100 confirmed | **B1** durable runs: `slug_refold_runs`, redirects carry `new_slug` + `run_id`, revert by run with compare-and-set and `run_id:rows_sha256[:12]` ack, tables are the audit record. **S1** 200 + canonical slug instead of 301, live slug wins, same visibility rule (404, no leak), chains collapse via product_id; refinement of D1. **S2** vendor candidates = all unbound non-deleted products with a legacy slug the fold changes; B counted by the command. **S3** tail = `slice(L.length)` `^-(\d+)$`; frozen byte-exact legacy copies; own SKIP for the `Date.now()` tail. **S4** redirect slugs taken everywhere incl. vendor-imports, `ProductIdentityDb` widened, live-wins makes the race harmless. **S5** unique violation on apply → exit 3 `slug_taken`, re-plan. **S6** digest over rows + classes incl. SKIP; equals rehearsal only before the canary. Migration: two tables, inverse `DROP TABLE` after both reverts, CASCADE frees old slugs. Nits: lint/grep rule instead of LANG test; ı replace repeated after normalize; ø/æ/ß/ł documented; §7 tests added. One deviation flagged: #7 tails are N = 2…100 (its loop is `i < 100`), not 2…50, to keep the legacy copy byte-exact. |
+
+## 10. Implementation notes (2026-11-04, `feat/cv2-17-slug-tr`)
+
+Where the code differs from or refines the text above (reviewers: check these first):
+- **Commit order:** the two-table migration was committed before the API resolver (the resolver needs the Prisma model), i.e. steps 3/4
+  of the plan are swapped; the cv216-tree migration-order test now allows later migrations that write no category row, and the
+  M4/M5 runner fix (`d496da8f`, "must be the last migration" guard) is cherry-picked because this migration lands after M5.
+- **Revert flags:** `revert` takes `--rows-sha256` (the full digest, copied from `slug_refold_runs`) besides `--run` and the
+  `RUN_ID:ROWS[:12]` ack, so the live profile check (`--ack` = digest prefix) applies unchanged; the run's stored `rows_sha256` must
+  equal it (`refold_run_mismatch`).
+- **Plan rows:** importer rows come from the committed sets (always the 104 pairs; SKIP codes `not_imported`, `not_bound`, `deleted`,
+  `slug_edited`, `already_refolded`). Vendor rows are only products whose current name folds differently under a legacy minter
+  (the fold changes nothing for the rest); SKIP codes `already_refolded`, `already_folded` (minted by the new code), `legacy_fallback_tail`,
+  `name_changed`. `--only` is part of the digest (`{scope, only, rows}`).
+- **Apply guards:** a plan with any CONFLICT is refused (`plan_conflict`, exit 3); an all-SKIP plan writes no run row (`runId: null`).
+  On a local profile `--ack` must also equal the digest prefix.
+- **Wrapper:** `apply`/`revert --kind slug-refold` need the api RUNNING on this checkout's image (the resolver must be serving).
+- **Mobile:** no change. The product screen renders the payload (canonical slug) and share links already use `p.slug`; only the web
+  address bar needed the canonical replace (before, an old slug left the web page `aria-busy`).
+- **Lint:** the rule lives in the root `eslint.config.mjs` (`no-restricted-syntax`); the one existing bare call
+  (`VendorSettingsPage` initials) now passes `'tr'`. A repo grep test sits in `tr-fold.test.ts`.
+
