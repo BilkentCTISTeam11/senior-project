@@ -134,3 +134,42 @@ anonymous `GET /public/shares/:token` too.
 ## Recommended
 
 2. Finding 2: reuse the validation's `runParts` in the cost path, and guard the share's run lines.
+
+## 03 huge-coordinate check (3426b625)
+
+Requested before the CV3-01a..03 PR to `main`. The question: does the 03-era engine, without any 04 code, have a loop
+that never ends, or work that grows faster than linearly, on rooms up to about 10¹¹ m and beyond? The rooms have no
+extent cap, so that size is accepted. The code was tested in a detached worktree of `3426b625` under the scratchpad
+(`sec04/wt-03`, removed afterwards). `@keyif/scene-schema` was aliased to that worktree's own `src`.
+
+**Verdict: no blocker for the 01a..03 PR.** Nothing failed to end, and nothing grew faster than linearly.
+
+- **Static check.** `runs/*.ts` (`sweep.ts`, `corners.ts`, `layout.ts`, `ops.ts`, `frame.ts`, `structural.ts`,
+  `issues.ts`, `walls.ts`, `openings.ts`), `carcass/*`, `wallIds.ts`, `wallReproject.ts`, `structures.ts` and
+  `validation.ts` contain no `while` loop and no float-stepped `for` loop.
+  - `sweepInterval` / `sweepClear` are closed-form separating-axis sweeps, a fixed number of axes per polygon pair.
+  - The only queue loop is the walkway BFS (`walkway.ts:115`), which existed before 03. Its grid stayed cheap on the
+    huge rooms.
+  - The carcass code works in module-local coordinates, bounded by the template ranges, and never sees room
+    coordinates.
+- **Dynamic check** (`sec04/p03/huge03.probe.test.ts`):
+  - **Scenarios, 64 in all:**
+    - L corners at 45/60/80/90/100/120/135/150/170°, combining base, L-corner, blind, wall and wall-corner modules
+      with gaps.
+    - A four-wall U with wall runs: 360 members, blind corners.
+    - Each scenario scaled by K = 1, 1e8, 1e10, 1e11, 1e12, 1e13 and 1e15.
+  - **Steps run on each:** `applyRunPoses`; `validateScene` with walkway and with
+    `customFurnitureBaselineOf` + `runGeometryBaselineOf`; `summarizeCost`; `reconcileWallIds` (the polygon rescaled);
+    `reprojectWallItems` (the room rescaled ×1.3).
+  - **Result:** every call finished. Worst times over all scenarios and scales: `validateScene` 53–67 ms (the 360-member
+    U), `applyRunPoses` ≤ 6 ms, `summarizeCost` ≤ 3 ms, `reconcileWallIds` / `reprojectWallItems` < 0.5 ms. Timing does
+    not depend on K. The overlap-call counter (aborts at 20 M) never fired.
+- **Accuracy, not availability (LOW, ClickUp).** At huge scales the geometry stops being meaningful. Issue counts
+  drift: the U gives 545 issues at K = 1, 590 at 1e10–1e13 and 1,125 at 1e15. That stays linear in the member count
+  and truncated in `PLACEMENT_BLOCKED`. It is the same pre-existing gap as finding 1 fix 3: rooms have no extent cap.
+  - Fix: cap coordinates (for example ≤ 1,000 m after the origin shift) in `rooms.service.ts` `buildDocument` /
+    `validatePolygon`, with 400 `POLYGON_INVALID`.
+  - This is not needed for the 03 PR, but it should land before or together with 04, where finding 1 showed that an
+    unbounded room size turns into a hang.
+- **Not covered:** partition (structure) runs at huge scale were not built in this probe. Their geometry uses the same
+  frame and sweep code, and the static check of `structures.ts` found no iterative loop.
