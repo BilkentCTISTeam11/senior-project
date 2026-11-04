@@ -85,7 +85,7 @@ describe('placement product responses and SQL filters', () => {
         findFirst: vi.fn().mockResolvedValue(tv),
         update: vi.fn().mockResolvedValue(tv),
       },
-      productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn().mockResolvedValue([]),
+      productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn(async (sql: { text?: string }) => (sql.text?.includes('product_slug_redirects') ? [{ id: 'resolved', slug: 'resolved', name: 'resolved' }] : [])) /* CV2-17 resolver */,
     };
     return { prisma, service: new ProductsService(prisma as unknown as PrismaService, recessOff) };
   };

@@ -1,21 +1,29 @@
-import { type ProductIdentityDb } from './product-identity';
+import { Prisma } from '../generated/prisma/client';
+import { PUBLIC_WHERE } from './public-where';
+
+/** The one Prisma surface the resolver needs (PrismaService or a transaction client). */
+export type SlugResolverDb = Pick<Prisma.TransactionClient, '$queryRaw'>;
 
 /**
- * CV2-17 §5.1 resolver, step 2: the product a former slug (`product_slug_redirects.old_slug`) points to, or null.
- * - The live slug wins: when any product (visible or not) holds `slug` as its live slug, the redirect is never consulted.
- * - The caller applies the same public visibility rule to the returned id as to a live slug, so a hidden, taken-down or deleted
- *   target answers 404 exactly like an unknown slug and its new slug never leaks.
- * - Chains collapse: a redirect stores the product id, never another slug, so an old slug always lands on the current slug.
+ * CV2-17 §5.1 resolver, in ONE statement (security review L2: every miss — unknown, hidden, or a redirect to a hidden product —
+ * costs exactly this one query, so the timing does not tell them apart):
+ * - the live slug wins: a product whose live slug is `slug`, under the public visibility rule;
+ * - else, only when NO product (visible or not) holds `slug` as its live slug, the product a former slug
+ *   (`product_slug_redirects.old_slug`) points to, under the same visibility rule. A hidden, taken-down or deleted target is not
+ *   returned, so its new slug never leaks;
+ * - chains collapse: a redirect stores the product id, never another slug, so an old slug always lands on the current slug.
+ * Returns the canonical id, slug and name, or null.
  */
-export async function redirectedProductId(
-  db: ProductIdentityDb,
+export async function resolveVisibleProduct(
+  db: SlugResolverDb,
   slug: string,
-): Promise<string | null> {
-  const live = await db.product.findUnique({ where: { slug }, select: { id: true } });
-  if (live) return null;
-  const redirect = await db.productSlugRedirect.findUnique({
-    where: { oldSlug: slug },
-    select: { productId: true },
-  });
-  return redirect?.productId ?? null;
+): Promise<{ id: string; slug: string; name: string } | null> {
+  const rows = await db.$queryRaw<{ id: string; slug: string; name: string }[]>(Prisma.sql`
+    SELECT p.id, p.slug, p.name FROM products p JOIN vendor_profiles v ON v.id = p.vendor_id
+     WHERE ${PUBLIC_WHERE}
+       AND (p.slug = ${slug}
+            OR (NOT EXISTS (SELECT 1 FROM products l WHERE l.slug = ${slug})
+                AND p.id = (SELECT r.product_id FROM product_slug_redirects r WHERE r.old_slug = ${slug})))
+     LIMIT 1`);
+  return rows[0] ?? null;
 }

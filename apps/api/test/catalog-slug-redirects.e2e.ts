@@ -168,6 +168,17 @@ describe('product slug redirects (CV2-17)', () => {
     }
   });
 
+  it('L2: the old slug of a hidden product and an unknown slug give the same 404 on both endpoints', async () => {
+    const hidden = await makeProduct(s('l2-new'), { takenDownAt: new Date() });
+    await redirect(s('l2-old'), hidden.slug, hidden.id);
+    for (const get of [detail, credits]) {
+      const viaRedirect = await get(s('l2-old')).expect(404);
+      const unknown = await get(s('l2-nothing')).expect(404);
+      expect(viaRedirect.body).toEqual(unknown.body);
+      expect(Object.keys(viaRedirect.headers).sort()).toEqual(Object.keys(unknown.headers).sort());
+    }
+  });
+
   it('an unknown slug is still 404', async () => {
     await detail(s('nothing-here')).expect(404);
     await credits(s('nothing-here')).expect(404);
