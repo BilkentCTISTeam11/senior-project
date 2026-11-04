@@ -95,6 +95,36 @@ describe('mn2/mn3 and P4', () => {
   });
 });
 
+describe('re-check follow-ups — Q1, Q2', () => {
+  it('Q1: a U 2.20 wide gets its cooking zone on the leg facing the sink (aisle ≥ 0.90, leg ≤ 2.70)', () => {
+    const room = rectRoom(2.2, 3, { ceilingHeight: 2.6 });
+    const p = ok(plan(room, request({ picks: [w('w3'), w('w0'), w('w1')] })));
+    expect(p.summary.cookingZone).toBe(true);
+    const sinkRun = p.members.find((m) => m.role === 'sinkBase')!.runId;
+    const zoneRun = p.members.find((m) => m.role === 'drawerBase')!.runId;
+    const wallOf = (id: string) => (p.runs.find((r) => r.id === id)!.wall as { wallId: string }).wallId;
+    expect([wallOf(sinkRun), wallOf(zoneRun)].sort()).toEqual(['w1', 'w3']);
+    expect(blocks(room, p)).toEqual([]);
+  });
+
+  it('Q1: the radiator U gets a cooking zone too', () => {
+    const room = rectRoom(3, 3, { ceilingHeight: 2.6, openings: [window('win', 0, 1.0, 1.0, 0.95)] });
+    const dims = new Map([...lineDims, ['petek', { productId: 'petek', width: 0.9, depth: 0.1, height: 0.6, anchorType: 'WALL' as const, categorySlug: 'petek' }]]);
+    const rad: PlacedItem = { id: 'rad', productId: 'petek', variantId: null, assetVersion: 1, position: { x: 1.5, y: 0.1, z: 0.05 }, rotationY: 0, anchor: 'WALL', origin: 'MANUAL', wallIndex: 0 };
+    const p = ok(plan(room, request({ picks: [w('w3'), w('w0'), w('w1')], fridge: { kind: 'NONE' } }), sceneFor(room, [rad]), { dims }));
+    expect(p.summary.cookingZone).toBe(true);
+    // R2: no fixed module flush against a side wall.
+    expect(onWall(room, p, 'w3', 'BASE')[0]).toMatch(/^F\d+ \[0, /);
+  });
+
+  it('Q2: the tall unit keeps a 5 cm scribe; the rest goes to the base modules', () => {
+    const room = rectRoom(2.4, 3, { ceilingHeight: 2.6, openings: [window('win', 0, 0.75, 0.9, 0.95)] });
+    const p = ok(plan(room, request({ picks: [w('w0')], fridge: { kind: 'BUILT_IN' } })));
+    expect(onWall(room, p, 'w0', 'BASE')).toEqual(['F5 [0, 0.05]', 'fridge 60 [0.05, 0.65]', 'sink 80 [0.65, 1.45]', '90 [1.45, 2.35]', 'F5 [2.35, 2.4]']);
+    expect(blocks(room, p)).toEqual([]);
+  });
+});
+
 describe('note 20 — an implicit corner split by a door', () => {
   it('a door between one run and the vertex: no WORKTOP_CORNER_OPEN; without it the warning stays', () => {
     const codes = (r: RoomDocument) => {
@@ -180,6 +210,21 @@ describe('n3 — cornerChangePlan', () => {
       if (!change.ok) throw new Error(change.reason);
       expect(blockCodes(room, applyChange(room, scene, change))).toEqual([]);
     }
+  });
+
+  it('R-mn1: L → NONE on a planned 3.0 × 2.4 L keeps both runs at their far walls and frees the corner span', () => {
+    const room = rectRoom(3, 2.4, { ceilingHeight: 2.6 });
+    const p = ok(plan(room, request({ picks: [w('w3'), w('w0')], fridge: { kind: 'NONE' } })));
+    const scene = sceneWithPlan(room, sceneFor(room), p.runs, p.members, CATALOG, lineDims);
+    const change = corner(room, scene, 'BASE', 0, { type: 'NONE', owner: 'Q' });
+    if (!change.ok) throw new Error(change.reason);
+    expect(change.offsets.size).toBe(0);
+    const base = p.runs.filter((r) => r.kind === 'BASE');
+    expect(change.freed.map((f) => [f.runId, f.t0, f.t1]).sort()).toEqual([
+      [base.find((r) => (r.wall as { wallId: string }).wallId === 'w0')!.id, 0, 0.9],
+      [base.find((r) => (r.wall as { wallId: string }).wallId === 'w3')!.id, 0.6, 0.9],
+    ].sort());
+    expect(blockCodes(room, applyChange(room, scene, change))).toEqual([]);
   });
 
   it('a shift that overflows narrows the far filler, then refuses', () => {

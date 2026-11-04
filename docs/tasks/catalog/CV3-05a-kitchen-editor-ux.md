@@ -513,6 +513,39 @@ part of it is shorter than 0.30 (exclusive). Golden pins:
 - *Other review items:* mn2 returns `'nothing'`; mn3 defaults each field; MJ3 adds `runMemberRotation`, which
   `plannedItem` / `sceneWithPlan` write and 05a1b's `buildRunMember` must write too.
 
+**Re-review follow-ups (05a1a re-review and interior re-check).**
+- *Facing legs (Q1):* the cooking zone may stand on a run facing the sink's. It is measured straight across, front to
+  front, and accepted when the aisle is at least 0.90 and the sink–hob leg at most 2.70. It ranks after every in-range
+  place along the worktop. The 2.20 m U and the radiator U now get one.
+- *Tall scribe (Q2):* the Boy dolgu stays a 5 cm scribe; a leftover goes to the base modules (B: `F5 | fridge |
+  sink 80 | 90 | F5`). Under a window the sink may move up to 0.25 m off-centre, at a cost, to avoid a poor joint.
+- *Scribe at walls (R2):* a fixed module (sink, marker) keeps at least 3 cm from a wall-closed end; a filler fills it.
+- *Gaps between modules:* a 3–15 cm gap with no module between two modules, or between a module and a wall-closed
+  end, gets a filler instead of a `RUN_GAP 'filler'`. The sink and marker scoring avoids filler-only joints between
+  modules.
+- *Floor steps:* a step split is a zero-width cut. Modules touch it from both sides; the rest goes to the end away
+  from the step. End panels and tall-stack shifts never cross a step (`STEP_STRADDLE`).
+- *Residual rates:*
+  - property test: `shift` 4.3 % and other run warnings 4.4 % of plans, gated at < 6 % each;
+  - sweep: about 4.1 % and 5.0 %;
+  - no BLOCK.
+- *`cornerChangePlan` (R-mn1):* when a minimum shrinks (Δ < 0) and the run's chain reaches its far wall, no member
+  moves. The freed corner-end span is returned in `freed` (`runId`, `t0..t1`), and `setCorner` (05a1b) fills it with
+  `fillRun`. Tested: L → NONE on a planned 3.0 × 2.4 L.
+- *Window rule (mn6):* `runObstacles` decides a window's base-blocking from the run-wide **highest** base-height
+  member top (conservative: on a stepped floor a window over the lower part can count as hard). This is warning-only:
+  it can only explain a gap or refuse a mid-drag position.
+- *`yan-panel` revision numbering (R-mn2):* the front finish (D13) was added to the seeded v1 data in place.
+  - On an existing database the seed with `--revise-templates` writes it as **revision 2**; revision 1 stays carcass
+    only.
+  - A freshly seeded database (a new e2e database, a re-seed) gets it as **revision 1**.
+  - So `templateRev: 1` of `yan-panel` differs between environments. Stored members are unaffected (the carcass reads
+    the member's own revision). Cross-environment fixtures and support should compare payloads, not revision
+    numbers.
+- *Prices (R-mn3, for 05b):* `wallEndClosed` now calls an end within `wallEndClearance` of an acute vertex closed.
+  Stored runs at acute vertices lose a plinth or cornice return, and `runCostLines` return lengths shrink slightly.
+  05b's price snapshots must be taken after this commit, so no stored quote shifts unexplained.
+
 **Vectors (rev 2.1).** K1–K5 are pinned with P1/P2/P6/P7 applied:
 - K1: 30 + 40 becomes 70; the wall units start at 0.782.
 - K2 and K3 get a cooking zone.

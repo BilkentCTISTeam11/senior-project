@@ -23,6 +23,11 @@ export interface CornerChange {
   /** Far forced fillers narrowed (new width) or dropped (`removeFillers`) to make room. */
   widths: Map<string, number>;
   removeFillers: string[];
+  /**
+   * Re-review R-mn1: spans freed at a corner end (run `t`) when the minimum shrank (Δ < 0) but the run stays against
+   * its far wall: the members do not slide off the wall, and the store fills the span (`fillRun`).
+   */
+  freed: { runId: string; t0: number; t1: number }[];
   /** The corner was implicit (unlinked): the store also writes the reciprocal `corners` entries. */
   link: boolean;
 }
@@ -65,7 +70,7 @@ export function cornerChangePlan(
   const leg = (list: Placed[], fallback: CornerLeg): CornerLeg => (list[0] ? { width: list[0].width, depth: list[0].m.depth } : fallback);
   const offsets = cornerOffsets(Q.frame.wall.start, P.frame.wall, Q.frame.wall, choice.owner === 'Q', choice.type, moduleLeg ?? leg(ownerList, legs.NONE), leg(joinerList, legs.joiner));
 
-  const result: CornerChange = { ok: true, remove, add: null, offsets: new Map(), widths: new Map(), removeFillers: [], link: !c.linked };
+  const result: CornerChange = { ok: true, remove, add: null, offsets: new Map(), widths: new Map(), removeFillers: [], freed: [], link: !c.linked };
   const owner = choice.owner === 'Q' ? Q : P;
   for (const [l, list, isOwner] of [[P, pMembers, choice.owner === 'P'], [Q, qMembers, choice.owner === 'Q']] as const) {
     // Rounded up to the 0.1 mm of a stored offset, so a minimum is never undercut by the rounding.
@@ -75,6 +80,7 @@ export function cornerChangePlan(
     for (const [id, t] of shifted.offsets) result.offsets.set(id, t);
     for (const [id, w] of shifted.widths) result.widths.set(id, w);
     result.removeFillers.push(...shifted.removeFillers);
+    if (shifted.freed) result.freed.push({ runId: l.run.id, ...shifted.freed });
   }
   if (moduleLeg) {
     const atStart = owner === Q;
@@ -104,9 +110,24 @@ function shift(l: RunLayout, list: Placed[], required: number, c: CornerResoluti
   const farSide = atStart ? 'end' : 'start';
   const other = layout.corners.find((x) => x !== c && x.checked && x.runs.includes(l.run.id) && (x.runs[1] === l.run.id ? 'start' : 'end') === farSide);
   const farLimit = f.wallLength - (other ? (other.owner === l.run.id ? other.ownerOffsetMin : other.joinerReserve) : 0);
-  const out = { offsets: new Map<string, number>(), widths: new Map<string, number>(), removeFillers: [] as string[] };
+  const out = { offsets: new Map<string, number>(), widths: new Map<string, number>(), removeFillers: [] as string[], freed: null as { t0: number; t1: number } | null };
   if (!list.length) return out;
   const delta = required - list[0]!.dist;
+  // R-mn1: closing up would pull a chain that reaches the far wall off it: keep it, and free the corner-end span.
+  if (delta < -RUN_EPS) {
+    let reach = list[0]!.dist + list[0]!.width;
+    let whole = true;
+    for (let i = 1; i < list.length; i++) {
+      if (list[i]!.dist - reach > RUN_EPS) { whole = false; break; }
+      reach = list[i]!.dist + list[i]!.width;
+    }
+    if (whole && reach >= farLimit - FILLER_RANGE[0]) {
+      const t0 = Math.min(toT(l, atStart, required, 0), toT(l, atStart, list[0]!.dist, 0));
+      const t1 = Math.max(toT(l, atStart, required, 0), toT(l, atStart, list[0]!.dist, 0));
+      out.freed = { t0, t1 };
+      return out;
+    }
+  }
   const widths = list.map((p) => p.width);
   const isFarFiller = (i: number) => i === list.length - 1 && list[i]!.m.moduleType === 'FILLER';
   for (let attempt = 0; attempt < 3; attempt++) {

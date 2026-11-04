@@ -183,8 +183,9 @@ describe('CV3-05a §4.6 planner property test', () => {
     // Known residuals (recorded in CV3-05a "As implemented 05a1a"): filler-size gaps beside fixed modules and open
     // worktop corners at skewed or obstacle-split corners. Gated by rate so a regression shows; not hidden.
     const withWarnings = new Set(s.warnings.map((w) => w.split(' ')[0])).size;
-    expect(withWarnings / s.planned).toBeLessThan(0.1);
-    expect(s.shift / s.planned).toBeLessThan(0.07);
+    // After the re-review follow-ups: about 4.4 % and 4.3 %.
+    expect(withWarnings / s.planned).toBeLessThan(0.06);
+    expect(s.shift / s.planned).toBeLessThan(0.06);
     expect(s.planned).toBeGreaterThan(350);
   });
 
