@@ -67,3 +67,11 @@ Both steps ran on the dev database `keyif_cv3` (localhost:5432) only, through th
 
 Owner noted two-finger pan (pre-existing since the project start, CameraRig `TWO: DOLLY_PAN`) was undiscoverable →
 ClickUp z8tj1hv0ue (gesture onboarding / help).
+
+## Live deploy (2026-11-04)
+Owner chose one combined deploy, run by the catalog-v2 window (keyif-catalog-v2-a5): main d941b504 (#66 CV3-01a..03,
+#67 CV3-04, #68, #69, #70 MOD-1a) is live on api, worker and web.
+- Pre-check (read-only, live): 18 non-deleted rooms, largest extent 20.00 m — none over the 1000 m cap.
+- Rehearsal on a restored copy first; then 56 migrations, all 6 new ones finished (5 cv3_* + product_slug_redirects).
+- Counts equal to the rehearsal: products 4725, categories 130 (+1 reserved `mutfak-modulu` leaf). config_lines 0 rows.
+- CUSTOM_FURNITURE_ENABLED and MODULAR_ENABLED unset (off). Rollback floor: d941b504 or later.
