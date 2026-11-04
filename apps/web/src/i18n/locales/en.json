@@ -3365,7 +3365,8 @@
         "notACorner": "No two runs meet at a corner here.",
         "notAllowed": "This corner type cannot be used at this corner.",
         "dragging": "Finish the drag in progress first.",
-        "wallTooLow": "The ceiling is too low for wall units on this wall."
+        "wallTooLow": "The ceiling is too low for wall units on this wall.",
+        "notDragging": "This change can only be made during a drag."
       },
       "shortWorktop": "The worktop is {{cm}} cm in total; at least 180 cm is recommended for comfortable work.",
       "wallTooLow": "The ceiling is {{cm}} cm; no wall units were placed on this wall.",

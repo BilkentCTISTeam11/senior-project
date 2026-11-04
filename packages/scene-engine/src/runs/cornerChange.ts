@@ -8,9 +8,11 @@
 import { FILLER_RANGE, RUN_EPS } from './constants';
 import { PLANNED_CORNER_LEGS, cornerOffsets, isCornerModule, type CornerChoice, type CornerLeg } from './corners';
 import { alongInterval } from './frame';
+import { obstacleHit } from './drag';
+import type { RunObstacle } from './obstacles';
 import type { CornerResolution, RunLayout, RunMember, RunsLayout } from './types';
 
-export type CornerChangeRefusal = 'notACorner' | 'notAllowed' | 'overflow';
+export type CornerChangeRefusal = 'notACorner' | 'notAllowed' | 'overflow' | 'obstacle';
 
 export interface CornerChange {
   ok: true;
@@ -43,7 +45,16 @@ export function cornerChangePlan(
   vertex: number,
   kind: 'BASE' | 'WALL',
   choice: CornerChoice,
-  sizes?: { module?: CornerLeg },
+  sizes?: {
+    module?: CornerLeg;
+    /**
+     * 05a1b review mn5/n5: each run's hard obstacles (`runObstacles`). A shifted, narrowed or new module that would meet
+     * one refuses the change with `obstacle` (without them, only the store's parity check would catch it).
+     */
+    obstacles?: ReadonlyMap<string, readonly RunObstacle[]>;
+    /** The new module's height (default 0.86 BASE, 0.72 WALL), for the obstacle check. */
+    moduleHeight?: number;
+  },
 ): CornerChange | { ok: false; reason: CornerChangeRefusal } {
   const c = layout.corners.find((x) => x.vertex === vertex && layout.runs.get(x.runs[0])?.run.kind === kind && (x.status === 'ok' || x.status === 'angle'));
   if (!c) return { ok: false, reason: 'notACorner' };
@@ -90,6 +101,24 @@ export function cornerChangePlan(
       runOffset: toT(owner, atStart, Math.ceil(offsets.ownerOffsetMin * 10000 - 1e-6) / 10000, moduleLeg.width),
       options: role === 'cornerBlind' ? { blindSide: atStart ? 'L' : 'R' } : {},
     };
+  }
+  if (sizes?.obstacles) {
+    const removed = new Set([...result.remove, ...result.removeFillers]);
+    for (const l of [P, Q]) {
+      const obstacles = sizes.obstacles.get(l.run.id) ?? [];
+      if (!obstacles.length) continue;
+      for (const m of l.members) {
+        if (removed.has(m.item.id) || (!result.offsets.has(m.item.id) && !result.widths.has(m.item.id))) continue;
+        const t0 = result.offsets.get(m.item.id) ?? m.t0;
+        if (obstacleHit(obstacles, m, t0, t0 + (result.widths.get(m.item.id) ?? m.width))) return { ok: false, reason: 'obstacle' };
+      }
+      const add = result.add;
+      if (add && add.runId === l.run.id) {
+        const moduleType = add.role === 'wallCorner' ? 'WALL_CORNER' : add.role === 'cornerL' ? 'BASE_CORNER_L' : 'BASE_CORNER_BLIND';
+        const height = sizes.moduleHeight ?? (kind === 'WALL' ? 0.72 : 0.86);
+        if (obstacleHit(obstacles, { moduleType, height }, add.runOffset, add.runOffset + add.width)) return { ok: false, reason: 'obstacle' };
+      }
+    }
   }
   return result;
 }

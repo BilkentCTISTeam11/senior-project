@@ -3363,7 +3363,8 @@
         "notACorner": "Burada iki dizinin buluştuğu bir köşe yok.",
         "notAllowed": "Bu köşe türü bu köşede kullanılamıyor.",
         "dragging": "Önce süren sürüklemeyi bitir.",
-        "wallTooLow": "Tavan çok alçak; bu duvara üst dolap konamıyor."
+        "wallTooLow": "Tavan çok alçak; bu duvara üst dolap konamıyor.",
+        "notDragging": "Bu değişiklik yalnızca sürükleme sırasında yapılabilir."
       },
       "shortWorktop": "Tezgâh toplam {{cm}} cm; rahat bir çalışma için en az 180 cm önerilir.",
       "wallTooLow": "Tavan {{cm}} cm; bu duvara üst dolap konmadı.",

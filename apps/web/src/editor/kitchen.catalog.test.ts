@@ -70,4 +70,21 @@ describe('loadKitchenCatalog', () => {
     await expect(s().loadKitchenCatalog()).resolves.toBe(false);
     expect(mockedApi).not.toHaveBeenCalled();
   });
+
+  it('mn7: concurrent calls share one read; a design loaded meanwhile drops the answer', async () => {
+    serve();
+    s().load({ designId: 'd', roomId: 'r', name: 'K', version: 1, room, scene: emptyScene('r'), products: [], customFurnitureEnabled: true });
+    const first = s().loadKitchenCatalog();
+    const second = s().loadKitchenCatalog();
+    expect(second).toBe(first);
+    await first;
+    expect(mockedApi).toHaveBeenCalledTimes(3);
+    mockedApi.mockClear();
+    s().load({ designId: 'd', roomId: 'r', name: 'K', version: 1, room, scene: emptyScene('r'), products: [], customFurnitureEnabled: true });
+    const inFlight = s().loadKitchenCatalog();
+    s().load({ designId: 'other', roomId: 'r', name: 'K2', version: 1, room, scene: emptyScene('r'), products: [], customFurnitureEnabled: true });
+    await expect(inFlight).resolves.toBe(false);
+    expect(s().kitchenCatalog.status).toBe('idle');
+    expect(s().templates.size).toBe(0);
+  });
 });

@@ -5,6 +5,7 @@
  */
 import { type TFunction } from 'i18next';
 import {
+  placementCount,
   type KitchenPlanSummary,
   type KitchenPlanWarning,
   type PlacementIssue,
@@ -43,10 +44,14 @@ export type RunActionResult =
       summary?: KitchenPlanSummary;
       /** Planner warnings of the action (wall units, end panels). */
       warnings?: KitchenPlanWarning[];
-      /** `setLook`: members whose template does not take the finish (unchanged). */
+      /** `setLook`: members left unchanged because the finish does not resolve for them (`resolveConfig`). */
       lookSkipped?: number;
       /** `fillRun`: stretches nothing fits in (run `t`). */
       free?: { t0: number; t1: number }[];
+      /** Items the action removes beyond its own target (guests, a partner's corner module), for a confirm. */
+      removed?: string[];
+      /** MJ3 `removeRun`: the partners whose corner module went with the run. */
+      cornersCleared?: { vertex: number; runId: string; removed: string[] }[];
     }
   | { ok: false; refusal: RunRefusal };
 
@@ -83,9 +88,13 @@ export interface RunPartsPatch {
  */
 export function blockIdentity(issue: Pick<PlacementIssue, 'code' | 'itemIds' | 'details'>): string {
   const runId = issue.details?.runId ?? '';
-  const key = issue.details?.key ?? [...issue.itemIds].sort().join(',');
+  const ids = [...issue.itemIds].sort().join(',');
+  // Review mn5: these keyed issues come one per member (the opening's key repeats), so a member newly pushed into a door
+  // or under a window that already conflicts with another member is a new identity. The engine's keys are unchanged.
+  const key = issue.details?.key === undefined ? ids : PER_MEMBER_KEYED.has(issue.code) ? `${issue.details.key}:${ids}` : issue.details.key;
   return `${issue.code}|${runId}|${key}`;
 }
+const PER_MEMBER_KEYED: ReadonlySet<string> = new Set(['RUN_OPENING_CONFLICT', 'WALL_UNIT_OVER_WINDOW']);
 
 /** The BLOCKs of `after` whose identity is not a BLOCK in `before` (a pre-existing BLOCK never refuses an action). */
 export function newBlocks(before: Pick<ValidationResult, 'issues'>, after: Pick<ValidationResult, 'issues'>): PlacementIssue[] {
@@ -162,7 +171,7 @@ export const KITCHEN_REFUSAL_KEYS: readonly string[] = [
   ...['empty', 'tooMany', 'notAdjacent', 'faceMixed', 'hasRun', 'unknownWall'].map((k) => `editor.kitchen.chain.${k}`),
   ...[
     'config', 'overflow', 'occupied', 'opening', 'corner', 'obstacle', 'cornerModule', 'cornerSwap', 'noNeighbour', 'kind',
-    'noWall', 'block', 'nothing', 'detached', 'notACorner', 'notAllowed', 'dragging', 'wallTooLow',
+    'noWall', 'block', 'nothing', 'detached', 'notACorner', 'notAllowed', 'dragging', 'wallTooLow', 'notDragging',
   ].map((k) => `editor.kitchen.refuse.${k}`),
 ];
 
@@ -207,3 +216,7 @@ export function kitchenWarningText(t: TFunction, w: KitchenPlanWarning): string 
 
 /** The summary line of a free stretch the fill left. */
 export const kitchenFreeStretchText = (t: TFunction, metres: number) => t('editor.kitchen.freeStretch', { cm: cmOf(metres) });
+
+/** Review (quota): the design is over its plan (a downgrade). It can be edited and reduced, but not saved (05a2 banner). */
+export const overPlacementLimit = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns'> | null, limit: number | null | undefined): boolean =>
+  !!scene && limit !== null && limit !== undefined && placementCount(scene) > limit;

@@ -13,10 +13,12 @@ import { dimsOf, saveSkipped, useEditorStore } from './editor.store';
 import { blockIdentity, newBlocks, roundRuns, STEP_COALESCE_MS } from './kitchen';
 import { RUN_LOCKED, RUN_USE_KITCHEN } from './runs';
 import { LINE_ID, lineCatalog, lineProducts } from './three/cabinetTestKit';
+import { product } from './recessTestKit';
 
 /** CV3-05a §5 (05a1b): the kitchen run-action channel of the editor store. */
 const templates = lineCatalog();
-const products = lineProducts();
+// Base modules carry items on their worktop (a vase on the corner module, review MJ2).
+const products = [...lineProducts().map((p) => ({ ...p, carriesItems: true })), product('vase', { anchorType: 'SURFACE', width: 0.1, depth: 0.1, height: 0.2 })];
 const dims = dimsOf(Object.fromEntries(products.map((p) => [p.id, p])));
 const WALLS = [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }];
 const room = (w: number, d: number, extra: Partial<RoomDocument> = {}): RoomDocument => ({
@@ -359,10 +361,10 @@ describe('module actions (§5.2)', () => {
     expectRefused(() => s().changeModuleTemplate(id, 'tpl-ust-dolap'), 'editor.kitchen.refuse.kind');
   });
 
-  it('removeModule: closes the gap; when closing is refused (a low window) the members stay; the last member takes its run', () => {
+  it('removeModule: closes the gap behind it (only that chain); the last member takes its run', () => {
     k2();
     const before = s().scene!;
-    expect(s().removeModule(at('w0', 'BASE', 0.9))).toEqual({ ok: true, changed: true });
+    expect(s().removeModule(at('w0', 'BASE', 0.9))).toEqual({ ok: true, changed: true, removed: [] });
     expect(onWall('w0', 'BASE')).toEqual(['L90 [0, 0.9]', '50 [0.9, 1.4]', 'panel [1.4, 1.418]']);
     expectOneStep(before, 0);
     // A 4.20 m wall with a low window (sill 0.60): closing would move the panel after the window under it.
@@ -374,7 +376,8 @@ describe('module actions (§5.2)', () => {
       'panel [2.742, 2.76]', '40 [2.76, 3.16]', 'drawer 60 [3.16, 3.76]', '40 [3.76, 4.16]', 'F4 [4.16, 4.2]',
     ]);
     expect(s().removeModule(at('w0', 'BASE', 0.6)).ok).toBe(true);
-    expect(onWall('w0', 'BASE')).toEqual(plan.filter((x) => !x.startsWith('sink')));
+    // mn1: only the chain right behind it (the panel) closes up; the group beyond the window stays.
+    expect(onWall('w0', 'BASE')).toEqual(['F10 [0, 0.1]', '50 [0.1, 0.6]', 'panel [0.6, 0.618]', ...plan.slice(4)]);
     // R-mn1: on P the members beyond the drawer reach the far wall (its scribe): they stay, and the gap is filled.
     k2();
     expect(s().removeModule(at('w3', 'BASE', 0.5)).ok).toBe(true);
@@ -487,16 +490,36 @@ describe('run settings (§5.2)', () => {
     expectRefused(() => s().addWallRun(runOn('w0', 'BASE').id, {}, 3), 'editor.placementLimit');
   });
 
-  it('removeRun: the run, its members and the partner’s corner entry; a run whose removal strands a corner module is refused', () => {
+  it('removeRun: the run, its members and the partner’s corner entry in one step; MJ3: a partner’s corner module goes with it', () => {
     k2();
     const q = runOn('w0', 'WALL');
-    expectRefused(() => s().removeRun(runOn('w3', 'WALL').id), 'editor.kitchen.refuse.block');
-    expect((s().runNotice!.refusal.issue as { code: string }).code).toBe('CORNER_MODULE_MISPLACED');
-    const before = s().scene!;
-    expect(s().removeRun(q.id)).toEqual({ ok: true, changed: true });
+    let before = s().scene!;
+    expect(s().removeRun(q.id)).toMatchObject({ ok: true, changed: true, cornersCleared: [] });
     expect(s().scene!.items.some((i) => i.runId === q.id)).toBe(false);
     expect(runOn('w3', 'WALL').corners).toBeUndefined();
     expectOneStep(before, 0);
+    // The P wall run: Q's wall corner unit goes too (as setCorner NONE, Q the owner); Q's chain closes up to the vertex.
+    k2();
+    const wc = at('w0', 'WALL', 0);
+    const p = runOn('w3', 'WALL');
+    before = s().scene!;
+    const preview = s().removeRun(p.id, { preview: true });
+    expect(s().scene).toBe(before);
+    const r = s().removeRun(p.id);
+    expect(r).toEqual(preview.ok ? { ...preview, changed: true } : preview);
+    expect(r).toMatchObject({ ok: true, changed: true, cornersCleared: [{ vertex: 0, runId: runOn('w0', 'WALL').id, removed: [wc] }] });
+    expect(r.ok && r.removed).toEqual(expect.arrayContaining([wc]));
+    expect(onWall('w0', 'WALL')).toEqual(['80 [0, 0.8]', '80 [0.8, 1.6]']);
+    expect(runOn('w0', 'WALL').corners).toBeUndefined();
+    expect(blocks()).toEqual([]);
+    expectOneStep(before, 0);
+    // Its last member alone does the same (mn8: the toolbar delete routes here with the flag on).
+    k2();
+    const pw = runOn('w3', 'WALL').id;
+    for (const u of [0.9, 0.1]) s().removeModule(at('w3', 'WALL', u));
+    s().removeItem(at('w3', 'WALL', 0));
+    expect(s().scene!.kitchenRuns!.map((x) => x.id)).not.toContain(pw);
+    expect(onWall('w0', 'WALL')).toEqual(['80 [0, 0.8]', '80 [0.8, 1.6]']);
   });
 
   it('reattachRun: the suggested wall, with the inset that keeps the members where they are (m9)', () => {
@@ -542,7 +565,7 @@ describe('setCorner (§5.2, M7, R-mn1)', () => {
   it('L → NONE (Q): the owner closes up; the joiner’s freed corner span is filled (R-mn1); round-trips', () => {
     k2();
     const before = s().scene!;
-    expect(s().setCorner(0, 'BASE', { type: 'NONE', owner: 'Q' })).toEqual({ ok: true, changed: true });
+    expect(s().setCorner(0, 'BASE', { type: 'NONE', owner: 'Q' })).toEqual({ ok: true, changed: true, removed: [] });
     expect(corner0()).toEqual({ type: 'NONE', owner: 'Q', linked: true });
     expect(onWall('w0', 'BASE')).toEqual(['sink 80 [0, 0.8]', '50 [0.8, 1.3]', 'panel [1.3, 1.318]']);
     // P keeps its scribe at the far wall; the 0.30 its reserve frees (0.90 → 0.60) gets a 30.
@@ -720,5 +743,125 @@ describe('locks and saves (m16, M6)', () => {
     expect(saveSkipped({ ...base, dragging: true })).toBe(true);
     expect(saveSkipped({ ...base, readOnly: true })).toBe(true);
     expect(saveSkipped({ ...base, scene: null })).toBe(true);
+  });
+});
+
+describe('05a1b review fixes', () => {
+  it('MJ1: a narrower module never pulls a wall-anchored chain off its wall; mn1: only the chain right behind it closes', () => {
+    k2();
+    // P (fixed at the corner): F5 | 45 | drawer 60 | 40. The drawer 60 → 50: the 45 and the scribe stay at the wall.
+    expect(s().resizeModule(at('w3', 'BASE', 0.5), { width: 0.5 }).ok).toBe(true);
+    expect(onWall('w3', 'BASE')).toEqual(['F5 [0, 0.05]', '45 [0.05, 0.5]', 'drawer 50 [0.6, 1.1]', '40 [1.1, 1.5]']);
+    // The 40 goes: the drawer behind it closes up; the group at the wall (beyond the gap) stays.
+    expect(s().removeModule(at('w3', 'BASE', 1.1)).ok).toBe(true);
+    expect(onWall('w3', 'BASE')).toEqual(['F5 [0, 0.05]', '45 [0.05, 0.5]', 'drawer 50 [1, 1.5]']);
+    // changeModuleTemplate to a narrower template follows the same rule.
+    k2();
+    expect(s().changeModuleTemplate(at('w3', 'BASE', 0.05), 'tpl-cekmeceli-alt').ok).toBe(true);
+    expect(onWall('w3', 'BASE')[0]).toBe('F5 [0, 0.05]');
+  });
+
+  it('MJ2/B1: the same choice changes nothing; L → BLIND (same owner) keeps the module id and the vase on it', () => {
+    k2();
+    const l = at('w0', 'BASE', 0);
+    const li = item(l);
+    const vase = { id: 'vase1', productId: 'vase', variantId: null, assetVersion: 1, position: { x: li.position.x, y: 0.9, z: li.position.z }, rotationY: 0, anchor: 'SURFACE' as const, origin: 'MANUAL' as const, parentItemId: l };
+    load(K2_ROOM, { ...s().scene!, items: [...s().scene!.items, vase], lighting: { ...s().scene!.lighting, fixtures: [{ itemId: 'vase1', on: true, intensity: 1 }] } });
+    const before = s().scene;
+    expect(s().setCorner(0, 'BASE', { type: 'L', owner: 'Q' })).toEqual({ ok: true, changed: false });
+    expect(s().scene).toBe(before);
+    expect(s().past.length).toBe(0);
+    const r = s().setCorner(0, 'BASE', { type: 'BLIND', owner: 'Q' });
+    expect(r).toMatchObject({ ok: true, changed: true, ids: [l], removed: [] });
+    expect(item(l)).toMatchObject({ productId: 'tpl-kor-kose-alt', runOffset: 0.055, config: { width: 1, options: { blindSide: 'L' } } });
+    expect(item('vase1').parentItemId).toBe(l);
+    // NONE: the module goes; the preview names the vase first, and its light entry goes with it.
+    const preview = s().setCorner(0, 'BASE', { type: 'NONE', owner: 'Q' }, { preview: true });
+    expect(preview).toMatchObject({ ok: true, changed: false, removed: ['vase1'] });
+    expect(item(l)).toBeDefined();
+    expect(s().setCorner(0, 'BASE', { type: 'NONE', owner: 'Q' })).toMatchObject({ ok: true, changed: true, removed: ['vase1'] });
+    expect(s().scene!.items.some((i) => i.id === 'vase1' || i.id === l)).toBe(false);
+    expect(s().scene!.lighting.fixtures ?? []).toEqual([]);
+  });
+
+  it('removeModule takes the light entries of its guests (shared clean-up)', () => {
+    k2();
+    const sink = at('w0', 'BASE', 0.9);
+    const si = item(sink);
+    const vase = { id: 'vase2', productId: 'vase', variantId: null, assetVersion: 1, position: { x: si.position.x, y: 0.9, z: si.position.z }, rotationY: 0, anchor: 'SURFACE' as const, origin: 'MANUAL' as const, parentItemId: sink };
+    load(K2_ROOM, { ...s().scene!, items: [...s().scene!.items, vase], lighting: { ...s().scene!.lighting, fixtureItemId: 'vase2', fixtures: [{ itemId: 'vase2', on: true, intensity: 1 }] } });
+    useEditorStore.setState({ hoveredItemId: 'vase2' });
+    expect(s().removeModule(sink)).toMatchObject({ ok: true, changed: true, removed: ['vase2'] });
+    expect(s().scene!.lighting).toMatchObject({ fixtureItemId: null, fixtures: [] });
+    expect(s().hoveredItemId).toBeNull();
+  });
+
+  it('mn5/n5: a corner change that ripples a module into an obstacle is refused with `obstacle`; per-member door/window identities', () => {
+    k2();
+    // A low window (sill 0.50) just past Q's panel: the blind corner would push the panel into it.
+    s().setRoom({ ...K2_ROOM, openings: [{ id: 'low', wallIndex: 0, type: 'WINDOW', offset: 2.25, width: 0.5, sillHeight: 0.5, height: 1.0, swing: 'NONE' }] });
+    expectRefused(() => s().setCorner(0, 'BASE', { type: 'BLIND', owner: 'Q' }), 'editor.kitchen.refuse.obstacle');
+    const issue = (ids: string[]) => ({ code: 'RUN_OPENING_CONFLICT', itemIds: ids, message: '', severity: 'BLOCK', details: { runId: 'r', key: 'd:door' } }) as never;
+    expect(blockIdentity(issue(['a']))).not.toBe(blockIdentity(issue(['b'])));
+    expect(newBlocks({ issues: [issue(['a'])] }, { issues: [issue(['a']), issue(['b'])] }).map((i) => i.itemIds)).toEqual([['b']]);
+  });
+
+  it('mn6/n1: a transient write only inside a run drag; mn3: undo and redo wait for the drag', () => {
+    k2();
+    const panel = at('w0', 'BASE', 2.2);
+    expectRefused(() => s().commitRun((scene) => ({ ...scene, items: scene.items.map((i) => (i.id === panel ? { ...i, runOffset: 2.5 } : i)) }), { transient: true }), 'editor.kitchen.refuse.notDragging');
+    expectRefused(() => s().moveModule(panel, 2.5, { transient: true }), 'editor.kitchen.refuse.notDragging');
+    s().setRunParts('kitchen', { worktop: 'oak' });
+    s().startRunDrag(panel, 1);
+    s().moveRunDrag(2.5);
+    s().undo();
+    s().redo();
+    expect(runOn('w0', 'BASE').worktop).toEqual({ finish: 'oak' });
+    expect(item(panel).runOffset).toBe(2.5);
+    s().endRunDrag(1);
+    expect(s().past.length).toBe(2);
+  });
+
+  it('n4/mn4: each press is checked (a refused press keeps the chain); a drag start commits the chain first', () => {
+    vi.useFakeTimers();
+    k2();
+    const before = s().scene!;
+    const id = at('w0', 'BASE', 1.7);
+    expect(s().resizeModule(id, { width: 0.55 }, { coalesce: true }).ok).toBe(true);
+    expectRefused(() => s().resizeModule(id, { width: 2 }, { coalesce: true }), 'editor.kitchen.refuse.config');
+    expect(item(id).config!.width).toBe(0.55);
+    expect(s().runSteps).toEqual({ start: before });
+    // A free drag starts within 600 ms: the chain becomes its step first.
+    s().setDragging(true, 5);
+    expect(s().runSteps).toBeNull();
+    expect(s().past).toEqual([before]);
+    s().setDragging(false, 5);
+    vi.advanceTimersByTime(STEP_COALESCE_MS);
+    expect(s().past).toEqual([before]);
+  });
+
+  it('mn9: reattach keeps a corner link to an adjacent wall and drops one that no longer meets it (both sides)', () => {
+    const r = room(3, 2.4);
+    load(r);
+    s().createKitchen({ picks: [{ wallId: 'w0' }], fridge: { kind: 'NONE' }, wallUnits: false });
+    const a = runOn('w0', 'BASE').id;
+    const far = { id: 'far', kind: 'BASE' as const, wall: { wallId: 'w2' }, fixedEnd: 'START' as const, inset: 0, corners: { end: a } };
+    const linked = { ...s().scene!, kitchenRuns: [...s().scene!.kitchenRuns!.map((x) => ({ ...x, corners: { start: 'far' } })), far] };
+    const renamed = { ...r, walls: [{ id: 'x0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }] };
+    load(renamed, linked);
+    expect(s().reattachRun(a).ok).toBe(true);
+    expect(s().scene!.kitchenRuns!.find((x) => x.id === a)).toMatchObject({ wall: { wallId: 'x0' } });
+    expect(s().scene!.kitchenRuns!.find((x) => x.id === a)!.corners).toBeUndefined();
+    expect(s().scene!.kitchenRuns!.find((x) => x.id === 'far')!.corners).toBeUndefined();
+  });
+
+  it('mn10: every open end skipped → nothing changes, with the reasons', () => {
+    k2();
+    s().removeModule(at('w0', 'BASE', 2.2));
+    s().setRoom({ ...K2_ROOM, openings: [{ id: 'low', wallIndex: 0, type: 'WINDOW', offset: 2.2, width: 0.4, sillHeight: 0.5, height: 1.0, swing: 'NONE' }] });
+    const before = s().scene;
+    const r = s().addEndPanels('kitchen');
+    expect(r).toMatchObject({ ok: true, changed: false, warnings: [{ code: 'panelSkipped', reason: 'obstacle' }] });
+    expect(s().scene).toBe(before);
   });
 });

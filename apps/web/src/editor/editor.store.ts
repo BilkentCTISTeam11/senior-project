@@ -105,6 +105,7 @@ import {
   RUN_LOCKED,
   runContentNotice,
   runPartsFor,
+  withoutItemRefs,
   withGeometry,
   type EditorFurnitureBaseline,
 } from './runs';
@@ -1956,6 +1957,8 @@ const state: EditorState = {
       get().endRunDrag(pointerId);
       return;
     }
+    // 05a1b review mn4: a pending stepper chain is committed before any drag starts.
+    if (dragging && !get().dragging && get().runSteps) get().flushRunSteps();
     const { scene, dragStartScene, past, room, products } = get();
     if (dragging) {
       if (!get().dragging) {
@@ -2404,10 +2407,13 @@ const state: EditorState = {
     });
     return result;
   },
-  moveItem: (id, position, wallIndex, options) =>
-    runLockNotice(get().scene, id, get().runEditingEnabled())
-      ? set({ placementNotice: runLockNotice(get().scene, id, get().runEditingEnabled()), placementNoticeSeq: get().placementNoticeSeq + 1 })
-      : get().commit(
+  moveItem: (id, position, wallIndex, options) => {
+    const locked = runLockNotice(get().scene, id, get().runEditingEnabled());
+    if (locked) {
+      set({ placementNotice: locked, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return;
+    }
+    get().commit(
       (s) => {
         const item = s.items.find((i) => i.id === id);
         const room = get().room;
@@ -2508,7 +2514,8 @@ const state: EditorState = {
         return { ...s, items: moved.scene.items };
       },
       { transient: get().dragging },
-    ),
+    );
+  },
   setItemAnchor: (itemId, anchor) => {
     const { room, scene, products, dragging } = get();
     if (!room || !scene || dragging) return false;
@@ -2630,27 +2637,16 @@ const state: EditorState = {
     if (!current) return;
     // CV3-03 §8.5 (m10) and review m4: guests on or in a removed item go too (transitively), and a run left empty goes
     // with the partner's corner entry.
+    // CV3-05a1b review mn8: with run editing on, a member's delete (toolbar, Delete key) is the run action.
+    const target = current.items.find((i) => i.id === id);
+    if (target && target.runId !== undefined && target.slot === undefined && get().runEditingEnabled()) {
+      get().removeModule(id);
+      return;
+    }
     const { removed, scene: pruned } = removalPlan(current, id);
-    get().commit((s) => {
-      let next: SceneDocument = s.kitchenRuns ? { ...s, kitchenRuns: pruned.kitchenRuns } : s;
-      for (const edit of s.capturedEdits ?? []) {
-        if (edit.replacedByItemId && removed.has(edit.replacedByItemId))
-          next = withCapturedEdit(next, edit.capturedId, { replacedByItemId: undefined });
-      }
-      return {
-        ...next,
-        items: s.items.filter((i) => !removed.has(i.id)),
-        lighting: {
-          ...s.lighting,
-          ...(s.lighting.fixtureItemId && removed.has(s.lighting.fixtureItemId)
-            ? { fixtureItemId: null }
-            : {}),
-          ...(s.lighting.fixtures
-            ? { fixtures: s.lighting.fixtures.filter((fixture) => !removed.has(fixture.itemId)) }
-            : {}),
-        },
-      };
-    });
+    get().commit((s) =>
+      withoutItemRefs({ ...(s.kitchenRuns ? { ...s, kitchenRuns: pruned.kitchenRuns } : s), items: s.items.filter((i) => !removed.has(i.id)) }, removed),
+    );
     // The root and every removed guest: neither the selection nor the hover may point at a deleted child.
     const { selectedId, hoveredItemId } = get();
     if (selectedId && removed.has(selectedId)) set({ selectedId: null });
@@ -3020,8 +3016,10 @@ const state: EditorState = {
       return { ...scene, lighting: { ...scene.lighting, fixtures: next } };
     }),
   undo: () => {
-    // m6: a pending chain of stepper presses is one step of its own; it is committed (or refused) first.
-    get().flushRunSteps();
+    // 05a1b review mn3/n2: never during a run drag (the drop would turn the undo into a new step).
+    if (get().runDrag) return;
+    // m6: a pending chain of stepper presses is one step of its own; it is committed first (mn2: a failure stops here).
+    if (!get().flushRunSteps().ok) return;
     const { past, scene, room, products } = get();
     const prev = past[past.length - 1];
     if (!prev || !scene || !room) return;
@@ -3043,7 +3041,8 @@ const state: EditorState = {
     });
   },
   redo: () => {
-    get().flushRunSteps();
+    if (get().runDrag) return;
+    if (!get().flushRunSteps().ok) return;
     const { future, scene, room, products } = get();
     const next = future[0];
     if (!next || !scene || !room) return;

@@ -107,3 +107,19 @@ describe('planWallRunsFor', () => {
     expect(planWallRunsFor(room, base, CATALOG, runOf(base, 'w0', 'BASE').id, {}, { ...opts, maxRuns: 3 })).toEqual({ refused: 'limit.runs' });
   });
 });
+
+describe('cornerChangePlan obstacles (05a1b review mn5/n5)', () => {
+  it('refuses `obstacle` when the ripple would push a module into a hard span; without obstacles the plan is as before', async () => {
+    const { cornerChangePlan } = await import('./cornerChange');
+    const { runObstacles } = await import('./obstacles');
+    const { scene } = k2();
+    // A low window (sill 0.50) just past Q's end panel (u 2.20–2.218): the blind corner shifts Q by 0.155.
+    const windowed = rectRoom(3, 2.4, { ceilingHeight: 2.6, openings: [{ id: 'low', wallIndex: 0, type: 'WINDOW', offset: 2.25, width: 0.5, sillHeight: 0.5, height: 1, swing: 'NONE' }] });
+    const layout = layoutRuns(windowed, scene, lineDims, CATALOG);
+    const choice = { type: 'BLIND' as const, owner: 'Q' as const };
+    expect(cornerChangePlan(layout, 0, 'BASE', choice)).toMatchObject({ ok: true });
+    const obstacles = new Map([...layout.runs.keys()].map((id) => [id, runObstacles(layout, id, scene, lineDims, { room: windowed })] as const));
+    expect(cornerChangePlan(layout, 0, 'BASE', choice, { obstacles })).toEqual({ ok: false, reason: 'obstacle' });
+    expect(cornerChangePlan(layoutRuns(room, scene, lineDims, CATALOG), 0, 'BASE', choice, { obstacles: new Map() })).toMatchObject({ ok: true });
+  });
+});

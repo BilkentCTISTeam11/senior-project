@@ -9,6 +9,7 @@ import {
   kitchenRefusalText,
   kitchenWarningText,
   mergeCatalogs,
+  overPlacementLimit,
   planRefusal,
   roundRuns,
 } from './kitchen';
@@ -91,4 +92,13 @@ describe('kitchen helpers', () => {
     expect([...merged.get(id)!.revisions.keys()]).toEqual([1]);
     expect(merged.size).toBe(current.size);
   });
+
+  it('overPlacementLimit: over the plan (a downgrade) is flagged for the banner; no limit never is', () => {
+    const scene = { ...emptyScene('r'), kitchenRuns: [{ id: 'a', kind: 'BASE' as const, wall: { wallId: 'w' }, fixedEnd: 'START' as const, inset: 0 }, { id: 'b', kind: 'BASE' as const, wall: { wallId: 'w' }, fixedEnd: 'START' as const, inset: 0 }] };
+    expect(overPlacementLimit(scene, 1)).toBe(true);
+    expect(overPlacementLimit(scene, 2)).toBe(false);
+    expect(overPlacementLimit(scene, null)).toBe(false);
+    expect(overPlacementLimit(null, 0)).toBe(false);
+  });
 });
+

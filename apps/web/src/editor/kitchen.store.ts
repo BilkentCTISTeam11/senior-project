@@ -22,7 +22,6 @@ import {
   planKitchen,
   planRunFill,
   planWallRunsFor,
-  removeFromRun,
   resizeInRun,
   runDragCheck,
   runKindAccepts,
@@ -65,7 +64,7 @@ import {
   type RunRefusal,
   type RunScope,
 } from './kitchen';
-import { deriveRunPoses, editorFurnitureBaseline, removalPlan, RUN_LOCKED } from './runs';
+import { deriveRunPoses, editorFurnitureBaseline, removalPlan, RUN_LOCKED, withoutItemRefs } from './runs';
 
 export type KitchenCreateRequest = Omit<KitchenPlanRequest, 'lineId'> & { lineId?: string };
 
@@ -106,15 +105,17 @@ export interface KitchenSlice {
   resizeModule: (id: string, size: { width?: number; height?: number }, options?: { coalesce?: boolean }) => RunActionResult;
   setModuleConfig: (id: string, patch: ModuleConfigPatch, options?: { coalesce?: boolean }) => RunActionResult;
   changeModuleTemplate: (id: string, productId: string) => RunActionResult;
-  removeModule: (id: string) => RunActionResult;
+  removeModule: (id: string, options?: { preview?: boolean }) => RunActionResult;
   setLook: (scope: RunScope, patch: ModuleLookPatch) => RunActionResult;
   setRunParts: (scope: RunScope, patch: RunPartsPatch) => RunActionResult;
-  setCorner: (vertex: number, kind: 'BASE' | 'WALL', choice: CornerChoice) => RunActionResult;
+  /** `preview`: check only (05a4's confirm lists `removed`). */
+  setCorner: (vertex: number, kind: 'BASE' | 'WALL', choice: CornerChoice, options?: { preview?: boolean }) => RunActionResult;
   fillRun: (runId: string) => RunActionResult;
   addEndPanels: (scope: RunScope) => RunActionResult;
   addWallRun: (baseRunId: string, options?: { wallHeight?: 0.72 | 0.9; ceilingClose?: boolean }, limit?: number | null) => RunActionResult;
   reattachRun: (runId: string) => RunActionResult;
-  removeRun: (runId: string) => RunActionResult;
+  /** MJ3: also clears the partners' corner modules (`cornersCleared`); `preview` checks only (05a4 confirm). */
+  removeRun: (runId: string, options?: { preview?: boolean }) => RunActionResult;
   startRunDrag: (id: string, pointerId: number) => RunActionResult;
   /** One pointer move: `t` is quantised to 1 cm and snapped; an invalid `t` keeps the last valid position. */
   moveRunDrag: (t: number) => RunDragResult | null;
@@ -247,8 +248,11 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
   const withOffsets = (scene: SceneDocument, offsets: ReadonlyMap<string, number>): SceneDocument =>
     offsets.size ? { ...scene, items: scene.items.map((i) => (offsets.has(i.id) ? { ...i, runOffset: offsets.get(i.id)! } : i)) } : scene;
 
+  /** Nit: the last check, so an action that checks a variant first (removeModule) does not validate it twice. */
+  let lastCheck: { start: SceneDocument; mutated: SceneDocument; limit: number | null | undefined; transient: boolean; result: ReturnType<typeof checkUncached> } | null = null;
+
   /** §5.1 steps 2–4 without writing: the derived scene, or why it is refused. */
-  const check = (
+  const checkUncached = (
     start: SceneDocument,
     mutated: SceneDocument,
     options: { transient?: boolean; limit?: number | null } = {},
@@ -261,7 +265,9 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     if (members(next) > KITCHEN_MEMBER_LIMIT && members(next) > members(start)) return { key: 'editor.kitchen.limit.modules', params: { limit: KITCHEN_MEMBER_LIMIT } };
     if (options.limit !== undefined && options.limit !== null) {
       const count = placementCount(next);
-      // A design already over its plan (a downgrade) may still be edited, as long as it does not grow.
+      // Refused only when the count grows: a design already over its plan (a downgrade) can still be changed, and
+      // reduced, here. It is NOT saveable while over: the server refuses every save over the limit (QUOTA_EXCEEDED),
+      // and `overPlacementLimit` lets the sheet show the banner.
       if (count > options.limit && count > placementCount(start)) return { key: 'editor.placementLimit', params: { limit: options.limit } };
     }
     if (options.transient) return { next, validation: null };
@@ -271,10 +277,19 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     if (added.length) return { key: 'editor.kitchen.refuse.block', issue: added[0]! };
     return { next, validation: after };
   };
+  const check = (start: SceneDocument, mutated: SceneDocument, options: { transient?: boolean; limit?: number | null } = {}) => {
+    const transient = options.transient ?? false;
+    if (lastCheck && lastCheck.start === start && lastCheck.mutated === mutated && lastCheck.limit === options.limit && lastCheck.transient === transient)
+      return lastCheck.result;
+    const result = checkUncached(start, mutated, options);
+    lastCheck = { start, mutated, limit: options.limit, transient, result };
+    return result;
+  };
 
   /** Writes a checked scene as one undo step from `start`. */
   const write = (start: SceneDocument, next: SceneDocument, validation: ValidationResult, extra: Partial<EditorState> = {}) => {
     const s = get();
+    const kept = (id: string | null) => !!id && next.items.some((i) => i.id === id);
     set({
       scene: next,
       past: [...s.past.slice(-(deps.undoDepth - 1)), start],
@@ -284,23 +299,36 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       validation,
       placementNotice: null,
       runNotice: null,
-      selectedId: s.selectedId && next.items.some((i) => i.id === s.selectedId) ? s.selectedId : null,
+      selectedId: kept(s.selectedId) ? s.selectedId : null,
+      hoveredItemId: kept(s.hoveredItemId) ? s.hoveredItemId : null,
       ...extra,
     });
   };
 
+  /** MJ2: items an action removes take their lighting and captured-edit references with them (as `removeItem`). */
+  const cleanMemo = new WeakMap<SceneDocument, { start: SceneDocument; out: SceneDocument }>();
+  const cleaned = (start: SceneDocument, mutated: SceneDocument): SceneDocument => {
+    const hit = cleanMemo.get(mutated);
+    if (hit?.start === start) return hit.out;
+    const kept = new Set(mutated.items.map((i) => i.id));
+    const removed = new Set(start.items.filter((i) => !kept.has(i.id)).map((i) => i.id));
+    const out = removed.size ? withoutItemRefs(mutated, removed) : mutated;
+    cleanMemo.set(mutated, { start, out });
+    return out;
+  };
+
   const commitRun: KitchenSlice['commitRun'] = (mutate, options = {}) => {
     if (!enabled()) return fail(RUN_LOCKED);
-    if (!options.transient && get().runSteps) {
-      const flushed = get().flushRunSteps();
-      if (!flushed.ok) return flushed;
-    }
+    // mn6/n1: a transient (unchecked, no history) write exists only inside a run drag.
+    if (options.transient && !get().runDrag) return fail('editor.kitchen.refuse.notDragging');
+    if (!options.transient && get().runSteps) get().flushRunSteps();
     const s = get();
     if (!s.room || !s.scene) return fail('editor.kitchen.refuse.nothing');
     const start = s.scene;
-    const mutated = mutate(start);
-    if (isRefusal(mutated)) return failWith(mutated);
-    if (mutated === start) return { ok: true, changed: false };
+    const raw = mutate(start);
+    if (isRefusal(raw)) return failWith(raw);
+    if (raw === start) return { ok: true, changed: false };
+    const mutated = cleaned(start, raw);
     const result = check(start, mutated, options);
     if (isRefusal(result)) return failWith(result);
     if (options.transient) {
@@ -311,23 +339,40 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     return { ok: true, changed: true };
   };
 
-  /** m6: one press of a coalesced stepper: applied at once (transient), committed after `STEP_COALESCE_MS`. */
+  /**
+   * m6 / arch n4: one press of a coalesced stepper. Each press is checked in full against the scene before it (a refused
+   * press changes nothing and names its reason); only the undo entry is coalesced: the chain becomes one step from the
+   * scene before its first press, `STEP_COALESCE_MS` after the last press.
+   */
   const step = (mutate: (scene: SceneDocument) => SceneDocument | RunRefusal): RunActionResult => {
     if (!enabled()) return fail(RUN_LOCKED);
-    const scene = get().scene;
-    if (!scene) return fail('editor.kitchen.refuse.nothing');
-    const pending = get().runSteps;
-    const r = commitRun(mutate, { transient: true });
-    if (!r.ok || !r.changed) return r;
-    if (!pending) set({ runSteps: { start: scene } });
+    const s = get();
+    if (!s.room || !s.scene) return fail('editor.kitchen.refuse.nothing');
+    const before = s.scene;
+    const raw = mutate(before);
+    if (isRefusal(raw)) return failWith(raw);
+    if (raw === before) return { ok: true, changed: false };
+    const result = check(before, cleaned(before, raw));
+    if (isRefusal(result)) return failWith(result);
+    set({
+      scene: result.next,
+      validation: result.validation!,
+      dirty: true,
+      lastChangeAt: Date.now(),
+      runSteps: { start: s.runSteps?.start ?? before },
+      future: [],
+      placementNotice: null,
+      runNotice: null,
+    });
     if (stepTimer) clearTimeout(stepTimer);
     stepTimer = setTimeout(() => {
       stepTimer = null;
       get().flushRunSteps();
     }, STEP_COALESCE_MS);
-    return r;
+    return { ok: true, changed: true };
   };
 
+  /** Ends a stepper chain: its one undo entry (every press was already checked). */
   const flushRunSteps = (): RunActionResult => {
     const pending = get().runSteps;
     if (stepTimer) {
@@ -335,16 +380,12 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       stepTimer = null;
     }
     if (!pending) return { ok: true, changed: false };
-    set({ runSteps: null });
     const s = get();
-    if (!s.room || !s.scene || s.scene === pending.start) return { ok: true, changed: false };
-    const result = check(pending.start, s.scene);
-    if (isRefusal(result)) {
-      set({ scene: pending.start, validation: validate(s.room, pending.start) });
-      return failWith(result);
-    }
-    write(pending.start, result.next, result.validation!);
-    return { ok: true, changed: true };
+    set({
+      runSteps: null,
+      ...(s.scene && s.scene !== pending.start ? { past: [...s.past.slice(-(deps.undoDepth - 1)), pending.start], future: [] } : {}),
+    });
+    return { ok: true, changed: s.scene !== pending.start };
   };
 
   /** Members a plan or an engine helper adds, built through `buildRunMember`. */
@@ -389,15 +430,28 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       r.offsets.delete(id);
       return r.offsets;
     }
-    const delta = m.width - width;
+    return pullBack(e, l, m.t1, m.width - width, [id]);
+  };
+
+  /**
+   * MJ1/mn1 (R-mn1): the members right behind `edge` (one contiguous chain) move back by `delta`, toward the fixed end,
+   * unless that chain reaches the run's far limit (a wall scribe or a corner reserve): then nothing moves and the gap
+   * stays inside the run, for `fillRun` or an insert. Members beyond a gap never move.
+   */
+  const pullBack = (e: Env, l: RunLayout, edge: number, delta: number, skip: readonly string[] = []): Map<string, number> => {
     const offsets = new Map<string, number>();
-    let edge = m.t1;
+    if (!l.frame || delta <= EPS) return offsets;
+    const farLimit = Math.min(l.frame.wallLength - l.run.inset, editLimits(layout0(e), l.run.id).free ?? Infinity);
+    const chain: RunLayout['members'] = [];
+    let reach = edge;
     for (const x of l.members) {
-      if (x === m || x.t0 < m.t1 - RUN_EPS) continue;
-      if (Math.abs(x.t0 - edge) > RUN_EPS) break;
-      offsets.set(x.item.id, Math.max(0, x.t0 - delta));
-      edge = x.t1;
+      if (skip.includes(x.item.id) || x.t0 < edge - RUN_EPS) continue;
+      if (Math.abs(x.t0 - reach) > RUN_EPS) break;
+      chain.push(x);
+      reach = x.t1;
     }
+    if (!chain.length || reach >= farLimit - FILLER_MIN) return offsets;
+    for (const x of chain) offsets.set(x.item.id, Math.max(0, round4(x.t0 - delta)));
     return offsets;
   };
 
@@ -441,6 +495,173 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     return { hit, layout, snapLayout: { ...el, members: hit.l.members.filter((m) => m.item.id !== id) }, obstacles };
   };
 
+  /** Checks a mutation like `commitRun` but writes nothing (a preview for a confirm). */
+  const dryRun = (mutate: (scene: SceneDocument) => SceneDocument | RunRefusal): RunActionResult => {
+    if (!enabled()) return refused(RUN_LOCKED);
+    const s = get();
+    if (!s.room || !s.scene) return refused('editor.kitchen.refuse.nothing');
+    const raw = mutate(s.scene);
+    if (isRefusal(raw)) return { ok: false, refusal: raw };
+    if (raw === s.scene) return { ok: true, changed: false };
+    const result = check(s.scene, cleaned(s.scene, raw));
+    return isRefusal(result) ? { ok: false, refusal: result } : { ok: true, changed: false };
+  };
+
+  /**
+   * M7 / B1: the scene after a corner change at `c` (`cornerChangePlan`): the shifted and narrowed members, the dropped
+   * fillers, the reciprocal links of an implicit corner, the corner module and the freed spans filled (R-mn1).
+   * - When the new corner module stands in the run of the old one, the old member is reconfigured in place (its id, and
+   *   so its guests, stay), as `changeModuleTemplate` does.
+   * - Otherwise the old module goes; its SURFACE guests move onto the new module when there is one, and every item that
+   *   goes beyond the modules and fillers themselves is listed in `removed` (05a4 confirms with it).
+   * `only`: apply the plan to that run only (the partner of a run being removed, MJ3).
+   */
+  const cornerChange = (
+    e: Env,
+    scene: SceneDocument,
+    layout: RunsLayout,
+    c: RunsLayout['corners'][number],
+    choice: CornerChoice,
+    role: KitchenRoleEntry | undefined,
+    lineId: string,
+    only?: string,
+  ): { scene: SceneDocument; removed: string[]; moduleId: string | null; cleared: string[] } | RunRefusal => {
+    const kind = layout.runs.get(c.runs[0])!.run.kind;
+    const runIds = only ? [only] : [...c.runs];
+    const obstacles = new Map(runIds.map((id) => [id, runObstacles(layout, id, scene, e.dims, { room: e.room })] as const));
+    const wallH = kind === 'WALL' ? Math.max(0, ...runIds.flatMap((id) => membersOfRun(scene, id).map((i) => i.config!.height))) : 0;
+    const height = role && wallH > 0 && inRange(wallH, role.payload.params.height) ? wallH : undefined;
+    const module = role && choice.type !== 'NONE' ? { width: role.payload.params.width.min, depth: role.payload.params.depth.min } : undefined;
+    const plan = cornerChangePlan(layout, c.vertex, kind, choice, { ...(module ? { module } : {}), obstacles, ...(height ? { moduleHeight: height } : {}) });
+    if (!plan.ok) return { key: `editor.kitchen.refuse.${plan.reason}` };
+    const mine = (id: string) => runIds.includes(layout.memberOf.get(id) ?? '');
+    const [pId, qId] = c.runs;
+    const corners = plan.remove.filter(mine);
+    const look = lookOf([...corners.map((id) => scene.items.find((i) => i.id === id)), ...runIds.flatMap((id) => layout.runs.get(id)!.members.map((m) => m.item))]);
+    // B1 (2): the replacement stays in the old module's run → the same member, reconfigured.
+    const kept = plan.add && !only ? corners.find((id) => layout.memberOf.get(id) === plan.add!.runId) : undefined;
+    const gone = new Set([...corners.filter((id) => id !== kept), ...plan.removeFillers.filter(mine)]);
+    let next: SceneDocument = scene;
+    let moduleId: string | null = null;
+    let made: PlacedItemConfig | null = null;
+    if (plan.add && !only) {
+      const m = newModuleConfig(role!, { width: plan.add.width, ...(height !== undefined ? { height } : {}) }, look, plan.add.options);
+      if (!m.ok) return { key: 'editor.kitchen.refuse.config' };
+      made = m.config;
+      moduleId = kept ?? deps.newId();
+    }
+    // B1 (3): SURFACE guests of a module that goes move onto the new one (same vertex, same worktop corner).
+    if (moduleId && !kept && gone.size)
+      next = { ...next, items: next.items.map((i) => (i.anchor === 'SURFACE' && i.parentItemId && gone.has(i.parentItemId) ? { ...i, parentItemId: moduleId! } : i)) };
+    const before = new Set(next.items.map((i) => i.id));
+    next = gone.size ? withoutItems(next, gone) : next;
+    const removed = [...before].filter((id) => !next.items.some((i) => i.id === id) && !gone.has(id));
+    const offsets = new Map([...plan.offsets].filter(([id]) => mine(id)));
+    next = withOffsets(next, offsets);
+    next = {
+      ...next,
+      items: next.items.map((i) => {
+        const w = mine(i.id) ? plan.widths.get(i.id) : undefined;
+        if (w === undefined || !i.config) return i;
+        const entry = e.templates.get(i.productId);
+        return { ...i, config: { ...i.config, width: w, ...(entry ? { templateRev: entry.currentRev } : {}) } };
+      }),
+    };
+    if (plan.link && !only)
+      next = {
+        ...next,
+        kitchenRuns: next.kitchenRuns?.map((run) =>
+          run.id === pId ? { ...run, corners: { ...run.corners, end: qId } } : run.id === qId ? { ...run, corners: { ...run.corners, start: pId } } : run,
+        ),
+      };
+    if (plan.add && made && moduleId) {
+      const run = next.kitchenRuns?.find((x) => x.id === plan.add!.runId);
+      const entry = e.templates.get(role!.productId);
+      if (!run || !entry) return { key: 'editor.kitchen.refuse.detached' };
+      const product = e.s.products[role!.productId] ?? { id: role!.productId };
+      const built = buildRunMember(e.room, run, product, entry, made, plan.add.runOffset, moduleId);
+      next = kept
+        ? { ...next, items: next.items.map((i) => (i.id === kept ? { ...i, productId: built.productId, variantId: null, assetVersion: built.assetVersion, anchor: built.anchor, runOffset: built.runOffset, config: made! } : i)) }
+        : { ...next, items: [...next.items, built] };
+    }
+    // R-mn1: a span freed at a corner end (the chain stays against its far wall) is filled.
+    for (const span of plan.freed.filter((f) => runIds.includes(f.runId))) {
+      const fill = planRunFill(e.room, next, e.templates, span.runId, { lineId, look, dims: e.dims, newId: idGen(), spans: [span] });
+      if ('refused' in fill) return planRefusal(fill);
+      const added = addMembers(e, next, next.kitchenRuns ?? [], fill.members);
+      if (isRefusal(added)) return added;
+      next = added;
+    }
+    return { scene: next, removed, moduleId, cleared: corners };
+  };
+
+  /**
+   * MJ3: removing run `runId` (or its last member) in the same step clears the partner's corner at each linked vertex:
+   * the partner's corner module goes as in `setCorner(…, NONE)` with the partner as owner (its chain closes up, or its
+   * freed span is filled). What changed is returned for the confirm.
+   */
+  const withoutRunCorners = (e: Env, emptied: SceneDocument, runId: string): { scene: SceneDocument; cleared: { vertex: number; runId: string; removed: string[] }[] } | RunRefusal => {
+    // `emptied` still holds the run, without its members: its corners resolve, and its own side moves nothing.
+    let next = emptied;
+    const cleared: { vertex: number; runId: string; removed: string[] }[] = [];
+    for (const c0 of e.layout(emptied).corners) {
+      if (!c0.linked || !c0.runs.includes(runId) || (c0.status !== 'ok' && c0.status !== 'angle')) continue;
+      const partner = c0.runs[0] === runId ? c0.runs[1] : c0.runs[0];
+      const layout = e.layout(next);
+      const c = layout.corners.find((x) => x.vertex === c0.vertex && x.runs.includes(runId) && x.runs.includes(partner));
+      const lineId = lineOf(layout.runs.get(partner));
+      // Only a partner that keeps a corner module there needs it; a plain corner simply loses its link.
+      if (!c || !lineId || !layout.runs.get(partner)!.members.some((m) => isCornerModule(m))) continue;
+      const change = cornerChange(e, next, layout, c, { type: 'NONE', owner: partner === c.runs[1] ? 'Q' : 'P' }, undefined, lineId, partner);
+      if (isRefusal(change)) return change;
+      if (!change.cleared.length) continue;
+      cleared.push({ vertex: c.vertex, runId: partner, removed: [...change.cleared, ...change.removed] });
+      next = change.scene;
+    }
+    return { scene: next, cleared };
+  };
+
+  /** The scene without run `runId` and every partner's corner entry naming it. */
+  const withoutRun = (scene: SceneDocument, runId: string): SceneDocument => ({
+    ...scene,
+    kitchenRuns: (scene.kitchenRuns ?? [])
+      .filter((r) => r.id !== runId)
+      .map((r) => {
+        if (r.corners?.start !== runId && r.corners?.end !== runId) return r;
+        const corners = { ...r.corners };
+        if (corners.start === runId) delete corners.start;
+        if (corners.end === runId) delete corners.end;
+        const { corners: _drop, ...rest } = r;
+        return Object.keys(corners).length ? { ...rest, corners } : rest;
+      }),
+  });
+
+  let catalogRead: Promise<boolean> | null = null;
+  const readCatalog = async (current: () => boolean): Promise<boolean> => {
+    try {
+      // Loaded on demand, so the store module never pulls the API client (and i18n) in statically.
+      const { fetchKitchenCatalog } = await import('./editor.api');
+      const { lineId, products, templates: fresh } = await fetchKitchenCatalog(KITCHEN_LINE_SLUG);
+      if (!current()) return false;
+      const s = get();
+      const templates = mergeCatalogs(s.templates, fresh);
+      const merged = { ...s.products, ...Object.fromEntries(products.map((p) => [p.id, p])) };
+      const baseline = s.customFurnitureBaseline.saved ? editorFurnitureBaseline(s.customFurnitureBaseline.saved, templates) : { ...s.customFurnitureBaseline, templates };
+      set({
+        products: merged,
+        templates,
+        customFurnitureBaseline: baseline,
+        kitchenCatalog: { status: kitchenAvailable(kitchenRoles(templates, lineId)) ? 'ready' : 'unavailable', lineId },
+      });
+      const after = get();
+      if (after.room && after.scene) set({ validation: deps.validate(after, after.room, after.scene) });
+      return get().kitchenCatalog.status === 'ready';
+    } catch {
+      if (current()) set({ kitchenCatalog: { status: 'unavailable', lineId: get().kitchenCatalog.lineId } });
+      return false;
+    }
+  };
+
   return {
     kitchenCatalog: { status: 'idle', lineId: null },
     runDrag: null,
@@ -448,32 +669,18 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     runNotice: null,
     runEditingEnabled: enabled,
 
-    loadKitchenCatalog: async () => {
-      if (!enabled()) return false;
-      set({ kitchenCatalog: { status: 'loading', lineId: get().kitchenCatalog.lineId } });
-      try {
-        // Loaded on demand, so the store module never pulls the API client (and i18n) in statically.
-        const { fetchKitchenCatalog } = await import('./editor.api');
-        const { lineId, products, templates: fresh } = await fetchKitchenCatalog(KITCHEN_LINE_SLUG);
-        const s = get();
-        const templates = mergeCatalogs(s.templates, fresh);
-        const merged = { ...s.products, ...Object.fromEntries(products.map((p) => [p.id, p])) };
-        const baseline = s.customFurnitureBaseline.saved ? editorFurnitureBaseline(s.customFurnitureBaseline.saved, templates) : { ...s.customFurnitureBaseline, templates };
-        set({
-          products: merged,
-          templates,
-          customFurnitureBaseline: baseline,
-          kitchenCatalog: { status: kitchenAvailable(kitchenRoles(templates, lineId)) ? 'ready' : 'unavailable', lineId },
-        });
-        const after = get();
-        if (after.room && after.scene) set({ validation: deps.validate(after, after.room, after.scene) });
-        return get().kitchenCatalog.status === 'ready';
-      } catch {
-        set({ kitchenCatalog: { status: 'unavailable', lineId: get().kitchenCatalog.lineId } });
-        return false;
-      }
+    loadKitchenCatalog: () => {
+      if (!enabled()) return Promise.resolve(false);
+      // mn7: one read at a time; a design loaded meanwhile (`load` replaces `kitchenCatalog`) drops the answer.
+      if (get().kitchenCatalog.status === 'loading' && catalogRead) return catalogRead;
+      const loading = { status: 'loading' as const, lineId: get().kitchenCatalog.lineId };
+      set({ kitchenCatalog: loading });
+      const current = () => get().kitchenCatalog === loading;
+      catalogRead = readCatalog(current).finally(() => {
+        catalogRead = null;
+      });
+      return catalogRead;
     },
-
     previewKitchen: (request) => {
       const e = env();
       const req = createRequest(request);
@@ -636,28 +843,28 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       });
     },
 
-    removeModule: (id) => {
+    removeModule: (id, options = {}) => {
       const e = env();
       if (!enabled() || !e) return fail(RUN_LOCKED);
       const hit = located(e, id);
       if (!hit) return fail('editor.kitchen.refuse.detached');
       const { l, m } = hit;
-      // R-mn1 (as for corners): the members beyond it stay when they reach the far end as one chain (a wall scribe or a
-      // corner reserve), so a delete never pulls a run off its wall; the gap stays for `fillRun` or an insert.
-      const farLimit = l.frame ? Math.min(l.frame.wallLength - l.run.inset, editLimits(layout0(e), l.run.id).free ?? Infinity) : Infinity;
-      let reach = m.t1;
-      for (const x of l.members) if (x.t0 >= m.t1 - RUN_EPS && Math.abs(x.t0 - reach) <= RUN_EPS) reach = x.t1;
-      const anchored = reach > m.t1 + RUN_EPS && reach >= farLimit - FILLER_MIN;
+      // MJ3: the run's last member takes the run, and the partner's corner module, as `removeRun` does.
+      if (l.members.length === 1 && l.members[0]!.item.id === id) return get().removeRun(l.run.id, options);
+      // m10 / MJ1 / mn1: the chain right behind it closes up, unless it reaches the far end (`pullBack`).
       const variant = (close: boolean) => {
         const plan = removalPlan(e.scene, id);
-        const { offsets } = l.frame ? removeFromRun(l, id, close) : { offsets: new Map<string, number>() };
+        const offsets = close ? pullBack(e, l, m.t1, m.width, [id]) : new Map<string, number>();
         const next = withOffsets(plan.scene, offsets);
-        return (close && l.frame && obstacleRefusal(e, next, l.run.id, e.scene)) || next;
+        return (offsets.size && l.frame && obstacleRefusal(e, next, l.run.id, e.scene)) || next;
       };
-      // m10: closing the gap first; when that is refused (a door, a new BLOCK), the members stay where they are.
-      const closed = anchored ? null : variant(true);
-      if (closed && !isRefusal(closed) && !isRefusal(check(e.scene, closed))) return commitRun(() => closed);
-      return commitRun(() => variant(false));
+      const closed = variant(true);
+      const ok = (x: SceneDocument | RunRefusal): x is SceneDocument => !isRefusal(x) && !isRefusal(check(e.scene, cleaned(e.scene, x)));
+      // When closing is refused (a door, a new BLOCK), the members stay where they are.
+      const next = ok(closed) ? closed : variant(false);
+      const removed = e.scene.items.filter((i) => i.id !== id && !isRefusal(next) && !next.items.some((x) => x.id === i.id)).map((i) => i.id);
+      const r = options.preview ? dryRun(() => next) : commitRun(() => next);
+      return r.ok ? { ...r, removed } : r;
     },
 
     setLook: (scope, patch) => {
@@ -733,67 +940,26 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       });
     },
 
-    setCorner: (vertex, kind, choice) => {
+    setCorner: (vertex, kind, choice, options = {}) => {
       const e = env();
       if (!enabled() || !e) return fail(RUN_LOCKED);
       const layout = e.layout(e.scene);
       const c = layout.corners.find((x) => x.vertex === vertex && layout.runs.get(x.runs[0])?.run.kind === kind && (x.status === 'ok' || x.status === 'angle'));
       if (!c) return fail('editor.kitchen.refuse.notACorner');
+      // B1 (1) / n3: the current choice (ADR-05a-2, read from the layout) changes nothing.
+      if (c.linked && c.type === choice.type && (c.owner === c.runs[1] ? 'Q' : 'P') === choice.owner) return { ok: true, changed: false };
       const lineId = lineOf(layout.runs.get(c.runs[0])) ?? lineOf(layout.runs.get(c.runs[1]));
       if (!lineId) return fail('editor.kitchen.unavailable');
       const roles = kitchenRoles(e.templates, lineId);
-      const roleOf = kind === 'WALL' ? roles.wallCorner : choice.type === 'L' ? roles.cornerL : choice.type === 'BLIND' ? roles.cornerBlind : undefined;
-      if (choice.type !== 'NONE' && !roleOf) return fail('editor.kitchen.unavailable');
-      const module = roleOf && choice.type !== 'NONE' ? { width: roleOf.payload.params.width.min, depth: roleOf.payload.params.depth.min } : undefined;
-      const plan = cornerChangePlan(layout, vertex, kind, choice, module ? { module } : undefined);
-      if (!plan.ok) return fail(`editor.kitchen.refuse.${plan.reason}`);
-      const [pId, qId] = c.runs;
-      const removed = new Set([...plan.remove, ...plan.removeFillers]);
-      const runsAt = [layout.runs.get(pId)!, layout.runs.get(qId)!];
-      const look = lookOf([...plan.remove.map((id) => e.scene.items.find((i) => i.id === id)), ...runsAt.flatMap((l) => l.members.map((m) => m.item))]);
-      let addedId: string | null = null;
-      const r = commitRun((scene) => {
-        // The corner modules (with their guests) and the dropped fillers go; the shifted members move.
-        let next = removed.size ? withoutItems(scene, removed) : scene;
-        next = withOffsets(next, plan.offsets);
-        next = {
-          ...next,
-          items: next.items.map((i) => {
-            const w = plan.widths.get(i.id);
-            if (w === undefined || !i.config) return i;
-            const entry = e.templates.get(i.productId);
-            return { ...i, config: { ...i.config, width: w, ...(entry ? { templateRev: entry.currentRev } : {}) } };
-          }),
-        };
-        // An implicit corner gets its reciprocal links (re-check condition 2).
-        if (plan.link)
-          next = {
-            ...next,
-            kitchenRuns: next.kitchenRuns?.map((run) =>
-              run.id === pId ? { ...run, corners: { ...run.corners, end: qId } } : run.id === qId ? { ...run, corners: { ...run.corners, start: pId } } : run,
-            ),
-          };
-        if (plan.add) {
-          const run = next.kitchenRuns?.find((x) => x.id === plan.add!.runId);
-          const entry = e.templates.get(roleOf!.productId);
-          if (!run || !entry) return { key: 'editor.kitchen.refuse.detached' };
-          const wallH = kind === 'WALL' ? Math.max(0, ...membersOfRun(next, run.id).map((i) => i.config!.height)) : 0;
-          const made = newModuleConfig(roleOf!, { width: plan.add.width, ...(wallH > 0 && inRange(wallH, roleOf!.payload.params.height) ? { height: wallH } : {}) }, look, plan.add.options);
-          if (!made.ok) return { key: 'editor.kitchen.refuse.config' };
-          addedId = deps.newId();
-          next = { ...next, items: [...next.items, buildRunMember(e.room, run, e.s.products[roleOf!.productId] ?? { id: roleOf!.productId }, entry, made.config, plan.add.runOffset, addedId)] };
-        }
-        // R-mn1: a span freed at a corner end (the chain stays against its far wall) is filled.
-        for (const span of plan.freed) {
-          const fill = planRunFill(e.room, next, e.templates, span.runId, { lineId, look, dims: e.dims, newId: idGen(), spans: [span] });
-          if ('refused' in fill) return planRefusal(fill);
-          const added = addMembers(e, next, next.kitchenRuns ?? [], fill.members);
-          if (isRefusal(added)) return added;
-          next = added;
-        }
-        return next;
-      });
-      return r.ok && addedId ? { ...r, ids: [addedId] } : r;
+      const role = kind === 'WALL' ? roles.wallCorner : choice.type === 'L' ? roles.cornerL : choice.type === 'BLIND' ? roles.cornerBlind : undefined;
+      if (choice.type !== 'NONE' && !role) return fail('editor.kitchen.unavailable');
+      const change = cornerChange(e, e.scene, layout, c, choice, role, lineId);
+      if (isRefusal(change)) return failWith(change);
+      const result = (r: RunActionResult): RunActionResult =>
+        r.ok ? { ...r, ...(change.moduleId ? { ids: [change.moduleId] } : {}), removed: change.removed } : r;
+      // 05a4 confirms first when user items would go with the corner module (`removed`).
+      if (options.preview) return result(dryRun(() => change.scene));
+      return result(commitRun(() => change.scene));
     },
 
     fillRun: (runId) => {
@@ -822,10 +988,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       if (!panel) return fail('editor.kitchen.unavailable');
       const plan = planEndPanels(e.room, e.scene, ids, e.templates, e.dims, { panelT: panel.entry.lineCarcass.panelT });
       const warnings = plan.skipped.map((s) => ({ code: 'panelSkipped' as const, runId: s.runId, reason: s.reason }));
-      if (!plan.panels.length) {
-        const r = fail('editor.kitchen.refuse.nothing');
-        return r;
-      }
+      // mn10: every open end skipped → nothing changes, with the reasons for the sheet.
+      if (!plan.panels.length) return warnings.length ? { ok: true, changed: false, warnings } : fail('editor.kitchen.refuse.nothing');
       const planned: PlannedMember[] = [];
       for (const p of plan.panels) {
         const look = lookOf(layout.runs.get(p.runId)?.members.map((m) => m.item) ?? []);
@@ -877,31 +1041,50 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         return run.fixedEnd === 'END' ? probe.wallLength - along - (m.runOffset ?? 0) - m.config!.width / 2 : near;
       });
       const inset = Math.max(0, round4(insets.reduce((a, b) => a + b, 0) / Math.max(1, insets.length)));
-      return commitRun((scene) => ({ ...scene, kitchenRuns: scene.kitchenRuns?.map((r) => (r.id === runId ? { ...r, wall: ref, inset } : r)) }));
-    },
-
-    removeRun: (runId) => {
-      const e = env();
-      if (!enabled() || !e) return fail(RUN_LOCKED);
-      if (!e.scene.kitchenRuns?.some((r) => r.id === runId)) return fail('editor.kitchen.refuse.detached');
+      // mn9: a corner link survives only when the partner's wall meets the new wall at that vertex (else the repair would
+      // raise CORNER_MISMATCH 'not-adjacent' and be refused); the dropped links go on both sides.
+      const n = e.room.floorPolygon.length;
+      const index = 'wallId' in ref ? (e.room.walls ?? []).findIndex((w) => w.id === ref.wallId) : -1;
+      const layout = e.layout(e.scene);
+      const keeps = (side: 'start' | 'end', partnerId: string) => {
+        const partner = layout.runs.get(partnerId)?.frame?.roomWallIndex;
+        return index >= 0 && partner !== undefined && partner !== null && partner === (side === 'start' ? (index - 1 + n) % n : (index + 1) % n);
+      };
+      const dropped = (['start', 'end'] as const).filter((side) => run.corners?.[side] !== undefined && !keeps(side, run.corners[side]!));
       return commitRun((scene) => {
-        const members = new Set(scene.items.filter((i) => i.runId === runId && i.slot === undefined).map((i) => i.id));
-        const next = members.size ? removalPlanAll(scene, members) : scene;
-        // The run itself and every partner's corner entry naming it (an empty run included).
-        return {
-          ...next,
-          kitchenRuns: (next.kitchenRuns ?? [])
-            .filter((r) => r.id !== runId)
-            .map((r) => {
-              if (r.corners?.start !== runId && r.corners?.end !== runId) return r;
+        let next: SceneDocument = { ...scene, kitchenRuns: scene.kitchenRuns?.map((r) => (r.id === runId ? { ...r, wall: ref, inset } : r)) };
+        for (const side of dropped) {
+          const partnerId = run.corners![side]!;
+          next = {
+            ...next,
+            kitchenRuns: next.kitchenRuns?.map((r) => {
+              const own = r.id === runId ? side : r.id === partnerId ? (side === 'start' ? 'end' : 'start') : null;
+              if (!own || !r.corners || (r.id === partnerId && r.corners[own] !== runId)) return r;
               const corners = { ...r.corners };
-              if (corners.start === runId) delete corners.start;
-              if (corners.end === runId) delete corners.end;
+              delete corners[own];
               const { corners: _drop, ...rest } = r;
               return Object.keys(corners).length ? { ...rest, corners } : rest;
             }),
-        };
+          };
+        }
+        return next;
       });
+    },
+
+    removeRun: (runId, options = {}) => {
+      const e = env();
+      if (!enabled() || !e) return fail(RUN_LOCKED);
+      if (!e.scene.kitchenRuns?.some((r) => r.id === runId)) return fail('editor.kitchen.refuse.detached');
+      const members = new Set(e.scene.items.filter((i) => i.runId === runId && i.slot === undefined).map((i) => i.id));
+      // MJ3: the members (with their guests) go, each partner's corner module at a shared vertex goes with them, then
+      // the run and the partners' corner entries — one step.
+      const emptied = withoutItems(e.scene, members);
+      const corners = withoutRunCorners(e, emptied, runId);
+      if (isRefusal(corners)) return failWith(corners);
+      const next = withoutRun(corners.scene, runId);
+      const removed = e.scene.items.filter((i) => !next.items.some((x) => x.id === i.id)).map((i) => i.id);
+      const r = options.preview ? dryRun(() => next) : commitRun(() => next);
+      return r.ok ? { ...r, removed, cornersCleared: corners.cleared } : r;
     },
 
     startRunDrag: (id, pointerId) => {
@@ -989,11 +1172,4 @@ function withoutItems(scene: SceneDocument, ids: ReadonlySet<string>): SceneDocu
     }
   }
   return { ...scene, items: scene.items.filter((i) => !gone.has(i.id)) };
-}
-
-/** Removes `ids` with what `removalPlan` takes with each (guests built into or standing on them, an emptied run). */
-function removalPlanAll(scene: SceneDocument, ids: ReadonlySet<string>): SceneDocument {
-  let next = scene;
-  for (const id of ids) if (next.items.some((i) => i.id === id)) next = removalPlan(next, id).scene;
-  return next;
 }

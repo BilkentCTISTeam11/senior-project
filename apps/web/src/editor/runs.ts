@@ -25,6 +25,7 @@ import {
   type WallSegment,
 } from '@keyif/scene-engine';
 import type { KitchenRun, PlacedItem, RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import { withCapturedEdit } from './capturedEdits';
 
 /** The notice of a refused edit of a run member or its slot guest (tr/en `editor.run.locked`). */
 export const RUN_LOCKED = 'editor.run.locked';
@@ -365,4 +366,22 @@ export function runPartsFor(
   }
   partsByScene.set(scene, { room, templates, dims, memory, value });
   return value;
+}
+
+/**
+ * CV3-05a1b review MJ2: the references a deletion must not leave behind: the light fixtures (and the selected fixture)
+ * and the captured-object replacements naming a removed item. Shared by `removeItem` and every run action.
+ */
+export function withoutItemRefs(scene: SceneDocument, removed: ReadonlySet<string>): SceneDocument {
+  let next = scene;
+  for (const edit of scene.capturedEdits ?? [])
+    if (edit.replacedByItemId && removed.has(edit.replacedByItemId)) next = withCapturedEdit(next, edit.capturedId, { replacedByItemId: undefined });
+  const lighting = scene.lighting;
+  const fixtureGone = !!lighting.fixtureItemId && removed.has(lighting.fixtureItemId);
+  const fixtures = lighting.fixtures?.filter((fixture) => !removed.has(fixture.itemId));
+  if (!fixtureGone && (!fixtures || fixtures.length === lighting.fixtures!.length)) return next;
+  return {
+    ...next,
+    lighting: { ...lighting, ...(fixtureGone ? { fixtureItemId: null } : {}), ...(fixtures ? { fixtures } : {}) },
+  };
 }
