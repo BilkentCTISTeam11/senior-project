@@ -200,8 +200,22 @@ test('a door shows its swing arc only while its card is active', async ({ page }
   await expect.poll(() => hasArc(page, doorId)).toBe(true);
   if (test.info().project.name === 'desktop') await page.screenshot({ path: evidence('door-arc-active-card.png') });
 
-  // Closing the sheet lets go of the card, and the arc goes with it.
+  // Closing the sheet lets go of the card. Since 61-G the card also selected the door in 3D, so the arc stays with
+  // the selection; letting go of that (Esc again) takes the arc away.
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
+  await expect.poll(() => hasArc(page, doorId)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const resources = performance.getEntriesByType('resource').map((e) => e.name);
+        const { useEditorStore } = await import(
+          /* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!
+        );
+        return useEditorStore.getState().selectedShell as unknown;
+      }),
+    )
+    .toBeNull();
   await expect.poll(() => hasArc(page, doorId)).toBe(false);
 });
