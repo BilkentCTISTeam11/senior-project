@@ -356,7 +356,8 @@ export class ProductsService {
       where: { id: { in: ids } },
       include: {
         ...memberInclude,
-        vendor: { select: { id: true, slug: true, companyName: true, status: true, ...PLATFORM_BINDING_SELECT } },
+        // CV3-01b §3.3 platform binding plus CV2-16b1a import binding (priceIndicative), as the member include has it.
+        vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT, ...PLATFORM_BINDING_SELECT } },
         configTemplate: { select: TEMPLATE_REF_SELECT },
         bundleMembers: {
           orderBy: { sortOrder: 'asc' },
