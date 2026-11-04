@@ -453,3 +453,26 @@ keeps the selection. `openSheet('floor')` selects the floor. The selection is on
 selected at all (not read-only, not in the floor plan or the walkthrough) and only for an element that exists in the
 room (`pruneShell`), so a new unsaved structure draft or a deep link to a missing id selects nothing. On a phone the
 sheet stays where it is after a chip pick (no auto-collapse).
+
+## Owner test notes — pending (2026-11-04)
+
+- **61-H (decision change, supersedes "warning only"):** when the room height is lowered and any
+  item or element would poke above the new ceiling — doors, windows, wardrobes, wall art, curtains,
+  korniş, every product and room element — it is an **error**, not a warning: save is blocked.
+  (Previously TOO_TALL_FOR_ROOM / OPENING_ABOVE_CEILING were warnings; only interior-wall openings
+  blocked.) Not implemented yet; collect further test findings first.
+
+## 61-I — drop handle on a real phone (owner test 61.9)
+
+- Symptom (owner, iPhone): dragging the chandelier's orange handle moved "in the world plane" instead of
+  changing the drop.
+- Verified cause: the "Sarkma N cm" readout (drei `Html`, whose `pointerEvents` prop only applies in
+  `transform` mode) appeared under the finger and was hit-testable; in WebKit the press's release went to
+  that div instead of the canvas. Only the hanging-item handle shows the readout.
+- Fix: the readout wrapper has `pointer-events: none` and sits 36 CSS px left of the handle; the handle
+  tracks its own pointer at window level for the whole press (`three/handleDrag.ts`), and the drag is
+  registered with its pointer id so a second finger neither takes over nor ends it (review fix).
+- Not reproduced exactly in emulation; a slightly missed touch also lands on the chandelier (slides) or
+  the room (orbits). If the real phone still fails, next step is a larger target / handle priority near it.
+- Tests: `handleDrag.test.ts` (3); e2e `61-I: tap the chandelier, then drag its drop handle with a finger`
+  (mobile). Evidence: `61-evidence/61I-drop-handle-finger-mobile.png`.

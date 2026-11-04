@@ -335,3 +335,47 @@ test('285 -> 200 cm: the form warns, "Yine de kaydet" saves, the chandelier foll
   )!.position.y;
   expect(storedY).toBeCloseTo(after.y, 6);
 });
+
+/**
+ * Task 61-I (phone test 61.9): the real phone flow. The chandelier is selected by a tap (not through the store), then
+ * its orange handle is pressed and dragged with one finger in the default view. The drop changes, the chandelier
+ * stays where it is on the ceiling, the camera does not orbit, and the "Sarkma" readout never sits under the finger.
+ */
+test('61-I: tap the chandelier, then drag its drop handle with a finger', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'touch flow');
+  test.setTimeout(120_000);
+  const { chandelierHeight } = await setup(page);
+  const start = await chandelierNow(page);
+  const centre: Vec3 = [2.3, start.y + chandelierHeight / 2, 1.7];
+  const tapAt = await settledScreenOf(page, centre);
+  await touchDrag(page, tapAt, tapAt, async () => {}, 0);
+  await expect.poll(() => inPage<string | null>(page, 'return store.getState().selectedId')).toBe('c');
+  await expect.poll(() => handleWorld(page, 'c'), { timeout: 10_000 }).not.toBeNull();
+  const world = await handleWorld(page, 'c');
+  const from = await settledScreenOf(page, world!);
+  const to = (await screenOf(page, [world![0], world![1] - 0.2, world![2]]))!;
+  const before = await inPage<{ x: number; z: number; y: number; past: number; camera: Vec3 }>(
+    page,
+    `const s = store.getState(); const it = s.scene.items.find((i) => i.id === 'c'); const p = root.camera.position;
+     return { x: it.position.x, z: it.position.z, y: it.position.y, past: s.past.length, camera: [p.x, p.y, p.z] };`,
+  );
+  await touchDrag(page, from, to, async () => {
+    await expect(page.getByTestId('drop-readout')).toBeVisible();
+    // The readout is beside the finger, never the element under it (WebKit sent the release to it).
+    const under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, to);
+    expect(under).toBe('CANVAS');
+    await page.screenshot({ path: evidence('61I-drop-handle-finger-mobile.png') });
+  });
+  await expect(page.getByTestId('drop-readout')).toHaveCount(0);
+  const after = await inPage<{ x: number; z: number; y: number; past: number; camera: Vec3; dragging: boolean }>(
+    page,
+    `const s = store.getState(); const it = s.scene.items.find((i) => i.id === 'c'); const p = root.camera.position;
+     return { x: it.position.x, z: it.position.z, y: it.position.y, past: s.past.length, camera: [p.x, p.y, p.z], dragging: s.dragging };`,
+  );
+  expect(after.dragging).toBe(false);
+  expect(before.y - after.y).toBeGreaterThan(0.1); // dragged ~20 cm lower: a longer drop
+  expect(after.x).toBeCloseTo(before.x, 6);
+  expect(after.z).toBeCloseTo(before.z, 6);
+  for (let axis = 0; axis < 3; axis++) expect(after.camera[axis]).toBeCloseTo(before.camera[axis], 4);
+  expect(after.past).toBe(before.past + 1);
+});

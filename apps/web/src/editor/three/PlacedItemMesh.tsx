@@ -57,6 +57,7 @@ import { ceilingDragTarget } from './ceilingDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
 import { DropInput } from './DropInput';
+import { trackPointer } from './handleDrag';
 import {
   HANDLE_LENGTH,
   TOUCH_HANDLE_RADIUS,
@@ -1207,11 +1208,22 @@ function TouchHandleProxy(handlers: Record<string, (e: ThreeEvent<PointerEvent>)
 const READOUT =
   'pointer-events-none select-none whitespace-nowrap rounded-full bg-ink-950/85 px-2 py-0.5 text-[11px] font-semibold text-ink-50 shadow';
 
+/**
+ * Task 61-I: drei's `pointerEvents` prop only reaches the wrapper in `transform` mode, so the wrapper itself carries
+ * `pointer-events: none`. It sits a fixed 36 CSS px left of the handle (clear of the 44 px touch target and of a
+ * right thumb) instead of 22 cm to the side, which on a phone put it right under the finger: WebKit then sent the
+ * press's events to the readout instead of the canvas.
+ */
+export const DROP_READOUT_STYLE = {
+  pointerEvents: 'none',
+  transform: 'translate3d(calc(-100% - 36px), -50%, 0)',
+} as const;
+
 /** Task 61-D: "Sarkma 30 cm" beside the handle while it is dragged. */
 function DropReadout({ cm }: { cm: number }) {
   const { t } = useTranslation();
   return (
-    <Html center zIndexRange={[5, 0]} pointerEvents="none" position={[0.22, 0, 0]}>
+    <Html zIndexRange={[5, 0]} pointerEvents="none" style={DROP_READOUT_STYLE}>
       {/* aria-hidden: the toolbar's "Sarkma (cm)" field is the accessible value. */}
       <div className={READOUT} data-testid="drop-readout" aria-hidden>
         {t('editor.roomHeight.dropReadout', { cm })}
@@ -1245,18 +1257,58 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
     startY: number;
     startClientY: number;
     screenFallback: boolean;
+    pointerId: number;
+    detach: () => void;
   } | null>(null);
 
-  const finish = (e: ThreeEvent<PointerEvent>) => {
-    if (!drag.current) return;
-    e.stopPropagation();
+  /** Ends the press: from R3F's release, or from the window listener when R3F did not route it here (61-I). */
+  const end = (pointerId: number, target?: Element) => {
+    const state = drag.current;
+    if (!state || state.pointerId !== pointerId) return;
+    state.detach();
     drag.current = null;
     setActive(false);
-    (e.target as Element).releasePointerCapture?.(e.pointerId);
-    setDragging(false);
+    target?.releasePointerCapture?.(pointerId);
+    setDragging(false, pointerId);
     // Pointer capture can suppress the native "out" this element would otherwise get on release.
     if (useEditorStore.getState().hoveredHandle === 'height') setHoveredHandle(null);
   };
+  const finish = (e: ThreeEvent<PointerEvent>) => {
+    if (!drag.current || drag.current.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    end(e.pointerId, e.target as Element);
+  };
+
+  /** Follows the finger/cursor at `clientX/Y`; a drag ended elsewhere (safety net, cancel) just stops here. */
+  const moveTo = (clientX: number, clientY: number) => {
+    const state = drag.current;
+    if (!state || !room) return;
+    if (!useEditorStore.getState().dragging) {
+      state.detach();
+      drag.current = null;
+      setActive(false);
+      return;
+    }
+    const rect = gl.domElement.getBoundingClientRect();
+    const ndc = {
+      x: ((clientX - rect.left) / rect.width) * 2 - 1,
+      y: -((clientY - rect.top) / rect.height) * 2 + 1,
+    };
+    raycaster.setFromCamera(ndc as never, camera);
+    const hit = new Vector3();
+    const y =
+      !state.screenFallback && raycaster.ray.intersectPlane(state.plane, hit)
+        ? hit.y + state.offsetY
+        : state.startY + ((state.startClientY - clientY) * room.ceilingHeight) / Math.max(1, rect.height);
+    if (hanging) setItemDrop(item.id, dropForHandleY(room, item, size, y));
+    else setItemHeight(item.id, y);
+  };
+  // The window listeners outlive the render that added them: they call the latest render's `moveTo`/`end`.
+  const latest = useRef({ moveTo, end });
+  useEffect(() => {
+    latest.current = { moveTo, end };
+  });
+  useEffect(() => () => drag.current?.detach(), []);
 
   const handlers = {
     onPointerDown: (e: ThreeEvent<PointerEvent>) => {
@@ -1276,39 +1328,30 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
       );
       const hit = new Vector3();
       const screenFallback = Math.abs(e.ray.direction.dot(normal)) < 0.02 || !e.ray.intersectPlane(plane, hit);
+      // Review: a second finger never takes over or ends a drag another finger holds.
+      if (drag.current && drag.current.pointerId !== e.pointerId) return;
+      drag.current?.detach();
+      const pointerId = e.pointerId;
       drag.current = {
         plane,
         offsetY: screenFallback ? 0 : item.position.y - hit.y,
         startY: item.position.y,
         startClientY: e.clientY,
         screenFallback,
+        pointerId,
+        // 61-I: every move/release/cancel of this pointer, whichever element it lands on (see handleDrag.ts).
+        detach: trackPointer(pointerId, {
+          onMove: (event) => latest.current.moveTo(event.clientX, event.clientY),
+          onEnd: () => latest.current.end(pointerId),
+        }),
       };
       (e.target as Element).setPointerCapture?.(e.pointerId);
-      setDragging(true);
+      setDragging(true, pointerId);
       setActive(true);
     },
+    // Moves are applied by the window listener; this only keeps them from reaching the item or the room below.
     onPointerMove: (e: ThreeEvent<PointerEvent>) => {
-      const state = drag.current;
-      if (!state || !room) return;
-      if (!useEditorStore.getState().dragging) {
-        drag.current = null;
-        setActive(false);
-        return;
-      }
-      e.stopPropagation();
-      const rect = gl.domElement.getBoundingClientRect();
-      const ndc = {
-        x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
-      };
-      raycaster.setFromCamera(ndc as never, camera);
-      const hit = new Vector3();
-      const y =
-        !state.screenFallback && raycaster.ray.intersectPlane(state.plane, hit)
-          ? hit.y + state.offsetY
-          : state.startY + ((state.startClientY - e.clientY) * room.ceilingHeight) / Math.max(1, rect.height);
-      if (hanging) setItemDrop(item.id, dropForHandleY(room, item, size, y));
-      else setItemHeight(item.id, y);
+      if (drag.current && drag.current.pointerId === e.pointerId) e.stopPropagation();
     },
     onPointerUp: finish,
     onPointerCancel: finish,
