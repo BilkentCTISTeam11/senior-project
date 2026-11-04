@@ -1,7 +1,14 @@
 # CV2-17 — Turkish fold for product slugs (dotless ı) and the live re-slug
 
-Status: SPEC rev 1 (2026-11-04), not yet reviewed by the architect. Base `origin/main` 8af52ce0 (PR #65, CV2-16b1b merged).
-Size S (code) + S (live procedure). Implementation waits for the owner's answers in §8.
+Status: SPEC rev 2 (2026-11-04): owner decisions D1–D4 recorded (§8) and folded into scope, procedure and acceptance; not yet reviewed
+by the architect. Rev 1: investigation and options. Base `origin/main` 8af52ce0 (PR #65, CV2-16b1b merged).
+Size S (code) + M (live procedure, two refold scopes).
+
+**Scope (rev 2, per §8):** (1) one shared Turkish fold for every product/vendor/category slug minted from now on (§3, §4);
+(2) rename the 104 importer surface slugs (W1a 60 + W1b 44) with `product_slug_redirects` and an API 301 (D1 = b);
+(3) rename vendor/admin-created products whose names contain İ/â/î/û (or a decomposed i̇) with the same redirects (D3);
+(4) vendor profile slugs: new vendors fold correctly, existing `/v/<slug>` stay as they are (D4). Live writes go through `main` + deploy
+and the gated procedure of §6 (D2); push/PR timing is confirmed with the owner when that step is reached.
 
 ## 1. Problem
 
@@ -61,7 +68,9 @@ verified from here (no server access): §6.1 confirms both by query.
 
 ### 2.2 Vendor/admin-created products (API #4/#5/#7)
 
-Not countable offline. Any live product whose name has İ (→ `i-`) or â/î/û (→ dropped) has a degraded slug. §6.1 counts them read-only.
+Not countable offline. Any live product whose name has İ (→ `i-`), â/î/û (→ dropped) or a decomposed i̇ (→ `i-`) has a degraded slug.
+In scope since D3: renamed by the `vendor` scope of `refold-slugs` (§5.1); §6.1 counts them read-only and separately from the importer
+products. Vendor profile slugs (#6) are out of the rename (D4).
 
 ### 2.3 Why the seed pins survive
 
@@ -142,9 +151,9 @@ Facts that limit the blast radius (checked in code):
 | risk | none | low: compare-and-set UPDATE, reversible from the table | old links 404 |
 | result | two slug styles forever in W1a/W1b; a later re-import of the same set cannot "fix" them (NOOP) | clean URLs, nothing breaks, reusable for any future rename (vendor rename, admin fix) | clean URLs, small breakage |
 
-**Recommendation: (b).** The catalogue is public-facing and the paints are the most-linked surfaces; (a) bakes `ic-cephe-boyas-kar-beyaz`
+**Recommended in rev 1 and chosen by the owner (D1 = b, §8).** The catalogue is public-facing and the paints are the most-linked surfaces; (a) bakes `ic-cephe-boyas-kar-beyaz`
 into the product forever, and (c) is only cheaper by the table and two lookups. The table is generic (not catalogue-specific), so it also
-covers §2.2 vendor products if the owner wants those renamed, and any later slug change. HTTP 301 at the edge is not possible (SPA, no
+covers the §2.2 vendor products (D3) and any later slug change. HTTP 301 at the edge is not possible (SPA, no
 SSR); "301" here means: the API answers the old slug with a redirect and the clients replace the URL.
 
 ### 5.1 Design of (b)
@@ -154,7 +163,7 @@ Migration `2026110xxxxxxx_product_slug_redirects`:
 CREATE TABLE "product_slug_redirects" (
   "old_slug"   TEXT PRIMARY KEY,
   "product_id" TEXT NOT NULL REFERENCES "products"("id") ON DELETE CASCADE,
-  "reason"     TEXT NOT NULL CHECK ("reason" IN ('tr_fold','manual')),
+  "reason"     TEXT NOT NULL CHECK ("reason" IN ('tr_fold_import','tr_fold_vendor','manual')),
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX "product_slug_redirects_product_id_idx" ON "product_slug_redirects"("product_id");
@@ -168,57 +177,91 @@ API: `detailBySlug` on miss looks up the redirect; if found and the target is vi
 Web `ProductPage`: when `product.data.slug !== params.slug` (and it is not a family switch placeholder), `navigate('/p/'+slug, {replace:true})`.
 Mobile `product/[slug].tsx`: `router.replace` likewise. `NewMessagePage` uses the returned product id. No change to favourites/designs.
 
-Worker command `refold-slugs` (in `apps/worker/src/catalog-import/`, wrapped by `infra/catalog-import.sh`):
-- `plan`: pure mapping from the **committed sets** (W1a, W1b; extensible by flag) — for each record `old = legacySeedSlug(nameTr, key)`,
-  `new = seedSlug(nameTr, key)`, keep pairs that differ; then read-only snapshot: the product id (uuid5 of the set) exists, its live
-  `slug = old` (else `SKIP slug_edited`), `new` is not held by another product or redirect (else CONFLICT). Prints counts and
-  `planSha256 = sha256(stableJson(rows))`. `legacySeedSlug` is a frozen private copy of today's function, used only here and in tests.
-- `apply --plan-sha256 P --ack P[:12] --yes`: re-plan inside one transaction with `pg_advisory_xact_lock` (the importer's lock), refuse on
-  digest mismatch (exit 4); per row `UPDATE products SET slug=$new WHERE id=$id AND slug=$old` (must update 1 row) and
-  `INSERT INTO product_slug_redirects(old_slug, product_id, reason) VALUES ($old,$id,'tr_fold')`. All or nothing. Writes a JSON report
-  (ids, old, new) next to the log.
-- `revert --plan-sha256 P --ack … --yes`: for the plan rows, `UPDATE products SET slug=$old WHERE id=$id AND slug=$new`, delete the
-  redirect rows. Exit 3 if any row no longer matches (reports it, changes nothing).
+Worker command `refold-slugs --scope importer|vendor` (in `apps/worker/src/catalog-import/`, wrapped by `infra/catalog-import.sh`).
+The two scopes are planned, digested, canaried and applied separately; each has its own `planSha256`.
+
+- **Scope `importer`** (D1): pure mapping from the **committed sets** (W1a, W1b; extensible by flag) — for each record
+  `old = legacySeedSlug(nameTr, key)`, `new = seedSlug(nameTr, key)`, keep pairs that differ (104). Read-only snapshot: the product id
+  (uuid5 of the set) exists and is bound in `catalog_source_products`, its live `slug = old` (else `SKIP slug_edited`). Reason
+  `tr_fold_import`. The digest depends only on committed bytes, so live and rehearsal digests must be equal.
+- **Scope `vendor`** (D3): candidates are live products with **no** `catalog_source_products` row, `deleted_at IS NULL`, whose `name`
+  matches `[İâîûÂÎÛ]|i\u0307`. The slug was minted from the name at creation and is never regenerated on rename, so a product is renamed
+  only when its live slug is provably the legacy output for its current name: `slug ∈ {L, L-2 … L-50}` for `L` in
+  `{legacyApiSlug70(name), legacyVendorImportSlug80(name)}` (frozen private copies of #4/#5 and #7, used only here and in tests); else
+  `SKIP name_changed` (listed in the report, left alone). `new = slugBase(name, 70) || 'urun'`, keeping the numeric `-N` tail of the old
+  slug when it had one; if `new` is held by another product or a redirect, take the next free `-N` with the `uniqueSlug` rule against
+  products ∪ redirects. Reason `tr_fold_vendor`. Taken-down products are included (they can return); deleted ones are not. Status, content
+  version and moderation are untouched (`slug` is not in `products_content_touch`). The digest depends on live names, so it is quoted
+  from the live `plan` only.
+- Both scopes: `new` must not be held by another product or redirect (else CONFLICT `slug_taken`), and no two plan rows share a `new`.
+  `planSha256 = sha256(stableJson({scope, rows}))`, rows sorted by product id. `--only <productKey|productId>` narrows a plan for the canary
+  (its own digest); a row already at `new` with its redirect present is `SKIP already_refolded`.
+- `apply --scope S --plan-sha256 P --ack P[:12] --yes`: re-plan inside one transaction with `pg_advisory_xact_lock` (the importer's
+  lock), refuse on digest mismatch (exit 4); per row `UPDATE products SET slug=$new WHERE id=$id AND slug=$old` (must update 1 row) and
+  `INSERT INTO product_slug_redirects(old_slug, product_id, reason) VALUES ($old,$id,$reason)`. All or nothing. Writes a JSON report
+  (scope, ids, old, new, skips) next to the log.
+- `revert --scope S --plan-sha256 P --ack … --yes`: for the plan rows, `UPDATE products SET slug=$old WHERE id=$id AND slug=$new`, delete
+  their redirect rows (`reason` of that scope only). Exit 3 if any row no longer matches (reports it, changes nothing).
 - Exit codes as the importer: 0 ok, 2 gate failure, 3 conflict, 4 stale plan, 5 unexpected target.
 
 ## 6. Migration and live procedure
 
-Order: PR (§3 + §5.1 code + migration) merged to `main` → deploy → refold. Same preamble (`c`, `BK`, `stamp`, `noclobber`) and STOP
-rules as `CV2-05h-ops-runbook.md`. Nothing below is authorised by existing; each gate needs the owner's go.
+Order: PR (§3 + §5.1 code + migration) merged to `main` → deploy → refold `importer` → refold `vendor`. Same preamble (`c`, `BK`,
+`stamp`, `noclobber`) and STOP rules as `CV2-05h-ops-runbook.md`. The owner approved the live write in principle (D2); each gate below
+still needs the owner's go quoting its digest, and push/PR timing is confirmed with the owner when reached.
 
-### 6.1 Read-only facts (before the PR is merged; owner pane)
+### 6.1 Read-only facts (before the PR is merged, and again right before each refold; owner pane)
 ```bash
-c exec -T postgres psql -U keyif -d keyif -At -F ' | ' -c "SELECT p.kind, v.slug, count(*) FROM products p JOIN vendor_profiles v ON v.id=p.vendor_id WHERE p.deleted_at IS NULL AND p.slug ~ '-[0-9a-f]{8}$' AND p.name ~ '[ıİ]' GROUP BY 1,2 ORDER BY 1,2"
-c exec -T postgres psql -U keyif -d keyif -At -c "SELECT count(*) FROM products WHERE name ~ '[İâîûÂÎÛ]' AND slug !~ '-[0-9a-f]{8}$'"   # §2.2 vendor products
+# A. importer products (bound in catalog_source_products) with ı/İ in the name, per kind and vendor
+c exec -T postgres psql -U keyif -d keyif -At -F ' | ' -c "SELECT 'importer', p.kind, v.slug, count(*) FROM products p JOIN vendor_profiles v ON v.id=p.vendor_id WHERE p.deleted_at IS NULL AND EXISTS (SELECT 1 FROM catalog_source_products s WHERE s.product_id=p.id) AND p.name ~ '[ıİ]' GROUP BY 2,3 ORDER BY 2,3"
+# B. vendor/admin-created products (not bound) with İ/â/î/û or a decomposed i̇, per kind and status
+c exec -T postgres psql -U keyif -d keyif -At -F ' | ' -c "SELECT 'vendor', p.kind, p.status, (p.taken_down_at IS NOT NULL) AS taken_down, count(*) FROM products p WHERE p.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM catalog_source_products s WHERE s.product_id=p.id) AND p.name ~ ('[İâîûÂÎÛ]|i' || U&'\0307') GROUP BY 2,3,4 ORDER BY 2,3,4"
 c exec -T postgres psql -U keyif -d keyif -At -c "SELECT kind,status,count(*) FROM catalog_import_batches GROUP BY 1,2 ORDER BY 1,2"
 ```
-Expected: SURFACE | renoda-studyo | 104 (W1a 60 + W1b 44); any other kind/vendor row or a different number: STOP and re-count before
-going on. Record the vendor-product count for decision D3.
+Expected: A = `SURFACE | renoda-studyo | 104` (W1a 60 + W1b 44); any other row or number: STOP and re-count. B is recorded as the
+vendor baseline (any number, including 0); `refold-slugs --scope vendor plan` must then report `rename + skip = B`. If B = 0, the
+vendor scope is a no-op and §6.5 is skipped (recorded).
 
 ### 6.2 Rehearsal (dev machine, G-R)
-1. Restore the newest live-shaped dump (or `keyif_catalog_e2e` after W1a+W1b apply) into `keyif_cv217_scratch_<8hex>`; run
-   `prisma migrate deploy` (adds only `product_slug_redirects`); `refold-slugs plan` → 104 rows; `apply`; check 104 slugs changed,
-   104 redirects, `GET /products/<old>` → 301 → 200; `/p/<old>` in the web build lands on `/p/<new>`; re-plan W1a/W1b → all NOOP;
-   `revert` → bytes equal the pre-apply `SELECT id,slug FROM products ORDER BY id` dump (sha256 equal); `apply` again; drop scratch DB.
-2. Record plan sha, counts and timings in `CV2-17-validation.md`.
+1. Restore the newest live-shaped dump (or `keyif_catalog_e2e` after W1a+W1b apply) into `keyif_cv217_scratch_<8hex>`; seed it with
+   synthetic vendor products covering D3: `İç Mekan Lambası` (#4 slug `i-c-mekan-lambasi`), `Kâse` (`k-se`), a decomposed `i̇`, a
+   `-2` duplicate, one whose name was edited after creation (must `SKIP name_changed`), one taken down, one deleted (not a candidate).
+   Run `prisma migrate deploy` (adds only `product_slug_redirects`).
+2. `refold-slugs --scope importer plan` → 104 rows; `apply`; check 104 slugs changed, 104 `tr_fold_import` redirects,
+   `GET /products/<old>` → 301 → 200; `/p/<old>` in the web build lands on `/p/<new>`; re-plan W1a/W1b → all NOOP.
+3. `refold-slugs --scope vendor plan` → expected renames/skips exactly as seeded; `apply`; same 301 and web checks; vendor panel edit
+   of a renamed product still works and does not re-queue moderation (`content_version` unchanged).
+4. `revert` each scope (vendor first) → `SELECT id,slug FROM products ORDER BY id` sha256 equals the pre-apply one; `apply` both again;
+   drop the scratch DB.
+5. Record both plan shas, counts and timings in `CV2-17-validation.md`.
 
 ### 6.3 Deploy (G-D1)
 `CV2-05h` §1.3 manual backup (pre-deploy dump, sha256 recorded), §1.5 `migrate deploy` rehearsal on its restored copy (the only new
 migration is additive), then `infra/deploy.sh origin/main` after the owner's go. Verify `GET /products/<new-form slug>` is 404 and
 `<old slug>` is 200 (nothing renamed yet).
 
-### 6.4 Refold (G-B1 then G-A1)
-1. Fresh pre-refold dump `pre-cv217-$(stamp).dump` per §1.3 (owner accepts name, size, sha256 = G-B1).
-2. `infra/catalog-import.sh refold-slugs plan` — exit 0, `count=104`, digest equals the rehearsal digest (same committed sets).
-3. **Canary:** owner go G-A1-canary quoting plan sha; `apply --only ambientcg:tiles071` (one row; `--only` narrows the plan and has its
-   own digest). Check: `/p/altigen-mozaik-beyaz-0af75d35` renders; `/p/alt-gen-mozaik-beyaz-0af75d35` lands on it (web and phone);
-   a favourite of that product still shows; a design using it still loads.
+### 6.4 Refold, scope `importer` (G-B1 then G-A1)
+1. Fresh pre-refold dump `pre-cv217-$(stamp).dump` per §1.3 (owner accepts name, size, sha256 = G-B1). It also covers §6.5.
+2. Re-run §6.1; then `infra/catalog-import.sh refold-slugs --scope importer plan` — exit 0, `count=104`, digest equals the rehearsal
+   digest (same committed sets).
+3. **Canary:** owner go G-A1-canary quoting its digest; `apply --scope importer --only ambientcg:tiles071` (one row). Check:
+   `/p/altigen-mozaik-beyaz-0af75d35` renders; `/p/alt-gen-mozaik-beyaz-0af75d35` lands on it (web and phone); a favourite of that
+   product still shows; a design using it still loads.
 4. Owner go G-A1 quoting the full plan sha (now 103 rows; the canary row is `SKIP already_refolded`), dump name and sha256 → `apply`.
-5. §6.1 query now returns 0 old-form rows; `SELECT count(*) FROM product_slug_redirects` = 104.
+5. §6.1 A old-form rows: 0; `SELECT reason, count(*) FROM product_slug_redirects GROUP BY 1` = `tr_fold_import | 104`.
 
-### 6.5 Rollback
+### 6.5 Refold, scope `vendor` (G-A2; skipped and recorded when §6.1 B = 0)
+1. `refold-slugs --scope vendor plan` — exit 0; `rename + skip` equals §6.1 B; the owner reads the rename list and the `SKIP
+   name_changed` list (product id, vendor, name, old → new). Its digest is live-only (no rehearsal digest to match).
+2. **Canary:** owner go G-A2-canary; `apply --scope vendor --only <one renamed product id, chosen by the owner>`; same page, favourite
+   and design checks as §6.4.3, plus the vendor panel opens and edits that product.
+3. Owner go G-A2 quoting the full vendor plan sha and the §6.4 dump (no new dump needed if nothing else wrote in between; otherwise a
+   fresh §1.3 dump) → `apply`.
+4. `product_slug_redirects` now also has `tr_fold_vendor | <renames>`; a re-plan of the vendor scope shows only `SKIP` rows.
+
+### 6.6 Rollback
 - Code only: revert the PR (the redirect table is harmless if unused). The API fallback must not be reverted while renamed slugs exist.
-- Data: `refold-slugs revert --plan-sha256 P …` (restores the 104 old slugs, deletes the redirects).
+- Data: `refold-slugs revert --scope vendor …` then `revert --scope importer …` (each restores its old slugs and deletes its own redirects).
 - Last resort: §6.2 of CV2-05h (restore the pre-refold dump to a copy, then swap).
 
 ## 7. Tests and acceptance
@@ -229,18 +272,25 @@ plan of W1a/W1b against a bound snapshot is all NOOP.
 API: `product-identity.spec.ts` — İ, â/î/û, decomposed i̇ cases for `slugify`; vendor-products, vendor-imports, auth vendor slug use the
 shared function (one grep test: no `function slugify` left in `apps/api/src` except re-exports); `products.service` old slug → 301,
 redirect to hidden/deleted product → 404, `uniqueSlug` skips redirect slugs.
-Worker: `refold-slugs` plan/apply/revert on the e2e DB (`keyif_catalog_e2e`, Redis DB 6): compare-and-set skips an edited slug, conflict
-on a taken new slug, stale digest exit 4, revert byte-equal, idempotent re-apply = 0 rows.
+Worker: `refold-slugs` plan/apply/revert per scope on the e2e DB (`keyif_catalog_e2e`, Redis DB 6): compare-and-set skips an edited
+slug, conflict on a taken new slug, stale digest exit 4, revert byte-equal, idempotent re-apply = 0 rows, `--only` canary digest.
+Vendor scope: legacy #4/#5 (70) and #7 (80) slugs recognised incl. `-N` tails; edited name → `SKIP name_changed`; bound importer
+products never selected; deleted excluded, taken-down included; a collision on the folded slug takes the next free `-N` (products ∪
+redirects); `content_version`/status unchanged; reverting one scope leaves the other scope's redirects intact.
+Auth (D4): a new vendor named `İnci Yapı` gets `inci-yapi`; existing vendor slugs are not touched by any code path or command.
 DB check: `product_slug_redirects.old_slug` never equals a live `products.slug`.
 Web/mobile: ProductPage and mobile product screen replace an old slug URL with the new one (unit + 1 Playwright on 5274).
-Acceptance: §6.2 rehearsal evidence; live §6.4 steps 3–5 evidence; `pnpm -r test`, typecheck, lint green; CI green.
+Acceptance: §6.2 rehearsal evidence (both scopes); live §6.4 steps 3–5 and §6.5 (or its recorded skip) evidence; `pnpm -r test`,
+typecheck, lint green; CI green.
 
-## 8. Owner decisions
+## 8. Owner decisions (recorded 2026-11-04)
 
-- **D1** existing W1a/W1b slugs: (a) leave, (b) rename + redirects (recommended), or (c) rename without redirects.
-- **D2** live write for the 104-row refold: the 2026-10-27 approval covers catalogue seed/import writes; confirm it covers a slug rename
-  too, and the push/PR timing.
-- **D3** vendor/admin-created products with İ/â/î/û (§6.1 count): leave, or include them in the refold (needs `reason='manual'` rows
-  and their own mapping from the live name).
-- **D4** vendor profile slugs (`/v/<slug>`, auth #6) with İ: leave existing, fix new only (recommended), or rename with a vendor redirect
-  table (not in this spec).
+Owner's reply, verbatim: **"1 b 2 evet. 3 evet. 4 tamam"**.
+
+- **D1 = (b)**: rename the 104 importer surface slugs (W1a 60 + W1b 44) with `product_slug_redirects` and a 301 (§5.1, §6.4).
+- **D2 = yes**: the live-write approval covers the slug rename, only through `main` + `infra/deploy.sh origin/main` and the gated
+  backup / rehearsal / canary procedure of §6. Push and PR timing are still confirmed with the owner when that step is reached.
+- **D3 = yes**: also re-slug vendor/admin-created products whose names contain İ/â/î/û, with the same redirects (`--scope vendor`,
+  §5.1, §6.5); counted separately in §6.1 B.
+- **D4 = fix new only**: vendor profile slugs fold correctly for new vendors (§3, auth #6); existing vendor slugs stay unchanged, no
+  vendor redirect table.
