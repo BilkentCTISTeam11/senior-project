@@ -242,3 +242,131 @@ those notes most likely cover was judged directly from the code:
 - the dead-corner and CORNER_CONFLICT handling: acceptable;
 - the property allowances (most likely note 18): not acceptable as they stand (mn4);
 - the tall clamp: mn1.
+
+## Re-review (2d0f18ea, 343503be)
+
+**Verdict: approve for 05a2.**
+- Every Major from the first review is fixed, and five of the six Minors.
+- The server path stays linear. Its new effects are warning-only, and stored designs gain no new BLOCK.
+- Three new Minors remain (R-mn1–R-mn3). None of them blocks 05a2. R-mn1 belongs to 05a1b `setCorner`.
+
+### Evidence (read-only)
+
+- **Checks:** scene-engine vitest: 60 files, 1046 tests passed. `tsc` clean. `eslint --max-warnings 0` on
+  `packages/scene-engine/src` clean. The U benchmark is now 1.47 ms (was 0.57).
+- **Not run:** the API seed e2e and the web `ConfiguredItemMesh` pin (no servers or dist rebuild in this review). I
+  read their diffs.
+- **First-review probes, re-run on HEAD:**
+  - column against the wall: no BLOCK;
+  - partition face A and face B, attached and free-standing: no BLOCK, and both faces now get their end panels;
+  - soffits: correct;
+  - "Boş başla" behind a low window: 2 runs, 3 members;
+  - request fields set to `undefined`: the defaults now hold;
+  - Built-in fridge and extras at ceilings 1.90, 2.00, 2.02 and 2.05: no BLOCK. A tall that does not fit is dropped
+    with `tallTooHigh`.
+- **1,480-plan fuzz** (raised areas, soffits, low ceilings, `wallHeight`, `doorSegments`): 0 BLOCKs. Before the fix:
+  313 `STEP_STRADDLE`.
+- **Server timing:** a 1000 m room with 8 runs and gaps: 18 ms bare; 36 ms with 300 openings and 300 structures added.
+- **Residual warnings** in the new property test (563 plans):
+  - 4.4 % of plans have a `RUN_GAP 'shift'`;
+  - 6.2 % have other run warnings: 18 `RUN_GAP 'filler'`, 11 `WORKTOP_CORNER_OPEN 'angle'`,
+    13 `WORKTOP_CORNER_OPEN 'gap'`, 1 `RUN_GAP 'module'`.
+
+### First-review findings
+
+| Finding | Status |
+|---|---|
+| MJ1 floor steps | **Fixed.** Raised-area edges are 1 mm split points (planner only); the fuzz has 0 `STEP_STRADDLE`. |
+| MJ2 structures | **Fixed.** Hard `structure` spans in `runObstacles`, clipped to the band (`bandExtent`); the column probe is clean. |
+| MJ3 face B | **Fixed.** Members face their wall (`runMemberRotation`); both faces plan identically, with panels. |
+| mn1 low-ceiling talls | **Fixed.** `tallTooHigh` drops talls that do not fit, and `ceilingCheck` is reported. |
+| mn2 empty "Boş başla" | **Fixed.** It places the scaffold, and a plan with no run is refused with `'nothing'`. |
+| mn3 `undefined` request fields | **Fixed.** Each field is defaulted on its own. |
+| mn4 property test | **Fixed.** The generator now covers structures, faces, raised and ceiling areas, no-go items, low and skewed rooms, overrides and door segments. The allowances are narrowed and the residual rates are gated (< 10 % other warnings, < 7 % `shift`). |
+| mn5 unlisted pin | **Fixed.** Recorded in the spec's as-implemented block. |
+| mn6 run-wide base top | **Open** (nit). `obstacles.ts:254-259` still uses the run-wide maximum, and the as-implemented block does not mention it. Warning-only; one line in the spec would do. |
+| Nits | The `fill.ts` early break and the NaN guard are done. The others were not re-checked. |
+
+### Focus points
+
+**1. Server path**
+- **Warning-only:** `runIssues(layout, scene, dims, room)` uses the extended obstacles only in `gapExplained`, which
+  can only suppress the `RUN_GAP` warning. `runParts` uses them only to suppress `WORKTOP_CORNER_OPEN` (W) at an
+  unlinked corner split by an obstacle. `parts.ts` emits no BLOCK at all.
+- **Baselines:** `runGeometryBaselineOf` still calls `runIssues(layout)` with no scene and keeps only G codes. The
+  `resolveCorners` pairing is unchanged. So a room edit cannot turn a stored design into a BLOCK through this change.
+- **Complexity:** the index (door arcs, frame volumes, structures) is built once per call. Each run costs openings ×
+  volumes + structures, with at most 8 runs, so it stays linear (36 ms in the stress case above).
+- **Slack change:** the RUN_GAP slack grew from 0.15 to 0.30, plus a rule that every obstacle-free part must be
+  shorter than 0.30. It explains a little more, and a free part of exactly 0.30 now warns. The `straight-door` pin is
+  still green.
+
+**2. `wallEndClearance` shared with `parts.ts`**
+- It returns 0 at 90° and above and at reflex vertices, so 90° parts are byte-identical. The corner/parts goldens are
+  green, and 2d0f18ea changed no golden fixture.
+- **R-mn3:** at acute vertices, stored designs change (details below).
+
+**3. `cornerChangePlan`**
+- These are correct, matching the spec matrix:
+  - corner modules are removed only at the vertex;
+  - the corner-end chain shifts by Δ and ripples;
+  - on overflow the far filler is narrowed to 3 cm, then dropped, then the change is refused;
+  - L requires owner Q; a blind corner is not allowed on WALL runs; only NONE is allowed off 90°;
+  - offsets round up to 0.1 mm;
+  - `link` is set for implicit corners.
+- Probe on an L kitchen: L → BLIND-Q is correctly refused with `overflow`.
+- **R-mn1:** the Δ < 0 case is a problem (details below).
+
+**4. D13 (Boy dolgu and the front-finish end panel)**
+- **Line data:** add-only. The new `boy-dolgu` template is a FILLER 0.03–0.15 × 2.00–2.40, and `yan-panel` gains
+  `frontFinish` in its finish kinds.
+- **Carcass:** `carcassInputOf` reads `frontPanel` from the member's **own** revision payload (`carcass/plan.ts:29`),
+  so stored revision-1 panels keep the carcass slot. A test pins both paths.
+- **Roles:** the tall filler is classified by `height.max > FLOOR_TALL_MIN_HEIGHT`, so the base filler is unaffected.
+- **Snapshots:** the mesh snapshot is additive only. The web perf pin moves by −1 mesh, with the reason given.
+- **Planner output:** a Built-in fridge plan (`F5` boy dolgu at 2.35 in the front and carcass finishes, then the
+  fridge 60) validates clean.
+- **R-mn2:** environments can diverge on what revision 1 means (details below).
+
+**5. Residual warnings: acceptable for 05a2.**
+- The flag stays off, the rates are gated so a regression shows, and the angle and obstacle-split worktop corners are
+  real information.
+- Before the owner phone test (05a4), close the `RUN_GAP 'filler'` cases (18 of 35): a 3–15 cm gap beside a fixed
+  module should get a filler, not a warning on a fresh plan.
+
+### New findings
+
+**R-mn1 (Minor, for 05a1b) — When a minimum shrinks (Δ < 0), `cornerChangePlan` moves the whole contiguous chain,
+including the far wall-scribe filler, off its wall.**
+- **Where:** `cornerChange.ts:110-121`.
+- **Scenario:** an L kitchen in a 3.0 × 2.4 room, L → NONE (owner Q).
+  - Q's chain shifts −0.90, leaving 0.90 m bare at Q's far wall.
+  - P (the joiner) shifts −0.30 (reserve 0.90 → 0.60), and its `F10` floats 0.30 m off the wall.
+  - Both stretches lie beyond the run extent, so no warning appears. The kitchen silently loses 1.2 m, the wall end
+    becomes an open end, and its scribe filler is pointless.
+- **Status:** this is literal to the spec ("Δ < 0 closes up"), but a poor result.
+- **Fix:**
+  - stop the shifting chain before a member that sits at a wall-closed far end, so the gap stays internal and
+    `fillRun` can fill it;
+  - or have `setCorner` follow with `fillRun` on the freed span;
+  - add the L → NONE round trip to the 05a1b matrix tests.
+
+**R-mn2 (Minor) — `yan-panel`'s finish kinds were edited in place in the seeded v1 line file.**
+- **Where:** `renoda-standard-line.v1.json`.
+- **Effect:**
+  - the live and existing databases get `frontFinish` as revision 2, via `--revise-templates`;
+  - a freshly seeded environment (a new e2e database or a re-seed) gets it as revision 1;
+  - so `templateRev: 1` of `yan-panel` means different payloads in different environments.
+- **Impact:** no stored data changes, but cross-environment fixtures and support debugging can mislead.
+- **Fix:** record the divergence in the seed CLI docs and in CV3-02's line-data note, or carry `yan-panel` revision 1
+  explicitly in the data.
+
+**R-mn3 (Minor or info, for 05b) — `wallEndClosed` now calls an end closed when it lies within `wallEndClearance` of an
+acute vertex.**
+- **Where:** `parts.ts:486-493`.
+- **Effect on stored designs:** at acute vertices (roughly 1 cm at 89°, 3 cm at 87°), a stored run whose end member
+  sits within that distance of the wall:
+  - loses its plinth/cornice return and its open-end treatment;
+  - gets slightly shorter return lengths in `runCostLines`.
+- **Impact:** warning- and cost-only, and intended (R2).
+- **Fix:** make sure 05b's price snapshots are taken after this commit, so no stored quote shifts unexplained.

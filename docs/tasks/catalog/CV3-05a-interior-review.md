@@ -97,3 +97,32 @@ side; hinges toward the nearest closed end and away from corners; U refused at 0
   dropping it would let the user fill the wall and lose the fridge again.
 - **Built-in fridge with a base-height filler:** disagree (P3). Needs a full-height filler template.
 - **1.95 m ceiling → 0.54 at bottom 1.41:** the 0.55 m gap over the worktop is fine, the zero top clearance is not (P8).
+
+## Re-check (2d0f18ea, 343503be)
+
+Packages rebuilt; `src/runs` 258 tests pass; the same scratch script re-run (scenes A–G as above). No BLOCK anywhere.
+
+| Earlier issue | Now | Verdict |
+|---|---|---|
+| P1 cooking zone | Present in A', C (with and without built-in + oven), D2, F, G. A': drawer 60 next to the L on the short leg, ~0.9 m worktop to the sink round the corner. C: drawer 60 next to the L on the right leg, ~1.0 m to the back-wall sink. G (3.00 m, solo 70): `fridge | sink 80 | 40 | drawer 60 | 30 F10`: 0.40 prep, 0.40 to the wall. Still none in A (door-side wall, honestly too tight), B (2.40 m with solo fridge or centred sink: correct, with `shortWorktop`), D (2.20 m U) and C with radiator (see Q1). | Fixed |
+| P2 narrow pairs | Gone: B gives `75 | sink 80 | 75`, C built-in `85`. Single 30/40/45 units remain only next to a corner, wall or marker. | Fixed |
+| P3 built-in fridge filler | `tallFiller` 2.35 m high beside the fridge (C: 0.05 m). | Fixed; see Q2 for B |
+| P4 radiator on the U | Vertex 1 keeps its L on the right leg, summary agrees; `noGo` carries `petekMove`. The back wall keeps only L90 + panel, worktop open over the radiator: acceptable. | Fixed |
+| P5 filler at the corner | A short wall now `L90 | 50 | panel`. | Fixed |
+| P6 sink without a window | D2: sink on the U back wall (60, the only width that fits), hob on the right leg. | Fixed |
+| P7 wall run vs fridge gap | F, G: wall run starts at 0.782, the panel's outer face. C's left leg starts at 0.80 (module side, 18 mm in): harmless. | Fixed |
+| P8 top clearance | 1.95 m → 0.36 units at 1.45 (top 1.81), `ceilingCheck` note, "Tavana kadar kapat" 14 cm offered. | Fixed |
+| P9 radiator note | `note: petekMove`. | Fixed |
+| D13 | Boy dolgu template (0.03–0.15 × 2.00–2.40) and yan-panel in the front finish are in the line data. | OK |
+
+**Remaining**
+
+| # | Sev | Part | Finding | Fix |
+|---|---|---|---|---|
+| Q1 | should | 05a | **Facing legs are not used for the cooking zone.** D (U 2.20 wide) and C with radiator have no cooking zone, although the opposite leg has a free 60 next to its L, across a 0.96–1.80 m aisle from the sink. The distance is measured along the worktop; with two corners or a gap (radiator) in between it fails. A sink on one leg and the hob on the facing leg is the normal galley/U solution. | For runs facing each other, measure sink to hob straight across (front edge to front edge, accept when the aisle is ≥ 0.90 and the triangle leg ≤ 2.7 m). |
+| Q2 | should | 05a | **Ankastre in B keeps a 15 cm tall filler at the wall** (`F15 tall | fridge | sink 80 | 80 | F5`). Buildable, but 15 cm of dead full-height panel. `F5 | fridge | sink 80 | 90 | F5` fills the same 2.40 m. | Tall-unit scribe 0.03–0.05; give the rest to the base modules (custom width now allowed). |
+| Q3 | could | later | The sink sits directly next to the fridge (F, G, B) with no landing on the fridge's handle side. Unavoidable in these lengths and better than a hob there; a W in 06 ("buzdolabı yanında tezgâh yok") is enough. |
+| Q4 | — | 06 | In C the hob marker sits under a full wall unit (80 at 1.45); 06 must swap it for a hood unit (R13). Expected, not a 05a issue. |
+
+**Verdict:** the planner output is now what an interior architect would sketch first for these rooms. Q1 and Q2 are
+small 05a improvements; neither blocks 05a1 acceptance.
