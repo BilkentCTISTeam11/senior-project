@@ -3323,7 +3323,86 @@
     },
     "run": {
       "locked": "Mutfak dizisindeki modüller şimdilik yalnızca silinebilir.",
-      "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek."
+      "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek.",
+      "useKitchen": "Mutfak modülleri Mutfak aracından düzenlenir: modülü seçip araç çubuğunu ya da Mutfak panelini kullan."
+    },
+    "kitchen": {
+      "unavailable": "Mutfak aracı şu an kullanılamıyor.",
+      "corner": "Seçilen köşe türü bu köşeye uymuyor.",
+      "chain": {
+        "empty": "Önce en az bir duvar seç.",
+        "tooMany": "En fazla üç duvar seçebilirsin.",
+        "notAdjacent": "Seçilen duvarlar birbirine bitişik olmalı.",
+        "faceMixed": "Bölme duvarı tek başına seçilmeli; oda duvarlarıyla birlikte seçilemez.",
+        "hasRun": "Bu duvarda zaten mutfak dizisi var.",
+        "unknownWall": "Bu duvar bulunamadı; odayı yeniden açmayı dene."
+      },
+      "aisle": {
+        "refuseU": "Karşılıklı dolaplar arasında {{cm}} cm kalıyor; U mutfak için en az 90 cm gerekir. L deneyin.",
+        "narrow": "Dolapların önünde yalnızca {{cm}} cm geçiş kalıyor; en az 100 cm önerilir."
+      },
+      "limit": {
+        "runs": "Bir tasarımda en fazla {{limit}} mutfak dizisi olabilir.",
+        "modules": "Bir tasarımda en fazla {{limit}} mutfak modülü olabilir."
+      },
+      "refuse": {
+        "config": "Bu modül bu ölçü ya da seçenekle yapılamıyor.",
+        "overflow": "Modül dizinin sonuna sığmıyor.",
+        "occupied": "Bu konumda başka bir modül var.",
+        "opening": "Modül kapı açıklığına denk geliyor.",
+        "corner": "Modül köşe payına giriyor.",
+        "obstacle": "Modül pencere, kapı ya da boy dolap bölgesine denk geliyor.",
+        "cornerModule": "Köşe modülü dizinin köşe tarafındaki ucunda kalmalı.",
+        "cornerSwap": "Köşe modülünün yeri değiştirilemez; köşe türünü Dizi sekmesinden değiştir.",
+        "noNeighbour": "Bu yönde bitişik modül yok.",
+        "kind": "Bu modül bu diziye eklenemez (alt ve üst dolaplar ayrı dizilerdedir).",
+        "noWall": "Diziyi bağlayacak uygun duvar yok.",
+        "block": "Bu değişiklik yapılamadı: {{reason}}",
+        "nothing": "Değiştirilecek bir şey yok.",
+        "detached": "Bu dizi bir duvara bağlı değil; önce yeniden bağla.",
+        "notACorner": "Burada iki dizinin buluştuğu bir köşe yok.",
+        "notAllowed": "Bu köşe türü bu köşede kullanılamıyor.",
+        "dragging": "Önce süren sürüklemeyi bitir.",
+        "wallTooLow": "Tavan çok alçak; bu duvara üst dolap konamıyor."
+      },
+      "shortWorktop": "Tezgâh toplam {{cm}} cm; rahat bir çalışma için en az 180 cm önerilir.",
+      "wallTooLow": "Tavan {{cm}} cm; bu duvara üst dolap konmadı.",
+      "ceilingCheck": "Tavan yüksekliği {{cm}} cm görünüyor; ölçüyü kontrol et.",
+      "fridgeNoWall": "Buzdolabı için yan duvarı olan bir uç yok; dizinin ucuna konuldu.",
+      "fridgeNoSpace": "Buzdolabına yer kalmadı.",
+      "tallTooHigh": "{{what}} tavana sığmadığı için konmadı.",
+      "tallScribe": "Boy dolap duvara sıfır kondu; montajda kesilecek dolgu gerekir.",
+      "cornerLeftEmpty": "Bir köşeye modül sığmadı; köşe boş bırakıldı.",
+      "noSink": "Evye modülü yerleştirilemedi.",
+      "noCookingZone": "Pişirme bölgesine uygun yer bulunamadı.",
+      "panelSkipped": "Bir yan panel eklenmedi: {{reason}}",
+      "panelReason": {
+        "fixed-corner": "dizi köşeden başlıyor",
+        "corner": "köşe payına giriyor",
+        "inset": "duvara kadar yer yok",
+        "gap": "boşluk panele yetmiyor",
+        "obstacle": "kapı, pencere ya da engel var",
+        "wall": "oda sınırının dışına taşıyor",
+        "occupied": "yerinde modül var"
+      },
+      "noGo": {
+        "base": "alt dolap",
+        "wall": "üst dolap",
+        "petek": "Petek nedeniyle bu bölüme {{what}} konmadı.",
+        "kombi": "Kombi nedeniyle bu bölüme {{what}} konmadı.",
+        "termosifon": "Termosifon nedeniyle bu bölüme {{what}} konmadı.",
+        "klima": "Klima nedeniyle bu bölüme {{what}} konmadı.",
+        "other": "Bir engel nedeniyle bu bölüme {{what}} konmadı.",
+        "petekMove": "Peteği taşımayı düşünebilirsin."
+      },
+      "role": {
+        "fridgeTall": "Ankastre buzdolabı dolabı",
+        "ovenTall": "Fırın boy dolabı",
+        "tall": "Kiler dolabı"
+      },
+      "freeStretch": "{{cm}} cm boş kaldı (modül sığmıyor).",
+      "lookSkipped_one": "{{count}} modül bu rengi desteklemediği için değişmedi.",
+      "lookSkipped_other": "{{count}} modül bu rengi desteklemediği için değişmedi."
     }
   },
   "messages": {

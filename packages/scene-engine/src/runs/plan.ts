@@ -32,7 +32,7 @@ import { resolveWall } from '../wallIds';
 import { CORNER_ANGLE_TOL, FILLER_RANGE, RUN_EPS, WORKTOP_CORNER_REACH, WORKTOP_FRONT_OVERHANG } from './constants';
 import { PLANNED_CORNER_LEGS, cornerOffsets, cornerVertex, isCornerModule, planCorner, wallEndClearance, type CornerChoice, type CornerLeg } from './corners';
 import { fillSegment } from './fill';
-import { alongInterval, fixedSideOf } from './frame';
+import { alongInterval, fixedSideOf, freeSideOf } from './frame';
 import { applyRunPoses, deriveRuns, layoutRuns } from './layout';
 import { bandExtent, isTallMember, runObstacleIndex, runObstaclesIn, runWallKey, type RunObstacle, type RunObstacleKind } from './obstacles';
 import { runParts } from './parts';
@@ -575,6 +575,8 @@ interface PRun {
   alignEnd?: Side;
   /** The stretch length before the fridge (the "longest run" of §4.3/§4.4). */
   len0: number;
+  /** 05a1b: a run of the scene (its members are already in `ctx.scene`, never added provisionally again). */
+  existing?: boolean;
 }
 
 interface Ctx {
@@ -2063,6 +2065,7 @@ function provisionalBase(ctx: Ctx, runs: PRun[]): SceneDocument {
   const kitchenRuns: KitchenRun[] = [];
   const items: PlacedItem[] = [...ctx.scene.items];
   runs.forEach((r, i) => {
+    if (r.existing) return;
     const id = `__plan_base${i}`;
     kitchenRuns.push({ id, kind: 'BASE', wall: r.w.cw.ref, fixedEnd: 'START', inset: 0 });
     const rotationY = Math.atan2(r.w.cw.wall.inwardNormal[0], r.w.cw.wall.inwardNormal[1]) + 0;
@@ -2455,4 +2458,288 @@ function endOf(l: RunLayout, side: 'start' | 'end'): { member: RunLayout['member
     if (!best || distance < best.distance) best = { member, distance };
   }
   return best;
+}
+
+// ───────────────────────────── existing runs (05a1b store helpers) ─────────────────────────────
+
+/** The options of the planner helpers the store calls on runs that already exist. */
+export interface RunPlanOptions {
+  lineId: string;
+  look?: Partial<KitchenLook>;
+  dims?: ReadonlyMap<string, ProductDims> | null;
+  newId?: (kind: 'run' | 'item') => string;
+}
+
+function existingCtx(room: PlanRoom, scene: SceneDocument, catalog: TemplateCatalog, roles: KitchenRoles, req: Partial<KitchenPlanRequest>, opts: RunPlanOptions): Ctx {
+  const line = roles.baseFill!.entry.lineCarcass;
+  return {
+    room, scene, catalog, roles,
+    req: {
+      lineId: opts.lineId, picks: [], fridge: { kind: 'NONE' }, ...req,
+      wallUnits: req.wallUnits ?? true, ceilingClose: req.ceilingClose ?? false, autoFill: req.autoFill ?? true, endPanels: req.endPanels ?? false,
+    },
+    look: { ...DEFAULT_KITCHEN_LOOK, ...opts.look },
+    dims: opts.dims ?? null,
+    polygon: ensureCounterClockwise(room.floorPolygon),
+    panelT: line.panelT,
+    wub: line.wallUnitBottom,
+    warnings: [],
+    free: [],
+    widthOk: new Map(),
+  };
+}
+
+const sortedAlong = (frame: NonNullable<RunLayout['frame']>, t0: number, t1: number): [number, number] => {
+  const [a, b] = alongInterval(frame, t0, t1);
+  return a <= b ? [a, b] : [b, a];
+};
+
+/** The role a stored member plays for the planner's own rules (hinges, tall stacks); only fixed modules use it. */
+function roleOfMember(m: RunLayout['members'][number]): KitchenRole {
+  switch (m.moduleType) {
+    case 'BASE_SINK': return 'sinkBase';
+    case 'BASE_DRAWER': return 'drawerBase';
+    case 'FILLER': return m.height > FLOOR_TALL_MIN_HEIGHT + EPS ? 'tallFiller' : 'baseFiller';
+    case 'BASE_CORNER_L': return 'cornerL';
+    case 'BASE_CORNER_BLIND': return 'cornerBlind';
+    case 'WALL': return 'wallFill';
+    case 'WALL_CORNER': return 'wallCorner';
+    case 'TALL_APPLIANCE': return 'fridgeTall';
+    case 'TALL': return 'tall';
+    case 'END_PANEL': return 'endPanel';
+    default: return 'baseFill';
+  }
+}
+
+/** A stored run's members as fixed planner modules, in wall `u`. */
+function existingMods(l: RunLayout): PMod[] {
+  return l.members
+    .map((m): PMod => {
+      const [u0, u1] = sortedAlong(l.frame!, m.t0, m.t1);
+      return { u0, u1, role: roleOfMember(m), height: m.height, options: {}, fixed: true, ...(isCornerModule(m) ? { corner: true } : {}), ...(isTallMember(m) ? { tall: true } : {}) };
+    })
+    .sort((a, b) => a.u0 - b.u0);
+}
+
+/** A planned module of a stored run as a member (its `runOffset` in the run's own `t`). */
+function memberOfMod(ctx: Ctx, r: PRun, l: RunLayout, m: PMod, newId: (kind: 'run' | 'item') => string): PlannedMember | { refused: 'refuse.config'; role: KitchenRole } {
+  const entry = roleEntryOf(ctx, m.role, r);
+  if (!entry) return { refused: 'refuse.config', role: m.role };
+  const made = newModuleConfig(entry, { width: m.u1 - m.u0, height: m.height }, ctx.look, m.options);
+  if (!made.ok) return { refused: 'refuse.config', role: m.role };
+  const f = l.frame!;
+  const t0 = f.sigma === 1 ? m.u0 - f.fixedAlong : f.fixedAlong - m.u1;
+  return {
+    id: newId('item'), runId: l.run.id, productId: entry.productId, role: m.role,
+    anchor: CONFIG_MODULE_ANCHOR[entry.entry.moduleType as ConfigModuleType], runOffset: Math.max(0, Math.round(t0 * 10000) / 10000) + 0, config: made.config,
+  };
+}
+
+export interface RunFillPlan {
+  members: PlannedMember[];
+  /** Free stretches (run `t`) the fill left: nothing fits there. */
+  free: { t0: number; t1: number }[];
+}
+export type RunPlanRefusal = KitchenPlanRefusal | { refused: 'detached' } | { refused: 'wallTooLow' };
+
+/**
+ * §5.2 `fillRun` (05a1b): the planner's own fill (§4.4 with P2/P5, scribe fillers, hinges) of a stored run's free
+ * intervals; the members stay where they are (fixed modules). The intervals are the gaps between members and obstacles
+ * from the run's fixed end (its corner limit, else `t = 0`) to its last member, or to its free-end corner limit when a
+ * corner closes that end. An open far end never grows (a solo fridge gap lies beyond it). An empty run takes its whole
+ * stretch. `spans` restricts the fill to the intervals that meet them (`setCorner`'s freed spans). No end-panel room is
+ * reserved: `addEndPanels` adds panels where there is space.
+ */
+export function planRunFill(
+  room: PlanRoom,
+  scene: SceneDocument,
+  catalog: TemplateCatalog,
+  runId: string,
+  options: RunPlanOptions & { spans?: readonly { t0: number; t1: number }[] },
+): RunFillPlan | RunPlanRefusal {
+  const roles = kitchenRoles(catalog, options.lineId);
+  if (!kitchenAvailable(roles)) return { refused: 'unavailable' };
+  const layout = layoutRuns(room, scene, options.dims, catalog);
+  const l = layout.runs.get(runId);
+  if (!l?.frame) return { refused: 'detached' };
+  const frame = l.frame;
+  const chain = kitchenChain(room, [l.run.wall]);
+  if ('refused' in chain) return { refused: 'detached' };
+  const ctx = existingCtx(room, scene, catalog, roles, {}, options);
+  const [w0] = planWalls(ctx, chain);
+  const L = frame.wallLength;
+  // A WALL run fills at its members' height (they are top-aligned), else at the ceiling's wall-unit height.
+  const wallH = l.run.kind === 'WALL' && l.members.length ? Math.max(...l.members.filter((m) => m.moduleType === 'WALL').map((m) => m.height), 0) : 0;
+  const w: PlanWall = wallH > 0 ? { ...w0!, wallUnit: { ...(w0!.wallUnit ?? { bottom: 0, top: 0 }), height: wallH } } : w0!;
+  const kind = l.run.kind;
+  const limits = editLimits(layout, runId);
+  const cornerAt = (side: 'start' | 'end') =>
+    l.run.corners?.[side] !== undefined ||
+    layout.corners.some((c) => c.checked && c.runs.includes(runId) && (c.runs[1] === runId ? 'start' : 'end') === side);
+  const T0 = Math.max(0, limits.fixed ?? 0);
+  const far = Math.min(L - l.run.inset, limits.free ?? Infinity);
+  const maxT1 = Math.max(0, ...l.members.map((m) => m.t1));
+  const T1 = !l.members.length || cornerAt(freeSideOf(l.run)) ? far : maxT1;
+  if (!(T1 - T0 >= FILLER_RANGE[0] - EPS)) return { members: [], free: [] };
+  const [a, b] = sortedAlong(frame, T0, T1);
+  const endKind = (side: Side, u: number): EndKind => {
+    if (cornerAt(side === 'lo' ? 'start' : 'end')) return 'corner';
+    const atWallEnd = side === 'lo' ? u <= w.endMin[kind].lo + 0.002 : u >= L - w.endMin[kind].hi - 0.002;
+    return atWallEnd && w.raw[side] === 'wall' ? 'wall' : 'open';
+  };
+  const index = runObstacleIndex(layout, scene, ctx.dims, room);
+  const obs: Span[] = runObstaclesIn(l, index, { room }).map((o) => {
+    const [u0, u1] = sortedAlong(frame, o.t0, o.t1);
+    return { ...toSpan(o), u0, u1 };
+  });
+  if (kind === 'BASE') obs.push(...stepSpans(room, frame.wall, L));
+  const r: PRun = {
+    kind, w, s0: a, s1: b, ends: { lo: endKind('lo', a), hi: endKind('hi', b) }, corner: {}, mods: existingMods(l),
+    obs: obs.sort((x, y) => x.u0 - y.u0), fixedEnd: l.run.fixedEnd ?? 'START', id: runId, wallEnded: false, len0: b - a, existing: true,
+  };
+  r.wallEnded = r.ends.lo === 'wall' || r.ends.hi === 'wall';
+  const before = new Set(r.mods);
+  fillRun(ctx, r);
+  assignHinges(ctx, r, [r]);
+  const toT = (u0: number, u1: number) => {
+    const x = frame.sigma * (u0 - frame.fixedAlong), y = frame.sigma * (u1 - frame.fixedAlong);
+    return x <= y ? { t0: round4(x), t1: round4(y) } : { t0: round4(y), t1: round4(x) };
+  };
+  const wanted = (u0: number, u1: number) => {
+    if (!options.spans) return true;
+    const t = toT(u0, u1);
+    return options.spans.some((s) => Math.min(t.t1, s.t1) - Math.max(t.t0, s.t0) > EPS);
+  };
+  const newId = options.newId ?? defaultIds(scene);
+  const members: PlannedMember[] = [];
+  for (const m of r.mods) {
+    if (before.has(m) || !wanted(m.u0, m.u1)) continue;
+    const made = memberOfMod(ctx, r, l, m, newId);
+    if ('refused' in made) return made;
+    members.push(made);
+  }
+  return { members, free: ctx.free.filter((f) => wanted(f.u0, f.u1)).map((f) => toT(f.u0, f.u1)) };
+}
+
+export interface WallRunPlan {
+  runs: KitchenRun[];
+  members: PlannedMember[];
+  warnings: KitchenPlanWarning[];
+}
+
+/**
+ * §5.2 `addWallRun` (05a1b): the planner's WALL runs (§4.3 heights, OD5 corners, P7, fill and hinges) over a stored
+ * BASE run and the BASE runs linked to it by corners that have no wall units yet (the same chain). The wall units stay
+ * over the base runs' extents (never over a solo fridge gap beyond them), and keep a plain-corner reserve from a WALL
+ * run already on a neighbouring wall. `hasRun` when wall units already stand over the base run.
+ */
+export function planWallRunsFor(
+  room: PlanRoom,
+  scene: SceneDocument,
+  catalog: TemplateCatalog,
+  baseRunId: string,
+  request: Pick<KitchenPlanRequest, 'wallHeight' | 'ceilingClose' | 'autoFill'>,
+  options: RunPlanOptions & Pick<KitchenPlanOptions, 'maxRuns' | 'maxMembers'>,
+): WallRunPlan | RunPlanRefusal {
+  const roles = kitchenRoles(catalog, options.lineId);
+  if (!kitchenAvailable(roles)) return { refused: 'unavailable' };
+  const layout = layoutRuns(room, scene, options.dims, catalog);
+  const base = layout.runs.get(baseRunId);
+  if (!base?.frame || base.run.kind !== 'BASE') return { refused: 'detached' };
+  if (!base.members.length) return { refused: 'nothing' };
+  const extentOf = (l: RunLayout): [number, number] => {
+    const spans = l.members.map((m) => sortedAlong(l.frame!, m.t0, m.t1));
+    return [Math.min(...spans.map((s) => s[0])), Math.max(...spans.map((s) => s[1]))];
+  };
+  const covered = (l: RunLayout) => {
+    const [a, b] = extentOf(l);
+    return [...layout.runs.values()].some((x) => x.run.kind === 'WALL' && x.frame && x.members.length && runWallKey(x) === runWallKey(l) && overlaps(...extentOf(x), a, b));
+  };
+  if (covered(base)) return { refused: 'hasRun' };
+  // The chain: the corner-linked BASE runs without wall units.
+  const set = new Map<string, RunLayout>([[baseRunId, base]]);
+  for (const queue = [base]; queue.length; ) {
+    const l = queue.pop()!;
+    for (const id of Object.values(l.run.corners ?? {})) {
+      const p = id === undefined ? undefined : layout.runs.get(id);
+      if (!p?.frame || p.run.kind !== 'BASE' || !p.members.length || set.has(p.run.id) || covered(p)) continue;
+      set.set(p.run.id, p);
+      queue.push(p);
+    }
+  }
+  let bases = [...set.values()];
+  let chain = kitchenChain(room, bases.map((l) => l.run.wall));
+  if ('refused' in chain) {
+    bases = [base];
+    chain = kitchenChain(room, [base.run.wall]);
+    if ('refused' in chain) return chain;
+  }
+  for (const l of layout.runs.values()) {
+    if (!l.frame || !l.members.length) continue;
+    const cw = chain.walls.find((x) => x.key === runWallKey(l));
+    if (cw) cw.occupied[l.run.kind].push(alongInterval(l.frame, l.extent[0], l.extent[1]));
+  }
+  const ctx = existingCtx(room, scene, catalog, roles, { ...request, wallUnits: true, endPanels: true }, options);
+  const walls = planWalls(ctx, chain);
+  const byId = new Map<string, PRun>();
+  const baseRuns: PRun[] = bases.map((l) => {
+    const w = walls[chain.walls.findIndex((x) => x.key === runWallKey(l))]!;
+    const [s0, s1] = extentOf(l);
+    const r: PRun = {
+      kind: 'BASE', w, s0, s1, ends: { lo: s0 <= w.endMin.BASE.lo + 0.002 ? w.raw.lo : 'open', hi: s1 >= w.L - w.endMin.BASE.hi - 0.002 ? w.raw.hi : 'open' },
+      corner: {}, mods: existingMods(l), obs: [], fixedEnd: l.run.fixedEnd ?? 'START', id: l.run.id, wallEnded: false, len0: s1 - s0, existing: true,
+    };
+    r.wallEnded = r.ends.lo === 'wall' || r.ends.hi === 'wall';
+    byId.set(l.run.id, r);
+    return r;
+  });
+  for (const c of layout.corners) {
+    const P = byId.get(c.runs[0]), Q = byId.get(c.runs[1]);
+    if (!c.linked || !P || !Q || (c.status !== 'ok' && c.status !== 'angle')) continue;
+    const pOwner = c.owner === P.id;
+    P.corner.hi = { vertex: c.vertex, role: pOwner ? 'owner' : 'joiner', type: c.type, min: pOwner ? c.ownerOffsetMin : c.joinerReserve, partner: Q, zone: !pOwner && c.type !== 'NONE' };
+    Q.corner.lo = { vertex: c.vertex, role: pOwner ? 'joiner' : 'owner', type: c.type, min: pOwner ? c.joinerReserve : c.ownerOffsetMin, partner: P, zone: pOwner && c.type !== 'NONE' };
+    P.ends.hi = 'corner';
+    P.s1 = P.w.L;
+    Q.ends.lo = 'corner';
+    Q.s0 = 0;
+  }
+  // The wall units stay over the base runs: the rest of each chain wall is taken (a solo fridge gap, a free stretch).
+  walls.forEach((w) => {
+    const spans = baseRuns.filter((r) => r.w === w).map((r) => [r.s0, r.s1] as [number, number]);
+    for (const [u0, u1] of subtract([[0, w.L]], spans)) if (u1 - u0 > FILLER_RANGE[0]) w.cw.occupied.WALL.push([u0, u1]);
+  });
+  // A WALL run already on the neighbouring room wall at a chain end: keep its plain-corner reserve.
+  const n = room.floorPolygon.length;
+  const ringWalls = wallsOf(ctx.polygon);
+  const wallRunAt = (wallIndex: number, side: 'start' | 'end') =>
+    [...layout.runs.values()].some((x) => {
+      if (x.run.kind !== 'WALL' || !x.frame || !x.members.length || x.frame.roomWallIndex !== wallIndex) return false;
+      const [a, b] = extentOf(x);
+      return side === 'start' ? a < 0.6 : b > ringWalls[wallIndex]!.length - 0.6;
+    });
+  for (const [k, side] of [[0, 'lo'], [walls.length - 1, 'hi']] as const) {
+    const w = walls[k]!;
+    if (w.cw.roomWallIndex === null) continue;
+    const vertex = side === 'lo' ? w.cw.roomWallIndex : (w.cw.roomWallIndex + 1) % n;
+    if (chain.corners.some((c) => c.vertex === vertex) || cornerVertex(room.floorPolygon, vertex).status === 'reflex') continue;
+    const neighbour = side === 'lo' ? (w.cw.roomWallIndex - 1 + n) % n : (w.cw.roomWallIndex + 1) % n;
+    if (!wallRunAt(neighbour, side === 'lo' ? 'end' : 'start')) continue;
+    const reserve = cornerPlan(ctx, vertex, 'WALL', { type: 'NONE', owner: side === 'lo' ? 'P' : 'Q' }).joinerReserve + 0.005;
+    w.cw.occupied.WALL.push(side === 'lo' ? [-1, reserve] : [w.L - reserve, w.L + 1]);
+  }
+  const wallRuns = planWallRuns(ctx, chain, walls, baseRuns, baseRuns).filter((r) => r.mods.length);
+  if (!wallRuns.length) return ctx.warnings.some((x) => x.code === 'wallTooLow') ? { refused: 'wallTooLow' } : { refused: 'nothing' };
+  const newId = options.newId ?? defaultIds(scene);
+  for (const r of wallRuns) r.id = newId('run');
+  const kept = new Set(wallRuns);
+  for (const r of wallRuns) {
+    for (const side of ['lo', 'hi'] as const) if (r.corner[side] && !kept.has(r.corner[side]!.partner)) delete r.corner[side];
+    r.fixedEnd = fixedEndOf(r);
+  }
+  const out = assemble(ctx, wallRuns, newId);
+  if ('refused' in out) return out;
+  if ((scene.kitchenRuns?.length ?? 0) + out.kitchenRuns.length > (options.maxRuns ?? 8)) return { refused: 'limit.runs' };
+  if (scene.items.filter((i) => i.runId !== undefined && i.slot === undefined).length + out.members.length > (options.maxMembers ?? 60)) return { refused: 'limit.modules' };
+  return { runs: out.kitchenRuns, members: out.members, warnings: ctx.warnings };
 }

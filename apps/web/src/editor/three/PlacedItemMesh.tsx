@@ -59,7 +59,7 @@ import {
   syncEmissiveTint,
 } from './fixtureEmission';
 import { applyItemFade, itemFadeAlpha, shellFade } from './shellFade';
-import { isRunLocked, itemWallOf, RUN_LOCKED, runFade } from '../runs';
+import { isRunLocked, itemWallOf, RUN_LOCKED, runFade, runLockNotice } from '../runs';
 import { isMultiTouchGesture, watchTouchGesture } from './touchGesture';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
 
@@ -268,6 +268,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const isFixture = product.fixtureType !== 'NONE';
   // CV3-03c review m1: a run member or its slot guest keeps only what 05a does not own (variant, light, delete).
   const locked = isRunLocked(scene, item.id);
+  // CV3-05a m16: with run editing on, a member points to the Mutfak tool; the flag-off text stays delete-only.
+  const lockNotice = useEditorStore((s) => runLockNotice(s.scene, item.id, s.runEditingEnabled()));
   const lightOn = scene?.lighting.fixtures?.find((fixture) => fixture.itemId === item.id)?.on ?? true;
   // CV2-14d: the bulb says whether this lamp really lights the room, only glows (outside the light slots) or is off.
   const litIds = useLitFixtureIds(room, scene, products);
@@ -341,8 +343,8 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       )}
       <ToolbarButton
         label={t('editor.replace')}
-        unavailable={locked ? t(RUN_LOCKED) : undefined}
-        onClick={() => (locked ? useEditorStore.setState({ placementNotice: RUN_LOCKED }) : startReplace(item.id))}
+        unavailable={locked ? t(lockNotice ?? RUN_LOCKED) : undefined}
+        onClick={() => (locked ? useEditorStore.setState({ placementNotice: lockNotice ?? RUN_LOCKED }) : startReplace(item.id))}
       >
         <Repeat2 className="size-4" />
       </ToolbarButton>
@@ -1276,7 +1278,7 @@ export function Draggable({
     if (e.button !== 0) return;
     // CV3-03c review m1: a run member (or its slot guest) is locked until 05a; say so once per gesture, never drag it.
     if (locked) {
-      notifyRunLocked();
+      notifyRunLocked(item.id);
       return;
     }
     // The grab plane is the physical host top for a recessed guest (its own y is the derived base, C20); the move
@@ -1409,7 +1411,7 @@ export function Draggable({
       if (isMultiTouchGesture() || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP_SLOP_PX) return;
       e.stopPropagation();
       select(item.id);
-      notifyRunLocked();
+      notifyRunLocked(item.id);
       return;
     }
     if (!dragState.current || dragState.current.pointerId !== e.pointerId) return;
@@ -1497,6 +1499,9 @@ function holdOrbitWhileDown(controls: unknown, pointerId: number) {
   window.addEventListener('pointerdown', next, true);
 }
 
-/** CV3-03c review m1: a run member (or its slot guest) is locked until 05a. */
-const notifyRunLocked = () =>
-  useEditorStore.setState((s) => ({ placementNotice: RUN_LOCKED, placementNoticeSeq: s.placementNoticeSeq + 1 }));
+/** CV3-03c review m1 / CV3-05a m16: a run member (or its slot guest) refuses the generic gestures, with its notice. */
+const notifyRunLocked = (id: string) =>
+  useEditorStore.setState((s) => ({
+    placementNotice: runLockNotice(s.scene, id, s.runEditingEnabled()) ?? RUN_LOCKED,
+    placementNoticeSeq: s.placementNoticeSeq + 1,
+  }));

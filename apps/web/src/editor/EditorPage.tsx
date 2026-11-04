@@ -6,7 +6,7 @@ import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { ToastViewport } from '../components/ui/Toast';
 import { fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
-import { useEditorStore } from './editor.store';
+import { saveSkipped, useEditorStore } from './editor.store';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
@@ -82,8 +82,11 @@ export function EditorPage() {
   }, [design.data, room.data, loaded, outdatedScene, t]);
 
   const doSave = async (autosave = false) => {
+    // CV3-05a §5.1 (M6): never while dragging (a transient scene); a pending stepper chain is committed first.
+    if (saveSkipped(useEditorStore.getState()) || save.isPending) return;
+    useEditorStore.getState().flushRunSteps();
     const s = useEditorStore.getState();
-    if (s.readOnly || !s.scene || !s.designId || save.isPending) return;
+    if (saveSkipped(s) || !s.scene || !s.designId) return;
     if (outdated.current) {
       setSaveError(t('apiErrors.SCENE_CAPABILITY_REQUIRED'));
       return;

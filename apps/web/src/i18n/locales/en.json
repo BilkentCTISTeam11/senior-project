@@ -3325,7 +3325,86 @@
     },
     "run": {
       "locked": "Modules of a kitchen run can only be deleted for now.",
-      "deleteRun": "This is the last module of its kitchen run: the run is deleted too."
+      "deleteRun": "This is the last module of its kitchen run: the run is deleted too.",
+      "useKitchen": "Kitchen modules are edited with the Kitchen tool: select the module and use its toolbar or the Kitchen panel."
+    },
+    "kitchen": {
+      "unavailable": "The Kitchen tool is not available right now.",
+      "corner": "The chosen corner type does not fit this corner.",
+      "chain": {
+        "empty": "Pick at least one wall first.",
+        "tooMany": "You can pick at most three walls.",
+        "notAdjacent": "The picked walls must be next to each other.",
+        "faceMixed": "A partition face must be picked on its own, not together with room walls.",
+        "hasRun": "This wall already has a kitchen run.",
+        "unknownWall": "This wall was not found; try reopening the room."
+      },
+      "aisle": {
+        "refuseU": "Only {{cm}} cm is left between facing units; a U kitchen needs at least 90 cm. Try an L.",
+        "narrow": "Only {{cm}} cm of walkway is left in front of the units; at least 100 cm is recommended."
+      },
+      "limit": {
+        "runs": "A design can hold at most {{limit}} kitchen runs.",
+        "modules": "A design can hold at most {{limit}} kitchen modules."
+      },
+      "refuse": {
+        "config": "This module cannot be made with this size or option.",
+        "overflow": "The module does not fit at the end of the run.",
+        "occupied": "Another module is in this position.",
+        "opening": "The module would cover a door opening.",
+        "corner": "The module would enter the corner clearance.",
+        "obstacle": "The module would meet a window, door or tall unit zone.",
+        "cornerModule": "A corner module must stay at the corner end of its run.",
+        "cornerSwap": "A corner module cannot swap places; change the corner type in the Run tab.",
+        "noNeighbour": "There is no adjoining module in this direction.",
+        "kind": "This module cannot go into this run (base and wall units are separate runs).",
+        "noWall": "There is no suitable wall to attach the run to.",
+        "block": "This change could not be made: {{reason}}",
+        "nothing": "There is nothing to change.",
+        "detached": "This run is not attached to a wall; reattach it first.",
+        "notACorner": "No two runs meet at a corner here.",
+        "notAllowed": "This corner type cannot be used at this corner.",
+        "dragging": "Finish the drag in progress first.",
+        "wallTooLow": "The ceiling is too low for wall units on this wall."
+      },
+      "shortWorktop": "The worktop is {{cm}} cm in total; at least 180 cm is recommended for comfortable work.",
+      "wallTooLow": "The ceiling is {{cm}} cm; no wall units were placed on this wall.",
+      "ceilingCheck": "The ceiling looks {{cm}} cm high; check the measurement.",
+      "fridgeNoWall": "No run end has a side wall for the fridge; it was placed at the end of the run.",
+      "fridgeNoSpace": "There was no room left for the fridge.",
+      "tallTooHigh": "The {{what}} was left out: it does not fit under the ceiling.",
+      "tallScribe": "The tall unit stands flush to the wall; a filler will be scribed during fitting.",
+      "cornerLeftEmpty": "No module fits one corner; it was left empty.",
+      "noSink": "The sink unit could not be placed.",
+      "noCookingZone": "No suitable place was found for the cooking zone.",
+      "panelSkipped": "An end panel was not added: {{reason}}",
+      "panelReason": {
+        "fixed-corner": "the run starts at a corner",
+        "corner": "it would enter the corner clearance",
+        "inset": "there is no room up to the wall",
+        "gap": "the gap is too narrow for a panel",
+        "obstacle": "a door, window or obstacle is there",
+        "wall": "it would leave the room",
+        "occupied": "a module is there"
+      },
+      "noGo": {
+        "base": "base units",
+        "wall": "wall units",
+        "petek": "No {{what}} were placed here because of the radiator.",
+        "kombi": "No {{what}} were placed here because of the combi boiler.",
+        "termosifon": "No {{what}} were placed here because of the water heater.",
+        "klima": "No {{what}} were placed here because of the air conditioner.",
+        "other": "No {{what}} were placed here because of an obstacle.",
+        "petekMove": "Consider moving the radiator."
+      },
+      "role": {
+        "fridgeTall": "built-in fridge unit",
+        "ovenTall": "tall oven unit",
+        "tall": "pantry unit"
+      },
+      "freeStretch": "{{cm}} cm left free (no module fits).",
+      "lookSkipped_one": "{{count}} module does not offer this finish and was left unchanged.",
+      "lookSkipped_other": "{{count}} modules do not offer this finish and were left unchanged."
     }
   },
   "messages": {

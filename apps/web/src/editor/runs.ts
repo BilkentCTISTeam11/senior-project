@@ -28,12 +28,26 @@ import type { KitchenRun, PlacedItem, RoomDocument, SceneDocument } from '@keyif
 
 /** The notice of a refused edit of a run member or its slot guest (tr/en `editor.run.locked`). */
 export const RUN_LOCKED = 'editor.run.locked';
+/** CV3-05a m16: with run editing on, a member is edited through the Mutfak tool, not the generic actions. */
+export const RUN_USE_KITCHEN = 'editor.run.useKitchen';
 
 /** True when `id` is a run member or a slot guest of one: until 05a only deletion may change it. */
 export function isRunLocked(scene: Pick<SceneDocument, 'items'> | null | undefined, id: string): boolean {
   if (!scene) return false;
   const item = scene.items.find((i) => i.id === id);
   return !!item && runOwnedPredicate(scene)(item);
+}
+
+/**
+ * CV3-05a §5.1 (m16): the notice of a generic action refused on `id`, or null when it is not run-owned. Slot guests
+ * stay locked (`editor.run.locked`, until 06); a member refers to the Mutfak tool while run editing is on
+ * (`editor.run.useKitchen`) and keeps the 03c delete-only text while the flag is off.
+ */
+export function runLockNotice(scene: Pick<SceneDocument, 'items'> | null | undefined, id: string, enabled: boolean): string | null {
+  if (!scene) return null;
+  const item = scene.items.find((i) => i.id === id);
+  if (!item || !runOwnedPredicate(scene)(item)) return null;
+  return enabled && item.slot === undefined && item.runId !== undefined ? RUN_USE_KITCHEN : RUN_LOCKED;
 }
 
 /** What a run-owned item may not change before 05a: its product, place, run fields and size. */
@@ -91,6 +105,22 @@ export function changesRunContent(before: SceneDocument, after: SceneDocument): 
   // A run removed while an item still names it (review m2): only deleting its last member removes a run.
   const remaining = new Set((after.kitchenRuns ?? []).map((r) => r.id));
   return after.items.some((i) => i.runId !== undefined && beforeRuns.has(i.runId) && !remaining.has(i.runId));
+}
+
+/**
+ * CV3-05a m16: the notice of a generic commit refused by `changesRunContent`: `editor.run.locked` when only slot guests
+ * changed (they stay locked until 06) or the flag is off, else `editor.run.useKitchen`.
+ */
+export function runContentNotice(before: SceneDocument, after: SceneDocument, enabled: boolean): string {
+  if (!enabled) return RUN_LOCKED;
+  const owned = runOwnedPredicate(before);
+  const afterById = new Map(after.items.map((i) => [i.id, i] as const));
+  const changed = before.items.filter((item) => {
+    if (!owned(item)) return false;
+    const next = afterById.get(item.id);
+    return !!next && next !== item && lockedFields(next) !== lockedFields(item);
+  });
+  return changed.length && changed.every((item) => item.slot !== undefined) ? RUN_LOCKED : RUN_USE_KITCHEN;
 }
 
 /** The editor's custom-furniture baseline: the server's, plus the saved scene the geometric baseline is built from. */

@@ -94,14 +94,16 @@ import {
   repairDetachedWallItems,
 } from '@keyif/scene-engine';
 import { buildPlacedItem } from './buildPlacedItem';
+import { createKitchenSlice, type KitchenSlice } from './kitchen.store';
 import {
   changesRunContent,
   removalPlan,
   deriveRunPoses,
   editorFurnitureBaseline,
-  isRunLocked,
   runCarriedGuests,
+  runLockNotice,
   RUN_LOCKED,
+  runContentNotice,
   runPartsFor,
   withGeometry,
   type EditorFurnitureBaseline,
@@ -164,7 +166,7 @@ export interface SurfacePick {
   hint: string | null;
 }
 
-export interface EditorState {
+export interface EditorState extends KitchenSlice {
   readOnly: boolean;
   publicCost: CostSummary | null;
   surfacePick: SurfacePick | null;
@@ -1399,12 +1401,39 @@ let refusedDragNotice: string | null = null;
 /** All new actions default to editing-only; only this explicit viewer allowlist bypasses the guard. */
 export const VIEWER_ACTIONS = new Set(['load', 'openSheet', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting']);
 
+/** CV3-05a: what a run action answers in a read-only editor (a refusal, never `undefined`). */
+const RUN_ACTIONS_READ_ONLY = { ok: false, refusal: { key: RUN_LOCKED } } as const;
+function readOnlyFallback(name: string): unknown {
+  if (name === 'addBundle') return [];
+  if (name === 'addItem') return '';
+  if (name === 'addOpeningDraft' || name === 'moveRunDrag') return null;
+  if (name === 'loadKitchenCatalog') return Promise.resolve(false);
+  if (name === 'runEditingEnabled') return false;
+  if (name === 'previewKitchen') return { refused: 'unavailable' };
+  if (name === 'cancelRunDrag') return undefined;
+  if (RUN_ACTION_NAMES.has(name)) return RUN_ACTIONS_READ_ONLY;
+  return undefined;
+}
+const RUN_ACTION_NAMES = new Set([
+  'commitRun', 'createKitchen', 'insertModule', 'moveModule', 'swapModule', 'resizeModule', 'setModuleConfig', 'changeModuleTemplate',
+  'removeModule', 'setLook', 'setRunParts', 'setCorner', 'fillRun', 'addEndPanels', 'addWallRun', 'reattachRun', 'removeRun',
+  'startRunDrag', 'endRunDrag', 'flushRunSteps',
+]);
+
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
   return (...args: never[]) => readOnly() ? fallback : action(...args);
 }
 
 export const useEditorStore = create<EditorState>()((set, get) => {
 const state: EditorState = {
+  // CV3-05a §5 (05a1b): the kitchen run-action channel (`commitRun` and the run actions).
+  ...createKitchenSlice(set, get, {
+    validate: (s, room, scene) =>
+      validateEditorScene(room, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline),
+    dimsOf,
+    newId,
+    undoDepth: UNDO_DEPTH,
+  }),
   readOnly: false,
   publicCost: null,
   surfacePick: null,
@@ -1655,6 +1684,11 @@ const state: EditorState = {
       dragging: false,
       dragPointerId: null,
       dragStartScene: null,
+      runDrag: null,
+      runSteps: null,
+      runNotice: null,
+      // The palette is merged into `templates`, which this load replaces: it is read again on the next Mutfak entry.
+      kitchenCatalog: { status: 'idle', lineId: get().kitchenCatalog.lineId },
       dirty: false,
       past: [],
       future: [],
@@ -1917,6 +1951,11 @@ const state: EditorState = {
       s.zoomAtLimit.in === limit.in && s.zoomAtLimit.out === limit.out ? s : { zoomAtLimit: limit },
     ),
   setDragging: (dragging, pointerId) => {
+    // CV3-05a §5.3: a run member's drop is `endRunDrag` (checked, last valid position), never this unchecked one.
+    if (!dragging && get().runDrag) {
+      get().endRunDrag(pointerId);
+      return;
+    }
     const { scene, dragStartScene, past, room, products } = get();
     if (dragging) {
       if (!get().dragging) {
@@ -1965,6 +2004,10 @@ const state: EditorState = {
   },
 
   cancelDrag: () => {
+    if (get().runDrag) {
+      get().cancelRunDrag();
+      return;
+    }
     const { dragging, dragPointerId, dragStartScene, scene, room, products } = get();
     if (!dragging || dragPointerId === null || !dragStartScene) return;
     const changed = scene !== dragStartScene;
@@ -1981,13 +2024,15 @@ const state: EditorState = {
   },
 
   commit: (mutate, options) => {
+    // m6: a pending chain of run stepper presses is its own undo step, committed before any other edit.
+    if (!options?.transient && get().runSteps) get().flushRunSteps();
     const { scene, room, products, past, dragging, templates } = get();
     if (!scene || !room) return;
     const mutated = mutate(scene);
     if (mutated === scene) return;
     // CV3-03 §8.5 (m9): until 05a run content changes only by deletion; any other mutation of it is refused.
     if (changesRunContent(scene, mutated)) {
-      set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      set({ placementNotice: runContentNotice(scene, mutated, get().runEditingEnabled()), placementNoticeSeq: get().placementNoticeSeq + 1 });
       return;
     }
     // …and the last step re-derives run poses, so a missed lock cannot desync the editor from the server (§7).
@@ -2236,7 +2281,8 @@ const state: EditorState = {
     if (!room || !scene) return { ok: false, reason: 'editor.surface.replaceRefused' };
     const item = scene.items.find((i) => i.id === itemId);
     if (!item) return { ok: false, reason: 'editor.surface.replaceRefused' };
-    if (isRunLocked(scene, itemId)) return { ok: false, reason: RUN_LOCKED };
+    const locked = runLockNotice(scene, itemId, get().runEditingEnabled());
+    if (locked) return { ok: false, reason: locked };
     if (isCustomFurnitureItem(item)) return { ok: false, reason: CUSTOM_SWAP_REFUSED };
     // The swap keeps the item where it is, so the new product must allow that placement (D8).
     if (!allowedAnchorsOf(product).includes(item.anchor))
@@ -2327,7 +2373,8 @@ const state: EditorState = {
     const { room, scene, products } = get();
     if (!room || !scene) return { ok: false, reason: 'editor.family.swapFailed' };
     const item = scene.items.find((i) => i.id === itemId);
-    if (isRunLocked(scene, itemId)) return { ok: false, reason: RUN_LOCKED };
+    const locked = runLockNotice(scene, itemId, get().runEditingEnabled());
+    if (locked) return { ok: false, reason: locked };
     const current = freshCurrent ?? (item ? products[item.productId] : undefined);
     const refusal = familySwapRefusal({ room, scene }, itemId, product, current);
     if (refusal || !item) return { ok: false, reason: refusal ?? 'editor.family.swapFailed' };
@@ -2358,8 +2405,8 @@ const state: EditorState = {
     return result;
   },
   moveItem: (id, position, wallIndex, options) =>
-    isRunLocked(get().scene, id)
-      ? set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 })
+    runLockNotice(get().scene, id, get().runEditingEnabled())
+      ? set({ placementNotice: runLockNotice(get().scene, id, get().runEditingEnabled()), placementNoticeSeq: get().placementNoticeSeq + 1 })
       : get().commit(
       (s) => {
         const item = s.items.find((i) => i.id === id);
@@ -2465,8 +2512,9 @@ const state: EditorState = {
   setItemAnchor: (itemId, anchor) => {
     const { room, scene, products, dragging } = get();
     if (!room || !scene || dragging) return false;
-    if (isRunLocked(scene, itemId)) {
-      set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 });
+    const locked = runLockNotice(scene, itemId, get().runEditingEnabled());
+    if (locked) {
+      set({ placementNotice: locked, placementNoticeSeq: get().placementNoticeSeq + 1 });
       return false;
     }
     const item = scene.items.find((i) => i.id === itemId);
@@ -2545,8 +2593,9 @@ const state: EditorState = {
   },
   setRotation: (id, radians) => {
     const { room, scene, products, surfacePick } = get();
-    if (isRunLocked(scene, id)) {
-      set({ placementNotice: RUN_LOCKED, placementNoticeSeq: get().placementNoticeSeq + 1 });
+    const locked = runLockNotice(scene, id, get().runEditingEnabled());
+    if (locked) {
+      set({ placementNotice: locked, placementNoticeSeq: get().placementNoticeSeq + 1 });
       return;
     }
     const item = scene?.items.find((i) => i.id === id);
@@ -2971,6 +3020,8 @@ const state: EditorState = {
       return { ...scene, lighting: { ...scene.lighting, fixtures: next } };
     }),
   undo: () => {
+    // m6: a pending chain of stepper presses is one step of its own; it is committed (or refused) first.
+    get().flushRunSteps();
     const { past, scene, room, products } = get();
     const prev = past[past.length - 1];
     if (!prev || !scene || !room) return;
@@ -2992,6 +3043,7 @@ const state: EditorState = {
     });
   },
   redo: () => {
+    get().flushRunSteps();
     const { future, scene, room, products } = get();
     const next = future[0];
     if (!next || !scene || !room) return;
@@ -3235,7 +3287,7 @@ const state: EditorState = {
 };
   for (const [name, action] of Object.entries(state)) {
     if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
-    Object.assign(state, { [name]: guardEditing(action, () => get().readOnly, name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'addOpeningDraft' ? null : undefined) });
+    Object.assign(state, { [name]: guardEditing(action, () => get().readOnly, readOnlyFallback(name)) });
   }
   return state;
 });
@@ -3244,6 +3296,10 @@ function normalizeAngle(a: number): number {
   const twoPi = Math.PI * 2;
   return ((a % twoPi) + twoPi) % twoPi;
 }
+
+/** CV3-05a §5.1 (M6): a save is skipped in a read-only editor, without a scene, and while a drag is in progress. */
+export const saveSkipped = (s: Pick<EditorState, 'readOnly' | 'scene' | 'designId' | 'dragging'>): boolean =>
+  s.readOnly || !s.scene || !s.designId || s.dragging;
 
 export const selectSelectedItem = (s: EditorState) =>
   s.scene?.items.find((i) => i.id === s.selectedId) ?? null;

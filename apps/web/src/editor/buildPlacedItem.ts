@@ -1,5 +1,17 @@
-import type { PlacedItem, RoomDocument, SceneDocument, Vec3 } from '@keyif/scene-schema';
 import {
+  CONFIG_MODULE_ANCHOR,
+  type KitchenRun,
+  type PlacedItem,
+  type PlacedItemConfig,
+  type RoomDocument,
+  type SceneDocument,
+  type Vec3,
+} from '@keyif/scene-schema';
+import {
+  itemWallSegment,
+  layoutRuns,
+  runMemberRotation,
+  type TemplateCatalogEntry,
   ceilingElevationAt,
   clampFootprintToPolygon,
   floorElevationAt,
@@ -100,5 +112,41 @@ export function buildPlacedItem(
     anchor,
     origin: 'MANUAL',
     ...(wallIndex !== undefined ? { wallIndex } : {}),
+  };
+}
+
+/**
+ * CV3-05a §5.2 `buildRunMember` (the 03d hand-off): a new member of `run`. Its anchor is the module type's
+ * (`CONFIG_MODULE_ANCHOR`), its rotation the run's facing (`runMemberRotation`, MJ3), and its position a finite
+ * provisional pose on the run's own frame wall (`itemWallSegment`, never `walls[wallIndex]`); the commit's
+ * `applyRunPoses` writes the real pose.
+ */
+export function buildRunMember(
+  room: Pick<RoomDocument, 'floorPolygon' | 'walls' | 'structures'>,
+  run: KitchenRun,
+  product: { id: string; asset?: { version: number } | null },
+  entry: Pick<TemplateCatalogEntry, 'moduleType'>,
+  config: PlacedItemConfig,
+  runOffset: number,
+  id: string,
+): PlacedItem {
+  const layout = layoutRuns(room as RoomDocument, { items: [], kitchenRuns: [run] });
+  const wall = itemWallSegment({ id, runId: run.id }, room, { runs: layout.runs, memberOf: new Map([[id, run.id]]) });
+  const along = run.inset + runOffset + config.width / 2;
+  const u = wall ? (run.fixedEnd === 'END' ? wall.length - along : along) : 0;
+  const x = wall ? wall.start[0] + wall.dir[0] * u + (wall.inwardNormal[0] * config.depth) / 2 : 0;
+  const z = wall ? wall.start[1] + wall.dir[1] * u + (wall.inwardNormal[1] * config.depth) / 2 : 0;
+  return {
+    id,
+    productId: product.id,
+    variantId: null,
+    assetVersion: product.asset?.version ?? 1,
+    position: { x: Number.isFinite(x) ? x : 0, y: 0, z: Number.isFinite(z) ? z : 0 },
+    rotationY: runMemberRotation(room, run),
+    anchor: CONFIG_MODULE_ANCHOR[entry.moduleType],
+    origin: 'MANUAL',
+    runId: run.id,
+    runOffset,
+    config,
   };
 }
