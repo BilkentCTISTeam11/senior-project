@@ -7,6 +7,10 @@ phase, starting with CV3-01a. No code or push yet.
 **Rev 3.1 (2026-11-03, CV3-03 ADR-03-1):** the run contract in §4.2/§5.1 is updated to the frame-independent
 runs of [CV3-03](CV3-03-run-engine.md) (fixed-end `inset`, member `runOffset`, `corners`, derived poses, no write-back
 reflow); wall units on interior walls are in CV3-03 (owner, 2026-11-03). No other change.
+**Rev 3.2 (2026-11-04, CV3-04 ADR-04-1):** the run's worktop finish is stored on the run (`KitchenRun.worktop`), not on
+each module's `config.worktop`. `config.worktop` stays reserved for a standalone module and is unused by runs, so §3.1
+step 5's per-module override does not apply to the worktop. The new field needs the capability `custom-furniture-v2`.
+§4.2 and §4.3 are updated; nothing else changes. See [CV3-04](CV3-04-run-parts.md).
 Source: `main` 5db35a3 (worktree `renoda-custom-furniture`, branch `feature/custom-furniture-plan`).
 Brief: [CV3-HANDOFF-2026-10-29.md](CV3-HANDOFF-2026-10-29.md).
 
@@ -148,7 +152,8 @@ PlanDefinition              + quote-request entitlement (new column/key)
 PlacedItem += {
   config?: { templateRev: int, width: m, height: m, depth: m,
              options: Record<string, string | number | boolean>,  // ≤ 32 keys, key ≤ 32 chars, string ≤ 64
-             frontFinish?: OptionId, handle?: OptionId, carcass?: OptionId, worktop?: OptionId },
+             frontFinish?: OptionId, handle?: OptionId, carcass?: OptionId,
+             worktop?: OptionId },              // reserved for standalone modules; runs use KitchenRun.worktop (rev 3.2)
   runId?: string,                       // run-owned; pose and wallIndex derive from the run (CV3-03)
   runOffset?: m,                        // fixed end of the run → module's near edge (CV3-03 ADR-03-1)
   slot?: { hostItemId: string, key: string },   // front built-in in a module slot
@@ -160,7 +165,8 @@ SceneDocument += {
         | { structureId, side: 'A' | 'B' },  // interior wall / P3-4 partition face
     fixedEnd: 'START' | 'END', inset: m,     // fixed wall end → run's fixed end; the span follows the members (CV3-03)
     corners?: { start?: runId, end?: runId },// by wall vertex; reciprocal, checked in validateScene
-    plinth?: { height, recess, finish: OptionId }, cornice?: { height, finish: OptionId } }>
+    plinth?: { height, recess, finish: OptionId }, cornice?: { height, finish: OptionId },
+    worktop?: { finish: OptionId } }>          // BASE runs; rev 3.2, CV3-04 ADR-04-1, capability custom-furniture-v2
 }
 ```
 - **FR-VND-07 exception, declared and bounded:** config dims regenerate geometry, never a scale.
@@ -182,6 +188,7 @@ SceneDocument += {
   hob) bind to the module under them, as today. No new host type.
 - The run **renders** a continuous worktop over its base modules (visual only, derived, not stored as an item).
 - The worktop finish is a **line option**, priced by the rate card. No SURFACE product, no change to shared enums.
+  Rev 3.2: it is chosen per run and stored as `KitchenRun.worktop.finish` (CV3-04 ADR-04-1), not per module.
 - Standalone fixed-size `tezgah` products stay valid outside runs. The worktop item of z8tj1hpgxy is satisfied by the
   CV3 run worktop; radiators, curtains, blinds and LED strips stay in z8tj1hpgxy.
 - CV2-08/CV2-09 owners (catalog-v2 window) review this in the CV3-04/06 specs.
