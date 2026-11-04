@@ -104,6 +104,7 @@ test('fixture controls persist a chandelier setting', async ({ page }) => {
 
 test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists (§11)', async ({
   page,
+  isMobile,
 }) => {
   test.setTimeout(90_000);
   const { designId, headers } = await setup(page);
@@ -114,6 +115,8 @@ test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists
   const catalog = page.getByRole('dialog', { name: 'Katalog' });
   await catalog.getByRole('searchbox', { name: 'Ara' }).fill('Gömme LED Spot');
   await catalog.locator('button').filter({ hasText: 'Gömme LED Spot' }).first().click();
+  // 60-G: on a phone the add leaves the catalogue at small instead of closing it; close it here.
+  if (isMobile) await catalog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // Placing a SPOT auto-selects it: its toolbar carries a cone-angle field no other fixture has.
