@@ -173,3 +173,48 @@ extent cap, so that size is accepted. The code was tested in a detached worktree
     unbounded room size turns into a hang.
 - **Not covered:** partition (structure) runs at huge scale were not built in this probe. Their geometry uses the same
   frame and sweep code, and the static check of `structures.ts` found no iterative loop.
+
+## Re-check (0f4b4f13)
+
+Read-only re-check of the fixes for findings 1 and 2 at `HEAD` = `0f4b4f13`. The probes ran against the main
+worktree's source, with `@keyif/scene-schema` aliased to its `src` instead of rebuilding `dist`, so the code under test
+is exactly `HEAD` and no build artefacts were written. Unit suites: `scene-engine` `src/runs` 172/172; `apps/api`
+`src/rooms` + `perf-kitchen.test.ts` 99/99.
+
+**Verdict: findings 1 and 2 are resolved.** Nothing new found. Finding 1's room-extent cap (fix 3) and the 03 accuracy
+note stay open as ClickUp hardening.
+
+- **Finding 1 (HIGH) — fixed.**
+  - `trimClear` (`packages/scene-engine/src/runs/parts.ts:395-424`) now does at most `TRIM_STEPS_MAX` = 64 halvings
+    and breaks when `mid === bad || mid === good`.
+  - The corner-crossing pass (`parts.ts:643`) is capped at `plans.length + 1` passes. Each pass only empties a
+    plan's cuts, so it would end anyway; the cap is a belt-and-braces bound.
+  - Re-run of `trim.probe.test.ts`: 45 scenarios (100–170° corners, five offset sets, K up to 1e13), all ≤ 4 ms. The
+    former runaway cases (120° and 135°, `p` at 0.4, K ≥ 1e11) now take 8–16 overlap calls instead of more than 5 M.
+  - `share.probe.test.ts` at K = 1e11: `summarizeCost` 0.6 ms, `validateScene` 0.7 ms.
+  - New `flow.probe.test.ts`: the `evaluate` flow (`customFurnitureBaselineOf` → `deriveRuns` with the run memory →
+    one `runParts` → `runCostLinesOf` + `validateScene({ runParts })`) and the share's `summarizeCost`. Run on 80–170°
+    corners at K = 1 … 1e15: worst 7.6 ms, no error, `WORKTOP_CORNER_OPEN` still reported.
+- **Finding 2 (LOW) — fixed.**
+  - `evaluate` (`apps/api/src/rooms/designs.service.ts` ~755-780) computes `runParts` once and hands the result to
+    both `validateScene` and `runCostLinesOf`.
+  - It derives with `baseline.runPoses`, the same memory `validateScene` uses (`validation.ts:744`), so the
+    precomputed result matches the layout the validation builds.
+  - `shareView` (~473-488) computes the run lines inside a try/catch that falls back to `[]` with a class-only log.
+    Poses come from the whole catalogue (what the share shows); parts, line ids and cutout categories come from the
+    published `templates`/`dims` only.
+  - `runCostLinesOf` takes the line id from the passed (published) templates, not from the layout, so on the share a
+    run with only unpublished members gives no line.
+  - Worst-case cost unchanged (400 items, 724 parts: `runParts` ~19 ms, `validateScene` ~64 ms), and now computed
+    once per request.
+- **Loop audit of the 04a/04b code — confirmed.** In `runs/parts.ts`, `runs/runCost.ts`, `runs/partsMesh.ts`,
+  `carcass/plan.ts` and `runs/structural.ts`, only three loops are not plain index loops:
+  - `trimClear`: 64 steps and stop when the midpoint no longer moves.
+  - The crossing pass: capped at `plans.length + 1` passes.
+  - `splitWorktop`: 64-iteration guard.
+
+  Everything else is a bounded `for … of` or an index loop over parts, cells, members or rects. The new `touch` in
+  `runCost.ts` checks 4 × 4 edge pairs per piece pair, inside the same O(P²) `worktopJoints`. That stays linear-small at
+  the measured 724 parts.
+- **Still open (ClickUp, pre-existing):** cap room extent in `buildDocument`/`validatePolygon` (finding 1 fix 3, and
+  the 03 accuracy note).
