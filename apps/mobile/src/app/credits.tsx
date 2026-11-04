@@ -29,6 +29,14 @@ export default function CreditsScreen() {
           <Text style={small}>{group.attribution} · <CreditLink href={group.licenceUrl}>{group.licenceName}</CreditLink></Text>
           <Text style={{ color: colors.ink[500], fontSize: typography.sizes[12] }}>{t('credits.products', { count: group.productCount })}</Text>
         </Card>)}
+        {!!data.textureGroups?.length && <View testID="credits-texture-groups" style={{ gap: spacing[2] }}>
+          <Text accessibilityRole="header" style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>{t('credits.texturesTitle')}</Text>
+          {data.textureGroups.map((group) => <Card key={`${group.source}|${group.licenceId}`} style={{ gap: spacing[1] }}>
+            <Text style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>{t(`credits.textureSources.${group.source}`)}</Text>
+            <Text style={small}>{group.attribution} · <CreditLink href={group.licenceUrl}>{group.licenceName}</CreditLink></Text>
+            <Text style={{ color: colors.ink[500], fontSize: typography.sizes[12] }}>{t('credits.products', { count: group.productCount })}</Text>
+          </Card>)}
+        </View>}
         <Text accessibilityRole="header" style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>{t('credits.listTitle')}</Text>
         <ChipRow><Chip active={!source} onPress={() => pick(undefined)}>{t('credits.filterAll')}</Chip>{CREDIT_SOURCES.map((item) => <Chip key={item} active={source === item} onPress={() => pick(item)}>{t(`credits.sources.${item}`)}</Chip>)}</ChipRow>
         {data.items.length === 0 ? <Text style={small}>{t('credits.empty')}</Text> : data.items.map((item, index) => <Card key={`${index}|${item.productSlug}`} style={{ gap: spacing[1] }}>

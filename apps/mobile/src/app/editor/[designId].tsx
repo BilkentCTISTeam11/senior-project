@@ -12,7 +12,7 @@ import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTyp
 import { useSession } from '../../auth/session';
 import i18next from '../../i18n';
 import { WEB_URL } from '../../config';
-import { createWebViewTrust, editorLinkQuery, isValidEditorPanel, type EditorLinkOptions, editorUrl, hostMessageScript, injectedBootstrap, isValidDesignId, originOf, type HostToWeb } from '../../editor/bridge';
+import { createWebViewTrust, editorLinkQuery, isNewRoomFlag, isValidEditorPanel, type EditorLinkOptions, editorUrl, hostMessageScript, injectedBootstrap, isValidDesignId, originOf, type HostToWeb } from '../../editor/bridge';
 import { EditorStatus, PerfBadge } from '../../editor/EditorStatus';
 import { useEditorBridge } from '../../editor/useEditorBridge';
 import { colors } from '../../theme';
@@ -26,19 +26,21 @@ function closeEditor() {
 }
 
 export default function EditorScreen() {
-  const { designId, place: rawPlace, panel: rawPanel, focus: rawFocus } = useLocalSearchParams<{ designId: string; place?: string; panel?: string; focus?: string }>();
+  const { designId, place: rawPlace, panel: rawPanel, focus: rawFocus, newRoom: rawNewRoom } = useLocalSearchParams<{ designId: string; place?: string; panel?: string; focus?: string; newRoom?: string }>();
   const place = isValidDesignId(rawPlace) ? rawPlace : undefined;
+  // CV2-16c2: a room just created from a template or the configurator; kept through login and every WebView reload.
+  const newRoom = isNewRoomFlag(rawNewRoom);
   const panel = isValidEditorPanel(rawPanel) ? rawPanel : undefined;
   const focus = isValidDesignId(rawFocus) ? rawFocus : undefined;
   const status = useSession((state) => state.status);
   if (status === 'guest') {
-    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}${`${place ? `&place=${place}` : ''}${editorLinkQuery({ panel, focus })}`.replace(/^&/, '?')}` } }} />;
+    return <Redirect href={{ pathname: '/auth/login', params: { returnTo: `/editor/${isValidDesignId(designId) ? designId : ''}${`${newRoom ? '&newRoom=1' : ''}${place ? `&place=${place}` : ''}${editorLinkQuery({ panel, focus })}`.replace(/^&/, '?')}` } }} />;
   }
   if (!isValidDesignId(designId)) return <Redirect href="/rooms" />;
-  return <EditorWebView panel={panel} focus={focus} place={place} designId={designId} booting={status === 'booting'} />;
+  return <EditorWebView panel={panel} focus={focus} place={place} newRoom={newRoom} designId={designId} booting={status === 'booting'} />;
 }
 
-function EditorWebView({ designId, booting, place, panel, focus }: { designId: string; booting: boolean; place?: string } & EditorLinkOptions) {
+function EditorWebView({ designId, booting, place, newRoom, panel, focus }: { designId: string; booting: boolean; place?: string; newRoom?: boolean } & EditorLinkOptions) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView>(null);
@@ -109,7 +111,7 @@ function EditorWebView({ designId, booting, place, panel, focus }: { designId: s
     {token && !error && <WebView
       key={mount}
       ref={webRef}
-      source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__, place, panel, focus }) }}
+      source={{ uri: editorUrl(WEB_URL, designId, { perf: __DEV__, place, newRoom, panel, focus }) }}
       injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ accessToken: token, locale: i18n.language === 'en' ? 'en' : 'tr' }, webOrigin)}
       injectedJavaScriptBeforeContentLoadedForMainFrameOnly
       onMessage={onMessage}

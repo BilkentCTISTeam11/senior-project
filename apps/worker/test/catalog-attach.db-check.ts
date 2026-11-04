@@ -1667,7 +1667,7 @@ describe('CV2-05v-6c attach DB-check', () => {
           ],
         },
         defaults: reviewed.defaults,
-        roles: reviewed.roles,
+        roles: reviewed.placementRoles,
       };
       const siblingStaged = Object.fromEntries(
         sources.slice(1).map((m) => [m.modelKey, { heightMap, mobile: m.mobile! }]),

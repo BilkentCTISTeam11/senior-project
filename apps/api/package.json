@@ -24,6 +24,7 @@
     "generate:building-elements": "tsx prisma/seed/generateBuildingElementModels.ts",
     "test:promotion-locks:reviewed": "vitest run --config vitest.promotion-locks.config.ts",
     "test:migration-chain": "node test/run-migration-chain.cjs",
+    "test:mount-widening-bulk:reviewed": "node test/run-mount-widening-bulk.cjs",
     "proxy-meshes:import": "tsx prisma/scripts/importProxyMeshes.ts",
     "proxy-meshes:convert": "tsx prisma/seed/convertProxyMeshes.ts",
     "test:product-family:reviewed": "node test/run-product-family.cjs",

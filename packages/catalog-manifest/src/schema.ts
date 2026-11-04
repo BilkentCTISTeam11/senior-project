@@ -264,6 +264,8 @@ export const RecordSchema = z.strictObject({
     )
     .optional(),
   nameTr: TextSchema.optional(),
+  /** CV2-05f: reviewed display name for a record whose source title is wrong (pinned side file); the gate still blocks brand tokens in the derived `publicName`. */
+  publicNameOverride: TextSchema.optional(),
   descriptionTr: z.string().max(4096).optional(),
   indicativePrice: z.number().nonnegative().finite().optional(),
   dimensions: DimensionsSchema.optional(),

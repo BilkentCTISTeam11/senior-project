@@ -1,0 +1,30 @@
+"""Build the compose job for every sheet card and the sidecar cards.json (text lives here, not in the PNG: the worker image has no fonts)."""
+import json, os, hashlib
+C = os.path.expanduser('~/catalog-assets'); B = C + '/cv2-05f-20261029'; S = B + '/s6-v1'; D = S + '/sheets'; O = B + '/sheets-v1'
+parts = json.load(open(D + '/parts.json'))
+cand = {}
+for l in open(B + '/control-v1/candidates-v1.jsonl'):
+    r = json.loads(l); cand['abo-' + r['id']] = r
+margins = {}
+for l in open(B + '/bundle-v1.margins.jsonl'):
+    m = json.loads(l); margins[m['id']] = m
+rec = {}
+for l in open(B + '/bundle-v1/final-manifest-v1.jsonl'):
+    r = json.loads(l); rec[r['sourceId']] = r
+pub = {x['id']: x.get('publicName') for x in json.load(open(S + '/dry-run/report.json'))['gate']['records']}
+os.makedirs(O + '/receipts', exist_ok=True); os.makedirs(O + '/cards', exist_ok=True)
+names = {'A': 'partA-random', 'B': 'partB-coverage', 'C': 'partC-edge', 'F': 'flag-sheet', 'S': 'sibling-smoke'}
+cards = []; sidecar = []
+for part, ids in parts.items():
+    for sid in ids:
+        c = cand[sid]; r = rec[sid]; m = margins.get(sid, {})
+        name = f'{names[part]}__{sid}'
+        rp = f'{B}/render-sheet-{part}/out/{sid}/receipt.json'
+        cards.append(dict(name=name, photo=c['images'][0]['path'], photoSha256=c['images'][0]['sha256'], receipt=rp, remap=['/render-v1/', f'/render-sheet-{part}/']))
+        d = r.get('dimensions') or {}
+        sidecar.append(dict(card=name + '.png', part=names[part], id=sid, publicName=pub.get('abo:' + sid[4:]), name=c['name'], category=c['slug'], mount=r.get('mount'), status=r['status'], reasons=r['reasons'],
+                            dimensionsM=d, front=[f['code'] for f in r['flags']], margins=m.get('margins'), siblingOfSeeded=m.get('siblingOfSeeded'), photoSha256=c['images'][0]['sha256'], receiptFile='receipts/' + sid + '.' + part + '.receipt.json'))
+        os.system('cp -n %s %s' % (rp, f'{O}/receipts/{sid}.{part}.receipt.json'))
+json.dump(dict(cards=cards, outDir='/out'), open(S + '/compose-job.json', 'w'))
+json.dump(sidecar, open(O + '/cards.json', 'w'), indent=0, sort_keys=True)
+print('cards', len(cards), 'sidecar', len(sidecar))

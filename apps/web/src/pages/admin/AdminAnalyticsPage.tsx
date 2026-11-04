@@ -49,7 +49,7 @@ export function AdminAnalyticsPage() {
   const [view, setView] = useState<View>(savedView);
   const [saved, setSaved] = useState(false);
   const analytics = useAnalytics(view);
-  const categories = useCategoryTree();
+  const categories = useCategoryTree({ sparse: true });
   const me = useAdminMe();
   const canVendors = Boolean(me.data?.areas.includes('vendors'));
   const vendors = useQuery({

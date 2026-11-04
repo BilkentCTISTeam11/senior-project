@@ -3,6 +3,7 @@ import { type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type MaterialRef } from '@keyif/scene-schema';
 import { formatPrice, useInfiniteProducts } from '../../catalog/catalog.api';
+import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { cn } from '../../lib/cn';
 import { fetchProductsBatch, type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
@@ -150,6 +151,9 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
             return null;
           const selected = current.productId === product.id;
           const unit = spec.priceUnit === 'M2' ? 'm²' : 'L';
+          // CV2-16b1b: the 512 px card thumbnail, never the 1K colour map unless there is no thumbnail.
+          const cardImage =
+            spec.priceUnit === 'M2' ? (product.thumbnailUrl ?? spec.colorMapUrl) : null;
           return (
             <div
               key={product.id}
@@ -164,16 +168,18 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
                 onClick={() => pick(product)}
                 className="w-full text-left"
               >
-                {spec.priceUnit === 'M2' && spec.colorMapUrl ? (
+                {cardImage ? (
                   <img
-                    src={spec.colorMapUrl}
+                    src={cardImage}
                     alt=""
+                    data-testid="surface-card-thumb"
                     loading="lazy"
                     className="aspect-square w-full object-cover"
                   />
                 ) : (
                   <div
                     aria-hidden
+                    data-testid="surface-paint-swatch"
                     className="aspect-square w-full"
                     style={{ backgroundColor: spec.paintHex ?? '#e5e7eb' }}
                   />
@@ -181,8 +187,9 @@ function SurfaceCatalog({ target, current, onPick }: Props) {
                 <div className="p-2">
                   <p className="text-[13px] font-medium">{product.name}</p>
                   <p className="text-xs text-ink-500">{product.vendor.companyName}</p>
-                  <p className="mt-1 text-[13px] font-semibold">
+                  <p className="mt-1 text-[13px] font-semibold" data-testid="surface-card-price">
                     {formatPrice(product.price, product.currency)}/{unit}
+                    {product.priceIndicative && <IndicativeBadge />}
                   </p>
                 </div>
               </button>

@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { type PricedProduct, summarizeCost } from '@keyif/scene-engine';
 import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
 import { formatPrice } from '../../catalog/catalog.api';
+import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { Button } from '../../components/ui/Button';
 import { useEditorStore } from '../editor.store';
 import { SurfaceCostLines } from './SurfaceCostLines';
@@ -76,7 +77,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
                 .map((l) => {
                   const p = products[l.productId];
                   return (
-                    <li key={l.itemId} className="flex items-center gap-3 text-[13px]">
+                    <li key={l.itemId} data-testid="cost-line" className="flex items-center gap-3 text-[13px]">
                       <div className="size-9 shrink-0 overflow-hidden rounded-md bg-ink-100">
                         {p?.thumbnailUrl && (
                           <img src={p.thumbnailUrl} alt="" className="size-full object-cover" />
@@ -92,12 +93,17 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
                       {p && <Link to={`/p/${p.slug}`} target="_blank" rel="noopener noreferrer" className="shrink-0 text-xs text-emerald-600 underline">{t('share.productLink')}</Link>}
                       <span className="shrink-0 font-medium">
                         {formatPrice(l.unitPrice, cost.currency)}
+                        {p?.priceIndicative && <IndicativeBadge />}
                       </span>
                     </li>
                   );
                 })}
             </ul>
-            <SurfaceCostLines lines={(cost.surfaceLines ?? []).filter((line) => line.vendorId === v.vendorId)} currency={cost.currency} />
+            <SurfaceCostLines
+              lines={(cost.surfaceLines ?? []).filter((line) => line.vendorId === v.vendorId)}
+              currency={cost.currency}
+              indicative={(productId) => products[productId]?.priceIndicative === true}
+            />
             <p className="mt-2 text-right text-xs text-ink-500">
               {t('editor.subtotal')}{' '}
               <strong className="text-ink-950">{formatPrice(v.subtotal, cost.currency)}</strong>
@@ -138,6 +144,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
       )}
       {!readOnly && <Button
         block
+        data-testid="cost-ask-vendors"
         className="mt-4 rounded-[10px]"
         disabled={cost.vendors.length === 0 || dirty}
         onClick={() => navigate(`/messages/new?design=${designId}`)}

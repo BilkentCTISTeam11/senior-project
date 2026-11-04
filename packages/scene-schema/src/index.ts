@@ -573,6 +573,14 @@ export const SceneDocumentSchema = z.object({
       fixtures: z.array(FixtureLightSchema).optional(),
       /** Optional user-controlled sun; absence preserves legacy preset payloads without a write-back. */
       exterior: ExteriorLightSchema.optional(),
+      /**
+       * CV2-16c2: ids of the default ceiling spots placed when a room was created from a template or the configurator. Only an
+       * item listed here AND still showing the default spot product is a default spot (switch, quota exemption). Dangling ids
+       * are tolerated. Absent = none; an older client strips the key (the spots then count as ordinary items).
+       */
+      defaultSpotIds: z.array(z.string().min(1).max(64)).max(64).optional(),
+      /** CV2-16c2: the "Varsayılan spotlar" switch; `false` keeps the default spots placed (and priced) but dark. Absent = on. */
+      defaultSpotsOn: z.boolean().optional(),
     })
     .default({ preset: 'DAYLIGHT', fixtureItemId: null }),
 });

@@ -49,3 +49,4 @@ export * from './config';
 export * from './templateCatalog';
 export * from './carcass';
 export * from './runs';
+export * from './defaultSpots';

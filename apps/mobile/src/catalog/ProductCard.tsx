@@ -9,7 +9,8 @@ import { useSession } from '../auth/session';
 import { requireAuth } from '../auth/requireAuth';
 import { colors, radii, spacing, typography } from '../theme';
 import { useFavoriteIds, useToggleFavorite } from './favorites';
-import { formatPrice } from './catalog';
+import { formatPrice, priceUnitSuffix } from './catalog';
+import { IndicativeLabel } from './IndicativeLabel';
 import { familyPriceFrom, isPickerMember, SWATCH_LIMIT, swatchesThatFit, type FamilySwatch } from './family';
 
 /** CV2-05v-4: visible swatch face is 24 pt, the touch target around it 44 pt. */
@@ -79,8 +80,8 @@ export const ProductCard = memo(function ProductCard({ product, returnTo }: { pr
   const signedIn = useSession((state) => state.status === 'authenticated');
   const favorited = favoriteIds.data?.includes(product.id) ?? false;
   // CV2-05v-4: "₺min'den" when the family's options differ in price, else the card's own price.
-  const price = (product.family && familyPriceFrom(product.family, product.currency, i18n.language, t, formatPrice)) ?? formatPrice(product.price, product.currency, i18n.language);
-  const cardLabel = `${product.name}, ${product.vendor.companyName}, ${price}`;
+  const price = ((product.family && familyPriceFrom(product.family, product.currency, i18n.language, t, formatPrice)) ?? formatPrice(product.price, product.currency, i18n.language)) + priceUnitSuffix(product.priceUnit);
+  const cardLabel = `${product.name}, ${product.vendor.companyName}, ${price}${product.priceIndicative ? `, ${t('catalog.indicative')}` : ''}`;
 
   const open = () => {
     if (Date.now() - lastSwipe.current < 300) return;
@@ -123,7 +124,10 @@ export const ProductCard = memo(function ProductCard({ product, returnTo }: { pr
     <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={cardLabel} style={{ paddingTop: spacing[2], minHeight: 68 }}>
       <Text numberOfLines={2} style={{ color: colors.ink[950], fontSize: typography.sizes[15], fontWeight: typography.weights.semibold }}>{product.name}</Text>
       <Text numberOfLines={1} style={{ color: colors.ink[500], fontSize: typography.sizes[12], marginTop: 2 }}>{product.vendor.companyName}</Text>
-      <Text style={{ color: colors.ink[950], fontSize: typography.sizes[14], fontWeight: typography.weights.semibold, marginTop: spacing[1] }}>{price}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2], marginTop: spacing[1] }}>
+        <Text testID={`card-price-${product.slug}`} style={{ color: colors.ink[950], fontSize: typography.sizes[14], fontWeight: typography.weights.semibold }}>{price}</Text>
+        {product.priceIndicative && <IndicativeLabel testID={`price-indicative-${product.slug}`} />}
+      </View>
     </Pressable>
     <FamilySwatches product={product} />
   </View>;

@@ -111,6 +111,8 @@ const FIXTURES: FixtureType[] = [
   'FLOOR_LAMP',
   'TABLE_LAMP',
   'SCONCE',
+  'PANEL',
+  'LINEAR',
 ];
 const VARIANT_TYPES: VariantType[] = ['MATERIAL', 'COLOUR', 'FINISH'];
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -237,7 +239,8 @@ export function VendorProductEditPage() {
   const editing = Boolean(id);
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const categories = useCategoryTree();
+  // CV2-16a: the sparse tree, so a vendor can pick a new category before it holds the 2 cards that make it public.
+  const categories = useCategoryTree({ sparse: true });
   const product = useVendorProduct(id);
   const create = useCreateProduct();
   const update = useUpdateProduct();

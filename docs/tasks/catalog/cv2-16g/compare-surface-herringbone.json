@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "kind": "surface-compare",
+  "group": "herringbone",
+  "rule": "screen failure loses; else owner pick; tie: smaller total bytes, then ambientCG",
+  "derive": {
+    "px": 1024,
+    "thumbnail": "512px, 1.2 m patch, fixed light"
+  },
+  "candidates": [
+    {
+      "key": "woodfloor053",
+      "source": "ambientcg",
+      "upstreamId": "WoodFloor053",
+      "failures": [],
+      "totalBytes": 1025006,
+      "thumbnailSha256": "97d5096335cb833d2fe49741dba13dedede0fcf2f20b2719ba2bbba5caae6cba"
+    },
+    {
+      "key": "herringbone-parquet",
+      "source": "polyhaven",
+      "upstreamId": "herringbone_parquet",
+      "failures": [],
+      "totalBytes": 1388436,
+      "thumbnailSha256": "fa96577fae89b30fd040970c6db78edfdae9729c212d1bc3778ca3660bac4127"
+    }
+  ],
+  "decision": {
+    "winner": "woodfloor053",
+    "reason": "bytes"
+  },
+  "renders": "app-viewer 4 x 3 m renders (16g) are produced outside surface-derive.ts",
+  "outcome": {
+    "by": "owner",
+    "date": "2026-11-03",
+    "decision": "owner 2026-11-03: keep both",
+    "keep": [
+      "woodfloor053",
+      "herringbone-parquet"
+    ],
+    "quote": "alternatifler de olsun, gördüklerimin hepsi çok güzel. terozza için image 400kb aşmış diyor o yüzden göremedim. yani hem alternatifler hem de diğeri olsun. üç konuyu da onaylıyorum. hepsi uygun",
+    "note": "Both candidates become separate products (spec rev 4.2); the tool decision above is the rule-based default only."
+  }
+}

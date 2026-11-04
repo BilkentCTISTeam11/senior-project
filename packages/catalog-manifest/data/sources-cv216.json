@@ -1,0 +1,47 @@
+{
+  "note": "CV2-16 source list (the one source of truth for CV2-16 sources, read by 16a, 16b1a and 16h). Every row is published by the renoda-studyo vendor. Licence verdicts: CV2-16 plan Appendix A. A source that is not listed here is refused; forbidden sources are never listed. The legacy renoda-fixture / renoda-sam3d binding stays in seed-import-defaults.json.",
+  "revision": "cv2-16-sources-1",
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "attribution": "Renoda — CC0-1.0",
+      "id": "renoda-paint",
+      "kind": "generated",
+      "licenceId": "CC0-1.0",
+      "termsUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "vendorSlug": "renoda-studyo"
+    },
+    {
+      "attribution": "Renoda — CC0-1.0",
+      "id": "renoda-blender",
+      "kind": "generated",
+      "licenceId": "CC0-1.0",
+      "termsUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "vendorSlug": "renoda-studyo"
+    },
+    {
+      "attribution": "ambientCG (ambientcg.com) — CC0-1.0",
+      "id": "ambientcg",
+      "kind": "cc0",
+      "licenceId": "CC0-1.0",
+      "termsUrl": "https://docs.ambientcg.com/license/",
+      "vendorSlug": "renoda-studyo"
+    },
+    {
+      "attribution": "Poly Haven (polyhaven.com) — CC0-1.0",
+      "id": "polyhaven",
+      "kind": "cc0",
+      "licenceId": "CC0-1.0",
+      "termsUrl": "https://polyhaven.com/license",
+      "vendorSlug": "renoda-studyo"
+    },
+    {
+      "attribution": "NVIDIA (SimReady Assets) — CC-BY-4.0",
+      "id": "nvidia-simready",
+      "kind": "cc-by",
+      "licenceId": "CC-BY-4.0",
+      "termsUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "vendorSlug": "renoda-studyo"
+    }
+  ]
+}

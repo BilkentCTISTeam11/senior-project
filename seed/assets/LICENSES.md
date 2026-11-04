@@ -45,11 +45,11 @@ no new one added) and released CC0. Regenerate with `pnpm --filter @keyif/api ge
 | Seed file | Description | Licence |
 | --- | --- | --- |
 | `door-flat.glb` | Flat lacquered interior door: a single slab | CC0 1.0 (generated) |
-| `door-glazed.glb` | Glazed interior door: a slab with an inset semi-transparent "Glass" panel | CC0 1.0 (generated) |
+| `door-glazed.glb` | Glazed interior door: a leaf with a cut-out (rails and stiles) holding a semi-transparent "Glass" panel | CC0 1.0 (generated) |
 | `door-paneled.glb` | Panelled door: a slab with two raised rectangular panels | CC0 1.0 (generated) |
-| `window-single.glb` | Single-pane PVC window: a frame around one "Glass" pane | CC0 1.0 (generated) |
-| `window-double.glb` | Double-pane window: two panes split by a vertical mullion | CC0 1.0 (generated) |
-| `window-grid.glb` | Large "vitrin" window: one pane behind a 2×2 mullion grid | CC0 1.0 (generated) |
+| `window-single.glb` | Single-sash PVC window: a hollow frame ring and sash ring around one "Glass" pane | CC0 1.0 (generated) |
+| `window-double.glb` | Double-sash window: a hollow frame ring split by a vertical mullion, a sash and "Glass" pane per side | CC0 1.0 (generated) |
+| `window-grid.glb` | Large "vitrin" window: a hollow frame ring around one "Glass" pane divided 3×2 by glazing bars | CC0 1.0 (generated) |
 | `wallpaper-geometric.glb` | Framed wallpaper sample panel with two accent stripes, blue-grey tone | CC0 1.0 (generated) |
 | `wallpaper-leaf.glb` | Framed wallpaper sample panel with two accent stripes, green tone | CC0 1.0 (generated) |
 | `curtain-blackout.glb` | Pleated curtain panel, six alternating-depth folds, opaque | CC0 1.0 (generated) |

@@ -26,7 +26,17 @@ import {
   type AttachMemberSource,
   type FamilyAttachPlan,
 } from '@keyif/catalog-manifest/family-attach';
-import { insert, SQL_NOW, transaction, type HeadVerifier, type StagedRecord } from './apply.js';
+import {
+  insert,
+  preflightCheckReason,
+  preflightErrorReason,
+  publicPreflightFailed,
+  SQL_NOW,
+  transaction,
+  type HeadVerifier,
+  type PreflightFailure,
+  type StagedRecord,
+} from './apply.js';
 import { assertNotHalted } from './attach-latch.js';
 import { attachScope, attachSnapshot, requireAttachVendorFreePlan } from './attach-snapshot.js';
 import { assertImportableCategory } from './reserved-categories.js';
@@ -139,29 +149,32 @@ export async function preflightChunkObjects(
         ...member.desired!.objectKeys.images,
       ]) {
         const object = byKey.get(key);
-        if (!object) throw new Error('public_object_preflight_failed');
+        if (!object) throw publicPreflightFailed({ key, reason: 'not_in_upload_plan' });
         wanted.push(object);
       }
     }
   const base = publicUrl.replace(/\/$/, '');
-  let failed = false;
+  let failed: PreflightFailure | undefined;
   const queue = [...wanted];
   const worker = async () => {
     for (let object = queue.shift(); object && !failed; object = queue.shift()) {
+      let reason: string | undefined;
       try {
         const check = await verify({
           url: `${base}/${object.key}`,
           key: object.key,
           bytes: object.bytes,
         });
-        if (check.status !== 200 || check.bytes !== object.bytes) failed = true;
-      } catch {
-        failed = true;
+        if (check.status !== 200 || check.bytes !== object.bytes)
+          reason = preflightCheckReason(check, object.bytes);
+      } catch (error) {
+        reason = preflightErrorReason(error);
       }
+      if (reason && !failed) failed = { key: object.key, reason };
     }
   };
   await Promise.all(Array.from({ length: HEAD_CONCURRENCY }, worker));
-  if (failed) throw new Error('public_object_preflight_failed');
+  if (failed) throw publicPreflightFailed(failed);
   return wanted.length;
 }
 

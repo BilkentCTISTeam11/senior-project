@@ -71,6 +71,25 @@ class Scale(unittest.TestCase):
         self.assertTrue(screens.category_cap_exceeded(dict(height=.1, depth=.4, width=.5), 'kirlent', p))
         self.assertFalse(screens.category_cap_exceeded(dict(height=9, depth=9, width=9), 'dolap', p))
 
+    def test_policy_v3_kirlent_caps_take_the_patio_cushions_but_not_kirlent_filed_furniture(self):
+        v3 = json.loads((HERE.parents[1] / 'docs/tasks/catalog/cv2-05f-run-20261029/cv2-05f-policy-v3.json').read_text())
+        v2 = json.loads((HERE.parents[1] / 'docs/tasks/catalog/cv2-05f-run-20261029/cv2-05f-policy-v2.json').read_text())
+        dims = lambda w, h, d: dict(width=w, height=h, depth=d)
+        patio = [dims(.468, .133, .49), dims(1.194, .174, .511), dims(.519, .605, .571), dims(.799, .725, .74), dims(.526, .863, 1.016), dims(.582, .622, 1.663)]
+        furniture = [dims(2.39, 1.091, .907), dims(2.334, .996, .878), dims(.727, 1.099, .745), dims(1.015, .965, .939)]      # the Red Hook bench (1.259 m) is not held by the cap: an item override in category-rules moves it to puf
+        throw_pillow = dims(.6, .6, .2)
+        patio_plus_noise = [dims(w * 1.06, h * 1.06, d * 1.06) for w, h, d in ((1.194, .174, .511), (.582, .622, 1.663), (.526, .863, 1.016))]      # measured size can differ from the abo ext by up to 6%
+        for size in patio:
+            self.assertTrue(screens.category_cap_exceeded(size, 'kirlent', v2))
+            self.assertFalse(screens.category_cap_exceeded(size, 'kirlent', v3))
+        for size in patio_plus_noise:
+            self.assertFalse(screens.category_cap_exceeded(size, 'kirlent', v3))
+        for size in furniture:
+            self.assertTrue(screens.category_cap_exceeded(size, 'kirlent', v3))
+        self.assertFalse(screens.category_cap_exceeded(throw_pillow, 'kirlent', v3))
+        self.assertEqual({k: v for k, v in v2['categoryCaps'].items() if k != 'kirlent'}, {k: v for k, v in v3['categoryCaps'].items() if k != 'kirlent'})
+        self.assertEqual({k: v for k, v in v2.items() if k not in ('categoryCaps', 'status')}, {k: v for k, v in v3.items() if k not in ('categoryCaps', 'status')})
+
 
 def population(category, n, positive, magnitude=.2, family_prefix='f'):
     return [dict(id=f'{category}-{i}', category=category, family=f'{family_prefix}-{category}-{i}', c=magnitude if i < positive else -magnitude) for i in range(n)]
@@ -185,6 +204,30 @@ class Images(unittest.TestCase):
         self.assertEqual(screens.max_safe_dhash_threshold([], 10), 10)
         self.assertEqual(screens.hamming('0' * 16, 'f' * 16), 64)
 
+    def test_record_level_threshold_steps_down_and_dropped_duplicates_are_listed(self):
+        p = copy.deepcopy(POLICY)
+        a = dict(sha256='a', dhash='0' * 16, width=1200, height=1200)
+        a2 = dict(sha256='a2', dhash='0' * 16, width=1200, height=1200)             # the same photo re-encoded (distance 0)
+        b = dict(sha256='b', dhash='f' * 16, width=1200, height=1200)
+        c3 = dict(sha256='c', dhash='0' * 15 + '7', width=1200, height=1200)       # 3 bits from a
+        cap = p['images']['dhashHammingCap']
+        # a record with a re-encode but one more distinct image never blocks, whatever the threshold; the PAIR rule would refuse every threshold >= 0
+        self.assertEqual(screens.record_level_safe_threshold([[a, a2, b]], p, cap), cap)
+        self.assertEqual(screens.max_safe_dhash_threshold([[0, 64, 64]], cap), -1)
+        # a record whose only two images are 3 bits apart blocks from threshold 3 on
+        self.assertEqual(screens.record_level_safe_threshold([[a, c3]], p, cap), 2)
+        # the minimum over records decides
+        self.assertEqual(screens.record_level_safe_threshold([[a, a2, b], [a, c3]], p, cap), 2)
+        # a record with fewer than minDistinct sha-distinct images is not this screen's business
+        self.assertEqual(screens.record_level_safe_threshold([[a]], p, cap), cap)
+        p['images']['dhashHammingThreshold'] = 4
+        dropped = screens.dropped_duplicates({'R1': [a, a2, b], 'R2': [a, c3]}, p)
+        self.assertEqual([(d['record'], d['distance']) for d in dropped], [('R1', 0), ('R2', 3)])
+        p['images']['dhashHammingThreshold'] = 2
+        self.assertEqual([(d['record'], d['distance']) for d in screens.dropped_duplicates({'R1': [a, a2, b], 'R2': [a, c3]}, p)], [('R1', 0)])
+        p['images']['dhashHammingThreshold'] = -1
+        self.assertEqual(screens.dropped_duplicates({'R1': [a, a2, b]}, p), [])
+
 
 class Contracts(unittest.TestCase):
     defaults = json.loads((HERE / 'bulk-mount-defaults.json').read_text())
@@ -209,7 +252,7 @@ class Contracts(unittest.TestCase):
         self.assertNotEqual(reviewer, contracts.reviewer_for('a' * 64, 'c' * 64))
 
     def test_anchor_table(self):
-        for category, anchor, mount in (('tablo', 'WALL', 'wall'), ('avize-sarkit', 'CEILING', 'ceiling'), ('masa-lambasi', 'FLOOR', 'surface'), ('kirlent', 'FLOOR', 'floor'), ('yatak-basligi', 'FLOOR', 'floor')):
+        for category, anchor, mount in (('tablo', 'WALL', 'wall'), ('avize-sarkit', 'CEILING', 'ceiling'), ('masa-lambasi', 'FLOOR', 'surface'), ('kirlent', 'FLOOR', 'surface'), ('yatak-basligi', 'FLOOR', 'floor')):
             self.assertEqual(contracts.anchor_for(self.defaults, 'abo-X', category)[:2], (anchor, mount))
         self.assertTrue(contracts.anchor_for(self.defaults, 'abo-X', 'masa-lambasi')[2])
         self.assertEqual(contracts.anchor_for(self.defaults, 'abo-B07K7NYB8K', 'dolap')[:2], ('WALL', 'wall'))

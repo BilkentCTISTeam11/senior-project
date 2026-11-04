@@ -26,11 +26,11 @@ import {
   customFurnitureBaselineOf,
   runGeometryBaselineOf,
   RUN_ITEM_LIMIT,
-  placementCount,
   templateCatalogOf,
   templateIssues,
   templateRevisionPairs,
   type TemplateCatalog,
+  countedPlacements,
   type CostSummary,
   productPlacement,
   type RecessResolution,
@@ -53,7 +53,7 @@ import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef 
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { newlyPlacedItems } from './place-events';
+import { placeEventItems } from './place-events';
 
 /** CV2-09a1 per-product recess metadata, server-derived from catalogue data only; never client authority. */
 export interface ProductRecessFields extends RecessResolution {
@@ -306,8 +306,9 @@ export class DesignsService {
           });
       }
     }
-    // FR-SUB-10 placement quota; §9: a kitchen run is one placement, its modules and slotted appliances are free.
-    await this.entitlements.assertUser(userId, 'design.place', placementCount(scene));
+    // FR-SUB-10 placement quota. CV2-16c2: up to the room's default-spot cap, listed default spots do not count; CV3 §9: a
+    // kitchen run is one placement, its modules and slotted appliances are free.
+    await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, roomDoc));
     // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
     const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue, roomDoc);
     if (!validation.ok) {
@@ -320,7 +321,8 @@ export class DesignsService {
 
     // FR-REC-06: log newly placed products (diff against the previous scene by (item id, product id), so a swap to a
     // family sibling under the same item id is a placement of the new product; CV2-05v-2c).
-    const newlyPlaced = newlyPlacedItems(storedScene.items, scene.items, dims);
+    // CV2-16c2: the automatically placed default spots are not a user's placement choice, so they log no PLACE event.
+    const newlyPlaced = placeEventItems(storedScene.items, scene, roomDoc, dims);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       // Compare-and-set on the version (S-F3): two saves from one base version cannot both land, so a stale tab can

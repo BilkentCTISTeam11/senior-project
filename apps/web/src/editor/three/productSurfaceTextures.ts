@@ -7,14 +7,23 @@ import {
   TextureLoader,
   type Texture,
 } from 'three';
+import { deviceTier } from '../../lib/device';
 import { type EditorProduct } from '../editor.api';
 import { type SurfaceSpec } from '../surfaceProducts';
 
-const MAX_CACHED_URLS = 32;
+/**
+ * CV2-16b1b §8: touch devices keep at most 12 source textures (desktop 32) and drop a colour map as soon as no surface
+ * uses it, so flipping variant chips does not pile up 1K maps on a phone (a flip back re-downloads; accepted). The tier
+ * is read on every eviction, not at module load.
+ */
+const MAX_CACHED_URLS = { touch: 12, desktop: 32 } as const;
+const maxCachedUrls = () => MAX_CACHED_URLS[deviceTier()];
 interface CachedTexture {
   promise: Promise<Texture>;
   texture?: Texture;
   users: number;
+  /** Ever acquired as a colour map (normal and roughness maps are shared between variants and stay cached). */
+  color: boolean;
 }
 const cache = new Map<string, CachedTexture>();
 const loader = new TextureLoader();
@@ -27,22 +36,32 @@ export function productSurfaceRepeat(
 }
 
 function evictUnused() {
+  const max = maxCachedUrls();
   for (const [url, entry] of cache) {
-    if (cache.size <= MAX_CACHED_URLS) break;
+    if (cache.size <= max) break;
     if (entry.users || !entry.texture) continue;
     entry.texture.dispose();
     cache.delete(url);
   }
 }
 
-function acquire(url: string) {
+/** Touch tier: an unused colour map leaves the cache at once (a still-loading one is disposed when it arrives). */
+function dropUnusedColour(url: string, entry: CachedTexture) {
+  if (entry.users || !entry.color || deviceTier() !== 'touch') return;
+  entry.texture?.dispose();
+  if (cache.get(url) === entry) cache.delete(url);
+}
+
+function acquire(url: string, color = false) {
   let entry = cache.get(url);
   if (!entry) {
-    const created: CachedTexture = { users: 0, promise: loader.loadAsync(url) };
+    const created: CachedTexture = { users: 0, color, promise: loader.loadAsync(url) };
     created.promise = created.promise
       .then((texture) => {
         created.texture = texture;
-        evictUnused();
+        // Released and dropped while loading: nobody can use it any more.
+        if (cache.get(url) !== created && !created.users) texture.dispose();
+        else evictUnused();
         return texture;
       })
       .catch((error: unknown) => {
@@ -55,6 +74,7 @@ function acquire(url: string) {
     // Refresh insertion order for least-recently-used eviction.
     cache.delete(url);
     cache.set(url, entry);
+    entry.color ||= color;
   }
   entry.users++;
   const held = entry;
@@ -62,6 +82,7 @@ function acquire(url: string) {
     promise: entry.promise,
     release: () => {
       held.users--;
+      dropUnusedColour(url, held);
       evictUnused();
     },
   };
@@ -105,7 +126,9 @@ export function useProductSurfaceMaps(
   const [loaded, setLoaded] = useState<{ key: string; maps: ProductSurfaceMaps } | null>(null);
   useEffect(() => {
     if (!color) return;
-    const requests = [color, normal, roughness].map((url) => (url ? acquire(url) : undefined));
+    const requests = [color, normal, roughness].map((url, index) =>
+      url ? acquire(url, index === 0) : undefined,
+    );
     let cancelled = false;
     let clones: Texture[] = [];
     void Promise.all(requests.map((request) => request?.promise))
@@ -134,4 +157,14 @@ export function useProductSurfaceMaps(
     };
   }, [color, normal, roughness, width, height, key]);
   return loaded?.key === key ? loaded.maps : null;
+}
+
+/** Test seam: the cached URLs in least-recently-used order. */
+export function __surfaceTextureCacheForTests(): { size: number; urls: string[] } {
+  return { size: cache.size, urls: [...cache.keys()] };
+}
+
+/** Test seam: forget every cached texture (no disposal; tests own their textures). */
+export function __resetSurfaceTextureCacheForTests() {
+  cache.clear();
 }

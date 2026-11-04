@@ -1,0 +1,45 @@
+#!/bin/bash
+# usage: bash pilot.sh <phase> <TL> ; phases: prep | drive | report
+set -euo pipefail
+set -o noclobber
+PH="${1:?}"; TL="${2:?}"
+C="$HOME/catalog-assets"; I="$C/cv2-05f-incoming-v1"; B="$C/cv2-05f-20261029"; P="$C/cv2-05f-20261029-pilot"; T="$P/tools-reviewed-v1"; L="$B/logs"
+R() { python3 -I -B -u "$T/run-cv2-05f.py" "$@"; }
+case "$PH" in
+prep)
+  mkdir -m 700 "$P"
+  cp -rp "$B/tools-reviewed-v1" "$T"
+  (cd "$T" && sha256sum -c cv2-05f-tools.sha256 >/dev/null && echo 'pilot tools: all OK')
+  python3 -I -B "$I/pilot_prep.py" | tee "$L/pilot-prep.log"
+  cp "$B/control-v1/calibration-v1.json" "$B/control-v1/cv2-05f-policy.json" "$P/control-v1/"
+  python3 -I -B - <<PY
+import json,hashlib
+sha=lambda p: hashlib.sha256(open(p,'rb').read()).hexdigest()
+I='$I'; C='$C'
+v={'mapped':{'path':I+'/abo-mapped.json','sha256':sha(I+'/abo-mapped.json')},'families':{'path':I+'/abo-families.json','sha256':sha(I+'/abo-families.json')},
+   'roles':{'path':I+'/category-roles.json','sha256':sha(I+'/category-roles.json')},'baseInputs':{'path':C+'/a09-20261026/final-v1/INPUTS.json','sha256':sha(C+'/a09-20261026/final-v1/INPUTS.json')}}
+open('$P/inputs.json','w').write(json.dumps(v))
+PY
+  BLK=$(python3 -I -B -c "
+import importlib.util
+s=importlib.util.spec_from_file_location('r','$T/run-cv2-05f.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+print('--blkio' if m.probe_blkio() else '')")
+  echo "blkio flag: '$BLK'"
+  R control --base "$P" --tools-list-sha256 "$TL" --concurrency 2 $BLK --inputs-json "$P/inputs.json" | tee "$L/pilot-control.json"
+  echo PREP_DONE ;;
+drive)
+  CS=$(python3 -I -B -c "import json;print(json.load(open('$L/pilot-control.json'))['sha256'])")
+  ( while true; do date +%s; docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}' 2>/dev/null | grep '^cv2-05f-' || true; sleep 3; done >> "$L/pilot-stats.log" ) &
+  SAMP=$!
+  trap 'kill $SAMP 2>/dev/null || true' EXIT
+  date -u +%FT%TZ; cat /proc/loadavg
+  R drive --base "$P" --tools-list-sha256 "$TL" --control "$P/control-v1/control.json" --control-sha256 "$CS" --through s4 | tee "$L/pilot-drive.json"
+  date -u +%FT%TZ; cat /proc/loadavg
+  echo DRIVE_DONE ;;
+report)
+  CS=$(python3 -I -B -c "import json;print(json.load(open('$L/pilot-control.json'))['sha256'])")
+  cat "$L/pilot-risky-ids.txt" "$L/pilot-y1-ids.txt" > "$L/pilot-excluded-from-rate.txt"
+  R pilot-report --base "$P" --tools-list-sha256 "$TL" --control "$P/control-v1/control.json" --control-sha256 "$CS" --risky-ids "$L/pilot-excluded-from-rate.txt" | tee "$L/pilot-report.json"
+  R verify --base "$P" --tools-list-sha256 "$TL" --control "$P/control-v1/control.json" --control-sha256 "$CS" --through s4 | tee "$L/pilot-verify.json"
+  echo REPORT_DONE ;;
+esac

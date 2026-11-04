@@ -13,6 +13,7 @@ import { FRONT_SCREEN_BASIS, FRONT_SCREEN_RECEIPT_KIND } from '../schema';
 import {
   ABO_FAMILIES,
   ABO_MAPPED,
+  aboRecord,
   ALIASES,
   bundleFor,
   content,
@@ -21,6 +22,7 @@ import {
   INPUT_FILES,
   ref,
   R2_IDS,
+  ROLES,
   standardRecords,
   verifyAll,
 } from './a09-synthetic';
@@ -114,11 +116,19 @@ export interface BulkRecordOptions {
   policySha256?: string;
   /** Replaces the family key (raw A key). */
   familyKey?: string;
+  /** A's category leaf when it differs from the mapped one (reviewed corrections); default `sehpa`. */
+  categorySlug?: string;
   /** glTF extent [x, y, z] when the id is not one of `BULK_ABO_ROWS` (scale tests). */
   ext?: [number, number, number];
+  /** Licence change notice of the model and its images (default `BULK_CHANGES`; the importer tests pass the real `BULK_CHANGE_NOTICE`). */
+  changes?: string;
+  /** Number of catalogue photos (default 2; the importer keeps up to 4). */
+  imageCount?: number;
 }
 /** One bulk record: numeric evidence only (no ledger, no render receipt, no appearance). */
 export function bulkRecord(modelId: string, options: BulkRecordOptions = {}): A09Record {
+  const licence = { ...LICENCE, changes: options.changes ?? LICENCE.changes };
+  const imageCount = options.imageCount ?? 2;
   const row = BULK_ABO_ROWS.find((r) => r.id === modelId);
   const [w, h, d] = options.ext ?? (row!.ext as unknown as [number, number, number]);
   const sourceId = `abo-${modelId}`;
@@ -149,23 +159,23 @@ export function bulkRecord(modelId: string, options: BulkRecordOptions = {}): A0
     reasons: accepted ? ['gates_passed_with_flags'] : (options.reasons ?? ['scale_outlier']),
     flags,
     selectedSeed: false,
-    categorySlug: 'sehpa',
+    categorySlug: options.categorySlug ?? 'sehpa',
     mount: 'floor',
     role: 'object',
     originPolicy: 'editor_bbox_bottom_center',
     primary,
     mobile,
     mobileMissingReason: null,
-    images: [1, 2].map((n) => ({
+    images: Array.from({ length: imageCount }, (_, i) => i + 1).map((n) => ({
       ...ref('abo', `out/img/${modelId}-${n}.jpg`),
       bytes: content('abo', `out/img/${modelId}-${n}.jpg`).length,
       width: 1200,
       height: 1200,
       role: 'catalogue_photo' as const,
-      licence: LICENCE,
-      author: LICENCE.author,
-      sourceUrl: LICENCE.sourceUrl,
-      changes: LICENCE.changes,
+      licence,
+      author: licence.author,
+      sourceUrl: licence.sourceUrl,
+      changes: licence.changes,
     })),
     dimensions: { width: w, depth: d, height: h },
     scaleBasis: {
@@ -173,7 +183,7 @@ export function bulkRecord(modelId: string, options: BulkRecordOptions = {}): A0
       values: { width: w, depth: d, height: h },
       evidenceSha256: sha256(INPUT_FILES.abo_mapped!.bytes),
     },
-    licence: LICENCE,
+    licence,
     modifications: [{ kind: 'a04_translation', receipt: a04, note: 'translate to bottom centre' }],
     receipts: { a01, a03: [], a04, a06 },
     visual: { state: 'not_checked', ledger: null },
@@ -194,7 +204,7 @@ export function bulkRecord(modelId: string, options: BulkRecordOptions = {}): A0
       { ...a01, kind: 'original_a01' },
       { ...frontReceipt, kind: FRONT_SCREEN_RECEIPT_KIND },
     ],
-    distinctEligibleImages: 2,
+    distinctEligibleImages: imageCount,
   };
   return record;
 }
@@ -236,6 +246,8 @@ export function pinsFor(
     candidateCount: count,
     selectionR4BulkSha256: null,
     selectionR4FamiliesSha256: null,
+    // CV2-05f3-0a: the synthetic role table (`control/roles.json` of the worker CLI tests is `JSON.stringify(ROLES)`).
+    bulkRolesSha256: sha256(JSON.stringify(ROLES)),
     ...overrides,
   };
 }
@@ -253,21 +265,42 @@ export function bulkInputPins(siblings: Buffer): A09Record['sourceArtifacts'] {
     kind: BULK_INPUT_KINDS[kind as keyof typeof BULK_INPUT_KINDS],
   }));
 }
-export function additionsBundle(records: A09Record[], siblings: Buffer): A09FinalBundle {
+export function additionsBundle(
+  records: A09Record[],
+  siblings: Buffer,
+  /** CV2-05f: further INPUTS pins of the additions bundle (e.g. the amended families file, kind `bulk_families`). */
+  extraInputs: A09Record['sourceArtifacts'] = [],
+): A09FinalBundle {
   return bundleFor(records, [], {
     inputs: (artifacts) => {
-      for (const pin of bulkInputPins(siblings))
+      for (const pin of [...bulkInputPins(siblings), ...extraInputs])
         if (!artifacts.some((a) => a09RefKey(a) === a09RefKey(pin))) artifacts.push(pin);
     },
   });
 }
 export const BULK_ABO_MAPPED = [...ABO_MAPPED, ...BULK_ABO_ROWS];
 
+/**
+ * An unselected, blocked base (strict) ABO record whose family is in the registry: it is in the manifests and the gate but belongs neither to the additions
+ * nor to the selected r3 records, so it is not part of the r4 families universe (the real base has 4 of them: 216 base ABO records against 212 selected). The attach and bulk-import scenarios add it through `base`.
+ */
+export function unselectedBaseAboRecord(): A09Record {
+  return {
+    ...aboRecord('B000000002'),
+    status: 'quarantined',
+    reasons: ['scale_outlier'],
+    flags: [],
+    selectedSeed: false,
+  };
+}
+
 export interface BulkScenarioOptions {
   additions?: A09Record[];
   siblingModelIds?: string[];
   base?: A09Record[];
   pins?: Partial<BulkReviewedPins>;
+  /** Further INPUTS pins of the additions bundle (e.g. `bulk_families`, which `pins.familiesSha256` must then name). */
+  extraInputs?: A09Record['sourceArtifacts'];
   overrides?: Partial<A09AdapterContext>;
 }
 /** Base (strict) + additions (bulk) with clean verification and facts over the merged records. */
@@ -276,7 +309,7 @@ export function bulkScenario(options: BulkScenarioOptions = {}) {
   const additions = options.additions ?? goldenRecords();
   const siblings = siblingBytes(options.siblingModelIds ?? []);
   const baseBundle = bundleFor(base, R2_IDS);
-  const bundle = additionsBundle(additions, siblings);
+  const bundle = additionsBundle(additions, siblings, options.extraInputs);
   const merged = [...base, ...additions];
   const input: A09AdditionsInput = {
     bundle,
