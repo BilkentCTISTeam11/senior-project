@@ -1,9 +1,12 @@
 # CV2-17 validation
 
-Evidence for `CV2-17-slug-tr-fold.md` (rev 3, §10 implementation notes) on branch `feat/cv2-17-slug-tr` (base `docs/cv2-slug-tr`
-2f2f199c = origin/main 8af52ce0 + the spec). Mac, 2026-11-04. No push, no server, no R2, no network. Databases: only scratch databases
-`keyif_cv216_scratch_<8hex>` created and dropped here (local Postgres 5432); `keyif_catalog`, `keyif_catalog_e2e`, `keyif_mobile*`,
-`keyif_editor` were never connected to. No port of the off-limits list was used (the API ran in-process inside vitest; no web server).
+Evidence for `CV2-17-slug-tr-fold.md` (rev 3, §10 implementation notes) on branch `feat/cv2-17-slug-tr`. Mac, 2026-11-04. No push, no
+server, no R2, no network. Databases: only scratch databases `keyif_cv216_scratch_<8hex>` created and dropped here (local Postgres
+5432); `keyif_catalog`, `keyif_catalog_e2e`, `keyif_mobile*`, `keyif_editor` were never connected to. No port of the off-limits list
+was used (the API ran in-process inside vitest; no web server).
+
+**Current base: origin/main `c2d8d12348da48f3be7ba346ba50abe3b0e3968e` (PR #66, CV3-01…03).** §8 records the rebase and the re-run on
+that base; §1–§7 are the first run on 8af52ce0 (kept as history; the rehearsal digests are identical on both bases).
 
 ## 1. Unit tests, typecheck, lint, format
 
@@ -89,3 +92,39 @@ Scratch databases `keyif_cv216_scratch_e3b330c1` and `keyif_cv216_scratch_9dc8f6
 
 `DROP DATABASE keyif_cv216_scratch_e3b330c1`, `DROP DATABASE keyif_cv216_scratch_9dc8f6b6` (and the earlier rehearsal copy
 `keyif_cv216_scratch_64e65dd9`); `SELECT datname FROM pg_database WHERE datname LIKE 'keyif_cv216_scratch_%'` returns no row.
+
+## 8. Rebase onto origin/main c2d8d123 and re-run (2026-11-04)
+
+`git fetch` was refused from this machine (no SSH key for the remote in this session), so the local `origin/main` ref was used:
+c2d8d123 (PR #66, committed 2026-11-04 13:16 +0300). A backup branch `backup/cv2-17-pre-rebase` keeps the pre-rebase tip (local only).
+
+Conflict decisions:
+- `packages/catalog-manifest/package.json`: main added the `./data/renoda-standard-line.v1.json` export; ours `./slug-refold` and
+  `./tr-fold`. All three kept (additive).
+- `apps/api/prisma/schema.prisma`: main added `configTemplate`/`configTemplateRevs` to `Product`; ours `slugRedirects`. Both kept.
+  The original CV2-17 migration commit had also run `prisma format` over the whole (unformatted) schema; that reformat is dropped:
+  the schema diff against main is now exactly the 38 added lines (one relation field and the two models).
+- Migrations: main adds five CV3 migrations `20261030120000`…`20261030150000`; they sort before M1/M2/M4/M5 (`2026110*`), and
+  `20261104120000_product_slug_redirects` still sorts last, so no rename. Main does not carry the M4/M5 runner-guard fix, so the
+  cherry-pick stays. The cv216-tree order test (M1, M2, M4, M5 adjacent; later migrations write no category row) holds with the CV3
+  migrations in front. Main's `prisma/rollbacks/` files are an alternative inverse convention; this migration keeps its inline `--|` inverse.
+- No other file conflicted (`products.service.ts`, `vendor-products.controller.ts`, `auth.service.ts`, `admin-categories.controller.ts`,
+  `vendor-imports.service.ts` merged automatically).
+
+Re-run on the rebased branch:
+
+| check | result |
+|---|---|
+| `@keyif/catalog-manifest` | 742 passed, 4 skipped (24 files) |
+| `@keyif/api` unit | 810 passed (69 files) |
+| `@keyif/worker` unit | 761 passed, 3 skipped (56 files + 1 skipped) |
+| `@keyif/web` | 1297 passed, 1 skipped (126 files) |
+| typecheck (manifest, api, worker, web) | 0 errors |
+| `eslint . --max-warnings 0` | clean |
+| fresh scratch `keyif_cv216_scratch_f29f585e` | `migrate deploy`: 56 migrations, last `20261104120000_product_slug_redirects`; `migrate diff` to the schema: empty |
+| API e2e on it (+ `seed:bootstrap`) | `catalog-slug-redirects` 8/8; with `catalog-credits`, `product-family`, `vendor-stock-import`, `auth`: 60/60 |
+| refold rehearsal, fresh scratch `keyif_cv216_scratch_f8eefbb6` | `slug-refold.db-check.ts` 8/8: A = 104 RENAME, digest D0 `4adbcdca3f45a561e6880a455162927257b77f0bbee2bad2cb22e7c556806f07` (same as on 8af52ce0); importer canary run `ad33473f-7184-44c9-b1e4-74ca86cb966e` reverted → digest = D0; canary again `01d58cc4-15f1-45fb-9b38-ab0ff74a61fb` + full run `86801633-f72c-4ca5-9263-e21eaec129c0` (103 renamed, rows_sha256 `8d5b64fa…200e`); B = 8 RENAME / 2 SKIP; vendor canary `df1e835b-7486-44aa-af70-5d6136474cb7` + full `9a9165d8-b099-4b6a-8130-c12dc773cf47` (7); partial revert, then all 5 runs reverted with the `id=slug` fingerprint equal to pre-apply; final re-apply importer `1037f7de-92ff-4e1f-ac81-2319dd6a3eda`, vendor `4b419e95-3f5b-40bc-adac-eea888fe5e67` |
+
+Not run: the CI migration-chain runner (`test/run-migration-chain.cjs`) creates `chain_<hex>` databases, which this task's database rule
+does not allow; CI runs it. Both scratch databases were dropped (`pg_database` has no `keyif_cv216_scratch_%` left).
+
