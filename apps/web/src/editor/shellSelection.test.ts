@@ -175,6 +175,15 @@ describe('pure shell rules', () => {
     expect(selectionToolbarVisible({ ...base, cameraMode: 'WALKTHROUGH' })).toBe(false);
   });
 
+  it('60.4: on a phone the catalogue at small keeps the toolbar; other sheets, other snaps and wide screens do not', () => {
+    const base = { sheet: 'catalog' as const, sheetSnap: 'small', wallPick: false, surfacePick: null, cameraMode: 'ORBIT' as const };
+    expect(selectionToolbarVisible(base, false)).toBe(true);
+    expect(selectionToolbarVisible({ ...base, sheetSnap: 'half' }, false)).toBe(false);
+    expect(selectionToolbarVisible({ ...base, sheet: 'wall' }, false)).toBe(false);
+    expect(selectionToolbarVisible(base, true)).toBe(false);
+    expect(selectionToolbarVisible({ ...base, surfacePick: {} }, false)).toBe(false);
+  });
+
   it('labels each shell element', () => {
     const t = (key: string, options?: Record<string, unknown>) => `${key}${options ? JSON.stringify(options) : ''}`;
     expect(shellLabel(t, room, { kind: 'opening', id: 'window' })).toBe('editor.openingTypes.WINDOW 1');

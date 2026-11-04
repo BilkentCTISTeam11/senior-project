@@ -122,13 +122,20 @@ export function shellClickAllowed(s: Omit<ShellGateState, 'orbiting'>): boolean 
 }
 
 /** S10: when a floating selection toolbar (item or shell) may show. */
-export function selectionToolbarVisible(s: {
-  sheet: Sheet;
-  wallPick: boolean;
-  surfacePick: unknown;
-  cameraMode: CameraMode;
-}): boolean {
-  return !s.sheet && !s.wallPick && !s.surfacePick && s.cameraMode !== 'WALKTHROUGH';
+export function selectionToolbarVisible(
+  s: {
+    sheet: Sheet;
+    sheetSnap?: string;
+    wallPick: boolean;
+    surfacePick: unknown;
+    cameraMode: CameraMode;
+  },
+  wide: boolean = typeof window !== 'undefined' && window.matchMedia?.('(min-width: 768px)').matches === true,
+): boolean {
+  // Owner (test 60.4): on a phone a catalogue add leaves the sheet at small, and the new product must still be
+  // movable, turnable and removable from its toolbar without closing the catalogue first.
+  const sheetAllows = !s.sheet || (!wide && s.sheet === 'catalog' && s.sheetSnap === 'small');
+  return sheetAllows && !s.wallPick && !s.surfacePick && s.cameraMode !== 'WALKTHROUGH';
 }
 
 /** The visible name of a shell element ("Kapı 2", "Duvar 3", "Zemin", "Tavan", "İç duvar 1"), also used to announce it. */

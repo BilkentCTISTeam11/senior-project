@@ -962,3 +962,17 @@ Parts implemented in the review order F1 → F2 → F3 → F4a → F4b → F4c (
   `frame()` is not called. After the test swipe, `OrbitControls.update` alone moves the polar angle back from about
   1.005 to the pre-swipe 0.963 on a damping-like curve. That sometimes starts only after the test's 400 ms stillness
   window. Replacing the mouse tap with a touch tap does not change it. *(Resolved: see "60-C Q7 flake, root cause".)*
+
+## 60-G — owner test 60.4: a catalogue add no longer closes the phone sheet (2026-11-04)
+
+- Owner: adding a product closed the catalogue, while surface picks only dropped the sheet to small; the add should
+  behave the same. On a phone (`< 768px`) a successful add / bundle add now calls `collapseSheetAfterPick('catalog')`
+  instead of `onClose`; replace and wide screens still close (`CatalogSheet.tsx` `afterAdd`).
+- So the new product stays editable, `selectionToolbarVisible` also allows the toolbar while the **catalogue** sheet
+  is at **small** on a phone (other sheets, other snaps and md+ unchanged), and the docked toolbar rides up by
+  `--editor-sheet-h` like the bottom row (a dragged toolbar keeps its position).
+- Tests: `shellSelection.test.ts` (60.4 case); e2e `60-D` asserts the add leaves the sheet at small and closes it
+  with X; `60-E` and `hover-cursor` close the sheet explicitly on a phone. Evidence:
+  `60-evidence/catalog-small-after-add-mobile.png`.
+- Not verified here: `recessed-placement` and `surface-placement` mobile specs refuse to run outside their isolated
+  runner; `mount-switch` needs the worker (not running in this window).

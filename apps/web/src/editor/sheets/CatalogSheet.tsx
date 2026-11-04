@@ -132,6 +132,7 @@ export function CatalogSheet({
   const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar });
   const addItem = useEditorStore((s) => s.addItem);
   const addBundle = useEditorStore((s) => s.addBundle);
+  const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
   const replaceCaptured = useEditorStore((s) => s.replaceCaptured);
   const replaceItem = useEditorStore((s) => s.replaceItem);
   const currentProductId = useEditorStore((s) =>
@@ -198,6 +199,12 @@ export function CatalogSheet({
     if (moveFocus) focusAfterShowAll.current = true;
   };
 
+  // Owner (test 60.4): on a phone an added product drops the sheet to small, like a surface pick, so the next pick is
+  // one drag away; replacing still closes it. Wide screens keep closing the panel.
+  const afterAdd = () => {
+    if (window.matchMedia?.('(min-width: 768px)').matches === true) onClose();
+    else collapseSheetAfterPick('catalog');
+  };
   // `productId` is the card's product, or the member a swatch names: the sibling is fetched, rechecked and added itself.
   const add = async (productId: string) => {
     if (atLimit) return;
@@ -224,7 +231,7 @@ export function CatalogSheet({
           setNotice(t('editor.no3dModel'));
         } else {
           const result = addBundle(full);
-          if (result.ok) onClose();
+          if (result.ok) afterAdd();
           else setNotice(t(result.reason));
         }
       } else if (full && !full.asset?.glbUrl) {
@@ -243,7 +250,7 @@ export function CatalogSheet({
         }
       } else if (full) {
         const result = addItem(full);
-        if (result.ok) onClose();
+        if (result.ok) afterAdd();
         else setNotice(t(result.reason));
       } else if (replaceTarget?.kind === 'captured') setNotice(t('common.error'));
     } catch {

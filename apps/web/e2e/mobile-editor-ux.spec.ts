@@ -386,10 +386,16 @@ test('60-D: the catalogue reopens on the same card and search, also after adding
   expect(Math.abs(restored.offset! - before.offset!)).toBeLessThanOrEqual(2);
   await page.screenshot({ path: evidence('catalog-scroll-restored-mobile.png') });
 
-  // Search is remembered with its own scroll; adding an item closes the sheet, deleting it keeps the memory.
+  // Search is remembered with its own scroll; adding an item drops the sheet to small (owner, test 60.4: it no longer
+  // closes on a phone), closing and deleting keep the memory.
   await catalog.getByRole('searchbox').fill('Koltuk');
   await expect(catalog.locator('[data-product-id]')).toHaveCount(4); // search is fuzzy: two armchairs + two near matches
   await catalog.locator('[data-product-id]').filter({ hasText: 'İz Geniş Koltuk' }).locator('button').first().click();
+  await expect.poll(() => inPage<number>(page, 'return store.getState().scene.items.length')).toBe(1);
+  await expect(catalog).toBeVisible();
+  await expect.poll(() => inPage<string>(page, 'return store.getState().sheetSnap')).toBe('small');
+  await page.screenshot({ path: evidence('catalog-small-after-add-mobile.png') });
+  await catalog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await expect(catalog).toHaveCount(0);
   await page.getByRole('button', { name: 'Kaldır' }).click();
   await expect.poll(() => inPage<number>(page, 'return store.getState().scene.items.length')).toBe(0);
@@ -410,6 +416,8 @@ test('60-E: Değiştir opens on similar products with a category path; Tüm kata
   const catalog = page.getByRole('dialog', { name: 'Katalog' });
   await catalog.getByRole('searchbox').fill('İz Geniş Koltuk');
   await catalog.locator('[data-product-id]').filter({ hasText: 'İz Geniş Koltuk' }).locator('button').first().click();
+  // 60.4: the add leaves the catalogue at small on a phone; close it before replacing.
+  await catalog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await expect(catalog).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Değiştir' }).click();

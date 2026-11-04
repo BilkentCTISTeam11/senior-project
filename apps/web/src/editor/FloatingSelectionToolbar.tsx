@@ -8,6 +8,9 @@ export function FloatingSelectionToolbar({ children, label }: { children: ReactN
   const { t } = useTranslation();
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
   const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
+  // 60.4: over a small phone sheet (catalogue after an add) the docked toolbar rides up with the bottom row
+  // (`--editor-sheet-h`, 0 on md+), so it never covers the camera/undo buttons. A dragged position is kept as is.
+  const sheetLifted = useEditorStore((s) => s.sheet !== null && s.sheetSnap === 'small');
   const viewport = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
@@ -48,7 +51,7 @@ export function FloatingSelectionToolbar({ children, label }: { children: ReactN
         className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
         style={{
           left: position.x,
-          top: position.y,
+          top: !storedPosition && sheetLifted ? `calc(${position.y}px - var(--editor-sheet-h, 0px))` : position.y,
           maxWidth: Math.max(0, viewportSize.width - 16),
         }}
         onPointerDown={stopCanvasEvent}
