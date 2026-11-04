@@ -217,6 +217,19 @@ export function cornerVertex(
   return { v: polygon[vertex]!, wp, wq, angleDeg, status };
 }
 
+/**
+ * R2 (05a1a re-check): how far a module of `depth` must keep from the wall end at `side` of room wall `wallIndex` so its
+ * box clears the adjacent wall (the `ownerWallMin` sweep): 0 at 90° and more, about 1 cm at 89° and 3 cm at 87°. 0 at
+ * a reflex vertex. The planner keeps wall-closed ends this far out, and the run parts call such an end closed.
+ */
+export function wallEndClearance(polygon: readonly Vec2[], wallIndex: number, side: RunSide, depth: number): number {
+  const n = polygon.length;
+  const c = cornerVertex(polygon, side === 'start' ? wallIndex : (wallIndex + 1) % n);
+  if (c.status === 'reflex' || c.angleDeg >= 90 - 1e-9) return 0;
+  const leg = { width: 0.6, depth };
+  return cornerOffsets(c.v, c.wp, c.wq, side === 'start', 'NONE', leg, leg).ownerWallMin;
+}
+
 /** CV3-05a §4.2: a corner choice: the module type and the run that owns the corner (P ends at the vertex, Q starts there). */
 export interface CornerChoice { type: CornerType; owner: 'P' | 'Q' }
 

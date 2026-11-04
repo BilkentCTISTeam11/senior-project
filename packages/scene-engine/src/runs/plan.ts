@@ -21,23 +21,19 @@ import {
 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from '../ceilingAreas';
 import { allowedFinishIds, resolveConfig, type ConfigRejection } from '../config';
-import { ensureCounterClockwise, wallsOf, type WallSegment } from '../polygon';
-import { floorElevationAt } from '../raisedAreas';
+import { ensureCounterClockwise, pointInPolygon, wallsOf, type WallSegment } from '../polygon';
+import { floorElevationAt, raisedAreaCorners } from '../raisedAreas';
 import { structureCorners, wallAttachmentOf } from '../structures';
-import { interiorWallFaces } from '../structureOpenings';
 import type { TemplateCatalog, TemplateCatalogEntry } from '../templateCatalog';
 import type { ProductDims } from '../validation';
-import {
-  OPENING_FRAME_DEPTH, WINDOW_SILL_HEIGHT, WINDOW_SILL_INWARD_REACH, WINDOW_SILL_WIDTH_OVERHANG, distancePointToSegment, footprintInsidePolygon,
-  convexPolygonsOverlap, doorSwingPolygon, openingCollisionVolumes, swingArc, windowHasSillLedge,
-} from '../geometry';
+import { convexPolygonsOverlap, distancePointToSegment, doorSwingPolygon, footprintInsidePolygon, openingCollisionVolumes } from '../geometry';
 import { resolveWall } from '../wallIds';
 import { CORNER_ANGLE_TOL, FILLER_RANGE, RUN_EPS, WORKTOP_CORNER_REACH, WORKTOP_FRONT_OVERHANG } from './constants';
-import { cornerOffsets, cornerVertex, isCornerModule, planCorner, type CornerChoice, type CornerLeg } from './corners';
+import { PLANNED_CORNER_LEGS, cornerOffsets, cornerVertex, isCornerModule, planCorner, wallEndClearance, type CornerChoice, type CornerLeg } from './corners';
 import { fillSegment } from './fill';
 import { alongInterval, fixedSideOf } from './frame';
 import { applyRunPoses, deriveRuns, layoutRuns } from './layout';
-import { isTallMember, runObstacleIndex, runObstaclesIn, runWallKey, type RunObstacle, type RunObstacleKind } from './obstacles';
+import { bandExtent, isTallMember, runObstacleIndex, runObstaclesIn, runWallKey, type RunObstacle, type RunObstacleKind } from './obstacles';
 import { runParts } from './parts';
 import type { CornerType, RunLayout, RunsLayout } from './types';
 
@@ -222,9 +218,16 @@ const round4 = (m: number) => Math.round(m * 10000) / 10000 + 0;
 
 // ───────────────────────────── wall units (§4.3) ─────────────────────────────
 
+/** P8: a wall unit is lifted onto its rail, so its top stays this far below the lowest ceiling. */
+export const WALL_UNIT_CEILING_GAP = 0.02;
+/** P8: under this ceiling the summary asks to check the measurement (a scan or a sloped ceiling). */
+export const CEILING_CHECK_BELOW = 2.2;
+
 /**
- * OD5/R6: the wall-unit height for a lowest ceiling `c` (or the user's 0.72 / 0.90): 0.90 when `c ≥ 2.45`, else 0.72;
- * the bottom is `min(wallUnitBottom + h, c) − h`; below 1.40 it steps down to 0.54; still below → null (`wallTooLow`).
+ * OD5/R6/P8: the wall-unit height for a lowest ceiling `c` (or the user's 0.72 / 0.90): 0.90 when `c ≥ 2.45`, else
+ * 0.72, stepping down through 0.54 to the 0.36 short unit. The top is the layout's (I5) `min(wallUnitBottom + h, c)`;
+ * a height is taken when that top stays `WALL_UNIT_CEILING_GAP` below the ceiling and the bottom is at least 1.40.
+ * None fits → null (`wallTooLow`).
  */
 export function wallUnitPlan(
   ceiling: number,
@@ -232,9 +235,10 @@ export function wallUnitPlan(
   override?: number,
 ): { height: number; bottom: number; top: number } | null {
   const first = override ?? (ceiling >= WALL_UNIT_TALL_CEILING - EPS ? 0.9 : 0.72);
-  for (const h of [first, ...[0.72, 0.54].filter((x) => x < first - EPS)]) {
-    const bottom = Math.min(wallUnitBottom + h, ceiling) - h;
-    if (bottom >= WALL_UNIT_MIN_BOTTOM - EPS) return { height: h, bottom: round4(bottom), top: round4(bottom + h) };
+  for (const h of [first, ...[0.72, 0.54, 0.36].filter((x) => x < first - EPS)]) {
+    const top = Math.min(wallUnitBottom + h, ceiling);
+    const bottom = top - h;
+    if (top <= ceiling - WALL_UNIT_CEILING_GAP + EPS && bottom >= WALL_UNIT_MIN_BOTTOM - EPS) return { height: h, bottom: round4(bottom), top: round4(top) };
   }
   return null;
 }
@@ -283,13 +287,6 @@ type PlanRoom = RoomDocument;
 
 const refKey = (ref: KitchenRunWallRef) => ('wallId' in ref ? `w:${ref.wallId}` : `s:${ref.structureId}:${ref.side}`);
 
-function faceSegment(room: PlanRoom, ref: { structureId: string; side: 'A' | 'B' }): WallSegment | null {
-  const k = (room.structures ?? []).filter((s) => s.kind === 'WALL').findIndex((s) => s.id === ref.structureId);
-  const s = (room.structures ?? []).find((x) => x.id === ref.structureId);
-  if (!s || s.kind !== 'WALL' || k < 0) return null;
-  const [a, b] = interiorWallFaces(s, k);
-  return ref.side === 'A' ? a : b;
-}
 
 /**
  * §4.2 `kitchenChain`: the picks normalised along the ring (with the wrap), a contiguous chain of 1–3 room walls or
@@ -312,7 +309,7 @@ export function kitchenChain(
   const corners: KitchenChainCorner[] = [];
   if (faces.length) {
     const ref = faces[0] as { structureId: string; side: 'A' | 'B' };
-    const seg = faceSegment(room, ref);
+    const seg = resolveWall(room, ref)?.segment ?? null;
     if (!seg || !(seg.length > RUN_EPS)) return { refused: 'unknownWall' };
     walls.push({ ref, key: refKey(ref), roomWallIndex: null, structureId: ref.structureId, wall: seg, length: seg.length, occupied: { BASE: [], WALL: [] } });
   } else {
@@ -422,9 +419,13 @@ export type KitchenPlanWarning =
   | { code: 'wallTooLow'; wallKey: string; ceiling: number }
   | { code: 'fridgeNoWall' }
   | { code: 'fridgeNoSpace' }
+  | { code: 'tallTooHigh'; role: KitchenRole }
+  | { code: 'tallScribe'; wallKey: string }
+  | { code: 'ceilingCheck'; wallKey: string; ceiling: number }
+  | { code: 'cornerLeftEmpty'; vertex: number }
   | { code: 'noSink' }
   | { code: 'noCookingZone' }
-  | { code: 'noGo'; category: string; itemId: string; kind: 'BASE' | 'WALL' }
+  | { code: 'noGo'; category: string; itemId: string; kind: 'BASE' | 'WALL'; note?: 'petekMove' }
   | { code: 'panelSkipped'; runId: string; reason: EndPanelSkipReason };
 
 export interface KitchenCornerOptions {
@@ -433,7 +434,7 @@ export interface KitchenCornerOptions {
   status: 'ok' | 'angle';
   allowL: boolean;
   /** R9 `corner.lBlocked`: what is within 0.90 m of the vertex (or the angle). */
-  lBlocked?: { what: RunObstacleKind | 'wallEnd' | 'angle' | 'run'; id?: string };
+  lBlocked?: { what: RunObstacleKind | 'wallEnd' | 'angle' | 'run' | 'step'; id?: string };
   /** The owners a 1.00 blind corner fits for (its owner leg 1.055 free, the joiner leg 0.60). */
   blindOwners: ('P' | 'Q')[];
   /** The owners a plain corner may have: its joiner leg is clear for the owner module's depth (both when neither is). */
@@ -441,6 +442,8 @@ export interface KitchenCornerOptions {
   /** "Devam eden duvar": the longer wall, Q on a tie. */
   defaultOwner: 'P' | 'Q';
   preselect: CornerChoice;
+  /** What the plan built there (null: left unlinked, `cornerLeftEmpty`). Only in a plan's summary. */
+  planned?: CornerChoice | null;
 }
 
 export interface KitchenPlanSummary {
@@ -495,7 +498,7 @@ export interface KitchenPlanOptions {
 type EndKind = 'wall' | 'open' | 'corner';
 type Side = 'lo' | 'hi';
 
-interface Span { u0: number; u1: number; kind: RunObstacleKind | 'run' | 'fridge'; id: string; blocks: boolean; tallOnly?: boolean }
+interface Span { u0: number; u1: number; kind: RunObstacleKind | 'run' | 'fridge' | 'step'; id: string; blocks: boolean; tallOnly?: boolean }
 
 interface PlanWall {
   i: number;
@@ -564,6 +567,8 @@ interface PRun {
   doorSegment?: boolean;
   /** The stretch had a wall-closed end before the fridge gap took it (no optional corner filler then). */
   wallEnded: boolean;
+  /** P7: the end lined up with the base run over a fridge gap; a fill rest never goes there. */
+  alignEnd?: Side;
   /** The stretch length before the fridge (the "longest run" of §4.3/§4.4). */
   len0: number;
 }
@@ -581,11 +586,14 @@ interface Ctx {
   wub: number;
   warnings: KitchenPlanWarning[];
   free: KitchenPlanSummary['freeStretches'];
+  /** `shapeModules`' feasibility of custom widths, memoised per plan. */
+  widthOk: Map<string, boolean>;
 }
 
+/** P4/MJ2: doors, other runs, structures and no-go items split a wall into separate runs (windows and steps do not). */
+const isSplitter = (s: Span) => (s.kind === 'door' || s.kind === 'run' || s.kind === 'structure' || s.kind === 'noGo') && !s.tallOnly;
 const sideAt = (r: PRun, side: Side) => (side === 'lo' ? r.s0 : r.s1);
 const overlaps = (a0: number, a1: number, b0: number, b1: number, eps = 1e-6) => Math.min(a1, b1) - Math.max(a0, b0) > eps;
-const grid = (x: number) => Math.round(x / GRID) * GRID;
 
 // ───────────────────────────── per-wall obstacles ─────────────────────────────
 
@@ -623,7 +631,7 @@ const provisionalRun = (id: string, kind: 'BASE' | 'WALL', ref: KitchenRunWallRe
 function wallObstacles(ctx: Ctx, layout: RunsLayout, runId: string, scene: Pick<SceneDocument, 'items'>, opts: Parameters<typeof runObstaclesIn>[2]): RunObstacle[] {
   const l = layout.runs.get(runId);
   if (!l?.frame) return [];
-  return runObstaclesIn(l, runObstacleIndex(layout, scene, ctx.dims, ctx.polygon), opts);
+  return runObstaclesIn(l, runObstacleIndex(layout, scene, ctx.dims, ctx.room), opts);
 }
 
 const toSpan = (o: RunObstacle): Span => ({ u0: o.t0, u1: o.t1, kind: o.kind, id: o.id, blocks: o.blocks, ...(o.tallOnly ? { tallOnly: true } : {}) });
@@ -636,33 +644,33 @@ function planWalls(ctx: Ctx, chain: KitchenChain): PlanWall[] {
   return chain.walls.map((cw, i) => {
     const L = cw.length;
     const occ = { lo: reflexAt(ctx, chain, cw, 'lo') ? REFLEX : FREE, hi: reflexAt(ctx, chain, cw, 'hi') ? REFLEX : FREE };
-    const mid: Vec2 = [cw.wall.start[0] + cw.wall.dir[0] * L / 2 + cw.wall.inwardNormal[0] * 0.3, cw.wall.start[1] + cw.wall.dir[1] * L / 2 + cw.wall.inwardNormal[1] * 0.3];
-    const baseTop = floorElevationAt(ctx.room, mid[0], mid[1]) + baseH;
-    const obstacles = wallObstacles(ctx, layout, ids[i]!, scene, { planning: true, baseTop, polygon: ctx.polygon }).map(toSpan);
+    // The highest floor along the wall's band (a raised floor lifts its modules toward a window sill): conservative.
+    let floor = 0;
+    for (let k = 0, steps = Math.max(2, Math.ceil(L / 0.1)); k <= steps; k++)
+      for (const d of [0.05, 0.3, 0.55]) {
+        const [x, z] = at(cw.wall, (L * k) / steps, d);
+        floor = Math.max(floor, floorElevationAt(ctx.room, x, z));
+      }
+    const baseTop = floor + baseH;
+    const ceiling = lowestCeiling(ctx.room, cw.wall, 0, L, 0.35);
+    const wallUnit = wallUnitPlan(ceiling, ctx.wub, ctx.req.wallHeight);
+    const tallH = Math.min(tallHeightFor(ctx.wub, wallUnit?.height ?? (ceiling >= WALL_UNIT_TALL_CEILING ? 0.9 : 0.72)), Math.floor(ceiling * 100 + 1e-6) / 100);
+    const obstacles = wallObstacles(ctx, layout, ids[i]!, scene, { planning: true, baseTop, tallTop: tallH, room: ctx.room }).map(toSpan);
     const openings = layout.runs.get(ids[i]!)?.openings ?? [];
     const windows: Span[] = openings.filter((o) => o.type !== 'DOOR' && !(o.type === 'OPENING' && o.sill <= 0.02)).map((o) => ({ u0: o.t0, u1: o.t1, kind: 'window', id: o.openingId, blocks: false }));
     const base = [
       ...obstacles,
-      ...doorArcSpans(ctx, cw, baseDepth()),
+      ...stepSpans(ctx.room, cw.wall, L),
       ...cw.occupied.BASE.map(([a, b]): Span => ({ u0: a, u1: b, kind: 'run', id: 'run', blocks: true })),
     ].sort((a, b) => a.u0 - b.u0);
-    const ceiling = lowestCeiling(ctx.room, cw.wall, 0, L, 0.35);
-    const wallUnit = wallUnitPlan(ceiling, ctx.wub, ctx.req.wallHeight);
-    const tallH = Math.min(tallHeightFor(ctx.wub, wallUnit?.height ?? (ceiling >= WALL_UNIT_TALL_CEILING ? 0.9 : 0.72)), Math.floor(ceiling * 100 + 1e-6) / 100);
     const raw = { lo: wallEndKind(ctx.room, cw, 'lo'), hi: wallEndKind(ctx.room, cw, 'hi') };
-    const endMin = (side: Side, depth: number, band: readonly [number, number]) => {
-      if (raw[side] !== 'wall' || cw.roomWallIndex === null) return 0;
-      const n = ctx.room.floorPolygon.length;
-      const c = cornerVertex(ctx.room.floorPolygon, side === 'lo' ? cw.roomWallIndex : (cw.roomWallIndex + 1) % n);
-      const leg = { width: 0.6, depth };
-      const sweep = cornerOffsets(c.v, c.wp, c.wq, side === 'lo', 'NONE', leg, leg).ownerWallMin;
-      return Math.ceil(Math.max(sweep, adjacentOpeningClearance(ctx.room, cw.roomWallIndex, side, depth, band)) * 1000 - 1e-6) / 1000;
-    };
+    // R2: a wall-closed end at an acute vertex keeps the module box clear of the adjacent wall (the shared clearance).
+    const endMin = (side: Side, depth: number) =>
+      raw[side] !== 'wall' || cw.roomWallIndex === null
+        ? 0
+        : Math.ceil(wallEndClearance(ctx.room.floorPolygon, cw.roomWallIndex, side === 'lo' ? 'start' : 'end', depth) * 1000 - 1e-6) / 1000;
     return {
-      endMin: {
-        BASE: { lo: endMin('lo', 0.6, [0, baseTop]), hi: endMin('hi', 0.6, [0, baseTop]) },
-        WALL: { lo: endMin('lo', 0.35, wallBandOf(wallUnitPlan(lowestCeiling(ctx.room, cw.wall, 0, L, 0.35), ctx.wub, ctx.req.wallHeight))), hi: endMin('hi', 0.35, wallBandOf(wallUnitPlan(lowestCeiling(ctx.room, cw.wall, 0, L, 0.35), ctx.wub, ctx.req.wallHeight))) },
-      },
+      endMin: { BASE: { lo: endMin('lo', 0.6), hi: endMin('hi', 0.6) }, WALL: { lo: endMin('lo', 0.35), hi: endMin('hi', 0.35) } },
       occ, wallOcc: { ...occ },
       deadCorner: [],
       i, cw, L, raw,
@@ -671,70 +679,25 @@ function planWalls(ctx: Ctx, chain: KitchenChain): PlanWall[] {
   });
 }
 
-const baseDepth = () => 0.6 + 0.02;
-
 /**
- * The inward swing arcs of the doors of other walls (and of interior-wall doors) that reach into a wall's base band,
- * as door spans along it (`DOOR_SWING` blocks floor modules there). Conservative: the arc's whole along-wall extent.
+ * MJ1: the raised-area edges across a wall's base band (planner only). An area that covers the whole band depth gives
+ * a 1 mm split point at each of its along-wall edges (a run may cross the step between modules, CV3-04 banding); one
+ * that covers the band only partly blocks its whole extent (a module there would stand on both levels).
  */
-function doorArcSpans(ctx: Ctx, cw: KitchenChainWall, depth: number): Span[] {
-  const arcs: { id: string; poly: Vec2[] }[] = [];
-  for (const o of ctx.room.openings) {
-    if (o.type !== 'DOOR' || o.wallIndex === cw.roomWallIndex) continue;
-    const poly = doorSwingPolygon(ctx.polygon, o);
-    if (poly) arcs.push({ id: o.id, poly });
-  }
-  const structures = (ctx.room.structures ?? []).filter((s) => s.kind === 'WALL');
-  for (const o of ctx.room.structureOpenings ?? []) {
-    if (o.type !== 'DOOR' || o.swing === 'NONE') continue;
-    const k = structures.findIndex((s) => s.id === o.structureId);
-    if (k < 0) continue;
-    const faces = interiorWallFaces(structures[k]!, k);
-    const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
-    if (cw.structureId === o.structureId) continue;
-    arcs.push({ id: o.id, poly: swingArc(face, o, face.inwardNormal) });
-  }
-  const w = cw.wall;
+function stepSpans(room: PlanRoom, wall: WallSegment, L: number): Span[] {
+  const depth = 0.6 + WORKTOP_FRONT_OVERHANG;
   const out: Span[] = [];
-  for (const arc of arcs) {
-    let wMin = Infinity, aMin = Infinity, aMax = -Infinity;
-    for (const [x, z] of arc.poly) {
-      const rx = x - w.start[0], rz = z - w.start[1];
-      wMin = Math.min(wMin, rx * w.inwardNormal[0] + rz * w.inwardNormal[1]);
-      const a = rx * w.dir[0] + rz * w.dir[1];
-      aMin = Math.min(aMin, a);
-      aMax = Math.max(aMax, a);
-    }
-    if (wMin > depth || aMax < 0 || aMin > cw.length) continue;
-    out.push({ u0: aMin - 0.01, u1: aMax + 0.01, kind: 'door', id: arc.id, blocks: true });
+  for (const area of room.raisedAreas ?? []) {
+    const poly = raisedAreaCorners(area);
+    const e = bandExtent(poly, wall, depth);
+    if (!e) continue;
+    const midA = (e[0] + e[1]) / 2;
+    const inside = (w: number) => pointInPolygon(at(wall, midA, w), poly);
+    if (inside(0.002) && inside(depth - 0.002)) {
+      for (const x of e) if (x > 0.001 && x < L - 0.001) out.push({ u0: x - 0.0005, u1: x + 0.0005, kind: 'step', id: area.id, blocks: true });
+    } else out.push({ u0: e[0] - 0.001, u1: e[1] + 0.001, kind: 'step', id: area.id, blocks: true });
   }
   return out;
-}
-
-const wallBandOf = (w: { bottom: number; top: number } | null): [number, number] => (w ? [w.bottom, w.top] : [1.45, 2.35]);
-
-/**
- * A module at a wall end overhangs the adjacent wall by its depth: an opening of that wall within the depth (and the
- * module's height band) needs the module to keep clear of its frame (the sill ledge's reach for a window). 0 otherwise.
- */
-function adjacentOpeningClearance(room: PlanRoom, wallIndex: number, side: Side, depth: number, band: readonly [number, number]): number {
-  const n = room.floorPolygon.length;
-  const other = side === 'lo' ? (wallIndex - 1 + n) % n : (wallIndex + 1) % n;
-  const otherLength = wallsOf(room.floorPolygon)[other]!.length;
-  let need = 0;
-  for (const o of room.openings) {
-    if (o.wallIndex !== other) continue;
-    const ledge = windowHasSillLedge(o);
-    const lo = o.sillHeight - (ledge ? WINDOW_SILL_HEIGHT : 0);
-    if (!(Math.min(band[1], o.sillHeight + o.height) - Math.max(band[0], lo) > EPS)) continue;
-    const overhang = ledge ? WINDOW_SILL_WIDTH_OVERHANG / 2 : 0;
-    // Distance of the opening from the shared vertex along the other wall.
-    const d = side === 'lo' ? otherLength - (o.offset + o.width) - overhang : o.offset - overhang;
-    if (d < depth - EPS) need = Math.max(need, (ledge ? WINDOW_SILL_INWARD_REACH : OPENING_FRAME_DEPTH) + 0.005);
-    // An inward door's leaf sweeps up to its width into the room (DOOR_SWING).
-    if (o.type === 'DOOR' && o.swing.startsWith('INWARD') && d < depth - EPS) need = Math.max(need, o.width + 0.005);
-  }
-  return need;
 }
 
 // ───────────────────────────── corners (§4.2) ─────────────────────────────
@@ -772,7 +735,7 @@ function cornerOptionsOf(ctx: Ctx, P: PlanWall, Q: PlanWall, c: KitchenChainCorn
   const blindOwners: ('P' | 'Q')[] = [];
   if (c.status === 'ok' && ctx.roles.cornerBlind)
     for (const owner of [defaultOwner, defaultOwner === 'Q' ? 'P' : 'Q'] as const) {
-      const pc = planCorner(ctx.room, c.vertex, 'BASE', { type: 'BLIND', owner });
+      const pc = cornerPlan(ctx, c.vertex, 'BASE', { type: 'BLIND', owner });
       const [ow, jw] = owner === 'Q' ? [{ w: Q, s: 'lo' as Side }, { w: P, s: 'hi' as Side }] : [{ w: P, s: 'hi' as Side }, { w: Q, s: 'lo' as Side }];
       if (pc.ownerOffsetMin + 1.0 <= freeLeg(ow.w, ow.s) + EPS && pc.joinerReserve <= freeLeg(jw.w, jw.s) + EPS) blindOwners.push(owner);
     }
@@ -791,7 +754,7 @@ function cornerOptionsOf(ctx: Ctx, P: PlanWall, Q: PlanWall, c: KitchenChainCorn
   ];
   // R9 tie-break: never leave 0.15–0.30 m before the next obstacle on either leg.
   const dead = (choice: CornerChoice) => {
-    const pc = planCorner(ctx.room, c.vertex, 'BASE', choice);
+    const pc = cornerPlan(ctx, c.vertex, 'BASE', choice);
     const width = choice.type === 'L' ? 0.9 : choice.type === 'BLIND' ? 1.0 : 0;
     const legs: [PlanWall, Side, number][] = choice.owner === 'Q'
       ? [[Q, 'lo', pc.ownerOffsetMin + width], [P, 'hi', pc.joinerReserve]]
@@ -866,7 +829,9 @@ function fillPlanOf(ctx: Ctx, r: PRun, iv: Interval, final = false): FillPlan {
   const forced = (iv.ends.lo === 'wall' ? 1 : 0) + (iv.ends.hi === 'wall' ? 1 : 0);
   const noWall = !r.wallEnded && r.ends.lo !== 'wall' && r.ends.hi !== 'wall';
   const closedBy = (k: EndKind | 'fixed') => k === 'fixed' || k === 'corner';
-  const optional = (noWall && (iv.ends.lo === 'corner' || iv.ends.hi === 'corner')) || (final && closedBy(iv.ends.lo) && closedBy(iv.ends.hi));
+  const hasOpen = iv.ends.lo === 'open' || iv.ends.hi === 'open';
+  // P5: the optional corner filler only where the interval has no open end (a rest at an open end stays free).
+  const optional = (noWall && !hasOpen && (iv.ends.lo === 'corner' || iv.ends.hi === 'corner')) || (final && closedBy(iv.ends.lo) && closedBy(iv.ends.hi));
   const panels = r.kind === 'BASE' && ctx.req.endPanels ? (iv.ends.lo === 'open' ? 1 : 0) + (iv.ends.hi === 'open' ? 1 : 0) : 0;
   return { iv, lambda: iv.b - iv.a - panels * ctx.panelT, forced, optional, panels };
 }
@@ -880,6 +845,24 @@ const fillRole = (ctx: Ctx, r: PRun) => (r.kind === 'BASE' ? ctx.roles.baseFill 
 
 function fillOf(ctx: Ctx, r: PRun, p: FillPlan) {
   return fillSegment(Math.max(0, p.lambda), { forced: p.forced, optional: p.optional, standards: standardsCm(fillRole(ctx, r)) });
+}
+
+/**
+ * P2: how badly a run's intervals would fill around `mods`: a 30 away from a wall end, or narrow modules (< 0.50) left
+ * side by side after the merge, each count. The sink and marker search prefers positions without them.
+ */
+function fragmentation(ctx: Ctx, r: PRun, mods: readonly PMod[]): number {
+  let bad = 0;
+  const height = r.kind === 'BASE' ? 0.86 : (r.w.wallUnit?.height ?? 0.72);
+  for (const iv of intervalsOf(r, mods)) {
+    const fill = fillOf(ctx, r, fillPlanOf(ctx, r, iv, true));
+    if (!fill.modules.length) continue;
+    const atWall = iv.ends.lo === 'wall' || iv.ends.hi === 'wall';
+    const shaped = shapeModules(ctx, r, fill.modules, atWall, 0, height).modules;
+    if (!atWall && shaped.includes(30)) bad++;
+    if (shaped.filter((m) => m < 50).length > 1) bad++;
+  }
+  return bad;
 }
 
 /** §4.4 sink/marker rule: internal and wall intervals fill to under 1 cm, an interval with an open end to under 5 cm. */
@@ -928,14 +911,22 @@ export function planKitchen(
   const line = roles.baseFill!.entry.lineCarcass;
   const ctx: Ctx = {
     room, scene, catalog, roles,
-    req: { wallUnits: true, ceilingClose: false, autoFill: true, endPanels: true, ...request },
+    // mn3: a field passed as `undefined` keeps its default.
+    req: {
+      ...request,
+      wallUnits: request.wallUnits ?? true,
+      ceilingClose: request.ceilingClose ?? false,
+      autoFill: request.autoFill ?? true,
+      endPanels: request.endPanels ?? true,
+    },
     look: { ...DEFAULT_KITCHEN_LOOK, ...request.look },
     dims: options.dims ?? null,
     polygon: ensureCounterClockwise(room.floorPolygon),
-    panelT: roles.endPanel!.payload.params.width.min ?? line.panelT,
+    panelT: line.panelT,
     wub: line.wallUnitBottom,
     warnings: [],
     free: [],
+    widthOk: new Map(),
   };
   const newId = options.newId ?? defaultIds(scene);
   const walls = planWalls(ctx, chain);
@@ -955,11 +946,11 @@ export function planKitchen(
       // A dead corner (nothing fits): an implicit plain corner whose joiner is the leg with less room stops short.
       // The joiner must not lose a corner module an earlier corner put at its other end.
       const canJoin = (w: PlanWall, side: Side, owner: 'P' | 'Q') =>
-        w.L - occupiedLength(w.occ[side === 'lo' ? 'hi' : 'lo']) >= planCorner(room, c.vertex, 'BASE', { type: 'NONE', owner }).joinerReserve - EPS;
+        w.L - occupiedLength(w.occ[side === 'lo' ? 'hi' : 'lo']) >= cornerPlan(ctx, c.vertex, 'BASE', { type: 'NONE', owner }).joinerReserve - EPS;
       const pCan = canJoin(P, 'hi', 'Q'), qCan = canJoin(Q, 'lo', 'P');
       if (!pCan && !qCan) return { refused: 'corner', vertex: c.vertex };
       const pShort = pCan && (!qCan || freeLeg(P, 'hi') <= freeLeg(Q, 'lo'));
-      const reserve = planCorner(room, c.vertex, 'BASE', { type: 'NONE', owner: pShort ? 'Q' : 'P' }).joinerReserve;
+      const reserve = cornerPlan(ctx, c.vertex, 'BASE', { type: 'NONE', owner: pShort ? 'Q' : 'P' }).joinerReserve;
       const span: Span = pShort
         ? { u0: P.L - reserve, u1: P.L + 1, kind: 'run', id: 'corner', blocks: true }
         : { u0: -1, u1: reserve, kind: 'run', id: 'corner', blocks: true };
@@ -967,7 +958,7 @@ export function planKitchen(
       (pShort ? P : Q).deadCorner.push(pShort ? 'hi' : 'lo');
       continue;
     }
-    const pc = planCorner(room, c.vertex, 'BASE', choice);
+    const pc = cornerPlan(ctx, c.vertex, 'BASE', choice);
     const width = choice.type === 'L' ? (roles.cornerL?.payload.params.width.min ?? 0.9) : choice.type === 'BLIND' ? (roles.cornerBlind?.payload.params.width.min ?? 1) : 0;
     const [ow, os, jw, js] = choice.owner === 'Q' ? [Q, 'lo', P, 'hi'] as const : [P, 'hi', Q, 'lo'] as const;
     ow.occ = { ...ow.occ, [os]: { d: pc.ownerOffsetMin + width, module: width > 0 } };
@@ -975,7 +966,7 @@ export function planKitchen(
   }
 
   // BASE stretches: the wall minus doors and existing runs; corners need a stretch on both legs at the vertex.
-  const splitters = (w: PlanWall) => w.base.filter((s) => s.kind === 'door' || s.kind === 'run').map((s) => [s.u0, s.u1] as [number, number]);
+  const splitters = (w: PlanWall) => w.base.filter(isSplitter).map((s) => [s.u0, s.u1] as [number, number]);
   const pieces = walls.map((w) => subtract([[0, w.L]], splitters(w)).filter(([a, b]) => b - a >= KITCHEN_MIN_BASE_RUN - EPS));
   const atVertex = (k: number, side: Side) => pieces[k]!.find(([a, b]) => (side === 'lo' ? a <= EPS : b >= walls[k]!.L - EPS));
   const liveCorners = chain.corners.map((c, ci) => choices[ci] !== null && !!atVertex(c.p, 'hi') && !!atVertex(c.q, 'lo'));
@@ -1000,12 +991,15 @@ export function planKitchen(
       };
       runs.push({
         kind: 'BASE', w, s0: p[0], s1: p[1], ends: { lo: endKind('lo', p[0]), hi: endKind('hi', p[1]) }, corner: {}, mods: [],
-        obs: w.base.filter((s) => s.kind !== 'door' && s.kind !== 'run' && overlaps(s.u0, s.u1, p[0], p[1])),
+        obs: w.base.filter((s) => !isSplitter(s) && overlaps(s.u0, s.u1, p[0], p[1])),
         fixedEnd: 'START', id: '', ...(isChosen ? {} : { doorSegment: true }), wallEnded: false, len0: 0,
       });
       const added = runs[runs.length - 1]!;
       if (added.ends.lo === 'wall') added.s0 += w.endMin.BASE.lo;
       if (added.ends.hi === 'wall') added.s1 -= w.endMin.BASE.hi;
+      // An open end at the wall end (an obtuse or reflex vertex) keeps 1 mm off it: no corner exactly on the boundary.
+      if (added.ends.lo === 'open' && p[0] <= EPS) added.s0 += 0.001;
+      if (added.ends.hi === 'open' && p[1] >= w.L - EPS) added.s1 -= 0.001;
       added.wallEnded = added.ends.lo === 'wall' || added.ends.hi === 'wall';
       added.len0 = p[1] - p[0];
     }
@@ -1013,7 +1007,9 @@ export function planKitchen(
   if (!runs.length) return { refused: 'nothing' };
   for (const w of walls)
     if (runs.some((r) => r.w === w))
-      for (const s of w.base) if (s.kind === 'noGo') ctx.warnings.push({ code: 'noGo', category: categoryOf(ctx, s.id), itemId: s.id, kind: 'BASE' });
+      for (const s of w.base) if (s.kind === 'noGo') noteNoGo(ctx, s.id, 'BASE');
+  for (const w of walls)
+    if (runs.some((r) => r.w === w) && w.ceiling < CEILING_CHECK_BELOW - EPS) ctx.warnings.push({ code: 'ceilingCheck', wallKey: w.cw.key, ceiling: round4(w.ceiling) });
 
   // Corner modules and reserves (§4.2).
   const runAt = (k: number, side: Side) => runs.find((r) => r.w.i === k && r.ends[side] === 'corner');
@@ -1023,7 +1019,7 @@ export function planKitchen(
     const Q = runAt(c.q, 'lo');
     if (!P || !Q) return;
     const choice = choices[ci]!;
-    const pc = planCorner(room, c.vertex, 'BASE', choice);
+    const pc = cornerPlan(ctx, c.vertex, 'BASE', choice);
     const [owner, joiner, oSide, jSide] = choice.owner === 'Q' ? [Q, P, 'lo', 'hi'] as const : [P, Q, 'hi', 'lo'] as const;
     owner.corner[oSide] = { vertex: c.vertex, role: 'owner', type: choice.type, min: pc.ownerOffsetMin, partner: joiner, zone: false };
     joiner.corner[jSide] = { vertex: c.vertex, role: 'joiner', type: choice.type, min: pc.joinerReserve, partner: owner, zone: choice.type !== 'NONE' };
@@ -1055,15 +1051,13 @@ export function planKitchen(
   const baseRuns = runs.filter((r) => r.kind === 'BASE');
   if (ctx.req.autoFill) {
     if (roles.sinkBase) {
-      sink = placeSink(ctx, baseRuns);
+      ({ sink, cooking } = placeSinkAndZone(ctx, baseRuns, chain));
       if (!sink) ctx.warnings.push({ code: 'noSink' });
     }
-    if (sink && roles.drawerBase) {
-      cooking = placeMarker(ctx, baseRuns, sink);
-      if (!cooking) ctx.warnings.push({ code: 'noCookingZone' });
-    } else if (roles.drawerBase && roles.sinkBase) ctx.warnings.push({ code: 'noCookingZone' });
+    if (roles.drawerBase && roles.sinkBase && !cooking) ctx.warnings.push({ code: 'noCookingZone' });
     for (const r of baseRuns) fillRun(ctx, r);
   } else for (const r of baseRuns) startEmpty(ctx, r);
+  for (const r of baseRuns) closeStackRest(r);
   for (const r of baseRuns) assignHinges(ctx, r, runs);
 
   // WALL runs (OD5) after the BASE plan, so the tall members are obstacles.
@@ -1087,7 +1081,10 @@ export function planKitchen(
       else startEmpty(ctx, r);
     }
   // A plain corner whose runs do not both come to it (a dead stretch before an obstacle) only leaves an open worktop
-  // corner: unlink it, so each run simply ends there.
+  // corner: unlink it, so each run simply ends there (note 11: named in the summary).
+  const unlinked = new Set<number>();
+  chain.corners.forEach((c, ci) => { if (!choices[ci]) unlinked.add(c.vertex); });
+  const all0 = [...baseRuns, ...wallRuns];
   for (const r of [...baseRuns, ...wallRuns])
     for (const side of ['lo', 'hi'] as const) {
       const c = r.corner[side];
@@ -1097,12 +1094,29 @@ export function planKitchen(
       const partnerSide: Side = c.partner.corner.lo?.partner === r ? 'lo' : 'hi';
       const pc = c.partner.corner[partnerSide];
       if (!pc) continue;
-      if (!near(r, side, c.min) || !near(c.partner, partnerSide, pc.min)) {
+      const nearR = near(r, side, c.min), nearP = near(c.partner, partnerSide, pc.min);
+      if (!nearR || !nearP) {
+        const partner = c.partner;
         delete r.corner[side];
-        delete c.partner.corner[partnerSide];
+        delete partner.corner[partnerSide];
+        unlinked.add(c.vertex);
+        // P4: the run that reaches the vertex ends at a plain room corner (a wall-closed end with its scribe filler,
+        // refilled); the other keeps clear of its modules' overhang and simply ends.
+        for (const [x, xs, reaches] of [[r, side, nearR], [partner, partnerSide, nearP]] as const) {
+          if (reaches) refillAsWallEnd(ctx, x, xs, all0);
+          else {
+            x.ends[xs] = 'open';
+            const isQ = xs === 'lo';
+            const keep = cornerPlan(ctx, c.vertex, x.kind, { type: 'NONE', owner: isQ ? 'P' : 'Q' }).joinerReserve + WORKTOP_FRONT_OVERHANG;
+            x.obs.push(xs === 'lo' ? { u0: -1, u1: keep, kind: 'run', id: 'corner', blocks: true } : { u0: x.w.L - keep, u1: x.w.L + 1, kind: 'run', id: 'corner', blocks: true });
+          }
+        }
       }
     }
+  for (const v of unlinked) ctx.warnings.push({ code: 'cornerLeftEmpty', vertex: v });
   const all = [...baseRuns.filter((r) => r.mods.length || needsRun(r)), ...wallRuns.filter((r) => r.mods.length || needsRun(r))];
+  // mn2: nothing could be placed.
+  if (!all.some((r) => r.mods.length)) return { refused: 'nothing' };
   for (const r of all) r.id = newId('run');
   // Corner links only between runs that exist.
   const kept = new Set(all);
@@ -1155,7 +1169,13 @@ export function planKitchen(
       sink: !!sink,
       cookingZone: cooking,
       missingRoles,
-      corners: cornerOpts,
+      // Note 11/P4: what was actually planned at each vertex (null: left unlinked).
+      corners: cornerOpts.map((o) => {
+        const r = all.find((x) => x.kind === 'BASE' && (x.corner.lo?.vertex === o.vertex || x.corner.hi?.vertex === o.vertex));
+        const c = r && (r.corner.lo?.vertex === o.vertex ? r.corner.lo : r.corner.hi);
+        const ownerQ = c ? (c.role === 'owner') === (r!.corner.lo?.vertex === o.vertex) : false;
+        return { ...o, planned: c ? { type: c.type, owner: ownerQ ? 'Q' : 'P' } as CornerChoice : null };
+      }),
       walls: walls.map((w) => ({
         key: w.cw.key,
         ceiling: round4(w.ceiling),
@@ -1168,6 +1188,52 @@ export function planKitchen(
       warnings: ctx.warnings,
     },
   };
+}
+
+/** n1: `planCorner` with the end-module sizes of the line's role templates (the pinned sizes when a role is missing). */
+function cornerPlan(ctx: Ctx, vertex: number, kind: 'BASE' | 'WALL', choice: CornerChoice) {
+  const size = (r: KitchenRoleEntry | undefined, fallback: CornerLeg): CornerLeg =>
+    r ? { width: r.payload.params.width.min, depth: r.payload.params.depth.min } : fallback;
+  const legs = PLANNED_CORNER_LEGS[kind];
+  // Off 90° the sweep depends on the plain end module's width too: take the widest fill module (1.20) there.
+  const wide = 1.2;
+  const owner = kind === 'BASE'
+    ? choice.type === 'L' ? size(ctx.roles.cornerL, legs.L) : choice.type === 'BLIND' ? size(ctx.roles.cornerBlind, legs.BLIND) : { width: wide, depth: size(ctx.roles.baseFill, legs.NONE).depth }
+    : choice.type === 'L' ? size(ctx.roles.wallCorner, legs.L) : { width: wide, depth: size(wallFillFor(ctx.roles, 0.72), legs.NONE).depth };
+  const joiner = kind === 'BASE' ? { width: wide, depth: size(ctx.roles.baseFill, legs.joiner).depth } : { width: wide, depth: size(wallFillFor(ctx.roles, 0.72), legs.joiner).depth };
+  // Rounded up to the millimetre, so the stored 0.1 mm offsets never undercut a minimum (an acute vertex).
+  const pc = planCorner(ctx.room, vertex, kind, choice, { owner, joiner });
+  const up = (m: number) => Math.ceil(m * 1000 - 1e-6) / 1000;
+  return { ...pc, ownerOffsetMin: up(pc.ownerOffsetMin), joinerReserve: up(pc.joinerReserve) };
+}
+
+/** R5/P9: one summary line per no-go item and run kind; a radiator gets the "move it and replan" note. */
+function noteNoGo(ctx: Ctx, itemId: string, kind: 'BASE' | 'WALL'): void {
+  if (ctx.warnings.some((w) => w.code === 'noGo' && w.itemId === itemId && w.kind === kind)) return;
+  const category = categoryOf(ctx, itemId);
+  ctx.warnings.push({ code: 'noGo', category, itemId, kind, ...(category === 'petek' ? { note: 'petekMove' as const } : {}) });
+}
+
+/**
+ * P4: a run end that lost its corner becomes a wall-closed end (raw end class, the acute clearance) and the run's free
+ * modules are planned again, so the scribe filler sits against the wall.
+ */
+function refillAsWallEnd(ctx: Ctx, r: PRun, side: Side, all: readonly PRun[]): void {
+  r.ends[side] = r.w.raw[side];
+  if (r.ends[side] === 'wall') {
+    const atVertex = side === 'lo' ? r.s0 <= EPS : r.s1 >= r.w.L - EPS;
+    if (atVertex) {
+      const m = r.w.endMin[r.kind][side];
+      if (side === 'lo') r.s0 += m;
+      else r.s1 -= m;
+    }
+  }
+  r.wallEnded = r.wallEnded || r.ends[side] === 'wall';
+  r.mods = r.mods.filter((m) => m.fixed);
+  r.fixedEnd = fixedEndOf(r);
+  if (ctx.req.autoFill) fillRun(ctx, r);
+  else startEmpty(ctx, r);
+  assignHinges(ctx, r, all);
 }
 
 /** An L or blind corner's joiner stays (it holds the corner link the corner module needs, and the leg B panel). */
@@ -1188,48 +1254,48 @@ function fixedEndOf(r: PRun): 'START' | 'END' {
 function placeFridge(ctx: Ctx, runs: PRun[]): KitchenPlanSummary['fridge'] {
   const { roles, req } = ctx;
   const fridge = req.fridge;
-  const extras: KitchenRoleEntry[] = [
+  const wanted: KitchenRoleEntry[] = [
+    ...(fridge.kind === 'BUILT_IN' && roles.fridgeTall ? [roles.fridgeTall] : []),
     ...(req.extras?.ovenTall && roles.ovenTall ? [roles.ovenTall] : []),
     ...(req.extras?.pantry && roles.tall ? [roles.tall] : []),
   ];
-  const builtIn = fridge.kind === 'BUILT_IN' && !!roles.fridgeTall;
-  if (fridge.kind === 'NONE' && !extras.length) return { placed: false };
-  const talls = [...(builtIn ? [roles.fridgeTall!] : []), ...extras];
+  // mn1: a tall unit needs its template's minimum height under the ceiling of some picked wall.
+  const bases = runs.filter((r) => r.kind === 'BASE');
+  const talls = wanted.filter((t) => {
+    const ok = bases.some((r) => r.w.tallH >= t.payload.params.height.min - EPS);
+    if (!ok) ctx.warnings.push({ code: 'tallTooHigh', role: roleOfTall(ctx, t) });
+    return ok;
+  });
+  const builtIn = talls.some((t) => t === roles.fridgeTall);
+  if (fridge.kind !== 'SOLO' && !talls.length) return { placed: false };
   const solo = fridge.kind === 'SOLO' ? FRIDGE_WALL_CLEARANCE + fridge.width : 0;
   const tallWidth = (t: KitchenRoleEntry) => (inRange(0.6, t.payload.params.width) ? 0.6 : t.payload.params.width.min);
   const tallW = talls.reduce((s, t) => s + tallWidth(t), 0);
+  // R3 interim (05a1a re-check): no base filler beside a tall unit; the tall stands at the wall, scribed on site.
+  const panel = solo && talls.length && req.endPanels ? ctx.panelT : 0;
+  const total = solo + panel + tallW;
 
-  const need = (wallSide: boolean) => {
-    const scribe = !solo && wallSide && talls.length ? FRIDGE_SCRIBE : 0;
-    const panel = solo && talls.length && req.endPanels ? ctx.panelT : 0;
-    return { scribe, panel, total: solo + scribe + panel + tallW };
-  };
-  const fits = (r: PRun, side: Side, wallSide: boolean) => {
+  const fits = (r: PRun, side: Side) => {
     if (r.kind !== 'BASE' || r.ends[side] === 'corner' || r.corner[side]) return false;
-    const total = need(wallSide).total + tallEndExtra(ctx, r, side, talls.length > 0);
+    if (talls.some((t) => r.w.tallH < t.payload.params.height.min - EPS)) return false;
     const [a, b] = side === 'lo' ? [r.s0, r.s0 + total] : [r.s1 - total, r.s1];
     const [A, B] = bounds(r);
     if (a < A - EPS || b > B + EPS) return false;
     if (r.mods.some((m) => overlaps(m.u0, m.u1, a, b))) return false;
     if (r.obs.some((s) => overlaps(s.u0, s.u1, a, b))) return false;
-    // OD6: never under a window (talls also keep the planning window margin).
+    // OD6: never under a window; talls also clear every frame above the worktop (tall-only spans).
     if (r.w.windows.some((s) => overlaps(s.u0, s.u1, a, b))) return false;
     if (talls.length && r.w.base.some((s) => s.tallOnly && overlaps(s.u0, s.u1, a, b))) return false;
-    // The tall stack keeps clear of the adjacent wall's openings at the run's other end too.
-    const other: Side = side === 'lo' ? 'hi' : 'lo';
-    const zone = tallEndExtra(ctx, r, other, talls.length > 0);
-    if (zone > 0 && (other === 'lo' ? a < r.s0 + zone - EPS : b > r.s1 - zone + EPS)) return false;
     return true;
   };
   const order = (sides: Side[]) =>
-    runs
-      .filter((r) => r.kind === 'BASE')
+    bases
       .map((r, i) => ({ r, i }))
       .sort((x, y) => y.r.len0 - x.r.len0 || x.i - y.i)
       .flatMap(({ r }) => sides.map((side) => ({ r, side })));
-  let pick = order(['lo', 'hi']).find(({ r, side }) => r.ends[side] === 'wall' && fits(r, side, true));
+  let pick = order(['lo', 'hi']).find(({ r, side }) => r.ends[side] === 'wall' && fits(r, side));
   if (!pick) {
-    pick = order(['hi', 'lo']).find(({ r, side }) => r.ends[side] === 'open' && fits(r, side, false));
+    pick = order(['hi', 'lo']).find(({ r, side }) => r.ends[side] === 'open' && fits(r, side));
     if (pick) ctx.warnings.push({ code: 'fridgeNoWall' });
   }
   if (!pick) {
@@ -1237,10 +1303,9 @@ function placeFridge(ctx: Ctx, runs: PRun[]): KitchenPlanSummary['fridge'] {
     return { placed: false };
   }
   const { r, side } = pick;
-  const wallSide = r.ends[side] === 'wall';
-  const { scribe, panel } = need(wallSide);
+  const atWall = r.ends[side] === 'wall';
   const dir = side === 'lo' ? 1 : -1;
-  let at = sideAt(r, side) + dir * tallEndExtra(ctx, r, side, talls.length > 0);
+  let at = sideAt(r, side);
   const span = (w: number): [number, number] => {
     const a = at, b = at + dir * w;
     at = b;
@@ -1249,34 +1314,30 @@ function placeFridge(ctx: Ctx, runs: PRun[]): KitchenPlanSummary['fridge'] {
   if (solo) {
     const gap = span(solo);
     r.fridgeGap = gap;
-    r.w.fridgeZone = gap;
     if (side === 'lo') r.s0 = gap[1];
     else r.s1 = gap[0];
     r.ends[side] = 'open';
     if (panel) span(panel);
-  } else if (scribe) {
-    const [u0, u1] = span(scribe);
-    r.mods.push({ u0, u1, role: 'baseFiller', height: roles.baseFiller!.payload.params.height.min, options: {}, fixed: true });
-  }
+  } else if (atWall) ctx.warnings.push({ code: 'tallScribe', wallKey: r.w.cw.key });
   talls.forEach((t, k) => {
     const [u0, u1] = span(tallWidth(t));
-    const role: KitchenRole = t === roles.fridgeTall ? 'fridgeTall' : t === roles.ovenTall ? 'ovenTall' : 'tall';
+    const role = roleOfTall(ctx, t);
     const options: Options = {};
     // R11: the integrated fridge hinges on the side away from the worktop (its wall side).
     if (role === 'fridgeTall' && k === 0 && Object.hasOwn(t.payload.options, 'hinge')) options.hinge = hingeTowards(r.w, side === 'lo' ? -1 : 1);
     r.mods.push({ u0, u1, role, height: clampHeight(r.w.tallH, t), options, fixed: true, tall: true, fridge: role === 'fridgeTall' });
   });
   // A leftover under 0.30 m between the tall stack and the next module (nothing fits there) is closed: a solo fridge
-  // gap takes it; a built-in fridge's scribe filler widens (to its maximum) and the rest stays at the wall.
+  // gap takes it; otherwise up to 5 cm goes to the wall as the tall's scribe.
   if (talls.length) {
     const stack = r.mods.filter((m) => m.tall);
     const [A, B] = bounds(r);
-    const others = r.mods.filter((m) => !m.tall && !(m.role === 'baseFiller' && m.fixed));
+    const others = r.mods.filter((m) => !m.tall);
     const next = dir > 0
       ? Math.min(B, ...others.filter((m) => m.u0 >= at - EPS).map((m) => m.u0), ...r.w.base.filter((o) => o.u0 >= at - EPS).map((o) => o.u0))
       : Math.max(A, ...others.filter((m) => m.u1 <= at + EPS).map((m) => m.u1), ...r.w.base.filter((o) => o.u1 <= at + EPS).map((o) => o.u1));
     const left = Math.abs(next - at);
-    if (left > EPS && left < 0.3 - EPS) {
+    if (left > EPS && left < (solo ? 0.3 : FRIDGE_SCRIBE + EPS) - EPS) {
       for (const m of stack) {
         m.u0 += dir * left;
         m.u1 += dir * left;
@@ -1286,27 +1347,15 @@ function placeFridge(ctx: Ctx, runs: PRun[]): KitchenPlanSummary['fridge'] {
         if (side === 'lo') r.s0 += left;
         else r.s1 -= left;
         r.fridgeGap = side === 'lo' ? [r.fridgeGap![0], r.fridgeGap![1] + left] : [r.fridgeGap![0] - left, r.fridgeGap![1]];
-      } else {
-        const filler = r.mods.find((m) => m.role === 'baseFiller' && m.fixed);
-        if (filler) {
-          const grow = Math.min(left, FILLER_RANGE[1] - (filler.u1 - filler.u0));
-          // The filler keeps its wall side; it grows toward the stack, and what it cannot take stays at the wall.
-          if (side === 'lo') { filler.u0 += left - grow; filler.u1 += left; } else { filler.u1 -= left - grow; filler.u0 -= left; }
-        }
       }
     }
   }
   const lo = Math.min(at, sideAt(r, side)), hi = Math.max(at, sideAt(r, side));
   r.w.fridgeZone = r.fridgeGap ? [Math.min(r.fridgeGap[0], lo), Math.max(r.fridgeGap[1], hi)] : [lo, hi];
-  return { placed: true, wallKey: r.w.cw.key, side: side === 'lo' ? 'start' : 'end' };
+  return { placed: fridge.kind === 'SOLO' || builtIn, wallKey: r.w.cw.key, side: side === 'lo' ? 'start' : 'end' };
 }
 
-/** Talls at a wall end clear the adjacent wall's openings over their whole height (the base band is cleared already). */
-function tallEndExtra(ctx: Ctx, r: PRun, side: Side, talls: boolean): number {
-  if (!talls || r.ends[side] !== 'wall' || r.w.cw.roomWallIndex === null) return 0;
-  const need = adjacentOpeningClearance(ctx.room, r.w.cw.roomWallIndex, side, 0.6, [0, r.w.tallH]);
-  return Math.max(0, need - r.w.endMin.BASE[side]);
-}
+const roleOfTall = (ctx: Ctx, t: KitchenRoleEntry): KitchenRole => (t === ctx.roles.fridgeTall ? 'fridgeTall' : t === ctx.roles.ovenTall ? 'ovenTall' : 'tall');
 
 const clampHeight = (h: number, role: KitchenRoleEntry) => {
   const { min, max } = role.payload.params.height;
@@ -1331,7 +1380,8 @@ function candidates(r: PRun, width: number, ideal: number): { u0: number; d: num
   // d is the distance of the module's fixed-end edge from the fixed wall end.
   const dMin = r.fixedEnd === 'START' ? A : L - B;
   const dMax = r.fixedEnd === 'START' ? B - width : L - A - width;
-  for (let d = Math.ceil(dMin / GRID - 1e-6) * GRID; d <= dMax + EPS; d = grid(d + GRID)) {
+  // mn4: the grid starts at the fixed-side bound, so the intervals from there are whole centimetres (no mm gaps).
+  for (let k = 0, d = dMin; d <= dMax + EPS; k++, d = dMin + k * GRID) {
     const u0 = r.fixedEnd === 'START' ? d : L - d - width;
     out.push({ u0, d, off: Math.abs(u0 + width / 2 - ideal) });
   }
@@ -1360,48 +1410,103 @@ function largestFreeCentre(ctx: Ctx, r: PRun): number | undefined {
   return best?.centre;
 }
 
-function placeSink(ctx: Ctx, runs: PRun[]): { run: PRun; mod: PMod } | null {
-  const role = ctx.roles.sinkBase!;
-  const widths = SINK_WIDTHS.filter((w) => inRange(w, role.payload.params.width));
-  // R7: the widest window over a BASE run whose sill clears the worktop and that is not a no-go span.
+/** The widest window over a BASE run whose sill clears the worktop and that is not a no-go span (R7). */
+function sinkWindow(runs: readonly PRun[]): { run: PRun; centre: number } | null {
   let ideal: { run: PRun; centre: number } | null = null;
   let widest = 0;
   for (const r of runs)
     for (const win of r.w.windows) {
-      const span = r.w.base.find((s) => s.id === win.id);
+      const span = r.w.base.find((s) => s.id === win.id && s.kind === 'window');
       if (!span || !span.tallOnly) continue; // base-blocking (sill below the worktop) or unknown
       if (!overlaps(win.u0, win.u1, r.s0, r.s1)) continue;
-      if (r.obs.some((s) => s.kind === 'noGo' && overlaps(s.u0, s.u1, win.u0, win.u1))) continue;
+      if (r.w.base.some((s) => s.kind === 'noGo' && overlaps(s.u0, s.u1, win.u0, win.u1))) continue;
       const width = win.u1 - win.u0;
       if (width > widest + EPS) {
         widest = width;
         ideal = { run: r, centre: (win.u0 + win.u1) / 2 };
       }
     }
-  const byLength = [...runs].sort((a, b) => b.len0 - a.len0);
-  const order = ideal ? [ideal.run, ...byLength.filter((r) => r !== ideal!.run)] : byLength;
-  for (const r of order) {
-    const centre = ideal && ideal.run === r ? ideal.centre : (largestFreeCentre(ctx, r) ?? (r.s0 + r.s1) / 2);
-    for (const width of widths)
-      for (const c of candidates(r, width, centre)) {
-        const u1 = c.u0 + width;
-        if (!clear(ctx, r, c.u0, u1, r.mods)) continue;
-        const mod: PMod = { u0: c.u0, u1, role: 'sinkBase', height: role.payload.params.height.min, options: {}, fixed: true };
-        if (!intervalsFeasible(ctx, r, [...r.mods, mod])) continue;
-        r.mods.push(mod);
-        return { run: r, mod };
-      }
+  return ideal;
+}
+
+/**
+ * Feasible sink positions of a run in preference order (widths 0.80 / 0.90 / 0.60): under a window, within 0.10 m of
+ * its centre with the least fragmentation (P2), then the nearest; otherwise nearest the free centre on a 5 cm stride.
+ */
+function sinkCandidates(ctx: Ctx, r: PRun, centre: number, limit: number, window: boolean): PMod[] {
+  const role = ctx.roles.sinkBase!;
+  const out: { mod: PMod; rank: number }[] = [];
+  for (const width of SINK_WIDTHS.filter((w) => inRange(w, role.payload.params.width))) {
+    const all = candidates(r, width, centre);
+    const dMin = Math.min(...all.map((c) => c.d));
+    for (const c of all) {
+      if (window ? c.off > SINK_WINDOW_TOLERANCE + EPS && out.length : !window && Math.abs(((c.d - dMin) / 0.05) - Math.round((c.d - dMin) / 0.05)) > 1e-6 && c.off > 0.025) continue;
+      const u1 = c.u0 + width;
+      if (!clear(ctx, r, c.u0, u1, r.mods)) continue;
+      const mod: PMod = { u0: c.u0, u1, role: 'sinkBase', height: role.payload.params.height.min, options: {}, fixed: true };
+      if (!intervalsFeasible(ctx, r, [...r.mods, mod])) continue;
+      out.push({ mod, rank: window && c.off <= SINK_WINDOW_TOLERANCE + EPS ? fragmentation(ctx, r, [...r.mods, mod]) : 0 });
+      if (out.length >= limit) break;
+    }
+    if (out.length) break;
   }
-  return null;
+  return out.sort((a, b) => a.rank - b.rank).map((x) => x.mod);
+}
+
+/** P2: a sink may sit this far off the window centre so the intervals beside it fill with whole modules. */
+export const SINK_WINDOW_TOLERANCE = 0.1;
+
+/**
+ * R7 and P1/P6 (interior planner review): the sink and the cooking-zone marker. With a sink window the sink goes under
+ * it and the marker is scored around it. Without one they are placed together: the preferred run first (a U's back
+ * wall, else the longest stretch), the sink positions nearest its free centre, each with its best-scored marker.
+ */
+function placeSinkAndZone(ctx: Ctx, runs: PRun[], chain: KitchenChain): { sink: { run: PRun; mod: PMod } | null; cooking: boolean } {
+  const window = sinkWindow(runs);
+  const backWall = chain.shape === 'U' ? chain.corners[0]!.q : -1;
+  const byPreference = [...runs].sort((a, b) => Number(b.w.i === backWall) - Number(a.w.i === backWall) || b.len0 - a.len0);
+  const order = window ? [window.run, ...byPreference.filter((r) => r !== window.run)] : byPreference;
+  const markers = !!ctx.roles.drawerBase && inRange(COOKING_ZONE_WIDTH, ctx.roles.drawerBase.payload.params.width);
+  for (const r of order) {
+    const centre = window && window.run === r ? window.centre : (largestFreeCentre(ctx, r) ?? (r.s0 + r.s1) / 2);
+    // With a window the first feasible sink wins; without one up to 30 positions compete on the marker's score.
+    const underWindow = !!window && window.run === r;
+    const sinks = sinkCandidates(ctx, r, centre, underWindow ? 21 : markers ? 40 : 1, underWindow);
+    if (!sinks.length) continue;
+    let best: { sink: PMod; marker: { r: PRun; mod: PMod; score: number } | null; rank: number } | null = null;
+    sinks.forEach((sink, rank) => {
+      r.mods.push(sink);
+      const marker = markers ? bestMarker(ctx, runs, { run: r, mod: sink }) : null;
+      r.mods.pop();
+      const total = (marker ? marker.score : 10) + rank * 0.01;
+      if (!best || total < (best.marker ? best.marker.score : 10) + best.rank * 0.01 - EPS) best = { sink, marker, rank };
+    });
+    const chosen = best as { sink: PMod; marker: { r: PRun; mod: PMod; score: number } | null; rank: number } | null;
+    if (!chosen) continue;
+    r.mods.push(chosen.sink);
+    if (chosen.marker) chosen.marker.r.mods.push(chosen.marker.mod);
+    return { sink: { run: r, mod: chosen.sink }, cooking: !!chosen.marker };
+  }
+  return { sink: null, cooking: false };
 }
 
 /** The distance of a module's near edge from a run's vertex end. */
 const fromVertex = (r: PRun, side: Side, m: { u0: number; u1: number }) => (side === 'lo' ? m.u0 - r.s0 : r.s1 - m.u1);
 
-function placeMarker(ctx: Ctx, runs: PRun[], sink: { run: PRun; mod: PMod }): boolean {
+/** P1: the worktop the cooking zone wants: at least 0.40 to the sink, ideally 0.60–1.20, at most 2.00 (round corners). */
+export const COOKING_ZONE_WORKTOP: readonly [number, number] = [0.4, 2.0];
+/** P1: worktop landing on each side of the cooking zone (to a side wall: `COOKING_ZONE_WALL`). */
+export const COOKING_ZONE_LANDING = 0.3;
+
+/**
+ * P1: the best-scored cooking-zone position on the sink's run or a run linked to it at a corner. Allowed next to an L
+ * corner module (its corner worktop is landing), not next to a blind corner, a tall unit or the fridge gap, not under
+ * a window, with landing on both sides. Score: the distance from the 0.90 ideal, plus 1 outside 0.60–1.20.
+ */
+function bestMarker(ctx: Ctx, runs: readonly PRun[], sink: { run: PRun; mod: PMod }): { r: PRun; mod: PMod; score: number } | null {
   const role = ctx.roles.drawerBase!;
   const width = COOKING_ZONE_WIDTH;
-  if (!inRange(width, role.payload.params.width)) return false;
+  const depth = 0.6 + WORKTOP_FRONT_OVERHANG;
   const targets: { r: PRun; dist: (u0: number) => number }[] = [
     { r: sink.run, dist: (u0) => Math.max(u0 - sink.mod.u1, sink.mod.u0 - (u0 + width)) },
   ];
@@ -1411,41 +1516,48 @@ function placeMarker(ctx: Ctx, runs: PRun[], sink: { run: PRun; mod: PMod }): bo
     const other = c.partner;
     const oSide: Side = other.corner.lo?.partner === sink.run ? 'lo' : 'hi';
     const ds = fromVertex(sink.run, side, sink.mod);
-    targets.push({ r: other, dist: (u0) => ds + fromVertex(other, oSide, { u0, u1: u0 + width }) - 0.6 });
+    // Measured along the worktop fronts round the corner.
+    targets.push({ r: other, dist: (u0) => Math.max(0, ds - depth) + Math.max(0, fromVertex(other, oSide, { u0, u1: u0 + width }) - depth) });
   }
+  let best: { r: PRun; mod: PMod; score: number; d: number } | null = null;
   for (const { r, dist } of targets) {
-    const blockers: [number, number][] = [
-      ...r.mods.filter((m) => m.corner || m.tall).map((m) => [m.u0, m.u1] as [number, number]),
+    // Stoppers end the landing; blind corners, talls and the fridge gap may not even be adjacent.
+    const blind: [number, number][] = [
+      ...r.mods.filter((m) => (m.corner && m.role !== 'cornerL') || m.tall).map((m) => [m.u0, m.u1] as [number, number]),
       ...(r.fridgeGap ? [r.fridgeGap] : []),
     ];
     for (const side of ['lo', 'hi'] as const) {
       const c = r.corner[side];
-      if (c?.zone) blockers.push(side === 'lo' ? [r.s0, r.s0 + c.min] : [r.s1 - c.min, r.s1]);
+      if (c?.zone && c.type === 'BLIND') blind.push(side === 'lo' ? [r.s0, r.s0 + c.min] : [r.s1 - c.min, r.s1]);
     }
+    const stops: number[] = [
+      ...r.obs.filter((o) => !o.tallOnly).flatMap((o) => [o.u0, o.u1]),
+      ...blind.flat(),
+      ...(r.ends.lo === 'open' ? [r.s0] : []),
+      ...(r.ends.hi === 'open' ? [r.s1] : []),
+    ];
     const walls: number[] = [];
     if (r.ends.lo === 'wall') walls.push(0);
     if (r.ends.hi === 'wall') walls.push(r.w.L);
-    let best: { u0: number; d: number; off: number } | null = null;
     for (const c of candidates(r, width, (r.s0 + r.s1) / 2)) {
       const u1 = c.u0 + width;
       const dd = dist(c.u0);
-      if (dd < COOKING_ZONE_SINK[0] - EPS || dd > COOKING_ZONE_SINK[1] + EPS) continue;
+      if (dd < COOKING_ZONE_WORKTOP[0] - EPS || dd > COOKING_ZONE_WORKTOP[1] + EPS) continue;
+      const score = Math.abs(dd - COOKING_ZONE_IDEAL) + (dd < COOKING_ZONE_SINK[0] - EPS || dd > COOKING_ZONE_SINK[1] + EPS ? 1 : 0);
+      if (best && (score > best.score + EPS || (Math.abs(score - best.score) <= EPS && c.d >= best.d))) continue;
       if (!clear(ctx, r, c.u0, u1, r.mods)) continue;
       if (r.w.windows.some((s) => overlaps(s.u0, s.u1, c.u0, u1))) continue;
-      if (blockers.some(([a, b]) => Math.max(a - u1, c.u0 - b) < COOKING_ZONE_ADJACENT - EPS)) continue;
+      if (blind.some(([a, b]) => Math.max(a - u1, c.u0 - b) < COOKING_ZONE_ADJACENT - EPS)) continue;
+      if (stops.some((x) => (x <= c.u0 + EPS ? c.u0 - x : x >= u1 - EPS ? x - u1 : 0) < COOKING_ZONE_LANDING - EPS)) continue;
       if (walls.some((x) => Math.min(Math.abs(c.u0 - x), Math.abs(u1 - x)) < COOKING_ZONE_WALL - EPS)) continue;
-      const off = Math.abs(dd - COOKING_ZONE_IDEAL);
-      if (best && (off > best.off + EPS || (Math.abs(off - best.off) <= EPS && c.d >= best.d))) continue;
       const mod: PMod = { u0: c.u0, u1, role: 'drawerBase', height: role.payload.params.height.min, options: {}, fixed: true };
       if (!intervalsFeasible(ctx, r, [...r.mods, mod])) continue;
-      best = { u0: c.u0, d: c.d, off };
-    }
-    if (best) {
-      r.mods.push({ u0: best.u0, u1: best.u0 + width, role: 'drawerBase', height: role.payload.params.height.min, options: {}, fixed: true });
-      return true;
+      const total = score + 0.5 * fragmentation(ctx, r, [...r.mods, mod]);
+      if (best && (total > best.score + EPS || (Math.abs(total - best.score) <= EPS && c.d >= best.d))) continue;
+      best = { r, mod, score: total, d: c.d };
     }
   }
-  return false;
+  return best ? { r: best.r, mod: best.mod, score: best.score } : null;
 }
 
 // ───────────────────────────── fill ─────────────────────────────
@@ -1465,7 +1577,14 @@ function fillRun(ctx: Ctx, r: PRun): void {
     const usePanels = plan.panels > 0;
     const wallLo = iv.ends.lo === 'wall', wallHi = iv.ends.hi === 'wall';
     const fillers = fill.fillers.slice(0, fill.forcedCount);
-    const optional = fill.fillers.slice(fill.forcedCount);
+    let optional = fill.fillers.slice(fill.forcedCount);
+    // P2/P5: no two narrow modules side by side, one 30 at most and only at a wall end; an internal rest widens a
+    // module rather than adding a filler (custom widths, when the template allows them).
+    const internal = iv.ends.lo !== 'open' && iv.ends.hi !== 'open' && !wallLo && !wallHi;
+    const betweenModules = internal && iv.ends.lo === 'fixed' && iv.ends.hi === 'fixed';
+    const shaped = shapeModules(ctx, r, fill.modules, wallLo || wallHi, betweenModules && optional.length ? optional.reduce((a, b) => a + b, 0) : 0, height);
+    if (shaped.absorbed) optional = [];
+    const fillModules = shaped.modules;
     const fLo: number[] = [], fHi: number[] = [];
     // Forced fillers against their walls (two walls: the first to the fixed side).
     if (wallLo && wallHi) {
@@ -1480,12 +1599,24 @@ function fillRun(ctx: Ctx, r: PRun): void {
     }
     const panelLo = usePanels && iv.ends.lo === 'open' ? ctx.panelT : 0;
     const panelHi = usePanels && iv.ends.hi === 'open' ? ctx.panelT : 0;
-    const rest = Math.max(0, iv.b - iv.a - panelLo - panelHi - fill.coverage / 100);
+    const covered = fillModules.reduce((a, b) => a + b, 0) + fillers.reduce((a, b) => a + b, 0) + optional.reduce((a, b) => a + b, 0);
+    const rest = Math.max(0, iv.b - iv.a - panelLo - panelHi - covered / 100);
     // The rest: at a wall end (scribe), else at an open end, else at the far side.
+    // P7: the rest moves off the aligned end only to an open end (an obstacle explains it there).
+    const alignLo = r.alignEnd === 'lo' && Math.abs(iv.a - r.s0) < EPS && iv.ends.hi === 'open';
+    const alignHi = r.alignEnd === 'hi' && Math.abs(iv.b - r.s1) < EPS && iv.ends.lo === 'open';
     const restLo = wallLo && wallHi ? fixedLo : wallLo ? true : wallHi ? false
+      : alignLo ? false : alignHi ? true
       : iv.ends.lo === 'open' && iv.ends.hi !== 'open' ? true : iv.ends.hi === 'open' && iv.ends.lo !== 'open' ? false : !fixedLo;
-    // Modules largest first from the run's fixed end.
-    const modules = fixedLo ? [...fill.modules] : [...fill.modules].reverse();
+    // Modules largest first from the run's fixed end; a 30 stands next to its wall.
+    let ordered = [...fillModules];
+    const thirty = ordered.indexOf(30);
+    if (thirty >= 0 && (wallLo || wallHi)) {
+      ordered.splice(thirty, 1);
+      const towardWallLo = wallLo && (!wallHi || fixedLo);
+      ordered = fixedLo === towardWallLo ? [30, ...ordered] : [...ordered, 30];
+    }
+    const modules = fixedLo ? ordered : ordered.reverse();
     let u = iv.a + (restLo ? rest : 0);
     const push = (cm: number, role: KitchenRole) => {
       const w = cm / 100;
@@ -1502,22 +1633,95 @@ function fillRun(ctx: Ctx, r: PRun): void {
 }
 
 /**
+ * mn4: a sub-centimetre rest between a tall stack at a run end and the next module (the fill works in whole cm) moves
+ * behind the stack: into the solo fridge gap, or to the wall as the tall's scribe. No millimetre gap stays in the run.
+ */
+function closeStackRest(r: PRun): void {
+  const stack = r.mods.filter((m) => m.tall).sort((a, b) => a.u0 - b.u0);
+  if (!stack.length) return;
+  const lo = stack[0]!.u0, hi = stack[stack.length - 1]!.u1;
+  const others = r.mods.filter((m) => !m.tall);
+  const atLo = r.fridgeGap ? Math.abs(r.fridgeGap[1] - r.s0) < EPS && r.fridgeGap[1] <= lo + 0.05 : lo - r.s0 < 0.06;
+  const next = atLo ? Math.min(Infinity, ...others.filter((m) => m.u0 >= hi - EPS).map((m) => m.u0)) : Math.max(-Infinity, ...others.filter((m) => m.u1 <= lo + EPS).map((m) => m.u1));
+  const gap = atLo ? next - hi : lo - next;
+  if (!(gap > EPS && gap < 0.01)) return;
+  const dir = atLo ? 1 : -1;
+  for (const m of stack) {
+    m.u0 += dir * gap;
+    m.u1 += dir * gap;
+  }
+  if (r.fridgeGap) {
+    if (atLo) {
+      r.fridgeGap = [r.fridgeGap[0], r.fridgeGap[1] + gap];
+      r.s0 += gap;
+    } else {
+      r.fridgeGap = [r.fridgeGap[0] - gap, r.fridgeGap[1]];
+      r.s1 -= gap;
+    }
+  }
+  const z0 = Math.min(...stack.map((m) => m.u0), ...(r.fridgeGap ?? [Infinity]));
+  const z1 = Math.max(...stack.map((m) => m.u1), ...(r.fridgeGap ?? [-Infinity]));
+  r.w.fridgeZone = [z0, z1];
+}
+
+/**
+ * P2/P5 (interior planner review) on one interval's DP result (cm): merge the two narrowest modules while both are under
+ * 50 (one custom width up to the template maximum), fold a 30 that is not at a wall end into its smallest neighbour,
+ * and let `absorb` cm of an internal rest widen the largest module. Every new width must pass `newModuleConfig`.
+ */
+function shapeModules(ctx: Ctx, r: PRun, input: readonly number[], atWall: boolean, absorb: number, height: number): { modules: number[]; absorbed: boolean } {
+  const role = fillRole(ctx, r);
+  const ok = (cm: number) => {
+    if (!role || !inRange(cm / 100, role.payload.params.width)) return false;
+    const key = `${role.productId}:${cm}:${height}`;
+    let v = ctx.widthOk.get(key);
+    if (v === undefined) ctx.widthOk.set(key, (v = newModuleConfig(role, { width: cm / 100, height }, ctx.look).ok));
+    return v;
+  };
+  const mods = [...input].sort((a, b) => b - a);
+  for (;;) {
+    const n = mods.length;
+    if (n < 2 || mods[n - 1]! >= 50 || mods[n - 2]! >= 50) break;
+    const sum = mods[n - 1]! + mods[n - 2]!;
+    if (!ok(sum)) break;
+    mods.splice(n - 2, 2, sum);
+    mods.sort((a, b) => b - a);
+  }
+  const t = mods.lastIndexOf(30);
+  if (t >= 0 && !atWall && mods.length > 1) {
+    const smallest = mods.length - 1 === t ? mods.length - 2 : mods.length - 1;
+    if (ok(mods[smallest]! + 30)) {
+      mods[smallest] = mods[smallest]! + 30;
+      mods.splice(t, 1);
+      mods.sort((a, b) => b - a);
+    }
+  }
+  let absorbed = false;
+  if (absorb > 0 && mods.length && ok(mods[0]! + absorb)) {
+    mods[0] = mods[0]! + absorb;
+    absorbed = true;
+  }
+  return { modules: mods, absorbed };
+}
+
+/**
  * OD2 "Boş başla": the corner modules and the fridge stay; one standard 60 goes into every run without a plain module,
  * next to its fixed end (so a corner module never stands alone at both ends of its run).
  */
 function startEmpty(ctx: Ctx, r: PRun): void {
   if (r.mods.some((m) => !m.corner && !m.tall && m.role !== 'baseFiller')) return;
   const ivs = intervalsOf(r, r.mods);
-  const iv = r.fixedEnd === 'START' ? ivs[0] : ivs[ivs.length - 1];
-  if (!iv) return;
-  // The standard 60, or the largest standard width the interval takes (a short run between corner modules).
-  const plan = fillPlanOf(ctx, r, iv);
-  const width = (iv.b - iv.a >= 0.6 - EPS ? 60 : fillOf(ctx, r, { ...plan, forced: 0, optional: false }).modules[0] ?? 0) / 100;
-  if (!width) return;
   const height = r.kind === 'BASE' ? 0.86 : (r.w.wallUnit?.height ?? 0.72);
-  const u0 = r.fixedEnd === 'START' ? iv.a : iv.b - width;
-  r.mods.push({ u0, u1: u0 + width, role: r.kind === 'BASE' ? 'baseFill' : 'wallFill', height, options: {}, fixed: false });
-  r.mods.sort((a, b) => a.u0 - b.u0);
+  // mn2: the intervals from the fixed end, until one takes a module (the standard 60, or the largest that fits).
+  for (const iv of r.fixedEnd === 'START' ? ivs : [...ivs].reverse()) {
+    const plan = fillPlanOf(ctx, r, iv);
+    const width = (iv.b - iv.a >= 0.6 - EPS ? 60 : fillOf(ctx, r, { ...plan, forced: 0, optional: false }).modules[0] ?? 0) / 100;
+    if (!width) continue;
+    const u0 = r.fixedEnd === 'START' ? iv.a : iv.b - width;
+    r.mods.push({ u0, u1: u0 + width, role: r.kind === 'BASE' ? 'baseFill' : 'wallFill', height, options: {}, fixed: false });
+    r.mods.sort((a, b) => a.u0 - b.u0);
+    return;
+  }
 }
 
 // ───────────────────────────── hinges (R11) ─────────────────────────────
@@ -1571,11 +1775,11 @@ function planWallRuns(ctx: Ctx, chain: KitchenChain, walls: PlanWall[], baseRuns
   const out: PRun[] = [];
   const obsByWall = walls.map((w, i) => {
     if (!w.wallUnit) return [] as Span[];
-    const obstacles = wallObstacles(ctx, layout, ids[i]!, scene, { planning: true, wallBand: [w.wallUnit.bottom, w.wallUnit.top], polygon: ctx.polygon }).map(toSpan);
+    const obstacles = wallObstacles(ctx, layout, ids[i]!, scene, { planning: true, wallBand: [w.wallUnit.bottom, w.wallUnit.top], room: ctx.room }).map(toSpan);
     return [
       ...obstacles,
       ...w.cw.occupied.WALL.map(([a, b]): Span => ({ u0: a, u1: b, kind: 'run', id: 'run', blocks: true })),
-      ...(w.fridgeZone ? [{ u0: w.fridgeZone[0], u1: w.fridgeZone[1], kind: 'fridge', id: 'fridge', blocks: true } as Span] : []),
+      ...(w.fridgeZone ? [{ ...wallFridgeZone(ctx, w, baseRuns), kind: 'fridge', id: 'fridge', blocks: true } as Span] : []),
     ].sort((a, b) => a.u0 - b.u0);
   });
   walls.forEach((w, k) => {
@@ -1584,8 +1788,8 @@ function planWallRuns(ctx: Ctx, chain: KitchenChain, walls: PlanWall[], baseRuns
       if (!w.wallUnit) ctx.warnings.push({ code: 'wallTooLow', wallKey: w.cw.key, ceiling: round4(w.ceiling) });
       return;
     }
-    for (const s of obsByWall[k]!) if (s.kind === 'noGo') ctx.warnings.push({ code: 'noGo', category: categoryOf(ctx, s.id), itemId: s.id, kind: 'WALL' });
-    const splitters = obsByWall[k]!.filter((s) => s.kind === 'door' || s.kind === 'run' || s.kind === 'fridge' || s.kind === 'tall');
+    for (const s of obsByWall[k]!) if (s.kind === 'noGo') noteNoGo(ctx, s.id, 'WALL');
+    const splitters = obsByWall[k]!.filter((s) => isSplitter(s) || s.kind === 'fridge' || s.kind === 'tall');
     const pieces = subtract([[0, w.L]], splitters.map((s) => [s.u0, s.u1] as [number, number])).filter(([a, b]) => b - a >= KITCHEN_MIN_WALL_RUN - EPS);
     for (const p of pieces) {
       const base = baseRuns.find((r) => r.w === w && overlaps(r.s0, r.s1, p[0], p[1]));
@@ -1600,6 +1804,8 @@ function planWallRuns(ctx: Ctx, chain: KitchenChain, walls: PlanWall[], baseRuns
       });
       const added = out[out.length - 1]!;
       added.wallEnded = added.ends.lo === 'wall' || added.ends.hi === 'wall' || !!(w.fridgeZone && base.wallEnded);
+      const fridge = splitters.find((x) => x.kind === 'fridge');
+      if (fridge) added.alignEnd = Math.abs(fridge.u1 - p[0]) < EPS ? 'lo' : Math.abs(fridge.u0 - p[1]) < EPS ? 'hi' : undefined;
     }
   });
   // Corners (§4.2): WALL_CORNER (owner Q) at 0.72 / 0.90 with both legs free for 0.60, else NONE with the BASE owner.
@@ -1612,7 +1818,8 @@ function planWallRuns(ctx: Ctx, chain: KitchenChain, walls: PlanWall[], baseRuns
     if (!baseQ) {
       // No BASE corner here: the wall units must not meet at the vertex either (the implicit joiner stops short).
       const pShort = P.w.deadCorner.includes('hi') || (!Q.w.deadCorner.includes('lo') && P.s1 - P.s0 <= Q.s1 - Q.s0);
-      if (pShort) { P.s1 -= 0.35; P.ends.hi = 'open'; } else { Q.s0 += 0.35; Q.ends.lo = 'open'; }
+      const reserve = cornerPlan(ctx, c.vertex, 'WALL', { type: 'NONE', owner: pShort ? 'Q' : 'P' }).joinerReserve + 0.005;
+      if (pShort) { P.s1 -= reserve; P.ends.hi = 'open'; } else { Q.s0 += reserve; Q.ends.lo = 'open'; }
       return;
     }
     const baseOwnerQ = baseQ.corner.lo!.role === 'owner';
@@ -1642,14 +1849,16 @@ function planWallRuns(ctx: Ctx, chain: KitchenChain, walls: PlanWall[], baseRuns
     const joinerFits = (ownerQ: boolean) => (ownerQ ? room(P, 'hi') : room(Q, 'lo')) >= 0.35 - EPS;
     if (!useCorner && !joinerFits(noneOwnerQ)) {
       if (!joinerFits(!noneOwnerQ)) {
-        // No plain corner fits either: the shorter piece stops 0.35 short of the vertex, unlinked.
-        if (P.s1 - P.s0 <= Q.s1 - Q.s0) { P.s1 -= 0.35; P.ends.hi = 'open'; } else { Q.s0 += 0.35; Q.ends.lo = 'open'; }
+        // No plain corner fits either: the shorter piece stops a joiner reserve short of the vertex, unlinked.
+        const pShort = P.s1 - P.s0 <= Q.s1 - Q.s0;
+        const reserve = cornerPlan(ctx, c.vertex, 'WALL', { type: 'NONE', owner: pShort ? 'Q' : 'P' }).joinerReserve + 0.005;
+        if (pShort) { P.s1 -= reserve; P.ends.hi = 'open'; } else { Q.s0 += reserve; Q.ends.lo = 'open'; }
         return;
       }
       noneOwnerQ = !noneOwnerQ;
     }
     const choice: CornerChoice = useCorner ? { type: 'L', owner: 'Q' } : { type: 'NONE', owner: noneOwnerQ ? 'Q' : 'P' };
-    const pc = planCorner(ctx.room, c.vertex, 'WALL', choice);
+    const pc = cornerPlan(ctx, c.vertex, 'WALL', choice);
     const [owner, joiner, oSide, jSide] = choice.owner === 'Q' ? [Q, P, 'lo', 'hi'] as const : [P, Q, 'hi', 'lo'] as const;
     const cornerWidth = useCorner ? roles.wallCorner!.payload.params.width.min : 0;
     wallOcc.set(owner, { ...(wallOcc.get(owner) ?? { lo: FREE, hi: FREE }), [oSide]: { d: pc.ownerOffsetMin + cornerWidth, module: useCorner } });
@@ -1667,12 +1876,27 @@ function planWallRuns(ctx: Ctx, chain: KitchenChain, walls: PlanWall[], baseRuns
     // Wall-closed ends keep clear of an acute wall and of the adjacent wall's openings (after the corners are known).
     if (r.ends.lo === 'wall') r.s0 += r.w.endMin.WALL.lo;
     if (r.ends.hi === 'wall') r.s1 -= r.w.endMin.WALL.hi;
+    if (r.ends.lo === 'open' && r.s0 <= EPS) r.s0 += 0.001;
+    if (r.ends.hi === 'open' && r.s1 >= r.w.L - EPS) r.s1 -= 0.001;
     r.fixedEnd = fixedEndOf(r);
     if (ctx.req.autoFill) fillRun(ctx, r);
     else startEmpty(ctx, r);
     assignHinges(ctx, r, all);
   }
   return out;
+}
+
+/**
+ * P7: the wall units over a solo fridge gap stop at the base run's outer face (its end panel included), so the upper
+ * and lower runs end in one line.
+ */
+function wallFridgeZone(ctx: Ctx, w: PlanWall, baseRuns: readonly PRun[]): { u0: number; u1: number } {
+  const [z0, z1] = w.fridgeZone!;
+  const r = baseRuns.find((x) => x.w === w && x.fridgeGap);
+  if (!r || !r.mods.length) return { u0: z0, u1: z1 };
+  const panel = ctx.req.endPanels ? ctx.panelT : 0;
+  if (Math.abs(r.fridgeGap![0] - z0) < EPS && r.fridgeGap![1] <= r.s0 + EPS) return { u0: z0, u1: Math.max(z1, Math.min(...r.mods.map((m) => m.u0)) - panel) };
+  return { u0: Math.min(z0, Math.max(...r.mods.map((m) => m.u1)) + panel), u1: z1 };
 }
 
 function categoryOf(ctx: Ctx, itemId: string): string {
@@ -1701,7 +1925,8 @@ function assemble(
     let inset = 0;
     if (!r.corner[fixedSide] && r.mods.length)
       inset = r.fixedEnd === 'START' ? Math.min(...r.mods.map((m) => m.u0)) : L - Math.max(...r.mods.map((m) => m.u1));
-    inset = Math.max(0, round4(inset));
+    // Rounded inward (up) to the stored 0.1 mm, so no member moves out past the wall end.
+    inset = Math.max(0, Math.ceil(inset * 10000 - 1e-6) / 10000);
     const corners: KitchenRun['corners'] = {};
     if (r.corner.lo) corners.start = r.corner.lo.partner.id;
     if (r.corner.hi) corners.end = r.corner.hi.partner.id;
@@ -1725,7 +1950,8 @@ function assemble(
       const t0 = r.fixedEnd === 'START' ? m.u0 - inset : L - inset - m.u1;
       members.push({
         id: newId('item'), runId: r.id, productId: entry.productId, role: m.role,
-        anchor: CONFIG_MODULE_ANCHOR[entry.entry.moduleType as ConfigModuleType], runOffset: round4(Math.max(0, t0)), config: made.config,
+        // Rounded down (with `inset` rounded up): the stored member never moves past either wall end.
+        anchor: CONFIG_MODULE_ANCHOR[entry.entry.moduleType as ConfigModuleType], runOffset: Math.max(0, Math.floor(t0 * 10000 + 1e-6) / 10000) + 0, config: made.config,
       });
     }
   }
@@ -1739,25 +1965,36 @@ function provisionalBase(ctx: Ctx, runs: PRun[]): SceneDocument {
   runs.forEach((r, i) => {
     const id = `__plan_base${i}`;
     kitchenRuns.push({ id, kind: 'BASE', wall: r.w.cw.ref, fixedEnd: 'START', inset: 0 });
+    const rotationY = Math.atan2(r.w.cw.wall.inwardNormal[0], r.w.cw.wall.inwardNormal[1]) + 0;
     r.mods.forEach((m, k) => {
       const entry = roleEntryOf(ctx, m.role, r);
       if (!entry) return;
       items.push(plannedItem({
         id: `${id}_${k}`, runId: id, productId: entry.productId, role: m.role, anchor: 'FLOOR', runOffset: m.u0,
         config: { templateRev: entry.entry.currentRev, width: m.u1 - m.u0, height: m.height, depth: entry.payload.params.depth.min, options: {} },
-      }));
+      }, rotationY));
     });
   });
   return { ...ctx.scene, items, kitchenRuns: [...(ctx.scene.kitchenRuns ?? []), ...kitchenRuns] };
 }
 
 /**
- * A planned member as a placed item with a provisional pose (`applyRunPoses` writes the real one). The store's
- * `buildRunMember` (05a1b) adds the product's asset version; the engine and the tests use this.
+ * MJ3: the rotation a member of `run` has (I5: it faces the run's wall or face), or 0 when the wall does not resolve.
+ * The store's `buildRunMember` (05a1b) writes the same, so a new member on an interior-wall face never reads as
+ * `face-swapped` in a layout without a memory.
  */
-export function plannedItem(m: PlannedMember): PlacedItem {
+export function runMemberRotation(room: Pick<RoomDocument, 'floorPolygon' | 'walls' | 'structures'>, run: Pick<KitchenRun, 'wall'>): number {
+  const w = resolveWall(room, run.wall);
+  return w ? Math.atan2(w.segment.inwardNormal[0], w.segment.inwardNormal[1]) + 0 : 0;
+}
+
+/**
+ * A planned member as a placed item with a provisional position (`applyRunPoses` writes the real pose) and the run's
+ * facing (`runMemberRotation`). The store's `buildRunMember` (05a1b) adds the product's asset version.
+ */
+export function plannedItem(m: PlannedMember, rotationY = 0): PlacedItem {
   return {
-    id: m.id, productId: m.productId, variantId: null, assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY: 0,
+    id: m.id, productId: m.productId, variantId: null, assetVersion: 1, position: { x: 0, y: 0, z: 0 }, rotationY,
     anchor: m.anchor, origin: 'MANUAL', runId: m.runId, runOffset: m.runOffset, config: m.config,
   };
 }
@@ -1771,7 +2008,12 @@ export function sceneWithPlan(
   templates: TemplateCatalog,
   dims?: ReadonlyMap<string, ProductDims> | null,
 ): SceneDocument {
-  const next: SceneDocument = { ...scene, items: [...scene.items, ...members.map(plannedItem)], kitchenRuns: [...(scene.kitchenRuns ?? []), ...runs] };
+  const facing = new Map(runs.map((r) => [r.id, runMemberRotation(room, r)] as const));
+  const next: SceneDocument = {
+    ...scene,
+    items: [...scene.items, ...members.map((m) => plannedItem(m, facing.get(m.runId) ?? 0))],
+    kitchenRuns: [...(scene.kitchenRuns ?? []), ...runs],
+  };
   return applyRunPoses(room, next, dims, templates);
 }
 
@@ -1824,7 +2066,7 @@ export function planEndPanels(
   const result: EndPanelPlan = { panels: [], insets: new Map(), offsets: new Map(), skipped: [] };
   const derived = deriveRuns(room, scene, dims, templates);
   const parts = runParts(room, derived.scene, derived.layout, templates, dims);
-  const index = runObstacleIndex(derived.layout, derived.scene, dims, ensureCounterClockwise(room.floorPolygon));
+  const index = runObstacleIndex(derived.layout, derived.scene, dims, room);
   const baseHeight = opts.height ?? 0.86;
   for (const runId of runIds) {
     const l = derived.layout.runs.get(runId);
@@ -1860,6 +2102,8 @@ export function planEndPanels(
         if (l.run.corners?.[fixedSideOf(l.run)] !== undefined) result.skipped.push({ runId, u: e.u, reason: 'fixed-corner' });
         else if (l.run.inset < panelT - EPS) result.skipped.push({ runId, u: e.u, reason: 'inset' });
         else if (meetsBlocking(obstacles, ts[0], ts[1], height) || hitsFrame(room, frame.wall, a0, a1, height)) result.skipped.push({ runId, u: e.u, reason: 'obstacle' });
+        else if (!panelInside(room, frame.wall, a0, a1)) result.skipped.push({ runId, u: e.u, reason: 'wall' });
+        else if (intoCorner(derived.layout, runId, a0, a1)) result.skipped.push({ runId, u: e.u, reason: 'corner' });
         else {
           shift = panelT;
           pending.push({ t0: ts[0], t1: ts[1], height, at: 'far', u: e.u, fixed: true });
@@ -1906,6 +2150,10 @@ export function planEndPanels(
           result.skipped.push({ runId, u: p.u, reason: 'obstacle' });
           continue;
         }
+        if (intoCorner(derived.layout, runId, w0, w1)) {
+          result.skipped.push({ runId, u: p.u, reason: 'corner' });
+          continue;
+        }
         if (l.members.some((m) => overlaps(m.t0, m.t1, p.t0, p.t1, RUN_EPS))) {
           result.skipped.push({ runId, u: p.u, reason: 'occupied' });
           continue;
@@ -1936,6 +2184,16 @@ function hitsFrame(room: Pick<RoomDocument, 'floorPolygon' | 'openings'>, wall: 
   });
 }
 
+/** A panel nearer a (linked or implicit) corner's vertex than the run's minimum there would collide at the corner. */
+function intoCorner(layout: RunsLayout, runId: string, a0: number, a1: number): boolean {
+  const l = layout.runs.get(runId)!;
+  return layout.corners.some((c) => {
+    if (!c.checked || !c.runs.includes(runId)) return false;
+    const dist = c.runs[1] === runId ? a0 : l.frame!.wallLength - a1;
+    return dist < (c.owner === runId ? c.ownerOffsetMin : c.joinerReserve) - RUN_EPS;
+  });
+}
+
 const meetsBlocking = (obstacles: readonly RunObstacle[], t0: number, t1: number, height: number) =>
   obstacles.some((o) => o.blocks && (!o.tallOnly || height > 0.86 + EPS) && overlaps(o.t0, o.t1, t0, t1));
 
@@ -1949,7 +2207,9 @@ function legBPanel(layout: RunsLayout, e: { u: number; w: number; memberId: stri
   }
   const f = joiner.frame;
   const atStart = corner.runs[1] === corner.joiner; // the joiner is Q: the vertex is its wall start
-  const [a0, a1] = atStart ? [e.w, e.w + panelT] : [f.wallLength - e.w - panelT, f.wallLength - e.w];
+  // Off 90° the joiner's reserve can lie beyond the leg end: the panel never comes nearer the vertex than the reserve.
+  const d = Math.max(e.w, Math.ceil(corner.joinerReserve * 10000 - 1e-6) / 10000);
+  const [a0, a1] = atStart ? [d, d + panelT] : [f.wallLength - d - panelT, f.wallLength - d];
   const ts = [f.sigma * (a0 - f.fixedAlong), f.sigma * (a1 - f.fixedAlong)].sort((x, y) => x - y) as [number, number];
   if (ts[0] < -EPS || joiner.members.some((m) => overlaps(m.t0, m.t1, ts[0], ts[1], RUN_EPS))) {
     result.skipped.push({ runId: joiner.run.id, u: e.u, reason: 'occupied' });

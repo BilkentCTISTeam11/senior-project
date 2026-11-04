@@ -4,11 +4,14 @@
  * Users: the engine's `RUN_GAP` suppression, the planner, `fillRun`, the insert chips and the mid-drag check, so the
  * editor, the planner and the server agree.
  */
-import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
+import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { FLOOR_TALL_MIN_HEIGHT } from '../carcass/constants';
-import { WINDOW_SILL_WIDTH_OVERHANG, footprintCorners, placedItemRotationY } from '../geometry';
+import { doorSwingPolygon, footprintCorners, openingCollisionVolumes, placedItemRotationY, swingArc } from '../geometry';
+import { ensureCounterClockwise, wallsOf, type WallSegment } from '../polygon';
+import { structureCorners } from '../structures';
+import { interiorWallFaces } from '../structureOpenings';
 import type { ProductDims } from '../validation';
-import { FILLER_RANGE, WINDOW_WORKTOP_CLEARANCE } from './constants';
+import { WINDOW_WORKTOP_CLEARANCE } from './constants';
 import { alongInterval } from './frame';
 import { isDoorLike } from './openings';
 import type { RunLayout, RunMember, RunsLayout } from './types';
@@ -26,7 +29,13 @@ export const PLANNING_DOOR_MARGIN = 0.05;
 /** R8: the planner's side margin beside a window for WALL runs and tall units. */
 export const PLANNING_WINDOW_MARGIN = 0.05;
 
-export type RunObstacleKind = 'door' | 'window' | 'tall' | 'noGo';
+export type RunObstacleKind = 'door' | 'window' | 'tall' | 'noGo' | 'structure';
+
+/**
+ * Note 19 (05a1a re-check): a gap whose obstacle-free parts cannot take the narrowest fill module (line v1: 0.30 m) is
+ * explained. Exclusive: a free part of exactly 0.30 still warns.
+ */
+export const RUN_GAP_OBSTACLE_SLACK = 0.3;
 
 /**
  * One obstacle span in the run's `t`. `blocks`: a hard span (a module there is a BLOCK). `tallOnly` (05a1a extension):
@@ -49,9 +58,15 @@ export interface RunObstacleOptions {
   baseTop?: number;
   /** WALL runs: the wall-unit band when the run has no members yet (the planner). */
   wallBand?: readonly [number, number];
-  /** The room polygon, to read a WALL item's facing from its wall (else its stored rotation). */
-  polygon?: readonly Vec2[];
+  /** BASE runs: the top tall units reach (frame volumes above the worktop block tall members only). Default 2.40. */
+  tallTop?: number;
+  /** The run's module depth for the cross-wall spans (default: its members' depth, else 0.60 BASE / 0.35 WALL). */
+  depth?: number;
+  /** The room: door swings, opening frames, structures, and a WALL item's facing (else its stored rotation). */
+  room?: ObstacleRoom;
 }
+
+export type ObstacleRoom = Pick<RoomDocument, 'floorPolygon'> & Partial<Pick<RoomDocument, 'openings' | 'structureOpenings' | 'structures'>>;
 
 const BASE_FAMILY = new Set(['BASE', 'BASE_SINK', 'BASE_DRAWER', 'BASE_CORNER_L', 'BASE_CORNER_BLIND']);
 
@@ -80,14 +95,19 @@ export interface RunObstacleIndex {
   noGo: NoGoItem[];
   talls: Map<string, TallSpan[]>;
   wallUnits: Map<string, TallSpan[]>;
+  /** R1: inward door swings (`DOOR_SWING`, floor members only), opening frame and sill volumes (`OPENING_FRAME_COLLISION`) and structures (`STRUCTURE_COLLISION`). */
+  arcs: { id: string; poly: Vec2[]; wallIndex?: number; structureId?: string }[];
+  frames: { id: string; kind: 'door' | 'window'; poly: Vec2[]; y0: number; y1: number; wallIndex?: number; structureId?: string }[];
+  structures: { id: string; poly: Vec2[] }[];
 }
 
 export function runObstacleIndex(
   runs: Pick<RunsLayout, 'runs'>,
   scene: Pick<SceneDocument, 'items'>,
   dims: ReadonlyMap<string, ProductDims> | null | undefined,
-  polygon?: readonly Vec2[],
+  room?: ObstacleRoom,
 ): RunObstacleIndex {
+  const polygon = room ? ensureCounterClockwise(room.floorPolygon) : undefined;
   const noGo: NoGoItem[] = [];
   if (dims)
     for (const item of scene.items) {
@@ -113,7 +133,72 @@ export function runObstacleIndex(
     }
     target.set(key, list);
   }
-  return { noGo, talls, wallUnits };
+  const arcs: RunObstacleIndex['arcs'] = [];
+  const frames: RunObstacleIndex['frames'] = [];
+  const structures: RunObstacleIndex['structures'] = [];
+  if (room && polygon) {
+    const walls = wallsOf(polygon);
+    for (const o of room.openings ?? []) {
+      const wall = walls[o.wallIndex];
+      if (!wall) continue;
+      if (o.type === 'DOOR') {
+        const arc = doorSwingPolygon(polygon, o);
+        if (arc) arcs.push({ id: o.id, poly: arc, wallIndex: o.wallIndex });
+      }
+      for (const v of openingCollisionVolumes(wall, o))
+        frames.push({ id: o.id, kind: o.type === 'DOOR' ? 'door' : 'window', poly: v.corners, y0: v.vMin, y1: v.vMax, wallIndex: o.wallIndex });
+    }
+    const interior = (room.structures ?? []).filter((x) => x.kind === 'WALL');
+    for (const o of room.structureOpenings ?? []) {
+      const k = interior.findIndex((x) => x.id === o.structureId);
+      if (k < 0) continue;
+      const faces = interiorWallFaces(interior[k]!, k);
+      for (const face of faces)
+        for (const v of openingCollisionVolumes(face, o))
+          frames.push({ id: o.id, kind: o.type === 'DOOR' ? 'door' : 'window', poly: v.corners, y0: v.vMin, y1: v.vMax, structureId: o.structureId });
+      if (o.type === 'DOOR' && o.swing !== 'NONE') {
+        const face = o.swing.startsWith('INWARD') ? faces[0] : faces[1];
+        arcs.push({ id: o.id, poly: swingArc(face, o, face.inwardNormal), structureId: o.structureId });
+      }
+    }
+    for (const x of room.structures ?? []) structures.push({ id: x.id, poly: structureCorners(x) });
+  }
+  return { noGo, talls, wallUnits, arcs, frames, structures };
+}
+
+/**
+ * The along-wall extent of the part of `poly` (convex) in front of `wall` between depth 0 and `depth` (clipped exactly),
+ * or null when nothing of it is there.
+ */
+export function bandExtent(poly: readonly Vec2[], wall: Pick<WallSegment, 'start' | 'dir' | 'inwardNormal'>, depth: number): [number, number] | null {
+  let pts: [number, number][] = poly.map(([x, z]) => {
+    const rx = x - wall.start[0], rz = z - wall.start[1];
+    return [rx * wall.dir[0] + rz * wall.dir[1], rx * wall.inwardNormal[0] + rz * wall.inwardNormal[1]];
+  });
+  const clip = (keep: (w: number) => number) => {
+    const out: [number, number][] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i]!, b = pts[(i + 1) % pts.length]!;
+      const ka = keep(a[1]), kb = keep(b[1]);
+      if (ka >= 0) out.push(a);
+      if ((ka >= 0) !== (kb >= 0)) {
+        const t = ka / (ka - kb);
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+    }
+    pts = out;
+  };
+  clip((w) => w);
+  clip((w) => depth - w);
+  if (pts.length < 3) return null;
+  let a0 = Infinity, a1 = -Infinity, w0 = Infinity, w1 = -Infinity;
+  for (const [a, w] of pts) {
+    a0 = Math.min(a0, a);
+    a1 = Math.max(a1, a);
+    w0 = Math.min(w0, w);
+    w1 = Math.max(w1, w);
+  }
+  return w1 - w0 > 1e-4 && a1 - a0 > 1e-6 ? [a0, a1] : null;
 }
 
 /**
@@ -137,7 +222,7 @@ export function runObstacles(
 ): RunObstacle[] {
   const layout = runs.runs.get(runId);
   if (!layout?.frame) return [];
-  return runObstaclesIn(layout, runObstacleIndex(runs, scene, dims, opts.polygon), opts);
+  return runObstaclesIn(layout, runObstacleIndex(runs, scene, dims, opts.room), opts);
 }
 
 /** `runObstacles` for one laid-out run with a prebuilt index (linear over a whole validation). */
@@ -182,11 +267,8 @@ export function runObstaclesIn(layout: RunLayout, index: RunObstacleIndex, opts:
     }
     const pad = planning ? PLANNING_WINDOW_MARGIN : 0;
     if (isBase) {
-      if (baseTop !== undefined && o.sill < baseTop + WINDOW_WORKTOP_CLEARANCE) {
-        // Planning: also clear the sill ledge's side overhang (the frame-collision volume of the validation).
-        const ledge = planning ? WINDOW_SILL_WIDTH_OVERHANG / 2 : 0;
-        out.push({ t0: o.t0 - ledge, t1: o.t1 + ledge, kind: 'window', blocks: true, id: o.openingId });
-      }
+      if (baseTop !== undefined && o.sill < baseTop + WINDOW_WORKTOP_CLEARANCE)
+        out.push({ t0: o.t0, t1: o.t1, kind: 'window', blocks: true, id: o.openingId });
       else out.push({ t0: o.t0 - pad, t1: o.t1 + pad, kind: 'window', blocks: true, id: o.openingId, tallOnly: true });
     } else if (band && meets(band[0], band[1], o.sill, o.top)) {
       out.push({ t0: o.t0 - pad, t1: o.t1 + pad, kind: 'window', blocks: true, id: o.openingId });
@@ -206,7 +288,35 @@ export function runObstaclesIn(layout: RunLayout, index: RunObstacleIndex, opts:
     }
   }
 
+  // R1: the cross-wall BLOCK sources of the validation, as hard spans in the run's module band.
   const { wall } = frame;
+  const plain = layout.members.filter((m) => m.moduleType !== 'BASE_CORNER_L' && m.moduleType !== 'BASE_CORNER_BLIND' && m.moduleType !== 'WALL_CORNER');
+  const depth = opts.depth ?? (plain.length ? Math.max(...plain.map((m) => m.depth)) : isBase ? 0.6 : 0.35);
+  const topBase = baseTop ?? 0.86;
+  let tallTop = opts.tallTop ?? 2.4;
+  for (const m of layout.members) if (isTallMember(m)) tallTop = Math.max(tallTop, memberBottom(m) + m.height);
+  const own = (x: { wallIndex?: number; structureId?: string }) =>
+    (x.wallIndex !== undefined && x.wallIndex === frame.roomWallIndex) || (x.structureId !== undefined && x.structureId === frame.structureId);
+  const push = (poly: readonly Vec2[], kind: RunObstacleKind, id: string, tallOnly = false) => {
+    const e = bandExtent(poly, wall, depth);
+    if (!e || e[1] < 0 || e[0] > frame.wallLength) return;
+    const [t0, t1] = toT(e[0], e[1]);
+    out.push({ t0, t1, kind, blocks: true, id, ...(tallOnly ? { tallOnly: true } : {}) });
+  };
+  // Door swings (`DOOR_SWING`): floor members only; the run's own doors are spans already.
+  if (isBase) for (const a of index.arcs) if (!own(a)) push(a.poly, 'door', a.id);
+  // Opening frames and sill ledges (`OPENING_FRAME_COLLISION`) of any wall or face reaching the band, by height.
+  for (const f of index.frames) {
+    if (isBase) {
+      if (meets(0, topBase, f.y0, f.y1, 1e-4)) push(f.poly, f.kind, f.id);
+      else if (meets(0, tallTop, f.y0, f.y1, 1e-4)) push(f.poly, f.kind, f.id, true);
+    } else if (band && meets(band[0], band[1], f.y0, f.y1, 1e-4)) push(f.poly, f.kind, f.id);
+  }
+  // Columns and partitions (`STRUCTURE_COLLISION`); a face run's own structure is behind it.
+  for (const x of index.structures) if (x.id !== frame.structureId) push(x.poly, 'structure', x.id);
+  // Planning comfort only: the extra door margin on door spans that came from other walls.
+  if (planning) for (const o of out) if (o.kind === 'door' && !layout.openings.some((x) => x.openingId === o.id)) { o.t0 -= PLANNING_DOOR_MARGIN; o.t1 += PLANNING_DOOR_MARGIN; }
+
   for (const g of index.noGo) {
     if (isBase ? !(g.bottom < NO_GO_LOW_BOTTOM) : !(g.item.anchor === 'WALL' && band && meets(band[0], band[1], g.bottom, g.top))) continue;
     let wMin = Infinity, wMax = -Infinity, aMin = Infinity, aMax = -Infinity;
@@ -224,16 +334,23 @@ export function runObstaclesIn(layout: RunLayout, index: RunObstacleIndex, opts:
     const [t0, t1] = toT(aMin, aMax);
     out.push({ t0: t0 - NO_GO_MARGIN, t1: t1 + NO_GO_MARGIN, kind: 'noGo', blocks: false, id: g.item.id });
   }
-  return out.sort((a, b) => a.t0 - b.t0 || a.t1 - b.t1 || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  out.sort((a, b) => a.t0 - b.t0 || a.t1 - b.t1 || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // One span per source and extent (a frame volume can repeat its opening's own span).
+  return out.filter((o, i) => {
+    const p = out[i - 1];
+    return !p || p.id !== o.id || p.kind !== o.kind || Math.abs(p.t0 - o.t0) > 1e-9 || Math.abs(p.t1 - o.t1) > 1e-9 || !!p.tallOnly !== !!o.tallOnly;
+  });
 }
 
 /**
- * ADR-05a-3 (m2): whether the gap `[g0, g1]` lies inside the union of the run's obstacle spans (tall-only ones
- * excluded), each widened by `FILLER_RANGE[1]` on both sides. `obstacles` sorted by `t0` (as `runObstacles` returns).
+ * ADR-05a-3 (m2, note 19): whether the gap `[g0, g1]` is explained by the run's obstacles (tall-only ones excluded): it
+ * lies inside the union of the spans widened by `RUN_GAP_OBSTACLE_SLACK`, and none of its obstacle-free parts can take
+ * a module (each is shorter than the slack, exclusive). `obstacles` sorted by `t0` (as `runObstacles` returns).
  */
 export function gapExplained(g0: number, g1: number, obstacles: readonly RunObstacle[]): boolean {
-  const pad = FILLER_RANGE[1];
+  const pad = RUN_GAP_OBSTACLE_SLACK - 1e-9;
   let cursor = g0;
+  let covered = false;
   for (const o of obstacles) {
     if (o.tallOnly) continue;
     const a = o.t0 - pad;
@@ -241,7 +358,18 @@ export function gapExplained(g0: number, g1: number, obstacles: readonly RunObst
     if (b <= cursor) continue;
     if (a > cursor + 1e-9) return false; // a hole in the union before the gap is covered
     cursor = b;
-    if (cursor >= g1 - 1e-9) return true;
+    if (cursor >= g1 - 1e-9) {
+      covered = true;
+      break;
+    }
   }
-  return cursor >= g1 - 1e-9;
+  if (!covered) return false;
+  // Every obstacle-free part of the gap is shorter than the narrowest module.
+  let free = g0;
+  for (const o of obstacles) {
+    if (o.tallOnly || o.t1 <= free || o.t0 >= g1) continue;
+    if (o.t0 - free >= RUN_GAP_OBSTACLE_SLACK - 1e-9) return false;
+    free = Math.max(free, o.t1);
+  }
+  return g1 - free < RUN_GAP_OBSTACLE_SLACK - 1e-9;
 }

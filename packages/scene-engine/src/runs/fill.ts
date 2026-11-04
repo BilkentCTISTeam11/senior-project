@@ -123,9 +123,9 @@ const compareDesc = (a: readonly number[], b: readonly number[]): number => {
  * at a wall then holds the module alone).
  */
 export function fillSegment(lambda: number, opts: FillOptions = {}): FillResult {
-  const n = Math.max(0, Math.floor(lambda * 100 + 1e-6));
+  const n = Number.isFinite(lambda) ? Math.max(0, Math.floor(lambda * 100 + 1e-6)) : 0;
   const widths = FILL_WIDTHS_CM.filter((w) => !opts.standards || opts.standards.includes(w));
-  const empty: FillResult = { n, modules: [], fillers: [], forcedCount: 0, coverage: 0, rest: Math.max(0, lambda), cost: 0 };
+  const empty: FillResult = { n, modules: [], fillers: [], forcedCount: 0, coverage: 0, rest: Number.isFinite(lambda) ? Math.max(0, lambda) : 0, cost: 0 };
   if (!widths.length || n < Math.min(...widths)) return empty;
   const dp = dpFor(widths, n);
   const forced = Math.max(0, Math.min(2, opts.forced ?? 0));
@@ -135,6 +135,8 @@ export function fillSegment(lambda: number, opts: FillOptions = {}): FillResult 
     for (let extra = 0; extra <= (opts.optional ? 1 : 0); extra++) {
       const count = k + extra;
       for (let s = n; s >= 1; s--) {
+        // No smaller sum can reach the best coverage any more.
+        if (best && s + FILLER_MAX_CM * count < best.coverage) break;
         if (dp.cost[s]! >= INF) continue;
         const room = n - s;
         const total = Math.min(room, FILLER_MAX_CM * count);

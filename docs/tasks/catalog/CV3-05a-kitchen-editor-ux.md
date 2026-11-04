@@ -1,6 +1,6 @@
 # CV3-05a — Kitchen editor UX on web and WebView
 
-ClickUp: `z8tj1hrvfg` (parent `z8tj1hrvfa`). Status: **spec rev 2, 2026-11-04**.
+ClickUp: `z8tj1hrvfg` (parent `z8tj1hrvfa`). Status: **spec rev 2.1, 2026-11-04** (05a1a as implemented, §4.6 block).
 - Rev 1 had two independent reviews, both "approve with changes":
   - the architect review ([CV3-05a-architect-review.md](CV3-05a-architect-review.md): M1–M9, m1–m16);
   - the interior-architect review ([CV3-05a-interior-review.md](CV3-05a-interior-review.md): R1–R16).
@@ -357,7 +357,7 @@ one):
 | 0.40 | 1 | 30 +F10 |
 | 0.33 | 1 | 30 +F3 |
 | 3.47 | 1 | 80 80 60 60 60 +F7 |
-| 4.13 | 1 | 90 80 60 60 60 60 +F3 (cost tie with 80 80 60×4 +F13, broken by the order of choice) |
+| 4.13 | 1 | 90 80 60 60 60 60 +F3 (cost 67 against 73 for 80 80 60×4 +F13; not a tie) |
 | 2.104 | 1 | 80 60 60 +F10 (4 mm at the wall) |
 | 3.00 | 2 | 90 80 60 60 +F5 +F5 |
 | 2.40 | 2 | 90 80 60 +F5 +F5 |
@@ -426,6 +426,110 @@ one):
   gives no BLOCK, and only listed WARNINGs: `CORNER_DEAD` (NONE), `CORNER_GAP` (U back rest), and `RUN_GAP 'shift'` only
   where the test lists it.
 - Benchmark: `planKitchen` U ≤ 20 ms on the CI desktop, reported.
+
+### As implemented (05a1a, rev 2.1 after the code, architect and interior reviews)
+
+Commits `5d743c3a` (05a1a) and the review fix round. The reviews are
+[CV3-05a1a-code-review.md](CV3-05a1a-code-review.md), the "05a1a re-check" in
+[CV3-05a-architect-review.md](CV3-05a-architect-review.md) and the "Planner output review" in
+[CV3-05a-interior-review.md](CV3-05a-interior-review.md).
+
+**`runObstacles` (ADR-05a-3, R1, MJ2, n4).**
+- `RunObstacle` also has `tallOnly`: a window above the worktop, a frame volume above it, or wall units over a tall
+  band. It blocks tall members only and never explains a gap.
+- `RunObstacleKind` adds `'structure'`.
+- Options: `planning`, `baseTop`, `wallBand`, `tallTop`, `depth`, `room`.
+- The hard set is now the engine's full set, as spans in the run's module band (clipped exactly):
+  - the run's own doors and windows;
+  - inward door swings of other walls and partitions (`DOOR_SWING`, floor members);
+  - opening frames and sill ledges of any wall or face that reach the band, by height (`OPENING_FRAME_COLLISION`;
+    above the worktop they are `tallOnly` for BASE runs);
+  - columns and partitions (`STRUCTURE_COLLISION`).
+- `planning` adds only the comfort margins: doors +0.05, windows +0.05 for WALL runs and talls.
+- `runIssues(layout, scene, dims, room)` is the server path; the baselines are unchanged (W only).
+- A public share computes dims with its product filter, so an unpublished no-go item can drop out and the share may
+  show a `RUN_GAP` the owner does not (W only; accepted, n4).
+
+**`RUN_GAP` rule (note 19).** A gap is explained when it lies inside the union of its run's obstacle spans (not
+`tallOnly`) widened by `RUN_GAP_OBSTACLE_SLACK` = 0.30 (line v1: the narrowest fill module), and every obstacle-free
+part of it is shorter than 0.30 (exclusive). Golden pins:
+- `straight-door` is unchanged (its free part 1.20 → 1.55 is 0.35);
+- `issues.test` `RUN_STACK_CONFLICT`: the wall-run gap under the tall unit is explained, so its `RUN_GAP` went (mn5).
+
+**Parts (R2, note 20).**
+- `wallEndClearance(polygon, wallIndex, side, depth)` (corners.ts, the `ownerWallMin` sweep) is the one acute
+  wall-end clearance. The planner keeps wall-closed ends that far out, and `parts.ts` `wallEndClosed` calls an end
+  within the clearance closed. The 90° goldens are unchanged; 89° and 87° are tested.
+- `WORKTOP_CORNER_OPEN 'gap'` is not reported on an implicit (unlinked) corner when a hard obstacle lies between a
+  run's end member and the vertex. Pairing in `resolveCorners` is unchanged (no G-key change).
+
+**Planner deviations kept from rev 2.**
+- *Splitting:* doors, structures, other runs and no-go items split a wall into runs (P4); windows and floor steps do
+  not. Raised-area edges across the band are 1 mm split points; an area that covers the band only partly blocks it
+  (MJ1, planner only).
+- *Fixed ends:* an open end at a wall end keeps 1 mm off it. Stored offsets round inward, so no member leaves the room.
+- *Corners:*
+  - evaluated in chain order on shared walls;
+  - `noneOwners` requires both legs free for 0.60;
+  - a corner with no allowed choice is left unlinked. Its implicit joiner stops one plain-corner reserve short, and
+    the summary says `cornerLeftEmpty`; `summary.corners[i].planned` is what was built (note 11).
+  - A plain corner that one run does not reach is unlinked after the fill. The run that reaches it is refilled as a
+    wall-closed end with its scribe filler; the other keeps clear (P4).
+  - Corner minima are rounded up to the millimetre; off 90° they are computed with the widest fill module (1.20).
+  - `planCorner` takes the role templates' sizes (n1).
+- *Wall units (P8):* the top stays 2 cm under the lowest ceiling, stepping 0.90 → 0.72 → 0.54 → 0.36. So 1.95 m gives
+  the 0.36 short unit and 1.80 m gives none. Under 2.20 m the summary adds `ceilingCheck`.
+- *Talls (mn1):* a tall or built-in fridge whose template minimum height does not fit under the ceiling is dropped
+  (`tallTooHigh`).
+- *Fridge (R3 interim):* no base filler beside a tall unit; the tall stands at the wall and the summary says
+  `tallScribe`. D13 replaces this with the "Boy dolgu" tall filler.
+- *Sink and cooking zone (P1, P6):*
+  - the cooking zone is scored, not gated: worktop to the sink ≥ 0.40 (0.60–1.20 preferred, ≤ 2.00 measured along the
+    fronts round corners); landing ≥ 0.30 each side and ≥ 0.40 to a side wall;
+  - it is allowed beside an L module, but not beside a blind corner, a tall unit or the fridge gap;
+  - without a window the sink (U back wall first, else the longest stretch, on a 5 cm stride) and the zone are chosen
+    together; under a window the sink may move 0.10 m off-centre to reduce fragmentation.
+- *Fill (P2, P5):*
+  - no two modules under 0.50 side by side (merged into one custom width the template accepts);
+  - one 30 at most, and only at a wall end;
+  - no optional filler at an interval with an open end;
+  - an internal rest widens a module before it becomes a filler;
+  - a sub-centimetre rest behind a tall stack goes into the fridge gap or the scribe.
+- *Wall runs (P7):* over a solo fridge gap they start at the base run's outer face (its end panel included).
+- *End panels:* a panel is skipped (listed) beyond a corner end, outside the room, into an opening frame or a door
+  swing, into a run obstacle, or nearer a corner's vertex than the run's minimum there. The fixed-end branch checks
+  `panelInside` too (n2).
+- *Summary:* `noGo` lines are one per item and kind; a radiator gets `note: 'petekMove'` (P9).
+- *Stricter `hasRun`:* a multi-wall chain over a wall that already holds a BASE run is refused.
+- *Other review items:* mn2 returns `'nothing'`; mn3 defaults each field; MJ3 adds `runMemberRotation`, which
+  `plannedItem` / `sceneWithPlan` write and 05a1b's `buildRunMember` must write too.
+
+**Vectors (rev 2.1).** K1–K5 are pinned with P1/P2/P6/P7 applied:
+- K1: 30 + 40 becomes 70; the wall units start at 0.782.
+- K2 and K3 get a cooking zone.
+- K4: the zone is on the right leg beside its L.
+
+**`cornerChangePlan` (n3, for 05a1b `setCorner`).** Pure, in `runs/cornerChange.ts`:
+- removes or replaces the corner module (the store builds the new config at the current revision);
+- shifts the corner-end chain by Δ and ripples it;
+- on overflow narrows the far forced filler to 0.03, then drops it, then refuses `overflow`;
+- returns `link` for an implicit corner, so the store writes the reciprocal `corners`.
+
+Tested: BASE L ↔ BLIND-P/Q/NONE-P/Q and WALL corner ↔ NONE at 90°, NONE P ↔ Q at 87°, and a corner module refused
+at 80°.
+
+**Property tests (mn4, note 18).**
+- *Generator:* rectangles, L rooms, skewed quads (85–95°), obtuse rooms; columns, partitions with face A/B picks,
+  raised floors, soffits, radiators, combi boilers; ceilings 1.90–2.80; wall-height overrides, door segments, every
+  fridge and corner choice.
+- *BLOCKs:* none in 564 + 1,882 plans.
+- *Allowed warnings:* `CORNER_DEAD`, `CORNER_GAP` and `RUN_GAP 'shift'`; "Boş başla" may also show `RUN_GAP` and
+  `WORKTOP_CORNER_OPEN`.
+- *Residual warnings, gated by rate:*
+  - `RUN_GAP 'shift'`: about 4–5 % of plans;
+  - other run warnings: about 6–8 % of plans, all W. They are filler-size gaps of 3–30 cm beside fixed modules and
+    `WORKTOP_CORNER_OPEN` (`angle` / `gap`) at skewed or obstacle-split corners. They are listed for a follow-up.
+- *Benchmark:* U plan about 1.3–2.4 ms.
 
 ## 5. Store (05a1b) and the run-action channel
 

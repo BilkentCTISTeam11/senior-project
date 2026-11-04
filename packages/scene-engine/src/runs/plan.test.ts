@@ -1,4 +1,8 @@
-/** CV3-05a §4.5 — the kitchen vectors K1–K5 (hand-checked scenes) and the planner's unit rules. */
+/**
+ * CV3-05a §4.5 — the kitchen vectors K1–K5 (hand-checked scenes) and the planner's unit rules. Rev 2.1 (05a1a reviews):
+ * narrow neighbours merge into one custom width (P2), the cooking zone is scored (P1), wall units line up with the base
+ * run over a fridge gap (P7).
+ */
 import { describe, expect, it } from 'vitest';
 import { rectRoom, roomOf } from './runs.testkit';
 import { door, issuesOf, ok, onWall, plan, request, runOn, window } from './plan.testkit';
@@ -12,12 +16,13 @@ describe('CV3-05a §4.5 kitchen vectors', () => {
     expect(p.summary.fridge).toEqual({ placed: true, wallKey: 'w:w0', side: 'start' });
     const base = runOn(p, 'w0', 'BASE');
     expect(base.map((r) => [r.fixedEnd, r.inset])).toEqual([['END', 0]]);
+    // P2: rev 2's 30 + 40 between the sink and the marker is one 70 (two doors, custom width).
     expect(onWall(room, p, 'w0', 'BASE')).toEqual([
-      'panel [0.782, 0.8]', '90 [0.8, 1.7]', 'sink 80 [1.7, 2.5]', '30(R) [2.5, 2.8]', '40(R) [2.8, 3.2]', 'drawer 60 [3.2, 3.8]',
-      '30(R) [3.8, 4.1]', 'F10 [4.1, 4.2]',
+      'panel [0.782, 0.8]', '90 [0.8, 1.7]', 'sink 80 [1.7, 2.5]', '70 [2.5, 3.2]', 'drawer 60 [3.2, 3.8]', '30(R) [3.8, 4.1]', 'F10 [4.1, 4.2]',
     ]);
     expect(runOn(p, 'w0', 'WALL').map((r) => [r.fixedEnd, r.inset])).toEqual([['END', 0]]);
-    expect(onWall(room, p, 'w0', 'WALL')).toEqual(['30(L) [0.75, 1.05]', '40(L) [1.05, 1.45]', '60(R) [2.75, 3.35]', '80 [3.35, 4.15]', 'F5 [4.15, 4.2]']);
+    // P7: the wall units start at the base run's end panel (0.782), the rest stays by the window.
+    expect(onWall(room, p, 'w0', 'WALL')).toEqual(['60(L) [0.782, 1.382]', '60(R) [2.75, 3.35]', '80 [3.35, 4.15]', 'F5 [4.15, 4.2]']);
     expect(p.summary.sink && p.summary.cookingZone).toBe(true);
     expect(issuesOf(room, p).map((i) => `${i.code}:${i.severity}`)).toEqual([]);
   });
@@ -33,11 +38,11 @@ describe('CV3-05a §4.5 kitchen vectors', () => {
     const [pp] = runOn(p, 'w3', 'BASE');
     expect([q!.fixedEnd, q!.inset, q!.corners]).toEqual(['START', 0, { start: pp!.id }]);
     expect([pp!.fixedEnd, pp!.inset, pp!.corners]).toEqual(['END', 0, { end: q!.id }]);
-    expect(onWall(room, p, 'w0', 'BASE')).toEqual(['L90 [0, 0.9]', '50(R) [0.9, 1.4]', 'sink 80 [1.4, 2.2]', 'panel [2.2, 2.218]']);
-    // P from the vertex (u 2.40): 80 [0.90, 1.70], 60 [1.70, 2.30] hinge L, F10 [2.30, 2.40].
-    expect(onWall(room, p, 'w3', 'BASE')).toEqual(['F10 [0, 0.1]', '60(L) [0.1, 0.7]', '80 [0.7, 1.5]']);
-    expect(p.summary.warnings).toContainEqual({ code: 'noCookingZone' });
-    expect(onWall(room, p, 'w0', 'WALL')).toEqual(['WC60 [0, 0.6]', '60(R) [0.6, 1.2]', '60(R) [1.2, 1.8]', '45(R) [1.8, 2.25]']);
+    // P1/P6: no window, so the sink and the cooking zone are placed together; the zone sits on P beside the L.
+    expect(onWall(room, p, 'w0', 'BASE')).toEqual(['L90 [0, 0.9]', 'sink 80 [0.9, 1.7]', '50(R) [1.7, 2.2]', 'panel [2.2, 2.218]']);
+    expect(onWall(room, p, 'w3', 'BASE')).toEqual(['F5 [0, 0.05]', '45(L) [0.05, 0.5]', 'drawer 60 [0.5, 1.1]', '40(L) [1.1, 1.5]']);
+    expect(p.summary.cookingZone).toBe(true);
+    expect(onWall(room, p, 'w0', 'WALL')).toEqual(['WC60 [0, 0.6]', '80 [0.6, 1.4]', '80 [1.4, 2.2]']);
     expect(onWall(room, p, 'w3', 'WALL')).toEqual(['F10 [0, 0.1]', '80 [0.1, 0.9]', '90 [0.9, 1.8]']);
     expect(p.summary.placements).toBe(4);
     expect(issuesOf(room, p).map((i) => `${i.code}:${i.severity}`)).toEqual([]);
@@ -47,11 +52,12 @@ describe('CV3-05a §4.5 kitchen vectors', () => {
     const room = rectRoom(3.6, 3, { ceilingHeight: 2.6, openings: [door('d', 0, 0.25)] });
     const p = ok(plan(room, request({ picks: [w('w0')], fridge: { kind: 'NONE' } })));
     expect(runOn(p, 'w0', 'BASE').map((r) => [r.fixedEnd, r.inset])).toEqual([['END', 0]]);
+    // P1: a cooking zone fits (0.60 from the sink, 0.40 from the side wall); the door-side panel stays clear of the door.
     expect(onWall(room, p, 'w0', 'BASE')).toEqual([
-      'panel [1.162, 1.18]', '80 [1.18, 1.98]', 'sink 80 [1.98, 2.78]', '30(R) [2.78, 3.08]', '45(R) [3.08, 3.53]', 'F7 [3.53, 3.6]',
+      'panel [1.182, 1.2]', 'sink 80 [1.2, 2]', '60(R) [2, 2.6]', 'drawer 60 [2.6, 3.2]', '30(R) [3.2, 3.5]', 'F10 [3.5, 3.6]',
     ]);
     expect(p.summary.doorSegments).toEqual([]);
-    expect(p.summary.warnings).toContainEqual({ code: 'noCookingZone' });
+    expect(p.summary.cookingZone).toBe(true);
     expect(onWall(room, p, 'w0', 'WALL')).toEqual(['60(R) [1.15, 1.75]', '60(R) [1.75, 2.35]', '60(R) [2.35, 2.95]', '60(R) [2.95, 3.55]', 'F5 [3.55, 3.6]']);
     expect(issuesOf(room, p).filter((i) => i.severity === 'BLOCK' || /^(RUN_|CORNER_|WORKTOP_)/.test(i.code)).map((i) => i.code)).toEqual([]);
   });
@@ -61,9 +67,11 @@ describe('CV3-05a §4.5 kitchen vectors', () => {
     const p = ok(plan(room, request({ picks: [w('w3'), w('w0'), w('w1')], fridge: { kind: 'NONE' } })));
     expect(p.summary.shape).toBe('U');
     expect(p.summary.corners.map((c) => c.preselect.type)).toEqual(['L', 'L']);
+    // P6: the sink on the U's back wall; P1: the cooking zone on the right leg beside its L module.
     expect(onWall(room, p, 'w0', 'BASE')).toEqual(['L90 [0, 0.9]', 'sink 80 [0.9, 1.7]', '40(L) [1.7, 2.1]']);
     expect(onWall(room, p, 'w3', 'BASE')).toEqual(['F10 [0, 0.1]', '60(L) [0.1, 0.7]', '80 [0.7, 1.5]']);
-    expect(onWall(room, p, 'w1', 'BASE')).toEqual(['L90 [0, 0.9]', '80 [0.9, 1.7]', '60(R) [1.7, 2.3]', 'F10 [2.3, 2.4]']);
+    expect(onWall(room, p, 'w1', 'BASE')).toEqual(['L90 [0, 0.9]', 'drawer 60 [0.9, 1.5]', '80 [1.5, 2.3]', 'F10 [2.3, 2.4]']);
+    expect(p.summary.corners.map((c) => c.planned)).toEqual([{ type: 'L', owner: 'Q' }, { type: 'L', owner: 'Q' }]);
     expect(issuesOf(room, p).filter((i) => i.severity === 'BLOCK').map((i) => i.code)).toEqual([]);
   });
 

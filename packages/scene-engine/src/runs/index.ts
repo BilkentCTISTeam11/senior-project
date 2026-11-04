@@ -20,3 +20,4 @@ export * from './obstacles';
 export * from './fill';
 export * from './drag';
 export * from './plan';
+export * from './cornerChange';

@@ -3,12 +3,12 @@
  * structures; they come out as BLOCKs here and `validateScene` softens a G issue whose key the stored scene's
  * geometric baseline holds (§6.3). W codes are always WARNINGs. Every issue carries `details.runId`.
  */
-import type { SceneDocument, Vec2 } from '@keyif/scene-schema';
+import type { SceneDocument } from '@keyif/scene-schema';
 import type { IssueCode, PlacementIssue, ProductDims } from '../validation';
 import { CORNER_GAP_TOL, RUN_EPS, WINDOW_WORKTOP_CLEARANCE } from './constants';
 import { alongInterval } from './frame';
 import { gapSuggestion } from './layout';
-import { gapExplained, isBaseHeightMember as isBaseHeight, isTallMember as isTall, memberBottom as bottomOf, runObstacleIndex, runObstaclesIn, runWallKey as wallKey } from './obstacles';
+import { type ObstacleRoom, gapExplained, isBaseHeightMember as isBaseHeight, isTallMember as isTall, memberBottom as bottomOf, runObstacleIndex, runObstaclesIn, runWallKey as wallKey } from './obstacles';
 import { isDoorLike } from './openings';
 import type { CornerResolution, RunLayout, RunMember, RunsLayout } from './types';
 
@@ -29,7 +29,7 @@ export function runIssues(
   layout: RunsLayout,
   scene?: Pick<SceneDocument, 'items'>,
   dims?: ReadonlyMap<string, ProductDims> | null,
-  polygon?: readonly Vec2[],
+  room?: ObstacleRoom,
 ): PlacementIssue[] {
   const issues: PlacementIssue[] = [];
   let index: ReturnType<typeof runObstacleIndex> | undefined;
@@ -81,7 +81,7 @@ export function runIssues(
             details: { runId, openingId: o.openingId, key: `${o.openingId}:window` },
           });
     }
-    const obstacles = scene && l.gaps.length ? runObstaclesIn(l, (index ??= runObstacleIndex(layout, scene, dims, polygon))) : [];
+    const obstacles = scene && l.gaps.length ? runObstaclesIn(l, (index ??= runObstacleIndex(layout, scene, dims, room))) : [];
     for (const g of l.gaps) {
       if (obstacles.length && gapExplained(g.t0, g.t0 + g.width, obstacles)) continue;
       warn({

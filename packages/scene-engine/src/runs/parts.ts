@@ -40,6 +40,8 @@ import {
   WORKTOP_SIDE_OVERHANG,
 } from './constants';
 import { alongInterval } from './frame';
+import { wallEndClearance } from './corners';
+import { runObstacleIndex, runObstaclesIn } from './obstacles';
 import type { CornerResolution, RunLayout, RunMember, RunsLayout } from './types';
 
 export type RunPartRole = 'WORKTOP' | 'PLINTH' | 'PLINTH_RETURN' | 'CORNICE' | 'CORNICE_RETURN';
@@ -88,7 +90,8 @@ export interface RunPartsResult {
   issues: PlacementIssue[];
 }
 
-type PartsRoom = Pick<RoomDocument, 'floorPolygon' | 'structures' | 'ceilingAreas' | 'ceilingHeight' | 'ceilingFrame'>;
+type PartsRoom = Pick<RoomDocument, 'floorPolygon' | 'structures' | 'ceilingAreas' | 'ceilingHeight' | 'ceilingFrame'> &
+  Partial<Pick<RoomDocument, 'openings' | 'structureOpenings'>>;
 type PartsScene = Pick<SceneDocument, 'items' | 'kitchenRuns'>;
 type ZoneRole = 'WORKTOP' | 'PLINTH' | 'CORNICE';
 type Side = 'lo' | 'hi';
@@ -482,8 +485,12 @@ function probe(s: Strip, side: Side): Vec2[] {
 
 function wallEndClosed(c: Ctx, room: PartsRoom, u: number): boolean {
   const frame = c.layout.frame!;
-  const atStart = near(u, 0);
-  if (!atStart && !near(u, c.L)) return false;
+  // R2: a module kept clear of an acute wall by `wallEndClearance` still closes against it.
+  const depth = Math.max(0.6, ...c.members.map(({ m }) => m.depth));
+  const clear = (side: 'start' | 'end') =>
+    frame.roomWallIndex === null ? 0 : wallEndClearance(room.floorPolygon, frame.roomWallIndex, side, depth);
+  const atStart = u >= -RUN_EPS && u <= clear('start') + RUN_EPS;
+  if (!atStart && !(u <= c.L + RUN_EPS && u >= c.L - clear('end') - RUN_EPS)) return false;
   if (frame.roomWallIndex !== null) {
     const walls = wallsOf(room.floorPolygon);
     const k = walls.length;
@@ -671,6 +678,28 @@ export function runParts(
           changed = true;
         }
   }
+  // Note 20 (05a1a re-check): two unlinked runs with a hard obstacle (a door, a frame, a column) between one run's end
+  // member and the vertex are not a corner, so the open worktop corner is not reported (W only; pairing unchanged).
+  let index: ReturnType<typeof runObstacleIndex> | undefined;
+  const splitByObstacle = (c: CornerResolution): boolean => {
+    if (c.linked || !c.checked) return false;
+    index ??= runObstacleIndex(layout, scene, dims, room);
+    return c.runs.some((runId) => {
+      const l = layout.runs.get(runId);
+      if (!l?.frame || !l.members.length) return false;
+      const atStart = c.runs[1] === runId;
+      const end = Math.min(...l.members.map((m) => {
+        const [a0, a1] = alongInterval(l.frame!, m.t0, m.t1);
+        return atStart ? a0 : l.frame!.wallLength - a1;
+      }));
+      return runObstaclesIn(l, index!).some((o) => {
+        if (!o.blocks || o.tallOnly) return false;
+        const [a0, a1] = alongInterval(l.frame!, o.t0, o.t1);
+        const [d0, d1] = atStart ? [a0, a1] : [l.frame!.wallLength - a1, l.frame!.wallLength - a0];
+        return d1 > RUN_EPS && d0 < end - RUN_EPS;
+      });
+    });
+  };
   const shares: { legB: Strip; joiner: Strip; joinerSide: Side }[] = [];
   for (const plan of plans) {
     for (const { strip, side, cut } of plan.cuts) {
@@ -683,7 +712,7 @@ export function runParts(
       if (plan.role === 'WORKTOP') shares.push({ legB: plan.legB.strip, joiner: plan.legB.joiner, joinerSide: plan.legB.joinerSide });
     }
     if (plan.trim) trimClear(plan.trim.strip, plan.trim.side, plan.trim.owner);
-    if (plan.open && plan.role === 'WORKTOP') {
+    if (plan.open && plan.role === 'WORKTOP' && !(plan.open === 'gap' && splitByObstacle(plan.corner))) {
       const c = plan.corner;
       result.issues.push({
         code: 'WORKTOP_CORNER_OPEN', severity: 'WARNING', itemIds: [c.ownerItemId!, c.joinerItemId!],

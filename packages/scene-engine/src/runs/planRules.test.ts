@@ -170,19 +170,40 @@ describe('ADR-05a-3 runObstacles and the RUN_GAP rule', () => {
   const lay = () => deriveRuns(room, scene, noGoDims, CATALOG);
   const fmt = (os: ReturnType<typeof runObstacles>) => os.map((o) => `${o.kind}:${o.id}${o.blocks ? '' : '~'}${o.tallOnly ? '^' : ''} ${o.t0.toFixed(2)}-${o.t1.toFixed(2)}`);
 
-  it('BASE: doors, low windows hard; high windows tall-only; low no-go items soft; planning widens doors and tall windows', () => {
+  it('BASE: doors, low windows hard; high windows tall-only; frames and sill ledges by height (R1); planning widens doors and tall windows', () => {
     const { scene: s, layout } = lay();
-    expect(fmt(runObstacles(layout, 'B', s, noGoDims))).toEqual([
-      'door:d 0.15-1.05', 'tall:u^ 0.80-1.40', 'window:low 1.20-1.80', 'noGo:rad~ 1.75-2.85', 'window:high^ 2.00-2.60', 'window:top^ 3.00-3.50',
+    // The sill ledge overhangs its window by 0.04 each side (`OPENING_FRAME_COLLISION`): hard below the worktop,
+    // tall-only above it.
+    expect(fmt(runObstacles(layout, 'B', s, noGoDims, { room }))).toEqual([
+      'door:d 0.15-1.05', 'door:d 0.20-1.00', 'tall:u^ 0.80-1.40', 'window:low 1.16-1.84', 'window:low 1.20-1.80', 'noGo:rad~ 1.75-2.85',
+      'window:high^ 1.96-2.64', 'window:high^ 2.00-2.60', 'window:top^ 2.96-3.54', 'window:top^ 3.00-3.50',
     ]);
-    expect(fmt(runObstacles(layout, 'B', s, noGoDims, { planning: true }))).toEqual([
-      'door:d 0.10-1.10', 'tall:u^ 0.80-1.40', 'window:low 1.16-1.84', 'noGo:rad~ 1.75-2.85', 'window:high^ 1.95-2.65', 'window:top^ 2.95-3.55',
+    expect(fmt(runObstacles(layout, 'B', s, noGoDims, { room, planning: true }))).toEqual([
+      'door:d 0.10-1.10', 'door:d 0.20-1.00', 'tall:u^ 0.80-1.40', 'window:low 1.16-1.84', 'window:low 1.20-1.80', 'noGo:rad~ 1.75-2.85',
+      'window:high^ 1.95-2.65', 'window:high^ 1.96-2.64', 'window:high^ 2.00-2.60', 'window:top^ 2.95-3.55', 'window:top^ 2.96-3.54',
     ]);
+    // R1: the top window's sill on the adjacent wall reaches the tall run's band at its wall start.
+    expect(fmt(runObstacles(layout, 'T', s, noGoDims, { room }))).toEqual(['window:top^ -0.02-0.12']);
+  });
+
+  it('R1/MJ2: door swings of other walls, adjacent frames and structures are hard spans; the drag check sees them', () => {
+    // A door on w3 next to vertex 0 swings into w0's band; a column stands against w0.
+    const r = rectRoom(4, 3, {
+      openings: [door('d3', 3, 2.1)],
+      structures: [{ id: 'col', kind: 'COLUMN', shape: 'RECT', x: 2.5, z: 0.15, width: 0.3, depth: 0.3, rotationY: 0 }],
+    });
+    const s0 = sceneOf([lineMember('a', 'B', 1.0), lineMember('b', 'B', 1.6)], [run('B', 'w0')]);
+    const { scene: s, layout } = deriveRuns(r, s0, lineDims, CATALOG);
+    const obs = runObstacles(layout, 'B', s, lineDims, { room: r });
+    expect(fmt(obs)).toEqual(['door:d3 0.00-0.06', 'door:d3 0.00-0.74', 'structure:col 2.35-2.65']);
+    expect(runDragCheck(layout.runs.get('B')!, 'a', 0.3, obs)).toEqual({ ok: false, reason: 'obstacle', obstacleId: 'd3' });
+    expect(runDragCheck(layout.runs.get('B')!, 'b', 2.2, obs)).toEqual({ ok: false, reason: 'obstacle', obstacleId: 'col' });
+    expect(runDragCheck(layout.runs.get('B')!, 'b', 2.7, obs)).toMatchObject({ ok: true });
   });
 
   it('WALL: doors above the band, windows overlapping it, wall-mounted no-go items in the band; a high vent window is not', () => {
     const { scene: s, layout } = lay();
-    expect(fmt(runObstacles(layout, 'W', s, noGoDims))).toEqual(['door:d 0.15-1.05', 'window:low 1.20-1.80', 'window:high 2.00-2.60', 'noGo:boiler~ 2.73-3.27']);
+    expect(fmt(runObstacles(layout, 'W', s, noGoDims, { room }))).toEqual(['door:d 0.15-1.05', 'door:d 0.20-1.00', 'window:low 1.20-1.80', 'window:high 2.00-2.60', 'noGo:boiler~ 2.73-3.27']);
   });
 
   it('WALL: a tall member of a BASE run on the same wall is hard', () => {
@@ -194,14 +215,20 @@ describe('ADR-05a-3 runObstacles and the RUN_GAP rule', () => {
     expect(fmt(runObstacles(layout, 'B', s, lineDims))).toEqual(['tall:u1^ 0.00-0.60', 'tall:u2^ 3.00-3.60']);
   });
 
-  it('RUN_GAP: a gap inside the obstacles widened by 0.15 is not reported; one beyond them is', () => {
+  it('RUN_GAP (note 19): explained when every obstacle-free part of the gap is under 0.30 m, exclusive', () => {
     expect(gapExplained(1.3, 1.9, [{ t0: 1.4, t1: 1.8, kind: 'window', blocks: true, id: 'w' }])).toBe(true);
-    expect(gapExplained(1.2, 1.9, [{ t0: 1.4, t1: 1.8, kind: 'window', blocks: true, id: 'w' }])).toBe(false);
+    expect(gapExplained(1.15, 1.9, [{ t0: 1.4, t1: 1.8, kind: 'window', blocks: true, id: 'w' }])).toBe(true);
+    expect(gapExplained(1.1, 1.9, [{ t0: 1.4, t1: 1.8, kind: 'window', blocks: true, id: 'w' }])).toBe(false);
+    expect(gapExplained(1.0, 1.9, [{ t0: 1.4, t1: 1.8, kind: 'window', blocks: true, id: 'w' }])).toBe(false);
+    // Between two obstacles a 0.50 free part can take a module.
+    expect(gapExplained(1.1, 1.8, [{ t0: 1.0, t1: 1.2, kind: 'door', blocks: true, id: 'a' }, { t0: 1.7, t1: 1.9, kind: 'door', blocks: true, id: 'b' }])).toBe(false);
+    // No obstacle near: never explained.
+    expect(gapExplained(1.0, 1.05, [])).toBe(false);
     expect(gapExplained(1.3, 2.4, [{ t0: 1.4, t1: 1.8, kind: 'window', blocks: true, id: 'w' }, { t0: 2.0, t1: 2.3, kind: 'noGo', blocks: false, id: 'n' }])).toBe(true);
     expect(gapExplained(1.3, 1.9, [{ t0: 1.4, t1: 1.8, kind: 'window', blocks: true, id: 'w', tallOnly: true }])).toBe(false);
     // A wall run with a gap over a window: no RUN_GAP; the same gap without the window: RUN_GAP.
     const withWin = rectRoom(4, 3, { ceilingHeight: 2.6, openings: [window('win', 0, 1.2, 1.0, 1.0)] });
-    const s = sceneOf([lineMember('u1', 'W', 0, 'wall', { size: { width: 1.1 } }), lineMember('u2', 'W', 2.3, 'wall')], [run('W', 'w0', { kind: 'WALL' })]);
+    const s = sceneOf([lineMember('u1', 'W', 0, 'wall', { size: { width: 1.0 } }), lineMember('u2', 'W', 2.3, 'wall')], [run('W', 'w0', { kind: 'WALL' })]);
     const codes = (r: RoomDocument) => validateCodes(r, s);
     expect(codes(withWin)).not.toContain('RUN_GAP');
     expect(codes(rectRoom(4, 3, { ceilingHeight: 2.6 }))).toContain('RUN_GAP');
@@ -220,14 +247,25 @@ const validateIssues = (room: RoomDocument, scene: ReturnType<typeof sceneOf>) =
 const validateCodes = (room: RoomDocument, scene: ReturnType<typeof sceneOf>) => validateIssues(room, scene).map((i) => i.code);
 
 describe('§4.3 fridge, heights and ceiling close', () => {
-  it('Ankastre: scribe filler at the wall, the fridge 2.35 hinged away from the worktop; the WALL run stops before it', () => {
+  it('Ankastre (R3 interim): the fridge stands at the wall, no base filler beside it, the scribe is noted; hinge away from the worktop', () => {
     const room = rectRoom(4.2, 3, { ceilingHeight: 2.6, openings: [window('win', 0, 1.5, 1.2, 0.9)] });
     const p = ok(plan(room, request({ picks: [w('w0')], fridge: { kind: 'BUILT_IN' } })));
     const base = onWall(room, p, 'w0', 'BASE');
-    expect(base.slice(0, 2)).toEqual(['F5 [0, 0.05]', 'fridge 60 [0.05, 0.65]']);
+    expect(base[0]).toBe('fridge 60 [0, 0.6]');
+    expect(p.members.filter((m) => m.role === 'baseFiller').every((m) => m.runOffset > 1)).toBe(true);
+    expect(p.summary.warnings).toContainEqual({ code: 'tallScribe', wallKey: 'w:w0' });
     const fridge = p.members.find((m) => m.role === 'fridgeTall')!;
     expect([fridge.config.height, fridge.config.options.hinge]).toEqual([2.35, 'L']);
-    expect(onWall(room, p, 'w0', 'WALL')[0]).toMatch(/\[0\.65, /);
+    expect(onWall(room, p, 'w0', 'WALL')[0]).toMatch(/\[0\.6, /);
+    expect(blocks(room, p)).toEqual([]);
+  });
+
+  it('mn1: no tall unit or built-in fridge under a ceiling below its template minimum', () => {
+    const room = rectRoom(4.2, 3, { ceilingHeight: 1.95 });
+    const p = ok(plan(room, request({ picks: [w('w0')], fridge: { kind: 'BUILT_IN' }, extras: { pantry: true } })));
+    expect(p.members.some((m) => m.role === 'fridgeTall' || m.role === 'tall')).toBe(false);
+    expect(p.summary.warnings).toEqual(expect.arrayContaining([{ code: 'tallTooHigh', role: 'fridgeTall' }, { code: 'tallTooHigh', role: 'tall' }]));
+    expect(p.summary.fridge.placed).toBe(false);
     expect(blocks(room, p)).toEqual([]);
   });
 
@@ -237,7 +275,8 @@ describe('§4.3 fridge, heights and ceiling close', () => {
     expect(none.summary.fridge).toEqual({ placed: false });
     expect(onWall(room, none, 'w0', 'BASE')[0]).toMatch(/^F\d+ \[0, /);
     const extras = ok(plan(room, request({ picks: [w('w0')], fridge: { kind: 'SOLO', width: 0.7 }, extras: { ovenTall: true, pantry: true } })));
-    expect(onWall(room, extras, 'w0', 'BASE').slice(0, 3)).toEqual(['panel [0.75, 0.768]', 'oven 60 [0.768, 1.368]', 'tall 60(L) [1.368, 1.968]']);
+    // mn4: the 2 mm the whole-cm fill leaves goes into the fridge gap behind the tall stack.
+    expect(onWall(room, extras, 'w0', 'BASE').slice(0, 3)).toEqual(['panel [0.752, 0.77]', 'oven 60 [0.77, 1.37]', 'tall 60(L) [1.37, 1.97]']);
     expect(blocks(room, extras)).toEqual([]);
   });
 
@@ -250,19 +289,25 @@ describe('§4.3 fridge, heights and ceiling close', () => {
     expect(blocks(room, p)).toEqual([]);
   });
 
-  it('wall-unit height from the ceiling (OD5): 2.60 → 0.90, 2.40 → 0.72, 2.10 → 0.54, 1.95 → 0.54 (bottom 1.41), 1.90 → none', () => {
+  it('wall-unit height (OD5, P8: top ≥ 2 cm under the ceiling): 2.60 → 0.90, 2.40 → 0.72, 2.10 → 0.54, 1.95 → 0.36, 1.75 → none', () => {
     expect(wallUnitPlan(2.6, 1.45)).toEqual({ height: 0.9, bottom: 1.45, top: 2.35 });
+    expect(wallUnitPlan(2.45, 1.45)).toEqual({ height: 0.9, bottom: 1.45, top: 2.35 });
     expect(wallUnitPlan(2.4, 1.45)).toMatchObject({ height: 0.72, bottom: 1.45 });
     expect(wallUnitPlan(2.1, 1.45)).toMatchObject({ height: 0.54, bottom: 1.45 });
-    expect(wallUnitPlan(1.95, 1.45)!.height).toBe(0.54);
-    expect(wallUnitPlan(1.95, 1.45)!.bottom).toBeCloseTo(1.41, 9);
-    expect(wallUnitPlan(1.9, 1.45)).toBeNull();
+    expect(wallUnitPlan(1.95, 1.45)).toEqual({ height: 0.36, bottom: 1.45, top: 1.81 });
+    expect(wallUnitPlan(1.82, 1.45)).toBeNull();
+    expect(wallUnitPlan(1.75, 1.45)).toBeNull();
     expect(wallUnitPlan(2.4, 1.45, 0.9)).toMatchObject({ height: 0.9, bottom: 1.45 });
     expect([tallHeightFor(1.45, 0.9), tallHeightFor(1.45, 0.72), tallHeightFor(1.45, 0.54)]).toEqual([2.35, 2.17, 2.17]);
-    const low = rectRoom(4.2, 3, { ceilingHeight: 1.9 });
+    const low = rectRoom(4.2, 3, { ceilingHeight: 1.95 });
     const p = ok(plan(low, request({ picks: [w('w0')] })));
-    expect(p.runs.some((r) => r.kind === 'WALL')).toBe(false);
-    expect(p.summary.warnings).toContainEqual({ code: 'wallTooLow', wallKey: 'w:w0', ceiling: 1.9 });
+    expect(p.members.filter((m) => m.anchor === 'WALL').every((m) => m.config.height === 0.36)).toBe(true);
+    expect(p.summary.warnings).toContainEqual({ code: 'ceilingCheck', wallKey: 'w:w0', ceiling: 1.95 });
+    expect(blocks(low, p)).toEqual([]);
+    const lower = rectRoom(4.2, 3, { ceilingHeight: 1.8 });
+    const q = ok(plan(lower, request({ picks: [w('w0')] })));
+    expect(q.runs.some((r) => r.kind === 'WALL')).toBe(false);
+    expect(q.summary.warnings).toContainEqual({ code: 'wallTooLow', wallKey: 'w:w0', ceiling: 1.8 });
   });
 
   it('"Tavana kadar kapat": offered for a 2–20 cm gap, written as the cornice in the front finish only when asked', () => {
