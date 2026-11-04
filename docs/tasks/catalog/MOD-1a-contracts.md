@@ -6,7 +6,7 @@ at 4e708d8b behind origin/main 8af52ce0), docs only; rev 1 had an independent ar
 minor/nit), all applied (§10). Owner go for MOD-1a spec: 2026-11-02 ("başla").
 
 **Hard dependency:** CV3-01a (`CV3-01a-contracts.md` rev 2.2) and CV3-01b (`CV3-01b-config-tables.md` rev 2.2) merged
-to `main`. Today they live only on `feature/cv3-01a` (worktree `renoda-custom-furniture`, HEAD 686c5ed3, merge-base
+to `main`; they ship with CV3-02/03 in PR #66 (open 2026-11-04, flag off). CV3-04 is not needed. Today they live only on `feature/cv3-01a` (worktree `renoda-custom-furniture`, HEAD 686c5ed3, merge-base
 with main 5db35a3c). None of `capabilities.ts`, `configPrimitives.ts`, `sceneFilter.ts`, `customFurniture.ts`,
 `templateCatalog.ts` exist on main 7ff80a19. **Implementation starts only after that merge.** The branch is cut from the
 `main` that contains it, and every line reference below is re-verified then (they are taken from CV3 HEAD 686c5ed3).
@@ -54,13 +54,15 @@ Out of scope:
   (§2.3) is mandatory.
 
 ### 2.3 `capabilities.ts`
-- `modular-v1` is appended to CV3's array, which is `['custom-furniture-v1', 'custom-furniture-v2']` as of CV3-04
-  (4e708d8b). Re-read it at merge time; MOD only appends.
+- `modular-v1` is appended to CV3's array. PR #66 (CV3-01a..03, `feature/cv3-01-03`) ships
+  `['custom-furniture-v1']`; CV3-04 adds `custom-furniture-v2` in a later PR. Re-read the array on the `main` MOD-1a
+  branches from; MOD only appends.
 - `requiredSceneCapabilities(scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'>)` adds
   `modular-v1` when `compositions` is non-empty or any item has `compositionId`. Order is stable, following the array.
 - New `SCENE_CAPABILITY_FLAGS: Record<SceneCapability, FeatureFlagKey>`:
-  `{'custom-furniture-v1': 'CUSTOM_FURNITURE_ENABLED', 'custom-furniture-v2': 'CUSTOM_FURNITURE_ENABLED',
-  'modular-v1': 'MODULAR_ENABLED'}`; every CV3 key maps to CV3's flag. `FeatureFlagKey` is a
+  `{'custom-furniture-v1': 'CUSTOM_FURNITURE_ENABLED', 'modular-v1': 'MODULAR_ENABLED'}`, plus
+  `'custom-furniture-v2': 'CUSTOM_FURNITURE_ENABLED'` once CV3-04 is on `main`. Every CV3 key maps to CV3's flag,
+  and the "every capability has a flag" test catches a missing entry. `FeatureFlagKey` is a
   string-literal union exported from the same file. A test asserts every capability has a flag.
 
 ## 3. Engine (`packages/scene-engine`)
