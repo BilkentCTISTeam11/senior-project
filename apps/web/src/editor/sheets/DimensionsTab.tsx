@@ -23,7 +23,7 @@ import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 import { useUpdateRoom } from '../../rooms/rooms.api';
 import { useRoom } from '../editor.api';
-import { useEditorStore } from '../editor.store';
+import { relevelForRoom, useEditorStore, validateEditorScene } from '../editor.store';
 import { openingAboveCeilingText } from '../issues';
 import { toErrorText } from '../../lib/errorText';
 import { roomChangeImpact, type RoomChangeImpact } from '../roomChangeImpact';
@@ -274,6 +274,14 @@ function computeImpact(draft: RoomDocument): RoomChangeImpact | null {
   });
 }
 
+/** Review 2: whether the open design, adapted to `draft` (`relevelForRoom`), has no BLOCK under it. */
+function fitsUnder(draft: RoomDocument | null): boolean {
+  const s = useEditorStore.getState();
+  if (!draft || !s.room || !s.scene) return false;
+  const next = relevelForRoom(s.room, draft, s.scene, s.products);
+  return validateEditorScene(draft, next, s.products, s.validationBaseline, s.surfaceValidationBaseline, { skipWalkway: true }).ok;
+}
+
 /**
  * "Ölçüler" tab of the room panel: rename the room, change width/depth (rectangles) or single wall
  * lengths (free-form), and the ceiling height. Saves through PATCH /rooms/:id and re-validates the scene.
@@ -331,6 +339,7 @@ export function DimensionsTab() {
   // Review A-S3: a press of the blocked save button moves focus to the error that blocks it.
   const [focusErrorTick, setFocusErrorTick] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
+  const savingRef = useRef(false);
   const saveRef = useRef<HTMLButtonElement>(null);
   const impactId = useId();
   const errorsId = useId();
@@ -455,114 +464,129 @@ export function DimensionsTab() {
       setFocusErrorTick((n) => n + 1);
       return;
     }
-    // 61-H (architect 4): the open design is saved first, so the server checks every design of the room from its
-    // stored copy. If it cannot be saved (another error, a conflict) the room is not saved either.
-    const editor = useEditorStore.getState();
-    if (editor.dirty && editor.flushDesignSave) {
-      const designError = await editor.flushDesignSave();
-      if (designError) {
-        setFieldError(t('editor.roomHeight.designSaveFirst', { reason: designError }));
-        return;
-      }
-    }
+    // Review 4/5: one room save at a time (a second press waits), and no design autosave while it runs.
+    savingRef.current = true;
+    useEditorStore.setState({ roomSavePending: true });
     try {
-      const result = await update.mutateAsync({
-        id: roomId,
-        input: {
-          baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
-          name: name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
-          ceilingHeight: ceiling,
-          floorPolygon,
-          raisedAreas,
-          ceilingAreas,
-          ceilingFrame: frame,
-        },
-      });
-      qc.setQueryData(['room', roomId], result);
-      setRoom(result.document);
-      setPolygon(result.document.floorPolygon);
-      setWallCm(wallsOf(result.document.floorPolygon).map((w) => cm(w.length)));
-      setAreaDraft(result.document.raisedAreas[0] ? toDraft(result.document.raisedAreas[0]) : null);
-      setCeilingDropDraft(
-        result.document.ceilingFrame
-          ? { mode: 'frame', frame: toFrameDraft(result.document.ceilingFrame) }
-          : result.document.ceilingAreas[0]
-            ? { mode: 'area', area: toDraft(result.document.ceilingAreas[0]) }
-            : null,
-      );
-      setSaved(true);
-      setSavedSummary(pending ? impactSummary(t, pending, products) : '');
-      setName(null);
-    } catch (error) {
-      if (isApiError(error) && error.statusCode === 409) {
-        let cancelled: boolean;
-        try { cancelled = await refreshRoom(qc, roomId); } catch {
-          setFieldError(`${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}`);
+      // 61-H (architect 4): the open design is saved first, so the server checks every design of the room from its
+      // stored copy. If it cannot be saved (another error, a conflict) the room is not saved either.
+      const editor = useEditorStore.getState();
+      if (editor.dirty && editor.flushDesignSave) {
+        const designError = await editor.flushDesignSave();
+        // Review 2: a design that cannot be saved now (e.g. a legacy too-tall wardrobe) may be exactly what this edit
+        // fixes (raising the ceiling). If the design has no BLOCK under the draft room, the room is saved and the
+        // design's autosave persists it afterwards; otherwise the room save is refused.
+        if (designError && !fitsUnder(draftRoom)) {
+          setFieldError(t('editor.roomHeight.designSaveFirst', { reason: designError }));
           return;
         }
-        const refreshed = useEditorStore.getState().room!;
-        const reset = rect !== isAxisAlignedRect(refreshed.floorPolygon) || room.floorPolygon.length !== refreshed.floorPolygon.length;
-        if (reset) {
-          const next = refreshed.floorPolygon;
-          setName(null);
-          setWidthCm(cm(Math.max(...next.map(([x]) => x)) - Math.min(...next.map(([x]) => x))));
-          setDepthCm(cm(Math.max(...next.map(([, z]) => z)) - Math.min(...next.map(([, z]) => z))));
-          setCeilingCm(cm(refreshed.ceilingHeight));
-          setPolygon(next);
-          setWallCm(wallsOf(next).map((wall) => cm(wall.length)));
-          setAreaDraft(refreshed.raisedAreas[0] ? toDraft(refreshed.raisedAreas[0]) : null);
-          setCeilingDropDraft(refreshed.ceilingFrame ? { mode: 'frame', frame: toFrameDraft(refreshed.ceilingFrame) }
-            : refreshed.ceilingAreas[0] ? { mode: 'area', area: toDraft(refreshed.ceilingAreas[0]) } : null);
-        }
-        setFieldError(`${reset ? t('editor.roomFieldsReset') : toErrorText(t, error)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}`);
-        return;
       }
-      if (
-        isApiError(error) &&
-        error.code === 'RAISED_AREA_INVALID' &&
-        Array.isArray(error.details)
-      ) {
-        setServerAreaIssues(error.details as RaisedAreaIssue[]);
-      } else if (
-        isApiError(error) &&
-        error.code === 'CEILING_AREA_INVALID' &&
-        Array.isArray(error.details)
-      ) {
-        const details = error.details as CeilingAreaIssue[];
-        setServerCeilingAreaIssues(details.filter((d) => !d.code.startsWith('CEILING_FRAME')));
-        setServerFrameIssues(details.filter((d) => d.code.startsWith('CEILING_FRAME')));
-      } else if (isApiError(error) && error.code === 'ROOM_ITEMS_ABOVE_CEILING') {
-        // 61-H (owner Q1): another design of this room has a product the new ceiling would cut.
-        const designs = ((error.details as { designs?: { name?: string }[] } | undefined)?.designs ?? [])
-          .map((d) => `“${d.name ?? ''}”`)
-          .join(', ');
-        setFieldError(t('editor.roomHeight.otherDesignsAboveCeiling', { names: designs }));
-      } else if (isApiError(error) && error.code === 'OPENING_ABOVE_CEILING') {
-        setFieldError(openingAboveCeilingText(t, error.details));
-      } else if (isApiError(error) && error.code === 'STRUCTURE_OPENING_INVALID') {
-        // Review N7: this form only changes the outline, the ceiling and the raised/dropped areas, never an interior-wall
-        // opening, so a STRUCTURE_OPENING_INVALID here can only be the new ceiling cutting one (B3). Elsewhere the code
-        // has other causes and other copy.
-        setFieldError(t('editor.roomHeight.structureOpeningTooTall'));
-      } else if (
-        isApiError(error) &&
-        error.code === 'STRUCTURE_INVALID' &&
-        Array.isArray(error.details) &&
-        error.details.length > 0
-      ) {
-        // The new size leaves a column / interior wall outside the room or over a door (task 40).
-        const issue = error.details[0] as StructureIssue;
-        const kind = room.structures?.find((s) => s.id === issue.structureId)?.kind ?? 'COLUMN';
-        const reason = t(
-          issue.code === 'STRUCTURE_SIZE_RANGE'
-            ? `editor.structures.errors.STRUCTURE_SIZE_RANGE_${kind}`
-            : `editor.structures.errors.${issue.code}`,
-          { defaultValue: error.message },
+      try {
+        const result = await update.mutateAsync({
+          id: roomId,
+          input: {
+            baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
+            name: name !== null && name.trim() && name.trim() !== roomQuery.data?.name ? name.trim() : undefined,
+            ceilingHeight: ceiling,
+            floorPolygon,
+            raisedAreas,
+            ceilingAreas,
+            ceilingFrame: frame,
+          },
+        });
+        qc.setQueryData(['room', roomId], result);
+        setRoom(result.document);
+        setPolygon(result.document.floorPolygon);
+        setWallCm(wallsOf(result.document.floorPolygon).map((w) => cm(w.length)));
+        setAreaDraft(result.document.raisedAreas[0] ? toDraft(result.document.raisedAreas[0]) : null);
+        setCeilingDropDraft(
+          result.document.ceilingFrame
+            ? { mode: 'frame', frame: toFrameDraft(result.document.ceilingFrame) }
+            : result.document.ceilingAreas[0]
+              ? { mode: 'area', area: toDraft(result.document.ceilingAreas[0]) }
+              : null,
         );
-        setFieldError(t('editor.structures.blocksResize', { reason }));
-      } else {
-        setFieldError(toErrorText(t, error, 'editor.raisedArea'));
+        setSaved(true);
+        setSavedSummary(pending ? impactSummary(t, pending, products) : '');
+        setName(null);
+      } catch (error) {
+        if (isApiError(error) && error.code === 'ROOM_DESIGNS_CHANGED') {
+          // Review 5: a design of this room was saved while the room was checked; the room itself did not change.
+          setFieldError(t('editor.roomHeight.designsChanged'));
+          return;
+        } else if (isApiError(error) && error.statusCode === 409) {
+          let cancelled: boolean;
+          try { cancelled = await refreshRoom(qc, roomId); } catch {
+            setFieldError(`${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}`);
+            return;
+          }
+          const refreshed = useEditorStore.getState().room!;
+          const reset = rect !== isAxisAlignedRect(refreshed.floorPolygon) || room.floorPolygon.length !== refreshed.floorPolygon.length;
+          if (reset) {
+            const next = refreshed.floorPolygon;
+            setName(null);
+            setWidthCm(cm(Math.max(...next.map(([x]) => x)) - Math.min(...next.map(([x]) => x))));
+            setDepthCm(cm(Math.max(...next.map(([, z]) => z)) - Math.min(...next.map(([, z]) => z))));
+            setCeilingCm(cm(refreshed.ceilingHeight));
+            setPolygon(next);
+            setWallCm(wallsOf(next).map((wall) => cm(wall.length)));
+            setAreaDraft(refreshed.raisedAreas[0] ? toDraft(refreshed.raisedAreas[0]) : null);
+            setCeilingDropDraft(refreshed.ceilingFrame ? { mode: 'frame', frame: toFrameDraft(refreshed.ceilingFrame) }
+              : refreshed.ceilingAreas[0] ? { mode: 'area', area: toDraft(refreshed.ceilingAreas[0]) } : null);
+          }
+          setFieldError(`${reset ? t('editor.roomFieldsReset') : toErrorText(t, error)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}`);
+          return;
+        }
+        if (
+          isApiError(error) &&
+          error.code === 'RAISED_AREA_INVALID' &&
+          Array.isArray(error.details)
+        ) {
+          setServerAreaIssues(error.details as RaisedAreaIssue[]);
+        } else if (
+          isApiError(error) &&
+          error.code === 'CEILING_AREA_INVALID' &&
+          Array.isArray(error.details)
+        ) {
+          const details = error.details as CeilingAreaIssue[];
+          setServerCeilingAreaIssues(details.filter((d) => !d.code.startsWith('CEILING_FRAME')));
+          setServerFrameIssues(details.filter((d) => d.code.startsWith('CEILING_FRAME')));
+        } else if (isApiError(error) && error.code === 'ROOM_ITEMS_ABOVE_CEILING') {
+          // 61-H (owner Q1): another design of this room has a product the new ceiling would cut.
+          const designs = ((error.details as { designs?: { name?: string }[] } | undefined)?.designs ?? [])
+            .map((d) => `“${d.name ?? ''}”`)
+            .join(', ');
+          setFieldError(t('editor.roomHeight.otherDesignsAboveCeiling', { names: designs }));
+        } else if (isApiError(error) && error.code === 'OPENING_ABOVE_CEILING') {
+          setFieldError(openingAboveCeilingText(t, error.details));
+        } else if (isApiError(error) && error.code === 'STRUCTURE_OPENING_INVALID') {
+          // Review N7: this form only changes the outline, the ceiling and the raised/dropped areas, never an interior-wall
+          // opening, so a STRUCTURE_OPENING_INVALID here can only be the new ceiling cutting one (B3). Elsewhere the code
+          // has other causes and other copy.
+          setFieldError(t('editor.roomHeight.structureOpeningTooTall'));
+        } else if (
+          isApiError(error) &&
+          error.code === 'STRUCTURE_INVALID' &&
+          Array.isArray(error.details) &&
+          error.details.length > 0
+        ) {
+          // The new size leaves a column / interior wall outside the room or over a door (task 40).
+          const issue = error.details[0] as StructureIssue;
+          const kind = room.structures?.find((s) => s.id === issue.structureId)?.kind ?? 'COLUMN';
+          const reason = t(
+            issue.code === 'STRUCTURE_SIZE_RANGE'
+              ? `editor.structures.errors.STRUCTURE_SIZE_RANGE_${kind}`
+              : `editor.structures.errors.${issue.code}`,
+            { defaultValue: error.message },
+          );
+          setFieldError(t('editor.structures.blocksResize', { reason }));
+        } else {
+          setFieldError(toErrorText(t, error, 'editor.raisedArea'));
+        }
       }
+    } finally {
+      savingRef.current = false;
+      useEditorStore.setState({ roomSavePending: false });
     }
   };
 
@@ -612,7 +636,8 @@ export function DimensionsTab() {
   // A-S3: the save button stays focusable while blocked; a press (or Enter in a field) points at the reason instead.
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (update.isPending) return;
+    // Review 4: a press during the design flush or the PATCH does nothing (no second PATCH, no stale "busy" error).
+    if (update.isPending || savingRef.current) return;
     if (blocked) {
       setErrorsShownFor(draftKey);
       setFocusErrorTick((n) => n + 1);

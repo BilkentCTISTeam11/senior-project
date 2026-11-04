@@ -49,6 +49,7 @@ import {
   keepHangingDrops,
   liftUnderCeiling,
   resupportGuests,
+  settleFloorItems,
   localCeilingOver,
   dropOf,
   dropRange,
@@ -431,6 +432,8 @@ export interface EditorState {
    * stored copy. Undefined outside EditorPage (tests, read-only views).
    */
   flushDesignSave: (() => Promise<string | null>) | undefined;
+  /** Task 61-H review 5: a room save (design flush + room PATCH) is running; design autosave waits for it. */
+  roomSavePending: boolean;
   /**
    * CV2-05v-3b: switches a placed item to a sibling of its product family (colour, material or size option), keeping its
    * id and pose, in ONE undo step. `current` is the freshly fetched present product (defaults to the cached one). The mount
@@ -824,14 +827,8 @@ export function relevelForRoom(
   const attached = oldRoom ? reprojectWallItems(oldRoom, newRoom, original, dimsOf(products)) : original;
   const kept = oldRoom ? keepHangingDrops(oldRoom, newRoom, attached, products) : attached;
   const pinned = hangCurtains(pinFixedItems(newRoom, kept, products), newRoom, products);
-  const next = {
-    ...pinned,
-    items: pinned.items.map((item) =>
-      item.anchor === 'FLOOR'
-        ? { ...item, position: { ...item.position, y: floorElevationAt(newRoom, item.position.x, item.position.z) } }
-        : item,
-    ),
-  };
+  // The floor relevel is the shared engine step (61-H review 3), also used by `load` and the server's room-save check.
+  const next = settleFloorItems(newRoom, pinned);
   return carryAndRelevel(newRoom, products, original, next, false).scene!;
 }
 
@@ -1971,6 +1968,7 @@ const state: EditorState = {
   surfaceValidationBaseline: new Map(),
   placementLimit: undefined,
   flushDesignSave: undefined,
+  roomSavePending: false,
   selectedId: null,
   selectedCapturedId: null,
   selectedShell: null,
@@ -2032,7 +2030,9 @@ const state: EditorState = {
     const pinned = hangCurtains(liftUnderCeiling(room, pinFixedItems(room, attached, map), map), room, map);
     // 61-H: the guest re-support is the shared engine step, so the server's room-save check (`adaptForLoad`) models
     // exactly this load.
-    const scene = resupportGuests(room, pinned, dimsOf(map), recessRootGeometryMapOf(map));
+    // 61-H review 3: floor items settle on their local floor first (a raised area may have been removed while this
+    // design was closed), as `relevelForRoom` and the server's `adaptForLoad` do.
+    const scene = resupportGuests(room, settleFloorItems(room, pinned), dimsOf(map), recessRootGeometryMapOf(map));
     const validationBaseline = previousAnchorsOf(saved);
     const surfaceValidationBaseline = previousSurfaceBindingsOf(saved);
     set({

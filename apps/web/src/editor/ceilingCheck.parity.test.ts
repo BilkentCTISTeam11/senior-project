@@ -175,6 +175,16 @@ describe('ceilingOverflows parity with relevelForRoom and load (61-H)', () => {
   });
 });
 
+describe('review 3: a podium removed in the same edit as a lower ceiling', () => {
+  it('server, relevel, load and the form agree (the item is judged on the floor)', () => {
+    const podium = { id: 'podium', x: 1, z: 1, width: 2, depth: 2, elevation: 0.3 };
+    const scene = sceneOf([item('t', 'tall', { position: { x: 2, y: 0.3, z: 2 } })]);
+    expect(views(roomOf(2.85, { raisedAreas: [podium] }), roomOf(2.2), scene)).toEqual({ server: [], edit: [], load: [], impact: [] });
+    expect(views(roomOf(2.85, { raisedAreas: [podium] }), roomOf(2.0), scene)).toEqual({ server: ['t'], edit: ['t'], load: ['t'], impact: ['t'] });
+    expect(newCeilingOffenders(roomOf(2.85, { raisedAreas: [podium] }), roomOf(2.2), scene, dimsOf(products)).items).toEqual([]);
+  });
+});
+
 describe('a legacy design with an item above the ceiling still loads (H3)', () => {
   it('loads editable with the BLOCK shown, and read-only (shared view)', () => {
     const scene = sceneOf([item('w', 'wardrobe', { position: { x: 2, y: 0, z: 2 } })]);

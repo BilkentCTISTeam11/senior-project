@@ -21,6 +21,7 @@ function setup(product: unknown) {
   const prisma = {
     product: { findMany: vi.fn().mockResolvedValue([product]), updateMany: vi.fn() },
     room: { findUniqueOrThrow: vi.fn().mockResolvedValue({ document: room }) },
+    $queryRaw: vi.fn(async () => []), // 61-H: the save transaction's room row lock (no row: no recheck)
     design: { findFirst: vi.fn().mockResolvedValue(design), update: vi.fn().mockResolvedValue({ ...design, scene, itemCount: 1, version: 2 }) },
     interactionEvent: { createMany: vi.fn() },
     $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(prisma)),

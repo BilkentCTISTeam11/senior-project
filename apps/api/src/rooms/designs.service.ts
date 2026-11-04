@@ -250,7 +250,7 @@ export class DesignsService {
     await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, roomDoc));
     // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
     const storedScene = SceneDocumentSchema.parse(design.scene);
-    const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene);
+    const { validation, cost, dims, roomUpdatedAt } = await this.evaluate(design.roomId, scene, storedScene);
     if (!validation.ok) {
       throw new BadRequestException({
         code: 'PLACEMENT_BLOCKED',
@@ -265,6 +265,24 @@ export class DesignsService {
     const newlyPlaced = placeEventItems(storedScene.items, scene, roomDoc, dims);
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Task 61-H (review 1): a room edit committed after the check above (e.g. a lower ceiling) must not let this save
+      // through unchecked. Lock the room row (a room PATCH holds it while it writes, so this waits for it and then sees
+      // the new room); if it changed since the validation, validate again against the locked room. The room PATCH in
+      // turn re-reads the designs' stamp after its own write, so the opposite order is a 409 there.
+      const [locked] = await tx.$queryRaw<{ updated_at: Date; document: unknown }[]>`
+        SELECT updated_at, document FROM rooms WHERE id = ${design.roomId} FOR SHARE`;
+      if (locked && locked.updated_at.getTime() !== roomUpdatedAt.getTime()) {
+        const recheck = validateScene(RoomDocumentSchema.parse(locked.document), scene, dims, {
+          previousAnchors: previousAnchorsOf(storedScene),
+          previousSurfaceBindings: previousSurfaceBindingsOf(storedScene),
+        });
+        if (!recheck.ok)
+          throw new BadRequestException({
+            code: 'PLACEMENT_BLOCKED',
+            message: recheck.issues.find((i) => i.severity === 'BLOCK')!.message,
+            details: blockedDetails(recheck),
+          });
+      }
       const row = await tx.design.update({
         where: { id },
         data: {
@@ -443,7 +461,7 @@ export class DesignsService {
       previousSurfaceBindings: previousSurfaceBindingsOf(stored),
     });
     const cost = summarizeCost(scene, priced, roomDoc);
-    return { validation, cost, dims };
+    return { validation, cost, dims, roomUpdatedAt: room.updatedAt };
   }
 
   private async owned(userId: string, id: string): Promise<Design> {

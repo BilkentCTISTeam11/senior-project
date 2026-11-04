@@ -7,6 +7,7 @@ import {
   newCeilingOffenders,
   openingsAboveCeiling,
   resupportGuests,
+  settleFloorItems,
 } from './ceilingCheck';
 import { validateScene, type ProductDims } from './validation';
 
@@ -182,5 +183,22 @@ describe('openingsAboveCeiling', () => {
   it('ignores ceiling frames and dropped areas (stated exception)', () => {
     const framed = room(2.85, { openings: [door], ceilingFrame: { width: 0.3, elevation: 0.8 } });
     expect(openingsAboveCeiling(room(2.85, { openings: [door] }), framed)).toEqual([]);
+  });
+});
+
+describe('floor items settle on their local floor (61-H review 3)', () => {
+  const podium = { id: 'p', x: 1, z: 1, width: 2, depth: 2, elevation: 0.3 };
+  const s = scene([item('t', 'tall', { x: 2, y: 0.3, z: 2 })]);
+  it('settleFloorItems puts a floor item on the floor under it', () => {
+    expect(settleFloorItems(room(2.85), s).items[0]!.position.y).toBe(0);
+    expect(settleFloorItems(room(2.85, { raisedAreas: [podium] }), s)).toBe(s);
+  });
+  it('removing a podium and lowering the ceiling in one edit: judged on the floor, not at the stored podium height', () => {
+    const before = room(2.85, { raisedAreas: [podium] });
+    const after = room(2.2);
+    expect(ceilingOverflows(after, s, dims).size).toBe(0);
+    expect(newCeilingOffenders(before, after, s, dims).items).toEqual([]);
+    // Lower still (2.0): the 2.10 m item pokes out on the floor too.
+    expect(newCeilingOffenders(before, room(2.0), s, dims).items).toEqual(['t']);
   });
 });

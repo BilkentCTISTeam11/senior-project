@@ -343,7 +343,8 @@ via `{{count}}`, readout via `{{cm}}`).
 
 **Tests.** `sheets/DimensionsTab.roomHeight.test.tsx` (7), `three/dropHandle.test.ts` (5), `three/DropInput.ui.test.tsx`
 (4); shared fixtures `roomHeight.testFixtures.ts`. Playwright `e2e/room-height.spec.ts` (desktop + mobile; mobile drags
-with CDP touch). Evidence `docs/tasks/61-evidence/{285-before,200-form-warning,200-after,drop-handle-drag}-{desktop,mobile}.png`.
+with CDP touch). Evidence `docs/tasks/61-evidence/{285-before,200-after,drop-handle-drag}-{desktop,mobile}.png` (the
+`200-form-warning-*` PNGs were removed in 61-H: they showed the dropped "Yine de kaydet" flow).
 
 **Deviations.**
 - E2E catalogue stand-ins (dev DB): the 218 cm "Arca" wardrobe for the 240 cm one (still taller than 200 cm) and a wall
@@ -414,7 +415,8 @@ with CDP touch). Evidence `docs/tasks/61-evidence/{285-before,200-form-warning,2
   applies that length (as blur does) instead of saving the stale outline.
 
 **Evidence.** Playwright desktop and mobile pass, including the final server save. The API now loads the Part A engine.
-The PNGs in `61-evidence/` were refreshed, with new `200-armed-{desktop,mobile}.png`.
+The PNGs in `61-evidence/` were refreshed (the `200-armed-*` PNGs of that step were removed in 61-H with the
+"Yine de kaydet" flow).
 
 
 ## 61-G (owner test findings, 2026-11-03)
@@ -701,3 +703,25 @@ and door removed (`requestRemoveOpening`, the shell toolbar's real PATCH path) �
 - The open design's server check uses its stored (just flushed) copy through the load pipeline, while the form uses
   `relevelForRoom`; they agree on the parity fixtures. Known difference (H4): a floor item on a raised area removed in the
   same edit is judged at its stored y by the server.
+
+### Review fixes (61-H, 2026-11-04)
+
+1. **Race, design save vs room PATCH.** The design-save transaction now starts with `SELECT updated_at, document FROM rooms
+   WHERE id = $1 FOR SHARE`. A room PATCH holds the row while it writes, so the design save waits, then sees the new room;
+   if `updated_at` differs from the room it validated against, the scene is validated again against the locked room
+   (same dims, same baselines) and refused with `PLACEMENT_BLOCKED` when it no longer fits. The opposite order is the room
+   PATCH's design-stamp re-read after its own write. Tests: `designs-placement.spec.ts` (lock taken `FOR SHARE`; a room
+   lowered after the check refuses; a changed room that still fits saves). Unit tests with mocks: a real two-connection
+   race against `keyif_editor_light` was not added.
+2. **Legacy too-tall design and "raise the ceiling".** When the pending design save fails, the form checks the design
+   adapted to the draft room (`relevelForRoom` + `validateEditorScene`); with no BLOCK left it saves the room and the design
+   autosave persists the design afterwards; otherwise the refusal stays. Tests in `DimensionsTab.roomHeight.test.tsx`.
+3. **One model for floor items.** New engine `settleFloorItems(room, scene)` (FLOOR y = `floorElevationAt`). It is the floor
+   step of `relevelForRoom`, of the editor's `load` (new: before the guest re-support) and of `adaptForLoad`, so a podium
+   removed in the same edit as a lower ceiling is judged on the floor by the server too. Tests: engine
+   `ceilingCheck.test.ts`, web parity test.
+4. **Double press.** `savingRef` is set before the design flush and cleared in `finally`; `submit` ignores presses while it is
+   set (one flush, one PATCH).
+5. **Design-stamp conflict.** Its own code `409 ROOM_DESIGNS_CHANGED` ("Bu odanın bir tasarımı aynı anda kaydedildi; oda
+   kaydedilmedi. Tekrar kaydetmeyi deneyin."), mapped in the form without a room reload. A store flag `roomSavePending` is
+   set for the whole room save; `EditorPage` skips autosave (and does not arm its timer) while it is set.

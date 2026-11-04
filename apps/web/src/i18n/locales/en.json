@@ -3379,6 +3379,7 @@
       "otherDesignsAboveCeiling": "These designs of this room have products that would not fit under the new ceiling: {{names}}. Open them and lower or remove those products, or raise the ceiling.",
       "designSaveFirst": "The room was not saved: the open design has to be saved first. {{reason}}",
       "designSaveBusy": "The design is being saved; try again in a moment.",
+      "designsChanged": "A design of this room was saved at the same time, so the room was not saved. Try saving again.",
       "impactRails_one": "{{count}} curtain rail will be lowered",
       "impactRails_other": "{{count}} curtain rails will be lowered",
       "structureOpeningTooTall": "A door/window in an interior wall is taller than the new ceiling. To save, first lower that door/window or raise the ceiling.",

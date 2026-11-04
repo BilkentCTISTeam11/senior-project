@@ -3,13 +3,14 @@
  *
  * One model (architect review 1): the server's check is the validator's own vertical predicate (`verticalFit`) applied
  * to the scene as the editor's `load` would adapt it under that room (`adaptForLoad`: pin fixed items → lift poking
- * wall/ceiling items flush → re-support surface guests). The editor's `load` uses `resupportGuests` from here too.
- * Pure; no relevel of floor items (the load path does not relevel them; the predicate uses `max(y, floor)`).
+ * wall/ceiling items flush → settle floor items on their local floor → re-support surface guests). The editor's `load`
+ * and `relevelForRoom` use `settleFloorItems` and `resupportGuests` from here too, so the three agree. Pure.
  */
 import { type CapturedObject, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { effectiveCapturedObjects } from './capturedEdits';
 import { isAboveCeiling, liftUnderCeiling, localCeilingOver, verticalFit, type FitProduct } from './ceilingFit';
 import { pinFixedItems } from './mountRules';
+import { floorElevationAt } from './raisedAreas';
 import { isRecessGuest, recessPlacement, type RecessRootGeometryMap } from './recessPlacement';
 import { surfaceHostOf, surfaceItemIndex } from './surfaceBindings';
 import { itemSurfaceSupport, surfaceGuestBase } from './surfacePlacement';
@@ -62,6 +63,23 @@ export function resupportGuests(
   return changed ? { ...scene, items } : scene;
 }
 
+/**
+ * Every FLOOR item stands on its local floor (`floorElevationAt` at its centre), as `relevelForRoom` does on a room edit
+ * and the editor's `load` does since 61-H review 3 (a raised area removed in the same edit as a lower ceiling must not
+ * be judged at the old podium height). Returns the same scene object when nothing moves.
+ */
+export function settleFloorItems(room: Pick<RoomDocument, 'raisedAreas'>, scene: SceneDocument): SceneDocument {
+  let changed = false;
+  const items = scene.items.map((item) => {
+    if (item.anchor !== 'FLOOR') return item;
+    const y = floorElevationAt(room, item.position.x, item.position.z);
+    if (Math.abs(y - item.position.y) < 1e-9) return item;
+    changed = true;
+    return { ...item, position: { ...item.position, y } };
+  });
+  return changed ? { ...scene, items } : scene;
+}
+
 /** The vertical part of the editor's `load` under `room` (curtains: `hangCurtains` only moves x/z, y is the rod rule). */
 export function adaptForLoad(
   room: RoomDocument,
@@ -70,7 +88,12 @@ export function adaptForLoad(
   rootGeometry?: RecessRootGeometryMap,
 ): SceneDocument {
   const fit = fitProductsOf(dims);
-  return resupportGuests(room, liftUnderCeiling(room, pinFixedItems(room, scene, fit), fit), dims, rootGeometry);
+  return resupportGuests(
+    room,
+    settleFloorItems(room, liftUnderCeiling(room, pinFixedItems(room, scene, fit), fit)),
+    dims,
+    rootGeometry,
+  );
 }
 
 /** Items above the ceiling after `adaptForLoad`, by how far (metres, positive only). Unknown products are skipped. */

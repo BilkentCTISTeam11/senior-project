@@ -174,14 +174,14 @@ describe('room save: products of every design (owner Q1)', () => {
     expect(catalogFor).toHaveBeenCalledTimes(1);
   });
 
-  it('race (architect 3): a design saved after the check refuses the room write with 409 ROOM_CHANGED', async () => {
+  it('race (architect 3): a design saved after the check refuses the room write with 409 ROOM_DESIGNS_CHANGED', async () => {
     given(roomDoc(), [design('d2', 'Salon B', [item('s', 'sofa')])]);
     tx.design.aggregate
       .mockResolvedValueOnce({ _max: { updatedAt: new Date('2026-11-04T09:00:00Z') } })
       .mockResolvedValueOnce({ _max: { updatedAt: new Date('2026-11-04T09:00:05Z') } });
     const error = await errorOf(service.update('owner', 'room', { ceilingHeight: 2.0 }));
     expect(error.getStatus()).toBe(409);
-    expect(error.getResponse().code).toBe('ROOM_CHANGED');
+    expect(error.getResponse().code).toBe('ROOM_DESIGNS_CHANGED');
   });
 
   it('an edit that leaves the ceiling and floor shape alone does not read the designs; a rename never checks', async () => {

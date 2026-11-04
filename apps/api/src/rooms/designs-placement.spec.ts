@@ -37,6 +37,7 @@ const scene: SceneDocument = {
     },
   ],
 };
+const ROOM_STAMP = new Date('2026-11-04T10:00:00Z');
 const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false, roomDocument: RoomDocument = room) => {
   let stored = {
     id: 'd',
@@ -58,7 +59,9 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false,
         return stored;
       }),
     },
-    room: { findUniqueOrThrow: vi.fn(async () => ({ document: roomDocument })) },
+    room: { findUniqueOrThrow: vi.fn(async () => ({ document: roomDocument, updatedAt: ROOM_STAMP })) },
+    // 61-H review 1: the design-save transaction locks the room row; unchanged room by default.
+    $queryRaw: vi.fn(async (..._args: unknown[]) => [{ updated_at: ROOM_STAMP, document: roomDocument }]),
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async () =>
@@ -179,5 +182,41 @@ describe('fixture type reaches the engine dims (task 61 review C2)', () => {
     });
     expect(dims.get('tv')?.fixtureType).toBe('NONE');
     expect(dims.get('other')?.fixtureType).toBe('SPOT');
+  });
+});
+
+describe('design save vs a concurrent room edit (61-H review 1)', () => {
+  // Unit test with mocks (no database): it checks that the save transaction takes the row lock and re-validates against
+  // the locked room. The lock semantics themselves (a room PATCH holds the row while it writes, FOR SHARE waits) are
+  // PostgreSQL's; an integration test would need a second connection racing on keyif_editor_light, not done here.
+  const internals = (service: DesignsService) =>
+    service as unknown as { prisma: { $queryRaw: ReturnType<typeof vi.fn>; design: { update: ReturnType<typeof vi.fn> } } };
+
+  it('locks the room row FOR SHARE inside the save transaction', async () => {
+    const service = setup(['FLOOR', 'WALL']);
+    await service.save('u', 'd', { scene, baseVersion: 1 });
+    const call = internals(service).prisma.$queryRaw.mock.calls[0]!;
+    expect((call[0] as TemplateStringsArray).join('?')).toMatch(/FROM rooms WHERE id = \? FOR SHARE/);
+    expect(call[1]).toBe('room');
+  });
+
+  it('a room lowered after the check: the save is validated again and refused', async () => {
+    const service = setup(['FLOOR', 'WALL']);
+    internals(service).prisma.$queryRaw.mockResolvedValueOnce([
+      { updated_at: new Date('2026-11-04T10:00:05Z'), document: { ...room, ceilingHeight: 1.5 } },
+    ]);
+    await expect(service.save('u', 'd', { scene, baseVersion: 1 })).rejects.toMatchObject({
+      response: { code: 'PLACEMENT_BLOCKED' },
+    });
+    expect(internals(service).prisma.design.update).not.toHaveBeenCalled();
+  });
+
+  it('a room changed after the check that still fits: the save goes through', async () => {
+    const service = setup(['FLOOR', 'WALL']);
+    internals(service).prisma.$queryRaw.mockResolvedValueOnce([
+      { updated_at: new Date('2026-11-04T10:00:05Z'), document: { ...room, ceilingHeight: 2.5 } },
+    ]);
+    await service.save('u', 'd', { scene, baseVersion: 1 });
+    expect(internals(service).prisma.design.update).toHaveBeenCalledTimes(1);
   });
 });

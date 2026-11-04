@@ -307,8 +307,9 @@ describe('DimensionsTab room change (61-C/H)', () => {
     expect(document.activeElement).toBe(message);
   });
 
-  it('saves a dirty open design first; a design that cannot be saved refuses the room save (architect 4)', async () => {
-    resetStore([hung()], roomOf(2.85, { openings: [] }));
+  it('saves a dirty open design first; a design that cannot be saved (and the edit does not fix) refuses the room save (architect 4)', async () => {
+    // An item outside the room: a BLOCK this edit does not cause (not new) and does not fix.
+    resetStore([hung(), item('out', 'wardrobe', { position: { x: 5, y: 0, z: 2 } })], roomOf(2.85, { openings: [] }));
     mount(roomOf(2.85, { openings: [] }));
     const order: string[] = [];
     const flush = vi.fn(async (): Promise<string | null> => {
@@ -339,7 +340,73 @@ describe('DimensionsTab room change (61-C/H)', () => {
     useEditorStore.setState({ flushDesignSave: undefined });
   });
 
-  it('maps the server errors: STRUCTURE_OPENING_INVALID, ROOM_ITEMS_ABOVE_CEILING (names the designs), OPENING_ABOVE_CEILING', async () => {
+  it('review 2: a legacy too-tall design that cannot be saved still lets the ceiling be raised (the edit fixes it)', async () => {
+    const low = roomOf(2.2, { openings: [] });
+    resetStore([hung(), item('w', 'wardrobe', { position: { x: 3.3, y: 0, z: 2 }, rotationY: -Math.PI / 2 })], low);
+    mount(low);
+    const flush = vi.fn(async (): Promise<string | null> => 'editor.blockedSave');
+    useEditorStore.setState({ dirty: true, flushDesignSave: flush });
+    expect(useEditorStore.getState().validation).toBeDefined();
+    vi.mocked(api).mockResolvedValueOnce(viewOf(roomOf(2.5, { openings: [] })));
+    type(ceilingInput(), '250');
+    await wait();
+    act(() => saveButton().click());
+    await wait(20);
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().room!.ceilingHeight).toBe(2.5);
+    // The design (still dirty) now saves: its autosave persists it.
+    expect(useEditorStore.getState().validation!.ok).toBe(true);
+    expect(useEditorStore.getState().dirty).toBe(true);
+    // Raising only to 2.30 leaves the 2.40 wardrobe too tall: still refused.
+    useEditorStore.setState({ room: low, dirty: true });
+    useEditorStore.getState().setRoom(low);
+    vi.mocked(api).mockClear();
+    flush.mockClear();
+    type(ceilingInput(), '230');
+    await wait();
+    act(() => saveButton().click());
+    await wait(20);
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(api).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain('editor.roomHeight.designSaveFirst');
+    useEditorStore.setState({ flushDesignSave: undefined });
+  });
+
+  it('review 4/5: a second press during the design save does nothing; autosave is held while the room saves', async () => {
+    resetStore([hung()], roomOf(2.85, { openings: [] }));
+    mount(roomOf(2.85, { openings: [] }));
+    let release!: (value: string | null) => void;
+    const pendingDuring: boolean[] = [];
+    const flush = vi.fn(
+      () =>
+        new Promise<string | null>((resolve) => {
+          pendingDuring.push(useEditorStore.getState().roomSavePending);
+          release = resolve;
+        }),
+    );
+    useEditorStore.setState({ dirty: true, flushDesignSave: flush });
+    vi.mocked(api).mockImplementation(async () => {
+      pendingDuring.push(useEditorStore.getState().roomSavePending);
+      return viewOf(roomOf(2.6, { openings: [] }));
+    });
+    type(ceilingInput(), '260');
+    await wait();
+    act(() => saveButton().click());
+    act(() => saveButton().click());
+    await wait(20);
+    expect(flush).toHaveBeenCalledTimes(1);
+    await act(async () => release(null));
+    await wait(20);
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(pendingDuring).toEqual([true, true]);
+    expect(useEditorStore.getState().roomSavePending).toBe(false);
+    expect(container.textContent).toContain('editor.dimensionsSaved');
+    expect(container.textContent).not.toContain('designSaveBusy');
+    useEditorStore.setState({ flushDesignSave: undefined });
+  });
+
+  it('maps the server errors: STRUCTURE_OPENING_INVALID, ROOM_ITEMS_ABOVE_CEILING (names the designs), ROOM_DESIGNS_CHANGED, OPENING_ABOVE_CEILING', async () => {
     resetStore([]);
     mount(roomOf(2.85));
     vi.mocked(api)
@@ -351,6 +418,9 @@ describe('DimensionsTab room change (61-C/H)', () => {
           message: 'bad',
           details: { count: 2, designs: [{ id: 'd2', name: 'Yatak odası B', itemIds: ['w'] }, { id: 'd3', name: 'C', itemIds: ['x'] }] },
         }),
+      )
+      .mockRejectedValueOnce(
+        new ApiError({ statusCode: 409, code: 'ROOM_DESIGNS_CHANGED', message: 'busy' }),
       )
       .mockRejectedValueOnce(
         new ApiError({
@@ -369,6 +439,10 @@ describe('DimensionsTab room change (61-C/H)', () => {
     act(() => saveButton().click());
     await wait(20);
     expect(alert()).toContain('editor.roomHeight.otherDesignsAboveCeiling{names=“Yatak odası B”, “C”}');
+    act(() => saveButton().click());
+    await wait(20);
+    // Review 5: its own copy, and no room reload (the room did not change).
+    expect(alert()).toContain('editor.roomHeight.designsChanged');
     act(() => saveButton().click());
     await wait(20);
     expect(alert()).toContain('editor.roomHeight.openingsAboveTitle{ceilingCm=260}');

@@ -316,9 +316,13 @@ export class RoomsService {
       });
       if (result.count === 0)
         throw new ConflictException({ code: 'ROOM_CHANGED', message: 'The room changed. Reload and try again.' });
-      // 61-H (architect 3): a design saved since the check was not checked; refuse and let the client reload.
+      // 61-H (architect 3, review 5): a design saved since the check was not checked; refuse with its own code (the room
+      // itself did not change, so the client does not reload it, it asks to try again).
       if (designsStamp !== undefined && (await this.designsStamp(id, tx)) !== designsStamp)
-        throw new ConflictException({ code: 'ROOM_CHANGED', message: 'A design of this room changed. Reload and try again.' });
+        throw new ConflictException({
+          code: 'ROOM_DESIGNS_CHANGED',
+          message: 'A design of this room was saved while the room was checked. Try again.',
+        });
       if (dto.openings) {
         await tx.roomOpening.deleteMany({ where: { roomId: id } });
         await tx.roomOpening.createMany({

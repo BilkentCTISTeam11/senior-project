@@ -79,6 +79,8 @@ export function EditorPage() {
     const s = useEditorStore.getState();
     if (s.readOnly || !s.scene || !s.designId) return t('common.error');
     if (save.isPending) return t('editor.roomHeight.designSaveBusy');
+    // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
+    if (autosave && s.roomSavePending) return null;
     setSaveError(null);
     let message: string;
     try {
@@ -118,16 +120,17 @@ export function EditorPage() {
   // Autosave after idle (FR-DSN-11); also warn on unload when dirty (NFR-REL-02).
   const dirty = useEditorStore((s) => s.dirty);
   const lastChangeAt = useEditorStore((s) => s.lastChangeAt);
+  const roomSavePending = useEditorStore((s) => s.roomSavePending);
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
-    if (!store.readOnly && dirty && lastChangeAt)
+    if (!store.readOnly && dirty && lastChangeAt && !roomSavePending)
       timer.current = window.setTimeout(() => void doSave(true), AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, lastChangeAt]);
+  }, [dirty, lastChangeAt, roomSavePending]);
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!useEditorStore.getState().readOnly && useEditorStore.getState().dirty)

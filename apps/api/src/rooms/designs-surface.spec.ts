@@ -65,6 +65,7 @@ function setup(saved = proposed, enabled = true) {
       }),
     },
     room: { findUniqueOrThrow: vi.fn(async () => ({ document: room })) },
+    $queryRaw: vi.fn(async () => []), // 61-H: the save transaction's room row lock (no row: no recheck)
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async () =>

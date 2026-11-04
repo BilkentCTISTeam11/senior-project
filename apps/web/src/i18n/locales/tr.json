@@ -3374,6 +3374,7 @@
       "otherDesignsAboveCeiling": "Bu odanın şu tasarımlarında yeni tavana sığmayan ürün var: {{names}}. O tasarımı açıp ürünü alçaltın veya kaldırın ya da tavanı yükseltin.",
       "designSaveFirst": "Oda kaydedilmedi: önce açık tasarım kaydedilmeli. {{reason}}",
       "designSaveBusy": "Tasarım kaydediliyor; birazdan tekrar deneyin.",
+      "designsChanged": "Bu odanın bir tasarımı aynı anda kaydedildi; oda kaydedilmedi. Tekrar kaydetmeyi deneyin.",
       "impactRails": "{{count}} korniş/ray aşağı alınacak",
       "structureOpeningTooTall": "İç duvardaki bir kapı/pencere yeni tavandan yüksek. Kaydetmek için önce o kapı/pencereyi alçaltın ya da tavanı yükseltin.",
       "dropWord": "Sarkma",
