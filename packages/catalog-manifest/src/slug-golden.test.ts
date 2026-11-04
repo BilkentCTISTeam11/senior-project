@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { sha256 } from './identity';
 import { objectIds } from './object-import';
 import { seedSlug } from './slug';
-import { surfaceIds } from './surface-import';
+import {
+  loadNamedSurfaceSet,
+  planSurfaceImport,
+  recordSha256,
+  surfaceIds,
+  type SurfaceSnapshot,
+} from './surface-import';
 import { deriveSiblingSlug } from './variant-labels';
 
 /** CV2-17 §3/§7: the pre-CV2-17 `seedSlug`, frozen here only to prove which committed slugs the fold changes and which it does not. */
@@ -101,5 +107,38 @@ describe('CV2-17 committed slugs before/after the fold', () => {
     expect(slugOf('ambientcg:woodfloor036')).toBe('ahsap-parke-baliksirti-acik-budakli-f7fdfd4d');
     const old = byKey.get('ambientcg:tiles071') as { nameTr: string; productKey: string };
     expect(preCv217SeedSlug(old.nameTr, old.productKey)).toBe('alt-gen-mozaik-beyaz-0af75d35');
+  });
+
+  it('re-planning the bound W1a/W1b sets after the fold is all NOOP, before and after a refold (slug not in the fingerprint)', () => {
+    for (const name of ['w1a', 'w1b'] as const) {
+      const loaded = loadNamedSurfaceSet(name);
+      const records = loaded.set.records;
+      const snapshot = (slugOf: (r: (typeof records)[number]) => string): SurfaceSnapshot => ({
+        vendor: { slug: 'renoda-studyo', state: 'bound', vendorProfileId: 'v1' },
+        sourceProducts: Object.fromEntries(
+          records.map((r) => [
+            r.productKey,
+            {
+              id: surfaceIds(r).sourceProductId,
+              productId: surfaceIds(r).productId,
+              recordSha256: recordSha256(r),
+            },
+          ]),
+        ),
+        productIds: records.map((r) => surfaceIds(r).productId),
+        slugs: Object.fromEntries(records.map((r) => [slugOf(r), surfaceIds(r).productId])),
+        categories: {},
+      });
+      const live = planSurfaceImport(
+        snapshot((r) => preCv217SeedSlug(r.nameTr, r.productKey)),
+        loaded,
+      );
+      const refolded = planSurfaceImport(
+        snapshot((r) => surfaceIds(r).slug),
+        loaded,
+      );
+      for (const plan of [live, refolded])
+        expect(plan.counts).toEqual({ CREATE: 0, NOOP: records.length, CONFLICT: 0, BLOCK: 0 });
+    }
   });
 });
