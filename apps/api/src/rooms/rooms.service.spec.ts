@@ -236,3 +236,27 @@ it('a pre-M8 scan without a status is still checked while it has scanned objects
   expect(queue.add).toHaveBeenCalledTimes(1);
   expect(tx.room.updateMany.mock.calls[0]?.[0].data).toMatchObject({ captureStatus: 'PENDING' });
 });
+
+it('caps the room extent at 1000 m on either axis (400 POLYGON_INVALID / POLYGON_TOO_LARGE), after the origin shift', () => {
+  const build = (polygon: [number, number][]) =>
+    (service as unknown as { buildDocument: (...args: unknown[]) => { floorPolygon: [number, number][] } }).buildDocument(
+      'CONFIGURATOR_POLYGON', 'C', polygon, 2.6, [], [], [], [], undefined, [],
+    );
+  // Far from the origin but small: accepted and shifted to the origin.
+  expect(build([[1e6, 1e6], [1e6 + 4, 1e6], [1e6 + 4, 1e6 + 3], [1e6, 1e6 + 3]]).floorPolygon[0]).toEqual([0, 0]);
+  expect(build([[0, 0], [1000, 0], [1000, 3], [0, 3]]).floorPolygon).toHaveLength(4);
+  for (const polygon of [
+    [[0, 0], [1000.01, 0], [1000.01, 3], [0, 3]],
+    [[0, 0], [4, 0], [4, 4e11], [0, 4e11]],
+  ] as [number, number][][]) {
+    let error: unknown;
+    try {
+      build(polygon);
+    } catch (e) {
+      error = e;
+    }
+    expect((error as { getResponse: () => { code: string; details: { code: string }[] } }).getResponse()).toMatchObject({
+      code: 'POLYGON_INVALID', details: [{ code: 'POLYGON_TOO_LARGE' }],
+    });
+  }
+});

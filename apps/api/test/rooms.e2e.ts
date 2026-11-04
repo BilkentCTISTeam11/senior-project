@@ -48,6 +48,19 @@ describe('rooms and designs', () => {
     }
   });
 
+  it('rejects a room wider than 1000 m on create and on a PATCH, and nothing is written (CV3-04b security)', async () => {
+    // Its own user: the free plan holds one room, which the later cases count on.
+    const own = (await registerUser(t)).accessToken;
+    const huge = [[0, 0], [4e11, 0], [4e11, 4], [0, 4]];
+    const created = await t.http().post('/api/v1/rooms/polygon').set(bearer(own)).send({ name: 'Huge', ceilingHeight: 2.6, floorPolygon: huge }).expect(400);
+    expect(created.body).toMatchObject({ code: 'POLYGON_INVALID', details: [{ code: 'POLYGON_TOO_LARGE' }] });
+    const room = await t.http().post('/api/v1/rooms/polygon').set(bearer(own)).send({ name: 'Ok', ceilingHeight: 2.6, floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]] }).expect(201);
+    const patched = await t.http().patch(`/api/v1/rooms/${room.body.id}`).set(bearer(own)).send({ floorPolygon: [[0, 0], [1200, 0], [1200, 3], [0, 3]] }).expect(400);
+    expect(patched.body.details[0].code).toBe('POLYGON_TOO_LARGE');
+    const after = await t.http().get(`/api/v1/rooms/${room.body.id}`).set(bearer(own)).expect(200);
+    expect(after.body.document.floorPolygon).toEqual([[0, 0], [4, 0], [4, 3], [0, 3]]);
+  });
+
   it('rejects an open/self-intersecting polygon and an opening wider than its wall (FR-ROOM-02)', async () => {
     const bad = await t
       .http()
