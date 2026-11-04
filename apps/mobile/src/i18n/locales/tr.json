@@ -1267,7 +1267,20 @@
       "interiorWallRemovedWithOpenings_one": "İç duvar {{n}} ve {{count}} açıklığı kaldırıldı",
       "interiorWallRemovedWithOpenings_other": "İç duvar {{n}} ve {{count}} açıklığı kaldırıldı",
       "interiorOpeningRemoved": "İç duvar {{n}} üzerindeki açıklık kaldırıldı",
-      "interiorWallsNote": "Geçiş olan bir iç duvarı kaldırabilir, açıklıklarının türünü seçebilirsin. Yeni açıklıkları editörde ekle.",
+      "interiorWallsNote": "Geçiş olan bir iç duvarı kaldırabilir, bir duvarın kalınlığını değiştirebilir, açıklıklarının türünü seçebilirsin. Yeni açıklıkları editörde ekle.",
+      "wallThickness": {
+        "value": "Kalınlık: {{cm}} cm",
+        "thinner": "−{{step}} cm",
+        "thicker": "+{{step}} cm",
+        "thinnerLabel": "İç duvar {{n}}: {{step}} cm incelt, şu an {{cm}} cm",
+        "thickerLabel": "İç duvar {{n}}: {{step}} cm kalınlaştır, şu an {{cm}} cm",
+        "fixedFace": "Sabit yüz:",
+        "fixedFaceLabel": "Sabit yüz {{face}}",
+        "help": "Bakır çizgi yerinde kalan yüzü gösterir; diğer yüz kalınlıkla birlikte kayar.",
+        "changed": "İç duvar {{n}} artık {{cm}} cm kalınlıkta. Kaydetmeyi unutma.",
+        "changedJoined": "İç duvar {{n}} artık {{cm}} cm kalınlıkta; ona bağlı duvarlar da uyarlandı: {{walls}}. Kaydetmeyi unutma.",
+        "refused": "Kalınlık değişmedi, {{cm}} cm kaldı. {{reason}}"
+      },
       "wallObjects": {
         "title": "Duvar olabilecek eşyalar",
         "help": "Duvarın içine gömülü dolap ya da raf, taramada eşya olarak çıkabilir. Gerçekte duvarsa iç duvara çevir; eşya gizlenir, silinmez.",

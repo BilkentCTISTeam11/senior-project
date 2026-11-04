@@ -10,6 +10,7 @@ import { useAnnouncement } from '../ui/announce';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { interiorWallNumbers } from './interiorWallEdits';
 import { OPENING_KINDS } from './openingEdits';
+import { steppedThicknessCm, THICKNESS_STEPS, type WallFace } from './wallThickness';
 
 interface InteriorOpening {
   /** Present on the review document's openings; a row without one cannot be selected. */
@@ -110,16 +111,25 @@ const SELECTED_ROW = { borderColor: colors.copper[600], borderWidth: 2 } as cons
 const uniqueCodes = <T extends { code: string }>(issues: readonly T[]): T[] =>
   issues.filter((issue, i) => issues.findIndex((other) => other.code === issue.code) === i);
 
+/** P3-2g-h B4 (R8): the selected wall's thickness control in the home sheet. */
+export interface WallThicknessControl {
+  /** The face that stays put (the default, until the person picks one). */
+  fixedFace: (id: string) => WallFace;
+  onStep: (id: string, stepCm: number) => void;
+  onFixedFace: (id: string, face: WallFace) => void;
+}
+
 /**
  * P3-2g-f §3/§4: "İç duvarlar" of the home review's openings sheet. One row per WALL structure ("İ1 · 2,73 m ·
  * 3 açıklık"), its openings indented beneath it. A tapped wall row is selected (the plan highlights it) and offers
- * "Bu iç duvar değil (kaldır)"; a tapped opening row offers the kind chips and "Kaldır". Every edit changes the sheet's
+ * "Bu iç duvar değil (kaldır)" and, with `thickness` (P3-2g-h B4), the thickness steps (±1/±5 cm, 5–50 cm) with the
+ * "Sabit yüz: 1 / 2" chips; a tapped opening row offers the kind chips and "Kaldır". Every edit changes the sheet's
  * draft only; Save sends it. `numbers` are computed when the room loads, so they stay while the sheet is open; they are
  * recomputed from the saved room after a successful Save (and after a reload), so they may shift then.
  */
 export function InteriorWallList({
   structures, structureOpenings, numbers, selectedWallId, selectedOpeningId, disabled, browsable = false, status = '',
-  wallIssues = [], openingIssues = [], onSelectWall, onSelectOpening, onRemoveWall, onRemoveOpening, onKind,
+  wallIssues = [], openingIssues = [], thickness, onSelectWall, onSelectOpening, onRemoveWall, onRemoveOpening, onKind,
 }: {
   structures: readonly RoomStructure[];
   structureOpenings: readonly StructureOpening[];
@@ -135,6 +145,7 @@ export function InteriorWallList({
   /** `validateStructures` / `validateStructureOpenings` issues of the draft, under their rows (they block Save). */
   wallIssues?: readonly StructureIssue[];
   openingIssues?: readonly StructureOpeningIssue[];
+  thickness?: WallThicknessControl;
   onSelectWall: (id: string | null) => void;
   onSelectOpening: (id: string | null) => void;
   onRemoveWall: (id: string) => void;
@@ -175,6 +186,8 @@ export function InteriorWallList({
         </Button>
         {selected && <Button testID={`capture-interior-wall-remove-${n}`} block variant="dangerOutline" disabled={disabled}
           onPress={() => onRemoveWall(wall.id)}>{t('capture.openings.interiorWallRemove')}</Button>}
+        {selected && thickness && <ThicknessSteps n={n} depth={wall.depth} face={thickness.fixedFace(wall.id)} disabled={disabled}
+          onStep={(step) => thickness.onStep(wall.id, step)} onFace={(face) => thickness.onFixedFace(wall.id, face)} />}
         {issues.map((issue, i) => <Text key={`${issue.code}-${i}`} testID={`capture-interior-wall-issue-${n}-${issue.code}`} maxFontSizeMultiplier={MAX_FONT_SCALE}
           style={{ color: colors.danger }}>{t(`capture.openings.structureReasons.${issue.code}`)}</Text>)}
         {openings.map((opening) => {
@@ -204,6 +217,36 @@ export function InteriorWallList({
     <Text testID="capture-interior-walls-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.interiorWallsNote')}</Text>
     {!!status && <Text testID="capture-interior-status" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{status}</Text>}
   </Card>;
+}
+
+/**
+ * P3-2g-h B4 (R8): "Kalınlık: 12 cm", the −5/−1/+1/+5 cm steps (a step that would leave 5–50 cm is disabled), and the
+ * "Sabit yüz: 1 / 2" chips; the plan draws the fixed face as a copper line. Each step's result is the list's status.
+ */
+function ThicknessSteps({ n, depth, face, disabled, onStep, onFace }: {
+  n: number; depth: number; face: WallFace; disabled: boolean; onStep: (stepCm: number) => void; onFace: (face: WallFace) => void;
+}) {
+  const { t } = useTranslation();
+  const cm = Math.round(depth * 100);
+  return <View testID={`capture-interior-wall-thickness-${n}`} style={{ gap: spacing[2] }}>
+    <Text testID={`capture-interior-wall-thickness-value-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.wallThickness.value', { cm })}</Text>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
+      {THICKNESS_STEPS.map((step) => {
+        const thinner = step < 0;
+        const size = Math.abs(step);
+        return <Button key={step} testID={`capture-interior-wall-thickness-${thinner ? 'minus' : 'plus'}${size}`} size="sm" variant="secondary"
+          disabled={disabled || steppedThicknessCm(depth, step) === null}
+          accessibilityLabel={t(thinner ? 'capture.openings.wallThickness.thinnerLabel' : 'capture.openings.wallThickness.thickerLabel', { n, step: size, cm })}
+          onPress={() => onStep(step)}>{t(thinner ? 'capture.openings.wallThickness.thinner' : 'capture.openings.wallThickness.thicker', { step: size })}</Button>;
+      })}
+    </View>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing[2] }}>
+      <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.wallThickness.fixedFace')}</Text>
+      {([1, 2] as const).map((value) => <Chip key={value} testID={`capture-interior-wall-fixed-face-${value}`} active={face === value} disabled={disabled}
+        accessibilityLabel={t('capture.openings.wallThickness.fixedFaceLabel', { face: value })} onPress={() => onFace(value)}>{String(value)}</Chip>)}
+    </View>
+    <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.wallThickness.help')}</Text>
+  </View>;
 }
 
 /** One row of "Duvar olabilecek eşyalar": a captured object that may really be a wall. */

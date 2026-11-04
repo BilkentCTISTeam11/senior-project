@@ -262,6 +262,42 @@ Rebuild the `scene-engine` dist for device builds.
 
 ## 11. Implementation notes
 
+### Part B4 (2026-11-04)
+
+**Control.** A selected WALL row in the home openings sheet shows "Kalınlık: n cm", −5/−1/+1/+5 cm (a step that
+would leave 5–50 cm is disabled) and the "Sabit yüz: 1 / 2" chips. Face 1 is the wall's local +Z face
+(`interiorWallFaces`' first), face 2 the other. The plan draws the fixed face as a solid copper line (7 pt, wider than
+the 4 pt selected outline) while the row is selected, read-only included. Logic: `apps/mobile/src/capture/wallThickness.ts`.
+
+**Default face.** The face toward the polygon's area centroid. It is stored the first time a step uses it, so it
+never flips when the centre moves. The sheet only edits saved rooms, so the "scanned face" default does not apply.
+
+**Geometry.** Only the centre moves, across the wall; length, direction and the wall's own opening offsets stay. Steps
+are whole centimetres (a scanned 32.36 cm wall steps to 33 / 31).
+
+**Validation.** Each step runs `validateStructures` (room, outer openings) and `validateStructureOpenings` (fit,
+overlap, junctions) on the result, plus "lies on another interior wall" and "covers a column". Only issues the step
+adds refuse it; the first one is shown as `Kalınlık değişmedi, n cm kaldı. <reason>` and the draft keeps its value.
+
+**T/L re-trim.** `reanchorStructures` only re-attaches walls to the room outline, so it cannot be reused here.
+`retrimmedTees` is the interior counterpart: a wall roughly square to the edited one (within 5°) whose end lies on the
+moved face (±3 cm), or a T from the moved side that ends up to half the thickness inside the wall, moves that end with
+the face; its other end stays. A wall from the fixed side whose end lies inside the wall and would poke out of the
+thinner wall (a centre-line join, 20 → 8 cm) is pulled back onto the new moved face. When the moved end is its local
+−X end, its opening offsets shift so the openings stay in place; an offset that would go below 0 refuses the step
+(`STRUCTURE_OPENING_FIT`, since the engine only checks the far end and the schema needs offset ≥ 0). The status names
+the walls that followed.
+
+**Undo.** A step back to the loaded wall's rounded thickness, with the same face where the loaded wall had it, restores
+the loaded wall exactly. Re-trimmed walls and offsets within 1 mm of their loaded values do too. So +1 then −1 leaves
+nothing to save, and a 32.36 cm wall comes back as 32.36.
+
+**Repeated refusal.** The same refusal text again is announced directly, because the unchanged live region stays quiet.
+On Android only the live region speaks, so a repeat there is silent. On the 2026-11-01 salon, S1 thinner keeps the L with S2; S1
+thicker with face 1 fixed is refused (S2's passage would sit in the junction).
+
+**Checks.** New suites wallThickness (16) and wallThicknessPlan (1); full mobile jest 1958 passed; tsc and eslint clean.
+
 ### Part B1/B2 (2026-11-04)
 
 **Thick spans pair by face bands.** When either span is thick, `mergePair` uses the union of the face bands. Without

@@ -1270,7 +1270,20 @@
       "interiorWallRemovedWithOpenings_one": "Interior wall {{n}} and its {{count}} opening removed",
       "interiorWallRemovedWithOpenings_other": "Interior wall {{n}} and its {{count}} openings removed",
       "interiorOpeningRemoved": "Opening removed from interior wall {{n}}",
-      "interiorWallsNote": "You can remove an interior wall that is really a passage and choose the kinds of its openings. Add new openings in the editor.",
+      "interiorWallsNote": "You can remove an interior wall that is really a passage, change a wall's thickness and choose the kinds of its openings. Add new openings in the editor.",
+      "wallThickness": {
+        "value": "Thickness: {{cm}} cm",
+        "thinner": "−{{step}} cm",
+        "thicker": "+{{step}} cm",
+        "thinnerLabel": "Interior wall {{n}}: {{step}} cm thinner, currently {{cm}} cm",
+        "thickerLabel": "Interior wall {{n}}: {{step}} cm thicker, currently {{cm}} cm",
+        "fixedFace": "Fixed face:",
+        "fixedFaceLabel": "Fixed face {{face}}",
+        "help": "The copper line shows the face that stays put; the other face moves with the thickness.",
+        "changed": "Interior wall {{n}} is now {{cm}} cm thick. Remember to save.",
+        "changedJoined": "Interior wall {{n}} is now {{cm}} cm thick; the walls joined to it followed too: {{walls}}. Remember to save.",
+        "refused": "Thickness not changed, still {{cm}} cm. {{reason}}"
+      },
       "wallObjects": {
         "title": "Objects that may be walls",
         "help": "A cabinet or shelf built into a wall can show up as an object in the scan. If it is really a wall, turn it into an interior wall; the object is hidden, not deleted.",

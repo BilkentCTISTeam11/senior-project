@@ -28,6 +28,7 @@ import {
 import { addStateOnWall, OpeningEditor, OpeningList, OpeningWallPicker, type AddState, type InteriorCheckRow, type ReviewOpening } from './OpeningList';
 import { mergeReviewOpenings, reconcileToSpan, substituteEditedOpening, type CapturedOpening, type ReconcileSides } from './openingEdits';
 import { reviewSelectedWall } from './openingReview';
+import { defaultFixedFace, wallThicknessStep, type WallFace } from './wallThickness';
 
 /** API opening errors with a `capture.openings.reasons` text (P3-2f §5.4); others fall back to `common.error`. */
 const API_REASONS: Record<string, string> = {
@@ -140,6 +141,8 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const [selectedWallId, setSelectedWallId] = useState<string | null>(null);
   const [selectedInteriorId, setSelectedInteriorId] = useState<string | null>(null);
   const [interiorStatus, setInteriorStatus] = useState('');
+  /** P3-2g-h B4 (R8): the fixed face per wall, once picked or once a step used the default (so it never flips). */
+  const [fixedFaces, setFixedFaces] = useState<ReadonlyMap<string, WallFace>>(() => new Map());
   /** P3-2g-f f3: the "İç duvar ekle" sheet is open. */
   const [addingWall, setAddingWall] = useState(false);
   /** "İn" of each wall added while the sheet is open, given once in `addWall` (§12: numbers stay while open). */
@@ -177,6 +180,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     setSelectedWallId(null);
     setSelectedInteriorId(null);
     setInteriorStatus('');
+    setFixedFaces(new Map());
     setAddingWall(false);
     setAddedNumbers(new Map());
     setVisibility(new Map());
@@ -373,6 +377,41 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     setSelectedInteriorId(null);
     setInteriorStatus(t('capture.openings.interiorOpeningRemoved', { n: wallNumber(opening.structureId) }));
   };
+  // P3-2g-h B4 (R8): the default fixed face of a saved room's wall looks toward the room's centroid.
+  const fixedFaceOf = (id: string): WallFace => {
+    const wall = interior.structures.find((structure) => structure.id === id);
+    return fixedFaces.get(id) ?? (wall ? defaultFixedFace(loaded.polygon, wall) : 1);
+  };
+  /** One thickness step, re-validated; a refusal keeps the previous value and says why. */
+  const stepThickness = (id: string, stepCm: number) => {
+    const wall = interior.structures.find((structure) => structure.id === id);
+    if (locked || !wall) return;
+    const face = fixedFaceOf(id);
+    // The loaded walls let a step back to the stored thickness restore them exactly (the draft is clean again).
+    const result = wallThicknessStep({ floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight }, draft, interior.structures,
+      interior.structureOpenings, id, stepCm, face, { structures: loaded.structures, structureOpenings: loaded.structureOpenings });
+    if (!result) return;
+    if (!result.ok) {
+      const text = t('capture.openings.wallThickness.refused', {
+        cm: Math.round(wall.depth * 100), reason: t(`capture.openings.${result.reason.group}.${result.reason.code}`),
+      });
+      // The same refusal again leaves the status unchanged, so its live region stays quiet: say it once more.
+      if (text === interiorStatus) announce(text);
+      else setInteriorStatus(text);
+      return;
+    }
+    setFixedFaces((current) => current.has(id) ? current : new Map(current).set(id, face));
+    setInterior({ structures: result.structures, structureOpenings: result.structureOpenings });
+    const n = wallNumber(id), cm = Math.round(result.depth * 100);
+    const joined = result.retrimmed.filter((other) => numbers.has(other)).map((other) => t('capture.openings.interiorWallLabel', { n: wallNumber(other) }));
+    setInteriorStatus(joined.length
+      ? t('capture.openings.wallThickness.changedJoined', { n, cm, walls: joined.join(', ') })
+      : t('capture.openings.wallThickness.changed', { n, cm }));
+  };
+  const setFixedFace = (id: string, face: WallFace) => {
+    if (locked) return;
+    setFixedFaces((current) => new Map(current).set(id, face));
+  };
   const setInteriorKind = (id: string, kind: OpeningKind) => {
     if (locked) return;
     setInteriorStatus('');
@@ -469,7 +508,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
       if (!mounted.current) return;
       if (next) {
         setLoaded(next); setDraft(next.openings); setInterior(interiorOf(next));
-        setSelectedWallId(null); setSelectedInteriorId(null); setInteriorStatus(''); setAddedNumbers(new Map());
+        setSelectedWallId(null); setSelectedInteriorId(null); setInteriorStatus(''); setAddedNumbers(new Map()); setFixedFaces(new Map());
         setVisibility(new Map()); setSelectedObjectId(null); setObjectReasons(null); setConvertedFrom(new Map());
         setCeilingRemoved(false); setCeilingSelected(false); setCeilingStatus('');
       } else await load();
@@ -510,6 +549,8 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   // P3-2g-f §3: the selected wall row is highlighted on the plan. P3-2g-g C1: a selected opening row gets the copper
   // halo on its span, its host lightly highlighted (by the plan).
   const highlightWall = selectedWallId ?? undefined;
+  // P3-2g-h B4 (R8): the selected WALL row shows the thickness control, and the plan its fixed face.
+  const selectedWall = interior.structures.find((structure) => structure.id === selectedWallId && structure.kind === 'WALL' && numbers.has(structure.id));
   const structureLabels = Object.fromEntries([...numbers].map(([id, n]) => [id, t('capture.openings.interiorWallLabel', { n })]));
   // §12 item 6: interior-wall openings to check, a separate group keyed by id.
   const interiorToCheck: InteriorCheckRow[] = interiorOpeningsToCheck(interior.structureOpenings).map(({ id, level }) => {
@@ -536,6 +577,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
             ceilingAreas={document.ceilingAreas} highlightCeilingAreaId={ceilingSelected && ceilingArea && !ceilingRemoved ? ceilingArea.id : undefined}
             structures={interior.structures} structureOpenings={interior.structureOpenings} structureLabels={structureLabels}
             highlightStructureId={highlightWall} highlightStructureOpeningId={selectedInteriorId ?? undefined} selectedWall={planWall} wallStart={planWall}
+            fixedFace={selectedWall ? { structureId: selectedWall.id, face: fixedFaceOf(selectedWall.id) } : undefined}
             onWall={adding && !adding.opening && !locked
               ? (wallIndex, along) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex, along, undefined, 'plan')) : undefined} />
         </View>
@@ -582,6 +624,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
         <InteriorWallList structures={interior.structures} structureOpenings={interior.structureOpenings} numbers={numbers}
           selectedWallId={selectedWallId} selectedOpeningId={selectedInteriorId} disabled={locked} browsable={!saving} status={interiorStatus}
           wallIssues={interiorIssues.structures} openingIssues={interiorIssues.openings}
+          thickness={{ fixedFace: fixedFaceOf, onStep: stepThickness, onFixedFace: setFixedFace }}
           onSelectWall={(id) => selectInterior(id, null)} onSelectOpening={(id) => selectInterior(null, id)}
           onRemoveWall={removeWall} onRemoveOpening={removeInteriorOpening} onKind={setInteriorKind} />
         <Button testID="home-openings-add-interior-wall" block variant="secondary" disabled={locked || interior.structures.length >= MAX_STRUCTURES}

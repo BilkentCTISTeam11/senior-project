@@ -47,7 +47,7 @@ const WallLengthLabel = memo(function WallLengthLabel({ start, end, inwardNormal
       fill={danger ? colors.danger : colors.ink[700]}>{text}</SvgText>
   </AnimatedGroup>;
 });
-export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightStructureOpeningId, highlightCeilingAreaId, onPoint, onWall, objects = [], structures = [], structureOpenings = [], structureLabels, onFreePoint, freeMarks = [], activeFreeMark, freeLength, ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss, spanHandles, onMultiTouch }: {
+export function FloorPlanCanvas({ document, freeform = false, closed = true, invalidEdges = [], selectedWall, highlightCorner, highlightOpeningId, highlightObjectId, highlightObjectIds, highlightStructureId, highlightStructureOpeningId, highlightCeilingAreaId, fixedFace, onPoint, onWall, objects = [], structures = [], structureOpenings = [], structureLabels, onFreePoint, freeMarks = [], activeFreeMark, freeLength, ceilingAreas = [], raisedAreas = [], wallNumbers = false, wallStart, offsetDimension, zoomable = false, focusWall, preferWall, markAlong, onMiss, spanHandles, onMultiTouch }: {
   document: RoomDocument; objects?: RoomDocument['capturedObjects']; freeform?: boolean; closed?: boolean; invalidEdges?: number[]; selectedWall?: number;
   /**
    * P3-2f6a (opt-in): a number badge per wall. P3-2f8a: the selected wall is drawn in dark ink at stroke 8 over a light
@@ -100,6 +100,11 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
    * `fontSize` prop (fixed, never animated: the 2f8 rule).
    */
   structureLabels?: Readonly<Record<string, string>>;
+  /**
+   * P3-2g-h B4 (R8): while an interior wall's thickness control is shown, the face that stays put ("Sabit yüz": face 1
+   * on the wall's local +Z side, face 2 on the other) as a solid copper line, wider than the selected outline.
+   */
+  fixedFace?: { structureId: string; face: 1 | 2 };
   /**
    * P3-2g-f f3a (closed mode): every tap reports its plan point in metres, with no 15 × 12 m clamp and no wall hit, and
    * the plan's metres per screen point at the current zoom (for snap distances). Takes over from `onWall` / `onMiss`.
@@ -474,6 +479,14 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
                 {opening.type === 'DOOR' && opening.swing !== 'NONE' && <Polyline points={[project(hinge), ...arc, project(hinge)].map((p) => p.join(',')).join(' ')} fill="none" stroke={colors.copper[600]} strokeWidth={2 * k} />}
               </G>;
             })}
+            {(() => {
+              const host = fixedFace && structures.find((structure) => structure.id === fixedFace.structureId && structure.kind === 'WALL');
+              if (!host || !fixedFace) return null;
+              const axis = interiorWallAxis(host);
+              const side = ((fixedFace.face === 1 ? 1 : -1) * axis.thickness) / 2;
+              const [a, b] = [project(axisPoint(axis, 0, side)), project(axisPoint(axis, axis.length, side))];
+              return <Line testID={`structure-fixed-face-${host.id}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.copper[600]} strokeWidth={7 * k} strokeLinecap="butt" />;
+            })()}
             {ceilingAreas.map((area) => <Polygon key={area.id} testID={`ceiling-footprint-${area.id}`}
               points={raisedAreaCorners(area).map((p) => project(p).join(',')).join(' ')} fill="none"
               stroke={area.id === highlightCeilingAreaId ? colors.copper[600] : colors.ink[700]} strokeWidth={(area.id === highlightCeilingAreaId ? 4 : 2) * k} strokeDasharray={dash} />)}
