@@ -27,9 +27,13 @@ export interface RunCostLine {
     cornerJoints: number;
     cutouts: { guestId: string; categorySlug: string | null }[];
   };
-  plinth?: { finish: string | null; lengthM: number; returns: number };
-  /** O7: `returns` counts the cornice returns at open ends, like the plinth's. */
-  cornice?: { finish: string | null; lengthM: number; heightM: number; returns: number };
+  /** `returns` counts the returns at open ends, `returnsLengthM` their summed length (wall to back face, 1 mm). */
+  plinth?: { finish: string | null; lengthM: number; returns: number; returnsLengthM?: number };
+  /**
+   * O7: the cornice returns, like the plinth's. Optional (O7 review): a stored share cost written before O7 lacks them;
+   * read `returns ?? 0`.
+   */
+  cornice?: { finish: string | null; lengthM: number; heightM: number; returns?: number; returnsLengthM?: number };
 }
 
 const UNITS = 10_000;
@@ -164,6 +168,7 @@ export function runCostLinesOf(
         finish: plinths[0]!.finishId,
         lengthM: m3(plinths.reduce((sum, p) => sum + p.sizeMm[0] / UNITS, 0)),
         returns: parts.filter((p) => p.role === 'PLINTH_RETURN').length,
+        returnsLengthM: m3(parts.filter((p) => p.role === 'PLINTH_RETURN').reduce((sum, p) => sum + p.sizeMm[0] / UNITS, 0)),
       };
     const cornices = parts.filter((p) => p.role === 'CORNICE');
     if (cornices.length)
@@ -172,6 +177,7 @@ export function runCostLinesOf(
         lengthM: m3(cornices.reduce((sum, p) => sum + p.sizeMm[0] / UNITS, 0)),
         heightM: m3(Math.max(...cornices.map((p) => p.sizeMm[1] / UNITS))),
         returns: parts.filter((p) => p.role === 'CORNICE_RETURN').length,
+        returnsLengthM: m3(parts.filter((p) => p.role === 'CORNICE_RETURN').reduce((sum, p) => sum + p.sizeMm[0] / UNITS, 0)),
       };
     lines.push(line);
   }

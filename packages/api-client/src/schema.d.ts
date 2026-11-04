@@ -4941,7 +4941,7 @@ export interface components {
             lines: {
                 [key: string]: unknown;
             }[];
-            /** @description CV3-04: kitchen run quantities for a quote {runId, kind, lineId, worktop?: {finish, lengthM, areaM2, slabs, joints, cornerJoints, cutouts: [{guestId, categorySlug}]}, plinth?: {finish, lengthM, returns}, cornice?: {finish, lengthM, heightM, returns}}; no price, no vendor, never in the total. Optional: an older API and a stored share cost lack it. */
+            /** @description CV3-04: kitchen run quantities for a quote {runId, kind, lineId, worktop?: {finish, lengthM, areaM2, slabs, joints, cornerJoints, cutouts: [{guestId, categorySlug}]}, plinth?: {finish, lengthM, returns, returnsLengthM}, cornice?: {finish, lengthM, heightM, returns?, returnsLengthM?}}; no price, no vendor, never in the total. Optional: an older API and a stored share cost lack it. */
             runLines?: {
                 [key: string]: unknown;
             }[];

@@ -25,7 +25,7 @@ describe('CV3-04b run cost lines', () => {
     expect(line).toEqual({
       runId: 'r', kind: 'BASE', lineId: 'renoda',
       worktop: { finish: 'oak', lengthM: 2, areaM2: 1.24, slabs: 1, joints: 0, cornerJoints: 0, cutouts: [] },
-      plinth: { finish: 'anthracite-matt', lengthM: 2, returns: 1 },
+      plinth: { finish: 'anthracite-matt', lengthM: 2, returns: 1, returnsLengthM: 0.532 },
     });
   });
 
@@ -58,7 +58,7 @@ describe('CV3-04b run cost lines', () => {
     const guest = item('g', 'basin', { anchor: 'SURFACE', parentItemId: 'b', position: { x: 1.0, y: 0.86, z: 0.3 } });
     const r = byRun(runCostLines(room, { ...derived, items: [...derived.items, guest] }, CATALOG, dims));
     expect(r.r!.worktop!.cutouts).toEqual([{ guestId: 'g', categorySlug: 'evye' }]);
-    expect(r.w).toEqual({ runId: 'w', kind: 'WALL', lineId: 'renoda', cornice: { finish: 'white-matt', lengthM: 0.6, heightM: 0.06, returns: 1 } });
+    expect(r.w).toEqual({ runId: 'w', kind: 'WALL', lineId: 'renoda', cornice: { finish: 'white-matt', lengthM: 0.6, heightM: 0.06, returns: 1, returnsLengthM: 0.332 } });
   });
 
   it('summarizeCost: run lines never reach the total or vendors; none without templates (inquiries) or a room', () => {
