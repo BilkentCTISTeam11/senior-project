@@ -4,7 +4,14 @@
  * Textures are generated procedurally in the browser (see three/surfaceTextures.ts) —
  * no texture downloads, deterministic, seamless.
  */
-import { CABINET_MATERIAL_KEYS, type CabinetMaterialKey, type MaterialSlot } from '@keyif/scene-engine';
+import {
+  CABINET_MATERIAL_KEYS,
+  WORKTOP_DEFAULT_MATERIAL_KEY,
+  WORKTOP_MATERIAL_KEYS,
+  type CabinetMaterialKey,
+  type MaterialSlot,
+  type WorktopMaterialKey,
+} from '@keyif/scene-engine';
 
 export type SurfaceKind =
   | 'planks'
@@ -583,7 +590,10 @@ export interface CabinetMaterialDef {
 
 const WOOD_TILE = 0.8;
 
-export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey, CabinetMaterialDef>> = {
+/** CV3-04 §5: a cabinet slot or the run worktop. */
+export type CabinetLookSlot = MaterialSlot | 'worktop';
+
+export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey | WorktopMaterialKey, CabinetMaterialDef>> = {
   'front.white-matt': { color: '#f2f1ec', roughness: 0.85 },
   'front.white-gloss': { color: '#f7f7f5', roughness: 0.18 },
   'front.grey-light': { color: '#c9cbcc', roughness: 0.8 },
@@ -600,30 +610,38 @@ export const CABINET_MATERIALS: Readonly<Record<CabinetMaterialKey, CabinetMater
   'handle.knob-steel': { color: '#a7a9ac', roughness: 0.4 },
   'handle.gola': { color: '#8c8f93', roughness: 0.4 },
   'glass.clear': { color: '#dfe9ec', roughness: 0.05, opacity: 0.3 },
+  // CV3-04 §5: the run worktop finishes (flat colours; oak shares the procedural grain, no new textures or licences).
+  'worktop.white-stone': { color: '#e9e6df', roughness: 0.55 },
+  'worktop.grey-concrete': { color: '#9b9a96', roughness: 0.8 },
+  'worktop.oak': { color: '#b98b5a', roughness: 0.6, grain: { tile: WOOD_TILE } },
+  'worktop.black-compact': { color: '#1d1d1f', roughness: 0.5 },
+  'worktop.white-quartz': { color: '#f3f2ee', roughness: 0.3 },
 };
 
 /** What a slot shows when its finish names nothing drawable. */
-export const CABINET_SLOT_DEFAULTS: Readonly<Record<MaterialSlot, CabinetMaterialKey>> = {
+export const CABINET_SLOT_DEFAULTS: Readonly<Record<CabinetLookSlot, CabinetMaterialKey | WorktopMaterialKey>> = {
   carcass: 'carcass.white',
   front: 'front.white-matt',
   handle: 'handle.bar-steel',
   glass: 'glass.clear',
+  worktop: WORKTOP_DEFAULT_MATERIAL_KEY,
 };
 
 /** A slot's look: `key` names the shared texture (null for a flat colour from the option itself). */
 export interface CabinetLook {
-  key: CabinetMaterialKey | null;
+  key: CabinetMaterialKey | WorktopMaterialKey | null;
   def: CabinetMaterialDef;
 }
 
-const isSlotKey = (slot: MaterialSlot, key: string | undefined): key is CabinetMaterialKey =>
-  key !== undefined && (CABINET_MATERIAL_KEYS[slot] as readonly string[]).includes(key);
+const SLOT_KEYS: Readonly<Record<CabinetLookSlot, readonly string[]>> = { ...CABINET_MATERIAL_KEYS, worktop: WORKTOP_MATERIAL_KEYS };
+const isSlotKey = (slot: CabinetLookSlot, key: string | undefined): key is CabinetMaterialKey | WorktopMaterialKey =>
+  key !== undefined && SLOT_KEYS[slot].includes(key);
 
 /**
  * The look of a slot for a line option entry: its `materialKey` when this renderer knows it for that slot, else the
  * entry's own `colourHex` as a flat colour on the slot default's surface, else the slot default.
  */
-export function cabinetLookOf(slot: MaterialSlot, option?: { materialKey?: string; colourHex?: string }): CabinetLook {
+export function cabinetLookOf(slot: CabinetLookSlot, option?: { materialKey?: string; colourHex?: string }): CabinetLook {
   if (isSlotKey(slot, option?.materialKey)) return { key: option.materialKey, def: CABINET_MATERIALS[option.materialKey] };
   const fallback = CABINET_SLOT_DEFAULTS[slot];
   if (option?.colourHex) return { key: null, def: { ...CABINET_MATERIALS[fallback], color: option.colourHex } };

@@ -170,6 +170,12 @@ export class SharingService {
             (await tx.productConfigTemplate.count({ where: { productId: { in: [...new Set(scene.items.map((i) => i.productId))] } } })) > 0),
         message: 'This design uses custom furniture, which is not available yet.',
       },
+      // CV3-04: worktops imply `custom-furniture-v1`, so the entry above already refuses them; kept for the key.
+      'custom-furniture-v2': {
+        flag: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+        uses: async () => needs.has('custom-furniture-v2'),
+        message: 'This design uses custom furniture, which is not available yet.',
+      },
       'modular-v1': {
         flag: this.config.get('MODULAR_ENABLED'),
         uses: async () => needs.has('modular-v1'),

@@ -1,8 +1,8 @@
 import { type RoomOpening } from '@keyif/scene-schema';
-import { OPENING_FRAME_DEPTH, WINDOW_SILL_CENTER_INSET, WINDOW_SILL_DEPTH, WINDOW_SILL_HEIGHT, WINDOW_SILL_WIDTH_OVERHANG, windowHasSillLedge } from '@keyif/scene-engine';
+import { OPENING_FRAME_DEPTH, OPENING_FRAME_WIDTH, WINDOW_SILL_CENTER_INSET, WINDOW_SILL_DEPTH, WINDOW_SILL_HEIGHT, WINDOW_SILL_WIDTH_OVERHANG, windowHasSillLedge } from '@keyif/scene-engine';
 import { type ResolvedOpeningFinish, shade } from '../openings';
 
-const F = 0.06; // frame width
+const F = OPENING_FRAME_WIDTH; // frame width (shared with the fitted-product shadow caster)
 const D = OPENING_FRAME_DEPTH;
 const M = 0.04; // window mullion width
 const GLASS = '#d4e6f5';

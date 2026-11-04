@@ -50,6 +50,7 @@ async function setup(page: Page) {
 
 test('dimensions show once a product is selected, and the idle cursor is the platform default', async ({
   page,
+  isMobile,
 }) => {
   test.setTimeout(90_000);
   const { designId } = await setup(page);
@@ -74,6 +75,8 @@ test('dimensions show once a product is selected, and the idle cursor is the pla
   const catalog = page.getByRole('dialog', { name: 'Katalog' });
   await catalog.getByRole('searchbox', { name: 'Ara' }).fill('İnce Ahşap Sandalye');
   await catalog.locator('button').filter({ hasText: 'İnce Ahşap Sandalye' }).first().click();
+  // 60.4: on a phone the add leaves the catalogue at small instead of closing it; close it here.
+  if (isMobile) await catalog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await catalog.waitFor({ state: 'detached' });
   // Task 54-D: one dimension line per edge, each with its own label, instead of one badge.
   const badge = page.getByTestId('item-measurement');

@@ -31,6 +31,15 @@ describe('toErrorText', () => {
     expect(toErrorText(t, apiError(500, 'SOMETHING_NEW'))).toBe('Bir şeyler ters gitti.');
     expect(toErrorText(t, new Error('network'))).toBe('Bir şeyler ters gitti.');
   });
+
+  it('reads the first detail rule before the code (CV3-04c review 2: POLYGON_TOO_LARGE)', () => {
+    const local = (key: string, options?: Record<string, unknown>) =>
+      ({ 'apiErrors.POLYGON_INVALID': 'Oda şekli geçersiz.', 'apiErrors.POLYGON_TOO_LARGE': 'Oda en fazla 1000 m olabilir.' })[key] ?? t(key, options);
+    const error = (details: unknown) => new ApiError({ statusCode: 400, code: 'POLYGON_INVALID', message: 'x', details });
+    expect(toErrorText(local, error([{ code: 'POLYGON_TOO_LARGE', message: 'x' }]))).toBe('Oda en fazla 1000 m olabilir.');
+    expect(toErrorText(local, error([{ code: 'SELF_INTERSECTING', message: 'x' }]))).toBe('Oda şekli geçersiz.');
+    expect(toErrorText(local, error(undefined))).toBe('Oda şekli geçersiz.');
+  });
 });
 
 describe('assetReasonText', () => {

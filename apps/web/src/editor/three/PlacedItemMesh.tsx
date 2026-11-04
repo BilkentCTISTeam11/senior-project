@@ -1,11 +1,13 @@
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { pointerRay } from './pointerRay';
-import { Edges, useGLTF } from '@react-three/drei';
+import { Html, useGLTF } from '@react-three/drei';
+import { ItemOutline, SELECTED_OUTLINE_COLOR } from './ItemOutline';
+import { selectionToolbarVisible } from '../shellSelection';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { Color, type Group, type Material, type Mesh, MeshStandardMaterial, Plane, Raycaster, type Texture, Vector3 } from 'three';
+import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
+import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import {
   alongWall,
@@ -18,6 +20,9 @@ import {
   clampPointToPolygon,
   floorElevationAt,
   geometricSize,
+  dropOf,
+  isHangingItem,
+  localCeilingOver,
   isHeightAdjustable,
   isRecessGuest,
   maxRecess,
@@ -32,8 +37,10 @@ import {
   wallsOf,
   effectiveProduct,
   itemDims,
+  isCustomFurnitureItem,
 } from '@keyif/scene-engine';
 import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
+import { focusEditorMenu } from '../capturedAccessibility';
 import { availableVariants, hasFamily } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { dimsOf, recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, useEditorStore } from '../editor.store';
@@ -48,7 +55,19 @@ import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
+import { DropInput } from './DropInput';
+import { trackPointer } from './handleDrag';
+import {
+  HANDLE_LENGTH,
+  TOUCH_HANDLE_RADIUS,
+  dropCm,
+  dropForHandleY,
+  handleOffsetY,
+  touchProxySize,
+  worldPerPixel,
+} from './dropHandle';
 import { editorMetalness } from './editorMaterial';
+import { type GlassCandidate, isGlassMaterial } from './glassMaterial';
 import { useLitFixtureIds } from './fixtureLights';
 import {
   applyFixtureEmission,
@@ -181,7 +200,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
         <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
       )}
       {(surfaceCandidate || ((props.selected || hovered) && props.editable)) && (
-        <ItemOutline product={props.product} selected={surfaceCandidate ? activeSurfaceHost : props.selected} />
+        <ItemOutline size={geometricSize(props.product)} selected={surfaceCandidate ? activeSurfaceHost : props.selected} />
       )}
       {showMeasurements && props.editable && (
         <ItemMeasurement
@@ -195,6 +214,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
         <SuspensionRod
           item={props.item}
           product={props.product}
+          localCeiling={localCeilingOver(room, props.item, geometricSize(props.product))}
           ceilingHeight={ceilingElevationAt(room, props.item.position.x, props.item.position.z)}
         />
       )}
@@ -267,16 +287,16 @@ export function SelectedItemToolbar() {
   const selectedId = useEditorStore((s) => s.selectedId);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
-  const mode = useEditorStore((s) => s.cameraMode);
-  const sheet = useEditorStore((s) => s.sheet);
   const item = scene?.items.find((candidate) => candidate.id === selectedId);
   const product = item && effectiveProduct(item, products[item.productId]);
-  const wallPick = useEditorStore((s) => s.wallPick);
-  const surfacePick = useEditorStore((s) => s.surfacePick);
-  return item && product && !sheet && !wallPick && !surfacePick && mode !== 'WALKTHROUGH' ? (
+  const visible = useEditorStore(selectionToolbarVisible);
+  return item && product && visible ? (
     <SelectionToolbar key={item.id} item={item} product={product} />
   ) : null;
 }
+
+/** Task 58-A: the copy whose toolbar should focus its Duplicate button once it mounts (set by a toolbar duplicate). */
+let focusDuplicateFor: string | null = null;
 
 function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const { t } = useTranslation();
@@ -284,6 +304,13 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const openSheet = useEditorStore((s) => s.openSheet);
   const startReplace = useEditorStore((s) => s.startReplace);
   const removeItem = useEditorStore((s) => s.requestRemoveItem);
+  const duplicateItem = useEditorStore((s) => s.duplicateItem);
+  const duplicateButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusDuplicateFor !== item.id) return;
+    focusDuplicateFor = null;
+    duplicateButton.current?.focus();
+  }, [item.id]);
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
@@ -304,7 +331,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const lightState: 'lit' | 'glow' | 'off' = !lightOn ? 'off' : litIds.has(item.id) ? 'lit' : 'glow';
 
   return (
-    <FloatingSelectionToolbar>
+    <FloatingSelectionToolbar label={t('editor.itemToolbar')}>
       {item.anchor !== 'WALL' && !locked && (
         <>
           <ToolbarButton
@@ -323,9 +350,13 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         </>
       )}
       {(item.anchor === 'WALL' || item.anchor === 'CEILING') && !locked &&
-        isHeightAdjustable({ ...product, anchor: item.anchor }) && (
+        isHeightAdjustable({ ...product, anchor: item.anchor }) &&
+        (isHangingItem(item, product) ? (
+          // Task 61-D: a chandelier/pendant edits its drop below the ceiling, not its height from the floor.
+          <DropInput item={item} product={product} />
+        ) : (
           <HeightInput item={item} product={product} />
-        )}
+        ))}
       {(availableVariants(product).length > 0 || (!locked && hasFamily(product))) && (
         <ToolbarButton label={t('editor.variant')} onClick={() => openSheet('variant')}>
           <Palette className="size-4" />
@@ -370,6 +401,19 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         </ToolbarButton>
       )}
       <ToolbarButton
+        ref={duplicateButton}
+        label={t('editor.duplicate')}
+        // Merge with CV3: a run member or slot guest, or a configured module, is not duplicated (`duplicateItem` refuses it).
+        unavailable={locked ? t(RUN_LOCKED) : isCustomFurnitureItem(item) ? t('editor.customFurniture.swapRefused') : undefined}
+        onClick={() => {
+          const result = duplicateItem(item.id);
+          // The toolbar remounts for the selected copy; keep keyboard focus on its Duplicate button.
+          if (result.ok) focusDuplicateFor = result.value;
+        }}
+      >
+        <Copy className="size-4" aria-hidden />
+      </ToolbarButton>
+      <ToolbarButton
         label={t('editor.replace')}
         unavailable={locked ? t(RUN_LOCKED) : undefined}
         onClick={() => (locked ? useEditorStore.setState({ placementNotice: RUN_LOCKED }) : startReplace(item.id))}
@@ -378,6 +422,19 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       </ToolbarButton>
       <ToolbarButton label={t('editor.delete')} onClick={() => removeItem(item.id)} danger>
         <Trash2 className="size-4" />
+      </ToolbarButton>
+      {/* Owner (test 58.2): the same X ("Seçimi bırak") as on the door/wall/floor toolbar. */}
+      <ToolbarButton
+        cornerOnPhone
+        label={t('editor.shell.deselect')}
+        onClick={() => {
+          useEditorStore.getState().select(null);
+          useEditorStore.getState().announceShell('editor.shell.deselected');
+          // This toolbar (and the focused X) goes away: keep keyboard focus on a stable control.
+          focusEditorMenu();
+        }}
+      >
+        <X className="size-4" aria-hidden />
       </ToolbarButton>
     </FloatingSelectionToolbar>
   );
@@ -482,7 +539,7 @@ function HeightInput({ item, product }: { item: PlacedItem; product: EditorProdu
   };
 
   return (
-    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700">
+    <div className="flex h-8 items-center rounded-md border border-ink-200 px-2 text-ink-700 focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/40">
       <input
         ref={input}
         type="number"
@@ -675,7 +732,9 @@ function displayDegrees(radians: number): string {
   return String((Math.round(degrees * 100) / 100) % 360);
 }
 
-function ToolbarButton({
+/** Selection toolbar button: 32 px with a mouse, 44 px (WCAG 2.5.5) on touch-first or narrow screens, or when `large`. */
+export function ToolbarButton({
+  ref,
   label,
   onClick,
   children,
@@ -683,7 +742,9 @@ function ToolbarButton({
   pressed,
   large,
   unavailable,
+  cornerOnPhone,
 }: {
+  ref?: React.Ref<HTMLButtonElement>;
   label: string;
   onClick: () => void;
   children: React.ReactNode;
@@ -692,10 +753,22 @@ function ToolbarButton({
   large?: boolean;
   /** Why the action cannot run now: the button stays (focusable, aria-disabled) and explains itself on press. */
   unavailable?: string;
+  /**
+   * Owner (test 58.2): below md the button floats as a round badge just above the toolbar's right end instead of taking
+   * a slot in the row (the phone row is full; a slot would wrap it onto a second line). 36 px visible, 44 px hit area,
+   * clear of the row's own buttons.
+   */
+  cornerOnPhone?: boolean;
 }) {
   const reasonId = useId();
+  const size = cornerOnPhone
+    ? 'md:size-8 md:pointer-coarse:size-11 max-md:absolute max-md:-top-12 max-md:right-1 max-md:size-9 max-md:rounded-full max-md:border max-md:border-ink-200 max-md:bg-white max-md:shadow-md max-md:after:absolute max-md:after:-inset-1 max-md:after:content-[""]'
+    : large
+      ? 'size-11'
+      : 'size-8 max-md:size-11 pointer-coarse:size-11';
   return (
     <button
+      ref={ref}
       type="button"
       aria-label={label}
       aria-pressed={pressed}
@@ -704,9 +777,12 @@ function ToolbarButton({
       title={unavailable ?? label}
       onClick={onClick}
       className={
-        danger
-          ? `flex ${large ? 'size-11' : 'size-8'} items-center justify-center rounded-md text-danger-600 hover:bg-danger-50`
-          : `flex ${large ? 'size-11' : 'size-8'} items-center justify-center rounded-md text-ink-700 hover:bg-ink-100${unavailable ? ' opacity-50' : ''}`
+        (danger
+          ? `flex ${size} items-center justify-center rounded-md text-danger-600 hover:bg-danger-50`
+          : `flex ${size} items-center justify-center rounded-md text-ink-700 hover:bg-ink-100`) +
+        // A pressed toggle reads as pressed, not only to assistive technology.
+        (pressed ? ' bg-ink-200 ring-1 ring-inset ring-ink-400' : '') +
+        (unavailable ? ' opacity-50' : '')
       }
     >
       {children}
@@ -744,6 +820,22 @@ function variantColour(p: Props): string | null {
   return v && v.type === 'COLOUR' && /^#([0-9a-f]{3}){1,2}$/i.test(v.value) ? v.value : null;
 }
 
+/** Task 57-B: a loaded model's glass, as `Model`'s `onGlass` reports it. */
+export interface ModelGlass {
+  /** Union bounds (x, y) of the glass meshes in the model's parent frame, or null without glass. */
+  bounds: { minX: number; maxX: number; minY: number; maxY: number } | null;
+}
+
+function modelGlass(root: Object3D, glassMeshes: readonly Object3D[]): ModelGlass {
+  if (!glassMeshes.length) return { bounds: null };
+  // Detached from the scene graph here, so the root's world matrix is its own transform in its parent.
+  root.updateMatrixWorld(true);
+  const box = new Box3();
+  for (const mesh of glassMeshes) box.expandByObject(mesh);
+  if (box.isEmpty()) return { bounds: null };
+  return { bounds: { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y } };
+}
+
 /**
  * The model drawn for an item, or null for the proxy box: a recess participant's strict-current model, else the
  * placed asset version's. CV3-01a-2 (review C-F7): a configured module never draws the template's model; CV3-02 §9
@@ -768,6 +860,8 @@ export function Model({
   touch,
   cutouts,
   onUnsupported,
+  castShadows = true,
+  onGlass,
 }: {
   url: string;
   variantValue: string | null;
@@ -780,6 +874,16 @@ export function Model({
   cutouts: readonly RecessCutout[];
   /** A host material the opening cannot be cut into: the caller shows its proxy instead of an uncut model. */
   onUnsupported?: (url: string) => void;
+  /**
+   * Task 57-B: false makes no mesh of the model cast a shadow (a fitted door/window product, whose sun shadow comes from
+   * a frame stand-in instead). Glass meshes (`isGlassMaterial`) never cast one either way.
+   */
+  castShadows?: boolean;
+  /**
+   * Task 57-B: reports the loaded model's glass: the union x/y bounds of its glass meshes in the frame the model is
+   * placed in (null bounds without glass), and null again once it unloads.
+   */
+  onGlass?: (glass: ModelGlass | null) => void;
 }) {
   const gltf = useGLTF(url);
   // Clone per instance so the same product placed twice never shares mutable tint materials.
@@ -796,6 +900,7 @@ export function Model({
     // `clone` stays shared and makes the host unsupported for recess).
     const owned: Material[] = [];
     let shared = 0;
+    const glassMeshes: Object3D[] = [];
     cloned.traverse((o) => {
       const mesh = o as unknown as {
         isMesh?: boolean;
@@ -805,8 +910,14 @@ export function Model({
         receiveShadow?: boolean;
       };
       if (mesh.isMesh) {
-        // castShadow and emission are set by the layout effect below (CV2-14b), so a toggle never re-clones the model.
-        mesh.castShadow = true;
+        // Task 57-B: glass lets the sun through, so it casts no shadow.
+        const glass = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((material) =>
+          isGlassMaterial(material as GlassCandidate | undefined, mesh.name),
+        );
+        if (glass) glassMeshes.push(o);
+        const shadowless = glass || !castShadows;
+        // A fixture's castShadow is then driven by the layout effect below (CV2-14b), so a toggle never re-clones the model.
+        mesh.castShadow = !shadowless;
         mesh.receiveShadow = true;
         // A mesh literally named "Glow" (SPOT/LED_STRIP GLBs generated for task 11) is this
         // fixture's own light-emitting part: dim it to dark when the fixture is switched off,
@@ -827,15 +938,16 @@ export function Model({
           else shared++;
           if (!isGlow && next?.color) tints.push({ material: next as { color: Color }, original: next.color.clone() });
           // A fixture records every mesh; a non-fixture model only its Glow mesh, which stays dark (it is never `on`).
-          if (fixture || isGlow) parts.push(prepareFixturePart(mesh as { castShadow: boolean }, next, { isGlow, modelHasGlow }));
+          if (fixture || isGlow)
+            parts.push({ ...prepareFixturePart(mesh as { castShadow: boolean }, next, { isGlow, modelHasGlow }), shadowless });
           return next ?? material;
         };
         if (Array.isArray(source)) (mesh as unknown as { material: unknown }).material = source.map(clone);
         else if (source) (mesh as unknown as { material: unknown }).material = clone(source);
       }
     });
-    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow };
-  }, [gltf.scene, fixture, touch]);
+    return { scene: cloned, tints, owned, shared, parts, hasGlow: modelHasGlow, glass: modelGlass(cloned, glassMeshes) };
+  }, [gltf.scene, fixture, touch, castShadows]);
   const emissionRef = useRef(emission);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
@@ -854,6 +966,11 @@ export function Model({
     onGlowModel?.(fixture ? model.hasGlow : null);
     return () => onGlowModel?.(null);
   }, [model, fixture, onGlowModel]);
+
+  useEffect(() => {
+    onGlass?.(model.glass);
+    return () => onGlass?.(null);
+  }, [model, onGlass]);
 
   useLayoutEffect(() => {
     const target = model.tints.map(({ original }) => (variantValue ? new Color(variantValue) : original.clone()));
@@ -1026,34 +1143,6 @@ function SelectionRing({
   );
 }
 
-/** Selected = red, hovered-only = yellow (no matching design token; a plain, high-contrast hex).
- * Independent of the SelectionRing floor fill: a blocked/warned item keeps its red/amber decal and,
- * once selected, this same red outline — the two layers never fight over one colour. */
-const SELECTED_OUTLINE_COLOR = '#b3261e';
-const HOVERED_OUTLINE_COLOR = '#eab308';
-
-function ItemOutline({ product, selected }: { product: EditorProduct; selected: boolean }) {
-  const size = geometricSize(product);
-  return (
-    <mesh position={[0, size.height / 2, 0]} raycast={() => null}>
-      <boxGeometry args={[size.width, size.height, size.depth]} />
-      <meshBasicMaterial visible={false} />
-      <Edges
-        color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
-        lineWidth={selected ? 2 : 1.5}
-        renderOrder={20}
-        depthTest={false}
-        depthWrite={false}
-        // drei's Line material defaults to opaque, which three.js draws in the opaque pass —
-        // *before* the fading walls' transparent pass, so a wall drawn afterwards paints right
-        // over this outline regardless of depthTest/renderOrder. Marking it transparent moves it
-        // into the same (later) pass, where renderOrder actually keeps it on top.
-        transparent
-      />
-    </mesh>
-  );
-}
-
 /**
  * While a ceiling item is dragged, a ring on the floor straight below it shows where it is going:
  * the drag follows the floor point under the cursor (task 42), so this ring stays under the cursor.
@@ -1073,16 +1162,24 @@ function FloorTargetMarker({ itemY }: { itemY: number }) {
   );
 }
 
+/**
+ * The rod from a hanging item's top up to the ceiling over its centre (`ceilingHeight`). 61-G: whether there is a rod
+ * at all follows the drop's rule: the gap to the lowest local ceiling over the footprint (`localCeiling`,
+ * `localCeilingOver`), so a flush item next to a dropped-ceiling edge has no rod.
+ */
 function SuspensionRod({
   item,
   product,
+  localCeiling,
   ceilingHeight,
 }: {
   item: PlacedItem;
   product: EditorProduct;
+  localCeiling: number;
   ceilingHeight: number;
 }) {
   const size = geometricSize(product);
+  if (localCeiling - item.position.y - size.height <= 0.005) return null;
   const gap = ceilingHeight - item.position.y - size.height;
   if (gap <= 0.005) return null;
   return (
@@ -1093,13 +1190,76 @@ function SuspensionRod({
   );
 }
 
+const HANDLE_RADIUS = 0.065;
+
+/**
+ * Review A-S5: the invisible touch target of the orange handle, rescaled every frame from the camera distance, fov (or
+ * orthographic zoom) and the canvas height so it covers at least 44 CSS px in both directions at any zoom. Raycastable
+ * but invisible (S6): `visible={false}` would also hide it from the raycaster. Its own component keeps the handle
+ * hook-light (`surfacePickGuards.test.tsx`).
+ */
+function TouchHandleProxy(handlers: Record<string, (e: ThreeEvent<PointerEvent>) => void>) {
+  const mesh = useRef<Mesh>(null);
+  const point = useMemo(() => new Vector3(), []);
+  useFrame(({ camera, size }) => {
+    const target = mesh.current;
+    if (!target) return;
+    target.getWorldPosition(point);
+    const { radius, length } = touchProxySize(worldPerPixel(camera, point, size.height));
+    target.scale.set(radius, length, radius);
+  });
+  return (
+    <mesh ref={mesh} scale={[TOUCH_HANDLE_RADIUS, HANDLE_LENGTH, TOUCH_HANDLE_RADIUS]} userData={{ touchProxy: true }} {...handlers}>
+      <cylinderGeometry args={[1, 1, 1, 12]} />
+      <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+    </mesh>
+  );
+}
+const READOUT =
+  'pointer-events-none select-none whitespace-nowrap rounded-full bg-ink-950/85 px-2 py-0.5 text-[11px] font-semibold text-ink-50 shadow';
+
+/**
+ * Task 61-I: drei's `pointerEvents` prop only reaches the wrapper in `transform` mode, so the wrapper itself carries
+ * `pointer-events: none`. It sits a fixed 36 CSS px left of the handle (clear of the 44 px touch target and of a
+ * right thumb) instead of 22 cm to the side, which on a phone put it right under the finger: WebKit then sent the
+ * press's events to the readout instead of the canvas.
+ */
+export const DROP_READOUT_STYLE = {
+  pointerEvents: 'none',
+  transform: 'translate3d(calc(-100% - 36px), -50%, 0)',
+} as const;
+
+/** Task 61-D: "Sarkma 30 cm" beside the handle while it is dragged. */
+function DropReadout({ cm }: { cm: number }) {
+  const { t } = useTranslation();
+  return (
+    <Html zIndexRange={[5, 0]} pointerEvents="none" style={DROP_READOUT_STYLE}>
+      {/* aria-hidden: the toolbar's "Sarkma (cm)" field is the accessible value. */}
+      <div className={READOUT} data-testid="drop-readout" aria-hidden>
+        {t('editor.roomHeight.dropReadout', { cm })}
+      </div>
+    </Html>
+  );
+}
+
+/**
+ * The orange cylinder above a selected height-adjustable item. A WALL item: drag sets its height from the floor
+ * (`setItemHeight`). A chandelier/pendant (task 61-D): drag sets its **drop** below the ceiling (`setItemDrop`: 1 cm
+ * steps, flush within 3 cm, bottom never under 1 m), with a live "Sarkma N cm" readout. Down = lower item either way.
+ * One drag = one undo entry (`setDragging`). On touch screens an invisible wider cylinder of the same length makes it
+ * easy to grab without stealing the item's own gestures (it stops propagation only for presses on the handle itself).
+ */
 function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>) {
   const size = geometricSize(product);
   const { camera, gl } = useThree();
   const room = useEditorStore((s) => s.room);
   const setItemHeight = useEditorStore((s) => s.setItemHeight);
+  const setItemDrop = useEditorStore((s) => s.setItemDrop);
   const setDragging = useEditorStore((s) => s.setDragging);
   const setHoveredHandle = useEditorStore((s) => s.setHoveredHandle);
+  const hanging = isHangingItem(item, product);
+  const [active, setActive] = useState(false);
+  const coarse = useMemo(() => isTouchFirst(), []);
   const raycaster = useMemo(() => new Raycaster(), []);
   const drag = useRef<{
     plane: Plane;
@@ -1107,92 +1267,131 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
     startY: number;
     startClientY: number;
     screenFallback: boolean;
+    pointerId: number;
+    detach: () => void;
   } | null>(null);
 
-  const finish = (e: ThreeEvent<PointerEvent>) => {
-    if (!drag.current) return;
-    e.stopPropagation();
+  /** Ends the press: from R3F's release, or from the window listener when R3F did not route it here (61-I). */
+  const end = (pointerId: number, target?: Element) => {
+    const state = drag.current;
+    if (!state || state.pointerId !== pointerId) return;
+    state.detach();
     drag.current = null;
-    (e.target as Element).releasePointerCapture?.(e.pointerId);
-    setDragging(false);
+    setActive(false);
+    target?.releasePointerCapture?.(pointerId);
+    setDragging(false, pointerId);
     // Pointer capture can suppress the native "out" this element would otherwise get on release.
     if (useEditorStore.getState().hoveredHandle === 'height') setHoveredHandle(null);
   };
+  const finish = (e: ThreeEvent<PointerEvent>) => {
+    if (!drag.current || drag.current.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    end(e.pointerId, e.target as Element);
+  };
 
+  /** Follows the finger/cursor at `clientX/Y`; a drag ended elsewhere (safety net, cancel) just stops here. */
+  const moveTo = (clientX: number, clientY: number) => {
+    const state = drag.current;
+    if (!state || !room) return;
+    if (!useEditorStore.getState().dragging) {
+      state.detach();
+      drag.current = null;
+      setActive(false);
+      return;
+    }
+    const rect = gl.domElement.getBoundingClientRect();
+    const ndc = {
+      x: ((clientX - rect.left) / rect.width) * 2 - 1,
+      y: -((clientY - rect.top) / rect.height) * 2 + 1,
+    };
+    raycaster.setFromCamera(ndc as never, camera);
+    const hit = new Vector3();
+    const y =
+      !state.screenFallback && raycaster.ray.intersectPlane(state.plane, hit)
+        ? hit.y + state.offsetY
+        : state.startY + ((state.startClientY - clientY) * room.ceilingHeight) / Math.max(1, rect.height);
+    if (hanging) setItemDrop(item.id, dropForHandleY(room, item, size, y));
+    else setItemHeight(item.id, y);
+  };
+  // The window listeners outlive the render that added them: they call the latest render's `moveTo`/`end`.
+  const latest = useRef({ moveTo, end });
+  useEffect(() => {
+    latest.current = { moveTo, end };
+  });
+  useEffect(() => () => drag.current?.detach(), []);
+
+  const handlers = {
+    onPointerDown: (e: ThreeEvent<PointerEvent>) => {
+      if (useEditorStore.getState().surfacePick) return;
+      e.stopPropagation();
+      if (e.button !== 0 || !room) return;
+      // CV3-03 §9.2: the item's wall through the one resolver (a run member on a face has no wall index).
+      const { scene: current, templates } = useEditorStore.getState();
+      const wall = itemWallOf(room, current, templates, item);
+      const normal =
+        item.anchor === 'WALL' && wall
+          ? new Vector3(wall.inwardNormal[0], 0, wall.inwardNormal[1])
+          : new Vector3(camera.position.x - item.position.x, 0, camera.position.z - item.position.z).normalize();
+      if (normal.lengthSq() < 1e-8) normal.set(0, 0, 1);
+      const plane = new Plane().setFromNormalAndCoplanarPoint(
+        normal,
+        // The plane is vertical, so any point on the item's axis works (the handle sits above or below it).
+        new Vector3(item.position.x, item.position.y + size.height / 2, item.position.z),
+      );
+      const hit = new Vector3();
+      const screenFallback = Math.abs(e.ray.direction.dot(normal)) < 0.02 || !e.ray.intersectPlane(plane, hit);
+      // Review: a second finger never takes over or ends a drag another finger holds.
+      if (drag.current && drag.current.pointerId !== e.pointerId) return;
+      drag.current?.detach();
+      const pointerId = e.pointerId;
+      drag.current = {
+        plane,
+        offsetY: screenFallback ? 0 : item.position.y - hit.y,
+        startY: item.position.y,
+        startClientY: e.clientY,
+        screenFallback,
+        pointerId,
+        // 61-I: every move/release/cancel of this pointer, whichever element it lands on (see handleDrag.ts).
+        detach: trackPointer(pointerId, {
+          onMove: (event) => latest.current.moveTo(event.clientX, event.clientY),
+          onEnd: () => latest.current.end(pointerId),
+        }),
+      };
+      (e.target as Element).setPointerCapture?.(e.pointerId);
+      setDragging(true, pointerId);
+      setActive(true);
+    },
+    // Moves are applied by the window listener; this only keeps them from reaching the item or the room below.
+    onPointerMove: (e: ThreeEvent<PointerEvent>) => {
+      if (drag.current && drag.current.pointerId === e.pointerId) e.stopPropagation();
+    },
+    onPointerUp: finish,
+    onPointerCancel: finish,
+    onPointerOver: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation();
+      setHoveredHandle('height');
+    },
+    onPointerOut: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation();
+      if (useEditorStore.getState().hoveredHandle === 'height') setHoveredHandle(null);
+    },
+  };
+
+  // Review N5: a chandelier's handle hangs below it. Above a flush one it would sit inside the ceiling slab, where the
+  // ceiling mesh is nearer to the camera and takes the ray first; below, nothing of the room is in front of it.
   return (
-    <mesh
-      position={[0, size.height + 0.1, 0]}
-      renderOrder={10}
-      onPointerDown={(e) => {
-        if (useEditorStore.getState().surfacePick) return;
-        e.stopPropagation();
-        if (e.button !== 0 || !room) return;
-        // CV3-03 §9.2: the item's wall through the one resolver (a run member on a face has no wall index).
-        const { scene: current, templates } = useEditorStore.getState();
-        const wall = itemWallOf(room, current, templates, item);
-        const normal =
-          item.anchor === 'WALL' && wall
-            ? new Vector3(wall.inwardNormal[0], 0, wall.inwardNormal[1])
-            : new Vector3(
-                camera.position.x - item.position.x,
-                0,
-                camera.position.z - item.position.z,
-              ).normalize();
-        if (normal.lengthSq() < 1e-8) normal.set(0, 0, 1);
-        const plane = new Plane().setFromNormalAndCoplanarPoint(
-          normal,
-          new Vector3(item.position.x, item.position.y + size.height + 0.1, item.position.z),
-        );
-        const hit = new Vector3();
-        const screenFallback =
-          Math.abs(e.ray.direction.dot(normal)) < 0.02 || !e.ray.intersectPlane(plane, hit);
-        drag.current = {
-          plane,
-          offsetY: screenFallback ? 0 : item.position.y - hit.y,
-          startY: item.position.y,
-          startClientY: e.clientY,
-          screenFallback,
-        };
-        (e.target as Element).setPointerCapture?.(e.pointerId);
-        setDragging(true);
-      }}
-      onPointerMove={(e) => {
-        const state = drag.current;
-        if (!state || !room) return;
-        if (!useEditorStore.getState().dragging) {
-          drag.current = null;
-          return;
-        }
-        e.stopPropagation();
-        const rect = gl.domElement.getBoundingClientRect();
-        const ndc = {
-          x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
-          y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
-        };
-        raycaster.setFromCamera(ndc as never, camera);
-        const hit = new Vector3();
-        const y =
-          !state.screenFallback && raycaster.ray.intersectPlane(state.plane, hit)
-            ? hit.y + state.offsetY
-            : state.startY +
-              ((state.startClientY - e.clientY) * room.ceilingHeight) / Math.max(1, rect.height);
-        setItemHeight(item.id, y);
-      }}
-      onPointerUp={finish}
-      onPointerCancel={finish}
-      onPointerOver={(e) => {
-        e.stopPropagation();
-        setHoveredHandle('height');
-      }}
-      onPointerOut={(e) => {
-        e.stopPropagation();
-        if (useEditorStore.getState().hoveredHandle === 'height') setHoveredHandle(null);
-      }}
+    <group
+      position={[0, handleOffsetY(hanging, size.height), 0]}
+      userData={{ editorInteraction: 'handle', heightHandle: item.id, dropHandle: hanging }}
     >
-      <cylinderGeometry args={[0.065, 0.065, 0.16, 12]} />
-      {/* transparent: puts it in the same render pass as the fading walls so renderOrder can draw it on top. */}
-      <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} />
-    </mesh>
+      <mesh renderOrder={10} {...handlers}>
+        <cylinderGeometry args={[HANDLE_RADIUS, HANDLE_RADIUS, HANDLE_LENGTH, 12]} />
+        {/* transparent: puts it in the same render pass as the fading walls so renderOrder can draw it on top. */}
+        <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} />
+      </mesh>
+      {coarse && <TouchHandleProxy {...handlers} />}
+      {hanging && active && room && <DropReadout cm={dropCm(dropOf(room, item, size))} />}
+    </group>
   );
 }
 

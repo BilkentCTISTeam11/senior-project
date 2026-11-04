@@ -334,6 +334,21 @@ describe('swapFamilyMember: a size that does not fit (owner Q5)', () => {
   });
 });
 
+describe('swapFamilyMember: a sibling taller than the room (task 61 review N7)', () => {
+  it('a new TOO_TALL_FOR_ROOM (a BLOCK since 61-H) is announced as sizeBlocked', () => {
+    const low: RoomDocument = { ...room, ceilingHeight: 2.0 };
+    const tallFloorOnly = product('mirror-floor', { ...mirrorFloor, allowedAnchors: ['FLOOR'], height: 2.1 });
+    reset([wallItem({ position: { x: 2, y: 0.2, z: 0.025 } })], [mirrorWall, tallFloorOnly], low);
+    expect(swap(tallFloorOnly).ok).toBe(true);
+    expect(itemOf()).toMatchObject({ productId: 'mirror-floor', anchor: 'FLOOR' });
+    const tooTall = state().validation!.issues.filter((i) => i.code === 'TOO_TALL_FOR_ROOM');
+    expect(tooTall).toEqual([expect.objectContaining({ severity: 'BLOCK', itemIds: ['item'] })]);
+    expect(state().placementNotice).toBe('editor.family.sizeBlocked');
+    state().undo();
+    expect(itemOf().productId).toBe('mirror-wall');
+  });
+});
+
 describe('swapFamilyMember: cross-mount re-mount', () => {
   it('moves a floor item onto the nearest wall for a wall-only sibling, one undo step, tint dropped, product cached', () => {
     const before = item({

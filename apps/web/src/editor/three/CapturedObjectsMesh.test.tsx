@@ -151,6 +151,19 @@ it('does not steal a click or drag from an item, draft opening, sun or editor ha
     expect(event.stopPropagation).not.toHaveBeenCalled();
   }
 });
+it('58-C: a committed door or window behind the proxy (part of its wall) does not block the pick', () => {
+  const mesh = meshes()[0]!;
+  state.selectCaptured.mockClear();
+  const event = {
+    intersections: [
+      { object: { name: 'captured-object-a' } },
+      { object: { name: '', parent: { userData: { editorInteraction: 'opening', shellOpening: true } } } },
+    ],
+    stopPropagation: vi.fn(),
+  };
+  mesh.props.onClick(event);
+  expect(state.selectCaptured).toHaveBeenCalledWith('a');
+});
 it('does not select after an orbit/pan gesture beginning on the box', () => {
   state.selectCaptured.mockClear();
   const event = {

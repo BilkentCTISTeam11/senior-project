@@ -135,6 +135,9 @@ describe('gate off: populated-but-inert recess metadata changes nothing', () => 
 // sha256 of the issues over the population, identical for the pre-change HEAD engine and this one (checked at commit c00a2e1).
 // CV2-12b: re-pinned on purpose for the new WARNING codes WALL_ITEM_DETACHED / WALL_TOO_SHORT. With those two codes filtered
 // out the digest is still e0b80461...71b6, so nothing else about ordinary placement changed.
-// CV3-01a-2: re-pinned on purpose for the new BLOCK ITEM_DUPLICATE_ID (the population has ambiguous duplicate ids). With
-// that code filtered out the digest is still 61d7b73c...e142, so nothing else changed.
-const EXPECTED_DIGEST = '71844c6049d2c7f00a7482fbe61394c566302fa3dab34270ad70a22e4f722bed';
+// Task 61-H: VERTICAL_BOUNDARY gets `details.reason` and a split message, TOO_TALL_FOR_ROOM is a BLOCK.
+// CV3-01a-2: the new BLOCK ITEM_DUPLICATE_ID (the population has ambiguous duplicate ids).
+// Merge of main c2d8d123 into 61-H: re-pinned for both. With ITEM_DUPLICATE_ID filtered out the digest is 61-H's
+// f0004086...bd67; with the two 61-H codes mapped back to their old form it is CV3's 71844c60...ed, and with both it is
+// still 61d7b73c...e142, so nothing else about ordinary placement changed.
+const EXPECTED_DIGEST = '73326cd2233a2da1642af45e27d21e596aef6030d8012319915bf360211d9598';

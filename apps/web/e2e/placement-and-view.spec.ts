@@ -24,6 +24,8 @@ async function setup(page: Page, room: { openings?: unknown[]; structures?: unkn
   const design = await page.request.post('/api/v1/designs', { headers, data: { roomId, name: 'Opening products design' } });
   expect(design.ok()).toBeTruthy();
   const { id: designId } = (await design.json()) as { id: string };
+  // The module URLs looked up via resource timing can sit past the default 250-entry buffer.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
   await page.context().addInitScript((token) => {
     if (!localStorage.getItem('keyif.auth'))
       localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 }));
@@ -179,9 +181,9 @@ test('a curtain rail is added over a window and a curtain hangs on it in front o
   await page.getByRole('button', { name: 'Özelleştir' }).click();
   await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
   const panel = page.getByRole('dialog', { name: 'Kapı & pencere' });
-  await panel.getByRole('button', { name: 'Korniş ekle' }).click();
-  await expect(panel.getByLabel('Korniş uzunluğu (cm)')).toHaveValue('150');
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Rail ekle (duvar)' }).click();
+  await expect(panel.getByLabel('Rail uzunluğu (cm)')).toHaveValue('150');
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   // Drop the curtain anywhere on wall 2: it snaps onto the rail.
   await store(
     page,

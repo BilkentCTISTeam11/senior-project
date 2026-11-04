@@ -28,7 +28,7 @@ export interface LineTemplate {
   payload: ConfigRevisionPayload;
 }
 
-interface RawTemplate {
+export interface RawTemplate {
   seedKey: string;
   name: string;
   moduleType: string;

@@ -315,7 +315,7 @@ it('a recessed sink grabbed above its rim follows the pointer 1:1 and keeps its 
 });
 
 it.each([false, true])(
-  'CEILING drag follows the ray through its own height, with local ceiling pinning only for fixed fixtures (fixed=%s)',
+  'CEILING drag follows the ray through its own height; fixed fixtures pin to the local ceiling, chandeliers keep their drop (fixed=%s)',
   (fixed) => {
     const dims: EditorProduct = {
       ...product,
@@ -333,7 +333,8 @@ it.each([false, true])(
     fire(itemHandlers, 'onPointerMove', moveEvent(new Vector3(4, fixed ? 2.9 : 1.9, 3)));
     expect(currentItem().position.x).toBeCloseTo(3.9);
     expect(currentItem().position.z).toBeCloseTo(3);
-    expect(currentItem().position.y).toBeCloseTo(fixed ? 2.3 : 1.8);
+    // Task 61 (S2): a chandelier keeps its 0.8 m drop as it enters the 0.5 m lower area, so it goes down with it.
+    expect(currentItem().position.y).toBeCloseTo(fixed ? 2.3 : 1.3);
     fire(itemHandlers, 'onPointerUp', eventAt(new Vector3(4, fixed ? 2.9 : 1.9, 3)));
     expect(useEditorStore.getState().past).toHaveLength(1);
   },

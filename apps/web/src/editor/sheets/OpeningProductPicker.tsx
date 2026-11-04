@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { productFitsOpening } from '@keyif/scene-engine';
 import { type RoomOpening } from '@keyif/scene-schema';
@@ -33,7 +33,12 @@ export function OpeningProductPicker({
   const products = useEditorStore((s) => s.products);
   const addProducts = useEditorStore((s) => s.addProducts);
   const setOpeningProduct = useEditorStore((s) => s.setOpeningProduct);
-  const [open, setOpen] = useState(false);
+  const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
+  // 58-C: "Ürünle değiştir" on the shell toolbar opens the sheet with this picker already expanded.
+  const [open, setOpen] = useState(() => useEditorStore.getState().openingPickerFor === opening.id);
+  useEffect(() => {
+    if (useEditorStore.getState().openingPickerFor === opening.id) useEditorStore.setState({ openingPickerFor: null });
+  }, [opening.id]);
   const [busy, setBusy] = useState<string | null>(null);
   const current = scene ? resolveOpeningProduct(scene, opening, products) : null;
 
@@ -52,7 +57,9 @@ export function OpeningProductPicker({
   const fitting = usable.filter((p) => productFitsOpening(p, opening));
   const others = usable.filter((p) => !productFitsOpening(p, opening));
 
-  const pick = async (product: EditorProduct) => {
+  const pick = async (product: EditorProduct, pointer: boolean) => {
+    // N1: the sheet this pick started in; a sheet closed or switched during the resize is left alone.
+    const sheet = useEditorStore.getState().sheet;
     setBusy(product.id);
     try {
       const sameSize =
@@ -61,6 +68,8 @@ export function OpeningProductPicker({
       addProducts([product]);
       setOpeningProduct(opening.id, { productId: product.id });
       setOpen(false);
+      // 60-B: a pointer pick lowers the phone sheet so the new door/window shows (keyboard picks do not, S6).
+      if (pointer) collapseSheetAfterPick(sheet);
     } finally {
       setBusy(null);
     }
@@ -72,7 +81,7 @@ export function OpeningProductPicker({
       type="button"
       aria-pressed={current?.product.id === product.id}
       disabled={busy !== null}
-      onClick={() => void pick(product)}
+      onClick={(event) => void pick(product, event.detail > 0)}
       className={cn(
         'min-w-0 overflow-hidden rounded-xl bg-white text-left ring-2 disabled:opacity-60',
         current?.product.id === product.id ? 'ring-emerald-500' : 'ring-ink-200',

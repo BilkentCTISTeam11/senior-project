@@ -1,0 +1,138 @@
+{
+  "product": {
+    "id": "01a19c1e-ca11-7491-8f46-d860143a88c5",
+    "name": "Tek Kanat PVC Pencere",
+    "W": 1,
+    "H": 1.2,
+    "glb": "http://localhost:9000/keyif-editor-light/products/tek-kanat-pvc-pencere/window-single.glb"
+  },
+  "procedural/asIs": {
+    "window": 167.7,
+    "wall": 38.5
+  },
+  "procedural/sun0": {
+    "window": 109,
+    "wall": 38.5
+  },
+  "proceduralMeshes": [
+    {
+      "mesh": "",
+      "material": "",
+      "type": "MeshStandardMaterial",
+      "transparent": true,
+      "opacity": 1,
+      "alphaTest": 0,
+      "castShadow": true,
+      "receiveShadow": false
+    },
+    {
+      "mesh": "",
+      "material": "",
+      "type": "MeshStandardMaterial",
+      "transparent": true,
+      "opacity": 1,
+      "alphaTest": 0,
+      "castShadow": true,
+      "receiveShadow": false
+    },
+    {
+      "mesh": "",
+      "material": "",
+      "type": "MeshStandardMaterial",
+      "transparent": true,
+      "opacity": 1,
+      "alphaTest": 0,
+      "castShadow": true,
+      "receiveShadow": false
+    },
+    {
+      "mesh": "",
+      "material": "",
+      "type": "MeshStandardMaterial",
+      "transparent": true,
+      "opacity": 1,
+      "alphaTest": 0,
+      "castShadow": true,
+      "receiveShadow": false
+    },
+    {
+      "mesh": "",
+      "material": "",
+      "type": "MeshStandardMaterial",
+      "transparent": true,
+      "opacity": 0.35,
+      "alphaTest": 0,
+      "castShadow": false,
+      "receiveShadow": false
+    },
+    {
+      "mesh": "",
+      "material": "",
+      "type": "MeshStandardMaterial",
+      "transparent": true,
+      "opacity": 1,
+      "alphaTest": 0,
+      "castShadow": true,
+      "receiveShadow": false
+    },
+    {
+      "mesh": "",
+      "material": "",
+      "type": "MeshStandardMaterial",
+      "transparent": true,
+      "opacity": 1,
+      "alphaTest": 0,
+      "castShadow": true,
+      "receiveShadow": false
+    }
+  ],
+  "productMeshes": [
+    {
+      "mesh": "Frame",
+      "material": "Frame",
+      "type": "MeshStandardMaterial",
+      "transparent": false,
+      "opacity": 1,
+      "alphaTest": 0,
+      "castShadow": false,
+      "receiveShadow": true
+    },
+    {
+      "mesh": "Glass",
+      "material": "Glass",
+      "type": "MeshStandardMaterial",
+      "transparent": true,
+      "opacity": 0.35,
+      "alphaTest": 0,
+      "castShadow": false,
+      "receiveShadow": true
+    }
+  ],
+  "product/asIs": {
+    "window": 167.7,
+    "wall": 38.5
+  },
+  "product/sun0": {
+    "window": 109,
+    "wall": 38.5
+  },
+  "glassMeshesShadowOff": [
+    "Glass"
+  ],
+  "product-glassNoShadow/asIs": {
+    "window": 167.7,
+    "wall": 38.5
+  },
+  "product-glassNoShadow/sun0": {
+    "window": 109,
+    "wall": 38.5
+  },
+  "product-allNoShadow/asIs": {
+    "window": 167.7,
+    "wall": 38.5
+  },
+  "product-allNoShadow/sun0": {
+    "window": 109,
+    "wall": 38.5
+  }
+}

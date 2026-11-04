@@ -33,3 +33,20 @@ export const REATTACH_ANGLE_TOL = 5;
 export const POSE_EPS = 1e-4;
 /** Half-extent of the "infinite" planes the corner sweeps use. */
 export const SWEEP_FAR = 100;
+
+// ───────────────────────────── CV3-04 §4.7 run parts ─────────────────────────────
+
+/** The worktop's front edge stands this far proud of the module fronts (O5). */
+export const WORKTOP_FRONT_OVERHANG = 0.02;
+/** An open worktop end ends flush with the module side (O5). */
+export const WORKTOP_SIDE_OVERHANG = 0;
+/** Longest worktop slab; a longer worktop is split at module boundaries (O5). */
+export const WORKTOP_MAX_PIECE = 3.6;
+/** How far a corner piece may reach beyond its module's face (or the owner's geometric minimum) to close a corner. */
+export const WORKTOP_CORNER_REACH = FILLER_RANGE[1];
+/** A sink or hob cutout is cut only within this many degrees of the run's axes. */
+export const CUTOUT_ALIGN_TOL_DEG = 1;
+/** A worktop joint keeps this far from a cutout. */
+export const CUTOUT_JOINT_CLEAR = 0.05;
+/** A cornice clipped by the ceiling below this height is dropped (the schema's minimum cornice height). */
+export const CORNICE_MIN_H = 0.02;

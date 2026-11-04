@@ -35,6 +35,11 @@ describe('productDimsOf: the one mapper for server and web', () => {
     expect(measured).toMatchObject({ width: 2, depth: 0.6, height: 0.9, acceptsRecessed: true });
   });
 
+  it('task 61 review (C2): carries the fixture type, so server and web tell rod-hung from flush ceiling items alike', () => {
+    expect(productDimsOf({ id: 's', width: 0.1, depth: 0.1, height: 0.08, anchorType: 'CEILING', fixtureType: 'SPOT' }).fixtureType).toBe('SPOT');
+    expect(productDimsOf({ id: 'c', width: 0.6, depth: 0.6, height: 0.6, anchorType: 'CEILING', fixtureType: 'CHANDELIER' }).fixtureType).toBe('CHANDELIER');
+  });
+
   it('takes the recess columns only from the resolved fields and the strict current asset', () => {
     const dims = productDimsOf({
       ...root(), resolvedRecessDepth: 0.2, recessEligible: true,

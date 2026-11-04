@@ -375,16 +375,24 @@ export const StructureFinishSchema = z.object({
 export type StructureFinish = z.infer<typeof StructureFinishSchema>;
 
 /**
- * 54-C: a curtain rail (korniş) along a room wall, from `offset` metres after the wall's start for
+ * 54-C: a curtain rail along a room wall, from `offset` metres after the wall's start for
  * `length` metres, its rod `height` metres above the floor. A design-level fitting like a wall
  * finish, so each design of a room has its own. Curtains hang only from a rail.
+ *
+ * 57-D: `mount` says what holds it. `CEILING` is a korniş fixed under the local ceiling: its
+ * height follows the ceiling (the editor keeps writing that effective height to `height`, so a
+ * reader that drops `mount` still gets a wall rail at the right place). `WALL` (or absent, as in
+ * every design saved before 57-D) is a wall-mounted rail whose height the user sets.
  */
+export const CurtainRailMountSchema = z.enum(['CEILING', 'WALL']);
+export type CurtainRailMount = z.infer<typeof CurtainRailMountSchema>;
 export const CurtainRailSchema = z.object({
   id: z.string().min(1),
   wallIndex: z.number().int().nonnegative(),
   offset: z.number().finite(),
   length: z.number().positive().max(20),
   height: z.number().positive().max(10),
+  mount: CurtainRailMountSchema.optional(),
 });
 export type CurtainRail = z.infer<typeof CurtainRailSchema>;
 
@@ -543,6 +551,12 @@ export const KitchenRunSchema = z
       .strict()
       .optional(),
     cornice: z.object({ height: z.number().min(0.02).max(0.2), finish: ConfigOptionIdSchema }).strict().optional(),
+    /**
+     * CV3-04 (ADR-04-1): the run's worktop finish, a `worktop` option id of the run's line (BASE runs only). The worktop
+     * is derived per run, never stored; absent means the line's first visible worktop option. Needs
+     * `custom-furniture-v2`.
+     */
+    worktop: z.object({ finish: ConfigOptionIdSchema }).strict().optional(),
   })
   .strict();
 export type KitchenRun = z.infer<typeof KitchenRunSchema>;
