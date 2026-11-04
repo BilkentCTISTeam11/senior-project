@@ -197,3 +197,27 @@ Decided (owner, 2026-10-31):
      overhang.
   2. If it holds, an exterior step in the home capture (P3-9 brought forward).
   3. Drawing the boundary on the plan stays as the fallback.
+
+Decided (owner, 2026-11-04):
+- **Building scans (decision 2).** Buildings (apartment blocks, residences, malls) are captured from the **outside
+  only**: the facade and the surroundings. Their common interior areas are not scanned. Each home inside comes from
+  its own home scan.
+- **Design scope (decision 1).** All scopes are supported:
+  - a single room;
+  - several rooms together;
+  - a whole home, including every room on every floor.
+- **Resume later (decision 4).** Wanted in the first release, unless it makes the work much harder (P3-5).
+- **Navigation and surroundings (decision 8).** Navigation zooms in rather than walking:
+  - building → flat → room;
+  - villa → floor → room.
+
+  Walking inside an apartment building is out. Walking is allowed for villas, because of the garden and outdoor
+  areas.
+- **Window view.** The view from a window must look real, but stay lightweight to render.
+- **What is shown outside.** The building's facade and its surroundings.
+- **Balconies are required.** Someone stepping onto the balcony, or looking out from an upper residence floor, should
+  be able to say "this is my home".
+- **Architect output (decision 3).** The owner asked for the decision to be taken from an architect's point of view.
+  The proposal is recorded in P3-8:
+  - DXF plans first, with a PDF sheet made from them;
+  - IFC later.
