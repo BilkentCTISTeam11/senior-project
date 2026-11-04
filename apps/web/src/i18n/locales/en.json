@@ -3152,6 +3152,9 @@
       "RUN_GAP": "There is a {{width}} m gap in this kitchen run.",
       "CORNER_GAP": "There is a {{gap}} m gap at this kitchen corner.",
       "CORNER_DEAD": "Part of this module is hidden behind the corner.",
+      "RUN_PART_INVALID": "This kitchen run part (plinth, worktop or cornice, or its finish) is not possible here.",
+      "WORKTOP_CUTOUT_UNCUT": "The worktop cannot be cut for this built-in item here.",
+      "WORKTOP_CORNER_OPEN": "The worktop cannot close this kitchen corner.",
       "SLOT_LIMIT_DESIGN": "A design can hold at most {{limit}} built-in items."
     },
     "addLightingProduct": "Add lighting product",

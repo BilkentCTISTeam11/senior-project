@@ -2,14 +2,11 @@ import { type ReactNode, useEffect, useMemo } from 'react';
 import { type BufferGeometry, Group, Mesh, type MeshStandardMaterial } from 'three';
 import { type ConfigFinishKind, type PlacedItem, type PlacedItemConfig } from '@keyif/scene-schema';
 import {
-  allowedFinishIds,
-  carcassInputOf,
   carcassLayout,
-  handleStyleOf,
   LINE_CARCASS_KEYS,
   MATERIAL_SLOTS,
+  moduleCarcassPlan,
   partsToMeshData,
-  resolveConfig,
   type CarcassInput,
   type MaterialSlot,
   type RecessCutout,
@@ -43,38 +40,23 @@ const sortedEntries = (options: Readonly<Record<string, unknown>>) =>
  * with hidden finishes allowed (a stored item keeps its look); line availability and staleness are validation warnings,
  * not a reason to draw a box. Null when the catalogue lacks the template or the pinned revision, when the line's own
  * carcass was not read (`lineCarcassKnown`, CV3-02a review 13: never draw a plausible but wrong carcass) or when
- * `resolveConfig` rejects the config.
+ * `resolveConfig` rejects the config. CV3-04 §4.2 (M2): that decision is the engine's `moduleCarcassPlan`, shared with
+ * the run parts, so a module and its run always agree.
  */
 export function configuredModulePlan(
   entry: TemplateCatalogEntry | undefined,
   productId: string,
   config: PlacedItemConfig,
 ): ConfiguredModulePlan | null {
-  if (!entry?.lineCarcassKnown) return null;
-  const payload = entry.revisions.get(config.templateRev);
-  if (!payload) return null;
-  const resolved = resolveConfig(
-    {
-      productId,
-      rev: config.templateRev,
-      payload,
-      finishes: allowedFinishIds(payload.finishKinds, entry.lineOptions, { includeHidden: true }),
-      carcass: { moduleType: entry.moduleType, line: entry.lineCarcass },
-    },
-    config,
-    productId,
-  );
-  if (!resolved.ok) return null;
+  const plan = entry ? moduleCarcassPlan(entry, productId, config) : null;
+  if (!entry || !plan) return null;
   const option = (kind: ConfigFinishKind) => {
-    const id = resolved.config[kind];
+    const id = plan.config[kind];
     return id === undefined ? undefined : entry.lineOptions[kind].find((o) => o.id === id);
   };
   const handle = option('handle');
-  const input = carcassInputOf(entry.moduleType, payload, resolved.config, entry.lineCarcass, {
-    handle: handleStyleOf(handle?.materialKey),
-    // Kitchen runs arrive in 03; until then every module draws its own plinth and worktop zone.
-    inRun: false,
-  });
+  // Kitchen runs draw plinth and worktop from 04c (`runPartsFor(...).inRun`); until then every module draws its own.
+  const input: CarcassInput = { ...plan.input, inRun: false };
   const looks: ConfiguredModulePlan['looks'] = {
     carcass: cabinetLookOf('carcass', option('carcass')),
     front: cabinetLookOf('front', option('frontFinish')),

@@ -55,6 +55,7 @@ import { customFurnitureIssues, issueKey, templateIssues, type CustomFurnitureBa
 import type { TemplateCatalog } from './templateCatalog';
 import { deriveRuns } from './runs/layout';
 import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
+import { runParts } from './runs/parts';
 import { itemWallSegment } from './runs/walls';
 import type { RunsLayout } from './runs/types';
 
@@ -193,7 +194,11 @@ export type IssueCode =
   | 'BLIND_CORNER_CLEARANCE'
   | 'RUN_GAP'
   | 'CORNER_GAP'
-  | 'CORNER_DEAD';
+  | 'CORNER_DEAD'
+  // CV3-04 run parts: structural (runs/structural.ts) and warnings (runs/parts.ts)
+  | 'RUN_PART_INVALID'
+  | 'WORKTOP_CUTOUT_UNCUT'
+  | 'WORKTOP_CORNER_OPEN';
 
 export interface PlacementIssue {
   code: IssueCode;
@@ -1018,6 +1023,8 @@ export function validateScene(
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
   issues.push(...runIssues(layout));
+  // CV3-04 §6: the run-part warnings, from the same `runParts` call the renderer uses.
+  if (layout.runs.size) issues.push(...runParts(room, scene, layout, templates, products).issues);
   if (templates) issues.push(...templateIssues(scene, templates, products, opt.previousCustomFurniture));
 
   // §6.3 steps 3–4: a G issue, or a softened per-item issue of a scope item, whose key the stored scene's geometric

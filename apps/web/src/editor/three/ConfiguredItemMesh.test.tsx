@@ -3,7 +3,7 @@ import { _roots, act, advance, createRoot, events, extend, type ReconcilerRoot }
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { type BufferGeometry, type Group, type Material, type Mesh, type MeshStandardMaterial, PerspectiveCamera, PlaneGeometry } from 'three';
-import { type RecessCutout, type TemplateCatalog } from '@keyif/scene-engine';
+import { moduleCarcassInput, type RecessCutout, type TemplateCatalog } from '@keyif/scene-engine';
 import { type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { configuredModulePlan, ConfiguredItemMesh } from './ConfiguredItemMesh';
@@ -208,6 +208,19 @@ describe('ConfiguredItemMesh (CV3-02 §9)', () => {
     expect(plan?.looks.front.key).toBe('front.oak-light');
     await mountScene(sceneOf(tall), lineCatalog({ hidden: ['oak-light'] }));
     expect(slotMeshes(itemGroup(tall.id)).length).toBeGreaterThan(0);
+  });
+
+  it('CV3-04 §4.2 (M2): the plan input is the engine moduleCarcassInput, so a module and its run decide alike', () => {
+    const catalog = lineCatalog();
+    for (const key of ['alt-dolap', 'boy-dolap', 'l-kose-alt', 'ust-dolap']) {
+      const item = byKey(key);
+      const entry = catalog.get(item.productId);
+      expect(configuredModulePlan(entry, item.productId, item.config!)?.input, key).toEqual(moduleCarcassInput(entry, item.productId, item.config!));
+    }
+    const base = byKey('alt-dolap');
+    const rejected = { ...base.config!, width: 1.25 };
+    expect(configuredModulePlan(catalog.get(base.productId), base.productId, rejected)).toBeNull();
+    expect(moduleCarcassInput(catalog.get(base.productId), base.productId, rejected)).toBeNull();
   });
 
   it('a finish change rebuilds only the materials; a resize rebuilds only the geometry; both dispose what they replace', async () => {

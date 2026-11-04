@@ -3152,6 +3152,9 @@
       "RUN_GAP": "Bu mutfak dizisinde {{width}} m boşluk var.",
       "CORNER_GAP": "Bu mutfak köşesinde {{gap}} m boşluk var.",
       "CORNER_DEAD": "Bu modülün bir kısmı köşenin arkasında kalıyor.",
+      "RUN_PART_INVALID": "Bu mutfak dizisi parçası (baza, tezgâh, korniş ya da rengi) burada kullanılamaz.",
+      "WORKTOP_CUTOUT_UNCUT": "Tezgâh bu gömme eşya için burada kesilemiyor.",
+      "WORKTOP_CORNER_OPEN": "Tezgâh bu mutfak köşesini kapatamıyor.",
       "SLOT_LIMIT_DESIGN": "Bir tasarımda en fazla {{limit}} gömme eşya olabilir."
     },
     "addLightingProduct": "Aydınlatma ürünü ekle",
