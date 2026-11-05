@@ -113,6 +113,7 @@ describe('defaultWallMountHeight', () => {
       tablo: { reference: 'centre', heightM: 1.5 },
       'duvar-rafi': { reference: 'bottom', heightM: 1.2 },
       'mutfak-dolabi': { reference: 'bottom', heightM: 1.45 },
+      'mutfak-modulu': { reference: 'bottom', heightM: 1.45 },
       'lavabo-dolabi': { reference: 'bottom', heightM: 0.5 },
       davlumbaz: { reference: 'bottom', heightM: 1.55 },
       klima: { reference: 'bottom', heightM: 2.1 },
@@ -127,6 +128,7 @@ describe('defaultWallMountHeight', () => {
 
   it('uses bottom references as they are', () => {
     expect(defaultWallMountHeight('mutfak-dolabi', 0.7, 2.7)).toBeCloseTo(1.45);
+    expect(defaultWallMountHeight('mutfak-modulu', 0.7, 2.7)).toBeCloseTo(1.45);
     expect(defaultWallMountHeight('lavabo-dolabi', 0.5, 2.7)).toBeCloseTo(0.5);
   });
 
@@ -144,5 +146,18 @@ describe('defaultWallMountHeight', () => {
   it('keeps a detector’s top 10 cm below the ceiling', () => {
     expect(defaultWallMountHeight('guvenlik-dedektor', 0.1, 2.7)).toBeCloseTo(2.5);
     expect(defaultWallMountHeight('guvenlik-dedektor', 0.1, 0.15)).toBe(0);
+  });
+});
+
+describe('CV2-16a PANEL and LINEAR on the ceiling', () => {
+  it('are flush: no height handle on the ceiling; a wall-mounted one keeps its height', () => {
+    expect(isHeightAdjustable({ anchor: 'CEILING', fixtureType: 'PANEL' })).toBe(false);
+    expect(isHeightAdjustable({ anchor: 'CEILING', fixtureType: 'LINEAR' })).toBe(false);
+    expect(isHeightAdjustable({ anchor: 'WALL', fixtureType: 'LINEAR', categorySlug: 'lineer-armatur' })).toBe(true);
+  });
+  it('never recess into the slab (maxRecess stays SPOT only)', () => {
+    const body = { width: 0.6, depth: 0.6, height: 0.04 };
+    expect(maxRecess({ ...body, anchor: 'CEILING', fixtureType: 'PANEL' })).toBe(0);
+    expect(maxRecess({ ...body, anchor: 'CEILING', fixtureType: 'LINEAR' })).toBe(0);
   });
 });

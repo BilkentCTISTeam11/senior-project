@@ -14,6 +14,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { AdminMemberStatus, AdminRole, Prisma, Role } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { emailReserved, isReservedEmail } from '../common/reserved-identity';
 import { ADMIN_AREAS, AdminAreas, READ_ONLY_ROLES, ROLE_AREAS } from './admin-access';
 
 const INVITE_DAYS = 7;
@@ -169,6 +170,7 @@ export class AdminTeamController {
   @ApiOperation({ summary: 'Invite someone to the admin team with a role (e-mail with a 7-day single-use link)' })
   async invite(@Body() dto: InviteDto, @CurrentUser() admin: AuthUser) {
     const email = dto.email.toLowerCase().trim();
+    if (isReservedEmail(email)) throw emailReserved(); // CV3-01b S2: system-owned `.invalid` addresses
     if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
       throw new ConflictException({ code: 'ADMIN_INVITE_EMAIL_TAKEN', message: 'This e-mail already has a Renoda account.' });
     }

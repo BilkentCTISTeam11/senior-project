@@ -53,7 +53,8 @@ export async function seedRoomTemplates(
   let openingCount = 0;
 
   for (const entry of index) {
-    const document = RoomDocumentSchema.parse(
+    // Wall ids are minted per room (CV3-01a); a template never carries them, so a copy mints its own.
+    const { walls: _walls, ...document } = RoomDocumentSchema.parse(
       JSON.parse(readFileSync(path.join(dir, entry.file), 'utf8')),
     );
     const jsonDocument = document as unknown as Prisma.InputJsonValue;

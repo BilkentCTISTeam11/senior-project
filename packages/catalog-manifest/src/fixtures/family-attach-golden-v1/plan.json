@@ -1,0 +1,770 @@
+{
+  "schemaVersion": 1,
+  "inputs": {
+    "manifestsSha256": "c7af7c7a948db8800f71f26f3c90280cf09dfc3141b72318c5ff31ffc9470a59",
+    "registrySha256": "872491a30d60d598962de6e7b834ab76b2aa65fbab102c6ebaaae6acdc238822",
+    "reportSha256": "845e91831319e89c4d656bdb80c278ac09a7230d61e5dfd2e1b1fbb436ac8917",
+    "gateSha256": "c974e17b8e7321ce8c12983de3d0ed4a289821f579bbe0925b0181a4bc8e8d80",
+    "selectionR4BulkSha256": "308a40e5c3bef46f9f4732b45902f56bcdca6de2212728ef9c25bea051330d9e",
+    "selectionR4FamiliesSha256": "9507eb168dbba6de3bdbab63c5d11110e9134dc5eb466742de55b75cb3d8f3f7",
+    "variantLabelsSha256": "13c11e5cdc0e1e8c1e0839645d8c0d939ff030c9067b8ed035c9343ce887913b",
+    "defaultsSha256": "0f37e81dc8d7c6889a55c9f1612a2e09d2c0363ec29face87a183fe1ff347f80",
+    "categoryRolesSha256": "d17ddc67423aa38b194edefa9ad285996d4a99654c687d719480837154646889"
+  },
+  "families": [
+    {
+      "productKey": "abo:family:0b9cb85dd7bafe2ac7dbf863672fc0f1",
+      "wave": "new",
+      "anchorModelKey": "abo:model:S00005M00",
+      "anchorProductId": "64d16cb1-f823-5eca-bf53-c30ac8e87dcf",
+      "vendorId": "syn-vendor-0001",
+      "familyId": "c2d6f94d-5526-5e41-b283-03e778a9e8dc",
+      "createdFamily": false,
+      "anchorMember": null,
+      "class": "BLOCK",
+      "code": "placement_anchor_not_allowed",
+      "membersAfter": 2,
+      "created": 0,
+      "chunk": null,
+      "members": [
+        {
+          "modelKey": "abo:model:S00005M01",
+          "modelId": "S00005M01",
+          "productId": "9c862d8d-da15-539a-8860-009e63f5f28e",
+          "assetId": "bb0d2f57-2893-5d6f-830d-425a34b4f7c9",
+          "imageIds": [
+            "c70fcdf7-bd50-5280-8ede-593105cf66bc",
+            "f7d1848e-3975-531b-8a46-5cb8bc71d792"
+          ],
+          "label": "Beyaz · Duvara monte",
+          "axis": "COLOUR",
+          "colourHex": "#f5f5f5",
+          "colours": ["beyaz"],
+          "sortOrder": 1,
+          "isDefault": false,
+          "mount": "wall",
+          "mountDiffers": true,
+          "photoChip": false,
+          "class": "BLOCK",
+          "code": "placement_anchor_not_allowed",
+          "recordSha256": "1ca2a47b4d5126077a46a71cedd90cf81dd8940ecd62f5fd0ecfee44adca86dd",
+          "desired": null
+        },
+        {
+          "modelKey": "abo:model:S00005M02",
+          "modelId": "S00005M02",
+          "productId": "97afc650-ade8-5a21-afd7-189b611a6e84",
+          "assetId": "ab85e82e-aa06-5f70-be7a-c02912016508",
+          "imageIds": [
+            "7e5b3045-a12d-5653-baa4-ccfcefe48a50",
+            "6a519b69-a845-511c-a73b-36526be45f2e"
+          ],
+          "label": "Gri",
+          "axis": "COLOUR",
+          "colourHex": "#808080",
+          "colours": ["gri"],
+          "sortOrder": 2,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "CREATE",
+          "code": null,
+          "recordSha256": "e8999b11bd035fd345a0c71a6571eea2ecbb1a06d662f62789127c92c95e38e3",
+          "desired": {
+            "slug": "synthetic-article-5-gri-1e1a9013",
+            "name": "Synthetic Article 5, Gri",
+            "price": 4700,
+            "categorySlug": "sehpa",
+            "anchorType": "FLOOR",
+            "fixtureType": "NONE",
+            "width": 0.8,
+            "depth": 0.5,
+            "height": 0.6,
+            "objectKeys": {
+              "primary": "products/97afc650-ade8-5a21-afd7-189b611a6e84/assets/ab85e82e-aa06-5f70-be7a-c02912016508.glb",
+              "mobile": "products/97afc650-ade8-5a21-afd7-189b611a6e84/assets/ab85e82e-aa06-5f70-be7a-c02912016508.mobile.glb",
+              "images": [
+                "products/97afc650-ade8-5a21-afd7-189b611a6e84/images/7e5b3045-a12d-5653-baa4-ccfcefe48a50.jpg",
+                "products/97afc650-ade8-5a21-afd7-189b611a6e84/images/6a519b69-a845-511c-a73b-36526be45f2e.jpg"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "productKey": "abo:family:266ddfd9ea71e4a1e76c4f1039aa7d27",
+      "wave": "new",
+      "anchorModelKey": "abo:model:S00003M00",
+      "anchorProductId": "6999fe9a-d307-5d71-bbba-0e845ec57f3a",
+      "vendorId": "syn-vendor-0001",
+      "familyId": "966376a0-1e55-5009-89e9-f87d3e3c735d",
+      "createdFamily": true,
+      "anchorMember": {
+        "productId": "6999fe9a-d307-5d71-bbba-0e845ec57f3a",
+        "label": "Siyah",
+        "axis": "COLOUR",
+        "colourHex": "#111111",
+        "sortOrder": 0,
+        "isDefault": true
+      },
+      "class": "ATTACH",
+      "code": null,
+      "membersAfter": 3,
+      "created": 2,
+      "chunk": 1,
+      "members": [
+        {
+          "modelKey": "abo:model:S00003M01",
+          "modelId": "S00003M01",
+          "productId": "32b497b8-243c-5a1a-a013-8dff16706a3c",
+          "assetId": "b3f29bbc-f878-5dab-8a18-f5a796c5ad9d",
+          "imageIds": [
+            "a1584600-b2a7-5d61-9034-6bd6d2264ebd",
+            "450887d2-16b0-5cfd-b450-617556ce1a31"
+          ],
+          "label": "Beyaz",
+          "axis": "COLOUR",
+          "colourHex": "#f5f5f5",
+          "colours": ["beyaz"],
+          "sortOrder": 1,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "CREATE",
+          "code": null,
+          "recordSha256": "5c8edeb1e5410069633a00295731e662d48220491bd7de744f5134faefca62a3",
+          "desired": {
+            "slug": "synthetic-article-3-beyaz-9acf66e5",
+            "name": "Synthetic Article 3, Beyaz",
+            "price": 2000,
+            "categorySlug": "sehpa",
+            "anchorType": "FLOOR",
+            "fixtureType": "NONE",
+            "width": 0.8,
+            "depth": 0.5,
+            "height": 0.6,
+            "objectKeys": {
+              "primary": "products/32b497b8-243c-5a1a-a013-8dff16706a3c/assets/b3f29bbc-f878-5dab-8a18-f5a796c5ad9d.glb",
+              "mobile": "products/32b497b8-243c-5a1a-a013-8dff16706a3c/assets/b3f29bbc-f878-5dab-8a18-f5a796c5ad9d.mobile.glb",
+              "images": [
+                "products/32b497b8-243c-5a1a-a013-8dff16706a3c/images/a1584600-b2a7-5d61-9034-6bd6d2264ebd.jpg",
+                "products/32b497b8-243c-5a1a-a013-8dff16706a3c/images/450887d2-16b0-5cfd-b450-617556ce1a31.jpg"
+              ]
+            }
+          }
+        },
+        {
+          "modelKey": "abo:model:S00003M02",
+          "modelId": "S00003M02",
+          "productId": "903eb078-6a65-58fd-a9d6-290b1a4b86d7",
+          "assetId": "e96a6980-0493-54f7-9ab1-51b2d0657640",
+          "imageIds": [
+            "f3e9d1b2-7f40-5a0d-bf19-9d22378dc986",
+            "8b118876-fa97-5ac5-b239-9bb18de711dc"
+          ],
+          "label": "Seçenek 2",
+          "axis": "OTHER",
+          "colourHex": null,
+          "colours": [],
+          "sortOrder": 2,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": true,
+          "class": "STAGED",
+          "code": "label_indistinguishable",
+          "recordSha256": "509104a14bc1d64357efe2746878f21cb2731d60e384da8a0f06ba459fcfe0ff",
+          "desired": null
+        },
+        {
+          "modelKey": "abo:model:S00003M03",
+          "modelId": "S00003M03",
+          "productId": "fc5c1ba9-1ff7-583a-859c-482ae466e70a",
+          "assetId": "7cabe5e5-7d5f-56ba-82d7-994ad80938e2",
+          "imageIds": [
+            "3c8f755c-2a84-5ff4-8c6e-2d5b0e34f8fc",
+            "4dbc2c33-5bc4-50f8-9527-05242ea342f9"
+          ],
+          "label": "Mavi",
+          "axis": "COLOUR",
+          "colourHex": "#1f4e9e",
+          "colours": [],
+          "sortOrder": 3,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "CREATE",
+          "code": null,
+          "recordSha256": "2523f57d3928884eeaab6eecc1ef1fc5c8f501487e5315b4bf7f2ea92341acb7",
+          "desired": {
+            "slug": "synthetic-article-3-mavi-d1b9be2a",
+            "name": "Synthetic Article 3, Mavi",
+            "price": 2000,
+            "categorySlug": "sehpa",
+            "anchorType": "FLOOR",
+            "fixtureType": "NONE",
+            "width": 0.8,
+            "depth": 0.5,
+            "height": 0.6,
+            "objectKeys": {
+              "primary": "products/fc5c1ba9-1ff7-583a-859c-482ae466e70a/assets/7cabe5e5-7d5f-56ba-82d7-994ad80938e2.glb",
+              "mobile": "products/fc5c1ba9-1ff7-583a-859c-482ae466e70a/assets/7cabe5e5-7d5f-56ba-82d7-994ad80938e2.mobile.glb",
+              "images": [
+                "products/fc5c1ba9-1ff7-583a-859c-482ae466e70a/images/3c8f755c-2a84-5ff4-8c6e-2d5b0e34f8fc.jpg",
+                "products/fc5c1ba9-1ff7-583a-859c-482ae466e70a/images/4dbc2c33-5bc4-50f8-9527-05242ea342f9.jpg"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "productKey": "abo:family:589c49685851a39b06ffd1ff31e8e29f",
+      "wave": "new",
+      "anchorModelKey": "abo:model:S00006M00",
+      "anchorProductId": "6ede4b98-277b-54d6-8140-778fc570a741",
+      "vendorId": "syn-vendor-0001",
+      "familyId": "5ce55301-312c-581b-8a6e-27928158ec06",
+      "createdFamily": false,
+      "anchorMember": null,
+      "class": "CONFLICT",
+      "code": "member_changed",
+      "membersAfter": 2,
+      "created": 0,
+      "chunk": null,
+      "members": [
+        {
+          "modelKey": "abo:model:S00006M01",
+          "modelId": "S00006M01",
+          "productId": "4cc78f53-92de-519b-8dd4-f9ab5b1d32f5",
+          "assetId": "7657d118-bd6e-5d1e-9fab-e746bb24759a",
+          "imageIds": [
+            "07229502-07cf-5433-b3cf-e1592f33ff53",
+            "b61811f7-e71b-5e10-9c0d-fc5ba34673c2"
+          ],
+          "label": "Beyaz",
+          "axis": "COLOUR",
+          "colourHex": "#f5f5f5",
+          "colours": ["beyaz"],
+          "sortOrder": 1,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "CONFLICT",
+          "code": "member_changed",
+          "recordSha256": "248238accba7ae531228342f8fbe726b3bfb4a3011af094aa93d6de23fabe061",
+          "desired": null
+        },
+        {
+          "modelKey": "abo:model:S00006M02",
+          "modelId": "S00006M02",
+          "productId": "919b3d04-ea52-52ad-8800-4fc5f6a95663",
+          "assetId": "cc0c5a19-1aed-57cd-86ac-214cba9afc20",
+          "imageIds": [
+            "f6ee5881-a549-5932-96fc-4bfefddc07fa",
+            "f870de78-ee94-5926-832f-981f8e94bcd1"
+          ],
+          "label": "Gri",
+          "axis": "COLOUR",
+          "colourHex": "#808080",
+          "colours": ["gri"],
+          "sortOrder": 2,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "CREATE",
+          "code": null,
+          "recordSha256": "386acb389ce49c9994805d8d7c1b8aa76a674a1bb3dfee6e97079b5c1a54bce0",
+          "desired": {
+            "slug": "synthetic-article-6-gri-b9d1ff00",
+            "name": "Synthetic Article 6, Gri",
+            "price": 4350,
+            "categorySlug": "sehpa",
+            "anchorType": "FLOOR",
+            "fixtureType": "NONE",
+            "width": 0.8,
+            "depth": 0.5,
+            "height": 0.6,
+            "objectKeys": {
+              "primary": "products/919b3d04-ea52-52ad-8800-4fc5f6a95663/assets/cc0c5a19-1aed-57cd-86ac-214cba9afc20.glb",
+              "mobile": "products/919b3d04-ea52-52ad-8800-4fc5f6a95663/assets/cc0c5a19-1aed-57cd-86ac-214cba9afc20.mobile.glb",
+              "images": [
+                "products/919b3d04-ea52-52ad-8800-4fc5f6a95663/images/f6ee5881-a549-5932-96fc-4bfefddc07fa.jpg",
+                "products/919b3d04-ea52-52ad-8800-4fc5f6a95663/images/f870de78-ee94-5926-832f-981f8e94bcd1.jpg"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "productKey": "abo:family:7d017166d237d46c578474e950d7787f",
+      "wave": "seeded",
+      "anchorModelKey": "abo:model:S00002M00",
+      "anchorProductId": "7f40dbcd-170b-5186-80cd-545c1e7e9eb5",
+      "vendorId": "syn-vendor-0001",
+      "familyId": "8d7ea828-179e-5be0-928a-c8b364ed5cdd",
+      "createdFamily": false,
+      "anchorMember": null,
+      "class": "STAGED",
+      "code": "anchor_inactive",
+      "membersAfter": 0,
+      "created": 0,
+      "chunk": null,
+      "members": [
+        {
+          "modelKey": "abo:model:S00002M01",
+          "modelId": "S00002M01",
+          "productId": "be98b2ee-dd32-52a5-94e4-cb91f1c0d126",
+          "assetId": "3bdbcd90-c518-51df-85da-3ffe3bb6eafe",
+          "imageIds": [
+            "efdaad48-58d9-5316-bf1f-ee21ef04309d",
+            "77e9c9fd-65f0-525e-b0a6-eddd1faa5def"
+          ],
+          "label": "Beyaz",
+          "axis": "COLOUR_SIZE",
+          "colourHex": "#f5f5f5",
+          "colours": ["beyaz"],
+          "sortOrder": 1,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "NOOP",
+          "code": null,
+          "recordSha256": "2cf716dd0ab4b88508cb485df31277ffa6678f8e24ddf20ec786ad5a3f3fbe0c",
+          "desired": null
+        },
+        {
+          "modelKey": "abo:model:S00002M02",
+          "modelId": "S00002M02",
+          "productId": "941191d4-efeb-5952-9e83-c4c999728c5b",
+          "assetId": "8ae1adb0-75c5-5d87-9675-0aa370b045a1",
+          "imageIds": [
+            "4e3739e8-c6f0-5ca2-84e3-1bcd96d9b98b",
+            "25612a03-0048-5752-8a28-f90a7910cb55"
+          ],
+          "label": "Gri",
+          "axis": "COLOUR_SIZE",
+          "colourHex": "#808080",
+          "colours": ["gri"],
+          "sortOrder": 2,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "STAGED",
+          "code": "anchor_inactive",
+          "recordSha256": "1052afb0c391b90e583751add0fc835b3c0fa86d3a9612dc15e85a3f01b6e321",
+          "desired": null
+        }
+      ]
+    },
+    {
+      "productKey": "abo:family:8741cdb69fcdf602b83690b803d5adb2",
+      "wave": "seeded",
+      "anchorModelKey": "abo:model:S00001M00",
+      "anchorProductId": "24958ed2-590a-5fe8-9cf1-8e8f521bd942",
+      "vendorId": "syn-vendor-0001",
+      "familyId": "45a004eb-c422-5224-8e77-b1dee414ccf0",
+      "createdFamily": true,
+      "anchorMember": {
+        "productId": "24958ed2-590a-5fe8-9cf1-8e8f521bd942",
+        "label": "Siyah",
+        "axis": "COLOUR",
+        "colourHex": "#111111",
+        "sortOrder": 0,
+        "isDefault": true
+      },
+      "class": "ATTACH",
+      "code": null,
+      "membersAfter": 4,
+      "created": 3,
+      "chunk": 0,
+      "members": [
+        {
+          "modelKey": "abo:model:S00001M01",
+          "modelId": "S00001M01",
+          "productId": "db8a7acb-c946-5eda-8210-d5d3fec35290",
+          "assetId": "bed266d3-ac01-5253-b0ba-e45ea7dfeb1d",
+          "imageIds": [
+            "ed02b79e-0f9c-56f4-8e19-1016fabc6198",
+            "08a44494-afa4-5f6e-8352-be2a002357e0"
+          ],
+          "label": "Seçenek 1 · Duvara monte",
+          "axis": "OTHER",
+          "colourHex": null,
+          "colours": [],
+          "sortOrder": 1,
+          "isDefault": false,
+          "mount": "wall",
+          "mountDiffers": true,
+          "photoChip": true,
+          "class": "CREATE",
+          "code": null,
+          "recordSha256": "566151df0b0e0e767e1d3c3eca9aae8b04157374493822dbd775bfe6ae3ba3ed",
+          "desired": {
+            "slug": "synthetic-article-1-secenek-1-duvara-monte-1762ba48",
+            "name": "Synthetic Article 1, Seçenek 1 · Duvara monte",
+            "price": 1100,
+            "categorySlug": "kutu-sepet",
+            "anchorType": "WALL",
+            "fixtureType": "NONE",
+            "width": 0.8,
+            "depth": 0.5,
+            "height": 0.6,
+            "objectKeys": {
+              "primary": "products/db8a7acb-c946-5eda-8210-d5d3fec35290/assets/bed266d3-ac01-5253-b0ba-e45ea7dfeb1d.glb",
+              "mobile": "products/db8a7acb-c946-5eda-8210-d5d3fec35290/assets/bed266d3-ac01-5253-b0ba-e45ea7dfeb1d.mobile.glb",
+              "images": [
+                "products/db8a7acb-c946-5eda-8210-d5d3fec35290/images/ed02b79e-0f9c-56f4-8e19-1016fabc6198.jpg",
+                "products/db8a7acb-c946-5eda-8210-d5d3fec35290/images/08a44494-afa4-5f6e-8352-be2a002357e0.jpg"
+              ]
+            }
+          }
+        },
+        {
+          "modelKey": "abo:model:S00001M02",
+          "modelId": "S00001M02",
+          "productId": "573c1726-fc72-546e-a1fa-02b6e5aba04f",
+          "assetId": "29453d56-7dc9-50da-88b2-e951e8e0f162",
+          "imageIds": [
+            "e857ebf3-7d34-5183-bf7c-ae9720669f4f",
+            "bdc4cceb-24e5-595a-a726-1a40b724faf0"
+          ],
+          "label": "Seçenek 2 · Duvara monte",
+          "axis": "OTHER",
+          "colourHex": null,
+          "colours": [],
+          "sortOrder": 2,
+          "isDefault": false,
+          "mount": "wall",
+          "mountDiffers": true,
+          "photoChip": true,
+          "class": "CREATE",
+          "code": null,
+          "recordSha256": "c85fa94a9013f20d959a234d988e900baf512d371ebea3e3567b00f8e113509c",
+          "desired": {
+            "slug": "synthetic-article-1-secenek-2-duvara-monte-70755d5e",
+            "name": "Synthetic Article 1, Seçenek 2 · Duvara monte",
+            "price": 1100,
+            "categorySlug": "kutu-sepet",
+            "anchorType": "WALL",
+            "fixtureType": "NONE",
+            "width": 0.8,
+            "depth": 0.5,
+            "height": 0.6,
+            "objectKeys": {
+              "primary": "products/573c1726-fc72-546e-a1fa-02b6e5aba04f/assets/29453d56-7dc9-50da-88b2-e951e8e0f162.glb",
+              "mobile": "products/573c1726-fc72-546e-a1fa-02b6e5aba04f/assets/29453d56-7dc9-50da-88b2-e951e8e0f162.mobile.glb",
+              "images": [
+                "products/573c1726-fc72-546e-a1fa-02b6e5aba04f/images/e857ebf3-7d34-5183-bf7c-ae9720669f4f.jpg",
+                "products/573c1726-fc72-546e-a1fa-02b6e5aba04f/images/bdc4cceb-24e5-595a-a726-1a40b724faf0.jpg"
+              ]
+            }
+          }
+        },
+        {
+          "modelKey": "abo:model:S00001M03",
+          "modelId": "S00001M03",
+          "productId": "69e025d1-6a8c-5f5a-8cc0-d82723a9dfaa",
+          "assetId": "6b260070-ce32-59ea-9736-c39fd5e27c24",
+          "imageIds": [
+            "20ac0e91-0882-5b80-bf87-9e85a6ff22a8",
+            "319b1c0c-e910-5fcf-8857-e174167a2e59"
+          ],
+          "label": "Mavi",
+          "axis": "COLOUR",
+          "colourHex": "#1f4e9e",
+          "colours": [],
+          "sortOrder": 3,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "CREATE",
+          "code": null,
+          "recordSha256": "bc0297339408ec968059aafe2a4e1d6638beb0552bf6e17ee0fe8b7ede77a3e7",
+          "desired": {
+            "slug": "synthetic-article-1-mavi-9ff6678a",
+            "name": "Synthetic Article 1, Mavi",
+            "price": 1100,
+            "categorySlug": "kutu-sepet",
+            "anchorType": "FLOOR",
+            "fixtureType": "NONE",
+            "width": 0.8,
+            "depth": 0.5,
+            "height": 0.6,
+            "objectKeys": {
+              "primary": "products/69e025d1-6a8c-5f5a-8cc0-d82723a9dfaa/assets/6b260070-ce32-59ea-9736-c39fd5e27c24.glb",
+              "mobile": "products/69e025d1-6a8c-5f5a-8cc0-d82723a9dfaa/assets/6b260070-ce32-59ea-9736-c39fd5e27c24.mobile.glb",
+              "images": [
+                "products/69e025d1-6a8c-5f5a-8cc0-d82723a9dfaa/images/20ac0e91-0882-5b80-bf87-9e85a6ff22a8.jpg",
+                "products/69e025d1-6a8c-5f5a-8cc0-d82723a9dfaa/images/319b1c0c-e910-5fcf-8857-e174167a2e59.jpg"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "productKey": "abo:family:8d34b254f852b8ff420fe2689b883595",
+      "wave": "new",
+      "anchorModelKey": "abo:model:S00004M00",
+      "anchorProductId": null,
+      "vendorId": null,
+      "familyId": null,
+      "createdFamily": false,
+      "anchorMember": null,
+      "class": "STAGED",
+      "code": "family_not_bound",
+      "membersAfter": 0,
+      "created": 0,
+      "chunk": null,
+      "members": [
+        {
+          "modelKey": "abo:model:S00004M01",
+          "modelId": "S00004M01",
+          "productId": "73d8281c-903e-5e6c-9f1b-adbe982731ef",
+          "assetId": "8e773c84-36a6-5802-9bc7-a60ef270aa6a",
+          "imageIds": [
+            "dc4b2493-65e5-58f0-9eb6-403b98dec68a",
+            "ef53a552-b4a5-59eb-ba0e-654954da3d91"
+          ],
+          "label": "Beyaz",
+          "axis": "COLOUR",
+          "colourHex": "#f5f5f5",
+          "colours": ["beyaz"],
+          "sortOrder": 1,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "STAGED",
+          "code": "family_not_bound",
+          "recordSha256": "5a9e4ed4d6ea10555fb28a0ab05a9a3c401313bee7acb3f196ebc3162edb2e15",
+          "desired": null
+        },
+        {
+          "modelKey": "abo:model:S00004M02",
+          "modelId": "S00004M02",
+          "productId": "0014724d-a0aa-5b43-a488-b4450bfa32b0",
+          "assetId": "081eec9c-4285-5cd9-a090-d4652b9eb254",
+          "imageIds": [
+            "1a838541-5f7f-58f7-b034-903dbf710830",
+            "e3bfc52d-31fb-5fa6-89ac-2aa02072597e"
+          ],
+          "label": "Gri",
+          "axis": "COLOUR",
+          "colourHex": "#808080",
+          "colours": ["gri"],
+          "sortOrder": 2,
+          "isDefault": false,
+          "mount": "floor",
+          "mountDiffers": false,
+          "photoChip": false,
+          "class": "STAGED",
+          "code": "family_not_bound",
+          "recordSha256": "c0ea32aaa985457f50b304c5ba1899a743f1f48e058930909bcee59597942712",
+          "desired": null
+        }
+      ]
+    }
+  ],
+  "counts": {
+    "families": {
+      "ATTACH": 2,
+      "NOOP": 0,
+      "STAGED": 2,
+      "CONFLICT": 1,
+      "BLOCK": 1
+    },
+    "members": {
+      "CREATE": 5,
+      "NOOP": 1,
+      "STAGED": 4,
+      "CONFLICT": 1,
+      "BLOCK": 1
+    },
+    "codes": {
+      "BLOCK:placement_anchor_not_allowed": 1,
+      "CONFLICT:member_changed": 1,
+      "STAGED:anchor_inactive": 1,
+      "STAGED:family_not_bound": 2,
+      "STAGED:label_indistinguishable": 1
+    },
+    "mountDiffers": {
+      "members": 3,
+      "create": 2
+    },
+    "createInUnpackedFamilies": 2,
+    "withheldAnchorInactive": 1,
+    "skippedSingleModelFamilies": 0,
+    "waves": {
+      "seeded": {
+        "families": 1,
+        "create": 3
+      },
+      "new": {
+        "families": 1,
+        "create": 2
+      }
+    }
+  },
+  "chunks": [
+    {
+      "index": 0,
+      "of": 2,
+      "wave": "seeded",
+      "canary": false,
+      "families": ["abo:family:8741cdb69fcdf602b83690b803d5adb2"],
+      "created": 3
+    },
+    {
+      "index": 1,
+      "of": 2,
+      "wave": "new",
+      "canary": false,
+      "families": ["abo:family:266ddfd9ea71e4a1e76c4f1039aa7d27"],
+      "created": 2
+    }
+  ],
+  "canary": {
+    "alreadyRun": true,
+    "wave": null,
+    "families": 0,
+    "created": 0,
+    "covered": [],
+    "uncovered": []
+  },
+  "uploadPlan": [
+    {
+      "key": "products/32b497b8-243c-5a1a-a013-8dff16706a3c/assets/b3f29bbc-f878-5dab-8a18-f5a796c5ad9d.glb",
+      "sha256": "ed7e0c226af53da233cacc2a8ee12dc5aba96c08bfd53375f78201afa450b171",
+      "bytes": 1001,
+      "contentType": "model/gltf-binary"
+    },
+    {
+      "key": "products/32b497b8-243c-5a1a-a013-8dff16706a3c/assets/b3f29bbc-f878-5dab-8a18-f5a796c5ad9d.mobile.glb",
+      "sha256": "a34264c0dc52c8bd57bc8c57c1e91fb54f150f6dbd3943dd6d2b465826aa1539",
+      "bytes": 501,
+      "contentType": "model/gltf-binary"
+    },
+    {
+      "key": "products/32b497b8-243c-5a1a-a013-8dff16706a3c/images/450887d2-16b0-5cfd-b450-617556ce1a31.jpg",
+      "sha256": "c81cd6fa2da4c43d72078323166bde3eb36e0dab198bfcbf312d775a35925c3f",
+      "bytes": 102,
+      "contentType": "image/jpeg"
+    },
+    {
+      "key": "products/32b497b8-243c-5a1a-a013-8dff16706a3c/images/a1584600-b2a7-5d61-9034-6bd6d2264ebd.jpg",
+      "sha256": "c471a4616383adde1b38f195ce5c57ec47c284da1f38ec8bc6c5b612c0676065",
+      "bytes": 101,
+      "contentType": "image/jpeg"
+    },
+    {
+      "key": "products/573c1726-fc72-546e-a1fa-02b6e5aba04f/assets/29453d56-7dc9-50da-88b2-e951e8e0f162.glb",
+      "sha256": "ce0f2cb7be82aef552620661893e3abe7b4d41946ddbf6c22c6bbd7661bd7151",
+      "bytes": 1002,
+      "contentType": "model/gltf-binary"
+    },
+    {
+      "key": "products/573c1726-fc72-546e-a1fa-02b6e5aba04f/assets/29453d56-7dc9-50da-88b2-e951e8e0f162.mobile.glb",
+      "sha256": "f1346441e7caa0a4d2f5e2ff0b11d26aeb00297abcd3ea458a56e88c2928ea1c",
+      "bytes": 502,
+      "contentType": "model/gltf-binary"
+    },
+    {
+      "key": "products/573c1726-fc72-546e-a1fa-02b6e5aba04f/images/bdc4cceb-24e5-595a-a726-1a40b724faf0.jpg",
+      "sha256": "1381c21790344dd0b12584d2def239a3c32c9355e5303e9f517f5ef7e0dd7f89",
+      "bytes": 102,
+      "contentType": "image/jpeg"
+    },
+    {
+      "key": "products/573c1726-fc72-546e-a1fa-02b6e5aba04f/images/e857ebf3-7d34-5183-bf7c-ae9720669f4f.jpg",
+      "sha256": "a45424aee9f3476654c34d1284486af19690ba541a4955dbbb60666fc57f6e12",
+      "bytes": 101,
+      "contentType": "image/jpeg"
+    },
+    {
+      "key": "products/69e025d1-6a8c-5f5a-8cc0-d82723a9dfaa/assets/6b260070-ce32-59ea-9736-c39fd5e27c24.glb",
+      "sha256": "8beb5a15cce8dacc3bb08e59df4c13532ab8c6a081b771fac183f163d0d04a74",
+      "bytes": 1003,
+      "contentType": "model/gltf-binary"
+    },
+    {
+      "key": "products/69e025d1-6a8c-5f5a-8cc0-d82723a9dfaa/assets/6b260070-ce32-59ea-9736-c39fd5e27c24.mobile.glb",
+      "sha256": "b50d57bb2e2f8443debe1dd911bba28fe04ae06ce1e940250b70470d600ad6bc",
+      "bytes": 503,
+      "contentType": "model/gltf-binary"
+    },
+    {
+      "key": "products/69e025d1-6a8c-5f5a-8cc0-d82723a9dfaa/images/20ac0e91-0882-5b80-bf87-9e85a6ff22a8.jpg",
+      "sha256": "c60177d0ef002affd6384aacaf45121cf5c008dd783fce6816d994301ef79ae9",
+      "bytes": 101,
+      "contentType": "image/jpeg"
+    },
+    {
+      "key": "products/69e025d1-6a8c-5f5a-8cc0-d82723a9dfaa/images/319b1c0c-e910-5fcf-8857-e174167a2e59.jpg",
+      "sha256": "2a452fb3eb7b1545c4b381f0f8cb5a6e9376110cb5ea66c4ab02fe554e0df91c",
+      "bytes": 102,
+      "contentType": "image/jpeg"
+    },
+    {
+      "key": "products/db8a7acb-c946-5eda-8210-d5d3fec35290/assets/bed266d3-ac01-5253-b0ba-e45ea7dfeb1d.glb",
+      "sha256": "69913c1377ad48dd2422224009d81b7e27ebc23d979c260bd46bb2356e824ba0",
+      "bytes": 1001,
+      "contentType": "model/gltf-binary"
+    },
+    {
+      "key": "products/db8a7acb-c946-5eda-8210-d5d3fec35290/assets/bed266d3-ac01-5253-b0ba-e45ea7dfeb1d.mobile.glb",
+      "sha256": "6bf9c5a758b0c85d02d68ebe9872fbb2afafc52ed4947fbbd7550c7fe5c402ad",
+      "bytes": 501,
+      "contentType": "model/gltf-binary"
+    },
+    {
+      "key": "products/db8a7acb-c946-5eda-8210-d5d3fec35290/images/08a44494-afa4-5f6e-8352-be2a002357e0.jpg",
+      "sha256": "b8527175072aa520f09d5de1459c0661ef015edc883fe10606e3d7a22b414d5b",
+      "bytes": 102,
+      "contentType": "image/jpeg"
+    },
+    {
+      "key": "products/db8a7acb-c946-5eda-8210-d5d3fec35290/images/ed02b79e-0f9c-56f4-8e19-1016fabc6198.jpg",
+      "sha256": "8823a757bdec8582b1ec701858469e90e95ed1c5db1a47501412a1cc1ba1b5c8",
+      "bytes": 101,
+      "contentType": "image/jpeg"
+    },
+    {
+      "key": "products/fc5c1ba9-1ff7-583a-859c-482ae466e70a/assets/7cabe5e5-7d5f-56ba-82d7-994ad80938e2.glb",
+      "sha256": "536ac8c1425d8730325c1533a9ca9bf5c7a16205f22e1e9c2b63eb03bccff7e4",
+      "bytes": 1003,
+      "contentType": "model/gltf-binary"
+    },
+    {
+      "key": "products/fc5c1ba9-1ff7-583a-859c-482ae466e70a/assets/7cabe5e5-7d5f-56ba-82d7-994ad80938e2.mobile.glb",
+      "sha256": "e0dc888806411f2bd1eea8c956305f181b8835f056e723e0ef8673365e74cf04",
+      "bytes": 503,
+      "contentType": "model/gltf-binary"
+    },
+    {
+      "key": "products/fc5c1ba9-1ff7-583a-859c-482ae466e70a/images/3c8f755c-2a84-5ff4-8c6e-2d5b0e34f8fc.jpg",
+      "sha256": "09af4211c90f504a18c4da738ac3e6ab0357b0c41f992f0b0b47dc07679e3c56",
+      "bytes": 101,
+      "contentType": "image/jpeg"
+    },
+    {
+      "key": "products/fc5c1ba9-1ff7-583a-859c-482ae466e70a/images/4dbc2c33-5bc4-50f8-9527-05242ea342f9.jpg",
+      "sha256": "92531830ab268b5058c6b1a0800c5fc143b98e3bfc88ecad3264369f2ebc34d4",
+      "bytes": 102,
+      "contentType": "image/jpeg"
+    }
+  ],
+  "uploadPlanSha256": "c7eb05d0b46744301ad9426a5588f16dcfaacfab74d567a1d49dc69a3f4286e0",
+  "planSha256": "e890f27c10054e274449b09a54de8818ed090ce05ef099ff8b7bca469e347392"
+}

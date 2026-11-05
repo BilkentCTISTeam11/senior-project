@@ -31,7 +31,7 @@ sampler = module('sample-cv2-05f.py', 'cv2_05f_sampler_tests')
 base = runner.base
 sha = lambda raw: hashlib.sha256(raw).hexdigest()
 
-RUNTIME = dict(imageId=base.WORKER, workerModule=base.WORKER_MODULE, workerSha256=base.WORKER_SHA,
+RUNTIME = dict(imageId=runner.RECEIPT_IMAGE_ID, workerModule=base.WORKER_MODULE, workerSha256=base.WORKER_SHA,
                exports=['buildMobileDerivative', 'buildParametricBox', 'computeBounds', 'computeHeightMap', 'inspectGlb', 'normalizeGlb', 'readGlb', 'validateGlb', 'writeGlb'])
 RUNTIME_BYTES = (json.dumps(RUNTIME, sort_keys=True) + '\n').encode()
 # The real runtime receipt lives only on the server: tests pin their synthetic copy in THIS module's copy of the 05a7 pins.
@@ -101,6 +101,9 @@ class FakeDocker:
         self.world, self.calls, self.fail_on = world, [], fail_on
         self.fail_code, self.fail_stderr = fail_code, fail_stderr
         self.runs = []
+        self.dhash_override = {}                                                            # image path -> forced 16-hex dHash
+        self.probe = dict(sha256=base.WORKER_SHA, exports=sorted(runner.WORKER_EXPORTS), versions=dict(node='22.0.0', v8='12.4', openssl='3.0.0'))   # what the worker image reports about glb.js
+        self.revision = runner.WORKER_REVISION                                              # its org.opencontainers.image.revision label
 
     def __call__(self, argv, *, check, capture_output, timeout):
         self.calls.append((list(argv), timeout))
@@ -115,6 +118,8 @@ class FakeDocker:
         if argv[:2] == ['docker', 'info']:
             return subprocess.CompletedProcess(argv, 0, json.dumps(dict(Warnings=[])).encode(), b'')
         if argv[:3] == ['docker', 'image', 'inspect']:
+            if any('Labels' in a for a in argv):
+                return subprocess.CompletedProcess(argv, 0, f'{argv[-1]}\t{self.revision}\n'.encode(), b'')
             return subprocess.CompletedProcess(argv, 0, (argv[-1] + '\n').encode(), b'')
         return subprocess.CompletedProcess(argv, 0, b'', b'')
 
@@ -128,6 +133,8 @@ class FakeDocker:
         args = argv[image + 1:]
         if entry == 'blender':
             return self.render(args)
+        if args[0] == '-e':
+            return (json.dumps(self.probe) + '\n').encode()
         if args[0] == '--input-type=module':
             return subprocess.run(['node', *args], check=True, capture_output=True, timeout=60).stdout
         tool = Path(args[0]).name
@@ -183,7 +190,7 @@ class FakeDocker:
             features = dict(schema='keyif.cv2-05f-front-features/1', version='cv2-05f-front-features-v1', source_id=sid, input_sha256=row['input_sha256'], c=c, c_top=c, c_bottom=c, triangles=12, area=1.0, depth=0.5, height=0.5, profile_z=[0.125] * 8)
             hashes = []
             for image in row.get('images', []):
-                dhash = '0' * 16 if scenario.get('dup') else sha(image['path'].encode())[:16]
+                dhash = self.dhash_override.get(image['path']) or ('0' * 16 if scenario.get('dup') else sha(image['path'].encode())[:16])
                 hashes.append(dict(path=image['path'], sha256=image['sha256'], dhash=dhash))
             fb = (json.dumps(features, sort_keys=True) + '\n').encode()
             hb = (json.dumps(dict(schema='keyif.cv2-05f-image-hashes/1', version='cv2-05f-front-features-v1', source_id=sid, images=hashes), sort_keys=True) + '\n').encode()
@@ -320,7 +327,7 @@ class World:
         file_pin = lambda name: dict(path=str(control / name), sha256=sha((control / name).read_bytes()))
         inputs = dict(mapped=file_pin('abo-mapped.json'), families=file_pin('abo-families.json'), roles=file_pin('category-roles.json'), baseInputs=file_pin('final-v1-INPUTS.json'))
         (self.base / 'inputs.json').write_text(json.dumps(inputs))
-        self.control_sha = runner.make_control(self.base, self.tools_sha, concurrency, blkio, inputs)['sha256']
+        self.control_sha = runner.make_control(self.base, self.tools_sha, concurrency, blkio, inputs, execute=FakeDocker(self))['sha256']
         return self.control_sha
 
     def hooks(self, **kw):

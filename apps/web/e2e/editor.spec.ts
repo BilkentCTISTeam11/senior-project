@@ -106,7 +106,7 @@ test.describe('3D design editor', () => {
     await page.getByTestId('running-total').click();
     const sheet = page.getByRole('dialog', { name: 'Maliyet özeti' });
     await expect(sheet.getByText('Ara toplam')).toHaveCount(2);
-    await sheet.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
     // Undo removes the last item, redo brings it back (FR-DSN-10).
     const totalBefore = await page.getByTestId('running-total').textContent();
@@ -225,7 +225,7 @@ test.describe('3D design editor', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menuitem', { name: 'Zemin', exact: true })).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitem', { name: 'Duvar', exact: true })).toBeFocused();
+    await expect(page.getByRole('menuitem', { name: 'Duvar ve tavan', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(customize).toBeFocused();
@@ -260,7 +260,7 @@ test.describe('3D design editor', () => {
     await page.getByRole('button', { name: 'Ceviz' }).click();
     // Door shape + colour — a separate panel (mobile's full-screen sheet, FR-MOB-06, blocks the
     // tool rail behind it), so close this one before opening the next from the rail.
-    await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).last().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Kapat', exact: true }).last().click();
     await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Kapı & pencere' }).click();
     await page.getByRole('button', { name: 'Camlı' }).click();
@@ -269,7 +269,7 @@ test.describe('3D design editor', () => {
       'aria-pressed',
       'true',
     );
-    await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).last().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
     // Save → version 2; reload keeps the total (round trip, FR-DSN-11).
     const saveButton = page.getByRole('button', { name: 'Kaydet' });

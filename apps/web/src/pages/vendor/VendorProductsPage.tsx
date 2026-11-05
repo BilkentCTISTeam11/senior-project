@@ -14,6 +14,7 @@ import { DataRow } from '../../components/ui/DataRow';
 import { NoticeBanner } from '../../components/ui/NoticeBanner';
 import { cn } from '../../lib/cn';
 import { useVendorAccess } from '../../vendor/access';
+import { familyLineText } from '../../vendor/components/FamilyContext';
 import { toErrorText } from '../../lib/errorText';
 import { assetReasonText } from '../../lib/assetReason';
 import {
@@ -343,7 +344,18 @@ function ProductRow({
           {product.name}
         </Link>
       }
-      meta={meta}
+      meta={
+        product.family ? (
+          <>
+            {meta}
+            <span className="block truncate" data-testid="vendor-family-line">
+              {familyLineText(t, product.family)}
+            </span>
+          </>
+        ) : (
+          meta
+        )
+      }
       trailing={
         <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 max-md:justify-start">
           <span className={cn('font-medium', statusTone[product.status])}>

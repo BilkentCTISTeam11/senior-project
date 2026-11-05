@@ -34,6 +34,7 @@ export function toPublicRoom(room: Room) {
       ceilingAreas: doc.ceilingAreas,
       ...(doc.ceilingFrame ? { ceilingFrame: doc.ceilingFrame } : {}),
       ...(doc.structures ? { structures: doc.structures } : {}),
+      ...(doc.walls ? { walls: doc.walls } : {}),
     },
   };
 }

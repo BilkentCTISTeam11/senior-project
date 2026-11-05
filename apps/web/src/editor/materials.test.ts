@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
+import { CABINET_MATERIAL_KEYS, MATERIAL_SLOTS, WORKTOP_MATERIAL_KEYS } from '@keyif/scene-engine';
 import {
+  CABINET_MATERIALS,
+  CABINET_SLOT_DEFAULTS,
+  cabinetLookOf,
   CEILING_MATERIALS,
   DEFAULT_CEILING_KEY,
   FLOOR_MATERIALS,
@@ -184,3 +188,36 @@ describe('resolveCeilingKey', () => {
     expect(resolveCeilingKey('floor/oak-light')).toBe(DEFAULT_CEILING_KEY);
   });
 });
+
+describe('cabinet materials (CV3-02 §7)', () => {
+  it('defines every engine key, and only those; wood keys alone carry a grain', () => {
+    const keys = [...Object.values(CABINET_MATERIAL_KEYS).flat(), ...WORKTOP_MATERIAL_KEYS];
+    expect(Object.keys(CABINET_MATERIALS).sort()).toEqual([...keys].sort());
+    const grained = keys.filter((key) => CABINET_MATERIALS[key].grain);
+    expect(grained.sort()).toEqual(['carcass.oak-light', 'front.oak-light', 'front.walnut', 'worktop.oak']);
+    for (const slot of MATERIAL_SLOTS) expect(CABINET_MATERIAL_KEYS[slot]).toContain(CABINET_SLOT_DEFAULTS[slot]);
+  });
+
+  it('a slot resolves its known key, else the option colour, else the slot default', () => {
+    expect(cabinetLookOf('front', { materialKey: 'front.walnut', colourHex: '#000000' })).toEqual({ key: 'front.walnut', def: CABINET_MATERIALS['front.walnut'] });
+    // Unknown key (a newer line entry this build does not know): its own colour on the slot default's surface.
+    expect(cabinetLookOf('front', { materialKey: 'front.cherry', colourHex: '#8a3324' })).toEqual({
+      key: null,
+      def: { ...CABINET_MATERIALS['front.white-matt'], color: '#8a3324' },
+    });
+    // A key of another slot is not drawable here (a front key never paints a carcass).
+    expect(cabinetLookOf('carcass', { materialKey: 'front.walnut' })).toEqual({ key: 'carcass.white', def: CABINET_MATERIALS['carcass.white'] });
+    expect(cabinetLookOf('handle')).toEqual({ key: 'handle.bar-steel', def: CABINET_MATERIALS['handle.bar-steel'] });
+    // CV3-04 §5: the run worktop has its own keys and default.
+    expect(cabinetLookOf('worktop', { materialKey: 'worktop.oak' })).toEqual({ key: 'worktop.oak', def: CABINET_MATERIALS['worktop.oak'] });
+    expect(cabinetLookOf('worktop', { materialKey: 'front.walnut' })).toEqual({ key: 'worktop.white-stone', def: CABINET_MATERIALS['worktop.white-stone'] });
+  });
+
+  it('no key is metallic: without an environment map metalness only removes diffuse light (review 1)', () => {
+    // The editor's lights reach a cabinet face only as diffuse light; a metalness m keeps (1 − m) of it, so steel at 0.5
+    // rendered #28 grey. Every key keeps its full colour as diffuse albedo.
+    for (const [key, def] of Object.entries(CABINET_MATERIALS)) expect(def.metalness ?? 0, key).toBe(0);
+    expect(CABINET_MATERIALS['handle.bar-steel'].color).toBe('#a7a9ac');
+  });
+});
+

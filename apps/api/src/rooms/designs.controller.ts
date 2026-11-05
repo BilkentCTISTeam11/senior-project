@@ -1,11 +1,66 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { applyDecorators, Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiHeader,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiPayloadTooLargeResponse,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiQuery,
+  ApiTags,
+  ApiUnprocessableEntityResponse,
+} from '@nestjs/swagger';
+import { parseSceneCapabilities, SCENE_CAPABILITIES_HEADER } from '@keyif/scene-schema';
 import { IsBoolean, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Min } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { DesignsService } from './designs.service';
-import { DesignCheckResponse, DesignResponse, DesignSaveResponse } from './dto/room.response';
+import { DesignCheckResponse, DesignDetailResponse, DesignResponse, ErrorResponse } from './dto/room.response';
+
+/** CV3-01a Part D: the scene capabilities the client can round-trip; absent means none. Node lower-cases header names. */
+const CAPABILITIES = SCENE_CAPABILITIES_HEADER.toLowerCase();
+/** The header and the refusals shared by `PUT /designs/:id` and `POST /designs/:id/check` (CV3-01a Parts D–F). */
+const SceneWrite = () =>
+  applyDecorators(
+    ApiHeader({
+      name: CAPABILITIES,
+      required: false,
+      description:
+        'Comma-separated scene capabilities the client can save without loss (e.g. custom-furniture-v1). Absent or empty ' +
+        'means none. Keys are case-sensitive and trimmed; unknown keys are ignored. A request whose stored or submitted ' +
+        'scene needs an undeclared key is refused with 409 SCENE_CAPABILITY_REQUIRED and nothing is written.',
+    }),
+    ApiBadRequestResponse({ type: ErrorResponse, description: 'SCENE_INVALID (details: schema issues), SCENE_ROOM_MISMATCH, PLACEMENT_BLOCKED' }),
+    ApiConflictResponse({
+      type: ErrorResponse,
+      description: 'SCENE_CAPABILITY_REQUIRED (details.missing: string[]); on save also VERSION_CONFLICT (details.currentVersion)',
+    }),
+    ApiUnprocessableEntityResponse({
+      type: ErrorResponse,
+      description:
+        'FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while ' +
+        'CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is ' +
+        'off; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with ' +
+        'no system it is refused), ' +
+        'CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), ' +
+        'CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), ' +
+        'CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), ' +
+        'COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, ' +
+        'COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, ' +
+        'COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, ' +
+        'COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the ' +
+        'modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), ' +
+        'SCENE_ITEM_LIMIT (details.count, details.limit: 400), ' +
+        'SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID',
+    }),
+    ApiPayloadTooLargeResponse({ type: ErrorResponse, description: 'PAYLOAD_TOO_LARGE: the JSON body is over 192 kB' }),
+  );
 
 class CreateDesignDto {
   @ApiProperty() @IsUUID() roomId!: string;
@@ -51,23 +106,35 @@ export class DesignsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Design with scene, server validation and cost summary (FR-DSN-15/16)' })
-  @ApiOkResponse({ type: DesignSaveResponse })
+  @ApiOkResponse({ type: DesignDetailResponse })
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.designs.get(user.id, id);
   }
 
   @Put(':id')
   @ApiOperation({ summary: 'Save the scene: validates with FR-DSN-26, bumps the version, returns cost (FR-DSN-11)' })
-  @ApiOkResponse({ type: DesignSaveResponse })
-  save(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SaveDesignDto) {
-    return this.designs.save(user.id, id, dto);
+  @ApiOkResponse({ type: DesignDetailResponse })
+  @SceneWrite()
+  save(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SaveDesignDto,
+    @Headers(CAPABILITIES) capabilities?: string,
+  ) {
+    return this.designs.save(user.id, id, dto, parseSceneCapabilities(capabilities));
   }
 
   @Post(':id/check')
   @ApiOperation({ summary: 'Validate + price a scene without saving' })
   @ApiCreatedResponse({ type: DesignCheckResponse })
-  check(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CheckDesignDto) {
-    return this.designs.check(user.id, id, dto.scene);
+  @SceneWrite()
+  check(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CheckDesignDto,
+    @Headers(CAPABILITIES) capabilities?: string,
+  ) {
+    return this.designs.check(user.id, id, dto.scene, parseSceneCapabilities(capabilities));
   }
 
   @Patch(':id')

@@ -12,9 +12,11 @@ import {
 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
 import { CEILING_EDGE_THICKNESS } from './extrude';
-import { railAt } from './curtainRails';
+import { normaliseCurtainRails, railAt, railHeight } from './curtainRails';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
 import { wallsOf } from './polygon';
+import { effectiveProduct } from './itemDims';
+import { runOwnedPredicate } from './runs/frame';
 
 /** What the height rules read: the item's anchor plus two product facts. */
 export interface HeightSubject {
@@ -24,9 +26,10 @@ export interface HeightSubject {
 }
 type HeightProduct = Omit<HeightSubject, 'anchor'> & ProductWithBounds;
 
-/** Ceiling fixtures fixed flush to the ceiling (recessed spots, cove LED strips). Chandeliers and
- *  pendants, and any other ceiling item, keep their rod and can be lowered. */
-const FLUSH_FIXTURES = new Set(['SPOT', 'LED_STRIP']);
+/** Ceiling fixtures fixed flush to the ceiling (recessed spots, cove LED strips, CV2-16a panels and linear lights; a suspended
+ *  linear variant gets its drop from 16e0 params). Chandeliers and pendants, and any other ceiling item, keep their rod and can be
+ *  lowered. */
+const FLUSH_FIXTURES = new Set(['SPOT', 'LED_STRIP', 'PANEL', 'LINEAR']);
 /** Wall items that hang from the ceiling line (a curtain rail), not at a chosen height. */
 const CEILING_HUNG_CATEGORIES = new Set(['perde']);
 
@@ -87,7 +90,7 @@ export function pinnedHeight(
     const along =
       (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
     const rail = railAt(rails, item.wallIndex, along);
-    if (rail) return Math.max(0, rail.height - geometricSize(product).height);
+    if (rail) return Math.max(0, railHeight(rail, room) - geometricSize(product).height);
   }
   return Math.max(
     0,
@@ -99,17 +102,25 @@ export function pinnedHeight(
 
 /**
  * Puts every fixed-height item back at the ceiling — designs saved before task 43 may hold a spot
- * or curtain that was pulled down, and a ceiling-height change must carry them along. Returns the
- * same scene object when nothing moves.
+ * or curtain that was pulled down, and a ceiling-height change must carry them along. 57-D: also
+ * normalises curtain rail heights (`normaliseCurtainRails`) and re-hangs the curtains on them.
+ * Returns the same scene object when nothing moves.
  */
 export function pinFixedItems(
   room: RoomDocument,
-  scene: SceneDocument,
+  original: SceneDocument,
   products: Readonly<Record<string, HeightProduct>>,
 ): SceneDocument {
-  let changed = false;
+  // 57-D: rails first (a ceiling korniş follows the ceiling, a wall rail stays under it), then
+  // the curtains on them follow their rod.
+  const scene = normaliseCurtainRails(room, original);
+  let changed = scene !== original;
+  const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item) => {
-    const product = products[item.productId];
+    // CV3: run members and their slot guests move only with their run (CV3-03 `applyRunPoses`, M2); MOD-1a §3.3:
+    // composition members only with their group.
+    if (runOwned(item) || item.compositionId !== undefined) return item;
+    const product = effectiveProduct(item, products[item.productId]);
     const y = product ? pinnedHeight(room, item, product, recessOf(scene, item.id, { ...product, anchor: item.anchor }), scene.curtainRails) : null;
     if (y === null || Math.abs(item.position.y - y) < 1e-6) return item;
     changed = true;
@@ -134,6 +145,8 @@ export const DEFAULT_WALL_MOUNT: Readonly<Record<string, WallMountDefault>> = {
   tablo: { reference: 'centre', heightM: 1.5 },
   'duvar-rafi': { reference: 'bottom', heightM: 1.2 },
   'mutfak-dolabi': { reference: 'bottom', heightM: 1.45 },
+  // CV3-01b review C7: configurable WALL modules hang like kitchen wall units.
+  'mutfak-modulu': { reference: 'bottom', heightM: 1.45 },
   'lavabo-dolabi': { reference: 'bottom', heightM: 0.5 },
   davlumbaz: { reference: 'bottom', heightM: 1.55 },
   klima: { reference: 'bottom', heightM: 2.1 },

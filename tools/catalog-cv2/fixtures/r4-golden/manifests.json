@@ -1,0 +1,3001 @@
+[
+  {
+    "records": [
+      {
+        "axisMapping": "glTF:x=width,y=height,z=depth",
+        "categorySlug": "sehpa",
+        "dimensions": {
+          "depth": 0.6,
+          "height": 0.45,
+          "width": 0.9
+        },
+        "facts": "inspected",
+        "familyKey": "abo:family:172ccad81f7816b900dcb73c15024177",
+        "images": [
+          {
+            "bytes": 39,
+            "height": 1000,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation; optimisation; mobile derivative; see modifications",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B000000002-1.jpg",
+            "role": "catalogue_photo",
+            "sha256": "14273b4ca5b07b2b24f1fbf90da96764bcc9e0d6e88ec0847df71010310a8f89",
+            "width": 1000
+          },
+          {
+            "bytes": 39,
+            "height": 1000,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation; optimisation; mobile derivative; see modifications",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B000000002-2.jpg",
+            "role": "catalogue_photo",
+            "sha256": "f89abad64ecb0989f327b22cf7f89409920582ce9637f394e2f259b139aa275c",
+            "width": 1000
+          }
+        ],
+        "mobile": {
+          "bounds": {
+            "max": [
+              0.45,
+              0.45,
+              0.3
+            ],
+            "min": [
+              -0.45,
+              0,
+              -0.3
+            ]
+          },
+          "bytes": 48,
+          "front": {
+            "artifactSha256": "35b032c2fb51d6d4fb87a8bb52bbf3b017dc2d705a02ebc81d08ecd6418e561c",
+            "lineageSha256": "aad6eebc56f10e0711edc81a22df53cd5c67b388dd44f1f158d97fc54af93e46",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/a06/abo-B000000002/mobile.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "8f4253053f70de11176c3b5633ad7eaf0c18504a17310cfaa08a549cd510eb2d",
+          "triangles": 500,
+          "unreadableTexture": false
+        },
+        "modelId": "B000000002",
+        "modelProvenance": {
+          "appearance": {
+            "artifactSha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4",
+            "value": "A-09 visual review pass at final primary 83a4f01bc66d0153730b43e765ebfcea787afc2043e4ca87a0cf1c5b359d4dc4"
+          },
+          "licence": {
+            "attribution": "Amazon.com — CC-BY-4.0",
+            "author": "Amazon.com",
+            "changes": "origin translation; optimisation; mobile derivative; see modifications",
+            "id": "CC-BY-4.0",
+            "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+            "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        },
+        "modifications": [
+          {
+            "kind": "a04_translation",
+            "note": "translate",
+            "receipt": {
+              "path": "catalog:a04/abo-B000000002/receipt.json",
+              "sha256": "aad6eebc56f10e0711edc81a22df53cd5c67b388dd44f1f158d97fc54af93e46"
+            }
+          }
+        ],
+        "mount": "floor",
+        "originPolicy": {
+          "a04ReceiptSha256": "aad6eebc56f10e0711edc81a22df53cd5c67b388dd44f1f158d97fc54af93e46",
+          "policy": "editor_bbox_bottom_center"
+        },
+        "primary": {
+          "bounds": {
+            "max": [
+              0.45,
+              0.45,
+              0.3
+            ],
+            "min": [
+              -0.45,
+              0,
+              -0.3
+            ]
+          },
+          "bytes": 49,
+          "front": {
+            "artifactSha256": "35b032c2fb51d6d4fb87a8bb52bbf3b017dc2d705a02ebc81d08ecd6418e561c",
+            "lineageSha256": "aad6eebc56f10e0711edc81a22df53cd5c67b388dd44f1f158d97fc54af93e46",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/a06/abo-B000000002/primary.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "83a4f01bc66d0153730b43e765ebfcea787afc2043e4ca87a0cf1c5b359d4dc4",
+          "triangles": 1000,
+          "unreadableTexture": false
+        },
+        "privateSourceName": "Synthetic Coffee Table",
+        "publicName": "Synthetic Coffee Table",
+        "receipts": {
+          "a01": {
+            "path": "catalog:a01/abo-B000000002/receipt.json",
+            "sha256": "7d606b8ab5d1bb2ede6e1e5e09291b02148d2d911f34e07df855f12e798bc305"
+          },
+          "a03": [
+            {
+              "path": "catalog:a04/abo-B000000002/front-view.json",
+              "sha256": "35b032c2fb51d6d4fb87a8bb52bbf3b017dc2d705a02ebc81d08ecd6418e561c"
+            }
+          ],
+          "a04": {
+            "path": "catalog:a04/abo-B000000002/receipt.json",
+            "sha256": "aad6eebc56f10e0711edc81a22df53cd5c67b388dd44f1f158d97fc54af93e46"
+          },
+          "a06": {
+            "path": "catalog:a06/abo-B000000002/receipt.json",
+            "sha256": "9a19e44312acd591ecdf27841f98de4d95e4df1c37805692b3785bb048cfb503"
+          },
+          "frontView": {
+            "path": "catalog:a04/abo-B000000002/front-view.json",
+            "sha256": "35b032c2fb51d6d4fb87a8bb52bbf3b017dc2d705a02ebc81d08ecd6418e561c"
+          },
+          "visualLedger": {
+            "path": "catalog:a07/visual-ledger.json",
+            "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+          }
+        },
+        "role": "object",
+        "scaleBasis": {
+          "axisOrder": "glTF:x=width,y=height,z=depth",
+          "evidenceSha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600",
+          "kind": "source_model_extent",
+          "values": {
+            "depth": 0.6,
+            "height": 0.45,
+            "width": 0.9
+          }
+        },
+        "selectedSeed": false,
+        "source": "abo",
+        "sourceArtifacts": [
+          {
+            "kind": "image",
+            "path": "abo:out/img/B000000002-1.jpg",
+            "sha256": "14273b4ca5b07b2b24f1fbf90da96764bcc9e0d6e88ec0847df71010310a8f89"
+          },
+          {
+            "kind": "image",
+            "path": "abo:out/img/B000000002-2.jpg",
+            "sha256": "f89abad64ecb0989f327b22cf7f89409920582ce9637f394e2f259b139aa275c"
+          },
+          {
+            "kind": "a01_receipt",
+            "path": "catalog:a01/abo-B000000002/receipt.json",
+            "sha256": "7d606b8ab5d1bb2ede6e1e5e09291b02148d2d911f34e07df855f12e798bc305"
+          },
+          {
+            "kind": "render_receipt",
+            "path": "catalog:a04/abo-B000000002/front-view.json",
+            "sha256": "35b032c2fb51d6d4fb87a8bb52bbf3b017dc2d705a02ebc81d08ecd6418e561c"
+          },
+          {
+            "kind": "a04_receipt",
+            "path": "catalog:a04/abo-B000000002/receipt.json",
+            "sha256": "aad6eebc56f10e0711edc81a22df53cd5c67b388dd44f1f158d97fc54af93e46"
+          },
+          {
+            "kind": "mobile",
+            "path": "catalog:a06/abo-B000000002/mobile.glb",
+            "sha256": "8f4253053f70de11176c3b5633ad7eaf0c18504a17310cfaa08a549cd510eb2d"
+          },
+          {
+            "kind": "primary",
+            "path": "catalog:a06/abo-B000000002/primary.glb",
+            "sha256": "83a4f01bc66d0153730b43e765ebfcea787afc2043e4ca87a0cf1c5b359d4dc4"
+          },
+          {
+            "kind": "final_a01_receipt",
+            "path": "catalog:a06/abo-B000000002/receipt.json",
+            "sha256": "9a19e44312acd591ecdf27841f98de4d95e4df1c37805692b3785bb048cfb503"
+          },
+          {
+            "kind": "visual_ledger",
+            "path": "catalog:a07/visual-ledger.json",
+            "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+          },
+          {
+            "kind": "abo_families",
+            "path": "catalog:a09/control-v1/abo-families.json",
+            "sha256": "fc8342f714d1d650a1a0deb9afa0671b6055f5a9f4248d993bb8ad33679512dc"
+          },
+          {
+            "kind": "abo_mapped",
+            "path": "catalog:a09/control-v1/abo-mapped.json",
+            "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+          },
+          {
+            "kind": "input_pack",
+            "path": "catalog:a09/control-v1/build-inputs.json",
+            "sha256": "21dacd1516b15fa0c0b0985bf272d821fc9d0f8a2e01c52475fb6a1ccadb4454"
+          },
+          {
+            "kind": "category_roles",
+            "path": "catalog:a09/control-v1/category-roles.json",
+            "sha256": "46dd4abe71c69da805d77f217e9745e17624f7ee750125c8c36bc18d060e125c"
+          },
+          {
+            "kind": "sam_sources",
+            "path": "catalog:a09/control-v1/sam3d-sources.json",
+            "sha256": "6869cee29951b955ac0fbbc8b8ee3b9c66a5cdc9ba5ff7b16a0634795c95ab8e"
+          },
+          {
+            "kind": "fixtures_fix",
+            "path": "fixtures:manifest-fix.jsonl",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "kind": "fixtures_fix2",
+            "path": "fixtures:manifest-fix2.jsonl",
+            "sha256": "f778f2ec2a5021a1a891f19980285ad7d290c236a5a06db791d6f594f21aa4cc"
+          },
+          {
+            "kind": "fixtures_base",
+            "path": "fixtures:manifest.jsonl",
+            "sha256": "015ba55f4bafaf7cbc79f6073abba193ab958b8c2a3ddc913ce81b789170e2a9"
+          }
+        ],
+        "sourceReasons": [
+          "scale_outlier"
+        ],
+        "status": "review",
+        "upstreamItemId": "B000000002"
+      },
+      {
+        "axisMapping": "glTF:x=width,y=height,z=depth",
+        "categorySlug": "sehpa",
+        "dimensions": {
+          "depth": 0.5,
+          "height": 0.45,
+          "width": 0.8
+        },
+        "facts": "inspected",
+        "familyKey": "abo:family:2502dc12de8d8655ee9bb07fc93a17fc",
+        "images": [
+          {
+            "bytes": 39,
+            "height": 1200,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B0000000A2-1.jpg",
+            "role": "catalogue_photo",
+            "sha256": "a88c86fb343b2c93c5112896c82313dd610881b220aaad6e9ce85fd37a5b30a7",
+            "width": 1200
+          },
+          {
+            "bytes": 39,
+            "height": 1200,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B0000000A2-2.jpg",
+            "role": "catalogue_photo",
+            "sha256": "eb7bb52af036819084a10c3a9552e4d999c96f43d1c4dc6482b346f2be92dd06",
+            "width": 1200
+          }
+        ],
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "mobile": {
+          "bounds": {
+            "max": [
+              0.4,
+              0.45,
+              0.25
+            ],
+            "min": [
+              -0.4,
+              0,
+              -0.25
+            ]
+          },
+          "bytes": 58,
+          "front": {
+            "artifactSha256": "e490dcf8fb519fd86e3f961e274ddc347c15f27811865e3741ebcb538d5bbf08",
+            "basis": "numeric_front_screen_v1",
+            "lineageSha256": "7f74f27ee7755c9d82fd089171ef465b878335bde28c597798674475f081383e",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/cv2-05f/s4-v1/abo-B0000000A2/mobile.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "5a8ba2e14391ceac4d14276311f6af3b26068cce46daf6384e940149e0ef63fa",
+          "triangles": 600,
+          "unreadableTexture": false
+        },
+        "modelId": "B0000000A2",
+        "modelProvenance": {
+          "licence": {
+            "attribution": "Amazon.com — CC-BY-4.0",
+            "author": "Amazon.com",
+            "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+            "id": "CC-BY-4.0",
+            "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+            "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        },
+        "modifications": [
+          {
+            "kind": "a04_translation",
+            "note": "translate to bottom centre",
+            "receipt": {
+              "path": "catalog:cv2-05f/s3-v1/abo-B0000000A2/receipt.json",
+              "sha256": "7f74f27ee7755c9d82fd089171ef465b878335bde28c597798674475f081383e"
+            }
+          }
+        ],
+        "mount": "floor",
+        "originPolicy": {
+          "a04ReceiptSha256": "7f74f27ee7755c9d82fd089171ef465b878335bde28c597798674475f081383e",
+          "policy": "editor_bbox_bottom_center"
+        },
+        "primary": {
+          "bounds": {
+            "max": [
+              0.4,
+              0.45,
+              0.25
+            ],
+            "min": [
+              -0.4,
+              0,
+              -0.25
+            ]
+          },
+          "bytes": 59,
+          "front": {
+            "artifactSha256": "e490dcf8fb519fd86e3f961e274ddc347c15f27811865e3741ebcb538d5bbf08",
+            "basis": "numeric_front_screen_v1",
+            "lineageSha256": "7f74f27ee7755c9d82fd089171ef465b878335bde28c597798674475f081383e",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/cv2-05f/s4-v1/abo-B0000000A2/primary.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "8d98960c2e659f1c9286f171fd21d3269a48ab51744098acaa8a000183285dcf",
+          "triangles": 1200,
+          "unreadableTexture": false
+        },
+        "privateSourceName": "Synthetic Bulk Table B",
+        "publicName": "Synthetic Bulk Table B",
+        "receipts": {
+          "a01": {
+            "path": "catalog:cv2-05f/s1-v1/abo-B0000000A2/receipt.json",
+            "sha256": "194a4f8978b4855fec769656e9330c5a26d8367bf74bbdb1ae120818719d5654"
+          },
+          "a03": [],
+          "a04": {
+            "path": "catalog:cv2-05f/s3-v1/abo-B0000000A2/receipt.json",
+            "sha256": "7f74f27ee7755c9d82fd089171ef465b878335bde28c597798674475f081383e"
+          },
+          "a06": {
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A2/receipt.json",
+            "sha256": "c5a9b3dd9bd3c1e0e886c66fe248c986bac035924367015f0e4b7c5cc8606c3d"
+          },
+          "frontView": {
+            "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A2.front-features.json",
+            "sha256": "e490dcf8fb519fd86e3f961e274ddc347c15f27811865e3741ebcb538d5bbf08"
+          }
+        },
+        "role": "object",
+        "scaleBasis": {
+          "axisOrder": "glTF:x=width,y=height,z=depth",
+          "evidenceSha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600",
+          "kind": "source_model_extent",
+          "values": {
+            "depth": 0.5,
+            "height": 0.45,
+            "width": 0.8
+          }
+        },
+        "selectedSeed": false,
+        "source": "abo",
+        "sourceArtifacts": [
+          {
+            "kind": "image",
+            "path": "abo:out/img/B0000000A2-1.jpg",
+            "sha256": "a88c86fb343b2c93c5112896c82313dd610881b220aaad6e9ce85fd37a5b30a7"
+          },
+          {
+            "kind": "image",
+            "path": "abo:out/img/B0000000A2-2.jpg",
+            "sha256": "eb7bb52af036819084a10c3a9552e4d999c96f43d1c4dc6482b346f2be92dd06"
+          },
+          {
+            "kind": "a01_receipt",
+            "path": "catalog:cv2-05f/s1-v1/abo-B0000000A2/receipt.json",
+            "sha256": "194a4f8978b4855fec769656e9330c5a26d8367bf74bbdb1ae120818719d5654"
+          },
+          {
+            "kind": "front_screen_receipt",
+            "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A2.front-features.json",
+            "sha256": "e490dcf8fb519fd86e3f961e274ddc347c15f27811865e3741ebcb538d5bbf08"
+          },
+          {
+            "kind": "a04_receipt",
+            "path": "catalog:cv2-05f/s3-v1/abo-B0000000A2/receipt.json",
+            "sha256": "7f74f27ee7755c9d82fd089171ef465b878335bde28c597798674475f081383e"
+          },
+          {
+            "kind": "mobile",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A2/mobile.glb",
+            "sha256": "5a8ba2e14391ceac4d14276311f6af3b26068cce46daf6384e940149e0ef63fa"
+          },
+          {
+            "kind": "primary",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A2/primary.glb",
+            "sha256": "8d98960c2e659f1c9286f171fd21d3269a48ab51744098acaa8a000183285dcf"
+          },
+          {
+            "kind": "final_a01_receipt",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A2/receipt.json",
+            "sha256": "c5a9b3dd9bd3c1e0e886c66fe248c986bac035924367015f0e4b7c5cc8606c3d"
+          }
+        ],
+        "sourceReasons": [
+          "scale_outlier"
+        ],
+        "status": "review",
+        "upstreamItemId": "B0000000A2"
+      },
+      {
+        "axisMapping": "glTF:x=width,y=height,z=depth",
+        "categorySlug": "sehpa",
+        "dimensions": {
+          "depth": 0.45,
+          "height": 0.5,
+          "width": 0.7
+        },
+        "facts": "inspected",
+        "familyKey": "abo:family:2f2d67f6684a848f6ba80a64ecf95d12",
+        "images": [
+          {
+            "bytes": 39,
+            "height": 1200,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B0000000A1-1.jpg",
+            "role": "catalogue_photo",
+            "sha256": "0dd5696e464b054b463733a7a78080ae0c19df654d2d9551fa8a6512d64d4c33",
+            "width": 1200
+          },
+          {
+            "bytes": 39,
+            "height": 1200,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B0000000A1-2.jpg",
+            "role": "catalogue_photo",
+            "sha256": "df1cc2498ff1f4cc9d3d3b93d87f4c1a8c3493870df818755007111828e1de80",
+            "width": 1200
+          }
+        ],
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "mobile": {
+          "bounds": {
+            "max": [
+              0.35,
+              0.5,
+              0.225
+            ],
+            "min": [
+              -0.35,
+              0,
+              -0.225
+            ]
+          },
+          "bytes": 58,
+          "front": {
+            "artifactSha256": "54d7adace75c1f4003dbb311b24ecd16562d06a8a79241247e184ec014474c58",
+            "basis": "numeric_front_screen_v1",
+            "lineageSha256": "d7f9f896039c3bf40ba1a5d4079b1dd388baa06898eafd9b08cd3420aef03872",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/cv2-05f/s4-v1/abo-B0000000A1/mobile.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "caef1bf91769bf44ce9cb53abfed1e1f6a0c689dfbe31e8af863bb0cd620ca4e",
+          "triangles": 600,
+          "unreadableTexture": false
+        },
+        "modelId": "B0000000A1",
+        "modelProvenance": {
+          "licence": {
+            "attribution": "Amazon.com — CC-BY-4.0",
+            "author": "Amazon.com",
+            "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+            "id": "CC-BY-4.0",
+            "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+            "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        },
+        "modifications": [
+          {
+            "kind": "a04_translation",
+            "note": "translate to bottom centre",
+            "receipt": {
+              "path": "catalog:cv2-05f/s3-v1/abo-B0000000A1/receipt.json",
+              "sha256": "d7f9f896039c3bf40ba1a5d4079b1dd388baa06898eafd9b08cd3420aef03872"
+            }
+          }
+        ],
+        "mount": "floor",
+        "originPolicy": {
+          "a04ReceiptSha256": "d7f9f896039c3bf40ba1a5d4079b1dd388baa06898eafd9b08cd3420aef03872",
+          "policy": "editor_bbox_bottom_center"
+        },
+        "primary": {
+          "bounds": {
+            "max": [
+              0.35,
+              0.5,
+              0.225
+            ],
+            "min": [
+              -0.35,
+              0,
+              -0.225
+            ]
+          },
+          "bytes": 59,
+          "front": {
+            "artifactSha256": "54d7adace75c1f4003dbb311b24ecd16562d06a8a79241247e184ec014474c58",
+            "basis": "numeric_front_screen_v1",
+            "lineageSha256": "d7f9f896039c3bf40ba1a5d4079b1dd388baa06898eafd9b08cd3420aef03872",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/cv2-05f/s4-v1/abo-B0000000A1/primary.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "d7798377837d8fcf82e481f0722bf18865bf1ed5cb98411d0f684134e89fbec1",
+          "triangles": 1200,
+          "unreadableTexture": false
+        },
+        "privateSourceName": "Synthetic Bulk Table A",
+        "publicName": "Synthetic Bulk Table A",
+        "receipts": {
+          "a01": {
+            "path": "catalog:cv2-05f/s1-v1/abo-B0000000A1/receipt.json",
+            "sha256": "8f68e27ab441c044d5884f013e2496c9386c787d33d4e2b27c82ac3dec0b0050"
+          },
+          "a03": [],
+          "a04": {
+            "path": "catalog:cv2-05f/s3-v1/abo-B0000000A1/receipt.json",
+            "sha256": "d7f9f896039c3bf40ba1a5d4079b1dd388baa06898eafd9b08cd3420aef03872"
+          },
+          "a06": {
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A1/receipt.json",
+            "sha256": "62c92f0968ed4318b711370e6ec407128bc539f86aab40cef893ba0088974a45"
+          },
+          "frontView": {
+            "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A1.front-features.json",
+            "sha256": "54d7adace75c1f4003dbb311b24ecd16562d06a8a79241247e184ec014474c58"
+          }
+        },
+        "role": "object",
+        "scaleBasis": {
+          "axisOrder": "glTF:x=width,y=height,z=depth",
+          "evidenceSha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600",
+          "kind": "source_model_extent",
+          "values": {
+            "depth": 0.45,
+            "height": 0.5,
+            "width": 0.7
+          }
+        },
+        "selectedSeed": false,
+        "source": "abo",
+        "sourceArtifacts": [
+          {
+            "kind": "image",
+            "path": "abo:out/img/B0000000A1-1.jpg",
+            "sha256": "0dd5696e464b054b463733a7a78080ae0c19df654d2d9551fa8a6512d64d4c33"
+          },
+          {
+            "kind": "image",
+            "path": "abo:out/img/B0000000A1-2.jpg",
+            "sha256": "df1cc2498ff1f4cc9d3d3b93d87f4c1a8c3493870df818755007111828e1de80"
+          },
+          {
+            "kind": "a01_receipt",
+            "path": "catalog:cv2-05f/s1-v1/abo-B0000000A1/receipt.json",
+            "sha256": "8f68e27ab441c044d5884f013e2496c9386c787d33d4e2b27c82ac3dec0b0050"
+          },
+          {
+            "kind": "front_screen_receipt",
+            "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A1.front-features.json",
+            "sha256": "54d7adace75c1f4003dbb311b24ecd16562d06a8a79241247e184ec014474c58"
+          },
+          {
+            "kind": "a04_receipt",
+            "path": "catalog:cv2-05f/s3-v1/abo-B0000000A1/receipt.json",
+            "sha256": "d7f9f896039c3bf40ba1a5d4079b1dd388baa06898eafd9b08cd3420aef03872"
+          },
+          {
+            "kind": "mobile",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A1/mobile.glb",
+            "sha256": "caef1bf91769bf44ce9cb53abfed1e1f6a0c689dfbe31e8af863bb0cd620ca4e"
+          },
+          {
+            "kind": "primary",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A1/primary.glb",
+            "sha256": "d7798377837d8fcf82e481f0722bf18865bf1ed5cb98411d0f684134e89fbec1"
+          },
+          {
+            "kind": "final_a01_receipt",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A1/receipt.json",
+            "sha256": "62c92f0968ed4318b711370e6ec407128bc539f86aab40cef893ba0088974a45"
+          }
+        ],
+        "sourceReasons": [
+          "gates_passed_with_flags"
+        ],
+        "status": "ok",
+        "upstreamItemId": "B0000000A1"
+      },
+      {
+        "axisMapping": "glTF:x=width,y=height,z=depth",
+        "categorySlug": "sehpa",
+        "dimensions": {
+          "depth": 0.4,
+          "height": 0.55,
+          "width": 0.6
+        },
+        "facts": "inspected",
+        "familyKey": "abo:family:98e9d9998a75dffc76f88b3db035e543",
+        "images": [
+          {
+            "bytes": 39,
+            "height": 1200,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B0000000A3-1.jpg",
+            "role": "catalogue_photo",
+            "sha256": "f39ee8a04a8e3e69583937723f9887665713070f77da767b4dfe47430b157814",
+            "width": 1200
+          },
+          {
+            "bytes": 39,
+            "height": 1200,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B0000000A3-2.jpg",
+            "role": "catalogue_photo",
+            "sha256": "0b1e51f66b76e9291bf8f4522681dab5ef139426d4d62a2e0c39d7bceca8d419",
+            "width": 1200
+          }
+        ],
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "mobile": {
+          "bounds": {
+            "max": [
+              0.3,
+              0.55,
+              0.2
+            ],
+            "min": [
+              -0.3,
+              0,
+              -0.2
+            ]
+          },
+          "bytes": 58,
+          "front": {
+            "artifactSha256": "80e2a5152deb29be2839d9e96e5338c7a9542e47fb61c85c134581cc1f294ee8",
+            "basis": "numeric_front_screen_v1",
+            "lineageSha256": "54692887d3ac079bbf03e0790131d66ef05d0d6a7187cf2d151f92742d6805bf",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/cv2-05f/s4-v1/abo-B0000000A3/mobile.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "0352abbe73d0d437348d51e228ca0d127a43b5bb0c94e0f7b2a129c4ed0aee2b",
+          "triangles": 600,
+          "unreadableTexture": false
+        },
+        "modelId": "B0000000A3",
+        "modelProvenance": {
+          "licence": {
+            "attribution": "Amazon.com — CC-BY-4.0",
+            "author": "Amazon.com",
+            "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+            "id": "CC-BY-4.0",
+            "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+            "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        },
+        "modifications": [
+          {
+            "kind": "a04_translation",
+            "note": "translate to bottom centre",
+            "receipt": {
+              "path": "catalog:cv2-05f/s3-v1/abo-B0000000A3/receipt.json",
+              "sha256": "54692887d3ac079bbf03e0790131d66ef05d0d6a7187cf2d151f92742d6805bf"
+            }
+          }
+        ],
+        "mount": "floor",
+        "originPolicy": {
+          "a04ReceiptSha256": "54692887d3ac079bbf03e0790131d66ef05d0d6a7187cf2d151f92742d6805bf",
+          "policy": "editor_bbox_bottom_center"
+        },
+        "primary": {
+          "bounds": {
+            "max": [
+              0.3,
+              0.55,
+              0.2
+            ],
+            "min": [
+              -0.3,
+              0,
+              -0.2
+            ]
+          },
+          "bytes": 59,
+          "front": {
+            "artifactSha256": "80e2a5152deb29be2839d9e96e5338c7a9542e47fb61c85c134581cc1f294ee8",
+            "basis": "numeric_front_screen_v1",
+            "lineageSha256": "54692887d3ac079bbf03e0790131d66ef05d0d6a7187cf2d151f92742d6805bf",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/cv2-05f/s4-v1/abo-B0000000A3/primary.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "fa76f09b2bab83f65d28e2f23805e7d12a894d19887f61f27c65a01dfecd9590",
+          "triangles": 1200,
+          "unreadableTexture": false
+        },
+        "privateSourceName": "Synthetic Bulk Table C",
+        "publicName": "Synthetic Bulk Table C",
+        "receipts": {
+          "a01": {
+            "path": "catalog:cv2-05f/s1-v1/abo-B0000000A3/receipt.json",
+            "sha256": "d0ceebdf1f77393e7ad3290c0606543e70fb7bd6d3d60c225c651514d4f9a0c7"
+          },
+          "a03": [],
+          "a04": {
+            "path": "catalog:cv2-05f/s3-v1/abo-B0000000A3/receipt.json",
+            "sha256": "54692887d3ac079bbf03e0790131d66ef05d0d6a7187cf2d151f92742d6805bf"
+          },
+          "a06": {
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A3/receipt.json",
+            "sha256": "d61fca3be0dd21db717c34ffb5b1aeaa4690b29d9644ca3288da71ab4d877509"
+          },
+          "frontView": {
+            "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A3.front-features.json",
+            "sha256": "80e2a5152deb29be2839d9e96e5338c7a9542e47fb61c85c134581cc1f294ee8"
+          }
+        },
+        "role": "object",
+        "scaleBasis": {
+          "axisOrder": "glTF:x=width,y=height,z=depth",
+          "evidenceSha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600",
+          "kind": "source_model_extent",
+          "values": {
+            "depth": 0.4,
+            "height": 0.55,
+            "width": 0.6
+          }
+        },
+        "selectedSeed": false,
+        "source": "abo",
+        "sourceArtifacts": [
+          {
+            "kind": "image",
+            "path": "abo:out/img/B0000000A3-1.jpg",
+            "sha256": "f39ee8a04a8e3e69583937723f9887665713070f77da767b4dfe47430b157814"
+          },
+          {
+            "kind": "image",
+            "path": "abo:out/img/B0000000A3-2.jpg",
+            "sha256": "0b1e51f66b76e9291bf8f4522681dab5ef139426d4d62a2e0c39d7bceca8d419"
+          },
+          {
+            "kind": "a01_receipt",
+            "path": "catalog:cv2-05f/s1-v1/abo-B0000000A3/receipt.json",
+            "sha256": "d0ceebdf1f77393e7ad3290c0606543e70fb7bd6d3d60c225c651514d4f9a0c7"
+          },
+          {
+            "kind": "front_screen_receipt",
+            "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A3.front-features.json",
+            "sha256": "80e2a5152deb29be2839d9e96e5338c7a9542e47fb61c85c134581cc1f294ee8"
+          },
+          {
+            "kind": "a04_receipt",
+            "path": "catalog:cv2-05f/s3-v1/abo-B0000000A3/receipt.json",
+            "sha256": "54692887d3ac079bbf03e0790131d66ef05d0d6a7187cf2d151f92742d6805bf"
+          },
+          {
+            "kind": "mobile",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A3/mobile.glb",
+            "sha256": "0352abbe73d0d437348d51e228ca0d127a43b5bb0c94e0f7b2a129c4ed0aee2b"
+          },
+          {
+            "kind": "primary",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A3/primary.glb",
+            "sha256": "fa76f09b2bab83f65d28e2f23805e7d12a894d19887f61f27c65a01dfecd9590"
+          },
+          {
+            "kind": "final_a01_receipt",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A3/receipt.json",
+            "sha256": "d61fca3be0dd21db717c34ffb5b1aeaa4690b29d9644ca3288da71ab4d877509"
+          }
+        ],
+        "sourceReasons": [
+          "gates_passed_with_flags"
+        ],
+        "status": "ok",
+        "upstreamItemId": "B0000000A3"
+      },
+      {
+        "axisMapping": "glTF:x=width,y=height,z=depth",
+        "categorySlug": "sehpa",
+        "dimensions": {
+          "depth": 0.4,
+          "height": 0.6,
+          "width": 0.5
+        },
+        "facts": "inspected",
+        "familyKey": "abo:family:b9d94cc01b780390f0fb3ebcc41e3360",
+        "images": [
+          {
+            "bytes": 39,
+            "height": 1000,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation; optimisation; mobile derivative; see modifications",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B000000001-1.jpg",
+            "role": "catalogue_photo",
+            "sha256": "a71844b9f3fb966cf6253cc381adac8901f967d81edf5b6fc8e6f7f3bff68c78",
+            "width": 1000
+          },
+          {
+            "bytes": 39,
+            "height": 1000,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation; optimisation; mobile derivative; see modifications",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B000000001-2.jpg",
+            "role": "catalogue_photo",
+            "sha256": "250cd2957165a8e6c23324dc6c85f1ba940a000109c594e88284b15c4d92ce30",
+            "width": 1000
+          }
+        ],
+        "mobile": {
+          "bounds": {
+            "max": [
+              0.25,
+              0.6,
+              0.2
+            ],
+            "min": [
+              -0.25,
+              0,
+              -0.2
+            ]
+          },
+          "bytes": 48,
+          "front": {
+            "artifactSha256": "b4e3b4dfa4c2650c45f353584d4246864d14c8dc75067ed7fbbf5f1a71b8e209",
+            "lineageSha256": "972f87bb0f0df677ba39d60965a92e91d35c649030b6f3a63256d2e7aa4894d9",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/a06/abo-B000000001/mobile.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "35f916c9cf551b09d638fe458b518140ea1c2d2b134582026720116261459177",
+          "triangles": 500,
+          "unreadableTexture": false
+        },
+        "modelId": "B000000001",
+        "modelProvenance": {
+          "appearance": {
+            "artifactSha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4",
+            "value": "A-09 visual review pass at final primary 41feec4e7e58bcf7e646ed51945021b0cef0e5497e325e02d178a25e761e88d0"
+          },
+          "licence": {
+            "attribution": "Amazon.com — CC-BY-4.0",
+            "author": "Amazon.com",
+            "changes": "origin translation; optimisation; mobile derivative; see modifications",
+            "id": "CC-BY-4.0",
+            "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+            "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        },
+        "modifications": [
+          {
+            "kind": "a04_translation",
+            "note": "translate",
+            "receipt": {
+              "path": "catalog:a04/abo-B000000001/receipt.json",
+              "sha256": "972f87bb0f0df677ba39d60965a92e91d35c649030b6f3a63256d2e7aa4894d9"
+            }
+          }
+        ],
+        "mount": "floor",
+        "originPolicy": {
+          "a04ReceiptSha256": "972f87bb0f0df677ba39d60965a92e91d35c649030b6f3a63256d2e7aa4894d9",
+          "policy": "editor_bbox_bottom_center"
+        },
+        "primary": {
+          "bounds": {
+            "max": [
+              0.25,
+              0.6,
+              0.2
+            ],
+            "min": [
+              -0.25,
+              0,
+              -0.2
+            ]
+          },
+          "bytes": 49,
+          "front": {
+            "artifactSha256": "b4e3b4dfa4c2650c45f353584d4246864d14c8dc75067ed7fbbf5f1a71b8e209",
+            "lineageSha256": "972f87bb0f0df677ba39d60965a92e91d35c649030b6f3a63256d2e7aa4894d9",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/a06/abo-B000000001/primary.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "41feec4e7e58bcf7e646ed51945021b0cef0e5497e325e02d178a25e761e88d0",
+          "triangles": 1000,
+          "unreadableTexture": false
+        },
+        "privateSourceName": "Rivet Synthetic Side Table",
+        "publicName": "Synthetic Side Table",
+        "receipts": {
+          "a01": {
+            "path": "catalog:a01/abo-B000000001/receipt.json",
+            "sha256": "6ce4102ca803dfc39515ca7b0668e59a4f4b4b650aeda64661439e6ceb705af1"
+          },
+          "a03": [
+            {
+              "path": "catalog:a04/abo-B000000001/front-view.json",
+              "sha256": "b4e3b4dfa4c2650c45f353584d4246864d14c8dc75067ed7fbbf5f1a71b8e209"
+            }
+          ],
+          "a04": {
+            "path": "catalog:a04/abo-B000000001/receipt.json",
+            "sha256": "972f87bb0f0df677ba39d60965a92e91d35c649030b6f3a63256d2e7aa4894d9"
+          },
+          "a06": {
+            "path": "catalog:a06/abo-B000000001/receipt.json",
+            "sha256": "8b37a52db3308da409c3a4674bf0949a79ec92715804fdf0a25cd2e3332ed2bc"
+          },
+          "frontView": {
+            "path": "catalog:a04/abo-B000000001/front-view.json",
+            "sha256": "b4e3b4dfa4c2650c45f353584d4246864d14c8dc75067ed7fbbf5f1a71b8e209"
+          },
+          "visualLedger": {
+            "path": "catalog:a07/visual-ledger.json",
+            "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+          }
+        },
+        "role": "object",
+        "scaleBasis": {
+          "axisOrder": "glTF:x=width,y=height,z=depth",
+          "evidenceSha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600",
+          "kind": "source_model_extent",
+          "values": {
+            "depth": 0.4,
+            "height": 0.6,
+            "width": 0.5
+          }
+        },
+        "selectedSeed": true,
+        "source": "abo",
+        "sourceArtifacts": [
+          {
+            "kind": "image",
+            "path": "abo:out/img/B000000001-1.jpg",
+            "sha256": "a71844b9f3fb966cf6253cc381adac8901f967d81edf5b6fc8e6f7f3bff68c78"
+          },
+          {
+            "kind": "image",
+            "path": "abo:out/img/B000000001-2.jpg",
+            "sha256": "250cd2957165a8e6c23324dc6c85f1ba940a000109c594e88284b15c4d92ce30"
+          },
+          {
+            "kind": "a01_receipt",
+            "path": "catalog:a01/abo-B000000001/receipt.json",
+            "sha256": "6ce4102ca803dfc39515ca7b0668e59a4f4b4b650aeda64661439e6ceb705af1"
+          },
+          {
+            "kind": "render_receipt",
+            "path": "catalog:a04/abo-B000000001/front-view.json",
+            "sha256": "b4e3b4dfa4c2650c45f353584d4246864d14c8dc75067ed7fbbf5f1a71b8e209"
+          },
+          {
+            "kind": "a04_receipt",
+            "path": "catalog:a04/abo-B000000001/receipt.json",
+            "sha256": "972f87bb0f0df677ba39d60965a92e91d35c649030b6f3a63256d2e7aa4894d9"
+          },
+          {
+            "kind": "mobile",
+            "path": "catalog:a06/abo-B000000001/mobile.glb",
+            "sha256": "35f916c9cf551b09d638fe458b518140ea1c2d2b134582026720116261459177"
+          },
+          {
+            "kind": "primary",
+            "path": "catalog:a06/abo-B000000001/primary.glb",
+            "sha256": "41feec4e7e58bcf7e646ed51945021b0cef0e5497e325e02d178a25e761e88d0"
+          },
+          {
+            "kind": "final_a01_receipt",
+            "path": "catalog:a06/abo-B000000001/receipt.json",
+            "sha256": "8b37a52db3308da409c3a4674bf0949a79ec92715804fdf0a25cd2e3332ed2bc"
+          },
+          {
+            "kind": "visual_ledger",
+            "path": "catalog:a07/visual-ledger.json",
+            "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+          },
+          {
+            "kind": "abo_families",
+            "path": "catalog:a09/control-v1/abo-families.json",
+            "sha256": "fc8342f714d1d650a1a0deb9afa0671b6055f5a9f4248d993bb8ad33679512dc"
+          },
+          {
+            "kind": "abo_mapped",
+            "path": "catalog:a09/control-v1/abo-mapped.json",
+            "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+          },
+          {
+            "kind": "input_pack",
+            "path": "catalog:a09/control-v1/build-inputs.json",
+            "sha256": "21dacd1516b15fa0c0b0985bf272d821fc9d0f8a2e01c52475fb6a1ccadb4454"
+          },
+          {
+            "kind": "category_roles",
+            "path": "catalog:a09/control-v1/category-roles.json",
+            "sha256": "46dd4abe71c69da805d77f217e9745e17624f7ee750125c8c36bc18d060e125c"
+          },
+          {
+            "kind": "sam_sources",
+            "path": "catalog:a09/control-v1/sam3d-sources.json",
+            "sha256": "6869cee29951b955ac0fbbc8b8ee3b9c66a5cdc9ba5ff7b16a0634795c95ab8e"
+          },
+          {
+            "kind": "fixtures_fix",
+            "path": "fixtures:manifest-fix.jsonl",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "kind": "fixtures_fix2",
+            "path": "fixtures:manifest-fix2.jsonl",
+            "sha256": "f778f2ec2a5021a1a891f19980285ad7d290c236a5a06db791d6f594f21aa4cc"
+          },
+          {
+            "kind": "fixtures_base",
+            "path": "fixtures:manifest.jsonl",
+            "sha256": "015ba55f4bafaf7cbc79f6073abba193ab958b8c2a3ddc913ce81b789170e2a9"
+          }
+        ],
+        "sourceReasons": [
+          "gates_passed"
+        ],
+        "status": "ok",
+        "upstreamItemId": "B000000001"
+      },
+      {
+        "axisMapping": "glTF:x=width,y=height,z=depth",
+        "categorySlug": "sehpa",
+        "dimensions": {
+          "depth": 0.4,
+          "height": 0.6,
+          "width": 0.5
+        },
+        "facts": "inspected",
+        "familyKey": "abo:family:b9d94cc01b780390f0fb3ebcc41e3360",
+        "images": [
+          {
+            "bytes": 39,
+            "height": 1200,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B0000000A4-1.jpg",
+            "role": "catalogue_photo",
+            "sha256": "31493dbb594d98035a67f60452bcecb7c716ac2637905d2c50a43e82f5996b97",
+            "width": 1200
+          },
+          {
+            "bytes": 39,
+            "height": 1200,
+            "licence": {
+              "attribution": "Amazon.com — CC-BY-4.0",
+              "author": "Amazon.com",
+              "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+              "id": "CC-BY-4.0",
+              "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+              "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "path": "a09/abo/out/img/B0000000A4-2.jpg",
+            "role": "catalogue_photo",
+            "sha256": "1bd22456199acfd6290463e9f3e3470e7d556f2ca2559129762603d61e331b5b",
+            "width": 1200
+          }
+        ],
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "mobile": {
+          "bounds": {
+            "max": [
+              0.25,
+              0.6,
+              0.2
+            ],
+            "min": [
+              -0.25,
+              0,
+              -0.2
+            ]
+          },
+          "bytes": 58,
+          "front": {
+            "artifactSha256": "30b99758eef03357456bb5ec608ba3294b8621ba6c62abab078b535fc1f9ae20",
+            "basis": "numeric_front_screen_v1",
+            "lineageSha256": "2047449ca2c707aecfa0303779bb5cc1dff04df846edbe64aa7f21418878ee03",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/cv2-05f/s4-v1/abo-B0000000A4/mobile.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "3c51ea9d84a3892437739ee811ffaa04e839374611c53af7194c9ee5d0d83cca",
+          "triangles": 600,
+          "unreadableTexture": false
+        },
+        "modelId": "B0000000A4",
+        "modelProvenance": {
+          "licence": {
+            "attribution": "Amazon.com — CC-BY-4.0",
+            "author": "Amazon.com",
+            "changes": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+            "id": "CC-BY-4.0",
+            "sourceUrl": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+            "termsUrl": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        },
+        "modifications": [
+          {
+            "kind": "a04_translation",
+            "note": "translate to bottom centre",
+            "receipt": {
+              "path": "catalog:cv2-05f/s3-v1/abo-B0000000A4/receipt.json",
+              "sha256": "2047449ca2c707aecfa0303779bb5cc1dff04df846edbe64aa7f21418878ee03"
+            }
+          }
+        ],
+        "mount": "floor",
+        "originPolicy": {
+          "a04ReceiptSha256": "2047449ca2c707aecfa0303779bb5cc1dff04df846edbe64aa7f21418878ee03",
+          "policy": "editor_bbox_bottom_center"
+        },
+        "primary": {
+          "bounds": {
+            "max": [
+              0.25,
+              0.6,
+              0.2
+            ],
+            "min": [
+              -0.25,
+              0,
+              -0.2
+            ]
+          },
+          "bytes": 59,
+          "front": {
+            "artifactSha256": "30b99758eef03357456bb5ec608ba3294b8621ba6c62abab078b535fc1f9ae20",
+            "basis": "numeric_front_screen_v1",
+            "lineageSha256": "2047449ca2c707aecfa0303779bb5cc1dff04df846edbe64aa7f21418878ee03",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/cv2-05f/s4-v1/abo-B0000000A4/primary.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "3cbec277b24b61d50d057c2a832079a1448ee4e30384e81722f37e503dbc43ce",
+          "triangles": 1200,
+          "unreadableTexture": false
+        },
+        "privateSourceName": "Synthetic Side Table Blue",
+        "publicName": "Synthetic Side Table Blue",
+        "receipts": {
+          "a01": {
+            "path": "catalog:cv2-05f/s1-v1/abo-B0000000A4/receipt.json",
+            "sha256": "9ed1b6bb17b5dd63573a6674922a0db5f5ec768a65ec4685ede7f401e7c5b7b6"
+          },
+          "a03": [],
+          "a04": {
+            "path": "catalog:cv2-05f/s3-v1/abo-B0000000A4/receipt.json",
+            "sha256": "2047449ca2c707aecfa0303779bb5cc1dff04df846edbe64aa7f21418878ee03"
+          },
+          "a06": {
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A4/receipt.json",
+            "sha256": "f64f22dded9bd76e86d7c2bd1b1a7dbcf50cfb60e411fb7ccd754db31f119600"
+          },
+          "frontView": {
+            "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A4.front-features.json",
+            "sha256": "30b99758eef03357456bb5ec608ba3294b8621ba6c62abab078b535fc1f9ae20"
+          }
+        },
+        "role": "object",
+        "scaleBasis": {
+          "axisOrder": "glTF:x=width,y=height,z=depth",
+          "evidenceSha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600",
+          "kind": "source_model_extent",
+          "values": {
+            "depth": 0.4,
+            "height": 0.6,
+            "width": 0.5
+          }
+        },
+        "selectedSeed": false,
+        "source": "abo",
+        "sourceArtifacts": [
+          {
+            "kind": "image",
+            "path": "abo:out/img/B0000000A4-1.jpg",
+            "sha256": "31493dbb594d98035a67f60452bcecb7c716ac2637905d2c50a43e82f5996b97"
+          },
+          {
+            "kind": "image",
+            "path": "abo:out/img/B0000000A4-2.jpg",
+            "sha256": "1bd22456199acfd6290463e9f3e3470e7d556f2ca2559129762603d61e331b5b"
+          },
+          {
+            "kind": "a01_receipt",
+            "path": "catalog:cv2-05f/s1-v1/abo-B0000000A4/receipt.json",
+            "sha256": "9ed1b6bb17b5dd63573a6674922a0db5f5ec768a65ec4685ede7f401e7c5b7b6"
+          },
+          {
+            "kind": "front_screen_receipt",
+            "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A4.front-features.json",
+            "sha256": "30b99758eef03357456bb5ec608ba3294b8621ba6c62abab078b535fc1f9ae20"
+          },
+          {
+            "kind": "a04_receipt",
+            "path": "catalog:cv2-05f/s3-v1/abo-B0000000A4/receipt.json",
+            "sha256": "2047449ca2c707aecfa0303779bb5cc1dff04df846edbe64aa7f21418878ee03"
+          },
+          {
+            "kind": "mobile",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A4/mobile.glb",
+            "sha256": "3c51ea9d84a3892437739ee811ffaa04e839374611c53af7194c9ee5d0d83cca"
+          },
+          {
+            "kind": "primary",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A4/primary.glb",
+            "sha256": "3cbec277b24b61d50d057c2a832079a1448ee4e30384e81722f37e503dbc43ce"
+          },
+          {
+            "kind": "final_a01_receipt",
+            "path": "catalog:cv2-05f/s4-v1/abo-B0000000A4/receipt.json",
+            "sha256": "f64f22dded9bd76e86d7c2bd1b1a7dbcf50cfb60e411fb7ccd754db31f119600"
+          }
+        ],
+        "sourceReasons": [
+          "gates_passed_with_flags"
+        ],
+        "status": "ok",
+        "upstreamItemId": "B0000000A4"
+      }
+    ],
+    "revision": "a09-bulk-r4-run1b",
+    "schemaVersion": 1,
+    "sourceArtifacts": [
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B000000001-1.jpg",
+        "sha256": "a71844b9f3fb966cf6253cc381adac8901f967d81edf5b6fc8e6f7f3bff68c78"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B000000001-2.jpg",
+        "sha256": "250cd2957165a8e6c23324dc6c85f1ba940a000109c594e88284b15c4d92ce30"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B000000002-1.jpg",
+        "sha256": "14273b4ca5b07b2b24f1fbf90da96764bcc9e0d6e88ec0847df71010310a8f89"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B000000002-2.jpg",
+        "sha256": "f89abad64ecb0989f327b22cf7f89409920582ce9637f394e2f259b139aa275c"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A1-1.jpg",
+        "sha256": "0dd5696e464b054b463733a7a78080ae0c19df654d2d9551fa8a6512d64d4c33"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A1-2.jpg",
+        "sha256": "df1cc2498ff1f4cc9d3d3b93d87f4c1a8c3493870df818755007111828e1de80"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A2-1.jpg",
+        "sha256": "a88c86fb343b2c93c5112896c82313dd610881b220aaad6e9ce85fd37a5b30a7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A2-2.jpg",
+        "sha256": "eb7bb52af036819084a10c3a9552e4d999c96f43d1c4dc6482b346f2be92dd06"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A3-1.jpg",
+        "sha256": "f39ee8a04a8e3e69583937723f9887665713070f77da767b4dfe47430b157814"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A3-2.jpg",
+        "sha256": "0b1e51f66b76e9291bf8f4522681dab5ef139426d4d62a2e0c39d7bceca8d419"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A4-1.jpg",
+        "sha256": "31493dbb594d98035a67f60452bcecb7c716ac2637905d2c50a43e82f5996b97"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A4-2.jpg",
+        "sha256": "1bd22456199acfd6290463e9f3e3470e7d556f2ca2559129762603d61e331b5b"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:A-09-final-manifest-report.md",
+        "sha256": "049134f4b441c7108c67b3821de8efd52d0556433d508385dd257b246d0153f2"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:COMPLETED.json",
+        "sha256": "d3a82416348f9c1ef8374e42d3bd831327dc0fd84f76c87f621e43a75db58518"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:INPUTS.json",
+        "sha256": "e1f7503b5a1a6e89f2b390f40a0512ccbcce1f0f613609aa25779a565592df83"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:SUMMARY.json",
+        "sha256": "da646333abef2b1722ae919077696f3e0ba3a37e9fff8cd16c3c3a5f30172084"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:final-manifest-v1.jsonl",
+        "sha256": "c38d4b9e3fbe2537938a287d69e8568ea9922d84d12c80c70fca77367f90c799"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:fixture-approved-nominal.json",
+        "sha256": "22cabd2af3cd212fccecfd52cc8cc59896cea1e69328e426677d8f2c011ac9dd"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:sam-approved-nominal.json",
+        "sha256": "22cabd2af3cd212fccecfd52cc8cc59896cea1e69328e426677d8f2c011ac9dd"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a01/abo-B000000001/receipt.json",
+        "sha256": "6ce4102ca803dfc39515ca7b0668e59a4f4b4b650aeda64661439e6ceb705af1"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a01/abo-B000000002/receipt.json",
+        "sha256": "7d606b8ab5d1bb2ede6e1e5e09291b02148d2d911f34e07df855f12e798bc305"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/abo-B000000001/front-view.json",
+        "sha256": "b4e3b4dfa4c2650c45f353584d4246864d14c8dc75067ed7fbbf5f1a71b8e209"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/abo-B000000001/receipt.json",
+        "sha256": "972f87bb0f0df677ba39d60965a92e91d35c649030b6f3a63256d2e7aa4894d9"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/abo-B000000002/front-view.json",
+        "sha256": "35b032c2fb51d6d4fb87a8bb52bbf3b017dc2d705a02ebc81d08ecd6418e561c"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/abo-B000000002/receipt.json",
+        "sha256": "aad6eebc56f10e0711edc81a22df53cd5c67b388dd44f1f158d97fc54af93e46"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000001/mobile.glb",
+        "sha256": "35f916c9cf551b09d638fe458b518140ea1c2d2b134582026720116261459177"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000001/primary.glb",
+        "sha256": "41feec4e7e58bcf7e646ed51945021b0cef0e5497e325e02d178a25e761e88d0"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000001/receipt.json",
+        "sha256": "8b37a52db3308da409c3a4674bf0949a79ec92715804fdf0a25cd2e3332ed2bc"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000002/mobile.glb",
+        "sha256": "8f4253053f70de11176c3b5633ad7eaf0c18504a17310cfaa08a549cd510eb2d"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000002/primary.glb",
+        "sha256": "83a4f01bc66d0153730b43e765ebfcea787afc2043e4ca87a0cf1c5b359d4dc4"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000002/receipt.json",
+        "sha256": "9a19e44312acd591ecdf27841f98de4d95e4df1c37805692b3785bb048cfb503"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a07/visual-ledger.json",
+        "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/abo-families.json",
+        "sha256": "fc8342f714d1d650a1a0deb9afa0671b6055f5a9f4248d993bb8ad33679512dc"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/abo-mapped.json",
+        "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/build-inputs.json",
+        "sha256": "21dacd1516b15fa0c0b0985bf272d821fc9d0f8a2e01c52475fb6a1ccadb4454"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/category-roles.json",
+        "sha256": "46dd4abe71c69da805d77f217e9745e17624f7ee750125c8c36bc18d060e125c"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/sam3d-sources.json",
+        "sha256": "6869cee29951b955ac0fbbc8b8ee3b9c66a5cdc9ba5ff7b16a0634795c95ab8e"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1-v1/abo-B0000000A1/receipt.json",
+        "sha256": "8f68e27ab441c044d5884f013e2496c9386c787d33d4e2b27c82ac3dec0b0050"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1-v1/abo-B0000000A2/receipt.json",
+        "sha256": "194a4f8978b4855fec769656e9330c5a26d8367bf74bbdb1ae120818719d5654"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1-v1/abo-B0000000A3/receipt.json",
+        "sha256": "d0ceebdf1f77393e7ad3290c0606543e70fb7bd6d3d60c225c651514d4f9a0c7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1-v1/abo-B0000000A4/receipt.json",
+        "sha256": "9ed1b6bb17b5dd63573a6674922a0db5f5ec768a65ec4685ede7f401e7c5b7b6"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A1.front-features.json",
+        "sha256": "54d7adace75c1f4003dbb311b24ecd16562d06a8a79241247e184ec014474c58"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A2.front-features.json",
+        "sha256": "e490dcf8fb519fd86e3f961e274ddc347c15f27811865e3741ebcb538d5bbf08"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A3.front-features.json",
+        "sha256": "80e2a5152deb29be2839d9e96e5338c7a9542e47fb61c85c134581cc1f294ee8"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A4.front-features.json",
+        "sha256": "30b99758eef03357456bb5ec608ba3294b8621ba6c62abab078b535fc1f9ae20"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s3-v1/abo-B0000000A1/receipt.json",
+        "sha256": "d7f9f896039c3bf40ba1a5d4079b1dd388baa06898eafd9b08cd3420aef03872"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s3-v1/abo-B0000000A2/receipt.json",
+        "sha256": "7f74f27ee7755c9d82fd089171ef465b878335bde28c597798674475f081383e"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s3-v1/abo-B0000000A3/receipt.json",
+        "sha256": "54692887d3ac079bbf03e0790131d66ef05d0d6a7187cf2d151f92742d6805bf"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s3-v1/abo-B0000000A4/receipt.json",
+        "sha256": "2047449ca2c707aecfa0303779bb5cc1dff04df846edbe64aa7f21418878ee03"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A1/mobile.glb",
+        "sha256": "caef1bf91769bf44ce9cb53abfed1e1f6a0c689dfbe31e8af863bb0cd620ca4e"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A1/primary.glb",
+        "sha256": "d7798377837d8fcf82e481f0722bf18865bf1ed5cb98411d0f684134e89fbec1"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A1/receipt.json",
+        "sha256": "62c92f0968ed4318b711370e6ec407128bc539f86aab40cef893ba0088974a45"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A2/mobile.glb",
+        "sha256": "5a8ba2e14391ceac4d14276311f6af3b26068cce46daf6384e940149e0ef63fa"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A2/primary.glb",
+        "sha256": "8d98960c2e659f1c9286f171fd21d3269a48ab51744098acaa8a000183285dcf"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A2/receipt.json",
+        "sha256": "c5a9b3dd9bd3c1e0e886c66fe248c986bac035924367015f0e4b7c5cc8606c3d"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A3/mobile.glb",
+        "sha256": "0352abbe73d0d437348d51e228ca0d127a43b5bb0c94e0f7b2a129c4ed0aee2b"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A3/primary.glb",
+        "sha256": "fa76f09b2bab83f65d28e2f23805e7d12a894d19887f61f27c65a01dfecd9590"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A3/receipt.json",
+        "sha256": "d61fca3be0dd21db717c34ffb5b1aeaa4690b29d9644ca3288da71ab4d877509"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A4/mobile.glb",
+        "sha256": "3c51ea9d84a3892437739ee811ffaa04e839374611c53af7194c9ee5d0d83cca"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A4/primary.glb",
+        "sha256": "3cbec277b24b61d50d057c2a832079a1448ee4e30384e81722f37e503dbc43ce"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A4/receipt.json",
+        "sha256": "f64f22dded9bd76e86d7c2bd1b1a7dbcf50cfb60e411fb7ccd754db31f119600"
+      },
+      {
+        "kind": "source_list",
+        "path": "control/abo-mapped.json",
+        "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+      },
+      {
+        "kind": "source_list",
+        "path": "control/selection-inputs.json",
+        "sha256": "1204f73e1b0d2f5538a39eceab712b1d1f19fa18913f9368037bc2a44ebe7fa7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest-fix.jsonl",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest-fix2.jsonl",
+        "sha256": "f778f2ec2a5021a1a891f19980285ad7d290c236a5a06db791d6f594f21aa4cc"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest.jsonl",
+        "sha256": "015ba55f4bafaf7cbc79f6073abba193ab958b8c2a3ddc913ce81b789170e2a9"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:A-09-final-manifest-report.md",
+        "sha256": "049134f4b441c7108c67b3821de8efd52d0556433d508385dd257b246d0153f2"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:COMPLETED.json",
+        "sha256": "768e3462ff67218a65ab417226f2bc0fcbd1ebeee498407fde61d1c2210f7696"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:INPUTS.json",
+        "sha256": "18dd71aace6a67f92cbe52ca6ed8dccfc190c6f14c97fd2c887f6175fcb9d90b"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:SUMMARY.json",
+        "sha256": "24f1f9e0640befd3987547bfb458907804f684619f7230f86b73270d5d7dd274"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:final-manifest-v1.jsonl",
+        "sha256": "f65b2558ea5191dc4edd240437b62c446b48cbf09a79f8e7d9cee3145428264a"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:fixture-approved-nominal.json",
+        "sha256": "c0ba300f87fd71683fa7e5cb1aa19245a66f97afac3c3f175554d479a5e2ee5a"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:sam-approved-nominal.json",
+        "sha256": "13ebb56c857b2fa043d420c62e53d8ce8e374d060bc3189e8127e199212c1f60"
+      },
+      {
+        "kind": "selection",
+        "path": "selection-r3.json",
+        "sha256": "dfca689591d0d99ffe36519ff1123f024bbe699504588714bfd13880f1f4eca0"
+      }
+    ],
+    "sourceSet": "abo"
+  },
+  {
+    "records": [
+      {
+        "axisMapping": "glTF:x=width,y=height,z=depth",
+        "categorySlug": "petek",
+        "dimensions": {
+          "depth": 0.132,
+          "height": 0.6,
+          "width": 0.68
+        },
+        "facts": "inspected",
+        "familyKey": "renoda-fixture:family:0ffb20e796d2973a97aca1ce6b5f9576",
+        "images": [
+          {
+            "bytes": 58,
+            "height": 1000,
+            "licence": {
+              "attribution": "Renoda — CC0-1.0",
+              "author": "Renoda",
+              "changes": "Renoda generated render",
+              "id": "CC0-1.0",
+              "sourceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+              "termsUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+            },
+            "path": "a09/fixtures/out-fix2/panel-radiator-600-studio.png",
+            "role": "studio_render",
+            "sha256": "7dd68658e51197cf138ac8919e1b928482d471f84535bdd6fef18e22f45d34e6",
+            "width": 1000
+          },
+          {
+            "bytes": 56,
+            "height": 1000,
+            "licence": {
+              "attribution": "Renoda — CC0-1.0",
+              "author": "Renoda",
+              "changes": "Renoda generated render",
+              "id": "CC0-1.0",
+              "sourceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+              "termsUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+            },
+            "path": "a09/fixtures/out-fix2/panel-radiator-600-room.png",
+            "role": "room_render",
+            "sha256": "8efb0823fed6fd4cde7f10294e5126cfadea7474878533fa5447e0e869770eac",
+            "width": 1000
+          }
+        ],
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "category_missing_from_b"
+          },
+          {
+            "a": "panel_radiator",
+            "b": "petek",
+            "code": "category_precedence",
+            "used": "b"
+          },
+          {
+            "code": "reference_deviation",
+            "kind": "generator_params",
+            "maxRatio": 0.1333
+          }
+        ],
+        "mobile": {
+          "bounds": {
+            "max": [
+              0.34,
+              0.6,
+              0.066
+            ],
+            "min": [
+              -0.34,
+              0,
+              -0.066
+            ]
+          },
+          "bytes": 60,
+          "front": {
+            "artifactSha256": "b573d0aaf1085d5eebf8d9448c3dc47608ee65509070e7c9b5eef2af4ec489f8",
+            "lineageSha256": "48e8219d80907abb0afd7c568e4233a77d7c0e528ebd5530417070893d91e771",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/a06/fixture-panel-radiator-600/mobile.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "94d8fdf1e6921011b091580444491a827e3cba48a849c79fb61bcdaad31635e7",
+          "triangles": 400,
+          "unreadableTexture": false
+        },
+        "modelId": "panel-radiator-600",
+        "modelProvenance": {
+          "appearance": {
+            "artifactSha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4",
+            "value": "A-09 visual review pass at final primary 21ebb69b49951de43626263a099139746c1d341bdf4c784b28625b60886cd564"
+          },
+          "generator": {
+            "name": "gen_fixture.py (renoda/blender:4.2.3)",
+            "termsUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+          },
+          "licence": {
+            "attribution": "Renoda — CC0-1.0",
+            "author": "Renoda",
+            "changes": "generated; origin translation; mobile derivative",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+            "termsUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+          }
+        },
+        "modifications": [
+          {
+            "kind": "a04_translation",
+            "note": "translate",
+            "receipt": {
+              "path": "catalog:a04/fixture-panel-radiator-600/receipt.json",
+              "sha256": "48e8219d80907abb0afd7c568e4233a77d7c0e528ebd5530417070893d91e771"
+            }
+          }
+        ],
+        "mount": "wall",
+        "originPolicy": {
+          "a04ReceiptSha256": "48e8219d80907abb0afd7c568e4233a77d7c0e528ebd5530417070893d91e771",
+          "policy": "editor_bbox_bottom_center"
+        },
+        "primary": {
+          "bounds": {
+            "max": [
+              0.34,
+              0.6,
+              0.066
+            ],
+            "min": [
+              -0.34,
+              0,
+              -0.066
+            ]
+          },
+          "bytes": 61,
+          "front": {
+            "artifactSha256": "b573d0aaf1085d5eebf8d9448c3dc47608ee65509070e7c9b5eef2af4ec489f8",
+            "lineageSha256": "48e8219d80907abb0afd7c568e4233a77d7c0e528ebd5530417070893d91e771",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/a06/fixture-panel-radiator-600/primary.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "21ebb69b49951de43626263a099139746c1d341bdf4c784b28625b60886cd564",
+          "triangles": 1000,
+          "unreadableTexture": false
+        },
+        "privateSourceName": "panel-radiator-600",
+        "publicName": "Panel Radiator 600",
+        "receipts": {
+          "a01": {
+            "path": "catalog:a01/fixture-panel-radiator-600/receipt.json",
+            "sha256": "8231cf0f1b358c3273b52d5ace7d6432972cbf4382793aecd3eed03ed0585daa"
+          },
+          "a03": [
+            {
+              "path": "catalog:a04/fixture-panel-radiator-600/front-view.json",
+              "sha256": "b573d0aaf1085d5eebf8d9448c3dc47608ee65509070e7c9b5eef2af4ec489f8"
+            }
+          ],
+          "a04": {
+            "path": "catalog:a04/fixture-panel-radiator-600/receipt.json",
+            "sha256": "48e8219d80907abb0afd7c568e4233a77d7c0e528ebd5530417070893d91e771"
+          },
+          "a06": {
+            "path": "catalog:a06/fixture-panel-radiator-600/receipt.json",
+            "sha256": "67297b0bafe9ed3a4b40b09b70e0c68c0f79957fba7f2c09fb6477a8de3503d7"
+          },
+          "frontView": {
+            "path": "catalog:a04/fixture-panel-radiator-600/front-view.json",
+            "sha256": "b573d0aaf1085d5eebf8d9448c3dc47608ee65509070e7c9b5eef2af4ec489f8"
+          },
+          "visualLedger": {
+            "path": "catalog:a07/visual-ledger.json",
+            "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+          }
+        },
+        "referenceDimensions": {
+          "generatorParams": {
+            "height_mm": "600",
+            "length_mm": "600",
+            "type": "22"
+          },
+          "references": [
+            {
+              "kind": "generator_params",
+              "values": {
+                "height": 0.6,
+                "width": 0.6
+              }
+            }
+          ]
+        },
+        "role": "object",
+        "scaleBasis": {
+          "axisOrder": "glTF:x=width,y=height,z=depth",
+          "basisNote": "owner-approved 2026-10-26: product dimensions = final model measured size",
+          "evidenceSha256": "67297b0bafe9ed3a4b40b09b70e0c68c0f79957fba7f2c09fb6477a8de3503d7",
+          "kind": "approved_nominal",
+          "values": {
+            "depth": 0.132,
+            "height": 0.6,
+            "width": 0.68
+          }
+        },
+        "selectedSeed": true,
+        "source": "renoda-fixture",
+        "sourceArtifacts": [
+          {
+            "kind": "a01_receipt",
+            "path": "catalog:a01/fixture-panel-radiator-600/receipt.json",
+            "sha256": "8231cf0f1b358c3273b52d5ace7d6432972cbf4382793aecd3eed03ed0585daa"
+          },
+          {
+            "kind": "render_receipt",
+            "path": "catalog:a04/fixture-panel-radiator-600/front-view.json",
+            "sha256": "b573d0aaf1085d5eebf8d9448c3dc47608ee65509070e7c9b5eef2af4ec489f8"
+          },
+          {
+            "kind": "a04_receipt",
+            "path": "catalog:a04/fixture-panel-radiator-600/receipt.json",
+            "sha256": "48e8219d80907abb0afd7c568e4233a77d7c0e528ebd5530417070893d91e771"
+          },
+          {
+            "kind": "mobile",
+            "path": "catalog:a06/fixture-panel-radiator-600/mobile.glb",
+            "sha256": "94d8fdf1e6921011b091580444491a827e3cba48a849c79fb61bcdaad31635e7"
+          },
+          {
+            "kind": "primary",
+            "path": "catalog:a06/fixture-panel-radiator-600/primary.glb",
+            "sha256": "21ebb69b49951de43626263a099139746c1d341bdf4c784b28625b60886cd564"
+          },
+          {
+            "kind": "final_a01_receipt",
+            "path": "catalog:a06/fixture-panel-radiator-600/receipt.json",
+            "sha256": "67297b0bafe9ed3a4b40b09b70e0c68c0f79957fba7f2c09fb6477a8de3503d7"
+          },
+          {
+            "kind": "visual_ledger",
+            "path": "catalog:a07/visual-ledger.json",
+            "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+          },
+          {
+            "kind": "abo_families",
+            "path": "catalog:a09/control-v1/abo-families.json",
+            "sha256": "fc8342f714d1d650a1a0deb9afa0671b6055f5a9f4248d993bb8ad33679512dc"
+          },
+          {
+            "kind": "abo_mapped",
+            "path": "catalog:a09/control-v1/abo-mapped.json",
+            "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+          },
+          {
+            "kind": "input_pack",
+            "path": "catalog:a09/control-v1/build-inputs.json",
+            "sha256": "21dacd1516b15fa0c0b0985bf272d821fc9d0f8a2e01c52475fb6a1ccadb4454"
+          },
+          {
+            "kind": "category_roles",
+            "path": "catalog:a09/control-v1/category-roles.json",
+            "sha256": "46dd4abe71c69da805d77f217e9745e17624f7ee750125c8c36bc18d060e125c"
+          },
+          {
+            "kind": "sam_sources",
+            "path": "catalog:a09/control-v1/sam3d-sources.json",
+            "sha256": "6869cee29951b955ac0fbbc8b8ee3b9c66a5cdc9ba5ff7b16a0634795c95ab8e"
+          },
+          {
+            "kind": "fixtures_fix",
+            "path": "fixtures:manifest-fix.jsonl",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "kind": "fixtures_fix2",
+            "path": "fixtures:manifest-fix2.jsonl",
+            "sha256": "f778f2ec2a5021a1a891f19980285ad7d290c236a5a06db791d6f594f21aa4cc"
+          },
+          {
+            "kind": "fixtures_base",
+            "path": "fixtures:manifest.jsonl",
+            "sha256": "015ba55f4bafaf7cbc79f6073abba193ab958b8c2a3ddc913ce81b789170e2a9"
+          },
+          {
+            "kind": "image",
+            "path": "fixtures:out-fix2/panel-radiator-600-room.png",
+            "sha256": "8efb0823fed6fd4cde7f10294e5126cfadea7474878533fa5447e0e869770eac"
+          },
+          {
+            "kind": "image",
+            "path": "fixtures:out-fix2/panel-radiator-600-studio.png",
+            "sha256": "7dd68658e51197cf138ac8919e1b928482d471f84535bdd6fef18e22f45d34e6"
+          }
+        ],
+        "sourceReasons": [
+          "gates_passed_with_flags"
+        ],
+        "status": "ok"
+      }
+    ],
+    "revision": "a09-bulk-r4-run1b",
+    "schemaVersion": 1,
+    "sourceArtifacts": [
+      {
+        "kind": "a09_final",
+        "path": "additions:A-09-final-manifest-report.md",
+        "sha256": "049134f4b441c7108c67b3821de8efd52d0556433d508385dd257b246d0153f2"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:COMPLETED.json",
+        "sha256": "d3a82416348f9c1ef8374e42d3bd831327dc0fd84f76c87f621e43a75db58518"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:INPUTS.json",
+        "sha256": "e1f7503b5a1a6e89f2b390f40a0512ccbcce1f0f613609aa25779a565592df83"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:SUMMARY.json",
+        "sha256": "da646333abef2b1722ae919077696f3e0ba3a37e9fff8cd16c3c3a5f30172084"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:final-manifest-v1.jsonl",
+        "sha256": "c38d4b9e3fbe2537938a287d69e8568ea9922d84d12c80c70fca77367f90c799"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:fixture-approved-nominal.json",
+        "sha256": "22cabd2af3cd212fccecfd52cc8cc59896cea1e69328e426677d8f2c011ac9dd"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:sam-approved-nominal.json",
+        "sha256": "22cabd2af3cd212fccecfd52cc8cc59896cea1e69328e426677d8f2c011ac9dd"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a01/fixture-panel-radiator-600/receipt.json",
+        "sha256": "8231cf0f1b358c3273b52d5ace7d6432972cbf4382793aecd3eed03ed0585daa"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/fixture-panel-radiator-600/front-view.json",
+        "sha256": "b573d0aaf1085d5eebf8d9448c3dc47608ee65509070e7c9b5eef2af4ec489f8"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/fixture-panel-radiator-600/receipt.json",
+        "sha256": "48e8219d80907abb0afd7c568e4233a77d7c0e528ebd5530417070893d91e771"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/fixture-panel-radiator-600/mobile.glb",
+        "sha256": "94d8fdf1e6921011b091580444491a827e3cba48a849c79fb61bcdaad31635e7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/fixture-panel-radiator-600/primary.glb",
+        "sha256": "21ebb69b49951de43626263a099139746c1d341bdf4c784b28625b60886cd564"
+      },
+      {
+        "kind": "approved_nominal",
+        "path": "catalog:a06/fixture-panel-radiator-600/receipt.json",
+        "sha256": "67297b0bafe9ed3a4b40b09b70e0c68c0f79957fba7f2c09fb6477a8de3503d7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a07/visual-ledger.json",
+        "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/abo-families.json",
+        "sha256": "fc8342f714d1d650a1a0deb9afa0671b6055f5a9f4248d993bb8ad33679512dc"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/abo-mapped.json",
+        "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/build-inputs.json",
+        "sha256": "21dacd1516b15fa0c0b0985bf272d821fc9d0f8a2e01c52475fb6a1ccadb4454"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/category-roles.json",
+        "sha256": "46dd4abe71c69da805d77f217e9745e17624f7ee750125c8c36bc18d060e125c"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/sam3d-sources.json",
+        "sha256": "6869cee29951b955ac0fbbc8b8ee3b9c66a5cdc9ba5ff7b16a0634795c95ab8e"
+      },
+      {
+        "kind": "source_list",
+        "path": "control/abo-mapped.json",
+        "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+      },
+      {
+        "kind": "source_list",
+        "path": "control/selection-inputs.json",
+        "sha256": "1204f73e1b0d2f5538a39eceab712b1d1f19fa18913f9368037bc2a44ebe7fa7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest-fix.jsonl",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest-fix2.jsonl",
+        "sha256": "f778f2ec2a5021a1a891f19980285ad7d290c236a5a06db791d6f594f21aa4cc"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest.jsonl",
+        "sha256": "015ba55f4bafaf7cbc79f6073abba193ab958b8c2a3ddc913ce81b789170e2a9"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:out-fix2/panel-radiator-600-room.png",
+        "sha256": "8efb0823fed6fd4cde7f10294e5126cfadea7474878533fa5447e0e869770eac"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:out-fix2/panel-radiator-600-studio.png",
+        "sha256": "7dd68658e51197cf138ac8919e1b928482d471f84535bdd6fef18e22f45d34e6"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:A-09-final-manifest-report.md",
+        "sha256": "049134f4b441c7108c67b3821de8efd52d0556433d508385dd257b246d0153f2"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:COMPLETED.json",
+        "sha256": "768e3462ff67218a65ab417226f2bc0fcbd1ebeee498407fde61d1c2210f7696"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:INPUTS.json",
+        "sha256": "18dd71aace6a67f92cbe52ca6ed8dccfc190c6f14c97fd2c887f6175fcb9d90b"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:SUMMARY.json",
+        "sha256": "24f1f9e0640befd3987547bfb458907804f684619f7230f86b73270d5d7dd274"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:final-manifest-v1.jsonl",
+        "sha256": "f65b2558ea5191dc4edd240437b62c446b48cbf09a79f8e7d9cee3145428264a"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:fixture-approved-nominal.json",
+        "sha256": "c0ba300f87fd71683fa7e5cb1aa19245a66f97afac3c3f175554d479a5e2ee5a"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:sam-approved-nominal.json",
+        "sha256": "13ebb56c857b2fa043d420c62e53d8ce8e374d060bc3189e8127e199212c1f60"
+      },
+      {
+        "kind": "selection",
+        "path": "selection-r3.json",
+        "sha256": "dfca689591d0d99ffe36519ff1123f024bbe699504588714bfd13880f1f4eca0"
+      }
+    ],
+    "sourceSet": "renoda-fixture"
+  },
+  {
+    "records": [
+      {
+        "axisMapping": "glTF:x=width,y=height,z=depth",
+        "categorySlug": "camasir-makinesi",
+        "dimensions": {
+          "depth": 0.58,
+          "height": 0.85,
+          "width": 0.6
+        },
+        "facts": "inspected",
+        "familyKey": "renoda-sam3d:family:35348e467999daee64738b1b7d921c8a",
+        "images": [
+          {
+            "bytes": 48,
+            "height": 1000,
+            "licence": {
+              "attribution": "Renoda — CC0-1.0",
+              "author": "Renoda",
+              "changes": "Renoda generated render",
+              "id": "CC0-1.0",
+              "sourceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+              "termsUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+            },
+            "path": "a09/sam/out/washer-front-white-studio.png",
+            "role": "studio_render",
+            "sha256": "eebfe9d0c4f2bad5f2be075792b86d3b7ce9f8202431684c4d04a52453f23ba9",
+            "width": 1000
+          },
+          {
+            "bytes": 51,
+            "height": 1000,
+            "licence": {
+              "attribution": "Renoda — CC0-1.0",
+              "author": "Renoda",
+              "changes": "Renoda generated render",
+              "id": "CC0-1.0",
+              "sourceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+              "termsUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+            },
+            "path": "a09/catalog/a09c/washer-front-white/room.png",
+            "role": "room_render",
+            "sha256": "55c9c436f58ec85ad9ace3e21097e53d0100688809456647b12a02382ce781c8",
+            "width": 1000
+          }
+        ],
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "mobile_missing"
+          },
+          {
+            "code": "mobile_worker_derivation",
+            "reason": "MOBILE_DERIVATIVE_FAILED"
+          },
+          {
+            "code": "reference_deviation",
+            "kind": "a02_target",
+            "maxRatio": 0
+          }
+        ],
+        "mobile": {
+          "derivation": "worker",
+          "reason": "MOBILE_DERIVATIVE_FAILED"
+        },
+        "mobileMissingReason": "MOBILE_DERIVATIVE_FAILED",
+        "modelId": "washer-front-white",
+        "modelProvenance": {
+          "appearance": {
+            "artifactSha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4",
+            "value": "A-09 visual review pass at final primary 0b3785a15dc77979894cf8a0420557b12d3b08e057d31c808c58e95e30416314"
+          },
+          "generator": {
+            "endpoint": "fal-ai/sam-3/3d-objects",
+            "name": "fal-ai/sam-3/3d-objects",
+            "termsUrl": "https://fal.ai/legal/terms-of-service"
+          },
+          "licence": {
+            "attribution": "SAM 3D Objects — Meta SAM License",
+            "author": "Meta Platforms, Inc.",
+            "changes": "generated from a brand-painted input photo; origin translation",
+            "id": "LicenseRef-Meta-SAM",
+            "sourceUrl": "https://fal.ai/models/fal-ai/sam-3/3d-objects",
+            "termsUrl": "https://github.com/facebookresearch/sam-3d-objects/blob/main/LICENSE"
+          }
+        },
+        "modifications": [
+          {
+            "kind": "a04_translation",
+            "note": "translate",
+            "receipt": {
+              "path": "catalog:a04/washer-front-white/receipt.json",
+              "sha256": "3eabb5a65c2579b0fda74f6ee1ee1b4d13b911562d5349df44d4557700d8282f"
+            }
+          }
+        ],
+        "mount": "floor",
+        "originPolicy": {
+          "a04ReceiptSha256": "3eabb5a65c2579b0fda74f6ee1ee1b4d13b911562d5349df44d4557700d8282f",
+          "policy": "editor_bbox_bottom_center"
+        },
+        "photoProvenance": {
+          "author": "Photo Author",
+          "changes": "brand logos painted out of the model input",
+          "licenceId": "CC-BY-2.0",
+          "paintedInputRetained": false,
+          "sourceUrl": "https://example.test/washer.jpg"
+        },
+        "primary": {
+          "bounds": {
+            "max": [
+              0.3,
+              0.85,
+              0.29
+            ],
+            "min": [
+              -0.3,
+              0,
+              -0.29
+            ]
+          },
+          "bytes": 53,
+          "front": {
+            "artifactSha256": "9a0d1c12a270a8c11583851b300346d654be27621264582149fe53312fb3523e",
+            "lineageSha256": "3eabb5a65c2579b0fda74f6ee1ee1b4d13b911562d5349df44d4557700d8282f",
+            "value": "+Z"
+          },
+          "maxTexturePx": 1024,
+          "origin": "measured_bounds",
+          "path": "a09/catalog/a06/washer-front-white/primary.glb",
+          "pbr": {
+            "everyPrimitiveHasMaterial": true,
+            "materialCount": 1,
+            "primitiveCount": 1,
+            "unlit": false
+          },
+          "sha256": "0b3785a15dc77979894cf8a0420557b12d3b08e057d31c808c58e95e30416314",
+          "triangles": 1000,
+          "unreadableTexture": false
+        },
+        "privateSourceName": "washer-front-white",
+        "publicName": "Washer Front White",
+        "receipts": {
+          "a01": {
+            "path": "catalog:a01/washer-front-white/receipt.json",
+            "sha256": "22f847261e0fb7cbcc1c367c2ba14521e886573f42a9eab30c47498eacbd57d2"
+          },
+          "a03": [
+            {
+              "path": "catalog:a04/washer-front-white/front-view.json",
+              "sha256": "9a0d1c12a270a8c11583851b300346d654be27621264582149fe53312fb3523e"
+            }
+          ],
+          "a04": {
+            "path": "catalog:a04/washer-front-white/receipt.json",
+            "sha256": "3eabb5a65c2579b0fda74f6ee1ee1b4d13b911562d5349df44d4557700d8282f"
+          },
+          "a06": {
+            "path": "catalog:a06/washer-front-white/receipt.json",
+            "sha256": "87f8244d390fd7e31fc7389ec24d56f058d1e7437b7aaf8380af42ff6d9f68b7"
+          },
+          "frontView": {
+            "path": "catalog:a04/washer-front-white/front-view.json",
+            "sha256": "9a0d1c12a270a8c11583851b300346d654be27621264582149fe53312fb3523e"
+          },
+          "visualLedger": {
+            "path": "catalog:a07/visual-ledger.json",
+            "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+          }
+        },
+        "referenceDimensions": {
+          "a02Target": {
+            "depth": 0.58,
+            "height": 0.85,
+            "width": 0.6
+          },
+          "references": [
+            {
+              "kind": "a02_target",
+              "values": {
+                "depth": 0.58,
+                "height": 0.85,
+                "width": 0.6
+              }
+            }
+          ]
+        },
+        "role": "object",
+        "scaleBasis": {
+          "axisOrder": "glTF:x=width,y=height,z=depth",
+          "basisNote": "owner-approved 2026-10-26: product dimensions = final model measured size",
+          "evidenceSha256": "87f8244d390fd7e31fc7389ec24d56f058d1e7437b7aaf8380af42ff6d9f68b7",
+          "kind": "approved_nominal",
+          "values": {
+            "depth": 0.58,
+            "height": 0.85,
+            "width": 0.6
+          }
+        },
+        "selectedSeed": true,
+        "source": "renoda-sam3d",
+        "sourceArtifacts": [
+          {
+            "kind": "a01_receipt",
+            "path": "catalog:a01/washer-front-white/receipt.json",
+            "sha256": "22f847261e0fb7cbcc1c367c2ba14521e886573f42a9eab30c47498eacbd57d2"
+          },
+          {
+            "kind": "render_receipt",
+            "path": "catalog:a04/washer-front-white/front-view.json",
+            "sha256": "9a0d1c12a270a8c11583851b300346d654be27621264582149fe53312fb3523e"
+          },
+          {
+            "kind": "a04_receipt",
+            "path": "catalog:a04/washer-front-white/receipt.json",
+            "sha256": "3eabb5a65c2579b0fda74f6ee1ee1b4d13b911562d5349df44d4557700d8282f"
+          },
+          {
+            "kind": "primary",
+            "path": "catalog:a06/washer-front-white/primary.glb",
+            "sha256": "0b3785a15dc77979894cf8a0420557b12d3b08e057d31c808c58e95e30416314"
+          },
+          {
+            "kind": "final_a01_receipt",
+            "path": "catalog:a06/washer-front-white/receipt.json",
+            "sha256": "87f8244d390fd7e31fc7389ec24d56f058d1e7437b7aaf8380af42ff6d9f68b7"
+          },
+          {
+            "kind": "visual_ledger",
+            "path": "catalog:a07/visual-ledger.json",
+            "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+          },
+          {
+            "kind": "abo_families",
+            "path": "catalog:a09/control-v1/abo-families.json",
+            "sha256": "fc8342f714d1d650a1a0deb9afa0671b6055f5a9f4248d993bb8ad33679512dc"
+          },
+          {
+            "kind": "abo_mapped",
+            "path": "catalog:a09/control-v1/abo-mapped.json",
+            "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+          },
+          {
+            "kind": "input_pack",
+            "path": "catalog:a09/control-v1/build-inputs.json",
+            "sha256": "21dacd1516b15fa0c0b0985bf272d821fc9d0f8a2e01c52475fb6a1ccadb4454"
+          },
+          {
+            "kind": "category_roles",
+            "path": "catalog:a09/control-v1/category-roles.json",
+            "sha256": "46dd4abe71c69da805d77f217e9745e17624f7ee750125c8c36bc18d060e125c"
+          },
+          {
+            "kind": "sam_sources",
+            "path": "catalog:a09/control-v1/sam3d-sources.json",
+            "sha256": "6869cee29951b955ac0fbbc8b8ee3b9c66a5cdc9ba5ff7b16a0634795c95ab8e"
+          },
+          {
+            "kind": "image",
+            "path": "catalog:a09c/washer-front-white/room.png",
+            "sha256": "55c9c436f58ec85ad9ace3e21097e53d0100688809456647b12a02382ce781c8"
+          },
+          {
+            "kind": "fixtures_fix",
+            "path": "fixtures:manifest-fix.jsonl",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "kind": "fixtures_fix2",
+            "path": "fixtures:manifest-fix2.jsonl",
+            "sha256": "f778f2ec2a5021a1a891f19980285ad7d290c236a5a06db791d6f594f21aa4cc"
+          },
+          {
+            "kind": "fixtures_base",
+            "path": "fixtures:manifest.jsonl",
+            "sha256": "015ba55f4bafaf7cbc79f6073abba193ab958b8c2a3ddc913ce81b789170e2a9"
+          },
+          {
+            "kind": "image",
+            "path": "sam:out/washer-front-white-studio.png",
+            "sha256": "eebfe9d0c4f2bad5f2be075792b86d3b7ce9f8202431684c4d04a52453f23ba9"
+          }
+        ],
+        "sourceReasons": [
+          "gates_passed_with_flags"
+        ],
+        "status": "ok"
+      },
+      {
+        "blockers": [
+          "mobile_not_produced",
+          "mount_anchor_missing"
+        ],
+        "categorySlug": "lavabo-dolabi",
+        "facts": "inspected",
+        "familyKey": "renoda-sam3d:family:7fd3f1f6b7d3fa0d35cd48d6cb8126a2",
+        "images": [],
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "selection_difference"
+          },
+          {
+            "code": "source_flag",
+            "flag": "mobile_missing"
+          },
+          {
+            "a": null,
+            "b": "lavabo-dolabi",
+            "code": "category_precedence",
+            "used": "b"
+          }
+        ],
+        "mobileMissingReason": "NOT_PRODUCED",
+        "modelId": "basin-pedestal",
+        "modelProvenance": {
+          "licence": {
+            "attribution": "SAM 3D Objects — Meta SAM License",
+            "author": "Meta Platforms, Inc.",
+            "changes": "generated from a brand-painted input photo; origin translation",
+            "id": "LicenseRef-Meta-SAM",
+            "sourceUrl": "https://fal.ai/models/fal-ai/sam-3/3d-objects",
+            "termsUrl": "https://github.com/facebookresearch/sam-3d-objects/blob/main/LICENSE"
+          }
+        },
+        "modifications": [],
+        "mount": "floor",
+        "privateSourceName": "basin-pedestal",
+        "publicName": "Basin Pedestal",
+        "receipts": {
+          "a03": []
+        },
+        "role": "object",
+        "selectedSeed": false,
+        "source": "renoda-sam3d",
+        "sourceArtifacts": [
+          {
+            "kind": "abo_families",
+            "path": "catalog:a09/control-v1/abo-families.json",
+            "sha256": "fc8342f714d1d650a1a0deb9afa0671b6055f5a9f4248d993bb8ad33679512dc"
+          },
+          {
+            "kind": "abo_mapped",
+            "path": "catalog:a09/control-v1/abo-mapped.json",
+            "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+          },
+          {
+            "kind": "input_pack",
+            "path": "catalog:a09/control-v1/build-inputs.json",
+            "sha256": "21dacd1516b15fa0c0b0985bf272d821fc9d0f8a2e01c52475fb6a1ccadb4454"
+          },
+          {
+            "kind": "category_roles",
+            "path": "catalog:a09/control-v1/category-roles.json",
+            "sha256": "46dd4abe71c69da805d77f217e9745e17624f7ee750125c8c36bc18d060e125c"
+          },
+          {
+            "kind": "sam_sources",
+            "path": "catalog:a09/control-v1/sam3d-sources.json",
+            "sha256": "6869cee29951b955ac0fbbc8b8ee3b9c66a5cdc9ba5ff7b16a0634795c95ab8e"
+          },
+          {
+            "kind": "fixtures_fix",
+            "path": "fixtures:manifest-fix.jsonl",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "kind": "fixtures_fix2",
+            "path": "fixtures:manifest-fix2.jsonl",
+            "sha256": "f778f2ec2a5021a1a891f19980285ad7d290c236a5a06db791d6f594f21aa4cc"
+          },
+          {
+            "kind": "fixtures_base",
+            "path": "fixtures:manifest.jsonl",
+            "sha256": "015ba55f4bafaf7cbc79f6073abba193ab958b8c2a3ddc913ce81b789170e2a9"
+          }
+        ],
+        "sourceReasons": [
+          "a02_fit_failed",
+          "final_a01_missing",
+          "scale_basis_missing"
+        ],
+        "status": "review"
+      },
+      {
+        "blockers": [
+          "mobile_not_produced",
+          "mount_anchor_missing",
+          "owner_drop"
+        ],
+        "categorySlug": "kucuk-ev-aleti",
+        "facts": "inspected",
+        "familyKey": "renoda-sam3d:family:e5f7aa3e467472a3522b0260e14c1625",
+        "images": [],
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "mobile_missing"
+          },
+          {
+            "a": null,
+            "b": "kucuk-ev-aleti",
+            "code": "category_precedence",
+            "used": "b"
+          }
+        ],
+        "mobileMissingReason": "NOT_PRODUCED",
+        "modelId": "toaster-2-slot",
+        "modelProvenance": {
+          "licence": {
+            "attribution": "SAM 3D Objects — Meta SAM License",
+            "author": "Meta Platforms, Inc.",
+            "changes": "generated from a brand-painted input photo; origin translation",
+            "id": "LicenseRef-Meta-SAM",
+            "sourceUrl": "https://fal.ai/models/fal-ai/sam-3/3d-objects",
+            "termsUrl": "https://github.com/facebookresearch/sam-3d-objects/blob/main/LICENSE"
+          }
+        },
+        "modifications": [],
+        "mount": "surface",
+        "privateSourceName": "toaster-2-slot",
+        "publicName": "Toaster 2 Slot",
+        "receipts": {
+          "a03": []
+        },
+        "role": "object",
+        "selectedSeed": false,
+        "source": "renoda-sam3d",
+        "sourceArtifacts": [
+          {
+            "kind": "abo_families",
+            "path": "catalog:a09/control-v1/abo-families.json",
+            "sha256": "fc8342f714d1d650a1a0deb9afa0671b6055f5a9f4248d993bb8ad33679512dc"
+          },
+          {
+            "kind": "abo_mapped",
+            "path": "catalog:a09/control-v1/abo-mapped.json",
+            "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+          },
+          {
+            "kind": "input_pack",
+            "path": "catalog:a09/control-v1/build-inputs.json",
+            "sha256": "21dacd1516b15fa0c0b0985bf272d821fc9d0f8a2e01c52475fb6a1ccadb4454"
+          },
+          {
+            "kind": "category_roles",
+            "path": "catalog:a09/control-v1/category-roles.json",
+            "sha256": "46dd4abe71c69da805d77f217e9745e17624f7ee750125c8c36bc18d060e125c"
+          },
+          {
+            "kind": "sam_sources",
+            "path": "catalog:a09/control-v1/sam3d-sources.json",
+            "sha256": "6869cee29951b955ac0fbbc8b8ee3b9c66a5cdc9ba5ff7b16a0634795c95ab8e"
+          },
+          {
+            "kind": "fixtures_fix",
+            "path": "fixtures:manifest-fix.jsonl",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "kind": "fixtures_fix2",
+            "path": "fixtures:manifest-fix2.jsonl",
+            "sha256": "f778f2ec2a5021a1a891f19980285ad7d290c236a5a06db791d6f594f21aa4cc"
+          },
+          {
+            "kind": "fixtures_base",
+            "path": "fixtures:manifest.jsonl",
+            "sha256": "015ba55f4bafaf7cbc79f6073abba193ab958b8c2a3ddc913ce81b789170e2a9"
+          }
+        ],
+        "sourceReasons": [
+          "a02_fit_failed",
+          "final_a01_missing",
+          "owner_drop_visual_hold",
+          "scale_basis_missing"
+        ],
+        "status": "review"
+      }
+    ],
+    "revision": "a09-bulk-r4-run1b",
+    "schemaVersion": 1,
+    "sourceArtifacts": [
+      {
+        "kind": "a09_final",
+        "path": "additions:A-09-final-manifest-report.md",
+        "sha256": "049134f4b441c7108c67b3821de8efd52d0556433d508385dd257b246d0153f2"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:COMPLETED.json",
+        "sha256": "d3a82416348f9c1ef8374e42d3bd831327dc0fd84f76c87f621e43a75db58518"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:INPUTS.json",
+        "sha256": "e1f7503b5a1a6e89f2b390f40a0512ccbcce1f0f613609aa25779a565592df83"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:SUMMARY.json",
+        "sha256": "da646333abef2b1722ae919077696f3e0ba3a37e9fff8cd16c3c3a5f30172084"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:final-manifest-v1.jsonl",
+        "sha256": "c38d4b9e3fbe2537938a287d69e8568ea9922d84d12c80c70fca77367f90c799"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:fixture-approved-nominal.json",
+        "sha256": "22cabd2af3cd212fccecfd52cc8cc59896cea1e69328e426677d8f2c011ac9dd"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:sam-approved-nominal.json",
+        "sha256": "22cabd2af3cd212fccecfd52cc8cc59896cea1e69328e426677d8f2c011ac9dd"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a01/washer-front-white/receipt.json",
+        "sha256": "22f847261e0fb7cbcc1c367c2ba14521e886573f42a9eab30c47498eacbd57d2"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/washer-front-white/front-view.json",
+        "sha256": "9a0d1c12a270a8c11583851b300346d654be27621264582149fe53312fb3523e"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/washer-front-white/receipt.json",
+        "sha256": "3eabb5a65c2579b0fda74f6ee1ee1b4d13b911562d5349df44d4557700d8282f"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/washer-front-white/primary.glb",
+        "sha256": "0b3785a15dc77979894cf8a0420557b12d3b08e057d31c808c58e95e30416314"
+      },
+      {
+        "kind": "approved_nominal",
+        "path": "catalog:a06/washer-front-white/receipt.json",
+        "sha256": "87f8244d390fd7e31fc7389ec24d56f058d1e7437b7aaf8380af42ff6d9f68b7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a07/visual-ledger.json",
+        "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/abo-families.json",
+        "sha256": "fc8342f714d1d650a1a0deb9afa0671b6055f5a9f4248d993bb8ad33679512dc"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/abo-mapped.json",
+        "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/build-inputs.json",
+        "sha256": "21dacd1516b15fa0c0b0985bf272d821fc9d0f8a2e01c52475fb6a1ccadb4454"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/category-roles.json",
+        "sha256": "46dd4abe71c69da805d77f217e9745e17624f7ee750125c8c36bc18d060e125c"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/sam3d-sources.json",
+        "sha256": "6869cee29951b955ac0fbbc8b8ee3b9c66a5cdc9ba5ff7b16a0634795c95ab8e"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09c/washer-front-white/room.png",
+        "sha256": "55c9c436f58ec85ad9ace3e21097e53d0100688809456647b12a02382ce781c8"
+      },
+      {
+        "kind": "source_list",
+        "path": "control/abo-mapped.json",
+        "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+      },
+      {
+        "kind": "source_list",
+        "path": "control/selection-inputs.json",
+        "sha256": "1204f73e1b0d2f5538a39eceab712b1d1f19fa18913f9368037bc2a44ebe7fa7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest-fix.jsonl",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest-fix2.jsonl",
+        "sha256": "f778f2ec2a5021a1a891f19980285ad7d290c236a5a06db791d6f594f21aa4cc"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest.jsonl",
+        "sha256": "015ba55f4bafaf7cbc79f6073abba193ab958b8c2a3ddc913ce81b789170e2a9"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:A-09-final-manifest-report.md",
+        "sha256": "049134f4b441c7108c67b3821de8efd52d0556433d508385dd257b246d0153f2"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:COMPLETED.json",
+        "sha256": "768e3462ff67218a65ab417226f2bc0fcbd1ebeee498407fde61d1c2210f7696"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:INPUTS.json",
+        "sha256": "18dd71aace6a67f92cbe52ca6ed8dccfc190c6f14c97fd2c887f6175fcb9d90b"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:SUMMARY.json",
+        "sha256": "24f1f9e0640befd3987547bfb458907804f684619f7230f86b73270d5d7dd274"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:final-manifest-v1.jsonl",
+        "sha256": "f65b2558ea5191dc4edd240437b62c446b48cbf09a79f8e7d9cee3145428264a"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:fixture-approved-nominal.json",
+        "sha256": "c0ba300f87fd71683fa7e5cb1aa19245a66f97afac3c3f175554d479a5e2ee5a"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:sam-approved-nominal.json",
+        "sha256": "13ebb56c857b2fa043d420c62e53d8ce8e374d060bc3189e8127e199212c1f60"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "sam:out/washer-front-white-studio.png",
+        "sha256": "eebfe9d0c4f2bad5f2be075792b86d3b7ce9f8202431684c4d04a52453f23ba9"
+      },
+      {
+        "kind": "selection",
+        "path": "selection-r3.json",
+        "sha256": "dfca689591d0d99ffe36519ff1123f024bbe699504588714bfd13880f1f4eca0"
+      }
+    ],
+    "sourceSet": "renoda-sam3d"
+  }
+]

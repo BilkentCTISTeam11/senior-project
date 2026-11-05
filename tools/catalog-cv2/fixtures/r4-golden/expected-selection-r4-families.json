@@ -1,0 +1,44 @@
+{
+  "derivation": {
+    "candidatesSha256": "b392183b2b22cef84fd332fa0f466a3286252643246ef4b4b583545660db6e43",
+    "dryRunReportSha256": "76f87c7dea53731893d579559acd3db73851415db1cca0e4fe06948ec82241c4",
+    "familiesSha256": "c7ec80f354c18f29a3b1f3f680ea3bb01bcaa420f3b47ba5c5eeddc3d3bc0891"
+  },
+  "families": [
+    {
+      "anchor": "abo:model:B0000000A1",
+      "members": [
+        "abo:model:B0000000A1"
+      ],
+      "productKey": "abo:family:2f2d67f6684a848f6ba80a64ecf95d12"
+    },
+    {
+      "anchor": "abo:model:B0000000A3",
+      "members": [
+        "abo:model:B0000000A3"
+      ],
+      "productKey": "abo:family:98e9d9998a75dffc76f88b3db035e543"
+    },
+    {
+      "anchor": "abo:model:B000000001",
+      "members": [
+        "abo:model:B000000001",
+        "abo:model:B0000000A4"
+      ],
+      "productKey": "abo:family:b9d94cc01b780390f0fb3ebcc41e3360"
+    }
+  ],
+  "revision": "r4-bulk-abo-1-families",
+  "rule": {
+    "text": "anchor = (admitted desc, no front flag/information first, distinct images desc, triangles desc within limits, id asc)"
+  },
+  "schemaVersion": 1,
+  "staged": [
+    {
+      "modelKey": "abo:model:B0000000A2",
+      "reasons": [
+        "status_review"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import { SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
-import { validateEditorScene } from '../editor.store';
+import { emptyFurnitureBaseline, validateEditorScene } from '../editor.store';
 import { previousAnchorsOf, previousSurfaceBindingsOf } from '@keyif/scene-engine';
 import { ALL_SELECTED, FINISHES_SLOT_ID } from './ai.types';
 import { AiMergeError, mergeAiProposal } from './mergeProposal';
@@ -31,7 +31,7 @@ describe('contract property (S1)', () => {
 
   it('the merged scene has no BLOCK and parses as a scene document', () => {
     const merged = merge();
-    const result = validateEditorScene(room, merged, products, previousAnchorsOf(current), previousSurfaceBindingsOf(current));
+    const result = validateEditorScene(room, merged, products, previousAnchorsOf(current), previousSurfaceBindingsOf(current), emptyFurnitureBaseline());
     expect(result.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
     expect(SceneDocumentSchema.safeParse(merged).success).toBe(true);
   });

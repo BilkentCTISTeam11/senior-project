@@ -167,7 +167,7 @@ export function curtainStrips(input: LayoutInput, relations: LayoutRelations): C
     const wall = opening && walls[opening.wallIndex];
     if (!opening || !wall) continue;
     const centre = opening.offset + opening.width / 2;
-    const rail = railAt(input.scene.curtainRails, wall.index, centre) ?? railForWindow(opening, wall, input.room.ceilingHeight, 'strip');
+    const rail = railAt(input.scene.curtainRails, wall.index, centre) ?? railForWindow(opening, wall, input.room, 'strip');
     const span = windowRailSpan(rail, opening);
     const request = input.requests.find((r) => r.itemId === relation.item);
     const dims = request && input.products.get(request.productId);

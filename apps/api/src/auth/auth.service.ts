@@ -1,3 +1,4 @@
+import { slugBase } from '@keyif/catalog-manifest/tr-fold';
 import {
   BadRequestException,
   ConflictException,
@@ -24,6 +25,8 @@ import {
 import { utcMonth } from '../entitlements/entitlements.service';
 import { MailService } from '../mail/mail.service';
 import { assertMaySignIn } from './account-status';
+import { isPlatformAccount } from '../config-lines/platform-owner';
+import { emailReserved, isReservedEmail, RESERVED_VENDOR_SLUGS } from '../common/reserved-identity';
 import { SettingsService } from '../settings/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -49,18 +52,9 @@ function ttlToSeconds(ttl: string): number {
   return { s: n, m: n * 60, h: n * 3600, d: n * 86400 }[m[2] as 's' | 'm' | 'h' | 'd'];
 }
 
+/** CV2-17 D4: new vendor slugs use the shared Turkish fold (existing vendor slugs are never rewritten). */
 function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .replace(/[ıİ]/g, 'i')
-    .replace(/ş/g, 's')
-    .replace(/ğ/g, 'g')
-    .replace(/ç/g, 'c')
-    .replace(/ö/g, 'o')
-    .replace(/ü/g, 'u')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
+  return slugBase(input, 60);
 }
 
 @Injectable()
@@ -246,7 +240,7 @@ export class AuthService {
       where: { tokenHash: sha256(rawToken) },
       include: { vendor: { select: { companyName: true } } },
     });
-    if (!invite || invite.status !== VendorInviteStatus.PENDING || invite.expiresAt < new Date()) {
+    if (!invite || invite.status !== VendorInviteStatus.PENDING || invite.expiresAt < new Date() || isReservedEmail(invite.email)) {
       throw new BadRequestException(INVALID_LINK);
     }
     return invite;
@@ -301,7 +295,7 @@ export class AuthService {
 
   private async findOpenAdminInvite(rawToken: string) {
     const invite = await this.prisma.adminInvite.findUnique({ where: { tokenHash: sha256(rawToken) } });
-    if (!invite || invite.acceptedAt || invite.revokedAt || invite.expiresAt < new Date()) throw new BadRequestException(INVALID_LINK);
+    if (!invite || invite.acceptedAt || invite.revokedAt || invite.expiresAt < new Date() || isReservedEmail(invite.email)) throw new BadRequestException(INVALID_LINK);
     return invite;
   }
 
@@ -327,7 +321,7 @@ export class AuthService {
     if (!ok) throw invalid;
     // Only after the password: a suspension is not revealed to someone who does not know it.
     assertMaySignIn(user);
-    return this.issueTokens(await this.principal(user.id), userAgent);
+    return this.issueTokens(await this.principal(user.id), userAgent, () => invalid);
   }
 
   /** Rotating refresh: the presented token is revoked and a new pair is issued. */
@@ -357,9 +351,10 @@ export class AuthService {
 
     await this.prisma.refreshToken.update({ where: { id: row.id }, data: { revokedAt: new Date() } });
     const account = await this.prisma.user.findUnique({ where: { id: row.userId }, include: { adminMember: { select: { status: true } } } });
-    if (!account || account.deletedAt) throw new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
+    const expired = () => new UnauthorizedException({ code: 'REFRESH_INVALID', message: 'Session expired.' });
+    if (!account || account.deletedAt) throw expired();
     assertMaySignIn(account);
-    return this.issueTokens(await this.principal(row.userId), userAgent);
+    return this.issueTokens(await this.principal(row.userId), userAgent, expired);
   }
 
   async logout(refreshToken: string | undefined): Promise<void> {
@@ -386,25 +381,45 @@ export class AuthService {
           where: { email: email.toLowerCase().trim() },
         });
         if (!user || user.deletedAt) return;
-        const now = new Date();
-        const raw = randomBytes(32).toString('base64url');
-        await this.prisma.$transaction([
-          this.prisma.userToken.updateMany({
-            where: { userId: user.id, type: UserTokenType.PASSWORD_RESET, usedAt: null },
-            data: { usedAt: now },
-          }),
-          this.prisma.userToken.create({
-            data: {
-              userId: user.id,
-              type: UserTokenType.PASSWORD_RESET,
-              tokenHash: sha256(raw),
-              expiresAt: new Date(now.getTime() + PASSWORD_RESET_TTL_MS),
-            },
-          }),
-        ]);
-        await this.mail.sendPasswordReset(user.email, user.name, raw);
+        // CV3-01b §3.3: no reset link for the platform line owner (the same silent answer as an unknown address).
+        if (await isPlatformAccount(this.prisma, user.id)) return;
+        const raw = await this.prisma.$transaction((tx) =>
+          this.issuePasswordResetToken(tx, user.id),
+        );
+        await this.sendPasswordResetMail(user.email, user.name, raw);
       })
       .catch((err: unknown) => this.log.error({ err }, 'password reset request failed'));
+  }
+
+  /**
+   * Revokes the user's open reset links and creates a fresh one on the caller's transaction client, so the token row
+   * commits (or rolls back) together with the caller's other writes (CV2-16b1a bind-owner). Returns the raw token; only
+   * its hash is stored. Mail it with {@link sendPasswordResetMail} after the commit.
+   */
+  async issuePasswordResetToken(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    now = new Date(),
+  ): Promise<string> {
+    const raw = randomBytes(32).toString('base64url');
+    await tx.userToken.updateMany({
+      where: { userId, type: UserTokenType.PASSWORD_RESET, usedAt: null },
+      data: { usedAt: now },
+    });
+    await tx.userToken.create({
+      data: {
+        userId,
+        type: UserTokenType.PASSWORD_RESET,
+        tokenHash: sha256(raw),
+        expiresAt: new Date(now.getTime() + PASSWORD_RESET_TTL_MS),
+      },
+    });
+    return raw;
+  }
+
+  /** Sends the reset link for a raw token from {@link issuePasswordResetToken}. */
+  sendPasswordResetMail(email: string, name: string, rawToken: string): Promise<void> {
+    return this.mail.sendPasswordReset(email, name, rawToken);
   }
 
   async resetPassword(rawToken: string, password: string): Promise<void> {
@@ -421,7 +436,8 @@ export class AuthService {
         row.type !== UserTokenType.PASSWORD_RESET ||
         row.usedAt ||
         row.expiresAt <= now ||
-        row.user.deletedAt
+        row.user.deletedAt ||
+        (await isPlatformAccount(tx, row.userId))
       ) {
         throw new BadRequestException(INVALID_LINK);
       }
@@ -507,7 +523,17 @@ export class AuthService {
     };
   }
 
-  private async issueTokens(user: AuthUser, userAgent?: string): Promise<TokenPair> {
+  /**
+   * The one place tokens are minted. CV3-01b §3.3 / review S3: an account bound to a platform vendor never gets a token,
+   * whatever its password or status say, on every present and future path (sign-in, refresh, invite accept, password
+   * change). `refused` is the caller's own answer (login: the wrong-password answer, so the account is not revealed).
+   */
+  private async issueTokens(
+    user: AuthUser,
+    userAgent?: string,
+    refused: () => Error = () => new UnauthorizedException({ code: 'INVALID_CREDENTIALS', message: 'E-mail or password is incorrect.' }),
+  ): Promise<TokenPair> {
+    if (await isPlatformAccount(this.prisma, user.id)) throw refused();
     const { accessSecret, refreshSecret, accessTtl, refreshTtl } = this.config.jwt;
     const accessPayload: AccessTokenPayload = {
       sub: user.id,
@@ -556,6 +582,7 @@ export class AuthService {
   }
 
   private async assertEmailFree(email: string): Promise<void> {
+    if (isReservedEmail(email)) throw emailReserved();
     const exists = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
     if (exists) {
       throw new ConflictException({ code: 'EMAIL_TAKEN', message: 'An account with this e-mail already exists.' });
@@ -575,6 +602,8 @@ export class AuthService {
     const base = slugify(companyName) || 'vendor';
     for (let i = 0; i < 20; i++) {
       const candidate = i === 0 ? base : `${base}-${i + 1}`;
+      // A system-owned store slug is never handed to a registration (the next free suffix is used instead).
+      if (RESERVED_VENDOR_SLUGS.has(candidate)) continue;
       const taken = await this.prisma.vendorProfile.findUnique({ where: { slug: candidate }, select: { id: true } });
       if (!taken) return candidate;
     }

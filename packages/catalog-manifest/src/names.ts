@@ -18,10 +18,13 @@ function tidy(value: string): string {
     .trim();
 }
 export function derivePublicName(
-  record: Pick<CatalogRecord, 'nameTr' | 'source' | 'privateSourceName'>,
+  record: Pick<CatalogRecord, 'nameTr' | 'source' | 'privateSourceName'> &
+    Partial<Pick<CatalogRecord, 'publicNameOverride'>>,
 ): string {
   // Explicit Turkish copy is never debranded: the gate must block a branded provided name.
   if (record.nameTr !== undefined) return tidy(record.nameTr);
+  // CV2-05f: a reviewed display name (pinned `public-name-overrides.json`) replaces the derived one; `privateSourceName` stays the true source title.
+  if (record.publicNameOverride !== undefined) return tidy(record.publicNameOverride);
   const sourceName =
     record.source === 'abo'
       ? record.privateSourceName

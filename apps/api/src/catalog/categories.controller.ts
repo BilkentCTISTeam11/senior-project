@@ -1,10 +1,12 @@
 import { RoomType } from '../generated/prisma/client';
-import { Controller, Get } from '@nestjs/common';
-import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Query } from '@nestjs/common';
+import { ApiDefaultResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { CV216_GATED_SLUGS, CV216_MIN_VISIBLE } from '@keyif/catalog-manifest/cv216-overlays';
 import { Public } from '../common/decorators/public.decorator';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { CategoryResponse } from './dto/category.response';
 import { PrismaService } from '../prisma/prisma.service';
+import { categoryGroupCounts } from './product-families.query';
 
 export interface CategoryNode {
   id: string;
@@ -28,15 +30,19 @@ export class CategoriesController {
   @Public()
   @Get()
   @ApiOperation({ summary: 'Category tree with active product counts' })
+  @ApiQuery({
+    name: 'sparse',
+    required: false,
+    enum: ['1'],
+    description:
+      'CV2-16a: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups.',
+  })
   @ApiOkResponse({ type: CategoryResponse, isArray: true })
-  async tree(): Promise<CategoryNode[]> {
+  async tree(@Query('sparse') sparse?: string): Promise<CategoryNode[]> {
     const [allRows, counts] = await Promise.all([
       this.prisma.category.findMany({ orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }] }),
-      this.prisma.product.groupBy({
-        by: ['categoryId'],
-        where: { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } },
-        _count: { _all: true },
-      }),
+      // CV2-05v-2b: standalone products per category plus the distinct families present in each (a node counts cards, not rows).
+      categoryGroupCounts(this.prisma),
     ]);
     const byId = new Map(allRows.map((r) => [r.id, r]));
     const children = new Map<string, string[]>();
@@ -73,10 +79,9 @@ export class CategoriesController {
       }
       return Object.values(RoomType).filter((tag) => tags.has(tag));
     };
-    const countBy = new Map(counts.map((c) => [c.categoryId, c._count._all]));
     const nodes = new Map<string, CategoryNode>();
     for (const r of rows) {
-      nodes.set(r.id, { id: r.id, name: r.name, nameEn: r.nameEn, slug: r.slug, depth: r.depth, productCount: countBy.get(r.id) ?? 0, roomTypes: effective(r.id), children: [] });
+      nodes.set(r.id, { id: r.id, name: r.name, nameEn: r.nameEn, slug: r.slug, depth: r.depth, productCount: counts.singles.get(r.id) ?? 0, roomTypes: effective(r.id), children: [] });
     }
     const roots: CategoryNode[] = [];
     for (const r of rows) {
@@ -84,12 +89,40 @@ export class CategoriesController {
       if (r.parentId && nodes.has(r.parentId)) nodes.get(r.parentId)!.children.push(node);
       else roots.push(node);
     }
-    // Roll counts up so a parent chip shows everything beneath it.
-    const rollUp = (n: CategoryNode): number => {
-      n.productCount += n.children.reduce((sum, c) => sum + rollUp(c), 0);
-      return n.productCount;
+    // Roll counts up so a parent chip shows everything beneath it: standalone products add up, families are a set union so a
+    // family split across leaves counts once at the parent (never the sum of the children).
+    const rollUp = (n: CategoryNode): { singles: number; families: Set<string> } => {
+      let singles = n.productCount;
+      const families = new Set(counts.families.get(n.id));
+      for (const child of n.children) {
+        const below = rollUp(child);
+        singles += below.singles;
+        for (const familyId of below.families) families.add(familyId);
+      }
+      n.productCount = singles + families.size;
+      return { singles, families };
     };
     roots.forEach(rollUp);
-    return roots;
+    return sparse === '1' ? roots : withoutThinGated(roots);
   }
+}
+
+/**
+ * CV2-16a (owner 2026-11-02): the 15 CV2-16a categories stay out of the public tree until they hold `CV216_MIN_VISIBLE` cards
+ * (the rolled-up `productCount`: standalone products plus distinct families). A gated parent with no visible child left is
+ * dropped too. Counts are not recomputed (the ancestors keep the cards of a hidden leaf, like a product reached by search or URL).
+ * Other categories are unchanged; HIDDEN (A12) is applied before and always wins.
+ */
+export function withoutThinGated(nodes: CategoryNode[]): CategoryNode[] {
+  const out: CategoryNode[] = [];
+  for (const node of nodes) {
+    const hadChildren = node.children.length > 0;
+    node.children = withoutThinGated(node.children);
+    if (CV216_GATED_SLUGS.has(node.slug)) {
+      if (node.productCount < CV216_MIN_VISIBLE) continue;
+      if (hadChildren && node.children.length === 0) continue;
+    }
+    out.push(node);
+  }
+  return out;
 }

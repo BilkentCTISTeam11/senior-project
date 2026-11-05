@@ -178,6 +178,8 @@ export const useUpdateRoom = () =>
         name?: string;
         ceilingHeight?: number;
         floorPolygon?: Vec2[];
+        /** CV3-01a: one id per `floorPolygon` edge; only for a room loaded with `walls`. */
+        wallIds?: string[];
         openings?: OpeningInput[];
         raisedAreas?: RaisedArea[];
         ceilingAreas?: CeilingArea[];

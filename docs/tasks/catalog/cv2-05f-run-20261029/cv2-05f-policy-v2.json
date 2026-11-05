@@ -1,0 +1,96 @@
+{
+  "calibration": {
+    "criterion": "record_level_min_distinct",
+    "dhashNote": "Decision 2026-10-29: the dHash threshold is 2. Calibration (record level, criterion record_level_min_distinct) accepts every value up to the cap 10; the choice of 2 rests on the review of the nine dropped reference pairs at 3-4 bits (CV2-05f2-server-run.md): 2 re-encodes, 3 same-pose near-duplicates and 4 probably different shots. The five distance-0 reference records are correct near-duplicates. At 2 the receipt would list 9 dropped images (0 x5, 1 x2, 2 x2).",
+    "frontScreenNote": "Owner evidence 2026-10-29: the 34-card flag sheet (the numeric screen's flagged items, 23 ok / 11 problem) had no front problem: 0 of 34 cards were marked 'front' (the 11 problems were category and mount only). The screen's calibration (reference flag rate, control recall) is unchanged; its verdicts are kept as information, not as a quarantine reason, for this run.",
+    "referenceCount": 212,
+    "referencesSha256": "2731907d31004696e1ac4a0e2c8c25ae3e664157f14259a2e76881018018dbf8",
+    "seed": "7591a2a21296b8b81ac7450a6e3cc904c37e470e0523a8881a40fbfa56b92f78",
+    "seedLabel": "cv2-05f-calibration-v1",
+    "version": "cv2-05f-front-features-v1"
+  },
+  "categoryCaps": {
+    "kirlent": {
+      "maxDepthM": 0.35
+    },
+    "sehpa": {
+      "maxHeightM": 1.1
+    }
+  },
+  "changeNotice": "origin translation (A-04), optimisation (triangle and texture reduction), mobile derivative (A-01) and texture re-encoding; no manual edits; numeric gates only, not reviewed",
+  "frontScreen": {
+    "blocking": false,
+    "calibrationMinInformative": 4,
+    "consensusFraction": 0.85,
+    "controlFraction": 0.1,
+    "controlMinRecall": 0.9,
+    "minAbsC": 0.05,
+    "minInformative": 10,
+    "minReferences": 3,
+    "referenceFlagRateMax": 0.05,
+    "reviewListCap": 150,
+    "version": "numeric_front_screen_v1"
+  },
+  "geometry": {
+    "factor": 2,
+    "minSamples": 20,
+    "percentileHigh": 99,
+    "percentileLow": 1
+  },
+  "images": {
+    "dhashHammingCap": 10,
+    "dhashHammingThreshold": 2,
+    "minDistinct": 2,
+    "minShortEdge": 800
+  },
+  "limits": {
+    "concurrencyStart": 2,
+    "containerRetries": 1,
+    "freeDiskMinGiB": 80,
+    "loadMaxFraction": 0.7,
+    "maxPauseSeconds": 21600,
+    "outputCapBytes": 8388608,
+    "pauseLogEverySeconds": 600,
+    "shardSize": 250
+  },
+  "profile": "bulk-abo-1",
+  "sampling": {
+    "blockingClasses": [
+      "front",
+      "broken",
+      "scale",
+      "brand",
+      "mount"
+    ],
+    "blockingHoldAt": 4,
+    "blockingSecondDrawAt": 3,
+    "blockingSecondDrawCombinedHold": 5,
+    "flagSheetCap": 150,
+    "minCeilingDefault": 5,
+    "minHali": 20,
+    "minPerCategory": 3,
+    "minTablo": 30,
+    "minWallDefault": 10,
+    "partA": 160,
+    "partCPerBucket": 10,
+    "secondDraw": 100,
+    "siblingSmoke": 30,
+    "softCategoryHold": 3,
+    "softCategoryMinCards": 4,
+    "softClasses": [
+      "category",
+      "photo",
+      "other"
+    ],
+    "softHold": 35,
+    "version": "cv2-05f-sample-v1"
+  },
+  "scale": {
+    "absoluteMaxM": 4.5,
+    "absoluteMinM": 0.03,
+    "categoryFactor": 4,
+    "minSamples": 5
+  },
+  "schema": "keyif.cv2-05f-policy/1",
+  "status": "RUN 2026-10-29, fourth staging (file cv2-05f-policy-v2.json; the third staging cv2-05f-policy.json, sha a06d68cb3efb6ea4db0d8451a92d3f8ceb79eca6612ae1d44033174892cc897b, stays in control-v1 for the old control): frontScreen.blocking = false. The numeric front-flip screen no longer quarantines (owner decision 2026-10-29 after the 34-card flag sheet: 0 of 34 had a front problem); a flagged item is accepted, carries the information flag front_unscreened and is listed in the build report (frontFlagged) and the margins. Every other field is unchanged from the third staging (dhash threshold 2). Only S5 onward reads the changed keys, so the S1-S4 outputs are kept and the control is rebound (see CV2-05f2-server-run.md)."
+}

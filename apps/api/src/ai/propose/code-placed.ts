@@ -88,7 +88,7 @@ type Span = { start: number; end: number };
 
 /** The window's own span on the existing rail over it, else on the rail `railForWindow` would add. */
 function windowSpan(room: RoomDocument, scene: SceneDocument, o: RoomOpening, wall: Wall): Span {
-  const rail = railAt(scene.curtainRails, o.wallIndex, o.offset + o.width / 2) ?? railForWindow(o, wall, room.ceilingHeight, 'probe');
+  const rail = railAt(scene.curtainRails, o.wallIndex, o.offset + o.width / 2) ?? railForWindow(o, wall, room, 'probe');
   return windowRailSpan(rail, o);
 }
 

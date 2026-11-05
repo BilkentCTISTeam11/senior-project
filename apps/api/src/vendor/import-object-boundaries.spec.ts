@@ -29,6 +29,8 @@ function setup(rows: Partial<Record<ImportField, string>>[], products: Product[]
       create: vi.fn().mockResolvedValue({}), update: vi.fn().mockResolvedValue({}) },
     productVariant: { findMany: vi.fn(async ({ where }: { where: { product?: { kind?: unknown } } }) =>
       repository.variants.filter(v => where.product?.kind === undefined || v.product.kind === where.product.kind)), update: vi.fn().mockResolvedValue({}) },
+    // CV2-17 (L1): one statement answers "is this slug a live or a former product slug?".
+    $queryRaw: vi.fn(async (_sql: { values: unknown[] }) => [{ taken: false }]),
     category: { findMany: vi.fn().mockResolvedValue([{ id: 'leaf', name: 'Leaf', slug: 'leaf' }]) },
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   };
@@ -115,9 +117,17 @@ describe('CSV authoritative all-kind matching and real rebuilt apply path', () =
 
   it('keeps global slug collision detection all-kind for an otherwise valid new OBJECT', async () => {
     const { service, prisma } = setup([newProduct()]);
-    prisma.product.findUnique.mockResolvedValueOnce({ id: 'surface-slug-owner', kind: 'SURFACE' }).mockResolvedValueOnce(null);
+    prisma.$queryRaw.mockResolvedValueOnce([{ taken: true }]).mockResolvedValueOnce([{ taken: false }]); // a SURFACE product holds `new-chair`
     await service.validate('vendor', { id: 'import' }, mapping); await service.commit('vendor', { id: 'import' });
     expect(prisma.product.create).toHaveBeenCalledWith({ data: expect.objectContaining({ slug: 'new-chair-2', sku: 'NEW' }) });
-    expect(prisma.product.findUnique).toHaveBeenNthCalledWith(1, { where: { slug: 'new-chair' }, select: { id: true } });
+    expect(prisma.$queryRaw.mock.calls[0]![0].values).toEqual(['new-chair', 'new-chair']);
+  });
+
+  it('CV2-17: never re-mints a former slug held in product_slug_redirects', async () => {
+    const { service, prisma } = setup([newProduct()]);
+    prisma.$queryRaw.mockResolvedValueOnce([{ taken: true }]).mockResolvedValue([{ taken: false }]); // `new-chair` is a former slug
+    await service.validate('vendor', { id: 'import' }, mapping); await service.commit('vendor', { id: 'import' });
+    expect((prisma.$queryRaw.mock.calls[0]![0] as unknown as { text: string }).text).toMatch(/product_slug_redirects/);
+    expect(prisma.product.create).toHaveBeenCalledWith({ data: expect.objectContaining({ slug: 'new-chair-2', sku: 'NEW' }) });
   });
 });

@@ -1361,7 +1361,7 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     twoWindows(r);
     const wall = wallsOf(r.world.room.floorPolygon)[2]!;
     const window = r.world.room.openings.find((o) => o.id === 'window-main')!;
-    const rail = railForWindow(window, wall, r.world.room.ceilingHeight, 'rail-user');
+    const rail = railForWindow(window, wall, r.world.room, 'rail-user');
     const at = curtainOnRail(rail, wall, rail.offset + rail.length / 2, 2.4);
     const user = { id: 'user-curtain', productId: r.world.product('perde', 0).id, variantId: null, assetVersion: 2, position: { x: at.x, y: at.y, z: at.z }, rotationY: 0, anchor: 'WALL' as const, wallIndex: 2, origin: 'MANUAL' as const };
     const scene: SceneDocument = { ...emptyScene(uuid(1)), curtainRails: [rail], items: [user] };
@@ -1419,7 +1419,7 @@ describe('AI-07 E6c: curtains and spots placed by code', () => {
     const curtain = r.world.product('perde', 0);
     const wall = wallsOf(r.world.room.floorPolygon)[2]!;
     const window = r.world.room.openings.find((o) => o.id === 'window-main')!;
-    const rail = railForWindow(window, wall, r.world.room.ceilingHeight, 'rail-user');
+    const rail = railForWindow(window, wall, r.world.room, 'rail-user');
     const at = curtainOnRail(rail, wall, rail.offset + 1.25, 2.4);
     const scene: SceneDocument = {
       ...emptyScene(uuid(1)), curtainRails: [rail],

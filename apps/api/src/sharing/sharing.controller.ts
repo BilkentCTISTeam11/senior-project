@@ -16,6 +16,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { type AuthUser } from '../auth/auth.types';
@@ -126,6 +127,12 @@ export class SharingController {
     summary: 'Copy room and design into your account atomically; enforces quotas and single use',
   })
   @ApiCreatedResponse({ type: InviteAcceptedResponse })
+  @ApiUnprocessableEntityResponse({
+    type: ApiErrorDto,
+    description:
+      'FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1): the design uses a gated feature whose flag ' +
+      '(CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED) is off in this environment',
+  })
   accept(@CurrentUser() user: AuthUser, @Param('code') code: string) {
     return this.sharing.accept(user.id, code);
   }

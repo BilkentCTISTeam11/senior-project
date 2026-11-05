@@ -1,0 +1,48 @@
+"""DRAFT of the r4 freeze inputs from the run-1 dry-run (not frozen, not committed, not a pinned tool): one anchor per family by the pinned rule text
+(admitted desc, no front flag/information first, distinct images desc, triangles desc, id asc); seeded families keep the r3 model; siblings of seeded families are never anchors."""
+import hashlib, json, os, collections
+B = os.path.expanduser('~/catalog-assets/cv2-05f-20261029'); S = B + '/s6-v1'
+I = os.path.expanduser('~/catalog-assets/cv2-05f-incoming-v1')
+report = json.load(open(S + '/dry-run/report.json'))
+manifests = json.load(open(S + '/dry-run/manifests.json'))
+sel = json.load(open(S + '/inputs/selection.json'))
+r3_abo = {r['modelId'] for r in sel['records'] if r['source'] == 'abo'}
+sib = set(json.load(open(B + '/control-v1/sibling_of_seeded.json'))['modelIds'])
+adm = {r['id']: r['admitted'] for r in report['gate']['records']}
+reasons = {r['id']: r.get('reasons') or r.get('blockedReasons') or [] for r in report['gate']['records']}
+rows = []
+for m in manifests if isinstance(manifests, list) else manifests['manifests']:
+    for r in m['records']:
+        if r['source'] != 'abo': continue
+        key = 'abo:' + r['modelId']
+        front = any(i.get('code') == 'source_flag' and i.get('flag') in ('front_unscreened', 'front_not_attested') for i in (r.get('information') or []))
+        distinct = len({i['sha256'] for i in r['images'] if min(i['width'], i['height']) >= 800})
+        rows.append(dict(modelId=r['modelId'], family=r['familyKey'], admitted=adm.get(key) is True, front=front, distinct=distinct, tri=(r.get('primary') or {}).get('triangles', 0), cat=r.get('categorySlug') or r.get('category')))
+fam = collections.defaultdict(list)
+for r in rows: fam[r['family']].append(r)
+families, staged, anchors = [], [], []
+cat = collections.Counter(); no_anchor = 0
+for f, members in sorted(fam.items()):
+    ok = sorted(r['modelId'] for r in members if r['admitted'])
+    for r in members:
+        if not r['admitted']: staged.append(dict(modelKey='abo:model:' + r['modelId'], reasons=reasons.get('abo:' + r['modelId']) or ['blocked']))
+    if not ok: no_anchor += 1; continue
+    seeded = [m for m in ok if m in r3_abo]
+    if seeded: anchor = seeded[0]
+    else:
+        cands = [r for r in members if r['admitted'] and r['modelId'] not in sib]
+        if not cands: continue   # only siblings of seeded families would remain: they never anchor
+        anchor = sorted(cands, key=lambda r: (r['front'], -r['distinct'], -r['tri'], r['modelId']))[0]['modelId']
+        anchors.append(anchor); cat[next(r['cat'] for r in members if r['modelId'] == anchor)] += 1
+    families.append(dict(productKey=f, anchor='abo:model:' + anchor, members=['abo:model:' + m for m in ok]))
+os.makedirs(S + '/r4-draft', exist_ok=True)
+fh = hashlib.sha256(open(S + '/dry-run/report.json', 'rb').read()).hexdigest()
+open(S + '/r4-draft/families-draft.json', 'x').write(json.dumps(dict(draft=True, derivation=dict(dryRunReportSha256=fh, candidatesSha256=hashlib.sha256(open(B + '/control-v1/candidates-v1.jsonl', 'rb').read()).hexdigest()), families=families, staged=staged), sort_keys=True))
+anchor_ids = sorted('abo-' + a for a in anchors)
+sib_ids = sorted('abo-' + m for f in families for m in (x[len('abo:model:'):] for x in f['members']) if m != f['anchor'][len('abo:model:'):] and m not in r3_abo)
+open(S + '/r4-draft/anchors.txt', 'x').write('\n'.join(anchor_ids) + '\n'); open(S + '/r4-draft/siblings.txt', 'x').write('\n'.join(sib_ids) + '\n')
+print('seed r3 abo models', len(r3_abo), '| ABO rows', len(rows), 'families', len(fam), 'with admitted member', len(families), 'no admitted member', no_anchor)
+print('new anchors', len(anchor_ids), 'seeded-family anchors (r3)', sum(1 for f in families if f['anchor'][len('abo:model:'):] in r3_abo), 'admitted non-anchor members (siblings)', len(sib_ids), 'staged (blocked)', len(staged))
+print('admitted', sum(1 for r in rows if r['admitted']), 'blocked', sum(1 for r in rows if not r['admitted']))
+print('new anchors per category', json.dumps(dict(sorted(cat.items()))))
+print('gate blocked reasons', json.dumps(dict(collections.Counter(x for s_ in staged for x in s_['reasons']).most_common(25))))

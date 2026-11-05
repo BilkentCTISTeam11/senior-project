@@ -108,6 +108,16 @@ function parseHeader(block: Buffer): { name: string; size: number } {
  * the member table. Member bytes are NOT kept; `readMember` re-reads and re-hashes on use.
  */
 export async function openBundle(path: string): Promise<Bundle> {
+  return openTar(path, BundleIndexSchema);
+}
+/**
+ * The same strict scan with another `index.json` schema (the bulk shards carry `keyif.cv2-05f3-shard/1`): header rules, caps, padding, trailer and
+ * the member hashes are identical, so every shard keeps the per-archive caps of the seed bundle.
+ */
+export async function openTar<I extends Pick<BundleIndex, 'files'>>(
+  path: string,
+  indexSchema: z.ZodType<I>,
+): Promise<Omit<Bundle, 'index'> & { index: I }> {
   const info = await lstat(path);
   need(info.isFile() && !info.isSymbolicLink(), 'bundle_not_regular_file');
   need(info.size % BLOCK === 0 && info.size >= 3 * BLOCK, 'bundle_size_invalid');
@@ -166,9 +176,9 @@ export async function openBundle(path: string): Promise<Bundle> {
       members.set(name, { name, size, offset, sha256: digest });
     }
     need(indexRaw !== null, 'bundle_index_missing');
-    let index: BundleIndex;
+    let index: I;
     try {
-      index = BundleIndexSchema.parse(parseStrictJson(indexRaw!.toString('utf8')));
+      index = indexSchema.parse(parseStrictJson(indexRaw!.toString('utf8')));
     } catch {
       return fail('bundle_index_invalid');
     }
@@ -179,7 +189,10 @@ export async function openBundle(path: string): Promise<Bundle> {
 }
 
 /** Reads one member by its sha256 and re-hashes it (the file may have changed since the scan). */
-export async function readMember(bundle: Bundle, sha: string): Promise<Buffer> {
+export async function readMember(
+  bundle: Pick<Bundle, 'path' | 'members'>,
+  sha: string,
+): Promise<Buffer> {
   const member = bundle.members.get(`files/${sha}`);
   if (!member) return fail('bundle_file_missing');
   const handle: FileHandle = await open(bundle.path, constants.O_RDONLY | constants.O_NOFOLLOW);

@@ -199,6 +199,8 @@
     "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar."
   },
   "catalog": {
+    "indicative": "Tahmini",
+    "indicativeHint": "Fiyat tahminidir; kesin fiyat için satıcıdan teklif isteyin.",
     "searchPlaceholder": "Ürün, satıcı ya da malzeme ara",
     "all": "Tümü",
     "empty": "Bu seçimde ürün yok.",
@@ -227,7 +229,21 @@
     "openMedia": "Fotoğrafı büyüt",
     "mediaViewer": "Medya görüntüleyici",
     "addToFavorites": "Favorilere ekle",
-    "removeFromFavorites": "Favorilerden çıkar"
+    "removeFromFavorites": "Favorilerden çıkar",
+    "family": {
+      "colour": "Renk",
+      "material": "Malzeme",
+      "size": "Boyut",
+      "options": "Seçenekler",
+      "more": "+{{count}}",
+      "priceFrom": "{{price}}'{{suffix}}",
+      "priceFromAny": "En düşük {{price}}",
+      "openOption": "{{name}}: {{label}} seçeneği",
+      "notMatching": "seçili filtrelere uymuyor",
+      "unavailableOption": "Şu an yok",
+      "moreOptions_one": "{{count}} seçenek daha",
+      "moreOptions_other": "{{count}} seçenek daha"
+    }
   },
   "favorites": {
     "title": "Favorilerim",
@@ -1528,6 +1544,12 @@
     }
   },
   "credits": {
+    "texture": "Doku",
+    "texturesTitle": "Dokular ve malzemeler",
+    "textureSources": {
+      "ambientcg": "ambientCG",
+      "polyhaven": "Poly Haven"
+    },
     "title": "Lisanslar ve katkılar",
     "intro": "Katalogdaki modeller ve fotoğraflar açık veri kümelerinden ve üretilmiş 3B modellerden gelir. Aşağıdaki her kayıt yazarı, lisansı ve orijinalin değiştirilip değiştirilmediğini belirtir.",
     "productTitle": "Katkılar ve lisanslar",

@@ -68,6 +68,15 @@ describe('CostSheet surface lines', () => {
     expect(group?.textContent).toContain(formatPrice(1056));
     expect(useEditorStore.getState().scene!.items).toEqual([]);
   });
+  it('marks an importer-bound vendor\'s lines "Tahmini" (CV2-16b1a)', () => {
+    const s = useEditorStore.getState();
+    s.setWall({ key: 'wall/paint-white', productId: paint.id }, 0);
+    render();
+    expect(container.querySelector('[data-testid="surface-cost-line"] [data-testid="price-indicative"]')).toBeNull();
+    act(() => useEditorStore.getState().addProducts([{ ...paint, priceIndicative: true }]));
+    const badge = container.querySelector('[data-testid="surface-cost-line"] [data-testid="price-indicative"]');
+    expect(badge?.textContent).toContain('Tahmini');
+  });
   it('leaves legacy costs unchanged and reports an unavailable surface as unpriced', () => {
     render();
     expect(container.querySelector('[aria-label="Zemin, duvar ve tavan"]')).toBeNull();

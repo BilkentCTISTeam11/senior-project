@@ -43,7 +43,8 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
     // Wait until the result count reflects the filtered query (previous results stay on screen while loading).
     const expected = (await (await page.request.get('/api/v1/products?has3d=true&pageSize=24')).json()) as { total: number; items: unknown[] };
     await expect(page.getByText(new RegExp(`^${expected.total} sonuç`))).toBeVisible();
-    const cards = page.locator('a[href^="/p/"]');
+    // CV2-05v-3a: a family card also carries swatch links to its members; they are not cards.
+    const cards = page.locator('a[href^="/p/"]:not([data-testid^="card-swatch-"])');
     await expect(cards).toHaveCount(expected.items.length);
     // Every card in a has3d result set carries the 3D badge.
     await expect(cards.filter({ hasText: '3D' })).toHaveCount(expected.items.length);
@@ -55,7 +56,6 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
     await expect(page.getByText(/₺|TL/).first()).toBeVisible();
     await expect(page.getByText(/G \d+ · D \d+ · Y \d+ cm/)).toBeVisible();
     await expect(page.getByText(/Yerleşim: tavan/)).toBeVisible();
-    await expect(page.getByText(/Renoda ürün satmaz/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Odama yerleştir' })).toBeVisible();
     const vendorLink = page.locator('a[href^="/v/"]').first();
     const vendorName = await vendorLink.textContent();

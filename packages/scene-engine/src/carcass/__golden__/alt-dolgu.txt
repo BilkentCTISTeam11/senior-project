@@ -1,0 +1,39 @@
+## 0.03x0.86x0.6
+filler-return FILLER carcass x 7200x5820x180 @-60,4600,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x300x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 300x6000x400 @0,8400,0 gL e:lengthA
+filler-front FILLER front z 7200x300x180 @0,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.05x0.86x0.6
+filler-return FILLER carcass x 7200x5820x180 @-160,4600,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x500x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 500x6000x400 @0,8400,0 gL e:lengthA
+filler-front FILLER front z 7200x500x180 @0,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.1x0.86x0.6
+filler-return FILLER carcass x 7200x5820x180 @-410,4600,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x1000x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 1000x6000x400 @0,8400,0 gL e:lengthA
+filler-front FILLER front z 7200x1000x180 @0,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## 0.15x0.86x0.6
+filler-return FILLER carcass x 7200x5820x180 @-660,4600,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x1500x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 1500x6000x400 @0,8400,0 gL e:lengthA
+filler-front FILLER front z 7200x1500x180 @0,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## default inRun
+filler-return FILLER carcass x 7200x5820x180 @-160,4600,-90 gL e:lengthA
+filler-front FILLER front z 7200x500x180 @0,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## default knob
+filler-return FILLER carcass x 7200x5820x180 @-160,4600,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x500x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 500x6000x400 @0,8400,0 gL e:lengthA
+filler-front FILLER front z 7200x500x180 @0,4600,2910 gL e:lengthA+lengthB+widthA+widthB
+
+## default gola
+filler-return FILLER carcass x 7200x5820x180 @-160,4600,-90 gL e:lengthA
+plinth PLINTH carcass z 1000x500x180 @0,500,2410 gW e-
+worktop WORKTOP_STUB carcass y 500x6000x400 @0,8400,0 gL e:lengthA
+filler-front FILLER front z 7200x500x180 @0,4600,2910 gL e:lengthA+lengthB+widthA+widthB

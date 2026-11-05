@@ -15,6 +15,7 @@ import { AdminModelRequestsController } from './admin-model-requests.controller'
 import { AdminPlacementController } from './admin-placement.controller';
 import { AdminPlansController } from './admin-plans.controller';
 import { AdminPoliciesController } from './admin-policies.controller';
+import { AdminProductFamilyService } from './admin-product-family.service';
 import { AdminProductModerationService } from './admin-product-moderation.service';
 import { AdminProductsController } from './admin-products.controller';
 import { AdminProxyMeshesController } from './admin-proxy-meshes.controller';
@@ -23,6 +24,7 @@ import { AdminSettingsController } from './admin-settings.controller';
 import { AdminTeamController } from './admin-team.controller';
 import { AdminUsersController } from './admin-users.controller';
 import { AdminVendorAppealsController } from './admin-vendor-appeals.controller';
+import { AdminVendorBindOwnerService } from './admin-vendor-bind-owner.service';
 import { AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { AdminVendorReviewController } from './admin-vendor-review.controller';
 import { AdminVendorsController } from './admin-vendors.controller';
@@ -53,6 +55,11 @@ import { AdminVendorsController } from './admin-vendors.controller';
     AdminPlansController,
     AdminCostsController,
   ],
-  providers: [AdminVendorInsightsService, AdminProductModerationService],
+  providers: [
+    AdminVendorInsightsService,
+    AdminProductModerationService,
+    AdminProductFamilyService,
+    AdminVendorBindOwnerService,
+  ],
 })
 export class AdminModule {}

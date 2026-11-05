@@ -1,0 +1,29 @@
+#!/bin/bash
+# Draw the sheets from the r4 draft anchors and render every card. usage: sheets.sh <TL>
+set -uo pipefail
+TL="${1:?}"
+C="$HOME/catalog-assets"; B="$C/cv2-05f-20261029"; T="$B/tools-reviewed-v1"; L="$B/logs"; S="$B/s6-v1"; D="$S/sheets"
+CS=$(python3 -I -B -c "import json;print(json.load(open('$L/control2.json'))['sha256'])")
+mkdir -m 700 "$D"
+python3 -I -B "$T/sample-cv2-05f.py" rows --policy "$B/control-v1/cv2-05f-policy.json" --margins "$B/bundle-v1.margins.jsonl" --anchors "$S/r4-draft/anchors.txt" --sibling-ids "$S/r4-draft/siblings.txt" --out-dir "$D/rows"
+python3 -I -B -c "import json;print('\n'.join(json.load(open('$B/bundle-v1.report.json'))['frontFlagged']))" > "$D/flagged.txt"
+BS=$(sha256sum "$B/bundle-v1/final-manifest-v1.jsonl" | cut -d' ' -f1)
+python3 -I -B "$T/sample-cv2-05f.py" draw --policy "$B/control-v1/cv2-05f-policy.json" --rows "$D/rows/rows.jsonl" --siblings "$D/rows/siblings.jsonl" --flagged "$D/flagged.txt" --bundle-manifest-sha256 "$BS" > "$D/draw.json"
+python3 -I -B - <<PY
+import json
+d=json.load(open('$D/draw.json'))
+idof=lambda x: x['id'] if isinstance(x,dict) else x
+parts={'A':[idof(x) for x in d['partA']],'B':[idof(x) for x in d['partB']],'C':[idof(x) for k in d['partC'] for x in d['partC'][k]],'F':[idof(x) for x in d['flagSheet']],'S':[idof(x) for x in d['siblingSmoke']]}
+for k,v in parts.items():
+    open('$D/ids-'+k+'.txt','w').write('\n'.join(i[4:] for i in v)+'\n')
+    print('part',k,len(v),'unique',len(set(v)))
+json.dump({k:v for k,v in parts.items()},open('$D/parts.json','w'))
+PY
+for part in A B C F S; do
+  s=$(date +%s)
+  python3 -I -B -u "$T/run-cv2-05f.py" render-sample --base "$B" --tools-list-sha256 "$TL" --control "$B/control-v1/control.json" --control-sha256 "$CS" --sample-ids "$D/ids-$part.txt" --sample-ids-sha256 "$(sha256sum "$D/ids-$part.txt" | cut -d' ' -f1)" --all-shards > "$D/render-$part.out" 2>&1
+  echo "render part $part rc=$? seconds=$(( $(date +%s) - s ))"
+  [ -d "$B/render-v1" ] && mv "$B/render-v1" "$B/render-sheet-$part"
+done
+df -h "$B" | tail -1
+echo SHEETS_RENDER_DONE

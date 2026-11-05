@@ -12,4 +12,33 @@ describe('.prettierignore', () => {
     expect(lines).toContain('packages/catalog-manifest/data/seed-v2-metadata.json');
     expect(lines).toContain('packages/catalog-manifest/data/seed-v2-heightmaps.json');
   });
+
+  it('excludes the pinned bulk role table (compact serialiser, byte-identical to the server file)', () => {
+    const lines = readFileSync(resolve(__dirname, '../../../.prettierignore'), 'utf8')
+      .split('\n')
+      .map((l) => l.trim());
+    expect(lines).toContain('packages/catalog-manifest/data/category-roles-bulk-r1.json');
+  });
+
+  it('excludes the frozen r4 files and the twin fixture (stableJson bytes are pinned; prettier would rewrap them)', () => {
+    const lines = readFileSync(resolve(__dirname, '../../../.prettierignore'), 'utf8')
+      .split('\n')
+      .map((l) => l.trim());
+    expect(lines).toContain('packages/catalog-manifest/data/selection-r4-bulk.json');
+    expect(lines).toContain('packages/catalog-manifest/data/selection-r4-families.json');
+    expect(lines).toContain('tools/catalog-cv2/fixtures/r4-golden/');
+  });
+
+  it('excludes the CV2-16a overlay files (canonical stableJson bytes are pinned by CV216_OVERLAY_PINS)', () => {
+    const lines = readFileSync(resolve(__dirname, '../../../.prettierignore'), 'utf8')
+      .split('\n')
+      .map((l) => l.trim());
+    for (const name of [
+      'category-roles-cv216.json',
+      'canonical-leaves-cv216.json',
+      'seed-import-defaults-cv216.json',
+      'sources-cv216.json',
+    ])
+      expect(lines).toContain(`packages/catalog-manifest/data/${name}`);
+  });
 });

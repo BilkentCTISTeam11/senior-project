@@ -9,7 +9,64 @@ import { useSession } from '../auth/session';
 import { requireAuth } from '../auth/requireAuth';
 import { colors, radii, spacing, typography } from '../theme';
 import { useFavoriteIds, useToggleFavorite } from './favorites';
-import { formatPrice } from './catalog';
+import { formatPrice, priceUnitSuffix } from './catalog';
+import { IndicativeLabel } from './IndicativeLabel';
+import { familyPriceFrom, isPickerMember, SWATCH_LIMIT, swatchesThatFit, type FamilySwatch } from './family';
+
+/** CV2-05v-4: visible swatch face is 24 pt, the touch target around it 44 pt. */
+const SWATCH_FACE = 24;
+const SWATCH_SLOT = 44;
+
+/**
+ * The family swatches of a card (colour dots, text chips, photo thumbnails by the API's `chip`). A swatch opens that
+ * member's own product screen; the card itself keeps opening the card's product. A swatch that does not match the
+ * current listing filter is dimmed and not actionable. Rendered outside the card's tap targets (no nested buttons).
+ *
+ * One row only, so family cards keep the height of their neighbours: as many 44 pt slots as the card is wide (at most
+ * `SWATCH_LIMIT` swatches); when the family has more options than fit, the last slot is a "+N" button that opens the card's
+ * product, where the whole picker is.
+ */
+function FamilySwatches({ product }: { product: Product }) {
+  const { t } = useTranslation();
+  const [width, setWidth] = useState(0);
+  const family = product.family;
+  if (!family) return null;
+  const all = family.swatches.filter((swatch) => isPickerMember(swatch.axis)).slice(0, SWATCH_LIMIT);
+  if (!all.length) return null;
+  const swatches = width === 0 ? [] : swatchesThatFit(all, family.memberCount, Math.max(1, Math.floor(width / SWATCH_SLOT)));
+  const more = Math.max(0, family.memberCount - swatches.length);
+  return <View testID={`card-swatches-${product.slug}`} onLayout={(event) => setWidth(event.nativeEvent.layout.width)} style={{ minHeight: SWATCH_SLOT, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' }}>
+    {swatches.map((swatch) => <SwatchButton key={swatch.productId} swatch={swatch} current={swatch.productId === product.id} name={product.name} />)}
+    {width > 0 && more > 0 && <Pressable testID={`card-swatch-more-${product.slug}`} accessibilityRole="button" accessibilityLabel={`${t('catalog.family.moreOptions', { count: more })}, ${product.name}`} onPress={() => { router.push({ pathname: '/product/[slug]', params: { slug: product.slug } }); }} style={{ minHeight: SWATCH_SLOT, minWidth: SWATCH_SLOT, paddingHorizontal: spacing[1], alignItems: 'center', justifyContent: 'center' }}>
+      <Text accessible={false} style={{ color: colors.ink[700], fontSize: typography.sizes[12], fontWeight: typography.weights.medium }}>{t('catalog.family.more', { count: more })}</Text>
+    </Pressable>}
+  </View>;
+}
+
+function SwatchButton({ swatch, current, name }: { swatch: FamilySwatch; current: boolean; name: string }) {
+  const { t } = useTranslation();
+  const label = t('catalog.family.openOption', { name, label: swatch.label });
+  const disabled = !swatch.matches;
+  const text = swatch.chip === 'text';
+  return <Pressable
+    testID={`card-swatch-${swatch.slug}`}
+    accessibilityRole="button"
+    accessibilityLabel={disabled ? `${label} · ${t('catalog.family.notMatching')}` : label}
+    accessibilityState={{ selected: current, disabled }}
+    disabled={disabled}
+    onPress={() => { router.push({ pathname: '/product/[slug]', params: { slug: swatch.slug } }); }}
+    style={{ minHeight: 44, minWidth: 44, paddingHorizontal: text ? 2 : 0, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1 }}
+  >
+    <View accessible={false} style={{
+      minHeight: SWATCH_FACE, minWidth: SWATCH_FACE, maxWidth: 84, paddingHorizontal: text ? spacing[2] : 0, borderRadius: radii.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
+      borderWidth: current ? 2 : 1, borderColor: current ? colors.emerald[500] : colors.ink[500],
+      backgroundColor: swatch.chip === 'colour' && swatch.colourHex ? swatch.colourHex : text ? colors.white : colors.ink[100],
+    }}>
+      {swatch.chip === 'photo' && !!swatch.thumbnailUrl && <Image source={{ uri: swatch.thumbnailUrl }} cachePolicy="memory-disk" recyclingKey={swatch.productId} contentFit="cover" accessible={false} style={{ width: SWATCH_FACE, height: SWATCH_FACE }} />}
+      {text && <Text accessible={false} numberOfLines={1} style={{ color: colors.ink[700], fontSize: typography.sizes[11], fontWeight: typography.weights.medium }}>{swatch.label}</Text>}
+    </View>
+  </Pressable>;
+}
 
 export const ProductCard = memo(function ProductCard({ product, returnTo }: { product: Product; returnTo?: string }) {
   const { t, i18n } = useTranslation();
@@ -22,8 +79,9 @@ export const ProductCard = memo(function ProductCard({ product, returnTo }: { pr
   const pathname = usePathname();
   const signedIn = useSession((state) => state.status === 'authenticated');
   const favorited = favoriteIds.data?.includes(product.id) ?? false;
-  const price = formatPrice(product.price, product.currency, i18n.language);
-  const cardLabel = `${product.name}, ${product.vendor.companyName}, ${price}`;
+  // CV2-05v-4: "₺min'den" when the family's options differ in price, else the card's own price.
+  const price = ((product.family && familyPriceFrom(product.family, product.currency, i18n.language, t, formatPrice)) ?? formatPrice(product.price, product.currency, i18n.language)) + priceUnitSuffix(product.priceUnit);
+  const cardLabel = `${product.name}, ${product.vendor.companyName}, ${price}${product.priceIndicative ? `, ${t('catalog.indicative')}` : ''}`;
 
   const open = () => {
     if (Date.now() - lastSwipe.current < 300) return;
@@ -66,7 +124,11 @@ export const ProductCard = memo(function ProductCard({ product, returnTo }: { pr
     <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={cardLabel} style={{ paddingTop: spacing[2], minHeight: 68 }}>
       <Text numberOfLines={2} style={{ color: colors.ink[950], fontSize: typography.sizes[15], fontWeight: typography.weights.semibold }}>{product.name}</Text>
       <Text numberOfLines={1} style={{ color: colors.ink[500], fontSize: typography.sizes[12], marginTop: 2 }}>{product.vendor.companyName}</Text>
-      <Text style={{ color: colors.ink[950], fontSize: typography.sizes[14], fontWeight: typography.weights.semibold, marginTop: spacing[1] }}>{price}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2], marginTop: spacing[1] }}>
+        <Text testID={`card-price-${product.slug}`} style={{ color: colors.ink[950], fontSize: typography.sizes[14], fontWeight: typography.weights.semibold }}>{price}</Text>
+        {product.priceIndicative && <IndicativeLabel testID={`price-indicative-${product.slug}`} />}
+      </View>
     </Pressable>
+    <FamilySwatches product={product} />
   </View>;
 });

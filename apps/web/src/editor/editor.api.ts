@@ -1,13 +1,29 @@
 import { useTranslation } from 'react-i18next';
 import { toErrorText } from '../lib/errorText';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
-import { type CostSummary, type HeightMap, type ValidationResult, type ProxyTemplate } from '@keyif/scene-engine';
+import {
+  requiredSceneCapabilities,
+  SCENE_CAPABILITIES_HEADER,
+  type RoomDocument,
+  type SceneCapability,
+  type SceneDocument,
+} from '@keyif/scene-schema';
+import {
+  templateCatalogOf,
+  templateRevisionPairs,
+  type CostSummary,
+  type HeightMap,
+  type ProductConfigTemplateRef,
+  type TemplateCatalog,
+  type TemplateCatalogSource,
+  type ValidationResult,
+  type ProxyTemplate,
+} from '@keyif/scene-engine';
 import { api, isApiError } from '../api/client';
 import { useEditorStore } from './editor.store';
 import { showToast } from '../components/ui/Toast';
 import { type OpeningSpec, type SurfaceSpec } from './surfaceProducts';
-import { deviceTier } from '../lib/device';
+import { type FamilyAxis, type ProductFamilyDetail } from '../catalog/family';
 
 export interface EditorProduct {
   kind?: 'OBJECT' | 'SURFACE';
@@ -18,6 +34,8 @@ export interface EditorProduct {
   name: string;
   price: number;
   currency: string;
+  /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
+  priceIndicative?: boolean;
   width: number;
   depth: number;
   height: number;
@@ -33,8 +51,17 @@ export interface EditorProduct {
   recessPlacementReason?: 'recess-depth' | 'recess-shape' | null;
   fixtureType: string;
   categorySlug?: string;
+  /** CV3-01b §6.4: template slots accept guests by category id. Absent on older payloads. */
+  categoryId?: string;
   thumbnailUrl: string | null;
   available: boolean;
+  /** CV3-01b §5: set for a configurable template product (its line, line status, module type and current revision). */
+  configTemplate?: ProductConfigTemplateRef | null;
+  /** CV2-05v-2a: the family of this product (also set for a withdrawn placed sibling), the member's own axis and how many
+   *  visible picker members the family has (0 without one). Absent on older payloads. */
+  familyId?: string | null;
+  familyAxis?: FamilyAxis | null;
+  familyMemberCount?: number;
   vendor: { id: string; slug: string; companyName: string };
   variants: {
     id: string;
@@ -89,6 +116,8 @@ export interface DesignView {
 export interface DesignWithEvaluation extends DesignView {
   validation: ValidationResult;
   cost: CostSummary;
+  /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
+  features?: { customFurniture: boolean; modular: boolean };
 }
 
 export interface RoomView {
@@ -131,31 +160,91 @@ export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]
       api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}`, { anonymous: true }),
     ),
   );
-  return mapMobileAssetUrls(pages.flat(), deviceTier());
+  return mapEditorAssetUrls(pages.flat());
+}
+
+/** The revisions read answers at most this many pairs per request (CV3-01b §5). */
+export const REVISION_PAIRS_LIMIT = 100;
+
+type RevisionRow = TemplateCatalogSource['revisions'][number];
+type LineRow = TemplateCatalogSource['lines'][number];
+
+/**
+ * CV3-01b §6.1: the editor's template catalogue for a loaded scene, from the §5 reads: the batch's `configTemplate`, the
+ * pinned and current revisions (`/config-templates/revisions`, immutable) and each line's option catalogue
+ * (`/config-lines/:id/options`). Built with the engine's `templateCatalogOf`, exactly as the server builds its own. A
+ * design without template products makes no request. A DRAFT line is never asked for (its reads answer nothing; review
+ * C7). A failed read never stops the design from opening (review C4): the catalogue simply lacks those revisions or
+ * options, so kept modules only warn, new ones block, and the server re-checks every save.
+ */
+export async function fetchTemplateCatalog(
+  scene: Pick<SceneDocument, 'items'>,
+  products: readonly EditorProduct[],
+): Promise<TemplateCatalog> {
+  const templates = new Map(
+    products.flatMap((p) => (p.configTemplate && p.configTemplate.lineStatus !== 'DRAFT' ? [[p.id, p.configTemplate] as const] : [])),
+  );
+  if (!templates.size) return new Map();
+  const pairs = templateRevisionPairs(scene.items, templates).map((pair) => `${pair.productId}:${pair.rev}`);
+  const chunks: string[][] = [];
+  for (let i = 0; i < pairs.length; i += REVISION_PAIRS_LIMIT) chunks.push(pairs.slice(i, i + REVISION_PAIRS_LIMIT));
+  const lineIds = [...new Set([...templates.values()].map((t) => t.lineId))];
+  const settled = <T>(results: PromiseSettledResult<T>[]) => results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  const [revisions, lines] = await Promise.all([
+    Promise.allSettled(chunks.map((chunk) => api<RevisionRow[]>(`/config-templates/revisions?pairs=${encodeURIComponent(chunk.join(','))}`))),
+    Promise.allSettled(lineIds.map((id) => api<LineRow>(`/config-lines/${id}/options`))),
+  ]);
+  return templateCatalogOf({ products, revisions: settled(revisions).flat(), lines: settled(lines) });
 }
 
 /**
- * Touch gets the lighter mobile derivative for ordinary items. CV2-09b1: `currentValidatedAsset.glbUrl` (the primary
- * model recess participants use) is never replaced by `mobileGlbUrl`, because derivative geometry equivalence is not
- * established; a positive-depth recessed guest also keeps its primary url in `asset`/`assetVersions`, so it never falls
- * back to a legacy or pinned derivative. Roots and every ordinary product keep today's mapping. The gate-aware guest
- * signal is `resolvedRecessDepth`, which is 0 while the API gate is off.
+ * CV2-15: every device tier gets the lighter 1024 derivative (`mobileGlbUrl`) for ordinary items. CV2-09b1:
+ * `currentValidatedAsset.glbUrl` (the primary model recess participants use) is never replaced by `mobileGlbUrl`,
+ * because derivative geometry equivalence is not established; a positive-depth recessed guest also keeps its primary
+ * url in `asset`/`assetVersions`, so it never falls back to a legacy or pinned derivative. Roots and every ordinary
+ * product are mapped. The gate-aware guest signal is `resolvedRecessDepth`, which is 0 while the API gate is off.
+ * Bundle members (`bundleMembers[].product`) get the same rule, one level deep.
  */
-export function mapMobileAssetUrls(products: EditorProduct[], tier: 'touch' | 'desktop'): EditorProduct[] {
-  if (tier === 'desktop') return products;
-  return products.map((product) =>
-    (product.resolvedRecessDepth ?? 0) > 0
-      ? product
-      : {
-          ...product,
-          asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
-          assetVersions: product.assetVersions.map((asset) => ({
-            ...asset,
-            glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
+export function mapEditorAssetUrls(products: EditorProduct[]): EditorProduct[] {
+  return products.map((product) => {
+    const mapped = mapEditorProductAsset(product);
+    return product.bundleMembers
+      ? {
+          ...mapped,
+          bundleMembers: product.bundleMembers.map((member) => ({
+            ...member,
+            product: mapEditorProductAsset(member.product),
           })),
-        },
-  );
+        }
+      : mapped;
+  });
 }
+
+function mapEditorProductAsset(product: EditorProduct): EditorProduct {
+  return (product.resolvedRecessDepth ?? 0) > 0
+    ? product
+    : {
+        ...product,
+        asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
+        assetVersions: product.assetVersions.map((asset) => ({
+          ...asset,
+          glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
+        })),
+      };
+}
+
+/**
+ * CV3-01a Part D: the scene capabilities this editor saves without loss, declared on every design write. CV3-03c: this
+ * build round-trips the CV3 scene fields as of 03 (runs in the frame-independent shape, `runOffset`), so it declares
+ * `custom-furniture-v1`; the API refuses to let it overwrite a scene that needs a later key. CV3-04c: it also round-trips
+ * `KitchenRun.worktop` (`custom-furniture-v2`). MOD-1a: `modular-v1` is not declared until MOD-3, so a design holding a
+ * composition (record or member) opens read-only.
+ */
+export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2'];
+export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
+/** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
+export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'>) =>
+  requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key));
 
 export function useSaveDesign(id: string | undefined) {
   const qc = useQueryClient();
@@ -165,13 +254,27 @@ export function useSaveDesign(id: string | undefined) {
       baseVersion: number;
       name?: string;
       autosave?: boolean;
-    }) => api<DesignWithEvaluation>(`/designs/${id}`, { method: 'PUT', body }),
+    }) => api<DesignWithEvaluation>(`/designs/${id}`, { method: 'PUT', body, headers: sceneCapabilityHeaders() }),
     onSuccess: (data) => {
-      qc.setQueryData(['design', id], data);
+      // Merged, so fields only the read carries (an older API's save had no `features`) stay in the cache.
+      qc.setQueryData<DesignWithEvaluation>(['design', id], (previous) => ({ ...previous, ...data }));
       void qc.invalidateQueries({ queryKey: ['designs'] });
     },
   });
 }
+
+/** CV2-05v-3b: the lazy family read behind the editor's "Model seçenekleri" (never fetched at design load). */
+export const fetchFamily = (productId: string) =>
+  api<ProductFamilyDetail | null>(`/products/${productId}/family`, { anonymous: true });
+
+export const useProductFamily = (productId: string | undefined, enabled = true) =>
+  useQuery({
+    queryKey: ['productFamily', productId],
+    queryFn: () => fetchFamily(productId!),
+    enabled: enabled && Boolean(productId),
+    staleTime: 30_000,
+    refetchOnMount: 'always',
+  });
 
 export const useProxyTemplates = () => useQuery({
   queryKey: ['editor', 'proxy-meshes'],

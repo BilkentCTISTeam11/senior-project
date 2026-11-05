@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import {
   a09ExpectedRefs,
   A09_REVIEWED_PINS,
+  BULK_FAMILIES_INPUT_KIND,
   ArtifactSchema,
   createAboRegistry,
   createSelectionRevision3,
@@ -16,6 +17,13 @@ import {
   type A09ReviewedPins,
   type BulkReviewedPins,
 } from '@keyif/catalog-manifest';
+import {
+  checkAdmissionEquality,
+  deriveR4Freeze,
+  diffRun1bRun2,
+  type R4FreezePins,
+} from '@keyif/catalog-manifest/r4-freeze';
+import type { BulkReviewedData } from '@keyif/catalog-manifest/bulk-import';
 import { runCli } from './cli.js';
 import { runA09Mode } from './a09-cli.js';
 import { normalizedPath, readUnderRoot } from './inspect.js';
@@ -762,16 +770,41 @@ describe('CV2-05a7b supplement through the CLI', () => {
 describe('CV2-05f1b bulk additions through the CLI', () => {
   const ADDITIONS = `${ALIASES.catalog}/cv2-05f-20261028/additions-v1`;
   const SIBLINGS = `${ALIASES.catalog}/cv2-05f-20261028/control-v1/sibling_of_seeded.json`;
-  const bulkOwn = () =>
+  const bulkOwn = (familyKey = 'sehpa|synthetic coffee table', categorySlug?: string) =>
     // B000000002 is the one ABO model of B's synthetic identity inputs that the base bundle lacks.
-    bulkRecord('B000000002', { ext: [0.9, 0.45, 0.6], familyKey: 'sehpa|synthetic coffee table' });
+    bulkRecord('B000000002', {
+      ext: [0.9, 0.45, 0.6],
+      familyKey,
+      ...(categorySlug ? { categorySlug } : {}),
+    });
+  /** The amended families file: the base families in which only the given ids moved to another (new) key. */
+  const amended = (move: Record<string, string>) => {
+    const families: Record<string, string[]> = {};
+    for (const [key, ids] of Object.entries(ABO_FAMILIES)) {
+      const rest = ids.filter((id) => !move[id]);
+      if (rest.length) families[key] = rest;
+    }
+    for (const [id, key] of Object.entries(move)) (families[key] ??= []).push(id);
+    return Buffer.from(JSON.stringify(families) + '\n');
+  };
+  const withFamilyFile = (args: string[], file: string) => {
+    const copy = [...args];
+    copy[copy.indexOf('--families') + 1] = file;
+    return copy;
+  };
   /** Base fixture + one bulk record written under its own directory, with merged facts (K5). */
-  async function bulkTree() {
+  async function bulkTree(
+    opts: {
+      familyKey?: string;
+      categorySlug?: string;
+      extraInputs?: A09Record['sourceArtifacts'];
+    } = {},
+  ) {
     const tree = await fixture();
     const { root } = tree;
-    const additions = [bulkOwn()];
+    const additions = [bulkOwn(opts.familyKey, opts.categorySlug)];
     const siblings = siblingBytes([]);
-    const bundle = additionsBundle(additions, siblings);
+    const bundle = additionsBundle(additions, siblings, opts.extraInputs);
     for (const ref of a09ExpectedRefs(additions).values())
       await put(root, `${ALIASES[ref.root]}/${ref.path}`, fileBytes(ref.root, ref.path));
     for (const [name, bytes] of Object.entries(bundle.files))
@@ -864,12 +897,22 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
     );
   }
   const SEL = { selection: 'selection-r3b.json' };
+  /** The state before the CV2-05f2 pin commit: the compiled production pins are now set, so the unset behaviour is tested with this value. */
+  const UNSET_PINS: BulkReviewedPins = {
+    policySha256: null,
+    candidatesSha256: null,
+    siblingOfSeededSha256: null,
+    additionsManifestSha256: null,
+    candidateCount: null,
+    selectionR4BulkSha256: null,
+    selectionR4FamiliesSha256: null,
+  };
 
   it('parses, describes and gates the additions under the bulk profile; strict records stay strict', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const t = await bulkTree();
     const { root, bundle } = t;
-    // a09-parse / a09-descriptors go through runCli: the production pins are unset, so they fail closed.
+    // a09-parse / a09-descriptors go through runCli with the compiled production pins (set by the CV2-05f2 run): they do not match the synthetic bundle, so they fail closed.
     await expect(
       runCli([
         'a09-parse',
@@ -883,7 +926,7 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
         bundle.completedSha256,
         ...t.additionsArgs,
       ]),
-    ).rejects.toThrow('bulk_pins_unset');
+    ).rejects.toThrow('additions_sibling_pin_mismatch');
     await mkdir(join(root, 'bulk'));
     const args = await dryRunArgs(root, bundle, 'bulk', { ...SEL, extra: t.additionsArgs });
     expect(await runBulkDry(args, root, t.pins)).toBe(0);
@@ -943,6 +986,216 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
       bulkPins,
     );
   }
+  it('gates a run with a reviewed family detachment (amended --families) and a reviewed public name', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const detachedKey = 'kanepe|synthetic detached table';
+    const familiesBytes = amended({ B000000002: detachedKey });
+    const namesBytes = Buffer.from(
+      JSON.stringify({
+        schemaVersion: 1,
+        revision: 'synthetic',
+        overrides: [
+          {
+            sourceId: 'abo-B000000002',
+            publicName: 'Synthetic Detached Sofa, Charcoal',
+            reason: 'owner 2026-10-30',
+          },
+        ],
+      }),
+    );
+    const t = await bulkTree({
+      familyKey: detachedKey,
+      extraInputs: [
+        {
+          root: 'catalog',
+          path: 'cv2-05f/control-v1/abo-families-amended.json',
+          sha256: sha256(familiesBytes),
+          bytes: familiesBytes.length,
+          kind: BULK_FAMILIES_INPUT_KIND,
+        },
+      ],
+    });
+    const { root, additionsBundle: bundle } = t;
+    await put(root, 'control/families-amended.json', familiesBytes);
+    await put(root, 'control/public-name-overrides.json', namesBytes);
+    const pins = pinsFor(bundle, 1, siblingBytes([]), {
+      familiesSha256: sha256(familiesBytes),
+      publicNameOverridesSha256: sha256(namesBytes),
+    });
+    const namesArgs = [
+      '--public-name-overrides',
+      'control/public-name-overrides.json',
+      '--public-name-overrides-sha256',
+      sha256(namesBytes),
+    ];
+    const withFamilies = (args: string[], file: string) => {
+      const copy = [...args];
+      copy[copy.indexOf('--families') + 1] = file;
+      return copy;
+    };
+    const base = await dryRunArgs(root, t.bundle, 'bulk', {
+      ...SEL,
+      extra: [...t.additionsArgs, ...namesArgs],
+    });
+    // the amended file and the name file: admitted, the manifest carries the new family and the reviewed name, the source title is untouched
+    await mkdir(join(root, 'bulk'));
+    expect(await runBulkDry(withFamilies(base, 'control/families-amended.json'), root, pins)).toBe(
+      0,
+    );
+    const manifests = JSON.parse(await readFile(join(root, 'bulk/manifests.json'), 'utf8')) as {
+      records: Record<string, unknown>[];
+    }[];
+    const rec = manifests.flatMap((m) => m.records).find((r) => r.modelId === 'B000000002')!;
+    expect(rec).toMatchObject({
+      publicName: 'Synthetic Detached Sofa, Charcoal',
+      publicNameOverride: 'Synthetic Detached Sofa, Charcoal',
+    });
+    expect(rec.privateSourceName).not.toContain('Detached Sofa');
+    const registry = createAboRegistry(JSON.parse(familiesBytes.toString()), 'r', {
+      path: 'x',
+      sha256: sha256('x'),
+    });
+    expect(registry.families.map((f) => f.originalKey)).toContain(detachedKey);
+    const report = JSON.parse(await readFile(join(root, 'bulk/report.json'), 'utf8'));
+    expect(
+      report.gate.records.find((r: { id: string }) => r.id === 'abo:B000000002'),
+    ).toMatchObject({ admitted: true });
+    // the ORIGINAL families file cannot be used with the amended bundle, and the amended one not without the pin
+    await expect(
+      runBulkDry(withFamilies(base, 'control/families.json'), root, pins),
+    ).rejects.toThrow('a09_input_pin_mismatch');
+    await expect(
+      runBulkDry(withFamilies(base, 'control/families-amended.json'), root, {
+        ...pins,
+        familiesSha256: null,
+      }),
+    ).rejects.toThrow('additions_families_unexpected');
+    // name flags: missing, wrong sha, unpinned
+    const noNames = await dryRunArgs(root, t.bundle, 'bulk', { ...SEL, extra: t.additionsArgs });
+    await expect(
+      runBulkDry(withFamilies(noNames, 'control/families-amended.json'), root, pins),
+    ).rejects.toThrow('public_name_overrides_missing');
+    const wrong = [...base];
+    wrong[wrong.indexOf('--public-name-overrides-sha256') + 1] = sha256('x');
+    await expect(
+      runBulkDry(withFamilies(wrong, 'control/families-amended.json'), root, pins),
+    ).rejects.toThrow('public_name_overrides_pin_mismatch');
+    await expect(
+      runBulkDry(withFamilies(base, 'control/families-amended.json'), root, {
+        ...pins,
+        publicNameOverridesSha256: null,
+      }),
+    ).rejects.toThrow('public_name_overrides_pin_mismatch');
+    // an amendment that moves a base (seed) record is refused even when its file is the pinned one
+    const touching = amended({ B000000001: 'kanepe|moved seed', B000000002: detachedKey });
+    await put(root, 'control/families-touching.json', touching);
+    const touchingBundle = await bulkTree({
+      familyKey: detachedKey,
+      extraInputs: [
+        {
+          root: 'catalog',
+          path: 'cv2-05f/control-v1/abo-families-amended.json',
+          sha256: sha256(touching),
+          bytes: touching.length,
+          kind: BULK_FAMILIES_INPUT_KIND,
+        },
+      ],
+    });
+    await put(touchingBundle.root, 'control/families-touching.json', touching);
+    await put(touchingBundle.root, 'control/public-name-overrides.json', namesBytes);
+    await mkdir(join(touchingBundle.root, 'bulk'));
+    const tArgs = withFamilies(
+      await dryRunArgs(touchingBundle.root, touchingBundle.bundle, 'bulk', {
+        ...SEL,
+        extra: [...touchingBundle.additionsArgs, ...namesArgs],
+      }),
+      'control/families-touching.json',
+    );
+    await expect(
+      runBulkDry(
+        tArgs,
+        touchingBundle.root,
+        pinsFor(touchingBundle.additionsBundle, 1, siblingBytes([]), {
+          familiesSha256: sha256(touching),
+          publicNameOverridesSha256: sha256(namesBytes),
+        }),
+      ),
+    ).rejects.toThrow('families_amendment_touches_base');
+  });
+  it('reviews bulk category corrections through a list of its own, pinned apart from the K1 list', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const listBytes = (ids: string[]) =>
+      Buffer.from(
+        JSON.stringify({
+          schemaVersion: 1,
+          revision: 'bulk-synthetic',
+          overrides: ids.map((sourceId) => ({
+            sourceId,
+            categorySlug: 'kanepe',
+            winner: 'a',
+            reason: 'test: owner-reviewed correction',
+          })),
+        }),
+      );
+    const own = listBytes(['abo-B000000002']);
+    const t = await bulkTree({ categorySlug: 'kanepe' });
+    const { root, additionsBundle: bundle } = t;
+    await put(root, 'control/overrides-bulk.json', own);
+    const flags = (bytes: Buffer, file = 'control/overrides-bulk.json') => [
+      '--category-overrides-bulk',
+      file,
+      '--category-overrides-bulk-sha256',
+      sha256(bytes),
+    ];
+    let run = 0;
+    const args = async (extra: string[]) => {
+      const out = `bulk${run++}`;
+      await mkdir(join(root, out));
+      return dryRunArgs(root, t.bundle, out, { ...SEL, extra: [...t.additionsArgs, ...extra] });
+    };
+    const reportOf = async (n: number) =>
+      JSON.parse(await readFile(join(root, `bulk${n}/report.json`), 'utf8'));
+    const gateOf = async (id: string, n: number) => {
+      const report = await reportOf(n);
+      return report.gate.records.find((r: { id: string }) => r.id === id);
+    };
+    // with the pinned list: admitted in its corrected category, the seed is untouched
+    const pins = pinsFor(bundle, 1, siblingBytes([]), { categoryOverridesBulkSha256: sha256(own) });
+    expect(await runBulkDry(await args(flags(own)), root, pins)).toBe(0);
+    expect(await gateOf('abo:B000000002', 0)).toMatchObject({ admitted: true, reasons: [] });
+    // no pin and no list: the correction is unreviewed, the record is blocked, the seed is still admissible
+    const noPin = pinsFor(bundle, 1, siblingBytes([]));
+    expect(await runBulkDry(await args([]), root, noPin)).toBe(0);
+    const blocked = await gateOf('abo:B000000002', 1);
+    expect(blocked.admitted).toBe(false);
+    const report = await reportOf(1);
+    expect(
+      report.adapter.records.find((r: { id: string }) => r.id === 'abo:B000000002').blockers,
+    ).toContain('category_override_unreviewed');
+    // pinned but not given, wrong sha, given without a pin
+    await expect(runBulkDry(await args([]), root, pins)).rejects.toThrow(
+      'category_overrides_bulk_missing',
+    );
+    await expect(
+      runBulkDry(
+        await args(flags(listBytes(['abo-B000000009']), 'control/overrides-bulk.json')),
+        root,
+        pins,
+      ),
+    ).rejects.toThrow('category_overrides_bulk_pin_mismatch');
+    await expect(runBulkDry(await args(flags(own)), root, noPin)).rejects.toThrow(
+      'category_overrides_bulk_pin_mismatch',
+    );
+    // a row that names a base (seed) record is refused although its list is the pinned one
+    const bad = listBytes(['abo-B000000002', 'abo-B000000001']);
+    await put(root, 'control/overrides-bulk-bad.json', bad);
+    const badPins = pinsFor(bundle, 1, siblingBytes([]), {
+      categoryOverridesBulkSha256: sha256(bad),
+    });
+    await expect(
+      runBulkDry(await args(flags(bad, 'control/overrides-bulk-bad.json')), root, badPins),
+    ).rejects.toThrow('category_override_bulk_not_bulk');
+  });
   it('requires --profile bulk-abo-1 with --additions and forbids it without', async () => {
     const t = await bulkTree();
     const run = async (extra: string[]) => {
@@ -973,13 +1226,19 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
       await mkdir(join(t.root, 'q'));
       return runBulkDry(await dryRunArgs(t.root, t.bundle, 'q', { ...SEL, extra }), t.root, pins);
     };
-    await expect(dry(t.additionsArgs, undefined)).rejects.toThrow('bulk_pins_unset');
+    await expect(dry(t.additionsArgs, UNSET_PINS)).rejects.toThrow('bulk_pins_unset');
     await expect(dry(t.additionsArgs, { ...t.pins, policySha256: sha256('x') })).rejects.toThrow(
       'additions_policy_pin_mismatch',
     );
     await expect(dry(t.additionsArgs, { ...t.pins, candidateCount: 2 })).rejects.toThrow(
       'additions_count_mismatch',
     );
+    // CV2-05f3-0a: the widened role table is pinned by its raw bytes; another `--roles` file, or no pin at all, is refused.
+    for (const bulkRolesSha256 of [sha256('another role table'), null, undefined])
+      await expect(
+        dry(t.additionsArgs, { ...t.pins, bulkRolesSha256 }),
+        String(bulkRolesSha256),
+      ).rejects.toThrow('bulk_roles_pin_mismatch');
     const wrong = [...t.additionsArgs];
     wrong[wrong.indexOf('--additions-manifest-sha256') + 1] = sha256('not the pin');
     await expect(dry(wrong, t.pins)).rejects.toThrow('a09_manifest_pin_mismatch');
@@ -991,16 +1250,33 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
   });
   it('runs the frozen revision-4 selection and families file (run 2) and refuses mismatches', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    const t = await bulkTree();
+    // CV2-05f3-0c: both runs use the amended families file (a reviewed detachment); run 2 is bound to the run-1 report that names it.
+    const detachedKey = 'sehpa|synthetic detached coffee table';
+    const familiesBytes = amended({ B000000002: detachedKey });
+    const t = await bulkTree({
+      familyKey: detachedKey,
+      extraInputs: [
+        {
+          root: 'catalog',
+          path: 'cv2-05f/control-v1/abo-families-amended.json',
+          sha256: sha256(familiesBytes),
+          bytes: familiesBytes.length,
+          kind: BULK_FAMILIES_INPUT_KIND,
+        },
+      ],
+    });
     const { root } = t;
+    await put(root, 'control/families-amended.json', familiesBytes);
+    const amendedPins = pinsFor(t.additionsBundle, 1, siblingBytes([]), {
+      familiesSha256: sha256(familiesBytes),
+    });
+    const runArgs = async (out: string, extra: string[]) =>
+      withFamilyFile(
+        await dryRunArgs(root, t.bundle, out, { ...SEL, extra }),
+        'control/families-amended.json',
+      );
     await mkdir(join(root, 'run1'));
-    expect(
-      await runBulkDry(
-        await dryRunArgs(root, t.bundle, 'run1', { ...SEL, extra: t.additionsArgs }),
-        root,
-        t.pins,
-      ),
-    ).toBe(0);
+    expect(await runBulkDry(await runArgs('run1', t.additionsArgs), root, amendedPins)).toBe(0);
     // Run 1's report is padded above the 32 MiB cap of ordinary reads (F1): the real one is about 30 MB
     // at 7.3k synthetic records and grows with real records, so it must be read with the large cap.
     const run1Real = JSON.parse(await readFile(join(root, 'run1/report.json'), 'utf8'));
@@ -1018,7 +1294,10 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
         `${a.source}:${a.modelId}` < `${b.source}:${b.modelId}` ? -1 : 1,
       ),
     };
-    const registry = createAboRegistry(ABO_FAMILIES, 'r', { path: 'x', sha256: sha256('x') });
+    const registry = createAboRegistry(JSON.parse(familiesBytes.toString()), 'r', {
+      path: 'x',
+      sha256: sha256('x'),
+    });
     const key = (id: string) => registry.families.find((f) => f.members.includes(id))!.familyKey;
     const families = {
       schemaVersion: 1,
@@ -1026,7 +1305,11 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
       rule: {
         text: 'anchor = (admitted desc, no front flag/information first, distinct images desc, triangles desc within limits, id asc)',
       },
-      derivation: { dryRunReportSha256: sha256(run1Report), candidatesSha256: BULK_CANDIDATES_SHA },
+      derivation: {
+        dryRunReportSha256: sha256(run1Report),
+        candidatesSha256: BULK_CANDIDATES_SHA,
+        familiesSha256: sha256(familiesBytes),
+      },
       families: [
         {
           productKey: key('B000000001'),
@@ -1044,7 +1327,7 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
     await put(root, 'control/selection-r4-bulk.json', stableJson(r4));
     await put(root, 'control/selection-r4-families.json', stableJson(families));
     const pins4: BulkReviewedPins = {
-      ...t.pins,
+      ...amendedPins,
       selectionR4BulkSha256: await fileSha(root, 'selection-r4-bulk.json'),
       selectionR4FamiliesSha256: await fileSha(root, 'selection-r4-families.json'),
     };
@@ -1061,10 +1344,7 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
       'run1/report-large.json',
     ];
     await mkdir(join(root, 'run2'));
-    const args2 = await dryRunArgs(root, t.bundle, 'run2', {
-      ...SEL,
-      extra: [...t.additionsArgs, ...r4Args],
-    });
+    const args2 = await runArgs('run2', [...t.additionsArgs, ...r4Args]);
     expect(await runBulkDry(args2, root, pins4)).toBe(0);
     const report2 = JSON.parse(await readFile(join(root, 'run2/report.json'), 'utf8'));
     expect(report2.gate.selectedCount).toBe(t.r3b.records.length + 1);
@@ -1078,14 +1358,10 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
       );
     const rerun = async (flags: string[], pins: BulkReviewedPins, out: string) => {
       await mkdir(join(root, out));
-      return runBulkDry(
-        await dryRunArgs(root, t.bundle, out, { ...SEL, extra: flags }),
-        root,
-        pins,
-      );
+      return runBulkDry(await runArgs(out, flags), root, pins);
     };
     // Pins, flags and consistency all fail closed.
-    await expect(rerun([...t.additionsArgs, ...r4Args], t.pins, 'f1')).rejects.toThrow(
+    await expect(rerun([...t.additionsArgs, ...r4Args], amendedPins, 'f1')).rejects.toThrow(
       'selection_r4_pin_mismatch',
     );
     await expect(
@@ -1115,10 +1391,182 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
     await expect(rerun([...t.additionsArgs, ...otherReport], pins4, 'f6')).rejects.toThrow(
       'selection_r4_report_mismatch',
     );
+    // CV2-05f3-0c: a run-1 report made without the amended families (no field) or with another file is refused, whatever else it says.
+    const noFamilies = JSON.parse(JSON.stringify(run1Real));
+    delete noFamilies.adapter.bulk.familiesSha256;
+    await put(root, 'run1/report-nofamilies.json', padded({ adapter: noFamilies.adapter }));
+    const originalFamilies = {
+      adapter: {
+        ...run1Real.adapter,
+        bulk: { ...run1Real.adapter.bulk, familiesSha256: sha256('original families') },
+      },
+    };
+    await put(root, 'run1/report-original.json', padded(originalFamilies));
+    for (const [name, out] of [
+      ['run1/report-nofamilies.json', 'f7'],
+      ['run1/report-original.json', 'f8'],
+    ] as const) {
+      const flagsOf = [...r4Args];
+      flagsOf[flagsOf.length - 1] = name;
+      await expect(rerun([...t.additionsArgs, ...flagsOf], pins4, out), name).rejects.toThrow(
+        'selection_r4_families_source_mismatch',
+      );
+    }
     const staleReport = [...r4Args];
     staleReport[staleReport.length - 1] = 'run2/report.json';
     await expect(rerun([...t.additionsArgs, ...staleReport], pins4, 'f5')).rejects.toThrow(
       'selection_r4_derivation_mismatch',
+    );
+  });
+  it('CV2-05f2d F4: run 2 cites the r3 file at the path the freeze derived from run 1; the same bytes elsewhere fail closed', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const detachedKey = 'sehpa|synthetic detached coffee table';
+    const familiesBytes = amended({ B000000002: detachedKey });
+    const namesBytes = Buffer.from(
+      JSON.stringify({
+        schemaVersion: 1,
+        revision: 'synthetic',
+        overrides: [
+          { sourceId: 'abo-B000000002', publicName: 'Synthetic Detached Table', reason: 'owner' },
+        ],
+      }),
+    );
+    const listBytes = Buffer.from(
+      JSON.stringify({ schemaVersion: 1, revision: 'bulk-synthetic', overrides: [] }),
+    );
+    const t = await bulkTree({
+      familyKey: detachedKey,
+      extraInputs: [
+        {
+          root: 'catalog',
+          path: 'cv2-05f/control-v1/abo-families-amended.json',
+          sha256: sha256(familiesBytes),
+          bytes: familiesBytes.length,
+          kind: BULK_FAMILIES_INPUT_KIND,
+        },
+      ],
+    });
+    const { root } = t;
+    await put(root, 'control/families-amended.json', familiesBytes);
+    await put(root, 'control/public-name-overrides.json', namesBytes);
+    await put(root, 'control/overrides-bulk.json', listBytes);
+    const pins1: BulkReviewedPins = pinsFor(t.additionsBundle, 1, siblingBytes([]), {
+      familiesSha256: sha256(familiesBytes),
+      publicNameOverridesSha256: sha256(namesBytes),
+      categoryOverridesBulkSha256: sha256(listBytes),
+    });
+    const commonFlags = [
+      ...t.additionsArgs,
+      '--public-name-overrides',
+      'control/public-name-overrides.json',
+      '--public-name-overrides-sha256',
+      sha256(namesBytes),
+      '--category-overrides-bulk',
+      'control/overrides-bulk.json',
+      '--category-overrides-bulk-sha256',
+      sha256(listBytes),
+    ];
+    const argsFor = async (out: string, extra: string[], selection = 'selection-r3b.json') => {
+      await mkdir(join(root, out));
+      return withFamilyFile(
+        await dryRunArgs(root, t.bundle, out, { selection, extra }),
+        'control/families-amended.json',
+      );
+    };
+    // Run 1b: selection r3, the fixed freeze revision.
+    const run1Args = await argsFor('run1', commonFlags);
+    run1Args[run1Args.indexOf('--revision') + 1] = 'a09-bulk-r4-run1b';
+    expect(await runBulkDry(run1Args, root, pins1)).toBe(0);
+    const read = (path: string) => readFile(join(root, path));
+    const [report, manifests, registry] = await Promise.all([
+      read('run1/report.json'),
+      read('run1/manifests.json'),
+      read('run1/registry.json'),
+    ]);
+    const run1 = JSON.parse(report.toString());
+    const r3Sha = await fileSha(root, 'selection-r3b.json');
+    const freezePins: R4FreezePins = {
+      base: {
+        manifestSha256: run1.adapter.manifestSha256,
+        completedSha256: run1.adapter.completedSha256,
+        samEquivalentsSha256: run1.adapter.samEquivalentsSha256,
+        supplement: null,
+      },
+      selectionR3Sha256: r3Sha,
+      categoryOverridesSha256: run1.adapter.categoryOverrides.sha256,
+      bulk: pins1,
+      bulkCompletedSha256: run1.adapter.bulk.completedSha256,
+    };
+    const frozen = deriveR4Freeze(
+      { report, manifests, registry, siblingOfSeeded: siblingBytes([]) },
+      freezePins,
+      {
+        r3: t.r3b,
+        r3FileSha256: r3Sha,
+        roles: ROLES,
+        leaves: Object.keys(ROLES),
+      } as unknown as BulkReviewedData,
+    );
+    // The derived path is the one run 1 loaded the r3 file from, and run 2 reads the cited path under --root.
+    expect(frozen.r3Path).toBe('control/selection-r3b.json');
+    await put(root, 'control/selection-r4-bulk.json', frozen.bulkBytes);
+    await put(root, 'control/selection-r4-families.json', frozen.familiesBytes);
+    await put(root, 'run1/report-r4.json', report);
+    const pins4: BulkReviewedPins = {
+      ...pins1,
+      selectionR4BulkSha256: frozen.bulkSha256,
+      selectionR4FamiliesSha256: frozen.familiesSha256,
+    };
+    const r4Flags = [
+      '--selection-r4',
+      'control/selection-r4-bulk.json',
+      '--selection-r4-sha256',
+      frozen.bulkSha256,
+      '--selection-r4-families',
+      'control/selection-r4-families.json',
+      '--selection-r4-families-sha256',
+      frozen.familiesSha256,
+      '--dry-run-report',
+      'run1/report-r4.json',
+    ];
+    const run2 = async (out: string, selection: string) => {
+      const args = await argsFor(out, [...commonFlags, ...r4Flags], selection);
+      args[args.indexOf('--revision') + 1] = 'a09-bulk-r4-run2';
+      return runBulkDry(args, root, pins4, { selection });
+    };
+    expect(await run2('run2', 'selection-r3b.json')).toBe(0);
+    const gate2 = JSON.parse(await readFile(join(root, 'run2/report.json'), 'utf8')).gate;
+    expect(gate2.selectionSha256).toBe(frozen.bulkSha256);
+    expect(gate2.selectedCount).toBe(t.r3b.records.length + frozen.derivation.newAnchors.length);
+    // The real run pair differs by exactly the allowed difference (F1): the same check the acceptance runs on the server output.
+    const runBytes = async (dir: string) => ({
+      report: await read(`${dir}/report.json`),
+      manifests: await read(`${dir}/manifests.json`),
+      registry: await read(`${dir}/registry.json`),
+    });
+    const [real1, real2] = [await runBytes('run1'), await runBytes('run2')];
+    expect(frozen.derivation.newAnchors.length).toBeGreaterThan(0);
+    expect(
+      diffRun1bRun2(real1, real2, {
+        leaves: Object.keys(ROLES),
+        newAnchors: frozen.derivation.newAnchors,
+        extra: {
+          bulk: { sha256: frozen.bulkSha256, path: 'control/selection-r4-bulk.json' },
+          families: { sha256: frozen.familiesSha256, path: 'control/selection-r4-families.json' },
+          dryRunReport: { sha256: sha256(report), path: 'run1/report-r4.json' },
+        },
+      }),
+    ).toMatchObject({ newAnchors: frozen.derivation.newAnchors.length });
+    expect(checkAdmissionEquality(real1.report, real2.report).records).toBe(gate2.totalRecords);
+    // The same r3 bytes only at another path: the cited path is gone, so run 2 stops (fails closed).
+    await put(
+      root,
+      'control/elsewhere/selection-r3b.json',
+      await read('control/selection-r3b.json'),
+    );
+    await rm(join(root, 'control/selection-r3b.json'));
+    await expect(run2('run2-elsewhere', 'elsewhere/selection-r3b.json')).rejects.toThrow(
+      'file_missing',
     );
   });
   it('checks the pins before reading anything and rejects a partial pin set', async () => {
@@ -1128,7 +1576,7 @@ describe('CV2-05f1b bulk additions through the CLI', () => {
     await mkdir(join(t.root, 'e'));
     const args = await dryRunArgs(t.root, t.bundle, 'e', { ...SEL, extra: missingDir });
     // Unset pins fail before the (missing) bundle directory is even listed.
-    await expect(runBulkDry(args, t.root, undefined)).rejects.toThrow('bulk_pins_unset');
+    await expect(runBulkDry(args, t.root, UNSET_PINS)).rejects.toThrow('bulk_pins_unset');
     await rm(join(t.root, 'e'), { recursive: true });
     await mkdir(join(t.root, 'e'));
     await expect(runBulkDry(args, t.root, { ...t.pins, candidateCount: null })).rejects.toThrow(

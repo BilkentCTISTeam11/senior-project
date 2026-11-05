@@ -1,5 +1,6 @@
 import {
   isRecessGuest,
+  itemDims,
   recessCutoutsByHost,
   recessPlacement,
   type RecessCutout,
@@ -123,7 +124,7 @@ export function selectRecessPreview(source: PreviewSource): RecessPreview | null
   )
     return previewCache.result;
   const dims: ReadonlyMap<string, ProductDims> = dimsOf(products);
-  const result = isRecessGuest(dims.get(preview.productId))
+  const result = isRecessGuest(itemDims(preview, dims))
     ? (() => {
         const placement = recessPlacement(
           scene,
@@ -157,7 +158,7 @@ export function recessGuestIdsOf(
   if (!scene) return NO_IDS;
   if (idsCache && idsCache.items === scene.items && idsCache.products === products) return idsCache.ids;
   const dims = dimsOf(products);
-  const found = scene.items.filter((item) => item.anchor === 'SURFACE' && isRecessGuest(dims.get(item.productId)));
+  const found = scene.items.filter((item) => item.anchor === 'SURFACE' && isRecessGuest(itemDims(item, dims)));
   const ids = found.length ? new Set(found.map((item) => item.id)) : NO_IDS;
   idsCache = { items: scene.items, products, ids };
   return ids;

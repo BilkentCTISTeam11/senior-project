@@ -16,7 +16,7 @@ export interface FixtureProduct {
   depth: number;
   height: number;
   anchor: 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
-  fixtureType: 'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
+  fixtureType: 'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE' | 'PANEL' | 'LINEAR';
   materials: string[];
   colours: string[];
   styleTags: string[];

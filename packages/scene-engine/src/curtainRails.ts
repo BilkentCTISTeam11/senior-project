@@ -1,6 +1,13 @@
-import { type CurtainRail, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import {
+  type CurtainRail,
+  type CurtainRailMount,
+  type RoomDocument,
+  type RoomOpening,
+  type Vec2,
+} from '@keyif/scene-schema';
+import { ceilingElevationAt, ceilingFrameOpenPolygon } from './ceilingAreas';
 import { WINDOW_SILL_INWARD_REACH } from './geometry';
-import { type WallSegment } from './polygon';
+import { type WallSegment, wallsOf } from './polygon';
 
 /**
  * 54-C: how far in front of the wall face a curtain rail's rod runs. A curtain hangs centred on
@@ -10,25 +17,160 @@ import { type WallSegment } from './polygon';
 export const CURTAIN_RAIL_STANDOFF = WINDOW_SILL_INWARD_REACH + 0.1;
 /** How far a rail added over a window reaches past it on each side, and above its head. */
 export const CURTAIN_RAIL_OVERHANG = 0.15;
-/** Rails stay this far below the ceiling, so the rod and its brackets fit. */
-const CEILING_CLEARANCE = 0.05;
+/** A wall rail stays this far below the local ceiling, so the rod and its brackets fit. */
+export const RAIL_CEILING_CLEARANCE = 0.05;
+/** 57-D: a ceiling korniş's rod (the track the curtain hooks run in) sits this far under the ceiling. */
+export const ROD_DROP = 0.04;
+/** 57-D: the lowest a wall rail goes when no window is under it. */
+export const RAIL_MIN_HEIGHT = 0.5;
 
-/** A rail for a window: a bit wider than it and a bit above its head, kept on its wall. */
+type RailRoom = Pick<RoomDocument, 'floorPolygon' | 'ceilingHeight' | 'ceilingAreas' | 'ceilingFrame' | 'openings'>;
+
+/** 57-D: what holds a rail; designs saved before 57-D have none and are wall rails. */
+export function railMount(rail: Pick<CurtainRail, 'mount'>): CurtainRailMount {
+  return rail.mount ?? 'WALL';
+}
+
+/** Where along [0, 1] the segment p0→p1 crosses the segment a→b, if it does. */
+function crossing(p0: Vec2, p1: Vec2, a: Vec2, b: Vec2): number | null {
+  const rx = p1[0] - p0[0];
+  const rz = p1[1] - p0[1];
+  const sx = b[0] - a[0];
+  const sz = b[1] - a[1];
+  const denom = rx * sz - rz * sx;
+  if (Math.abs(denom) < 1e-12) return null;
+  const qx = a[0] - p0[0];
+  const qz = a[1] - p0[1];
+  const t = (qx * sz - qz * sx) / denom;
+  const u = (qx * rz - qz * rx) / denom;
+  return t >= 0 && t <= 1 && u >= -1e-9 && u <= 1 + 1e-9 ? t : null;
+}
+
+/**
+ * 57-D: the lowest local ceiling over a rail's rod line (at the rail standoff in front of its
+ * wall), counting dropped ceiling areas and the whole-room ceiling frame. The local ceiling is
+ * constant between area and frame edges, so sampling the ends, the midpoint and just either side
+ * of every edge the rod crosses finds the exact minimum.
+ */
+export function railLocalCeiling(rail: Pick<CurtainRail, 'wallIndex' | 'offset' | 'length'>, room: RailRoom): number {
+  const wall = wallsOf(room.floorPolygon)[rail.wallIndex];
+  if (!wall) return room.ceilingHeight;
+  const at = (a: number): Vec2 => [
+    wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * CURTAIN_RAIL_STANDOFF,
+    wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * CURTAIN_RAIL_STANDOFF,
+  ];
+  const p0 = at(rail.offset);
+  const p1 = at(rail.offset + rail.length);
+  const edges: [Vec2, Vec2][] = [];
+  for (const area of room.ceilingAreas ?? []) {
+    const c: Vec2[] = [
+      [area.x, area.z],
+      [area.x + area.width, area.z],
+      [area.x + area.width, area.z + area.depth],
+      [area.x, area.z + area.depth],
+    ];
+    for (let i = 0; i < 4; i++) edges.push([c[i]!, c[(i + 1) % 4]!]);
+  }
+  const open = room.ceilingFrame ? ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame) : null;
+  if (open) for (let i = 0; i < open.length; i++) edges.push([open[i]!, open[(i + 1) % open.length]!]);
+  const ts = [0, 0.5, 1];
+  const eps = Math.min(0.25, 1e-4 / Math.max(rail.length, 1e-6));
+  for (const [a, b] of edges) {
+    const t = crossing(p0, p1, a, b);
+    if (t !== null) ts.push(Math.max(0, t - eps), Math.min(1, t + eps));
+  }
+  let lowest = Infinity;
+  for (const t of ts) {
+    const x = p0[0] + (p1[0] - p0[0]) * t;
+    const z = p0[1] + (p1[1] - p0[1]) * t;
+    lowest = Math.min(lowest, ceilingElevationAt(room, x, z));
+  }
+  return lowest;
+}
+
+/** 57-D: the top of the highest window under a rail's span on its wall, or null with none. */
+function windowHeadUnder(rail: Pick<CurtainRail, 'wallIndex' | 'offset' | 'length'>, room: RailRoom): number | null {
+  let head: number | null = null;
+  for (const o of room.openings) {
+    if (o.type !== 'WINDOW' || o.wallIndex !== rail.wallIndex) continue;
+    if (o.offset >= rail.offset + rail.length || o.offset + o.width <= rail.offset) continue;
+    head = Math.max(head ?? 0, o.sillHeight + o.height);
+  }
+  return head;
+}
+
+/**
+ * 57-D: where a rail's rod really is. A ceiling korniş hangs `ROD_DROP` under the lowest local
+ * ceiling along it, whatever height is stored. A wall rail keeps its stored height, but never
+ * lower than the head of a window under it (0.5 m with none) and never closer than
+ * `RAIL_CEILING_CLEARANCE` to the local ceiling; the ceiling wins.
+ */
+export function railHeight(rail: CurtainRail, room: RailRoom): number {
+  const ceiling = railLocalCeiling(rail, room);
+  if (railMount(rail) === 'CEILING') return Math.max(0.01, ceiling - ROD_DROP);
+  const floor = windowHeadUnder(rail, room) ?? RAIL_MIN_HEIGHT;
+  return Math.max(0.01, Math.min(ceiling - RAIL_CEILING_CLEARANCE, Math.max(floor, rail.height)));
+}
+
+/** A rail for a window: a bit wider than it and, on a wall, a bit above its head, kept on its wall. */
 export function railForWindow(
   opening: Pick<RoomOpening, 'wallIndex' | 'offset' | 'width' | 'sillHeight' | 'height'>,
   wall: Pick<WallSegment, 'length'>,
-  ceilingHeight: number,
+  room: RailRoom,
   id: string,
+  mount: CurtainRailMount = 'WALL',
+  others: readonly CurtainRail[] = [],
 ): CurtainRail {
-  const start = Math.max(0, opening.offset - CURTAIN_RAIL_OVERHANG);
-  const end = Math.min(wall.length, opening.offset + opening.width + CURTAIN_RAIL_OVERHANG);
-  return {
+  let start = Math.max(0, opening.offset - CURTAIN_RAIL_OVERHANG);
+  let end = Math.min(wall.length, opening.offset + opening.width + CURTAIN_RAIL_OVERHANG);
+  // 57-D review: the overhang is trimmed where it would run into a neighbouring window's rail on
+  // the same wall (windows closer than twice the overhang), so rails never overlap.
+  for (const r of others) {
+    if (r.wallIndex !== opening.wallIndex) continue;
+    if (r.offset + r.length <= opening.offset + 1e-6) start = Math.max(start, r.offset + r.length);
+    else if (r.offset >= opening.offset + opening.width - 1e-6) end = Math.min(end, r.offset);
+  }
+  const rail: CurtainRail = {
     id,
     wallIndex: opening.wallIndex,
     offset: start,
     length: Math.max(0.3, end - start),
-    height: Math.min(ceilingHeight - CEILING_CLEARANCE, opening.sillHeight + opening.height + CURTAIN_RAIL_OVERHANG),
+    height: opening.sillHeight + opening.height + CURTAIN_RAIL_OVERHANG,
+    mount,
   };
+  return { ...rail, height: railHeight(rail, room) };
+}
+
+/** 57-D: the rail over a window (a window has at most one), if any. */
+export function railOverWindow(
+  rails: readonly CurtainRail[] | undefined,
+  opening: Pick<RoomOpening, 'wallIndex' | 'offset' | 'width'>,
+): CurtainRail | null {
+  return (
+    (rails ?? []).find(
+      (r) =>
+        r.wallIndex === opening.wallIndex &&
+        r.offset < opening.offset + opening.width - 1e-6 &&
+        r.offset + r.length > opening.offset + 1e-6,
+    ) ?? null
+  );
+}
+
+/**
+ * 57-D: writes every rail's effective height (`railHeight`) back to `height`, so the stored
+ * value always matches what is drawn and a reader that ignores `mount` still sees it there.
+ * Returns the same scene object when nothing changes.
+ */
+export function normaliseCurtainRails<S extends { curtainRails?: CurtainRail[] }>(room: RailRoom, scene: S): S {
+  if (!scene.curtainRails?.length) return scene;
+  let changed = false;
+  const rails = scene.curtainRails.map((r) => {
+    const height = railHeight(r, room);
+    if (Math.abs(height - r.height) < 1e-9) return r;
+    changed = true;
+    return { ...r, height };
+  });
+  return changed ? { ...scene, curtainRails: rails } : scene;
 }
 
 /**
@@ -78,20 +220,43 @@ export function nearestRail(
   return best;
 }
 
+/** 57-D review: whether two rails on the same wall overlap along it (touching ends do not). */
+export function railsOverlap(a: CurtainRail, b: CurtainRail): boolean {
+  return (
+    a.wallIndex === b.wallIndex && a.offset < b.offset + b.length - 1e-6 && b.offset < a.offset + a.length - 1e-6
+  );
+}
+
 /**
- * Where a curtain hangs on `rail`: centred on its rod, at `along` kept within the rail, its top at
- * the rod. Returns the world position of the item's origin (bottom centre).
+ * 57-D review: where along its wall a curtain `width` wide is centred on `rail` when asked for
+ * `along`: within [offset + width/2, offset + length - width/2] so the whole curtain stays on the
+ * rail, or the rail's middle when the rail is shorter than the curtain.
+ */
+export function curtainCentreOnRail(rail: Pick<CurtainRail, 'offset' | 'length'>, along: number, width = 0): number {
+  const lo = rail.offset + width / 2;
+  const hi = rail.offset + rail.length - width / 2;
+  if (lo > hi) return rail.offset + rail.length / 2;
+  return Math.max(lo, Math.min(hi, along));
+}
+
+/**
+ * Where a curtain hangs on `rail`: centred on its rod, at `along` kept so the whole curtain
+ * (`width`) stays on the rail (`curtainCentreOnRail`), its top at the rod (`rod`, the rail's
+ * effective height from `railHeight`; products are never scaled, so a curtain longer than the rod
+ * is high stands on the floor). Returns the world position of the item's origin (bottom centre).
  */
 export function curtainOnRail(
   rail: CurtainRail,
   wall: Pick<WallSegment, 'start' | 'dir' | 'inwardNormal'>,
   along: number,
   height: number,
+  rod: number = rail.height,
+  width = 0,
 ): { x: number; y: number; z: number; along: number } {
-  const a = Math.max(rail.offset, Math.min(rail.offset + rail.length, along));
+  const a = curtainCentreOnRail(rail, along, width);
   const p: Vec2 = [
     wall.start[0] + wall.dir[0] * a + wall.inwardNormal[0] * CURTAIN_RAIL_STANDOFF,
     wall.start[1] + wall.dir[1] * a + wall.inwardNormal[1] * CURTAIN_RAIL_STANDOFF,
   ];
-  return { x: p[0], y: Math.max(0, rail.height - height), z: p[1], along: a };
+  return { x: p[0], y: Math.max(0, rod - height), z: p[1], along: a };
 }

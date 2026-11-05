@@ -378,7 +378,7 @@ function* generate(
       let id = rootId;
       for (let suffix = 1; scene.curtainRails?.some((entry) => entry.id === id); suffix++)
         id = `${rootId}:${suffix}`;
-      rail = railForWindow(opening, wall, input.room.ceilingHeight, id);
+      rail = railForWindow(opening, wall, input.room, id);
     }
     // AI-07 E6c: exactly one candidate, at the requested alignment. Candidate order cannot make a pair (the first, perfect,
     // candidate always wins), so a left/right pair is two relations aligned `start` and `end` on the same rail.

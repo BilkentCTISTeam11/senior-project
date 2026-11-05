@@ -1,8 +1,11 @@
+import { slugBase } from '@keyif/catalog-manifest/tr-fold';
 import { isObjectProduct } from '../catalog/object-product';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
 import { AnchorType, ImportStatus, type Prisma, ProductStatus } from '../generated/prisma/client';
 import { uploadFileName } from '../common/upload-name';
 import { isSkuConflict } from './sku';
+import { isSlugTaken } from '../catalog/product-identity';
 import { PrismaService } from '../prisma/prisma.service';
 import { normalizeKey, parseCsv, parseNumber } from './csv';
 
@@ -103,20 +106,9 @@ export const importTemplate = (): string => `\uFEFF${TEMPLATE}\r\n`;
 
 const LARGE_PRICE_CHANGE = 0.5;
 
+/** CV2-17: the shared Turkish fold, at most 80 characters. */
 function slugify(input: string): string {
-  return (
-    input
-      .toLocaleLowerCase('tr')
-      .replace(/ı/g, 'i')
-      .replace(/ş/g, 's')
-      .replace(/ğ/g, 'g')
-      .replace(/ç/g, 'c')
-      .replace(/ö/g, 'o')
-      .replace(/ü/g, 'u')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 80) || 'urun'
-  );
+  return slugBase(input, 80) || 'urun';
 }
 
 /** V20 Toplu Ürün Aktarımı [FR-VND-08]: staged CSV import — upload, map columns, validate, apply. */
@@ -325,8 +317,9 @@ export class VendorImportsService {
         where: { product: { vendorId, deletedAt: null }, sku: { not: null } },
         select: { id: true, sku: true, stock: true, productId: true, product: { select: { kind: true } } },
       }),
+      // CV3-01b §3.4: the configurable-module leaf is not importable (CATEGORY_UNKNOWN; a DB trigger enforces it too).
       this.prisma.category.findMany({
-        where: { children: { none: {} } },
+        where: { children: { none: {} }, slug: { not: CONFIG_MODULE_CATEGORY_SLUG } },
         select: { id: true, name: true, slug: true },
       }),
     ]);
@@ -543,8 +536,8 @@ export class VendorImportsService {
     for (let i = 0; i < 100; i++) {
       const candidate = i === 0 ? base : `${base}-${i + 1}`;
       if (taken.has(candidate)) continue;
-      const clash = await this.prisma.product.findUnique({ where: { slug: candidate }, select: { id: true } });
-      if (!clash) {
+      // CV2-17: a former slug (`product_slug_redirects`) is taken too.
+      if (!(await isSlugTaken(this.prisma, candidate))) {
         taken.add(candidate);
         return candidate;
       }

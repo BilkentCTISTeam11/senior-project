@@ -5,8 +5,11 @@ import {
   isHttpUrl,
   isUnmodified,
   useProductCredits,
+  textureLineParts,
+  textureSourceCredits,
   type ImageCredit,
   type ModelCredit,
+  type TextureCredit,
 } from '../../catalog/credits.api';
 
 /**
@@ -148,11 +151,51 @@ export function ModelCreditView({ credit }: { credit: ModelCredit }) {
   );
 }
 
+/** The stored author is shown unless the fixed attribution already starts with it (ambientCG's author is the site). */
+export const showsTextureAuthor = (credit: TextureCredit): boolean => {
+  const author = credit.author.trim();
+  return author.length > 0 && !credit.attribution.toLowerCase().startsWith(author.toLowerCase());
+};
+
+/** CV2-16b1a: a texture source line (e.g. the ambientCG plaster relief of a paint). */
+export function TextureCreditView({ credit }: { credit: TextureCredit }) {
+  const { t } = useTranslation();
+  return (
+    <p className="text-sm text-ink-700" data-testid="texture-credit">
+      <span className="font-medium text-ink-950">{t('credits.texture')}</span>
+      {': '}
+      {/* CV2-16b1b: a Poly Haven row names its artist ("<artist> / Poly Haven") next to the site attribution. */}
+      {showsTextureAuthor(credit) && (
+        <>
+          {credit.author}
+          {' · '}
+        </>
+      )}
+      {credit.attribution}
+      {' · '}
+      <CreditLink href={credit.licenceUrl} context={t('credits.texture')}>
+        {credit.licenceName}
+      </CreditLink>
+      {' · '}
+      <ChangeNote changes={credit.changes} />
+      {isHttpUrl(credit.sourceUrl) && (
+        <>
+          {' · '}
+          <CreditLink href={credit.sourceUrl} context={t('credits.texture')}>
+            {t('credits.source')}
+          </CreditLink>
+        </>
+      )}
+    </p>
+  );
+}
+
 /** Product detail credits: nothing is rendered for a product without import provenance. */
 export function ProductCreditsSection({ slug }: { slug: string }) {
   const { t } = useTranslation();
   const credits = useProductCredits(slug);
-  if (!credits.data || credits.data.models.length === 0) return null;
+  const textures = textureSourceCredits(credits.data?.textures);
+  if (!credits.data || (credits.data.models.length === 0 && textures.length === 0)) return null;
   return (
     <section
       aria-labelledby="product-credits-title"
@@ -165,6 +208,9 @@ export function ProductCreditsSection({ slug }: { slug: string }) {
       {credits.data.models.map((model, index) => (
         <ModelCreditView key={index} credit={model} />
       ))}
+      {textures.map((texture, index) => (
+        <TextureCreditView key={`texture-${index}`} credit={texture} />
+      ))}
       <Link
         to="/credits"
         className="inline-flex items-center gap-1 text-sm text-emerald-600 underline-offset-2 hover:underline"
@@ -172,5 +218,21 @@ export function ProductCreditsSection({ slug }: { slug: string }) {
         <ExternalLink className="size-4" aria-hidden /> {t('credits.allCredits')}
       </Link>
     </section>
+  );
+}
+
+/** CV2-16b1b: the product page's one-line texture licence ("Doku: Poly Haven, CC0"); nothing without a credited row. */
+export function ProductTextureLine({ slug }: { slug: string }) {
+  const { t } = useTranslation();
+  const credits = useProductCredits(slug);
+  const parts = textureLineParts(credits.data?.textures);
+  if (!parts) return null;
+  return (
+    <p className="mt-1 text-xs text-ink-500" data-testid="product-texture-line">
+      {t('credits.textureLine', {
+        sources: parts.sources.map((source) => t(`credits.textureSources.${source}`)).join(', '),
+        licence: parts.licences.join(', '),
+      })}
+    </p>
   );
 }

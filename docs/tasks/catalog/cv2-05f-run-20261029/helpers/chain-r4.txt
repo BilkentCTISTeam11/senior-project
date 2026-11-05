@@ -1,0 +1,24 @@
+#!/bin/bash
+# CV2-05f2d-6 run 2 chain: restage-r4, dryrun-r4 of s6v3c.sh (selection r4, `--revision a09-bulk-r4-run2`), one phase after the other; stops on the first problem.
+# Everything is pinned here: the script, the inspector bundle IB-2 (built from the P1 commit), the run-1b report and the two released r4 files (in ../r4/).
+# usage (in ~/catalog-assets/cv2-05f-incoming-v1/):  nohup bash chain-r4.sh > "$HOME/catalog-assets/cv2-05f-20261029/logs/r4-chain-$(date -u +%Y%m%dT%H%M%SZ).out" 2>&1 &
+set -euo pipefail
+set -o noclobber
+umask 002
+S6V3C_SHA=3076c303f66ffdcb9516af96c5a05e90abd7e6395aad3a51c543ae580e80c5ee
+BUNDLE=catalog-inspector-e9ed4f61206b01bb.cjs
+BUNDLE_SHA=e9ed4f61206b01bb67fb6c95deaf4980241cd3d5ddca83126c271a376bf4f46f
+R1B_REPORT_SHA=85d37310fe71c8da9f610ad0b96e9d1901d1719031997da981551c8c2eb6d4f8
+R4_BULK_SHA=260d3589fd1527f57202e08c5b4ab5952fd91896d3974cd7069ae1d2a8761e79
+R4_FAMILIES_SHA=8919a4738fc5024d1e47ecaaa09f7631444d517363a5e4b194d67847e8d62bad
+cd "$HOME/catalog-assets/cv2-05f-incoming-v1"
+test "$(sha256sum s6v3c.sh | cut -d' ' -f1)" = "$S6V3C_SHA" || { echo "STOP: s6v3c.sh sha"; exit 1; }
+test "$(sha256sum "$BUNDLE" | cut -d' ' -f1)" = "$BUNDLE_SHA" || { echo "STOP: bundle sha"; exit 1; }
+L="$HOME/catalog-assets/cv2-05f-20261029/logs"; RUN="r4-$(date -u +%Y%m%dT%H%M%SZ)"
+for ph in restage-r4 dryrun-r4; do
+  date -u +"%T start $ph"
+  rc=0; env BUNDLE="$BUNDLE" BUNDLE_SHA="$BUNDLE_SHA" R1B_REPORT_SHA="$R1B_REPORT_SHA" R4_BULK_SHA="$R4_BULK_SHA" R4_FAMILIES_SHA="$R4_FAMILIES_SHA" bash s6v3c.sh "$ph" > "$L/$RUN-$ph.out" 2>&1 || rc=$?
+  tail -n 8 "$L/$RUN-$ph.out" | cut -c1-300 || true
+  if [ "$rc" -ne 0 ] || grep -q "^STOP" "$L/$RUN-$ph.out" || ! grep -q "_DONE" "$L/$RUN-$ph.out"; then echo "CHAIN_STOPPED at $ph (log $L/$RUN-$ph.out)"; exit 1; fi
+done
+echo "CHAIN_DONE $RUN"

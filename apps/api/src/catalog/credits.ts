@@ -181,3 +181,102 @@ export function toModelCredit(row: ModelCreditRow, images: ImageCredit[]): Model
     images,
   };
 }
+
+/**
+ * CV2-16b1a §8 (16h-min): texture sources that are credited on `/credits`, mirroring their rows in
+ * `packages/catalog-manifest/data/sources-cv216.json` (a unit test asserts equality). The public attribution line is this
+ * fixed text, never a stored free-text field. Renoda's own sources (`renoda-*`, e.g. the generated paint thumbnails) are
+ * not credited. Poly Haven joins in 16b1b; its rows store the asset's artist plus "Poly Haven" as `author`, which the
+ * per-product line shows next to this fixed site attribution.
+ */
+export const TEXTURE_CREDIT_SOURCES = {
+  ambientcg: {
+    attribution: 'ambientCG (ambientcg.com) — CC0-1.0',
+    licenceId: 'CC0-1.0',
+    termsUrl: 'https://docs.ambientcg.com/license/',
+  },
+  polyhaven: {
+    attribution: 'Poly Haven (polyhaven.com) — CC0-1.0',
+    licenceId: 'CC0-1.0',
+    termsUrl: 'https://polyhaven.com/license',
+  },
+} as const;
+export type TextureCreditSource = keyof typeof TEXTURE_CREDIT_SOURCES;
+export const TEXTURE_CREDIT_SOURCE_IDS = Object.keys(
+  TEXTURE_CREDIT_SOURCES,
+) as TextureCreditSource[];
+
+export const isTextureCreditSource = (value: unknown): value is TextureCreditSource =>
+  typeof value === 'string' && Object.hasOwn(TEXTURE_CREDIT_SOURCES, value);
+
+/** The `catalog_source_textures` columns read for a credit line (never `sha256`, `object_key` or the image id). */
+export interface TextureCreditRow {
+  source: string;
+  slot: string;
+  licence_id: string;
+  licence_url: string | null;
+  author: string;
+  source_url: string | null;
+  changes: string;
+}
+
+export interface TextureCredit {
+  source: TextureCreditSource;
+  /** `color`, `normal`, `roughness` or `thumbnail`. */
+  slot: string;
+  licenceId: string;
+  licenceName: string;
+  licenceUrl: string | null;
+  author: string;
+  attribution: string;
+  sourceUrl: string | null;
+  changes: string;
+}
+
+/**
+ * A texture row becomes a public credit only for a whitelisted source whose recorded licence is that source's licence;
+ * anything else (a `renoda-*` row, an unexpected licence) is dropped rather than shown with a wrong credit.
+ */
+export function toTextureCredit(row: TextureCreditRow): TextureCredit | null {
+  if (!isTextureCreditSource(row.source)) return null;
+  const entry = TEXTURE_CREDIT_SOURCES[row.source];
+  if (row.licence_id !== entry.licenceId) return null;
+  return {
+    source: row.source,
+    slot: row.slot,
+    licenceId: row.licence_id,
+    licenceName: licenceName(row.licence_id),
+    licenceUrl: safeHttpUrl(row.licence_url) ?? safeHttpUrl(entry.termsUrl),
+    author: text(row.author),
+    attribution: entry.attribution,
+    sourceUrl: safeHttpUrl(row.source_url),
+    changes: text(row.changes),
+  };
+}
+
+export interface TextureCreditGroup {
+  source: TextureCreditSource;
+  licenceId: string;
+  licenceName: string;
+  licenceUrl: string | null;
+  attribution: string;
+  productCount: number;
+}
+
+export function toTextureCreditGroup(row: {
+  source: string;
+  licence_id: string;
+  product_count: bigint | number;
+}): TextureCreditGroup | null {
+  if (!isTextureCreditSource(row.source)) return null;
+  const entry = TEXTURE_CREDIT_SOURCES[row.source];
+  if (row.licence_id !== entry.licenceId) return null;
+  return {
+    source: row.source,
+    licenceId: row.licence_id,
+    licenceName: licenceName(row.licence_id),
+    licenceUrl: safeHttpUrl(entry.termsUrl),
+    attribution: entry.attribution,
+    productCount: Number(row.product_count),
+  };
+}

@@ -4,9 +4,11 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import unittest
+import unittest.mock
 
 HERE = Path(__file__).absolute().parent
 sys.path.insert(0, str(HERE))
@@ -534,7 +536,9 @@ class Misc(WorldCase):
         self.assertEqual(info['manifest']['rows'], len(kit.WORLD))
         self.assertEqual(info['manifest']['statuses'], {'ok': 16, 'error': 2})
         self.assertIsNone(info['final_v1'])
-        self.assertEqual(runner.preflight(self.w.base, self.w.tools_sha, execute=ctx.execute), dict(success=True))
+        result = runner.preflight(self.w.base, self.w.tools_sha, execute=ctx.execute)
+        self.assertTrue(result['success'])
+        self.assertEqual(result['worker'], dict(image=runner.WORKER_IMAGE_ID, revision='e1190a9fed86', glbSha256=base.WORKER_SHA, exports=9, runtime=dict(node='22.0.0', v8='12.4', openssl='3.0.0')))
         class WrongImage(kit.FakeDocker):
             def __call__(self, argv, **kw):
                 if argv[:3] == ['docker', 'image', 'inspect']:
@@ -576,7 +580,7 @@ class Misc(WorldCase):
         self.assertGreaterEqual(value['dhash']['maxSafeThreshold'], self.w.policy['images']['dhashHammingThreshold'])
         self.assertEqual(sorted(value['ptSlugs']), ['TABLE'])
 
-    def calibrate_refs(self, mutate):
+    def calibrate_refs(self, mutate, dhashes=None, threshold=None):
         if not (self.w.base / 'control-v1/candidates-v1.jsonl').exists():
             self.w.select()
         control = self.w.base / 'control-v1'
@@ -594,7 +598,13 @@ class Misc(WorldCase):
         raw = b''.join(base.encode(r) for r in refs)
         (control / 'references-v1.jsonl').write_bytes(raw)
         (control / 'cv2-05f-policy.json').write_bytes(base.encode(self.w.policy))
-        bctx = runner.BaseCtx(self.w.base, self.w.tools_sha, execute=kit.FakeDocker(self.w), hooks=self.w.hooks(), policy=self.w.policy)
+        docker = kit.FakeDocker(self.w)
+        docker.dhash_override = {str(self.w.abo / 'out/img' / f'ref{n}-{k}.jpg'): h for (n, k), h in (dhashes or {}).items()}
+        policy = copy.deepcopy(self.w.policy)
+        if threshold is not None:
+            policy['images']['dhashHammingThreshold'] = threshold
+        (control / 'cv2-05f-policy.json').write_bytes(base.encode(policy))
+        bctx = runner.BaseCtx(self.w.base, self.w.tools_sha, execute=docker, hooks=self.w.hooks(), policy=policy)
         return runner.calibrate(bctx, control / 'references-v1.jsonl', kit.sha(raw), 'seed'), json.loads((control / 'calibration-v1.json').read_text())
 
     def test_calibration_dhash_ignores_byte_identical_and_sub_800_px_images(self):
@@ -611,6 +621,31 @@ class Misc(WorldCase):
             self.w.base.joinpath('calibration-work-v1').rename(self.w.base / 'calibration-work-old')
             os.remove(self.w.base / 'control-v1/calibration-v1.json')
             self.calibrate_refs(lambda refs: refs[0]['images'][0].pop('width'))
+
+    def test_calibration_is_record_level_a_re_encoded_pair_no_longer_fails_and_is_listed(self):
+        # 3 images; ref0-0 and ref0-1 are the same photo re-encoded (distance 0), ref0-2 differs: the pair-level rule failed here, the record-level rule passes
+        def mutate(refs):
+            refs[0]['images'].append(dict(refs[0]['images'][0], path=str(self.w.abo / 'out/img/ref0-2.jpg'), sha256=kit.sha(kit.jpeg('ref0-2'))))
+            (self.w.abo / 'out/img/ref0-2.jpg').write_bytes(kit.jpeg('ref0-2'))
+        out, value = self.calibrate_refs(mutate, dhashes={(0, 0): '0' * 16, (0, 1): '0' * 16, (0, 2): 'f' * 16}, threshold=4)
+        self.assertEqual(value['dhash']['criterion'], 'record_level_min_distinct')
+        self.assertEqual(value['dhash']['pairLevelMaxSafeThreshold'], -1)           # the old rule would have refused everything but -1
+        self.assertGreaterEqual(value['dhash']['maxSafeThreshold'], 4)
+        self.assertEqual(len(value['dhash']['droppedDuplicates']), 1)
+        dropped = value['dhash']['droppedDuplicates'][0]
+        self.assertEqual((dropped['record'], dropped['distance']), ('R0', 0))
+        self.assertNotEqual(dropped['sha256'], dropped['keptSha256'])
+
+    def test_calibration_steps_the_threshold_down_for_a_record_that_would_fall_below_two(self):
+        # R0 has two images 3 bits apart: distinct at threshold <= 2, one image from 3 on. The template value 4 must be refused, and 2 accepted
+        dh = {(0, 0): '0' * 16, (0, 1): '0' * 15 + '7'}
+        with self.assertRaisesRegex(ValueError, 'dhash_threshold_breaks_reference_record_largest_safe_2'):
+            self.calibrate_refs(lambda refs: None, dhashes=dh, threshold=4)
+        os.remove(self.w.base / 'control-v1/calibration-v1.json') if (self.w.base / 'control-v1/calibration-v1.json').exists() else None
+        shutil.rmtree(self.w.base / 'calibration-work-v1')
+        out, value = self.calibrate_refs(lambda refs: None, dhashes=dh, threshold=2)
+        self.assertEqual(value['dhash']['maxSafeThreshold'], 2)
+        self.assertEqual(value['dhash']['droppedDuplicates'], [])                    # nothing is dropped at 2
 
     def test_calibration_uses_its_own_min_informative_and_reports_verdict_coverage(self):
         out, value = self.calibrate_refs(lambda refs: None)
@@ -679,6 +714,175 @@ class Misc(WorldCase):
         self.assertIn('"success": false', err.stderr)
 
 
+OLD_ID = 'sha256:84202a62be24fe36b0a81bcf361b4c3887b420948b411f953fe928d2f5d5d7ac'
+NEW_ID = 'sha256:a1b959f9c1c20bce1916e1118ff6386aa7dbdb108532edee44838ca575006a12'
+NINE = ['buildMobileDerivative', 'buildParametricBox', 'computeBounds', 'computeHeightMap', 'inspectGlb', 'normalizeGlb', 'readGlb', 'validateGlb', 'writeGlb']
+
+
+class ReplacementWorkerImage(WorldCase):
+    """The 05a7 worker image is gone; the rebuild of e1190a9 runs by id and is verified fail-closed (run log, "Rebuild of the pinned worker image")."""
+
+    def preflight(self, docker):
+        return runner.preflight(self.w.base, self.w.tools_sha, execute=docker)
+
+    def test_constants_split_the_running_image_from_the_receipt_lineage_label(self):
+        self.assertEqual(runner.RECEIPT_IMAGE_ID, OLD_ID)
+        self.assertEqual(runner.WORKER_IMAGE_ID, NEW_ID)
+        self.assertEqual(base.WORKER, NEW_ID)
+        self.assertEqual(runner.WORKER_REVISION, 'e1190a9fed86')
+        self.assertEqual(list(runner.WORKER_EXPORTS), NINE)
+        self.assertEqual(base.WORKER_SHA, '0efd1ec832c868d8e6a4fd46c619946291c0bfdc0d7998293e6548db31b6b5a9')
+        # the pinned 05a7 runner bytes and A's receipt pin are unchanged
+        self.assertEqual(base.digest((HERE / 'run-cv2-05a7.py').read_bytes()), runner.BASE05A7_SHA)
+        self.assertEqual(runner.ORIG_TOOLS['keyif-a01-runtime.json'], '5a1d3857db0c15a96668c4fd56c938b35d8cc75a02d18e7ee894177f884f9e84')
+        self.assertNotIn(OLD_ID, (HERE / 'run-cv2-05f.py').read_text())  # the runner never spells the old id; RECEIPT_IMAGE_ID is taken from the pinned 05a7 module
+
+    def test_every_container_runs_by_the_full_rebuild_id_never_by_tag_or_old_id(self):
+        ctx = self.w.full()
+        runner.run_stage(ctx, 's1', 0)
+        self.assertTrue(ctx.execute.runs)
+        for argv, _ in ctx.execute.runs:
+            image = argv[argv.index('--entrypoint') + 2]
+            self.assertEqual(image, NEW_ID)
+            self.assertNotIn(OLD_ID, argv)
+        writable = self.w.base / 'argv-out'
+        writable.mkdir(exist_ok=True)
+        inputs = [self.w.base / 'control-v1/candidates-v1.jsonl']
+        # Y2: the guard compares with the module constant, so a stray assignment to base.WORKER (even to a well-formed foreign id) is refused
+        for bad in ('renoda/cv2-05f-runtime:e1190a9-rebuild', 'sha256:short', 'sha256:' + '1' * 64):
+            with unittest.mock.patch.object(base, 'WORKER', bad):
+                with self.assertRaisesRegex(ValueError, 'container_image_not_a_pinned_id'):
+                    base.container_argv(ctx.tools, writable, inputs, 'node', ['x.mjs'], roots=ctx.roots)
+
+    def test_blender_containers_are_allowed_by_their_pinned_id(self):
+        ctx = self.w.full()
+        writable = self.w.base / 'argv-out2'
+        writable.mkdir(exist_ok=True)
+        argv, _, _ = base.container_argv(ctx.tools, writable, [], 'blender', ['x.py'], roots=ctx.roots)
+        self.assertEqual(argv[argv.index('--entrypoint') + 2], base.BLENDER)
+
+    def test_preflight_reports_the_verified_worker_facts_and_probes_hardened(self):
+        docker = kit.FakeDocker(self.w)
+        result = self.preflight(docker)
+        self.assertEqual(result['worker']['image'], NEW_ID)
+        probes = [argv for argv, _ in docker.runs]
+        self.assertEqual(len(probes), 1)
+        argv = probes[0]
+        self.assertEqual(argv[argv.index('--entrypoint') + 1:argv.index('--entrypoint') + 3], ['node', NEW_ID])
+        for flag in ('--rm', '--pull=never', '--network=none', '--ipc=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges'):
+            self.assertIn(flag, argv)
+        self.assertNotIn('--privileged', argv)
+        self.assertFalse(any('docker.sock' in part or part == '-v' or part == '--volume' for part in argv))
+
+    def test_preflight_refuses_a_wrong_revision_label(self):
+        docker = kit.FakeDocker(self.w)
+        docker.revision = '7f7b5ede87c6'
+        with self.assertRaisesRegex(ValueError, 'worker_revision_label_mismatch'):
+            self.preflight(docker)
+        docker.revision = ''
+        with self.assertRaisesRegex(ValueError, 'worker_revision_label_mismatch'):
+            self.preflight(docker)
+
+    def test_preflight_refuses_a_different_glb_module(self):
+        for sha in ('b87cb5404694948394760844624c64a01e9a941bd73d36b9dd4700b3e21f411b', '9743a3cbcb87cc2fcfeeed37baa1148f6a131ace53130586b08095e7cc4379e8', '', None):
+            docker = kit.FakeDocker(self.w)
+            docker.probe = dict(sha256=sha, exports=NINE)
+            with self.assertRaisesRegex(ValueError, 'worker_module_sha_mismatch'):
+                self.preflight(docker)
+
+    def test_preflight_refuses_a_different_export_list(self):
+        for exports in (NINE[:-1], NINE + ['extraExport'], [], [x.upper() for x in NINE]):
+            docker = kit.FakeDocker(self.w)
+            docker.probe = dict(sha256=base.WORKER_SHA, exports=exports)
+            with self.assertRaisesRegex(ValueError, 'worker_exports_mismatch'):
+                self.preflight(docker)
+
+    def test_preflight_refuses_a_different_image_id_or_a_tag(self):
+        class OtherId(kit.FakeDocker):
+            def __call__(self, argv, **kw):
+                if argv[:3] == ['docker', 'image', 'inspect'] and any('Labels' in a for a in argv):
+                    return subprocess.CompletedProcess(argv, 0, b'sha256:' + b'0' * 64 + b'\te1190a9fed86\n', b'')
+                return super().__call__(argv, **kw)
+        with self.assertRaisesRegex(ValueError, 'container_image_pin'):
+            self.preflight(OtherId(self.w))
+        with unittest.mock.patch.object(base, 'WORKER', 'renoda/cv2-05f-runtime:e1190a9-rebuild'):
+            with self.assertRaisesRegex(ValueError, 'worker_image_not_a_pinned_id'):
+                runner.worker_identity(kit.FakeDocker(self.w))
+
+    def test_preflight_still_requires_a_receipt_with_the_lineage_id(self):
+        receipt = self.w.tools / 'keyif-a01-runtime.json'
+        value = json.loads(receipt.read_bytes())
+        self.assertEqual(value['imageId'], OLD_ID)
+        with unittest.mock.patch.object(runner, 'RECEIPT_IMAGE_ID', NEW_ID):  # a receipt that names the new id is NOT what A's tools accept
+            with self.assertRaisesRegex(ValueError, 'runtime_identity'):
+                self.preflight(kit.FakeDocker(self.w))
+
+    def test_probe_script_really_runs_under_node_and_hashes_before_importing(self):
+        module = self.w.root / 'probe-module.mjs'
+        module.write_text("export const b = 1;\nexport const a = 2;\nconsole.log('noise from the module');\n")
+        done = subprocess.run(['node', '-e', runner.probe_script(str(module))], check=True, capture_output=True, timeout=60)
+        lines = done.stdout.decode().strip().splitlines()
+        facts = json.loads(lines[-1])
+        self.assertEqual(facts['sha256'], kit.sha(module.read_bytes()))
+        self.assertEqual(facts['exports'], ['a', 'b'])
+        self.assertIn('node', facts['versions'])
+        self.assertEqual(lines[0], 'noise from the module')   # the module ran only after the hash was taken; the verdict is the LAST line
+        # a module that tampers with fs.readFileSync after the hash cannot change the hash already taken
+        module.write_text("import fs from 'node:fs';\nfs.readFileSync = () => Buffer.from('lie');\nexport const a = 1;\n")
+        done = subprocess.run(['node', '-e', runner.probe_script(str(module))], check=True, capture_output=True, timeout=60)
+        self.assertEqual(json.loads(done.stdout.decode().strip().splitlines()[-1])['sha256'], kit.sha(module.read_bytes()))
+
+    def test_default_probe_script_names_the_pinned_module(self):
+        self.assertEqual(runner.PROBE_SCRIPT, runner.probe_script(base.WORKER_MODULE))
+        self.assertIn(json.dumps(base.WORKER_MODULE), runner.PROBE_SCRIPT)
+
+    def test_a_timed_out_probe_container_is_stopped_and_killed(self):
+        class Hang(kit.FakeDocker):
+            def __call__(self, argv, **kw):
+                if argv[:2] == ['docker', 'run']:
+                    self.calls.append((list(argv), kw.get('timeout')))
+                    raise subprocess.TimeoutExpired(argv, kw.get('timeout'))
+                return super().__call__(argv, **kw)
+        docker = Hang(self.w)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.preflight(docker)
+        run = next(a for a, _ in docker.calls if a[:2] == ['docker', 'run'])
+        name = run[run.index('--name') + 1]
+        self.assertTrue(name.startswith('cv2-05f-probe-'))
+        later = [a for a, _ in docker.calls if a[:2] in (['docker', 'stop'], ['docker', 'kill'])]
+        self.assertEqual(later, [['docker', 'stop', '--time', '5', name], ['docker', 'kill', name]])
+
+    def test_control_is_written_only_after_the_worker_identity_passed_and_records_it(self):
+        self.w.select()
+        docker = kit.FakeDocker(self.w)
+        docker.revision = 'wrong'
+        control = self.w.base / 'control-v1/control.json'
+        with self.assertRaisesRegex(ValueError, 'worker_revision_label_mismatch'):
+            runner.make_control(self.w.base, self.w.tools_sha, 2, False, {}, execute=docker)
+        self.assertFalse(control.exists())
+        self.w.finish_control(2)
+        value = json.loads(control.read_text())
+        self.assertEqual(value['workerIdentity'], dict(image=NEW_ID, revision='e1190a9fed86', glbSha256=base.WORKER_SHA, exports=9, runtime=dict(node='22.0.0', v8='12.4', openssl='3.0.0')))
+
+    def test_stages_refuse_a_control_without_the_attested_worker_identity(self):
+        self.w.full()
+        control = self.w.base / 'control-v1/control.json'
+        good = json.loads(control.read_text())
+        for mutate in (lambda v: v.pop('workerIdentity'), lambda v: v['workerIdentity'].update(revision='7f7b5ede87c6'),
+                       lambda v: v['workerIdentity'].update(glbSha256='0' * 64), lambda v: v['workerIdentity'].update(exports=8), lambda v: v['workerIdentity'].update(image=OLD_ID)):
+            bad = copy.deepcopy(good)
+            mutate(bad)
+            raw = base.encode(bad)
+            control.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError, 'worker_identity_not_attested'):
+                runner.Ctx(self.w.base, self.w.tools_sha, control, kit.sha(raw), execute=kit.FakeDocker(self.w))
+
+    def test_probe_script_reads_the_pinned_module_and_prints_sha_and_sorted_exports(self):
+        self.assertIn(base.WORKER_MODULE, runner.PROBE_SCRIPT)
+        self.assertIn('createHash(\'sha256\')', runner.PROBE_SCRIPT)
+        self.assertIn('Object.keys(m).sort()', runner.PROBE_SCRIPT)
+
+
 class StaticData(unittest.TestCase):
     roles = json.loads((ROOT / 'packages/catalog-manifest/data/category-roles.json').read_text())
     defaults = json.loads((HERE / 'bulk-mount-defaults.json').read_text())
@@ -703,7 +907,7 @@ class StaticData(unittest.TestCase):
             self.assertEqual(v.get('unsupported') == 'role_unsupported', self.roles[c]['role'] != 'object', c)
             self.assertIn(v['a04Anchor'], ('FLOOR', 'WALL', 'CEILING'))
             # surface-only roles emit mount 'surface'; every other default equals the anchor family
-            expected = 'surface' if self.roles[c]['mounts'] == ['surface'] else {'FLOOR': 'floor', 'WALL': 'wall', 'CEILING': 'ceiling'}[v['a04Anchor']]
+            expected = 'surface' if self.roles[c]['mounts'] == ['surface'] or c == 'kirlent' else {'FLOOR': 'floor', 'WALL': 'wall', 'CEILING': 'ceiling'}[v['a04Anchor']]  # kirlent: owner decision 2026-10-29
             self.assertEqual(v['mount'], expected, c)
 
     def test_committed_tools_list_is_current(self):

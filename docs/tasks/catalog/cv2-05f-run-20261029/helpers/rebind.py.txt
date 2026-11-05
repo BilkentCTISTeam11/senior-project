@@ -1,0 +1,15 @@
+"""Re-point the STATE/observation binding of barrier 1 to the rebuilt control.json (policy threshold 2). Uses the runner's own Ctx, save_state and observe; keeps the old STATE.json. Usage: rebind.py <TL> <NEW_CONTROL_SHA>"""
+import importlib.util, json, os, shutil, sys
+TL, NEW = sys.argv[1], sys.argv[2]
+B = os.path.expanduser('~/catalog-assets/cv2-05f-20261029')
+spec = importlib.util.spec_from_file_location('r05f', B + '/tools-reviewed-v1/run-cv2-05f.py'); R = importlib.util.module_from_spec(spec); spec.loader.exec_module(R)
+ctx = R.Ctx(B, TL, B + '/control-v1/control.json', NEW)               # verifies the new control, its pins and the tools list
+path = R.state_path(ctx)
+old = json.loads(open(path).read())
+shutil.copy2(path, B + '/STATE.json.control-v1-prior')
+assert old['schema'] == R.SCHEMA_STATE and set(old['stages']) == {'s1', 's1f', 's2', 's3', 's4'}
+old_control = old['control_sha256']
+state = dict(old, control_sha256=NEW)
+R.save_state(ctx, state)
+R.observe(ctx, 'control_rebound', old_control_sha256=old_control, new_control_sha256=NEW, reason='dhash threshold 2; S1-S4 outputs unchanged')
+print('rebound', old_control[:12], '->', NEW[:12])

@@ -423,8 +423,10 @@ export const useAiStore = create<AiState>()((set, get) => {
   };
 
   const validate = (merged: SceneDocument): ValidationResult | null => {
-    const { room, products, validationBaseline, surfaceValidationBaseline } = editor();
-    return room ? validateEditorScene(room, merged, products, validationBaseline, surfaceValidationBaseline) : null;
+    const { room, products, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline } = editor();
+    return room
+      ? validateEditorScene(room, merged, products, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline)
+      : null;
   };
 
   /** The same selection without suggestions, validated: what the approved suggestions alone add must be safe. */

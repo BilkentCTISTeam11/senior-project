@@ -59,7 +59,7 @@ const Toolbar = memo(function Toolbar({ object }: { object: CapturedObject }) {
   const label = capturedLabel(object, i18n.language);
   return (
     <>
-      <FloatingSelectionToolbar>
+      <FloatingSelectionToolbar label={t('editor.scanToolbar')}>
         <span className="px-2 text-sm font-semibold">
           {label}{' '}
           <span className="rounded bg-ink-100 px-1 text-xs font-normal">{t('editor.scanned')}</span>

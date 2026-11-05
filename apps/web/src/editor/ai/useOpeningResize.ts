@@ -124,7 +124,7 @@ export function useOpeningResize() {
       : room;
     // Both paths: the current design with the product and the widened rails must raise no new BLOCK (review item 8).
     const next = fitOpeningScene(scene, target, resize.openingId, { productId: resize.productId }, now.products, railPatch);
-    const validation = validateEditorScene(target, next, now.products, now.validationBaseline, now.surfaceValidationBaseline);
+    const validation = validateEditorScene(target, next, now.products, now.validationBaseline, now.surfaceValidationBaseline, now.customFurnitureBaseline);
     const blocks = newBlockIssues(now.validation, validation);
     if (blocks.length > 0) return fail(issueText(t as never, blocks[0]!));
 

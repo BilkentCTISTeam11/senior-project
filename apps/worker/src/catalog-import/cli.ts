@@ -14,6 +14,13 @@ import {
   type VerifiedSeedInputs,
 } from '@keyif/catalog-manifest/seed-import';
 import { apply, type StagedRecord } from './apply.js';
+import { runAttach } from './attach-cli.js';
+import type { AttachDeps } from './attach-inputs.js';
+import { runBulk } from './bulk-cli.js';
+import type { BulkDeps } from './bulk-set.js';
+import { runObject, type ObjectDeps } from './object-cli.js';
+import { runSlugRefold } from './slug-refold-cli.js';
+import { runSurface, type SurfaceDeps } from './surface-cli.js';
 import {
   openBundle,
   parseSidecar,
@@ -26,7 +33,7 @@ import { readRegular } from './fsutil.js';
 import { demoCleanup } from './demo-cleanup.js';
 import { localSeed } from './local-seed.js';
 import { createHttpSource, type MirrorSource } from './mirror.js';
-import { resolveProfile } from './profile.js';
+import { assertRehearsalInvocation, resolveProfile } from './profile.js';
 import { publicVerifier } from './public-http.js';
 import { buildReport } from './report.js';
 import { assertPurgePreconditions, changeStatus, purgeObjects, rollback } from './rollback.js';
@@ -37,7 +44,7 @@ import { connectStore, connectTarget } from './target.js';
 import { probeConditionalPut, uploadObjects, type ConditionalMode } from './upload.js';
 
 /** Code-level seams for tests (never reachable from argv): the metadata and the mirror source. */
-export interface CliDeps {
+export interface CliDeps extends AttachDeps, BulkDeps, SurfaceDeps, ObjectDeps {
   metadata?: LoadedSeedMetadata;
   mirrorSource?: MirrorSource;
   /** Synthetic pins and embedded data for synthetic bundles (the CLI itself always uses the reviewed pins). */
@@ -53,6 +60,10 @@ const MODES = [
   'verify',
   'stage',
   'generate',
+  // CV2-16b1a: `render --kind surface` only (verify-only thumbnail re-render).
+  'render',
+  // CV2-16c1: `freeze --kind object` only (Mac: the generator output becomes the frozen set).
+  'freeze',
   'snapshot',
   'plan',
   'upload',
@@ -64,6 +75,8 @@ const MODES = [
   'rollback',
   'deactivate',
   'reactivate',
+  // CV2-17: `revert --kind slug-refold` only.
+  'revert',
 ];
 const BOOLEAN_FLAGS = new Set(['--yes', '--purge-objects', '--self-check', '--smoke']);
 
@@ -73,6 +86,9 @@ function parseFlags(args: string[]) {
     const key = args[i]!;
     if (!key.startsWith('--') || flags.has(key)) throw new Error('invalid_arguments');
     if (BOOLEAN_FLAGS.has(key)) flags.set(key, '1');
+    // `--wave` is the whole-wave switch of `--kind bulk` (no value) and the sub-wave selector of `--kind attach` (`seeded|new`).
+    else if (key === '--wave' && (args[i + 1] === undefined || args[i + 1]!.startsWith('--')))
+      flags.set(key, '1');
     else {
       const value = args[++i];
       if (!value || value.startsWith('--')) throw new Error('invalid_arguments');
@@ -212,6 +228,45 @@ export async function run(
     return 0;
   }
   if (flags.has('--self-check') || flags.has('--smoke')) throw new Error('invalid_arguments');
+
+  // ---- CV2-05v-6c: `--kind attach` is its own path; the seed path below is unchanged ----
+  const kind = flags.get('--kind') ?? 'seed';
+  if (
+    kind !== 'seed' &&
+    kind !== 'attach' &&
+    kind !== 'bulk' &&
+    kind !== 'surface' &&
+    kind !== 'object' &&
+    kind !== 'slug-refold'
+  )
+    throw new Error('invalid_arguments');
+  if (mode === 'revert' && kind !== 'slug-refold') throw new Error('invalid_arguments');
+  if (mode === 'render' && kind !== 'surface') throw new Error('invalid_arguments');
+  if (mode === 'freeze' && kind !== 'object') throw new Error('invalid_arguments');
+  // CV2-16b1b: the surface wave selector and the derive input of `generate --set w1b` belong to the surface kind only.
+  if (kind !== 'surface' && (flags.has('--set') || flags.has('--input')))
+    throw new Error('invalid_arguments');
+  if (kind === 'seed' && (flags.has('--max-chunks') || flags.has('--wave')))
+    throw new Error('invalid_arguments');
+  // CV2-05f3 (4.11): the restored-live-copy profile runs a fixed set of modes and flags, checked before any input is read.
+  assertRehearsalInvocation(flags.get('--profile'), mode!, kind, flags.keys());
+  // CV2-16b1a: the throw-away `scratch` profile is the surface and (CV2-16c1) object importers' only (seed, attach and bulk keep their
+  // reviewed profiles).
+  if (
+    flags.get('--profile') === 'scratch' &&
+    kind !== 'surface' &&
+    kind !== 'object' &&
+    kind !== 'slug-refold'
+  )
+    throw new Error('unexpected_target');
+  // CV2-17: the slug refold (`refold-slugs`); its own flag allowlist and profile handling.
+  if (kind === 'slug-refold') return runSlugRefold(mode!, flags, env);
+  if (kind === 'attach') return runAttach(mode!, flags, env, deps);
+  if (kind === 'bulk') return runBulk(mode!, flags, env, deps);
+  // CV2-16b1a: the surface importer (paint W1a); `generate` here is the surface set's, never the seed's.
+  if (kind === 'surface') return runSurface(mode!, flags, env, deps);
+  // CV2-16c1: the object importer (16c spots); `freeze` is its Mac-only mode.
+  if (kind === 'object') return runObject(mode!, flags, env, deps);
 
   // ---- modes that never open a database connection ----
   if (mode === 'verify' || mode === 'stage' || mode === 'generate') {
@@ -458,6 +513,18 @@ const CODE_PREFIXES = [
   'defaults_',
   'registry_',
   'family_',
+  'attach_',
+  'bulk_',
+  'slug_',
+  'asset_',
+  'chunk_',
+  'category_',
+  'selection_',
+  'additions_',
+  'labels_',
+  'anchor_',
+  'no_matching_',
+  'canary_',
   'selected_',
   'licence_',
   'record_',
@@ -468,9 +535,22 @@ const CODE_PREFIXES = [
   'file_',
   'read_cap_',
   'not_regular_',
+  // CV2-16b1a
+  'surface_',
+  'palette_',
+  'generate_',
+  // CV2-16c1 (`object_` is listed above)
+  'freeze_',
+  'origin_',
+  // CV2-17
+  'refold_',
 ];
 export function cliFailure(error: unknown): { code: string; exitCode: number } {
   const message = error instanceof Error ? error.message : '';
+  // Postgres timeouts carry their SQLSTATE: a stable code instead of the scrubbed generic failure (the importer's own bounded waits).
+  const sqlstate = (error as { code?: unknown } | null)?.code;
+  if (sqlstate === '55P03') return { code: 'lock_timeout', exitCode: 2 };
+  if (sqlstate === '57014') return { code: 'statement_timeout', exitCode: 2 };
   const code =
     CODE_SHAPE.test(message) && CODE_PREFIXES.some((p) => message.startsWith(p))
       ? message
@@ -482,7 +562,11 @@ export function cliFailure(error: unknown): { code: string; exitCode: number } {
         ? 5
         : code === 'plan_stale'
           ? 4
-          : 2,
+          : code === 'plan_conflict' ||
+              code === 'slug_taken' ||
+              code === 'slug_changed_during_apply'
+            ? 3
+            : 2,
   };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

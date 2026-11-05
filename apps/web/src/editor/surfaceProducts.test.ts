@@ -2,8 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import { fetchProductsBatch } from './editor.api';
 import { useEditorStore } from './editor.store';
-import { editorProductIds, productSurfaceRef, resolveSurface, surfaceRef, wallBodyColorOf } from './surfaceProducts';
-import { materialByKey } from './materials';
+import {
+  ceilingColorOf,
+  editorProductIds,
+  productSurfaceRef,
+  resolveSurface,
+  surfaceRef,
+  wallBodyColorOf,
+} from './surfaceProducts';
+import { DEFAULT_CEILING_KEY, materialByKey } from './materials';
 import { oak, paint, surfaceRoom, surfaceScene } from './surfaceProducts.fixtures';
 
 vi.mock('../api/client', () => ({ api: vi.fn() }));
@@ -166,5 +173,28 @@ describe('wall body colour (51-A slab edge)', () => {
   it('keeps the fallback library colour for a textured or unusable product', () => {
     const scene = { ...surfaceScene(), defaultWall: productSurfaceRef({ key: 'wall/paint-white' }, oak.id) };
     expect(wallBodyColorOf(scene, products, 0)).toBe(materialByKey('wall/paint-white').color);
+  });
+});
+
+describe('ceiling colour (57-C slab rim)', () => {
+  const sage = { ...paint, surface: { ...paint.surface!, paintHex: '#8a9a7b' } };
+  const products = { [paint.id]: sage, [oak.id]: oak };
+
+  it('is the default ceiling colour without a ceiling ref, as the plane draws it', () => {
+    expect(ceilingColorOf(surfaceScene(), products)).toBe(materialByKey(DEFAULT_CEILING_KEY).color);
+  });
+
+  it('follows a vendor ceiling paint', () => {
+    const scene = { ...surfaceScene(), ceiling: productSurfaceRef({ key: DEFAULT_CEILING_KEY }, paint.id) };
+    expect(ceilingColorOf(scene, products)).toBe('#8a9a7b');
+  });
+
+  it('keeps the library colour for a textured or unavailable product', () => {
+    const scene = { ...surfaceScene(), ceiling: productSurfaceRef({ key: DEFAULT_CEILING_KEY }, oak.id) };
+    expect(ceilingColorOf(scene, products)).toBe(materialByKey(DEFAULT_CEILING_KEY).color);
+    const gone = { ...surfaceScene(), ceiling: productSurfaceRef({ key: DEFAULT_CEILING_KEY }, paint.id) };
+    expect(ceilingColorOf(gone, { [paint.id]: { ...sage, available: false } })).toBe(
+      materialByKey(DEFAULT_CEILING_KEY).color,
+    );
   });
 });

@@ -1,0 +1,58 @@
+#!/bin/bash
+# Option A re-run phases. usage: rerun.sh <phase> <NEW_TL>
+set -euo pipefail
+PH="${1:?}"; TL="${2:?}"
+OLDTL=2ed98d400fcd886de288edf1b618326043271789faa92aec5be53f3d2e823ec3
+C="$HOME/catalog-assets"; I="$C/cv2-05f-incoming-v1"; B="$C/cv2-05f-20261029"; T="$B/tools-reviewed-v1"; P="$B/tools-prior-1"; L="$B/logs"; CV="$B/control-v1"
+R() { python3 -I -B -u "$T/run-cv2-05f.py" "$@"; }
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+js() { python3 -I -B -c "import json,sys;d=json.load(open(sys.argv[1]));print(d[sys.argv[2]])" "$1" "$2"; }
+OLDCS=c6879be0953558d7e5d58f47efb57701ab11abffc82a1e5447c9a506a3b92b47
+test "$(sha "$CV/control.json")" = "$OLDCS"
+case "$PH" in
+recat)
+  RP=$(python3 -I -B -c "import json;d=json.load(open('$B/inputs.json'));print(d['roles']['path'], d['roles']['sha256'])")
+  set -- $RP
+  R recategorise --base "$B" --tools-list-sha256 "$TL" --candidates-sha256 "$(sha "$CV/candidates-v1.jsonl")" --roles "$1" --roles-sha256 "$2" > "$L/recat.json"
+  cut -c1-1800 "$L/recat.json"; sha256sum "$CV/candidates-v2.jsonl" "$CV/category-roles-widened.json"; echo RECAT_DONE ;;
+control)
+  python3 -I -B -c "
+import json
+d=json.load(open('$B/inputs.json'))
+import hashlib
+p='$CV/category-roles-widened.json'
+d['roles']=dict(path=p,sha256=hashlib.sha256(open(p,'rb').read()).hexdigest())
+json.dump(d,open('$B/inputs-v2.json','x'))
+"
+  R control --base "$B" --tools-list-sha256 "$TL" --concurrency 2 --blkio --inputs-json "$B/inputs-v2.json" --candidates-file candidates-v2.jsonl --control-name control-v2.json --policy-file cv2-05f-policy-v2.json > "$L/control-v2.json"
+  cat "$L/control-v2.json"; echo CONTROL_DONE ;;
+rebind)
+  NEWCS=$(js "$L/control-v2.json" sha256)
+  R rebind --base "$B" --tools-list-sha256 "$TL" --control "$CV/control.json" --control-sha256 "$OLDCS" --new-control "$CV/control-v2.json" --new-control-sha256 "$NEWCS" --old-tools-dir "$P" --old-tools-sha256 "$OLDTL" > "$L/rebind.json"
+  cut -c1-600 "$L/rebind.json"; echo REBIND_DONE ;;
+supersede)
+  NEWCS=$(js "$L/control-v2.json" sha256)
+  R supersede --base "$B" --tools-list-sha256 "$TL" --control "$CV/control-v2.json" --control-sha256 "$NEWCS" --from-stage s2 > "$L/supersede.json"
+  cut -c1-800 "$L/supersede.json"; echo SUPERSEDE_DONE ;;
+drive)
+  NEWCS=$(js "$L/control-v2.json" sha256)
+  ( while true; do echo "$(date +%s) load=$(cut -d' ' -f1 /proc/loadavg) freeGiB=$(df -BG --output=avail $B | tail -1 | tr -dc 0-9)"; docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}' 2>/dev/null | grep '^cv2-05f-' || true; sleep 30; done >> "$L/drive2-stats.log" ) &
+  SAMP=$!; trap 'kill $SAMP 2>/dev/null || true' EXIT
+  date -u +%FT%TZ; df -h "$B" | tail -1
+  R drive --base "$B" --tools-list-sha256 "$TL" --control "$CV/control-v2.json" --control-sha256 "$NEWCS" --through s4 > "$L/drive2.json"
+  date -u +%FT%TZ; df -h "$B" | tail -1
+  echo DRIVE_DONE ;;
+verify)
+  NEWCS=$(js "$L/control-v2.json" sha256)
+  R verify --base "$B" --tools-list-sha256 "$TL" --control "$CV/control-v2.json" --control-sha256 "$NEWCS" --through s4 > "$L/verify2-s4.json"
+  cut -c1-500 "$L/verify2-s4.json"
+  R pilot-report --base "$B" --tools-list-sha256 "$TL" --control "$CV/control-v2.json" --control-sha256 "$NEWCS" > "$L/drive2-report.json"
+  cut -c1-1500 "$L/drive2-report.json"; echo VERIFY_DONE ;;
+build)
+  NEWCS=$(js "$L/control-v2.json" sha256)
+  date -u +%T
+  python3 -I -B "$T/build-cv2-05f-manifest.py" --base "$B" --tools-list-sha256 "$TL" --control "$CV/control-v2.json" --control-sha256 "$NEWCS" --output-name bundle-v2 > "$L/build2.json"
+  date -u +%T; cut -c1-800 "$L/build2.json"
+  ls -la "$B/bundle-v2" | cut -c1-120; du -sh "$B/bundle-v2"; sha256sum "$B"/bundle-v2/* "$B/bundle-v2.report.json" "$B/bundle-v2.margins.jsonl"
+  echo BUILD_DONE ;;
+esac

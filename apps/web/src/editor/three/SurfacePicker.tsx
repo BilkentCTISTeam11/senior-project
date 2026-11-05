@@ -1,5 +1,6 @@
 import { useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
+import { effectiveProduct } from '@keyif/scene-engine';
 import { Raycaster, Vector2 } from 'three';
 import { PlacedItemMesh } from './PlacedItemMesh';
 import { useEditorStore } from '../editor.store';
@@ -9,7 +10,9 @@ import { surfacePointerHandlers } from './surfacePointer';
 export function SurfacePicker() {
   const { camera, gl, invalidate } = useThree();
   const pick = useEditorStore((s) => s.surfacePick);
-  const product = useEditorStore((s) => pick && s.products[pick.guest.productId]);
+  // Selected raw (a stable reference for the store), then sized for this guest.
+  const raw = useEditorStore((s) => pick && s.products[pick.guest.productId]);
+  const product = pick ? effectiveProduct(pick.guest, raw) : raw;
   useEffect(() => {
     const canvas = gl.domElement,
       ray = new Raycaster();

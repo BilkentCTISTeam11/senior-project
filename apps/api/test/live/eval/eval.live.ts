@@ -147,7 +147,7 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
 
     const products = new ProductsService(prisma, config);
     const candidates = new CandidateQueryService(products);
-    const designs = new DesignsService(prisma, {} as never, config);
+    const designs = new DesignsService(prisma, {} as never, config, { forScene: async () => new Map() } as never);
     const leases = new AiLeaseService(config, new MemoryLeaseStore());
     const rooms = new Map(evalRooms().map((r) => [r.key, { roomId: roomIdOf(r.key), room: r.document, name: r.name }]));
 

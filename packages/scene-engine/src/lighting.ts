@@ -1,8 +1,21 @@
 import { type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { railAt } from './curtainRails';
+import { fixtureOn, lumenScale } from './defaultSpotProduct';
+import { placedItemRotationY } from './geometry';
 import { wallsOf } from './polygon';
+import { itemDims } from './itemDims';
 
 export type FixtureType =
-  'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
+  | 'NONE'
+  | 'CHANDELIER'
+  | 'PENDANT'
+  | 'SPOT'
+  | 'LED_STRIP'
+  | 'FLOOR_LAMP'
+  | 'TABLE_LAMP'
+  | 'SCONCE'
+  | 'PANEL'
+  | 'LINEAR';
 export type DeviceTier = 'desktop' | 'touch';
 
 export interface FixtureDims {
@@ -94,6 +107,26 @@ export const FIXTURE_PROFILES: Record<FixtureType, FixtureProfile> = {
     shadowRank: 5,
     glow: 0.35,
   },
+  // CV2-16a: a flat panel / troffer: one wide, soft downward cone (PANEL_ANGLE_DEG, PANEL_PENUMBRA).
+  PANEL: {
+    heightFactor: 0,
+    offsetY: -0.02,
+    offsetOut: 0,
+    gain: 0.8,
+    distance: 7,
+    shadowRank: 2,
+    glow: 0.6,
+  },
+  // CV2-16a: a batten, slot or LED profile: one downward cone, or two along a body of LINEAR_SPLIT_LENGTH or more.
+  LINEAR: {
+    heightFactor: 0,
+    offsetY: -0.02,
+    offsetOut: 0,
+    gain: 0.6,
+    distance: 5,
+    shadowRank: 3,
+    glow: 0.5,
+  },
 };
 
 /**
@@ -109,6 +142,8 @@ export const CEILING_PROXY_TYPES: ReadonlySet<FixtureType> = new Set<FixtureType
   'CHANDELIER',
   'PENDANT',
   'SPOT',
+  'PANEL',
+  'LINEAR',
 ]);
 
 // Raised from 4 to 6 (task 11, decision: (b)) — most rooms carry more than 4 spots at once. Each
@@ -125,6 +160,16 @@ export const SPOT_DEFAULT_ANGLE_DEG = 50;
  * (task 41) so the fully lit core covers more of the cone and the pool has a visible edge.
  */
 export const SPOT_PENUMBRA = 0.25;
+/** CV2-16a: PANEL and LINEAR lights are downward cones with this fixed half-angle and a softer edge than a spot. */
+export const PANEL_ANGLE_DEG = 60;
+export const PANEL_PENUMBRA = 0.6;
+/** CV2-16a: a LINEAR body this long (metres, its longer side) or longer gets two lights at ±¼ of its length, each half as bright. */
+export const LINEAR_SPLIT_LENGTH = 1.2;
+/** CV2-16a (owner 0b): over-budget spots within this XZ distance and Y difference (metres) of a cluster's centroid merge into one light. */
+export const SPOT_MERGE_RADIUS_XZ = 1.5;
+export const SPOT_MERGE_DELTA_Y = 0.3;
+/** A merged spot's cone widens by this many degrees (capped at 90°) so the pool covers its members. */
+export const SPOT_MERGE_WIDEN_DEG = 10;
 export const POINT_DECAY = 2;
 export const EXTERIOR_DAYLIGHT_INTENSITY = 1.6;
 export const DAYLIGHT_WHITE = '#fff6e6';
@@ -314,11 +359,45 @@ export interface ResolvedFixtureLight {
   distance: number;
   decay: number;
   castShadow: boolean;
-  /** SPOT only: cone half-angle in radians (three.js SpotLight.angle). */
+  /**
+   * A cone (three.js SpotLight): its half-angle in radians. Present exactly when the light is drawn as a spot (SPOT, PANEL,
+   * LINEAR, merged spots), together with `target`; every other light is a point light.
+   */
   angle?: number;
-  /** SPOT only: a point on the floor straight below the fixture, for the cone to aim at. */
+  /** A cone only: a point on the floor straight below the light, for the cone to aim at. */
   target?: [number, number, number];
+  /** CV2-16a: the cone's soft edge when it is not the SPOT default (`SPOT_PENUMBRA`); PANEL/LINEAR use `PANEL_PENUMBRA`. */
+  penumbra?: number;
+  /** CV2-16a: the items a merged spot light stands for (it is lit for all of them); absent on an ordinary light. */
+  members?: string[];
+  /**
+   * CV2-16a: the emitting face of a PANEL/LINEAR light (a LINEAR half has half the body's length): the desktop `high` light quality
+   * drives a RectAreaLight of this size instead of the cone. `down` (a ceiling fixture): `width` along the item's local X, `height`
+   * along its local Z. `room` (on a wall, the floor or a surface): the face is the item's width × height, facing along the item's
+   * front (on a wall: the wall's inward normal). `rotationY` is the placed yaw (`placedItemRotationY`).
+   */
+  area?: { width: number; height: number; rotationY: number; facing: 'down' | 'room' };
 }
+
+interface LightDraft {
+  itemId: string;
+  fixtureType: FixtureType;
+  position: [number, number, number];
+  color: string;
+  intensity: number;
+  distance: number;
+  angle?: number;
+  target?: [number, number, number];
+  penumbra?: number;
+  members?: string[];
+  area?: ResolvedFixtureLight['area'];
+}
+
+const below = (position: readonly [number, number, number]): [number, number, number] => [
+  position[0],
+  0,
+  position[2],
+];
 
 export function resolveFixtureLights(input: {
   room: RoomDocument;
@@ -328,14 +407,16 @@ export function resolveFixtureLights(input: {
   budget: LightBudget;
 }): ResolvedFixtureLight[] {
   const bounds = roomBounds(input.room);
+  const legacy = input.scene.lighting.fixtureItemId;
   const fixtureOverrides = new Map(
     input.scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
   const candidates = input.scene.items.flatMap((item) => {
-    const dims = input.fixtures.get(item.productId);
+    const dims = itemDims(item, input.fixtures);
     if (!dims || !isFixtureType(dims.fixtureType) || dims.fixtureType === 'NONE') return [];
     const override = fixtureOverrides.get(item.id);
-    if (override?.on === false) return [];
+    // CV2-16c2: the item's own switch and, for a default spot, the design-wide default-spots switch.
+    if (!fixtureOn(input.scene, item)) return [];
     const profile = FIXTURE_PROFILES[dims.fixtureType];
     const wall =
       item.wallIndex === undefined ? undefined : wallsOf(input.room.floorPolygon)[item.wallIndex];
@@ -347,7 +428,6 @@ export function resolveFixtureLights(input: {
     return [{ item, dims, override, profile, position }];
   });
   candidates.sort((a, b) => {
-    const legacy = input.scene.lighting.fixtureItemId;
     const aPriority = a.item.id === legacy ? -1 : a.profile.shadowRank;
     const bPriority = b.item.id === legacy ? -1 : b.profile.shadowRank;
     if (aPriority !== bPriority) return aPriority - bPriority;
@@ -356,34 +436,168 @@ export function resolveFixtureLights(input: {
     if (aDistance !== bDistance) return aDistance - bDistance;
     return a.item.id.localeCompare(b.item.id);
   });
-  return candidates.slice(0, input.budget.interiorSlots).map((candidate, slot) => ({
-    itemId: candidate.item.id,
+  // Expand every candidate into its lights (a long LINEAR body gives two), in priority order.
+  const drafts: LightDraft[] = candidates.flatMap((candidate) => {
+    const type = candidate.dims.fixtureType;
+    const base: LightDraft = {
+      itemId: candidate.item.id,
+      fixtureType: type,
+      position: candidate.position,
+      color:
+        candidate.override?.colorTemp === undefined
+          ? (input.defaults?.color ?? DEFAULT_FIXTURE_COLOR)
+          : kelvinToHex(candidate.override.colorTemp),
+      // CV2-16c2 §11: a mapped spot size scales with its lumen (Ø100 = ×1); every other product is exactly as before.
+      intensity:
+        (input.defaults?.intensity ?? DEFAULT_FIXTURE_INTENSITY) *
+        candidate.profile.gain *
+        (candidate.override?.intensity ?? 1) *
+        lumenScale(candidate.item.productId, type),
+      distance: candidate.profile.distance,
+    };
+    if (type === 'SPOT')
+      return [
+        {
+          ...base,
+          angle: radians(clamp(candidate.override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)),
+          target: below(candidate.position),
+        },
+      ];
+    if (type !== 'PANEL' && type !== 'LINEAR') return [base];
+    const { width, depth, height } = candidate.dims;
+    // The placed yaw: a wall item faces the wall's inward normal whatever its stored rotation (as the editor draws it).
+    const rotationY = placedItemRotationY(candidate.item, input.room.floorPolygon);
+    const down = candidate.item.anchor === 'CEILING';
+    // A room-facing face sits at the body's mid-height (item.position.y is its bottom), without the ceiling offsetY.
+    const centre: [number, number, number] = down
+      ? candidate.position
+      : [candidate.position[0], candidate.item.position.y + height / 2, candidate.position[2]];
+    // Local +Z of the placed item in world space: the facing of a wall/floor fixture (on a wall, the inward normal).
+    const front: [number, number] = [Math.sin(rotationY), Math.cos(rotationY)];
+    const aim = (position: [number, number, number]): [number, number, number] =>
+      down ? below(position) : [position[0] + front[0] * 2, position[1], position[2] + front[1] * 2];
+    const cone = (position: [number, number, number], area: NonNullable<ResolvedFixtureLight['area']>) => ({
+      ...base,
+      position,
+      angle: radians(PANEL_ANGLE_DEG),
+      target: aim(position),
+      penumbra: PANEL_PENUMBRA,
+      area,
+    });
+    // The emitting face: width × depth seen from below, or width × height seen from the front.
+    const faceWidth = width;
+    const faceHeight = down ? depth : height;
+    const facing = down ? ('down' as const) : ('room' as const);
+    const length = Math.max(faceWidth, faceHeight);
+    if (type === 'PANEL' || length < LINEAR_SPLIT_LENGTH)
+      return [cone(centre, { width: faceWidth, height: faceHeight, rotationY, facing })];
+    // The long axis in world space: the item's local X (width), or its local Z (ceiling depth) / the vertical (wall height).
+    const alongWidth = faceWidth >= faceHeight;
+    const axis: [number, number, number] = alongWidth
+      ? [Math.cos(rotationY), 0, -Math.sin(rotationY)]
+      : down
+        ? [Math.sin(rotationY), 0, Math.cos(rotationY)]
+        : [0, 1, 0];
+    const half = (sign: 1 | -1) => {
+      const [x, y, z] = centre;
+      const shift = (sign * length) / 4;
+      return {
+        ...cone([x + axis[0] * shift, y + axis[1] * shift, z + axis[2] * shift], {
+          width: alongWidth ? faceWidth / 2 : faceWidth,
+          height: alongWidth ? faceHeight : faceHeight / 2,
+          rotationY,
+          facing,
+        }),
+        intensity: base.intensity / 2,
+      };
+    };
+    return [half(-1), half(1)];
+  });
+  const lights = drafts.length > input.budget.interiorSlots ? mergeSpots(drafts, legacy, input.budget.interiorSlots) : drafts;
+  return lights.slice(0, input.budget.interiorSlots).map((light, slot) => ({
+    itemId: light.itemId,
     slot,
-    fixtureType: candidate.dims.fixtureType,
-    position: candidate.position,
-    color:
-      candidate.override?.colorTemp === undefined
-        ? (input.defaults?.color ?? DEFAULT_FIXTURE_COLOR)
-        : kelvinToHex(candidate.override.colorTemp),
-    intensity:
-      (input.defaults?.intensity ?? DEFAULT_FIXTURE_INTENSITY) *
-      candidate.profile.gain *
-      (candidate.override?.intensity ?? 1),
-    distance: candidate.profile.distance,
+    fixtureType: light.fixtureType,
+    position: light.position,
+    color: light.color,
+    intensity: light.intensity,
+    distance: light.distance,
     decay: POINT_DECAY,
     castShadow: slot < input.budget.interiorShadows,
-    ...(candidate.dims.fixtureType === 'SPOT'
-      ? {
-          angle: radians(clamp(candidate.override?.angle ?? SPOT_DEFAULT_ANGLE_DEG, 10, 90)),
-          target: [candidate.position[0], 0, candidate.position[2]] as [number, number, number],
-        }
-      : {}),
+    ...(light.angle !== undefined ? { angle: light.angle, target: light.target! } : {}),
+    ...(light.penumbra !== undefined ? { penumbra: light.penumbra } : {}),
+    ...(light.members ? { members: light.members } : {}),
+    ...(light.area ? { area: light.area } : {}),
   }));
 }
 
-/** The items that really cast light now (at most `budget.interiorSlots`); the rest of the `on` fixtures only glow (CV2-14b/d). */
+/**
+ * CV2-16a (owner 0b, minimal merge): only while there are more lights than slots, the NEAREST mergeable pair of spot units (a spot or a
+ * merged spot) merges, then the next nearest, until the lights fit (or nothing can merge; the cut then applies). Two units may merge
+ * when their centroids are within `SPOT_MERGE_RADIUS_XZ` in XZ and `SPOT_MERGE_DELTA_Y` in Y and every member stays within those limits
+ * of the new centroid. A merged unit is one light at the centroid of its members, √n times their mean intensity, its widest cone plus
+ * `SPOT_MERGE_WIDEN_DEG` (≤ 90°), `members` = the item ids, in the place of its earliest member. The legacy fixture item never merges;
+ * other types never merge. Lights that fit are never clustered.
+ */
+function mergeSpots(drafts: readonly LightDraft[], legacy: string | null | undefined, slots: number): LightDraft[] {
+  type Unit = { light: LightDraft; members: LightDraft[] };
+  const units: Unit[] = drafts.map((light) => ({ light, members: [light] }));
+  const mergeable = (u: Unit) => u.light.fixtureType === 'SPOT' && !u.members.some((m) => m.itemId === legacy);
+  const centroidOf = (members: readonly LightDraft[]) =>
+    [0, 1, 2].map((axis) => members.reduce((sum, m) => sum + m.position[axis]!, 0) / members.length) as [
+      number,
+      number,
+      number,
+    ];
+  const within = (a: readonly number[], b: readonly number[]) =>
+    Math.hypot(a[0]! - b[0]!, a[2]! - b[2]!) <= SPOT_MERGE_RADIUS_XZ && Math.abs(a[1]! - b[1]!) <= SPOT_MERGE_DELTA_Y;
+  while (units.length > slots) {
+    let best: { i: number; j: number; distance: number; members: LightDraft[]; centroid: [number, number, number] } | null = null;
+    for (let i = 0; i < units.length; i += 1) {
+      if (!mergeable(units[i]!)) continue;
+      for (let j = i + 1; j < units.length; j += 1) {
+        if (!mergeable(units[j]!)) continue;
+        const a = units[i]!.light.position;
+        const b = units[j]!.light.position;
+        if (!within(a, b)) continue;
+        const distance = Math.hypot(a[0] - b[0], a[2] - b[2]);
+        if (best && distance >= best.distance) continue;
+        const members = [...units[i]!.members, ...units[j]!.members];
+        const centroid = centroidOf(members);
+        if (!members.every((m) => within(m.position, centroid))) continue;
+        best = { i, j, distance, members, centroid };
+      }
+    }
+    if (!best) break;
+    const { members, centroid } = best;
+    const first = members[0]!;
+    const meanIntensity = members.reduce((sum, m) => sum + m.intensity, 0) / members.length;
+    const widest = Math.max(...members.map((m) => m.angle ?? 0));
+    units[best.i] = {
+      members,
+      light: {
+        ...first,
+        position: centroid,
+        intensity: meanIntensity * Math.sqrt(members.length),
+        distance: Math.max(...members.map((m) => m.distance)),
+        angle: Math.min(widest + radians(SPOT_MERGE_WIDEN_DEG), Math.PI / 2),
+        target: below(centroid),
+        members: members.map((m) => m.itemId),
+      },
+    };
+    units.splice(best.j, 1);
+  }
+  return units.map((u) => u.light);
+}
+
+/** The items that really cast light now (a merged spot lights all its members); the rest of the `on` fixtures only glow (CV2-14b/d). */
 export function litFixtureIds(input: Parameters<typeof resolveFixtureLights>[0]): Set<string> {
-  return new Set(resolveFixtureLights(input).map((light) => light.itemId));
+  return litIdsOf(resolveFixtureLights(input));
+}
+
+/** The lit item ids of resolved lights: each light's item and, for a merged spot, every member. */
+export function litIdsOf(lights: readonly ResolvedFixtureLight[]): Set<string> {
+  return new Set(lights.flatMap((light) => light.members ?? [light.itemId]));
 }
 
 /** A fixture type's body glow, lowered by its category when listed in `FIXTURE_GLOW_BY_CATEGORY` (CV2-14b). */
@@ -482,4 +696,186 @@ export function kelvinToHex(kelvin: number): string {
       .toString(16)
       .padStart(2, '0');
   return `#${channel(red)}${channel(green)}${channel(blue)}`;
+}
+
+/**
+ * Task 57-A: the room's own non-directional base light, in place of the old sky-white hemisphere fill
+ * that lit a sealed room's floor as if the ceiling were not there (0.9 by day). Neutral and the same
+ * in every camera mode (owner decision 2026-11-02): a room without openings reads dark, and daylight
+ * enters only through its windows, glazed doors and open passages (`windowFillLights`). Tuned with the
+ * task 57 evidence probe so a sealed 8×6 room's floor stays under 35/255 by day and 15/255 at night
+ * while placed products stay readable.
+ */
+export const INTERIOR_BASE_DAY = 0.15;
+export const INTERIOR_BASE_NIGHT = 0.07;
+export const INTERIOR_BASE_COLOR = '#ffffff';
+
+/** The base light's intensity for the exterior mode (day or night). */
+export function interiorBaseIntensity(mode: ExteriorMode): number {
+  return mode === 'MOON' ? INTERIOR_BASE_NIGHT : INTERIOR_BASE_DAY;
+}
+
+/** Window fill strength per unit of exterior (sun/moon) intensity, before the facing factor. */
+export const WINDOW_FILL_GAIN = 3;
+/** The facing factor's floor: the shaded side still sees the sky. Also used for a sun near the zenith. */
+export const WINDOW_FILL_MIN_FACING = 0.25;
+/** A window with a curtain hanging over it lets this share of its fill through. */
+export const WINDOW_FILL_CURTAIN_FACTOR = 0.35;
+/** The fill sits this far inside the inner wall face, so it does not light the wall it is on. */
+export const WINDOW_FILL_INSET = 0.02;
+/** Colour of a fill on the side away from the sun: neutral sky light, not the sun's colour. */
+export const SKY_FILL_COLOR = '#e6edf5';
+
+/**
+ * Most window fills lit at once. Every RectAreaLight is costly in each lit fragment (desktop 4,
+ * touch 2); the largest area × facing win.
+ */
+export function maxWindowFills(tier: DeviceTier): number {
+  return tier === 'desktop' ? 4 : 2;
+}
+
+/**
+ * Fill slots mounted: `needed` (capped at `max`) rounded up to a bucket of 0, 2 or 4. The number of
+ * area lights is part of every lit material's shader, so it only changes (and recompiles them) when
+ * a room crosses a bucket; slots left over in the bucket stay at intensity 0.
+ */
+export const WINDOW_FILL_BUCKETS = [0, 2, 4] as const;
+export function windowFillSlots(needed: number, max: number): number {
+  const n = Math.max(0, Math.min(needed, max));
+  const bucket = WINDOW_FILL_BUCKETS.find((b) => b >= n) ?? 4;
+  return Math.min(bucket, Math.max(max, 0));
+}
+
+/** A shut glazed door product's fill never drops below this share of a full opening's. */
+export const GLAZED_DOOR_MIN_FILL = 0.15;
+
+export interface WindowFillLight {
+  openingId: string;
+  /** Centre of the light, `WINDOW_FILL_INSET` inside the opening's inner face. */
+  position: [number, number, number];
+  /** Unit direction the light shines in: the wall's inward normal. */
+  direction: [number, number, number];
+  /** Rotation about y that turns a light's local −z (its emitting side) to `direction`. */
+  rotationY: number;
+  width: number;
+  height: number;
+  intensity: number;
+  color: string;
+  /** clamp(dot(sun direction in XZ, outward normal), MIN_FACING, 1). */
+  facing: number;
+}
+
+export interface WindowFillOptions {
+  /** Fill slots available (`maxWindowFills`); the largest area × facing win. */
+  max: number;
+  /** Openings with a fitted door/window product (procedural doors decide glazing from their style). */
+  fittedOpeningIds?: ReadonlySet<string>;
+  /**
+   * Fitted door products whose model has glass, with the glass's share of the opening's area
+   * (0..1, from the loaded model's glass bounds). A shut one's fill is scaled by that share,
+   * floored at `GLAZED_DOOR_MIN_FILL`; an open one gets the full fill.
+   */
+  glazedOpenings?: ReadonlyMap<string, number>;
+  /** Doors currently standing open (the editor's `openDoors`). */
+  openDoors?: Readonly<Record<string, boolean | undefined>>;
+  /** Curtain items: item id → width along the wall. A curtain over a window dims its fill. */
+  curtains?: ReadonlyMap<string, number>;
+  gain?: number;
+}
+
+/**
+ * Task 57-A: one area-light description per opening that admits daylight, so a window lights the
+ * room around it while the shell keeps out the rest: a WINDOW or OPENING always, a procedural DOOR
+ * only in its GLAZED style, a fitted door product only when its model has glass (a shut one scaled
+ * by its glass share), and any open door.
+ * Only the room's own outer-wall openings count (interior-wall openings lead to the same room).
+ * Intensity is `gain × exterior intensity × facing`, colour the exterior light's on the sunny side
+ * and a neutral sky tint on the other. Empty when the exterior light is off.
+ */
+export function windowFillLights(
+  room: RoomDocument,
+  scene: Pick<SceneDocument, 'openings' | 'items' | 'curtainRails'>,
+  exterior: Pick<ResolvedExterior, 'direction' | 'sunIntensity' | 'color'>,
+  options: WindowFillOptions,
+): WindowFillLight[] {
+  if (!(exterior.sunIntensity > 0) || options.max <= 0) return [];
+  const walls = wallsOf(room.floorPolygon);
+  const sunXZ = Math.hypot(exterior.direction[0], exterior.direction[2]);
+  const gain = options.gain ?? WINDOW_FILL_GAIN;
+  const fills = room.openings.flatMap((opening) => {
+    const wall = walls[opening.wallIndex];
+    if (!wall) return [];
+    if (!admitsDaylight(opening, scene, options)) return [];
+    const outward = -(
+      sunXZ < 1e-3
+        ? 0
+        : (exterior.direction[0] * wall.inwardNormal[0] + exterior.direction[2] * wall.inwardNormal[1]) / sunXZ
+    );
+    const facing = sunXZ < 1e-3 ? WINDOW_FILL_MIN_FACING : clamp(outward, WINDOW_FILL_MIN_FACING, 1);
+    const sunny = sunXZ >= 1e-3 && outward > 0;
+    const curtained = opening.type === 'WINDOW' && curtainCovers(opening, wall, scene, options.curtains);
+    const glassShare = opening.type === 'DOOR' && !options.openDoors?.[opening.id]
+      ? options.glazedOpenings?.get(opening.id)
+      : undefined;
+    const doorFactor = glassShare === undefined ? 1 : clamp(glassShare, GLAZED_DOOR_MIN_FILL, 1);
+    const along = opening.offset + opening.width / 2;
+    const position: [number, number, number] = [
+      wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * WINDOW_FILL_INSET,
+      opening.sillHeight + opening.height / 2,
+      wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * WINDOW_FILL_INSET,
+    ];
+    return [
+      {
+        openingId: opening.id,
+        position,
+        direction: [wall.inwardNormal[0], 0, wall.inwardNormal[1]] as [number, number, number],
+        rotationY: Math.atan2(-wall.inwardNormal[0], -wall.inwardNormal[1]),
+        width: opening.width,
+        height: opening.height,
+        intensity:
+          gain * exterior.sunIntensity * facing * doorFactor * (curtained ? WINDOW_FILL_CURTAIN_FACTOR : 1),
+        color: sunny ? exterior.color : SKY_FILL_COLOR,
+        facing,
+      },
+    ];
+  });
+  fills.sort(
+    (a, b) =>
+      b.width * b.height * b.facing - a.width * a.height * a.facing ||
+      a.openingId.localeCompare(b.openingId),
+  );
+  return fills.slice(0, options.max);
+}
+
+function admitsDaylight(
+  opening: RoomDocument['openings'][number],
+  scene: Pick<SceneDocument, 'openings'>,
+  options: WindowFillOptions,
+): boolean {
+  if (opening.type !== 'DOOR') return true;
+  if (options.openDoors?.[opening.id]) return true;
+  const finish = (scene.openings ?? []).find((o) => o.openingId === opening.id);
+  const fitted = options.fittedOpeningIds
+    ? options.fittedOpeningIds.has(opening.id)
+    : Boolean(finish?.productId);
+  if (fitted) return options.glazedOpenings?.has(opening.id) ?? false;
+  return finish?.style === 'GLAZED';
+}
+
+/** True when a curtain hangs from a rail on the opening's wall across any part of it. */
+function curtainCovers(
+  opening: RoomDocument['openings'][number],
+  wall: ReturnType<typeof wallsOf>[number],
+  scene: Pick<SceneDocument, 'items' | 'curtainRails'>,
+  curtains: ReadonlyMap<string, number> | undefined,
+): boolean {
+  if (!curtains?.size) return false;
+  return scene.items.some((item) => {
+    const width = curtains.get(item.id);
+    if (width === undefined || item.wallIndex !== opening.wallIndex) return false;
+    const along =
+      (item.position.x - wall.start[0]) * wall.dir[0] + (item.position.z - wall.start[1]) * wall.dir[1];
+    if (!railAt(scene.curtainRails, item.wallIndex, along)) return false;
+    return along + width / 2 > opening.offset && along - width / 2 < opening.offset + opening.width;
+  });
 }

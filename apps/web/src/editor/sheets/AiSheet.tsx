@@ -11,7 +11,8 @@ import { AiError } from './AiError';
 import { AiForm } from './AiForm';
 import { AiPending } from './AiPending';
 import { AiReview } from './AiReview';
-import { Sheet, type SheetSnap } from './Sheet';
+import { Sheet } from './Sheet';
+import { type SheetSnap } from './sheetSnap';
 
 /** Binds the react-query client to `ai.store` (it updates the cached allowance) for as long as the editor is mounted. */
 export function AiRuntime() {
@@ -29,30 +30,22 @@ export function AiRuntime() {
   return null;
 }
 
-/** AI-12 F1: where the phone sheet opens in each phase (the user's own drag holds until the phase changes). */
-const SNAP_BY_PHASE: Record<AiPanelPhase, SheetSnap> = { idle: 'full', pending: 'peek', review: 'half', error: 'half', applied: 'peek' };
+/** AI-12 F1: where the phone sheet goes in each phase (the user's own drag holds until the phase changes). */
+const SNAP_BY_PHASE: Record<AiPanelPhase, SheetSnap> = { idle: 'full', pending: 'small', review: 'half', error: 'half', applied: 'small' };
 
 /**
- * AI-06 panel: idle (form), error and applied use the modal sheet; pending and review are modeless so the preview stays
- * visible and orbitable above the sheet. On phones the sheet is resizable (AI-12 F1: peek / half / full, drag down to
- * close). On md and up it is the usual 420 px floating panel for every state.
+ * AI-06 panel. The shared editor `Sheet` is a non-modal phone bottom sheet (small / half / full), so the preview stays
+ * visible and orbitable above it in every phase; the phase picks the height (AI-12 F1). On md and up it is the usual 420 px
+ * floating panel for every state.
  */
 export function AiSheet({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const phase = useAiStore((s) => s.phase);
-  const live = phase === 'pending' || phase === 'review';
+  const setSheetSnap = useEditorStore((s) => s.setSheetSnap);
+  // The sheet height follows the phase; a drag by the user holds until the phase changes again.
+  useEffect(() => setSheetSnap(SNAP_BY_PHASE[phase]), [phase, setSheetSnap]);
   return (
-    <Sheet
-      title={t('editor.ai.title')}
-      onClose={onClose}
-      modeless={live}
-      resizable
-      defaultSnap={SNAP_BY_PHASE[phase]}
-      snapKey={phase}
-      largeClose
-      keyboardInset={phase === 'idle'}
-      testId="ai-sheet"
-    >
+    <Sheet title={t('editor.ai.title')} onClose={onClose}>
       {phase === 'idle' && <AiForm />}
       {phase === 'pending' && <AiPending onClose={onClose} />}
       {phase === 'review' && <AiReview />}

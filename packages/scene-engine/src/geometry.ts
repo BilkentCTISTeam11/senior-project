@@ -22,10 +22,11 @@ export interface Footprint {
  * is +Z, see the asset contract). Other anchors use their own rotation.
  */
 export function placedItemRotationY(
-  item: Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallIndex'>,
+  item: Pick<PlacedItem, 'anchor' | 'rotationY' | 'wallIndex'> & { runId?: string },
   polygon: readonly Vec2[],
 ): number {
-  if (item.anchor !== 'WALL') return item.rotationY;
+  // CV3-03 §9.2: a run member's rotation is derived from its run frame (server-normalised), on a room wall or a face.
+  if (item.anchor !== 'WALL' || item.runId !== undefined) return item.rotationY;
   const wall = item.wallIndex === undefined ? undefined : wallsOf(polygon)[item.wallIndex];
   return wall ? Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]) : 0;
 }

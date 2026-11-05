@@ -16,7 +16,7 @@ import {
   type SwingDirection,
   type Vec2,
 } from '@keyif/scene-schema';
-import { placementSearch } from '../editor/usePlaceProduct';
+import { newRoomSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
 import { useMe } from '../auth/auth.api';
 import { Alert } from '../components/ui/Alert';
@@ -398,7 +398,8 @@ export function RoomConfiguratorPage() {
               ...(structureState.items.length > 0 ? { structures: structureState.items } : {}),
             });
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
-      navigate(`/editor/${design.id}${placementSearch(search.get('place'))}`);
+      // CV2-16c2: a room created here opens with its default ceiling spots (`newRoom=1`).
+      navigate(`/editor/${design.id}${newRoomSearch(search.get('place'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
         navigate('/plans', { state: { reason: 'quota' } });

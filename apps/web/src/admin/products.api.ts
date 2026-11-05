@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiUpload, isApiError } from '../api/client';
 import { type ReasonCode } from './api';
+import { type AdminFamily, type FamilyMemberPatch } from './family';
 
 export type ProductCheck = 'images' | 'description' | 'dimensions' | 'materials' | 'category' | 'placement';
 export const PRODUCT_CHECKS: ProductCheck[] = ['images', 'description', 'dimensions', 'materials', 'category', 'placement'];
@@ -18,8 +19,8 @@ export const checkLabelKey = (check: ProductCheck, kind: ProductKind | undefined
   kind === 'SURFACE' && (check === 'dimensions' || check === 'images') ? `admin.products.checks.surface.${check}` : `admin.products.checks.${check}`;
 export type Anchor = 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 export const ANCHORS: Anchor[] = ['FLOOR', 'WALL', 'CEILING', 'SURFACE'];
-export type Fixture = 'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
-export const FIXTURES: Fixture[] = ['NONE', 'CHANDELIER', 'PENDANT', 'SPOT', 'LED_STRIP', 'FLOOR_LAMP', 'TABLE_LAMP', 'SCONCE'];
+export type Fixture = 'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE' | 'PANEL' | 'LINEAR';
+export const FIXTURES: Fixture[] = ['NONE', 'CHANDELIER', 'PENDANT', 'SPOT', 'LED_STRIP', 'FLOOR_LAMP', 'TABLE_LAMP', 'SCONCE', 'PANEL', 'LINEAR'];
 
 export interface ProductQueueRow {
   id: string;
@@ -66,6 +67,8 @@ export interface ProductDetail {
   checks: { failed: ProductCheck[]; risk: Risk; kind: 'NEW' | 'UPDATE'; productKind?: ProductKind; hasModel: boolean } | null;
   inQueue: boolean;
   vendorSummary: { activeProducts: number; previousTakedowns: number; rejectedAssets: number };
+  /** CV2-05v-3c: the product family (hidden members included) or null. */
+  family: AdminFamily | null;
 }
 
 export interface AssetRow {
@@ -198,6 +201,12 @@ export type ProductAction = 'reviewed' | 'request-changes' | 'take-down' | 'rest
 export const useProductDecision = () =>
   useCatalogMutation(({ id, action, reasonCode, note }: { id: string; action: ProductAction; reasonCode?: ReasonCode; note?: string }) =>
     api(`/admin/products/${id}/${action}`, { method: 'POST', body: { reasonCode, note: note || undefined } }),
+  );
+
+/** CV2-05v-3c: audited admin edit of one family member's label, swatch colour, axis, order or default (the product name is not changed). */
+export const useUpdateFamilyMember = () =>
+  useCatalogMutation(({ id, ...body }: FamilyMemberPatch & { id: string }) =>
+    api<AdminFamily>(`/admin/products/${id}/family-member`, { method: 'PATCH', body }),
   );
 
 export const useBulkReviewed = () =>

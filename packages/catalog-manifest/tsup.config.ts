@@ -3,8 +3,36 @@ import { defineConfig } from 'tsup';
 export default defineConfig({
   // `seed-import` is its own entry (CV2-05b R2-3): the API and web builds never load its embedded data.
   // `variant-labels` is its own entry too (CV2-05v-5): its dictionaries are for the importer and the report tool, not for the API/web bundle.
-  entry: ['src/index.ts', 'src/seed-import.ts', 'src/variant-labels.ts'],
+  // `family-attach` is the CV2-05v-6b attach planner: importer-only (it embeds the seed data through `seed-import`).
+  // `bulk-import` is the CV2-05f3 wave-1 planner: importer-only like `family-attach` (it embeds the seed data and the bulk role table).
+  // `cv216-overlays` is the CV2-16a overlay entry (the API categories controller loads it): it embeds only the overlays and the base role
+  // tables (`cv216-data.ts`), never `seed-data.ts`.
+  // `surface-spec` (CV2-16b1a) is the shared surface rule set: the API loads it, so it embeds nothing but zod.
+  // `surface-import` is the CV2-16b1a surface record schema, frozen set and planner: importer-only (it embeds the paint palette, the
+  // frozen set and the CV2-16 overlays).
+  // `object-import` is the CV2-16c1 object record schema, frozen set, verify rules and planner: importer-only (it embeds the frozen
+  // object set and the CV2-16 overlays).
+  // `slug-refold` (CV2-17) is the refold planner: importer-only (it embeds the frozen surface sets through `surface-import`).
+  // `tr-fold` (CV2-17) is the shared Turkish slug fold: the API loads it, so it has zero imports and embeds nothing.
+  // `r4-freeze` is the CV2-05f2d freeze/acceptance core: local tooling only (it embeds the seed data through `bulk-import`), so the freeze code stays out of `dist/index.*`.
+  entry: [
+    'src/index.ts',
+    'src/seed-import.ts',
+    'src/variant-labels.ts',
+    'src/family-attach.ts',
+    'src/bulk-import.ts',
+    'src/r4-freeze.ts',
+    'src/cv216-overlays.ts',
+    'src/surface-spec.ts',
+    'src/surface-import.ts',
+    'src/object-import.ts',
+    'src/tr-fold.ts',
+    'src/slug-refold.ts',
+  ],
   format: ['esm', 'cjs'],
+  // Every entry is self-contained (as the CJS output always was): ESM code splitting would move the seed data that `seed-import` and
+  // `family-attach` share into a chunk, and the package-size tests assert the data sits in the `seed-import` entry itself.
+  splitting: false,
   dts: true,
   sourcemap: true,
   clean: true,

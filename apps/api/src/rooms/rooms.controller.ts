@@ -87,6 +87,16 @@ export class RoomsController {
 
   @ApiBearerAuth()
   @CustomerOnly()
+  @Post(':id/wall-ids')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Give a room saved before wall ids its ids (idempotent; geometry unchanged); a lost race returns ROOM_CHANGED (409)' })
+  @ApiOkResponse({ type: RoomResponse })
+  ensureWallIds(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.rooms.ensureWallIds(user.id, id);
+  }
+
+  @ApiBearerAuth()
+  @CustomerOnly()
   @Patch(':id/captured-objects/:objectId')
   @ApiOperation({ summary: 'Correct a captured type for every design of the room' })
   @ApiOkResponse({ type: RoomResponse })

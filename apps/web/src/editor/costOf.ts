@@ -1,5 +1,5 @@
-import { type CostSummary, type PricedProduct, summarizeCost } from '@keyif/scene-engine';
-import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type CostSummary, type PricedProduct, type RunCostLine, type TemplateCatalog, summarizeCost } from '@keyif/scene-engine';
+import { CONFIG_MODULE_CATEGORY_SLUG, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
 
 /** Client-side mirror of the server summary (same engine): the cost of a scene with the editor's product cache. */
@@ -7,12 +7,19 @@ export function costOf(
   scene: SceneDocument,
   products: Record<string, EditorProduct>,
   room?: RoomDocument | null,
+  templates?: TemplateCatalog,
+  runLines?: RunCostLine[],
 ): CostSummary {
   const priced = new Map<string, PricedProduct>();
   for (const p of Object.values(products)) {
     priced.set(p.id, {
       surface: p.kind === 'SURFACE' && p.available ? p.surface ?? undefined : undefined,
       opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
+      // CV3-01b: a template product is never priced by its list price or vendor (as on the server). The reserved leaf
+      // holds template products only, so it marks one whose line is DRAFT too (served with `configTemplate: null`).
+      ...(p.configTemplate || p.categorySlug === CONFIG_MODULE_CATEGORY_SLUG
+        ? { configTemplate: { lineId: p.configTemplate?.lineId ?? '' } }
+        : {}),
       productId: p.id,
       name: p.name,
       price: p.price,
@@ -25,5 +32,6 @@ export function costOf(
       })),
     });
   }
-  return summarizeCost(scene, priced, room ?? undefined);
+  // CV3-04 §8.2: the run lines come from the one `runPartsFor` selector, never a second run of the engine.
+  return summarizeCost(scene, priced, room ?? undefined, templates, undefined, { runLines });
 }

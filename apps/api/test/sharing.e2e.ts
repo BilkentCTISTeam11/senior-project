@@ -116,7 +116,8 @@ describe('design sharing', () => {
     expect(row.tokenHash).toBe(hashToken(one.token));
     expect(JSON.stringify(row)).not.toContain(one.token);
     const res = await t.http().get(`${path}/public/shares/${one.token}`).expect(200);
-    expect(Object.keys(res.body).sort()).toEqual(['design', 'products', 'room']);
+    expect(Object.keys(res.body).sort()).toEqual(['configLines', 'configRevisions', 'design', 'features', 'products', 'room']);
+    expect([res.body.configLines, res.body.configRevisions]).toEqual([[], []]);
     expect(Object.keys(res.body.design).sort()).toEqual([
       'cost',
       'id',
@@ -472,9 +473,9 @@ describe('design sharing', () => {
       data: {
         scene: {
           ...scene,
-          items: Array.from({ length: 16 }, (_, j) => ({ ...scene.items[0]!, id: `many-${j}` })),
+          items: Array.from({ length: 51 }, (_, j) => ({ ...scene.items[0]!, id: `many-${j}` })),
         } as unknown as Prisma.InputJsonValue,
-        itemCount: 16,
+        itemCount: 51,
       },
     });
     const placementQuota = await t
@@ -484,8 +485,8 @@ describe('design sharing', () => {
       .expect(403);
     expect(placementQuota.body.details).toMatchObject({
       action: 'design.place',
-      used: 16,
-      limit: 15,
+      used: 51,
+      limit: 50,
     });
     expect(await counts(d.email)).toEqual([0, 0]);
     await t.prisma.design.update({
