@@ -1,5 +1,5 @@
 import {
-  detectGroups, itemReferences, layoutUnreachableOpenings, LayoutRelationsSchema, productKind, validateScene,
+  detectGroups, itemDims, itemReferences, layoutUnreachableOpenings, LayoutRelationsSchema, productKind, validateScene,
   type FixtureDims, type LayoutInput, type LayoutResult, type PlacementIssue, type ProductDims,
 } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument, Vec3 } from '@keyif/scene-schema';
@@ -83,7 +83,7 @@ export function eligibleExisting(input: {
     if (ids.some((id) => input.newItemIds.has(id))) for (const id of ids) blocked.add(id);
   }
   for (const { alias, item } of input.existing) {
-    const d = input.dims.get(item.productId);
+    const d = itemDims(item, input.dims);
     if (blocked.has(item.id) || item.parentItemId || isCodePlaced(d?.categorySlug ?? '')) continue;
     const floor = item.anchor === 'FLOOR';
     const actions: SuggestionAction[] = [];
@@ -241,7 +241,7 @@ export async function buildSuggestions(ctx: SuggestionContext, intents: readonly
     // SWAP (code review 1): two candidate queries, the dims read and the trials must all fit before the deadline.
     if (!timeOk(SWAP_NEEDS_MS)) { drop('TIME'); continue; }
     const old = ctx.costLines.get(item.id) ?? 0;
-    const category = intent.swapCategory ?? dims.get(item.productId)?.categorySlug;
+    const category = intent.swapCategory ?? itemDims(item, dims)?.categorySlug;
     if (!category) { drop('NO_CATEGORY'); continue; }
     const priceMax = ctx.bandMax === null ? Number.MAX_SAFE_INTEGER : Math.max(0, ctx.bandMax - ctx.addedTotal - positive + old);
     const query = async (style: string[]) => (await within(ports.candidatesFor(

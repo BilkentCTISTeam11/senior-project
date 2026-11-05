@@ -34,6 +34,8 @@ function fixture(rows: Row[]) {
     product: { findMany, count: vi.fn(async () => 1), groupBy: vi.fn(async () => []), findFirst: vi.fn(async () => product), update: vi.fn(async () => ({ ...product, status: 'ACTIVE' })) },
     productImage: { count: vi.fn(async () => 1) },
     asset3D: { count },
+    // CV2-05v: the list loads each product's colour family; none of these products has one.
+    productFamilyMember: { findMany: vi.fn(async () => []), groupBy: vi.fn(async () => []) },
   } as unknown as PrismaService;
   const entitlements = { forVendor: vi.fn(async () => ({})), assertVendor: vi.fn(async () => undefined) } as unknown as EntitlementsService;
   const tenant = { assertOwned: vi.fn((row: unknown) => row) } as unknown as TenantService;

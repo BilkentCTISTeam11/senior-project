@@ -232,7 +232,7 @@ describe('form', () => {
     expect(footer!.className).toContain('pb-[max(1.25rem,env(safe-area-inset-bottom))]');
     expect(submit.closest('form')).toBeTruthy();
     expect(footer!.closest('form')).toBe(submit.closest('form'));
-    expect(q('[data-testid="ai-sheet"] button[class*="size-11"]')).toBeTruthy();
+    expect(q('[data-testid="editor-sheet-panel"] button[class*="size-11"]')).toBeTruthy();
   });
 
   it('AI-14 F8: submits without a price range and the request carries no priceBand', async () => {
@@ -337,7 +337,7 @@ describe('pending', () => {
       await vi.advanceTimersByTimeAsync(5_000);
     });
     expect(q('[data-testid="ai-later"]')).toBeTruthy();
-    expect(q('[data-testid="ai-sheet"]')!.querySelector('.sticky')).toBeNull();
+    expect(q('[data-testid="editor-sheet-panel"]')!.querySelector('.sticky')).toBeNull();
   });
 
   it('"Sonra getir" on the first send unlocks the editor and the form offers the stored request', async () => {
@@ -412,8 +412,7 @@ describe('review', () => {
     expect(banner.textContent).toBe('editor.ai.preview.banner');
     expect(banner.querySelector('button, a')).toBeNull();
     expect(q('[data-testid="ai-footer"]')!.className).toContain('sticky');
-    expect(q('[data-testid="ai-sheet"]')!.className).toContain('pointer-events-none');
-    expect(q('[data-testid="ai-sheet"] button.absolute.inset-0')).toBeNull(); // no dim layer
+    expect(q('[data-testid="editor-sheet-panel"] button.absolute.inset-0')).toBeNull(); // no dim layer
   });
 
   it('AI-14 F11: a floor finish row shows its area total and rate; the layer header equals that total; off gives 0', async () => {
@@ -1048,34 +1047,12 @@ describe('error view', () => {
   });
 });
 
-describe('landscape phone (S7)', () => {
-  it('uses a full-height side panel on a short viewport and the bottom sheet otherwise', () => {
-    render();
-    expect(q('[data-testid="ai-sheet"]')!.getAttribute('data-layout')).toBeNull();
-    act(() => root.unmount());
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-height'), addEventListener() {}, removeEventListener() {} }));
-    root = createRoot(host);
-    render();
-    const sheet = q('[data-testid="ai-sheet"]')!;
-    expect(sheet.getAttribute('data-layout')).toBe('side');
-    expect(sheet.className).toContain('top-2');
-    expect(sheet.className).toContain('bottom-2');
-    expect(sheet.className).not.toContain('md:top-[104px]');
-    expect(sheet.querySelector('button.absolute.inset-0')).toBeNull();
-    // AI-12 F1: no resize handle in the side panel.
-    expect(q('[data-testid="ai-sheet-handle"]')).toBeNull();
-    expect(sheet.getAttribute('data-snap')).toBeNull();
-  });
-});
+describe('phone sheet height follows the phase (AI-12 F1, shared Sheet snaps)', () => {
+  const snap = () => editor().sheetSnap;
 
-describe('phone sheet snaps (AI-12 F1)', () => {
-  const snap = () => q('[data-testid="ai-sheet"]')!.getAttribute('data-snap');
-  const valueNow = () => q('[data-testid="ai-sheet-handle"]')!.getAttribute('aria-valuenow');
-
-  it('opens the form at full and pending at peek; the user snap holds within a phase', async () => {
+  it('opens the form at full and pending at small', async () => {
     render();
     expect(snap()).toBe('full');
-    expect(valueNow()).toBe('2');
     apiMock.mockReturnValue(new Promise(() => {}));
     act(() => ai().setForm({ brief: 'Sade bir oda', max: 60_000 }));
     act(() => {
@@ -1083,11 +1060,7 @@ describe('phone sheet snaps (AI-12 F1)', () => {
     });
     await flush();
     expect(ai().phase).toBe('pending');
-    expect(snap()).toBe('peek');
-    act(() => {
-      q('[data-testid="ai-sheet-handle"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
-    });
-    expect(snap()).toBe('full');
+    expect(snap()).toBe('small');
   });
 
   it('review opens at half', async () => {
@@ -1095,15 +1068,12 @@ describe('phone sheet snaps (AI-12 F1)', () => {
     await toReview();
     expect(ai().phase).toBe('review');
     expect(snap()).toBe('half');
-    expect(valueNow()).toBe('1');
   });
 
-  it('review and pending stay modeless (no dim layer); the form is modal', async () => {
+  it('review and pending leave the editor canvas live: the shared sheet has no dim layer', async () => {
     render();
-    expect(q('[data-testid="ai-sheet"] button.absolute.inset-0')).toBeTruthy();
     await toReview();
-    expect(q('[data-testid="ai-sheet"] button.absolute.inset-0')).toBeNull();
-    expect(q('[data-testid="ai-sheet"]')!.className).toContain('pointer-events-none');
+    expect(q('[data-testid="editor-sheet-panel"] button.absolute.inset-0')).toBeNull();
   });
 
   it('the review footer measures peek and clears the home indicator', async () => {

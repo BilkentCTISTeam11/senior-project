@@ -229,7 +229,7 @@ describe('AI room draft (AI-13)', () => {
     expect(screen.getByText('1 column')).toBeTruthy();
     expect(screen.getByText('• Kept simple')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('configurator-save'));
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?newRoom=1'));
     expect(createConfiguredRoom).toHaveBeenCalledWith(expect.objectContaining({ mode: 'quick', name: 'Salon', width: 5, depth: 4, ceilingHeight: 2.8, structures: [column],
       openings: [expect.objectContaining({ id: 'ai-open-1-1', type: 'WINDOW' }), expect.objectContaining({ id: 'ai-open-1-2', type: 'WINDOW' })] }));
   });
@@ -859,7 +859,7 @@ describe('AI room draft (AI-13)', () => {
     await waitFor(() => expect(screen.getByText(i18n.t('configurator.retryDesign'))).toBeTruthy());
     expect(screen.queryByTestId('ai-room-draft')).toBeNull();
     await fireEvent.press(screen.getByTestId('configurator-save'));
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/editor/design?newRoom=1'));
     expect(createConfiguredRoom).toHaveBeenCalledTimes(1);
     expect(createConfiguredRoom).toHaveBeenCalledWith(expect.objectContaining({ structures: [column] }));
   });

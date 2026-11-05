@@ -1,7 +1,7 @@
 import { spreadByPrice } from '../price-spread';
 import {
   BAR_STOOLS, CURTAIN_CATEGORIES, hasImportance, importanceOf, keepWithImportance, LAYOUT_KIND_SLUGS, layoutUnreachableOpenings, LayoutRelationsSchema,
-  roomOpenings, solveLayout,
+  itemDims, roomOpenings, solveLayout,
   type CostSummary, type LayoutInput, type LayoutRequest, type LayoutResult, type ProductDims, type ValidationResult,
 } from '@keyif/scene-engine';
 import { Logger } from '@nestjs/common';
@@ -559,7 +559,7 @@ export class ProposalPipeline {
     const asPick = (e: { slot: PlanSlot; candidates: CompactCandidate[] }): Pick => ({ slot: e.slot, candidates: e.candidates, candidateIndex: 0, variantIndex: null, pinned: false });
     // AI-07 E9g (review finding 1): with a bed in the plan or the room, a headboard the user did not pin counts as a non-must-have
     // here, so an item that would be skipped as `BED_HAS_HEADBOARD` anyway never makes the band infeasible.
-    const roomHasBed = working.items.some((it) => BED_CATEGORIES.has(baseCatalog.dims.get(it.productId)?.categorySlug ?? ''));
+    const roomHasBed = working.items.some((it) => BED_CATEGORIES.has(itemDims(it, baseCatalog.dims)?.categorySlug ?? ''));
     const planHasBed = roomHasBed || pinnedPicks.some((p) => BED_CATEGORIES.has(p.slot.category)) || eligible.some((e) => BED_CATEGORIES.has(e.slot.category));
     const minimum = minimumTotal(input.roomId, room, pinnedPicks, eligible.filter((e) => e.slot.mustHave && !yieldsToBed(e.slot, planHasBed)).map(asPick));
     if (band && minimum > band.max + 1e-9) throw new AiProposalFailedException('BUDGET_TOO_LOW', { minimumTotal: minimum });
@@ -727,7 +727,7 @@ export class ProposalPipeline {
       if (eligible.size === 0) return [];
       const rows = present.filter((e) => eligible.has(e.alias)).map((e) => ({ ...existingItemRow(e, evaluated.dims), actions: eligible.get(e.alias)! }));
       const newItems = scene.items.filter((i) => newItemIds.has(i.id)).map((i) => {
-        const d = evaluated.dims.get(i.productId);
+        const d = itemDims(i, evaluated.dims);
         const r2 = (n: number) => Math.round(n * 100) / 100;
         return {
           category: d?.categorySlug ?? 'unknown', ...(i.wallIndex !== undefined ? { wall: i.wallIndex } : {}),
@@ -1049,7 +1049,7 @@ export class ProposalPipeline {
       }
     }
     for (const item of moved) {
-      const d = catalog.dims.get(item.productId);
+      const d = itemDims(item, catalog.dims);
       n += 1;
       out.push({
         alias: `a${n}`, requestId: item.id, slotId: 'moved', productId: item.productId, variantId: item.variantId, assetVersion: item.assetVersion,
@@ -1086,7 +1086,7 @@ export class ProposalPipeline {
     // AI-19 B (review 3): hosts only ever leave in the density drop, so a stool hostless now stays hostless: leave it out before the
     // density check, where it would otherwise take floor capacity and push a real item out as `ROOM_FULL`. A second pass after the
     // drop catches stools whose host the drop removed.
-    const roomCategories = new Set(input.working.items.map((it) => catalog.dims.get(it.productId)?.categorySlug ?? ''));
+    const roomCategories = new Set(input.working.items.map((it) => itemDims(it, catalog.dims)?.categorySlug ?? ''));
     const hostlessEarly = stoolsWithoutHost(instances, roomCategories);
     for (const inst of instances.filter((i) => hostlessEarly.has(i.requestId))) {
       preSolveUnplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'HOST_MISSING', issueCodes: [] });
@@ -1096,7 +1096,7 @@ export class ProposalPipeline {
     // sees them (no relation can reference them), as honest `ROOM_FULL` (not repairable, no extra warning, priced nowhere).
     // AI-07 E9g (review finding 6): with a bed, a headboard the user neither pinned nor moved ranks lowest and is never kept here,
     // so its footprint cannot push another item out as `ROOM_FULL`.
-    const roomHasBed = input.working.items.some((it) => BED_CATEGORIES.has(catalog.dims.get(it.productId)?.categorySlug ?? ''));
+    const roomHasBed = input.working.items.some((it) => BED_CATEGORIES.has(itemDims(it, catalog.dims)?.categorySlug ?? ''));
     const yields = (i: Instance, hasBed: boolean) => hasBed && i.category === HEADBOARD_CATEGORY && !i.userPinned && !i.moved;
     const plannedBed = roomHasBed || instances.some((i) => BED_CATEGORIES.has(i.category));
     const crowd = densityDrops(

@@ -1,4 +1,4 @@
-import type { FixtureDims } from '@keyif/scene-engine';
+import { itemDims, type FixtureDims } from '@keyif/scene-engine';
 import type { LightingPreset, MaterialRef, SceneDocument } from '@keyif/scene-schema';
 import { candidateOf, variantIdOf, type Pick } from './budget';
 import { PLAIN_PAINT_WALL_KEYS } from './vocabulary';
@@ -56,7 +56,7 @@ export function composeFinishes(input: ComposeInput): SceneDocument {
   }
   if (scene.baseboard && !PLAIN_PAINT_WALL_KEYS.includes(scene.baseboard.key)) scene.baseboard = { ...scene.baseboard, key: 'wall/paint-white' };
 
-  const fixtureItems = scene.items.filter((i) => (input.fixtures.get(i.productId)?.fixtureType ?? 'NONE') !== 'NONE');
+  const fixtureItems = scene.items.filter((i) => (itemDims(i, input.fixtures)?.fixtureType ?? 'NONE') !== 'NONE');
   const first = fixtureItems.find((i) => i.anchor === 'CEILING') ?? fixtureItems[0];
   const keepOld = scene.lighting.fixtureItemId && scene.items.some((i) => i.id === scene.lighting.fixtureItemId) ? scene.lighting.fixtureItemId : null;
   scene.lighting = { ...scene.lighting, preset: input.brief.lighting, fixtureItemId: first?.id ?? keepOld };

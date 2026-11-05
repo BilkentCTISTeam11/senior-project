@@ -564,7 +564,7 @@ describe('AI-07 E6c: a curtain on a rail stays at the rail standoff (review F1)'
   const win = { id: 'win', wallIndex: 2, type: 'WINDOW' as const, width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.5, swing: 'NONE' as const };
   const r = room(rectangularRoomPolygon(5, 4), { openings: [win] });
   const wall = wallsOf(r.floorPolygon)[2]!;
-  const rail = railForWindow(win, wall, r.ceilingHeight, 'rail-win');
+  const rail = railForWindow(win, wall, r, 'rail-win');
   const hung = (): SceneDocument => {
     const p = curtainOnRail(rail, wall, win.offset + win.width / 2, 2.3);
     return {

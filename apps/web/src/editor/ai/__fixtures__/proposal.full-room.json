@@ -1100,7 +1100,8 @@
           "wallIndex": 2,
           "offset": 1.35,
           "length": 2.6999999999999997,
-          "height": 2.4
+          "height": 2.4,
+          "mount": "WALL"
         }
       ],
       "lighting": {
@@ -1229,6 +1230,8 @@
           "vendorId": "v1"
         }
       ],
+      "configuredLines": [],
+      "runLines": [],
       "vendors": [
         {
           "vendorId": "v1",
@@ -1730,7 +1733,8 @@
           "wallIndex": 2,
           "offset": 1.35,
           "length": 2.6999999999999997,
-          "height": 2.4
+          "height": 2.4,
+          "mount": "WALL"
         }
       ],
       "lighting": {
@@ -1859,6 +1863,8 @@
           "vendorId": "v1"
         }
       ],
+      "configuredLines": [],
+      "runLines": [],
       "vendors": [
         {
           "vendorId": "v1",
@@ -2341,7 +2347,8 @@
           "wallIndex": 2,
           "offset": 1.35,
           "length": 2.6999999999999997,
-          "height": 2.4
+          "height": 2.4,
+          "mount": "WALL"
         }
       ],
       "lighting": {
@@ -2470,6 +2477,8 @@
           "vendorId": "v1"
         }
       ],
+      "configuredLines": [],
+      "runLines": [],
       "vendors": [
         {
           "vendorId": "v1",

@@ -52,6 +52,9 @@ const CostSummarySchema = z.object({
   currency: z.string(),
   surfaceLines: z.array(z.record(z.string(), z.unknown())),
   lines: z.array(z.record(z.string(), z.unknown())),
+  /** CV3-01b / CV3-04: configured modules and kitchen-run quantities; optional, receipts stored before them lack both. */
+  configuredLines: z.array(z.record(z.string(), z.unknown())).optional(),
+  runLines: z.array(z.record(z.string(), z.unknown())).optional(),
   vendors: z.array(z.record(z.string(), z.unknown())),
   total: z.number(),
   itemCount: z.number(),

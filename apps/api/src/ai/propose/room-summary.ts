@@ -1,5 +1,5 @@
 import {
-  ceilingArea, floorArea, footprintInsidePolygon, pointInPolygon, polygonArea, roomOpenings, structureFootprint, wallFacing, wallsOf,
+  ceilingArea, floorArea, footprintInsidePolygon, itemDims, pointInPolygon, polygonArea, roomOpenings, structureFootprint, wallFacing, wallsOf,
   type ProductDims,
 } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
@@ -201,7 +201,7 @@ export function existingAliases(scene: SceneDocument, exclude: ReadonlySet<strin
 }
 
 export function existingItemRow(entry: ExistingAlias, dims: ReadonlyMap<string, ProductDims>) {
-  const d = dims.get(entry.item.productId);
+  const d = itemDims(entry.item, dims);
   const base = { alias: entry.alias, category: d?.categorySlug ?? 'unknown', anchor: entry.item.anchor };
   if (!d) return { ...base, centreM: [r2(entry.item.position.x), r2(entry.item.position.z)] };
   return {

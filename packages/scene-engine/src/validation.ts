@@ -549,23 +549,17 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boole
     } else {
       // The item's back face must sit on the wall line: centre depth/2 from the wall, within tolerance, and not through it.
       const d = signedDistanceToWall(p.fp.cx, p.fp.cz, wall.start, wall.inwardNormal);
-      const expected = p.dims.depth / 2;
-      if (d < expected - ctx.wallTolerance) {
+      // AI-07 E6c: a curtain hanging from a rail on its wall is centred on the rod, CURTAIN_RAIL_STANDOFF off the wall
+      // (`curtainOnRail`), not with its back on the wall. Penetration still uses the back face.
+      const expected = wallCentreDistance(p.dims, scene.curtainRails, p.item.wallIndex, projectAlongWall(p.fp.cx, p.fp.cz, wall));
+      if (d - p.dims.depth / 2 < -ctx.wallTolerance) {
         issues.push({
           code: 'WALL_PENETRATION',
           severity: 'BLOCK',
           itemIds: [p.id],
           message: 'This item goes through the wall.',
         });
-      } else if (
-        d > expected + ctx.wallTolerance &&
-        // 57-D: a curtain on a korniş or rail hangs centred on its rod, the rail standoff out.
-        !(
-          CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '') &&
-          d <= CURTAIN_RAIL_STANDOFF + ctx.wallTolerance &&
-          railAt(scene.curtainRails, p.item.wallIndex, projectAlongWall(p.fp.cx, p.fp.cz, wall))
-        )
-      ) {
+      } else if (Math.abs(d - expected) > ctx.wallTolerance) {
         // CV2-12b: the back face floats off the wall (e.g. the room grew); WARNING only, the editor re-attaches it.
         issues.push({
           code: 'WALL_ITEM_DETACHED',

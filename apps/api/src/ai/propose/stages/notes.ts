@@ -1,4 +1,4 @@
-import { pointInPolygon, type ProductDims } from '@keyif/scene-engine';
+import { itemDims, pointInPolygon, type ProductDims } from '@keyif/scene-engine';
 import type { RoomDocument } from '@keyif/scene-schema';
 import { z } from 'zod';
 import { providerSchema } from '../../provider-schema';
@@ -139,7 +139,7 @@ export function notesMessage(input: NotesInput) {
   };
   const aiIds = new Set(core.aiItemIds);
   const items = core.scene.items.slice(0, NOTES_MAX_ITEMS).map((item) => {
-    const d = input.dims.get(item.productId);
+    const d = itemDims(item, input.dims);
     const zone = zoneOf(item.position.x, item.position.z);
     return {
       category: d?.categorySlug ? categoryNameTr(d.categorySlug) : 'item',

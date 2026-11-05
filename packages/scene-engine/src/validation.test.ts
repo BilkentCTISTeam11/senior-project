@@ -846,7 +846,7 @@ describe('placement validation (FR-DSN-26)', () => {
   describe('AI-07 E6c: a curtain on a rail is checked against the rail standoff', () => {
     const wall = wallsOf(room.floorPolygon)[2]!;
     const window = room.openings.find((o) => o.id === 'win')!;
-    const rail = railForWindow(window, wall, room.ceilingHeight, 'rail-win');
+    const rail = railForWindow(window, wall, room, 'rail-win');
     const along = window.offset + window.width / 2;
     const hung = (productId: string, standoff?: number) => {
       const p = curtainOnRail(rail, wall, along, products.get(productId)?.height ?? 2.3);
