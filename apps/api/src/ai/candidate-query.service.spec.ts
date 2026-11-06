@@ -294,6 +294,14 @@ describe('CandidateQueryService OBJECT readiness', () => {
     expect((await run(objectRow('a'), objectSlot({ maxDims: { width: 1, depth: 1, height: 1 } }))).emptyReason).toBe('NO_FIT');
     expect((await run(objectRow('a'), objectSlot({ maxDims: { width: 2, depth: 1, height: 1 } }))).candidates).toHaveLength(1);
   });
+  it('AI-20: offers a product only when its size suits the slot category', async () => {
+    const shelf = (height: number) => run(objectRow('a', { height }), objectSlot({ category: 'kitaplik' }));
+    expect((await shelf(0.5)).candidates).toEqual([]);
+    expect((await shelf(0.5)).emptyReason).toBe('NO_USABLE_ASSET');
+    expect((await shelf(1.9)).candidates).toHaveLength(1);
+    // A category without an entry is not screened: the same low unit still answers a koltuk slot.
+    expect((await run(objectRow('a', { height: 0.5 }))).candidates).toHaveLength(1);
+  });
   it('clamps long names and tag lists', async () => {
     const h = harness({
       pages: [['a']], rows: [objectRow('a', { name: 'N'.repeat(300) })],

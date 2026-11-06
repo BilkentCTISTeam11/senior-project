@@ -7,6 +7,7 @@ import { surfaceSpecProblem } from '../catalog/surface-spec';
 import { ProductsService } from '../catalog/products.service';
 import { RoomType } from '../generated/prisma/client';
 import { fitsRoomAndMax, openingFits, withinResizeCaps } from './candidate-fit';
+import { plausibleForCategory } from './candidate-plausibility';
 import type { CandidateContext, CandidateResult, CandidateSlot, CompactCandidate, PinnedResult } from './candidate-query.types';
 import { spreadByPrice } from './price-spread';
 import { AiError } from './ai.errors';
@@ -301,6 +302,7 @@ export class CandidateQueryService {
 
     const dims = productDimsOf({ ...p, asset: current, currentValidatedAsset: current });
     if (!fitsRoomAndMax(dims, room, slot.maxDims)) return { reject: 'fit' };
+    if (!opening && !plausibleForCategory(slot.category, dims)) return unusable;
     if (opening && p.opening) {
       if (p.opening.openingType !== opening.kind) return { reject: 'fit' };
       // AI-07 E6f: `ANY_SIZE` skips only the size tolerance (the nearest-size suggestion); type, room fit, asset and price stay.
