@@ -1,6 +1,8 @@
 import {
+  detectGroups,
   groupCohesion,
   LayoutRelationsSchema,
+  placedItemRotationY,
   solveLayout,
   type CohesionTrace,
 } from '@keyif/scene-engine';
@@ -25,7 +27,7 @@ for (const entry of corpus.entries) {
   const relations = parsed.success ? parsed.data.items : [];
   const rows: CohesionTrace[] = [];
   groupCohesion(input, result.scene, relations, (t) => rows.push(t));
-  const shown = rows.filter((r) => !onlyFailed || !r.ok);
+  const shown = () => rows.filter((r) => !onlyFailed || !r.ok);
   for (const r of rows) {
     const key = `${r.group}/${r.predicate}`;
     const t = tally.get(key) ?? { ok: 0, total: 0 };
@@ -33,9 +35,38 @@ for (const entry of corpus.entries) {
     if (r.ok) t.ok++;
     tally.set(key, t);
   }
-  if (!shown.length) continue;
+  // Which side of the sofa the coffee table is on (groupCohesion only measures the gap): > 0 is in front of the sofa.
+  for (const group of detectGroups(
+    result.scene.items.map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })),
+    input.products,
+    relations,
+  )) {
+    const sofa = result.scene.items.find((i) => i.id === group.anchor);
+    const coffee = result.scene.items.find(
+      (i) => i.id === group.members.find((m) => m.role === 'coffee')?.id,
+    );
+    if (group.type !== 'seating' || !sofa || !coffee) continue;
+    const a = placedItemRotationY(sofa, input.room.floorPolygon);
+    const front =
+      (coffee.position.x - sofa.position.x) * Math.sin(a) +
+      (coffee.position.z - sofa.position.z) * Math.cos(a);
+    const key = 'seating/coffeeInFront';
+    const t = tally.get(key) ?? { ok: 0, total: 0 };
+    t.total++;
+    if (front > 0) t.ok++;
+    tally.set(key, t);
+    rows.push({
+      group: 'seating',
+      anchor: sofa.id,
+      member: coffee.id,
+      predicate: 'coffeeInFront',
+      ok: front > 0,
+      measured: { frontM: front },
+    });
+  }
+  if (!shown.length && !rows.some((r) => r.predicate === 'coffeeInFront' && !r.ok)) continue;
   console.log(`\n${entry.capture.cellKey}`);
-  for (const r of shown) {
+  for (const r of shown()) {
     const m = Object.entries(r.measured)
       .map(([k, v]) => `${k}=${v.toFixed(2)}`)
       .join(' ');
