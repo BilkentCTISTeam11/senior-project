@@ -58,6 +58,8 @@ export interface ReviewRow {
   wall?: number | 'all';
   openingType?: 'DOOR' | 'WINDOW';
   openingWall?: number;
+  /** For the "all walls" row: how many walls the user finished one by one that applying it replaces (absent = none). */
+  replacesWalls?: number;
   /** AI-20b: the existing-item suggestion of a `suggestion` row. */
   suggestion?: AiSuggestion;
   /** AI-20b: why the row cannot be turned on (an i18n key); absent = it can. */
@@ -151,6 +153,7 @@ export function buildReview({ proposal, current, room, allowMove, products, drif
           group: 'walls',
           swappable,
           wall: target.accentWallIndex !== undefined ? target.accentWallIndex : 'all',
+          ...(target.accentWallIndex === undefined && current.walls.length > 0 ? { replacesWalls: current.walls.length } : {}),
         });
       continue;
     }

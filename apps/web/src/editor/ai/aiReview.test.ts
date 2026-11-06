@@ -30,6 +30,23 @@ describe('buildReview', () => {
     expect(r.groups.find((g) => g.key === 'curtains')!.rows.map((x) => x.id)).toEqual([slotIdOf('perde')]);
   });
 
+  it('the "all walls" row counts the walls the user finished one by one that it replaces; an accent row does not', () => {
+    const walls = review().groups.find((g) => g.key === 'walls')!.rows;
+    expect(current.walls.length).toBeGreaterThan(0);
+    expect(walls.find((x) => x.wall === 'all')!.replacesWalls).toBe(current.walls.length);
+    expect(walls.find((x) => x.wall === 1)!.replacesWalls).toBeUndefined();
+    const bare = buildReview({ proposal: proposalOf(), current: { ...current, walls: [] }, room, allowMove: false, products });
+    expect(rows(bare).find((x) => x.wall === 'all')!.replacesWalls).toBeUndefined();
+  });
+
+  it('every locale has the replaced-walls notice', () => {
+    for (const locale of [en, tr]) {
+      const rowsText = (locale as { editor: { ai: { rows: Record<string, string> } } }).editor.ai.rows;
+      expect(rowsText.replacesWalls_one).toContain('{{count}}');
+      expect(rowsText.replacesWalls_other).toContain('{{count}}');
+    }
+  });
+
   it('a FINISH slot without target becomes one "Kaplamalar" row', () => {
     const r = review(proposalOf('withoutTarget'));
     const finishes = rows(r).filter((x) => x.kind === 'finishes');

@@ -3618,7 +3618,9 @@
         "baseboard": "Baseboard: {{color}}, {{cm}} cm",
         "lightPreset": "Light mode: {{preset}}",
         "opening": "Wall {{wall}} · {{type}}",
-        "items": "{{count}} items"
+        "items": "{{count}} items",
+        "replacesWalls_one": "Your own finish on {{count}} wall will be replaced by this.",
+        "replacesWalls_other": "Your own finishes on {{count}} walls will be replaced by this."
       },
       "lightPreset": {
         "DAYLIGHT": "Daylight",

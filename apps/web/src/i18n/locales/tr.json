@@ -3615,7 +3615,9 @@
         "baseboard": "Süpürgelik: {{color}}, {{cm}} cm",
         "lightPreset": "Işık modu: {{preset}}",
         "opening": "Duvar {{wall}} · {{type}}",
-        "items": "{{count}} ürün"
+        "items": "{{count}} ürün",
+        "replacesWalls_one": "Kendi verdiğin {{count}} duvar kaplaması bununla değişecek.",
+        "replacesWalls_other": "Kendi verdiğin {{count}} duvar kaplaması bununla değişecek."
       },
       "lightPreset": {
         "DAYLIGHT": "Gün ışığı",

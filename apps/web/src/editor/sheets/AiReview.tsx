@@ -207,6 +207,11 @@ function RowView({ row }: { row: ReviewRow }) {
           ) : null}
         </div>
       </div>
+      {on && row.replacesWalls ? (
+        <p data-testid={`ai-replaces-walls-${row.id}`} className="mt-1.5 pl-14 text-xs text-warning-600">
+          {t('editor.ai.rows.replacesWalls', { count: row.replacesWalls })}
+        </p>
+      ) : null}
       {(reason && reason !== 'OTHER') || note || row.pinned || swap || wish ? (
         <div className="mt-1.5 space-y-1 pl-14">
           <div className="flex flex-wrap items-center gap-1.5">
