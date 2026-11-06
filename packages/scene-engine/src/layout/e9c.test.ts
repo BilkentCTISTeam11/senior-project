@@ -447,6 +447,48 @@ describe('E9c.2: group defaults are effective relations only', () => {
   });
 });
 
+describe('E9c: armchairBesideYields', () => {
+  const room = roomOf(6, 4);
+  const model = [
+    { item: 'sofa', against: { wallIndex: 0 } },
+    { item: 'coffee' },
+    { item: 'arm', beside: { itemId: 'sofa', side: 'right' as const, gapM: 0.1 } },
+  ];
+
+  it('an armchair the model put beside the sofa sits around the coffee table, facing it', () => {
+    const input = inputOf(room, [SOFA, COFFEE, ARM], model);
+    const effective = effectiveRelations(input, LayoutRelationsSchema.parse(input.relations));
+    expect(effective.get('arm')).toMatchObject({ groupDefault: true, facing: 'coffee' });
+    expect(effective.get('arm')!.beside).toBeUndefined();
+    const result = solveTwice(input);
+    expect(gap(input, result, 'arm', 'coffee')).toBeLessThanOrEqual(0.6);
+    expect(layoutQuality(input, result).groupCohesion).toBe(1);
+  });
+
+  it('off, the literal beside stays', () => {
+    const input = inputOf(room, [SOFA, COFFEE, ARM], model);
+    const off = effectiveRelations(input, LayoutRelationsSchema.parse(input.relations), {
+      ...GROUP_OPTIONS,
+      armchairBesideYields: false,
+    });
+    expect(off.get('arm')!.beside).toMatchObject({ itemId: 'sofa', side: 'right' });
+  });
+
+  it('an armchair beside something other than the sofa keeps its beside', () => {
+    const input = inputOf(
+      room,
+      [SOFA, COFFEE, ARM, STAND('stand')],
+      [
+        ...model.slice(0, 2),
+        { item: 'stand', against: { wallIndex: 0 } },
+        { item: 'arm', beside: { itemId: 'stand', side: 'right' as const, gapM: 0.1 } },
+      ],
+    );
+    const effective = effectiveRelations(input, LayoutRelationsSchema.parse(input.relations));
+    expect(effective.get('arm')!.beside).toMatchObject({ itemId: 'stand' });
+  });
+});
+
 describe('E9c.3: envelope path', () => {
   it('places sofa, coffee table and rug as a group (bare items), whatever the input order', () => {
     const room = roomOf(5, 4, [doorOn(0, 0.3)]);

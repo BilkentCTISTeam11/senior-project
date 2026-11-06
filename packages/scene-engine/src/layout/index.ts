@@ -16,6 +16,7 @@ export {
   groupCohesion,
   convexIntersectionArea,
   COHESION_LIMITS,
+  type CohesionTrace,
   type GroupCohesion,
 } from './cohesion';
 export {

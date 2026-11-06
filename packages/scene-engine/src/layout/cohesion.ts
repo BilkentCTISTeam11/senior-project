@@ -52,6 +52,15 @@ export function convexIntersectionArea(subject: readonly Vec2[], clip: readonly 
   return out.length >= 3 ? polygonArea(out) : 0;
 }
 
+export interface CohesionTrace {
+  group: string;
+  anchor: string;
+  member?: string;
+  predicate: string;
+  ok: boolean;
+  measured: Record<string, number>;
+}
+
 export interface GroupCohesion {
   /** Groups with at least one judged predicate. */
   groups: number;
@@ -74,6 +83,8 @@ export function groupCohesion(
   input: Pick<LayoutInput, 'room' | 'products'>,
   scene: SceneDocument,
   relations: readonly LayoutRelation[],
+  /** Diagnostics only: called once per judged predicate (group anchor, predicate name, verdict, measured values). */
+  trace?: (entry: CohesionTrace) => void,
 ): GroupCohesion {
   const polygon = input.room.floorPolygon;
   const products = input.products;
@@ -100,11 +111,14 @@ export function groupCohesion(
   let predicates = 0,
     satisfied = 0;
   const shares: number[] = [];
-  const judge = (ok: boolean) => {
+  let current: { type: string; anchor: string } = { type: '', anchor: '' };
+  const judge = (ok: boolean, predicate: string, member?: string, measured: Record<string, number> = {}) => {
     predicates++;
     if (ok) satisfied++;
+    trace?.({ group: current.type, anchor: current.anchor, member, predicate, ok, measured });
   };
   for (const group of groups) {
+    current = group;
     const anchor = byId.get(group.anchor);
     if (!anchor || !products.get(anchor.productId)) continue;
     const before = predicates,
@@ -118,18 +132,24 @@ export function groupCohesion(
       for (const m of members) {
         if (m.role === 'focal') {
           const d = gap(anchor, m.item);
+          const angle = towards(anchor, centre(m.item));
           judge(
-            towards(anchor, centre(m.item)) <= COHESION_LIMITS.focalAngleRad &&
-              d >= COHESION_LIMITS.focalMinM &&
-              d <= COHESION_LIMITS.focalMaxM,
+            angle <= COHESION_LIMITS.focalAngleRad && d >= COHESION_LIMITS.focalMinM && d <= COHESION_LIMITS.focalMaxM,
+            'focal',
+            m.id,
+            { gapM: d, angleDeg: (angle * 180) / Math.PI },
           );
         } else if (m.role === 'coffee' && m.item === coffee) {
           const d = gap(anchor, m.item);
-          judge(d >= COHESION_LIMITS.coffeeMinM && d <= COHESION_LIMITS.coffeeMaxM);
+          judge(d >= COHESION_LIMITS.coffeeMinM && d <= COHESION_LIMITS.coffeeMaxM, 'coffeeGap', m.id, { gapM: d });
         } else if (m.role === 'rug') {
+          const coffeeShare = coffee ? share(m.item, coffee) : 1;
+          const sofaShare = share(m.item, anchor);
           judge(
-            (!coffee || share(m.item, coffee) >= COHESION_LIMITS.rugCoffeeShare) &&
-              share(m.item, anchor) >= COHESION_LIMITS.rugSofaShare,
+            coffeeShare >= COHESION_LIMITS.rugCoffeeShare && sofaShare >= COHESION_LIMITS.rugSofaShare,
+            'rug',
+            m.id,
+            { coffeeShare, sofaShare },
           );
         } else if (m.role === 'armchair' && coffee) {
           // AI-19 A: facing the coffee table square (its nearest edge's normal), as the solver prefers it.
@@ -141,18 +161,20 @@ export function groupCohesion(
             own,
             centre(m.item),
           );
+          const reach = gap(m.item, coffee);
+          const facing = Math.min(
+            towards(m.item, centre(coffee)),
+            preferred === undefined ? Infinity : angleError(placedItemRotationY(m.item, polygon), preferred),
+          );
           judge(
-            gap(m.item, coffee) <= COHESION_LIMITS.armchairReachM &&
-              Math.min(towards(m.item, centre(coffee)), preferred === undefined ? Infinity : angleError(placedItemRotationY(m.item, polygon), preferred)) <=
-                COHESION_LIMITS.armchairAngleRad,
+            reach <= COHESION_LIMITS.armchairReachM && facing <= COHESION_LIMITS.armchairAngleRad,
+            'armchair',
+            m.id,
+            { reachM: reach, facingDeg: (facing * 180) / Math.PI },
           );
         } else if (m.role === 'pendant' && coffee) {
-          judge(
-            Math.hypot(
-              m.item.position.x - coffee.position.x,
-              m.item.position.z - coffee.position.z,
-            ) <= COHESION_LIMITS.pendantReachM,
-          );
+          const d = Math.hypot(m.item.position.x - coffee.position.x, m.item.position.z - coffee.position.z);
+          judge(d <= COHESION_LIMITS.pendantReachM, 'pendant', m.id, { distM: d });
         }
       }
     } else if (group.type === 'dining' || group.type === 'desk') {
@@ -172,22 +194,21 @@ export function groupCohesion(
           // AI-19 A: a seat faces its table square (the nearest edge's normal), as the solver prefers it; the centre angle also counts.
           const preferred = preferredFacingAngle(input as LayoutInput, scene, { facing: anchor.id, pair }, seatDims, centre(m.item));
           const square = preferred === undefined ? Infinity : angleError(placedItemRotationY(m.item, polygon), preferred);
+          const offsetM = geometry ? pairDistance(centre(m.item), geometry) : Infinity;
+          const facing = Math.min(towards(m.item, centre(anchor)), square);
           judge(
-            !!geometry &&
-              pairDistance(centre(m.item), geometry) <= COHESION_LIMITS.seatToleranceM &&
-              Math.min(towards(m.item, centre(anchor)), square) <= COHESION_LIMITS.seatAngleRad,
+            !!geometry && offsetM <= COHESION_LIMITS.seatToleranceM && facing <= COHESION_LIMITS.seatAngleRad,
+            'seat',
+            m.id,
+            { offsetM, facingDeg: (facing * 180) / Math.PI },
           );
         } else if (m.role === 'pendant') {
-          judge(
-            Math.hypot(
-              m.item.position.x - anchor.position.x,
-              m.item.position.z - anchor.position.z,
-            ) <= COHESION_LIMITS.pendantReachM,
-          );
+          const d = Math.hypot(m.item.position.x - anchor.position.x, m.item.position.z - anchor.position.z);
+          judge(d <= COHESION_LIMITS.pendantReachM, 'pendant', m.id, { distM: d });
         }
       }
     } else if (group.type === 'bed') {
-      judge(backToSomeWall(anchor, dimsOf(anchor), polygon));
+      judge(backToSomeWall(anchor, dimsOf(anchor), polygon), 'bedHead', anchor.id);
       const a = placedItemRotationY(anchor, polygon);
       const front: Vec2 = [Math.sin(a), Math.cos(a)];
       const head = -dimsOf(anchor).depth / 2;
@@ -199,9 +220,12 @@ export function groupCohesion(
             ([x, z]) => (x - anchor.position.x) * front[0] + (z - anchor.position.z) * front[1],
           ),
         );
+        const g = gap(anchor, m.item);
         judge(
-          gap(anchor, m.item) <= COHESION_LIMITS.nightstandGapM &&
-            Math.abs(back - head) <= COHESION_LIMITS.nightstandHeadM,
+          g <= COHESION_LIMITS.nightstandGapM && Math.abs(back - head) <= COHESION_LIMITS.nightstandHeadM,
+          'nightstand',
+          m.id,
+          { gapM: g, headM: Math.abs(back - head) },
         );
       }
     }
