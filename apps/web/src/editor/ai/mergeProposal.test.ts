@@ -22,11 +22,11 @@ describe('contract property (S1)', () => {
     const { walls: mergedWalls, ...merged } = merge({}, proposal);
     const { walls: serverWalls, ...server } = proposal.scene;
     expect(merged).toEqual(server);
-    // The server paints the default wall and so clears `walls`, leaving only the accent walls it chose. The merge keeps
-    // the user's own wall finishes and upserts the accent walls by index, so the walls are the union and nothing else.
+    // The server paints the default wall and so clears `walls`, leaving only the accent walls it chose. The merge does the same:
+    // a wall the user finished one by one would otherwise hide the proposed colour, so only the accent walls are left.
     expect(serverWalls.map((w) => w.wallIndex)).toEqual([1]);
     expect(current.walls.map((w) => w.wallIndex)).toEqual([3]);
-    expect([...mergedWalls].sort((a, b) => a.wallIndex - b.wallIndex)).toEqual([...current.walls, ...serverWalls].sort((a, b) => a.wallIndex - b.wallIndex));
+    expect(mergedWalls).toEqual(serverWalls);
   });
 
   it('the merged scene has no BLOCK and parses as a scene document', () => {
@@ -89,9 +89,9 @@ describe('mergeAiProposal', () => {
     expect(merged.curtainRails?.map((r) => r.id)).toEqual(['old-rail']);
   });
 
-  it('finishes: the user walls survive a default-wall change; an opening keeps its style and colour', () => {
+  it('finishes: a kept default-wall finish repaints the walls the user finished one by one; an opening keeps its style and colour', () => {
     const merged = merge();
-    expect(merged.walls.find((w) => w.wallIndex === 3)?.material.key).toBe('wall/paint-sage');
+    expect(merged.walls.find((w) => w.wallIndex === 3)).toBeUndefined();
     expect(merged.walls.find((w) => w.wallIndex === 1)?.material.productId).toBeDefined();
     expect(merged.openings.find((o) => o.openingId === 'window-main')).toMatchObject({ style: 'DOUBLE', color: 'white' });
     const noFloor = merge({ removedSlots: proposalOf().slots.filter((s) => s.status === 'FINISH').map((s) => s.slotId) });
@@ -99,6 +99,16 @@ describe('mergeAiProposal', () => {
     expect(noFloor.defaultWall).toEqual(current.defaultWall);
     expect(noFloor.walls).toEqual(current.walls);
     expect(noFloor.openings).toEqual(current.openings);
+  });
+
+  it('a removed default-wall slot leaves the user walls alone', () => {
+    const wallSlot = proposalOf().slots.find(
+      (s) => s.status === 'FINISH' && s.target?.surfaceTarget === 'WALL' && s.target.accentWallIndex === undefined,
+    );
+    expect(wallSlot).toBeDefined();
+    const merged = merge({ removedSlots: [wallSlot!.slotId] });
+    expect(merged.defaultWall).toEqual(current.defaultWall);
+    expect(merged.walls.find((w) => w.wallIndex === 3)).toEqual(current.walls[0]);
   });
 
   it('skipBaseboard and skipLightPreset are honoured', () => {

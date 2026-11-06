@@ -210,9 +210,19 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
   let floor = scene.floor;
   let ceiling = scene.ceiling;
   let defaultWall = scene.defaultWall;
-  let walls = scene.walls;
+  // A kept default-wall finish repaints every wall, as the server scene does (it clears `walls`): a wall the user finished one
+  // by one would otherwise stay on top of it and the proposed colour would show nowhere. The accent walls of the proposal are
+  // upserted below by their own slots.
+  const repaintsWalls = finishSlots.some(
+    (slot) =>
+      !selection.removedSlots.has(slot.slotId) &&
+      slot.target?.surfaceTarget === 'WALL' &&
+      !slot.target.openingId &&
+      slot.target.accentWallIndex === undefined,
+  );
+  let walls = repaintsWalls ? [] : scene.walls;
   let openings = scene.openings;
-  const swapped = (slotId: string, ref: MaterialRef): MaterialRef => {
+  const swapped =(slotId: string, ref: MaterialRef): MaterialRef => {
     const swap = selection.swaps[slotId];
     return swap ? productSurfaceRef(ref, swap.productId) : ref;
   };
