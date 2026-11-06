@@ -1,7 +1,7 @@
 export * from './types';
 export * from './relations';
+export { solveLayout } from './coffeeFront';
 export {
-  solveLayout,
   layoutUnreachableOpenings,
   layoutFloorObstacles,
   keepWithImportance,

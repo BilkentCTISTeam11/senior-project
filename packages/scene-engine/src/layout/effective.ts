@@ -34,21 +34,16 @@ export interface EffectivePair {
  * - `armchairBesideYields` (on): in a seating group with a coffee table, an armchair whose only positional field is `beside` the
  *   sofa takes its group position (around the coffee table, facing it). A literal `beside` left the armchair in the sofa's row facing
  *   the same way (live eval: cohesion armchair 1/4 before, 3/4 after).
- * - `coffeeCentreYields` (off): a coffee table whose only positional field is `centeredOn` the sofa takes the front-of-sofa group
- *   position at the coffee gap. A literal `centeredOn` put the table against the sofa (gap 0.01-0.02 m, coffee gap 1/4 before, 4/4
- *   after), but it narrowed the c16 walkway to 0.7 m and added an orientation error (e9b, e9d), so it stays off until it can fall back.
  */
 export interface GroupOptions {
   reseatBesideChains: boolean;
   zoneCentreYields: boolean;
   armchairBesideYields: boolean;
-  coffeeCentreYields: boolean;
 }
 export const GROUP_OPTIONS: Readonly<GroupOptions> = Object.freeze({
   reseatBesideChains: true,
   zoneCentreYields: true,
   armchairBesideYields: true,
-  coffeeCentreYields: false,
 });
 
 /**
@@ -472,17 +467,12 @@ function groupDefaults(
         !hasPositionalBesideZone(e) &&
         ['coffee', 'armchair', 'seat', 'rug'].includes(member.role);
       const seatingPose =
+        options.armchairBesideYields &&
         group.type === 'seating' &&
-        ((options.armchairBesideYields &&
-          member.role === 'armchair' &&
-          coffee !== undefined &&
-          e.beside?.itemId === group.anchor &&
-          [e.against, e.under, e.onWindow, e.above, e.onSurface, e.centeredOn].every((v) => v === undefined)) ||
-          (options.coffeeCentreYields &&
-            member.role === 'coffee' &&
-            e.centeredOn?.type === 'item' &&
-            e.centeredOn.itemId === group.anchor &&
-            [e.against, e.beside, e.under, e.onWindow, e.above, e.onSurface].every((v) => v === undefined)));
+        member.role === 'armchair' &&
+        coffee !== undefined &&
+        e.beside?.itemId === group.anchor &&
+        [e.against, e.under, e.onWindow, e.above, e.onSurface, e.centeredOn].every((v) => v === undefined);
       // AI-18 F3: set before the positional `continue` below, so a model-positioned armchair (`beside` a side table) gets it too.
       if (member.role === 'armchair' && coffee !== undefined && e.facing === undefined) e.notAwayFrom = coffee;
       if (hasPositionalField(e) && !seatChain && !zoneOnly && !seatingPose) continue;
@@ -495,8 +485,7 @@ function groupDefaults(
       )
         continue;
       const apply = () => {
-        if (seatChain || (seatingPose && member.role === 'armchair')) delete e.beside;
-        if (seatingPose && member.role === 'coffee') delete e.centeredOn;
+        if (seatChain || seatingPose) delete e.beside;
         if (zoneOnly && e.centeredOn?.type === 'zone') {
           e.zone ??= e.centeredOn.zoneId;
           delete e.centeredOn;
