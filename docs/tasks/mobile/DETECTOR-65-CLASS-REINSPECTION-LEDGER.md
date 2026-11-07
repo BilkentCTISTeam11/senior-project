@@ -49,7 +49,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M35 | 60 | 60 | 754 | 412 | 0 | 0 | 60/60 | Done r755 (Claude) |
 | M36 | 60 | 60 | 1044 | 452 | 0 | 0 | 60/60 | Done r1045 (Claude) |
 | M37 | 60 | 60 | 1639 | 704 | 0 | 0 | 60/60 | Done r1640 (Claude) |
-| M38 | 60 | 60 | 219 | 523 | 0 | 58 | 0/60 | Not started |
+| M38 | 60 | 60 | 219 | 523 | 0 | 58 | 60/60 | Done r220 (Claude) |
 | M39 | 90 | 90 | 318 | 1230 | 0 | 132 | 0/90 | Not started |
 | M40 | 90 | 90 | 25 | 1131 | 0 | 166 | 0/90 | Not started |
 | M41 | 90 | 90 | 2292 | 765 | 81 | 0 | 0/90 | Not started |
@@ -517,3 +517,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The leaf prints are `painting_frame`, and the poufs are `stool`.
 - None of the newer classes appears.
 - Revision **1640**: certification only. Result: 60/60 exactly-65 scopes, 704 positive / 0 class-ignore boxes, `finished=true`.
+
+### M38 (port 8797, r219 → r220)
+
+- All 60 frames were checked one by one. No label change was needed.
+- Already consistent:
+  - The glass-globe drops on cords beside the headboard are `pendant_light`, the same convention as M31.
+  - The angel-wing prints are `painting_frame`.
+  - The mirrored wardrobe doors are `wardrobe` + `mirror`, with their reflections as ignore regions.
+  - The bamboo is `potted_plant`, and the round vanity mirror is `mirror`.
+- 58 ignore regions cover the mirror reflections and price cards.
+- Revision **220**: certification only. Result: 60/60 exactly-65 scopes, 523 positive / 0 class-ignore boxes, 58 ignore regions, `finished=true`.
