@@ -1,6 +1,6 @@
 # CV2-16e0 — Product params, stretch kit and host binding (foundation)
 
-Status: spec rev 2 (architect review applied; see the review log at the end). Base: `origin/main` 202a6d57 (live). ClickUp: z8tj1hpgxy (stretchable products); also
+Status: spec rev 3 (architect review applied; owner decisions of 2026-11-07 recorded in section 11). Base: `origin/main` 202a6d57 (live). ClickUp: z8tj1hpgxy (stretchable products); also
 serves z8tj1hu16u and z8tj1hpght. Language of this doc: English; user-facing copy is Turkish (section 6).
 Part of CV2-16 (`CV2-16-catalogue-completion-plan.md`, "16e", lines 336-380); item 8 of `CV2-00-catalog-plan.md`.
 
@@ -510,14 +510,16 @@ a two-axis `kitPlan`, and M2 quantity. The schema, `itemDims` and price code are
 4. Mobile budget (3.6) is measured and recorded in the validation doc.
 5. Kitchen-run worktops, rails, openings and every old scene behave exactly as before (existing suites unchanged).
 
-## 11. Owner questions (product-level only)
+## 11. Owner decisions (2026-11-07)
 
-| # | Question | Recommendation |
+The owner chose the recommended option on every question.
+
+| # | Question | Decision |
 |---|---|---|
-| Q1 | Radiator stretch: whole sections only, or any width | **Whole sections only** (REPEAT); panel radiators in any width later |
-| Q2 | Pricing: per unit only, or base + per unit with a minimum | **Base + per unit + minimum**, bands file feeds `price/base/min` |
-| Q3 | Free-standing worktop product | **Drop for now** (CV3 covers kitchens); the SCALE kit stays ready |
-| Q4 | Mobile limits (<= 64 slices default, hard ceiling 128, 6k default / 20k max triangles, +10 % frame budget) | **Accept**, adjust after the 16e0d measurement |
+| Q1 | Radiator stretch | **Whole sections only** (REPEAT); any-width panel radiators come later |
+| Q2 | Pricing | **Base + per unit x quantity, with a minimum** (`base_price`, `price`, `min_billable`); the bands file feeds all three |
+| Q3 | Free-standing worktop | **Dropped for now**; CV3 covers kitchens, the SCALE kit stays ready. The fifth family is removed from the 16e0 scope |
+| Q4 | Mobile limits | **Accepted**: 64 slices default, ceiling 128; 6k default / 20k max triangles; +10 % frame budget. Adjusted after the 16e0d measurement |
 
 Orchestrator-decided (no owner input): naming `width/height/depth/open`; quantity rounding up to 0.01; two capability keys with one flag;
 clamp-persist-with-WARNING on spec revision; keep dangling host with Unhost; plan text amendment (16x and 16d0 one-liners).
@@ -528,3 +530,4 @@ clamp-persist-with-WARNING on spec revision; keep dangling host with Unhost; pla
 |---|---|---|
 | 1 | 2026-11-07 | First draft |
 | 2 | 2026-11-07 | Architect review: B1 snapshot/consumers (`unitPrice` = total), B2 LINEAR LED strip, B3 chosen vs derived (persisted clamp, one `itemDims` result, stored pose trusted), B4 reconcile chain and host keys; should-fix 1-9 (dangling host + Unhost, flag via `design.features`, quantised GLBs, one axis, viewers, per-product slice caps + refcount, exclusivity, price display, slice plan with 16e0h), extra tests, nits, reduced owner questions |
+| 3 | 2026-11-07 | Owner decisions Q1-Q4 recorded (section 11) |
