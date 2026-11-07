@@ -255,7 +255,7 @@ def _shared_bootstrap(classes, units, draws, rng, sweep, progress=None):
 
 def evaluate_predictions(coco, predictions, *, seed=0, bootstrap=200, score_definition='obj_cls',
                          fixed_threshold=.30, split=None, test_conf=.01, nms_iou=.65, max_detections=300,
-                         _prepared=None, progress=None, iou_sweep=False, store_bootstrap=STORE_DRAWS):
+                         _prepared=None, progress=None, iou_sweep=False, store_bootstrap=STORE_DRAWS, classes_subset=None):
     """Evaluate export-id, xywh detections without exposing paths or identities.
 
     A score-only detection is already scored; objectness/class_score detections
@@ -265,6 +265,9 @@ def evaluate_predictions(coco, predictions, *, seed=0, bootstrap=200, score_defi
     if score_definition not in SCORE_DEFINITIONS or bootstrap < 0 or max_detections < 1:
         raise ValueError('InvalidEvaluationConfig')
     if not 0 <= test_conf <= fixed_threshold <= 1 or not 0 <= nms_iou <= 1:
+        raise ValueError('InvalidEvaluationConfig')
+    if classes_subset is not None and (type(classes_subset) is not int
+                                       or not 1 <= classes_subset <= len(coco['categories'])):
         raise ValueError('InvalidEvaluationConfig')
     image_ids = [im['id'] for im in coco['images']]
     categories = [c['id'] for c in coco['categories']]
@@ -344,6 +347,14 @@ def evaluate_predictions(coco, predictions, *, seed=0, bootstrap=200, score_defi
                 mean_ap50_ok_classes=_mean([c['ap50'] for c in ok if c['ap50'] is not None]),
                 mean_ap50_95_ok_classes=_mean([c['ap50_95'] for c in ok if c['ap50_95'] is not None]),
                 classes_without_gt=[c['name'] for c in per_class if c['ap50'] is None])
+        if classes_subset is not None and domain == 'public-val':
+            # Report-time only: the class contract is prefix-stable, so the first N classes are the shared ones.
+            first = per_class[:classes_subset]
+            summary['subset'] = dict(
+                classes=classes_subset,
+                mean_ap50=_mean([c['ap50'] for c in first if c['ap50'] is not None]),
+                **(dict(mean_ap50_95=_mean([c['ap50_95'] for c in first if c.get('ap50_95') is not None]))
+                   if iou_sweep else {}))
         if store:
             draws = store_bootstrap if bootstrap else 0
             summary['bootstrap'] = dict(unit='video', draws=0, videos=len(units), undefined_draws=0)
@@ -458,7 +469,7 @@ def _decode_batch(raw, images, scales, category_ids, *, test_conf=.01, nms_iou=.
 
 def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu', input_size=(640, 640),
                      seed=0, bootstrap=200, allow_eval=False, chosen_score=None, progress=None,
-                     batch_size=8, subset_size=None, iou_sweep=False, after_metrics=None):
+                     batch_size=8, subset_size=None, iou_sweep=False, after_metrics=None, classes_subset=None):
     """Inference/write adapter. All IO stays inside the guarded root, outputs in runs/."""
     from renoda_data.privacy import offline
 
@@ -519,7 +530,8 @@ def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu
         split += annotation_path.parent.name
         scores = {score: evaluate_predictions(coco, [], seed=seed, bootstrap=bootstrap, _prepared=prepared[score],
                                               score_definition=score, split=split, progress=progress,
-                                              iou_sweep=iou_sweep)
+                                              iou_sweep=iou_sweep,
+                                              **({'classes_subset': classes_subset} if classes_subset else {}))
                   for score in SCORE_DEFINITIONS}
         if chosen_score is None:
             available = [(score, values['splits'].get('public-val', {}).get('mean_ap50'))

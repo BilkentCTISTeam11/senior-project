@@ -561,3 +561,30 @@ def test_shared_bootstrap_matches_naive_resample_and_reports_timing():
         assert per_class[cid]['ap50'] == pytest.approx(values, abs=1e-12)
     print(f'shared bootstrap 12 videos x {len(data)} classes x {draws} draws: {elapsed:.2f}s')
     assert elapsed < 60
+
+
+# ---- DETECTOR-FOLDS-01 Part C: --classes-subset ---------------------------------------------------
+
+def test_classes_subset_reports_first_n_public_val_only_and_default_is_identical():
+    data = coco(images=2, categories=3)
+    gt(data, 1, category=1)
+    gt(data, 2, category=3)
+    predictions = [prediction(1, category=1)]  # class 1 AP 1.0, class 3 AP 0, class 2 undefined
+    base = evaluate_predictions(data, predictions, bootstrap=3)
+    assert evaluate_predictions(data, predictions, bootstrap=3, classes_subset=None) == base
+    subset = evaluate_predictions(data, predictions, bootstrap=3, classes_subset=2)
+    domain = subset['splits']['public-val']
+    assert domain['subset'] == dict(classes=2, mean_ap50=1.0)
+    assert domain['mean_ap50'] == .5  # unrestricted mean untouched
+    without = {k: v for k, v in domain.items() if k != 'subset'}
+    assert without == base['splits']['public-val']
+    swept = sweep(data, predictions, classes_subset=2)['splits']['public-val']['subset']
+    assert swept['mean_ap50'] == 1.0 and swept['mean_ap50_95'] == 1.0
+
+
+def test_classes_subset_ignored_for_store_domains_and_validated():
+    data = store_coco(videos=3, categories=2)
+    assert 'subset' not in sweep(data, [], classes_subset=1)['splits']['store-test']
+    for bad in (0, 3, True, 1.5):
+        with pytest.raises(ValueError, match='InvalidEvaluationConfig'):
+            evaluate_predictions(data, [], classes_subset=bad)

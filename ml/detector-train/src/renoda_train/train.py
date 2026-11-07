@@ -619,7 +619,7 @@ def _finish_test_marker(private, evaluating, evaluated):
 
 
 def evaluate_run(private, run_id, split='val', *, device=None, experiment_factory=build_experiment,
-                 evaluator=evaluate_dataset):
+                 evaluator=evaluate_dataset, classes_subset=None):
     private.startup()
     with offline():
         run_id = safe_name(run_id)
@@ -671,6 +671,8 @@ def evaluate_run(private, run_id, split='val', *, device=None, experiment_factor
             model = experiment.get_model().to(device)
             model.load_state_dict(state['ema'])
             options = dict(iou_sweep=True) if sweep else {}
+            if classes_subset:
+                options['classes_subset'] = classes_subset
             if marker:
                 options['after_metrics'] = lambda: _finish_test_marker(private, *marker)
             report = evaluator(private, model, annotation, output, device=device,

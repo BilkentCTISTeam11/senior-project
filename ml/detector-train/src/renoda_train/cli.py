@@ -25,6 +25,11 @@ def parser():
     evaluate = commands.add_parser('evaluate', allow_abbrev=False)
     evaluate.add_argument('--run', required=True)
     evaluate.add_argument('--split', default='val', help='val, test (fold runs, once only) or eval/<name>')
+    evaluate.add_argument('--classes-subset', type=int, help='also report public-val means over the first N classes')
+    report = commands.add_parser('folds-report', allow_abbrev=False)
+    report.add_argument('--runs', required=True, help='comma-separated fold run ids')
+    report.add_argument('--out', required=True)
+    report.add_argument('--partial', action='store_true', help='allow incomplete folds (marked in the report)')
     commands.add_parser('status')
     return root
 
@@ -42,7 +47,11 @@ def main(argv=None):
                     options['run_suffix'] = args.run_suffix
                 result = train.fit(private, args.export, args.profile, args.resume, **options)
             elif args.command == 'evaluate':
-                result = train.evaluate_run(private, args.run, args.split)
+                options = {'classes_subset': args.classes_subset} if args.classes_subset else {}
+                result = train.evaluate_run(private, args.run, args.split, **options)
+            elif args.command == 'folds-report':
+                from . import folds_report
+                result = folds_report.write_report(private, args.runs.split(','), args.out, partial=args.partial)
             else:
                 result = train.status(private)
         print(json.dumps(result, allow_nan=False, separators=(',', ':')), flush=True)
