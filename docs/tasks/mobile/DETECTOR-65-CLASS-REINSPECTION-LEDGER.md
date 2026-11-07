@@ -56,7 +56,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M42 | 60 | 60 | 774 | 453 | 17 | 37 | 60/60 | Done r776 (Claude) |
 | M43 | 90 | 90 | 308 | 793 | 147 | 8 | 90/90 | Done r309 (Claude) |
 | M44 | 60 | 60 | 751 | 612 | 98 | 45 | 60/60 | Done r752 (Claude) |
-| M45 | 60 | 60 | 63 | 503 | 48 | 9 | 0/60 | Not started |
+| M45 | 60 | 60 | 63 | 503 | 48 | 9 | 60/60 | Done r64 (Claude) |
 | M46 | 60 | 60 | 207 | 929 | 229 | 0 | 0/60 | Not started |
 | M47 | 120 | 120 | 712 | 1359 | 24 | 102 | 0/120 | Not started |
 | M48 | 60 | 60 | 314 | 228 | 88 | 0 | 0/60 | Not started |
@@ -601,3 +601,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The far reflected chairs and armchairs are class-ignore.
 - None of the newer classes appears.
 - Revision **752**: certification only. Result: 60/60 exactly-65 scopes, 612 positive / 98 class-ignore boxes, 45 ignore regions, `finished=true`.
+
+### M45 (port 8804, r63 → r64)
+
+- All 60 frames were checked one by one. No label change was needed.
+- Already consistent:
+  - The glass-globe drops beside the bed are `pendant_light`, and the poufs are `stool`.
+  - The grey wardrobe has tinted glass doors (no `mirror` boxes).
+  - The mirrored-frame wall mirrors are `mirror`, and the white-blossom and dried-flower planters are `potted_plant`.
+  - The horse sculptures are `decoration`.
+- None of the newer classes appears.
+- Revision **64**: certification only. Result: 60/60 exactly-65 scopes, 503 positive / 48 class-ignore boxes, 9 ignore regions, `finished=true`.
