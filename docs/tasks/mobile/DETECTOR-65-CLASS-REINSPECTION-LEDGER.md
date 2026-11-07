@@ -1,0 +1,94 @@
+# M01–M60 65-class reinspection ledger
+
+Status: **not yet reinspected in this pass; publication blocked**.
+
+Owner requested all 60 videos, every actual keyframe, followed by era5/era6 metadata publication and the committed server code update. Browser/native access is currently unavailable. No training frame was opened in this pass, no new all-65 certificate was asserted, and no labels, class-era files, deployed source or deployment marker were changed. No export/training/push ran.
+
+## Live baseline
+
+Metadata read through the verified owner's SSH pane on 2026-11-07; captured for this ledger at 14:43:05 UTC. All 60 videos are initially finished with zero pending suggestions, totaling **4,090 reviewed keyframes**, **40,412 positive boxes**, **1,890 class-ignore boxes** and **3,620 local ignore regions**. All frames currently have no explicit exhaustive scope. Existing isolated 65-class review history must not be confused with a newly verified complete all-65 pass.
+
+Per-home rows below are starting values; `65/total` reports explicit reviewed/exhaustive scope of size 65, not an inferred certificate from the timestamp or installed tool. Do not advance the reinspection column without seeing each frame in the annotation tool, saving corrections and verifying the exact class scope as required by the spec.
+
+| M | Frames | Initially reviewed | Revision | Positive | Class-ignore | Regions | Explicit 65/total | New pass |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| M01 | 59 | 59 | 3278 | 599 | 20 | 0 | 0/59 | Not started |
+| M02 | 60 | 60 | 2335 | 686 | 120 | 0 | 0/60 | Not started |
+| M03 | 90 | 90 | 3186 | 1248 | 127 | 0 | 0/90 | Not started |
+| M04 | 60 | 60 | 802 | 274 | 48 | 54 | 0/60 | Not started |
+| M05 | 90 | 90 | 149 | 888 | 7 | 128 | 0/90 | Not started |
+| M06 | 60 | 60 | 103 | 514 | 1 | 53 | 0/60 | Not started |
+| M07 | 60 | 60 | 156 | 499 | 0 | 93 | 0/60 | Not started |
+| M08 | 60 | 60 | 115 | 560 | 0 | 136 | 0/60 | Not started |
+| M09 | 90 | 90 | 3506 | 1069 | 10 | 0 | 0/90 | Not started |
+| M10 | 89 | 89 | 2717 | 1017 | 65 | 0 | 0/89 | Not started |
+| M11 | 60 | 60 | 2816 | 619 | 0 | 0 | 0/60 | Not started |
+| M12 | 60 | 60 | 2638 | 1101 | 0 | 0 | 0/60 | Not started |
+| M13 | 86 | 86 | 1735 | 648 | 0 | 0 | 0/86 | Not started |
+| M14 | 53 | 53 | 937 | 312 | 0 | 0 | 0/53 | Not started |
+| M15 | 88 | 88 | 77 | 853 | 16 | 0 | 0/88 | Not started |
+| M16 | 60 | 60 | 376 | 316 | 79 | 0 | 0/60 | Not started |
+| M17 | 60 | 60 | 93 | 458 | 88 | 0 | 0/60 | Not started |
+| M18 | 60 | 60 | 109 | 551 | 182 | 0 | 0/60 | Not started |
+| M19 | 60 | 60 | 246 | 594 | 19 | 0 | 0/60 | Not started |
+| M20 | 55 | 55 | 277 | 324 | 22 | 0 | 0/55 | Not started |
+| M21 | 60 | 60 | 2190 | 593 | 0 | 107 | 0/60 | Not started |
+| M22 | 60 | 60 | 904 | 533 | 40 | 70 | 0/60 | Not started |
+| M23 | 60 | 60 | 361 | 590 | 127 | 71 | 0/60 | Not started |
+| M24 | 60 | 60 | 170 | 419 | 10 | 30 | 0/60 | Not started |
+| M25 | 60 | 60 | 180 | 486 | 23 | 0 | 0/60 | Not started |
+| M26 | 60 | 60 | 408 | 383 | 83 | 76 | 0/60 | Not started |
+| M27 | 60 | 60 | 18 | 1035 | 0 | 64 | 0/60 | Not started |
+| M28 | 60 | 60 | 18 | 1225 | 0 | 119 | 0/60 | Not started |
+| M29 | 60 | 60 | 14 | 515 | 0 | 85 | 0/60 | Not started |
+| M30 | 60 | 60 | 13 | 595 | 0 | 155 | 0/60 | Not started |
+| M31 | 60 | 60 | 1364 | 663 | 1 | 0 | 0/60 | Not started |
+| M32 | 60 | 60 | 2081 | 848 | 2 | 0 | 0/60 | Not started |
+| M33 | 60 | 60 | 2694 | 505 | 0 | 0 | 0/60 | Not started |
+| M34 | 60 | 60 | 835 | 384 | 0 | 0 | 0/60 | Not started |
+| M35 | 60 | 60 | 754 | 412 | 0 | 0 | 0/60 | Not started |
+| M36 | 60 | 60 | 1044 | 452 | 0 | 0 | 0/60 | Not started |
+| M37 | 60 | 60 | 1639 | 704 | 0 | 0 | 0/60 | Not started |
+| M38 | 60 | 60 | 219 | 523 | 0 | 58 | 0/60 | Not started |
+| M39 | 90 | 90 | 318 | 1230 | 0 | 132 | 0/90 | Not started |
+| M40 | 90 | 90 | 25 | 1131 | 0 | 166 | 0/90 | Not started |
+| M41 | 90 | 90 | 2292 | 765 | 81 | 0 | 0/90 | Not started |
+| M42 | 60 | 60 | 774 | 453 | 17 | 37 | 0/60 | Not started |
+| M43 | 90 | 90 | 308 | 793 | 147 | 8 | 0/90 | Not started |
+| M44 | 60 | 60 | 751 | 612 | 98 | 45 | 0/60 | Not started |
+| M45 | 60 | 60 | 63 | 503 | 48 | 9 | 0/60 | Not started |
+| M46 | 60 | 60 | 207 | 929 | 229 | 0 | 0/60 | Not started |
+| M47 | 120 | 120 | 712 | 1359 | 24 | 102 | 0/120 | Not started |
+| M48 | 60 | 60 | 314 | 228 | 88 | 0 | 0/60 | Not started |
+| M49 | 180 | 180 | 427 | 907 | 64 | 177 | 0/180 | Not started |
+| M50 | 60 | 60 | 71 | 561 | 0 | 115 | 0/60 | Not started |
+| M51 | 60 | 60 | 196 | 750 | 0 | 143 | 0/60 | Not started |
+| M52 | 60 | 60 | 138 | 457 | 0 | 173 | 0/60 | Not started |
+| M53 | 60 | 60 | 99 | 560 | 0 | 205 | 0/60 | Not started |
+| M54 | 60 | 60 | 78 | 663 | 0 | 177 | 0/60 | Not started |
+| M55 | 90 | 90 | 126 | 921 | 1 | 162 | 0/90 | Not started |
+| M56 | 60 | 60 | 117 | 890 | 0 | 172 | 0/60 | Not started |
+| M57 | 60 | 60 | 125 | 682 | 1 | 135 | 0/60 | Not started |
+| M58 | 60 | 60 | 76 | 501 | 0 | 103 | 0/60 | Not started |
+| M59 | 60 | 60 | 232 | 917 | 2 | 136 | 0/60 | Not started |
+| M60 | 60 | 60 | 13 | 605 | 0 | 124 | 0/60 | Not started |
+
+## Era/deployment baseline
+
+- All registered homes: E01 plus M01–M60 (61 homes). Both snapshots must cover the complete home set, even though visual reinspection is requested for M homes only. Preserve E01's actual historical scope.
+- Existing global registries: era3 and era4 only. No era5 or era6 home snapshots/registries.
+- Shared server package: `/home/ulas/renoda/detector-data/src/renoda_data`; **61 classes**.
+- Shared server `classes.json` SHA-256: `15526bcf8b80e4ca6f6acc1842ad1851e226f20a0b45b52514705baa51e5802d`.
+- Shared server `export.py` SHA-256: `80d26a95228f0b1458e123d86379de4535476190fc3d8a39e82b3bda43c93af7`.
+- Shared server `review_server.py` SHA-256: `1d60ec8cf9e5c653f81402cca5cb35c2de290f045588ba8fd06574b32ff85f49`.
+- Shared server `privacy.py` SHA-256: `fd81342dbef2dabc5ef35899ee37f9c573b4a0cbb32ee04597482d76c9343b34`.
+- Server `.deployed-commit`: `b5b23791a1cb3c0157578bcd581b5aaab8b1f8cd`. This is an observed marker; no claim that it represents the current local branch or a 65-class deployment.
+- Local era5/era6 `served_from` values remain unset. No production timestamp is being guessed.
+
+## Dependencies and next action
+
+The independent architect reviewed `DETECTOR-65-CLASS-ROLLOUT-SPEC.md`, found four issues and accepted the corrected **preparation plan conditionally**, not the rollout itself. The fold orchestrator owns and accepted the `snapshot_owner` explicit-scope union dependency with fail-closed validation, historical behavior preservation and synthetic tests; this branch only owns `CLASS_ERAS` edits in that shared module.
+
+Native access returned `Sky Computer Use native pipe startup failed`; browser inventory returned `The browser access host is unavailable`. Direct Chrome access also failed. Owner requested a retry; both retry and a fresh tool-kernel reset reproduced the errors. The blocker and code-contract question were sent to the authorized %32 orchestrator; its explicit-scope dependency was accepted by owner relay. No raw-frame download fallback was used.
+
+Resume by restoring browser access and inspecting M01 frame 1 through its actual 59 frames, using an individually verified 65-class service and a fresh private backup before any mutation. Then proceed sequentially through all remaining actual frame IDs; M49 has 180 frames and several other videos exceed 60. Stop on concurrent changes, preserve teacher provenance and localize uncertainty. After all 4,090 current frames (or a newly verified manifest set) have real review evidence, follow the spec's coordinated backup/snapshot/deployment sequence, verify hashes and report to %32. Never run export or training in this task.
