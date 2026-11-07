@@ -483,8 +483,20 @@ def clamp(bounds, width, height):
     return result if result[2] > result[0] and result[3] > result[1] else None
 
 
+def explicit_scope(frame, all_classes):
+    """Frame-level certification (era6 only): reviewed, exhaustive, known unique class names."""
+    if frame.get('exhaustive') is not True:
+        return None
+    names = frame.get('exhaustive_classes')
+    if (frame['reviewed'] is not True or not isinstance(names, list)
+            or len(set(names)) != len(names) or not set(names) <= set(all_classes)):
+        raise ValueError('InvalidExhaustiveScope')
+    return set(names)
+
+
 def snapshot_owner(private, config, test=False):
     all_classes, _ = latest_classes()
+    era6 = len(CLASS_ERAS) == 5 and CLASS_ERAS[-1]['served_from'] is not None
     classes = {c: i + 1 for i, c in enumerate(config['classes'])}
     if not set(classes) <= set(all_classes):
         raise ValueError('UnknownTrainingClass')
@@ -538,11 +550,18 @@ def snapshot_owner(private, config, test=False):
         snapshots[code] = dict(revision=record['revision'], saved_at=record['saved_at'],
                                sha256=hashlib.sha256(raw).hexdigest(), exhaustive_decision=decision)
         metadata[code] = meta
+        scope_frames = Counter()
+        if era6:
+            snapshots[code]['explicit_scope'] = scope_stats = dict(frames=0, class_list_sha256=scope_frames)
         split = 'val' if test or role == 'calibration' or code in val_codes else 'train'
         inventory = {o['id']: o['class'] for o in labels.get('objects', [])}
         for frame_id, frame in labels['frames'].items():
+            explicit = explicit_scope(frame, all_classes) if era6 else None
             if frame['reviewed'] is not True:
                 continue
+            if explicit is not None:
+                scope_stats['frames'] += 1
+                scope_frames[hashlib.sha256(json.dumps(sorted(explicit)).encode()).hexdigest()] += 1
             fm = frame_meta[frame_id]
             width, height = fm['width'], fm['height']
             if type(width) is not int or type(height) is not int or min(width, height) <= 0:
@@ -552,7 +571,7 @@ def snapshot_owner(private, config, test=False):
                 raise ValueError('InvalidOwnerImage')
             image = dict(file_name=str(image_path), width=width, height=height, source='owner',
                          code=code, site_id=meta['site_id'], frame_id=frame_id,
-                         exhaustive_category_ids=sorted(classes[c] for c in exhaustive(frame_id) if c in classes),
+                         exhaustive_category_ids=sorted(classes[c] for c in exhaustive(frame_id) | (explicit or set()) if c in classes),
                          ignore_regions=[])
             for region in frame.get('ignore_regions', []):
                 bounds = clamp(region, width, height)

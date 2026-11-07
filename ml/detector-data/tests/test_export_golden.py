@@ -40,3 +40,10 @@ class GoldenExportTests(unittest.TestCase):
         frames = [(i['code'], i['frame_id']) for i in self.read()['images']]
         self.assertEqual(frames, sorted(frames))
         self.assertEqual(self.digests(), GOLDEN)
+
+    def test_frame_exhaustive_fields_are_ignored_while_era6_is_unserved(self):
+        record = self.owner('M01')
+        record['labels']['frames']['f0'].update(exhaustive=True, exhaustive_classes=['not_a_class'])
+        self.save_owner('M01', record)
+        self.run_export()
+        self.assertNotIn('explicit_scope', self.read('export.json')['owner_snapshots']['M01'])
