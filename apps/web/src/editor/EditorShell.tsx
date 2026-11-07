@@ -32,7 +32,7 @@ import { PickerBoundary } from './PickerBoundary';
 import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
 import { useOpeningRemovePersister } from './useOpeningsPersist';
-import { CostSheet, useCostSummary } from './sheets/CostSheet';
+import { CostSheet, CostSummaryProvider, useShellCost } from './sheets/CostSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
 
@@ -80,7 +80,7 @@ export function EditorShell({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [store.readOnly]);
-  const cost = useCostSummary();
+  const cost = useShellCost();
   const validation = useEditorStore((s) => s.validation);
   // Stacked recess-overlap BLOCKs show once per host; the recess-aware copy applies only to guests that resolve a depth.
   const sceneItems = store.scene?.items;
@@ -142,6 +142,7 @@ export function EditorShell({
       : t('editor.saved', { v: store.version });
 
   return (
+    <CostSummaryProvider value={cost}>
     <div className="fixed inset-0 overflow-hidden bg-ink-100" data-testid="editor">
       <SurfacePlacementUI />
       <EditorAnnouncements />
@@ -218,33 +219,33 @@ export function EditorShell({
           readOnly ? 'top-20 md:top-20' : 'top-3 md:top-8',
         )}
       >
-      <div
-        className={cn(
-          readOnly
-            ? 'pointer-events-auto flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1'
-            : 'pointer-events-auto flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:h-12 md:pl-[18px] md:pr-1.5',
-          FLOAT_SHADOW,
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => store.openSheet('cost')}
-          className="flex items-center gap-2 pr-3 text-base font-semibold md:pr-5 md:text-lg"
-          data-testid="running-total"
-          aria-label={t('editor.grandTotal')}
+        <div
+          className={cn(
+            readOnly
+              ? 'pointer-events-auto flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1'
+              : 'pointer-events-auto flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:h-12 md:pl-[18px] md:pr-1.5',
+            FLOAT_SHADOW,
+          )}
         >
-          {cost ? formatPrice(cost.total, cost.currency) : '—'}
-        </button>
-        <button
-          type="button"
-          onClick={() => store.openSheet('cost')}
-          className="flex h-9 items-center gap-2 rounded-full bg-ink-950 px-4 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:px-[18px]"
-        >
-          {t('editor.summary')}
-          <ArrowRight className="size-4" aria-hidden />
-        </button>
-      </div>
-      <KitchenEstimateChip />
+          <button
+            type="button"
+            onClick={() => store.openSheet('cost')}
+            className="flex items-center gap-2 pr-3 text-base font-semibold md:pr-5 md:text-lg"
+            data-testid="running-total"
+            aria-label={t('editor.grandTotal')}
+          >
+            {cost ? formatPrice(cost.total, cost.currency) : '—'}
+          </button>
+          <button
+            type="button"
+            onClick={() => store.openSheet('cost')}
+            className="flex h-9 items-center gap-2 rounded-full bg-ink-950 px-4 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:px-[18px]"
+          >
+            {t('editor.summary')}
+            <ArrowRight className="size-4" aria-hidden />
+          </button>
+        </div>
+        <KitchenEstimateChip />
       </div>
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
@@ -424,5 +425,6 @@ export function EditorShell({
         </div>
       )}
     </div>
+    </CostSummaryProvider>
   );
 }

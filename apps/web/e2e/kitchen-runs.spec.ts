@@ -366,11 +366,12 @@ test('CV3-04c: run parts render, fade with their wall (the partition run never),
   expect(await tapFromAbove(page, { x: sink[0], y: 0.86, z: 0.5 })).toBe('perf-03'); // in front of the wall units
   expect(await tapFromAbove(page, { x: 2.35, y: 0.86, z: 0.615 }, 0.5)).toBeNull();
 
-  // §8.9: the CostSheet lists the run quantities (custom furniture on).
+  // §8.9 (05a5d): the CostSheet lists the run quantities inside the estimate group, which replaces the quote-only rows.
   await store(page, 's.getState().openSheet("cost")');
-  const rows = page.getByTestId('cost-run-lines').locator('li');
+  await expect(page.getByTestId('cost-run-lines')).toHaveCount(0);
+  const rows = page.getByTestId('cost-estimate-line').filter({ hasText: /^(Tezgâh|Baza|Korniş)/ });
   await expect(rows).toHaveCount(12);
-  await expect(rows.first()).toHaveText(/^Tezgâh · Meşe laminat · \d+,\d{2} m · \d+ ek$/);
+  await expect(rows.first()).toHaveText(/^Tezgâh · Meşe laminat · \d+,\d{2} m · \d+ ek · Dizi \d+, (Alt|Üst)/);
   await store(page, 's.getState().openSheet(null)');
 
   // The share page draws the same layer (read-only): its own route, with the kitchen loaded into its store.

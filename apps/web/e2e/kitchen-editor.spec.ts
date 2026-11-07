@@ -470,9 +470,12 @@ test('05a5d estimate: the chip sits beside the vendor total and moves with Kapak
   const sheet = await createL(page);
   const chip = page.getByTestId('running-total-kitchen');
   await expect(chip).toBeVisible();
+  await expect(chip).toBeInViewport({ ratio: 1 });
   await expect(chip).toContainText(/^\+ Mutfak ~₺[\d.]+–[\d.]+ tahmini\s*KDV dahil$/);
   const vendorTotal = await page.getByTestId('running-total').textContent();
   const before = (await chip.textContent())!;
+  // The wrapper around the pill and the chip lets pointer events through: Kaydet, the menu and the pill's Özet still work.
+  await expect(page.getByRole('button', { name: 'Kaydet' })).toBeEnabled();
   await sheet.getByTestId('picker-row-frontFinish').click();
   const picker = page.getByTestId('kitchen-picker-sheet');
   await picker.locator('[data-card="lake-green-deep"]').click();
@@ -483,7 +486,7 @@ test('05a5d estimate: the chip sits beside the vendor total and moves with Kapak
   await expect(page.getByTestId('running-total')).toHaveText(vendorTotal!);
   // The accessible name has spoken amounts, "X ile Y arası" and no dash.
   const name = (await chip.getAttribute('aria-label'))!;
-  expect(name).toMatch(/yaklaşık [\d.]+ ile [\d.]+ lira arası, KDV dahil/);
+  expect(name).toMatch(/^Mutfak tahmini, KDV dahil, yaklaşık [\d.]+ ile [\d.]+ lira arası/);
   expect(name).not.toMatch(/[–−]/);
   await chip.click();
   const group = page.getByTestId('cost-estimate');
@@ -491,4 +494,13 @@ test('05a5d estimate: the chip sits beside the vendor total and moves with Kapak
   await expect(group.getByTestId('cost-estimate-line').first()).toBeVisible();
   await expect(group.getByTestId('cost-estimate-range')).toContainText('KDV dahil');
   await expect(group.getByTestId('cost-estimate-disclaimer')).toHaveText('Fiyatlar Renoda referans oranlarıyla hesaplanan tahminlerdir, bağlayıcı değildir.');
+  // The pill's own "Özet" still opens the sheet after the wrapper change.
+  await page.keyboard.press('Escape');
+  await expect(group).toBeHidden();
+  await page.getByRole('button', { name: 'Özet', exact: true }).click();
+  await expect(group).toBeVisible();
+  // …and the menu opens (last: Esc closes the open sheets too).
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Menü', exact: true }).click();
+  await expect(page.locator('[data-editor-menu-open]')).toBeVisible();
 });

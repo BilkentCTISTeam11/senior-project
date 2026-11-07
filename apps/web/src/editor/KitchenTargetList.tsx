@@ -27,13 +27,16 @@ export function KitchenTargetList() {
   // control that held focus), not to <body>. A successful insert has its own focus request (the new row) and wins.
   const opener = useRef<HTMLElement | null>(null);
   const wasPending = useRef(false);
+  const focusSeq = useRef(0);
   useEffect(() => {
     if (!insert) {
       focused.current = null;
       if (wasPending.current) {
         wasPending.current = false;
         const active = document.activeElement;
-        if (!useEditorStore.getState().kitchenModulePicker && (!active || active === document.body)) {
+        const state = useEditorStore.getState();
+        // A successful insert asked the sheet to focus the new row (kitchenFocus changed since the step began): leave that to it.
+        if (!state.kitchenModulePicker && (state.kitchenFocus?.seq ?? 0) === focusSeq.current && (!active || active === document.body)) {
           const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="kitchen-add-module"]');
           back?.focus();
         }
@@ -42,6 +45,7 @@ export function KitchenTargetList() {
     }
     if (!wasPending.current) {
       wasPending.current = true;
+      focusSeq.current = useEditorStore.getState().kitchenFocus?.seq ?? 0;
       const active = document.activeElement;
       opener.current = active instanceof HTMLElement && active !== document.body && !active.closest('[data-kitchen-picker]') ? active : null;
     }

@@ -4440,10 +4440,12 @@
       "estimate": {
         "title": "Kitchen (estimate)",
         "chip": "+ Kitchen ~{{low}}–{{high}} estimate",
-        "chipSr": "Kitchen estimate: about {{low}} to {{high}} lira, VAT included. Open the cost summary.",
+        "chipSr": "Kitchen estimate, VAT included, about {{low}} to {{high}} lira. Open the cost summary.",
+        "excluded": "The grand total does not include the kitchen estimate.",
+        "includedSr": "included in the other lines, estimate",
+        "moduleFallback": "Module",
         "vat": "incl. VAT",
         "module": "{{name}} · {{cm}} cm",
-        "part": "{{part}} · {{run}}",
         "total": "Kitchen total",
         "totalSr": "Kitchen total about {{low}} to {{high}} lira, VAT included, estimate",
         "disclaimer": "Prices are estimates calculated with Renoda reference rates and are not binding."

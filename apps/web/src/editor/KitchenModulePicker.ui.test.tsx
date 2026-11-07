@@ -340,6 +340,31 @@ describe('insert flow', () => {
     }
   });
 
+  it('05a5d review: a successful insert never lands focus on "Modül ekle" first; a connected opener outside the picker gets focus back on cancel', async () => {
+    await render(
+      <>
+        <button data-testid="outside-opener">+</button>
+        <KitchenModulePicker />
+        <KitchenAddModule />
+      </>,
+    );
+    const add = container.querySelector<HTMLButtonElement>('[data-testid="kitchen-add-module"]')!;
+    const focused = vi.spyOn(add, 'focus');
+    await click(card('cekmeceli-alt'));
+    const first = container.querySelector<HTMLButtonElement>('[data-testid="kitchen-target-list"] button')!;
+    await click(first);
+    expect(s().kitchenInsert).toBeNull();
+    expect(focused).not.toHaveBeenCalled();
+    // The opener branch: the control that held focus when the step began (outside the picker) is where focus returns.
+    const opener = container.querySelector<HTMLButtonElement>('[data-testid="outside-opener"]')!;
+    opener.focus();
+    act(() => s().setKitchenInsert({ productId: 'tpl-alt-dolap' }));
+    expect(container.querySelector('[data-testid="kitchen-target-hint"]')).not.toBeNull();
+    (document.activeElement as HTMLElement).blur(); // focus is lost, as when the clicked control goes away
+    await click(container.querySelector('[data-testid="kitchen-target-close"]')!);
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('a selected member takes the module right after it, closes the picker and announces it', async () => {
     makeRoom();
     useEditorStore.setState({ selectedId: sinkMember().id });

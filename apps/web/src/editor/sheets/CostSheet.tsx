@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
-import { type ReferencePrice, type RunCostLine } from '@keyif/scene-engine';
+import { type CostSummary, type ReferencePrice, type RunCostLine } from '@keyif/scene-engine';
 import { RENODA_REFERENCE_CARD_V1 } from '@keyif/scene-schema';
 import { formatPrice } from '../../catalog/catalog.api';
 import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
@@ -14,21 +14,36 @@ import { SurfaceCostLines } from './SurfaceCostLines';
 import { Sheet } from './Sheet';
 
 /** Client-side mirror of the server summary (same engine); the server figure is authoritative at save/inquiry time. */
-export function useCostSummary() {
+function useComputedCost(enabled: boolean): CostSummary | null {
   const publicCost = useEditorStore(s => s.publicCost);
+  const readOnly = useEditorStore((s) => s.readOnly);
   // CV3-05a3 (fallbacks 2 and 3): held while a run drag runs; the drop recomputes the lines once.
   const scene = useFrozenDuringRunDrag((s) => s.scene);
   const products = useEditorStore((s) => s.products);
   const room = useEditorStore((s) => s.room);
   const templates = useEditorStore((s) => s.templates);
   const runLines = useFrozenDuringRunDrag((s) => selectRunParts(s).runLines);
-  // CV3-05a5d: the indicative kitchen estimate is the editor's own (never a stored or shared cost), and only with custom furniture on.
   const customFurniture = useEditorStore((s) => s.customFurnitureEnabled);
   return useMemo(() => {
+    if (!enabled) return null;
     if (publicCost) return publicCost;
     if (!scene) return null;
-    return costOf(scene, products, room, templates, runLines, customFurniture ? RENODA_REFERENCE_CARD_V1 : undefined);
-  }, [scene, products, room, publicCost, templates, runLines, customFurniture]);
+    // CV3-05a5d (web review M1): the indicative estimate is the owner-editor's own. A shared or read-only view never computes
+    // it, whether or not the share carried a cost (spec §5.3, Q6).
+    const card = customFurniture && !readOnly ? RENODA_REFERENCE_CARD_V1 : undefined;
+    return costOf(scene, products, room, templates, runLines, card);
+  }, [enabled, scene, products, room, publicCost, readOnly, templates, runLines, customFurniture]);
+}
+
+/** The shell computes the summary once and shares it (pill, estimate chip and sheet), so a commit evaluates it once. */
+const SharedCost = createContext<CostSummary | null | undefined>(undefined);
+export const CostSummaryProvider = SharedCost.Provider;
+export const useShellCost = (): CostSummary | null => useComputedCost(true);
+
+export function useCostSummary(): CostSummary | null {
+  const shared = useContext(SharedCost);
+  const own = useComputedCost(shared === undefined);
+  return shared === undefined ? own : shared;
 }
 
 /** Screen 13 — Cost summary panel [FR-DSN-15/16 · FR-SCAN-10 · NFR-LEG-05]: one group per vendor, grand total, "Satıcılara sor". */
@@ -46,6 +61,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
   const configured = customFurniture ? (cost.configuredLines ?? []) : [];
   // CV3-04 §8.9 (m2): run quantities, read as optional (an older API, a stored share cost) and flag-gated like the above.
   const runLines = customFurniture ? (cost.runLines ?? []) : [];
+  const showEstimate = customFurniture && !readOnly && !!cost.estimate && cost.estimate.lines.length > 0;
   return (
     <Sheet title={t('editor.costTitle')} onClose={onClose}>
       {/* Review C1: a kitchen-only design is not "no products placed". */}
@@ -118,14 +134,15 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
           <p className="mt-2 text-xs text-ink-500">{t('editor.costConfigured.note')}</p>
         </section>
       )}
-      {runLines.length > 0 && <RunCostRows lines={runLines} />}
-      {customFurniture && cost.estimate && cost.estimate.lines.length > 0 && <KitchenEstimateGroup estimate={cost.estimate} runLines={runLines} />}
+      {/* The estimate group carries the same worktop/plinth/cornice measures with their prices, so it replaces the quote-only rows. */}
+      {showEstimate ? <KitchenEstimateGroup estimate={cost.estimate!} runLines={runLines} /> : runLines.length > 0 && <RunCostRows lines={runLines} />}
       <div className="mt-4 flex items-baseline gap-2 border-t border-ink-200 pt-3">
         <p className="flex-1 text-[15px] font-semibold">{t('editor.grandTotal')}</p>
         <p className="text-base font-semibold text-emerald-600">
           {formatPrice(cost.total, cost.currency)}
         </p>
       </div>
+      {showEstimate && <p className="mt-1 text-xs text-ink-700" data-testid="cost-estimate-excluded">{t('editor.kitchen.estimate.excluded')}</p>}
       {cost.unpriced.length > 0 && (
         <p className="mt-1 text-xs text-warning-600">
           {t('editor.unpriced', { count: cost.unpriced.length })}
@@ -150,7 +167,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
  * CV3-04 §8.9: the run quantities as rows ("Tezgâh · Meşe laminat · 4,12 m · 1 ek · 2 kesim", "Baza · 6,30 m",
  * "Korniş · 3,40 m"); no price (05b/07 price them on the server).
  */
-function RunCostRows({ lines }: { lines: readonly RunCostLine[] }) {
+function useRunPartTexts(lines: readonly RunCostLine[]): { key: string; text: string }[] {
   const { t, i18n } = useTranslation();
   const templates = useEditorStore((s) => s.templates);
   const metres = new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -188,6 +205,12 @@ function RunCostRows({ lines }: { lines: readonly RunCostLine[] }) {
         text: [t('editor.costRuns.cornice'), finishLabel(line.lineId, 'frontFinish', line.cornice.finish), t('editor.costRuns.length', { length: metres.format(line.cornice.lengthM) })].filter(Boolean).join(' · '),
       });
   }
+  return rows;
+}
+
+function RunCostRows({ lines }: { lines: readonly RunCostLine[] }) {
+  const { t } = useTranslation();
+  const rows = useRunPartTexts(lines);
   return (
     <section className="mt-3 rounded-xl bg-white p-3.5 ring-1 ring-ink-200" aria-labelledby="cost-runs" data-testid="cost-run-lines">
       <h3 id="cost-runs" className="mb-2 text-sm font-semibold">{t('editor.costRuns.title')}</h3>
@@ -207,23 +230,24 @@ function RunCostRows({ lines }: { lines: readonly RunCostLine[] }) {
  * it does not enter the vendor total above (spec §5.3). Visible figures keep the tr-TR lira format; each carries a
  * screen-reader twin with spoken numbers and no dash (ranges read "X ile Y arası").
  */
-function KitchenEstimateGroup({ estimate, runLines }: { estimate: ReferencePrice; runLines: readonly RunCostLine[] }) {
+export function KitchenEstimateGroup({ estimate, runLines }: { estimate: ReferencePrice; runLines: readonly RunCostLine[] }) {
   const { t, i18n } = useTranslation();
   const scene = useFrozenDuringRunDrag((s) => s.scene);
   const products = useEditorStore((s) => s.products);
   const lira = (kurus: number) => displayTry(kurus, TOTAL_STEP_TRY);
+  const measures = new Map(useRunPartTexts(runLines).map((row) => [row.key, row.text]));
   const rows = estimate.lines.map((line) => {
     let label: string;
     if (line.kind === 'module') {
       const item = scene?.items.find((i) => i.id === line.itemId);
-      label = t('editor.kitchen.estimate.module', {
-        name: (item && products[item.productId]?.name) ?? line.moduleType ?? '',
-        cm: item?.config ? Math.round(item.config.width * 100) : 0,
-      });
+      const name = item ? products[item.productId]?.name : undefined;
+      // A line whose item is gone (scene and estimate disagree) names the module generically and shows no width.
+      label = name && item?.config ? t('editor.kitchen.estimate.module', { name, cm: Math.round(item.config.width * 100) }) : (name ?? t('editor.kitchen.estimate.moduleFallback'));
     } else {
       const index = runLines.findIndex((r) => r.runId === line.runId);
       const run = index < 0 ? '' : t('editor.kitchen.module.runLabel', { n: index + 1, kind: t(`editor.kitchen.module.kind.${runLines[index]!.kind}`) });
-      label = [t(`editor.costRuns.${line.kind}`), run].filter(Boolean).join(' · ');
+      // The measures ("Tezgâh · Meşe laminat · 4,12 m · 1 ek") come from the quantity rows this group replaces.
+      label = [measures.get(`${line.runId}:${line.kind}`) ?? t(`editor.costRuns.${line.kind}`), run].filter(Boolean).join(' · ');
     }
     return { key: `${line.kind}:${line.itemId ?? line.runId}`, label, amount: lira(line.kurus) };
   });
@@ -231,8 +255,8 @@ function KitchenEstimateGroup({ estimate, runLines }: { estimate: ReferencePrice
   const high = lira(estimate.high);
   return (
     <section className="mt-3 rounded-xl bg-white p-3.5 ring-1 ring-ink-200" aria-labelledby="cost-estimate" data-testid="cost-estimate">
-      <h3 id="cost-estimate" className="mb-2 text-sm font-semibold">
-        {t('editor.kitchen.estimate.title')}
+      <h3 className="mb-2 text-sm font-semibold">
+        <span id="cost-estimate">{t('editor.kitchen.estimate.title')}</span>
         <IndicativeBadge />
       </h3>
       <ul className="space-y-1.5">
@@ -240,8 +264,17 @@ function KitchenEstimateGroup({ estimate, runLines }: { estimate: ReferencePrice
           <li key={row.key} className="flex items-baseline gap-3 text-[13px] text-ink-700" data-testid="cost-estimate-line">
             <span className="min-w-0 flex-1">{row.label}</span>
             <span className="shrink-0 tabular-nums font-medium text-ink-950">
-              <span aria-hidden="true">{t('editor.kitchen.modulePicker.price', { price: formatPrice(row.amount) })}</span>
-              <span className="sr-only">{t('editor.kitchen.modulePicker.priceSr', { amount: spokenNumber(i18n.language, row.amount) })}</span>
+              {row.amount === 0 ? (
+                <>
+                  <span aria-hidden="true">{t('editor.kitchen.picker.delta.included')}</span>
+                  <span className="sr-only">{t('editor.kitchen.estimate.includedSr')}</span>
+                </>
+              ) : (
+                <>
+                  <span aria-hidden="true">{t('editor.kitchen.modulePicker.price', { price: formatPrice(row.amount) })}</span>
+                  <span className="sr-only">{t('editor.kitchen.modulePicker.priceSr', { amount: spokenNumber(i18n.language, row.amount) })}</span>
+                </>
+              )}
             </span>
           </li>
         ))}

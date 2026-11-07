@@ -1,116 +1,255 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 /**
- * CV3-05a5a / 05a5d (spec §5.3, §5.5, §6, review M5): the reference-price estimate is opt-in
+ * CV3-05a5a / 05a5d (spec §5.3, §5.5, §6; reviews M5, security M1-M4, m8): the reference-price estimate is opt-in
  * (`summarizeCost(..., { estimate: card })`) and the API never opts in: save and read responses, public shares and inquiry
  * snapshots carry no `estimate`. This is the source pin; the payload tests live in `kitchen-runs.e2e.ts` (HTTP),
  * `sharing.views.spec.ts` and `budget.spec.ts`.
  *
- * What it scans (the 05a5a version missed a card passed through a variable and anything after a `;` in a call):
- * every non-test source file that mentions `summarizeCost` at all, comments stripped, as a whole file, not call text.
+ * It reads the code with the TypeScript compiler API (not regexes), so comments, string literals, aliased imports,
+ * namespace imports, destructuring and re-exports cannot hide or fake a match.
  */
 const SRC = join(__dirname, '..');
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return files(path);
-    return /\.ts$/.test(name) && !/\.(spec|test|e2e)\.ts$/.test(name) && !path.includes('__fixtures__') ? [path] : [];
+    return /\.ts$/.test(name) &&
+      !/\.(spec|test|e2e)\.ts$/.test(name) &&
+      !path.includes('__fixtures__')
+      ? [path]
+      : [];
   });
 
-/** Comments are not code; blank them so words in prose cannot trip a match. */
-export function stripComments(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+/** Names that mean "a price estimate", matched anywhere in an identifier or property name, any case. */
+const ESTIMATE_LIKE = /estimate|cardversion|ratecard/i;
+/** The reference-price engine surface; the API may use none of it, except the explicit allow-list below. */
+const PRICE_ENGINE =
+  /^(referencePrice|ReferencePrice|ReferencePriceLine|ReferencePriceDelta|RateCardV1|RateCardV1Schema|RENODA_REFERENCE_CARD_V1|tierRate)$/;
+/** CV3-05a5a: admin write-time validation of config-line option tiers. The only API use of the reference card. */
+const PRICE_ENGINE_ALLOWED: Record<string, readonly string[]> = {
+  'config-lines/config-lines.service.ts': ['RENODA_REFERENCE_CARD_V1', 'lineOptionsPriceIssues'],
+  'config-lines/seed/line-seed.ts': ['RENODA_REFERENCE_CARD_V1', 'lineOptionsPriceIssues'],
+};
+
+export interface Scan {
+  /** Every use of `summarizeCost` that is not an import, a `typeof` or a direct call (an alias, a re-export, a value). */
+  strays: string[];
+  /** The argument lists of the direct calls, as source text, with a flag for a spread. */
+  calls: { args: string[]; spread: boolean; options: ts.Expression | undefined }[];
+  /** Identifier or property names that look like an estimate. */
+  estimateNames: string[];
+  /** Names of the price engine surface used in this file. */
+  priceEngine: string[];
+  mentionsSummarizeCost: boolean;
 }
 
-/** The top-level arguments of every `summarizeCost(` call in `code` (balanced parentheses, brackets and braces). */
-export function callArguments(code: string, callee = 'summarizeCost'): string[][] {
-  const calls: string[][] = [];
-  const re = new RegExp(`\\b${callee}\\s*\\(`, 'g');
-  for (let m = re.exec(code); m; m = re.exec(code)) {
-    let depth = 1;
-    let arg = '';
-    const args: string[] = [];
-    let quote: string | null = null;
-    for (let i = m.index + m[0].length; i < code.length && depth > 0; i++) {
-      const c = code[i]!;
-      if (quote) {
-        arg += c;
-        if (c === quote && code[i - 1] !== '\\') quote = null;
-        continue;
-      }
-      if (c === '"' || c === "'" || c === '`') quote = c;
-      if ('([{'.includes(c)) depth++;
-      if (')]}'.includes(c)) depth--;
-      if (depth === 0) break;
-      if (c === ',' && depth === 1) {
-        args.push(arg.trim());
-        arg = '';
-      } else arg += c;
+export function scan(text: string, fileName = 'x.ts'): Scan {
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
+  const out: Scan = {
+    strays: [],
+    calls: [],
+    estimateNames: [],
+    priceEngine: [],
+    mentionsSummarizeCost: false,
+  };
+  // Local names bound to summarizeCost (aliases) and namespace imports (`eng.summarizeCost`).
+  const aliases = new Set<string>(['summarizeCost']);
+  const textOf = (n: ts.Node) => n.getText(source);
+  const isName = (
+    n: ts.Node,
+  ): n is ts.Identifier | ts.StringLiteral | ts.NoSubstitutionTemplateLiteral =>
+    ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n);
+
+  // Pass 1: aliases from imports and destructuring are collected so that pass 2 can resolve calls through them.
+  const collect = (n: ts.Node): void => {
+    if (ts.isImportSpecifier(n) && (n.propertyName ?? n.name).text === 'summarizeCost')
+      aliases.add(n.name.text);
+    ts.forEachChild(n, collect);
+  };
+  collect(source);
+
+  const visit = (n: ts.Node): void => {
+    // Names that look like an estimate: declarations, references, property keys, shorthand, quoted keys, element access.
+    if (ts.isIdentifier(n) && ESTIMATE_LIKE.test(n.text)) out.estimateNames.push(n.text);
+    if ((ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && n.parent) {
+      const p = n.parent;
+      const isKey =
+        (ts.isPropertyAssignment(p) && p.name === n) ||
+        (ts.isElementAccessExpression(p) && p.argumentExpression === n) ||
+        (ts.isPropertySignature(p) && p.name === n);
+      if (isKey && ESTIMATE_LIKE.test(n.text)) out.estimateNames.push(n.text);
     }
-    if (arg.trim()) args.push(arg.trim());
-    calls.push(args);
-  }
-  return calls;
+    if (ts.isIdentifier(n) && PRICE_ENGINE.test(n.text)) out.priceEngine.push(n.text);
+
+    const mentions = isName(n) && n.text === 'summarizeCost';
+    if (mentions) out.mentionsSummarizeCost = true;
+    if (mentions || (ts.isIdentifier(n) && aliases.has(n.text) && n.text !== 'summarizeCost')) {
+      const p = n.parent;
+      const callee = (c: ts.Node) => ts.isCallExpression(p) && p.expression === c;
+      const okImport =
+        ts.isImportSpecifier(p) && (p.propertyName === n || (!p.propertyName && p.name === n));
+      const okAliasDecl = ts.isImportSpecifier(p) && p.name === n && p.propertyName !== undefined;
+      const okType = ts.isTypeQueryNode(p);
+      const okDirect = callee(n);
+      // eng.summarizeCost(...) and eng['summarizeCost'](...)
+      const okMember =
+        (ts.isPropertyAccessExpression(p) &&
+          p.name === n &&
+          ts.isCallExpression(p.parent) &&
+          p.parent.expression === p) ||
+        (ts.isElementAccessExpression(p) &&
+          p.argumentExpression === n &&
+          ts.isCallExpression(p.parent) &&
+          p.parent.expression === p);
+      if (!(okImport || okAliasDecl || okType || okDirect || okMember))
+        out.strays.push(`${textOf(p).slice(0, 80)}`);
+    }
+    if (ts.isCallExpression(n)) {
+      const f = n.expression;
+      const name = ts.isIdentifier(f)
+        ? f.text
+        : ts.isPropertyAccessExpression(f)
+          ? f.name.text
+          : ts.isElementAccessExpression(f) && isName(f.argumentExpression)
+            ? f.argumentExpression.text
+            : '';
+      if (name === 'summarizeCost' || (ts.isIdentifier(f) && aliases.has(f.text))) {
+        out.calls.push({
+          args: n.arguments.map(textOf),
+          spread: n.arguments.some(ts.isSpreadElement),
+          options: n.arguments[5],
+        });
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(source);
+  return out;
 }
 
-const STRIPPED = new Map(files(SRC).map((f) => [f, stripComments(readFileSync(f, 'utf8'))]));
+/** The options argument must be absent or an object literal whose only property is `runLines`. */
+export const optionsAreRunLinesOnly = (options: ts.Expression | undefined): boolean =>
+  options === undefined ||
+  (ts.isObjectLiteralExpression(options) &&
+    options.properties.every(
+      (p) =>
+        (ts.isShorthandPropertyAssignment(p) || ts.isPropertyAssignment(p)) &&
+        ts.isIdentifier(p.name) &&
+        p.name.text === 'runLines',
+    ));
+
 const rel = (f: string) => f.slice(SRC.length + 1);
-const callers = [...STRIPPED].filter(([, code]) => code.includes('summarizeCost'));
+const SCANS = new Map(files(SRC).map((f) => [rel(f), scan(readFileSync(f, 'utf8'), f)]));
+const callers = [...SCANS].filter(([, s]) => s.mentionsSummarizeCost);
 
 describe('API cost summaries stay estimate-free', () => {
   it('finds the known call sites (designs, inquiry messages, AI budget)', () => {
-    expect(callers.map(([f]) => rel(f)).sort()).toEqual(['ai/propose/budget.ts', 'messaging/messaging.service.ts', 'rooms/designs.service.ts']);
+    expect(callers.map(([f]) => f).sort()).toEqual([
+      'ai/propose/budget.ts',
+      'messaging/messaging.service.ts',
+      'rooms/designs.service.ts',
+    ]);
   });
 
-  it('a file that summarises costs never mentions an estimate, a rate card or the reference price (so a variable cannot carry one in)', () => {
-    for (const [file, code] of callers) {
-      const hits = code.match(/\bestimate\b|\bcardVersion\b|RENODA_REFERENCE_CARD|RateCardV1|\brateCard\b|\breferencePrice\b/gi) ?? [];
-      expect([rel(file), hits]).toEqual([rel(file), []]);
-    }
+  it('a file that summarises costs has no estimate-like name, rate card or reference price in it (so a variable cannot carry one in)', () => {
+    for (const [file, s] of callers)
+      expect([file, s.estimateNames, s.priceEngine]).toEqual([file, [], []]);
   });
 
-  it('every summarizeCost call is a direct call whose options argument is absent or exactly `{ runLines }`', () => {
-    for (const [file, code] of callers) {
-      // No aliasing, no passing it around: the only other mentions allowed are the import and `typeof summarizeCost` (a type).
-      const uses = code.replace(/import\s*\{[^}]*\}\s*from\s*'[^']+';?/g, '').replace(/typeof\s+summarizeCost/g, '').match(/\bsummarizeCost\b(?!\s*\()/g) ?? [];
-      expect([rel(file), uses]).toEqual([rel(file), []]);
-      for (const args of callArguments(code)) {
-        // (scene, products, room?, templates?, dims?, options?)
-        expect(args.length, `${rel(file)}: ${args.join(' | ')}`).toBeLessThanOrEqual(6);
-        const options = args[5];
-        if (options !== undefined) expect([rel(file), options]).toEqual([rel(file), expect.stringMatching(/^\{\s*runLines\s*(:\s*[\w.]+)?\s*\}$/)]);
+  it('every summarizeCost use is a direct call (through any alias) with an options argument that is absent or exactly `{ runLines }`', () => {
+    for (const [file, s] of callers) {
+      expect([file, s.strays]).toEqual([file, []]);
+      expect(s.calls.length, file).toBeGreaterThan(0);
+      for (const call of s.calls) {
+        expect([
+          file,
+          call.spread,
+          call.args.length <= 6,
+          optionsAreRunLinesOnly(call.options),
+        ]).toEqual([file, false, true, true]);
       }
     }
   });
 
-  it('the cost and response layers of designs, sharing and messaging expose no estimate field at all', () => {
-    const layers = [...STRIPPED].filter(([f]) => /^(rooms|sharing|messaging)\//.test(rel(f)) || rel(f) === 'ai/propose/budget.ts');
+  it('the cost and response layers of designs, sharing and messaging expose no estimate-like name at all', () => {
+    const layers = [...SCANS].filter(
+      ([f]) => /^(rooms|sharing|messaging)\//.test(f) || f === 'ai/propose/budget.ts',
+    );
     expect(layers.length).toBeGreaterThan(10);
-    for (const [file, code] of layers) {
-      const hits = code.match(/\bestimate\b|\bcardVersion\b/gi) ?? [];
-      expect([rel(file), hits]).toEqual([rel(file), []]);
-    }
+    for (const [file, s] of layers) expect([file, s.estimateNames]).toEqual([file, []]);
   });
 
-  describe('the scanner itself (blind spots closed)', () => {
-    it('reads a call across lines and past a semicolon, and a variable-carried option', () => {
-      const code = stripComments(`
-        const opts = { estimate: card };
-        summarizeCost(scene, priced, room, templates, dims, opts);
-        summarizeCost(
-          scene, priced, room, (() => { a(); return t; })(), dims,
-          { runLines, estimate: card },
-        );`);
-      const calls = callArguments(code);
-      expect(calls).toHaveLength(2);
-      expect(calls[0]![5]).toBe('opts');
-      expect(calls[1]![5]).toMatch(/estimate/);
-      expect(calls[1]![3]).toContain('a(); return t;');
+  it('no API source uses the reference-price engine (referencePrice, RateCardV1, the reference card) beyond the config-line option check', () => {
+    for (const [file, s] of SCANS) {
+      const allowed = PRICE_ENGINE_ALLOWED[file] ?? [];
+      expect([file, s.priceEngine.filter((n) => !allowed.includes(n))]).toEqual([file, []]);
+    }
+    // The allow-list is real: both files do use the reference card, and nothing else is allowed to.
+    for (const file of Object.keys(PRICE_ENGINE_ALLOWED))
+      expect(SCANS.get(file)?.priceEngine).toContain('RENODA_REFERENCE_CARD_V1');
+  });
+
+  describe('the scanner itself (the regex-era blind spots stay closed)', () => {
+    const run = (code: string) => scan(code);
+    it('resolves an aliased import, a namespace call, a destructured value and a re-export', () => {
+      expect(
+        run(`import { summarizeCost as sc } from 'x'; sc(a, b, c, d, e, { estimate: card });`)
+          .calls,
+      ).toHaveLength(1);
+      expect(
+        run(`import * as eng from 'x'; eng.summarizeCost(a, b, c, d, e, opts);`).calls,
+      ).toHaveLength(1);
+      expect(run(`import * as eng from 'x'; eng['summarizeCost'](a, b);`).calls).toHaveLength(1);
+      expect(
+        run(`import { summarizeCost } from 'x'; const f = summarizeCost; f(a);`).strays,
+      ).toHaveLength(1);
+      expect(run(`import { summarizeCost as sc } from 'x'; const f = sc;`).strays).toHaveLength(1);
+      expect(run(`export { summarizeCost } from 'x';`).strays).toHaveLength(1);
+      expect(run(`const { summarizeCost: g } = eng; g(a);`).strays).toHaveLength(1);
+      expect(
+        run(`import { summarizeCost } from 'x'; type T = ReturnType<typeof summarizeCost>;`).strays,
+      ).toEqual([]);
     });
-    it('does not trip on prose in comments', () => {
-      expect(stripComments('// the estimate is opt-in\n/* estimate */ const x = 1;')).not.toMatch(/estimate/);
+    it('sees code after "//" or "/*" inside a string, and ignores prose in comments and strings', () => {
+      const hidden = run(
+        `import { summarizeCost } from 'x'; const u = "a//b"; const v = "/*"; summarizeCost(s, p, r, t, d, { runLines, kitchenEstimate: card }); const w = "*/";`,
+      );
+      expect(hidden.calls).toHaveLength(1);
+      expect(optionsAreRunLinesOnly(hidden.calls[0]!.options)).toBe(false);
+      expect(
+        run(`// the estimate is opt-in\n/* estimate */ const msg = 'estimate';`).estimateNames,
+      ).toEqual([]);
+    });
+    it('matches estimate-like names broadly, in any case, including quoted keys and element access', () => {
+      expect(
+        run(
+          `const kitchenEstimate = 1; const x = { estimates: 1, 'priceEstimate': 2, CardVersion: 3 }; y['rateCard'];`,
+        ).estimateNames.sort(),
+      ).toEqual(
+        ['CardVersion', 'estimates', 'kitchenEstimate', 'priceEstimate', 'rateCard'].sort(),
+      );
+    });
+    it('reads multi-line calls, a ";" inside an argument, spreads and variable options', () => {
+      const code = `import { summarizeCost } from 'x';
+        const opts = { runLines };
+        summarizeCost(s, p, r, (() => { a(); return t; })(), d, opts);
+        summarizeCost(s, p, r, t, d, { runLines });
+        summarizeCost(...args);`;
+      const s = run(code);
+      expect(s.calls).toHaveLength(3);
+      expect(optionsAreRunLinesOnly(s.calls[0]!.options)).toBe(false);
+      expect(optionsAreRunLinesOnly(s.calls[1]!.options)).toBe(true);
+      expect(s.calls[2]!.spread).toBe(true);
+    });
+    it('flags the price engine surface', () => {
+      expect(run(`import { referencePrice, type RateCardV1 } from 'x';`).priceEngine).toEqual([
+        'referencePrice',
+        'RateCardV1',
+      ]);
     });
   });
 });

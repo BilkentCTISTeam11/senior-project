@@ -18,7 +18,9 @@ export function KitchenEstimateChip() {
   const openSheet = useEditorStore((s) => s.openSheet);
   const range = useMemo(() => {
     const e = cost?.estimate;
-    return e && e.lines.some((l) => l.kind === 'module') ? { low: displayTry(e.low, TOTAL_STEP_TRY), high: displayTry(e.high, TOTAL_STEP_TRY) } : null;
+    return e && e.lines.some((l) => l.kind === 'module')
+      ? { low: displayTry(e.low, TOTAL_STEP_TRY), high: displayTry(e.high, TOTAL_STEP_TRY) }
+      : null;
   }, [cost]);
   if (!range) return null;
   return (
@@ -26,14 +28,24 @@ export function KitchenEstimateChip() {
       type="button"
       onClick={() => openSheet('cost')}
       data-testid="running-total-kitchen"
-      aria-label={t('editor.kitchen.estimate.chipSr', { low: spokenNumber(i18n.language, range.low), high: spokenNumber(i18n.language, range.high) })}
+      aria-label={t('editor.kitchen.estimate.chipSr', {
+        low: spokenNumber(i18n.language, range.low),
+        high: spokenNumber(i18n.language, range.high),
+      })}
       className={cn(
         'pointer-events-auto flex min-h-11 flex-wrap items-center gap-x-1.5 rounded-full bg-ink-50 px-3.5 py-1 text-xs font-semibold',
         FLOAT_SHADOW,
       )}
     >
-      <span aria-hidden="true">{t('editor.kitchen.estimate.chip', { low: formatPrice(range.low), high: new Intl.NumberFormat('tr-TR').format(range.high) })}</span>
-      <span aria-hidden="true" className="font-normal text-ink-700">{t('editor.kitchen.estimate.vat')}</span>
+      <span aria-hidden="true">
+        {t('editor.kitchen.estimate.chip', {
+          low: formatPrice(range.low),
+          high: new Intl.NumberFormat('tr-TR').format(range.high),
+        })}
+      </span>
+      <span aria-hidden="true" className="font-normal text-ink-700">
+        {t('editor.kitchen.estimate.vat')}
+      </span>
     </button>
   );
 }

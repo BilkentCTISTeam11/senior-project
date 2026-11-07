@@ -569,11 +569,16 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(summary).not.toHaveProperty('configuredLines');
   });
 
-  /** True when `key` appears anywhere in a JSON value, as an own property name. */
-  const hasKey = (value: unknown, key: string): boolean =>
-    Array.isArray(value)
-      ? value.some((x) => hasKey(x, key))
-      : value !== null && typeof value === 'object' && Object.entries(value).some(([k, x]) => k === key || hasKey(x, key));
+  /** The key names in a JSON value (any depth, arrays included) that look like a price estimate: estimate*, cardVersion, rateCard*, referencePrice. */
+  const estimateKeys = (value: unknown, found: string[] = []): string[] => {
+    if (Array.isArray(value)) value.forEach((x) => estimateKeys(x, found));
+    else if (value !== null && typeof value === 'object')
+      for (const [k, x] of Object.entries(value)) {
+        if (/estimate|cardversion|ratecard|referenceprice/i.test(k)) found.push(k);
+        estimateKeys(x, found);
+      }
+    return found;
+  };
 
   it('05a5d: no response or snapshot carries a price estimate (save, check, GET, share, inquiry); the client estimate is display only', async () => {
     const d = await fresh();
@@ -587,12 +592,12 @@ describe('CV3-03b kitchen runs on the server', () => {
     const opened = await t.http().post(`${api}/inquiries`).set(d.as).send({ productId: ordinary, body: 'Mutfak', designId: d.id }).expect(201);
     const payloads = { save: saved.body, check: checked.body, get: (await d.get()).body, share: share.body, publicShare: pub.body, inquiry: opened.body };
     for (const [name, body] of Object.entries(payloads)) {
-      expect([name, hasKey(body, 'estimate'), hasKey(body, 'cardVersion')]).toEqual([name, false, false]);
+      expect([name, estimateKeys(body)]).toEqual([name, []]);
     }
     // The stored inquiry snapshot (Json column) too, not only what the route echoed.
     const stored = await t.prisma.message.findMany({ where: { attachedDesignId: d.id }, select: { attachedSummary: true } });
     expect(stored.length).toBeGreaterThan(0);
-    expect(hasKey(stored, 'estimate')).toBe(false);
+    expect(estimateKeys(stored)).toEqual([]);
   });
 
   it('05a5d: a client-sent estimate is refused (top level, strict DTO) or never stored (inside the scene); nothing is priced from it', async () => {
@@ -604,13 +609,14 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(await d.version()).toBe(before);
     const checkTop = await t.http().post(`${api}/designs/${d.id}/check`).set(d.as).set(V2).send({ scene, estimate: { low: 1 } });
     expect(checkTop.status).toBe(400);
-    // Inside the scene the schema drops unknown keys: the save may succeed, but the stored scene has no estimate.
+    // Inside the scene: SceneDocumentSchema is a non-strict object (it strips unknown keys; only `config`, `slot` and the
+    // run/composition shapes are strict), so the save is accepted with 200 and the stored scene has no estimate. If the scene
+    // schema ever becomes strict this turns into a 400 and must be changed on purpose.
     const inner = await t.http().put(`${api}/designs/${d.id}`).set(d.as).set(V2).send({ scene: { ...scene, estimate: { low: 1, mid: 1, high: 1, cardVersion: 'x' } }, baseVersion: before });
-    if (inner.status === 200) {
-      const row = await t.prisma.design.findUniqueOrThrow({ where: { id: d.id } });
-      expect(hasKey(row.scene, 'estimate')).toBe(false);
-      expect(hasKey(inner.body, 'estimate')).toBe(false);
-    } else expect(inner.status).toBe(400);
+    expect(inner.status).toBe(200);
+    const row = await t.prisma.design.findUniqueOrThrow({ where: { id: d.id } });
+    expect(estimateKeys(row.scene)).toEqual([]);
+    expect(estimateKeys(inner.body)).toEqual([]);
   });
 
   it('04b capability: worktop with a v1-only header is 409; a stored v2 scene saved v1-only is 409; v1+v2 saves', async () => {

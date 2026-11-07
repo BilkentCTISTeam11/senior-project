@@ -4434,10 +4434,12 @@
       "estimate": {
         "title": "Mutfak (tahmini)",
         "chip": "+ Mutfak ~{{low}}–{{high}} tahmini",
-        "chipSr": "Mutfak tahmini: yaklaşık {{low}} ile {{high}} lira arası, KDV dahil. Maliyet özetini aç.",
+        "chipSr": "Mutfak tahmini, KDV dahil, yaklaşık {{low}} ile {{high}} lira arası. Maliyet özetini aç.",
+        "excluded": "Genel toplam mutfak tahminini içermez.",
+        "includedSr": "diğer kalemlere dahil, tahmini",
+        "moduleFallback": "Modül",
         "vat": "KDV dahil",
         "module": "{{name}} · {{cm}} cm",
-        "part": "{{part}} · {{run}}",
         "total": "Mutfak toplamı",
         "totalSr": "Mutfak toplamı yaklaşık {{low}} ile {{high}} lira arası, KDV dahil, tahmini",
         "disclaimer": "Fiyatlar Renoda referans oranlarıyla hesaplanan tahminlerdir, bağlayıcı değildir."

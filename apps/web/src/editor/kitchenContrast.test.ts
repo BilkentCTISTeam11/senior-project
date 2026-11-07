@@ -14,7 +14,7 @@ const ratio = (a: string, b: string) => {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
 };
-const SOURCES = ['KitchenSheet', 'KitchenModuleSheet', 'KitchenControls', 'KitchenPlanPicker', 'KitchenTargetList', 'KitchenModulePicker', 'KitchenModuleGlyph', 'KitchenModuleList', 'KitchenMemberToolbar', 'KitchenAnnouncer', 'KitchenOptionPicker', 'KitchenLookRow'];
+const SOURCES = ['KitchenSheet', 'KitchenModuleSheet', 'KitchenControls', 'KitchenPlanPicker', 'KitchenTargetList', 'KitchenModulePicker', 'KitchenModuleGlyph', 'KitchenModuleList', 'KitchenMemberToolbar', 'KitchenAnnouncer', 'KitchenOptionPicker', 'KitchenLookRow', 'KitchenEstimateChip'];
 const sourceOf = (name: string) => sources[`./${name}.tsx`]!;
 
 describe('kitchen text contrast', () => {
@@ -56,5 +56,14 @@ describe('kitchen text contrast', () => {
     expect(ratio(token('ink-700'), '#ffffff')).toBeGreaterThanOrEqual(4.5);
     // The badge's text token on white (its own tint is 10 % of the same hue).
     expect(ratio(token('warning-700'), '#ffffff')).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('estimate surfaces (CV3-05a5d)', () => {
+  it('the CostSheet estimate group uses only ink-700/ink-950 text, never ink-500 or warning-600', async () => {
+    const raw = (await import('./sheets/CostSheet.tsx?raw')).default as string;
+    const group = raw.slice(raw.indexOf('export function KitchenEstimateGroup'));
+    expect(group).not.toMatch(/text-ink-500|text-warning-600|opacity-/);
+    expect(group).toMatch(/text-ink-700/);
   });
 });
