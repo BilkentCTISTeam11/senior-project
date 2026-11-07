@@ -3574,6 +3574,7 @@
       "SLOT_DUPLICATE": "Bu yerde zaten bir gömme eşya var.",
       "SLOT_LIMIT": "Bir modülde en fazla {{limit}} gömme eşya olabilir.",
       "ITEM_DUPLICATE_ID": "İki eşyanın kimliği aynı.",
+      "PARAM_EXCLUSIVE": "Boyutu ayarlanan ya da bir yere bağlanan eşya aynı anda mutfak modülü, gömme eşya, modüler grup üyesi ya da başka eşyanın üstünde olamaz.",
       "CONFIG_REQUIRED": "Ayarlanabilir bir modülün ölçüsü ve seçenekleri seçilmeli.",
       "CONFIG_TEMPLATE_UNKNOWN": "Bu modülün şablonu bulunamadı.",
       "CONFIG_LINE_UNAVAILABLE": "Bu modül artık sunulmuyor.",

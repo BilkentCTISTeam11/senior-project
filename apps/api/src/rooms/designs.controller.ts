@@ -46,7 +46,8 @@ const SceneWrite = () =>
       description:
         'FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while ' +
         'CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is ' +
-        'off; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with ' +
+        'off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with ' +
+        'details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with ' +
         'no system it is refused), ' +
         'CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), ' +
         'CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), ' +
