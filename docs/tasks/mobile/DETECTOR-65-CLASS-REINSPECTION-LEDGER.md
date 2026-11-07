@@ -23,7 +23,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M09 | 90 | 90 | 3506 | 1069 | 10 | 0 | 90/90 | Done r3508 (Claude) |
 | M10 | 89 | 89 | 2717 | 1017 | 65 | 0 | 89/89 | Done r2720 (Claude) |
 | M11 | 60 | 60 | 2816 | 619 | 0 | 0 | 60/60 | Done r2818 (Claude) |
-| M12 | 60 | 60 | 2638 | 1101 | 0 | 0 | 0/60 | Not started |
+| M12 | 60 | 60 | 2638 | 1101 | 0 | 0 | 60/60 | Done r2640 (Claude) |
 | M13 | 86 | 86 | 1735 | 648 | 0 | 0 | 0/86 | Not started |
 | M14 | 53 | 53 | 937 | 312 | 0 | 0 | 0/53 | Not started |
 | M15 | 88 | 88 | 77 | 853 | 16 | 0 | 0/88 | Not started |
@@ -213,3 +213,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - Revision 2817: changed 4 `glass_door` boxes (`on_glass_door_1`, frames 21 and 40–42) to `room_divider`. They are black-framed metal mesh divider panels, and the owner's rule says mesh panels are `room_divider`, never `glass_door`. The same panels are already `room_divider` in other frames.
 - A blurred round ceiling device in frame 4 could not be identified as a class and stays unlabelled. None of the newer classes appears.
 - Revision **2818**: certification was saved separately. Result: 60/60 exactly-65 scopes, 619 positive boxes, `finished=true`.
+
+### M12 — complete (60/60)
+
+- Swapped to the 65-class package on port 8771, with a backup at `.tmp/m12-review65/` at revision 2638.
+- **Missing plants.** The video had zero `potted_plant` boxes, although bamboo arrangements are visible throughout. The owner's rule is that a bamboo arrangement in a shared planter is one `potted_plant`, including when seen behind a mesh divider.
+- Revision 2639 added 35 `potted_plant` boxes, drawn by mouse on the tool canvas and checked in overlays:
+  - `m12_bamboo_sofa`, the bamboo behind the grey and white sofa: frames 1–11 and 43–49.
+  - `m12_bamboo_back`, the planter behind the dining and armchair area, including where seen through the mesh: frames 12–17, 23, 31–32 and 37–40.
+  - `m12_bamboo_tall`, the tall bamboo with a white planter: frames 18–22.
+- Revision 2639 also added one `decoration` box, `m12_blossom_tree`, for the cream blossom tree partly visible in frame 38. In M12 that tree is labelled `decoration`, while M01 labels the same kind of tree `potted_plant`. The video's own convention was kept, and the class choice for blossom trees is left as an open consistency point for the owner.
+- Revision **2640**: certification was saved separately. Result: 60/60 exactly-65 scopes, 1,137 positive boxes, `finished=true`.
