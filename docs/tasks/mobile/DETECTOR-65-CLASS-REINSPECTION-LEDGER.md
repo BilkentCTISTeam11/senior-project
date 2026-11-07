@@ -18,7 +18,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M04 | 60 | 60 | 802 | 274 | 48 | 54 | 60/60 | Done r841 (Claude) |
 | M05 | 90 | 90 | 149 | 888 | 7 | 128 | 90/90 | Done r150 (Claude) |
 | M06 | 60 | 60 | 103 | 514 | 1 | 53 | 60/60 | Done r104 (Claude) |
-| M07 | 60 | 60 | 156 | 499 | 0 | 93 | 0/60 | Not started |
+| M07 | 60 | 60 | 156 | 499 | 0 | 93 | 60/60 | Done r157 (Claude) |
 | M08 | 60 | 60 | 115 | 560 | 0 | 136 | 0/60 | Not started |
 | M09 | 90 | 90 | 3506 | 1069 | 10 | 0 | 0/90 | Not started |
 | M10 | 89 | 89 | 2717 | 1017 | 65 | 0 | 0/89 | Not started |
@@ -173,3 +173,10 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - Swapped to the 65-class package on port 8823, with a backup at `.tmp/m06-review65/` at revision 103.
 - All 60 frames were reviewed. The owner's earlier decisions were kept, including the five-glass `chandelier` on a shared base and the sample swatches marked as local ignores. None of the newer classes appears, and no correction was needed.
 - Revision **104**: certification only. Result: 60/60 exactly-65 scopes, 514 positive / 1 class-ignore box, 53 local regions, `finished=true`.
+
+### M07 — complete (60/60)
+
+- Swapped from the 62-class `m07-wall-sconce` package to the 65-class package on port 8824, with a backup at `.tmp/m07-review65/` at revision 156.
+- The swap script now matches only the python process, not its bash wrapper.
+- All 60 frames were reviewed. The 20 `wall_sconce` boxes on the mirrored nightstand panels are correct: `m07_sconce_near` and `m07_sconce_far`. The lights built into the wardrobes and the LED strips are parts of the furniture and stay unlabelled. No correction was needed.
+- Revision **157**: certification only. Result: 60/60 exactly-65 scopes, 499 positive boxes, 93 local regions, `finished=true`.
