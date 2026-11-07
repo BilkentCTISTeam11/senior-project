@@ -57,7 +57,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M43 | 90 | 90 | 308 | 793 | 147 | 8 | 90/90 | Done r309 (Claude) |
 | M44 | 60 | 60 | 751 | 612 | 98 | 45 | 60/60 | Done r752 (Claude) |
 | M45 | 60 | 60 | 63 | 503 | 48 | 9 | 60/60 | Done r64 (Claude) |
-| M46 | 60 | 60 | 207 | 929 | 229 | 0 | 0/60 | Not started |
+| M46 | 60 | 60 | 207 | 929 | 229 | 0 | 60/60 | Done r208 (Claude) |
 | M47 | 120 | 120 | 712 | 1359 | 24 | 102 | 0/120 | Not started |
 | M48 | 60 | 60 | 314 | 228 | 88 | 0 | 0/60 | Not started |
 | M49 | 180 | 180 | 427 | 907 | 64 | 177 | 0/180 | Not started |
@@ -612,3 +612,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The horse sculptures are `decoration`.
 - None of the newer classes appears.
 - Revision **64**: certification only. Result: 60/60 exactly-65 scopes, 503 positive / 48 class-ignore boxes, 9 ignore regions, `finished=true`.
+
+### M46 (port 8805, r207 → r208)
+
+- All 60 frames were checked one by one. No label change was needed.
+- Already consistent:
+  - The domes are `security_camera`, and the egg-shaped mirrors are `mirror`.
+  - The ceiling spots are `surface_spotlight` and `spotlight`, and the glass fixtures are `chandelier`.
+  - The white wall rack is `shelf`, and the wall electrical cabinet is unlabelled.
+  - Price cards and far items are class-ignore.
+- None of the newer classes appears.
+- Revision **208**: certification only. Result: 60/60 exactly-65 scopes, 929 positive / 229 class-ignore boxes, `finished=true`.
