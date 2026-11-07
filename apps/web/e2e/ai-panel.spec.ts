@@ -88,7 +88,7 @@ async function openAndPropose(page: Page, designId: string) {
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
   await page.getByTestId('ai-fab').click();
-  await expect(page.getByTestId('ai-sheet')).toBeVisible();
+  await expect(page.getByTestId('editor-sheet-panel')).toBeVisible();
   await page.getByLabel(/Odanı anlat/).fill('Sade ve sıcak bir oturma odası');
   await page.getByLabel(/En çok/).fill('60000');
   await page.getByTestId('ai-submit').click();
@@ -102,7 +102,7 @@ test('the rail button opens the form; the sheet is modal while the form is shown
   await expect(page.getByTestId('editor')).toBeVisible();
   await expect(page.getByTestId('ai-fab')).toBeVisible();
   await page.getByTestId('ai-fab').click();
-  await expect(page.getByTestId('ai-sheet')).toBeVisible();
+  await expect(page.getByTestId('editor-sheet-panel')).toBeVisible();
   await expect(page.getByTestId('ai-allowance')).toContainText('Bu ay kalan öneri hakkı');
   await expect(page.getByTestId('ai-submit')).toBeVisible();
 });
@@ -121,7 +121,7 @@ test('pending, review, toggling, preview banner, Uygula (one undo step) and the 
   await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
   for (const slot of ['s1', 's7', 's8']) await expect(page.getByTestId(`ai-review-row-${slot}`)).toBeVisible();
   await expect(page.getByTestId('ai-preview-banner')).toHaveText('Önizleme — henüz uygulanmadı');
-  await expect(page.getByTestId('ai-sheet').locator('button.absolute.inset-0')).toHaveCount(0);
+  await expect(page.getByTestId('editor-sheet-panel').locator('button.absolute.inset-0')).toHaveCount(0);
   const viewport = page.viewportSize()!;
   const box = (await page.getByTestId('ai-apply').boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
@@ -163,7 +163,8 @@ test('AI-20b: an existing-item suggestion row renders off; one whose item is not
   const toggle = page.getByTestId('ai-switch-x1');
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(toggle).toHaveAttribute('aria-disabled', 'true');
-  await toggle.click();
+  // `force`: Playwright refuses to click an aria-disabled control, and the point here is that the click changes nothing.
+  await toggle.click({ force: true });
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByTestId('ai-suggestion-disabled-x1')).toContainText('değişti');
   await expect(page.getByTestId('ai-review-row-x1')).toContainText('Geçişi daraltıyor.');
@@ -212,19 +213,20 @@ for (const size of [{ width: 412, height: 915 }, { width: 360, height: 640 }]) {
     const box = (await page.getByTestId('ai-apply').boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(size.height);
-    await expect(page.getByTestId('ai-sheet').locator('button.absolute.inset-0')).toHaveCount(0);
+    await expect(page.getByTestId('editor-sheet-panel').locator('button.absolute.inset-0')).toHaveCount(0);
   });
 
-  // AI-12 F1: the resizable phone sheet. DOM drags work here (canvas drags do not); Chromium has no safe-area inset.
-  test(`the review sheet resizes and closes by drag at ${size.width} x ${size.height}`, async ({ page }) => {
+  // The shared editor sheet (60-A): small / half / full by drag or keys, closed with its close button. DOM drags work here
+  // (canvas drags do not); Chromium has no safe-area inset.
+  test(`the review sheet resizes by drag and closes with its button at ${size.width} x ${size.height}`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize(size);
     const { designId, roomId } = await setup(page);
     await mockAi(page, designId, roomId);
     await openAndPropose(page, designId);
     await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
-    const sheet = page.getByTestId('ai-sheet');
-    const handle = page.getByTestId('ai-sheet-handle');
+    const sheet = page.getByTestId('editor-sheet-panel');
+    const handle = page.getByTestId('sheet-handle');
     await expect(sheet).toHaveAttribute('data-snap', 'half');
     await expect(sheet.locator('button.absolute.inset-0')).toHaveCount(0);
 
@@ -236,27 +238,20 @@ for (const size of [{ width: 412, height: 915 }, { width: 360, height: 640 }]) {
       await page.mouse.up();
     };
 
-    // Up to full: the sheet top (the handle is its first row) is at most 12 px from the top.
+    // Up to full: the sheet stops 72 px below the top (FULL_SHEET_TOP_GAP_PX) so the save pill and the total stay visible.
     await dragHandleTo(0);
     await expect(sheet).toHaveAttribute('data-snap', 'full');
-    await expect.poll(async () => (await handle.boundingBox())!.y).toBeLessThanOrEqual(12 + 1);
+    await expect.poll(async () => (await handle.boundingBox())!.y).toBeLessThanOrEqual(72 + 1);
 
-    // Peek (End/Home keys on the slider): the review footer is fully inside the viewport (m5).
+    // Small (Home on the slider): the sheet collapses to its title row; End brings it back to full.
     await handle.focus();
     await page.keyboard.press('Home');
-    await expect(sheet).toHaveAttribute('data-snap', 'peek');
-    await expect
-      .poll(async () => {
-        const footer = (await page.getByTestId('ai-footer').boundingBox())!;
-        const header = (await sheet.locator('[data-sheet-header]').boundingBox())!;
-        // Inside the viewport and below the header (not squeezed under the title row).
-        return footer.y >= header.y + header.height - 1 && footer.y + footer.height <= size.height;
-      })
-      .toBe(true);
-    await expect(page.getByTestId('ai-apply')).toBeInViewport({ ratio: 1 });
+    await expect(sheet).toHaveAttribute('data-snap', 'small');
+    await page.keyboard.press('End');
+    await expect(sheet).toHaveAttribute('data-snap', 'full');
 
-    // Past peek: the sheet closes, the job's result waits behind the status pill.
-    await dragHandleTo(size.height - 2);
+    // Closing: the job's result waits behind the status pill.
+    await sheet.getByRole('button', { name: 'Kapat' }).click();
     await expect(sheet).toHaveCount(0);
     await expect(page.getByTestId('ai-status-pill')).toBeVisible();
     await page.getByTestId('ai-status-pill').click();
