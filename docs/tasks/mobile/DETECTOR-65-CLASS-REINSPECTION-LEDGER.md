@@ -41,7 +41,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M27 | 60 | 60 | 18 | 1035 | 0 | 64 | 60/60 | Done r19 (Claude) |
 | M28 | 60 | 60 | 18 | 1225 | 0 | 119 | 60/60 | Done r19 (Claude) |
 | M29 | 60 | 60 | 14 | 515 | 0 | 85 | 60/60 | Done r15 (Claude) |
-| M30 | 60 | 60 | 13 | 595 | 0 | 155 | 0/60 | Not started |
+| M30 | 60 | 60 | 13 | 595 | 0 | 155 | 60/60 | Done r14 (Claude) |
 | M31 | 60 | 60 | 1364 | 663 | 1 | 0 | 0/60 | Not started |
 | M32 | 60 | 60 | 2081 | 848 | 2 | 0 | 0/60 | Not started |
 | M33 | 60 | 60 | 2694 | 505 | 0 | 0 | 0/60 | Not started |
@@ -427,3 +427,12 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - Price cards and the far chair groups are ignore regions.
 - None of the newer classes appears.
 - Revision **15**: certification only. Result: 60/60 exactly-65 scopes, 515 positive / 0 class-ignore boxes, 85 ignore regions, `finished=true`.
+
+### M30 (port 8789, r13 → r14)
+
+- All 60 frames were checked one by one. No label change was needed.
+- The video already uses the 65-class set:
+  - 24 `wall_sconce` boxes on the headboard-panel lamps.
+  - The mirrored wardrobe doors are `wardrobe` + `mirror`, the round vanity mirror is `mirror`, and the mesh is `room_divider`.
+  - 155 ignore regions cover the mirror reflections, price cards and far glimpses.
+- Revision **14**: certification only. Result: 60/60 exactly-65 scopes, 595 positive / 0 class-ignore boxes, 155 ignore regions, `finished=true`.
