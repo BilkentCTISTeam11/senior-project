@@ -250,7 +250,7 @@ The flag was toggled with a new guarded script (scratchpad `part4/flag.sh`, keyi
 | 1 | PASS | flag off (`features` = `{}`); API log had no `detector-model` request; room 01a1b6ad… saved VALIDATED, 0 detector traces; raw scan 1794066020643-… has no `detector` block |
 | 2 | PASS (download size not logged) | flag on; `GET /api/v1/capture/detector-model` 200; raw scan `model.source` = `downloaded`, version m9-yolox-s-e150, `modelLoadMs` 87. The presigned RustFS GET bypasses the API log, so the 16,598,384 B transfer is inferred from the successful load |
 | 3 | PASS (function) / quality poor | 32 suggestions; owner pressed Tümünü ekle; room 01a1b6bb… saved with 32 `DETECTOR` + 39 `ROOMPLAN` captured objects; worker `room capture checked` NEEDS_USER (2 ASK `OBJECT_WALL_CROSSING`: a RoomPlan stair and a detector freezer) |
-| 4 | Open | owner checked items in the app editor (findings below); measured size check pending |
+| 4 | FAIL (size) | positions roughly right; sizes are clamped defaults — see the size check below |
 
 Measurements (raw scan 1794066803505-…, salon + kitchen, 240.9 s, ANE `computeUnits: all`):
 
@@ -291,6 +291,27 @@ radiators (kitchen, under the balcony window, right of the balcony door), rugs, 
 coffee table, several wall arts on the console (only 1 shown), the wall clock, a pendant light (wall sconce),
 2 chandeliers, 13 spotlights, the stairs going down, the ceiling level steps, and the shelving unit with a
 sliding door between the two stairs. Walls, the inner wall and level steps belong to the RoomPlan and level tracks.
+
+### Step 4 — size check (owner tape measure vs saved DETECTOR boxes, cm)
+
+| Item | Real (owner) | Saved box (w × h × d) | Verdict |
+|---|---|---|---|
+| Range hood | 60 wide, 70 tall, 45 deep | 35 × 73 × 15 | height ok; width −42 %, depth −67 % |
+| Kitchen window curtain | 120 wide, 62 tall, bottom 83 above the worktop | 100 × 120 (or 128) × 15 | width −17 % (curtain minimum 1 m), height +94 % |
+| Curtain left of the balcony window | 60 wide at the top (wider where gathered), 23 deep, almost floor-length | 100 × 200 × 15, bottom 60 cm | width +67 %, bottom 60 cm too high, depth −35 % |
+| Big plant in front of the TV | 216 tall, 50–80 wide | 60–93 × 87–120 × 60 | height capped at 120 (−44 %) |
+| Mirror behind the sofa | 220 × 120 × 10 | split into 3 boxes, each ≤ 120 | one item → 3 boxes; width capped |
+
+Cause, from the code: `detectedMarkSize` (apps/mobile/src/capture/markDefaults.ts) keeps each measured side between
+half and twice the class default. Keys without their own default use the generic 0.6 m (WALL 0.6 × 0.15 × 0.6,
+FLOOR 0.6³), so plants, mirrors, wall art and range hoods can never exceed 1.2 m and depths are fixed at
+15 or 60 cm. The curtain default (2 × 0.15 × 2.4) forces a 1 m minimum width. So M9-4 fails on size: positions
+are roughly right; sizes are clamped estimates.
+
+Fix 8 (approved with the others): per-class size defaults and ranges for every suggestable key (plant up to
+2.5 m, mirror and wall art up to 2.5 m wide, range hood depth 0.45, curtain 0.4–4 m), plus merging same-class
+wall boxes that touch on one surface (the 3-box mirror). Owner note: curtains should be openable, closable and
+foldable in the editor (length and gathered width adjustable); curtains are often layered (outer, sheer, blind).
 
 ### Analysis from the raw scan
 
