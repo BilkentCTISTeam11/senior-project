@@ -695,3 +695,10 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 ### M60 (port 8819, r13 → r14)
 - Living/dining showroom. All 60 frames scanned; bamboo/plant planters are `potted_plant`, green ceramic jars and small sideboard pots are `decoration`, price cards and round-mirror reflections are ignore regions.
 - No geometry changes; certified 60/60 exhaustive (605 positive, 0 class-ignore, 124 regions).
+
+## Owner answers for the final sweep (2026-11-07)
+- Glass panels in furniture doors, clear or tinted: `glass_door`, never `mirror`. To apply: M29's glass panels labelled `mirror` change to `glass_door`; M39/M40 stay.
+- M39 flower planters and boxes in front of the green wall: add `potted_plant`.
+- M41 goblet pieces: all `decoration`. To apply: the sideboard `table_lamp` boxes change to `decoration`.
+- M49 trunk-only artificial palm: stays unlabelled; no change.
+- These fixes join the M04–M08 ignore-region audit and the M01–M11 consistency check. All of it is applied before era5/era6 publication.
