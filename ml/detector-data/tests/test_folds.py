@@ -29,7 +29,7 @@ def counts(codes=None, classes=20, seed=1):
     for n in range(1, 61):
         boxes = {c: rng.randrange(1, 12) for c in names if rng.random() < .6}
         out[f'M{n:02d}'] = dict(frames=60, boxes=sum(boxes.values()), class_boxes=boxes,
-                                labels_sha256='a' * 64, era6_registry_sha256='b' * 64)
+                                labels_sha256='a' * 64, era_tag='era4', era_registry_sha256='b' * 64)
     return {c: out[c] for c in (codes or out)}
 
 
@@ -139,5 +139,6 @@ def test_tampered_manifests_fail_static_invariants(manifest):
     mutated(manifest, lambda m: m['code_counts']['M01'].update(frames=1))
     mutated(manifest, lambda m: m['groups'].update(B01=['M01', 'M02']))
     mutated(manifest, lambda m: m['rng']['selfcheck'].update({str(SEEDS[0]): '0' * 64}))
+    mutated(manifest, lambda m: m['rng'].update(python=[3, 11]))
     mutated(manifest, lambda m: m['folds'][0]['counts']['frames'].update(train=1))
     mutated(manifest, lambda m: m.update(algorithm='folds-algo-v0'))

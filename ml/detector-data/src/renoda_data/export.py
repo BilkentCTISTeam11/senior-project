@@ -483,9 +483,17 @@ def clamp(bounds, width, height):
     return result if result[2] > result[0] and result[3] > result[1] else None
 
 
+def explicit_scope_enabled():
+    """Frame-level certification applies once the served latest era has the 65-class set."""
+    era = CLASS_ERAS[-1]
+    return era['served_from'] is not None and era['class_count'] >= 65
+
+
 def explicit_scope(frame, all_classes):
     """Frame-level certification (era6 only): reviewed, exhaustive, known unique class names."""
-    if frame.get('exhaustive') is not True:
+    if type(frame.get('exhaustive')) is not bool:
+        raise ValueError('InvalidExhaustiveScope')
+    if frame['exhaustive'] is not True:
         return None
     names = frame.get('exhaustive_classes')
     if (frame['reviewed'] is not True or not isinstance(names, list)
@@ -496,7 +504,7 @@ def explicit_scope(frame, all_classes):
 
 def snapshot_owner(private, config, test=False, fold=None):
     all_classes, _ = latest_classes()
-    era6 = len(CLASS_ERAS) == 5 and CLASS_ERAS[-1]['served_from'] is not None
+    era6 = explicit_scope_enabled()
     classes = {c: i + 1 for i, c in enumerate(config['classes'])}
     if not set(classes) <= set(all_classes):
         raise ValueError('UnknownTrainingClass')
@@ -559,8 +567,12 @@ def snapshot_owner(private, config, test=False, fold=None):
                                sha256=hashlib.sha256(raw).hexdigest(), exhaustive_decision=decision)
         metadata[code] = meta
         scope_frames = Counter()
+        scope_stats = snapshots[code]['explicit_scope'] = dict(enabled=era6)
         if era6:
-            snapshots[code]['explicit_scope'] = scope_stats = dict(frames=0, class_list_sha256=scope_frames)
+            scope_stats.update(frames=0, class_list_sha256=scope_frames)
+        else:
+            scope_stats['exhaustive_frames'] = sum(
+                f.get('exhaustive') is True for f in labels['frames'].values())
         split = fold.split_of[code] if fold else (
             'val' if test or role == 'calibration' or code in val_codes else 'train')
         inventory = {o['id']: o['class'] for o in labels.get('objects', [])}

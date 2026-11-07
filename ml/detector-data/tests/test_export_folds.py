@@ -1,5 +1,6 @@
 """Fold export on a six-store synthetic root (two videos per group, 2/2/2 split)."""
 
+import copy
 import hashlib
 import json
 import re
@@ -59,6 +60,53 @@ class FoldExportTests(unittest.TestCase):
         result = folds.verify(self.private, self.path)
         self.assertEqual(result['folds'], 2)
         self.assertTrue(all(sum(r.values()) == 2 for r in result['rotation'].values()))
+
+    def rebuild(self):
+        self.counts, excluded, sha = folds.collect(self.private, 'store-site')
+        self.manifest = folds.build_manifest(
+            self.counts, manifest_id='folds-toy', seeds=[1, 2], site_id='store-site',
+            known_groups={'GA': ['M03', 'M04']}, batch_boundaries=[], block_size=3,
+            created_at='t', excluded=excluded, classes_sha256=sha)
+        self.path = self.write_manifest(self.manifest)
+        self.use_fold('f1')
+
+    def test_explicit_scope_frames_land_in_their_own_splits(self):
+        for n in range(1, 7):
+            code = f'M0{n}'
+            record = self.private.read_json(data.home(self.private, code) / 'labels.json')
+            record['labels']['frames']['f0'].update(
+                exhaustive=True, exhaustive_classes=['mirror', 'refrigerator'])
+            self.save_owner(code, record)
+        self.rebuild()
+        with patch.object(exporter, 'explicit_scope_enabled', return_value=True):
+            self.run_export('scope')
+        export = self.read('export.json', name='scope')
+        for role, codes in self.split().items():
+            images = self.read(f'{role}.json', name='scope')['images']
+            self.assertEqual({i['code'] for i in images}, set(codes))
+            self.assertTrue(all(i['exhaustive_category_ids'] == [1, 2]
+                                for i in images if i['frame_id'] == 'f0'))
+            for code in codes:
+                self.assertEqual(export['owner_snapshots'][code]['explicit_scope']['frames'], 1)
+
+    def test_heldout_test_home_at_the_same_site_still_leaks(self):
+        self.owner('E09', role='test', site='store-site')
+        with self.assertRaisesRegex(ValueError, 'TestTrainingLeak'):
+            self.run_export('leak')
+
+    def test_classes_and_rng_pins_fail_closed(self):
+        value = json.loads(self.path.read_text())
+        value['inputs']['classes_sha256'] = '0' * 64
+        self.path.write_text(folds.dump(value))
+        self.use_fold('f1')
+        with self.assertRaises(ValueError):
+            self.run_export('classes')
+        value = copy.deepcopy(self.manifest)
+        value['rng']['python'] = [3, 11]
+        self.path.write_text(folds.dump(value))
+        self.use_fold('f1')
+        with self.assertRaises(folds.FoldManifestInvalid):
+            self.run_export('python')
 
     def test_cli_build_writes_counts_only_manifest_and_refuses_overwrite(self):
         groups = self.package / 'groups.json'

@@ -8,6 +8,7 @@ import hashlib
 import json
 import random
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -61,7 +62,12 @@ def dump(manifest):
 
 def selfcheck(seed):
     rng = random.Random(seed)
-    return hashlib.sha256(','.join(repr(rng.random()) for _ in range(5)).encode()).hexdigest()
+    draws = [repr(rng.random()) for _ in range(5)]
+    draws.append(repr(rng.sample(range(10**6), 5)))
+    order = list(range(10))
+    rng.shuffle(order)
+    draws.append(repr(order))
+    return hashlib.sha256(','.join(draws).encode()).hexdigest()
 
 
 # ---- groups -------------------------------------------------------------------------------
@@ -251,7 +257,7 @@ def build_manifest(code_counts, *, manifest_id, seeds, site_id, known_groups, ba
         schema=1, id=manifest_id, algorithm=ALGORITHM,
         builder_source_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         created_at=created_at,
-        rng=dict(impl='python-random-mt19937', python='3.12.x',
+        rng=dict(impl='python-random-mt19937', python=list(sys.version_info[:2]),
                  selfcheck={str(s): selfcheck(s) for s in seeds}),
         audit=dict(group_pairs=audit_group_pairs or {}),
         inputs=dict(site_id=site_id, codes=codes, excluded=sorted(excluded),
@@ -279,7 +285,7 @@ def check_manifest(manifest):
         group_of = {c: g for g, members in manifest['groups'].items() for c in members}
         if sorted(group_of, key=number) != sorted(codes, key=number):
             raise FoldManifestInvalid
-        if manifest['rng']['selfcheck'] != {str(f['seed']): selfcheck(f['seed'])
+        if manifest['rng']['python'] != list(sys.version_info[:2]) or manifest['rng']['selfcheck'] != {str(f['seed']): selfcheck(f['seed'])
                                            for f in manifest['folds']}:
             raise FoldManifestInvalid
         tests, unions = [], []
@@ -327,7 +333,7 @@ def era_pin(private, code):
     if tag is None:
         raise ValueError('UnknownClassEra')
     registry, registry_hash = export.read_era_registry(private, tag)
-    return registry['homes'].get(code, registry_hash)
+    return tag, registry['homes'].get(code, registry_hash)
 
 
 def read_code(private, code):
@@ -358,9 +364,9 @@ def code_entry(private, code, record, raw, frame_meta, classes, rules):
                     or min(bounds[2] - bounds[0], bounds[3] - bounds[1]) < rules['min_box_px']):
                 continue
             boxes[box['class']] += 1
+    tag, pin = era_pin(private, code)
     return dict(frames=frames, boxes=sum(boxes.values()), class_boxes=dict(sorted(boxes.items())),
-                labels_sha256=hashlib.sha256(raw).hexdigest(),
-                era6_registry_sha256=era_pin(private, code))
+                labels_sha256=hashlib.sha256(raw).hexdigest(), era_tag=tag, era_registry_sha256=pin)
 
 
 def check_code(private, manifest, meta, record, raw, frame_meta, classes):
@@ -374,7 +380,7 @@ def check_code(private, manifest, meta, record, raw, frame_meta, classes):
     live = code_entry(private, code, record, raw, frame_meta, classes, inputs['count_rules'])
     if live['labels_sha256'] != pinned['labels_sha256']:
         raise FoldLabelsChanged
-    if live['era6_registry_sha256'] != pinned['era6_registry_sha256']:
+    if (live['era_tag'], live['era_registry_sha256']) != (pinned['era_tag'], pinned['era_registry_sha256']):
         raise FoldRegistryChanged
     if live != pinned:
         raise FoldCountsChanged
@@ -416,6 +422,8 @@ def verify(private, path):
     for code in manifest['inputs']['codes']:
         record, raw, frame_meta = read_code(private, code)
         check_code(private, manifest, metas[code], record, raw, frame_meta, classes)
+        export.era_decision(private, data.home(private, code), code, {'owner': {}}, classes,
+                            label_frame_ids=record['labels']['frames'])
     for fold in manifest['folds']:
         video_split_check(manifest, fold, metas)
     return dict(id=manifest['id'], folds=len(manifest['folds']), codes=len(manifest['inputs']['codes']),
@@ -494,6 +502,9 @@ def load_plan(spec):
     if hashlib.sha256(raw).hexdigest() != spec['sha256']:
         raise FoldManifestShaMismatch
     manifest = check_manifest(json.loads(raw))
+    from . import export
+    if export.latest_classes()[1] != manifest['inputs']['classes_sha256']:
+        raise ValueError('UnknownClassEra')
     fold = next((f for f in manifest['folds'] if f['id'] == spec['id']), None)
     if fold is None or manifest.get('id') != Path(spec['manifest']).stem:
         raise FoldManifestInvalid

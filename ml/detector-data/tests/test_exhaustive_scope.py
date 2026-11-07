@@ -51,7 +51,16 @@ def test_override_widens_exactly_and_is_recorded(state6):  # noqa: F811
     assert ids[0] == [*range(1, 41), 63]
     assert [len(i) for i in ids] == [41, 48, 58, 61, 62, 65]
     digest = hashlib.sha256(json.dumps(['linear_light']).encode()).hexdigest()
-    assert snapshots['E01']['explicit_scope'] == dict(frames=1, class_list_sha256={digest: 1})
+    assert snapshots['E01']['explicit_scope'] == dict(enabled=True, frames=1, class_list_sha256={digest: 1})
+
+
+@pytest.mark.parametrize('flag', ['yes', 1, None])
+def test_non_bool_exhaustive_fails_closed(state6, flag):  # noqa: F811
+    private, config = state6
+    root, record = build(private, config)
+    record['labels']['frames']['f0']['exhaustive'] = flag
+    with pytest.raises(ValueError, match='InvalidExhaustiveScope'):
+        run(private, config, root, record)
 
 
 @pytest.mark.parametrize('names', [['not_a_class'], ['linear_light', 'linear_light'], 'linear_light', None])

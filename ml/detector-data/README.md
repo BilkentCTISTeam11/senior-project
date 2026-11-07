@@ -89,6 +89,16 @@ the deployed source. Missing/invalid source revisions fail closed. Module checks
 identify the exact implementation, including local changes. No server execution or training
 is performed by the synthetic development tests.
 
+### Canonical output order and fold exports
+
+From commit a2229ea4 COCO images and annotations are written in a canonical order (owner rows by
+split, code, frame id; then public rows by split, source, key) and ids are assigned in that order.
+Exports made before and after that commit are therefore not byte-comparable; only their content is.
+
+Fold exports (`owner.fold`, DETECTOR-FOLDS-01) add `test.json`. The `GroupOverlapAudit` threshold
+`audit_max_pairs` is applied per group pair: the export fails when any pair of groups placed in
+different splits has more than that many near-duplicate (dHash distance <= 6) frame pairs.
+
 ### Lighting extension (era6)
 
 The append-only lighting classes are `linear_light` (index 62), `troffer_light`
