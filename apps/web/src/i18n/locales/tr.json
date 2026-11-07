@@ -5160,5 +5160,88 @@
     "placements": "yerleştirilmiş ürün",
     "plans": "Planları karşılaştır",
     "accepted": "Tasarım hesabınıza kopyalandı"
+  },
+  "configurator": {
+    "loading": "Kanepe yükleniyor…",
+    "unavailable": {
+      "title": "Bu sistem şu anda sunulmuyor",
+      "body": "Modüler kanepe yapılandırıcısı şu anda açık değil ya da bu sistem yayında değil.",
+      "home": "Ana sayfaya dön"
+    },
+    "error": "Yapılandırıcı yüklenemedi.",
+    "presets": {
+      "label": "Hazır düzen",
+      "confirmTitle": "Düzen değiştirilsin mi?",
+      "confirmBody": "Yaptığın değişiklikler yeni düzenle değiştirilecek.",
+      "confirm": "Değiştir",
+      "cancel": "Vazgeç"
+    },
+    "finish": {
+      "group": "Renk (tüm kanepe)",
+      "module": "Renk ({{name}})",
+      "same": "Grupla aynı",
+      "swatch": "{{name}}"
+    },
+    "strip": {
+      "label": "Modüller",
+      "tile": "{{name}}, {{finish}}",
+      "overridden": "Farklı renk",
+      "remove": "{{name}} modülünü çıkar",
+      "addStart": "Sol uca modül ekle",
+      "addEnd": "Sağ uca modül ekle",
+      "pickerTitle": "Eklenecek modül",
+      "close": "Kapat"
+    },
+    "summary": {
+      "total": "Toplam",
+      "modules": "toplam {{count}} modül",
+      "dimensions": "{{width}} × {{depth}} cm",
+      "legs": "Kollar: {{legs}} cm",
+      "unpriced": "{{count}} modülün fiyatı yok"
+    },
+    "canvas": {
+      "alt": "Kanepe önizlemesi. Ölçüler: {{dimensions}}. Modüller: {{modules}}.",
+      "altNoSize": "Kanepe önizlemesi. Modüller: {{modules}}.",
+      "lost": "3B görünüm kesildi.",
+      "retry": "Yeniden dene"
+    },
+    "place": {
+      "button": "Odaya yerleştir",
+      "blocked": "Önce yukarıdaki sorunları gider."
+    },
+    "history": {
+      "undo": "Geri al",
+      "redo": "Yinele"
+    },
+    "notice": {
+      "partial": "{{count}} modülde yok",
+      "dropped": "{{count}} modül artık sunulmuyor, çıkarıldı.",
+      "fallback": "{{module}} modülü {{requested}} renginde yok, {{used}} kullanıldı"
+    },
+    "reasons": {
+      "max-modules": "En fazla modül sayısına ulaşıldı.",
+      "unmapped-module": "Bu modül seçili renkte satılmıyor.",
+      "unmapped-finish": "Bu renk hiçbir modülde yok.",
+      "unmapped": "Bu modül bu renkte yok.",
+      "unmapped-group": "Bu modül grubun renginde yok.",
+      "no-join": "Bu modül buraya eklenemiyor.",
+      "last-module": "Son modül çıkarılamaz.",
+      "layout": "Düzen kurulamıyor.",
+      "overlap": "Üst üste biner.",
+      "rechain": "Çıkarınca kalan modüller birbirine bağlanamıyor.",
+      "unknown-module": "Modül bulunamadı.",
+      "unknown-preset": "Düzen bulunamadı.",
+      "unknown-finish": "Renk bulunamadı.",
+      "empty": "Bağlantıda modül yok.",
+      "ambiguous": "Paylaşılan düzen tek bir şekilde kurulamıyor.",
+      "no-attach": "Paylaşılan düzendeki bir modül hiçbir yere bağlanmıyor.",
+      "compose-too-long": "Paylaşılan düzen bağlantısı çok uzun; hazır bir düzenle başlandı.",
+      "compose-encoding": "Paylaşılan düzen okunamadı; hazır bir düzenle başlandı.",
+      "compose-schema": "Paylaşılan düzen geçersiz; hazır bir düzenle başlandı.",
+      "compose-system": "Paylaşılan düzen başka bir sisteme ait; hazır bir düzenle başlandı.",
+      "fallback": "Bu işlem yapılamadı.",
+      "from-unknown": "Bu ürün bu sistemde yok; ilk düzenle başlandı.",
+      "compose-unavailable": "Bu düzen odaya aktarılamıyor."
+    }
   }
 }

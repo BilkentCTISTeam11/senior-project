@@ -5166,5 +5166,88 @@
     "placements": "placed products",
     "plans": "Compare plans",
     "accepted": "Design copied to your account"
+  },
+  "configurator": {
+    "loading": "Loading the sofa…",
+    "unavailable": {
+      "title": "This system is not available right now",
+      "body": "The modular sofa configurator is switched off or this system is not published.",
+      "home": "Back to home"
+    },
+    "error": "The configurator could not be loaded.",
+    "presets": {
+      "label": "Ready-made layout",
+      "confirmTitle": "Change the layout?",
+      "confirmBody": "Your changes will be replaced by the new layout.",
+      "confirm": "Change",
+      "cancel": "Cancel"
+    },
+    "finish": {
+      "group": "Colour (whole sofa)",
+      "module": "Colour ({{name}})",
+      "same": "Same as group",
+      "swatch": "{{name}}"
+    },
+    "strip": {
+      "label": "Modules",
+      "tile": "{{name}}, {{finish}}",
+      "overridden": "Different colour",
+      "remove": "Remove {{name}}",
+      "addStart": "Add a module at the left end",
+      "addEnd": "Add a module at the right end",
+      "pickerTitle": "Module to add",
+      "close": "Close"
+    },
+    "summary": {
+      "total": "Total",
+      "modules": "{{count}} modules in total",
+      "dimensions": "{{width}} × {{depth}} cm",
+      "legs": "Legs: {{legs}} cm",
+      "unpriced": "{{count}} modules have no price"
+    },
+    "canvas": {
+      "alt": "Sofa preview. Size: {{dimensions}}. Modules: {{modules}}.",
+      "altNoSize": "Sofa preview. Modules: {{modules}}.",
+      "lost": "The 3D view was interrupted.",
+      "retry": "Try again"
+    },
+    "place": {
+      "button": "Place in a room",
+      "blocked": "Fix the problems above first."
+    },
+    "history": {
+      "undo": "Undo",
+      "redo": "Redo"
+    },
+    "notice": {
+      "partial": "Not available in {{count}} modules",
+      "dropped": "{{count}} modules are no longer sold and were removed.",
+      "fallback": "{{module}} is not available in {{requested}}, {{used}} was used"
+    },
+    "reasons": {
+      "max-modules": "The module limit is reached.",
+      "unmapped-module": "This module is not sold in the chosen colour.",
+      "unmapped-finish": "No module comes in this colour.",
+      "unmapped": "This module does not come in this colour.",
+      "unmapped-group": "This module does not come in the group colour.",
+      "no-join": "This module cannot be added here.",
+      "last-module": "The last module cannot be removed.",
+      "layout": "The layout cannot be built.",
+      "overlap": "It would overlap.",
+      "rechain": "The remaining modules cannot be joined after removing it.",
+      "unknown-module": "Module not found.",
+      "unknown-preset": "Layout not found.",
+      "unknown-finish": "Colour not found.",
+      "empty": "The link has no modules.",
+      "ambiguous": "The shared layout can be built in more than one way.",
+      "no-attach": "A module of the shared layout joins nowhere.",
+      "compose-too-long": "The shared layout link is too long; started from a ready-made layout.",
+      "compose-encoding": "The shared layout could not be read; started from a ready-made layout.",
+      "compose-schema": "The shared layout is not valid; started from a ready-made layout.",
+      "compose-system": "The shared layout belongs to another system; started from a ready-made layout.",
+      "fallback": "That could not be done.",
+      "from-unknown": "This product is not part of this system; started from the first layout.",
+      "compose-unavailable": "This layout cannot be carried to a room."
+    }
   }
 }
