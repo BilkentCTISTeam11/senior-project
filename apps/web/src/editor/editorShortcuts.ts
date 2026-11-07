@@ -1,6 +1,7 @@
 import { layoutRuns } from '@keyif/scene-engine';
 import { handleCapturedKey } from './capturedKeyboard';
 import { dimsOf, useEditorStore } from './editor.store';
+import { focusEditorMenu } from './capturedAccessibility';
 import { walkExitsOnKey, walkLock } from './three/walkLock';
 import { screenStep } from './KitchenMemberToolbar';
 
@@ -51,7 +52,7 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     if (!(e.key === 'Escape' || (mod && (key === 'z' || key === 's')))) return;
   }
   if (s.surfacePick) return; // SurfacePlacementUI owns picker keys.
-  if (s.deleteTarget) return;
+  if (s.deleteTarget || s.openingDeleteTarget) return; // the confirmation dialog owns the keys
   if (s.wallPick && e.key === 'Escape') {
     e.preventDefault();
     s.cancelWallPick();
@@ -110,6 +111,12 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedId && focusIsFree(target)) {
     e.preventDefault();
     s.requestRemoveItem(s.selectedId);
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedShell && !s.sheet) {
+    // 58-C (S9): a door/window is removed after a confirmation, through its card's save path; a wall, the floor or
+    // a structure is never deleted here, and a short notice says so.
+    e.preventDefault();
+    if (s.selectedShell.kind === 'opening') s.askRemoveOpening(s.selectedShell.id);
+    else useEditorStore.setState({ placementNotice: `editor.shell.cannotDelete.${s.selectedShell.kind}` });
   } else if (
     e.key.toLowerCase() === 'r' &&
     s.selectedId &&
@@ -117,6 +124,10 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     s.scene?.items.find((i) => i.id === s.selectedId)?.anchor !== 'WALL'
   ) {
     s.rotateItem(s.selectedId, (e.shiftKey ? -1 : 1) * (Math.PI / 12));
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'd') {
+    // Ctrl/Cmd+D duplicates the selected item; the browser's bookmark shortcut never fires in the editor.
+    e.preventDefault();
+    if (s.selectedId) s.duplicateItem(s.selectedId);
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
     void doSave();
@@ -127,10 +138,14 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   } else if (
     e.key === 'Escape' &&
     !s.sheet &&
-    (s.selectedId || s.selectedCapturedId) &&
+    (s.selectedId || s.selectedCapturedId || s.selectedShell) &&
     !document.querySelector('[role="menu"]')
   ) {
     // No panel to close: Escape lets go of the selected item instead.
+    const inToolbar = Boolean((document.activeElement as HTMLElement | null)?.closest?.('[role="toolbar"]'));
     s.select(null);
+    s.announceShell('editor.shell.deselected');
+    // The toolbar that held focus is gone: keep focus on a stable control.
+    if (inToolbar) focusEditorMenu();
   }
 }

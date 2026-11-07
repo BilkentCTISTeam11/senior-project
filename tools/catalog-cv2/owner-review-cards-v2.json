@@ -1,0 +1,2907 @@
+[
+{
+"id": "B073P16J68",
+"part": "partA-random",
+"pt": "WALL_ART",
+"mappedSlug": "tablo",
+"name": "Amazon Brand – Rivet Glamorous Gold Lipstick Print Wall Art in Black Frame, 18\" x 22\"",
+"shownCategory": "tablo",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.457,
+0.559,
+0.029
+]
+},
+{
+"id": "B0714QGC72",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand – Stone & Beam Bradbury Chesterfield Tufted Leather Sofa Couch, 92.9\"W, Cognac",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.365,
+0.76,
+0.989
+]
+},
+{
+"id": "B073P1GBGZ",
+"part": "partA-random",
+"pt": "WALL_ART",
+"mappedSlug": "tablo",
+"name": "Amazon Brand – Rivet Modern Print of Blue Geode Detail in Silver Frame, 31.75\" x 31.75\"",
+"shownCategory": "tablo",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.809,
+0.807,
+0.038
+]
+},
+{
+"id": "B07VZF5L4G",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Amazon Brand - Rivet End/Side Table 42 x 42 x 50cm, Solid Elm Wood Top/Black Metal Base",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.42,
+0.5,
+0.42
+]
+},
+{
+"id": "B07QBMQFPL",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand – Stone & Beam Hillman Mid-Century Living Room Chair with Wood Base and Legs, 39\"W, Fog Gray",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.993,
+0.839,
+0.976
+]
+},
+{
+"id": "B07B4W5R8N",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "ayna",
+"name": "Amazon Brand – Rivet Jonathan Mid-Century Modern Mirror Wood Frame, 52\", Walnut",
+"shownCategory": "ayna",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.329,
+1.018,
+0.045
+]
+},
+{
+"id": "B07QDNRBC8",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand – Stone & Beam Leather Parsons Dining Chair, 39\"H, Black, Set of 2",
+"shownCategory": "sandalye",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.5,
+0.991,
+0.633
+]
+},
+{
+"id": "B07YPV7SN6",
+"part": "partA-random",
+"pt": "AIR_CONDITIONER",
+"mappedSlug": "klima",
+"name": "AmazonBasics Portable Air Conditioner with Heat Pump - Cools 550 Square Feet, 13,000 BTU ASHARE / 10,000 BTU SACC",
+"shownCategory": "klima",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.478,
+0.765,
+0.467
+]
+},
+{
+"id": "B07B8HYSLD",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Amazon Brand – Stone & Beam Bruckner Casual Wood Coffee Table, 50\"W, Brown",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.27,
+0.507,
+0.711
+]
+},
+{
+"id": "B0825CXG81",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "masa-lambasi",
+"name": "Amazon Brand – Rivet Scandinavian Real Wood Table Lamp with Faux Marble Base, LED Bulb Included, 17.5\"H, Gray Wood",
+"shownCategory": "masa-lambasi",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.228,
+0.444,
+0.228
+]
+},
+{
+"id": "B07B4D48NX",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand – Stone & Beam Andover Slipcover Sofa Couch, 90\"W, Cream Fabric",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.779,
+0.999,
+1.036
+]
+},
+{
+"id": "B07HKGY4YZ",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "masa-lambasi",
+"name": "Amazon Brand – Rivet Mid-Century Table Lamp with Bulb, 18\"H, Matte White",
+"shownCategory": "masa-lambasi",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.299,
+0.454,
+0.341
+]
+},
+{
+"id": "B07HSMYNYJ",
+"part": "partA-random",
+"pt": "SHELF",
+"mappedSlug": "kitaplik",
+"name": "Amazon Brand – Rivet Stevens Modern 2-Drawer Bookcase, 27.56\"W, Brushed Tundra Gray",
+"shownCategory": "kitaplik",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.67,
+1.545,
+0.323
+]
+},
+{
+"id": "B07QB8JQ4J",
+"part": "partA-random",
+"pt": "RUG",
+"mappedSlug": "hali",
+"name": "Amazon Brand – Stone & Beam Medallion-Patterned Rug, 4' x 6', Red and Steel Blue",
+"shownCategory": "hali",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.829,
+0.009,
+1.219
+]
+},
+{
+"id": "B07QFRSN1K",
+"part": "partA-random",
+"pt": "STOOL_SEATING",
+"mappedSlug": "tabure",
+"name": "Amazon Brand – Stone & Beam Mid-Century Tub and Barrel Barstool, 42.5\"H, Beige",
+"shownCategory": "tabure",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.559,
+1.078,
+0.607
+]
+},
+{
+"id": "B075YPTF1L",
+"part": "partA-random",
+"pt": "STOOL_SEATING",
+"mappedSlug": "tabure",
+"name": "Amazon Brand – Rivet Modern Industrial Wood and Metal Kitchen Counter Bar Stool, 25.6\"H, Oak, Black",
+"shownCategory": "tabure",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.48,
+0.679,
+0.401
+]
+},
+{
+"id": "B084XMKQP5",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand - Solimo Victoria Fabric 3 seater sofa (Grey & Blue)",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.006,
+0.789,
+0.749
+]
+},
+{
+"id": "B07QNYVDH4",
+"part": "partA-random",
+"pt": "STOOL_SEATING",
+"mappedSlug": "tabure",
+"name": "Marque Amazon - Movian Arendsee - Lot de 2 tabourets de bar, 55 x 48,5 x 111,5 cm (longueur x largeur x hauteur), Noir/ pieds en hévéa finition chêne huilé",
+"shownCategory": "tabure",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.485,
+1.115,
+0.55
+]
+},
+{
+"id": "B0735XMSY6",
+"part": "partA-random",
+"pt": "RUG",
+"mappedSlug": "hali",
+"name": "Amazon Brand – Stone & Beam Tassled Criss-Cross Wool Area Rug, 8 x 10 Foot, Blue and White",
+"shownCategory": "hali",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+3.585,
+0.036,
+2.892
+]
+},
+{
+"id": "B0853PP3GQ",
+"part": "partA-random",
+"pt": "LIGHT_FIXTURE",
+"mappedSlug": "bahce-mobilyasi",
+"name": "AmazonBasics 40W Waterproof LED Outdoor Motion Sensor Security Light with 3 Adjustable Metal Heads - 5000K Daylight, 3600 Lumen, ETL Certified",
+"shownCategory": "duvar-aplik",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.369,
+0.219,
+0.278
+]
+},
+{
+"id": "B07RG6ZCZ5",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand - Solimo Newport Leatherette 1 Seater Sofa (Black)",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.87,
+0.811,
+0.794
+]
+},
+{
+"id": "B07K9JL76J",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand - Movian Ackan 3-Seater Upholstered Sofa, 209 x 87 x 80 cm, Stain-Resistant Polyester, Dark Brown",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.296,
+0.875,
+0.956
+]
+},
+{
+"id": "B07B4MJKPG",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand – Stone & Beam Edmunds Traditional Recliner, 30\"W, Latte",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.841,
+1.028,
+0.858
+]
+},
+{
+"id": "B071NZ281W",
+"part": "partA-random",
+"pt": "LIGHT_FIXTURE",
+"mappedSlug": "avize-sarkit",
+"name": "Amazon Brand – Stone & Beam Modern Farmhouse Glass Cylinder Pendant Light Fixture With Light Bulb - 4.75 Inch Shade, 10 - 58 Inch Cord, Oil-Rubbed Bronze",
+"shownCategory": "avize-sarkit",
+"shownMount": "ceiling",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.123,
+0.863,
+0.123
+]
+},
+{
+"id": "B072C8Q9JB",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "puf",
+"name": "Stone & Beam Dalton Performance Fabric Ottoman, 23\"W, Charcoal",
+"shownCategory": "puf",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "problem",
+"problems": [
+"category"
+],
+"note": "puf değil kanepe",
+"ext": [
+2.189,
+0.939,
+2.182
+]
+},
+{
+"id": "B07GFG2XYC",
+"part": "partA-random",
+"pt": "DESK",
+"mappedSlug": "calisma-masasi",
+"name": "Movian, letto singolo sollevabile in stile moderno, modello Constance, 190 x 90 x 36,5, Effetto Quercia",
+"shownCategory": "calisma-masasi",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "problem",
+"problems": [
+"category"
+],
+"note": "yatak",
+"ext": [
+0.9,
+0.455,
+1.9
+]
+},
+{
+"id": "B075HR9KX2",
+"part": "partA-random",
+"pt": "WALL_ART",
+"mappedSlug": "tablo",
+"name": "Amazon Brand – Stone & Beam Modern Autumn Bouquet on Canvas, 40\" x 40\"",
+"shownCategory": "tablo",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.009,
+1.009,
+0.049
+]
+},
+{
+"id": "B07VMLFY9W",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand - Movian Galga - Poggiapiedi, 53 x 53 x 42 cm (Lu x La x A), effetto pelle brandy",
+"shownCategory": "sandalye",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "problem",
+"problems": [
+"category"
+],
+"note": "tabure diyor.",
+"ext": [
+0.53,
+0.41,
+0.53
+]
+},
+{
+"id": "B07B7J8FV9",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Amazon Brand – Rivet Modern White Marble and Wood Double Storage Wood Shelf Side End Table, 21.3\"H, White/Brass/Walnut",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.43,
+0.493,
+0.456
+]
+},
+{
+"id": "B075HWDSZ1",
+"part": "partA-random",
+"pt": "PLANTER",
+"mappedSlug": "bahce-mobilyasi",
+"name": "Amazon Brand – Rivet Rustic Stoneware Crosshatch Indoor Outdoor Flower Plant Pot, 5\"H, Bronze, Small Planter",
+"shownCategory": "bitki",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.109,
+0.096,
+0.109
+]
+},
+{
+"id": "B07D4BD47F",
+"part": "partA-random",
+"pt": "BED_FRAME",
+"mappedSlug": "yatak",
+"name": "Amazon Basics 9-Leg Support Metal Bed Frame - Strong Support for Box Spring and Mattress Set - Tool-Free Easy Assembly - Queen Size Bed",
+"shownCategory": "yatak",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.498,
+0.248,
+1.99
+]
+},
+{
+"id": "B082QBBY7R",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand – Stone & Beam Conner Slipcover Accent Chair, 37\"W, Beige",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.94,
+0.866,
+1.066
+]
+},
+{
+"id": "B076V4XHNG",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "masa-lambasi",
+"name": "Rivet Modern Wave Table Lamp with Bulb, 15.0\" x 15.0\" x 23.25\", Black",
+"shownCategory": "masa-lambasi",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.375,
+0.594,
+0.376
+]
+},
+{
+"id": "B07MJL5QVL",
+"part": "partA-random",
+"pt": "RUG",
+"mappedSlug": "hali",
+"name": "Ravenna Home Prospect Rug, 5'W x 7'6\"L, Moroccan Lattice Design",
+"shownCategory": "hali",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.29,
+0.014,
+1.526
+]
+},
+{
+"id": "B07HZ1LZW7",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand – Stone & Beam Bagley Sectional Component Armless Chair, 23\"W, Stone",
+"shownCategory": "moduler-kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.621,
+0.97,
+0.938
+]
+},
+{
+"id": "B07QGWLBK8",
+"part": "partA-random",
+"pt": "HEADBOARD",
+"mappedSlug": "yatak-basligi",
+"name": "Stone & Beam Glenwilde Queen Headboard, 75\"W, Lagoon",
+"shownCategory": "yatak-basligi",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.925,
+1.332,
+2.276
+]
+},
+{
+"id": "B073P51211",
+"part": "partA-random",
+"pt": "WALL_ART",
+"mappedSlug": "tablo",
+"name": "Amazon Brand – Rivet Modern Black Framed Black and White Paris Map Print, 20\" x 20\"",
+"shownCategory": "tablo",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.508,
+0.508,
+0.037
+]
+},
+{
+"id": "B073P1KF99",
+"part": "partA-random",
+"pt": "WALL_ART",
+"mappedSlug": "tablo",
+"name": "Amazon Brand – Rivet Copper-Toned Photo Print Wall Art of Sunrise Through the Trees in Swamp, 24\" x 16\"",
+"shownCategory": "tablo",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.609,
+0.405,
+0.035
+]
+},
+{
+"id": "B071W5VJ7J",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "puf",
+"name": "Amazon Brand – Stone & Beam Hoffman Down-Filled Performance Fabric Ottoman, 41\"W, Ecru",
+"shownCategory": "puf",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.984,
+0.453,
+0.686
+]
+},
+{
+"id": "B07HSJYKXY",
+"part": "partA-random",
+"pt": "SHELF",
+"mappedSlug": "duvar-rafi",
+"name": "Amazon Brand – Rivet Rustic Round Wood 2-Tier Shelf Floating Hanging Wall Unit- 30 Inch, Whitewashed Fir Veneer",
+"shownCategory": "duvar-rafi",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.601,
+0.725,
+0.125
+]
+},
+{
+"id": "B075Z8KXW7",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Amazon Brand – Stone & Beam Coastal Breeze Rustic Farmhouse Coffee Table, 55.1\"W, Natural and White",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.4,
+0.41,
+0.8
+]
+},
+{
+"id": "B07HZ751KR",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "moduler-kanepe",
+"name": "Amazon Brand – Rivet Goodwin Modern Sectional Sofa, 88.6\"W, Light Grey",
+"shownCategory": "moduler-kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.233,
+0.956,
+1.504
+]
+},
+{
+"id": "B07K94M78Y",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand - Movian Blankan 3-Seater Upholstered Sofa, 228 x 87 x 78 cm, Stain-Resistant Polyester, Light Grey",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.257,
+0.78,
+0.88
+]
+},
+{
+"id": "B07QC8CFBM",
+"part": "partA-random",
+"pt": "PLANTER",
+"mappedSlug": "bitki",
+"name": "Amazon Brand – Stone & Beam 100% Stoneware Planter, 7.87\"H, Blue",
+"shownCategory": "bitki",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.221,
+0.201,
+0.221
+]
+},
+{
+"id": "B07HKF28GD",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "lambader",
+"name": "Amazon Brand – Rivet Contemporary Standing Floor Lamp with LED Light Bulb, 58.5\"H, Satin Gold Finish",
+"shownCategory": "lambader",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.337,
+1.543,
+0.337
+]
+},
+{
+"id": "B071FMSYNH",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "moduler-kanepe",
+"name": "Amazon Brand – Stone & Beam Hoffman Down-Filled Performance Fabric Living Room Sectional Sofa Couch, 127\"W, Ecru",
+"shownCategory": "moduler-kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+3.066,
+0.918,
+3.206
+]
+},
+{
+"id": "B0723H8JNR",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand – Stone & Beam Bradbury Chesterfield Oversized Tufted Accent Arm Chair, 50\"W, Hemp",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.405,
+0.878,
+1.034
+]
+},
+{
+"id": "B07QGG6C86",
+"part": "partA-random",
+"pt": "PLANTER",
+"mappedSlug": "bitki",
+"name": "Amazon Brand – Rivet Mid-Century Diamond-Patterned Stoneware Planter, 6.5\"H, Blue and White",
+"shownCategory": "bitki",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.182,
+0.165,
+0.182
+]
+},
+{
+"id": "B07B4SB2D9",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "masa-lambasi",
+"name": "Amazon Brand – Stone & Beam Modern Traditional Living Room Table Desk Lamp With Light Bulb - 7 x 7 x 28 Inches, Brass with Linen Shade",
+"shownCategory": "masa-lambasi",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.178,
+0.71,
+0.178
+]
+},
+{
+"id": "B075X2XYX1",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "masa-lambasi",
+"name": "Amazon Brand - Rivet Boulevard Industrial Studio Lámpara de piso trípode con foco, 60.5 pulgadas de alto, color negro",
+"shownCategory": "lambader",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.817,
+1.512,
+0.92
+]
+},
+{
+"id": "B07Q5ZXRCM",
+"part": "partA-random",
+"pt": "RUG",
+"mappedSlug": "hali",
+"name": "Amazon Basics Modern Plush High-Pile Shag Area Rug - 6x9 (5'11\" x 8'10\"), Ivory",
+"shownCategory": "hali",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.698,
+0.025,
+1.798
+]
+},
+{
+"id": "B07GFW9GFX",
+"part": "partA-random",
+"pt": "CABINET",
+"mappedSlug": "dolap",
+"name": "Movian Indre Bedroom Furniture",
+"shownCategory": "dolap",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.29,
+1.91,
+0.51
+]
+},
+{
+"id": "B07GFFY4WT",
+"part": "partA-random",
+"pt": "CABINET",
+"mappedSlug": "dolap",
+"name": "Movian Idro Skoskåp Ek",
+"shownCategory": "dolap",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.52,
+1.63,
+0.25
+]
+},
+{
+"id": "B073WGGXGK",
+"part": "partA-random",
+"pt": "HOME_MIRROR",
+"mappedSlug": "ayna",
+"name": "Amazon Brand – Stone & Beam Rustic Wood and Iron Barn Door Hanging Wall Mirror Decor, 30 Inch Height, Natural",
+"shownCategory": "ayna",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.517,
+0.761,
+0.053
+]
+},
+{
+"id": "B07JLBF6H9",
+"part": "partA-random",
+"pt": "WALL_ART",
+"mappedSlug": "tablo",
+"name": "Amazon Brand – Rivet Modern Fashion Sketch of Model on White Background Framed Wall Art Home Decor - 39.42 x 31.42 x 2.27 Inch, Maple",
+"shownCategory": "tablo",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.798,
+1.002,
+0.03
+]
+},
+{
+"id": "B07CB5GT4S",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand – Stone & Beam Bradbury Chesterfield Tufted Leather Accent Chair, 50\"W, Black",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.298,
+0.78,
+0.943
+]
+},
+{
+"id": "B07HSF53Y3",
+"part": "partA-random",
+"pt": "RUG",
+"mappedSlug": "hali",
+"name": "Amazon Brand – Rivet Polyester Area Rug, 1' 8\" x 2' 10\", Silver, Grey, White",
+"shownCategory": "hali",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.639,
+0.006,
+0.548
+]
+},
+{
+"id": "B085FGSHR3",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand – Ravenna Home Swivel Glider Recliner Chair, 35\"W, Black",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.89,
+0.961,
+0.878
+]
+},
+{
+"id": "B078JG4N1N",
+"part": "partA-random",
+"pt": "PLANTER",
+"mappedSlug": "bitki",
+"name": "Amazon Brand – Stone & Beam Vintage Rustic Farmhouse Galvanized Metal Milk Jug Home Decor Planter Vase - 12.75 Inches, Grey",
+"shownCategory": "bitki",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.248,
+0.358,
+0.215
+]
+},
+{
+"id": "B07JXDPKBQ",
+"part": "partA-random",
+"pt": "PILLOW",
+"mappedSlug": "kirlent",
+"name": "Amazon Brand – Stone & Beam Casual Tassel Throw Pillow - 17 x 17 Inch, Twine",
+"shownCategory": "kirlent",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.433,
+0.436,
+0.173
+]
+},
+{
+"id": "B07HFVKDG7",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Novogratz Concord Turntable Stand, Brown Oak/White",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.526,
+0.866,
+0.457
+]
+},
+{
+"id": "B07B883YXG",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "dolap",
+"name": "Amazon Brand – Stone & Beam Chevron Bar Cabinet, Light Gray Wood",
+"shownCategory": "dolap",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.781,
+0.787,
+0.37
+]
+},
+{
+"id": "B07P5LN3D6",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand – Stone & Beam Charles Classic Oversized Upholstered Chair, 39\" W, Dove",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.029,
+0.967,
+0.966
+]
+},
+{
+"id": "B07B4YNHPQ",
+"part": "partA-random",
+"pt": "BED",
+"mappedSlug": "yatak",
+"name": "Amazon Brand – Stone & Beam Dorffel Bed, King , Gray",
+"shownCategory": "yatak",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.714,
+1.476,
+2.245
+]
+},
+{
+"id": "B072LXZ653",
+"part": "partA-random",
+"pt": "RUG",
+"mappedSlug": "hali",
+"name": "Amazon Brand – Rivet Leather and Metallic Faded Lines Rug, 5' x 8', Beige & Silver",
+"shownCategory": "hali",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.446,
+0.009,
+1.529
+]
+},
+{
+"id": "B07QBQCG51",
+"part": "partA-random",
+"pt": "STOOL_SEATING",
+"mappedSlug": "tabure",
+"name": "Amazon Brand – Ravenna Home Backless Counter-Height Kitchen Bar Stool with Swivel Seat, 26\"H, Slate",
+"shownCategory": "tabure",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.443,
+0.672,
+0.443
+]
+},
+{
+"id": "B07JL5Q1Z6",
+"part": "partA-random",
+"pt": "PILLOW",
+"mappedSlug": "kirlent",
+"name": "Amazon Brand – Rivet Modern Velvet Stripe Throw Pillow - 18 x 18 Inch, Grey",
+"shownCategory": "kirlent",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.44,
+0.441,
+0.182
+]
+},
+{
+"id": "B07QPZKC5W",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Amazon Brand - Movian Gauja - Mesa de centro, 50 x 50 x 45 cm (largo x ancho x alto), marrón",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.499,
+0.443,
+0.498
+]
+},
+{
+"id": "B07374SBFL",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "lambader",
+"name": "Amazon Brand – Rivet Adjustable Arm Mid-Century Modern Living Room Standing Floor Lamp - 59 Inches, Brushed Nickel",
+"shownCategory": "lambader",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.25,
+1.526,
+0.431
+]
+},
+{
+"id": "B07K8V2SX3",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand - Movian Dofsan Upholstered Armchair, 100 x 93 x 86 cm, Stain-Resistant Polyester, Grey",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.0,
+0.86,
+0.93
+]
+},
+{
+"id": "B071FMSMD4",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "moduler-kanepe",
+"name": "Amazon Brand – Stone & Beam Kristin Performance Fabric Sectional Sofa Couch, 93\"W, Sand",
+"shownCategory": "moduler-kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.487,
+1.054,
+2.569
+]
+},
+{
+"id": "B075Z8KX9N",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "konsol-dresuar",
+"name": "Amazon Brand – Stone & Beam Ferndale Rustic Reclaimed Pine Media TV Console Stand, 71\"W, Sandstone",
+"shownCategory": "konsol-dresuar",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.804,
+0.573,
+0.453
+]
+},
+{
+"id": "B075X4N4Z5",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand – Rivet Lawson Modern Angled Chair, 33\"W, Blackwood",
+"shownCategory": "sandalye",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "problem",
+"problems": [
+"category"
+],
+"note": "koltuk bence bu, yani berjer",
+"ext": [
+0.864,
+0.928,
+0.873
+]
+},
+{
+"id": "B0719SNKSY",
+"part": "partA-random",
+"pt": "BED",
+"mappedSlug": "yatak",
+"name": "Amazon Brand – Rivet West, Mid-Century, Oak Platform Bed With Inlays, Queen (86\"L), Dark Oak Finish",
+"shownCategory": "yatak",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.613,
+1.169,
+2.221
+]
+},
+{
+"id": "B08568HG2X",
+"part": "partA-random",
+"pt": "STOOL_SEATING",
+"mappedSlug": "tabure",
+"name": "Amazon Brand – Rivet Decatur Modern Faux Leather Kitchen Counter-Height Stool, 37\"H, Black",
+"shownCategory": "tabure",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.457,
+0.938,
+0.552
+]
+},
+{
+"id": "B07RJFG359",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand - Solimo Bliss Leatherette 2 Seater Sofa (Brown)",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.406,
+0.906,
+0.805
+]
+},
+{
+"id": "B07P6JV16D",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand – Rivet Emerly Modern Sofa, 83.5\"W, Steel Grey",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.212,
+1.002,
+0.869
+]
+},
+{
+"id": "B07B8W8FBV",
+"part": "partA-random",
+"pt": "VASE",
+"mappedSlug": "vazo-obje",
+"name": "Amazon Brand – Stone & Beam Modern Farmhouse Milk Jug Stoneware Home Decor Flower Vase - 6.25 x 5.75 Inches, Cream and Clay",
+"shownCategory": "vazo-obje",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.153,
+0.167,
+0.153
+]
+},
+{
+"id": "B075YZPG5Y",
+"part": "partA-random",
+"pt": "DRESSER",
+"mappedSlug": "sifonyer",
+"name": "Amazon Brand – Rivet Eastport Industrial 7-Drawer Wood Dresser, 49.2\"W, Oak Finish",
+"shownCategory": "sifonyer",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.261,
+0.825,
+0.479
+]
+},
+{
+"id": "B07JK8CL2Z",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand - Movian Square",
+"shownCategory": "sandalye",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.57,
+0.78,
+0.57
+]
+},
+{
+"id": "B07QF9Y71V",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Amazon Brand – Stone & Beam Industrial Coffee Table, 53\"W, Antique Natural and Black",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.35,
+0.4,
+0.75
+]
+},
+{
+"id": "B07BWK42L8",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand – Rivet Revolve Modern Upholstered Sofa Couch, 80\"W, Linen",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.029,
+0.912,
+0.802
+]
+},
+{
+"id": "B075X2WN36",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand – Rivet Curved Tufted Velvet Accent Chair, Marina Mid-Century, 28.7\"W, Hunter Green",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.851,
+0.885,
+0.776
+]
+},
+{
+"id": "B07RMYJWLS",
+"part": "partA-random",
+"pt": "CABINET",
+"mappedSlug": "lavabo-dolabi",
+"name": "Marchio Amazon - Movian Dive - Colonna da bagno, 30 x 27 x 140 cm, colore bianco",
+"shownCategory": "lavabo-dolabi",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "unsure",
+"problems": [
+"mount"
+],
+"note": "bu duvara da asılabilir duruyor.",
+"ext": [
+0.3,
+1.4,
+0.269
+]
+},
+{
+"id": "B073P16J69",
+"part": "partA-random",
+"pt": "WALL_ART",
+"mappedSlug": "tablo",
+"name": "Amazon Brand – Rivet World Map Hemisphere Print in Black and White Vintage Wall Art, Black Frame, 30.5\" x 30.5\"",
+"shownCategory": "tablo",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.773,
+0.775,
+0.031
+]
+},
+{
+"id": "B07HPMBN4B",
+"part": "partA-random",
+"pt": "OUTDOOR_LIVING",
+"mappedSlug": "bahce-mobilyasi",
+"name": "AmazonBasics Wooden Birdhouse",
+"shownCategory": "bahce-mobilyasi",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.149,
+0.3,
+0.171
+]
+},
+{
+"id": "B075X4PT4Q",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand – Rivet Lawson Modern Angled Ottoman, 27\"W, Smoke",
+"shownCategory": "sandalye",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.686,
+0.406,
+0.508
+],
+"revisedOn": "2026-10-30",
+"revisedCategory": "puf",
+"revisionNote": "the owner accepted this Lawson ottoman as sandalye; on 2026-10-30 he decided that ottomans filed under sandalye go to puf (rule ottoman-in-chair)"
+},
+{
+"id": "B07BL5QBY6",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "lavabo-dolabi",
+"name": "AmazonBasics Classic Grand 3-Piece Mirror Table Vanity Set with Stool - Cherry",
+"shownCategory": "lavabo-dolabi",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "problem",
+"problems": [
+"category"
+],
+"note": "bu lavabo dolabından ziyade takım olarak satılan yatak odasında bulunan aynalı masa ve taburesi olarak anladım ben.",
+"ext": [
+1.369,
+1.31,
+1.115
+]
+},
+{
+"id": "B07K7KBPHN",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "komodin",
+"name": "Marchio Amazon - Alkove - Hayes - Comodino in legno massello, modello Tvil, quercia naturale",
+"shownCategory": "komodin",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.48,
+0.45,
+0.44
+]
+},
+{
+"id": "B07JKJKH4H",
+"part": "partA-random",
+"pt": "PILLOW",
+"mappedSlug": "bahce-mobilyasi",
+"name": "Amazon Brand – Stone & Beam Casual Outdoor Stripe Throw Pillow - 24 x 12 Inch, Teal",
+"shownCategory": "kirlent",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.61,
+0.287,
+0.151
+]
+},
+{
+"id": "B07757CQVY",
+"part": "partA-random",
+"pt": "DESK",
+"mappedSlug": "calisma-masasi",
+"name": "Ameriwood Home Owen Retro Accent Table, Espresso",
+"shownCategory": "calisma-masasi",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "problem",
+"problems": [
+"category"
+],
+"note": "sehpa",
+"ext": [
+0.495,
+0.559,
+0.495
+]
+},
+{
+"id": "B07H34776R",
+"part": "partA-random",
+"pt": "STOOL_SEATING",
+"mappedSlug": "tabure",
+"name": "Ball & Cast HSA-1103-1 Stool, 24\", Distressed White",
+"shownCategory": "tabure",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.444,
+0.953,
+0.508
+]
+},
+{
+"id": "B075X25BYC",
+"part": "partA-random",
+"pt": "DESK",
+"mappedSlug": "calisma-masasi",
+"name": "AmazonBasics Three Piece Corner Gaming Computer Desk - Black with Black Glass",
+"shownCategory": "calisma-masasi",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.178,
+0.614,
+1.186
+]
+},
+{
+"id": "B073NZFTGF",
+"part": "partA-random",
+"pt": "WALL_ART",
+"mappedSlug": "tablo",
+"name": "Amazon Brand – Rivet Set of 4 Silver Geodes Prints Wall Art Decor in Silver Frames, 22\" x 22\" Each, 44\" X 44\" Overall",
+"shownCategory": "tablo",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.118,
+1.118,
+0.029
+]
+},
+{
+"id": "B073P1HZQM",
+"part": "partA-random",
+"pt": "HOME",
+"mappedSlug": "duvar-rafi",
+"name": "Amazon Brand – Rivet Patterned Modern Pink and Grey Triangles in White Frame Wall Art, 26\" x 38\"",
+"shownCategory": "duvar-rafi",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "problem",
+"problems": [
+"category"
+],
+"note": "tablo",
+"ext": [
+0.659,
+0.94,
+0.013
+]
+},
+{
+"id": "B07DBHCKKD",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "lambader",
+"name": "Amazon Brand – Ravenna Home Classic Traditional Metallic Floor Lamp with LED Light Bulb, 58\"H, Brushed Nickel",
+"shownCategory": "lambader",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.431,
+1.488,
+0.431
+]
+},
+{
+"id": "B073P484RQ",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "masa-lambasi",
+"name": "Rivet Atlas Mid Century Modern Wood Tripod Table Desk Lamp With Light Bulb - 27 Inches, White Shade And Walnut Finish",
+"shownCategory": "masa-lambasi",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.38,
+0.686,
+0.38
+]
+},
+{
+"id": "B07QFRSC8M",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand – Rivet Contemporary Brass-Framed Dining Chair, 34\"H, Ink",
+"shownCategory": "sandalye",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.508,
+0.863,
+0.522
+]
+},
+{
+"id": "B00IFHPVEU",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "calisma-koltugu",
+"name": "AmazonBasics Leather-Padded, Adjustable, Swivel Office Desk Chair with Armrest, Black",
+"shownCategory": "calisma-koltugu",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.576,
+0.998,
+0.641
+]
+},
+{
+"id": "B07RVBMJB8",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Amazon Brand - Movian Ljungan End/Side Table, 48 x 37 x 55cm, Beige/White Steel Base",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.48,
+0.55,
+0.37
+]
+},
+{
+"id": "B07B4YRZ1D",
+"part": "partA-random",
+"pt": "LIGHT_FIXTURE",
+"mappedSlug": "duvar-aplik",
+"name": "Amazon Brand – Rivet Industrial Modern 3 Light Bathroom Wall Vanity Sconce Fixture With Light Bulbs - 22 x 5.25 x 13.5 Inch, Matte Black",
+"shownCategory": "duvar-aplik",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.578,
+0.387,
+0.152
+]
+},
+{
+"id": "B075YLTFH9",
+"part": "partA-random",
+"pt": "WALL_ART",
+"mappedSlug": "tablo",
+"name": "Amazon Brand – Stone & Beam Modern Black and White Canoes on Water Photo Framed Wall Art Decor - 13\" x 15\" Frame, Black",
+"shownCategory": "tablo",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.397,
+0.325,
+0.028
+]
+},
+{
+"id": "B07FJP6X9X",
+"part": "partA-random",
+"pt": "FURNITURE",
+"mappedSlug": "puf",
+"name": "HomePop Arlington Button Tufted Storage Bench - Light Gray",
+"shownCategory": "puf",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.572,
+0.469,
+0.417
+]
+},
+{
+"id": "B07QC76LVB",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "masa-lambasi",
+"name": "Amazon Brand – Stone & Beam Ceramic Table Lamp, 18\"H, Crackle Earth Green",
+"shownCategory": "masa-lambasi",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.211,
+0.455,
+0.211
+]
+},
+{
+"id": "B07B4YXRGY",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "vitrin",
+"name": "Amazon Brand – Stone & Beam Katama Slipcover King Headboard, 83\"W, Curious Charcoal",
+"shownCategory": "yatak-basligi",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.723,
+1.33,
+2.142
+]
+},
+{
+"id": "B078JMXRGC",
+"part": "partA-random",
+"pt": "HOME",
+"mappedSlug": "vazo-obje",
+"name": "Amazon Brand – Rivet Modern Stone and Birch Natural Edge Serving Decor Tray - 15.5 x 9 x 2.5 Inch, Black and Wood",
+"shownCategory": "vazo-obje",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "problem",
+"problems": [
+"mount"
+],
+"note": "yerde durur.",
+"ext": [
+0.387,
+0.062,
+0.231
+]
+},
+{
+"id": "B07G527L5S",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Ameriwood Home Franklin Coffee Table, Black",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.044,
+0.47,
+0.523
+]
+},
+{
+"id": "B075X33QV4",
+"part": "partA-random",
+"pt": "OTTOMAN",
+"mappedSlug": "puf",
+"name": "Amazon Brand – Stone & Beam Janelle Button Tufted Ottoman, 37\"W, Dove",
+"shownCategory": "puf",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.891,
+0.439,
+0.901
+]
+},
+{
+"id": "B07DBGPVMF",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand – Ravenna Home Mayes Sloped Nailhead Sofa, 87\"W, Pewter",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.208,
+0.857,
+1.0
+]
+},
+{
+"id": "B07R7XFD22",
+"part": "partA-random",
+"pt": "BED_FRAME",
+"mappedSlug": "yatak",
+"name": "AmazonBasics Foldable, 18\" Metal Platform Bed Frame with Tool-Free Assembly, No Box Spring Needed - King",
+"shownCategory": "yatak",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.93,
+0.559,
+2.032
+]
+},
+{
+"id": "B07FK1HLZ4",
+"part": "partA-random",
+"pt": "DRESSER",
+"mappedSlug": "sifonyer",
+"name": "Artum Hill BE5-539 Kensington Dresser, 6-Drawer, Limestone Gray",
+"shownCategory": "sifonyer",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.626,
+1.016,
+0.457
+]
+},
+{
+"id": "B077X5Y6GM",
+"part": "partA-random",
+"pt": "PLANTER",
+"mappedSlug": "bitki",
+"name": "Amazon Brand – Rivet Urban Concrete Circular Blue Gold White Planters",
+"shownCategory": "bitki",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.39,
+0.038,
+0.114
+]
+},
+{
+"id": "B07B4W7X1Y",
+"part": "partA-random",
+"pt": "BED",
+"mappedSlug": "yatak",
+"name": "Amazon Brand – Stone & Beam Duwamish Classic Metal Queen Bed with Headboard, 64.5\"W, Dark Bronze",
+"shownCategory": "yatak",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.616,
+1.446,
+2.134
+]
+},
+{
+"id": "B07HZ5RT3Y",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand – Stone & Beam Blaine Modern Loveseat Sofa, 55.9\"W, Light Grey",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.503,
+0.981,
+0.985
+]
+},
+{
+"id": "B0732K1SGB",
+"part": "partA-random",
+"pt": "RUG",
+"mappedSlug": "hali",
+"name": "Amazon Brand – Rivet Abstract Reflections Modern Wool Area Rug, 8 x 10 Foot, Taupe",
+"shownCategory": "hali",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+3.048,
+0.013,
+2.438
+]
+},
+{
+"id": "B07QBMQMN3",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand – Rivet Isabelle Mid-Century Modern Living Room Chair with Tapered Wood Legs, 35\"W, Aqua",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.89,
+0.889,
+0.889
+]
+},
+{
+"id": "B075X4F3WY",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand – Rivet Lawson Mid-Century Modern Angled Leather Arm Chair, 33\"W, Saddle Brown",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.87,
+0.943,
+0.823
+]
+},
+{
+"id": "B07B4YBVMP",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "duvar-aplik",
+"name": "Amazon Brand – Stone & Beam Modern Adjustable Wall Mount Sconce Fixture With Light Bulb - 7.5 x 19 x 12.5 Inches, Matte Black",
+"shownCategory": "duvar-aplik",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.223,
+0.505,
+0.674
+]
+},
+{
+"id": "B075QFCZ2J",
+"part": "partA-random",
+"pt": "BED",
+"mappedSlug": "yatak",
+"name": "Rivet York Modern Extended Low Platform King Bed with Headboard, 90.2\"L, Grey",
+"shownCategory": "yatak",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.98,
+1.126,
+2.498
+]
+},
+{
+"id": "B07JLZ7QDP",
+"part": "partA-random",
+"pt": "PILLOW",
+"mappedSlug": "kirlent",
+"name": "Amazon Brand – Stone & Beam Casual Global Throw Pillow - 20 x 20 Inch, Charcoal",
+"shownCategory": "kirlent",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.546,
+0.487,
+0.18
+]
+},
+{
+"id": "B07QHYDDS1",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand – Rivet Brooker Down-Filled Mid-Century Love Seat, 65\"W, Quarry",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.646,
+0.887,
+0.976
+]
+},
+{
+"id": "B07QC85X9C",
+"part": "partA-random",
+"pt": "DESK",
+"mappedSlug": "calisma-masasi",
+"name": "Amazon Brand – Ravenna Home Springdale Modern Bookcase with Decorative Open Sides, 30\"W, White",
+"shownCategory": "calisma-masasi",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "problem",
+"problems": [
+"category"
+],
+"note": "kitaplık",
+"ext": [
+0.761,
+1.869,
+0.361
+]
+},
+{
+"id": "B07HZ1LZPZ",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "puf",
+"name": "Amazon Brand – Stone & Beam Carrigan Casual Ottoman with Slipcover, 33\"W, Navy",
+"shownCategory": "puf",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.938,
+0.503,
+0.637
+]
+},
+{
+"id": "B07HSBJ7J9",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand – Stone & Beam Woodley Modern Kitchen Dining Room Chairs, Set of 2, 40\"H, Navy Blue",
+"shownCategory": "sandalye",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.45,
+1.029,
+0.61
+]
+},
+{
+"id": "B07B4MSP7T",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand – Stone & Beam Aubree Farmhouse Accent Arm Chair, 32\"W, Striped Red Linen",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.933,
+1.123,
+1.058
+]
+},
+{
+"id": "B07B7GQ1J2",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Amazon Brand – Rivet Rustic Reclaimed Fir Wood Coffee Table, 39\"W, Natural and Gold",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.0,
+0.456,
+1.154
+]
+},
+{
+"id": "B07B4WKMCW",
+"part": "partA-random",
+"pt": "RUG",
+"mappedSlug": "hali",
+"name": "Amazon Brand – Rivet Contemporary Striated Jute Rug, 13' x 9' 3\", Silver Birch",
+"shownCategory": "hali",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.789,
+0.021,
+1.159
+]
+},
+{
+"id": "B07P8STD4T",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand – Stone & Beam Bradbury Chesterfield Tufted Loveseat Sofa Couch, 78.7\"W, Pepper",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.998,
+0.764,
+0.986
+]
+},
+{
+"id": "B075QDV39B",
+"part": "partA-random",
+"pt": "OTTOMAN",
+"mappedSlug": "puf",
+"name": "Amazon Brand – Rivet Glam Tufted Seat Upholstered Bench with Gold Legs , 58\"L, Gold Finish",
+"shownCategory": "puf",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.473,
+0.484,
+0.457
+]
+},
+{
+"id": "B073P5Y9ST",
+"part": "partA-random",
+"pt": "WALL_ART",
+"mappedSlug": "tablo",
+"name": "Amazon Brand – Rivet Wooden Door to an Old City Photo Print with Oak Hanger, 40\" x 60\"",
+"shownCategory": "tablo",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.019,
+1.527,
+0.019
+]
+},
+{
+"id": "B07BVHL3SZ",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Rivet Bowlyn Mid-Century - Mesa de café de Madera Moderna, 121,92 cm, Color Nogal",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.221,
+0.508,
+0.61
+]
+},
+{
+"id": "B071W2SCTJ",
+"part": "partA-random",
+"pt": "BED",
+"mappedSlug": "yatak",
+"name": "Amazon Brand – Stone & Beam Glenwood Industrial Metal Accent Bed, King, 86\"L, Oak",
+"shownCategory": "yatak",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.765,
+1.487,
+2.218
+]
+},
+{
+"id": "B07HK86WG8",
+"part": "partA-random",
+"pt": "LIGHT_FIXTURE",
+"mappedSlug": "bahce-mobilyasi",
+"name": "Amazon Brand – Stone & Beam Rustic Cone Indoor Outdoor Wall Sconce Fixture With Integrated LED Light - 7 x 9.13 x 10.25 Inches, Black",
+"shownCategory": "duvar-aplik",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.396,
+0.265,
+0.434
+]
+},
+{
+"id": "B07N6RT9SM",
+"part": "partA-random",
+"pt": "AIR_CONDITIONER",
+"mappedSlug": "klima",
+"name": "AmazonBasics Portable Air Conditioner with Remote - Cools 450 Square Feet, 12,000 BTU, AC Unit",
+"shownCategory": "klima",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.352,
+0.716,
+0.369
+]
+},
+{
+"id": "B07B4NW6ZQ",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand – Rivet Edgewest Low Back Modern Sofa, 87\"W, Blue Ink",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.252,
+0.879,
+0.875
+]
+},
+{
+"id": "B07S6XKT45",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Amazon Brand - Movian Taro Square Coffee Table with 1-Shelf, 67 x 67 x 30.5 cm, White",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.67,
+0.305,
+0.67
+]
+},
+{
+"id": "B0716WLY2Y",
+"part": "partA-random",
+"pt": "LIGHT_FIXTURE",
+"mappedSlug": "avize-sarkit",
+"name": "Amazon Brand – Stone & Beam Industrial Farmhouse Double Pendant Ceiling Chandelier with Pulley, Light Bulbs Included, Adjustable 40\"-65\" Cord, Black",
+"shownCategory": "avize-sarkit",
+"shownMount": "ceiling",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.27,
+0.35,
+0.12
+]
+},
+{
+"id": "B075YP32LQ",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand – Rivet Florence Mid-Century Modern Set of 2 Wide Open-Back Accent Kitchen Dining Room Chairs, 18.8\"W, Navy Blue",
+"shownCategory": "sandalye",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.47,
+0.931,
+0.612
+]
+},
+{
+"id": "B075YP3BD8",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Amazon Brand – Stone & Beam Bergen Tufted Kitchen Dining Room Table Farmhouse Chairs, 38.6\"H, Set of 2, Slate Grey, Wood Oak",
+"shownCategory": "sandalye",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.513,
+0.905,
+0.584
+]
+},
+{
+"id": "B07QHKQLBH",
+"part": "partA-random",
+"pt": "DESK",
+"mappedSlug": "calisma-masasi",
+"name": "Amazon Brand – Ravenna Home Classic Two-Drawer Desk, 44\"W, Walnut",
+"shownCategory": "calisma-masasi",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.117,
+0.762,
+0.508
+]
+},
+{
+"id": "B082VM3G6N",
+"part": "partA-random",
+"pt": "OTTOMAN",
+"mappedSlug": "puf",
+"name": "Amazon Brand – Stone & Beam Wingard Leather Ottoman, 26.4\"W, Cognac",
+"shownCategory": "puf",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.67,
+0.48,
+0.42
+]
+},
+{
+"id": "B07B7MWMCG",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "calisma-koltugu",
+"name": "Amazon Brand – Stone & Beam Alicia Contemporary Office Desk Chair, 36\"H, Washed Off Oak",
+"shownCategory": "calisma-koltugu",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.656,
+0.965,
+0.689
+]
+},
+{
+"id": "B07JKJSM2S",
+"part": "partA-random",
+"pt": "PILLOW",
+"mappedSlug": "kirlent",
+"name": "Amazon Brand – Stone & Beam Modern Striped Throw Pillow - 18 x 18 Inch, Olive Multi",
+"shownCategory": "kirlent",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.405,
+0.406,
+0.173
+]
+},
+{
+"id": "B0831Y914Z",
+"part": "partA-random",
+"pt": "OTTOMAN",
+"mappedSlug": "puf",
+"name": "Amazon Brand – Stone & Beam Devonshire Modern Farmhouse Large Ottoman, 41\"W, Tweed",
+"shownCategory": "puf",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.041,
+0.47,
+1.041
+]
+},
+{
+"id": "B07HSNQW37",
+"part": "partA-random",
+"pt": "DRESSER",
+"mappedSlug": "sifonyer",
+"name": "Amazon Brand – Stone & Beam Rylee Modern Acacia Wood 6-Drawer Bedroom Dresser, 61\"W, Gray-Wash Acacia",
+"shownCategory": "sifonyer",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.554,
+0.805,
+0.455
+]
+},
+{
+"id": "B07DBGHY1K",
+"part": "partA-random",
+"pt": "HOME_FURNITURE_AND_DECOR",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand – Ravenna Home Waterloo Modern Slipcover Sofa, 71\"W, Dark Grey",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.852,
+0.839,
+0.898
+]
+},
+{
+"id": "B07B4YBVN9",
+"part": "partA-random",
+"pt": "LIGHT_FIXTURE",
+"mappedSlug": "plafonyer",
+"name": "Amazon Brand – Stone & Beam Contemporary 3 Shade Bathroom Vanity Fixture With Light Bulbs - 24.25 x 7.5 x 9.25 Inches, Oil Rubbed Bronze",
+"shownCategory": "duvar-aplik",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.582,
+0.204,
+0.157
+]
+},
+{
+"id": "B07QWZDNLM",
+"part": "partA-random",
+"pt": "TABLE",
+"mappedSlug": "sehpa",
+"name": "Marca Amazon - AmazonBasics - Mesa de comedor, 110 x 70 x 73.4 cm (largo x ancho x alto), negro con superficie efecto hormigón",
+"shownCategory": "sehpa",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.1,
+0.734,
+0.7
+]
+},
+{
+"id": "B073P3HHFS",
+"part": "partA-random",
+"pt": "LAMP",
+"mappedSlug": "masa-lambasi",
+"name": "Rivet Pike Factory Industrial Table Lamp With Light Bulb - 6 x 13 x 19 Inches, Brushed Steel",
+"shownCategory": "masa-lambasi",
+"shownMount": "surface",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.286,
+0.456,
+0.153
+]
+},
+{
+"id": "B086JJGN3C",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "sandalye",
+"name": "Ravenna Home Lamberton - Silla de Comedor con Respaldo Curvado",
+"shownCategory": "sandalye",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.495,
+0.902,
+0.61
+]
+},
+{
+"id": "B073WGSN2Q",
+"part": "partA-random",
+"pt": "HOME_MIRROR",
+"mappedSlug": "ayna",
+"name": "Amazon Brand – Stone & Beam Modern Arc Metal Frame Hanging Wall Mirror Decor, 46.25 Inch Height, Silver Finish",
+"shownCategory": "ayna",
+"shownMount": "wall",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.464,
+1.175,
+0.025
+]
+},
+{
+"id": "B088F76ZDS",
+"part": "partA-random",
+"pt": "HOME",
+"mappedSlug": "calisma-koltugu",
+"name": "UMI. by Amazon Mesa Ordenador Escritorio de Computadora Escritorio de Oficina Simple Moderno PC de Utilidad Mesa de Estudio Portátil Mesa de Escritorio para Oficina en el Hogar Roble Negro",
+"shownCategory": "calisma-koltugu",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "problem",
+"problems": [
+"category"
+],
+"note": "çalışma masası",
+"ext": [
+1.2,
+0.75,
+0.6
+]
+},
+{
+"id": "B075X4QFF5",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand – Stone & Beam St. Cloud Modern Armless Accent Chair, 32\"W, Moondust",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.774,
+1.014,
+0.87
+]
+},
+{
+"id": "B075Z8M1NT",
+"part": "partA-random",
+"pt": "RUG",
+"mappedSlug": "hali",
+"name": "Amazon Brand – Stone & Beam Herring Medallion Traditional Runner, 2'2\" x 7'6\", Blue and Ivory",
+"shownCategory": "hali",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+2.297,
+0.013,
+0.661
+]
+},
+{
+"id": "B07B7BDFPR",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand – Rivet Fir Mid-Century Modern Velvet Dining Accent Chair, 23.6\"W, Blue",
+"shownCategory": "sandalye",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.683,
+1.081,
+0.794
+]
+},
+{
+"id": "B07ZVMQ9B9",
+"part": "partA-random",
+"pt": "PLANTER",
+"mappedSlug": "bahce-mobilyasi",
+"name": "AmazonBasics Recycled Wood Rectangular Garden Planter - 27.5” x 9.6” x 33”",
+"shownCategory": "bitki",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.94,
+0.381,
+0.32
+]
+},
+{
+"id": "B07B4ZFR24",
+"part": "partA-random",
+"pt": "BED",
+"mappedSlug": "yatak",
+"name": "Amazon Brand – Stone & Beam Tisbury Nailhead Trim King Bed, 84\"W, Fresh Dune",
+"shownCategory": "yatak",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.713,
+1.443,
+2.372
+]
+},
+{
+"id": "B07N2Y55D9",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "AmazonBasics Classic Faux Leather Arm Push Recliner Chair - Brown",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.705,
+1.013,
+0.746
+]
+},
+{
+"id": "B075X3SHT1",
+"part": "partA-random",
+"pt": "CHAIR",
+"mappedSlug": "koltuk",
+"name": "Amazon Brand – Rivet Jamie Upholstered Mid-Century Modern Low Arm Accent Chair, 31\"W, Burnt Orange",
+"shownCategory": "koltuk",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+0.803,
+0.911,
+0.784
+]
+},
+{
+"id": "B07QBMQC7M",
+"part": "partA-random",
+"pt": "SOFA",
+"mappedSlug": "kanepe",
+"name": "Amazon Brand – Stone & Beam Elizabeth Contemporary Loveseat Sofa, 65\"W, Grey",
+"shownCategory": "kanepe",
+"shownMount": "floor",
+"siblingOfSeeded": false,
+"decision": "ok",
+"problems": [],
+"note": "",
+"ext": [
+1.651,
+0.965,
+0.965
+]
+}
+]

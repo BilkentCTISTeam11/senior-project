@@ -6,7 +6,7 @@
 import type { AnchorType } from '@keyif/scene-schema';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
 import type { HeightMap } from './openingCollision';
-import type { RecessPlacementReason } from './recessMetadata';
+import { isRecessShape, type RecessPlacementReason } from './recessMetadata';
 import type { RecessRootGeometry } from './recessPlacement';
 import type { ProductDims } from './validation';
 
@@ -28,6 +28,8 @@ export interface ProductDimsSource extends ProductWithBounds {
   allowedAnchors?: AnchorType[];
   carriesItems?: boolean;
   categorySlug?: string;
+  /** Task 61 review (C2): the product's fixture type; tells a rod-hung ceiling item from a flush fixture. */
+  fixtureType?: string;
   categoryId?: string;
   /** Geometry and support map for ordinary use: the server's strict-current row, the editor's displayed model. */
   asset?: (NonNullable<ProductWithBounds['asset']> & { heightMap?: unknown }) | null;
@@ -46,9 +48,9 @@ export interface ProductDimsSource extends ProductWithBounds {
 export function productDimsOf(source: ProductDimsSource): ProductDims {
   const current = source.currentValidatedAsset ?? null;
   // The engine is the trust boundary on server and browser: a positive depth is only ever usable with an
-  // authored RECTANGLE on the strict-current asset. Anything else is a loud `recess-shape` BLOCK request
+  // authored admitted shape (RECTANGLE, or CIRCLE for ceiling spots, CV2-04g) on the strict-current asset. Anything else is a loud `recess-shape` BLOCK request
   // (never a silent downgrade to an ordinary sink), decided once here so both sides agree.
-  const unusable = (source.resolvedRecessDepth ?? 0) > 0 && current?.recessShape !== 'RECTANGLE';
+  const unusable = (source.resolvedRecessDepth ?? 0) > 0 && !isRecessShape(current?.recessShape);
   const resolved = unusable
     ? { resolvedRecessDepth: 0, recessEligible: false, recessPlacementReason: 'recess-shape' as RecessPlacementReason }
     : {
@@ -63,6 +65,7 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
     allowedAnchors: source.allowedAnchors,
     carriesItems: source.carriesItems ?? false,
     categorySlug: source.categorySlug,
+    fixtureType: source.fixtureType,
     ...(source.categoryId !== undefined ? { categoryId: source.categoryId } : {}),
     heightMap: source.asset?.heightMap as ProductDims['heightMap'] | undefined,
     acceptsRecessed: source.acceptsRecessed ?? false,

@@ -10,7 +10,7 @@ import { useEditorStore } from '../editor.store';
 import { loadScene, product, sceneOf, state } from '../recessTestKit';
 import { fixtureProps, useLitFixtureIds } from './fixtureLights';
 import { onLampShadowRefresh } from './lampShadows';
-import { PlacedItemMesh } from './PlacedItemMesh';
+import { Model, type ModelGlass, PlacedItemMesh } from './PlacedItemMesh';
 
 // CV2-14b: the self-glow of `on` fixtures, asserted on the material uniforms (never on pixels) in a real R3F tree with a
 // stubbed renderer and procedural GLBs.
@@ -35,6 +35,12 @@ vi.mock('@react-three/drei', async () => {
       const body = new Mesh(new BoxGeometry(0.3, 0.4, 0.3), material);
       body.position.y = 0.2;
       scene.add(body);
+      if (url.includes('glass')) {
+        // Task 57-B: a see-through part (a glass shade or pane).
+        const pane = new Mesh(new BoxGeometry(0.2, 0.2, 0.01), new MeshStandardMaterial({ transparent: true, opacity: 0.35 }));
+        pane.name = 'Shade';
+        scene.add(pane);
+      }
       if (url.includes('glowmesh')) {
         const glow = new Mesh(new BoxGeometry(0.1, 0.1, 0.1), new MeshStandardMaterial({ emissive: '#ffffff' }));
         glow.name = 'Glow';
@@ -301,7 +307,8 @@ describe('lit set: shadows and proxies (CV2-14b)', () => {
 
   it('switching a lamp off gives its shadow back; the freed light slot goes to the nearest glow-only lamp (disc membership follows the lit set)', async () => {
     const spot = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
-    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 0.5, 2, 2.9));
+    // CV2-16a: 1.6 m apart, so the over-budget spots do not merge and the 6-slot cut decides.
+    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 1.6, 2, 2.9));
     await mount([spot], items);
     const discs = () => items.filter((item) => proxyMeshes(item.position.x, item.position.z).length > 0).map((item) => item.id).sort();
     const lit = expectedLitSpots(items);
@@ -366,11 +373,91 @@ describe('lit set: shadows and proxies (CV2-14b)', () => {
 
   it('a ceiling fixture outside the 6 slots gets no proxy (it only glows)', async () => {
     const spot = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
-    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 0.5, 2, 2.9));
+    // CV2-16a: 1.6 m apart, so the over-budget spots do not merge and the 6-slot cut decides.
+    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 1.6, 2, 2.9));
     await mount([spot], items);
     const withProxy = items.filter((item) => proxyMeshes(item.position.x, item.position.z).length > 0).map((item) => item.id);
     // The 6 spots nearest the room centre light and have a disc; the farthest one only glows.
     expect(withProxy.sort()).toEqual(expectedLitSpots(items));
   });
+
+  it('CV2-16a: seven spots close together merge into one light, so all seven are lit and get their disc', async () => {
+    const spot = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
+    const items = Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 0.5, 2, 2.9));
+    await mount([spot], items);
+    const withProxy = items.filter((item) => proxyMeshes(item.position.x, item.position.z).length > 0);
+    expect(withProxy).toHaveLength(7);
+  });
+
+  it('CV2-16a: a lit flush PANEL or LINEAR light shows its footprint rectangle, not a disc', async () => {
+    const panel = lamp('panel', 'PANEL', { anchorType: 'CEILING', width: 0.6, depth: 0.6, height: 0.04 });
+    const batten = lamp('batten', 'LINEAR', { anchorType: 'CEILING', width: 1.5, depth: 0.08, height: 0.05 });
+    await mount([panel, batten], [ceilingItem('p1', 'panel', 2, 2, 2.9), ceilingItem('b1', 'batten', 4, 4, 2.9)]);
+    for (const [x, z, w, d] of [
+      [2, 2, 0.6, 0.6],
+      [4, 4, 1.5, 0.08],
+    ] as const) {
+      const proxy = proxyMeshes(x, z);
+      expect(proxy).toHaveLength(1);
+      expect(proxy[0]!.geometry.type).toBe('PlaneGeometry');
+      const params = (proxy[0]!.geometry as THREE.PlaneGeometry).parameters;
+      expect(params.width).toBeCloseTo(0.9 * w);
+      expect(params.height).toBeCloseTo(0.9 * d);
+    }
+  });
 });
 
+describe('glass and fitted openings cast no sun shadow (task 57-B)', () => {
+  const paneOf = (x: number, z: number) => meshesOf(groupOf(x, z)).find((mesh) => mesh.name === 'Shade')!;
+
+  it('glass never casts a shadow, on a lamp switched on and off or on any other model', async () => {
+    await mount(
+      [lamp('glasslamp', 'TABLE_LAMP'), product('glasscabinet', { anchorType: 'FLOOR', fixtureType: 'NONE', width: 0.3, depth: 0.3, height: 0.4 })],
+      [placed('l1', 'glasslamp', 2, 2), placed('c1', 'glasscabinet', 3, 3)],
+      { fixtures: [{ itemId: 'l1', on: false, intensity: 1 }] },
+    );
+    expect(bodyOf(2, 2).castShadow).toBe(true);
+    expect(paneOf(2, 2).castShadow).toBe(false);
+    await setLight('l1', { on: true });
+    expect(bodyOf(2, 2).castShadow).toBe(false);
+    await setLight('l1', { on: false });
+    expect(bodyOf(2, 2).castShadow).toBe(true);
+    expect(paneOf(2, 2).castShadow).toBe(false);
+    expect(bodyOf(3, 3).castShadow).toBe(true);
+    expect(paneOf(3, 3).castShadow).toBe(false);
+  });
+
+  it('castShadows={false} turns every mesh off, and onGlass reports the glass', async () => {
+    const reports: Record<string, (ModelGlass | null)[]> = { glass: [], plain: [] };
+    const emission = { on: false, color: '#ffffff', strength: 0, brightness: 1 };
+    root = createRoot(canvas);
+    await root.configure({
+      gl: stubRenderer(canvas) as never,
+      camera: new PerspectiveCamera(50, 1, 0.05, 200),
+      size: SIZE,
+      frameloop: 'never',
+      events: (store) => ({ ...events(store), connect: () => {}, disconnect: () => {} }),
+    });
+    const tree = (castShadows: boolean) => (
+      <>
+        <Model url="https://cdn/window-glass.glb" variantValue={null} fixture={false} emission={emission} touch={false} cutouts={[]} castShadows={castShadows} onGlass={(g) => reports.glass!.push(g)} />
+        <Model url="https://cdn/door-plain.glb" variantValue={null} fixture={false} emission={emission} touch={false} cutouts={[]} castShadows={castShadows} onGlass={(g) => reports.plain!.push(g)} />
+      </>
+    );
+    await act(async () => root!.render(tree(false)));
+    const meshes = meshesOf(sceneRoot());
+    expect(meshes.length).toBe(3);
+    expect(meshes.every((mesh) => !mesh.castShadow)).toBe(true);
+    // The pane's x/y bounds in the model's parent frame; a model without glass reports null bounds.
+    const bounds = reports.glass!.at(-1)!.bounds!;
+    expect([bounds.minX, bounds.maxX, bounds.minY, bounds.maxY].map((v) => Math.round(v * 100) / 100)).toEqual([-0.1, 0.1, -0.1, 0.1]);
+    expect(reports.plain!.at(-1)).toEqual({ bounds: null });
+    await act(async () => root!.render(tree(true)));
+    const casting = meshesOf(sceneRoot()).filter((mesh) => mesh.castShadow);
+    expect(casting).toHaveLength(2);
+    expect(casting.some((mesh) => mesh.name === 'Shade')).toBe(false);
+    await act(async () => root!.unmount());
+    root = undefined;
+    expect(reports.glass!.at(-1)).toBeNull();
+  });
+});

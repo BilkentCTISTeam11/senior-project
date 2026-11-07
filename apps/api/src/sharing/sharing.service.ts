@@ -1,6 +1,13 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { requiredSceneCapabilities, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
-import { filterSceneItems, placementCount } from '@keyif/scene-engine';
+import {
+  requiredSceneCapabilities,
+  RoomDocumentSchema,
+  SCENE_CAPABILITIES,
+  type SceneCapability,
+  type SceneDocument,
+  SceneDocumentSchema,
+} from '@keyif/scene-schema';
+import { countedPlacements, filterSceneItems, surfaceProductIds } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -114,7 +121,9 @@ export class SharingService {
     });
     if (!share) throw missing();
     const storedScene = SceneDocumentSchema.parse(share.design.scene);
-    const ids = [...new Set(storedScene.items.map((i) => i.productId))];
+    // Surface materials (floor/wall/ceiling `MaterialRef.productId`) are priced on the share too (owner-approved 2026-11-07):
+    // same allow-list below as for items; `shareView` then prices only the ids in `publishedIds` (CV2-18 follow-up).
+    const ids = [...new Set([...storedScene.items.map((i) => i.productId), ...surfaceProductIds(storedScene)])];
     const published = await this.prisma.product.findMany({
       // takenDownAt: an admin takedown also removes the product from an already shared link (same rule as PUBLIC_WHERE).
       // CV3-01b §3.3 (third allow-list place): a platform template product of a non-DRAFT line, keyed on the binding.
@@ -130,8 +139,10 @@ export class SharingService {
     // load, the room already read, cost only (03b review m2, security 3).
     const { scene, cost } = await this.designs.shareView(share.designId, storedScene, share.design.room.document, publishedIds);
     // Published products only; a removed module takes its slot guests along and an emptied run goes too (CV3-01a).
-    const shown = filterSceneItems(scene, (i) => publishedIds.has(i.productId));
-    const products = await this.products.editorBatch(published.map((p) => p.id));
+    // MOD-1b §6.1: and only the composition records of ACTIVE systems (the others' members stay as plain items), so an
+    // anonymous viewer never learns a non-public system id.
+    const shown = await this.activeCompositionsOnly(filterSceneItems(scene, (i) => publishedIds.has(i.productId)));
+    const products = await this.products.editorBatch(published.map((p) => p.id), { placement: 'saved' });
     // CV3-01b §5: the pinned revisions and line catalogues the shown configured items need (the viewer has no account).
     const config = await this.configLines.sceneReads(shown.items, products);
     return {
@@ -141,8 +152,73 @@ export class SharingService {
       configRevisions: config.revisions,
       configLines: config.lines,
       // Review C2: the share view lists configured modules (as the editor does) only while custom furniture is on.
-      features: { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED') },
+      // MOD-1a: the share view ignores `compositions` until MOD-3 (members render as plain items); MOD-1b keeps only the
+      // records of ACTIVE systems.
+      features: { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'), modular: this.config.get('MODULAR_ENABLED') },
     };
+  }
+
+  /**
+   * MOD-1b §6.1: drops every composition record whose system is not ACTIVE (unknown, DRAFT or HIDDEN) and strips the
+   * `compositionId` of its members, which stay as plain items. One indexed lookup, only for scenes holding compositions.
+   */
+  private async activeCompositionsOnly<S extends Pick<SceneDocument, 'items' | 'compositions'>>(scene: S): Promise<S> {
+    const comps = scene.compositions ?? [];
+    if (!comps.length && !scene.items.some((item) => item.compositionId !== undefined)) return scene;
+    const ids = [...new Set(comps.map((c) => c.systemId))];
+    const active = new Set(
+      ids.length
+        ? (await this.prisma.modularSystem.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true } })).map((s) => s.id)
+        : [],
+    );
+    const kept = comps.filter((c) => active.has(c.systemId));
+    const keptIds = new Set(kept.map((c) => c.id));
+    const items = scene.items.map((item) => {
+      if (item.compositionId === undefined || keptIds.has(item.compositionId)) return item;
+      const { compositionId: _compositionId, ...rest } = item;
+      return rest;
+    });
+    const { compositions: _compositions, ...rest } = scene;
+    return { ...rest, items, ...(kept.length ? { compositions: kept } : {}) } as S;
+  }
+
+  /**
+   * CV3-01a-2 (S-F5), MOD-1a §5: while a gated feature is off, its content does not spread into other accounts through a
+   * copy (422 `FEATURE_DISABLED {feature}`). One explicit check per capability, keyed by `SceneCapability` so a new one
+   * without a check does not compile.
+   */
+  private async assertCopyFeatures(tx: Prisma.TransactionClient, scene: SceneDocument): Promise<void> {
+    const needs = new Set(requiredSceneCapabilities(scene));
+    const refusals: Record<SceneCapability, { flag: boolean; uses: () => Promise<boolean>; message: string }> = {
+      // CV3-01b §6.2 / review S7: a configurable template product is custom furniture even as a plain item.
+      'custom-furniture-v1': {
+        flag: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+        uses: async () =>
+          needs.has('custom-furniture-v1') ||
+          (scene.items.length > 0 &&
+            (await tx.productConfigTemplate.count({ where: { productId: { in: [...new Set(scene.items.map((i) => i.productId))] } } })) > 0),
+        message: 'This design uses custom furniture, which is not available yet.',
+      },
+      // CV3-04: worktops imply `custom-furniture-v1`, so the entry above already refuses them; kept for the key.
+      'custom-furniture-v2': {
+        flag: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+        uses: async () => needs.has('custom-furniture-v2'),
+        message: 'This design uses custom furniture, which is not available yet.',
+      },
+      'modular-v1': {
+        flag: this.config.get('MODULAR_ENABLED'),
+        uses: async () => needs.has('modular-v1'),
+        message: 'This design uses modular furniture, which is not available yet.',
+      },
+      // CV2-04g: a recessed ceiling spot copies like any spot (it renders as a flush spot while the flag is off), so a copy is
+      // never refused for it; the capability only guards stale clients on write (`DesignsService.assertRecessCeilingCapability`).
+      'recess-ceiling-v1': { flag: this.config.get('RECESS_ENABLED'), uses: async () => false, message: 'This design uses recessed ceiling spots, which are not available yet.' },
+    };
+    for (const feature of SCENE_CAPABILITIES) {
+      const { flag, uses, message } = refusals[feature];
+      if (!flag && (await uses()))
+        throw new UnprocessableEntityException({ code: 'FEATURE_DISABLED', message, details: { feature } });
+    }
   }
 
   async createInvite(userId: string, designId: string) {
@@ -241,22 +317,12 @@ export class SharingService {
         });
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
       const scene = SceneDocumentSchema.parse(invite.design.scene);
-      // CV3-01a-2 (S-F5): while custom furniture is off, it does not spread into other accounts through a copy. CV3-01b
-      // §6.2 / review S7: a configurable template product is custom furniture even as a plain item.
-      if (
-        !this.config.get('CUSTOM_FURNITURE_ENABLED') &&
-        (requiredSceneCapabilities(scene).length > 0 ||
-          (scene.items.length > 0 &&
-            (await tx.productConfigTemplate.count({ where: { productId: { in: [...new Set(scene.items.map((i) => i.productId))] } } })) > 0))
-      )
-        throw new UnprocessableEntityException({
-          code: 'FEATURE_DISABLED',
-          message: 'This design uses custom furniture, which is not available yet.',
-        });
+      await this.assertCopyFeatures(tx, scene);
       await this.entitlements.assertUser(userId, 'room.create', undefined, tx);
       await this.entitlements.assertUser(userId, 'design.create', undefined, tx);
-      await this.entitlements.assertUser(userId, 'design.place', placementCount(scene), tx); // §9: a kitchen run is one placement
       const document = RoomDocumentSchema.parse(invite.design.room.document);
+      // CV2-16c2: the copied design's default spots are exempt under the same room-based cap as a save.
+      await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, document), tx);
       const openingIds = new Map(document.openings.map((o) => [o.id, randomUUID()]));
       const room = await this.rooms.copyDocument(tx, userId, invite.design.room, openingIds);
       const design = await tx.design.create({

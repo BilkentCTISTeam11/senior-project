@@ -154,8 +154,8 @@ class BuilderCase(unittest.TestCase):
         self.assertEqual([m['kind'] for m in recs['abo-B0000000A1']['modifications']], ['a04_preserve_bytes'])
 
     def test_provenance_pins_margins_and_per_tool_code_counts(self):
-        margins = []
         a, store, ctx, (files, summary, report) = build_world(self.w)
+        margins = []
         files2, _, _ = builder.build(runner, ctx, a, store, (self.w.base / 'control-v1/final-v1-INPUTS.json').read_bytes(), self.w.mapped_sha, None, margins)
         kinds = collections_counter([p['kind'] for p in json.loads(files['INPUTS.json'])['artifacts']])
         for kind in ('bulk_shards', 'bulk_excluded_families', 'bulk_calibration', 'bulk_control', 'bulk_mount_defaults', 'bulk_reason_codes', 'bulk_tools_list', 'bulk_s4_summary'):
@@ -177,6 +177,27 @@ class BuilderCase(unittest.TestCase):
         self.assertTrue(next(m for m in margins if m['id'] == 'abo-B0000000A4')['siblingOfSeeded'])
         # the flag list only holds items that reached the screen with a primary
         self.assertEqual(report['frontFlagged'], ['abo-B0000000AD'])
+
+    def test_a_non_blocking_front_screen_keeps_the_flag_as_information_and_accepts(self):
+        blocking = build_world(self.w)
+        self.assertEqual(self.records(blocking[3][0])['abo-B0000000AD']['reasons'], ['front_suspect_flipped'])
+        ctx = self.w.ctx()
+        ctx.policy = copy.deepcopy(ctx.policy)
+        ctx.policy['frontScreen']['blocking'] = False
+        a, store, ctx, (files, summary, report) = build_world(self.w, ctx)
+        rec = self.records(files)['abo-B0000000AD']
+        self.assertEqual((rec['status'], rec['reasons']), ('accepted', ['gates_passed_with_flags']))
+        self.assertEqual([f['code'] for f in rec['flags']], ['front_unscreened', 'numeric_gate_only', 'visual_not_checked'])
+        self.assertIn('flipped', rec['flags'][0]['detail'])
+        self.assertEqual((report['accepted'], report['quarantined']), (6, 10))                  # exactly the flagged item is released
+        self.assertEqual((report['frontFlagged'], report['frontFlaggedAccepted'], report['frontFlaggedBlocking']), (['abo-B0000000AD'], 1, False))
+        self.assertEqual(blocking[3][2]['frontFlaggedBlocking'], True)
+        self.assertEqual(summary['statuses'], dict(accepted=6, quarantined=10))
+        bad = copy.deepcopy(ctx.policy)
+        bad['frontScreen']['blocking'] = 'no'
+        ctx.policy = bad
+        with self.assertRaisesRegex(ValueError, 'policy_front_blocking_not_boolean'):
+            build_world(self.w, ctx)
 
     def test_a_slug_missing_from_the_mount_table_is_a_quarantine_not_a_stop(self):
         ctx = self.w.ctx()

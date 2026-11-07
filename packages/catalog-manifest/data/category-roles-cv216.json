@@ -1,0 +1,203 @@
+{
+  "baslik-duvari": {
+    "carriesItems": false,
+    "defaultMount": "wall",
+    "mounts": [
+      "wall"
+    ],
+    "originRules": {
+      "wall": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      }
+    },
+    "role": "object"
+  },
+  "beton-mikrocement": {
+    "carriesItems": false,
+    "defaultMount": "floor",
+    "mounts": [
+      "floor",
+      "wall",
+      "ceiling"
+    ],
+    "originRules": {},
+    "role": "material"
+  },
+  "cam-bolme": {
+    "carriesItems": false,
+    "defaultMount": "floor",
+    "mounts": [
+      "floor"
+    ],
+    "originRules": {
+      "floor": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      }
+    },
+    "role": "object"
+  },
+  "duvar-kaplama": {
+    "carriesItems": false,
+    "defaultMount": "wall",
+    "mounts": [
+      "wall"
+    ],
+    "originRules": {},
+    "role": "material"
+  },
+  "duvar-nisi-ve-raf": {
+    "carriesItems": false,
+    "defaultMount": "wall",
+    "mounts": [
+      "wall"
+    ],
+    "originRules": {
+      "wall": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      }
+    },
+    "role": "object"
+  },
+  "duvar-paneli-cita": {
+    "carriesItems": false,
+    "defaultMount": "wall",
+    "mounts": [
+      "wall",
+      "ceiling"
+    ],
+    "originRules": {
+      "ceiling": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      },
+      "wall": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      }
+    },
+    "role": "object"
+  },
+  "gizli-aydinlatma": {
+    "carriesItems": false,
+    "defaultMount": "ceiling",
+    "mounts": [
+      "ceiling",
+      "wall"
+    ],
+    "originRules": {
+      "ceiling": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      },
+      "wall": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      }
+    },
+    "role": "object"
+  },
+  "hali-kaplama": {
+    "carriesItems": false,
+    "defaultMount": "floor",
+    "mounts": [
+      "floor"
+    ],
+    "originRules": {},
+    "role": "material"
+  },
+  "led-profil": {
+    "carriesItems": false,
+    "defaultMount": "ceiling",
+    "mounts": [
+      "ceiling",
+      "wall"
+    ],
+    "originRules": {
+      "ceiling": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      },
+      "wall": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      }
+    },
+    "role": "object"
+  },
+  "lineer-armatur": {
+    "carriesItems": false,
+    "defaultMount": "ceiling",
+    "mounts": [
+      "ceiling",
+      "wall"
+    ],
+    "originRules": {
+      "ceiling": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      },
+      "wall": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      }
+    },
+    "role": "object"
+  },
+  "tas": {
+    "carriesItems": false,
+    "defaultMount": "floor",
+    "mounts": [
+      "floor",
+      "wall"
+    ],
+    "originRules": {},
+    "role": "material"
+  },
+  "tavan-kaplama": {
+    "carriesItems": false,
+    "defaultMount": "ceiling",
+    "mounts": [
+      "ceiling"
+    ],
+    "originRules": {},
+    "role": "material"
+  },
+  "tv-dolap-duvari": {
+    "carriesItems": false,
+    "defaultMount": "wall",
+    "mounts": [
+      "wall"
+    ],
+    "originRules": {
+      "wall": {
+        "abo": null,
+        "renoda-fixture": null,
+        "renoda-sam3d": null
+      }
+    },
+    "role": "object"
+  },
+  "zemin-kaplama": {
+    "carriesItems": false,
+    "defaultMount": "floor",
+    "mounts": [
+      "floor"
+    ],
+    "originRules": {},
+    "role": "material"
+  }
+}

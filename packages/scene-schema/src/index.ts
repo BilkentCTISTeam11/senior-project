@@ -20,8 +20,10 @@ import {
   ConfigOptionValueSchema,
   noReservedOptionKeys,
 } from './configPrimitives';
+import { CompositionSchema, MODULAR_LIMITS } from './modular';
 
 export * from './configPrimitives';
+export * from './modular';
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -341,6 +343,8 @@ export const PlacedItemSchema = z.object({
    * `position`, `rotationY` and `wallIndex` are a cache derived from it (`applyRunPoses`).
    */
   runOffset: z.number().min(0).max(RUN_MAX_M).optional(),
+  /** MOD-1a: the composition (`SceneDocument.compositions`) this item is a member of; cross-item rules are `validateScene`. */
+  compositionId: z.string().min(1).max(64).optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
@@ -371,16 +375,24 @@ export const StructureFinishSchema = z.object({
 export type StructureFinish = z.infer<typeof StructureFinishSchema>;
 
 /**
- * 54-C: a curtain rail (korniş) along a room wall, from `offset` metres after the wall's start for
+ * 54-C: a curtain rail along a room wall, from `offset` metres after the wall's start for
  * `length` metres, its rod `height` metres above the floor. A design-level fitting like a wall
  * finish, so each design of a room has its own. Curtains hang only from a rail.
+ *
+ * 57-D: `mount` says what holds it. `CEILING` is a korniş fixed under the local ceiling: its
+ * height follows the ceiling (the editor keeps writing that effective height to `height`, so a
+ * reader that drops `mount` still gets a wall rail at the right place). `WALL` (or absent, as in
+ * every design saved before 57-D) is a wall-mounted rail whose height the user sets.
  */
+export const CurtainRailMountSchema = z.enum(['CEILING', 'WALL']);
+export type CurtainRailMount = z.infer<typeof CurtainRailMountSchema>;
 export const CurtainRailSchema = z.object({
   id: z.string().min(1),
   wallIndex: z.number().int().nonnegative(),
   offset: z.number().finite(),
   length: z.number().positive().max(20),
   height: z.number().positive().max(10),
+  mount: CurtainRailMountSchema.optional(),
 });
 export type CurtainRail = z.infer<typeof CurtainRailSchema>;
 
@@ -570,6 +582,8 @@ export const SceneDocumentSchema = z.object({
   curtainRails: z.array(CurtainRailSchema).optional(),
   /** Optional (CV3): kitchen runs; absent on every scene without custom furniture. */
   kitchenRuns: z.array(KitchenRunSchema).max(8).optional(),
+  /** Optional (MOD-1a): placed modular groups; absent on every scene without one. */
+  compositions: z.array(CompositionSchema).max(MODULAR_LIMITS.compositions).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),
@@ -579,6 +593,14 @@ export const SceneDocumentSchema = z.object({
       fixtures: z.array(FixtureLightSchema).optional(),
       /** Optional user-controlled sun; absence preserves legacy preset payloads without a write-back. */
       exterior: ExteriorLightSchema.optional(),
+      /**
+       * CV2-16c2: ids of the default ceiling spots placed when a room was created from a template or the configurator. Only an
+       * item listed here AND still showing the default spot product is a default spot (switch, quota exemption). Dangling ids
+       * are tolerated. Absent = none; an older client strips the key (the spots then count as ordinary items).
+       */
+      defaultSpotIds: z.array(z.string().min(1).max(64)).max(64).optional(),
+      /** CV2-16c2: the "Varsayılan spotlar" switch; `false` keeps the default spots placed (and priced) but dark. Absent = on. */
+      defaultSpotsOn: z.boolean().optional(),
     })
     .default({ preset: 'DAYLIGHT', fixtureItemId: null }),
 });

@@ -7,11 +7,13 @@ import { Alert } from '../components/ui/Alert';
 import { ToastViewport } from '../components/ui/Toast';
 import { fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { saveSkipped, useEditorStore } from './editor.store';
+import { blockedSaveReason } from './issues';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
 import { useEditorDeepLink } from './useEditorDeepLink';
-import { usePlaceProduct } from './usePlaceProduct';
+import { useEditorIntents } from './usePlaceProduct';
+import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
 
 const AUTOSAVE_IDLE_MS = 2 * 60 * 1000; // FR-DSN-11
@@ -37,7 +39,15 @@ export function EditorPage() {
   const editable = loaded && !outdatedScene;
   useEditorDeepLink(designId, editable);
   const [shareOpen, setShareOpen] = useState(false);
-  const { notice: placeNotice } = usePlaceProduct(designId, editable);
+  const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable);
+  // The notice goes once no default spot is left (removed, or the placement undone).
+  const liveSpots = useDefaultSpotCount();
+  // Task 58-A: duplicate (toolbar and Ctrl+D) reads the same plan limit as the catalogue from the store; undefined
+  // while the plan is loading, and cleared when the editor goes away.
+  useEffect(() => {
+    useEditorStore.setState({ placementLimit });
+    return () => useEditorStore.setState({ placementLimit: undefined });
+  }, [placementLimit]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   // CV3-01a: the API refused this build's save (the design needs a scene capability it lacks): no further saves.
@@ -51,7 +61,7 @@ export function EditorPage() {
     let active = true;
     // Items, plus the surface and door/window products the scene refers to (46b, 50-A).
     const ids = editorProductIds(design.data.scene, room.data.document);
-    fetchProductsBatch(ids)
+    fetchProductsBatch(ids, { saved: true })
       // CV3-01b §6.1: the template catalogue from the §5 reads (no request without template products).
       .then(async (products) => ({ products, templates: await fetchTemplateCatalog(design.data!.scene, products) }))
       .then(({ products, templates }) => {
@@ -81,17 +91,30 @@ export function EditorPage() {
     };
   }, [design.data, room.data, loaded, outdatedScene, t]);
 
-  const doSave = async (autosave = false) => {
+  /** Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). */
+  const doSave = async (autosave = false): Promise<string | null> => {
+    const first = useEditorStore.getState();
+    if (first.readOnly || !first.scene || !first.designId) return t('common.error');
+    // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
+    if (first.aiPhase === 'pending') return null;
+    if (save.isPending) return t('editor.roomHeight.designSaveBusy');
+    // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
+    if (autosave && first.roomSavePending) return null;
+    // CV3 (merge): after a too-large save, autosave stays off until a manual save succeeds (a pending autosave timer
+    // is not cleared from here: doSave is read by an effect through doSaveRef, so it must not write the timer ref).
+    if (autosave && autosaveOff.current) return null;
     // CV3-05a §5.1 (M6): never while dragging (a transient scene); a pending stepper chain is committed first.
-    if (saveSkipped(useEditorStore.getState()) || save.isPending) return;
-    useEditorStore.getState().flushRunSteps();
+    if (saveSkipped(first)) return null;
+    first.flushRunSteps();
     const s = useEditorStore.getState();
-    if (saveSkipped(s) || !s.scene || !s.designId) return;
+    if (saveSkipped(s) || !s.scene || !s.designId) return null;
     if (outdated.current) {
-      setSaveError(t('apiErrors.SCENE_CAPABILITY_REQUIRED'));
-      return;
+      const message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
+      setSaveError(message);
+      return message;
     }
     setSaveError(null);
+    let message: string;
     try {
       const result = await save.mutateAsync({
         scene: s.scene,
@@ -101,39 +124,55 @@ export function EditorPage() {
       });
       s.markSaved(result.version, result.scene, { scene: s.scene, name: s.name });
       autosaveOff.current = false;
+      return null;
     } catch (e) {
-      if (isApiError(e) && e.code === 'VERSION_CONFLICT') setSaveError(t('editor.conflict'));
+      if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
       else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
         outdated.current = true;
-        if (timer.current) window.clearTimeout(timer.current);
-        setSaveError(t('apiErrors.SCENE_CAPABILITY_REQUIRED'));
+        message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
       }
       else if (isApiError(e) && (e.code === 'PAYLOAD_TOO_LARGE' || e.statusCode === 413)) {
         autosaveOff.current = true;
-        if (timer.current) window.clearTimeout(timer.current);
-        setSaveError(t('apiErrors.PAYLOAD_TOO_LARGE'));
+        message = t('apiErrors.PAYLOAD_TOO_LARGE');
       }
       else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
-        setSaveError(t('editor.blockedSave', { reason: t('apiErrors.PLACEMENT_BLOCKED') }));
-      else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED')
+        message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
+      else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
         navigate('/plans', { state: { reason: 'quota' } });
-      else setSaveError(toErrorText(t, e));
+        return t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
+      } else message = toErrorText(t, e);
+      setSaveError(message);
+      return message;
     }
   };
+  const saveNow = async () => {
+    await doSave();
+  };
+  // Task 61-H: the room form saves the open design before a room PATCH (the latest doSave, through a ref).
+  const doSaveRef = useRef(doSave);
+  useEffect(() => {
+    doSaveRef.current = doSave;
+  });
+  useEffect(() => {
+    useEditorStore.setState({ flushDesignSave: () => doSaveRef.current() });
+    return () => useEditorStore.setState({ flushDesignSave: undefined });
+  }, []);
 
   // Autosave after idle (FR-DSN-11); also warn on unload when dirty (NFR-REL-02).
   const dirty = useEditorStore((s) => s.dirty);
   const lastChangeAt = useEditorStore((s) => s.lastChangeAt);
+  const aiPhase = useEditorStore((s) => s.aiPhase);
+  const roomSavePending = useEditorStore((s) => s.roomSavePending);
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
-    if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt)
+    if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt && !roomSavePending && aiPhase !== 'pending')
       timer.current = window.setTimeout(() => void doSave(true), AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, lastChangeAt]);
+  }, [dirty, lastChangeAt, roomSavePending, aiPhase]);
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!useEditorStore.getState().readOnly && useEditorStore.getState().dirty)
@@ -143,7 +182,7 @@ export function EditorPage() {
     return () => window.removeEventListener('beforeunload', onUnload);
   }, []);
 
-  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Escape closes the open panel
+  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Ctrl+D duplicate, Escape closes the open panel
   // (or, with no panel open, clears the selection).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => editorKeydown(event, () => doSave());
@@ -163,9 +202,10 @@ export function EditorPage() {
     <>
       <EditorShell
         saving={save.isPending}
-        onSave={doSave}
+        onSave={saveNow}
         saveError={saveError}
         placeNotice={placeNotice}
+        spotsNotice={spotsAdded > 0 && liveSpots > 0 ? <DefaultSpotsNotice count={spotsAdded} onDismiss={dismissSpots} /> : null}
         onShare={() => setShareOpen(true)}
       />
       {shareOpen && (
@@ -174,7 +214,7 @@ export function EditorPage() {
           name={store.name}
           dirty={dirty}
           saving={save.isPending}
-          onSave={doSave}
+          onSave={saveNow}
           onClose={() => setShareOpen(false)}
           image
         />

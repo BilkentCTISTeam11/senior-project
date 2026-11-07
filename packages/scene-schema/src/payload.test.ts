@@ -49,6 +49,32 @@ function worstCase(): SceneDocument {
   });
 }
 
+/**
+ * MOD-1a §4.3: the CV3 worst case with 4 of its ordinary placements replaced by 4 compositions of 8 members each (still
+ * 200 placements, +28 net items). Ids as the editor writes them (uuid), members with `compositionId` and a uuid
+ * `variantId`, records with 40-character keys, and every module with a finish override and an `attach`.
+ */
+function modularWorstCase(): SceneDocument {
+  const base = worstCase();
+  const key = (prefix: string, n: number) => `${prefix}-${n}-`.padEnd(40, 'x');
+  const compositions = Array.from({ length: 4 }, (_, c) => ({
+    id: uuid(120_000 + c), systemId: uuid(121_000 + c), systemRev: 123_456_789, finishKey: key('finish-group', c),
+    anchorItemId: uuid(130_000 + c * 8), position: { x: float(c), z: float(c) }, rotationY: float(c),
+    modules: Array.from({ length: 8 }, (_, m) => ({
+      itemId: uuid(130_000 + c * 8 + m), moduleKey: key('module', m), finishKey: key('finish-override', m),
+      attach: { toItemId: uuid(130_000 + c * 8 + ((m + 7) % 8)), toConnector: key('connector-right', m), connector: key('connector-left', m) },
+    })),
+  }));
+  const members = compositions.flatMap((comp) =>
+    comp.modules.map((m, i) => ({
+      id: m.itemId, productId: uuid(140_000 + i), variantId: uuid(141_000 + i), assetVersion: 2,
+      position: { x: float(i), y: 0, z: float(1) }, rotationY: float(2), anchor: 'FLOOR' as const, origin: 'MANUAL' as const,
+      compositionId: comp.id,
+    })),
+  );
+  return SceneDocumentSchema.parse({ ...base, items: [...base.items.slice(4), ...members], compositions });
+}
+
 const bodyOf = (scene: SceneDocument) =>
   Buffer.byteLength(JSON.stringify({ scene, baseVersion: 123, name: 'x'.repeat(80), autosave: true }));
 
@@ -63,5 +89,23 @@ describe('CV3-01a design save payload', () => {
   // could not hold it; the design routes take DESIGN_BODY_LIMIT (orchestrator decision, spec rev 2.2 §8).
   it('stays under 90 % of the design body limit in the worst case', () => {
     expect(bodyOf(worstCase())).toBeLessThan(LIMIT);
+  });
+});
+
+describe('MOD-1a design save payload', () => {
+  it('keeps 200 placements: 188 ordinary items, 8 runs and 4 compositions (+28 net items)', () => {
+    const scene = modularWorstCase();
+    expect(scene.items).toHaveLength(worstCase().items.length + 28);
+    expect(scene.compositions).toHaveLength(4);
+    expect(scene.items.filter((i) => i.compositionId !== undefined)).toHaveLength(32);
+    // One record with uuid ids is about the ~2,990 B the spec's review measured (2,989 B here).
+    expect(Buffer.byteLength(JSON.stringify(scene.compositions![0]))).toBeGreaterThanOrEqual(2_950);
+  });
+
+  // Measured 2026-11-04 (save body incl. envelope): 173,724 B, against the CV3 worst case's 151,647 B on the same body;
+  // target 0.9 × 196,608 = 176,947 B, so 3,223 B headroom. Over it: lower the caps first (MOD-00 §4.5).
+  it('stays under 90 % of the design body limit with 4 × 8 compositions', () => {
+    const bytes = bodyOf(modularWorstCase());
+    expect(bytes).toBeLessThanOrEqual(Math.floor(LIMIT));
   });
 });

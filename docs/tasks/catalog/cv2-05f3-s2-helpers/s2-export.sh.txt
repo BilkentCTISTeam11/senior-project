@@ -1,0 +1,467 @@
+#!/usr/bin/env bash
+# CV2-05f3 wave-1 step 2 (runbook CV2-05h-ops-runbook.md 9.1 row 2, 9.2, 9.3; spec CV2-05f3-bulk-importer.md 4.1-4.2, 5.2, 8 step 3; plan
+# CV2-05f3-s2-export-plan.md rev 3.2): server, OFFLINE.
+#   --preflight  read-only checks only (pins, sizes, roots, every anchor file's presence and size, exporter sha and diff, expected anchors/files/bytes,
+#                disk, memory); writes only its evidence dir (and the lock file)
+#   (no flag)    the preflight, then the new scratch directory, `verify --kind bulk` (out/anchors.json), the exporter (bundle/ shards), `verify --kind bulk`
+#                again (scans the shards), `stage --kind bulk` (out/stage.json)
+# It never opens the live database, R2 or the network, never touches a running container, never moves or modifies the deployment checkout and never
+# deletes. Writes only: SCRATCH below (full run), the evidence directory ~/cv2-05f3-s2-[pre-]<UTC>/ and the lock file ~/.cv2-05f3-s2.lock.
+# Exporter: the owner-approved fixed copy (option b; branch fix/cv2-05f3-export-json-cap 2467913f) at ~/cv2-05f3-s2-tools/export-cv2-05f3.py, sha-pinned,
+# diff-checked against 8323225, copied into the evidence dir and run from that copy.
+# Run inside a server tmux session in the owner's pane (plan section 8; compare this file's sha256 first; never replace it while it runs):
+#   nohup nice -n 10 ionice -c3 bash ~/cv2-05f3-s2-tools/s2-export.sh --preflight > ~/cv2-05f3-s2-pre.log 2>&1 &
+#   nohup nice -n 10 ionice -c3 bash ~/cv2-05f3-s2-tools/s2-export.sh > ~/cv2-05f3-s2.log 2>&1 &
+# Verdict: the last line is `S2 PREFLIGHT: OK|FAIL ...` or `S2 EXPORT: OK|FAIL ...` (exit 0 / 1). Only that line counts. Progress: `== [UTC] phase ...`.
+# Abort (plan section 7): the importer container ignores SIGTERM (node is PID 1), so first
+#   docker ps --filter ancestor=renoda/api:8323225227c2 --filter network=none --format '{{.ID}} {{.Names}} {{.Networks}}'
+#   ->   docker kill <id>  (only a row whose Networks is none and whose name does not start with keyif-prod-)
+# then `kill -TERM -- -<PGID>`. The trap runs the invariant checks and prints FAIL (interrupted). The script never deletes; a rerun needs SCRATCH removed.
+set -uo pipefail
+unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_PROJECT_NAME
+export GIT_OPTIONAL_LOCKS=0
+umask 002
+
+readonly TARGET=8323225227c2
+readonly APP=/srv/renoda/app
+readonly OPERATOR=ulas
+readonly OHOME=/home/ulas
+readonly LOCK=$OHOME/.cv2-05f3-s2.lock
+readonly SRC=$OHOME/catalog-assets/cv2-05f-20261029
+readonly RUN2=$SRC/s6-v3/dry-run-r4
+readonly INPUTS=$SRC/s6-v3/inputs
+readonly SIBLING=$SRC/control-v1/sibling_of_seeded.json
+readonly SCROOT=$OHOME/catalog-scratch
+readonly SCRATCH=$SCROOT/cv2-05f3
+readonly SEEDSCRATCH=$SCROOT/cv2-05b
+readonly TOOLS=$OHOME/cv2-05f3-s2-tools
+readonly EXPORTER_SRC=$TOOLS/export-cv2-05f3.py
+readonly EXPORTER_SHA=aa453829f46f042fb0f405f782aa1993d78ca6ea14e34f36d6cdd0bbbb7646fc   # fix/cv2-05f3-export-json-cap 2467913f
+readonly EXPORTER_BASE_BLOB=9fce85bf4ccc7e8731d841c764e8ad374d003d90                       # 8323225227c2:tools/catalog-cv2/export-cv2-05f3.py
+readonly WRAPPER=$APP/infra/catalog-import.sh
+readonly R3=$APP/packages/catalog-manifest/data/selection-r3.json
+readonly ANCHORS=4306
+# sha256 of `{"modelIds":[r4-bulk minus r3, sorted],"schema":"keyif.cv2-05f3-anchors/1"}\n`, derived from the committed r4 (260d3589...) and r3 (7e78ed6c...)
+# exactly as deriveBulkAnchorSet + bulkAnchorListBytes do; `verify` must print the same anchorsSha256.
+readonly ANCHORS_SHA=f44d825b7d6c4612cd886daf3bd76e6d7250a7eb0e25f85081e0f0d3365ec611
+readonly JSON_CAP=536870912                  # JSON_CAP of the fixed exporter (512 MiB)
+readonly MIN_FREE_AFTER=$((30 * 1073741824)) # runbook 9.3: STOP below 30 GiB free after the expected sizes
+readonly HEADROOM=$((2 * 1073741824))        # input copies, stage.json, logs, rounding
+readonly MIN_MEMAVAIL=$((6 * 1073741824))    # STOP below 6 GiB MemAvailable before each heavy step
+# Pins (packages/catalog-manifest/src/a09-additions.ts BULK_RUN2_PINS / BULK_REVIEWED_PINS, bulk-import.ts BULK_IMPORT_PINS, seed-import.ts) at 8323225.
+readonly P_MANIFESTS=ef6fc552ed358143fddbc20ecb5ea7f094ec988b1e9263b84950ee8a71365d11
+readonly P_REGISTRY=5ea3f077aa06fc6519b7e7e5227e3835036f6eb2db150c60ec3e654f2041a12d
+readonly P_REPORT=81a4c038193e9ce314cb1d0435a207d62a54384995b591dde6522883407193ca
+readonly P_RUN1REPORT=85d37310fe71c8da9f610ad0b96e9d1901d1719031997da981551c8c2eb6d4f8
+readonly P_SELBULK=260d3589fd1527f57202e08c5b4ab5952fd91896d3974cd7069ae1d2a8761e79
+readonly P_SELFAM=8919a4738fc5024d1e47ecaaa09f7631444d517363a5e4b194d67847e8d62bad
+readonly P_SIBLING=3fc9c2ff8784f85727f4b3a9e537a5232d13f01868b7275b317608abefb5e3ef
+readonly P_R3=7e78ed6c3c40a8099bcc819c6781084a37376637a0f4fd3210faaa17b05dc9fc
+readonly P_POLICY=974ce569e9d13931bc51afa2f070efb39b3624a3fd726272d13ded4decb09cbb
+# verify prints hashes.categoryRoles = sha256(stableJson(roles)) (bulk-import.ts:584, gate digest), not the raw-file BULK_ROLES_SHA256 4adf8758...;
+# both name data/category-roles-bulk-r1.json (checked on 2026-11-01). Rev 3.2: rev 3.1 compared the raw-file sha and stopped at verify1.
+readonly P_ROLES=ac22cb24ca472d5ee4dbab561e76f439b1055c71ff9b7f7a0f152931af036fe4
+readonly P_REVISIONS=2080cecd10a7a7a4e6adb9d83c3e9f6feb55e0f3ec9ca12d1b7d31528cdf3b8a
+readonly P_DEFAULTS=e0b074d6e5a1bd67bb0522a773cb920f0c657c086ba4a2bdd26a118dc3ba591c
+# The only allowed difference between 8323225's exporter and the fixed copy (`diff BASE FIXED`, normal format).
+EXPECTED_DIFF='35c35,36
+< JSON_CAP = 64 * 1024 * 1024
+---
+> # The run-2 dry-run manifests.json is about 106 MB (2026-11-01); the worker reads the same inputs up to BULK_INPUT_CAP (1 GiB).
+> JSON_CAP = 512 * 1024 * 1024'
+readonly EXPECTED_DIFF
+
+stamp() { date -u +%Y%m%dT%H%M%SZ; }
+sha() { sha256sum -- "$1" | cut -d' ' -f1; }
+# jv FILE KEY.PATH: one value out of a JSON file (strings bare, everything else as JSON); a missing key prints __missing__.
+jv() { python3 -I -B -c 'import json,sys
+v=json.load(open(sys.argv[1],"rb"))
+for k in sys.argv[2].split("."):
+    if not isinstance(v,dict) or k not in v: print("__missing__"); sys.exit(0)
+    v=v[k]
+print(v if isinstance(v,str) else json.dumps(v))' "$1" "$2"; }
+# num LABEL VALUE: a JSON number used in arithmetic or comparisons must be a plain non-negative integer.
+num() { [[ "$2" =~ ^[0-9]+$ ]] || { echo "STOP: $1 is '$2', not a number"; return 1; }; }
+memavail() { awk '/^MemAvailable:/ {print $2 * 1024}' /proc/meminfo; }
+# memgate LABEL: STOP below MIN_MEMAVAIL.
+memgate() {
+  local m; m=$(memavail); num MemAvailable "$m" || return 1
+  echo "MemAvailable before $1: $m"; [[ "$m" -ge "$MIN_MEMAVAIL" ]] || { echo "STOP: MemAvailable $m below $MIN_MEMAVAIL before $1"; return 1; }
+}
+# Invariant snapshots (the parent shell takes them once; `finish` compares them on every exit). Every helper fails closed.
+heads() {
+  local h s
+  h=$(git rev-parse --short=12 HEAD 2>/dev/null) || h=ERR
+  s=$(git status --porcelain --untracked-files=no 2>/dev/null) || s=ERR
+  echo "head=$h dirty=$(if [[ "$s" == ERR ]]; then echo ERR; else printf '%s' "$s" | grep -c . ; fi)"
+}
+prod() { docker ps --filter 'name=^keyif-prod-' --format '{{.Names}} {{.ID}} {{.Image}} {{.CreatedAt}}' | LC_ALL=C sort; }
+# offline_running: ids of running offline importer containers (this image, network none); fails closed (prints ERR when docker cannot answer).
+offline_running() { docker ps -q --filter "ancestor=renoda/api:$TARGET" --filter network=none 2>/dev/null || echo ERR; }
+srcstat() { stat -c '%n %s %Y %i %a' -- "$RUN2/manifests.json" "$RUN2/registry.json" "$RUN2/report.json" "$INPUTS/selection-r4-bulk.json" \
+  "$INPUTS/selection-r4-families.json" "$INPUTS/run1/report.json" "$SIBLING"; }
+seedfp() { if [[ -d "$SEEDSCRATCH" ]]; then find "$SEEDSCRATCH" -printf '%P %y %s %T@ %m\n' | LC_ALL=C sort | sha256sum | cut -d' ' -f1; else echo absent; fi; }
+# timed TAG CMD...: runs CMD under GNU `/usr/bin/time -v` when the facts phase proved it works (TIME_OK=1; max RSS into peak-mem.txt), else notes "unmeasured".
+timed() {
+  local tag=$1 rc=0 rss; shift
+  if [[ "${TIME_OK:-0}" == 1 ]]; then
+    /usr/bin/time -v -o "$EV/$tag-time.txt" "$@" || rc=$?
+    rss=$(awk -F': ' '/Maximum resident set size/ {print $2}' "$EV/$tag-time.txt" 2>/dev/null)
+    echo "$tag max_rss_kb=${rss:-unknown}" >> "$EV/peak-mem.txt"
+  else
+    echo "$tag unmeasured (no GNU /usr/bin/time)" >> "$EV/peak-mem.txt"
+    "$@" || rc=$?
+  fi
+  return $rc
+}
+
+FINISHED=0; CL=0
+finish() {
+  [[ $FINISHED == 1 ]] && return; FINISHED=1
+  local pid
+  if [[ -s "$EV/memwatch.pid" ]]; then
+    pid=$(cat "$EV/memwatch.pid")
+    if [[ "$pid" =~ ^[0-9]+$ && "$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')" == "$(ps -o pgid= -p $$ | tr -d ' ')" ]]; then kill "$pid" 2>/dev/null || true; fi
+  fi
+  [[ "$(heads)" == "head=$TARGET dirty=0" ]] && echo "checkout_end=$TARGET clean" || { echo "finish: checkout is $(heads), not head=$TARGET dirty=0"; CL=1; }
+  [[ "$(prod)" == "$(cat "$EV/prod0.txt")" ]] && echo "keyif-prod containers unchanged" || { echo "finish: keyif-prod containers changed"; prod; CL=1; }
+  [[ -z "$(offline_running)" ]] && echo "no offline importer container running" || { echo "finish: an offline container of renoda/api:$TARGET is still running: $(offline_running | tr '\n' ' ')"; CL=1; }
+  [[ "$(srcstat 2>&1)" == "$(cat "$EV/src0.txt")" ]] && echo "source files unchanged" || { echo "finish: a source file changed"; CL=1; }
+  [[ "$(seedfp 2>| "$EV/seed1.err")" == "$(cat "$EV/seed0.txt")" && ! -s "$EV/seed1.err" ]] && echo "cv2-05b unchanged" || { echo "finish: $SEEDSCRATCH changed or unreadable"; CL=1; }
+  if [[ $MODE == preflight && ( -e "$SCRATCH" || -L "$SCRATCH" ) ]]; then echo "finish: $SCRATCH exists after a preflight"; CL=1; fi
+  df -h "$SCROOT" | cat
+  if [[ -d "$SCRATCH/bundle" ]] && compgen -G "$SCRATCH/bundle/.*.partial" > /dev/null; then echo "finish: partial shard left in $SCRATCH/bundle"; CL=1; fi
+}
+
+main() {
+  MODE=full
+  case "${1:-}" in
+    '') ;;
+    --preflight) MODE=preflight ;;
+    *) echo "S2 EXPORT: FAIL (unknown argument '$1'; only --preflight)"; return 1 ;;
+  esac
+  [[ $# -le 1 ]] || { echo "S2 EXPORT: FAIL (too many arguments)"; return 1; }
+  if [[ $MODE == preflight ]]; then LABEL="S2 PREFLIGHT"; else LABEL="S2 EXPORT"; fi
+  readonly MODE LABEL
+  [[ "$(id -un)" == "$OPERATOR" && "$(id -u)" != 0 && "$HOME" == "$OHOME" ]] || { echo "$LABEL: FAIL (not $OPERATOR with HOME=$OHOME, or root)"; return 1; }
+  # One run at a time (append mode: noclobber is not set yet and never trips on an existing lock file).
+  exec 9>> "$LOCK" || { echo "$LABEL: FAIL (cannot open $LOCK)"; return 1; }
+  flock -n 9 || { echo "$LABEL: FAIL (another s2-export.sh holds $LOCK)"; return 1; }
+  set -o noclobber
+  cd "$APP" || { echo "$LABEL: FAIL (no deployment checkout)"; return 1; }
+  UTC=$(stamp)
+  if [[ $MODE == preflight ]]; then EV="$OHOME/cv2-05f3-s2-pre-$UTC"; else EV="$OHOME/cv2-05f3-s2-$UTC"; fi
+  mkdir -m 700 "$EV" || { echo "$LABEL: FAIL (evidence dir exists)"; return 1; }
+  echo "mode $MODE evidence $EV"
+  sha256sum -- "${BASH_SOURCE[0]}" | tee "$EV/script.sha256"
+  IMGID=$(docker image inspect --format '{{.Id}}' "renoda/api:$TARGET" 2>/dev/null) || IMGID=ERR
+  echo "image_id=$IMGID" | tee "$EV/image-id.txt"
+
+  heads > "$EV/head0.txt"; prod > "$EV/prod0.txt" 2>&1; srcstat > "$EV/src0.txt" 2>&1; seedfp > "$EV/seed0.txt" 2> "$EV/seed0.err"
+  cat "$EV/head0.txt" "$EV/seed0.txt"
+  trap 'trap - EXIT; finish 2>&1 | tee -a "$EV/finish.txt"; echo "$LABEL: FAIL (interrupted). Read $EV/s2.txt; nothing live was changed; $SCRATCH (if created) is kept."; exit 130' INT TERM HUP
+  trap 'finish 2>&1 | tee -a "$EV/finish.txt"' EXIT
+
+  (
+    set -e
+    # phase NAME: closes the previous phase (its seconds go to phases.txt) and prints a timestamped progress line.
+    PH=""; PT=$SECONDS
+    phase() {
+      [[ -z "$PH" ]] || echo "$PH $((SECONDS - PT))" >> "$EV/phases.txt"
+      PH=$1; PT=$SECONDS
+      [[ "$1" == end ]] || echo "== [$(stamp)] phase $1"
+    }
+
+    phase facts
+    [[ "$(cat "$EV/head0.txt")" == "head=$TARGET dirty=0" ]] || { echo "STOP: checkout $(cat "$EV/head0.txt"), need head=$TARGET dirty=0 (never moved by this script)"; exit 1; }
+    [[ "$IMGID" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "STOP: no image renoda/api:$TARGET"; exit 1; }
+    [[ ! -s "$EV/seed0.err" ]] || { echo "STOP: $SEEDSCRATCH listing printed errors"; cat "$EV/seed0.err"; exit 1; }
+    git ls-files --error-unmatch infra/catalog-import.sh packages/catalog-manifest/data/selection-r3.json > /dev/null
+    irev=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMGID")
+    echo "image renoda/api:$TARGET revision=$irev id=$IMGID"
+    [[ "$irev" == "$TARGET" ]] || { echo "STOP: image revision $irev"; exit 1; }
+    cat "$EV/prod0.txt"
+    for s in api worker; do
+      grep -q "^keyif-prod-$s-1 " "$EV/prod0.txt" || { echo "STOP: keyif-prod-$s-1 is not in the container list"; exit 1; }
+      st=$(docker inspect -f '{{.State.Running}} {{.Image}}' "keyif-prod-$s-1")
+      [[ "${st%% *}" == true ]] || { echo "STOP: keyif-prod-$s-1 is not running"; exit 1; }
+      r=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "${st#* }")
+      echo "running $s revision=$r image=${st#* }"; [[ "$r" == "$TARGET" && "${st#* }" == "$IMGID" ]] || { echo "STOP: $s runs $r (${st#* }), not $TARGET"; exit 1; }
+    done
+    docker ps --filter network=none --format '{{.ID}} {{.Image}} {{.Names}}' | head -n 1
+    echo "docker ps --filter network=none: exit 0"
+    [[ -z "$(offline_running)" ]] || { echo "STOP: an offline container of renoda/api:$TARGET is already running"; exit 1; }
+    python3 --version; nproc; free -b | tee "$EV/mem.txt"; uptime
+    for tool in nice ionice flock; do command -v "$tool" > /dev/null || { echo "STOP: $tool missing"; exit 1; }; done
+    TIME_OK=0; if [[ -x /usr/bin/time ]] && /usr/bin/time -v -o /dev/null true 2>/dev/null; then TIME_OK=1; fi
+    echo "gnu_time=$TIME_OK (0: python peak memory unmeasured)"
+    memgate facts
+    df -h "$SCROOT" | cat
+    # Scratch root: a real directory of the operator, not world-writable; the new scratch directory must not exist yet.
+    [[ -d "$SCROOT" && ! -L "$SCROOT" && "$(stat -c %U "$SCROOT")" == "$OPERATOR" ]] || { echo "STOP: $SCROOT is not a real directory of $OPERATOR"; exit 1; }
+    (( (8#$(stat -c %a "$SCROOT") & 2) == 0 )) || { echo "STOP: $SCROOT is world-writable"; exit 1; }
+    [[ "$(readlink -f "$SCROOT")" == "$SCROOT" ]] || { echo "STOP: $SCROOT has a symlink component"; exit 1; }
+    [[ ! -e "$SCRATCH" && ! -L "$SCRATCH" ]] || { echo "STOP: $SCRATCH already exists (not ours; left untouched)"; exit 1; }
+    # The exporter's four alias roots (owner_roots: pwd home + catalog-assets, seed-abo, seed-fixtures, seed-sam3d): all must be real directories.
+    for d in catalog-assets seed-abo seed-fixtures seed-sam3d; do
+      [[ -d "$OHOME/$d" && ! -L "$OHOME/$d" && "$(readlink -f "$OHOME/$d")" == "$OHOME/$d" ]] || { echo "STOP: exporter root $OHOME/$d missing or a symlink"; exit 1; }
+    done
+
+    phase exporter
+    # The fixed exporter: a regular file of the operator in a directory that is not world-writable, the pinned sha, against 8323225 only the cap line;
+    # then a private copy in the evidence dir, re-checked, which is the one imported and run.
+    [[ -d "$TOOLS" && ! -L "$TOOLS" && "$(stat -c %U "$TOOLS")" == "$OPERATOR" ]] && (( (8#$(stat -c %a "$TOOLS") & 2) == 0 )) \
+      || { echo "STOP: $TOOLS is not a real, not world-writable directory of $OPERATOR"; exit 1; }
+    [[ -f "$EXPORTER_SRC" && ! -L "$EXPORTER_SRC" && "$(stat -c %U "$EXPORTER_SRC")" == "$OPERATOR" ]] || { echo "STOP: $EXPORTER_SRC is not a regular file of $OPERATOR"; exit 1; }
+    (( (8#$(stat -c %a "$EXPORTER_SRC") & 2) == 0 )) || { echo "STOP: $EXPORTER_SRC is world-writable"; exit 1; }
+    es=$(sha "$EXPORTER_SRC"); echo "exporter $EXPORTER_SRC sha256=$es"
+    [[ "$es" == "$EXPORTER_SHA" ]] || { echo "STOP: exporter sha $es, pin $EXPORTER_SHA"; exit 1; }
+    EXPORTER="$EV/export-cv2-05f3.py"
+    cp -- "$EXPORTER_SRC" "$EXPORTER"; chmod 400 "$EXPORTER"
+    [[ "$(sha "$EXPORTER")" == "$EXPORTER_SHA" ]] || { echo "STOP: the evidence copy of the exporter has another sha"; exit 1; }
+    bb=$(git rev-parse "$TARGET:tools/catalog-cv2/export-cv2-05f3.py"); echo "base exporter blob $bb"
+    [[ "$bb" == "$EXPORTER_BASE_BLOB" ]] || { echo "STOP: base exporter blob $bb, expected $EXPORTER_BASE_BLOB"; exit 1; }
+    git show "$TARGET:tools/catalog-cv2/export-cv2-05f3.py" > "$EV/exporter-base-$TARGET.py"
+    drc=0; diff "$EV/exporter-base-$TARGET.py" "$EXPORTER" > "$EV/exporter.diff" || drc=$?
+    cat "$EV/exporter.diff"
+    [[ $drc == 1 && "$(cat "$EV/exporter.diff")" == "$EXPECTED_DIFF" ]] || { echo "STOP: the exporter differs from $TARGET in more than the JSON_CAP line (diff exit $drc)"; exit 1; }
+    echo "exporter diff = JSON_CAP line + comment only; running the copy $EXPORTER"
+
+    phase inputs
+    # Inputs: regular files (no symlink), pinned shas, within the exporter's JSON cap.
+    check() { # check FILE PIN LABEL
+      [[ -f "$1" && ! -L "$1" ]] || { echo "STOP: $3 is not a regular file"; return 1; }
+      local s; s=$(sha "$1"); echo "$3 $s $(stat -c %s "$1")"; [[ "$s" == "$2" ]] || { echo "STOP: $3 sha $s, pin $2"; return 1; }
+    }
+    check "$RUN2/manifests.json" "$P_MANIFESTS" run2-manifests
+    check "$RUN2/registry.json" "$P_REGISTRY" run2-registry
+    check "$RUN2/report.json" "$P_REPORT" run2-report
+    check "$INPUTS/selection-r4-bulk.json" "$P_SELBULK" selection-r4-bulk
+    check "$INPUTS/selection-r4-families.json" "$P_SELFAM" selection-r4-families
+    check "$INPUTS/run1/report.json" "$P_RUN1REPORT" run1b-report
+    check "$SIBLING" "$P_SIBLING" sibling_of_seeded
+    check "$R3" "$P_R3" selection-r3-committed
+    for f in selection-r4-bulk selection-r4-families; do
+      cmp -s "$INPUTS/$f.json" "packages/catalog-manifest/data/$f.json" || { echo "STOP: $f.json differs from the committed copy"; exit 1; }
+    done
+    for f in manifests report; do
+      n=$(stat -c %s "$RUN2/$f.json"); [[ "$n" -le "$JSON_CAP" ]] || { echo "STOP: run-2 $f.json is $n bytes, above the exporter's JSON_CAP $JSON_CAP"; exit 1; }
+    done
+
+    phase expected
+    # Expected anchors (r4 bulk minus r3, as deriveBulkAnchorSet) in the exact anchors.json bytes.
+    ( cd "$TOOLS" && python3 -I -B - "$INPUTS/selection-r4-bulk.json" "$R3" "$EV/anchors-expected.json" ) <<'PY'
+import json, sys
+r4 = json.load(open(sys.argv[1], 'rb'))['records']
+r3 = {(r['source'], r['modelId']) for r in json.load(open(sys.argv[2], 'rb'))['records']}
+new = [r for r in r4 if (r['source'], r['modelId']) not in r3]
+if any(r['source'] != 'abo' for r in new):
+    sys.exit('anchor_not_abo')
+ids = sorted({r['modelId'] for r in new})
+if len(ids) != len(new) or not all(i.isascii() for i in ids):
+    sys.exit('anchor_ids_shape')
+with open(sys.argv[3], 'xb') as out:
+    out.write((json.dumps(dict(modelIds=ids, schema='keyif.cv2-05f3-anchors/1'), separators=(',', ':')) + '\n').encode())
+PY
+    n=$(python3 -I -B -c 'import json,sys; print(len(json.load(open(sys.argv[1],"rb"))["modelIds"]))' "$EV/anchors-expected.json")
+    ea=$(sha "$EV/anchors-expected.json"); echo "expected anchors=$n anchorsSha256=$ea"
+    [[ "$n" == "$ANCHORS" && "$ea" == "$ANCHORS_SHA" ]] || { echo "STOP: expected anchors $n/$ea, pinned $ANCHORS/$ANCHORS_SHA"; exit 1; }
+    # The exporter's own collect_anchors over the pinned run-2 manifests, then every path of every entry opened by the exporter's own rules
+    # (resolve_ref, safe_dir roots, open_under: no symlink, regular file) and its size compared, without hashing. Read-only; cwd outside every root.
+    memgate expected
+    rc=0
+    ( cd "$TOOLS" && timed expected python3 -I -B - "$EXPORTER" "$RUN2/manifests.json" "$EV/anchors-expected.json" ) > "$EV/expected.json" 2> "$EV/expected.err" <<'PY' || rc=$?
+import hashlib, importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location('export05f3', sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+raw = open(sys.argv[2], 'rb').read()
+manifests = m.strict(raw)
+ids = json.loads(open(sys.argv[3], 'rb').read())['modelIds']
+entries = m.collect_anchors(manifests, ids)
+roots = {alias: m.safe_dir(path) for alias, path in m.owner_roots().items()}
+checked, misses = 0, []
+for sha, e in sorted(entries.items()):
+    for path in sorted(e['paths']):
+        checked += 1
+        try:
+            root, parts = m.resolve_ref(roots, path)
+            with m.open_under(root, parts) as stream:
+                size = os.fstat(stream.fileno()).st_size
+            if size != e['bytes']:
+                misses.append((path, 'size %d != %d' % (size, e['bytes'])))
+        except (ValueError, OSError) as error:
+            misses.append((path, (error.args[0] if isinstance(error, ValueError) and error.args else type(error).__name__)))
+for path, why in misses[:20]:
+    print('miss %s: %s' % (path, why), file=sys.stderr)
+aliases = sorted({p.split('/')[1] if isinstance(p, str) and p.startswith('a09/') and p.count('/') >= 2 else '?' for e in entries.values() for p in e['paths']})
+print(json.dumps(dict(files=len(entries), bytes=sum(e['bytes'] for e in entries.values()), manifestsSha256=hashlib.sha256(raw).hexdigest(),
+                      images=sum(1 for e in entries.values() if e['kind'] == 'image'), aliases=aliases, pathsChecked=checked, misses=len(misses)),
+                 sort_keys=True))
+PY
+    cat "$EV/expected.err" "$EV/expected.json"; grep 'expected' "$EV/peak-mem.txt" || true
+    if [[ $rc == 137 ]] || grep -q 'MemoryError' "$EV/expected.err"; then echo "STOP: expected (python) out of memory (exit $rc)"; exit 1; fi
+    [[ $rc == 0 ]] || { echo "STOP: expected exit $rc"; exit 1; }
+    [[ "$(jv "$EV/expected.json" manifestsSha256)" == "$P_MANIFESTS" ]] || { echo "STOP: manifests changed while reading"; exit 1; }
+    XF=$(jv "$EV/expected.json" files); XB=$(jv "$EV/expected.json" bytes); XI=$(jv "$EV/expected.json" images)
+    XP=$(jv "$EV/expected.json" pathsChecked); XM=$(jv "$EV/expected.json" misses)
+    num files "$XF"; num bytes "$XB"; num images "$XI"; num pathsChecked "$XP"; num misses "$XM"
+    [[ "$XM" == 0 && "$XP" -ge "$XF" && "$XF" -ge 1 ]] || { echo "STOP: $XM of $XP anchor file paths missing, not regular or of another size"; exit 1; }
+    echo "anchor file paths checked=$XP misses=0"
+    python3 -I -B -c 'import json,sys; a=json.load(open(sys.argv[1]))["aliases"]; sys.exit(0 if a and set(a) <= {"catalog","abo","fixtures","sam"} else 1)' "$EV/expected.json" \
+      || { echo "STOP: the anchors reference an unmapped alias"; exit 1; }
+
+    phase disk
+    avail=$(df -B1 --output=avail "$SCROOT" | tail -n 1 | tr -d ' '); num avail "$avail"
+    echo "avail=$avail expected_export=$XB headroom=$HEADROOM free_after=$((avail - XB - HEADROOM)) need>=$MIN_FREE_AFTER"
+    [[ $((avail - XB - HEADROOM)) -ge $MIN_FREE_AFTER ]] || { echo "STOP: less than 30 GiB free after the export"; exit 1; }
+
+    if [[ $MODE == preflight ]]; then
+      phase end
+      echo "PRE_OK anchors=$ANCHORS anchorsSha256=$ANCHORS_SHA files=$XF bytes=$XB images=$XI paths=$XP free_after=$((avail - XB - HEADROOM)) memavail=$(memavail)"
+      exit 0
+    fi
+
+    phase layout
+    mkdir -m 700 "$SCRATCH" "$SCRATCH/in" "$SCRATCH/out" "$SCRATCH/run" "$SCRATCH/run/dry-run"
+    cp -- "$RUN2/manifests.json" "$RUN2/registry.json" "$RUN2/report.json" "$SIBLING" \
+      "$INPUTS/selection-r4-bulk.json" "$INPUTS/selection-r4-families.json" "$SCRATCH/in/"
+    cp -- "$RUN2/manifests.json" "$RUN2/report.json" "$SCRATCH/run/dry-run/"
+    chmod 600 "$SCRATCH"/in/* "$SCRATCH"/run/dry-run/*
+    check "$SCRATCH/in/manifests.json" "$P_MANIFESTS" in/manifests
+    check "$SCRATCH/in/registry.json" "$P_REGISTRY" in/registry
+    check "$SCRATCH/in/report.json" "$P_REPORT" in/report
+    check "$SCRATCH/in/sibling_of_seeded.json" "$P_SIBLING" in/sibling_of_seeded
+    check "$SCRATCH/in/selection-r4-bulk.json" "$P_SELBULK" in/selection-r4-bulk
+    check "$SCRATCH/in/selection-r4-families.json" "$P_SELFAM" in/selection-r4-families
+    check "$SCRATCH/run/dry-run/manifests.json" "$P_MANIFESTS" run/dry-run/manifests
+    check "$SCRATCH/run/dry-run/report.json" "$P_REPORT" run/dry-run/report
+    [[ "$(ls -A "$SCRATCH/in" | LC_ALL=C sort | tr '\n' ' ')" == "manifests.json registry.json report.json selection-r4-bulk.json selection-r4-families.json sibling_of_seeded.json " ]] \
+      || { echo "STOP: in/ holds other files"; exit 1; }
+    [[ -z "$(ls -A "$SCRATCH/out")" ]] || { echo "STOP: out/ is not empty"; exit 1; }
+
+    # memwatch OUT: every 5 s, MemAvailable and the memory of the offline importer container (this image tag, network none; the api and worker share
+    # the image but not that network). `/usr/bin/time` would only measure the docker CLI, not the container.
+    memwatch() {
+      while :; do
+        echo "$(date -u +%H:%M:%S) host MemAvailable=$(memavail)"
+        for id in $(offline_running | grep -v "^ERR$"); do
+          docker stats --no-stream --format "$(date -u +%H:%M:%S) {{.ID}} {{.MemUsage}}" "$id" 2>/dev/null || true
+        done
+        sleep 5
+      done >> "$1"
+    }
+    # wrap MODE TAG: the wrapper (offline mode, --kind bulk); stdout exactly one JSON line; stderr names this image id and revision; OOM is named.
+    wrap() {
+      local rc=0 t0=$SECONDS mw peak
+      memgate "$2" || return 1
+      : > "$EV/$2-mem.txt"
+      memwatch "$EV/$2-mem.txt" & mw=$!; echo "$mw" >| "$EV/memwatch.pid"
+      "$WRAPPER" "$1" --kind bulk --scratch "$SCRATCH" > "$EV/$2.json" 2> "$EV/$2.err" || rc=$?
+      kill "$mw" 2>/dev/null || true; wait "$mw" 2>/dev/null || true; : >| "$EV/memwatch.pid"
+      peak=$(awk '$2 != "host" {print $3}' "$EV/$2-mem.txt" | sort -h | tail -n 1)
+      echo "$2 exit=$rc seconds=$((SECONDS - t0)) peak_mem=${peak:-unsampled} min_memavail=$(awk -F= '/MemAvailable/ {print $2}' "$EV/$2-mem.txt" | sort -n | head -n 1)"
+      echo "$2 container_peak=${peak:-unsampled}" >> "$EV/peak-mem.txt"
+      cat "$EV/$2.err"; cat "$EV/$2.json"
+      if [[ $rc == 137 ]] || grep -qiE 'heap out of memory|reached heap limit|allocation failed' "$EV/$2.err"; then
+        echo "STOP: $1 out of memory (exit $rc, peak ${peak:-unsampled})"; return 1
+      fi
+      [[ $rc == 0 ]] || { echo "STOP: $1 exit $rc"; return 1; }
+      [[ "$(wc -l < "$EV/$2.json")" == 1 ]] || { echo "STOP: $1 printed not exactly one line"; return 1; }
+      grep -qF "catalog-import: mode=$1 image=renoda/api:$TARGET id=$IMGID revision=$TARGET" "$EV/$2.err" || { echo "STOP: $1 did not run on renoda/api:$TARGET $IMGID"; return 1; }
+      [[ "$(jv "$EV/$2.json" ok)" == true ]] || { echo "STOP: $1 not ok"; return 1; }
+    }
+    # hashes: what verify prints for the verified inputs; each must be the pin (gate is printed, not pinned).
+    hashes() {
+      local k v
+      for kv in manifests:$P_MANIFESTS registry:$P_REGISTRY report:$P_REPORT dryRunReport:$P_RUN1REPORT selectionR4Bulk:$P_SELBULK \
+        selectionR4Families:$P_SELFAM siblingOfSeeded:$P_SIBLING policy:$P_POLICY categoryRoles:$P_ROLES assetRevisions:$P_REVISIONS defaults:$P_DEFAULTS; do
+        k=${kv%%:*}; v=$(jv "$1" "hashes.$k"); [[ "$v" == "${kv#*:}" ]] || { echo "STOP: hashes.$k is $v, pin ${kv#*:}"; return 1; }
+      done
+      echo "hashes ok (11 pins); gate=$(jv "$1" hashes.gate)"
+    }
+
+    phase verify1
+    wrap verify verify1
+    hashes "$EV/verify1.json"
+    [[ "$(jv "$EV/verify1.json" anchors)" == "$ANCHORS" ]] || { echo "STOP: anchors $(jv "$EV/verify1.json" anchors), expected $ANCHORS"; exit 1; }
+    [[ "$(jv "$EV/verify1.json" bundle)" == __missing__ ]] || { echo "STOP: verify saw a bundle before the export"; exit 1; }
+    A=$(jv "$EV/verify1.json" anchorsSha256)
+    [[ "$A" == "$ANCHORS_SHA" ]] || { echo "STOP: anchorsSha256 $A, expected $ANCHORS_SHA"; exit 1; }
+    [[ -f "$SCRATCH/out/anchors.json" && ! -L "$SCRATCH/out/anchors.json" ]] || { echo "STOP: no out/anchors.json"; exit 1; }
+    cmp -s "$SCRATCH/out/anchors.json" "$EV/anchors-expected.json" || { echo "STOP: out/anchors.json differs from the expected anchor list"; exit 1; }
+    [[ "$(ls -A "$SCRATCH/out")" == anchors.json ]] || { echo "STOP: out/ holds more than anchors.json"; exit 1; }
+    cp -- "$SCRATCH/out/anchors.json" "$SCRATCH/run/anchors.json"; chmod 600 "$SCRATCH/run/anchors.json"
+    check "$SCRATCH/run/anchors.json" "$A" run/anchors
+    echo "anchorsSha256=$A"
+
+    phase export
+    avail=$(df -B1 --output=avail "$SCROOT" | tail -n 1 | tr -d ' '); num avail "$avail"
+    [[ $((avail - XB - HEADROOM)) -ge $MIN_FREE_AFTER ]] || { echo "STOP: less than 30 GiB free after the export (avail $avail)"; exit 1; }
+    memgate export
+    rc=0
+    ( cd "$TOOLS" && timed export nice -n 10 ionice -c3 python3 -I -B "$EXPORTER" --run-dir "$SCRATCH/run" --manifests-sha256 "$P_MANIFESTS" \
+      --report-sha256 "$P_REPORT" --anchors-sha256 "$A" --out "$SCRATCH/bundle" ) > "$EV/export.json" 2> "$EV/export.err" || rc=$?
+    echo "export exit=$rc"; cat "$EV/export.err" "$EV/export.json"; grep '^export' "$EV/peak-mem.txt" || true
+    if [[ $rc == 137 ]] || grep -q 'MemoryError' "$EV/export.err"; then echo "STOP: export out of memory (exit $rc)"; exit 1; fi
+    [[ $rc == 0 ]] || { echo "STOP: export exit $rc"; exit 1; }
+    IX=$(sha "$SCRATCH/bundle/bulk-export-index.json")
+    NS=$(jv "$EV/export.json" shards); NF=$(jv "$EV/export.json" files); NB=$(jv "$EV/export.json" bytes)
+    num shards "$NS"; num files "$NF"; num bytes "$NB"
+    [[ "$NS" -ge 1 ]] || { echo "STOP: export wrote no shard"; exit 1; }
+    [[ "$(jv "$EV/export.json" anchors)" == "$ANCHORS" ]] || { echo "STOP: export anchors"; exit 1; }
+    [[ "$(jv "$EV/export.json" index_sha256)" == "$IX" ]] || { echo "STOP: export index_sha256 differs from the index file"; exit 1; }
+    [[ "$NF" == "$XF" && "$NB" == "$XB" && "$(jv "$EV/export.json" images)" == "$XI" ]] || { echo "STOP: export files/bytes/images differ from the expected $XF/$XB/$XI"; exit 1; }
+    want=$( { echo bulk-export-index.json; for ((i = 0; i < NS; i++)); do printf 'bulk-export-%03d.tar\nbulk-export-%03d.tar.sha256\n' "$i" "$i"; done; } | LC_ALL=C sort | tr '\n' ' ')
+    [[ "$(ls -A "$SCRATCH/bundle" | LC_ALL=C sort | tr '\n' ' ')" == "$want" ]] || { echo "STOP: bundle/ does not hold exactly the index and $NS shards with sidecars"; exit 1; }
+    ( cd "$SCRATCH/bundle" && cat ./*.tar.sha256 | sha256sum -c --strict - ) | tee "$EV/shards-sha256-c.txt"
+    ls -l "$SCRATCH/bundle" | tee "$EV/bundle-ls.txt"
+    du -sb "$SCRATCH/bundle" | tee "$EV/bundle-du.txt"
+
+    phase verify2
+    wrap verify verify2
+    hashes "$EV/verify2.json"
+    [[ "$(jv "$EV/verify2.json" anchors)" == "$ANCHORS" && "$(jv "$EV/verify2.json" anchorsSha256)" == "$A" ]] || { echo "STOP: second verify anchors differ"; exit 1; }
+    [[ "$(jv "$EV/verify2.json" bundle.indexSha256)" == "$IX" ]] || { echo "STOP: bundle.indexSha256 differs from $IX"; exit 1; }
+    [[ "$(jv "$EV/verify2.json" bundle.shards)" == "$NS" && "$(jv "$EV/verify2.json" bundle.files)" == "$NF" && "$(jv "$EV/verify2.json" bundle.bytes)" == "$NB" ]] \
+      || { echo "STOP: bundle shards/files/bytes differ from the export"; exit 1; }
+    [[ "$(sha "$SCRATCH/out/anchors.json")" == "$A" ]] || { echo "STOP: out/anchors.json changed"; exit 1; }
+
+    phase stage
+    wrap stage stage
+    S=$(jv "$EV/stage.json" stageSha256)
+    [[ "$(jv "$EV/stage.json" records)" == "$ANCHORS" ]] || { echo "STOP: stage records $(jv "$EV/stage.json" records)"; exit 1; }
+    [[ "$(jv "$EV/stage.json" exportIndexSha256)" == "$IX" ]] || { echo "STOP: stage exportIndexSha256 differs from $IX"; exit 1; }
+    [[ "$S" =~ ^[0-9a-f]{64}$ && "$(sha "$SCRATCH/out/stage.json")" == "$S" ]] || { echo "STOP: out/stage.json sha differs from stageSha256"; exit 1; }
+    [[ "$(ls -A "$SCRATCH/out" | LC_ALL=C sort | tr '\n' ' ')" == "anchors.json stage.json " ]] || { echo "STOP: out/ holds other files"; exit 1; }
+    ls -l "$SCRATCH/out" | tee "$EV/out-ls.txt"
+    ( cd "$SCRATCH" && sha256sum in/* run/anchors.json run/dry-run/* out/* bundle/bulk-export-index.json ) | tee "$EV/SHA256SUMS"
+    avail=$(df -B1 --output=avail "$SCROOT" | tail -n 1 | tr -d ' '); num avail "$avail"
+    echo "avail_after=$avail"; [[ "$avail" -ge "$MIN_FREE_AFTER" ]] || { echo "STOP: less than 30 GiB free after the stage"; exit 1; }
+    phase end
+    echo "S2_OK anchorsSha256=$A indexSha256=$IX shards=$NS files=$NF bytes=$NB stageSha256=$S records=$ANCHORS"
+  ) 2>&1 | tee "$EV/s2.txt"
+  rc=${PIPESTATUS[0]}
+
+  trap - EXIT
+  finish 2>&1 | tee -a "$EV/finish.txt"
+  grep -q '^finish:' "$EV/finish.txt" && CL=1
+
+  echo "== phase durations (seconds)"; cat "$EV/phases.txt" 2>/dev/null || true
+  [[ -s "$EV/peak-mem.txt" ]] && { echo "== peak memory"; cat "$EV/peak-mem.txt"; }
+  why=$(grep -hE '^(STOP|finish):' "$EV/s2.txt" "$EV/finish.txt" 2>/dev/null | head -n 1 || true)
+  if [[ $MODE == preflight ]]; then
+    if [[ $rc == 0 && $CL == 0 ]] && grep -q '^PRE_OK ' "$EV/s2.txt"; then
+      echo "$LABEL: OK $(grep '^PRE_OK ' "$EV/s2.txt" | cut -d' ' -f2-). Nothing written but $EV"
+      return 0
+    fi
+    echo "$LABEL: FAIL (exit $rc, invariants $CL${why:+; $why}). Read $EV/s2.txt and $EV/finish.txt; nothing was written but $EV."
+    return 1
+  fi
+  if [[ $rc == 0 && $CL == 0 ]] && grep -q '^S2_OK ' "$EV/s2.txt"; then
+    echo "$LABEL: OK $(grep '^S2_OK ' "$EV/s2.txt" | cut -d' ' -f2-). Scratch $SCRATCH, evidence $EV"
+    return 0
+  fi
+  echo "$LABEL: FAIL (exit $rc, invariants $CL${why:+; $why}). Read $EV/s2.txt and $EV/finish.txt; nothing live was changed; $SCRATCH (if created) is kept for diagnosis."
+  return 1
+}
+
+main "$@"; exit $?

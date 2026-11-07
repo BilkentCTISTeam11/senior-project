@@ -89,17 +89,32 @@ const ISSUE_CODES = {
   CORNER_CONFLICT: true, SLOT_GUEST_IN_RUN: true, RUN_DETACHED: true, RUN_OVERFLOW: true, RUN_SPAN_OVERLAP: true,
   RUN_OPENING_CONFLICT: true, WALL_UNIT_OVER_WINDOW: true, RUN_STACK_CONFLICT: true, CORNER_MISMATCH: true,
   CORNER_COLLISION: true, BLIND_CORNER_CLEARANCE: true, RUN_GAP: true, CORNER_GAP: true, CORNER_DEAD: true,
+  // Task 61 (merge of main c2d8d123): the room-height codes.
+  TOO_TALL_FOR_ROOM: true, CEILING_ITEM_LOW: true, CEILING_ITEM_CLASH: true, OPENING_ABOVE_CEILING: true,
   RUN_PART_INVALID: true, WORKTOP_CUTOUT_UNCUT: true, WORKTOP_CORNER_OPEN: true,
+  COMPOSITION_UNKNOWN: true, COMPOSITION_DUPLICATE_ID: true, COMPOSITION_MEMBER_MISMATCH: true, COMPOSITION_MEMBER_INVALID: true,
+  COMPOSITION_INVALID: true, COMPOSITION_SYSTEM_UNKNOWN: true, COMPOSITION_SYSTEM_UNAVAILABLE: true, COMPOSITION_REVISION_STALE: true,
+  COMPOSITION_REVISION_RETIRED: true, COMPOSITION_FINISH_MISMATCH: true, COMPOSITION_MEMBER_MISSING: true,
+  COMPOSITION_LAYOUT_MISMATCH: true, COMPOSITION_SELF_OVERLAP: true, COMPOSITION_OPEN_END: true, COMPOSITION_UNEVEN_FLOOR: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {
   const resolve = (locale: Record<string, unknown>, key: string) =>
     key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], locale);
   // The extra keys issueText picks for sub-kinds.
-  const keys = [...Object.keys(ISSUE_CODES), 'CHAIR_UNDER_TABLE', 'RUN_OPENING_CONFLICT_WINDOW', 'SLOT_LIMIT_DESIGN'].map((code) => `editor.issues.${code}`);
+  const keys = [
+    ...Object.keys(ISSUE_CODES),
+    'CHAIR_UNDER_TABLE',
+    'RUN_OPENING_CONFLICT_WINDOW',
+    'SLOT_LIMIT_DESIGN',
+    'VERTICAL_BOUNDARY_ABOVE',
+    'CURTAIN_LEGACY_ANCHOR',
+  ].map((code) => `editor.issues.${code}`);
+  // A plural text (OPENING_ABOVE_CEILING) is looked up by its `_other` form.
+  const text = (locale: Record<string, unknown>, key: string) => resolve(locale, key) ?? resolve(locale, `${key}_other`);
 
   it.each([['tr', tr], ['en', en]] as const)('every engine issue code has a %s text', (_, locale) => {
-    const missing = keys.filter((key) => typeof resolve(locale, key) !== 'string' || !(resolve(locale, key) as string).trim());
+    const missing = keys.filter((key) => typeof text(locale, key) !== 'string' || !(text(locale, key) as string).trim());
     expect(missing).toEqual([]);
   });
 

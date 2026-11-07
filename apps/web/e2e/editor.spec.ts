@@ -225,7 +225,7 @@ test.describe('3D design editor', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menuitem', { name: 'Zemin', exact: true })).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitem', { name: 'Duvar', exact: true })).toBeFocused();
+    await expect(page.getByRole('menuitem', { name: 'Duvar ve tavan', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(customize).toBeFocused();

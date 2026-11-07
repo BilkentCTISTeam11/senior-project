@@ -9,17 +9,25 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CategoryNode } from '../../catalog/categories.api';
 import { CatalogSheet } from './CatalogSheet';
 import { useEditorStore } from '../editor.store';
+import { resetCatalogMemory } from '../catalogMemory';
 
-const mocks = vi.hoisted(() => ({ tree: undefined as CategoryNode[] | undefined, products: vi.fn(), realProducts: false }));
-vi.mock('../../catalog/categories.api', () => ({ useCategoryTree: () => ({ data: mocks.tree }) }));
+const mocks = vi.hoisted(() => ({
+  tree: undefined as CategoryNode[] | undefined,
+  sparseTree: undefined as CategoryNode[] | undefined,
+  products: vi.fn(),
+  realProducts: false,
+}));
+vi.mock('../../catalog/categories.api', () => ({
+  useCategoryTree: (options?: { sparse?: boolean }) => ({ data: options?.sparse ? (mocks.sparseTree ?? mocks.tree) : mocks.tree }),
+}));
 vi.mock('../../api/client', () => ({ api: vi.fn() }));
 vi.mock('../../catalog/catalog.api', async (importOriginal) => {
   const actual = await importOriginal<typeof CatalogApi>();
   return ({
   formatPrice: () => '',
-  useInfiniteProducts: (query: Omit<ProductQuery, 'page'>) => {
+  useInfiniteProducts: (query: Omit<ProductQuery, 'page'>, options?: Parameters<typeof actual.useInfiniteProducts>[1]) => {
     mocks.products(query);
-    const result = actual.useInfiniteProducts(query);
+    const result = actual.useInfiniteProducts(query, options);
     return mocks.realProducts ? result : { data: { pages: [{ items: [] }] } };
   },
 }); });
@@ -39,7 +47,9 @@ beforeEach(() => {
   vi.mocked(api).mockResolvedValue({ items: [], page: 1, pageSize: 40, total: 0 });
   mocks.realProducts = false;
   mocks.tree = undefined;
+  mocks.sparseTree = undefined;
   mocks.products.mockClear();
+  resetCatalogMemory();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -97,7 +107,9 @@ it('hides empty chips, keeps an empty branch reachable and shows its empty state
   expect(host.textContent).not.toContain('empty-child');
 });
 
-it('a new explicit catalog session resets navigation even when the branch is unchanged', () => {
+// 60-D (S10): this replaces "a new explicit catalog session resets navigation even when the branch is unchanged". The
+// contract is now: an explicit reopen restores the last navigation of the same entry point (rail branch) for this tab.
+it('a new catalog session restores navigation per entry key; another rail branch starts from its own memory', () => {
   mocks.tree = [node('root', 1, [node('leaf')]), node('other')];
   const renderSession = () => act(() => {
     const { catalogSession, catalogBranch } = useEditorStore.getState();
@@ -107,16 +119,33 @@ it('a new explicit catalog session resets navigation even when the branch is unc
   renderSession();
   click('root');
   click('leaf');
+  click('catalog.mountable');
   expect(queryCategory()).toBe('leaf');
   useEditorStore.getState().openCatalog();
   renderSession();
-  expect(queryCategory()).toBeUndefined();
+  expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ category: 'leaf', mountable: true });
+  // A rail branch is its own entry point: fresh the first time, without the chip, then remembered as well.
   useEditorStore.getState().openCatalog('root');
   renderSession();
+  expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ category: 'root', mountable: undefined });
   click('leaf');
   useEditorStore.getState().openCatalog('root');
   renderSession();
-  expect(queryCategory()).toBe('root');
+  expect(queryCategory()).toBe('leaf');
+  // The search is part of the memory too.
+  const input = host.querySelector('input')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'lamba');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  useEditorStore.getState().openCatalog('root');
+  renderSession();
+  expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ category: 'leaf', q: 'lamba' });
+  expect(host.querySelector('input')!.value).toBe('lamba');
+  // The whole-catalogue entry kept its own state.
+  useEditorStore.getState().openCatalog();
+  renderSession();
+  expect(mocks.products.mock.lastCall?.[0]).toMatchObject({ category: 'leaf', mountable: true, q: undefined });
   useEditorStore.getState().openSheet(null);
 });
 

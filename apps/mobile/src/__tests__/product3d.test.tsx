@@ -70,6 +70,7 @@ const { useLocalSearchParams, router } = jest.requireMock('expo-router') as {
 const { useProduct } = jest.requireMock('../catalog/queries') as { useProduct: jest.Mock };
 const product: ProductDetail = {
   kind: 'OBJECT',
+  categorySlug: 'sandalye',
   surface: null,
   opening: null,
   id: 'chair',
@@ -77,6 +78,7 @@ const product: ProductDetail = {
   name: 'Chair',
   price: 100,
   currency: 'TRY',
+  priceIndicative: false,
   width: 0.46,
   height: 0.82,
   depth: 0.5,

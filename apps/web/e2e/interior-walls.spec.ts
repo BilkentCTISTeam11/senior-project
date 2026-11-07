@@ -7,6 +7,8 @@ const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
 
 /** A room (with the given structures) and an empty design on it, opened in the editor. */
 async function setup(page: Page, room: { openings?: unknown[]; structures?: unknown[]; structureOpenings?: unknown[] }) {
+  // The r3f/store modules are found through resource timing; the dev server loads more than the default 250 entries.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
   const registration = await page.request.post('/api/v1/auth/register', {
     data: { name: 'Opening Products Test', email: `opening-products-${stamp()}@test.local`, password: 'password123', privacyConsent: true },
   });
@@ -109,8 +111,8 @@ test('the wall sheet lists interior walls and columns and paints them (53-C)', a
   test.setTimeout(120_000);
   const { designId, headers } = await setup(page, { structures: [wall, column] });
   await page.getByRole('button', { name: 'Özelleştir' }).click();
-  await page.getByRole('menuitem', { name: 'Duvar', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Duvar', exact: true });
+  await page.getByRole('menuitem', { name: 'Duvar ve tavan', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Duvar ve tavan', exact: true });
   await expect(panel.getByRole('button', { name: 'Kolon 1', exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'İç duvar 1', exact: true }).click();
   await panel.getByRole('button', { name: 'Adaçayı', exact: true }).click();

@@ -1,0 +1,234 @@
+import { layoutUnreachableOpenings } from '@keyif/scene-engine';
+import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { EntitlementsService } from '../../entitlements/entitlements.service';
+import { InteractionType, type Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { DesignsService } from '../../rooms/designs.service';
+import { AiLeaseService } from '../ai-lease.service';
+import { AiUsageService } from '../ai-usage.service';
+import { AiUserLimitsService, centsToMicroUsd } from '../ai-user-limits.service';
+import { AiError } from '../ai.errors';
+import { CandidateQueryService, displayText } from '../candidate-query.service';
+import { proposalInputHash } from './input-hash';
+import { ProposalPipeline, type PipelineInput } from './pipeline';
+import { resolvePinned } from './pinned';
+import type { ProposeDto } from './propose.dto';
+import { AiProposalFailedException } from './propose.errors';
+import { ProposalResponseSchema, StoredProposalSchema, type ProposalCore, type ProposalResponse, type StoredProposal } from './propose.types';
+import { newOperationId, PROPOSE_COST_CAP_MICRO_USD } from './stage-runner';
+import { AI_MAX_NEW_ITEMS } from './slots';
+import { StyleVocabularyService } from './style-vocabulary.service';
+
+export const MAX_BRIEF_CHARS = 2000;
+const MAX_SNAPSHOT_BYTES = 240 * 1024;
+const PROPOSAL_FEATURES = ['brief', 'selection', 'relations', 'layout-repair'] as const;
+
+/** NFKC, format and control characters removed, whitespace collapsed, at most 2000 characters; empty is a 400. */
+export function normaliseBrief(raw: string): string {
+  const brief = displayText(raw, MAX_BRIEF_CHARS);
+  if (brief === '') throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'The brief is empty.', details: { field: 'brief' } });
+  return brief;
+}
+
+/**
+ * `POST /designs/:id/ai/propose`: authentication-side orchestration around the pipeline: ownership, idempotency (replay by
+ * `requestKey`), entitlement, per-user lease and limits, receipt and allowance. The effects happen in this order, and
+ * nothing before "lease and limits" costs money: ownership -> hash -> replay -> version check -> entitlement -> baseline ->
+ * pinned -> lease -> replay re-check -> entitlement again (S2) -> user limits -> first provider call.
+ */
+@Injectable()
+export class AiProposeService {
+  constructor(
+    private readonly designs: DesignsService,
+    private readonly entitlements: EntitlementsService,
+    private readonly candidates: CandidateQueryService,
+    private readonly leases: AiLeaseService,
+    private readonly usage: AiUsageService,
+    private readonly limits: AiUserLimitsService,
+    private readonly styles: StyleVocabularyService,
+    private readonly pipeline: ProposalPipeline,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async propose(userId: string, designId: string, dto: ProposeDto, closeSignal?: AbortSignal): Promise<ProposalResponse> {
+    const startedAt = Date.now();
+    const design = await this.designs.owned(userId, designId);
+
+    const allowMoveManual = dto.allowMoveManual ?? false;
+    if (allowMoveManual && dto.mode !== 'PLACE_ONLY') {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'allowMoveManual is only valid with PLACE_ONLY.', details: { rule: 'ALLOW_MOVE_ONLY_PLACE_ONLY' } });
+    }
+    // AI-14 F8 (D1): no band is valid (no budget); a band that is sent must be a real one.
+    const priceBand = dto.priceBand ? { min: dto.priceBand.min, max: dto.priceBand.max } : null;
+    if (priceBand && (priceBand.min > priceBand.max || priceBand.max <= 0)) {
+      throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'The price band is invalid.', details: { rule: 'PRICE_BAND' } });
+    }
+    const brief = normaliseBrief(dto.brief);
+    let sent: SceneDocument | null = null;
+    if (dto.scene !== undefined) {
+      const parsed = SceneDocumentSchema.safeParse(dto.scene);
+      if (!parsed.success) throw new BadRequestException({ code: 'SCENE_INVALID', message: 'The scene document is not valid.', details: parsed.error.issues.slice(0, 10) });
+      if (parsed.data.roomId !== design.roomId) throw new BadRequestException({ code: 'SCENE_ROOM_MISMATCH', message: 'Scene belongs to a different room.' });
+      sent = parsed.data;
+    }
+    const pinnedIds = [...(dto.pinnedProductIds ?? [])];
+    const locale = dto.locale ?? 'tr';
+    const inputHash = proposalInputHash({
+      designId, baseVersion: dto.baseVersion, scene: dto.scene ?? null, brief, priceBand, mode: dto.mode, allowMoveManual, pinned: pinnedIds, locale,
+      // AI-20a: the flag is ignored in PLACE_ONLY, so it is hashed only where it changes the answer.
+      existingSuggestions: dto.mode === 'PLACE_ONLY' ? undefined : dto.existingSuggestions,
+    });
+    const identity = { requestKey: dto.requestKey, inputHash };
+
+    // Replay first: a stored proposal is returned even when the allowance is gone or the design was saved since.
+    const replay = await this.replayOf(userId, identity);
+    if (replay) return replay;
+
+    if (dto.baseVersion !== design.version) {
+      throw new ConflictException({ code: 'VERSION_CONFLICT', message: 'This design was changed elsewhere. Reload to continue.', details: { currentVersion: design.version } });
+    }
+    const stored = SceneDocumentSchema.parse(design.scene);
+    const working = sent ?? stored;
+    const room = await this.designs.roomDocument(design.roomId);
+
+    await this.entitlements.assertUser(userId, 'ai.propose');
+    await this.entitlements.assertUser(userId, 'design.place', working.items.length + 1);
+    const ent = await this.entitlements.forUser(userId);
+    const limit = ent.placementsPerDesign.limit;
+    // AI-17: the AI ceiling combined with what the plan still allows; the model is told this number, never the raw plan quota.
+    const planLeft = limit === null ? null : Math.max(0, limit - working.items.length);
+    const maxNewItems = planLeft === null ? AI_MAX_NEW_ITEMS : Math.min(planLeft, AI_MAX_NEW_ITEMS);
+
+    if (dto.mode === 'PLACE_ONLY' && pinnedIds.length === 0 && !(allowMoveManual && working.items.length > 0)) {
+      throw new BadRequestException({ code: 'NOTHING_TO_PLACE', message: 'Pin a product or allow moving your own items.' });
+    }
+    const moved = dto.mode === 'PLACE_ONLY' && allowMoveManual ? working.items.length : 0;
+    // PLACE_ONLY adds exactly the pinned products; the other modes may add as many as the plan and the AI ceiling allow (AI-17: an
+    // unlimited plan counts the ceiling too, not only the pinned products).
+    const newItems = dto.mode === 'PLACE_ONLY' ? pinnedIds.length : maxNewItems;
+    if (moved + newItems > 64) {
+      throw new AiProposalFailedException('TOO_MANY_ITEMS', { items: moved });
+    }
+
+    const baseline = await this.designs.evaluate(design.roomId, working, stored);
+    const blocks = baseline.validation.issues.filter((i) => i.severity === 'BLOCK');
+    const unreachable = layoutUnreachableOpenings({ room, products: baseline.dims }, working);
+    if (blocks.length > 0 || unreachable.length > 0) {
+      throw new AiProposalFailedException('BASELINE_BLOCKED', { issueCodes: [...new Set(blocks.map((b) => b.code))].slice(0, 10), unreachableOpenings: unreachable.length });
+    }
+    const pinned = resolvePinned(await this.candidates.pinnedFor(pinnedIds, room), design.roomId, room, priceBand);
+    if (pinned.length > 0) await this.entitlements.assertUser(userId, 'design.place', working.items.length + pinned.length);
+
+    if (closeSignal?.aborted) throw new AiError('AI_ABORTED');
+    const lease = await this.leases.acquire(`user:${userId}`);
+    try {
+      const again = await this.replayOf(userId, identity);
+      if (again) return again;
+      // S2: the entitlement and the allowance were read before the lease. Another request of this user may have run and
+      // debited while we waited, so check again here, before the first provider call: a paid proposal that can no longer
+      // be charged must not start. AI-12 F5 (m16): the per-plan limits come from this in-lease read, never from the
+      // pre-lease `ent`, so a plan switch made meanwhile is honoured.
+      const fresh = await this.entitlements.forUser(userId);
+      this.entitlements.assertAiPropose(fresh);
+      await this.limits.assertDailyOperations(userId, PROPOSAL_FEATURES, fresh.aiDailyAttempts, 'AI_DAILY_LIMIT');
+      await this.limits.assertUserMonthlyBudget(userId, PROPOSE_COST_CAP_MICRO_USD, centsToMicroUsd(fresh.aiMonthlyCostCapCents));
+      if (closeSignal?.aborted) throw new AiError('AI_ABORTED');
+      // From here on a client disconnect changes nothing: the proposal completes, is stored and charged, and the same
+      // requestKey replays it.
+      const operationId = newOperationId();
+      const input: PipelineInput = {
+        roomId: design.roomId, userId, designId, baseVersion: dto.baseVersion, operationId, lease, startedAt,
+        mode: dto.mode, brief, priceBand, allowMoveManual, pinned,
+        room, working, stored, maxNewItems, styles: await this.styles.styles(), locale, catalogueCategories: await this.styles.categories(),
+        existingSuggestions: dto.existingSuggestions !== false,
+        finalChecks: async (scene) => {
+          await this.designs.assertProductRules(room, scene, stored);
+          await this.entitlements.assertUser(userId, 'design.place', scene.items.length);
+        },
+      };
+      const core = await this.pipeline.run(input);
+      return await this.finalize(userId, identity, operationId, core);
+    } finally {
+      await lease.release();
+    }
+  }
+
+  private async finalize(userId: string, identity: { requestKey: string; inputHash: string }, operationId: string, core: ProposalCore): Promise<ProposalResponse> {
+    const ledger = await this.usage.operationUsage(operationId);
+    const stored: StoredProposal = {
+      ...core,
+      usage: {
+        replayed: false, calls: ledger.calls, inputTokens: ledger.inputTokens, outputTokens: ledger.outputTokens,
+        cacheReadTokens: ledger.cacheReadTokens, cacheWriteTokens: ledger.cacheWriteTokens, costMicroUsd: ledger.costMicroUsd.toString(), durationMs: ledger.durationMs,
+        stages: ledger.rows.map((r) => ({ feature: r.feature, outcome: r.outcome, inputTokens: r.inputTokens, outputTokens: r.outputTokens, costMicroUsd: r.costMicroUsd === null ? null : r.costMicroUsd.toString() })),
+      },
+    };
+    let checked = StoredProposalSchema.safeParse(stored);
+    // AI-20a (code review 2-3): the optional existing-item suggestions never cost the proposal: a list the contract refuses, or one
+    // that pushes the snapshot over its size limit, is left out and the proposal is stored without it.
+    const withoutSuggestions = () => {
+      const { existingSuggestions: _dropped, ...rest } = stored;
+      return StoredProposalSchema.safeParse(rest);
+    };
+    if (!checked.success && stored.existingSuggestions) checked = withoutSuggestions();
+    if (!checked.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'RESPONSE' });
+    let json = JSON.stringify(checked.data);
+    if (Buffer.byteLength(json, 'utf8') > MAX_SNAPSHOT_BYTES && checked.data.existingSuggestions) {
+      checked = withoutSuggestions();
+      if (!checked.success) throw new AiProposalFailedException('SAVE_RULES', { stage: 'RESPONSE' });
+      json = JSON.stringify(checked.data);
+    }
+    if (Buffer.byteLength(json, 'utf8') > MAX_SNAPSHOT_BYTES) throw new AiProposalFailedException('TOO_LARGE');
+    const receipt = await this.entitlements.consumeAiProposal(userId, identity, JSON.parse(json) as Prisma.InputJsonObject);
+    const ent = await this.entitlements.forUser(userId);
+    return { ...checked.data, proposalId: receipt.id, replayed: false, allowance: { remaining: ent.aiAllowanceRemaining } };
+  }
+
+  private async replayOf(userId: string, identity: { requestKey: string; inputHash: string }): Promise<ProposalResponse | null> {
+    const receipt = await this.entitlements.aiProposalReceipt(userId, identity);
+    if (!receipt) return null;
+    const stored = StoredProposalSchema.parse(receipt.proposalJson);
+    const ent = await this.entitlements.forUser(userId);
+    return ProposalResponseSchema.parse({
+      ...stored, proposalId: receipt.id, replayed: true, usage: { ...stored.usage, replayed: true }, allowance: { remaining: ent.aiAllowanceRemaining },
+    });
+  }
+
+  /**
+   * Records `AI_ACCEPT` once per accepted proposal. The event id is the receipt id, so a repeat is a primary-key violation
+   * (P2002), which is success: no lock, no migration, no race. `applied` (AI-06 S3) records what the user actually kept;
+   * without it the proposal-level counts are stored as before. The first call wins.
+   */
+  async accept(userId: string, designId: string, requestKey: string, applied?: { itemCount: number; totalTry: number; suggestionsOffered?: number; suggestionsAccepted?: number }): Promise<{ ok: true }> {
+    await this.designs.owned(userId, designId);
+    const receipt = await this.prisma.aiProposalReceipt.findUnique({ where: { userId_requestKey: { userId, requestKey } } });
+    const parsed = receipt ? StoredProposalSchema.safeParse(receipt.proposalJson) : null;
+    if (!receipt || !parsed?.success || parsed.data.designId !== designId) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Proposal not found.' });
+    }
+    const p = parsed.data;
+    try {
+      await this.prisma.interactionEvent.create({
+        data: {
+          id: receipt.id, type: InteractionType.AI_ACCEPT, userId, productId: null,
+          metadata: { designId, proposalId: receipt.id, mode: p.mode, itemCount: applied?.itemCount ?? p.aiItemIds.length, totalTry: applied?.totalTry ?? p.addedTotalTry ?? p.band?.proposalTotal ?? addedTotalOf(p),
+            ...(applied?.suggestionsOffered !== undefined ? { suggestionsOffered: applied.suggestionsOffered } : {}),
+            ...(applied?.suggestionsAccepted !== undefined ? { suggestionsAccepted: applied.suggestionsAccepted } : {}),
+          },
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== 'P2002') throw error;
+    }
+    return { ok: true };
+  }
+}
+
+/**
+ * AI-14 F8: what a proposal without a band adds (its priced slots; finishes and openings at their unit price x 1). Only for receipts
+ * stored before `addedTotalTry` (AI-16 E): a per-m2/L finish is not priced by its area here.
+ */
+function addedTotalOf(p: { slots: { unitPrice: number | null; itemIds: string[]; status: string }[] }): number {
+  return Math.round(p.slots.reduce((n, x) => n + (x.unitPrice ?? 0) * (x.status === 'PLACED' || x.status === 'PICKED' ? Math.max(1, x.itemIds.length) : x.status === 'FINISH' ? 1 : 0), 0) * 100) / 100;
+}

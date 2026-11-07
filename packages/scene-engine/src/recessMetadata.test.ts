@@ -61,8 +61,9 @@ describe('admission predicates', () => {
     for (const v of [0.005, 0.01, 0.2, 1.5]) expect(isValidRecessDefault(v)).toBe(true);
     for (const v of [0, 0.004, -1, 1.6, NaN, Infinity, null]) expect(isValidRecessDefault(v)).toBe(false);
   });
-  it('knows only the authored RECTANGLE shape', () => {
+  it('knows only the authored RECTANGLE and CIRCLE shapes (CV2-04g)', () => {
     expect(isRecessShape('RECTANGLE')).toBe(true);
+    expect(isRecessShape('CIRCLE')).toBe(true);
     for (const v of ['rectangle', 'OVAL', 'ROUND', '', null, undefined]) expect(isRecessShape(v)).toBe(false);
   });
   it('requires RECTANGLE and measured finite bounds above the depth', () => {
@@ -114,6 +115,14 @@ describe('resolveRecessMetadata truth table', () => {
     expect(resolveRecessMetadata(rule(0.2), asset())).toEqual(ok(0.2));
     expect(resolveRecessMetadata(rule(0.2), asset({ recessShape: null }))).toEqual(ORDINARY);
     expect(resolveRecessMetadata(rule(0.2), asset({ recessShape: 'OVAL' }))).toEqual(ORDINARY);
+    // CV2-04g: ceiling depth is per asset, so the category fallback never opts a CIRCLE asset in.
+    expect(resolveRecessMetadata(rule(0.2), asset({ recessShape: 'CIRCLE' }))).toEqual(ORDINARY);
+  });
+
+  it('a raw CIRCLE depth resolves on its own, within the measured height (CV2-04g)', () => {
+    expect(resolveRecessMetadata(rule(null), asset({ recessDepth: 0.065, recessShape: 'CIRCLE', boundsHeight: 0.068 }))).toEqual(ok(0.065));
+    expect(resolveRecessMetadata(rule(null), asset({ recessDepth: 0.07, recessShape: 'CIRCLE', boundsHeight: 0.068 }))).toEqual(bad('recess-depth'));
+    expect(recessMetadataIssue({ recessDepth: 0.065, recessShape: 'CIRCLE', boundsHeight: 0.068 })).toBeNull();
   });
 
   it('a fallback that does not fit the measured height fails with recess-depth', () => {

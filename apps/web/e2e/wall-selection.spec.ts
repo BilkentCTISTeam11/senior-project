@@ -50,8 +50,8 @@ async function setup(page: Page, template = false) {
 
 async function openWallPanel(page: Page) {
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Duvar', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Duvar' });
+  await page.getByRole('menuitem', { name: 'Duvar ve tavan', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Duvar ve tavan' });
   await expect(panel).toBeVisible();
   return panel;
 }
@@ -294,10 +294,12 @@ test('short-view sheets leave room for the first swatch ring and retain vertical
   test.setTimeout(90_000);
   await page.setViewportSize({ width: isMobile ? 390 : 1280, height: isMobile ? 664 : 600 });
   await setup(page);
-  for (const title of ['Zemin', 'Duvar', 'Tavan', 'Kapı & pencere', 'Aydınlatma']) {
+  // 60-F: the ceiling's first swatch is checked under the "Duvar ve tavan" sheet's Tavan chip.
+  for (const title of ['Zemin', 'Duvar ve tavan', 'Kapı & pencere', 'Aydınlatma']) {
     await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
     await page.getByRole('menuitem', { name: title, exact: true }).click();
     const panel = page.getByRole('dialog', { name: title });
+    if (title === 'Duvar ve tavan') await panel.getByRole('button', { name: 'Tavan', exact: true }).click();
     const scroller = panel.locator('div.overflow-y-auto');
     const padding = await scroller.evaluate((node) => ({
       top: parseFloat(getComputedStyle(node).paddingTop),
@@ -305,7 +307,7 @@ test('short-view sheets leave room for the first swatch ring and retain vertical
     }));
     expect(padding.top).toBeGreaterThanOrEqual(4);
     expect(padding.bottom).toBeGreaterThanOrEqual(4);
-    if (title === 'Zemin' || title === 'Tavan') {
+    if (title === 'Zemin' || title === 'Duvar ve tavan') {
       const first = panel.getByRole('button', {
         name: title === 'Zemin' ? 'Açık meşe' : 'Sıcak beyaz',
       });

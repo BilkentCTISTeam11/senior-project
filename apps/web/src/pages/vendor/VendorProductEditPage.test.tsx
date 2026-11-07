@@ -8,8 +8,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CategoryNode } from '../../catalog/categories.api';
 import { VendorProductEditPage } from './VendorProductEditPage';
 
-const mocks = vi.hoisted(() => ({ tree: [] as CategoryNode[], create: vi.fn() }));
-vi.mock('../../catalog/categories.api', () => ({ useCategoryTree: () => ({ data: mocks.tree }) }));
+const mocks = vi.hoisted(() => ({
+  tree: [] as CategoryNode[],
+  create: vi.fn(),
+  treeOptions: [] as unknown[],
+  product: null as null | { data: unknown },
+}));
+vi.mock('../../catalog/categories.api', () => ({
+  useCategoryTree: (options?: unknown) => {
+    mocks.treeOptions.push(options);
+    return { data: mocks.tree };
+  },
+}));
 vi.mock('../../vendor/access', () => ({ useVendorAccess: () => ({ canWrite: true, canPublish: true }) }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof ReactI18next>(),
@@ -19,7 +29,7 @@ vi.mock('../../vendor/products.api', async (importOriginal) => {
   const mutation = () => ({ isPending: false, mutateAsync: vi.fn() });
   return {
     ...(await importOriginal<typeof ProductsApi>()),
-    useVendorProduct: () => ({}),
+    useVendorProduct: () => mocks.product ?? {},
     useVendorProducts: () => ({ data: { items: [] } }),
     useVendorAssets: () => ({}),
     useCreateProduct: () => ({ isPending: false, mutateAsync: mocks.create }),
@@ -43,6 +53,8 @@ const node = (id: string, children: CategoryNode[] = [], depth = 0): CategoryNod
 beforeEach(() => {
   mocks.tree = [node('root', [node('leaf', [], 1), node('group', [node('deep-leaf', [], 2)], 1)]), node('empty')];
   mocks.create.mockReset();
+  mocks.treeOptions = [];
+  mocks.product = null;
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -168,3 +180,57 @@ describe('kind-aware form (CV2-03r)', () => {
     expect(radios().every((radio) => radio.disabled)).toBe(true);
   });
 });
+
+describe('CV2-16a: new categories and fixture types in the vendor form', () => {
+  const editing = (categoryId: string, extra: Record<string, unknown> = {}) => {
+    act(() => root.unmount());
+    mocks.product = {
+      data: {
+        id: 'p1', slug: 'p1', currency: 'TRY', status: 'DRAFT', kind: 'OBJECT', name: 'Lineer', description: '', categoryId,
+        price: 1200, width: 1.2, depth: 0.08, height: 0.05, anchorType: 'CEILING', fixtureType: 'LINEAR', materials: [],
+        colours: [], styleTags: [], externalUrl: '', brand: '', sku: '', images: [], variants: [], isBundle: false,
+        bundleMembers: [], createdAt: '', updatedAt: '', takenDownAt: null, takedownReason: null, ...extra,
+      },
+    };
+    root = createRoot(host);
+    act(() =>
+      root.render(
+        <MemoryRouter initialEntries={['/vendor/products/p1']}>
+          <Routes>
+            <Route path="/vendor/products/:id" element={<VendorProductEditPage />} />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+  };
+
+  it('asks for the sparse tree, so still-thin new categories are offered', () => {
+    expect(mocks.treeOptions.length).toBeGreaterThan(0);
+    expect(mocks.treeOptions.every((options) => (options as { sparse?: boolean } | undefined)?.sparse === true)).toBe(true);
+    act(() => root.unmount());
+    mocks.tree = [node('yuzey-malzemeleri', [node('parke', [], 1), node('zemin-kaplama', [], 1), node('tas', [], 1)])];
+    root = createRoot(host);
+    act(() => root.render(<MemoryRouter><VendorProductEditPage /></MemoryRouter>));
+    choose(0, 'yuzey-malzemeleri');
+    expect([...picker(1).options].map((option) => option.value)).toEqual(['', 'parke', 'zemin-kaplama', 'tas']);
+    choose(1, 'zemin-kaplama');
+    expect(picker(1).value).toBe('zemin-kaplama');
+  });
+
+  it('editing a product in a gated leaf resolves its category path, and PANEL/LINEAR are offered with their labels', () => {
+    mocks.tree = [node('aydinlatma', [node('spot', [], 1), node('lineer-armatur', [], 1)]), node('tasarim-uygulamalari', [node('led-profil', [], 1)])];
+    editing('lineer-armatur');
+    expect(picker(0).value).toBe('aydinlatma');
+    expect(picker(1).value).toBe('lineer-armatur');
+    // The placement section (anchor, fixture type) is on the basic tab.
+    const fixtureSelect = [...host.querySelectorAll('select')].find((select) =>
+      [...select.options].some((option) => option.value === 'PANEL'),
+    )!;
+    expect(fixtureSelect).toBeDefined();
+    expect(fixtureSelect.value).toBe('LINEAR');
+    const labels = Object.fromEntries([...fixtureSelect.options].map((option) => [option.value, option.textContent]));
+    expect(labels.PANEL).toBe('vendorProducts.fixtures.PANEL');
+    expect(labels.LINEAR).toBe('vendorProducts.fixtures.LINEAR');
+  });
+});
+

@@ -1,0 +1,161 @@
+{
+  "source": "CONFIGURATOR_RECT",
+  "openings": [
+    {
+      "id": "39196daa-2a0f-4972-822f-ec36ab6dc7f2",
+      "type": "DOOR",
+      "swing": "INWARD_LEFT",
+      "width": 0.9,
+      "height": 2.1,
+      "offset": 4.22,
+      "wallIndex": 0,
+      "sillHeight": 0
+    },
+    {
+      "id": "db226840-8442-4768-a9f5-2ab2b7027a55",
+      "type": "DOOR",
+      "swing": "INWARD_LEFT",
+      "width": 0.9,
+      "height": 2.1,
+      "offset": 8.88,
+      "wallIndex": 0,
+      "sillHeight": 0
+    },
+    {
+      "id": "1a98fed9-9dd8-4d93-85db-704dd766a95e",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 1.73,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "459b0fd4-b2ed-424c-ac60-2a612937ee84",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 4.07,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "c4c685e2-7ef5-457a-b493-9fe5dfffbfe8",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 6.4,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "1dd7ed49-178a-4ea2-83b0-fbfadc6aef30",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 8.73,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "f6e40f5a-ffb4-4128-ba30-fe4166cc160f",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 11.07,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "fae534e3-92b0-4ad2-8093-187b10596ce4",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 2.4,
+      "wallIndex": 1,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "5fdb3b45-42ba-4c56-9b5d-f5a5d9674d89",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 5.4,
+      "wallIndex": 1,
+      "sillHeight": 0.9
+    }
+  ],
+  "structures": [
+    {
+      "x": 7,
+      "z": 4.75,
+      "id": "ai-structure-1",
+      "kind": "COLUMN",
+      "depth": 0.5,
+      "shape": "RECT",
+      "width": 0.5,
+      "rotationY": 0
+    },
+    {
+      "x": 7,
+      "z": 4.75,
+      "id": "ai-structure-2",
+      "kind": "COLUMN",
+      "depth": 0.5,
+      "shape": "RECT",
+      "width": 0.5,
+      "rotationY": 0
+    },
+    {
+      "x": 7,
+      "z": 4.25,
+      "id": "ai-structure-3",
+      "kind": "COLUMN",
+      "depth": 0.5,
+      "shape": "RECT",
+      "width": 0.5,
+      "rotationY": 0
+    },
+    {
+      "x": 7,
+      "z": 4.25,
+      "id": "ai-structure-4",
+      "kind": "COLUMN",
+      "depth": 0.5,
+      "shape": "RECT",
+      "width": 0.5,
+      "rotationY": 0
+    }
+  ],
+  "originClass": "C",
+  "raisedAreas": [],
+  "ceilingAreas": [],
+  "floorPolygon": [
+    [
+      0,
+      0
+    ],
+    [
+      14,
+      0
+    ],
+    [
+      14,
+      9
+    ],
+    [
+      0,
+      9
+    ]
+  ],
+  "ceilingHeight": 3.2,
+  "schemaVersion": 1,
+  "capturedObjects": []
+}

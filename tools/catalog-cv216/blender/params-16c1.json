@@ -1,0 +1,300 @@
+{
+  "assets": [
+    {
+      "assetId": "spot-slim-80",
+      "build": {
+        "bodyDiameter": 0.08,
+        "bodyHeight": 0.03,
+        "chamfer": 0.004,
+        "glowDiameter": 0.066,
+        "glowY": 0.0005,
+        "profile": "slim",
+        "reflector": false,
+        "segments": 32
+      },
+      "kind": "spot_surface",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Sıva üstü LED spot, Ø 80 × 30 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Sıva Üstü İnce LED Spot Ø80",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 100,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 700,
+        "watts": 8
+      }
+    },
+    {
+      "assetId": "spot-slim-100",
+      "build": {
+        "bodyDiameter": 0.1,
+        "bodyHeight": 0.035,
+        "chamfer": 0.004,
+        "glowDiameter": 0.084,
+        "glowY": 0.0005,
+        "profile": "slim",
+        "reflector": false,
+        "segments": 32
+      },
+      "kind": "spot_surface",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Sıva üstü LED spot, Ø 100 × 35 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Sıva Üstü İnce LED Spot Ø100",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 100,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 1000,
+        "watts": 12
+      }
+    },
+    {
+      "assetId": "spot-slim-120",
+      "build": {
+        "bodyDiameter": 0.12,
+        "bodyHeight": 0.035,
+        "chamfer": 0.004,
+        "glowDiameter": 0.102,
+        "glowY": 0.0005,
+        "profile": "slim",
+        "reflector": false,
+        "segments": 32
+      },
+      "kind": "spot_surface",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Sıva üstü LED spot, Ø 120 × 35 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Sıva Üstü İnce LED Spot Ø120",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 100,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 1400,
+        "watts": 16
+      }
+    },
+    {
+      "assetId": "spot-slim-150",
+      "build": {
+        "bodyDiameter": 0.15,
+        "bodyHeight": 0.04,
+        "chamfer": 0.004,
+        "glowDiameter": 0.13,
+        "glowY": 0.0005,
+        "profile": "slim",
+        "reflector": false,
+        "segments": 32
+      },
+      "kind": "spot_surface",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Sıva üstü LED spot, Ø 150 × 40 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Sıva Üstü İnce LED Spot Ø150",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 100,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 2000,
+        "watts": 22
+      }
+    },
+    {
+      "assetId": "spot-slim-200",
+      "build": {
+        "bodyDiameter": 0.2,
+        "bodyHeight": 0.045,
+        "chamfer": 0.004,
+        "glowDiameter": 0.176,
+        "glowY": 0.0005,
+        "profile": "slim",
+        "reflector": false,
+        "segments": 32
+      },
+      "kind": "spot_surface",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Sıva üstü LED spot, Ø 200 × 45 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Sıva Üstü İnce LED Spot Ø200",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 100,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 3000,
+        "watts": 30
+      }
+    },
+    {
+      "assetId": "spot-cyl-60",
+      "build": {
+        "bodyDiameter": 0.06,
+        "bodyHeight": 0.08,
+        "chamfer": 0,
+        "glowDiameter": 0.04,
+        "glowY": 0.01,
+        "profile": "cylinder",
+        "reflector": true,
+        "segments": 32
+      },
+      "kind": "spot_surface",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Sıva üstü LED spot, Ø 60 × 80 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Sıva Üstü Silindir LED Spot Ø60",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 60,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 400,
+        "watts": 5
+      }
+    },
+    {
+      "assetId": "spot-cyl-75",
+      "build": {
+        "bodyDiameter": 0.075,
+        "bodyHeight": 0.09,
+        "chamfer": 0,
+        "glowDiameter": 0.05,
+        "glowY": 0.01,
+        "profile": "cylinder",
+        "reflector": true,
+        "segments": 32
+      },
+      "kind": "spot_surface",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Sıva üstü LED spot, Ø 75 × 90 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Sıva Üstü Silindir LED Spot Ø75",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 60,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 600,
+        "watts": 7
+      }
+    },
+    {
+      "assetId": "spot-cyl-90",
+      "build": {
+        "bodyDiameter": 0.09,
+        "bodyHeight": 0.1,
+        "chamfer": 0,
+        "glowDiameter": 0.06,
+        "glowY": 0.01,
+        "profile": "cylinder",
+        "reflector": true,
+        "segments": 32
+      },
+      "kind": "spot_surface",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Sıva üstü LED spot, Ø 90 × 100 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Sıva Üstü Silindir LED Spot Ø90",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 60,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 800,
+        "watts": 9
+      }
+    },
+    {
+      "assetId": "spot-cyl-110",
+      "build": {
+        "bodyDiameter": 0.11,
+        "bodyHeight": 0.12,
+        "chamfer": 0,
+        "glowDiameter": 0.075,
+        "glowY": 0.01,
+        "profile": "cylinder",
+        "reflector": true,
+        "segments": 32
+      },
+      "kind": "spot_surface",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Sıva üstü LED spot, Ø 110 × 120 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Sıva Üstü Silindir LED Spot Ø110",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 60,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 1200,
+        "watts": 13
+      }
+    }
+  ],
+  "blender": "4.2.3",
+  "glow": {
+    "emissive": [1, 0.93, 0.82],
+    "factor": 1
+  },
+  "housing": {
+    "base": 0.92,
+    "metallic": 0,
+    "roughness": 0.5
+  },
+  "licence": {
+    "author": "Renoda",
+    "generator": "gen_light.py (renoda/blender:4.2.3)",
+    "id": "CC0-1.0"
+  },
+  "maxTriangles": 2000,
+  "render": {
+    "engine": "CYCLES",
+    "px": 1024,
+    "samples": 64,
+    "seed": 16001,
+    "threads": 4,
+    "webpQuality": 90
+  },
+  "schemaVersion": 1,
+  "setId": "cv216-16c1-spots"
+}

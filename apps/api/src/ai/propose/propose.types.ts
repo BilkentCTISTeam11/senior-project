@@ -1,0 +1,170 @@
+import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
+import { z } from 'zod';
+import { ROOM_TYPES } from './vocabulary';
+
+export const PROPOSE_MODES = ['FULL_ROOM', 'PLACE_ONLY', 'PICK_ONLY'] as const;
+export type ProposeMode = (typeof PROPOSE_MODES)[number];
+
+export const RATIONALE_REASONS = ['STYLE_MATCH', 'COLOUR_MATCH', 'SIZE_FIT', 'PRICE_FIT', 'MATERIAL', 'COMPLEMENTS', 'OTHER'] as const;
+export type RationaleReason = (typeof RATIONALE_REASONS)[number];
+
+/** The AI-03 `UnplacedReason` values plus the codes of this pipeline. */
+export const UNPLACED_CODES = [
+  'INVALID_RELATION', 'UNKNOWN_PRODUCT', 'ANCHOR_NOT_ALLOWED', 'FIXED_ITEM', 'DEPENDENCY_UNPLACED', 'DEPENDENCY_CYCLE', 'NO_SUPPORT',
+  'NO_WINDOW', 'NO_WALL', 'NO_FIT', 'BLOCKED', 'WALKWAY_BLOCKED', 'SEARCH_LIMIT', 'BASELINE_BLOCKED',
+  'NO_MATCH', 'NO_USABLE_ASSET', 'NOT_SELECTED', 'OVER_BUDGET', 'STALE_PRODUCT', 'QUOTA_ITEMS',
+  // AI-07 E6c: a curtain beyond its window's capacity (one per window unless two fit the rail); never sent to the solver.
+  'WINDOW_FULL',
+  // AI-07 E8: the brief planned more than `MAX_BRIEF_SLOTS` different slots; the lowest-ranked ones are left out of the plan.
+  'TOO_MANY_SLOTS',
+  // AI-07 E9e: the room's floor is above its density cap before A5; the lowest-ranked non-must-have instances are left out.
+  'ROOM_FULL',
+  // AI-07 E9g: a headboard the user did not pin, in a proposal with a bed (the catalogue beds carry their own); never sent to A5.
+  'BED_HAS_HEADBOARD',
+  // AI-14 F10a (owner decision D3): one curtain per window; curtains the brief asked beyond the room's window count are not planned.
+  'ONE_CURTAIN_PER_WINDOW',
+  // AI-19 B: a bar stool with no counter, island or bar table in the plan or the room (a generic stool only next to a seated dining
+  // table); never sent to A5.
+  'HOST_MISSING',
+] as const;
+export type UnplacedCode = (typeof UNPLACED_CODES)[number];
+
+/**
+ * Why a `NO_MATCH` slot found nothing: the category has no eligible product at all, the price window excluded the ones it has, or
+ * (AI-07 E6d) it has products, but none listed for the brief's room type and the retry without the room type found none either.
+ */
+export const UNPLACED_CAUSES = ['CATEGORY_EMPTY', 'PRICE_WINDOW', 'ROOM_TYPE'] as const;
+export type UnplacedCause = (typeof UNPLACED_CAUSES)[number];
+
+const LAYERS = ['FLOOR', 'WALL', 'CEILING', 'DOOR', 'WINDOW', 'LIGHTING', 'APPLIANCE', 'TEXTILE', 'FURNITURE'] as const;
+
+/** Where a slot's finish goes. Optional on every slot: receipts stored before AI-06 have no `target`. */
+const SlotTargetSchema = z.object({
+  surfaceTarget: z.enum(['FLOOR', 'WALL', 'CEILING']).optional(),
+  /** Set for an accent-wall slot; absent for the default wall. */
+  accentWallIndex: z.number().int().min(0).optional(),
+  /** Set for DOOR / WINDOW slots. */
+  openingId: z.string().min(1).optional(),
+}).strict();
+export type SlotTarget = z.infer<typeof SlotTargetSchema>;
+
+const CostSummarySchema = z.object({
+  currency: z.string(),
+  surfaceLines: z.array(z.record(z.string(), z.unknown())),
+  lines: z.array(z.record(z.string(), z.unknown())),
+  /** CV3-01b / CV3-04: configured modules and kitchen-run quantities; optional, receipts stored before them lack both. */
+  configuredLines: z.array(z.record(z.string(), z.unknown())).optional(),
+  runLines: z.array(z.record(z.string(), z.unknown())).optional(),
+  vendors: z.array(z.record(z.string(), z.unknown())),
+  total: z.number(),
+  itemCount: z.number(),
+  unpriced: z.array(z.string()),
+}).strict();
+
+/** AI-15 designer notes: kinds, text bound and the contract's count bound (the pipeline sends at most three). */
+export const NOTE_KINDS = ['COLOR_LIGHT', 'LAYOUT', 'IDEA'] as const;
+export type NoteKind = (typeof NOTE_KINDS)[number];
+export const NOTE_MAX_CHARS = 160;
+export const CONTRACT_MAX_NOTES = 4;
+
+/** At most one suggestion per opening slot (`MAX_OPENING_SLOTS`). */
+export const MAX_OPENING_RESIZES = 6;
+const OpeningSpanSchema = z.object({ width: z.number(), height: z.number(), offset: z.number() }).strict();
+const OpeningResizeSchema = z.object({
+  slotId: z.string(), openingId: z.string(), openingKind: z.enum(['DOOR', 'WINDOW']),
+  productId: z.string(), variantId: z.null(), unitPrice: z.number(),
+  from: OpeningSpanSchema, to: OpeningSpanSchema,
+}).strict();
+export type OpeningResize = z.infer<typeof OpeningResizeSchema>;
+
+/** AI-20a: suggestion actions and reasons (mirrors `stages/existing.ts`, kept here so the contract has no stage import). */
+export const EXISTING_ACTIONS = ['MOVE', 'SWAP', 'REMOVE'] as const;
+export const EXISTING_REASONS = ['STYLE', 'COLOUR', 'SIZE', 'FLOW', 'FUNCTION', 'DUPLICATE'] as const;
+const Vec3Schema = z.object({ x: z.number(), y: z.number(), z: z.number() }).strict();
+const ExistingSuggestionSchema = z.object({
+  id: z.string().min(1), itemId: z.string().min(1), action: z.enum(EXISTING_ACTIONS), reason: z.enum(EXISTING_REASONS),
+  // Code review 2: the server clamps by code points (`designerNoteText`), so the bound counts code points, not UTF-16 units.
+  note: z.string().refine((s) => Array.from(s).length <= 120, 'note too long').nullable(),
+  from: z.object({ productId: z.string(), position: Vec3Schema, rotationY: z.number() }).strict(),
+  to: z.object({ position: Vec3Schema, rotationY: z.number() }).strict().optional(),
+  swap: z.object({ productId: z.string(), variantId: z.null(), unitPrice: z.number() }).strict().optional(),
+  priceDeltaTry: z.number(),
+}).strict();
+export type ExistingSuggestionContract = z.infer<typeof ExistingSuggestionSchema>;
+
+/** The response of `POST /designs/:id/ai/propose`; also re-validates a replayed snapshot. */
+export const ProposalResponseSchema = z.object({
+  proposalId: z.string(),
+  replayed: z.boolean(),
+  designId: z.string(),
+  baseVersion: z.number().int().min(0),
+  mode: z.enum(PROPOSE_MODES),
+  summary: z.object({ roomType: z.enum(ROOM_TYPES).nullable(), style: z.array(z.string()), title: z.string() }).strict(),
+  scene: SceneDocumentSchema,
+  aiItemIds: z.array(z.string()),
+  cost: CostSummarySchema,
+  band: z.object({
+    min: z.number(), max: z.number(), proposalTotal: z.number(), withinMax: z.literal(true), belowMin: z.boolean(),
+    downgrades: z.array(z.object({ slotId: z.string(), fromProductId: z.string(), toProductId: z.string(), savedTry: z.number() }).strict()),
+  }).strict().nullable(), // AI-14 F8 (D1): null when the request had no price band
+  /**
+   * AI-16 E (AI-14 review S5): what the proposal adds in TRY (`proposalTotal` of the placed picks; surfaces priced per m2/L), also
+   * without a band. Optional: receipts stored before it existed lack it (`accept` then falls back to the slot sum).
+   */
+  addedTotalTry: z.number().optional(),
+  slots: z.array(z.object({
+    slotId: z.string(), layer: z.enum(LAYERS), category: z.string(), status: z.enum(['PLACED', 'PICKED', 'FINISH', 'UNPLACED']),
+    productId: z.string().nullable(), variantId: z.string().nullable(), itemIds: z.array(z.string()), unitPrice: z.number().nullable(),
+    rationale: z.object({ reason: z.enum(RATIONALE_REASONS), note: z.string().nullable() }).strict().nullable(),
+    target: SlotTargetSchema.optional(),
+    /** AI-07 E6d: the user's surface colour wish and whether the chosen product's colour tags meet it; absent without a wish. */
+    wish: z.object({ colours: z.array(z.string()).max(2), matched: z.boolean() }).strict().optional(),
+  }).strict()),
+  unplaced: z.array(z.object({
+    slotId: z.string(), itemId: z.string().nullable(), category: z.string(), reason: z.enum(UNPLACED_CODES), issueCodes: z.array(z.string()),
+    /** Present for a `NO_MATCH` slot; absent on receipts stored before it existed. */
+    cause: z.enum(UNPLACED_CAUSES).optional(),
+  }).strict()),
+  warnings: z.array(z.object({ code: z.string(), itemIds: z.array(z.string()) }).strict()),
+  unlitFixtureItemIds: z.array(z.string()),
+  /**
+   * AI-07 E6e: wishes no catalogue category, colour or style can express. Display text only (sanitised, clamped by `unmetOf`),
+   * never fed into a later prompt; optional for receipts stored before it existed.
+   */
+  unmet: z.array(z.string().max(60)).max(5).optional(),
+  /**
+   * AI-07 E6f: nearest-size door/window suggestions for opening slots that ended `NO_FIT` (owner decision 2026-10-30). Never part of
+   * `scene`, `aiItemIds` or `band.proposalTotal`; the slot stays `NO_FIT` without a cause and the web joins by `slotId`. Variant-free
+   * (the base product and price). The room changes only when the user approves it in the editor; optional for older receipts.
+   */
+  openingResizes: z.array(OpeningResizeSchema).max(MAX_OPENING_RESIZES).optional(),
+  /**
+   * AI-15: up to three short designer notes about this room and design (model text, sanitised by `designerNoteText`); absent when
+   * the notes call was skipped, failed or had nothing to say. The bound leaves room for one later server-made kind.
+   */
+  notes: z.array(z.object({ kind: z.enum(NOTE_KINDS), text: z.string().min(1).max(NOTE_MAX_CHARS) }).strict()).max(CONTRACT_MAX_NOTES).optional(),
+  /**
+   * AI-20a: changes to the room's EXISTING items the user may approve one by one in the review (off by default). Never part of
+   * `scene`, `aiItemIds`, `slots`, `band` or `addedTotalTry`; `priceDeltaTry` is what each one adds to (or, negative, takes from) the
+   * design total, and every subset stays within the band (server rule). No count bound (owner): the token cap and the 40 eligible
+   * items bound it. Absent when skipped, off or empty; optional for older receipts.
+   */
+  existingSuggestions: z.array(ExistingSuggestionSchema).optional(),
+  usage: z.object({
+    replayed: z.boolean(), calls: z.number(), inputTokens: z.number(), outputTokens: z.number(), cacheReadTokens: z.number(),
+    cacheWriteTokens: z.number(), costMicroUsd: z.string(), durationMs: z.number(),
+    stages: z.array(z.object({
+      feature: z.string(), outcome: z.string(), inputTokens: z.number().nullable(), outputTokens: z.number().nullable(),
+      costMicroUsd: z.string().nullable(),
+    }).strict()),
+  }).strict(),
+  allowance: z.object({ remaining: z.number() }).strict(),
+}).strict();
+
+export type ProposalResponse = z.infer<typeof ProposalResponseSchema>;
+/** What the pipeline returns; the service adds identity, usage and allowance. */
+export type ProposalCore = Omit<ProposalResponse, 'proposalId' | 'replayed' | 'usage' | 'allowance'>;
+/** What is stored in the receipt: everything that is the same on replay. */
+export const StoredProposalSchema = ProposalResponseSchema.omit({ proposalId: true, replayed: true, allowance: true });
+export type StoredProposal = z.infer<typeof StoredProposalSchema>;
+export type { SceneDocument };

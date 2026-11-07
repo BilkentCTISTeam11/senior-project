@@ -41,6 +41,8 @@ export function cursorFor(input: {
   hoveredItem: boolean;
   hoveredCaptured?: boolean;
   hoveredCapturedMovable?: boolean;
+  /** Task 58-C: a selectable door/window, wall, floor or structure is under the mouse. */
+  hoveredShell?: boolean;
   hoveredHandle: HoveredHandle;
   mode: CameraMode;
 }): string {
@@ -54,5 +56,6 @@ export function cursorFor(input: {
   if (input.hoveredItem) return 'move';
   if (input.hoveredCapturedMovable) return 'move';
   if (input.hoveredCaptured) return 'pointer';
+  if (input.hoveredShell) return 'pointer';
   return 'auto';
 }

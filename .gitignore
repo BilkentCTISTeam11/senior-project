@@ -38,3 +38,5 @@ test-results/
 
 # Private local on-device detector weights (dev experiment)
 apps/mobile/modules/capabilities/ios/Detector/
+__pycache__/
+*.pyc

@@ -70,8 +70,20 @@ const price = (value: number) =>
     maximumFractionDigits: 0,
   }).format(value);
 
+/** 60-B: on a phone a pointer pick drops the sheet to small (content inert, out of the accessibility tree). Checks that
+ * it did, then raises it to half with the handle (a keyboard slider) so the panel can be read again. */
+async function expandAfterPick(page: Page, isMobile: boolean) {
+  if (!isMobile) return;
+  const handle = page.getByTestId('sheet-handle');
+  await expect(handle).toHaveAttribute('aria-valuetext', /Küçük/);
+  await handle.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(handle).not.toHaveAttribute('aria-valuetext', /Küçük/);
+}
+
 test('applies seeded surfaces, prices them, reloads and returns to the library', async ({
   page,
+  isMobile,
 }) => {
   test.setTimeout(240_000); // several saves and reloads; software WebGL on the mobile project is slow
   const { designId, headers, oak, paint } = await setup(page);
@@ -88,6 +100,7 @@ test('applies seeded surfaces, prices them, reloads and returns to the library',
   const parquet = floor.getByRole('button', { name: /Meşe parke/ });
   await expect(parquet).toContainText('₺180/m²');
   await parquet.click();
+  await expandAfterPick(page, isMobile);
   await expect(parquet).toHaveAttribute('aria-pressed', 'true');
   await closePanel(page);
   await page.getByTestId('running-total').click();
@@ -125,7 +138,7 @@ test('applies seeded surfaces, prices them, reloads and returns to the library',
   );
   await closePanel(page);
 
-  const wall = await openPanel(page, 'Duvar');
+  const wall = await openPanel(page, 'Duvar ve tavan');
   await wall.getByRole('button', { name: 'Duvar 1', exact: true }).click();
   await wall.getByRole('tab', { name: 'Katalog', exact: true }).click();
   await wall.getByRole('button', { name: /Beyaz iç cephe boya/ }).click();
@@ -150,11 +163,16 @@ test('applies seeded surfaces, prices them, reloads and returns to the library',
   });
 
   floor = await openPanel(page, 'Zemin');
-  await floor.getByRole('button', { name: 'Kütüphaneye dön', exact: true }).click();
+  // 60-F: no "Kütüphaneye dön"; the floor reopens on its remembered Katalog tab, the Kütüphane tab only switches the
+  // list, and a library swatch replaces the product.
+  await expect(floor.getByRole('button', { name: 'Kütüphaneye dön' })).toHaveCount(0);
+  await expect(floor.getByRole('tab', { name: 'Katalog' })).toHaveAttribute('aria-selected', 'true');
+  await floor.getByRole('tab', { name: 'Kütüphane' }).click();
   await expect(floor.getByRole('tab', { name: 'Kütüphane' })).toHaveAttribute(
     'aria-selected',
     'true',
   );
+  await floor.getByRole('button', { name: 'Açık meşe', exact: true }).click();
   await closePanel(page);
   await page.getByTestId('running-total').click();
   cost = page.getByRole('dialog', { name: 'Maliyet özeti' });

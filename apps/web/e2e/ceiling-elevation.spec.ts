@@ -48,7 +48,7 @@ test('a dropped ceiling area is off by default, and adding one persists through 
 
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Odayı özelleştir' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Ölçüler' });
+  const sheet = page.getByRole('dialog', { name: 'Odayı özelleştir' });
   const ceilingArea = sheet.getByRole('region', { name: 'Alçak tavan alanı' });
   // Off by default: no add-area fields until "Alan ekle" is pressed.
   await expect(ceilingArea.getByRole('spinbutton')).toHaveCount(0);
@@ -100,7 +100,7 @@ test('switching the dropped-ceiling area to "Tüm oda (çerçeve)" mode saves a 
 
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Odayı özelleştir' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Ölçüler' });
+  const sheet = page.getByRole('dialog', { name: 'Odayı özelleştir' });
   const ceilingArea = sheet.getByRole('region', { name: 'Alçak tavan alanı' });
 
   // The two dropped-ceiling styles share one section and are mutually exclusive: adding one

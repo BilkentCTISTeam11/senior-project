@@ -103,6 +103,31 @@ it('saves a positive depth only with the rectangular flange assertion and inside
   expect(mocks.save).toHaveBeenLastCalledWith({ id: 'a1', recessDepth: 0.25, recessShape: 'RECTANGLE', expectedUpdatedAt: '2026-10-27T10:00:00.000Z' });
 });
 
+it('CV2-04g: a circular flange is its own assertion, exclusive with the rectangle, and saved as CIRCLE', () => {
+  mocks.asset = asset({ boundsHeight: 0.068 });
+  render();
+  const circle = () => host.querySelectorAll<HTMLInputElement>('[data-testid="asset-recess"] input[type="checkbox"]')[1]!;
+  act(() => radio('recessed').click());
+  type(depth(), '0,065');
+  act(() => circle().click());
+  expect(circle().checked).toBe(true);
+  expect(rect().checked).toBe(false);
+  expect(save().disabled).toBe(false);
+  act(() => rect().click()); // choosing the rectangle clears the circle
+  expect(circle().checked).toBe(false);
+  act(() => circle().click());
+  act(() => save().click());
+  expect(mocks.save).toHaveBeenLastCalledWith({ id: 'a1', recessDepth: 0.065, recessShape: 'CIRCLE', expectedUpdatedAt: '2026-10-27T10:00:00.000Z' });
+});
+
+it('CV2-04g: a stored CIRCLE asset loads with the circle assertion set and no change is dirty', () => {
+  mocks.asset = asset({ boundsHeight: 0.068, recessDepth: 0.065, recessShape: 'CIRCLE' });
+  render();
+  const boxes = host.querySelectorAll<HTMLInputElement>('[data-testid="asset-recess"] input[type="checkbox"]');
+  expect([boxes[0]!.checked, boxes[1]!.checked]).toEqual([false, true]);
+  expect(save().disabled).toBe(true);
+});
+
 it('refuses a positive depth without measured bounds and loads the stored values', () => {
   mocks.asset = asset({ boundsHeight: null, recessDepth: 0.2, recessShape: 'RECTANGLE' });
   render();

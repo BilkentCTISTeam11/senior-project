@@ -11,6 +11,7 @@ import { runStructuralIssues } from './runs/structural';
 import { runMemoryOf } from './runs/frame';
 import type { RunMemory } from './runs/types';
 import type { PlacementIssue, ProductDims } from './validation';
+import { compositionPlacements } from './compositions';
 
 /** Run-owned items in one scene (Part F payload budget). */
 export const RUN_ITEM_LIMIT = 60;
@@ -20,6 +21,13 @@ export const SLOT_GUEST_LIMIT = 60;
 
 type Scene = Pick<SceneDocument, 'items' | 'kitchenRuns'>;
 type Item = SceneDocument['items'][number];
+
+/**
+ * An item carrying any CV3 field (`config`, `runId`, `slot`, `runOffset`): the one CV3 predicate, shared by the editor's
+ * swap guards and MOD's `COMPOSITION_MEMBER_INVALID`.
+ */
+export const isCustomFurnitureItem = (item: Pick<Item, 'config' | 'runId' | 'slot' | 'runOffset'>): boolean =>
+  item.config !== undefined || item.runId !== undefined || item.slot !== undefined || item.runOffset !== undefined;
 
 /** The stored scene's custom-furniture issues, the baseline `customFurnitureIssues` downgrades against. */
 export interface CustomFurnitureBaseline {
@@ -345,16 +353,21 @@ export function templateIssues(
 /**
  * §9 (owner decision 2026-10-30): placements counted against the plan quota. A kitchen run counts as one placement;
  * its modules (configured, in an existing run) and its slotted appliances (a valid configured host, the first in their
- * `(host, key)`) are free. Every other item, structurally broken CV3 items included, counts as one.
+ * `(host, key)`) are free. MOD-1a §4.1: a composition without a catalogue-free issue (`structuralCompositionIssues`)
+ * counts as one and its members are free. Every other item, structurally broken CV3 items and members of a broken
+ * composition included, counts as one. Security (MOD-1a review): composition members are free on structural validity
+ * alone, so every write path must refuse the catalogue BLOCKs (the API's `assertCompositions`) before the quota check.
  */
-export function placementCount(scene: Scene): number {
+export function placementCount(scene: Scene & Pick<SceneDocument, 'compositions'>): number {
   const runs = new Set((scene.kitchenRuns ?? []).map((run) => run.id));
   const slots = slotStatuses(scene);
+  const compositions = compositionPlacements(scene);
   const free = (item: Item) =>
-    item.slot === undefined
+    compositions.free.has(item) ||
+    (item.slot === undefined
       ? item.runId !== undefined && item.config !== undefined && runs.has(item.runId)
-      : slots.get(item) === 'valid';
-  return scene.items.filter((item) => !free(item)).length + runs.size;
+      : slots.get(item) === 'valid');
+  return scene.items.filter((item) => !free(item)).length + runs.size + compositions.groups;
 }
 
 /** JSON with sorted keys, so two parses of the same content compare equal whatever the key order. */
@@ -371,8 +384,7 @@ const stable = (value: unknown): string =>
  */
 const customFieldsOf = (item: Item) =>
   stable([item.id, item.productId, item.variantId, item.config, item.runId, item.slot]);
-const hasCustomFields = (item: Item) =>
-  item.config !== undefined || item.runId !== undefined || item.slot !== undefined || item.runOffset !== undefined;
+const hasCustomFields = isCustomFurnitureItem;
 
 /** The entries of `next` beyond what `previous` holds, counting each key as often as it occurs. */
 function surplus<T>(previous: readonly T[], next: readonly T[], key: (value: T) => string): T[] {

@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "derivedFrom": {
+    "categoryRolesSha256": "2eb2704c4fe0034d3fdfdc045b5fbd83af5c1a390a3560d6dd557d0b2dff6fd9",
+    "bulkRolesSha256": "4adf8758c9bf4598471f80da20c5c4302bb80523ccaacd55f13a14964149bb54"
+  },
+  "roles": {
+    "klima": {
+      "role": "object",
+      "carriesItems": false,
+      "mounts": ["wall", "floor"],
+      "defaultMount": "wall",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      }
+    },
+    "dolap": {
+      "role": "object",
+      "carriesItems": true,
+      "mounts": ["floor", "wall"],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      }
+    },
+    "vantilator": {
+      "role": "object",
+      "carriesItems": false,
+      "mounts": ["floor", "surface"],
+      "defaultMount": "floor",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        }
+      }
+    },
+    "vazo-obje": {
+      "role": "object",
+      "carriesItems": false,
+      "mounts": ["surface", "floor", "wall"],
+      "defaultMount": "surface",
+      "originRules": {
+        "floor": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "surface": {
+          "abo": "bottom-centre",
+          "renoda-fixture": "bottom-centre",
+          "renoda-sam3d": "bottom-centre"
+        },
+        "wall": {
+          "abo": "back-centre",
+          "renoda-fixture": "back-bottom",
+          "renoda-sam3d": "back-bottom"
+        }
+      }
+    }
+  }
+}

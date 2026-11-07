@@ -17,9 +17,12 @@
  *  S2b fail-closed: the same base with a row that PR #25 accepts but the integrity rules refuse (SURFACE stock) must stop
  *     the head deploy at the preflight with nothing applied, and the standalone live precheck must name the row. It skips itself
  *     (retired) when the base already carries `products_surface_commercial`, i.e. once the integrity migration is on the base.
- *  S3 row-level contract on the S1 database (own head-schema fixture test/fixtures/chain-head.sql): every DB guard users can reach is exercised (kind immutability, spec
+ *  S3 row-level contract on the S1 database (own head-schema fixture test/fixtures/chain-head.sql): every DB guard users can reach is exercised (CV2-16c1: the
+ *     renoda-blender key shape on a BULK_OBJECT batch; CV2-16b1a: the
+ *     catalog_source_products source/key CHECKs and the catalog_source_textures CHECKs; kind immutability, spec
  *     consistency at commit, object-only associations, commercial shape, dimensions, targets, paint, delete guard,
  *     content version), including an autocommit SURFACE insert, which must be refused.
+ *     MOD-1b: the modular system, revision and mapping guards of 20261104140000 (s3ModularSystems).
  *  S4 drift: `prisma migrate diff --from-migrations ... --to-schema ... --exit-code` through a shadow database
  *     (`datasource.shadowDatabaseUrl` of a CI-only config; Prisma 7 has no --shadow-database-url flag). It cannot see
  *     CHECKs or triggers, so it complements S3.
@@ -306,6 +309,46 @@ async function s3(name) {
     // spec lifecycle
     await refused('spec delete while the product exists', ["DELETE FROM product_surface_specs WHERE product_id = 'chain-surf'"], 'product_surface_specs_delete_guard');
     await refused('spec moved to another product', ["UPDATE product_surface_specs SET product_id = 'chain-obj' WHERE product_id = 'chain-surf'"], 'product_surface_specs_parent_immutable');
+    // CV2-16b1a M4: catalog_source_products sources and key shapes (each statement in its own rolled-back or committed transaction).
+    const BATCH = "INSERT INTO catalog_import_batches (id, kind, status, profile, tool_commit, plan_sha256, upload_plan_sha256, manifests_sha256, registry_sha256, report_sha256, selection_sha256, counts) VALUES ('chain-batch', 'BULK_SURFACE', 'APPLIED', 'scratch', 'abc1234', repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), '{}') ON CONFLICT (id) DO NOTHING";
+    const SOURCE = (source, key) => `INSERT INTO catalog_source_products (id, batch_id, source, product_key, product_id) VALUES ('chain-sp', 'chain-batch', '${source}', '${key}', 'chain-paint')`;
+    await refused('unknown source', [BATCH, SOURCE('unknown', 'unknown:x')], 'catalog_source_products_');
+    await refused('abo key without family', [BATCH, SOURCE('abo', 'abo:abc')], 'catalog_source_products_key_check');
+    await refused('surface key in the family shape', [BATCH, SOURCE('renoda-paint', `renoda-paint:family:${'a'.repeat(32)}`)], 'catalog_source_products_key_check');
+    await refused('record_sha256 not hex', [BATCH, `${SOURCE('renoda-paint', 'renoda-paint:x').replace('product_id)', 'product_id, record_sha256)').replace("'chain-paint')", "'chain-paint', 'nothex')")}`], 'catalog_source_products_record_sha256_check');
+    await refused('batch kind outside the union', ["INSERT INTO catalog_import_batches (id, kind, status, profile, tool_commit, plan_sha256, upload_plan_sha256, manifests_sha256, registry_sha256, report_sha256, selection_sha256, counts) VALUES ('chain-b2', 'BULK_OTHER', 'APPLIED', 'scratch', 'abc1234', repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), '{}')"], 'catalog_import_batches_kind_check');
+    await accepted('renoda-paint:x on a BULK_SURFACE batch', [BATCH, SOURCE('renoda-paint', 'renoda-paint:x')]);
+    await refused('shared texture with an object key', ["INSERT INTO catalog_source_textures (id, batch_id, source_product_id, slot, shared, sha256, object_key, source, asset_id, licence_id, licence_url, author, source_url, changes) VALUES ('chain-t1', 'chain-batch', 'chain-sp', 'normal', true, repeat('a',64), 'k', 'ambientcg', 'x', 'CC0-1.0', 'u', 'a', 'u', 'c')"], 'catalog_source_textures_shared_check');
+    await refused('thumbnail without its image', ["INSERT INTO catalog_source_textures (id, batch_id, source_product_id, slot, shared, sha256, object_key, source, asset_id, licence_id, licence_url, author, source_url, changes) VALUES ('chain-t2', 'chain-batch', 'chain-sp', 'thumbnail', false, repeat('a',64), 'k', 'renoda-paint', 'x', 'LicenseRef-Renoda', 'u', 'a', 'u', 'c')"], 'catalog_source_textures_thumbnail_check');
+    await accepted('shared normal map row', ["INSERT INTO catalog_source_textures (id, batch_id, source_product_id, slot, shared, sha256, source, asset_id, licence_id, licence_url, author, source_url, changes) VALUES ('chain-t3', 'chain-batch', 'chain-sp', 'normal', true, repeat('a',64), 'ambientcg', 'x', 'CC0-1.0', 'u', 'a', 'u', 'c')"]);
+    await refused('second normal map row', ["INSERT INTO catalog_source_textures (id, batch_id, source_product_id, slot, shared, sha256, source, asset_id, licence_id, licence_url, author, source_url, changes) VALUES ('chain-t4', 'chain-batch', 'chain-sp', 'normal', true, repeat('b',64), 'ambientcg', 'x', 'CC0-1.0', 'u', 'a', 'u', 'c')"], 'catalog_source_textures_slot_key');
+    // CV2-16c1 M5: renoda-blender object keys on a BULK_OBJECT batch. Each case brings its own OBJECT product (catalog_source_products.product_id
+    // is unique and chain-paint is still bound to the M4 row chain-sp at this point); refused cases roll everything back, the accepted ones
+    // remove their own rows in the same transaction.
+    const OBATCH = "INSERT INTO catalog_import_batches (id, kind, status, profile, tool_commit, plan_sha256, upload_plan_sha256, manifests_sha256, registry_sha256, report_sha256, selection_sha256, counts) VALUES ('chain-obatch', 'BULK_OBJECT', 'APPLIED', 'scratch', 'abc1234', repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), repeat('a',64), '{}') ON CONFLICT (id) DO NOTHING";
+    const OSOURCE = (key, pid) => `INSERT INTO catalog_source_products (id, batch_id, source, product_key, product_id) VALUES ('chain-osp-${pid}', 'chain-obatch', 'renoda-blender', '${key}', '${pid}')`;
+    const OCLEAN = (pid) => [`DELETE FROM catalog_source_products WHERE id = 'chain-osp-${pid}'`, `DELETE FROM products WHERE id = '${pid}'`];
+    await refused('renoda-blender key in the family shape', [OBATCH, PRODUCT('chain-spot-a', 'OBJECT'), OSOURCE(`renoda-blender:family:${'a'.repeat(32)}`, 'chain-spot-a')], 'catalog_source_products_key_check');
+    await refused('renoda-blender key with an upper-case id', [OBATCH, PRODUCT('chain-spot-b', 'OBJECT'), OSOURCE('renoda-blender:Spot', 'chain-spot-b')], 'catalog_source_products_key_check');
+    await accepted('renoda-blender:x on a BULK_OBJECT batch', [OBATCH, PRODUCT('chain-spot-c', 'OBJECT'), OSOURCE('renoda-blender:x', 'chain-spot-c'), ...OCLEAN('chain-spot-c')]);
+    // CV2-16c1 rev 5 (folded into M5): catalog_source_families accepts renoda-blender (a size family on its anchor's source product), refuses
+    // another non-ABO source.
+    const FAMILY = (id, source, key, pid) => [
+      `INSERT INTO product_families (id, vendor_id) VALUES ('chain-fam-${id}', 'chain-vendor')`,
+      `INSERT INTO catalog_source_families (id, batch_id, source, product_key, family_id, anchor_product_id) VALUES ('chain-sf-${id}', 'chain-obatch', '${source}', '${key}', 'chain-fam-${id}', '${pid}')`,
+    ];
+    await accepted('renoda-blender size family on its anchor', [
+      OBATCH,
+      PRODUCT('chain-spot-d', 'OBJECT'),
+      OSOURCE('renoda-blender:spot-d', 'chain-spot-d'),
+      ...FAMILY('d', 'renoda-blender', 'renoda-blender:spot-d', 'chain-spot-d'),
+      "DELETE FROM catalog_source_families WHERE id = 'chain-sf-d'",
+      "DELETE FROM product_families WHERE id = 'chain-fam-d'",
+      ...OCLEAN('chain-spot-d'),
+    ]);
+    await refused('size family of a surface source', [OBATCH, PRODUCT('chain-spot-e', 'OBJECT'), OSOURCE('renoda-blender:spot-e', 'chain-spot-e'), ...FAMILY('e', 'renoda-paint', 'renoda-blender:spot-e', 'chain-spot-e')], 'catalog_source_families_source_check');
+    await accepted('remove the M5 batch again', ["DELETE FROM catalog_import_batches WHERE id = 'chain-obatch'"]);
+    await accepted('remove the M4 rows again', ["DELETE FROM catalog_source_textures WHERE id = 'chain-t3'", "DELETE FROM catalog_source_products WHERE id = 'chain-sp'", "DELETE FROM catalog_import_batches WHERE id = 'chain-batch'"]);
     // content version: spec change +1, with a product column +2, no-op 0
     const version = async () => (await client.query("SELECT content_version AS v FROM products WHERE id = 'chain-surf'")).rows[0].v;
     const v0 = await version();
@@ -323,6 +366,7 @@ async function s3(name) {
     if (v3 !== v2) throw new Error('a no-op spec update bumped the content version');
     count += 3;
     count += await s3ConfigTemplates(client, refused, accepted);
+    count += await s3ModularSystems(client, refused, accepted);
   } finally { await client.end(); }
   record('S3 row-level contract', 'ok', `${count} cases`);
 }
@@ -435,6 +479,109 @@ async function s3ConfigTemplates(client, refused, accepted) {
       "UPDATE product_config_templates SET seed_key = NULL WHERE product_id = 'chain-tpl'",
     ]);
   }
+  return count;
+}
+
+/**
+ * MOD-1b: every named constraint of 20261104140000_mod_modular_systems has one failing case (fixture rows in
+ * chain-head.sql: ACTIVE chain-sys with a NULL-variant row for chain-mod-p1 and a variant row for chain-mod-p3, ACTIVE
+ * chain-sys-2 without mapping, DRAFT chain-sys-d with revision 1), plus the accepted paths the guards must leave open.
+ */
+async function s3ModularSystems(client, refused, accepted) {
+  if (!(await client.query("SELECT to_regclass('public.modular_systems') AS r")).rows[0].r) return 0;
+  let count = 0;
+  const r = async (...args) => { await refused(...args); count++; };
+  const a = async (...args) => { await accepted(...args); count++; };
+  const system = (id, extra = {}) => {
+    const cols = { id: `'${id}'`, vendor_id: "'chain-vendor'", slug: `'${id}'`, name: "'S'", category_id: "'chain-mod-root'", updated_at: 'now()', ...extra };
+    return `INSERT INTO modular_systems (${Object.keys(cols).join(', ')}) VALUES (${Object.values(cols).join(', ')})`;
+  };
+  const rev = (sid, n, payload = '{"payloadVersion": 1}', version = 1) =>
+    `INSERT INTO modular_system_revs (system_id, rev, payload_version, payload, created_by_id) VALUES ('${sid}', ${n}, ${version}, '${payload}'::jsonb, 'chain-user-u')`;
+  const map = (id, sid, moduleKey, finishKey, pid, vid = null) =>
+    `INSERT INTO modular_system_products (id, system_id, module_key, finish_key, product_id, variant_id, updated_at) VALUES ('${id}', '${sid}', '${moduleKey}', '${finishKey}', '${pid}', ${vid === null ? 'NULL' : `'${vid}'`}, now())`;
+  // revisions: immutable, deleted only through the system's cascade
+  await r('modular revision update', ["UPDATE modular_system_revs SET payload = '{}'::jsonb WHERE system_id = 'chain-sys'"], 'modular_system_revs_immutable');
+  await r('modular revision delete while the system exists', ["DELETE FROM modular_system_revs WHERE system_id = 'chain-sys'"], 'modular_system_revs_delete_guard');
+  await r('modular revision 0', [rev('chain-sys', 0)], 'modular_system_revs_rev_positive');
+  await r('modular revision payload version 0', [rev('chain-sys', 2, '{}', 0)], 'modular_system_revs_payload_version_positive');
+  await r('modular revision payload not an object', [rev('chain-sys', 2, '[]')], 'modular_system_revs_payload_shape');
+  await r('modular revision payload over 40 kB', [rev('chain-sys', 2, `{"x": "${'a'.repeat(40_001)}"}`)], 'modular_system_revs_payload_shape');
+  // systems: value rules
+  await r('modular slug reserved (revisions)', [system('chain-sys-x', { slug: "'revisions'" })], 'modular_systems_slug_valid');
+  await r('modular slug reserved (by-product)', [system('chain-sys-x', { slug: "'by-product'" })], 'modular_systems_slug_valid');
+  await r('modular slug upper case', [system('chain-sys-x', { slug: "'Chain-Sys'" })], 'modular_systems_slug_valid');
+  await r('modular name untrimmed', [system('chain-sys-x', { name: "' S'" })], 'modular_systems_name_valid');
+  await r('modular name empty', [system('chain-sys-x', { name: "''" })], 'modular_systems_name_valid');
+  await r('modular kind WARDROBE in v1', [system('chain-sys-x', { kind: "'WARDROBE'" })], 'modular_systems_kind_v1');
+  await r('modular content version 0', ["UPDATE modular_systems SET content_version = 0 WHERE id = 'chain-sys'"], 'modular_systems_content_version_positive');
+  await r('modular ACTIVE without a revision', [system('chain-sys-x', { status: "'ACTIVE'" })], 'modular_systems_rev_state');
+  // systems: guards
+  await r('modular vendor change', ["UPDATE modular_systems SET vendor_id = 'chain-vendor-2' WHERE id = 'chain-sys'"], 'modular_systems_identity_immutable');
+  await r('modular category change', ["UPDATE modular_systems SET category_id = 'chain-mod-leaf' WHERE id = 'chain-sys'"], 'modular_systems_identity_immutable');
+  await r('modular kind change', ["UPDATE modular_systems SET kind = 'WARDROBE' WHERE id = 'chain-sys'"], 'modular_systems_identity_immutable');
+  await r('modular pointer back to NULL', ["UPDATE modular_systems SET current_rev = NULL WHERE id = 'chain-sys-d'"], 'modular_systems_rev_forward');
+  await r('modular ACTIVE pointer moves without publishing', [rev('chain-sys-2', 2), "UPDATE modular_systems SET current_rev = 2 WHERE id = 'chain-sys-2'"], 'modular_systems_published_rev_state');
+  await r('modular published revision above the current one', ["UPDATE modular_systems SET status = 'HIDDEN', published_rev = 2 WHERE id = 'chain-sys-2'"], 'modular_systems_published_rev_valid');
+  await a('modular revision 2 and the pointer forward, published while ACTIVE', [rev('chain-sys-2', 2), "UPDATE modular_systems SET current_rev = 2, published_rev = 2 WHERE id = 'chain-sys-2'"]);
+  await a('modular revision 3 appended while HIDDEN stays unpublished', ["UPDATE modular_systems SET status = 'HIDDEN' WHERE id = 'chain-sys-2'", rev('chain-sys-2', 3), "UPDATE modular_systems SET current_rev = 3 WHERE id = 'chain-sys-2'"]);
+  await r('modular HIDDEN -> ACTIVE without publishing the current revision', ["UPDATE modular_systems SET status = 'ACTIVE' WHERE id = 'chain-sys-2'"], 'modular_systems_published_rev_state');
+  await r('modular published revision backwards', ["UPDATE modular_systems SET published_rev = 1 WHERE id = 'chain-sys-2'"], 'modular_systems_published_forward');
+  await a('modular HIDDEN -> ACTIVE publishes the current revision', ["UPDATE modular_systems SET status = 'ACTIVE', published_rev = 3 WHERE id = 'chain-sys-2'"]);
+  await r('modular pointer backwards', ["UPDATE modular_systems SET current_rev = 2 WHERE id = 'chain-sys-2'"], 'modular_systems_rev_forward');
+  await r('modular pointer onto a missing revision', ["UPDATE modular_systems SET current_rev = 5 WHERE id = 'chain-sys-d'"], 'modular_systems_id_current_rev_fkey');
+  await r('modular ACTIVE -> DRAFT', ["UPDATE modular_systems SET status = 'DRAFT' WHERE id = 'chain-sys'"], 'modular_systems_status_path');
+  await r('modular DRAFT -> HIDDEN', ["UPDATE modular_systems SET status = 'HIDDEN' WHERE id = 'chain-sys-d'"], 'modular_systems_status_path');
+  await a('modular ACTIVE -> HIDDEN -> ACTIVE', ["UPDATE modular_systems SET status = 'HIDDEN' WHERE id = 'chain-sys-2'", "UPDATE modular_systems SET status = 'ACTIVE' WHERE id = 'chain-sys-2'"]);
+  await r('modular HIDDEN -> DRAFT', ["UPDATE modular_systems SET status = 'HIDDEN' WHERE id = 'chain-sys-2'", "UPDATE modular_systems SET status = 'DRAFT' WHERE id = 'chain-sys-2'"], 'modular_systems_status_path');
+  await r('modular delete of an ACTIVE system', ["DELETE FROM modular_systems WHERE id = 'chain-sys-2'"], 'modular_systems_delete_guard');
+  await a('modular DRAFT system: revision, pointer while DRAFT, name change', [system('chain-sys-y'), rev('chain-sys-y', 1), "UPDATE modular_systems SET current_rev = 1, name = 'Y' WHERE id = 'chain-sys-y'"]);
+  await a('modular DRAFT system with revisions deleted by cascade (circular FK)', ["DELETE FROM modular_systems WHERE id IN ('chain-sys-y', 'chain-sys-d')"]);
+  const leftRevs = (await client.query("SELECT count(*)::int AS n FROM modular_system_revs WHERE system_id IN ('chain-sys-y', 'chain-sys-d')")).rows[0].n;
+  if (leftRevs !== 0) throw new Error('the system cascade left revision rows behind');
+  // mapping: value rules and partial uniques
+  await r('modular mapping key format', [map('chain-map-x', 'chain-sys', 'Seat', 'dove', 'chain-mod-p2')], 'modular_system_products_keys_valid');
+  await r('modular mapping finish key too long', [map('chain-map-x', 'chain-sys', 'seat2', 'a'.repeat(41), 'chain-mod-p2')], 'modular_system_products_keys_valid');
+  await r('modular product mapped twice without a variant', [map('chain-map-x', 'chain-sys', 'seat', 'linen', 'chain-mod-p1')], 'modular_system_products_product_uniq');
+  await r('modular variant mapped twice', [map('chain-map-x', 'chain-sys', 'arm', 'linen', 'chain-mod-p3', 'chain-mod-p3-v1')], 'modular_system_products_variant_uniq');
+  await r('modular module x finish mapped twice', [map('chain-map-x', 'chain-sys', 'seat', 'dove', 'chain-mod-p2')], 'modular_system_products_system_id_module_key_finish_key_key');
+  // mapping: consistency at commit
+  await r('modular mapping of a bundle (product turned bundle)', ["UPDATE products SET is_bundle = true WHERE id = 'chain-mod-p1'"], 'modular_mapping_product_shape');
+  // A product's vendor never changes (products_vendor_immutable fires first); the mapping trigger still lists vendor_id.
+  await r('modular mapped product vendor change', ["UPDATE products SET vendor_id = 'chain-vendor-2' WHERE id = 'chain-mod-p1'"], 'products_vendor_immutable');
+  await r('modular mapping of another vendor\'s product', [
+    "INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, updated_at) VALUES ('chain-mod-o', 'chain-vendor-2', 'chain-mod-leaf', 'O', 'chain-mod-o', 1, 1, 1, 1, now())",
+    map('chain-map-x', 'chain-sys', 'seat2', 'dove', 'chain-mod-o'),
+  ], 'modular_mapping_vendor_match');
+  await r('modular mapped product leaves the subtree', ["UPDATE products SET category_id = 'chain-cat' WHERE id = 'chain-mod-p1'"], 'modular_mapping_category_subtree');
+  await r('modular category reparented out of the subtree', ["UPDATE categories SET parent_id = 'chain-cat' WHERE id = 'chain-mod-leaf'"], 'modular_mapping_category_subtree');
+  await r('modular mapping outside the subtree', [map('chain-map-x', 'chain-sys', 'seat2', 'dove', 'chain-obj')], 'modular_mapping_category_subtree');
+  await r('modular mapping with another product\'s variant', [map('chain-map-x', 'chain-sys', 'seat2', 'dove', 'chain-mod-p2', 'chain-mod-p3-v2')], 'modular_mapping_variant_owner');
+  await r('modular mapped variant moved to another product', ["UPDATE product_variants SET product_id = 'chain-mod-p2' WHERE id = 'chain-mod-p3-v1'"], 'modular_mapping_variant_owner');
+  await r('modular product in two systems (NULL row and variant row)', [map('chain-map-x', 'chain-sys-2', 'seat', 'dove', 'chain-mod-p1', 'chain-mod-p1-v')], 'modular_mapping_one_system');
+  await r('modular product in two systems (variant rows)', [map('chain-map-x', 'chain-sys-2', 'arm', 'dove', 'chain-mod-p3', 'chain-mod-p3-v2')], 'modular_mapping_one_system');
+  await r('modular NULL/variant mix in one system', [map('chain-map-x', 'chain-sys', 'seat2', 'dove', 'chain-mod-p1', 'chain-mod-p1-v')], 'modular_mapping_variant_mix');
+  await r('modular new mapping to a soft-deleted product', ["UPDATE products SET deleted_at = now() WHERE id = 'chain-mod-p2'", map('chain-map-x', 'chain-sys', 'seat2', 'dove', 'chain-mod-p2')], 'modular_mapping_product_live');
+  // mapping: what stays free
+  await a('modular mapped product soft-deleted, deactivated and repriced', [
+    "UPDATE products SET deleted_at = now(), status = 'INACTIVE', price = 7 WHERE id = 'chain-mod-p1'",
+    "UPDATE products SET deleted_at = NULL, status = 'ACTIVE', price = 100 WHERE id = 'chain-mod-p1'",
+  ]);
+  await a('modular mapped product moves inside the subtree', ["UPDATE products SET category_id = 'chain-mod-root' WHERE id = 'chain-mod-p1'", "UPDATE products SET category_id = 'chain-mod-leaf' WHERE id = 'chain-mod-p1'"]);
+  await a('modular second variant row of one product in one system', [map('chain-map-3b', 'chain-sys', 'arm', 'linen', 'chain-mod-p3', 'chain-mod-p3-v2')]);
+  await a('modular swap of two products between two finishes (delete before insert)', [
+    map('chain-map-2', 'chain-sys', 'seat', 'linen', 'chain-mod-p2'),
+    "DELETE FROM modular_system_products WHERE id IN ('chain-map-1', 'chain-map-2')",
+    map('chain-map-1', 'chain-sys', 'seat', 'linen', 'chain-mod-p1'),
+    map('chain-map-2', 'chain-sys', 'seat', 'dove', 'chain-mod-p2'),
+  ]);
+  await a('modular hard product delete cascades its mapping', [
+    "INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, updated_at) VALUES ('chain-mod-h', 'chain-vendor', 'chain-mod-leaf', 'H', 'chain-mod-h', 1, 1, 1, 1, now())",
+    map('chain-map-h', 'chain-sys-2', 'seat', 'dove', 'chain-mod-h'),
+  ]);
+  await a('modular hard product delete', ["DELETE FROM products WHERE id = 'chain-mod-h'"]);
+  if ((await client.query("SELECT count(*)::int AS n FROM modular_system_products WHERE id = 'chain-map-h'")).rows[0].n !== 0)
+    throw new Error('the product cascade left a mapping row behind');
   return count;
 }
 

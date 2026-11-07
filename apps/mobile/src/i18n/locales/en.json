@@ -202,6 +202,8 @@
     "signInBody": "Browsing is open to everyone. An account unlocks My Rooms."
   },
   "catalog": {
+    "indicative": "Estimate",
+    "indicativeHint": "Estimated price; ask the vendor for a quote.",
     "searchPlaceholder": "Search products, vendors, materials",
     "all": "All",
     "empty": "No products for this selection.",
@@ -295,6 +297,123 @@
     "products": "Products"
   },
   "rooms": {
+    "ai": {
+      "title": "Describe it",
+      "body": "Describe the room in a sentence or two and we fill in the size, doors and windows below. You can edit everything before saving.",
+      "textLabel": "Describe your room",
+      "placeholder": "E.g. 4x5 living room, door on the north wall, two windows on the south wall",
+      "counter": "{{count}} / {{max}} characters",
+      "unitsLabel": "Unit of the numbers",
+      "unitsAuto": "Automatic",
+      "unitsM": "Metres (m)",
+      "unitsCm": "Centimetres (cm)",
+      "submit": "Fill with AI",
+      "working": "Working on it…",
+      "elapsed": "Elapsed: about {{s}} s",
+      "retry": "Try again",
+      "overwrite": {
+        "body": "This will overwrite the changes you made in the form. Continue?",
+        "confirm": "Overwrite",
+        "cancel": "Cancel"
+      },
+      "resultHint": "This is a draft: check the sizes and change anything you like. Nothing is created until you press Save.",
+      "assumptionsTitle": "Assumptions",
+      "warningsTitle": "Not added to the draft",
+      "notesTitle": "Notes",
+      "structures": {
+        "label": "Columns and partition walls",
+        "column_one": "{{count}} column",
+        "column_other": "{{count}} columns",
+        "wall_one": "{{count}} partition wall",
+        "wall_other": "{{count}} partition walls",
+        "hint": "They can be edited in the editor once the room is created.",
+        "dropped_one": "{{count}} column or partition wall no longer fits after your change and was removed.",
+        "dropped_other": "{{count}} columns or partition walls no longer fit after your change and were removed.",
+        "hidden_one": "{{count}} column or partition wall from the draft is only saved in “{{mode}}” mode with a finished room, so it will not be saved right now. Switch back and it returns.",
+        "hidden_other": "{{count}} columns or partition walls from the draft are only saved in “{{mode}}” mode with a finished room, so they will not be saved right now. Switch back and they return."
+      },
+      "structureKinds": {
+        "COLUMN": "column",
+        "WALL": "partition wall"
+      },
+      "compass": {
+        "N": "north",
+        "E": "east",
+        "S": "south",
+        "W": "west"
+      },
+      "fields": {
+        "width": "width",
+        "height": "height",
+        "sillHeight": "sill height",
+        "offset": "position"
+      },
+      "reasons": {
+        "WALL_TOO_SHORT": "the wall is too short",
+        "NO_FREE_SPACE": "no free space on the wall",
+        "TOO_TALL": "does not fit under the ceiling",
+        "STRUCTURE_OUTSIDE": "it falls outside the room",
+        "STRUCTURE_BLOCKS_OPENING": "it blocks a door or window",
+        "STRUCTURE_DOOR_SWING": "it is in a door's swing area"
+      },
+      "assumptions": {
+        "CEILING_DEFAULT": "No ceiling height given; {{value}} m was used.",
+        "CEILING_CLAMPED": "Ceiling height changed from {{from}} m to {{to}} m (allowed range 2–6 m).",
+        "DIM_ORDER": "Read as width {{width}} m (east-west) and depth {{depth}} m (north-south).",
+        "OPENING_DEFAULT_SIZE": "No size given for the {{type}}; a standard size was used.",
+        "OPENING_STANDARD_SIZE": "No width given for the {{type}}; the catalogue's standard size ({{width}} m) was used.",
+        "OPENING_CENTRED": "The {{type}} was centred on its wall.",
+        "OPENING_DISTRIBUTED": "{{count}} openings on {{wall}} were spaced evenly.",
+        "OPENING_CLAMPED": "The {{field}} of the {{type}} was brought into a sensible range.",
+        "OPENING_SWING_DEFAULT": "Door swing left at the default (inward, left).",
+        "COMPASS_AMBIGUOUS": "“{{compass}}” matched several walls; the longest one ({{wall}}) was used.",
+        "STRUCTURE_DEFAULT_SIZE": "No size given for the {{kind}}; a standard size was used.",
+        "POLYGON_AXIS_SNAPPED": "Corners that were very close together were aligned.",
+        "RECT_DETECTED": "The room was recognised as a rectangle.",
+        "NAME_DEFAULT": "No room name given; a default name was used."
+      },
+      "warnings": {
+        "UNKNOWN": "Part of what you asked for could not be added to the draft.",
+        "OPENING_DROPPED": "The {{type}} could not be added ({{reason}}).",
+        "STRUCTURE_DROPPED": "The {{kind}} could not be added ({{reason}}).",
+        "OPENINGS_CAPPED": "A room can have at most 20 doors and windows; the rest were not added.",
+        "STRUCTURES_CAPPED": "A room can have at most 20 columns and partition walls; the rest were not added.",
+        "UNSUPPORTED": "Part of your description is not supported in this version (e.g. a door in a partition wall); see the notes.",
+        "DOOR_SWING_OVERLAP": "Two doors swing into each other; check their opening directions in the editor."
+      },
+      "invalid": {
+        "RECT_DIMS": "Width and depth must be between 1 and 30 m.",
+        "POLYGON_INVALID": "The corners described do not form a valid room.",
+        "WALL_REF": "The wall of a door, window or column could not be worked out.",
+        "STRUCTURE_OUTSIDE": "A column or partition wall falls outside the room.",
+        "STRUCTURE_BLOCKS_OPENING": "A column or partition wall blocks a door or window.",
+        "STRUCTURE_DOOR_SWING": "A column or partition wall is in a door's swing area.",
+        "UNIT_RANGE": "Some sizes look like centimetres; write them in metres (e.g. 2.60 m)."
+      },
+      "errors": {
+        "ROOM_DRAFT_INVALID": "I could not make a valid room from that description. Try giving the sizes and the walls of the doors and windows more clearly.",
+        "AI_BUSY": "Another AI request of yours is running. Try again when it finishes.",
+        "AI_DAILY_LIMIT": "You have used today's AI allowance. Try again tomorrow or fill in the room by hand.",
+        "AI_DRAFT_LIMIT": "You have used today's room drafts. Try again tomorrow or fill in the room by hand.",
+        "AI_USER_BUDGET_EXCEEDED": "You have reached this month's AI usage limit. Try again next month or fill in the room by hand.",
+        "AI_RATE_LIMITED": "You are sending requests too fast. Wait a moment and try again.",
+        "RATE_LIMITED": "You are sending requests too fast. Wait a moment and try again.",
+        "AI_BUDGET_EXCEEDED": "The AI feature is temporarily switched off for this month. You can fill in the room by hand.",
+        "AI_UNAVAILABLE": "The AI is not responding right now. Try again in a little while.",
+        "AI_NOT_CONFIGURED": "The AI feature is not available right now. You can fill in the room by hand.",
+        "AI_TIMEOUT": "The answer took too long. Try again.",
+        "AI_ABORTED": "The request was interrupted. Try again.",
+        "AI_REFUSAL": "A room draft could not be made from this description. Try describing the room in other words.",
+        "AI_OUTPUT_FAILED": "The AI could not give a valid answer. Try again.",
+        "AI_INPUT_TOO_LARGE": "The description is too long. Shorten it and try again.",
+        "AI_INTERNAL": "Something unexpected went wrong. Try again in a little while.",
+        "FEATURE_NOT_IN_PLAN": "Creating rooms with AI is not part of your plan.",
+        "QUOTA_EXCEEDED": "You have used all your rooms. Upgrade your plan or delete an old room to create a new one.",
+        "VALIDATION_FAILED": "The description must be {{min}}–{{max}} characters.",
+        "NETWORK_ERROR": "Could not reach the server. Check your connection and try again.",
+        "generic": "Something went wrong. Try again in a little while."
+      }
+    },
     "unlimited": "Unlimited",
     "captureNote": "On LiDAR-equipped iPhones, you can also start by scanning a real room.",
     "units": {
@@ -314,6 +433,10 @@
       "templates": {
         "title": "Ready-made template",
         "body": "Start from a ready-made room plan"
+      },
+      "ai": {
+        "title": "Describe it",
+        "body": "Describe the room and let AI fill in the sizes"
       }
     },
     "new": {
@@ -711,6 +834,9 @@
     "ceiling": "Ceiling height (m)",
     "gridHint": "Tap corners, then tap the first corner to close. Pinch to zoom; pan with two fingers.",
     "closedHint": "Tap a wall to select it or add an opening. Pinch to zoom; pan with two fingers.",
+    "derivedNote": "This rectangle is the outer size of your “Freeform” plan, so it is an approximation; “Freeform” keeps the exact shape. “Save room” saves the mode on screen.",
+    "derivedDropped_one": "{{count}} opening did not fit the rectangle and was left out.",
+    "derivedDropped_other": "{{count}} openings did not fit the rectangle and were left out.",
     "polygonInvalid": "Polygon must be closed and non-self-intersecting",
     "undo": "Undo point",
     "clear": "Clear",
@@ -1424,6 +1550,12 @@
     }
   },
   "credits": {
+    "texture": "Texture",
+    "texturesTitle": "Textures and materials",
+    "textureSources": {
+      "ambientcg": "ambientCG",
+      "polyhaven": "Poly Haven"
+    },
     "title": "Licences and credits",
     "intro": "Models and photos in the catalogue come from open datasets and from generated 3D. Every credit below names the author, the licence and whether the original was changed.",
     "productTitle": "Credits and licences",

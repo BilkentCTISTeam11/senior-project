@@ -29,6 +29,17 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
       ],
       '@typescript-eslint/consistent-type-imports': ['error', { fixStyle: 'inline-type-imports' }],
+      // CV2-17: a bare toLocaleLowerCase()/toLocaleUpperCase() depends on the runtime locale (a Turkish host maps I to ı); pass the
+      // locale explicitly, or use the locale-free toLowerCase() / the shared slug fold (@keyif/catalog-manifest/tr-fold).
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'CallExpression[callee.property.name=/^toLocale(Lower|Upper)Case$/][arguments.length=0]',
+          message:
+            'Pass a locale (e.g. toLocaleLowerCase("tr")) or use toLowerCase()/slugBase: a bare toLocale*Case() depends on the host locale (CV2-17).',
+        },
+      ],
     },
   },
   {

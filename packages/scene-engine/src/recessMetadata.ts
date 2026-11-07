@@ -12,8 +12,11 @@ export const RECESS_MAX_DEPTH = 1.5;
 /** Smallest admitted positive depth, metres: a smaller value cuts a hole for a guest that does not sink (also a DB CHECK). */
 export const RECESS_MIN_DEPTH = 0.005;
 
-/** The only authored flange shape that can be recessed (a bounding box alone proves nothing). */
-export const RECESS_SHAPES = ['RECTANGLE'] as const;
+/**
+ * The authored flange shapes that can be recessed (a bounding box alone proves nothing). CV2-04g adds `CIRCLE`, used
+ * only by ceiling spots; the category fallback never opts a CIRCLE asset in (ceiling depth is per asset).
+ */
+export const RECESS_SHAPES = ['RECTANGLE', 'CIRCLE'] as const;
 export type RecessShape = (typeof RECESS_SHAPES)[number];
 
 /** Why a requested recess is unusable; `null` means ordinary (no request, or a valid resolution). */
@@ -76,7 +79,7 @@ export function isValidRecessDefault(value: unknown): value is number {
 }
 
 export function isRecessShape(value: unknown): value is RecessShape {
-  return value === 'RECTANGLE';
+  return value === 'RECTANGLE' || value === 'CIRCLE';
 }
 
 /**
@@ -129,7 +132,7 @@ const eligible = (depth: number): RecessResolution => ({
  *
  * - No current asset: depth 0; reason `recess-depth` only when the rule default requests a recess.
  * - Invalid raw depth/shape/bounds: a failure reason, never a usable depth.
- * - The category fallback only opts in an authored RECTANGLE asset; any other shape stays ordinary.
+ * - The category fallback only opts in an authored RECTANGLE asset; any other shape (CIRCLE included) stays ordinary.
  */
 export function resolveRecessMetadata(
   rule: RecessRuleInput | null | undefined,
@@ -151,7 +154,8 @@ export function resolveRecessMetadata(
 
   if (!fallbackRequested) return { ...ORDINARY_RECESS };
   if (!fallbackValid) return failure('recess-depth');
-  if (!isRecessShape(asset.recessShape)) return { ...ORDINARY_RECESS };
+  // CV2-04g: the fallback is a category-wide default, so only a RECTANGLE asset opts in; a CIRCLE asset needs its own depth.
+  if (asset.recessShape !== 'RECTANGLE') return { ...ORDINARY_RECESS };
   const reason = recessAdmission(fallback, asset);
   return reason ? failure(reason) : eligible(fallback);
 }

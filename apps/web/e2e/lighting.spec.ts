@@ -104,6 +104,7 @@ test('fixture controls persist a chandelier setting', async ({ page }) => {
 
 test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists (§11)', async ({
   page,
+  isMobile,
 }) => {
   test.setTimeout(90_000);
   const { designId, headers } = await setup(page);
@@ -114,6 +115,8 @@ test('a SPOT fixture exposes a cone-angle control and its on/off toggle persists
   const catalog = page.getByRole('dialog', { name: 'Katalog' });
   await catalog.getByRole('searchbox', { name: 'Ara' }).fill('Gömme LED Spot');
   await catalog.locator('button').filter({ hasText: 'Gömme LED Spot' }).first().click();
+  // 60-G: on a phone the add leaves the catalogue at small instead of closing it; close it here.
+  if (isMobile) await catalog.getByRole('button', { name: 'Kapat', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // Placing a SPOT auto-selects it: its toolbar carries a cone-angle field no other fixture has.
@@ -294,10 +297,21 @@ test('switching to Gece visibly darkens the room, and Gündüz restores it (§12
   await expect(day).toHaveAttribute('aria-checked', 'true');
   await expect(night).toHaveAttribute('aria-checked', 'false');
 
+  // The daylight reading once the first frames have settled (two consecutive samples agree): a reading
+  // taken while materials are still compiling can come out darker than the night one.
   let dayBrightness = 0;
+  let previous = Number.NaN;
   await expect
-    .poll(async () => (dayBrightness = await averageBrightness(page, canvas)), { timeout: 20_000 })
-    .toBeGreaterThan(0);
+    .poll(
+      async () => {
+        dayBrightness = await averageBrightness(page, canvas);
+        const settled = dayBrightness > 0 && Math.abs(dayBrightness - previous) <= 0.5;
+        previous = dayBrightness;
+        return settled;
+      },
+      { timeout: 20_000, intervals: [400] },
+    )
+    .toBe(true);
 
   await night.click();
   await expect(night).toHaveAttribute('aria-checked', 'true');

@@ -10,6 +10,7 @@ import { useEditorStore } from '../editor.store';
 import { CapturedObjectProxyView } from './CapturedObjectsMesh';
 import { Draggable } from './PlacedItemMesh';
 import { PointerCaptureSafetyNet } from './Viewport';
+import { counter, hostItem, sink } from '../recessTestKit';
 
 const mocks = vi.hoisted(() => ({ three: {} as Record<string, unknown> }));
 vi.mock('@react-three/fiber', () => ({
@@ -247,8 +248,74 @@ it.each([false, true])(
   },
 );
 
+// Live bug 2026-11-02: x/z were rounded to the millimetre, which put the back face of half of all wall
+// products (any depth whose half is not a whole millimetre) up to 0.5 mm into the wall, and the save was
+// refused as "outside the room". The along-wall position is still rounded; the wall offset stays exact.
+it.each([
+  ['the wall face', new Vector3(3.2, 1.5, 0.2)],
+  ['the floor in front of the wall', new Vector3(3.2, 0, 0.6)],
+])('WALL drag over %s keeps the back face flush on the wall', (_label, target) => {
+  const depth = 0.19885903022605572; // a live bulk duvar-aplik
+  const dims: EditorProduct = { ...product, anchorType: 'WALL', categorySlug: 'duvar-aplik', width: 0.61, depth };
+  load({ ...initialItem, anchor: 'WALL', wallIndex: 0, position: { x: 2, y: 1, z: depth / 2 } }, dims);
+  fire(itemHandlers, 'onPointerDown', eventAt(new Vector3(2.2, 1.5, 0.2)));
+  fire(itemHandlers, 'onPointerMove', moveEvent(target));
+  const moved = currentItem();
+  expect(moved.wallIndex).toBe(0);
+  expect(moved.position.x).not.toBe(2);
+  expect(Math.round(moved.position.x * 1000)).toBeCloseTo(moved.position.x * 1000, 9);
+  // The regression guard: the scene-engine flush epsilon (WALL_FLUSH_EPSILON) alone would keep the
+  // ROOM_BOUNDARY assertion below green even with the old x/z rounding, so the exact offset is pinned here.
+  expect(moved.position.z).toBe(depth / 2);
+  fire(itemHandlers, 'onPointerUp', eventAt(target));
+  expect(useEditorStore.getState().validation!.issues.map((i) => i.code)).not.toContain('ROOM_BOUNDARY');
+});
+
+// Live bug 2026-11-02: a TV on a TV unit could not be slid. Its grab plane was its base, so a pointer on the
+// screen crossed it far behind the TV, off the unit's top, and every move was refused.
+it('SURFACE drag grabbed high on a tall guest follows the pointer at the grabbed height', () => {
+  const host: EditorProduct = { ...product, id: 'host', width: 2, depth: 0.5, height: 0.5, carriesItems: true,
+    asset: { id: 'ha', version: 1, tier: 'TIER_1', glbUrl: '/h.glb' } } as EditorProduct;
+  const tv: EditorProduct = { ...product, id: 'p', anchorType: 'SURFACE', width: 0.9, depth: 0.3, height: 0.55 };
+  const guest: PlacedItem = { ...initialItem, anchor: 'SURFACE', parentItemId: 'h', position: { x: 3, y: 0.5, z: 0.25 } };
+  const hostItem: PlacedItem = { ...initialItem, id: 'h', productId: 'host', position: { x: 3, y: 0, z: 0.25 } };
+  act(() =>
+    useEditorStore.getState().load({
+      designId: 'd', roomId: 'r', name: 'D', version: 1, room,
+      scene: { ...emptyScene('r'), items: [guest, hostItem] }, products: [tv, host],
+    }),
+  );
+  const grab = new Vector3(3, 0.9, 0.4); // on the screen, 0.4 m above the base
+  fire(itemHandlers, 'onPointerDown', eventAt(grab));
+  fire(itemHandlers, 'onPointerMove', moveEvent(new Vector3(3.3, 0.9, 0.4)));
+  expect(currentItem().parentItemId).toBe('h');
+  expect(currentItem().position.x).toBeCloseTo(3.3, 6);
+  expect(currentItem().position.z).toBeCloseTo(0.25, 6);
+  fire(itemHandlers, 'onPointerUp', eventAt(new Vector3(3.3, 0.9, 0.4)));
+  expect(useEditorStore.getState().past).toHaveLength(1);
+});
+
+it('a recessed sink grabbed above its rim follows the pointer 1:1 and keeps its derived base height', () => {
+  // A 2 m worktop (top 0.9) with a basin recessed 0.2 m: its stored y is the derived base 0.7, the grab plane the top.
+  const basin: PlacedItem = { ...initialItem, id: 'item', productId: 'sink', anchor: 'SURFACE', parentItemId: 'host', position: { x: 3, y: 0.7, z: 3 } };
+  act(() =>
+    useEditorStore.getState().load({
+      designId: 'd', roomId: 'r', name: 'D', version: 1, room,
+      scene: { ...emptyScene('r'), items: [basin, hostItem()] }, products: [sink(), counter()],
+    }),
+  );
+  const grab = new Vector3(3.2, 1.0, 3.1); // on the basin's rim/tap deck, above the worktop top
+  fire(itemHandlers, 'onPointerDown', eventAt(grab));
+  fire(itemHandlers, 'onPointerMove', moveEvent(new Vector3(3.45, 1.0, 3.1)));
+  expect(currentItem()).toMatchObject({ parentItemId: 'host', position: { y: 0.7 } });
+  expect(currentItem().position.x).toBeCloseTo(3.25, 6);
+  expect(currentItem().position.z).toBeCloseTo(3, 6);
+  fire(itemHandlers, 'onPointerUp', eventAt(new Vector3(3.45, 1.0, 3.1)));
+  expect(useEditorStore.getState().past).toHaveLength(1);
+});
+
 it.each([false, true])(
-  'CEILING drag follows the ray through its own height, with local ceiling pinning only for fixed fixtures (fixed=%s)',
+  'CEILING drag follows the ray through its own height; fixed fixtures pin to the local ceiling, chandeliers keep their drop (fixed=%s)',
   (fixed) => {
     const dims: EditorProduct = {
       ...product,
@@ -266,7 +333,8 @@ it.each([false, true])(
     fire(itemHandlers, 'onPointerMove', moveEvent(new Vector3(4, fixed ? 2.9 : 1.9, 3)));
     expect(currentItem().position.x).toBeCloseTo(3.9);
     expect(currentItem().position.z).toBeCloseTo(3);
-    expect(currentItem().position.y).toBeCloseTo(fixed ? 2.3 : 1.8);
+    // Task 61 (S2): a chandelier keeps its 0.8 m drop as it enters the 0.5 m lower area, so it goes down with it.
+    expect(currentItem().position.y).toBeCloseTo(fixed ? 2.3 : 1.3);
     fire(itemHandlers, 'onPointerUp', eventAt(new Vector3(4, fixed ? 2.9 : 1.9, 3)));
     expect(useEditorStore.getState().past).toHaveLength(1);
   },

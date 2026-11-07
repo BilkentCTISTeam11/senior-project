@@ -1,0 +1,26 @@
+#!/bin/bash
+# Stage the corrected tools list (tools-reviewed-v1 -> tools-prior-1 keeps the old bytes) and the policy-v2 file. usage: stage_v2.sh <NEW_TL> <OLD_TL>
+set -euo pipefail
+set -o noclobber
+NEW="${1:?}"; OLD="${2:?}"
+C="$HOME/catalog-assets"; I="$C/cv2-05f-incoming-v1"; B="$C/cv2-05f-20261029"; T="$B/tools-reviewed-v1"; P="$B/tools-prior-1"
+(cd "$I/v2" && sha256sum --strict -c ../HASHES.v2 | grep -v ': OK$' || true)
+(cd "$I/v2" && sha256sum --strict -c ../HASHES.v2 >/dev/null)
+test "$(sha256sum "$I/v2/cv2-05f-tools.sha256" | cut -d' ' -f1)" = "$NEW"
+test "$(sha256sum "$T/cv2-05f-tools.sha256" | cut -d' ' -f1)" = "$OLD"
+test ! -e "$P"
+cp -a "$T" "$P"
+test "$(sha256sum "$P/cv2-05f-tools.sha256" | cut -d' ' -f1)" = "$OLD"
+chmod u+w "$T"
+for f in $(ls "$I/v2" | grep -v '^cv2-05f-policy-v2.json$'); do
+  if [ -e "$T/$f" ]; then chmod u+w "$T/$f"; fi
+  cat "$I/v2/$f" > "$T/$f.new" ; mv -f "$T/$f.new" "$T/$f"
+done
+chmod 400 "$T"/* ; chmod 500 "$T"
+(cd "$T" && sha256sum --strict -c cv2-05f-tools.sha256 | grep -v ': OK$' || true)
+(cd "$T" && sha256sum --strict -c cv2-05f-tools.sha256 >/dev/null) && echo "tools list verified"
+test "$(sha256sum "$T/cv2-05f-tools.sha256" | cut -d' ' -f1)" = "$NEW"
+ls "$T" | wc -l
+cat "$I/v2/cv2-05f-policy-v2.json" > "$B/control-v1/cv2-05f-policy-v2.json"
+sha256sum "$B/control-v1/cv2-05f-policy-v2.json"
+echo STAGE_V2_DONE

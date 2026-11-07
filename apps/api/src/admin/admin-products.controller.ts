@@ -178,7 +178,8 @@ export class AdminProductsController {
       this.moderation.checks(id),
       this.prisma.product.count({ where: { vendorId: product.vendorId, status: 'ACTIVE', deletedAt: null, takenDownAt: null } }),
       this.prisma.adminAuditLog.count({ where: { action: 'product.take_down', metadata: { path: ['vendorId'], equals: product.vendorId } } }),
-      this.prisma.asset3D.count({ where: { product: { vendorId: product.vendorId }, status: AssetStatus.REJECTED } }),
+      // System-rejected AI-08 repair children are not a vendor's rejected uploads.
+      this.prisma.asset3D.count({ where: { product: { vendorId: product.vendorId }, status: AssetStatus.REJECTED, repairSourceAssetId: null } }),
       // CV2-05v-3c: the family this product belongs to, hidden members included, so one colour is moderated with its context.
       this.families.forProduct(id),
     ]);

@@ -1,6 +1,9 @@
 import {
   emptyScene,
+  ModularSystemRevPayloadSchema,
   rectangularRoomPolygon,
+  SCENE_CAPABILITIES,
+  type Composition,
   type PlacedItem,
   type RoomDocument,
   type SceneDocument,
@@ -9,13 +12,15 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppConfigService } from '../config/app-config.service';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
 import type { PrismaService } from '../prisma/prisma.service';
-import { DesignsService } from './designs.service';
+import { layoutComposition, modularCatalogOf, type ModularCatalog, type ValidationOptions } from '@keyif/scene-engine';
+import { DesignsService, SCENE_FEATURE_CHECKS } from './designs.service';
+import { EmptyModularCatalogProvider } from './modular-catalog.provider';
 
 /**
  * CV3-03b: `poison` makes the engine's `applyRunPoses` return a non-finite pose. The engine never does (its I9 guard
  * detaches such a run), so this is the only way to exercise the server's own re-parse before the write (M5).
  */
-const engine = vi.hoisted(() => ({ poison: false }));
+const engine = vi.hoisted(() => ({ poison: false, validations: [] as unknown[] }));
 vi.mock('@keyif/scene-engine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keyif/scene-engine')>();
   return {
@@ -26,6 +31,11 @@ vi.mock('@keyif/scene-engine', async (importOriginal) => {
         ? { ...scene, items: scene.items.map((i, n) => (n === 0 ? { ...i, position: { ...i.position, x: Number.NaN } } : i)) }
         : scene;
     }) as typeof actual.applyRunPoses,
+    // MOD-1a: records the options of every server validation (the engine fails open without `modular`).
+    validateScene: ((...args: Parameters<typeof actual.validateScene>) => {
+      engine.validations.push(args[3]);
+      return actual.validateScene(...args);
+    }) as typeof actual.validateScene,
   };
 });
 
@@ -71,7 +81,10 @@ const lineOptions = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak
  */
 const setup = (
   stored: SceneDocument,
-  flags: { custom?: boolean; raced?: boolean; template?: boolean; lineStatus?: string; currentRev?: number; productStatus?: string } = {},
+  flags: {
+    custom?: boolean; modular?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    currentRev?: number; productStatus?: string;
+  } = {},
 ) => {
   const templates = flags.template ? [{ productId: 'module' }] : [];
   const revisions = [1, 2].map((rev) => ({ productId: 'module', rev, payloadVersion: 1, payload }));
@@ -100,7 +113,7 @@ const setup = (
       findUnique: vi.fn(async () => ({ version: flags.raced ? 2 : current.version })),
       findUniqueOrThrow: vi.fn(async () => current),
     },
-    room: { findUniqueOrThrow: vi.fn(async () => ({ document: room })) },
+    room: { findUniqueOrThrow: vi.fn(async () => ({ document: room, updatedAt: new Date(0) })) },
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => [{
@@ -117,14 +130,19 @@ const setup = (
       updateMany: vi.fn(),
     },
     interactionEvent: { createMany: vi.fn() },
+    // 61-H (merge): the save transaction's room row lock (no row: no recheck).
+    $queryRaw: vi.fn(async () => []),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
   const assertUser = vi.fn();
   const config = {
-    get: (key: string) => (key === 'CUSTOM_FURNITURE_ENABLED' ? flags.custom ?? false : false),
+    get: (key: string) =>
+      key === 'CUSTOM_FURNITURE_ENABLED' ? flags.custom ?? false : key === 'MODULAR_ENABLED' ? flags.modular ?? false : false,
   } as unknown as AppConfigService;
-  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser } as unknown as EntitlementsService, config);
-  return { service, update, assertUser };
+  const empty = new EmptyModularCatalogProvider();
+  const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
+  const service = new DesignsService(prisma as unknown as PrismaService, { assertUser } as unknown as EntitlementsService, config, modular);
+  return { service, update, assertUser, modular, prisma };
 };
 const save = (service: DesignsService, scene: unknown, capabilities?: ReadonlySet<string>) =>
   service.save('u', 'd', { scene, baseVersion: 1 }, capabilities);
@@ -189,8 +207,9 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 
   it('get reports features.customFurniture from the flag (false by default)', async () => {
-    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false });
-    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true });
+    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false });
+    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false });
+    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true });
   });
 });
 
@@ -202,7 +221,7 @@ describe('save write and limits (CV3-01a-2 review)', () => {
   });
 
   it('save returns features too, so the design cache keeps them', async () => {
-    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false });
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false });
   });
 
   it('refuses more than 400 items before the quota and validation (save and check)', async () => {
@@ -370,6 +389,18 @@ describe('CV3-03b server normalisation (§7)', () => {
     expect(written.items[0]!.position.z).toBeCloseTo(0.28, 9);
   });
 
+  it('a room changed under the save lock: the scene is normalised again under the locked room, and that is written (merge review)', async () => {
+    const { service, update, prisma } = setup(plain, { template: true, custom: true });
+    // The same walls (same ids), one metre further east: the run's fixed end moves with wall w0.
+    const shifted: RoomDocument = { ...room, floorPolygon: [[1, 0], [6, 0], [6, 4], [1, 4]] };
+    prisma.$queryRaw.mockResolvedValueOnce([{ updated_at: new Date(1), document: shifted }] as never);
+    await save(service, kitchen, CV3);
+    const written = (update.mock.calls[0]![0] as { data: { scene: SceneDocument } }).data.scene;
+    expect(written.items[0]!.position.x).toBeCloseTo(2.0, 9);
+    expect(written.items[1]!.position.x).toBeCloseTo(2.6, 9);
+    expect(written.items[0]!.position.z).toBeCloseTo(0.28, 9);
+  });
+
   it('a normalised non-finite pose is a 400 SCENE_INVALID on save and check, and nothing is written', async () => {
     engine.poison = true;
     try {
@@ -404,5 +435,155 @@ describe('CV3-03b security review 1: the run size is bounded before any engine w
     expect(await codeOf(setup(over, { template: true, custom: true }).service.check('u', 'd', over, CV3))).not.toBe('422 RUN_ITEM_LIMIT');
     const grown: SceneDocument = { ...over, items: [...over.items, item('m61', 1, { config, runId: 'r1', runOffset: 61 * 0.45 })] };
     expect(await codeOf(setup(over, { template: true, custom: true }).service.check('u', 'd', grown, CV3))).toBe('422 RUN_ITEM_LIMIT');
+  });
+});
+
+/**
+ * MOD-1a §5: a two-module modular system (an armless module 0.8 × 0.6 m whose `module` product is 0.6 m wide, so laid-out
+ * members never overlap as ordinary items) and a composition of two members at (2, 2).
+ */
+describe('modular compositions (MOD-1a §5)', () => {
+  const SYSTEM = '0b9a7c1e-6f1d-4a5b-9c2e-3d4f5a6b7c8d';
+  const MOD = new Set(['modular-v1']);
+  const revision = ModularSystemRevPayloadSchema.parse({
+    payloadVersion: 1,
+    modules: [{
+      key: 'seat', moduleType: 'ARMLESS', labelTr: 'Oturak', labelEn: 'Seat', footprint: { w: 0.8, d: 0.6 },
+      connectors: [{ key: 'l', x: -0.4, z: -0.3, side: 'LEFT', profile: 'p' }, { key: 'r', x: 0.4, z: -0.3, side: 'RIGHT', profile: 'p' }],
+    }],
+    finishes: [{ key: 'dove', labelTr: 'Dove', labelEn: 'Dove' }],
+    presets: [],
+    rules: { maxModules: 8, openEnd: 'WARN' },
+  });
+  const catalog = modularCatalogOf({
+    systems: [{ id: SYSTEM, status: 'ACTIVE', vendorId: 'v', currentRev: 1 }],
+    revisions: [{ systemId: SYSTEM, rev: 1, payload: revision }],
+    mapping: [{ systemId: SYSTEM, moduleKey: 'seat', finishKey: 'dove', productId: 'module', variantId: null }],
+  });
+  const comp = (dx = 0): Composition => ({
+    id: 'c1', systemId: SYSTEM, systemRev: 1, finishKey: 'dove', anchorItemId: 'k0', position: { x: 2 + dx, z: 2 }, rotationY: 0,
+    modules: [{ itemId: 'k0', moduleKey: 'seat' }, { itemId: 'k1', moduleKey: 'seat', attach: { toItemId: 'k0', toConnector: 'r', connector: 'l' } }],
+  });
+  const sofa = (dx = 0): SceneDocument => {
+    const c = comp(dx);
+    const layout = layoutComposition(c, revision);
+    if (!layout.ok) throw new Error(layout.reasons.join(','));
+    const members = c.modules.map((m) => {
+      const t = layout.transforms.get(m.itemId)!;
+      return { ...item(m.itemId, t.x, { compositionId: 'c1', rotationY: t.rotationY }), position: { x: t.x, y: 0, z: t.z } };
+    });
+    return { ...emptyScene('room'), items: [...members, item('chair', 4)], compositions: [c] };
+  };
+  const refusal = async (promise: Promise<unknown>) =>
+    promise.then(
+      () => null,
+      (e: { getStatus: () => number; getResponse: () => { code: string; details?: Record<string, unknown> } }) => ({ status: e.getStatus(), ...e.getResponse() }),
+    );
+
+  it('every scene capability has exactly one feature check, and each is a DesignsService method', () => {
+    expect(Object.keys(SCENE_FEATURE_CHECKS).sort()).toEqual([...SCENE_CAPABILITIES].sort());
+    for (const method of Object.values(SCENE_FEATURE_CHECKS))
+      expect(typeof (DesignsService.prototype as unknown as Record<string, unknown>)[method]).toBe('function');
+  });
+
+  it('evaluate always passes the modular catalogue, its baseline and the visible products (get, save, check)', async () => {
+    engine.validations.length = 0;
+    const { service } = setup(plain);
+    await service.get('u', 'd');
+    await save(service, plain);
+    await service.check('u', 'd', plain);
+    expect(engine.validations).toHaveLength(3);
+    for (const options of engine.validations as ValidationOptions[]) {
+      expect(options.modular).toBeInstanceOf(Map);
+      expect(options.previousModular).toMatchObject({ identities: expect.any(Map) });
+      expect([...options.visibleProductIds!]).toEqual(['module']);
+    }
+  });
+
+  it('a missing header is 409 SCENE_CAPABILITY_REQUIRED (modular-v1) for a stored or submitted composition', async () => {
+    for (const [stored, submitted] of [[sofa(), plain], [plain, sofa()]] as const) {
+      const { service, update } = setup(stored, { modular: true, catalog });
+      expect(await refusal(save(service, submitted))).toMatchObject({ status: 409, code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: ['modular-v1'] } });
+      expect(await codeOf(service.check('u', 'd', submitted))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('flag off: a new or structurally changed composition is 422 FEATURE_DISABLED {feature: modular-v1} on save and check', async () => {
+    const { service, update } = setup(plain, { catalog });
+    const disabled = { status: 422, code: 'FEATURE_DISABLED', details: { feature: 'modular-v1' } };
+    expect(await refusal(save(service, sofa(), MOD))).toMatchObject(disabled);
+    expect(await refusal(service.check('u', 'd', sofa(), MOD))).toMatchObject(disabled);
+    const refinished = { ...sofa(), compositions: [{ ...comp(), modules: [comp().modules[0]!, { ...comp().modules[1]!, finishKey: 'linen' }] }] };
+    expect(await refusal(save(setup(sofa(), { catalog }).service, refinished, MOD))).toMatchObject(disabled);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('flag off: an unchanged stored composition saves, also with the empty provider (COMPOSITION_SYSTEM_UNKNOWN warns)', async () => {
+    const { service, update } = setup(sofa());
+    const saved = await save(service, sofa(), MOD);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(saved.validation.issues).toContainEqual(expect.objectContaining({ code: 'COMPOSITION_SYSTEM_UNKNOWN', severity: 'WARNING' }));
+    expect(await codeOf(service.check('u', 'd', sofa(), MOD))).toBe('OK');
+  });
+
+  it('flag off: a transform-only group move is no change and saves with a catalogue; without one it is 422 COMPOSITION_SYSTEM_UNKNOWN', async () => {
+    const { service, update } = setup(sofa(), { catalog });
+    const saved = await save(service, sofa(0.5), MOD);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(saved.validation.issues.filter((i) => i.code.startsWith('COMPOSITION_') && i.severity === 'BLOCK')).toEqual([]);
+    // Review M1 (engine): with no system loaded nothing can be laid out, so a moved group is refused, not a flag matter.
+    expect(await refusal(save(setup(sofa()).service, sofa(0.5), MOD))).toMatchObject({
+      status: 422, code: 'COMPOSITION_SYSTEM_UNKNOWN', details: { compositionIds: ['c1'], itemIds: ['k0', 'k1'] },
+    });
+  });
+
+  it('flag on: a new composition is 422 COMPOSITION_SYSTEM_UNKNOWN with the empty provider and saves with a catalogue', async () => {
+    const { service, update } = setup(plain, { modular: true });
+    expect(await refusal(save(service, sofa(), MOD))).toMatchObject({ status: 422, code: 'COMPOSITION_SYSTEM_UNKNOWN', details: { compositionIds: ['c1'] } });
+    expect(update).not.toHaveBeenCalled();
+    // Review: check never throws on composition BLOCKs; it returns the full validation (and the cost).
+    const checked = await service.check('u', 'd', sofa(), MOD);
+    expect(checked.validation.ok).toBe(false);
+    expect(checked.validation.issues).toContainEqual(expect.objectContaining({ code: 'COMPOSITION_SYSTEM_UNKNOWN', severity: 'BLOCK' }));
+    expect(checked.cost).toBeDefined();
+    const ok = setup(plain, { modular: true, catalog });
+    await save(ok.service, sofa(), MOD);
+    expect(ok.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('the provider is asked only when the submitted or the stored scene holds modular content', async () => {
+    const none = setup(plain);
+    await save(none.service, plain);
+    await none.service.check('u', 'd', plain);
+    await none.service.get('u', 'd');
+    expect(none.modular.forScene).not.toHaveBeenCalled();
+    const submitted = setup(plain, { modular: true, catalog });
+    await save(submitted.service, sofa(), MOD);
+    expect(submitted.modular.forScene).toHaveBeenCalled();
+    const stored = setup(sofa(), { catalog });
+    await save(stored.service, plain, MOD);
+    expect(stored.modular.forScene).toHaveBeenCalledWith(plain, expect.objectContaining({ compositions: [comp()] }), undefined);
+  });
+
+  it('security: a composition of an unknown system is refused before the quota (members are free on structure alone)', async () => {
+    const { service, assertUser } = setup(plain, { modular: true });
+    expect(await refusal(save(service, sofa(), MOD))).toMatchObject({ status: 422, code: 'COMPOSITION_SYSTEM_UNKNOWN' });
+    expect(assertUser).not.toHaveBeenCalledWith('u', 'design.place', expect.anything());
+    expect(assertUser).not.toHaveBeenCalled();
+  });
+
+  it('flag on: a member moved out of its layout is 422 COMPOSITION_LAYOUT_MISMATCH', async () => {
+    const moved = sofa();
+    moved.items[1] = { ...moved.items[1]!, position: { ...moved.items[1]!.position, z: 3 } };
+    expect(await refusal(save(setup(sofa(), { modular: true, catalog }).service, moved, MOD))).toMatchObject({
+      status: 422, code: 'COMPOSITION_LAYOUT_MISMATCH', details: { compositionIds: ['c1'], itemIds: ['k1'] },
+    });
+  });
+
+  it('a valid composition counts as one placement', async () => {
+    const { service, assertUser } = setup(sofa(), { catalog });
+    await save(service, sofa(), MOD);
+    expect(assertUser).toHaveBeenCalledWith('u', 'design.place', 2);
   });
 });

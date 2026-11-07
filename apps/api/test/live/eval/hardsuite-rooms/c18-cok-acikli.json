@@ -1,0 +1,119 @@
+{
+  "source": "CONFIGURATOR_RECT",
+  "openings": [
+    {
+      "id": "0f8d21b9-e55b-4973-af6a-05d590bc3137",
+      "type": "DOOR",
+      "swing": "INWARD_LEFT",
+      "width": 0.9,
+      "height": 2.1,
+      "offset": 2.55,
+      "wallIndex": 0,
+      "sillHeight": 0
+    },
+    {
+      "id": "c299af21-a419-4ffe-807c-f78ff45cc737",
+      "type": "DOOR",
+      "swing": "INWARD_LEFT",
+      "width": 0.9,
+      "height": 2.1,
+      "offset": 0.88,
+      "wallIndex": 1,
+      "sillHeight": 0
+    },
+    {
+      "id": "8c7d0a2e-7d37-4b9c-b8c5-49f92ca6d8fc",
+      "type": "DOOR",
+      "swing": "INWARD_LEFT",
+      "width": 0.9,
+      "height": 2.1,
+      "offset": 0.88,
+      "wallIndex": 3,
+      "sillHeight": 0
+    },
+    {
+      "id": "270c88ff-0545-4d67-b8cd-20426d44861f",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 0.6,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "dd01cce2-e1bf-4cfc-be47-8e6a9c1fa6ba",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 1.8,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "d36fedcb-443e-4764-acbd-4fe6240b9fac",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 3,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "cf0c0648-0d36-435e-80c4-396c61c4a8da",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 4.2,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "911deed8-6abe-4f98-95e7-6789f87642b2",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 2.07,
+      "wallIndex": 1,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "92bb4e9e-033b-4169-8364-863862a00279",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 2.07,
+      "wallIndex": 3,
+      "sillHeight": 0.9
+    }
+  ],
+  "originClass": "C",
+  "raisedAreas": [],
+  "ceilingAreas": [],
+  "floorPolygon": [
+    [
+      0,
+      0
+    ],
+    [
+      6,
+      0
+    ],
+    [
+      6,
+      4
+    ],
+    [
+      0,
+      4
+    ]
+  ],
+  "ceilingHeight": 3,
+  "schemaVersion": 1,
+  "capturedObjects": []
+}

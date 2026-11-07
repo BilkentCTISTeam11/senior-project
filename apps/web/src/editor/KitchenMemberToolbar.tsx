@@ -60,7 +60,7 @@ export function KitchenMemberToolbar({ item }: { item: PlacedItem }) {
   const corner = isCorner(item, templates);
   const swap = (side: -1 | 1) => useEditorStore.getState().swapModule(item.id, screenStep(item, side));
   return (
-    <FloatingSelectionToolbar liftAboveKitchenSheet>
+    <FloatingSelectionToolbar label={t('editor.itemToolbar')} liftAboveKitchenSheet>
       <div data-testid="kitchen-member-toolbar" className="contents">
         <Button label={t('editor.kitchen.module.swapLeft')} disabled={corner} reason={corner ? t('editor.kitchen.refuse.cornerSwap') : undefined} onClick={() => swap(-1)}>
           <ChevronLeft className="size-5" aria-hidden />

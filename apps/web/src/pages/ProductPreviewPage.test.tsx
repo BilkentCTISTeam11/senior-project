@@ -1,55 +1,31 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, Children, isValidElement, type ReactElement, type ReactNode } from 'react';
+import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
-  LoadingBox,
-  ProductPreviewPage,
-  previewAssetUrl,
-  type PreviewProduct,
-} from './ProductPreviewPage';
+  fakeGltf,
+  r3f,
+  resetR3f,
+  setGltfFailed,
+  setGltfLoaded,
+  setGltfPending,
+  silenceIntrinsicWarnings,
+  tick,
+} from '../test-r3f-viewer';
+import { ProductPreviewPage, type PreviewProduct } from './ProductPreviewPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const scene = vi.hoisted(() => ({ fail: false, url: '', embedded: false, post: vi.fn() }));
+const scene = vi.hoisted(() => ({ embedded: false, touch: false, post: vi.fn() }));
 vi.mock('../embed/host', () => ({ isEmbedded: () => scene.embedded, postToHost: scene.post }));
+vi.mock('../lib/device', () => ({ isTouchFirst: () => scene.touch }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { changeLanguage: vi.fn() } }),
 }));
-vi.mock('@react-three/drei', () => ({
-  Bounds: () => null,
-  ContactShadows: () => null,
-  OrbitControls: () => null,
-  useGLTF: vi.fn(),
-  useBounds: vi.fn(),
-}));
-vi.mock('@react-three/fiber', () => ({
-  useFrame: vi.fn(),
-  Canvas: ({ children }: { children: ReactNode }) => {
-    if (scene.fail) throw new Error('GLB load failed');
-    const bounds = Children.toArray(children).find(
-      (child) => isValidElement(child) && 'children' in (child.props as object),
-    ) as ReactElement<{
-      children: ReactElement<{
-        fallback: ReactElement<{ product: PreviewProduct }>;
-        children: ReactElement<{ url: string }>;
-      }>;
-    }>;
-    const suspense = bounds.props.children;
-    scene.url = suspense.props.children.props.url;
-    const box = LoadingBox(suspense.props.fallback.props);
-    const geometry = Children.toArray(box.props.children)[0] as ReactElement<{ args: number[] }>;
-    return (
-      <div
-        data-testid="loading-box"
-        data-size={geometry.props.args.join(',')}
-        data-position={box.props.position.join(',')}
-      />
-    );
-  },
-}));
+vi.mock('@react-three/fiber', async () => (await import('../test-r3f-viewer')).fiberMock);
+vi.mock('@react-three/drei', async () => (await import('../test-r3f-viewer')).dreiMock);
 
 const product: PreviewProduct = {
   width: 0.46,
@@ -88,8 +64,11 @@ async function findElement(container: HTMLElement, selector: string): Promise<HT
   return container.querySelector<HTMLElement>(selector)!;
 }
 beforeEach(() => {
-  scene.url = '';
-  scene.fail = false;
+  resetR3f();
+  silenceIntrinsicWarnings();
+  setGltfPending('/mobile.glb');
+  setGltfPending('/full.glb');
+  scene.touch = false;
   scene.embedded = false;
   scene.post.mockClear();
   window.history.replaceState({}, '', '/');
@@ -107,9 +86,9 @@ afterEach(() => {
 
 it('renders a real-size wireframe proxy and dimension caption while the model loads', async () => {
   const container = await mount();
-  const box = await findElement(container, '[data-testid="loading-box"]');
-  expect(box.getAttribute('data-size')).toBe('0.46,0.82,0.5');
-  expect(box.getAttribute('data-position')).toBe('0,0.41,0');
+  const box = await findElement(container, 'mesh[name="loading-box"]');
+  expect(box.querySelector('boxGeometry')?.getAttribute('args')).toBe('0.46,0.82,0.5');
+  expect(box.getAttribute('position')).toBe('0,0.41,0');
   expect(container.querySelector('[data-testid="product-preview-loading"]')).not.toBeNull();
   expect(container.textContent).toContain('46 × 50 × 82 cm');
   expect(fetch).toHaveBeenCalledWith(
@@ -118,13 +97,56 @@ it('renders a real-size wireframe proxy and dimension caption while the model lo
   );
 });
 
-it.each(['standalone', 'app', 'app-web'])('selects the appropriate GLB for %s', async (host) => {
-  window.history.replaceState({}, '', host === 'standalone' ? '/' : `/?host=${host}`);
-  scene.embedded = host === 'app-web';
+it.each(['standalone', 'app', 'app-web'])(
+  'opens every host on the derivative; only a standalone browser can upgrade (%s)',
+  async (host) => {
+    window.history.replaceState({}, '', host === 'standalone' ? '/' : `/?host=${host}`);
+    scene.embedded = host === 'app-web';
+    const container = await mount();
+    await findElement(container, 'mesh[name="loading-box"]');
+    expect(r3f.gltfRequests[0]).toBe('/mobile.glb');
+    await act(async () => setGltfLoaded('/mobile.glb', fakeGltf().gltf));
+    await act(async () => tick());
+    const main = container.querySelector('[data-testid="product-preview"]')!;
+    expect(main.getAttribute('data-state')).toBe('ready');
+    expect(main.getAttribute('data-model-tier')).toBe('low');
+    expect(r3f.gltfRequests).not.toContain('/full.glb');
+    const hd = container.querySelector('[data-testid="product-viewer-hd"]');
+    expect(hd !== null).toBe(host === 'standalone');
+  },
+);
+
+it('falls back to the primary when there is no derivative, with no upgrade', async () => {
+  vi.mocked(fetch).mockResolvedValue({
+    ok: true,
+    json: async () => ({ ...product, asset: { glbUrl: '/full.glb', mobileGlbUrl: null } }),
+  } as Response);
   const container = await mount();
-  await findElement(container, '[data-testid="loading-box"]');
-  expect(scene.url).toBe(host === 'standalone' ? '/full.glb' : '/mobile.glb');
-  expect(previewAssetUrl({ ...product, asset: { glbUrl: '/full.glb' } }, true)).toBe('/full.glb');
+  await findElement(container, 'mesh[name="loading-box"]');
+  expect(r3f.gltfRequests[0]).toBe('/full.glb');
+  await act(async () => setGltfLoaded('/full.glb', fakeGltf().gltf));
+  await act(async () => tick());
+  expect(container.querySelector('[data-testid="product-viewer-hd"]')).toBeNull();
+});
+
+it('a failed primary upgrade stays ready on the derivative and reports nothing to the host', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const container = await mount();
+  await findElement(container, 'mesh[name="loading-box"]');
+  await act(async () => setGltfLoaded('/mobile.glb', fakeGltf().gltf));
+  await act(async () => tick());
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[data-testid="product-viewer-hd"]')!.click(),
+  );
+  expect(r3f.gltfRequests).toContain('/full.glb');
+  await act(async () => setGltfFailed('/full.glb', new Error('network')));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  const main = container.querySelector('[data-testid="product-preview"]')!;
+  expect(main.getAttribute('data-state')).toBe('ready');
+  expect(main.getAttribute('data-model-tier')).toBe('low');
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(scene.post).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  expect(container.querySelector('[data-testid="product-viewer-hd"]')).toBeNull();
 });
 
 it.each(['404', 'no-asset', 'load-error'])(
@@ -137,12 +159,12 @@ it.each(['404', 'no-asset', 'load-error'])(
         ok: true,
         json: async () => ({ ...product, asset: null }),
       } as Response);
-    scene.fail = failure === 'load-error';
+    if (failure === 'load-error') setGltfFailed('/mobile.glb', new Error('GLB load failed'));
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const container = await mount();
     await findElement(container, '[role="alert"]');
     expect(scene.post).toHaveBeenCalledWith({ type: 'error', message: 'productPreview.error' });
-    expect(container.querySelector('[data-testid="loading-box"]')).toBeNull();
+    expect(container.querySelector('mesh[name="loading-box"]')).toBeNull();
     consoleError.mockRestore();
   },
 );

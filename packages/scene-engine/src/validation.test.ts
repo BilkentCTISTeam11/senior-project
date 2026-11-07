@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type PlacedItem,
   type RoomDocument,
   type SceneDocument,
   type Vec2,
@@ -21,7 +22,27 @@ import {
 } from './geometry';
 import { wallsOf } from './polygon';
 import { previousAnchorsOf } from './anchors';
-import { productKind, type ProductDims, isCapturedFloorObstacle, validateScene } from './validation';
+import { CURTAIN_RAIL_STANDOFF, curtainOnRail, railForWindow } from './curtainRails';
+import { changedCompositions, compositionIssues, modularBaselineOf, modularMappingKey, type ModularCatalog } from './compositions';
+import {
+  bagley,
+  bagleyMapping,
+  bagleyProducts,
+  catalogOf,
+  compositionOf,
+  membersOf,
+  productOf,
+  revisionOf,
+  sceneOf,
+  straightModules,
+} from './compositionTestKit';
+import {
+  productKind,
+  type ProductDims,
+  isCapturedFloorObstacle,
+  validateScene,
+  WALL_FLUSH_EPSILON,
+} from './validation';
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -534,6 +555,127 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(through.issues.map((i) => i.code)).toContain('WALL_PENETRATION');
   });
 
+  // Live bug 2026-11-02: a live duvar-aplik (bulk ABO, depth 0.19885903 m) dragged on any wall was
+  // stored with x/z rounded to the millimetre, its back face 0.43 mm inside the wall line, and the
+  // save was refused with "Part of this item is outside the room".
+  it('does not call a wall item outside the room when its back face is a hair inside its own wall', () => {
+    const depth = 0.19885903022605572;
+    const aplik = new Map(products).set('aplik', {
+      productId: 'aplik', width: 0.6095999479293823, depth, height: 0.3, anchorType: 'WALL',
+    });
+    const mm = (n: number) => Math.round(n * 1000) / 1000;
+    for (const wall of wallsOf(room.floorPolygon)) {
+      const t = wall.length / 2 + 0.1234567;
+      const x = mm(wall.start[0] + wall.dir[0] * t + (wall.inwardNormal[0] * depth) / 2);
+      const z = mm(wall.start[1] + wall.dir[1] * t + (wall.inwardNormal[1] * depth) / 2);
+      const result = validateScene(
+        room,
+        scene([item('a', 'aplik', x, z, { anchor: 'WALL', wallIndex: wall.index, position: { x, y: 1.6, z } })]),
+        aplik,
+        { skipWalkway: true },
+      );
+      expect(result.issues.map((i) => i.code)).not.toContain('ROOM_BOUNDARY');
+      expect(result.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
+    }
+
+    // Still outside: an end past the wall's end (here 5 cm past x = 4 on wall 0), even a hair into the wall.
+    const overhang = validateScene(
+      room,
+      scene([item('a', 'aplik', 3.75, 0.099, { anchor: 'WALL', wallIndex: 0, position: { x: 3.75, y: 1.6, z: 0.099 } })]),
+      aplik,
+      { skipWalkway: true },
+    );
+    expect(overhang.issues).toContainEqual(expect.objectContaining({ code: 'ROOM_BOUNDARY', severity: 'BLOCK' }));
+    // Still outside: sunk deeper than the wall tolerance (WALL_PENETRATION owns the sink, the boundary agrees).
+    const sunk = validateScene(
+      room,
+      scene([item('a', 'aplik', 2, 0.03, { anchor: 'WALL', wallIndex: 0, position: { x: 2, y: 1.6, z: 0.03 } })]),
+      aplik,
+      { skipWalkway: true },
+    );
+    expect(sunk.issues.map((i) => i.code)).toEqual(expect.arrayContaining(['WALL_PENETRATION', 'ROOM_BOUNDARY']));
+  });
+
+  describe('wall item flush tolerance (WALL_FLUSH_EPSILON)', () => {
+    const depth = 0.19885903022605572;
+    const width = 0.6095999479293823;
+    const aplik = new Map(products).set('aplik', {
+      productId: 'aplik',
+      width,
+      depth,
+      height: 0.3,
+      anchorType: 'WALL',
+    });
+    const mm = (n: number) => Math.round(n * 1000) / 1000;
+    const onWall = (r: RoomDocument, wallIndex: number, x: number, z: number) =>
+      validateScene(
+        r,
+        scene([
+          item('a', 'aplik', x, z, { anchor: 'WALL', wallIndex, position: { x, y: 1.6, z } }),
+        ]),
+        aplik,
+        { skipWalkway: true },
+      );
+    const codes = (r: ReturnType<typeof validateScene>) =>
+      r.issues.map((i) => `${i.code}:${i.severity}`);
+
+    it('exports a millimetre-scale flush epsilon, far below the wall-penetration tolerance', () => {
+      expect(WALL_FLUSH_EPSILON).toBe(0.002);
+    });
+
+    it('accepts exact and millimetre-rounded positions on slanted walls', () => {
+      const a = Math.PI / 6;
+      const rot = ([x, z]: Vec2): Vec2 => [
+        x * Math.cos(a) - z * Math.sin(a),
+        x * Math.sin(a) + z * Math.cos(a),
+      ];
+      const slanted: RoomDocument = {
+        ...room,
+        openings: [],
+        floorPolygon: rectangularRoomPolygon(4, 3).map(rot),
+      };
+      // Several points along each wall, so the rounding lands inside the wall for some of them.
+      for (const wall of wallsOf(slanted.floorPolygon))
+        for (let t = 0.5; t <= wall.length - 0.5; t += 0.1371) {
+          const x = wall.start[0] + wall.dir[0] * t + (wall.inwardNormal[0] * depth) / 2;
+          const z = wall.start[1] + wall.dir[1] * t + (wall.inwardNormal[1] * depth) / 2;
+          expect(codes(onWall(slanted, wall.index, x, z))).toEqual([]);
+          expect(codes(onWall(slanted, wall.index, mm(x), mm(z)))).toEqual([]);
+        }
+    });
+
+    it('still blocks a 1 cm sink into the own wall (inside the 5 cm penetration tolerance)', () => {
+      const result = onWall(room, 0, 2, depth / 2 - 0.01);
+      expect(codes(result)).toContain('ROOM_BOUNDARY:BLOCK');
+      expect(result.issues.map((i) => i.code)).not.toContain('WALL_PENETRATION');
+    });
+
+    // L room: 4 x 2 lower arm plus a 2 x 2 upper arm on the left; reflex corner at (2, 2).
+    const lRoom: RoomDocument = {
+      ...room,
+      openings: [],
+      floorPolygon: [
+        [0, 0],
+        [4, 0],
+        [4, 2],
+        [2, 2],
+        [2, 4],
+        [0, 4],
+      ],
+    };
+
+    it('still blocks a nearly flush item in an L room whose end passes its wall end into the notch', () => {
+      // Wall 1 runs (4,0) -> (4,2); the item reaches z = 2.205, where x > 2 is outside the L.
+      const x = mm(4 - depth / 2);
+      expect(codes(onWall(lRoom, 1, x, 1.9))).toContain('ROOM_BOUNDARY:BLOCK');
+      // Wall 2 runs (4,2) -> (2,2) along the notch; past its reflex end (x < 2) is still the lower arm.
+      const z = mm(2 - depth / 2);
+      expect(codes(onWall(lRoom, 2, 2.2, z))).not.toContain('ROOM_BOUNDARY:BLOCK');
+      // The same item sunk 1 cm into wall 2 is tested as it stands and blocks.
+      expect(codes(onWall(lRoom, 2, 3, 2 - depth / 2 + 0.01))).toContain('ROOM_BOUNDARY:BLOCK');
+    });
+  });
+
   it('blocks items outside the floor-to-ceiling range, including wall and ceiling products', () => {
     const verticalProducts = new Map(products);
     verticalProducts.set('ceiling-light', {
@@ -699,6 +841,53 @@ describe('placement validation (FR-DSN-26)', () => {
     expect(sconceResult.issues).toContainEqual(
       expect.objectContaining({ code: 'OPENING_FRAME_COLLISION', severity: 'BLOCK' }),
     );
+  });
+
+  describe('AI-07 E6c: a curtain on a rail is checked against the rail standoff', () => {
+    const wall = wallsOf(room.floorPolygon)[2]!;
+    const window = room.openings.find((o) => o.id === 'win')!;
+    const rail = railForWindow(window, wall, room, 'rail-win');
+    const along = window.offset + window.width / 2;
+    const hung = (productId: string, standoff?: number) => {
+      const p = curtainOnRail(rail, wall, along, products.get(productId)?.height ?? 2.3);
+      const z = standoff === undefined ? p.z : 3 - standoff; // wall 2 is the line z = 3
+      return item(`c-${productId}`, productId, p.x, z, { anchor: 'WALL', wallIndex: 2, position: { x: p.x, y: p.y, z } });
+    };
+    const codes = (doc: SceneDocument, dims = products) =>
+      validateScene(room, doc, dims, { skipWalkway: true }).issues.map((i) => i.code);
+
+    it('a curtain placed by curtainOnRail raises no WALL_ITEM_DETACHED', () => {
+      const issues = codes({ ...scene([hung('curtain')]), curtainRails: [rail] });
+      expect(issues).not.toContain('WALL_ITEM_DETACHED');
+      expect(issues).not.toContain('WALL_PENETRATION');
+      expect(issues).not.toContain('CURTAIN_NOT_ON_RAIL');
+    });
+
+    it('a curtain on a rail 0.4 m from the wall still warns WALL_ITEM_DETACHED', () => {
+      expect(codes({ ...scene([hung('curtain', 0.4)]), curtainRails: [rail] })).toContain('WALL_ITEM_DETACHED');
+    });
+
+    it('a curtain whose back would cross the wall raises WALL_PENETRATION', () => {
+      const deep = new Map(products);
+      deep.set('deep', { ...products.get('curtain')!, productId: 'deep', depth: 0.6 });
+      const issues = codes({ ...scene([hung('deep')]), curtainRails: [rail] }, deep);
+      expect(CURTAIN_RAIL_STANDOFF - 0.3).toBeLessThan(-0.05);
+      expect(issues).toContain('WALL_PENETRATION');
+    });
+
+    it('the same curtain without a rail still raises CURTAIN_NOT_ON_RAIL and the old detach rule', () => {
+      const issues = codes(scene([hung('curtain')]));
+      expect(issues).toContain('CURTAIN_NOT_ON_RAIL');
+      expect(issues).toContain('WALL_ITEM_DETACHED');
+    });
+
+    it('a non-curtain wall item 0.3 m off the wall still warns', () => {
+      const sconce = item('sconce-off', 'sconce', 1, 3 - 0.05 - 0.3, {
+        wallIndex: 2,
+        position: { x: 1, y: 1.5, z: 3 - 0.05 - 0.3 },
+      });
+      expect(codes({ ...scene([sconce]), curtainRails: [rail] })).toContain('WALL_ITEM_DETACHED');
+    });
   });
 
   describe('OPENING_FRAME_COLLISION (any anchor type)', () => {
@@ -1099,5 +1288,176 @@ describe('effective anchors (CV2-07a)', () => {
     expect(productKind(rugDims)).toBe('rug');
     expect(productKind(rugDims, 'FLOOR')).toBe('rug');
     expect(productKind(rugDims, 'WALL')).not.toBe('rug');
+  });
+});
+
+// ───────────────────────────── MOD-1a modular compositions ─────────────────────────────
+
+describe('MOD-1a validateScene: COMPOSITION_* codes', () => {
+  const big: RoomDocument = { ...room, floorPolygon: rectangularRoomPolygon(10, 10), openings: [] };
+  const dims = bagleyProducts();
+  const straight = compositionOf(straightModules(['laf-loveseat', 'armless-chair', 'raf-loveseat']));
+  const valid = sceneOf(membersOf(straight, bagley), [straight]);
+  const catalog = catalogOf({ 1: bagley });
+  const run = (scene: SceneDocument, opts: { catalog?: ModularCatalog | null; stored?: SceneDocument; products?: Map<string, ProductDims> } = {}) => {
+    const modular = opts.catalog === null ? undefined : (opts.catalog ?? catalog);
+    const previousModular = opts.stored ? modularBaselineOf(opts.stored, modular ?? null, { room: big }) : undefined;
+    return validateScene(big, scene, opts.products ?? dims, { skipWalkway: true, modular, previousModular });
+  };
+  const codesOf = (result: ReturnType<typeof validateScene>) =>
+    result.issues.filter((i) => i.code.startsWith('COMPOSITION_') || i.code === 'ITEM_OVERLAP').map((i) => `${i.code}:${i.severity}`);
+  /** New (no stored scene) and unchanged (the same scene stored) severities of one scene. */
+  const both = (scene: SceneDocument, opts: Parameters<typeof run>[1] = {}) => ({
+    fresh: codesOf(run(scene, opts)),
+    unchanged: codesOf(run(scene, { ...opts, stored: scene })),
+  });
+  const withItems = (s: SceneDocument, map: (item: PlacedItem) => PlacedItem) => ({ ...s, items: s.items.map(map) });
+
+  it('a laid-out composition has no issue', () => {
+    expect(codesOf(run(valid))).toEqual([]);
+    expect(run(valid).ok).toBe(true);
+  });
+
+  it('structural codes BLOCK whether new or unchanged', () => {
+    const unknown = sceneOf([...valid.items, { ...valid.items[0]!, id: 'loose', position: { x: 8, y: 0, z: 8 }, compositionId: 'ghost' }], [straight]);
+    expect(both(unknown)).toEqual({ fresh: ['COMPOSITION_UNKNOWN:BLOCK'], unchanged: ['COMPOSITION_UNKNOWN:BLOCK'] });
+    const duplicate = sceneOf(valid.items, [straight, straight]);
+    expect(both(duplicate).unchanged).toContain('COMPOSITION_DUPLICATE_ID:BLOCK');
+    const missing = sceneOf(valid.items.slice(0, 2), [straight]);
+    expect(both(missing)).toMatchObject({ fresh: expect.arrayContaining(['COMPOSITION_MEMBER_MISMATCH:BLOCK']), unchanged: expect.arrayContaining(['COMPOSITION_MEMBER_MISMATCH:BLOCK']) });
+    const cv3 = withItems(valid, (i) => (i.id === 'm1' ? { ...i, runOffset: 0.5 } : i));
+    expect(both(cv3).unchanged).toContain('COMPOSITION_MEMBER_INVALID:BLOCK');
+    const wall = withItems(valid, (i) => (i.id === 'm1' ? { ...i, anchor: 'WALL' as const } : i));
+    expect(codesOf(run(wall))).toContain('COMPOSITION_MEMBER_INVALID:BLOCK');
+    const chain = { ...straight, anchorItemId: 'ghost' };
+    expect(both(sceneOf(valid.items, [chain]))).toEqual({ fresh: ['COMPOSITION_INVALID:BLOCK'], unchanged: ['COMPOSITION_INVALID:BLOCK'] });
+    const polarity = { ...straight, modules: straight.modules.map((m) => (m.itemId === 'm2' ? { ...m, attach: { toItemId: 'm1', toConnector: 'l', connector: 'l' } } : m)) };
+    const invalid = run(sceneOf(valid.items, [polarity])).issues.find((i) => i.code === 'COMPOSITION_INVALID');
+    expect(invalid).toMatchObject({ severity: 'BLOCK', details: { compositionId: 'c1', reasons: 'chain,polarity' } });
+    const finish = { ...straight, finishKey: 'velvet' };
+    expect(run(sceneOf(valid.items, [finish])).issues.find((i) => i.code === 'COMPOSITION_INVALID')?.details?.reasons).toBe('finish');
+  });
+
+  it('no catalogue entry: SYSTEM_UNKNOWN BLOCK when new, WARNING when unchanged; no modular option: structural only', () => {
+    expect(both(valid, { catalog: new Map() })).toEqual({ fresh: ['COMPOSITION_SYSTEM_UNKNOWN:BLOCK'], unchanged: ['COMPOSITION_SYSTEM_UNKNOWN:WARNING'] });
+    expect(codesOf(run(valid, { catalog: null }))).toEqual([]);
+    // The baseline's catalogue is used when none is given.
+    const result = validateScene(big, valid, dims, { skipWalkway: true, previousModular: modularBaselineOf(valid, new Map()) });
+    expect(codesOf(result)).toEqual(['COMPOSITION_SYSTEM_UNKNOWN:WARNING']);
+  });
+
+  it('SYSTEM_UNAVAILABLE, FINISH_MISMATCH and MEMBER_MISSING: BLOCK when new, WARNING when unchanged', () => {
+    expect(both(valid, { catalog: catalogOf({ 1: bagley }, { status: 'HIDDEN' }) })).toEqual({
+      fresh: ['COMPOSITION_SYSTEM_UNAVAILABLE:BLOCK'], unchanged: ['COMPOSITION_SYSTEM_UNAVAILABLE:WARNING'],
+    });
+    const drifted = withItems(valid, (i) => (i.id === 'm0' ? { ...i, productId: productOf('laf-loveseat', 'linen') } : i));
+    expect(both(drifted)).toEqual({ fresh: ['COMPOSITION_FINISH_MISMATCH:BLOCK'], unchanged: ['COMPOSITION_FINISH_MISMATCH:WARNING'] });
+    // MEMBER_MISSING reads the explicit visible-product set, never the dims map.
+    const visibleProductIds = new Set([...dims.keys()].filter((id) => id !== productOf('armless-chair', 'dove')));
+    const issue = (scene: SceneDocument, stored?: SceneDocument) => {
+      const baseline = stored ? modularBaselineOf(stored, catalog, { visibleProductIds }) : undefined;
+      return compositionIssues(scene, catalog, baseline, { visibleProductIds }).map((i) => `${i.code}:${i.severity}`);
+    };
+    expect(issue(valid)).toEqual(['COMPOSITION_MEMBER_MISSING:BLOCK']);
+    expect(issue(valid, valid)).toEqual(['COMPOSITION_MEMBER_MISSING:WARNING']);
+    expect(compositionIssues(valid, catalog)).toEqual([]);
+    const viaScene = validateScene(big, valid, dims, { skipWalkway: true, modular: catalog, visibleProductIds });
+    expect(codesOf(viaScene)).toEqual(['COMPOSITION_MEMBER_MISSING:BLOCK']);
+    expect(codesOf(run(valid))).toEqual([]);
+  });
+
+  it('review M1: without a checkable layout, SYSTEM_UNKNOWN warns only while identity and transforms are unchanged', () => {
+    const unknown = new Map() as ModularCatalog;
+    const memberMoved = withItems(valid, (i) => (i.id === 'm2' ? { ...i, position: { ...i.position, x: i.position.x + 2 } } : i));
+    const groupMoved = {
+      ...withItems(valid, (i) => ({ ...i, position: { ...i.position, x: i.position.x + 1 } })),
+      compositions: [{ ...straight, position: { x: straight.position.x + 1, z: straight.position.z } }],
+    };
+    expect(codesOf(run(valid, { catalog: unknown, stored: valid }))).toEqual(['COMPOSITION_SYSTEM_UNKNOWN:WARNING']);
+    expect(codesOf(run(memberMoved, { catalog: unknown, stored: valid }))).toEqual(['COMPOSITION_SYSTEM_UNKNOWN:BLOCK']);
+    expect(codesOf(run(groupMoved, { catalog: unknown, stored: valid }))).toEqual(['COMPOSITION_SYSTEM_UNKNOWN:BLOCK']);
+    // The pinned revision is not loaded (`reason: 'revision'`): same rule.
+    const noRevision = catalogOf({ 2: bagley }, { currentRev: 2 });
+    const pinned = run(valid, { catalog: noRevision, stored: valid }).issues.find((i) => i.code === 'COMPOSITION_SYSTEM_UNKNOWN');
+    expect(pinned).toMatchObject({ severity: 'WARNING', details: { reason: 'revision' } });
+    expect(codesOf(run(valid, { catalog: noRevision }))).toEqual(['COMPOSITION_REVISION_STALE:BLOCK', 'COMPOSITION_SYSTEM_UNKNOWN:BLOCK']);
+    expect(codesOf(run(memberMoved, { catalog: noRevision, stored: valid }))).toEqual([
+      'COMPOSITION_REVISION_RETIRED:WARNING', 'COMPOSITION_SYSTEM_UNKNOWN:BLOCK',
+    ]);
+  });
+
+  it('a REVISION_STALE baseline reads REVISION_RETIRED when unchanged', () => {
+    const stale = catalogOf({ 1: bagley, 2: bagley }, { currentRev: 2 });
+    expect(both(valid, { catalog: stale })).toEqual({ fresh: ['COMPOSITION_REVISION_STALE:BLOCK'], unchanged: ['COMPOSITION_REVISION_RETIRED:WARNING'] });
+    // A changed composition on the stale revision is refused again.
+    const swapped = { ...straight, modules: straight.modules.map((m) => (m.itemId === 'm0' ? { ...m, finishKey: 'linen' } : m)) };
+    const changed = sceneOf(withItems(valid, (i) => (i.id === 'm0' ? { ...i, productId: productOf('laf-loveseat', 'linen') } : i)).items, [swapped]);
+    expect(codesOf(run(changed, { catalog: stale, stored: valid }))).toEqual(['COMPOSITION_REVISION_STALE:BLOCK']);
+    // MOD-1b review LOW-1: only an ACTIVE system names its current revision.
+    const detail = (status: 'ACTIVE' | 'HIDDEN') =>
+      run(valid, { catalog: catalogOf({ 1: bagley, 2: bagley }, { currentRev: 2, status }) }).issues.find((i) => i.code === 'COMPOSITION_REVISION_STALE')?.details;
+    expect(detail('ACTIVE')).toEqual({ compositionId: 'c1', currentRev: 2 });
+    expect(detail('HIDDEN')).toEqual({ compositionId: 'c1' });
+  });
+
+  it('LAYOUT_MISMATCH and SELF_OVERLAP are transform-aware', () => {
+    const apart = withItems(valid, (i) => (i.id === 'm2' ? { ...i, position: { ...i.position, x: i.position.x + 0.3 } } : i));
+    expect(both(apart)).toEqual({ fresh: ['COMPOSITION_LAYOUT_MISMATCH:BLOCK'], unchanged: ['COMPOSITION_LAYOUT_MISMATCH:WARNING'] });
+    // Moving the group of a stored mismatched composition re-blocks it; the flag rule still sees no change.
+    const shifted = {
+      ...withItems(apart, (i) => ({ ...i, position: { ...i.position, x: i.position.x + 1 } })),
+      compositions: [{ ...straight, position: { x: straight.position.x + 1, z: straight.position.z } }],
+    };
+    expect(codesOf(run(shifted, { stored: apart }))).toEqual(['COMPOSITION_LAYOUT_MISMATCH:BLOCK']);
+    expect(changedCompositions(apart, shifted)).toEqual([]);
+    // Moving a valid group as a whole keeps the layout: no issue.
+    const moved = {
+      ...withItems(valid, (i) => ({ ...i, position: { ...i.position, x: i.position.x + 1 } })),
+      compositions: [{ ...straight, position: { x: straight.position.x + 1, z: straight.position.z } }],
+    };
+    expect(codesOf(run(moved, { stored: valid }))).toEqual([]);
+    expect(changedCompositions(valid, moved)).toEqual([]);
+    // Two modules whose connectors are nudged 10 cm in overlap by 20 cm.
+    const chair = bagley.modules.find((m) => m.key === 'armless-chair')!;
+    const nudged = revisionOf([...bagley.modules, { ...chair, key: 'nudged', connectors: chair.connectors.map((c) => ({ ...c, x: c.x - Math.sign(c.x) * 0.1 })) }]);
+    const mapping = new Map([...bagleyMapping, [modularMappingKey('nudged', 'dove'), { productId: productOf('armless-chair', 'dove'), variantId: null }]]);
+    const overlapping = compositionOf(straightModules(['laf-loveseat', 'nudged', 'nudged', 'raf-loveseat']));
+    const scene = sceneOf(membersOf(overlapping, nudged, mapping), [overlapping]);
+    const overlapCatalog = catalogOf({ 1: nudged }, { mapping });
+    expect(both(scene, { catalog: overlapCatalog })).toEqual({ fresh: ['COMPOSITION_SELF_OVERLAP:BLOCK'], unchanged: ['COMPOSITION_SELF_OVERLAP:WARNING'] });
+  });
+
+  it('OPEN_END follows rules.openEnd when new and warns when unchanged; UNEVEN_FLOOR warns', () => {
+    const lone = compositionOf(straightModules(['armless-chair']));
+    const open = sceneOf(membersOf(lone, bagley), [lone]);
+    expect(both(open)).toEqual({ fresh: ['COMPOSITION_OPEN_END:WARNING'], unchanged: ['COMPOSITION_OPEN_END:WARNING'] });
+    const strict = catalogOf({ 1: { ...bagley, rules: { maxModules: 8, openEnd: 'BLOCK' } } });
+    expect(both(open, { catalog: strict })).toEqual({ fresh: ['COMPOSITION_OPEN_END:BLOCK'], unchanged: ['COMPOSITION_OPEN_END:WARNING'] });
+    const stepped: RoomDocument = { ...big, raisedAreas: [{ id: 'step', x: 0, z: 0, width: 4, depth: 10, elevation: 0.1 }] };
+    const result = validateScene(stepped, valid, dims, { skipWalkway: true, modular: catalog });
+    expect(result.issues.filter((i) => i.code.startsWith('COMPOSITION_')).map((i) => `${i.code}:${i.severity}`)).toEqual(['COMPOSITION_UNEVEN_FLOOR:WARNING']);
+  });
+
+  it('a redundant override is not a change', () => {
+    const redundant = { ...valid, compositions: [{ ...straight, modules: straight.modules.map((m) => ({ ...m, finishKey: 'dove' })) }] };
+    expect(changedCompositions(valid, redundant)).toEqual([]);
+    expect(codesOf(run(redundant, { stored: valid }))).toEqual([]);
+    expect(changedCompositions(valid, { ...valid, compositions: [{ ...straight, systemRev: 2 }] })).toEqual(['c1']);
+    expect(changedCompositions(sceneOf([]), valid)).toEqual(['c1']);
+    expect(changedCompositions(valid, sceneOf([]))).toEqual([]);
+  });
+
+  it('ITEM_OVERLAP is skipped within one cleanly laid-out composition only', () => {
+    // Products 6 cm wider than the frozen footprints: neighbours overlap as plain items.
+    const wide = bagleyProducts(0.06);
+    expect(codesOf(run(valid, { products: wide }))).toEqual([]);
+    expect(codesOf(run(valid, { products: wide, catalog: null }))).toEqual(['ITEM_OVERLAP:WARNING', 'ITEM_OVERLAP:WARNING']);
+    expect(codesOf(run(valid, { products: wide, catalog: new Map() }))).toEqual(['ITEM_OVERLAP:WARNING', 'ITEM_OVERLAP:WARNING', 'COMPOSITION_SYSTEM_UNKNOWN:BLOCK']);
+    // A mismatched layout loses the exemption.
+    const nudged = withItems(valid, (i) => (i.id === 'm2' ? { ...i, position: { ...i.position, x: i.position.x - 0.002 } } : i));
+    expect(codesOf(run(nudged, { products: wide }))).toEqual(['ITEM_OVERLAP:WARNING', 'ITEM_OVERLAP:WARNING', 'COMPOSITION_LAYOUT_MISMATCH:BLOCK']);
+    // A loose item overlapping a member still warns.
+    const intruder = sceneOf([...valid.items, { ...valid.items[1]!, id: 'loose', compositionId: undefined }], [straight]);
+    expect(codesOf(run(intruder)).filter((c) => c.startsWith('ITEM_OVERLAP'))).toHaveLength(1);
   });
 });

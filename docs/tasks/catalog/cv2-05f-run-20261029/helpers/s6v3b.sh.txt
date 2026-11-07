@@ -1,0 +1,99 @@
+#!/bin/bash
+# S6 gate for the 05f additions bundle (runbook 6.1-6.5 adapted to the 05f base). usage: bash s6.sh <phase>   phases: stage parse checks descriptors inspect dryrun
+set -uo pipefail
+set -o noclobber
+PH="${1:?}"
+C="$HOME/catalog-assets"; I="$C/cv2-05f-incoming-v1"; B="$C/cv2-05f-20261029"; S="$B/s6-v3"; BV=bundle-v3
+IMG=sha256:a1b959f9c1c20bce1916e1118ff6386aa7dbdb108532edee44838ca575006a12
+BUNDLE="${BUNDLE:?}"; BUNDLE_SHA="${BUNDLE_SHA:?}"; OVR="${OVR:?}"; BULK_SHA="${BULK_SHA:?}"; NAMES_SHA="${NAMES_SHA:?}"; FAM_SHA="${FAM_SHA:?}"   # inspector bundle, category-overrides-r4, public-name-overrides, amended families (all pinned in the bundle)
+MAN=0ae2cb32d36c4c13d545fe93c4d0ad3b6dbcdf42bbe85e955fa74c14427a1f0f; COMP=acd6ee7d81de7fb25fb6a209883c452bcd7368256191c3e42cf724e23f3e379b
+ADD_MAN=$(sha256sum "$B/$BV/final-manifest-v1.jsonl" | cut -d' ' -f1); ADD_COMP=$(sha256sum "$B/$BV/COMPLETED.json" | cut -d' ' -f1)
+SEL=7e78ed6c3c40a8099bcc819c6781084a37376637a0f4fd3210faaa17b05dc9fc; EQV=bdc60dc99891c6875c6ed635b4883bc503f983d9abd6898dc12cb2268f3063c2
+SUPP_HOST="$C/cv2-05a7-20261026"; FINAL_HOST="$C/a09-20261026/final-v1"
+DOCKER=(docker run --rm --pull never --network none --read-only --init --cap-drop ALL --security-opt no-new-privileges --memory ${MEM:-1g} --memory-swap ${MEM:-1g} --cpus 2 --pids-limit 64 --stop-timeout 10
+  -u "$(id -u):$(id -g)" --workdir /app/worker --env NODE_PATH=/app/worker/node_modules:/app/node_modules --env VIPS_CONCURRENCY=1 --env UV_THREADPOOL_SIZE=2
+  --mount "type=bind,src=$S/$BUNDLE,dst=/opt/catalog-inspector.cjs,readonly")
+ROOTS=(--mount "type=bind,src=$C,dst=/data/a09/catalog,readonly" --mount "type=bind,src=$HOME/seed-abo,dst=/data/a09/abo,readonly"
+  --mount "type=bind,src=$HOME/seed-fixtures,dst=/data/a09/fixtures,readonly" --mount "type=bind,src=$HOME/seed-sam3d,dst=/data/a09/sam,readonly")
+ALIASES=(--alias-catalog a09/catalog --alias-abo a09/abo --alias-fixtures a09/fixtures --alias-sam a09/sam)
+PINS=(--manifest-sha256 "$MAN" --completed-sha256 "$COMP")
+SUPP_MAN=$(sha256sum "$SUPP_HOST/supplement-v1/final-manifest-v1.jsonl" | cut -d' ' -f1); SUPP_COMP=$(sha256sum "$SUPP_HOST/supplement-v1/COMPLETED.json" | cut -d' ' -f1)
+SUPP=(--supplement a09/catalog/cv2-05a7-20261026/supplement-v1 --supplement-manifest-sha256 "$SUPP_MAN" --supplement-completed-sha256 "$SUPP_COMP" --supplement-expectations a09/catalog/cv2-05a7-20261026/control-v1/cv2-05a7-base-expectations.json)
+ADD=(--additions a09/catalog/cv2-05f-20261029/$BV --additions-manifest-sha256 "$ADD_MAN" --additions-completed-sha256 "$ADD_COMP" --additions-sibling-of-seeded a09/catalog/cv2-05f-20261029/control-v1/sibling_of_seeded.json --profile bulk-abo-1)
+guard() {
+  test "$(docker image inspect -f '{{.Id}}' "$IMG" 2>/dev/null)" = "$IMG" || { echo 'STOP: image'; exit 1; }
+  test "$(sha256sum "$S/$BUNDLE" | cut -d' ' -f1)" = "$BUNDLE_SHA" || { echo 'STOP: bundle sha'; exit 1; }
+  test "$(sha256sum "$B/$BV/final-manifest-v1.jsonl" | cut -d' ' -f1)" = "$ADD_MAN" || { echo 'STOP: additions manifest sha'; exit 1; }
+  test "$(sha256sum "$B/$BV/COMPLETED.json" | cut -d' ' -f1)" = "$ADD_COMP" || { echo 'STOP: additions completed sha'; exit 1; }
+}
+runc() { # name limit [extra docker args...] -- cli args...
+  local name="$1" limit="$2"; shift 2
+  timeout --signal=TERM --kill-after=30s "$limit" "${DOCKER[@]}" --name "cv2-05f-s6-$name-$$" "$@"
+}
+case "$PH" in
+restage)
+  # round 3 re-check: the A09 K1 pin is the frozen r3 list again; the bulk corrections are a list of their own. Inspection facts depend on the descriptors only, so they are kept.
+  test -d "$S/facts" || { echo 'STOP: no facts'; exit 1; }
+  cp "$I/$BUNDLE" "$S/$BUNDLE"; chmod a-w "$S/$BUNDLE"
+  cp "$I/s6v3-extra/category-overrides-bulk-r1.json" "$S/inputs/category-overrides-bulk-r1.json"
+  guard
+  test "$(sha256sum "$S/inputs/category-overrides-bulk-r1.json" | cut -d' ' -f1)" = "$BULK_SHA" || { echo 'STOP: bulk list sha'; exit 1; }
+  test "$(sha256sum "$S/inputs/category-overrides-r3.json" | cut -d' ' -f1)" = "$OVR" || { echo 'STOP: r3 sha'; exit 1; }
+  test "$(sha256sum "$S/inputs/abo-families-amended.json" | cut -d' ' -f1)" = "$FAM_SHA" && test "$(sha256sum "$S/inputs/public-name-overrides.json" | cut -d' ' -f1)" = "$NAMES_SHA" && echo 'amended families / name overrides / bulk list / r3 pins OK'
+  echo "bundle $BUNDLE_SHA"; echo RESTAGE_DONE ;;
+parse)
+  guard
+  runc parse 10m --mount "type=bind,src=$FINAL_HOST,dst=/data/final,readonly" --mount "type=bind,src=$SUPP_HOST/supplement-v1,dst=/data/supplement,readonly" \
+    --mount "type=bind,src=$SUPP_HOST/control-v1/cv2-05a7-base-expectations.json,dst=/data/expectations.json,readonly" \
+    --mount "type=bind,src=$B/$BV,dst=/data/additions,readonly" --mount "type=bind,src=$B/control-v1/sibling_of_seeded.json,dst=/data/sibling.json,readonly" \
+    --entrypoint node "$IMG" /opt/catalog-inspector.cjs a09-parse --root /data --final final "${PINS[@]}" \
+      --supplement supplement --supplement-manifest-sha256 "$SUPP_MAN" --supplement-completed-sha256 "$SUPP_COMP" --supplement-expectations expectations.json \
+      --additions additions --additions-manifest-sha256 "$ADD_MAN" --additions-completed-sha256 "$ADD_COMP" --additions-sibling-of-seeded sibling.json --profile bulk-abo-1 \
+    > "$S/a09-parse-2.log" 2>&1
+  echo "a09-parse exit $?"; python3 -I -B -c "
+import json
+d=json.load(open('$S/a09-parse-2.log'))
+print({k:d[k] for k in ('records','sources','statuses','inputPins','references')}); print('additions',json.dumps(d.get('additions'))[:600]); print('supplement',json.dumps(d.get('supplement'))[:200])" 2>&1 | cut -c1-900
+  echo PARSE_DONE ;;
+checks)
+  bad=0
+  for src in "$HOME/catalog-assets" "$HOME/seed-abo" "$HOME/seed-fixtures" "$HOME/seed-sam3d"; do
+    hits=$(find "$src" -xdev \( -type l -o \( -type f -links +1 \) \) -print 2>&1); frc=$?
+    if test "$frc" -ne 0 || test -n "$hits"; then bad=1; printf 'HIT(link/multilink) %s find-exit=%s:\n' "$src" "$frc"; printf '%s\n' "$hits" | head -20; fi
+  done
+  for src in "$HOME/catalog-assets" "$HOME/seed-abo" "$HOME/seed-fixtures" "$HOME/seed-sam3d"; do
+    hits=$(find "$src" -xdev \( -name '*.env' -o -name '.env*' -o -name 'fal*' -o -name '*.pem' -o -name '*.key' -o -name 'id_*' -o -name '.netrc' -o -name 'credentials*' -o -name '.ssh' \) -print 2>&1); frc=$?
+    if test "$frc" -ne 0 || test -n "$hits"; then bad=1; printf 'HIT(credential-like names) %s find-exit=%s:\n' "$src" "$frc"; printf '%s\n' "$hits" | head -20; fi
+  done
+  if test "$bad" -eq 0; then echo '6.2 clean: no output on stdout or stderr, every find exited 0'; fi
+  echo "CHECKS_DONE bad=$bad" ;;
+descriptors)
+  guard; mkdir -m 700 "$S/descriptors"
+  runc desc 2h "${ROOTS[@]}" --mount "type=bind,src=$S/descriptors,dst=/work" --entrypoint node "$IMG" /opt/catalog-inspector.cjs a09-descriptors \
+    --root /data --final a09/catalog/a09-20261026/final-v1 "${PINS[@]}" "${SUPP[@]}" "${ADD[@]}" "${ALIASES[@]}" --out-dir /work > "$S/a09-descriptors.log" 2>&1
+  echo "a09-descriptors exit $?"; cut -c1-600 "$S/a09-descriptors.log" | head -30; ls -la "$S/descriptors"; echo DESCRIPTORS_DONE ;;
+inspect)
+  guard; mkdir -m 700 "$S/facts"
+  for src in fixtures sam3d abo; do
+    lim=2h; test "$src" = abo && lim=8h
+    s=$(date +%s)
+    runc "inspect-$src" "$lim" "${ROOTS[@]}" --mount "type=bind,src=$S/descriptors,dst=/data/control/generated,readonly" --mount "type=bind,src=$S/facts,dst=/work" \
+      --entrypoint node "$IMG" /opt/catalog-inspector.cjs inspect --root /data --input "control/generated/a09-$src-descriptors.jsonl" --out "/work/facts-a09-$src.json" > "$S/inspect-$src.log" 2>&1
+    rc=$?; echo "$src: inspect exit $rc, $(( $(date +%s) - s )) s"
+    case "$rc" in 0|2) ;; *) echo "STOP: $src inspect exit $rc"; exit 1 ;; esac
+  done
+  ls -la "$S/facts"; echo INSPECT_DONE ;;
+dryrun)
+  guard; mkdir -m 700 "$S/dry-run-2"
+  CITED=()
+  while IFS= read -r cited; do
+    CITED+=(--mount "type=bind,src=$S/inputs/cited/$cited,dst=/data/$cited,readonly")
+  done < <(python3 -I -B -c 'import json,sys; [print(a["path"]) for a in json.load(open(sys.argv[1]))["sourceArtifacts"]]' "$S/inputs/selection.json")
+  runc dryrun 2h "${ROOTS[@]}" "${CITED[@]}" --mount "type=bind,src=$S/inputs,dst=/data/control/inputs,readonly" --mount "type=bind,src=$B/control-v1/category-roles-widened.json,dst=/data/control/roles-widened.json,readonly" --mount "type=bind,src=$S/facts,dst=/data/control/facts,readonly" --mount "type=bind,src=$S/dry-run-2,dst=/work" \
+    --entrypoint node "$IMG" ${NODEFLAGS:-} /opt/catalog-inspector.cjs a09-dry-run --root /data --final a09/catalog/a09-20261026/final-v1 "${PINS[@]}" "${SUPP[@]}" "${ADD[@]}" "${ALIASES[@]}" \
+      --mapped control/inputs/abo-mapped.json --families control/inputs/abo-families-amended.json --public-name-overrides control/inputs/public-name-overrides.json --public-name-overrides-sha256 "$NAMES_SHA" --sam control/inputs/sam3d-sources.json --roles control/roles-widened.json --categories control/inputs/catalog.json \
+      --selection control/inputs/selection.json --selection-sha256 "$SEL" --base-selection control/inputs/selection-r2.json --category-overrides control/inputs/category-overrides-r3.json --category-overrides-sha256 "$OVR" --category-overrides-bulk control/inputs/category-overrides-bulk-r1.json --category-overrides-bulk-sha256 "$BULK_SHA" \
+      --equivalents control/inputs/CV2-05a6-sam-equivalents.json --equivalents-sha256 "$EQV" --facts-abo control/facts/facts-a09-abo.json --facts-fixtures control/facts/facts-a09-fixtures.json \
+      --facts-sam control/facts/facts-a09-sam3d.json --revision "a09-bulk-$(date -u +%Y%m%dT%H%M%SZ)" --manifest-out /work/manifests.json --report-out /work/report.json --registry-out /work/registry.json > "$S/a09-dry-run-2.log" 2>&1
+  echo "a09-dry-run exit $? (0 = admissible, 2 = not admissible)"; cut -c1-400 "$S/a09-dry-run-2.log" | head -20; ls -la "$S/dry-run-2"; echo DRYRUN_DONE ;;
+esac

@@ -1,4 +1,6 @@
+import { Logger } from '@nestjs/common';
 import { z } from 'zod';
+import { layoutCaptureDirError } from './layout-capture-dir';
 
 const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
@@ -18,6 +20,12 @@ export const envSchema = z.object({
   RECESS_ENABLED: bool.default(false),
   /** CV3 custom furniture: while false, new or changed CV3 scene content is refused (422 FEATURE_DISABLED); unchanged stored content stays saveable. */
   CUSTOM_FURNITURE_ENABLED: bool.default(false),
+  /**
+   * MOD-1a modular sofas: while false, new or structurally changed compositions are refused (422 FEATURE_DISABLED); unchanged
+   * stored ones stay saveable. A moved group is unchanged for the flag rule, but it still needs a loaded system revision to
+   * lay out; with no system it is refused (422 COMPOSITION_SYSTEM_UNKNOWN).
+   */
+  MODULAR_ENABLED: bool.default(false),
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
@@ -42,10 +50,28 @@ export const envSchema = z.object({
   RESEND_API_KEY: z.string().optional().default(''),
 
   MAPTILER_API_KEY: z.string().optional().default(''),
+  AI_MODEL: z.string().min(1).default('claude-haiku-5-5'),
+  ANTHROPIC_API_KEY: z.string().optional().default(''),
+  /** Empty = the SDK's own default host. Deliberately NOT the SDK's ANTHROPIC_BASE_URL, so a stray env var cannot redirect the key. */
+  AI_BASE_URL: z.union([z.literal(''), z.string().url()]).optional().default(''),
+  /** Ceiling for the whole AI feature per UTC month, summed from ai_calls.cost_micro_usd (AI-04 gate, S-3). 0 blocks all calls. */
+  AI_MONTHLY_BUDGET_USD: z.coerce.number().finite().nonnegative().default(20),
+  AI_LEASE_TTL_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
+  /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiDailyAttempts` column decides. Accepted so an old .env still boots. */
+  AI_PROPOSAL_DAILY_ATTEMPTS: z.unknown().optional(),
+  /** Distinct text-to-room drafts one user may start per UTC day, whether or not they produced a room (AI-05). */
+  AI_DRAFT_DAILY_LIMIT: z.coerce.number().int().min(1).default(20),
+  /** DEPRECATED (AI-12 F5): no longer read; the per-plan `aiMonthlyCostCapCents` column decides. Accepted so an old .env still boots. */
+  AI_USER_MONTHLY_BUDGET_USD: z.unknown().optional(),
+  /**
+   * AI-19 F: development aid, empty = off. An absolute directory outside any git checkout where the API writes the solver input of
+   * each proposal's kept solve (ids and numbers only, newest 50 kept), so a phone run can be re-solved at $0. Refused in production.
+   */
+  AI_CAPTURE_LAYOUT_DIR: z.string().trim().optional().default(''),
 
-  PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(1),
-  PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(1),
-  PLAN_FREE_USER_PLACEMENTS: z.coerce.number().int().default(15),
+  PLAN_FREE_USER_ROOMS: z.coerce.number().int().default(3),
+  PLAN_FREE_USER_DESIGNS: z.coerce.number().int().default(3),
+  PLAN_FREE_USER_PLACEMENTS: z.coerce.number().int().default(100),
   PLAN_FREE_VENDOR_LISTINGS: z.coerce.number().int().default(10),
 
   ASSET_MAX_TRIANGLES: z.coerce.number().int().default(50_000),
@@ -61,11 +87,24 @@ export const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>;
 
+export const DEPRECATED_AI_ENV = ['AI_PROPOSAL_DAILY_ATTEMPTS', 'AI_USER_MONTHLY_BUDGET_USD'] as const;
+
+/** AI-12 F5: one line naming the deprecated AI limit variables that are set (non-empty), or null when none is. */
+export function deprecatedAiEnvWarning(raw: Record<string, unknown>): string | null {
+  const set = DEPRECATED_AI_ENV.filter((k) => raw[k] !== undefined && String(raw[k]).trim() !== '');
+  if (set.length === 0) return null;
+  return `Deprecated and ignored: ${set.join(', ')}. AI daily attempts and the per-user monthly cost cap are per plan now (admin plan screen); remove them from .env.`;
+}
+
 export function validateEnv(raw: Record<string, unknown>): Env {
   const result = envSchema.safeParse(raw);
   if (!result.success) {
     const issues = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
+  const captureError = layoutCaptureDirError(result.data.AI_CAPTURE_LAYOUT_DIR, result.data.NODE_ENV);
+  if (captureError) throw new Error(`Invalid environment configuration:\n  AI_CAPTURE_LAYOUT_DIR: ${captureError}`);
+  const deprecated = deprecatedAiEnvWarning(raw);
+  if (deprecated) new Logger('Config').warn(deprecated);
   return result.data;
 }

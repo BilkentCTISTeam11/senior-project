@@ -1,0 +1,5647 @@
+{
+  "records": [
+    {
+      "assetId": "kar-beyazi",
+      "categorySlug": "boya",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 18720,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "8150efdf15ef11bb5770a7f6d32252675e03b6c70db35a45d30fe2607ea0531f",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Kar Beyazı",
+      "price": 250,
+      "productKey": "renoda-paint:kar-beyazi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-001",
+        "paintHex": "#f7f7f4",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "modern",
+        "minimal"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "kar-beyazi",
+          "bytes": 18720,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "8150efdf15ef11bb5770a7f6d32252675e03b6c70db35a45d30fe2607ea0531f",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "buz-beyazi",
+      "categorySlug": "boya",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 17638,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "5dc709d36efbe0e2919380af900118de7d73d2bab6a20c3d0b2ca67ac0764b59",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Buz Beyazı",
+      "price": 250,
+      "productKey": "renoda-paint:buz-beyazi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-002",
+        "paintHex": "#e3ebee",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "modern",
+        "iskandinav"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "buz-beyazi",
+          "bytes": 17638,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "5dc709d36efbe0e2919380af900118de7d73d2bab6a20c3d0b2ca67ac0764b59",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "tebesir-beyazi",
+      "categorySlug": "boya",
+      "colours": [
+        "kırık beyaz"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 16144,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "5389b7ba05110639b484c3bf278fb8ac7e46c59811c2e59eb7d7d39b92eb90a4",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Tebeşir Beyazı",
+      "price": 300,
+      "productKey": "renoda-paint:tebesir-beyazi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-003",
+        "paintHex": "#e3e2db",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "minimal",
+        "iskandinav"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "tebesir-beyazi",
+          "bytes": 16144,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "5389b7ba05110639b484c3bf278fb8ac7e46c59811c2e59eb7d7d39b92eb90a4",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "inci-beyazi",
+      "categorySlug": "boya",
+      "colours": [
+        "kırık beyaz"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 16932,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "3f81b9f764fba1166f6230d9dab7a0f810ead0b1c372167b61866defd2a74225",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – İnci Beyazı",
+      "price": 300,
+      "productKey": "renoda-paint:inci-beyazi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-004",
+        "paintHex": "#efe3de",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "klasik",
+        "minimal"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "inci-beyazi",
+          "bytes": 16932,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "3f81b9f764fba1166f6230d9dab7a0f810ead0b1c372167b61866defd2a74225",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "sut-beyazi",
+      "categorySlug": "boya",
+      "colours": [
+        "kırık beyaz"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 18704,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "8692878f7292c2f0a411c08057c1ed85450293061fc731af7a3991f251d35196",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Süt Beyazı",
+      "price": 250,
+      "productKey": "renoda-paint:sut-beyazi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-005",
+        "paintHex": "#f8f2e6",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "sut-beyazi",
+          "bytes": 18704,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "8692878f7292c2f0a411c08057c1ed85450293061fc731af7a3991f251d35196",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "kirec-beyazi",
+      "categorySlug": "boya",
+      "colours": [
+        "kırık beyaz"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 14000,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "e746d94d633c821f257997372dca2a2db03f5b36abf241163d2c93565bfe97fa",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Kireç Beyazı",
+      "price": 300,
+      "productKey": "renoda-paint:kirec-beyazi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-006",
+        "paintHex": "#d9d4c4",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "iskandinav"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "kirec-beyazi",
+          "bytes": 14000,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "e746d94d633c821f257997372dca2a2db03f5b36abf241163d2c93565bfe97fa",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "keten-beyazi",
+      "categorySlug": "boya",
+      "colours": [
+        "kırık beyaz"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 15208,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "702cd322a5e231293e6dc76d548d18130862b0f17b82ab8f0ee26e7ab96804d6",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Keten Beyazı",
+      "price": 300,
+      "productKey": "renoda-paint:keten-beyazi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-007",
+        "paintHex": "#e6d5c3",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "keten-beyazi",
+          "bytes": 15208,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "702cd322a5e231293e6dc76d548d18130862b0f17b82ab8f0ee26e7ab96804d6",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "fildisi",
+      "categorySlug": "boya",
+      "colours": [
+        "krem"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 16754,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "f23d3f4e39c1fb752cc891b0724de2575a5be3b5b96709ea71ec689bf0342edc",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Fildişi",
+      "price": 300,
+      "productKey": "renoda-paint:fildisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-008",
+        "paintHex": "#efe3c6",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "fildisi",
+          "bytes": 16754,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "f23d3f4e39c1fb752cc891b0724de2575a5be3b5b96709ea71ec689bf0342edc",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "vanilya",
+      "categorySlug": "boya",
+      "colours": [
+        "krem"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 16704,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "f813630e31d4573e0644799f4c930a0e74029f4d6e4f6e5425b6f5dbb0281bae",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Vanilya",
+      "price": 300,
+      "productKey": "renoda-paint:vanilya",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-009",
+        "paintHex": "#f6e4ae",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "vanilya",
+          "bytes": 16704,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "f813630e31d4573e0644799f4c930a0e74029f4d6e4f6e5425b6f5dbb0281bae",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "krem",
+      "categorySlug": "boya",
+      "colours": [
+        "krem"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 12618,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "7379257a0301d816e0a88a6f4222dbd67954d39f911096609302e8044d82658a",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Krem",
+      "price": 300,
+      "productKey": "renoda-paint:krem",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-010",
+        "paintHex": "#e9d2a2",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "doğal"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "krem",
+          "bytes": 12618,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "7379257a0301d816e0a88a6f4222dbd67954d39f911096609302e8044d82658a",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "kum-beji",
+      "categorySlug": "boya",
+      "colours": [
+        "bej"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 11056,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "66a9cc230898f175df4db2530fbff6f09c5dbb1cf8d00cadfe85d2994f66a5bd",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Kum Beji",
+      "price": 300,
+      "productKey": "renoda-paint:kum-beji",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-011",
+        "paintHex": "#d5c09c",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "kum-beji",
+          "bytes": 11056,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "66a9cc230898f175df4db2530fbff6f09c5dbb1cf8d00cadfe85d2994f66a5bd",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "biskuvi",
+      "categorySlug": "boya",
+      "colours": [
+        "bej"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 9242,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "d4578036068c09d8471d5e7d9987204ec961a294be989c3259afc1239a0a3587",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Bisküvi",
+      "price": 350,
+      "productKey": "renoda-paint:biskuvi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-012",
+        "paintHex": "#cbb08a",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "biskuvi",
+          "bytes": 9242,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "d4578036068c09d8471d5e7d9987204ec961a294be989c3259afc1239a0a3587",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "kahve-kopugu",
+      "categorySlug": "boya",
+      "colours": [
+        "bej"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 7812,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "3efa9350478fe66817b1bb926c05cd22f58c9fbd0d41bcd3ebb22c8e086750a0",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Kahve Köpüğü",
+      "price": 350,
+      "productKey": "renoda-paint:kahve-kopugu",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-013",
+        "paintHex": "#c1a68d",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "kahve-kopugu",
+          "bytes": 7812,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "3efa9350478fe66817b1bb926c05cd22f58c9fbd0d41bcd3ebb22c8e086750a0",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "mantar",
+      "categorySlug": "boya",
+      "colours": [
+        "bej"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 7524,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "d6b4fa6217b4bb81a9460eb0958648a75d34c3ccb1384c07a17c19c272859c20",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Mantar",
+      "price": 350,
+      "productKey": "renoda-paint:mantar",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-014",
+        "paintHex": "#b4a898",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "mantar",
+          "bytes": 7524,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "d6b4fa6217b4bb81a9460eb0958648a75d34c3ccb1384c07a17c19c272859c20",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "deve-tuyu",
+      "categorySlug": "boya",
+      "colours": [
+        "bej"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 6294,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "7a37526eb9c3969eb88ae3b6cb9374cbdb592c4b0c50d8e5d9c8c5801aae5e2d",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Deve Tüyü",
+      "price": 350,
+      "productKey": "renoda-paint:deve-tuyu",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-015",
+        "paintHex": "#b8935f",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "deve-tuyu",
+          "bytes": 6294,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "7a37526eb9c3969eb88ae3b6cb9374cbdb592c4b0c50d8e5d9c8c5801aae5e2d",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "vizon",
+      "categorySlug": "boya",
+      "colours": [
+        "kahverengi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 6612,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "baec008ec4b0568e7ffebbf65732a4ec93c9175dd2b3a84980532bdd1b19c0ed",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Vizon",
+      "price": 350,
+      "productKey": "renoda-paint:vizon",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-016",
+        "paintHex": "#9e8c7c",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "çağdaş",
+        "klasik"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "vizon",
+          "bytes": 6612,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "baec008ec4b0568e7ffebbf65732a4ec93c9175dd2b3a84980532bdd1b19c0ed",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "kil",
+      "categorySlug": "boya",
+      "colours": [
+        "kahverengi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 5852,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "8101fa0ba8ee0e184e5d9eb8a8d3b804dcca3f4aad6fc2892eb32c225d365cf8",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Kil",
+      "price": 400,
+      "productKey": "renoda-paint:kil",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-017",
+        "paintHex": "#a8735a",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "kil",
+          "bytes": 5852,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "8101fa0ba8ee0e184e5d9eb8a8d3b804dcca3f4aad6fc2892eb32c225d365cf8",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "toprak",
+      "categorySlug": "boya",
+      "colours": [
+        "kahverengi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 3012,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "58de8e3128f0e1a6b6e00c9cca1f5de70037c8301fe53e2a3a8c124138103bc9",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Toprak",
+      "price": 400,
+      "productKey": "renoda-paint:toprak",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-018",
+        "paintHex": "#8a6a4c",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "toprak",
+          "bytes": 3012,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "58de8e3128f0e1a6b6e00c9cca1f5de70037c8301fe53e2a3a8c124138103bc9",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "tarcin",
+      "categorySlug": "boya",
+      "colours": [
+        "kahverengi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 1966,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "04e15f7b7a94519cfc71f028e1e6c969eb8dc448907a90f1dff5e258e4985212",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Tarçın",
+      "price": 400,
+      "productKey": "renoda-paint:tarcin",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-019",
+        "paintHex": "#8c5636",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "tarcin",
+          "bytes": 1966,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "04e15f7b7a94519cfc71f028e1e6c969eb8dc448907a90f1dff5e258e4985212",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "ceviz",
+      "categorySlug": "boya",
+      "colours": [
+        "kahverengi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 1366,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "eaa2d7e5b47b59d932dd4f1d05e0676e010017e7e1994ec817d4298351876797",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Ceviz",
+      "price": 450,
+      "productKey": "renoda-paint:ceviz",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-020",
+        "paintHex": "#5e4231",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "ceviz",
+          "bytes": 1366,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "eaa2d7e5b47b59d932dd4f1d05e0676e010017e7e1994ec817d4298351876797",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "sis-grisi",
+      "categorySlug": "boya",
+      "colours": [
+        "gri"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 14668,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "63fe93a269e8a16fd8232620940dfe2df88c43596c38987334ac3fbba44f78e5",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Sis Grisi",
+      "price": 300,
+      "productKey": "renoda-paint:sis-grisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-021",
+        "paintHex": "#d2d4d3",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "minimal",
+        "iskandinav"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "sis-grisi",
+          "bytes": 14668,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "63fe93a269e8a16fd8232620940dfe2df88c43596c38987334ac3fbba44f78e5",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "gumus-grisi",
+      "categorySlug": "boya",
+      "colours": [
+        "gri"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 11808,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "39176f8cf16e67ff96f6b676a4a1110a65718f2bf726a967ab8b01f0ccf39c5d",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Gümüş Grisi",
+      "price": 300,
+      "productKey": "renoda-paint:gumus-grisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-022",
+        "paintHex": "#bdc1c3",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "modern",
+        "minimal"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "gumus-grisi",
+          "bytes": 11808,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "39176f8cf16e67ff96f6b676a4a1110a65718f2bf726a967ab8b01f0ccf39c5d",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "guvercin-grisi",
+      "categorySlug": "boya",
+      "colours": [
+        "gri"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 8208,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "b3457156a9bcff4c513ee5531dd8d07b5643ec6418d4ed4b8a7c238241661de6",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Güvercin Grisi",
+      "price": 350,
+      "productKey": "renoda-paint:guvercin-grisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-023",
+        "paintHex": "#a7adb2",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "modern",
+        "iskandinav"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "guvercin-grisi",
+          "bytes": 8208,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "b3457156a9bcff4c513ee5531dd8d07b5643ec6418d4ed4b8a7c238241661de6",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "duman-grisi",
+      "categorySlug": "boya",
+      "colours": [
+        "gri"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 10424,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "a5653f4e203156436716a7610c2b2045d2627cdb0d335eff272848dec3164dda",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Duman Grisi",
+      "price": 350,
+      "productKey": "renoda-paint:duman-grisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-024",
+        "paintHex": "#b3ada5",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "çağdaş",
+        "doğal"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "duman-grisi",
+          "bytes": 10424,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "a5653f4e203156436716a7610c2b2045d2627cdb0d335eff272848dec3164dda",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "tas-grisi",
+      "categorySlug": "boya",
+      "colours": [
+        "gri"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 5932,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "295b46547a79ecfebe5c976768ec58604f9df3773154bd975dacc015319af95c",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Taş Grisi",
+      "price": 350,
+      "productKey": "renoda-paint:tas-grisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-025",
+        "paintHex": "#9c978d",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "endüstriyel"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "tas-grisi",
+          "bytes": 5932,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "295b46547a79ecfebe5c976768ec58604f9df3773154bd975dacc015319af95c",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "beton-grisi",
+      "categorySlug": "boya",
+      "colours": [
+        "gri"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 5420,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "5dd5c5c09bb65563f90deb2419510468a02d4339f9071e46f2fdbae2d4863c21",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Beton Grisi",
+      "price": 350,
+      "productKey": "renoda-paint:beton-grisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-026",
+        "paintHex": "#8e8f8c",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "endüstriyel",
+        "modern"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "beton-grisi",
+          "bytes": 5420,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "5dd5c5c09bb65563f90deb2419510468a02d4339f9071e46f2fdbae2d4863c21",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "kursun-grisi",
+      "categorySlug": "boya",
+      "colours": [
+        "gri"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 4296,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "6f2d18bee771771dc18533f6fd6352eacd35761be4b542032cba767cb5c17be0",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Kurşun Grisi",
+      "price": 400,
+      "productKey": "renoda-paint:kursun-grisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-027",
+        "paintHex": "#737880",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "endüstriyel",
+        "modern"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "kursun-grisi",
+          "bytes": 4296,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "6f2d18bee771771dc18533f6fd6352eacd35761be4b542032cba767cb5c17be0",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "fume",
+      "categorySlug": "boya",
+      "colours": [
+        "antrasit"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 1910,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "707b444279e7bbcda6157bf228adc75bd254a41a8404cbc6e02d064893b6bdd3",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Füme",
+      "price": 450,
+      "productKey": "renoda-paint:fume",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-028",
+        "paintHex": "#5a5d61",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "fume",
+          "bytes": 1910,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "707b444279e7bbcda6157bf228adc75bd254a41a8404cbc6e02d064893b6bdd3",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "antrasit",
+      "categorySlug": "boya",
+      "colours": [
+        "antrasit"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 904,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "7351bddc27411e8468e3a6d41ead0b74c26329bcf4f155e545bb096e20cc9961",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Antrasit",
+      "price": 450,
+      "productKey": "renoda-paint:antrasit",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-029",
+        "paintHex": "#3f4347",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "antrasit",
+          "bytes": 904,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "7351bddc27411e8468e3a6d41ead0b74c26329bcf4f155e545bb096e20cc9961",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "grafit",
+      "categorySlug": "boya",
+      "colours": [
+        "antrasit"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 1106,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "cb4e44fb11c51eef390939e8601f285dbb64ea3a8da3b0082bcc860bc4a2faca",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Grafit",
+      "price": 500,
+      "productKey": "renoda-paint:grafit",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-030",
+        "paintHex": "#2e3033",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "endüstriyel",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "grafit",
+          "bytes": 1106,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "cb4e44fb11c51eef390939e8601f285dbb64ea3a8da3b0082bcc860bc4a2faca",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "buz-mavisi",
+      "categorySlug": "boya",
+      "colours": [
+        "mavi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 15126,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "9d4fd5441d49384db40cce7f79517f8f476b35e175cddce7b020674fd0233652",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Buz Mavisi",
+      "price": 300,
+      "productKey": "renoda-paint:buz-mavisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-031",
+        "paintHex": "#caddea",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "iskandinav",
+        "minimal"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "buz-mavisi",
+          "bytes": 15126,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "9d4fd5441d49384db40cce7f79517f8f476b35e175cddce7b020674fd0233652",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "gok-mavisi",
+      "categorySlug": "boya",
+      "colours": [
+        "mavi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 9888,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "b72c0991f51ba4e73a04909eda21b3b08281c35c73fd361e96bf3cd3826bf17e",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Gök Mavisi",
+      "price": 300,
+      "productKey": "renoda-paint:gok-mavisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-032",
+        "paintHex": "#a3c3db",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "iskandinav",
+        "modern"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "gok-mavisi",
+          "bytes": 9888,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "b72c0991f51ba4e73a04909eda21b3b08281c35c73fd361e96bf3cd3826bf17e",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "sis-mavisi",
+      "categorySlug": "boya",
+      "colours": [
+        "mavi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 9484,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "363ace5e027f43f27e1d71f963374ac0092eb41cf42a9ab85b16014a798d4c27",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Sis Mavisi",
+      "price": 350,
+      "productKey": "renoda-paint:sis-mavisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-033",
+        "paintHex": "#9aafbd",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "iskandinav",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "sis-mavisi",
+          "bytes": 9484,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "363ace5e027f43f27e1d71f963374ac0092eb41cf42a9ab85b16014a798d4c27",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "celik-mavisi",
+      "categorySlug": "boya",
+      "colours": [
+        "mavi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 4976,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "5b5ac821f7aa2e8627b6bfa6ddcdb861a05aae1622abd39ddff4b810d45c2ff6",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Çelik Mavisi",
+      "price": 400,
+      "productKey": "renoda-paint:celik-mavisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-034",
+        "paintHex": "#6b8293",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "celik-mavisi",
+          "bytes": 4976,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "5b5ac821f7aa2e8627b6bfa6ddcdb861a05aae1622abd39ddff4b810d45c2ff6",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "turkuaz",
+      "categorySlug": "boya",
+      "colours": [
+        "mavi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 6112,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "9810fa39642c652e0ba146e3a6f68d5d141385f96ce27816e5c314a48646f30d",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Turkuaz",
+      "price": 350,
+      "productKey": "renoda-paint:turkuaz",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-035",
+        "paintHex": "#4fa3a5",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "modern",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "turkuaz",
+          "bytes": 6112,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "9810fa39642c652e0ba146e3a6f68d5d141385f96ce27816e5c314a48646f30d",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "deniz-mavisi",
+      "categorySlug": "boya",
+      "colours": [
+        "mavi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 2958,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "0def70327101a286f2f121105193e7a9c6102db7dc8d6880eb30aee9e2406a2a",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Deniz Mavisi",
+      "price": 400,
+      "productKey": "renoda-paint:deniz-mavisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-036",
+        "paintHex": "#3f7ba3",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "modern",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "deniz-mavisi",
+          "bytes": 2958,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "0def70327101a286f2f121105193e7a9c6102db7dc8d6880eb30aee9e2406a2a",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "petrol-mavisi",
+      "categorySlug": "boya",
+      "colours": [
+        "mavi"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 1326,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "ae2b642fd941f4c15f42e950f9250cbd2e719b458ae7a027d5116f98147efdb8",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Petrol Mavisi",
+      "price": 450,
+      "productKey": "renoda-paint:petrol-mavisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-037",
+        "paintHex": "#2c5a68",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "çağdaş",
+        "klasik"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "petrol-mavisi",
+          "bytes": 1326,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "ae2b642fd941f4c15f42e950f9250cbd2e719b458ae7a027d5116f98147efdb8",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "lacivert",
+      "categorySlug": "boya",
+      "colours": [
+        "lacivert"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 738,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "5edb8ed04acbe5f9dd7f72187307a7d511f05a2c72e8beed57d384d0f64c3cf1",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Lacivert",
+      "price": 500,
+      "productKey": "renoda-paint:lacivert",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-038",
+        "paintHex": "#27334f",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "lacivert",
+          "bytes": 738,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "5edb8ed04acbe5f9dd7f72187307a7d511f05a2c72e8beed57d384d0f64c3cf1",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "nane",
+      "categorySlug": "boya",
+      "colours": [
+        "yeşil"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 15630,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "e480078c4b5855aa8aac98d8bf6786033fd8ea27967c0423f5f2fa4dc062fe80",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Nane",
+      "price": 300,
+      "productKey": "renoda-paint:nane",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-039",
+        "paintHex": "#cde2d2",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "iskandinav",
+        "modern"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "nane",
+          "bytes": 15630,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "e480078c4b5855aa8aac98d8bf6786033fd8ea27967c0423f5f2fa4dc062fe80",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "fistik-yesili",
+      "categorySlug": "boya",
+      "colours": [
+        "yeşil"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 10504,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "ae94d13d3447a57656d84deb6df917f2927673604c1ecc29eebafd8977952e87",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Fıstık Yeşili",
+      "price": 300,
+      "productKey": "renoda-paint:fistik-yesili",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-040",
+        "paintHex": "#b8c88c",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "fistik-yesili",
+          "bytes": 10504,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "ae94d13d3447a57656d84deb6df917f2927673604c1ecc29eebafd8977952e87",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "adacayi",
+      "categorySlug": "boya",
+      "colours": [
+        "yeşil"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 10004,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "af764f2de6009c1f2403d12b5a755bf96b8fbe4f4ccac772b0091c4cf67d31da",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Adaçayı",
+      "price": 350,
+      "productKey": "renoda-paint:adacayi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-041",
+        "paintHex": "#a3b298",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "iskandinav"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "adacayi",
+          "bytes": 10004,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "af764f2de6009c1f2403d12b5a755bf96b8fbe4f4ccac772b0091c4cf67d31da",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "okaliptus",
+      "categorySlug": "boya",
+      "colours": [
+        "yeşil"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 7478,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "19bbe99fd19def3de1c57c6cb5fd0fcee012669f569d25a80810b7d85e2aa202",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Okaliptüs",
+      "price": 350,
+      "productKey": "renoda-paint:okaliptus",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-042",
+        "paintHex": "#8aa398",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "okaliptus",
+          "bytes": 7478,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "19bbe99fd19def3de1c57c6cb5fd0fcee012669f569d25a80810b7d85e2aa202",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "haki",
+      "categorySlug": "boya",
+      "colours": [
+        "haki"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 4742,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "80b88a41811feee6103ccae0beecad46fe08cee42b6e049578fe9435b479beda",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Haki",
+      "price": 400,
+      "productKey": "renoda-paint:haki",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-043",
+        "paintHex": "#8a845e",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "endüstriyel"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "haki",
+          "bytes": 4742,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "80b88a41811feee6103ccae0beecad46fe08cee42b6e049578fe9435b479beda",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "zeytin",
+      "categorySlug": "boya",
+      "colours": [
+        "haki"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 2142,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "6b5f75b86ceca25420bba233926e89c5f95e85b2c7651730794fecbff6cccb74",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Zeytin",
+      "price": 400,
+      "productKey": "renoda-paint:zeytin",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-044",
+        "paintHex": "#6f6f45",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "klasik"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "zeytin",
+          "bytes": 2142,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "6b5f75b86ceca25420bba233926e89c5f95e85b2c7651730794fecbff6cccb74",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "yosun-yesili",
+      "categorySlug": "boya",
+      "colours": [
+        "haki"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 1994,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "c14ae0b6872c52fb9043c1c0447f88add0b386a89ec85678d82673dc2f987448",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Yosun Yeşili",
+      "price": 450,
+      "productKey": "renoda-paint:yosun-yesili",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-045",
+        "paintHex": "#55633f",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "sıcak"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "yosun-yesili",
+          "bytes": 1994,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "c14ae0b6872c52fb9043c1c0447f88add0b386a89ec85678d82673dc2f987448",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "cam-yesili",
+      "categorySlug": "boya",
+      "colours": [
+        "yeşil"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 1516,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "961698c9c4d1ddc5c405ed827f0817e5bb6b4bcc64e70fa1bb6f47bf454ef24b",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Çam Yeşili",
+      "price": 450,
+      "productKey": "renoda-paint:cam-yesili",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-046",
+        "paintHex": "#3a5a47",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "doğal",
+        "klasik"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "cam-yesili",
+          "bytes": 1516,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "961698c9c4d1ddc5c405ed827f0817e5bb6b4bcc64e70fa1bb6f47bf454ef24b",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "limon-sarisi",
+      "categorySlug": "boya",
+      "colours": [
+        "sarı"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 16330,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "c64d52f99840cb2c5c6a5626f555044d67840cd4ca07c741583f8399fe492090",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Limon Sarısı",
+      "price": 300,
+      "productKey": "renoda-paint:limon-sarisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-047",
+        "paintHex": "#efdd8c",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "modern",
+        "sıcak"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "limon-sarisi",
+          "bytes": 16330,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "c64d52f99840cb2c5c6a5626f555044d67840cd4ca07c741583f8399fe492090",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "bugday",
+      "categorySlug": "boya",
+      "colours": [
+        "sarı"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 13638,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "7f5318d6b0ce39a37836bb2ae5c2a6fbaeb9f086f7de142ff973a82a17b84680",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Buğday",
+      "price": 300,
+      "productKey": "renoda-paint:bugday",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-048",
+        "paintHex": "#e2c686",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "doğal"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "bugday",
+          "bytes": 13638,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "7f5318d6b0ce39a37836bb2ae5c2a6fbaeb9f086f7de142ff973a82a17b84680",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "hardal",
+      "categorySlug": "boya",
+      "colours": [
+        "hardal"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 6342,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "1172ea4d1fd8ac54f647f05533ea94c94a95b1212d15f0d2c8f8fbe29ee6ac37",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Hardal",
+      "price": 350,
+      "productKey": "renoda-paint:hardal",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-049",
+        "paintHex": "#c6962c",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "hardal",
+          "bytes": 6342,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "1172ea4d1fd8ac54f647f05533ea94c94a95b1212d15f0d2c8f8fbe29ee6ac37",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "seftali",
+      "categorySlug": "boya",
+      "colours": [
+        "turuncu"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 14466,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "7fe73326f85114303d2a4b7e1c3c61602cd681f6730460ecebd6b3c4b113946b",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Şeftali",
+      "price": 300,
+      "productKey": "renoda-paint:seftali",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-050",
+        "paintHex": "#f1c3a3",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "modern"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "seftali",
+          "bytes": 14466,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "7fe73326f85114303d2a4b7e1c3c61602cd681f6730460ecebd6b3c4b113946b",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "mercan",
+      "categorySlug": "boya",
+      "colours": [
+        "turuncu"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 7082,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "84e60a99561d1af00e532518005be2f867c9a8722aaadad112c83595cdc00fa4",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Mercan",
+      "price": 350,
+      "productKey": "renoda-paint:mercan",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-051",
+        "paintHex": "#e3866a",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "mercan",
+          "bytes": 7082,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "84e60a99561d1af00e532518005be2f867c9a8722aaadad112c83595cdc00fa4",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "kiremit",
+      "categorySlug": "boya",
+      "colours": [
+        "kiremit"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 2924,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "be3ae7a0b41c0319a7e6cd5b478c614887718220809f8d042e5ecddc801f2bc6",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Kiremit",
+      "price": 400,
+      "productKey": "renoda-paint:kiremit",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-052",
+        "paintHex": "#b05437",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "doğal"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "kiremit",
+          "bytes": 2924,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "be3ae7a0b41c0319a7e6cd5b478c614887718220809f8d042e5ecddc801f2bc6",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "nar-kirmizisi",
+      "categorySlug": "boya",
+      "colours": [
+        "kırmızı"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 1760,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "b097ed88b7cf055b147dd01aa631e81600d27d074fa840f8ae1d302e8247f118",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Nar Kırmızısı",
+      "price": 450,
+      "productKey": "renoda-paint:nar-kirmizisi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-053",
+        "paintHex": "#a3303a",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "nar-kirmizisi",
+          "bytes": 1760,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "b097ed88b7cf055b147dd01aa631e81600d27d074fa840f8ae1d302e8247f118",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "pudra",
+      "categorySlug": "boya",
+      "colours": [
+        "pembe"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 14284,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "30ee2cd169a942d4d9bb5bf4b1d88bfa31beda96bc260dd4dd9aec85fd34a18f",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Pudra",
+      "price": 300,
+      "productKey": "renoda-paint:pudra",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-054",
+        "paintHex": "#ebd0cb",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "minimal"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "pudra",
+          "bytes": 14284,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "30ee2cd169a942d4d9bb5bf4b1d88bfa31beda96bc260dd4dd9aec85fd34a18f",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "gul-kurusu",
+      "categorySlug": "boya",
+      "colours": [
+        "pembe"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 6256,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "f1496d65ce51361108e5963e45de4436557a95aed77b7eb68988158034f94411",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Gül Kurusu",
+      "price": 350,
+      "productKey": "renoda-paint:gul-kurusu",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-055",
+        "paintHex": "#c08a86",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "sıcak",
+        "klasik"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "gul-kurusu",
+          "bytes": 6256,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "f1496d65ce51361108e5963e45de4436557a95aed77b7eb68988158034f94411",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "lavanta",
+      "categorySlug": "boya",
+      "colours": [
+        "mor"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 8760,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "39c78e623192bdc38f4d4aa6d1f6044186fb16d565dcbd43c7a6bac607bb0a24",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Lavanta",
+      "price": 350,
+      "productKey": "renoda-paint:lavanta",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-056",
+        "paintHex": "#b3a5c8",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "iskandinav",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "lavanta",
+          "bytes": 8760,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "39c78e623192bdc38f4d4aa6d1f6044186fb16d565dcbd43c7a6bac607bb0a24",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "gece-siyahi",
+      "categorySlug": "boya",
+      "colours": [
+        "siyah"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 1080,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "8ec817a49ccae3ae2429088597026726674c6e046d3366ee794d1b83fffee62b",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Gece Siyahı",
+      "price": 500,
+      "productKey": "renoda-paint:gece-siyahi",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-057",
+        "paintHex": "#202124",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "modern",
+        "minimal"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "gece-siyahi",
+          "bytes": 1080,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "8ec817a49ccae3ae2429088597026726674c6e046d3366ee794d1b83fffee62b",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "bordo",
+      "categorySlug": "boya",
+      "colours": [
+        "bordo"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 940,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "8f79410c37fa06f5fa0e4a17acfaa7a68d29f403fd98f47a00a5dc862e20914f",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Bordo",
+      "price": 450,
+      "productKey": "renoda-paint:bordo",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-058",
+        "paintHex": "#6a2632",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "klasik",
+        "sıcak"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "bordo",
+          "bytes": 940,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "8f79410c37fa06f5fa0e4a17acfaa7a68d29f403fd98f47a00a5dc862e20914f",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "murdum",
+      "categorySlug": "boya",
+      "colours": [
+        "mor"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 618,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "ea9bb53c944cb4445613b909d7f89b02888fad69a74d5476c9a08117af3a78e6",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Mürdüm",
+      "price": 500,
+      "productKey": "renoda-paint:murdum",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-059",
+        "paintHex": "#4a2d45",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "klasik",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "murdum",
+          "bytes": 618,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "ea9bb53c944cb4445613b909d7f89b02888fad69a74d5476c9a08117af3a78e6",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    },
+    {
+      "assetId": "zumrut-yesili",
+      "categorySlug": "boya",
+      "colours": [
+        "yeşil"
+      ],
+      "descriptionTr": "Su bazlı, mat iç cephe boyası. Yaklaşık 10 m²/L, 2 kat. Fiyat tahminidir; kesin fiyat için teklif isteyin. Renk kodu Renoda Stüdyo paletine aittir.",
+      "images": [
+        {
+          "bytes": 1026,
+          "format": "webp",
+          "height": 512,
+          "role": "thumbnail",
+          "sha256": "c70aea0cdd059e8bef54d43ea2df5dbd3dc114510d57d0e0b037970cecf35515",
+          "width": 512
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "boya",
+        "su bazlı boya"
+      ],
+      "nameTr": "İç Cephe Boyası – Zümrüt Yeşili",
+      "price": 450,
+      "productKey": "renoda-paint:zumrut-yesili",
+      "source": "renoda-paint",
+      "spec": {
+        "coats": 2,
+        "coverageM2PerLitre": 10,
+        "paintCode": "RS-060",
+        "paintHex": "#1c5546",
+        "priceUnit": "LITRE",
+        "repeatHeight": 1,
+        "repeatWidth": 1,
+        "targets": [
+          "WALL",
+          "CEILING"
+        ]
+      },
+      "styleTags": [
+        "klasik",
+        "çağdaş"
+      ],
+      "textures": [
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6",
+          "shared": true,
+          "slot": "normal",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "paintedplaster017",
+          "licence": {
+            "author": "ambientCG",
+            "changes": "1K-PNG download; normal map re-encoded from 16 to 8 bits per channel, roughness unchanged; 1024 x 512, not resized",
+            "id": "CC0-1.0",
+            "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+            "url": "https://docs.ambientcg.com/license/"
+          },
+          "sha256": "3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3",
+          "shared": true,
+          "slot": "roughness",
+          "source": "ambientcg"
+        },
+        {
+          "assetId": "zumrut-yesili",
+          "bytes": 1026,
+          "ext": "webp",
+          "licence": {
+            "author": "Renoda",
+            "changes": "rendered from the hex and the shared map",
+            "id": "LicenseRef-Renoda",
+            "sourceUrl": "https://renoda.app/credits",
+            "url": "https://renoda.app/credits"
+          },
+          "sha256": "c70aea0cdd059e8bef54d43ea2df5dbd3dc114510d57d0e0b037970cecf35515",
+          "shared": false,
+          "slot": "thumbnail",
+          "source": "renoda-paint"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "setId": "cv216-w1a-paint",
+  "vendorSlug": "renoda-studyo"
+}

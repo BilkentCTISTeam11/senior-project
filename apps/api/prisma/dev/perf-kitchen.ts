@@ -25,6 +25,7 @@ import { EntitlementsService } from '../../src/entitlements/entitlements.service
 import { type Prisma } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { DesignsService } from '../../src/rooms/designs.service';
+import { EmptyModularCatalogProvider } from '../../src/rooms/modular-catalog.provider';
 import { RoomsService } from '../../src/rooms/rooms.service';
 import { captureConsentVersionProvider } from '../../src/users/consent';
 
@@ -361,13 +362,15 @@ export function devKitchenServices(env: NodeJS.ProcessEnv = process.env) {
   const config = new AppConfigService({ get: (key: keyof Env) => values[key] } as unknown as ConstructorParameters<typeof AppConfigService>[0]);
   const prisma = new PrismaService(config);
   const entitlements = new EntitlementsService(prisma);
+  // Task 61-H (merge): the room service checks the room's designs through the designs service.
+  const designs = new DesignsService(prisma, entitlements, config, new EmptyModularCatalogProvider());
   return {
     prisma,
     databaseUrl: values.DATABASE_URL,
     lines: new ConfigLinesService(prisma, new AuditService(prisma), config),
     entitlements,
-    rooms: new RoomsService(prisma, entitlements, null as never, captureConsentVersionProvider.useValue),
-    designs: new DesignsService(prisma, entitlements, config),
+    rooms: new RoomsService(prisma, entitlements, null as never, captureConsentVersionProvider.useValue, designs),
+    designs,
   };
 }
 export type DevKitchenServices = ReturnType<typeof devKitchenServices>;

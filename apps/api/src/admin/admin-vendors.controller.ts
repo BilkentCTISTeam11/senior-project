@@ -1,5 +1,5 @@
-import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProduces, ApiProperty, ApiPropertyOptional, ApiTags, IntersectionType } from '@nestjs/swagger';
+import { Body, ConflictException, Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiConflictResponse, ApiOkResponse, ApiOperation, ApiProduces, ApiProperty, ApiPropertyOptional, ApiTags, IntersectionType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsDateString, IsEnum, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
 import { type Response } from 'express';
@@ -15,8 +15,18 @@ import { PageQueryDto, pageArgs, paged } from '../common/pagination';
 import { type Prisma, Role, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ApiErrorDto } from '../common/dto/api-error.response';
+import { AdminVendorBindOwnerService, BindOwnerDto } from './admin-vendor-bind-owner.service';
 import { ACTIVE_WINDOW_DAYS, AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { isPlatformVendor, PLATFORM_VENDOR_LOCKED } from '../config-lines/platform-owner';
+
+class BindOwnerResponse {
+  @ApiProperty({ type: String }) vendorId!: string;
+  @ApiProperty({ type: String, description: 'The normalised owner e-mail now on the account.' }) email!: string;
+  @ApiProperty({ type: Boolean, description: 'Always false: unverified until the owner sets a password from the reset mail.' })
+  emailVerified!: boolean;
+  @ApiProperty({ type: Boolean, description: 'True when an earlier, never completed binding was replaced.' }) rebind!: boolean;
+}
 
 class DecisionDto {
   @ApiPropertyOptional({ maxLength: 500, description: 'Shown to the applicant.' })
@@ -111,6 +121,7 @@ export class AdminVendorsController {
     private readonly mail: MailService,
     private readonly audit: AuditService,
     private readonly insights: AdminVendorInsightsService,
+    private readonly bindOwnerService: AdminVendorBindOwnerService,
   ) {}
 
   @Get()
@@ -269,6 +280,21 @@ export class AdminVendorsController {
   @ApiOperation({ summary: 'Send a rejected application back to review (REJECTED → PENDING) with a reason' })
   reopen(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectDto, @CurrentUser() admin: AuthUser) {
     return this.decide(id, 'reopen', admin, dto.reason, dto.reasonCode);
+  }
+
+  /**
+   * CV2-16b1a §8: hand an importer-bound vendor (still owned by the importer's placeholder user) to a real mailbox; the
+   * owner sets a password from the reset mail sent after the commit. Superadmin only: the `admins` area with a write
+   * method is held by SUPER_ADMIN alone (ANALYST is read-only).
+   */
+  @Post(':id/bind-owner')
+  @HttpCode(200)
+  @AdminAreas('admins')
+  @ApiOperation({ summary: 'Bind an importer-bound vendor to its real owner mailbox (superadmin); a password reset mail follows' })
+  @ApiOkResponse({ type: BindOwnerResponse })
+  @ApiConflictResponse({ type: ApiErrorDto, description: 'VENDOR_NOT_IMPORTED, VENDOR_ALREADY_BOUND or EMAIL_TAKEN' })
+  bindOwner(@Param('id', ParseUUIDPipe) id: string, @Body() dto: BindOwnerDto, @CurrentUser() admin: AuthUser) {
+    return this.bindOwnerService.bindOwner(id, dto.email, admin.id);
   }
 
   private where(query: VendorFilterQuery): Prisma.VendorProfileWhereInput {

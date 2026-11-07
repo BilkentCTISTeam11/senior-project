@@ -38,24 +38,40 @@ async function setup(page: Page) {
   return { designId, headers };
 }
 
+// 60-F: the ceiling is the "Tavan" chip of the "Duvar ve tavan" sheet (no menu item of its own).
 async function openCeilingPanel(page: Page) {
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Tavan', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Tavan' });
+  await expect(page.getByRole('menuitem', { name: 'Tavan', exact: true })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Duvar ve tavan', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Duvar ve tavan' });
   await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'Tavan', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Tavan', exact: true })).toHaveAttribute('aria-pressed', 'true');
   return panel;
 }
 
 // On a phone the panel is a full-screen sheet that covers undo / redo, so close it first.
 const closePanel = (page: Page) =>
   page
-    .getByRole('dialog', { name: 'Tavan' })
+    .getByRole('dialog', { name: 'Duvar ve tavan' })
     .getByRole('button', { name: 'Kapat', exact: true })
     .last()
     .click();
 
+/** 60-B: on a phone a pointer pick drops the sheet to small (content inert, out of the accessibility tree). Checks that
+ * it did, then raises it to half with the handle (a keyboard slider) so the panel can be read again. */
+async function expandAfterPick(page: Page, isMobile: boolean) {
+  if (!isMobile) return;
+  const handle = page.getByTestId('sheet-handle');
+  await expect(handle).toHaveAttribute('aria-valuetext', /Küçük/);
+  await handle.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(handle).not.toHaveAttribute('aria-valuetext', /Küçük/);
+}
+
 test('the ceiling uses the shared wall library, undoes, and survives save and reload', async ({
   page,
+  isMobile,
 }) => {
   test.setTimeout(90_000);
   const { designId, headers } = await setup(page);
@@ -71,6 +87,7 @@ test('the ceiling uses the shared wall library, undoes, and survives save and re
   await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
 
   await panel.getByRole('button', { name: 'Adaçayı', exact: true }).click();
+  await expandAfterPick(page, isMobile);
   await expect(panel.getByRole('button', { name: 'Adaçayı', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -116,13 +133,11 @@ test('wall and ceiling panels scroll with wheel or touch input', async ({ page, 
   const { designId } = await setup(page);
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
-  for (const [name, title] of [
-    ['Tavan', 'Tavan'],
-    ['Duvar', 'Duvar'],
-  ] as const) {
+  for (const chip of ['Tavan', 'Tüm duvarlar'] as const) {
     await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
-    await page.getByRole('menuitem', { name, exact: true }).click();
-    const panel = page.getByRole('dialog', { name: title });
+    await page.getByRole('menuitem', { name: 'Duvar ve tavan', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Duvar ve tavan' });
+    await panel.getByRole('button', { name: chip, exact: true }).click();
     const scroller = panel.locator('div.overflow-y-auto');
     await expect(scroller).toBeVisible();
     const dimensions = await scroller.evaluate((node) => ({

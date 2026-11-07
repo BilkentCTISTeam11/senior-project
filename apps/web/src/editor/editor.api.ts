@@ -23,7 +23,6 @@ import { api, isApiError } from '../api/client';
 import { useEditorStore } from './editor.store';
 import { showToast } from '../components/ui/Toast';
 import { type OpeningSpec, type SurfaceSpec } from './surfaceProducts';
-import { deviceTier } from '../lib/device';
 import { type FamilyAxis, type ProductFamilyDetail } from '../catalog/family';
 
 export interface EditorProduct {
@@ -35,6 +34,8 @@ export interface EditorProduct {
   name: string;
   price: number;
   currency: string;
+  /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
+  priceIndicative?: boolean;
   width: number;
   depth: number;
   height: number;
@@ -116,7 +117,7 @@ export interface DesignWithEvaluation extends DesignView {
   validation: ValidationResult;
   cost: CostSummary;
   /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
-  features?: { customFurniture: boolean };
+  features?: { customFurniture: boolean; modular: boolean };
 }
 
 export interface RoomView {
@@ -149,17 +150,21 @@ export const useRoom = (id: string | undefined) =>
 /** The batch endpoint answers at most this many ids per request (products.controller `batch`). */
 export const PRODUCTS_BATCH_LIMIT = 100;
 
-export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]> {
+/**
+ * CV2-04g: the server hides recessed ceiling spots from new placement while its recess flag is off (the default). Ids that
+ * are already in a saved design (the editor load, a family swap of a placed item) pass `{ saved: true }` and always resolve.
+ */
+export async function fetchProductsBatch(ids: string[], options: { saved?: boolean } = {}): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
   const unique = [...new Set(ids)];
   const chunks: string[][] = [];
   for (let i = 0; i < unique.length; i += PRODUCTS_BATCH_LIMIT) chunks.push(unique.slice(i, i + PRODUCTS_BATCH_LIMIT));
   const pages = await Promise.all(
     chunks.map((chunk) =>
-      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}`, { anonymous: true }),
+      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}${options.saved ? '&placement=saved' : ''}`, { anonymous: true }),
     ),
   );
-  return mapMobileAssetUrls(pages.flat(), deviceTier());
+  return mapEditorAssetUrls(pages.flat());
 }
 
 /** The revisions read answers at most this many pairs per request (CV3-01b §5). */
@@ -224,38 +229,54 @@ export async function fetchKitchenCatalog(slug: string): Promise<{ lineId: strin
 }
 
 /**
- * Touch gets the lighter mobile derivative for ordinary items. CV2-09b1: `currentValidatedAsset.glbUrl` (the primary
- * model recess participants use) is never replaced by `mobileGlbUrl`, because derivative geometry equivalence is not
- * established; a positive-depth recessed guest also keeps its primary url in `asset`/`assetVersions`, so it never falls
- * back to a legacy or pinned derivative. Roots and every ordinary product keep today's mapping. The gate-aware guest
- * signal is `resolvedRecessDepth`, which is 0 while the API gate is off.
+ * CV2-15: every device tier gets the lighter 1024 derivative (`mobileGlbUrl`) for ordinary items. CV2-09b1:
+ * `currentValidatedAsset.glbUrl` (the primary model recess participants use) is never replaced by `mobileGlbUrl`,
+ * because derivative geometry equivalence is not established; a positive-depth recessed guest also keeps its primary
+ * url in `asset`/`assetVersions`, so it never falls back to a legacy or pinned derivative. Roots and every ordinary
+ * product are mapped. The gate-aware guest signal is `resolvedRecessDepth`, which is 0 while the API gate is off.
+ * Bundle members (`bundleMembers[].product`) get the same rule, one level deep.
  */
-export function mapMobileAssetUrls(products: EditorProduct[], tier: 'touch' | 'desktop'): EditorProduct[] {
-  if (tier === 'desktop') return products;
-  return products.map((product) =>
-    (product.resolvedRecessDepth ?? 0) > 0
-      ? product
-      : {
-          ...product,
-          asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
-          assetVersions: product.assetVersions.map((asset) => ({
-            ...asset,
-            glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
+export function mapEditorAssetUrls(products: EditorProduct[]): EditorProduct[] {
+  return products.map((product) => {
+    const mapped = mapEditorProductAsset(product);
+    return product.bundleMembers
+      ? {
+          ...mapped,
+          bundleMembers: product.bundleMembers.map((member) => ({
+            ...member,
+            product: mapEditorProductAsset(member.product),
           })),
-        },
-  );
+        }
+      : mapped;
+  });
+}
+
+function mapEditorProductAsset(product: EditorProduct): EditorProduct {
+  return (product.resolvedRecessDepth ?? 0) > 0
+    ? product
+    : {
+        ...product,
+        asset: product.asset ? { ...product.asset, glbUrl: product.asset.mobileGlbUrl ?? product.asset.glbUrl } : null,
+        assetVersions: product.assetVersions.map((asset) => ({
+          ...asset,
+          glbUrl: asset.mobileGlbUrl ?? asset.glbUrl,
+        })),
+      };
 }
 
 /**
  * CV3-01a Part D: the scene capabilities this editor saves without loss, declared on every design write. CV3-03c: this
  * build round-trips the CV3 scene fields as of 03 (runs in the frame-independent shape, `runOffset`), so it declares
  * `custom-furniture-v1`; the API refuses to let it overwrite a scene that needs a later key. CV3-04c: it also round-trips
- * `KitchenRun.worktop` (`custom-furniture-v2`).
+ * `KitchenRun.worktop` (`custom-furniture-v2`). MOD-1a: `modular-v1` is not declared until MOD-3, so a design holding a
+ * composition (record or member) opens read-only. CV2-04g: this build ships the ceiling-recess code (pin at the product depth,
+ * geometry holes, the ceiling rules), so it declares `recess-ceiling-v1`; an older bundle never does, and cannot overwrite a
+ * scene that holds a recessed ceiling spot.
  */
-export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2'];
+export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = ['custom-furniture-v1', 'custom-furniture-v2', 'recess-ceiling-v1'];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
-export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns'>) =>
+export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'>) =>
   requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key));
 
 export function useSaveDesign(id: string | undefined) {

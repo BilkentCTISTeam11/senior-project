@@ -156,6 +156,28 @@ describe('toolbar repick button (R5)', () => {
   });
 });
 
+describe('item toolbar deselect (owner, test 58.2)', () => {
+  it('has the same "Seçimi bırak" X as the shell toolbar: it clears the selection and announces it', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
+    loadScene(sceneOf([hostItem(), guestItem('s', 'sink', 'host', { x: 3, y: 0.7, z: 3 })]), [counter(), sink()]);
+    state().select('s');
+    const i18n = await i18nFor('tr');
+    act(() =>
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <SelectedItemToolbar />
+        </I18nextProvider>,
+      ),
+    );
+    const x = host.querySelector<HTMLButtonElement>(`button[aria-label="${tr.editor.shell.deselect}"]`);
+    expect(x).not.toBeNull();
+    act(() => x!.click());
+    expect(state().selectedId).toBeNull();
+    expect(state().shellNotice).toMatchObject({ key: 'editor.shell.deselected' });
+    expect(host.querySelector('[role="toolbar"]')).toBeNull();
+  });
+});
+
 describe('placement notice duration (R4)', () => {
   it('keeps the 4 s timer for ordinary notices and scales recess copy with its length, capped at 20 s', () => {
     expect(noticeDuration('editor.surface.noHost', 'x'.repeat(200))).toBe(4000);

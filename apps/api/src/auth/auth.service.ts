@@ -1,3 +1,4 @@
+import { slugBase } from '@keyif/catalog-manifest/tr-fold';
 import {
   BadRequestException,
   ConflictException,
@@ -21,6 +22,7 @@ import {
   VendorMemberRole,
   VendorStatus,
 } from '../generated/prisma/client';
+import { utcMonth } from '../entitlements/entitlements.service';
 import { MailService } from '../mail/mail.service';
 import { assertMaySignIn } from './account-status';
 import { isPlatformAccount } from '../config-lines/platform-owner';
@@ -50,18 +52,9 @@ function ttlToSeconds(ttl: string): number {
   return { s: n, m: n * 60, h: n * 3600, d: n * 86400 }[m[2] as 's' | 'm' | 'h' | 'd'];
 }
 
+/** CV2-17 D4: new vendor slugs use the shared Turkish fold (existing vendor slugs are never rewritten). */
 function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .replace(/[ıİ]/g, 'i')
-    .replace(/ş/g, 's')
-    .replace(/ğ/g, 'g')
-    .replace(/ç/g, 'c')
-    .replace(/ö/g, 'o')
-    .replace(/ü/g, 'u')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
+  return slugBase(input, 60);
 }
 
 @Injectable()
@@ -93,7 +86,8 @@ export class AuthService {
         name: dto.name.trim(),
         role: Role.END_USER,
         locale: await this.settings.get('locale.default'),
-        subscriptions: { create: { planId: plan.id, aiAllowanceRemaining: plan.aiAllowance } },
+        // AI-12 F5: a new account has no receipts yet, so this month's remaining is the plan's full monthly allowance.
+        subscriptions: { create: { planId: plan.id, aiAllowanceRemaining: plan.aiAllowance, aiAllowancePeriodStart: utcMonth(new Date()) } },
         consents: {
           create: [
             { type: ConsentType.PRIVACY },
@@ -389,25 +383,43 @@ export class AuthService {
         if (!user || user.deletedAt) return;
         // CV3-01b §3.3: no reset link for the platform line owner (the same silent answer as an unknown address).
         if (await isPlatformAccount(this.prisma, user.id)) return;
-        const now = new Date();
-        const raw = randomBytes(32).toString('base64url');
-        await this.prisma.$transaction([
-          this.prisma.userToken.updateMany({
-            where: { userId: user.id, type: UserTokenType.PASSWORD_RESET, usedAt: null },
-            data: { usedAt: now },
-          }),
-          this.prisma.userToken.create({
-            data: {
-              userId: user.id,
-              type: UserTokenType.PASSWORD_RESET,
-              tokenHash: sha256(raw),
-              expiresAt: new Date(now.getTime() + PASSWORD_RESET_TTL_MS),
-            },
-          }),
-        ]);
-        await this.mail.sendPasswordReset(user.email, user.name, raw);
+        const raw = await this.prisma.$transaction((tx) =>
+          this.issuePasswordResetToken(tx, user.id),
+        );
+        await this.sendPasswordResetMail(user.email, user.name, raw);
       })
       .catch((err: unknown) => this.log.error({ err }, 'password reset request failed'));
+  }
+
+  /**
+   * Revokes the user's open reset links and creates a fresh one on the caller's transaction client, so the token row
+   * commits (or rolls back) together with the caller's other writes (CV2-16b1a bind-owner). Returns the raw token; only
+   * its hash is stored. Mail it with {@link sendPasswordResetMail} after the commit.
+   */
+  async issuePasswordResetToken(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    now = new Date(),
+  ): Promise<string> {
+    const raw = randomBytes(32).toString('base64url');
+    await tx.userToken.updateMany({
+      where: { userId, type: UserTokenType.PASSWORD_RESET, usedAt: null },
+      data: { usedAt: now },
+    });
+    await tx.userToken.create({
+      data: {
+        userId,
+        type: UserTokenType.PASSWORD_RESET,
+        tokenHash: sha256(raw),
+        expiresAt: new Date(now.getTime() + PASSWORD_RESET_TTL_MS),
+      },
+    });
+    return raw;
+  }
+
+  /** Sends the reset link for a raw token from {@link issuePasswordResetToken}. */
+  sendPasswordResetMail(email: string, name: string, rawToken: string): Promise<void> {
+    return this.mail.sendPasswordReset(email, name, rawToken);
   }
 
   async resetPassword(rawToken: string, password: string): Promise<void> {

@@ -39,7 +39,7 @@ export interface Analytics {
   };
 }
 
-export type LimitKey = 'listingQuota' | 'modelQuota' | 'visualSearchQuota' | 'roomQuota' | 'designQuota' | 'placementQuota' | 'aiEnabled' | 'aiAllowance' | 'captureEnabled';
+export type LimitKey = 'listingQuota' | 'modelQuota' | 'visualSearchQuota' | 'roomQuota' | 'designQuota' | 'placementQuota' | 'aiEnabled' | 'aiAllowance' | 'captureEnabled' | 'aiDailyAttempts' | 'aiMonthlyCostCapCents';
 export type Limits = Record<LimitKey, number | boolean | null>;
 
 export interface PlanRow {

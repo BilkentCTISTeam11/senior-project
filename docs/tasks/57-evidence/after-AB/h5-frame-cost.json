@@ -1,0 +1,12 @@
+{
+  "sealed": {
+    "msPerFrame": 46.12,
+    "rectAreaLights": 0,
+    "programs": 8
+  },
+  "oneWindow": {
+    "msPerFrame": 49.81,
+    "rectAreaLights": 2,
+    "programs": 13
+  }
+}

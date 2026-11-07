@@ -7,10 +7,9 @@ import { isApiError } from '../api/client';
 import { useIsAuthenticated } from '../auth/auth.store';
 import { Button } from '../components/ui/Button';
 import { EditorShell } from '../editor/EditorShell';
-import { mapMobileAssetUrls, type EditorProduct } from '../editor/editor.api';
+import { mapEditorAssetUrls, type EditorProduct } from '../editor/editor.api';
 import { useEditorStore } from '../editor/editor.store';
 import { usePublicShare } from '../editor/share/share.api';
-import { deviceTier } from '../lib/device';
 import { useReferrerPolicy } from '../lib/useReferrerPolicy';
 
 export function SharePage() {
@@ -39,7 +38,7 @@ export function SharePage() {
   useEffect(() => {
     if (!share.data) return;
     const { design, room, products } = share.data;
-    const editorProducts = mapMobileAssetUrls(products as EditorProduct[], deviceTier());
+    const editorProducts = mapEditorAssetUrls(products as EditorProduct[]);
     // Public geometry intentionally omits scan metadata; renderer defaults are synthetic, never owner data.
     useEditorStore
       .getState()

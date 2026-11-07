@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
-import { type PricedProduct, type RunCostLine, summarizeCost } from '@keyif/scene-engine';
-import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
+import { type RunCostLine } from '@keyif/scene-engine';
 import { formatPrice } from '../../catalog/catalog.api';
+import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { Button } from '../../components/ui/Button';
+import { costOf } from '../costOf';
 import { selectRunParts, useEditorStore } from '../editor.store';
 import { SurfaceCostLines } from './SurfaceCostLines';
 import { Sheet } from './Sheet';
@@ -20,31 +21,7 @@ export function useCostSummary() {
   return useMemo(() => {
     if (publicCost) return publicCost;
     if (!scene) return null;
-    const priced = new Map<string, PricedProduct>();
-    for (const p of Object.values(products)) {
-      priced.set(p.id, {
-        surface: p.kind === 'SURFACE' && p.available ? p.surface ?? undefined : undefined,
-        opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
-        // CV3-01b: a template product is never priced by its list price or vendor (as on the server). The reserved leaf
-        // holds template products only, so it marks one whose line is DRAFT too (served with `configTemplate: null`).
-        ...(p.configTemplate || p.categorySlug === CONFIG_MODULE_CATEGORY_SLUG
-          ? { configTemplate: { lineId: p.configTemplate?.lineId ?? '' } }
-          : {}),
-        productId: p.id,
-        name: p.name,
-        price: p.price,
-        currency: p.currency,
-        vendor: p.vendor,
-        variants: p.variants.map((v) => ({
-          id: v.id,
-          name: v.name,
-          priceDelta: v.priceDelta,
-        })),
-      });
-    }
-    // CV3-04 §8.2: the run lines come from the one `runPartsFor` selector (the layer's computation, with the editor's
-    // dims), never a second run of the engine.
-    return summarizeCost(scene, priced, room ?? undefined, templates, undefined, { runLines });
+    return costOf(scene, products, room, templates, runLines);
   }, [scene, products, room, publicCost, templates, runLines]);
 }
 
@@ -81,7 +58,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
                 .map((l) => {
                   const p = products[l.productId];
                   return (
-                    <li key={l.itemId} className="flex items-center gap-3 text-[13px]">
+                    <li key={l.itemId} data-testid="cost-line" className="flex items-center gap-3 text-[13px]">
                       <div className="size-9 shrink-0 overflow-hidden rounded-md bg-ink-100">
                         {p?.thumbnailUrl && (
                           <img src={p.thumbnailUrl} alt="" className="size-full object-cover" />
@@ -97,12 +74,17 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
                       {p && <Link to={`/p/${p.slug}`} target="_blank" rel="noopener noreferrer" className="shrink-0 text-xs text-emerald-600 underline">{t('share.productLink')}</Link>}
                       <span className="shrink-0 font-medium">
                         {formatPrice(l.unitPrice, cost.currency)}
+                        {p?.priceIndicative && <IndicativeBadge />}
                       </span>
                     </li>
                   );
                 })}
             </ul>
-            <SurfaceCostLines lines={(cost.surfaceLines ?? []).filter((line) => line.vendorId === v.vendorId)} currency={cost.currency} />
+            <SurfaceCostLines
+              lines={(cost.surfaceLines ?? []).filter((line) => line.vendorId === v.vendorId)}
+              currency={cost.currency}
+              indicative={(productId) => products[productId]?.priceIndicative === true}
+            />
             <p className="mt-2 text-right text-xs text-ink-500">
               {t('editor.subtotal')}{' '}
               <strong className="text-ink-950">{formatPrice(v.subtotal, cost.currency)}</strong>
@@ -144,6 +126,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
       )}
       {!readOnly && <Button
         block
+        data-testid="cost-ask-vendors"
         className="mt-4 rounded-[10px]"
         disabled={cost.vendors.length === 0 || dirty}
         onClick={() => navigate(`/messages/new?design=${designId}`)}

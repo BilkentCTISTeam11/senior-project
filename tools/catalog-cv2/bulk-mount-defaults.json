@@ -1,6 +1,6 @@
 {
   "schema": "keyif.cv2-05f-bulk-mount-defaults/1",
-  "note": "Reviewed against A's build-a04-cohort-contracts.py tables (CEILING, WALL, SURFACE_HINT, one per-item override) and packages/catalog-manifest/data/category-roles.json. yatak-basligi is FLOOR on purpose: A's four reviewed headboards were floor items and the role table's wall default (owner widening 2026-10-27) would quarantine ~3% of the pool by construction. SURFACE hint categories keep A-04 anchor FLOOR (bottom-centre origin is identical) and carry the hint in the rationale; the builder emits mount 'surface' when the role allows only surface.",
+  "note": "Reviewed against A's build-a04-cohort-contracts.py tables (CEILING, WALL, SURFACE_HINT, one per-item override) and packages/catalog-manifest/data/category-roles.json. yatak-basligi is FLOOR on purpose: A's four reviewed headboards were floor items and the role table's wall default (owner widening 2026-10-27) would quarantine ~3% of the pool by construction. SURFACE hint categories keep A-04 anchor FLOOR (bottom-centre origin is identical) and carry the hint in the rationale; the builder emits mount 'surface' when the role allows only surface. Decision 2026-10-29 (sample review, four kirlent cards marked FLOOR): the kirlent default mount is SURFACE (still A-04 anchor FLOOR with the SURFACE hint; the role table allows floor and surface); every pillow-like item is mapped to kirlent by category-rules.json.",
   "categories": {
     "avize-sarkit": {
       "a04Anchor": "CEILING",
@@ -72,7 +72,7 @@
     },
     "kirlent": {
       "a04Anchor": "FLOOR",
-      "mount": "floor",
+      "mount": "surface",
       "surfaceHint": true
     },
     "kitaplik": {

@@ -1,0 +1,66 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import i18n from '../i18n';
+import { RoomNewPage } from './RoomNewPage';
+
+const me = vi.hoisted(() => ({ aiEnabled: true }));
+vi.mock('../auth/auth.api', () => ({
+  useMe: () => ({ data: { onboardingSeen: true, entitlements: { aiEnabled: me.aiEnabled } } }),
+}));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | undefined;
+const placeId = '0192f0a1-7c3e-7000-8000-000000000000';
+
+async function mount(url: string) {
+  await i18n.changeLanguage('tr');
+  const router = createMemoryRouter([{ path: '/rooms/new', element: <RoomNewPage /> }], {
+    initialEntries: [url],
+  });
+  const container = document.createElement('div');
+  document.body.append(container);
+  await act(async () => {
+    root = createRoot(container);
+    root.render(<RouterProvider router={router} />);
+  });
+  return [...container.querySelectorAll('a')].map((link) => ({
+    href: link.getAttribute('href'),
+    text: link.textContent,
+  }));
+}
+
+beforeEach(() => {
+  me.aiEnabled = true;
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.innerHTML = '';
+});
+
+it('offers a third "Yazarak oluştur" card that opens the configurator with the AI box focused', async () => {
+  const links = await mount('/rooms/new');
+  expect(links).toHaveLength(3);
+  expect(links[0]!.href).toBe('/rooms/new/configurator');
+  expect(links[1]!.href).toBe('/rooms/new/templates');
+  expect(links[2]).toMatchObject({ href: '/rooms/new/configurator?ai=1' });
+  expect(links[2]!.text).toContain('Yazarak oluştur');
+});
+
+it('keeps the place intent on every card, including the AI one', async () => {
+  const links = await mount(`/rooms/new?place=${placeId}`);
+  expect(links.map((link) => link.href)).toEqual([
+    `/rooms/new/configurator?place=${placeId}`,
+    `/rooms/new/templates?place=${placeId}`,
+    `/rooms/new/configurator?place=${placeId}&ai=1`,
+  ]);
+});
+
+it('hides the AI card when the plan has no AI', async () => {
+  me.aiEnabled = false;
+  const links = await mount('/rooms/new');
+  expect(links).toHaveLength(2);
+});

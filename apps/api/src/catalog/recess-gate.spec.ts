@@ -10,6 +10,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
 import { PLACEMENT_CATEGORY_SELECT } from './placement';
 import { ProductsService } from './products.service';
+import { EmptyModularCatalogProvider } from '../rooms/modular-catalog.provider';
 
 /**
  * CV2-09a1 gate and parity matrix through the real services: every select/where the services send is
@@ -143,14 +144,14 @@ function world(opts: { enabled: boolean; assets?: Row[]; defaultDepth?: number |
       update: vi.fn().mockResolvedValue({}),
     },
     interactionEvent: { create: vi.fn().mockResolvedValue({}) },
-    productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn().mockResolvedValue([]),
+    productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn(async (sql: { text?: string }) => (sql.text?.includes('product_slug_redirects') ? [{ id: 'resolved', slug: 'resolved', name: 'resolved' }] : [])) /* CV2-17 resolver */,
   };
   const cfg = config(opts.enabled);
   const db = prisma as unknown as PrismaService;
   return {
     prisma,
     products: new ProductsService(db, cfg),
-    designs: new DesignsService(db, {} as EntitlementsService, cfg),
+    designs: new DesignsService(db, {} as EntitlementsService, cfg, new EmptyModularCatalogProvider()),
   };
 }
 

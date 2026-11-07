@@ -7,14 +7,18 @@ import { useEditorStore } from './editor.store';
 const isPhone = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !window.matchMedia('(min-width: 768px)').matches;
 
 /**
+ * `label` names the toolbar for assistive technology (S11: `role="toolbar"`).
  * `liftAboveKitchenSheet` (the run member's toolbar): on a phone the non-modal kitchen sheet is a bottom panel over the
  * 3D view, so the toolbar's default place, and any place the user dragged it to, stays above the panel's measured height.
  */
-export function FloatingSelectionToolbar({ children, liftAboveKitchenSheet = false }: { children: ReactNode; liftAboveKitchenSheet?: boolean }) {
+export function FloatingSelectionToolbar({ children, label, liftAboveKitchenSheet = false }: { children: ReactNode; label: string; liftAboveKitchenSheet?: boolean }) {
   const { t } = useTranslation();
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
   const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
   const sheetHeight = useEditorStore((s) => s.kitchenSheetHeight);
+  // 60.4: over a small phone sheet (catalogue after an add) the docked toolbar rides up with the bottom row
+  // (`--editor-sheet-h`, 0 on md+), so it never covers the camera/undo buttons. A dragged position is kept as is.
+  const sheetLifted = useEditorStore((s) => s.sheet !== null && s.sheetSnap === 'small');
   const viewport = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
@@ -43,10 +47,12 @@ export function FloatingSelectionToolbar({ children, liftAboveKitchenSheet = fal
     <div ref={viewport} className="pointer-events-none absolute inset-0 z-[5]">
       <div
         ref={toolbar}
+        role="toolbar"
+        aria-label={label}
         className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
         style={{
           left: position.x,
-          top: position.y,
+          top: !storedPosition && sheetLifted ? `calc(${position.y}px - var(--editor-sheet-h, 0px))` : position.y,
           maxWidth: Math.max(0, viewportSize.width - 16),
         }}
         onPointerDown={stopCanvasEvent}

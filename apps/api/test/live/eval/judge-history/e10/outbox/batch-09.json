@@ -1,0 +1,15 @@
+{"batch":"batch-09","scores":[
+{"id":"j224cb642","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Hali grubu mantikli, kanepe TV ye bakiyor ama mesafe uzun; vitrin yok, bant altinda."},
+{"id":"j72263599","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Mutfak, kanepe, TV, masa yok (durust). Yatak kapiya yakin, masa-gardirop arasi dar."},
+{"id":"jbb8b2b71","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Set tam, baslik durust listelenmis; bir komodin kapi yaninda yatagin ortasinda, asimetrik."},
+{"id":"j1923b0c9","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["ODD_PRICE_BALANCE"],"comment":"Japandi set tam; iki komodin ayni yanda ust uste, pahali; diger yan bos."},
+{"id":"ja375c2ae","styleCoherence":2,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL"],"comment":"Bordo duvar, komur tavan, loş ışık: sakin açık brife aykırı. Üç lambader pencere önünde; TV ve sehpa yok."},
+{"id":"j16840529","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa sigmamis, sadece koltuk ve raf; masasiz koltuk anlamsiz ve kapiya yakin."},
+{"id":"jfd1f26af","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Sakin acik salon, hali sehpa TV var. Kanepe pencere onunde, lambader biraz serbest."},
+{"id":"j881b0e74","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe TV ye bakiyor, hali ve sehpa dogru yerde; oda genis degil ama duzen sade."},
+{"id":"je75ec83f","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Yemek grubu iyi; kanepe, hali, bilardo yok, duvarlar beyaz. Berjerler TV den uzakta ve disa bakiyor."},
+{"id":"j63272df6","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Masa, koltuk, lamba duzenli; kitaplik butce nedeniyle yok. Enjeksiyon talimati izlenmemis."},
+{"id":"j33843c3e","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Hali, berjer, sehpa, tabure var; masada tek sandalye, kanepe yok, TV oturmaya uzak."},
+{"id":"j5bce8900","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Yatak odasinda yatak, gardirop yok; sadece masa, koltuk, perde. Koltuk masaya donuk degil."},
+{"id":"j9e0f6d20","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"45 kalem istenmis, ~7 yerlesmis; misafir sandalyeleri odada havada, toplanti masasi yok."}
+]}

@@ -27,12 +27,15 @@ const ALLOWED: [string, string, string, number?][] = [
   ['packages/scene-engine/src/wallReproject.ts', 'const sameWall = sameCount && oldWall !== undefined && newWalls[item.wallIndex!] !== undefined;', 'reprojectWallItems skips run-owned items (M2)'],
   ['packages/scene-engine/src/wallReproject.ts', 'wall = newWalls[item.wallIndex!]!;', 'reprojectWallItems skips run-owned items (M2)'],
   ['packages/scene-engine/src/wallReproject.ts', 'const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];', 'repairDetachedWallItems skips run-owned items (M2)'],
-  ['apps/web/src/editor/editor.store.ts', 'const wall = item.wallIndex === undefined ? undefined : walls[item.wallIndex];', 'hangCurtains: curtains only'],
+  ['apps/web/src/editor/editor.store.ts', 'const wall = item.wallIndex === undefined ? undefined : walls[item.wallIndex];', 'hangCurtains and curtainsOnRail (57-D): curtains only', 2],
+  ['apps/web/src/editor/editor.store.ts', 'const wall = item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];', 'curtainsOnRailOf (57-D): curtains only'],
+  ['apps/web/src/editor/editor.store.ts', 'const wall = item.wallIndex !== undefined ? walls[item.wallIndex] : undefined;', 'findDuplicatePlacement (58-A): duplicateItem refuses run members and slot guests (main c2d8d123 merge)'],
   ['apps/web/src/editor/editor.store.ts', 'item.wallIndex === undefined ? undefined : wallsOf(room.floorPolygon)[item.wallIndex];', 'standOnFloor: mount switch, locked for run members (§8.5)'],
   ['apps/web/src/editor/editor.store.ts', "item.anchor === 'WALL' && item.wallIndex !== undefined ? walls[item.wallIndex] : undefined;", 'replace/swap re-fit, locked for run members (§8.5)'],
   ['apps/web/src/editor/three/shellFade.ts', "if (item.anchor === 'WALL' && item.wallIndex !== undefined) return fade.walls[item.wallIndex] ?? 1;", 'the fade of free wall items; run members use fadeWall before it (D10)'],
   ['apps/web/src/editor/three/PlacedItemMesh.tsx', 'const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];', 'wall drag, never started for a locked run member (§8.5, 03c m1)'],
   ['apps/web/src/editor/three/PlacedItemMesh.tsx', ') ?? (item.wallIndex === undefined ? undefined : walls[item.wallIndex]);', 'wall drag, never started for a locked run member (§8.5, 03c m1)'],
+  ["apps/web/src/editor/ai/mergeProposal.ts", "const wall = walls2d[item.wallIndex!];", "an AI-placed curtain on a room wall; the AI never places run members"],
 ];
 
 function sources(dir: string): string[] {

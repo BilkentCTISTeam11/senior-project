@@ -1,6 +1,25 @@
 {
   "components": {
     "schemas": {
+      "AcceptDto": {
+        "properties": {
+          "applied": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppliedDto"
+              }
+            ],
+            "description": "What the user actually applied; absent = the proposal-level counts."
+          },
+          "requestKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestKey"
+        ],
+        "type": "object"
+      },
       "AcceptVendorInviteDto": {
         "properties": {
           "password": {
@@ -137,6 +156,38 @@
         ],
         "type": "object"
       },
+      "AlternativesDto": {
+        "properties": {
+          "exclude": {
+            "description": "Product ids already shown; never returned again.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "description": "1..4, default 3",
+            "type": "number"
+          },
+          "maxUnitPrice": {
+            "description": "TRY per-unit price cap (object and opening slots).",
+            "type": "number"
+          },
+          "requestKey": {
+            "description": "The key of a stored proposal of this user for this design.",
+            "type": "string"
+          },
+          "slotId": {
+            "description": "A slot of that proposal; pinned slots (p1, p2...) are refused.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestKey",
+          "slotId"
+        ],
+        "type": "object"
+      },
       "AnchorType": {
         "enum": [
           "FLOOR",
@@ -217,6 +268,31 @@
         ],
         "type": "object"
       },
+      "AppliedDto": {
+        "properties": {
+          "itemCount": {
+            "description": "Items the user kept when applying the proposal (0..200).",
+            "type": "number"
+          },
+          "suggestionsAccepted": {
+            "description": "AI-20a: existing-item suggestions the user approved (0..200).",
+            "type": "number"
+          },
+          "suggestionsOffered": {
+            "description": "AI-20a: existing-item suggestions the review offered (0..200).",
+            "type": "number"
+          },
+          "totalTry": {
+            "description": "TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative).",
+            "type": "number"
+          }
+        },
+        "required": [
+          "itemCount",
+          "totalTry"
+        ],
+        "type": "object"
+      },
       "ApproveAssetDto": {
         "properties": {
           "expectedUpdatedAt": {
@@ -244,7 +320,7 @@
             "type": "string"
           },
           "recessDepth": {
-            "description": "Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005.",
+            "description": "Metres from the normalised bottom-centre base to the underside of the rim (SURFACE sinks). For a CIRCLE ceiling spot (CV2-04g) it is the model height minus the visible flange thickness: the distance from the model top down to the flange top face, which lies in the ceiling plane. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005.",
             "maximum": 1.5,
             "minimum": 0,
             "type": [
@@ -253,9 +329,10 @@
             ]
           },
           "recessShape": {
-            "description": "Authored flange shape; omitted preserves the stored value.",
+            "description": "Authored flange shape: RECTANGLE or CIRCLE (recessed ceiling spots, CV2-04g); omitted preserves the stored value.",
             "enum": [
               "RECTANGLE",
+              "CIRCLE",
               null
             ],
             "type": [
@@ -396,14 +473,14 @@
             ]
           },
           "recessDepth": {
-            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).",
             "type": [
               "number",
               "null"
             ]
           },
           "recessShape": {
-            "description": "Authored flange shape; only RECTANGLE is admitted.",
+            "description": "Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE \"base to rim underside\" meaning.",
             "type": [
               "string",
               "null"
@@ -469,6 +546,45 @@
           "value",
           "priceDelta",
           "available"
+        ],
+        "type": "object"
+      },
+      "BindOwnerDto": {
+        "properties": {
+          "email": {
+            "description": "The mailbox that takes over the vendor (lower-cased and trimmed).",
+            "example": "owner@example.com",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "BindOwnerResponse": {
+        "properties": {
+          "email": {
+            "description": "The normalised owner e-mail now on the account.",
+            "type": "string"
+          },
+          "emailVerified": {
+            "description": "Always false: unverified until the owner sets a password from the reset mail.",
+            "type": "boolean"
+          },
+          "rebind": {
+            "description": "True when an earlier, never completed binding was replaced.",
+            "type": "boolean"
+          },
+          "vendorId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendorId",
+          "email",
+          "emailVerified",
+          "rebind"
         ],
         "type": "object"
       },
@@ -950,12 +1066,20 @@
           "pageSize": {
             "type": "number"
           },
+          "textureGroups": {
+            "description": "CV2-16b1a: texture licence summary (credited sources only); `groups` stays models only.",
+            "items": {
+              "$ref": "#/components/schemas/TextureCreditGroupResponse"
+            },
+            "type": "array"
+          },
           "total": {
             "type": "number"
           }
         },
         "required": [
           "groups",
+          "textureGroups",
           "items",
           "page",
           "pageSize",
@@ -2095,6 +2219,61 @@
         ],
         "type": "object"
       },
+      "CreateModularRevisionDto": {
+        "properties": {
+          "baseRev": {
+            "description": "The current revision the new one is based on (null for the first); the new revision is (baseRev ?? 0) + 1 (409 when it moved).",
+            "minimum": 1,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "Revision payload version 1 (scene-schema ModularSystemRevPayloadSchema): {payloadVersion: 1, modules ≤ 16, finishes ≤ 48 (the first is the default), presets ≤ 16, rules {maxModules 1..8, openEnd WARN|BLOCK}}; at most 32 kB.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "baseRev",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "CreateModularSystemDto": {
+        "properties": {
+          "categoryId": {
+            "description": "The `moduler-kanepe` category or one of its descendants.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "slug": {
+            "description": "Not `revisions` or `by-product`.",
+            "maxLength": 80,
+            "minLength": 2,
+            "pattern": "^[a-z0-9-]{2,80}$",
+            "type": "string"
+          },
+          "vendorId": {
+            "description": "The vendor that owns the products (for ABO, the import vendor).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendorId",
+          "name",
+          "slug",
+          "categoryId"
+        ],
+        "type": "object"
+      },
       "CreateModuleDto": {
         "properties": {
           "config": {
@@ -2414,7 +2593,9 @@
               "LED_STRIP",
               "FLOOR_LAMP",
               "TABLE_LAMP",
-              "SCONCE"
+              "SCONCE",
+              "PANEL",
+              "LINEAR"
             ],
             "type": "string"
           },
@@ -2987,10 +3168,15 @@
           "customFurniture": {
             "description": "CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).",
             "type": "boolean"
+          },
+          "modular": {
+            "description": "MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED).",
+            "type": "boolean"
           }
         },
         "required": [
-          "customFurniture"
+          "customFurniture",
+          "modular"
         ],
         "type": "object"
       },
@@ -4717,6 +4903,1269 @@
         },
         "type": "object"
       },
+      "ModularAdminRevisionResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "payloadVersion": {
+            "type": "number"
+          },
+          "rev": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rev",
+          "payloadVersion",
+          "payload",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ModularBoundsMemberResponse": {
+        "properties": {
+          "cx": {
+            "type": "number"
+          },
+          "cz": {
+            "type": "number"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "itemId": {
+            "type": "string"
+          },
+          "rotationY": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "itemId",
+          "cx",
+          "cz",
+          "width",
+          "depth",
+          "rotationY"
+        ],
+        "type": "object"
+      },
+      "ModularBoundsRectResponse": {
+        "properties": {
+          "maxX": {
+            "type": "number"
+          },
+          "maxZ": {
+            "type": "number"
+          },
+          "minX": {
+            "type": "number"
+          },
+          "minZ": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "minX",
+          "minZ",
+          "maxX",
+          "maxZ"
+        ],
+        "type": "object"
+      },
+      "ModularBoundsResponse": {
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ModularBoundsMemberResponse"
+            },
+            "type": "array"
+          },
+          "rect": {
+            "$ref": "#/components/schemas/ModularBoundsRectResponse"
+          }
+        },
+        "required": [
+          "rect",
+          "members"
+        ],
+        "type": "object"
+      },
+      "ModularCandidateMappedAtResponse": {
+        "properties": {
+          "finishKey": {
+            "type": "string"
+          },
+          "moduleKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey"
+        ],
+        "type": "object"
+      },
+      "ModularCandidatePageResponse": {
+        "properties": {
+          "items": {
+            "description": "By name.",
+            "items": {
+              "$ref": "#/components/schemas/ModularCandidateResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "ModularCandidateResponse": {
+        "properties": {
+          "depth": {
+            "description": "Metres.",
+            "type": "number"
+          },
+          "glbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "mappedAt": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ModularCandidateMappedAtResponse"
+              }
+            ],
+            "description": "Present when the product is mapped in this system (the first row, by module and finish)."
+          },
+          "mobileGlbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "INACTIVE",
+              "DELETED"
+            ],
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/ModularMappingVariantResponse"
+            },
+            "type": "array"
+          },
+          "width": {
+            "description": "Metres.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "width",
+          "depth",
+          "price",
+          "thumbnailUrl",
+          "glbUrl",
+          "mobileGlbUrl",
+          "variants"
+        ],
+        "type": "object"
+      },
+      "ModularCoverageCellResponse": {
+        "properties": {
+          "finishKey": {
+            "type": "string"
+          },
+          "footprintDeltaCm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModularFootprintDeltaResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "moduleKey": {
+            "type": "string"
+          },
+          "problems": {
+            "description": "footprint, category, vendor, deleted, hidden.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "mapped",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "variantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ModularFootprintDeltaResponse": {
+        "properties": {
+          "dd": {
+            "description": "Product depth minus module depth, cm.",
+            "type": "number"
+          },
+          "dw": {
+            "description": "Product width minus module width, cm.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "dw",
+          "dd"
+        ],
+        "type": "object"
+      },
+      "ModularMappingProductResponse": {
+        "properties": {
+          "deletedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "depth": {
+            "description": "Metres.",
+            "type": "number"
+          },
+          "glbUrl": {
+            "description": "Current validated asset.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height": {
+            "description": "Metres.",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mobileGlbUrl": {
+            "description": "Current validated asset, mobile derivative.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "description": "Product price (admin-only read, also for non-public products).",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "INACTIVE",
+              "DELETED"
+            ],
+            "type": "string"
+          },
+          "takenDownAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "thumbnailUrl": {
+            "description": "First product image.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "description": "Metres.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "width",
+          "depth",
+          "height",
+          "status",
+          "price",
+          "thumbnailUrl",
+          "glbUrl",
+          "mobileGlbUrl"
+        ],
+        "type": "object"
+      },
+      "ModularMappingRemoveEntryDto": {
+        "properties": {
+          "finishKey": {
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "type": "string"
+          },
+          "moduleKey": {
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey"
+        ],
+        "type": "object"
+      },
+      "ModularMappingRowResponse": {
+        "properties": {
+          "finishKey": {
+            "type": "string"
+          },
+          "moduleKey": {
+            "type": "string"
+          },
+          "product": {
+            "$ref": "#/components/schemas/ModularMappingProductResponse"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModularMappingVariantResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "variantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey",
+          "productId",
+          "variantId",
+          "product",
+          "variant"
+        ],
+        "type": "object"
+      },
+      "ModularMappingSetEntryDto": {
+        "properties": {
+          "finishKey": {
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "type": "string"
+          },
+          "moduleKey": {
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "type": "string"
+          },
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "variantId": {
+            "description": "null maps the product itself (no variant).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey",
+          "productId",
+          "variantId"
+        ],
+        "type": "object"
+      },
+      "ModularMappingVariantResponse": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "available"
+        ],
+        "type": "object"
+      },
+      "ModularMappingWriteResponse": {
+        "properties": {
+          "categoryId": {
+            "type": "string"
+          },
+          "changed": {
+            "description": "False when every entry already matched (no version bump, no audit row).",
+            "type": "boolean"
+          },
+          "contentVersion": {
+            "description": "Compare-and-set token of the admin writes.",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currentRev": {
+            "description": "NULL only while DRAFT and before the first revision.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SOFA",
+              "WARDROBE"
+            ],
+            "type": "string"
+          },
+          "moderatedVersion": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "publishedRev": {
+            "description": "The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vendorId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "slug",
+          "name",
+          "kind",
+          "categoryId",
+          "status",
+          "currentRev",
+          "publishedRev",
+          "contentVersion",
+          "moderatedVersion",
+          "createdAt",
+          "updatedAt",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "ModularPresetLayoutResponse": {
+        "properties": {
+          "bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModularBoundsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/ModularPresetModuleResponse"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "ok",
+          "reasons",
+          "modules",
+          "bounds"
+        ],
+        "type": "object"
+      },
+      "ModularPresetModuleResponse": {
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "mapped": {
+            "description": "Whether the module is mapped in the default finish.",
+            "type": "boolean"
+          },
+          "moduleKey": {
+            "type": "string"
+          },
+          "rotationY": {
+            "description": "Radians.",
+            "type": "number"
+          },
+          "x": {
+            "description": "Metres, preset laid out at the origin.",
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "itemId",
+          "moduleKey",
+          "x",
+          "z",
+          "rotationY",
+          "mapped"
+        ],
+        "type": "object"
+      },
+      "ModularPublicMappingResponse": {
+        "properties": {
+          "finishKey": {
+            "type": "string"
+          },
+          "moduleKey": {
+            "type": "string"
+          },
+          "product": {
+            "$ref": "#/components/schemas/ModularPublicProductResponse"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModularPublicVariantResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey",
+          "product",
+          "variant"
+        ],
+        "type": "object"
+      },
+      "ModularPublicProductResponse": {
+        "properties": {
+          "glb": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "mobileGlb": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "thumbnail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "price",
+          "thumbnail",
+          "glb",
+          "mobileGlb"
+        ],
+        "type": "object"
+      },
+      "ModularPublicSystemResponse": {
+        "properties": {
+          "currentRev": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SOFA",
+              "WARDROBE"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "kind",
+          "currentRev"
+        ],
+        "type": "object"
+      },
+      "ModularPublicVariantResponse": {
+        "properties": {
+          "available": {
+            "description": "Unavailable variants are listed (the configurator shows them disabled).",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "priceDelta": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "priceDelta",
+          "available"
+        ],
+        "type": "object"
+      },
+      "ModularPublicViewResponse": {
+        "properties": {
+          "mapping": {
+            "description": "Publicly visible products only.",
+            "items": {
+              "$ref": "#/components/schemas/ModularPublicMappingResponse"
+            },
+            "type": "array"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "The current revision payload (payloadVersion 1).",
+            "type": "object"
+          },
+          "system": {
+            "$ref": "#/components/schemas/ModularPublicSystemResponse"
+          }
+        },
+        "required": [
+          "system",
+          "payload",
+          "mapping"
+        ],
+        "type": "object"
+      },
+      "ModularRetiredRowResponse": {
+        "properties": {
+          "finishKey": {
+            "type": "string"
+          },
+          "moduleKey": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "variantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey",
+          "productId",
+          "variantId"
+        ],
+        "type": "object"
+      },
+      "ModularRevisionCreatedResponse": {
+        "properties": {
+          "contentVersion": {
+            "type": "number"
+          },
+          "currentRev": {
+            "type": "number"
+          },
+          "systemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "systemId",
+          "currentRev",
+          "contentVersion"
+        ],
+        "type": "object"
+      },
+      "ModularRevisionListItemResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "rev": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rev",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ModularRevisionReadResponse": {
+        "properties": {
+          "payload": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "rev": {
+            "type": "number"
+          },
+          "systemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "systemId",
+          "rev",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "ModularRevisionResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdById": {
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "The payload, read with the schema of its payloadVersion.",
+            "type": "object"
+          },
+          "payloadVersion": {
+            "type": "number"
+          },
+          "rev": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rev",
+          "payloadVersion",
+          "payload",
+          "createdAt",
+          "createdById"
+        ],
+        "type": "object"
+      },
+      "ModularSystemDetailResponse": {
+        "properties": {
+          "categoryId": {
+            "type": "string"
+          },
+          "contentVersion": {
+            "description": "Compare-and-set token of the admin writes.",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currentRev": {
+            "description": "NULL only while DRAFT and before the first revision.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "currentRevision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModularRevisionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SOFA",
+              "WARDROBE"
+            ],
+            "type": "string"
+          },
+          "mapping": {
+            "description": "Rows of keys a later revision dropped stay listed (ignored by the palette).",
+            "items": {
+              "$ref": "#/components/schemas/ModularMappingRowResponse"
+            },
+            "type": "array"
+          },
+          "moderatedVersion": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "publishedRev": {
+            "description": "The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "revisions": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ModularRevisionListItemResponse"
+            },
+            "type": "array"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vendorId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "slug",
+          "name",
+          "kind",
+          "categoryId",
+          "status",
+          "currentRev",
+          "publishedRev",
+          "contentVersion",
+          "moderatedVersion",
+          "createdAt",
+          "updatedAt",
+          "currentRevision",
+          "revisions",
+          "mapping"
+        ],
+        "type": "object"
+      },
+      "ModularSystemPageResponse": {
+        "properties": {
+          "items": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ModularSystemSummaryResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "ModularSystemResponse": {
+        "properties": {
+          "categoryId": {
+            "type": "string"
+          },
+          "contentVersion": {
+            "description": "Compare-and-set token of the admin writes.",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currentRev": {
+            "description": "NULL only while DRAFT and before the first revision.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SOFA",
+              "WARDROBE"
+            ],
+            "type": "string"
+          },
+          "moderatedVersion": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "publishedRev": {
+            "description": "The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vendorId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "slug",
+          "name",
+          "kind",
+          "categoryId",
+          "status",
+          "currentRev",
+          "publishedRev",
+          "contentVersion",
+          "moderatedVersion",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ModularSystemSummaryResponse": {
+        "properties": {
+          "categoryId": {
+            "type": "string"
+          },
+          "contentVersion": {
+            "description": "Compare-and-set token of the admin writes.",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currentRev": {
+            "description": "NULL only while DRAFT and before the first revision.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "SOFA",
+              "WARDROBE"
+            ],
+            "type": "string"
+          },
+          "mappingCount": {
+            "type": "number"
+          },
+          "moderatedVersion": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "publishedRev": {
+            "description": "The highest revision made current while ACTIVE; readers outside the admin area see revisions up to it only.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vendorId": {
+            "type": "string"
+          },
+          "vendorName": {
+            "description": "The vendor company name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "slug",
+          "name",
+          "kind",
+          "categoryId",
+          "status",
+          "currentRev",
+          "publishedRev",
+          "contentVersion",
+          "moderatedVersion",
+          "createdAt",
+          "updatedAt",
+          "mappingCount",
+          "vendorName"
+        ],
+        "type": "object"
+      },
+      "ModularValidateResponse": {
+        "properties": {
+          "coverage": {
+            "description": "Module × finish of the current payload.",
+            "items": {
+              "$ref": "#/components/schemas/ModularCoverageCellResponse"
+            },
+            "type": "array"
+          },
+          "currentRev": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "issues": {
+            "description": "validateModularRevPayload reasons of the current payload (`no-revision` without one).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/ModularPresetLayoutResponse"
+            },
+            "type": "array"
+          },
+          "retired": {
+            "description": "Mapping rows whose keys the current payload no longer has.",
+            "items": {
+              "$ref": "#/components/schemas/ModularRetiredRowResponse"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          },
+          "systemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "systemId",
+          "status",
+          "currentRev",
+          "issues",
+          "presets",
+          "coverage",
+          "retired"
+        ],
+        "type": "object"
+      },
       "NoteDto": {
         "properties": {
           "note": {
@@ -4949,8 +6398,18 @@
             "description": "AI uses per period",
             "type": "number"
           },
+          "aiDailyAttempts": {
+            "description": "End user: AI proposals a user may start per UTC day (charged or not)",
+            "minimum": 1,
+            "type": "number"
+          },
           "aiEnabled": {
             "type": "boolean"
+          },
+          "aiMonthlyCostCapCents": {
+            "description": "End user: ceiling on one user's UTC-month AI spend, US cents",
+            "minimum": 1,
+            "type": "number"
           },
           "captureEnabled": {
             "type": "boolean"
@@ -5110,6 +6569,23 @@
         ],
         "type": "object"
       },
+      "PriceBandDto": {
+        "properties": {
+          "max": {
+            "description": "TRY, hard ceiling for what the AI adds",
+            "type": "number"
+          },
+          "min": {
+            "description": "TRY, advisory lower bound",
+            "type": "number"
+          }
+        },
+        "required": [
+          "min",
+          "max"
+        ],
+        "type": "object"
+      },
       "ProductBatchResponse": {
         "properties": {
           "acceptsRecessed": {
@@ -5216,7 +6692,9 @@
               "LED_STRIP",
               "FLOOR_LAMP",
               "TABLE_LAMP",
-              "SCONCE"
+              "SCONCE",
+              "PANEL",
+              "LINEAR"
             ],
             "type": "string"
           },
@@ -5251,6 +6729,10 @@
           },
           "price": {
             "type": "number"
+          },
+          "priceIndicative": {
+            "description": "CV2-16b1a: the price is an estimate (\"Tahmini\"): the vendor is importer-bound.",
+            "type": "boolean"
           },
           "recessEligible": {
             "description": "Current VALIDATED asset with an admitted rectangular depth inside its measured height.",
@@ -5313,6 +6795,7 @@
           "name",
           "price",
           "currency",
+          "priceIndicative",
           "width",
           "depth",
           "height",
@@ -5461,6 +6944,22 @@
           "price": {
             "type": "number"
           },
+          "priceIndicative": {
+            "description": "CV2-16b1a: the price is an estimate (\"Tahmini\"): the vendor is importer-bound.",
+            "type": "boolean"
+          },
+          "priceUnit": {
+            "description": "CV2-16b1a: a SURFACE price per m² or per litre; null for an object.",
+            "enum": [
+              "M2",
+              "LITRE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reviewCount": {
             "type": "number"
           },
@@ -5487,6 +6986,8 @@
           "name",
           "price",
           "currency",
+          "priceIndicative",
+          "priceUnit",
           "width",
           "depth",
           "height",
@@ -5581,12 +7082,20 @@
           },
           "productSlug": {
             "type": "string"
+          },
+          "textures": {
+            "description": "CV2-16b1a: credited texture sources of a surface product (empty otherwise).",
+            "items": {
+              "$ref": "#/components/schemas/TextureCreditResponse"
+            },
+            "type": "array"
           }
         },
         "required": [
           "productSlug",
           "productName",
-          "models"
+          "models",
+          "textures"
         ],
         "type": "object"
       },
@@ -5668,14 +7177,14 @@
             ]
           },
           "recessDepth": {
-            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).",
             "type": [
               "number",
               "null"
             ]
           },
           "recessShape": {
-            "description": "Authored flange shape; only RECTANGLE is admitted.",
+            "description": "Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE \"base to rim underside\" meaning.",
             "type": [
               "string",
               "null"
@@ -5825,6 +7334,10 @@
           "category": {
             "$ref": "#/components/schemas/ProductDetailCategoryResponse"
           },
+          "categorySlug": {
+            "description": "CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.",
+            "type": "string"
+          },
           "colours": {
             "items": {
               "type": "string"
@@ -5877,7 +7390,9 @@
               "LED_STRIP",
               "FLOOR_LAMP",
               "TABLE_LAMP",
-              "SCONCE"
+              "SCONCE",
+              "PANEL",
+              "LINEAR"
             ],
             "type": "string"
           },
@@ -5930,6 +7445,10 @@
           },
           "price": {
             "type": "number"
+          },
+          "priceIndicative": {
+            "description": "CV2-16b1a: the price is an estimate (\"Tahmini\"): the vendor is importer-bound.",
+            "type": "boolean"
           },
           "recessEligible": {
             "description": "Current VALIDATED asset with an admitted rectangular depth inside its measured height.",
@@ -5988,6 +7507,7 @@
         },
         "required": [
           "kind",
+          "categorySlug",
           "surface",
           "opening",
           "id",
@@ -5996,6 +7516,7 @@
           "description",
           "price",
           "currency",
+          "priceIndicative",
           "width",
           "depth",
           "height",
@@ -6275,6 +7796,72 @@
         ],
         "type": "object"
       },
+      "ProposeDto": {
+        "properties": {
+          "allowMoveManual": {
+            "description": "Consent to move the design's own items; only with mode PLACE_ONLY.",
+            "type": "boolean"
+          },
+          "baseVersion": {
+            "description": "Saved-design version the editor scene is based on (as in PUT /designs/:id).",
+            "type": "number"
+          },
+          "brief": {
+            "description": "1..2000 characters after normalisation (raw input up to 8000)",
+            "type": "string"
+          },
+          "existingSuggestions": {
+            "description": "AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY).",
+            "type": "boolean"
+          },
+          "locale": {
+            "description": "AI-15: language of the designer notes (the UI language); default tr.",
+            "enum": [
+              "tr",
+              "en"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "FULL_ROOM",
+              "PLACE_ONLY",
+              "PICK_ONLY"
+            ],
+            "type": "string"
+          },
+          "pinnedProductIds": {
+            "description": "Products the user chose (OBJECT, non-opening, non-bundle).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "priceBand": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PriceBandDto"
+              }
+            ],
+            "description": "AI-14 F8: absent = no budget (the AI picks what fits the design best)."
+          },
+          "requestKey": {
+            "description": "One per click; reused only for a network retry with exactly the same body.",
+            "type": "string"
+          },
+          "scene": {
+            "description": "The editor's current SceneDocument; absent means the saved scene.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "requestKey",
+          "baseVersion",
+          "brief",
+          "mode"
+        ],
+        "type": "object"
+      },
       "ProxyBounds": {
         "properties": {
           "d": {
@@ -6332,7 +7919,9 @@
               "LED_STRIP",
               "FLOOR_LAMP",
               "TABLE_LAMP",
-              "SCONCE"
+              "SCONCE",
+              "PANEL",
+              "LINEAR"
             ],
             "type": "string"
           },
@@ -6549,6 +8138,37 @@
           "longitude",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "PutModularMappingDto": {
+        "properties": {
+          "contentVersion": {
+            "description": "The system contentVersion the change was made from (compare-and-set).",
+            "minimum": 1,
+            "type": "number"
+          },
+          "remove": {
+            "description": "Module × finish pairs to unmap (a pair not mapped is ignored).",
+            "items": {
+              "$ref": "#/components/schemas/ModularMappingRemoveEntryDto"
+            },
+            "maxItems": 800,
+            "type": "array"
+          },
+          "set": {
+            "description": "Module × finish -> product (and variant); upserted.",
+            "items": {
+              "$ref": "#/components/schemas/ModularMappingSetEntryDto"
+            },
+            "maxItems": 800,
+            "type": "array"
+          }
+        },
+        "required": [
+          "contentVersion",
+          "set",
+          "remove"
         ],
         "type": "object"
       },
@@ -7116,6 +8736,35 @@
         ],
         "type": "object"
       },
+      "RoomDraftDto": {
+        "properties": {
+          "locale": {
+            "default": "tr",
+            "description": "Language of the summary and of the model's notes.",
+            "enum": [
+              "tr",
+              "en"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "3-2000 characters (trimmed), Turkish or English; no control characters except newline. CRLF becomes a newline and a lone CR or a tab becomes a space.",
+            "type": "string"
+          },
+          "units": {
+            "description": "Unit of bare numbers in the text; omitted = the model infers it.",
+            "enum": [
+              "m",
+              "cm"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
       "RoomResponse": {
         "properties": {
           "area": {
@@ -7282,12 +8931,14 @@
               "LED_STRIP",
               "FLOOR_LAMP",
               "TABLE_LAMP",
-              "SCONCE"
+              "SCONCE",
+              "PANEL",
+              "LINEAR"
             ],
             "type": "string"
           },
           "defaultRecessDepth": {
-            "description": "CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves.",
+            "description": "CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves.",
             "maximum": 1.5,
             "type": [
               "number",
@@ -7645,6 +9296,12 @@
           "coverageM2PerLitre": {
             "type": "number"
           },
+          "packM2": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "paintCode": {
             "type": "string"
           },
@@ -7674,6 +9331,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "wastePct": {
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -7705,6 +9368,12 @@
           "normalMapUrl": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "packM2": {
+            "type": [
+              "number",
               "null"
             ]
           },
@@ -7752,6 +9421,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "wastePct": {
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -7835,6 +9510,107 @@
           "planCode"
         ],
         "type": "object"
+      },
+      "TextureCreditGroupResponse": {
+        "properties": {
+          "attribution": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "productCount": {
+            "description": "Publicly visible products using this source.",
+            "type": "number"
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TextureCreditSource"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "attribution",
+          "productCount"
+        ],
+        "type": "object"
+      },
+      "TextureCreditResponse": {
+        "properties": {
+          "attribution": {
+            "description": "Fixed credit line of the source (sources-cv216.json); not stored free text.",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "licenceName": {
+            "type": "string"
+          },
+          "licenceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slot": {
+            "description": "color, normal, roughness or thumbnail.",
+            "type": "string"
+          },
+          "source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TextureCreditSource"
+              }
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "slot",
+          "licenceId",
+          "licenceName",
+          "licenceUrl",
+          "author",
+          "attribution",
+          "sourceUrl",
+          "changes"
+        ],
+        "type": "object"
+      },
+      "TextureCreditSource": {
+        "enum": [
+          "ambientcg",
+          "polyhaven"
+        ],
+        "type": "string"
       },
       "ThreadDetailResponse": {
         "properties": {
@@ -8198,6 +9974,33 @@
         ],
         "type": "object"
       },
+      "UpdateModularSystemDto": {
+        "properties": {
+          "contentVersion": {
+            "description": "The contentVersion the change was made from (compare-and-set: 409 when it moved meanwhile).",
+            "minimum": 1,
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "description": "DRAFT -> ACTIVE and ACTIVE <-> HIDDEN only; ACTIVE runs the preconditions.",
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "contentVersion"
+        ],
+        "type": "object"
+      },
       "UpdateModuleDto": {
         "properties": {
           "config": {
@@ -8330,7 +10133,9 @@
               "LED_STRIP",
               "FLOOR_LAMP",
               "TABLE_LAMP",
-              "SCONCE"
+              "SCONCE",
+              "PANEL",
+              "LINEAR"
             ],
             "type": "string"
           },
@@ -8475,7 +10280,9 @@
               "LED_STRIP",
               "FLOOR_LAMP",
               "TABLE_LAMP",
-              "SCONCE"
+              "SCONCE",
+              "PANEL",
+              "LINEAR"
             ],
             "type": "string"
           },
@@ -8826,8 +10633,16 @@
           "aiAllowanceRemaining": {
             "type": "number"
           },
+          "aiDailyAttempts": {
+            "description": "AI proposals the user may start per UTC day",
+            "type": "number"
+          },
           "aiEnabled": {
             "type": "boolean"
+          },
+          "aiMonthlyCostCapCents": {
+            "description": "Ceiling on the user's UTC-month AI spend, US cents",
+            "type": "number"
           },
           "captureEnabled": {
             "type": "boolean"
@@ -8856,6 +10671,8 @@
           "captureEnabled",
           "aiEnabled",
           "aiAllowanceRemaining",
+          "aiDailyAttempts",
+          "aiMonthlyCostCapCents",
           "variantsEnabled"
         ],
         "type": "object"
@@ -11363,6 +13180,575 @@
           }
         ],
         "summary": "Start a request (SUBMITTED → IN_PROGRESS) or reject it with a note",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems": {
+      "get": {
+        "operationId": "AdminModularSystemsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vendorId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "DRAFT",
+                "ACTIVE",
+                "HIDDEN"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page number (100 systems per page, newest first).",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularSystemPageResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Modular systems, newest first, 100 per page",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminModularSystemsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateModularSystemDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularSystemResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_SLUG_TAKEN"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_CATEGORY_INVALID; MODULAR_VENDOR_INVALID (no such vendor)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a DRAFT system of a vendor under moduler-kanepe (or a descendant)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}": {
+      "get": {
+        "operationId": "AdminModularSystemsController_detail_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularSystemDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One system: current payload, revision list and the mapping with product name, dims and status",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminModularSystemsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModularSystemDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularSystemResponse"
+                }
+              }
+            },
+            "description": "The system; values equal to the stored ones change nothing (no version bump, no audit)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOTHING_TO_UPDATE"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_SYSTEM_VERSION_CONFLICT (details.contentVersion)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_STATUS_INVALID (details.reasons: path:<from>-><to>; ACTIVE preconditions no-revision, payload:<reason>, coverage:<preset>, hidden:<module>:<finish>, footprint:<module>:<finish>)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change name or status (DRAFT -> ACTIVE, ACTIVE <-> HIDDEN; ACTIVE runs the preconditions); compare-and-set on contentVersion",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}/candidates": {
+      "get": {
+        "description": "Vendor and category come from the system. `q` is a case-insensitive name search.",
+        "operationId": "AdminModularSystemsController_candidates_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive name search.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page number (50 products per page, by name).",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularCandidatePageResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The system vendor's non-deleted products in the system category subtree (the mapping picker), by name, 50 per page",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}/mapping": {
+      "put": {
+        "operationId": "AdminModularSystemsController_putMapping_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutModularMappingDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularMappingWriteResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_SYSTEM_VERSION_CONFLICT (details.contentVersion)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_MAPPING_INVALID (details.entries: [{index, reason}], reasons key_unknown, footprint {dw, dd} (cm), product_shape, vendor, category, variant_owner, taken, deleted, duplicate; a commit-time refusal has no index); MODULAR_ACTIVE_COVERAGE (details.presets)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set and remove module × finish -> product (variant) rows in one transaction (≤ 800 each); compare-and-set on contentVersion",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}/revisions": {
+      "post": {
+        "operationId": "AdminModularSystemsController_createRevision_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateModularRevisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularRevisionCreatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_REVISION_CONFLICT (details.currentRev)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Append revision (baseRev ?? 0) + 1 and move the system to it; baseRev is the compare-and-set token",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}/revisions/{rev}": {
+      "get": {
+        "operationId": "AdminModularSystemsController_revision_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Revision number (from 1).",
+            "in": "path",
+            "name": "rev",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularAdminRevisionResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One revision of a system in any status (read-only, the admin history)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}/validate": {
+      "post": {
+        "operationId": "AdminModularSystemsController_validate_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularValidateResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "No writes: payload issues, each preset laid out (transforms, bounds) and the module × finish coverage matrix",
         "tags": [
           "admin"
         ]
@@ -13886,6 +16272,62 @@
         ]
       }
     },
+    "/api/v1/admin/vendors/{id}/bind-owner": {
+      "post": {
+        "operationId": "AdminVendorsController_bindOwner_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindOwnerDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindOwnerResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VENDOR_NOT_IMPORTED, VENDOR_ALREADY_BOUND or EMAIL_TAKEN"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bind an importer-bound vendor to its real owner mailbox (superadmin); a password reset mail follows",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/vendors/{id}/checklist": {
       "patch": {
         "operationId": "AdminVendorReviewController_checklist_v1",
@@ -14798,7 +17240,20 @@
     "/api/v1/categories": {
       "get": {
         "operationId": "CategoriesController_tree_v1",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "CV2-16a: `1` also returns the new categories that are still thin (fewer than 2 cards). Used by the vendor/admin pickers and name lookups.",
+            "in": "query",
+            "name": "sparse",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -15043,6 +17498,16 @@
               }
             },
             "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED) is off in this environment"
           },
           "default": {
             "content": {
@@ -15427,7 +17892,7 @@
                 }
               }
             },
-            "description": "FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [
@@ -15438,6 +17903,123 @@
         "summary": "Save the scene: validates with FR-DSN-26, bumps the version, returns cost (FR-DSN-11)",
         "tags": [
           "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/accept": {
+      "post": {
+        "operationId": "AiProposeController_accept_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record that the user accepted a proposal (AI_ACCEPT, once per proposal)",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/alternatives": {
+      "post": {
+        "operationId": "AiProposeController_alternativesFor_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlternativesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "AlternativesResponse (see AI-06)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Code-only \"başka öner\" for one slot of a stored proposal: product ids and prices, no model call, no allowance",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/propose": {
+      "post": {
+        "operationId": "AiProposeController_propose_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "ProposalResponse (see AI-04)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Propose a scene for this design (never saved). Allow clients at least 75 s.",
+        "tags": [
+          "ai"
         ]
       }
     },
@@ -15522,7 +18104,7 @@
                 }
               }
             },
-            "description": "FEATURE_DISABLED (new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [
@@ -16366,6 +18948,138 @@
         ]
       }
     },
+    "/api/v1/modular-systems/by-product/{productId}": {
+      "get": {
+        "operationId": "ModularSystemsController_byProduct_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularPublicViewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND (flag off, product not mapped or not visible, system not ACTIVE)"
+          }
+        },
+        "summary": "The ACTIVE system a publicly visible product is mapped to, with its payload and visible mapping (flag on only)",
+        "tags": [
+          "modular-systems"
+        ]
+      }
+    },
+    "/api/v1/modular-systems/revisions": {
+      "get": {
+        "description": "Returns the found pairs (a DRAFT system is never served; HIDDEN systems stay readable). Cache-Control is `private, max-age=31536000, immutable` when at least one pair was asked for and every pair was found, otherwise `private, no-store`.",
+        "operationId": "ModularSystemsController_revisions_v1",
+        "parameters": [
+          {
+            "description": "Comma-separated systemId:rev (at most 16, no repeats), given once",
+            "in": "query",
+            "name": "pairs",
+            "required": false,
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModularRevisionReadResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PAIRS_INVALID"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pinned system revisions by (systemId, rev); immutable, flag-independent",
+        "tags": [
+          "modular-systems"
+        ]
+      }
+    },
+    "/api/v1/modular-systems/{slug}": {
+      "get": {
+        "operationId": "ModularSystemsController_bySlug_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularPublicViewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND (flag off, unknown or not ACTIVE)"
+          }
+        },
+        "summary": "An ACTIVE system by slug, with its payload and visible mapping (flag on only)",
+        "tags": [
+          "modular-systems"
+        ]
+      }
+    },
     "/api/v1/plans": {
       "get": {
         "operationId": "PlansController_list_v1",
@@ -16642,6 +19356,19 @@
       "get": {
         "operationId": "ProductsController_batch_v1",
         "parameters": [
+          {
+            "description": "CV2-04g: `new` (the default) asks for products to place NEW (picker, add, replace, copy): while RECESS_ENABLED is off a product whose current asset has recess shape CIRCLE (a recessed ceiling spot) is left out. Send `saved` to resolve ids already in a saved design or share (always returned, inert while the flag is off).",
+            "in": "query",
+            "name": "placement",
+            "required": false,
+            "schema": {
+              "enum": [
+                "new",
+                "saved"
+              ],
+              "type": "string"
+            }
+          },
           {
             "description": "Comma-separated product ids (max 100), given once",
             "in": "query",
@@ -17177,6 +19904,36 @@
         "summary": "My rooms (FR-ROOM-06)",
         "tags": [
           "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/ai/draft": {
+      "post": {
+        "operationId": "RoomDraftController_draft_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoomDraftDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "RoomDraftResponse (see AI-05)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Turn a free-text description into a room draft (the body of POST /rooms/rect or /rooms/polygon). Nothing is saved.",
+        "tags": [
+          "ai"
         ]
       }
     },
@@ -19437,7 +22194,7 @@
             "description": ""
           },
           "409": {
-            "description": "SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to"
+            "description": "SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to, or PRODUCT_MODULAR_MAPPED {constraint} when it would break the listing's modular system mapping (category outside the system subtree, bundle)"
           }
         },
         "security": [

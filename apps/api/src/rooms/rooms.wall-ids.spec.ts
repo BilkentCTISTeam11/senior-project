@@ -5,6 +5,7 @@ import { type RoomDocument, RoomDocumentSchema, type Vec2 } from '@keyif/scene-s
 import { interiorWallFromAttachment, wallAttachmentOf } from '@keyif/scene-engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoomsService } from './rooms.service';
+import { DesignsService } from './designs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
@@ -57,6 +58,8 @@ const tx = {
   },
   userConsent: { findMany: vi.fn(), create: vi.fn() },
   roomOpening: { deleteMany: vi.fn(), createMany: vi.fn() },
+  // 61-H (merge): a room edit that changes the ceiling shape checks the room's designs (none here).
+  design: { aggregate: vi.fn(), findMany: vi.fn() },
 };
 const prisma = { ...tx, $transaction: vi.fn() };
 let service: RoomsService;
@@ -73,6 +76,8 @@ beforeEach(async () => {
       { provide: EntitlementsService, useValue: { assertUser: vi.fn() } },
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
+      // 61-H (merge): the room service checks a room's designs through the designs service.
+      { provide: DesignsService, useValue: { catalogFor: vi.fn() } },
     ],
   }).compile();
   service = module.get(RoomsService);
@@ -84,6 +89,8 @@ beforeEach(async () => {
     ...tx.room.updateMany.mock.calls.at(-1)?.[0].data,
   }));
   tx.userConsent.findMany.mockResolvedValue([]);
+  tx.design.aggregate.mockResolvedValue({ _max: { updatedAt: null } });
+  tx.design.findMany.mockResolvedValue([]);
   prisma.$transaction.mockImplementation(async (fn) => fn(tx));
 });
 

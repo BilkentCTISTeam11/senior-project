@@ -303,3 +303,12 @@ export async function createRecessWorld(
     return world;
   }
 }
+
+/**
+ * The database the CV3 suites (kitchen-runs, config-line-seed) must run on: `keyif_cv3_e2e` locally, or the
+ * throwaway `keyif` Postgres of GitHub Actions CI under the same conditions as {@link assertE2eDatabase}.
+ */
+export function cv3E2eDatabase(url = process.env.DATABASE_URL, env: NodeJS.ProcessEnv = process.env): string {
+  const name = assertE2eDatabase(url, env);
+  return name === 'keyif' ? 'keyif' : 'keyif_cv3_e2e';
+}

@@ -280,7 +280,7 @@ describe('M5: the stacked module sheet', () => {
     const module = container.querySelector('[data-testid="kitchen-module-sheet"]')!.closest('[role="dialog"]') as HTMLElement;
     expect(kitchen.hasAttribute('inert')).toBe(true);
     expect(module.getAttribute('aria-modal')).toBe('true');
-    const focusable = [...module.querySelectorAll<HTMLElement>('button, input')].filter((el) => el.tabIndex >= 0 && el.getAttribute('aria-hidden') !== 'true' && !(el as HTMLButtonElement).disabled);
+    const focusable = [...module.querySelectorAll<HTMLElement>('button, input, [role="slider"]')].filter((el) => el.tabIndex >= 0 && el.getAttribute('aria-hidden') !== 'true' && !(el as HTMLButtonElement).disabled);
     focusable.at(-1)!.focus();
     expect(press(focusable.at(-1)!, 'Tab').defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(focusable[0]);

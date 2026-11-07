@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AiModule } from './ai/ai.module';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
@@ -10,6 +11,7 @@ import { SettingsModule } from './settings/settings.module';
 import { AuthModule } from './auth/auth.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { ConfigLinesModule } from './config-lines/config-lines.module';
+import { ModularSystemsModule } from './modular-systems/modular-systems.module';
 import { StorageModule } from './storage/storage.module';
 import { AppConfigModule } from './config/app-config.module';
 import { AppConfigService } from './config/app-config.service';
@@ -58,6 +60,7 @@ import { VendorModule } from './vendor/vendor.module';
     GeoModule,
     StorageModule,
     EntitlementsModule,
+    AiModule,
     // Guard order: Throttler (here) → JwtAuth → Roles (AuthModule) → Tenant (TenancyModule).
     AuthModule,
     TenancyModule,
@@ -68,6 +71,7 @@ import { VendorModule } from './vendor/vendor.module';
     AdminModule,
     CatalogModule,
     ConfigLinesModule,
+    ModularSystemsModule,
     AssetsModule,
     RoomsModule,
     SharingModule,

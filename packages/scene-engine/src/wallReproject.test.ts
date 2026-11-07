@@ -11,6 +11,7 @@ import { pinFixedItems } from './mountRules';
 import { type ProductDims, validateScene } from './validation';
 import { reprojectWallItems, repairDetachedWallItems } from './wallReproject';
 import { wallsOf } from './polygon';
+import { CURTAIN_RAIL_STANDOFF, curtainOnRail, railForWindow } from './curtainRails';
 
 const room = (polygon: Vec2[], extra: Partial<RoomDocument> = {}): RoomDocument => ({
   schemaVersion: 1,
@@ -559,6 +560,46 @@ describe('repairDetachedWallItems (load fallback, old room unknown)', () => {
   });
 });
 
+describe('AI-07 E6c: a curtain on a rail stays at the rail standoff (review F1)', () => {
+  const win = { id: 'win', wallIndex: 2, type: 'WINDOW' as const, width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.5, swing: 'NONE' as const };
+  const r = room(rectangularRoomPolygon(5, 4), { openings: [win] });
+  const wall = wallsOf(r.floorPolygon)[2]!;
+  const rail = railForWindow(win, wall, r, 'rail-win');
+  const hung = (): SceneDocument => {
+    const p = curtainOnRail(rail, wall, win.offset + win.width / 2, 2.3);
+    return {
+      ...scene([item('c', 'curtain', p.x, p.z, { anchor: 'WALL', wallIndex: 2, rotationY: Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1]), position: { x: p.x, y: p.y, z: p.z } })]),
+      curtainRails: [rail],
+    };
+  };
+  const detached = (doc: SceneDocument, rm = r) =>
+    validateScene(rm, doc, products).issues.filter((i) => i.code === 'WALL_ITEM_DETACHED');
+
+  it('reload: repairDetachedWallItems keeps a rail-hung curtain where it is, and it validates clean', () => {
+    const s = hung();
+    expect(detached(s)).toEqual([]);
+    const out = repairDetachedWallItems(r, s, products);
+    expect(out).toBe(s);
+    expect(detached(out)).toEqual([]);
+  });
+
+  it('a curtain on a rail left flush on the wall (pre-E6c data) is re-hung at the standoff, then stays', () => {
+    const s = hung();
+    const flush = { ...s, items: [{ ...s.items[0]!, position: { ...s.items[0]!.position, z: 4 - 0.06 } }] };
+    expect(detached(flush)).toHaveLength(1);
+    const out = repairDetachedWallItems(r, flush, products);
+    expect(gapOf(r, out.items[0]!)).toBeCloseTo(CURTAIN_RAIL_STANDOFF - 0.06, 6);
+    expect(detached(out)).toEqual([]);
+    expect(repairDetachedWallItems(r, out, products)).toBe(out);
+  });
+
+  it('a room resize keeps a rail-hung curtain at the standoff', () => {
+    const b = room(rectangularRoomPolygon(5, 4.5), { openings: [win] });
+    const out = reprojectWallItems(r, b, hung(), products);
+    expect(gapOf(b, out.items[0]!)).toBeCloseTo(CURTAIN_RAIL_STANDOFF - 0.06, 6);
+  });
+});
+
 describe('WALL_ITEM_DETACHED', () => {
   it('warns only outside the existing 0.05 band', () => {
     const base = wallItem(big, 'm', 'mirror', 0, 2);
@@ -585,5 +626,31 @@ describe('WALL_ITEM_DETACHED', () => {
         (i) => i.code,
       ),
     ).not.toContain('WALL_ITEM_DETACHED');
+  });
+});
+
+describe('MOD-1a §3.3: composition members are skipped by the per-item repairs', () => {
+  it('reprojectWallItems leaves a member against a wall in place', () => {
+    const sofa = item('s', 'sofa', 2.5, 0.45);
+    const before = scene([sofa, { ...sofa, id: 'm', compositionId: 'c1' }]);
+    const next = reprojectWallItems(small, big, before, products);
+    expect(next.items[0]!.position.x).toBeCloseTo(4, 6);
+    expect(next.items[1]).toBe(before.items[1]);
+  });
+
+  it('repairDetachedWallItems leaves a member alone', () => {
+    const detached = { ...wallItem(small, 'w', 'mirror', 0, 2.5), position: { x: 2.5, y: 1.2, z: 1.5 } };
+    const before = scene([detached, { ...detached, id: 'm', compositionId: 'c1' }]);
+    const next = repairDetachedWallItems(small, before, products);
+    expect(next.items[0]!.position.z).toBeCloseTo(0.025, 6);
+    expect(next.items[1]).toBe(before.items[1]);
+  });
+
+  it('pinFixedItems leaves a member alone', () => {
+    const curtain = wallItem(small, 'c', 'curtain', 0, 2.5, 0.1);
+    const before = scene([curtain, { ...curtain, id: 'm', compositionId: 'c1' }]);
+    const next = pinFixedItems(small, before, Object.fromEntries([...products]));
+    expect(next.items[0]!.position.y).toBeCloseTo(0.4, 6);
+    expect(next.items[1]).toBe(before.items[1]);
   });
 });

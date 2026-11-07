@@ -46,17 +46,30 @@ async function setup(page: Page) {
   return { designId, headers };
 }
 
+/** 60-B: on a phone a pointer pick drops the sheet to small (content inert, out of the accessibility tree). Checks that
+ * it did, then raises it to half with the handle (a keyboard slider) so the panel can be read again. */
+async function expandAfterPick(page: Page, isMobile: boolean) {
+  if (!isMobile) return;
+  const handle = page.getByTestId('sheet-handle');
+  await expect(handle).toHaveAttribute('aria-valuetext', /Küçük/);
+  await handle.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(handle).not.toHaveAttribute('aria-valuetext', /Küçük/);
+}
+
 test('baseboard is off by default, and turning it on with colour, height and thickness persists', async ({
   page,
+  isMobile,
 }) => {
   test.setTimeout(90_000);
   const { designId, headers } = await setup(page);
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
 
+  // 60-F: the baseboard is its own section of "Odayı özelleştir", below "Ölçüleri kaydet".
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Duvar', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Duvar' });
+  await page.getByRole('menuitem', { name: 'Odayı özelleştir', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Odayı özelleştir' }).getByTestId('baseboard-section');
   const toggle = panel.getByRole('switch', { name: 'Süpürgeliği aç/kapat' });
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   // Off by default: no height slider or colour swatches for it yet.
@@ -79,16 +92,16 @@ test('baseboard is off by default, and turning it on with colour, height and thi
   await thicknessSlider.press('End');
   await expect(thicknessSlider).toHaveValue('30'); // BASEBOARD_THICKNESS_MAX
 
-  // Pick a different paint colour than the default first swatch — scoped to the baseboard
-  // section's own swatches, since the wall-colour swatches above it list the same paint names.
-  const baseboardSection = panel.locator('section', { hasText: 'Süpürgelik' });
-  const sageSwatch = baseboardSection.getByRole('button', { name: 'Adaçayı', exact: true });
+  // Pick a different paint colour than the default first swatch (the section's own swatches).
+  const sageSwatch = panel.getByRole('button', { name: 'Adaçayı', exact: true });
   await expect(sageSwatch).toBeVisible();
   await sageSwatch.click();
+  await expandAfterPick(page, isMobile);
   await expect(sageSwatch).toHaveAttribute('aria-pressed', 'true');
 
   // Phones: the panel is a bottom sheet over a dimmed viewport — close it before reaching Kaydet.
-  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+  const sheet = page.getByRole('dialog', { name: 'Odayı özelleştir' });
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
   const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   expect(saved.ok()).toBeTruthy();
@@ -103,23 +116,18 @@ test('baseboard is off by default, and turning it on with colour, height and thi
 
   await page.reload();
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Duvar', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Odayı özelleştir', exact: true }).click();
   await expect(panel.getByRole('switch', { name: 'Süpürgeliği aç/kapat' })).toHaveAttribute(
     'aria-checked',
     'true',
   );
   await expect(panel.getByRole('slider', { name: 'Süpürgelik yüksekliği' })).toHaveValue('20');
   await expect(panel.getByRole('slider', { name: 'Süpürgelik kalınlığı' })).toHaveValue('30');
-  await expect(
-    panel.locator('section', { hasText: 'Süpürgelik' }).getByRole('button', {
-      name: 'Adaçayı',
-      exact: true,
-    }),
-  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByRole('button', { name: 'Adaçayı', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   // Turning it back off clears the field entirely, not just a flag.
   await panel.getByRole('switch', { name: 'Süpürgeliği aç/kapat' }).click();
-  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
   const savedOff = await page.request.get(`/api/v1/designs/${designId}`, { headers });
   const designOff = (await savedOff.json()) as { scene: { baseboard?: unknown } };
@@ -147,8 +155,8 @@ test('older baseboards show 15 mm and API PUT/GET preserves thickness', async ({
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Duvar', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Duvar' });
+  await page.getByRole('menuitem', { name: 'Odayı özelleştir', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Odayı özelleştir' }).getByTestId('baseboard-section');
   await expect(panel.getByRole('slider', { name: 'Süpürgelik kalınlığı' })).toHaveValue('15');
 
   const legacyResponse = await page.request.get(`/api/v1/designs/${designId}`, { headers });

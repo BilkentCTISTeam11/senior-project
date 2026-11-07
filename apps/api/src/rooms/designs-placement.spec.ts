@@ -9,6 +9,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { AppConfigService } from '../config/app-config.service';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
 import { DesignsService } from './designs.service';
+import { EmptyModularCatalogProvider } from './modular-catalog.provider';
 
 const room: RoomDocument = {
   schemaVersion: 1,
@@ -37,7 +38,8 @@ const scene: SceneDocument = {
     },
   ],
 };
-const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false) => {
+const ROOM_STAMP = new Date('2026-11-04T10:00:00Z');
+const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false, roomDocument: RoomDocument = room) => {
   let stored = {
     id: 'd',
     roomId: 'room',
@@ -61,7 +63,9 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false)
       }),
       findUniqueOrThrow: vi.fn(async () => stored),
     },
-    room: { findUniqueOrThrow: vi.fn(async () => ({ document: room })) },
+    room: { findUniqueOrThrow: vi.fn(async () => ({ document: roomDocument, updatedAt: ROOM_STAMP })) },
+    // 61-H review 1: the design-save transaction locks the room row; unchanged room by default.
+    $queryRaw: vi.fn(async (..._args: unknown[]) => [{ updated_at: ROOM_STAMP, document: roomDocument }]),
     vendorProfile: { findMany: vi.fn(async () => []) },
     product: {
       findMany: vi.fn(async () =>
@@ -73,6 +77,7 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false)
           depth: 0.1,
           height: 0.7,
           anchorType: 'FLOOR',
+          fixtureType: id === 'tv' ? 'NONE' : 'SPOT',
           category: { slug: 'televizyon', placementRule: { allowedAnchors, carriesItems } },
           assets: [],
           name: 'TV',
@@ -89,6 +94,7 @@ const setup = (allowedAnchors: string[], carriesItems = false, isBundle = false)
     prisma as unknown as PrismaService,
     { assertUser: vi.fn() } as unknown as EntitlementsService,
     { get: () => false } as unknown as AppConfigService, // recess gate off
+    new EmptyModularCatalogProvider(),
   );
 };
 
@@ -147,5 +153,75 @@ describe('design cost vendors carry the inquiry flag (CV2-05g F15)', () => {
     const result = await service.get('u', 'd');
     expect(result.cost.vendors.length).toBeGreaterThan(0);
     for (const vendor of result.cost.vendors) expect(vendor).toMatchObject({ vendorId: 'v', acceptsInquiries: expected });
+  });
+});
+
+describe('room height change on save (task 61)', () => {
+  // The 0.7 m TV in a room whose ceiling is lower than the TV: it fits nowhere in the room.
+  const low: RoomDocument = { ...room, ceilingHeight: 0.6 };
+  const at = (y: number): SceneDocument => ({ ...scene, items: [{ ...scene.items[0]!, position: { ...scene.items[0]!.position, y } }] });
+
+  it('refuses a design with an item taller than the room (61-H: TOO_TALL_FOR_ROOM is a BLOCK), naming it', async () => {
+    const service = setup(['FLOOR', 'WALL'], false, false, low);
+    await expect(service.save('u', 'd', { scene: at(0), baseVersion: 1 })).rejects.toMatchObject({
+      response: {
+        code: 'PLACEMENT_BLOCKED',
+        details: { issues: expect.arrayContaining([expect.objectContaining({ code: 'TOO_TALL_FOR_ROOM', severity: 'BLOCK' })]) },
+      },
+    });
+  });
+
+  it('still refuses VERTICAL_BOUNDARY (the same item lifted off its lowest position)', async () => {
+    const service = setup(['FLOOR', 'WALL'], false, false, low);
+    await expect(service.save('u', 'd', { scene: at(0.1), baseVersion: 1 })).rejects.toMatchObject({
+      response: { code: 'PLACEMENT_BLOCKED' },
+    });
+  });
+});
+
+describe('fixture type reaches the engine dims (task 61 review C2)', () => {
+  it('catalogFor passes the product row fixtureType, so the server tells flush fixtures from rod-hung ones like the web', async () => {
+    const { dims } = await setup(['FLOOR', 'WALL']).catalogFor({
+      ...scene,
+      items: [...scene.items, { ...scene.items[0]!, id: 'o', productId: 'other' }],
+    });
+    expect(dims.get('tv')?.fixtureType).toBe('NONE');
+    expect(dims.get('other')?.fixtureType).toBe('SPOT');
+  });
+});
+
+describe('design save vs a concurrent room edit (61-H review 1)', () => {
+  // Unit test with mocks (no database): it checks that the save transaction takes the row lock and re-validates against
+  // the locked room. The lock semantics themselves (a room PATCH holds the row while it writes, FOR SHARE waits) are
+  // PostgreSQL's; an integration test would need a second connection racing on keyif_editor_light, not done here.
+  const internals = (service: DesignsService) =>
+    service as unknown as { prisma: { $queryRaw: ReturnType<typeof vi.fn>; design: { updateMany: ReturnType<typeof vi.fn> } } };
+
+  it('locks the room row FOR SHARE inside the save transaction', async () => {
+    const service = setup(['FLOOR', 'WALL']);
+    await service.save('u', 'd', { scene, baseVersion: 1 });
+    const call = internals(service).prisma.$queryRaw.mock.calls[0]!;
+    expect((call[0] as TemplateStringsArray).join('?')).toMatch(/FROM rooms WHERE id = \? FOR SHARE/);
+    expect(call[1]).toBe('room');
+  });
+
+  it('a room lowered after the check: the save is validated again and refused', async () => {
+    const service = setup(['FLOOR', 'WALL']);
+    internals(service).prisma.$queryRaw.mockResolvedValueOnce([
+      { updated_at: new Date('2026-11-04T10:00:05Z'), document: { ...room, ceilingHeight: 1.5 } },
+    ]);
+    await expect(service.save('u', 'd', { scene, baseVersion: 1 })).rejects.toMatchObject({
+      response: { code: 'PLACEMENT_BLOCKED' },
+    });
+    expect(internals(service).prisma.design.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('a room changed after the check that still fits: the save goes through', async () => {
+    const service = setup(['FLOOR', 'WALL']);
+    internals(service).prisma.$queryRaw.mockResolvedValueOnce([
+      { updated_at: new Date('2026-11-04T10:00:05Z'), document: { ...room, ceilingHeight: 2.5 } },
+    ]);
+    await service.save('u', 'd', { scene, baseVersion: 1 });
+    expect(internals(service).prisma.design.updateMany).toHaveBeenCalledTimes(1);
   });
 });
