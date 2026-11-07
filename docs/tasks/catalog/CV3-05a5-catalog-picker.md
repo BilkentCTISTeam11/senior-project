@@ -15,6 +15,8 @@ per-module settings are too long and complex. "Custom" must mean *more options, 
   layout: swatch plus a price difference ("+₺1.200"). Option counts grow as the Renoda line grows.
 - **Prices for now** are Renoda reference rates labelled "tahmini". Real vendor prices come with CV3-07 rate cards.
 
+> Rev 2 note (05a5b review, 2026-11-07): Esc order amended to put the option picker first (see §3.5).
+
 ## Rev 2 changes
 
 | Finding | Applied | Where |
@@ -145,7 +147,7 @@ rendered product photos beyond §4.3, new module types, interior layout (D11), c
 - Live region: price/result changes via `KitchenAnnouncer`, debounced 400 ms; an identical text is not announced twice.
 - Colour is never the only cue (check icon + text). Disabled cards stay focusable (`aria-disabled` + `aria-describedby`, as
   `KitchenControls.tsx:62`).
-- Focus-trap tests of `Sheet.tsx:92-112` are extended to the sticky tab row and to the Esc order (picker before kitchen sheet).
+- Focus-trap tests of `Sheet.tsx:92-112` are extended to the sticky tab row and to the Esc order. **Implemented Esc order (05a5b):** drag, option picker, "Hedef seçin", module sheet, kitchen sheet, selection. The picker is the top-most stacked modal, so it closes first (CV3-05a §6.4 listed "Hedef seçin" before it).
 
 ### 3.6 Turkish strings (`editor.kitchen.picker.*`, tr + en, key-coverage test)
 `title.module` "Modül ekle" · `title.option.{frontFinish,handle,carcass,worktop}` "Kapak", "Kulp", "Gövde", "Tezgâh" ·

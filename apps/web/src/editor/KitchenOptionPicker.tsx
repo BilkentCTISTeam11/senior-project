@@ -6,7 +6,7 @@
  * focus by the column count the grid really has (`ResizeObserver`), Enter / Space choose. Prices come from the frozen
  * scene, so a run drag never re-prices (spec §7).
  */
-import { Check } from 'lucide-react';
+import { Ban, Check } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RENODA_REFERENCE_CARD_V1 } from '@keyif/scene-schema';
@@ -29,11 +29,21 @@ export const ANNOUNCE_DEBOUNCE_MS = 400;
 
 export const columnsFor = (width: number) => Math.max(1, Math.floor((width + GRID_GAP_PX) / (CARD_MIN_PX + GRID_GAP_PX)));
 
+type T = (k: string, o?: Record<string, string>) => string;
+
 /** "+₺1.200" / "Dahil" / "−₺300" for a delta in kuruş excluding KDV (display rounding and KDV only here). */
-export function deltaText(t: (k: string, o?: Record<string, string>) => string, kurus: number): string {
+export function deltaText(t: T, kurus: number): string {
   const lira = displayTry(kurus, DELTA_STEP_TRY);
   if (lira === 0) return t('editor.kitchen.picker.delta.included');
   return t(lira > 0 ? 'editor.kitchen.picker.delta.plus' : 'editor.kitchen.picker.delta.minus', { price: formatPrice(Math.abs(lira)) });
+}
+
+/** The same figure in words ("300 lira daha ucuz"): glyphs like − and + are dropped by several screen readers. */
+export function deltaSpoken(t: T, kurus: number): string {
+  const lira = displayTry(kurus, DELTA_STEP_TRY);
+  if (lira === 0) return t('editor.kitchen.picker.delta.noneSr');
+  const amount = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 }).format(Math.abs(lira));
+  return t(lira > 0 ? 'editor.kitchen.picker.delta.moreSr' : 'editor.kitchen.picker.delta.lessSr', { amount });
 }
 
 interface Card {
@@ -58,11 +68,17 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
   const customFurnitureBaseline = useEditorStore((s) => s.customFurnitureBaseline);
   const lineId = useEditorStore((s) => s.kitchenCatalog.lineId);
   const draft = useEditorStore((s) => s.kitchenDraft);
-  const moduleGone = useEditorStore((s) => !!target.moduleId && !s.scene?.items.some((i) => i.id === target.moduleId));
+  // Web review M1: the picker belongs to the module sheet / run it was opened from. When the module sheet retargets to
+  // another module, closes (the selection cleared), the module is gone or the run no longer exists, it closes with them.
+  const stale = useEditorStore(
+    (s) =>
+      (!!target.moduleId && (s.kitchenModule !== target.moduleId || !s.scene?.items.some((i) => i.id === target.moduleId))) ||
+      (!!target.runId && !s.scene?.kitchenRuns?.some((r) => r.id === target.runId)),
+  );
   const close = () => useEditorStore.getState().openKitchenPicker(null);
   useEffect(() => {
-    if (moduleGone) useEditorStore.getState().openKitchenPicker(null);
-  }, [moduleGone]);
+    if (stale) useEditorStore.getState().openKitchenPicker(null);
+  }, [stale]);
 
   const scopes = useMemo(() => scopesOf(target), [target]);
   const [chosenScope, setChosenScope] = useState<PickerScope>(target.scope);
@@ -133,8 +149,10 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
     return () => ro.disconnect();
   }, []);
   const checkedAt = cards.findIndex((c) => c.checked);
-  const [active, setActive] = useState<number | null>(null);
-  const stop = Math.min(active ?? (checkedAt >= 0 ? checkedAt : 0), Math.max(0, cards.length - 1));
+  // The roving stop is a card key, not an index: the "Diziyle aynı" card appearing at 0 must not shift it (a11y m2).
+  const [activeKey, setActive] = useState<string | null>(null);
+  const activeAt = activeKey === null ? -1 : cards.findIndex((c) => c.key === activeKey);
+  const stop = activeAt >= 0 ? activeAt : checkedAt >= 0 ? checkedAt : 0;
   const onKey = (event: KeyboardEvent, index: number) => {
     const last = cards.length - 1;
     const to =
@@ -148,22 +166,39 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
     if (to === null) return;
     event.preventDefault();
     event.stopPropagation();
-    setActive(to);
+    setActive(cards[to]!.key);
     buttons.current[to]?.focus();
   };
 
   // Spoken result: debounced, and the same text twice in a row is not spoken again (spec §3.5).
-  const [pending, setPending] = useState('');
+  // A render-driven repeat of the same text is not spoken again; a new activation always is (a11y m4).
+  const [pending, setPendingState] = useState<{ text: string; fresh: boolean } | null>(null);
   const [spoken, setSpoken] = useState('');
   const lastSpoken = useRef('');
+  const setPending = (text: string, fresh = true) => setPendingState({ text, fresh });
   useEffect(() => {
-    if (!pending || pending === lastSpoken.current) return;
+    if (!pending?.text) return;
+    if (!pending.fresh && pending.text === lastSpoken.current) return;
     const timer = window.setTimeout(() => {
-      lastSpoken.current = pending;
-      setSpoken(pending);
+      lastSpoken.current = pending.text;
+      // Emptied first so an identical sentence is spoken again.
+      setSpoken('');
+      window.setTimeout(() => setSpoken(pending.text), 0);
     }, ANNOUNCE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [pending]);
+  // After a choice focus stays on the card of the chosen option, even when a "Diziyle aynı" card vanishes (a11y M1).
+  const focusAfter = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focusAfter.current;
+    if (!id) return;
+    focusAfter.current = null;
+    const at = cards.findIndex((c) => c.key === id);
+    if (at >= 0 && document.activeElement !== buttons.current[at]) {
+      setActive(id);
+      buttons.current[at]?.focus();
+    }
+  }, [cards]);
 
   const choose = (card: Card) => {
     if (card.disabled) return;
@@ -171,22 +206,45 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
     let r: RunActionResult = { ok: true, changed: false };
     if (target.draft) {
       const current = st.kitchenDraft;
-      if (current) st.setKitchenDraft({ ...current, look: { ...current.look, [kind]: card.id } as NonNullable<typeof current.look> });
+      if (current && current.look?.[kind] !== card.id) {
+        st.setKitchenDraft({ ...current, look: { ...current.look, [kind]: card.id } as NonNullable<typeof current.look> });
+        r = { ok: true, changed: true };
+      }
     } else if (kind === 'worktop') r = st.setRunParts(runScopeOf(scope, target.runId), { worktop: card.id });
     else if (scope === 'module') r = st.setModuleConfig(target.moduleId!, { [kind]: card.id });
     else r = st.setLook(runScopeOf(scope, target.runId), { [kind]: card.id });
+    // Focus stays on the card of the chosen option (the "Diziyle aynı" card may vanish with the choice).
+    focusAfter.current = card.key === '__run' ? card.id : card.key;
     if (!r.ok) {
       setPending(kitchenRefusalText(t, r.refusal));
       return;
     }
+    const skipped = r.lookSkipped ? t('editor.kitchen.picker.skipped', { count: r.lookSkipped }) : '';
+    if (!r.changed) {
+      // Nothing was written: never say "uygulandı" (web review M1).
+      setPending([t('editor.kitchen.picker.unchanged'), skipped].filter(Boolean).join(' '));
+      return;
+    }
     const name = visible.find((o) => o.id === card.id);
     const params = { kind: kindName, name: name ? label(name) : card.id };
-    const text = card.delta === undefined || card.delta === null || target.draft
+    const base = card.delta === undefined || card.delta === null || target.draft
       ? t('editor.kitchen.picker.applied', params)
-      : t('editor.kitchen.picker.appliedDelta', { ...params, delta: deltaText(t, card.delta) });
-    const skipped = r.lookSkipped ? ` ${t('editor.kitchen.picker.skipped', { count: r.lookSkipped })}` : '';
-    setPending(text + skipped);
+      : t('editor.kitchen.picker.appliedDelta', { ...params, delta: deltaSpoken(t, card.delta) });
+    const where = target.draft ? '' : t(`editor.kitchen.picker.scope.${scope}`);
+    setPending([where && `${where},`, base, skipped].filter(Boolean).join(' '));
   };
+
+  // A scope change re-prices silently: say the new scope total (a11y m5).
+  const lastScope = useRef(scope);
+  useEffect(() => {
+    if (lastScope.current === scope) return;
+    lastScope.current = scope;
+    if (!total) return;
+    const range = t('editor.kitchen.picker.range', { low: formatPrice(displayTry(total.low, TOTAL_STEP_TRY)), high: formatPrice(displayTry(total.high, TOTAL_STEP_TRY)) });
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPending(t('editor.kitchen.picker.scopeTotal', { scope: t(`editor.kitchen.picker.total.${scope}`), total: `${range} ${t('editor.kitchen.picker.vat')}` }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, total]);
 
   const currentName = baseline.mixed
     ? t('editor.kitchen.picker.mixed')
@@ -195,6 +253,8 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
         return o ? label(o) : '';
       })();
   const single = cards.length === 1;
+  // When every card refuses (a module that cannot be configured) the reason is shown once and each card points at it.
+  const allDisabled = cards.length > 0 && cards.every((c) => c.disabled);
   return (
     <div
       className="contents"
@@ -206,7 +266,7 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
         close();
       }}
     >
-      <Sheet title={kindName} onClose={close} testId="kitchen-picker-sheet" stacked>
+      <Sheet title={t('editor.kitchen.picker.dialogTitle', { kind: kindName })} onClose={close} testId="kitchen-picker-sheet" stacked>
         <div className="space-y-3">
           {scopes.length > 1 && (
             <div>
@@ -225,6 +285,11 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
                 {t('editor.kitchen.picker.current', { name: currentName })}
               </p>
             )}
+            {baseline.mixed && priced && (
+              <p className="text-ink-700" data-testid="kitchen-picker-mixed-hint">
+                {t('editor.kitchen.picker.mixedHint')}
+              </p>
+            )}
             {total && (
               <p className="mt-0.5 font-medium text-ink-950" data-testid="kitchen-picker-total">
                 {t(`editor.kitchen.picker.total.${scope}`)}{' '}
@@ -234,6 +299,17 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
               </p>
             )}
           </div>
+          {priced && cards.length > 0 && (
+            <p id={`${ids}-hint`} className="text-xs text-ink-700">
+              {t('editor.kitchen.picker.hint')}
+            </p>
+          )}
+          {allDisabled && (
+            <p id={`${ids}-allr`} className="flex items-center gap-1 text-xs text-ink-700" data-testid="kitchen-picker-reason">
+              <Ban className="size-3.5 shrink-0" aria-hidden />
+              {t('editor.kitchen.picker.unavailable')}
+            </p>
+          )}
           {cards.length === 0 ? (
             <p className="text-[13px] text-ink-700">{t('editor.kitchen.unavailable')}</p>
           ) : (
@@ -241,6 +317,7 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
               ref={grid}
               role="radiogroup"
               aria-label={t('editor.kitchen.picker.options', { kind: kindName })}
+              aria-describedby={priced ? `${ids}-hint` : undefined}
               data-testid="kitchen-picker-grid"
               className="grid gap-2"
               style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${CARD_MIN_PX}px, 1fr))` }}
@@ -260,39 +337,45 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
                     role="radio"
                     aria-checked={c.checked}
                     aria-disabled={c.disabled || undefined}
-                    aria-labelledby={[nameId, c.checked || showDelta ? deltaId : null].filter(Boolean).join(' ')}
-                    aria-describedby={c.disabled ? reasonId : undefined}
+                    aria-labelledby={[nameId, showDelta && !c.checked ? deltaId : null].filter(Boolean).join(' ')}
+                    aria-describedby={c.disabled ? (allDisabled ? `${ids}-allr` : reasonId) : undefined}
                     tabIndex={index === stop ? 0 : -1}
                     data-option={c.id}
                     data-card={c.key}
                     onClick={() => choose(c)}
-                    onFocus={() => setActive(index)}
+                    onFocus={() => setActive(c.key)}
                     onKeyDown={(e) => onKey(e, index)}
                     className={cn(
                       'flex min-h-11 select-none flex-col items-center gap-1 rounded-xl border p-2 text-center [-webkit-touch-callout:none] [touch-action:pan-y]',
                       c.checked ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500' : 'border-ink-200 bg-white',
-                      c.disabled && 'cursor-not-allowed opacity-50',
+                      c.disabled && 'cursor-not-allowed',
+                      'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600',
                       PRESS,
                     )}
                   >
-                    <OptionSwatch kind={kind} id={c.id} colourHex={c.colourHex} />
-                    <span id={nameId} className="text-[13px] font-medium leading-tight text-ink-950">
+                    <OptionSwatch kind={kind} id={c.id} colourHex={c.colourHex} className={cn(c.disabled && 'opacity-60')} />
+                    <span id={nameId} className={cn('text-[13px] font-medium leading-tight text-ink-950', c.disabled && 'opacity-60')}>
                       {c.label}
                     </span>
                     {(c.checked || showDelta) && (
                       <span id={deltaId} className={cn('inline-flex items-center gap-1 text-xs tabular-nums', c.checked ? 'font-semibold text-emerald-700' : 'text-ink-700')}>
                         {c.checked ? (
-                          <>
+                          // The checked state is `aria-checked`; the word is for sighted users (not read twice).
+                          <span aria-hidden="true" className="inline-flex items-center gap-1">
                             <Check className="size-3.5" aria-hidden />
                             {t('editor.kitchen.picker.selected')}
-                          </>
+                          </span>
                         ) : (
-                          deltaText(t, c.delta!)
+                          <>
+                            <span aria-hidden="true" data-delta="visible">{deltaText(t, c.delta!)}</span>
+                            <span className="sr-only" data-delta="spoken">{deltaSpoken(t, c.delta!)}</span>
+                          </>
                         )}
                       </span>
                     )}
-                    {c.disabled && (
-                      <span id={reasonId} className="text-xs text-ink-700">
+                    {c.disabled && !allDisabled && (
+                      <span id={reasonId} className="flex items-center gap-1 text-xs text-ink-700">
+                        <Ban className="size-3.5 shrink-0" aria-hidden />
                         {t('editor.kitchen.picker.unavailable')}
                       </span>
                     )}

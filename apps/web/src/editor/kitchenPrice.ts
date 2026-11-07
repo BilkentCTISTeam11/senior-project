@@ -24,7 +24,9 @@ export function priceOfScene(state: PriceState, scene: SceneDocument, card: Rate
 
 /** Kuruş excluding KDV → whole lira including KDV, rounded to `step`. Display only. */
 export function displayTry(kurus: number, step: number): number {
-  return Math.round((kurus * KDV_FACTOR) / 100 / step) * step;
+  const steps = Math.round(Math.abs(kurus * KDV_FACTOR) / 100 / step);
+  // Sign-symmetric: +₺25 and −₺25 show equal and opposite figures.
+  return Math.sign(kurus) * steps * step + 0;
 }
 
 /** The lines of a price that belong to `scope`'s modules and runs (for the picker header total). */

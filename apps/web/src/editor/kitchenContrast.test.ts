@@ -14,7 +14,7 @@ const ratio = (a: string, b: string) => {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
 };
-const SOURCES = ['KitchenSheet', 'KitchenModuleSheet', 'KitchenControls', 'KitchenPlanPicker', 'KitchenPalette', 'KitchenModuleList', 'KitchenMemberToolbar', 'KitchenAnnouncer'];
+const SOURCES = ['KitchenSheet', 'KitchenModuleSheet', 'KitchenControls', 'KitchenPlanPicker', 'KitchenPalette', 'KitchenModuleList', 'KitchenMemberToolbar', 'KitchenAnnouncer', 'KitchenOptionPicker', 'KitchenLookRow'];
 const sourceOf = (name: string) => sources[`./${name}.tsx`]!;
 
 describe('kitchen text contrast', () => {
@@ -34,5 +34,14 @@ describe('kitchen text contrast', () => {
       expect(source, `${file} ink-500`).not.toMatch(/text-ink-500/);
     }
     expect(sourceOf('KitchenPlanPicker')).not.toMatch(/opacity-60/);
+  });
+
+  it('the picker dims only the swatch and the name of an unavailable card, never the button or its reason (a11y M3)', () => {
+    const source = sourceOf('KitchenOptionPicker');
+    expect(source).not.toMatch(/opacity-50/);
+    expect(source.match(/opacity-60/g)).toHaveLength(2);
+    expect(source).toMatch(/c\.disabled && 'cursor-not-allowed',/);
+    // The reason text stays ink-700 (9:1 on white).
+    expect(ratio(token('ink-700'), '#ffffff')).toBeGreaterThanOrEqual(4.5);
   });
 });

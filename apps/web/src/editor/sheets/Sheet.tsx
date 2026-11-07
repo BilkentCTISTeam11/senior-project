@@ -108,10 +108,10 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
     // Mount only: `stacked` never changes for one sheet.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const trapTab = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+  const trapTab = (event: { key: string; shiftKey: boolean; preventDefault: () => void }) => {
     if (!stacked || event.key !== 'Tab') return;
     const root = dialog.current;
-    if (!root) return;
+    if (!root || root.hasAttribute('inert')) return;
     const focusable = [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter(
       (el) => !el.hasAttribute('disabled') && el.tabIndex >= 0 && el.getAttribute('aria-hidden') !== 'true',
     );
@@ -119,7 +119,11 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
     const first = focusable[0]!;
     const last = focusable[focusable.length - 1]!;
     const active = document.activeElement;
-    if (event.shiftKey && (active === first || active === root)) {
+    if (!active || !root.contains(active)) {
+      // Focus fell out of the modal dialog (its focused control unmounted): pull it back in.
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && (active === first || active === root)) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && active === last) {
@@ -127,6 +131,17 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
       first.focus();
     }
   };
+  // Keys from `<body>` never reach the dialog's own handler, so the top-most stacked sheet also listens on the document.
+  useEffect(() => {
+    if (!stacked) return;
+    const onDocumentKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || dialog.current?.contains(event.target as Node)) return;
+      trapTab(event);
+    };
+    document.addEventListener('keydown', onDocumentKey);
+    return () => document.removeEventListener('keydown', onDocumentKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stacked]);
 
   const setContentRef = useCallback(
     (node: HTMLDivElement | null) => {

@@ -72,7 +72,8 @@ export function applyLook(scene: SceneDocument, templates: TemplateCatalog, scop
         return next.plinth === run.plinth && next.cornice === run.cornice ? run : next;
       })
     : scene.kitchenRuns;
-  const same = items.every((i, k) => i === scene.items[k]) && kitchenRuns === scene.kitchenRuns;
+  // Element-wise: `map` always builds a new array, so a choice that changes nothing must not look like a change.
+  const same = items.every((i, k) => i === scene.items[k]) && (kitchenRuns === scene.kitchenRuns || !!kitchenRuns?.every((r, k) => r === scene.kitchenRuns![k]));
   return { scene: same ? scene : { ...scene, items, ...(kitchenRuns ? { kitchenRuns } : {}) }, skipped };
 }
 

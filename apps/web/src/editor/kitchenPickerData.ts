@@ -64,7 +64,9 @@ export interface PickerBaseline {
 export function baselineOf(scene: SceneDocument, templates: TemplateCatalog, target: KitchenPickerTarget, scope: PickerScope): PickerBaseline {
   const values = scopeValues(scene, templates, target, scope);
   const distinct = new Set(values.filter((v) => v !== undefined));
-  return { value: modeOf(values), mixed: distinct.size > 1 };
+  // A member without a value next to members with one is a difference too.
+  const unset = values.some((v) => v === undefined);
+  return { value: modeOf(values), mixed: distinct.size > 1 || (distinct.size === 1 && unset) };
 }
 
 /** The scene after choosing `id` in `scope`, by the reducer the store action commits; null when a module refuses it. */
@@ -84,7 +86,19 @@ export function countedPrice(state: PriceState, scene: SceneDocument, card: Rate
   pickerStats.evaluations++;
   return priceOfScene(state, scene, card);
 }
-const caches = new WeakMap<SceneDocument, Map<string, number>>();
+interface CacheEntry {
+  inputs: readonly unknown[];
+  map: Map<string, number>;
+}
+const caches = new WeakMap<SceneDocument, CacheEntry>();
+const cacheFor = (scene: SceneDocument, state: PriceState, card: RateCardV1): Map<string, number> => {
+  const inputs = [state.templates, state.room, state.products, state.customFurnitureBaseline, card];
+  const hit = caches.get(scene);
+  if (hit && hit.inputs.every((x, i) => x === inputs[i])) return hit.map;
+  const entry = { inputs, map: new Map<string, number>() };
+  caches.set(scene, entry);
+  return entry.map;
+};
 
 /**
  * The deltas (kuruş, excluding KDV) of each visible option against the scope's baseline, keyed by option id; null =
@@ -100,8 +114,7 @@ export function optionDeltas(
   card: RateCardV1,
 ): Map<string, number | null> {
   const templates = state.templates;
-  const cache = caches.get(scene) ?? new Map<string, number>();
-  caches.set(scene, cache);
+  const cache = cacheFor(scene, state, card);
   const price = (s: SceneDocument) => countedPrice(state, s, card).mid;
   const key = scopeKey(target, scope);
   const baseline = baselineOf(scene, templates, target, scope);
@@ -116,13 +129,14 @@ export function optionDeltas(
   for (const id of ids) {
     const tier = optionTier(options, target.kind, id);
     const tierKey = `${key}|${target.kind}|${baseline.value ?? ''}|${tier ?? 'u'}`;
+    // The refusal is a property of the option, never of its tier: checked before the tier cache is read.
+    const next = previewScene(scene, templates, target, scope, id);
+    if (!next) {
+      out.set(id, null);
+      continue;
+    }
     let delta = cache.get(tierKey);
     if (delta === undefined) {
-      const next = previewScene(scene, templates, target, scope, id);
-      if (!next) {
-        out.set(id, null);
-        continue;
-      }
       delta = price(next) - base;
       cache.set(tierKey, delta);
     }
@@ -133,7 +147,9 @@ export function optionDeltas(
 
 /** The line options a picker lists: the line of the module / run it was opened from, else the kitchen catalogue's line. */
 export function lineOptionsFor(templates: TemplateCatalog, scene: SceneDocument | null, target: KitchenPickerTarget, fallbackLineId: string | null): ConfigLineOptions | null {
-  const from = scene?.items.find((i) => (target.moduleId ? i.id === target.moduleId : target.runId ? i.runId === target.runId && i.slot === undefined && i.config : false));
+  const from = scene?.items.find((i) =>
+    target.moduleId ? i.id === target.moduleId : i.runId !== undefined && (!target.runId || i.runId === target.runId) && i.slot === undefined && !!i.config && templates.has(i.productId),
+  );
   const lineId = (from && templates.get(from.productId)?.lineId) || fallbackLineId;
   if (!lineId) return null;
   for (const entry of templates.values()) if (entry.lineId === lineId) return entry.lineOptions;

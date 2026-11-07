@@ -4407,7 +4407,6 @@
         "depth": "Depth",
         "topAligned": "Wall units are aligned at the top.",
         "blindSideFollows": "follows the corner",
-        "sameAsRun": "Same as the run",
         "changeType": "Change type",
         "minus": "{{label}} −{{cm}} cm",
         "plus": "{{label}} +{{cm}} cm",
@@ -4461,15 +4460,24 @@
         "delta": {
           "included": "Included",
           "plus": "+{{price}}",
-          "minus": "−{{price}}"
+          "minus": "−{{price}}",
+          "moreSr": "{{amount}} lira more",
+          "lessSr": "{{amount}} lira less",
+          "noneSr": "no price change"
         },
+        "hint": "Prices are the difference from the current choice, incl. VAT. Press Enter to choose.",
+        "mixedHint": "Mixed: differences are against the most common choice.",
+        "unchanged": "No change.",
+        "dialogTitle": "{{kind}} choice",
+        "notSet": "Not set",
+        "scopeTotal": "{{scope}}: {{total}}",
         "selected": "Selected",
         "total": {
           "kitchen": "Kitchen total",
           "run": "Run total",
           "module": "Module total"
         },
-        "range": "about {{low}}–{{high}}",
+        "range": "about {{low}} to {{high}}",
         "vat": "incl. VAT",
         "disclaimer": "Prices are estimates from Renoda reference rates and are not binding. Ask the makers for a quote.",
         "single": "Only option",

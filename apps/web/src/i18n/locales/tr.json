@@ -4401,7 +4401,6 @@
         "depth": "Derinlik",
         "topAligned": "Üst dolaplar üstten hizalanır.",
         "blindSideFollows": "köşeye göre belirlenir",
-        "sameAsRun": "Diziyle aynı",
         "changeType": "Türünü değiştir",
         "minus": "{{label}} −{{cm}} cm",
         "plus": "{{label}} +{{cm}} cm",
@@ -4455,15 +4454,24 @@
         "delta": {
           "included": "Dahil",
           "plus": "+{{price}}",
-          "minus": "−{{price}}"
+          "minus": "−{{price}}",
+          "moreSr": "{{amount}} lira daha pahalı",
+          "lessSr": "{{amount}} lira daha ucuz",
+          "noneSr": "fiyat farkı yok"
         },
+        "hint": "Fiyatlar şimdiki seçime göre farktır, KDV dahil. Seçmek için Enter.",
+        "mixedHint": "Karışık: farklar en yaygın seçime göre.",
+        "unchanged": "Değişiklik yok.",
+        "dialogTitle": "{{kind}} seçimi",
+        "notSet": "Seçilmedi",
+        "scopeTotal": "{{scope}}: {{total}}",
         "selected": "Seçili",
         "total": {
           "kitchen": "Mutfak toplamı",
           "run": "Dizi toplamı",
           "module": "Modül toplamı"
         },
-        "range": "yaklaşık {{low}}–{{high}}",
+        "range": "yaklaşık {{low}} ile {{high}} arası",
         "vat": "KDV dahil",
         "disclaimer": "Fiyatlar Renoda referans oranlarıyla hesaplanan tahminlerdir, bağlayıcı değildir. Kesin fiyat için üreticilerden teklif alın.",
         "single": "Tek seçenek",

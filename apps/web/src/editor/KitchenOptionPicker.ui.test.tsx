@@ -9,11 +9,14 @@ import { testI18n } from '../test-i18n';
 import { useEditorStore } from './editor.store';
 import { editorKeydown } from './editorShortcuts';
 import { KitchenLookRow } from './KitchenLookRow';
-import { ANNOUNCE_DEBOUNCE_MS, columnsFor, deltaText, KitchenOptionPicker } from './KitchenOptionPicker';
+import { ANNOUNCE_DEBOUNCE_MS, columnsFor, deltaSpoken, deltaText, KitchenOptionPicker } from './KitchenOptionPicker';
 import { KitchenModuleSheet } from './KitchenModuleSheet';
 import { pickerStats, type KitchenPickerTarget } from './kitchenPickerData';
 import { displayTry, priceOfScene } from './kitchenPrice';
 import { applyModuleLook } from './kitchenLook';
+import { axe } from 'vitest-axe';
+import { baselineOf, optionDeltas } from './kitchenPickerData';
+import { RENODA_REFERENCE_CARD_V1 as RENODA } from '@keyif/scene-schema';
 import { LINE_ID, lineCatalog, lineProducts } from './three/cabinetTestKit';
 
 /** CV3-05a5b: the option picker, its rows and their a11y. K2 (an L), plus a slotted guest and one module that refuses. */
@@ -42,7 +45,14 @@ const press = (el: Element, key: string) => act(() => void el.dispatchEvent(new 
 const cards = () => [...container.querySelectorAll<HTMLButtonElement>('[role="radio"][data-card]')];
 const card = (id: string) => container.querySelector<HTMLButtonElement>(`[data-card="${id}"]`)!;
 const text = (id: string) => container.querySelector(`[data-testid="${id}"]`)?.textContent ?? '';
-const nameOf = (el: Element) => el.getAttribute('aria-labelledby')!.split(' ').map((id) => document.getElementById(id)!.textContent).join(' ');
+/** The accessible name as a screen reader computes it from `aria-labelledby`: `aria-hidden` descendants are skipped. */
+const nameOf = (el: Element) =>
+  el.getAttribute('aria-labelledby')!.split(' ').map((id) => {
+    const copy = document.getElementById(id)!.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+    return copy.textContent;
+  }).join(' ');
+const shownDelta = (c: Element) => c.querySelector('[data-delta="visible"]')!.textContent;
 const target = (extra: Partial<KitchenPickerTarget> = {}): KitchenPickerTarget => ({ kind: 'frontFinish', scope: 'kitchen', runId: ids.runId, moduleId: ids.host, ...extra });
 
 beforeEach(async () => {
@@ -74,18 +84,19 @@ describe('cards and deltas', () => {
     const visible = [...templates.values()][0]!.lineOptions.frontFinish.filter((o) => !o.hidden);
     expect(cards()).toHaveLength(visible.length);
     expect(card('white-matt').getAttribute('aria-checked')).toBe('true');
-    expect(nameOf(card('white-matt'))).toBe('Mat beyaz Seçili');
+    expect(nameOf(card('white-matt'))).toBe('Mat beyaz');
+    expect(card('white-matt').textContent).toContain('Seçili');
     const dear = nameOf(card('lake-green-deep'));
-    expect(dear).toMatch(/^Koyu yeşil lake \+₺[\d.]+$/);
-    expect(dear.match(/₺/g)).toHaveLength(1);
-    expect(nameOf(card('white-gloss'))).toMatch(/Dahil$/);
-    expect(text('kitchen-picker-total')).toMatch(/^Mutfak toplamı yaklaşık ₺[\d.]+–₺[\d.]+Tahmini.*KDV dahil$/s);
+    expect(dear).toMatch(/^Koyu yeşil lake [\d.]+ lira daha pahalı$/);
+    expect(dear.match(/lira/g)).toHaveLength(1);
+    expect(nameOf(card('white-gloss'))).toMatch(/fiyat farkı yok$/);
+    expect(text('kitchen-picker-total')).toMatch(/^Mutfak toplamı yaklaşık ₺[\d.]+ ile ₺[\d.]+ arasıTahmini.*KDV dahil$/s);
   });
 
   it('a tap applies at once as ONE undo step; the shown delta equals the real change of the total (slotted guest and refused module in the kitchen)', async () => {
     await render(<KitchenOptionPicker target={target()} />);
     const before = priceOfScene(s(), s().scene!).mid;
-    const shown = card('lake-green-deep').querySelector('[id*="-d-"]')!.textContent;
+    const shown = shownDelta(card('lake-green-deep'));
     await click(card('lake-green-deep'));
     expect(s().past).toHaveLength(1);
     const after = priceOfScene(s(), s().scene!).mid;
@@ -95,7 +106,7 @@ describe('cards and deltas', () => {
     expect(s().scene!.items.find((i) => i.id === 'guest')!.config!.frontFinish).toBe('walnut');
     expect(s().scene!.items.find((i) => i.id === ids.broken)!.config!.frontFinish).not.toBe('lake-green-deep');
     expect(text('kitchen-picker-current')).toBe('Şimdiki: Karışık');
-    expect(nameOf(card('white-matt'))).toMatch(/−₺[\d.]+$/);
+    expect(nameOf(card('white-matt'))).toMatch(/lira daha ucuz$/);
     act(() => s().undo());
     expect(priceOfScene(s(), s().scene!).mid).toBe(before);
   });
@@ -106,7 +117,7 @@ describe('cards and deltas', () => {
       container?.remove();
       await render(<KitchenOptionPicker target={target({ kind })} />);
       const before = priceOfScene(s(), s().scene!).mid;
-      const shown = card(option).querySelector('[id*="-d-"]')!.textContent;
+      const shown = shownDelta(card(option));
       await click(card(option));
       const after = priceOfScene(s(), s().scene!).mid;
       expect(after).not.toBe(before);
@@ -114,10 +125,12 @@ describe('cards and deltas', () => {
     }
   });
 
-  it('display rounding and KDV are display only: ₺50 deltas, ₺100 totals, ×1.20', () => {
+  it('display rounding is sign-symmetric; KDV and rounding are display only: ₺50 deltas, ₺100 totals, ×1.20', () => {
     expect(displayTry(100_000, 50)).toBe(1200);
     expect(displayTry(2_000, 50)).toBe(0);
     expect(displayTry(-25_000, 50)).toBe(-300);
+    expect(displayTry(2_100, 50)).toBe(50);
+    expect(displayTry(-2_100, 50)).toBe(-50);
     expect(columnsFor(320)).toBe(3);
     expect(columnsFor(100)).toBe(1);
   });
@@ -150,7 +163,7 @@ describe('scope, "Karışık", "Diziyle aynı", refusal', () => {
     await render(<KitchenOptionPicker target={target()} />);
     expect(text('kitchen-picker-current')).toBe('Şimdiki: Karışık');
     expect(cards().filter((c) => c.getAttribute('aria-checked') === 'true')).toHaveLength(0);
-    expect(nameOf(card('white-matt'))).toMatch(/Dahil$/);
+    expect(nameOf(card('white-matt'))).toMatch(/fiyat farkı yok$/);
     // The delta is relative to the baseline "all white-matt": equals price(all oak-light) − price(all white-matt).
     const scene = s().scene!;
     const norm = (id: string) => {
@@ -161,7 +174,7 @@ describe('scope, "Karışık", "Diziyle aynı", refusal', () => {
       }
       return priceOfScene(s(), sc).mid;
     };
-    expect(nameOf(card('oak-light'))).toContain(deltaText(i18n.t.bind(i18n) as never, norm('oak-light') - norm('white-matt')));
+    expect(nameOf(card('oak-light'))).toContain(deltaSpoken(i18n.t.bind(i18n) as never, norm('oak-light') - norm('white-matt')));
     act(() => root.unmount());
     container.remove();
     await render(<KitchenOptionPicker target={target({ scope: 'module', moduleId: ids.host })} />);
@@ -286,7 +299,7 @@ describe('keyboard, close, Esc order, live region', () => {
     await click(card('lake-green-deep'));
     expect(text('kitchen-picker-live')).toBe('');
     await act(async () => void vi.advanceTimersByTime(ANNOUNCE_DEBOUNCE_MS + 10));
-    expect(text('kitchen-picker-live')).toMatch(/^Kapak: Koyu yeşil lake uygulandı, \+₺[\d.]+\./);
+    expect(text('kitchen-picker-live')).toMatch(/^Tüm mutfak, Kapak: Koyu yeşil lake uygulandı, [\d.]+ lira daha pahalı\./);
     // Tapping another then back within the debounce speaks only the last text.
     await click(card('white-matt'));
     await click(card('lake-green-deep'));
@@ -308,5 +321,103 @@ describe('perf: frozen during a run drag', () => {
     expect(text('kitchen-picker-total')).toBe(shown);
     act(() => useEditorStore.setState({ runDrag: null }));
     expect(pickerStats.evaluations).toBeGreaterThan(settled);
+  });
+});
+
+describe('review fixes: stale target, no-op, focus, spoken delta, contrast, axe', () => {
+  const live = () => text('kitchen-picker-live');
+
+  it('web M1: the picker closes when the module sheet retargets, when the selection clears, and when its run is gone (undo-safe)', async () => {
+    const open = async () => {
+      act(() => s().openKitchenModule(ids.host));
+      act(() => s().openKitchenPicker(target({ scope: 'module' })));
+      if (container) { act(() => root.unmount()); container.remove(); }
+      await render(<KitchenOptionPicker target={s().kitchenPicker!} />);
+    };
+    await open();
+    act(() => s().openKitchenModule(ids.other)); // a tap on another module retargets the module sheet
+    expect(s().kitchenPicker).toBeNull();
+    await open();
+    act(() => s().openKitchenModule(null)); // a tap on empty floor
+    expect(s().kitchenPicker).toBeNull();
+    await open();
+    act(() => void expect(s().removeRun(ids.runId).ok).toBe(true));
+    expect(s().kitchenPicker).toBeNull();
+    act(() => s().undo()); // undo brings the run back; the picker does not reopen by itself
+    expect(s().kitchenPicker).toBeNull();
+  });
+
+  it('web M1: choosing what is already current writes nothing and never says "uygulandı"', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // A clean kitchen: the fixture's unresolvable module makes the engine re-derive on every write.
+    useEditorStore.setState({ scene: { ...s().scene!, items: s().scene!.items.map((i) => (i.id === ids.broken ? { ...i, config: { ...i.config!, width: 0.6 } } : i)) }, past: [] });
+    await render(<KitchenOptionPicker target={target()} />);
+    const before = s().past.length;
+    const scene0 = s().scene;
+    await click(card('white-matt'));
+    expect(s().scene === scene0).toBe(true);
+    expect(s().past).toHaveLength(before);
+    await act(async () => void vi.advanceTimersByTime(ANNOUNCE_DEBOUNCE_MS + 10));
+    expect(live()).toBe('Değişiklik yok.');
+    // The same press again is spoken again (a11y m4).
+    await click(card('white-matt'));
+    await act(async () => void vi.advanceTimersByTime(ANNOUNCE_DEBOUNCE_MS + 10));
+    expect(live()).toBe('Değişiklik yok.');
+  });
+
+  it('a11y M1: after "Diziyle aynı" focus stays on a card inside the dialog; Tab from <body> is pulled back in', async () => {
+    expect(s().setModuleConfig(ids.other, { frontFinish: 'oak-light' }).ok).toBe(true);
+    act(() => s().openKitchenModule(ids.other));
+    await render(<KitchenOptionPicker target={target({ scope: 'module', moduleId: ids.other })} />);
+    const run = card('__run');
+    act(() => run.focus());
+    press(run, 'Home');
+    await click(run);
+    expect(card('__run')).toBeNull();
+    const active = document.activeElement as HTMLElement;
+    expect(active.closest('[data-kitchen-picker]')).not.toBeNull();
+    expect(active.getAttribute('data-card')).toBe('white-matt');
+    // Focus lost to <body>: Tab goes back into the dialog.
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(document.activeElement).toBe(document.body);
+    act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })));
+    expect(document.activeElement?.closest('[data-kitchen-picker]')).not.toBeNull();
+  });
+
+  it('a11y M2/M3: a decrease is spoken in words; the reason text is not dimmed and sits once above the grid when every card refuses', async () => {
+    await render(<KitchenOptionPicker target={target({ scope: 'module', moduleId: ids.broken })} />);
+    const reason = container.querySelector('[data-testid="kitchen-picker-reason"]')!;
+    expect(reason.textContent).toBe('Bu seçenek bu modül için uygun değil.');
+    expect(reason.closest('[class*="opacity"]')).toBeNull();
+    expect(cards().every((c) => c.getAttribute('aria-describedby') === reason.id)).toBe(true);
+    expect(cards().every((c) => !/opacity/.test(c.className))).toBe(true);
+    expect(container.querySelectorAll('[id*="-r-"]')).toHaveLength(0);
+  });
+
+  it('web m1: members without a value next to members with one make the scope mixed', () => {
+    const scene = s().scene!;
+    const items = scene.items.map((i) => (i.id === ids.other ? { ...i, config: { ...i.config!, frontFinish: undefined } } : i));
+    expect(baselineOf({ ...scene, items }, templates, target(), 'kitchen').mixed).toBe(true);
+    expect(baselineOf(scene, templates, target(), 'kitchen').mixed).toBe(false);
+  });
+
+  it('web m2: the delta cache is keyed by the catalogue too, so a re-merged catalogue recomputes', () => {
+    const scene = s().scene!;
+    const options = [...templates.values()][0]!.lineOptions;
+    const a = pickerStats.evaluations;
+    const state = { room: s().room, products: s().products, templates, customFurnitureBaseline: s().customFurnitureBaseline };
+    optionDeltas(state, scene, target(), 'kitchen', options, ['oak-light'], RENODA);
+    const b = pickerStats.evaluations;
+    optionDeltas(state, scene, target(), 'kitchen', options, ['oak-light'], RENODA);
+    expect(pickerStats.evaluations).toBe(b);
+    optionDeltas({ ...state, templates: new Map(templates) as typeof templates }, scene, target(), 'kitchen', options, ['oak-light'], RENODA);
+    expect(pickerStats.evaluations).toBeGreaterThan(b);
+    expect(b).toBeGreaterThan(a);
+  });
+
+  it('axe: the open picker (kitchen and module scope, draft) has no violations', async () => {
+    await render(<KitchenOptionPicker target={target({ scope: 'module' })} />);
+    const results = await axe(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+    expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(',')}`)).toEqual([]);
   });
 });

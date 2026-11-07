@@ -27,6 +27,7 @@ import { CatalogSheet } from './sheets/CatalogSheet';
 import { KitchenSheet } from './KitchenSheet';
 import { KitchenModuleSheet } from './KitchenModuleSheet';
 import { KitchenAnnouncer } from './KitchenAnnouncer';
+import { PickerBoundary } from './PickerBoundary';
 import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
 import { useOpeningRemovePersister } from './useOpeningsPersist';
@@ -346,9 +347,11 @@ export function EditorShell({
       {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && <KitchenSheet onClose={closeSheet} onSave={onSave} />}
       {!readOnly && !walking && store.kitchenModule && store.customFurnitureEnabled && <KitchenModuleSheet id={store.kitchenModule} />}
       {!readOnly && !walking && store.kitchenPicker && store.customFurnitureEnabled && (
-        <Suspense fallback={null}>
-          <KitchenOptionPicker target={store.kitchenPicker} />
-        </Suspense>
+        <PickerBoundary key={`${store.kitchenPicker.kind}:${store.kitchenPicker.scope}:${store.kitchenPicker.moduleId ?? store.kitchenPicker.runId ?? ''}`}>
+          <Suspense fallback={null}>
+            <KitchenOptionPicker target={store.kitchenPicker} />
+          </Suspense>
+        </PickerBoundary>
       )}
       {!readOnly && <KitchenAnnouncer />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}

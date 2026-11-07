@@ -415,14 +415,15 @@ test('option picker: Kapak for the whole kitchen moves the price by exactly the 
   await expect(picker).toBeVisible();
   await expect(picker.getByTestId('kitchen-picker-total')).toContainText('KDV dahil');
   const before = await midKurus();
+  const pastBefore = await store<number>(page, 'return s.getState().past.length');
   const card = picker.locator('[data-card="lake-green-deep"]');
-  const shown = (await card.locator('[id*="-d-"]').textContent())!;
+  const shown = (await card.locator('[data-delta="visible"]').textContent())!;
   await card.click();
   const after = await midKurus();
   expect(after).toBeGreaterThan(before);
   const lira = Math.round(((after - before) * 1.2) / 100 / 50) * 50;
   expect(shown.replace(/[^\d]/g, '')).toBe(String(lira));
-  expect(await store<number>(page, 'return s.getState().past.length')).toBe(2);
+  expect(await store<number>(page, 'return s.getState().past.length')).toBe(pastBefore + 1);
   // Esc closes the picker first, the kitchen sheet stays.
   await page.keyboard.press('Escape');
   await expect(picker).toBeHidden();

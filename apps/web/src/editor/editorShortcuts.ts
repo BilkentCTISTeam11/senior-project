@@ -94,13 +94,13 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     }
   }
   if (e.key === 'Escape' && s.kitchenPicker) {
-    // CV3-05a5b: the option picker is the topmost sheet: it closes before the module sheet and the kitchen sheet.
+    // CV3-05a5b: the option picker is the top-most stacked sheet: it closes before "Hedef seçin", the module sheet and the kitchen sheet.
     e.preventDefault();
     s.openKitchenPicker(null);
     return;
   }
   if (e.key === 'Escape' && s.kitchenInsert) {
-    // §6.4 Esc order (review m9): the drag (above), then "Hedef seçin", the module sheet, the kitchen sheet, the selection.
+    // §6.4 Esc order (review m9): the drag (above), the option picker (05a5b), then "Hedef seçin", the module sheet, the kitchen sheet, the selection.
     e.preventDefault();
     s.setKitchenInsert(null);
     return;

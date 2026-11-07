@@ -70,7 +70,7 @@ export function OptionSwatch({ kind, id, colourHex, className }: { kind: PickerK
     <span
       aria-hidden="true"
       data-swatch={id}
-      className={cn('relative block size-12 shrink-0 overflow-hidden rounded-lg ring-1 ring-ink-300', !colourHex && 'bg-ink-200', className)}
+      className={cn('relative block size-12 shrink-0 overflow-hidden rounded-lg ring-1 ring-ink-500', !colourHex && 'bg-ink-200', className)}
       style={{ ...(colourHex ? { backgroundColor: colourHex } : {}), ...SHEEN }}
     >
       <Glyph kind={kind} id={id} stroke={light ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.85)'} />
