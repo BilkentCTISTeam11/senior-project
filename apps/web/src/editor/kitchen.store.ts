@@ -101,6 +101,12 @@ export interface KitchenSlice {
   /** CV3-05a5b: the option picker (a stacked sheet over the module or kitchen sheet), or null. */
   kitchenPicker: KitchenPickerTarget | null;
   openKitchenPicker: (target: KitchenPickerTarget | null) => void;
+  /** CV3-05a5c: the module picker (a stacked sheet of module cards over the kitchen sheet) is open. */
+  kitchenModulePicker: boolean;
+  openKitchenModulePicker: (open: boolean) => void;
+  /** The module picker's selected tab, kept while the kitchen sheet is open (reset with it). */
+  kitchenModuleTab: string | null;
+  setKitchenModuleTab: (tab: string | null) => void;
   /** §6.2: the palette's "Hedef seçin" mode: the template to insert at a tapped "+" target chip, or null. */
   kitchenInsert: { productId: string } | null;
   setKitchenInsert: (insert: { productId: string } | null) => void;
@@ -686,6 +692,10 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     },
     kitchenPicker: null,
     openKitchenPicker: (kitchenPicker) => set({ kitchenPicker }),
+    kitchenModulePicker: false,
+    openKitchenModulePicker: (kitchenModulePicker) => set({ kitchenModulePicker }),
+    kitchenModuleTab: null,
+    setKitchenModuleTab: (kitchenModuleTab) => set({ kitchenModuleTab }),
     kitchenInsert: null,
     setKitchenInsert: (kitchenInsert) => set({ kitchenInsert }),
     kitchenSheetHeight: 0,

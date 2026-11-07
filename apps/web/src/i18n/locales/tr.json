@@ -4502,6 +4502,25 @@
           "gap": "{{run}}, boşluğa, {{cm}} cm"
         }
       },
+      "modulePicker": {
+        "title": "Modül ekle",
+        "add": "Modül ekle",
+        "tabs": "Modül grupları",
+        "tabSpoken": "{{group}}, {{count}} modül",
+        "size": "{{w}}×{{d}}×{{h}} cm",
+        "sizeSr": "genişlik {{w}}, derinlik {{d}}, yükseklik {{h}} santimetre",
+        "price": "~{{price}}",
+        "priceSr": "yaklaşık {{amount}} lira, KDV dahil, tahmini",
+        "hint": "Fiyatlar tahminidir, KDV dahil. Eklemek için Enter.",
+        "empty": "Bu hatta modül yok",
+        "added": "{{name}} eklendi",
+        "pickPlace": "{{name}} · yer seçin",
+        "reason": {
+          "noRun": "Bu mutfakta bu modül için uygun dizi yok.",
+          "config": "Bu modül şu an eklenemiyor.",
+          "noPlace": "Uygun yer yok."
+        }
+      },
       "newKitchen": "Yeni mutfak",
       "option": {
         "hinge": "Menteşe",

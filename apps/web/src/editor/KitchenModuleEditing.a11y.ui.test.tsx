@@ -14,6 +14,7 @@ import { placeToolbar } from './FloatingSelectionToolbar';
 import { KitchenAnnouncer } from './KitchenAnnouncer';
 import { KitchenMemberToolbar } from './KitchenMemberToolbar';
 import { KitchenModuleSheet } from './KitchenModuleSheet';
+import { KitchenModulePicker } from './KitchenModulePicker';
 import { KitchenSheet } from './KitchenSheet';
 import { LINE_ID, lineCatalog, lineProducts } from './three/cabinetTestKit';
 
@@ -193,8 +194,13 @@ describe('M1/M2 (web MJ4): keys belong to the focused control', () => {
 
 describe('M3: the target list', () => {
   it('"Hedef seçin": a list of named targets (focus on the first); picking one inserts there and focuses the new module’s row', async () => {
-    await render(<KitchenSheet onClose={() => undefined} />);
-    await click(container.querySelector('[data-testid="kitchen-palette-tpl-cekmeceli-alt"]')!);
+    await render(
+      <>
+        <KitchenSheet onClose={() => undefined} />
+        <KitchenModulePicker />
+      </>,
+    );
+    await click(container.querySelector('[data-testid="kitchen-module-card-tpl-cekmeceli-alt"]')!);
     const list = container.querySelector('[data-testid="kitchen-target-list"]')!;
     const targets = [...list.querySelectorAll('button')];
     expect(targets.length).toBeGreaterThan(0);
@@ -364,7 +370,7 @@ describe('mn5 / a11y m4 / mn10: the toolbar', () => {
     expect(container.querySelector('[data-testid="kitchen-notice"]')!.textContent).toBe(reason.textContent);
   });
 
-  it('"+" with the kitchen sheet at its pick step shows the palette', async () => {
+  it('"+" with the kitchen sheet at its pick step shows the module section and opens the module picker', async () => {
     useEditorStore.setState({ kitchenDraft: { picks: [{ wallId: 'w1' }], fridge: { kind: 'SOLO', width: 0.7 } } });
     const sink = q(0.9);
     s().select(sink);
@@ -377,6 +383,7 @@ describe('mn5 / a11y m4 / mn10: the toolbar', () => {
     expect(container.querySelector('[data-testid="kitchen-palette"]')).toBeNull();
     await click(byLabel('Yanına eklenecek modülü seç'));
     expect(container.querySelector('[data-testid="kitchen-palette"]')).not.toBeNull();
+    expect(s().kitchenModulePicker).toBe(true);
   });
 });
 

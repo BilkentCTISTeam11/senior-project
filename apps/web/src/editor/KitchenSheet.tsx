@@ -35,7 +35,7 @@ import {
 import type { KitchenCreateRequest } from './kitchen.store';
 import { KitchenLookRow } from './KitchenLookRow';
 import { KitchenModuleList } from './KitchenModuleList';
-import { KitchenPalette } from './KitchenPalette';
+import { KitchenAddModule } from './KitchenTargetList';
 import { KitchenPlanPicker, wallRefKey } from './KitchenPlanPicker';
 import { selectKitchenPreview, selectSteadyScene } from './kitchenPreview';
 import { ChipRadios, PRESS, PRESS_DARK, PRESS_ON, Toggle } from './KitchenControls';
@@ -293,7 +293,7 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
           <h3 ref={step === 'modules' ? heading : undefined} tabIndex={-1} className={cn(legendClass, 'mt-3 outline-none')}>
             {t('editor.kitchen.palette.title')}
           </h3>
-          <KitchenPalette />
+          <KitchenAddModule />
           <div className="mt-3 flex gap-2">
             <button
               type="button"

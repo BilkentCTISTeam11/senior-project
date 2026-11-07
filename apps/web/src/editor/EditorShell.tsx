@@ -36,6 +36,7 @@ import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
+const KitchenModulePicker = lazy(() => import('./KitchenModulePicker').then((m) => ({ default: m.KitchenModulePicker })));
 const KitchenOptionPicker = lazy(() => import('./KitchenOptionPicker').then((m) => ({ default: m.KitchenOptionPicker })));
 
 export const LIFTED_BOTTOM =
@@ -350,6 +351,13 @@ export function EditorShell({
         <PickerBoundary key={`${store.kitchenPicker.kind}:${store.kitchenPicker.scope}:${store.kitchenPicker.moduleId ?? store.kitchenPicker.runId ?? ''}`}>
           <Suspense fallback={null}>
             <KitchenOptionPicker target={store.kitchenPicker} />
+          </Suspense>
+        </PickerBoundary>
+      )}
+      {!readOnly && !walking && store.kitchenModulePicker && store.customFurnitureEnabled && (
+        <PickerBoundary>
+          <Suspense fallback={null}>
+            <KitchenModulePicker />
           </Suspense>
         </PickerBoundary>
       )}

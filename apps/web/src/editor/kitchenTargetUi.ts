@@ -6,6 +6,7 @@
 import { useMemo } from 'react';
 import type { TFunction } from 'i18next';
 import type { SceneDocument } from '@keyif/scene-schema';
+import { layoutRuns, runKindAccepts } from '@keyif/scene-engine';
 import { dimsOf, useEditorStore, type EditorState } from './editor.store';
 import { insertTargets, type InsertTarget } from './kitchenTargets';
 
@@ -54,4 +55,39 @@ export function insertAtTarget(target: InsertTarget, productId: string): boolean
     s.focusKitchen(id);
   }
   return true;
+}
+
+export type ChooseResult = 'inserted' | 'target' | 'noPlace' | 'refused';
+
+/**
+ * CV3-05a5c: a module card was chosen. A selected run member whose run accepts the module gets it right after it
+ * (`inserted`, focus on the new row); otherwise "Hedef seçin" starts (`target`: the list and the 3D "+" chips) when the
+ * engine offers at least one place, else nothing starts (`noPlace`). A store refusal leaves things as they are (`refused`).
+ */
+export function chooseModule(productId: string): ChooseResult {
+  const s = useEditorStore.getState();
+  const entry = s.templates.get(productId);
+  const member = s.selectedId ? s.scene?.items.find((i) => i.id === s.selectedId && i.runId !== undefined && i.slot === undefined) : undefined;
+  if (member && entry && s.room && s.scene) {
+    const run = s.scene.kitchenRuns?.find((r) => r.id === member.runId);
+    if (run && runKindAccepts(run.kind, entry.moduleType)) {
+      // After the selected member, in its run (the far side of it, in t).
+      const l = layoutRuns(s.room, s.scene, dimsOf(s.products), s.templates).runs.get(run.id);
+      const m = l?.members.find((x) => x.item.id === member.id);
+      if (m) {
+        const r = s.insertModule(run.id, productId, m.t1);
+        if (!r.ok) return 'refused';
+        if (r.ids?.[0]) {
+          s.select(r.ids[0]);
+          s.focusKitchen(r.ids[0]);
+        }
+        return 'inserted';
+      }
+    }
+  }
+  if (!s.room || !s.scene) return 'noPlace';
+  const places = insertTargets(s.room, s.scene, s.templates, dimsOf(s.products), productId, s.products[productId]?.width, s.customFurnitureBaseline.runPoses);
+  if (!places.length) return 'noPlace';
+  s.setKitchenInsert({ productId });
+  return 'target';
 }

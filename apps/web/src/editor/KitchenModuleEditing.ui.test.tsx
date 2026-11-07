@@ -12,7 +12,8 @@ import { editorKeydown } from './editorShortcuts';
 import { KitchenAnnouncer } from './KitchenAnnouncer';
 import { KitchenMemberToolbar } from './KitchenMemberToolbar';
 import { KitchenModuleSheet } from './KitchenModuleSheet';
-import { KitchenPalette } from './KitchenPalette';
+import { KitchenModulePicker } from './KitchenModulePicker';
+import { KitchenTargetList } from './KitchenTargetList';
 import { insertTargets } from './kitchenTargets';
 import { LINE_ID, lineCatalog, lineProducts } from './three/cabinetTestKit';
 
@@ -82,17 +83,26 @@ describe('insert targets (§6.2)', () => {
 });
 
 describe('palette, toolbar, module sheet', () => {
-  it('the palette inserts after the selected member; without one it starts "Hedef seçin"; no vendor and no price', async () => {
-    await render(<KitchenPalette />);
-    expect(container.textContent).not.toMatch(/TRY|₺|V\b/);
+  it('a module card inserts after the selected member; without one it starts "Hedef seçin"; the price shows as tahmini (05a5c)', async () => {
+    await render(
+      <>
+        <KitchenModulePicker />
+        <KitchenTargetList />
+      </>,
+    );
+    expect(container.textContent).toMatch(/~₺[\d.]+/);
+    expect(container.textContent).not.toMatch(/TRY|\bV\b/);
     s().select(q(1.7));
-    await click(container.querySelector('[data-testid="kitchen-palette-tpl-alt-dolap"]')!);
+    await click(container.querySelector('[data-testid="kitchen-module-card-tpl-alt-dolap"]')!);
     expect(s().scene!.items.filter((i) => i.productId === 'tpl-alt-dolap').length).toBeGreaterThan(0);
     const added = item(s().selectedId!);
     expect(added.runOffset).toBe(2.2);
     expect(s().past).toHaveLength(1);
-    act(() => s().select(null));
-    await click(container.querySelector('[data-testid="kitchen-palette-tpl-cekmeceli-alt"]')!);
+    act(() => {
+      s().undo();
+      s().select(null);
+    });
+    await click(container.querySelector('[data-testid="kitchen-module-card-tpl-cekmeceli-alt"]')!);
     expect(s().kitchenInsert).toEqual({ productId: 'tpl-cekmeceli-alt' });
     expect(container.querySelector('[data-testid="kitchen-target-hint"]')).not.toBeNull();
   });
@@ -197,7 +207,7 @@ describe('keys and announcements (§6.4, §6.5)', () => {
 
 describe('phone test: close X, list chevron, grouped module sheet', () => {
   it('the target bar has a 44 px X ("Hedef seçmeyi kapat") that leaves "Hedef seçin"', async () => {
-    await render(<KitchenPalette />);
+    await render(<KitchenTargetList />);
     act(() => s().setKitchenInsert({ productId: 'tpl-cekmeceli-alt' }));
     const x = container.querySelector<HTMLButtonElement>('[data-testid="kitchen-target-close"]')!;
     expect(x.getAttribute('aria-label')).toBe('Hedef seçmeyi kapat'); // not the sheet's own "Kapat" (m7)

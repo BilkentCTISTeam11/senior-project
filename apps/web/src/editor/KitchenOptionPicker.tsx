@@ -27,7 +27,7 @@ export const CARD_MIN_PX = 96;
 export const GRID_GAP_PX = 8;
 export const ANNOUNCE_DEBOUNCE_MS = 400;
 
-export const columnsFor = (width: number) => Math.max(1, Math.floor((width + GRID_GAP_PX) / (CARD_MIN_PX + GRID_GAP_PX)));
+export const columnsFor = (width: number, min: number = CARD_MIN_PX) => Math.max(1, Math.floor((width + GRID_GAP_PX) / (min + GRID_GAP_PX)));
 
 type T = (k: string, o?: Record<string, string>) => string;
 

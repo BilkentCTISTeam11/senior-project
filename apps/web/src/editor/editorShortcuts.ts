@@ -93,6 +93,12 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
       return;
     }
   }
+  if (e.key === 'Escape' && s.kitchenModulePicker) {
+    // CV3-05a5c: the module picker is a top-most stacked sheet too; it closes first.
+    e.preventDefault();
+    s.openKitchenModulePicker(false);
+    return;
+  }
   if (e.key === 'Escape' && s.kitchenPicker) {
     // CV3-05a5b: the option picker is the top-most stacked sheet: it closes before "Hedef seçin", the module sheet and the kitchen sheet.
     e.preventDefault();

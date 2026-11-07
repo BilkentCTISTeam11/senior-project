@@ -14,7 +14,7 @@ const ratio = (a: string, b: string) => {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
 };
-const SOURCES = ['KitchenSheet', 'KitchenModuleSheet', 'KitchenControls', 'KitchenPlanPicker', 'KitchenPalette', 'KitchenModuleList', 'KitchenMemberToolbar', 'KitchenAnnouncer', 'KitchenOptionPicker', 'KitchenLookRow'];
+const SOURCES = ['KitchenSheet', 'KitchenModuleSheet', 'KitchenControls', 'KitchenPlanPicker', 'KitchenTargetList', 'KitchenModulePicker', 'KitchenModuleGlyph', 'KitchenModuleList', 'KitchenMemberToolbar', 'KitchenAnnouncer', 'KitchenOptionPicker', 'KitchenLookRow'];
 const sourceOf = (name: string) => sources[`./${name}.tsx`]!;
 
 describe('kitchen text contrast', () => {
@@ -43,5 +43,18 @@ describe('kitchen text contrast', () => {
     expect(source).toMatch(/c\.disabled && 'cursor-not-allowed',/);
     // The reason text stays ink-700 (9:1 on white).
     expect(ratio(token('ink-700'), '#ffffff')).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('the module picker dims only the glyph and the name of an unavailable card, never the button, price, size or reason (05a5c)', () => {
+    const source = sourceOf('KitchenModulePicker');
+    expect(source).not.toMatch(/opacity-50/);
+    expect(source.match(/opacity-60/g)).toHaveLength(2);
+    expect(source).toMatch(/disabled && 'cursor-not-allowed',/);
+    // Text on the selected tab and on the cards: white on emerald-500, ink-700 on white / ink-100 (the glyph box).
+    expect(ratio('#ffffff', token('emerald-500'))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(token('ink-700'), token('ink-100'))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(token('ink-700'), '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    // The badge's text token on white (its own tint is 10 % of the same hue).
+    expect(ratio(token('warning-700'), '#ffffff')).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * CV3-05a §6.2 (05a3) — the toolbar of a selected run member while run editing is on: ◀ ▶ swap with the neighbour on
- * that side of the screen (never on a corner module), "+" inserts after it (the palette), "Ayarla" opens the module
+ * that side of the screen (never on a corner module), "+" inserts after it (opens the module picker), "Ayarla" opens the module
  * sheet, Sil removes it with the close-up. Rotate, height, mount and Replace stay hidden (the type changes in the
  * module sheet, within the line).
  */
@@ -72,10 +72,13 @@ export function KitchenMemberToolbar({ item }: { item: PlacedItem }) {
           label={t('editor.kitchen.module.insertAfter')}
           onClick={() => {
             const s = useEditorStore.getState();
-            // Review mn10: with the sheet already open (at its pick or setup step) "+" shows the palette.
+            // Review mn10: with the sheet already open (at its pick or setup step) "+" shows the module picker.
             if (s.sheet !== 'kitchen') s.openSheet('kitchen');
             else s.showKitchenPalette();
             useEditorStore.getState().select(item.id);
+            // CV3-05a5c: "+" opens the module picker (module cards), not a text list; a pending "Hedef seçin" is replaced.
+            useEditorStore.getState().setKitchenInsert(null);
+            useEditorStore.getState().openKitchenModulePicker(true);
           }}
         >
           <Plus className="size-5" aria-hidden />
