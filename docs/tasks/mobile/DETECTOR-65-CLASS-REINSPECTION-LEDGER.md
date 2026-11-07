@@ -64,7 +64,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M50 | 60 | 60 | 71 | 561 | 0 | 115 | 60/60 | Done r72 (Claude) |
 | M51 | 60 | 60 | 196 | 750 | 0 | 143 | 60/60 | Done r197 (Claude) |
 | M52 | 60 | 60 | 138 | 457 | 0 | 173 | 60/60 | Done r139 (Claude) |
-| M53 | 60 | 60 | 99 | 560 | 0 | 205 | 0/60 | Not started |
+| M53 | 60 | 60 | 99 | 560 | 0 | 205 | 60/60 | Done r100 (Claude) |
 | M54 | 60 | 60 | 78 | 663 | 0 | 177 | 0/60 | Not started |
 | M55 | 90 | 90 | 126 | 921 | 1 | 162 | 0/90 | Not started |
 | M56 | 60 | 60 | 117 | 890 | 0 | 172 | 0/60 | Not started |
@@ -654,3 +654,7 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 ### M52 (port 8811, r138 → r139)
 - Bedroom set showroom. All 60 frames scanned; the round headboard medallion is upholstery, not a lamp. Mirror reflections (person, furniture) stay ignore regions.
 - No geometry changes; certified 60/60 exhaustive (457 positive, 0 class-ignore, 173 regions).
+
+### M53 (port 8812, r99 → r100)
+- Living/dining showroom. All 60 frames scanned; glass vase centrepieces are `decoration`, mirror reflections are ignore regions, track_light/linear_light labelled.
+- No geometry changes; certified 60/60 exhaustive (560 positive, 0 class-ignore, 205 regions).
