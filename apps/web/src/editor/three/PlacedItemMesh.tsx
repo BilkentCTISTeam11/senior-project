@@ -33,6 +33,7 @@ import {
   itemDims,
 } from '@keyif/scene-engine';
 import { FloatingSelectionToolbar } from '../FloatingSelectionToolbar';
+import { KitchenMemberToolbar } from '../KitchenMemberToolbar';
 import { availableVariants, hasFamily } from '../variants';
 import { type EditorProduct } from '../editor.api';
 import { dimsOf, recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, useEditorStore } from '../editor.store';
@@ -61,6 +62,7 @@ import {
 import { applyItemFade, itemFadeAlpha, shellFade } from './shellFade';
 import { isRunLocked, itemWallOf, RUN_LOCKED, runFade, runLockNotice } from '../runs';
 import { isMultiTouchGesture, watchTouchGesture } from './touchGesture';
+import { RUN_TAP_SLOP_PX, useRunMemberGesture } from './useRunMemberGesture';
 import { ConfiguredItemMesh } from './ConfiguredItemMesh';
 
 interface Props {
@@ -99,6 +101,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
   // 03d review n5: a locked run member offers no height handle (its height is the run's, until 05a).
   const locked = useEditorStore((s) => isRunLocked(s.scene, props.item.id));
   const showMeasurements = useEditorStore((s) => s.measurements.dimensions || s.measurements.spacing);
+  // CV3-05a3 §5.3: a run drag over a refused position shows the red outline (the module stays at its last valid place).
+  const dragInvalid = useEditorStore((s) => s.runDrag?.id === props.item.id && s.runDrag.invalid);
   // A per-item selector, not a prop from the scene loop: only this item re-renders when hover moves.
   const hovered = useEditorStore((s) => s.hoveredItemId === props.item.id);
   const dragging = useEditorStore((s) => s.dragging);
@@ -164,8 +168,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
         <Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />
       )}
       {discShape && brightness > 0 && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
-      {(props.selected || props.blocked || props.warned) && (
-        <SelectionRing product={props.product} blocked={props.blocked} warned={props.warned} />
+      {(props.selected || props.blocked || props.warned || dragInvalid) && (
+        <SelectionRing product={props.product} blocked={props.blocked || dragInvalid} warned={props.warned} />
       )}
       {(surfaceCandidate || ((props.selected || hovered) && props.editable)) && (
         <ItemOutline product={props.product} selected={surfaceCandidate ? activeSurfaceHost : props.selected} />
@@ -243,9 +247,13 @@ export function SelectedItemToolbar() {
   const product = item && effectiveProduct(item, products[item.productId]);
   const wallPick = useEditorStore((s) => s.wallPick);
   const surfacePick = useEditorStore((s) => s.surfacePick);
-  return item && product && !sheet && !wallPick && !surfacePick && mode !== 'WALKTHROUGH' ? (
-    <SelectionToolbar key={item.id} item={item} product={product} />
-  ) : null;
+  const runEditing = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
+  const kitchenModule = useEditorStore((s) => s.kitchenModule);
+  // CV3-05a3: a run member gets the kitchen toolbar while run editing is on, also beside the non-modal kitchen sheet.
+  const member = !!item && item.runId !== undefined && item.slot === undefined && runEditing;
+  if (!item || !product || wallPick || surfacePick || mode === 'WALKTHROUGH' || kitchenModule) return null;
+  if (member) return sheet === null || sheet === 'kitchen' ? <KitchenMemberToolbar key={item.id} item={item} /> : null;
+  return !sheet ? <SelectionToolbar key={item.id} item={item} product={product} /> : null;
 }
 
 function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
@@ -1262,10 +1270,14 @@ export function Draggable({
     }
   }), []);
 
+  // CV3-05a3 §6.4: a run member while run editing is on (tap, select-then-drag along its run, second-finger cancel).
+  const runGesture = useRunMemberGesture(item.id, holdOrbitWhileDown);
+
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     if (useEditorStore.getState().dragging) return;
     if (!editable || useEditorStore.getState().surfacePick) return; // read-only modes (walkthrough) never change the selection
+    if (runGesture.down(e)) return;
     const locked = isRunLocked(useEditorStore.getState().scene, item.id);
     // CV3-03c phone test: a locked module is never dragged, so a finger on it may be the first of a pinch, which the
     // orbit controls zoom with. It is selected (and says it is locked) only when it lifts as a one-finger tap.
@@ -1315,6 +1327,7 @@ export function Draggable({
   };
 
   const onPointerMove = (e: ThreeEvent<PointerEvent>) => {
+    if (runGesture.move(e)) return;
     const d = dragState.current;
     if (!d || !room || d.pointerId !== e.pointerId) return;
     // The safety-net effect (Viewport.tsx) can clear the global flag out from under a stale
@@ -1400,11 +1413,13 @@ export function Draggable({
   };
 
   const onPointerCancel = (e: ThreeEvent<PointerEvent>) => {
+    if (runGesture.up(e, true)) return;
     if (lockedTap.current?.pointerId === e.pointerId) lockedTap.current = null;
     onPointerUp(e);
   };
 
   const onPointerUp = (e: ThreeEvent<PointerEvent>) => {
+    if (runGesture.up(e)) return;
     const tap = lockedTap.current;
     if (tap && tap.pointerId === e.pointerId) {
       lockedTap.current = null;
@@ -1465,8 +1480,8 @@ export function Draggable({
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
-/** How far a finger may travel and still count as a tap on a locked run module (CSS px). */
-const TAP_SLOP_PX = 10;
+/** How far a finger may travel and still count as a tap on a locked run module (CSS px): the shared run slop (§6.4). */
+const TAP_SLOP_PX = RUN_TAP_SLOP_PX;
 
 /**
  * CV3-03c phone round 2: a finger on a locked module is not captured (it never drags), so the orbit controls took it: the
@@ -1475,9 +1490,9 @@ const TAP_SLOP_PX = 10;
  * behaves the same: one-finger rotation is off until that finger lifts or is cancelled. A second finger (pinch: dolly
  * and pan) is not affected.
  */
-function holdOrbitWhileDown(controls: unknown, pointerId: number) {
+function holdOrbitWhileDown(controls: unknown, pointerId: number): (() => void) | undefined {
   const orbit = controls as { enableRotate?: boolean } | null;
-  if (!orbit || orbit.enableRotate !== true) return;
+  if (!orbit || orbit.enableRotate !== true) return undefined;
   orbit.enableRotate = false;
   const release = () => {
     orbit.enableRotate = true;
@@ -1497,6 +1512,7 @@ function holdOrbitWhileDown(controls: unknown, pointerId: number) {
   window.addEventListener('pointerup', end, true);
   window.addEventListener('pointercancel', end, true);
   window.addEventListener('pointerdown', next, true);
+  return release;
 }
 
 /** CV3-03c review m1 / CV3-05a m16: a run member (or its slot guest) refuses the generic gestures, with its notice. */

@@ -12,6 +12,16 @@ const down = new Set<number>();
 let multi = false;
 let installed = false;
 
+/**
+ * CV3-05a §6.4 (M2): what a second finger does to a run drag in progress. It runs here, in the window's capture phase,
+ * before the orbit controls' own listener sees that finger: the drag is cancelled and the controls re-enabled at once,
+ * so they register both fingers of the pinch.
+ */
+let secondFinger: (() => void) | null = null;
+export function onSecondFinger(handler: (() => void) | null): void {
+  secondFinger = handler;
+}
+
 const onDown = (e: PointerEvent) => {
   if (e.pointerType !== 'touch') return;
   // The primary pointer is the first finger of a new gesture: forget any finger whose lift was never delivered (a system
@@ -19,7 +29,12 @@ const onDown = (e: PointerEvent) => {
   if (e.isPrimary) down.clear();
   if (down.size === 0) multi = false;
   down.add(e.pointerId);
-  if (down.size > 1) multi = true;
+  if (down.size > 1) {
+    multi = true;
+    const handler = secondFinger;
+    secondFinger = null;
+    handler?.();
+  }
 };
 const onUp = (e: PointerEvent) => {
   if (e.pointerType === 'touch') down.delete(e.pointerId);
@@ -37,6 +52,7 @@ export const isMultiTouchGesture = (): boolean => multi;
 
 /** Tests only: forget every pointer and the listener. */
 export function resetTouchGestureForTests(): void {
+  secondFinger = null;
   down.clear();
   multi = false;
   installed = false;

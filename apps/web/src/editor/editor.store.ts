@@ -1691,6 +1691,8 @@ const state: EditorState = {
       runSteps: null,
       runNotice: null,
       kitchenDraft: null,
+      kitchenModule: null,
+      kitchenInsert: null,
       // The palette is merged into `templates`, which this load replaces: it is read again on the next Mutfak entry.
       kitchenCatalog: { status: 'idle', lineId: get().kitchenCatalog.lineId },
       dirty: false,
@@ -1872,7 +1874,7 @@ const state: EditorState = {
     set((s) => ({
       placementNotice: null,
       // CV3-05a2 review m11: the Mutfak draft lives while its sheet is the open one (a walkthrough keeps it).
-      ...(sheet !== 'kitchen' ? { kitchenDraft: null } : {}),
+      ...(sheet !== 'kitchen' ? { kitchenDraft: null, kitchenModule: null, kitchenInsert: null } : {}),
       sheet: s.readOnly && sheet !== 'cost' ? null : sheet,
       ...(sheet !== null ? { surfacePick: null } : {}),
       catalogBranch: null,

@@ -131,3 +131,172 @@ test('with custom furniture off the Mutfak tool is not offered', async ({ page }
   await expect(page.getByRole('menuitem', { name: 'Zemin' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Mutfak', exact: true })).toHaveCount(0);
 });
+
+/** The screen point of a member's front centre, and the screen direction of its run's +t (CSS px of the page). */
+const screenOf = (page: Page, id: string) =>
+  page.evaluate(async (id) => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+    const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
+    const canvas = document.querySelector('canvas')!;
+    const { camera } = _roots.get(canvas).store.getState();
+    const st = useEditorStore.getState();
+    const item = st.scene.items.find((i: { id: string }) => i.id === id);
+    const rect = canvas.getBoundingClientRect();
+    const V = camera.position.constructor;
+    const toScreen = (x: number, y: number, z: number) => {
+      const v = new V(x, y, z).project(camera);
+      return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+    };
+    const fx = Math.sin(item.rotationY), fz = Math.cos(item.rotationY);
+    const c = { x: item.position.x + (fx * item.config.depth) / 2, y: item.position.y + item.config.height / 2, z: item.position.z + (fz * item.config.depth) / 2 };
+    // +t along the run: the member's local +x (the wall's dir for a START-fixed run).
+    const ax = Math.cos(item.rotationY), az = -Math.sin(item.rotationY);
+    const run = st.scene.kitchenRuns.find((r: { id: string }) => r.id === item.runId);
+    const sign = run.fixedEnd === 'END' ? -1 : 1;
+    const a = toScreen(c.x, c.y, c.z);
+    const b = toScreen(c.x + ax * 0.3 * sign, c.y, c.z + az * 0.3 * sign);
+    return { x: a.x, y: a.y, dx: (b.x - a.x) / 0.3, dy: (b.y - a.y) / 0.3 };
+  }, id);
+
+async function createL(page: Page) {
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Mutfak', exact: true }).click();
+  const sheet = page.getByTestId('kitchen-sheet');
+  await sheet.getByRole('button', { name: /^Duvar 1 ·/ }).click();
+  await sheet.getByRole('button', { name: /^Duvar 4 ·/ }).click();
+  await sheet.getByRole('button', { name: 'Devam' }).click();
+  await sheet.getByTestId('kitchen-create').click();
+  await expect(sheet.getByTestId('kitchen-done')).toBeVisible();
+  return sheet;
+}
+
+/** The Q base run's members (wall 1) as `kind@u` in wall metres. */
+const qBase = (page: Page) =>
+  store<{ id: string; type: string; u: number; w: number }[]>(
+    page,
+    `const st = s.getState();
+     const wallId = st.room.walls[0].id;
+     const run = st.scene.kitchenRuns.find((r) => r.kind === 'BASE' && r.wall.wallId === wallId);
+     return st.scene.items.filter((i) => i.runId === run.id).map((i) => ({ id: i.id, type: st.templates.get(i.productId)?.moduleType, u: Math.round((run.inset + i.runOffset) * 1000) / 1000, w: i.config.width })).sort((a, b) => a.u - b.u);`,
+  );
+
+test('module editing: delete with close-up, drag along the run, stepper width with undo, insert from a target chip', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const { designId } = await setup(page);
+  await page.goto(`/editor/${designId}?perf=1`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  const sheet = await createL(page);
+  await sheet.getByRole('button', { name: 'Kapat' }).click();
+  // Q (wall 1, 4.00 m): L90 | … | sink 80 | … | panel. Delete the sink from its toolbar: the chain after it closes up.
+  let q = await qBase(page);
+  const sink = q.findIndex((m) => m.type === 'BASE_SINK');
+  expect(sink).toBeGreaterThan(0);
+  const sinkW = q[sink]!.w;
+  await store(page, `s.getState().select(${JSON.stringify(q[sink]!.id)});`);
+  await page.getByTestId('kitchen-member-toolbar').getByRole('button', { name: 'Kaldır' }).click();
+  const closed = await qBase(page);
+  expect(closed.map((m) => m.u)).toEqual([...q.slice(0, sink).map((m) => m.u), ...q.slice(sink + 1).map((m) => Math.round((m.u - sinkW) * 1000) / 1000)]);
+  q = closed;
+  // The end panel goes too, so the last module has room to move along the run.
+  await store(page, `s.getState().removeModule(${JSON.stringify(q[q.length - 1]!.id)});`);
+  q = await qBase(page);
+  const fifty = q[q.length - 1]!.id;
+  const startU = q[q.length - 1]!.u;
+  // Drag the last module along the run (mouse on desktop, a finger on the phone): select, then drag after the slop.
+  const before = await store<number>(page, 'return s.getState().past.length');
+  const p = await screenOf(page, fifty);
+  const travel = 0.45; // metres along +t
+  if (info.project.name === 'mobile') {
+    await page.touchscreen.tap(p.x, p.y);
+    await expect.poll(() => store(page, 'return s.getState().selectedId')).toBe(fifty);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] });
+    for (let k = 1; k <= 15; k++)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: p.x + (p.dx * travel * k) / 15, y: p.y + (p.dy * travel * k) / 15, id: 1 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } else {
+    await page.mouse.click(p.x, p.y);
+    await expect.poll(() => store(page, 'return s.getState().selectedId')).toBe(fifty);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    for (let k = 1; k <= 15; k++) await page.mouse.move(p.x + (p.dx * travel * k) / 15, p.y + (p.dy * travel * k) / 15);
+    await page.mouse.up();
+  }
+  await expect.poll(async () => (await qBase(page)).find((m) => m.id === fifty)!.u).toBeGreaterThan(startU + 0.2);
+  expect(await store<number>(page, 'return s.getState().past.length')).toBe(before + 1);
+  expect(await store<string[]>(page, "return s.getState().validation.issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code)")).toEqual([]);
+  const perf = await page.evaluate(() => (window as unknown as { __kitchenDragPerf?: { count: number; p50: number; p95: number; max: number } }).__kitchenDragPerf);
+  console.log(`[${info.project.name}] kitchen drag per offset change: ${JSON.stringify(perf)}`);
+  expect(perf?.count).toBeGreaterThan(0);
+  // Width stepper in the module sheet: two presses are one undo step; Ctrl+Z restores.
+  await store(page, `s.getState().select(${JSON.stringify(fifty)});`);
+  await page.getByTestId('kitchen-member-toolbar').getByRole('button', { name: 'Ayarla' }).click();
+  const module = page.getByTestId('kitchen-module-sheet');
+  await expect(module).toBeVisible();
+  const stepper = module.getByTestId('kitchen-width-stepper');
+  const w0 = (await qBase(page)).find((m) => m.id === fifty)!.w;
+  const steps = await store<number>(page, 'return s.getState().past.length');
+  // Two presses 100 ms apart (a person tapping; Playwright's own click waits can exceed the 600 ms window).
+  const plus = stepper.getByRole('button', { name: /\+1 cm$/ });
+  await plus.evaluate(async (el) => {
+    (el as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 100));
+    (el as HTMLButtonElement).click();
+  });
+  await expect.poll(async () => (await qBase(page)).find((m) => m.id === fifty)!.w).toBe(Math.round((w0 + 0.02) * 100) / 100);
+  await page.keyboard.press('Escape');
+  await expect(module).toBeHidden();
+  await expect.poll(() => store<number>(page, 'return s.getState().past.length')).toBe(steps + 1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await qBase(page)).find((m) => m.id === fifty)!.w).toBe(Math.round(w0 * 100) / 100);
+  // Insert from a target chip: palette (Mutfak › Modüller), nothing selected → "Hedef seçin" → a "+" chip.
+  await store(page, 's.getState().select(null);');
+  await page.getByRole('button', { name: 'Özelleştir' }).click();
+  await page.getByRole('menuitem', { name: 'Mutfak', exact: true }).click();
+  const base = await store<string>(page, "return [...s.getState().templates.entries()].find(([, e]) => e.moduleType === 'BASE' && 'shelves' in e.revisions.get(e.currentRev).options)[0]");
+  const count = (await qBase(page)).length;
+  await page.getByTestId(`kitchen-palette-${base}`).click();
+  await expect(page.getByTestId('kitchen-target-hint')).toBeVisible();
+  // A chip that is not under the panel (on desktop the floating sheet covers the right side of the view).
+  await expect(page.locator('[data-testid^="kitchen-target-"]').first()).toBeVisible();
+  const chip = await page.evaluate(() => {
+    for (const el of document.querySelectorAll<HTMLElement>('[data-testid^="kitchen-target-"]')) {
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (document.elementFromPoint(x, y) === el) return { x, y };
+    }
+    return null;
+  });
+  expect(chip).not.toBeNull();
+  await page.mouse.click(chip!.x, chip!.y);
+  await expect.poll(async () => (await qBase(page)).length).toBe(count + 1);
+  expect(await store<string[]>(page, "return s.getState().validation.issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code)")).toEqual([]);
+});
+
+test('a second finger cancels a module drag and the module returns (mobile)', async ({ page }, info) => {
+  test.skip(info.project.name !== 'mobile', 'multi-touch');
+  test.setTimeout(120_000);
+  const { designId } = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  const sheet = await createL(page);
+  await sheet.getByRole('button', { name: 'Kapat' }).click();
+  let q = await qBase(page);
+  // The end panel goes, so the last module is free to move.
+  await store(page, `s.getState().removeModule(${JSON.stringify(q[q.length - 1]!.id)});`);
+  q = await qBase(page);
+  const fifty = q[q.length - 1]!.id;
+  const startU = q[q.length - 1]!.u;
+  const p = await screenOf(page, fifty);
+  await page.touchscreen.tap(p.x, p.y);
+  await expect.poll(() => store(page, 'return s.getState().selectedId')).toBe(fifty);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] });
+  for (let k = 1; k <= 8; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: p.x + p.dx * 0.03 * k, y: p.y + p.dy * 0.03 * k, id: 1 }] });
+  await expect.poll(() => store(page, 'return !!s.getState().runDrag')).toBe(true);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x + p.dx * 0.24, y: p.y + p.dy * 0.24, id: 1 }, { x: p.x + 80, y: p.y - 120, id: 2 }] });
+  await expect.poll(() => store(page, 'return !!s.getState().runDrag')).toBe(false);
+  expect((await qBase(page)).find((m) => m.id === fifty)!.u).toBe(startU);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+});

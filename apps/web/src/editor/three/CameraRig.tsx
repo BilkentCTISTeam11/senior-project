@@ -2,6 +2,7 @@ import { registerSurfaceCameraTarget } from '../surfaceCamera';
 import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { registerKitchenCamera } from '../kitchenCamera';
 import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
 import { type RoomDocument } from '@keyif/scene-schema';
 import { elevationCamera } from '@keyif/scene-engine';
@@ -51,6 +52,8 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const { camera, size } = useThree();
   useEffect(() => registerSurfaceCameraTarget(() => controls.current?.target ?? null), []);
   const mutableCamera = useRef(camera);
+  // CV3-05a3: the toolbar's and keys' screen direction along a run.
+  useEffect(() => registerKitchenCamera(() => mutableCamera.current), []);
   const request = useEditorStore((s) => s.cameraRequest);
   const selectedId = useEditorStore((s) => s.selectedId);
   const scene = useEditorStore((s) => s.scene);

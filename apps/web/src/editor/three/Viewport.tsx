@@ -15,6 +15,7 @@ import { CapturedObjectsMesh } from './CapturedObjectsMesh';
 import { RoomShell } from './RoomShell';
 import { RunPartsLayer } from './RunPartsLayer';
 import { KitchenGhost } from './KitchenGhost';
+import { KitchenTargetChips } from './KitchenTargetChips';
 import { WalkthroughRig } from './WalkthroughRig';
 import { fixtureProps, useLitFixtureIds } from './fixtureLights';
 import { Lights } from './Lights';
@@ -149,6 +150,7 @@ function SceneContents() {
       <RunPartsLayer />
       {/* CV3-05a §6.1: the Mutfak tool's plan preview (≤ 2 draws, never raycast). */}
       <KitchenGhost />
+      <KitchenTargetChips />
       {scene.items.map((item) => {
         // The store's own product object: PlacedItemMesh applies a configured size itself, so its memo holds (CV3-02 §9).
         const product = products[item.productId];

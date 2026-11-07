@@ -5,7 +5,7 @@
  * summary and the 3D ghost, and held still while a drag is in progress. Module editing (05a3) and run settings (05a4)
  * come after this part.
  */
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import {
@@ -33,8 +33,10 @@ import {
   type RunRefusal,
 } from './kitchen';
 import type { KitchenCreateRequest } from './kitchen.store';
+import { KitchenPalette } from './KitchenPalette';
 import { KitchenPlanPicker, wallRefKey } from './KitchenPlanPicker';
 import { selectKitchenPreview, selectSteadyScene } from './kitchenPreview';
+import { ChipRadios, Toggle } from './KitchenControls';
 import { Sheet } from './sheets/Sheet';
 
 /** OD6: Solo 70 is preselected (and shown in the summary); the choice stays explicit. */
@@ -44,82 +46,6 @@ const LOOK_KINDS = ['frontFinish', 'handle', 'carcass', 'worktop'] as const;
 
 const sectionClass = 'mt-4 first:mt-0';
 const legendClass = 'mb-1.5 text-[13px] font-semibold text-ink-950';
-const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
-
-/**
- * A radio group of chips (§6.5): one Tab stop (the checked chip, else the first enabled one), the arrow keys move and
- * choose (review m9), and a disabled chip names its reason.
- */
-function ChipRadios<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T | null;
-  options: { value: T; label: string; disabled?: string | null }[];
-  onChange: (value: T) => void;
-}) {
-  const id = useId();
-  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  const stop = options.findIndex((o) => o.value === value) >= 0 ? options.findIndex((o) => o.value === value) : options.findIndex((o) => !o.disabled);
-  const onKey = (event: KeyboardEvent, index: number) => {
-    if (!ARROWS.has(event.key)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const step = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
-    for (let k = 1; k <= options.length; k++) {
-      const next = (index + step * k + options.length * k) % options.length;
-      if (options[next]!.disabled) continue;
-      buttons.current[next]?.focus();
-      onChange(options[next]!.value);
-      return;
-    }
-  };
-  return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
-      {options.map((o, index) => (
-        <span key={o.value} className="contents">
-          <button
-            ref={(el) => {
-              buttons.current[index] = el;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={value === o.value}
-            disabled={!!o.disabled}
-            tabIndex={index === stop ? 0 : -1}
-            aria-describedby={o.disabled ? `${id}-${o.value}` : undefined}
-            onClick={() => onChange(o.value)}
-            onKeyDown={(e) => onKey(e, index)}
-            className={cn(
-              'inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border px-4 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-              value === o.value ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-ink-200 bg-ink-50 text-ink-700 hover:bg-ink-100',
-            )}
-          >
-            {o.label}
-          </button>
-          {o.disabled && (
-            <span id={`${id}-${o.value}`} className="w-full text-xs text-ink-500">
-              {o.disabled}
-            </span>
-          )}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function Toggle({ label, checked, onChange, testId }: { label: string; checked: boolean; onChange: (v: boolean) => void; testId?: string }) {
-  return (
-    <label className="flex min-h-11 items-center gap-2.5 text-[13px] text-ink-950">
-      <input type="checkbox" className="size-5 accent-emerald-600" checked={checked} onChange={(e) => onChange(e.target.checked)} data-testid={testId} />
-      {label}
-    </label>
-  );
-}
-
 const cmOf = (m: number) => Math.round(m * 100);
 
 /** The room-wall numbers (as the picker shows them) of a corner's P (ending there) and Q (starting there) walls. */
@@ -211,7 +137,10 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
   // Review m11: the draft outlives a walkthrough round trip (the sheet remounts at its setup step).
-  const [step, setStep] = useState<'pick' | 'setup' | 'done'>(() => (stored?.picks.length ? 'setup' : 'pick'));
+  // 05a3: a design that already holds runs opens on its modules (the palette); "Yeni mutfak" starts the setup.
+  const [step, setStep] = useState<'modules' | 'pick' | 'setup' | 'done'>(() =>
+    stored?.picks.length ? 'setup' : useEditorStore.getState().scene?.kitchenRuns?.length ? 'modules' : 'pick',
+  );
   const [created, setCreated] = useState<KitchenPlan['summary'] | null>(null);
   const [refusal, setRefusal] = useState<RunRefusal | null>(null);
 
@@ -304,14 +233,32 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
           {t('editor.kitchen.unavailable')}
         </p>
       );
-    if (step === 'done')
+    if (step === 'done' || step === 'modules')
       return (
-        <div data-testid="kitchen-done">
-          <p className="text-sm font-medium text-ink-950">{t('editor.kitchen.done', { runs: created?.runs ?? 0, modules: created?.modules ?? 0 })}</p>
-          <SummaryLines summary={created} />
-          <button type="button" className="mt-4 h-11 w-full rounded-full bg-ink-950 text-sm font-semibold text-ink-50" onClick={onClose}>
-            {t('common.close')}
-          </button>
+        <div data-testid={step === 'done' ? 'kitchen-done' : 'kitchen-modules'}>
+          {step === 'done' && (
+            <>
+              <p className="text-sm font-medium text-ink-950">{t('editor.kitchen.done', { runs: created?.runs ?? 0, modules: created?.modules ?? 0 })}</p>
+              <SummaryLines summary={created} />
+            </>
+          )}
+          <h3 className={cn(legendClass, 'mt-3')}>{t('editor.kitchen.palette.title')}</h3>
+          <KitchenPalette />
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              className="h-11 flex-1 rounded-full border border-ink-200 text-sm font-medium"
+              onClick={() => {
+                setDraft(DEFAULT_DRAFT);
+                setStep('pick');
+              }}
+            >
+              {t('editor.kitchen.newKitchen')}
+            </button>
+            <button type="button" className="h-11 flex-1 rounded-full bg-ink-950 text-sm font-semibold text-ink-50" onClick={onClose}>
+              {t('common.close')}
+            </button>
+          </div>
         </div>
       );
     if (step === 'pick')

@@ -1,0 +1,246 @@
+/**
+ * CV3-05a §6.2 (05a3) — the module sheet (modal, stacked over the kitchen sheet: `kitchenModule`). Width chips (a
+ * disabled chip names its reason, from a check of that size) and an "Özel" −/+ 1 cm stepper with a cm field; the
+ * "Konum" −/+ 1 / 5 cm stepper along the run (m10, for touch screen-reader users); heights (wall 54/72/90, top-aligned;
+ * tall 217/235); the depth when it is not fixed; the declared options (infeasible values disabled; `blindSide` only
+ * shown, it follows the corner); the look with "Diziyle aynı"; "Türünü değiştir" within the line. Steppers coalesce
+ * (m6) and every press is checked; a refused press says why.
+ */
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { layoutRuns, runKindAccepts } from '@keyif/scene-engine';
+import type { PlacedItemConfig } from '@keyif/scene-schema';
+import { ChipRadios } from './KitchenControls';
+import { dimsOf, useEditorStore } from './editor.store';
+import { kitchenRefusalText, type ModuleConfigPatch, type RunActionResult } from './kitchen';
+import { Sheet } from './sheets/Sheet';
+
+const cm = (m: number) => Math.round(m * 100);
+const LOOK = ['frontFinish', 'handle', 'carcass'] as const;
+
+function Stepper({ label, value, onStep, steps, testId }: { label: string; value: string; onStep: (delta: number) => void; steps: number[]; testId?: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center gap-1.5" role="group" aria-label={label} data-testid={testId}>
+      {[...steps].reverse().map((s) => (
+        <button key={`-${s}`} type="button" className="h-11 min-w-11 rounded-full border border-ink-200 px-2 text-[13px] font-medium" aria-label={t('editor.kitchen.module.minus', { label, cm: s })} onClick={() => onStep(-s)}>
+          −{s}
+        </button>
+      ))}
+      <span className="min-w-16 text-center text-[13px] font-semibold tabular-nums" aria-live="polite">{value}</span>
+      {steps.map((s) => (
+        <button key={`+${s}`} type="button" className="h-11 min-w-11 rounded-full border border-ink-200 px-2 text-[13px] font-medium" aria-label={t('editor.kitchen.module.plus', { label, cm: s })} onClick={() => onStep(s)}>
+          +{s}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function KitchenModuleSheet({ id }: { id: string }) {
+  const { t, i18n } = useTranslation();
+  const scene = useEditorStore((s) => s.scene);
+  const room = useEditorStore((s) => s.room);
+  const templates = useEditorStore((s) => s.templates);
+  const products = useEditorStore((s) => s.products);
+  const close = () => useEditorStore.getState().openKitchenModule(null);
+  // The chips' reasons are checked once per settled scene: not again on every press of a coalesced stepper chain.
+  const settled = useEditorStore((st) => (st.runSteps || st.dragging ? 'busy' : st.scene));
+  const [notice, setNotice] = useState<string | null>(null);
+  const item = scene?.items.find((i) => i.id === id);
+  const entry = item ? templates.get(item.productId) : undefined;
+  const payload = entry?.revisions.get(entry.currentRev);
+  const layout = useMemo(() => (room && scene ? layoutRuns(room, scene, dimsOf(products), templates) : null), [room, scene, products, templates]);
+  const l = item?.runId ? layout?.runs.get(item.runId) : undefined;
+  const member = l?.members.find((m) => m.item.id === id);
+  const config = item?.config;
+  // Each standard width checked once per scene: a disabled chip says why (§6.2).
+  const widthReasons = useMemo(() => {
+    const out = new Map<number, string | null>();
+    if (!config || !payload) return out;
+    for (const w of payload.params.width.standard ?? []) {
+      if (Math.abs(w - config.width) < 1e-6) {
+        out.set(w, null);
+        continue;
+      }
+      const r = useEditorStore.getState().resizeModule(id, { width: w }, { preview: true });
+      out.set(w, r.ok ? null : kitchenRefusalText(t, r.refusal));
+    }
+    return out;
+  }, [id, settled, payload, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const optionReasons = useMemo(() => {
+    const out = new Map<string, string | null>();
+    if (!config || !payload) return out;
+    for (const [key, d] of Object.entries(payload.options)) {
+      if (!('values' in d)) continue;
+      for (const v of d.values) {
+        if (config.options[key] === v || key === 'blindSide') continue;
+        const r = useEditorStore.getState().setModuleConfig(id, { options: { [key]: v } }, { preview: true });
+        out.set(`${key}:${String(v)}`, r.ok ? null : kitchenRefusalText(t, r.refusal));
+      }
+    }
+    return out;
+  }, [id, settled, payload, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!item || !config || !entry || !payload || !l) return null;
+
+  const report = (r: RunActionResult) => setNotice(r.ok ? null : kitchenRefusalText(t, r.refusal));
+  const s = () => useEditorStore.getState();
+  const resize = (size: { width?: number; height?: number; depth?: number }, coalesce = false) => report(s().resizeModule(id, size, { coalesce }));
+  const configure = (patch: ModuleConfigPatch, coalesce = false) => report(s().setModuleConfig(id, patch, { coalesce }));
+  const { width: wr, height: hr, depth: dr } = payload.params;
+  const runMode = (kind: (typeof LOOK)[number]) => {
+    const counts = new Map<string, number>();
+    for (const m of l.members) {
+      const v = m.item.config?.[kind];
+      if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  };
+  const lineOptions = entry.lineOptions;
+  const label = (o: { labelTr: string; labelEn: string }) => (i18n.language.startsWith('tr') ? o.labelTr : o.labelEn);
+  const optionLabel = (key: string, v: string | number | boolean) => t(`editor.kitchen.optionValue.${key}.${String(v)}`, { defaultValue: String(v) });
+  const types = [...templates.entries()].filter(([pid, e]) => pid !== item.productId && e.lineId === entry.lineId && e.lineStatus === 'ACTIVE' && e.available && runKindAccepts(l.run.kind, e.moduleType));
+
+  return (
+    <div
+      className="contents"
+      data-kitchen-module
+      onKeyDown={(e) => {
+        // §6.4 Esc order: the module sheet closes before the kitchen sheet.
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        close();
+      }}
+    >
+      <Sheet title={products[item.productId]?.name ?? t('editor.kitchen.module.title')} onClose={close} testId="kitchen-module-sheet" stacked>
+        <div className="space-y-4">
+          <section>
+            <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.width')}</h3>
+            {(wr.standard?.length ?? 0) > 0 && (
+              <ChipRadios
+                label={t('editor.kitchen.module.width')}
+                value={String(config.width)}
+                onChange={(w) => resize({ width: Number(w) })}
+                options={(wr.standard ?? []).map((w) => ({ value: String(w), label: `${cm(w)}`, disabled: widthReasons.get(w) ?? null }))}
+              />
+            )}
+            {wr.max - wr.min > 1e-6 && (
+              <div className="mt-2">
+                <p className="mb-1 text-xs text-ink-700">{t('editor.kitchen.module.custom')}</p>
+                <Stepper label={t('editor.kitchen.module.width')} value={`${cm(config.width)} cm`} steps={[1]} onStep={(d) => resize({ width: config.width + d / 100 }, true)} testId="kitchen-width-stepper" />
+                <label className="mt-1.5 flex items-center gap-2 text-xs text-ink-700">
+                  {t('editor.kitchen.module.widthCm')}
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={cm(wr.min)}
+                    max={cm(wr.max)}
+                    defaultValue={cm(config.width)}
+                    key={config.width}
+                    className="h-11 w-20 rounded-lg border border-ink-200 px-2 text-[13px]"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') resize({ width: Number((e.target as HTMLInputElement).value) / 100 });
+                    }}
+                    onBlur={(e) => {
+                      const v = Number(e.target.value) / 100;
+                      if (Math.abs(v - config.width) > 1e-6) resize({ width: v });
+                    }}
+                  />
+                </label>
+              </div>
+            )}
+          </section>
+          {member && (
+            <section>
+              <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.position')}</h3>
+              <Stepper
+                label={t('editor.kitchen.module.position')}
+                value={`${cm(member.t0)} cm`}
+                steps={[1, 5]}
+                onStep={(d) => report(s().moveModule(id, member.t0 + d / 100, { coalesce: true }))}
+                testId="kitchen-position-stepper"
+              />
+            </section>
+          )}
+          {hr.max - hr.min > 1e-6 && (
+            <section>
+              <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.height')}</h3>
+              <ChipRadios
+                label={t('editor.kitchen.module.height')}
+                value={String(config.height)}
+                onChange={(h) => resize({ height: Number(h) })}
+                options={(hr.standard ?? [hr.min, hr.max]).map((h) => ({ value: String(h), label: `${cm(h)} cm` }))}
+              />
+              {l.run.kind === 'WALL' && <p className="mt-1 text-xs text-ink-700">{t('editor.kitchen.module.topAligned')}</p>}
+            </section>
+          )}
+          {dr.max - dr.min > 1e-6 && (
+            <section>
+              <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.depth')}</h3>
+              <Stepper label={t('editor.kitchen.module.depth')} value={`${cm(config.depth)} cm`} steps={[1]} onStep={(d) => resize({ depth: config.depth + d / 100 }, true)} />
+            </section>
+          )}
+          {Object.entries(payload.options).map(([key, d]) =>
+            'values' in d && key !== 'panelOnly' ? (
+              <section key={key}>
+                <h3 className="mb-1.5 text-[13px] font-semibold">{t(`editor.kitchen.option.${key}`, { defaultValue: key })}</h3>
+                {key === 'blindSide' ? (
+                  <p className="text-[13px] text-ink-700">{optionLabel(key, config.options[key] as string)} · {t('editor.kitchen.module.blindSideFollows')}</p>
+                ) : (
+                  <ChipRadios
+                    label={t(`editor.kitchen.option.${key}`, { defaultValue: key })}
+                    value={String(config.options[key] ?? d.default ?? d.values[0])}
+                    onChange={(v) => {
+                      const value = d.values.find((x) => String(x) === v)!;
+                      configure({ options: { [key]: value } as PlacedItemConfig['options'] });
+                    }}
+                    options={d.values.map((v) => ({ value: String(v), label: optionLabel(key, v), disabled: optionReasons.get(`${key}:${String(v)}`) ?? null }))}
+                  />
+                )}
+              </section>
+            ) : null,
+          )}
+          {LOOK.filter((k) => payload.finishKinds.includes(k)).map((kind) => {
+            const list = lineOptions[kind].filter((o) => !o.hidden);
+            const same = runMode(kind);
+            return (
+              <section key={kind}>
+                <h3 className="mb-1.5 text-[13px] font-semibold">{t(`editor.kitchen.look.${kind}`)}</h3>
+                <ChipRadios
+                  label={t(`editor.kitchen.look.${kind}`)}
+                  value={config[kind] ?? null}
+                  onChange={(v) => configure({ [kind]: v === '__run' ? same : v })}
+                  options={[
+                    ...(same && same !== config[kind] ? [{ value: '__run', label: t('editor.kitchen.module.sameAsRun') }] : []),
+                    ...list.map((o) => ({ value: o.id, label: label(o) })),
+                  ]}
+                />
+              </section>
+            );
+          })}
+          {types.length > 0 && (
+            <section>
+              <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.changeType')}</h3>
+              <ul className="grid grid-cols-2 gap-1.5">
+                {types.map(([pid]) => (
+                  <li key={pid}>
+                    <button
+                      type="button"
+                      className="min-h-11 w-full rounded-lg border border-ink-200 bg-white px-2 py-1.5 text-left text-[13px]"
+                      onClick={() => report(s().changeModuleTemplate(id, pid))}
+                    >
+                      {products[pid]?.name ?? pid}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <p role="status" aria-live="polite" className="min-h-5 text-[13px] text-warning-600" data-testid="kitchen-module-notice">
+            {notice}
+          </p>
+        </div>
+      </Sheet>
+    </div>
+  );
+}

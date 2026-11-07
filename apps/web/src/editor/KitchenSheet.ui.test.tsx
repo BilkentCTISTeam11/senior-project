@@ -166,6 +166,9 @@ describe('KitchenSheet', () => {
     s().createKitchen({ picks: [{ wallId: 'w0' }], fridge: { kind: 'NONE' }, wallUnits: false });
     useEditorStore.setState({ sheet: 'kitchen' });
     await render(<KitchenSheet onClose={() => s().openSheet(null)} />);
+    // 05a3: a design with runs opens on its modules; "Yeni mutfak" starts a new setup.
+    expect(container.querySelector('[data-testid="kitchen-modules"]')).not.toBeNull();
+    await click(button('Yeni mutfak'));
     expect(button(/^Duvar 1 ·/).textContent).toBe('Duvar 1 · 3,00 m · mutfak var');
     expect(button(/^Duvar 1 ·/).getAttribute('aria-describedby')).toBeTruthy();
     await click(button(/^Duvar 2 ·/));
@@ -214,6 +217,7 @@ describe('KitchenSheet', () => {
 describe('entry (OD1)', () => {
   it('the Özelleştir menu offers Mutfak only with the flag on', async () => {
     load(room(3, 2.4));
+    useEditorStore.setState({ sheet: null });
     await render(<ToolRail />);
     await click(labelled('Özelleştir'));
     expect(button('Mutfak')).toBeDefined();

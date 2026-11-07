@@ -93,6 +93,12 @@ export interface KitchenSlice {
   /** CV3-05a §6.1: the Mutfak tool's setup (picked walls and options) while the sheet is open; the ghost previews it. */
   kitchenDraft: KitchenCreateRequest | null;
   setKitchenDraft: (draft: KitchenCreateRequest | null) => void;
+  /** §6.1 (M9): the module sheet stacked over the kitchen sheet (the member it edits), or null. */
+  kitchenModule: string | null;
+  openKitchenModule: (id: string | null) => void;
+  /** §6.2: the palette's "Hedef seçin" mode: the template to insert at a tapped "+" target chip, or null. */
+  kitchenInsert: { productId: string } | null;
+  setKitchenInsert: (insert: { productId: string } | null) => void;
   /** Review m3: the kitchen panel's measured height (px, 0 when closed); the camera keeps the kitchen above it. */
   kitchenSheetHeight: number;
   setKitchenSheetHeight: (px: number) => void;
@@ -108,8 +114,9 @@ export interface KitchenSlice {
   insertModule: (runId: string, productId: string, at: number, width?: number) => RunActionResult;
   moveModule: (id: string, t: number, options?: { transient?: boolean; coalesce?: boolean }) => RunActionResult;
   swapModule: (id: string, direction: 1 | -1) => RunActionResult;
-  resizeModule: (id: string, size: { width?: number; height?: number }, options?: { coalesce?: boolean }) => RunActionResult;
-  setModuleConfig: (id: string, patch: ModuleConfigPatch, options?: { coalesce?: boolean }) => RunActionResult;
+  /** `preview`: check only (the module sheet's chips name why a size is not offered). */
+  resizeModule: (id: string, size: { width?: number; height?: number; depth?: number }, options?: { coalesce?: boolean; preview?: boolean }) => RunActionResult;
+  setModuleConfig: (id: string, patch: ModuleConfigPatch, options?: { coalesce?: boolean; preview?: boolean }) => RunActionResult;
   changeModuleTemplate: (id: string, productId: string) => RunActionResult;
   removeModule: (id: string, options?: { preview?: boolean }) => RunActionResult;
   setLook: (scope: RunScope, patch: ModuleLookPatch) => RunActionResult;
@@ -675,6 +682,13 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     runNotice: null,
     kitchenDraft: null,
     setKitchenDraft: (kitchenDraft) => set({ kitchenDraft }),
+    kitchenModule: null,
+    openKitchenModule: (kitchenModule) => {
+      if (kitchenModule === null && get().runSteps) get().flushRunSteps();
+      set({ kitchenModule, ...(kitchenModule ? { selectedId: kitchenModule } : {}) });
+    },
+    kitchenInsert: null,
+    setKitchenInsert: (kitchenInsert) => set({ kitchenInsert }),
     kitchenSheetHeight: 0,
     setKitchenSheetHeight: (kitchenSheetHeight) => {
       if (get().kitchenSheetHeight !== kitchenSheetHeight) set({ kitchenSheetHeight });
@@ -787,7 +801,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         const hit = memberOf(e, e.layout(scene), id);
         if (!hit?.l.frame || !hit.m.item.config) return { key: 'editor.kitchen.refuse.detached' };
         const { l, m } = hit;
-        const config = reconfigured(e, m.item, { ...m.item.config!, ...(size.width !== undefined ? { width: round4(size.width) } : {}), ...(size.height !== undefined ? { height: round4(size.height) } : {}) });
+        const config = reconfigured(e, m.item, { ...m.item.config!, ...(size.width !== undefined ? { width: round4(size.width) } : {}), ...(size.height !== undefined ? { height: round4(size.height) } : {}), ...(size.depth !== undefined ? { depth: round4(size.depth) } : {}) });
         if (isRefusal(config)) return config;
         const offsets = widthOffsets(e, scene, l, id, config.width);
         if (isRefusal(offsets)) return offsets;
@@ -795,7 +809,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         return obstacleRefusal(e, next, l.run.id, scene) ?? next;
       };
       if (!enabled() || !env()) return fail(RUN_LOCKED);
-      return options.coalesce ? step(mutate) : commitRun(mutate);
+      return options.preview ? dryRun(mutate) : options.coalesce ? step(mutate) : commitRun(mutate);
     },
 
     setModuleConfig: (id, patch, options = {}) => {
@@ -811,7 +825,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         return { ...scene, items: scene.items.map((i) => (i.id === id ? { ...i, config } : i)) };
       };
       if (!enabled() || !env()) return fail(RUN_LOCKED);
-      return options.coalesce ? step(mutate) : commitRun(mutate);
+      return options.preview ? dryRun(mutate) : options.coalesce ? step(mutate) : commitRun(mutate);
     },
 
     changeModuleTemplate: (id, productId) => {

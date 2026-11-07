@@ -18,6 +18,8 @@ interface Props {
   modal?: boolean;
   /** Extra test id on the panel. */
   testId?: string;
+  /** CV3-05a §6.1: a modal sheet stacked over the non-modal kitchen sheet (above it; `aria-modal`). */
+  stacked?: boolean;
 }
 
 /**
@@ -25,7 +27,7 @@ interface Props {
  * "CostSummaryPanel": 420 px, 20 px radius) and does not block the viewport; on phones it is a
  * bottom sheet over a dimmed viewport (FR-MOB-06).
  */
-export function Sheet({ title, onClose, children, tabs, modal = true, testId }: Props) {
+export function Sheet({ title, onClose, children, tabs, modal = true, testId, stacked = false }: Props) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
   // Focus moves into the panel when it opens and back to whatever opened it when it closes.
@@ -42,9 +44,11 @@ export function Sheet({ title, onClose, children, tabs, modal = true, testId }: 
       tabIndex={-1}
       role="dialog"
       aria-label={title}
-      aria-modal={modal ? undefined : false}
+      aria-modal={stacked ? true : modal ? undefined : false}
       className={cn(
-        'absolute inset-0 z-20 flex items-end outline-none md:inset-auto md:right-[108px] md:top-[104px] md:block md:w-[420px] md:max-w-[calc(100%-140px)]',
+        'absolute inset-0 flex',
+        stacked ? 'z-30' : 'z-20',
+        ' items-end outline-none md:inset-auto md:right-[108px] md:top-[104px] md:block md:w-[420px] md:max-w-[calc(100%-140px)]',
         !modal && 'pointer-events-none md:pointer-events-auto',
       )}
     >

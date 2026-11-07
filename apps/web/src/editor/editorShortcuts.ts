@@ -1,6 +1,7 @@
 import { handleCapturedKey } from './capturedKeyboard';
 import { useEditorStore } from './editor.store';
 import { walkExitsOnKey, walkLock } from './three/walkLock';
+import { screenStep } from './KitchenMemberToolbar';
 
 export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   const s = useEditorStore.getState();
@@ -46,6 +47,30 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     return;
   }
   if (handleCapturedKey(e)) return;
+  // CV3-05a3 §6.4 (m7): the selected run member's keys, outside every sheet: ←/→ 1 cm (Shift 10 cm) in the screen
+  // direction, Alt+←/→ swaps, Enter opens the module sheet (Delete below routes to the run action).
+  const member = s.selectedId ? s.scene?.items.find((i) => i.id === s.selectedId && i.runId !== undefined && i.slot === undefined) : undefined;
+  if (member && s.runEditingEnabled() && !target?.closest('[role="dialog"]') && !(e.ctrlKey || e.metaKey)) {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const side = e.key === 'ArrowLeft' ? -1 : 1;
+      const dir = screenStep(member, side);
+      if (e.altKey) s.swapModule(member.id, dir);
+      else s.moveModule(member.id, (member.runOffset ?? 0) + dir * (e.shiftKey ? 0.1 : 0.01), { coalesce: true });
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      s.openKitchenModule(member.id);
+      return;
+    }
+  }
+  if (e.key === 'Escape' && s.kitchenModule) {
+    // §6.4 Esc order: the drag (above), then the module sheet, then the kitchen sheet, then the selection.
+    e.preventDefault();
+    s.openKitchenModule(null);
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     if (e.shiftKey) s.redo();

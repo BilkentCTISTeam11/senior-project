@@ -3497,9 +3497,66 @@
       "plans": "Planlar",
       "quotaHint": "Üst dolapları kapatmak dizi sayısını yarıya indirir.",
       "module": {
-        "position": "Konum"
+        "position": "Konum",
+        "title": "Modül",
+        "width": "Genişlik (cm)",
+        "custom": "Özel",
+        "widthCm": "Genişlik, cm",
+        "height": "Yükseklik",
+        "depth": "Derinlik",
+        "topAligned": "Üst dolaplar üstten hizalanır.",
+        "blindSideFollows": "köşeye göre belirlenir",
+        "sameAsRun": "Diziyle aynı",
+        "changeType": "Türünü değiştir",
+        "minus": "{{label}} −{{cm}} cm",
+        "plus": "{{label}} +{{cm}} cm",
+        "swapLeft": "Soldakiyle yer değiştir",
+        "swapRight": "Sağdakiyle yer değiştir",
+        "insertAfter": "Yanına modül ekle",
+        "adjust": "Ayarla"
       },
-      "plansLeave": "Kaydedilmemiş değişiklikler var. Planlar sayfasına gidersen bunlar kaybolur. Devam edilsin mi?"
+      "plansLeave": "Kaydedilmemiş değişiklikler var. Planlar sayfasına gidersen bunlar kaybolur. Devam edilsin mi?",
+      "palette": {
+        "title": "Modüller",
+        "pickTarget": "Hedef seçin: 3D görünümde + işaretine dokunun.",
+        "insertHere": "Buraya ekle ({{cm}} cm)",
+        "group": {
+          "base": "Alt",
+          "wall": "Üst",
+          "tall": "Boy",
+          "corner": "Köşe",
+          "filler": "Dolgu ve panel"
+        }
+      },
+      "newKitchen": "Yeni mutfak",
+      "option": {
+        "hinge": "Menteşe",
+        "shelves": "Raf",
+        "drawers": "Çekmece",
+        "drawerSplit": "Çekmece düzeni",
+        "glass": "Cam kapak",
+        "doors": "Kapak",
+        "blindSide": "Kör taraf",
+        "fridgeSplit": "Buzdolabı bölmesi"
+      },
+      "optionValue": {
+        "hinge": {
+          "L": "Sol",
+          "R": "Sağ"
+        },
+        "glass": {
+          "true": "Camlı",
+          "false": "Camsız"
+        },
+        "drawerSplit": {
+          "equal": "Eşit",
+          "top-small": "Üst küçük"
+        },
+        "blindSide": {
+          "L": "Sol",
+          "R": "Sağ"
+        }
+      }
     }
   },
   "messages": {

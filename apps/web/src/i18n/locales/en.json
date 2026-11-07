@@ -3499,9 +3499,66 @@
       "plans": "Plans",
       "quotaHint": "Turning wall units off halves the number of runs.",
       "module": {
-        "position": "Position"
+        "position": "Position",
+        "title": "Module",
+        "width": "Width (cm)",
+        "custom": "Custom",
+        "widthCm": "Width, cm",
+        "height": "Height",
+        "depth": "Depth",
+        "topAligned": "Wall units are aligned at the top.",
+        "blindSideFollows": "follows the corner",
+        "sameAsRun": "Same as the run",
+        "changeType": "Change type",
+        "minus": "{{label}} −{{cm}} cm",
+        "plus": "{{label}} +{{cm}} cm",
+        "swapLeft": "Swap with the one on the left",
+        "swapRight": "Swap with the one on the right",
+        "insertAfter": "Add a module beside it",
+        "adjust": "Adjust"
       },
-      "plansLeave": "There are unsaved changes. If you go to the plans page they are lost. Continue?"
+      "plansLeave": "There are unsaved changes. If you go to the plans page they are lost. Continue?",
+      "palette": {
+        "title": "Modules",
+        "pickTarget": "Pick a place: tap a + mark in the 3D view.",
+        "insertHere": "Insert here ({{cm}} cm)",
+        "group": {
+          "base": "Base",
+          "wall": "Wall",
+          "tall": "Tall",
+          "corner": "Corner",
+          "filler": "Fillers and panels"
+        }
+      },
+      "newKitchen": "New kitchen",
+      "option": {
+        "hinge": "Hinge",
+        "shelves": "Shelves",
+        "drawers": "Drawers",
+        "drawerSplit": "Drawer layout",
+        "glass": "Glass door",
+        "doors": "Doors",
+        "blindSide": "Blind side",
+        "fridgeSplit": "Fridge split"
+      },
+      "optionValue": {
+        "hinge": {
+          "L": "Left",
+          "R": "Right"
+        },
+        "glass": {
+          "true": "Glass",
+          "false": "Solid"
+        },
+        "drawerSplit": {
+          "equal": "Equal",
+          "top-small": "Small top"
+        },
+        "blindSide": {
+          "L": "Left",
+          "R": "Right"
+        }
+      }
     }
   },
   "messages": {
