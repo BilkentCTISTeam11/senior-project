@@ -366,6 +366,14 @@ and `source`. Frames and crops stay in memory and are discarded.
   detector is not used at first: box detectors are weak on thin, long items, so detection waits for segmentation.
   It needs new capture keys (`utilities.pipe`, `utilities.cable_trunking`) in the shared registry, so roomplan is
   pinged before the spec. It comes after the run (a) fixes 1–9 (M9-1a-verification.md).
+- **Sockets and switches (owner, 2026-11-07).** Power sockets, light switches and TV/data sockets are shown. They
+  constrain placement (no cabinet in front of a socket, the TV near one, sockets above the worktop). Switch and
+  socket series are a sellable product category, and as-built and electrical plans need them. v1 is a manual mark:
+  a tap on the wall plus the type (`electrical.socket`, `electrical.switch`, `electrical.data_socket`) and the gang
+  count; the size comes from the standard plate (~8 × 8 cm per gang), and the mounting height comes from the raycast.
+  The editor draws a thin plate on the wall, on a layer that can be hidden. The 61-class detector has no such
+  classes, so `socket` and `switch` go on the retrain list for etiketleme-claude (small but distinctive; works at
+  close range). New registry keys, so roomplan is pinged before the spec.
 
 **Proposed order after the M9-1a phone run:**
 1. M9-1a+ (a) tap-first, with a live AR marker, a detector-hinted size and the "Ölç" tool for objects.
@@ -373,6 +381,7 @@ and `source`. Frames and crops stay in memory and are discarded.
 3. Built-in rule (b) for wardrobes, niches and cabinets, together with roomplan.
 4. "Ölç" for openings, with roomplan.
 5. Linear fixtures (pipes, cable trunking), with roomplan for the capture keys.
+6. Sockets and switches (manual mark first, detector classes after the retrain), with roomplan for the keys.
 
 M9-1b (catalogue match) and M9-1c (generation) run as their own track after the CON-12 carve-out and KVKK review.
 Every step needs its own spec and the owner's go.
