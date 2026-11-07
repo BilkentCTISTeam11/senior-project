@@ -31,7 +31,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M17 | 60 | 60 | 93 | 458 | 88 | 0 | 60/60 | Done r95 (Claude) |
 | M18 | 60 | 60 | 109 | 551 | 182 | 0 | 60/60 | Done r111 (Claude) |
 | M19 | 60 | 60 | 246 | 594 | 19 | 0 | 60/60 | Done r247 (Claude) |
-| M20 | 55 | 55 | 277 | 324 | 22 | 0 | 0/55 | Not started |
+| M20 | 55 | 55 | 277 | 324 | 22 | 0 | 55/55 | Done r279 (Claude) |
 | M21 | 60 | 60 | 2190 | 593 | 0 | 107 | 0/60 | Not started |
 | M22 | 60 | 60 | 904 | 533 | 40 | 70 | 0/60 | Not started |
 | M23 | 60 | 60 | 361 | 590 | 127 | 71 | 0/60 | Not started |
@@ -302,3 +302,16 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - The close-up partial bamboo stays class-ignore.
 - None of the newer classes appears.
 - Revision **247**: certification only. Result: 60/60 exactly-65 scopes, 594 positive / 19 class-ignore boxes, `finished=true`.
+
+### M20 (port 8779, r278 → r279)
+
+- All 55 frames were checked one by one. No label change was needed.
+- Already consistent:
+  - The black mesh panels are `room_divider`.
+  - The wavy floor mirror is `mirror`.
+  - The mirrored wardrobe doors are `wardrobe` + `mirror`.
+  - The crystal ring fixture is `chandelier`.
+  - The dressing desk with drawers is `table`, and the pouf seats are `stool`.
+  - The ceiling-mounted track heads off a rail are `surface_spotlight`.
+- None of the newer classes appears.
+- Revision **279**: certification only. Result: 55/55 exactly-65 scopes, 324 positive / 22 class-ignore boxes, `finished=true`.
