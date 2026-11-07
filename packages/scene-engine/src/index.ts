@@ -26,6 +26,7 @@ export * from './anchors';
 export * from './recessMetadata';
 export * from './recessPlacement';
 export * from './recessCeiling';
+export * from './ceilingHoles';
 export * from './productDims';
 export * from './mountRules';
 export * from './wallMount';

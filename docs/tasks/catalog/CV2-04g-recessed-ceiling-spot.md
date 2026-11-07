@@ -260,6 +260,8 @@ While `RECESS_ENABLED` is false, a product whose **current VALIDATED asset has `
 - refused by placement in the editor: `addItem`/replace/copy of a product whose raw shape is set while its resolved depth is 0 returns the notice `editor.recess.reasons.flagOff` (TR/EN), never an ordinary flush placement.
 Rationale: without this, a recessed product placed with the flag off would hang at full height like a surface spot, and a flag or environment rollback would expose it. Tests in §11 (unit mocks plus an opt-in scratch-DB check, `apps/api/test/recess-picker-hide.db-check.ts`).
 
+**Accepted behaviour while the flag toggles (S2 review F3).** The scene stores a spot's `y` but not the product depth. With the flag off, a stored recessed guest is re-pinned flush on load (depth resolves to 0, an ordinary spot). When the flag is on again the next load pins it back to its depth. Neither direction changes a stored field other than the item's `y`, and saving between the two persists the `y` of the state it was saved in. This is accepted (no scene field for depth); the stale-tab protection is the `recess-ceiling-v1` capability (§4.1).
+
 **Verified approval status (B16).** Commit 6fdf23ff / D12 approves the flag for CV3-06 only. The repo cannot tell whether live already has it on (the example file says false); the owner checks the live env first.
 Enabling it for 04g is the same switch, so it needs no new decision if CV3-06 turns it on first; if 04g is ready first, the enable step and its preflight are the same step and also exercise the worktop sink flow.
 

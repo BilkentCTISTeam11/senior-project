@@ -984,7 +984,7 @@ export function validateScene(
     if (ceilingRecessShapeMismatch(p))
       issues.push({
         code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [p.id],
-        message: 'This item cannot be recessed into the ceiling.', details: { reason: 'recess-shape' },
+        message: 'This item cannot be recessed into the ceiling.', details: { reason: 'recess-shape', host: 'ceiling' },
       });
     const host = p.anchor === 'SURFACE' ? surfaceHosts.get(p.id) : undefined;
     const own = itemIssues(p, ctx, p.anchor === 'SURFACE' ? host !== undefined && tooTall.has(host) : tooTall.has(p.id));

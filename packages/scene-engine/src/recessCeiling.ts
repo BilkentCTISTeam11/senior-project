@@ -13,7 +13,7 @@ import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene
 import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { railMount, CURTAIN_RAIL_STANDOFF } from './curtainRails';
 import { CEILING_EDGE_THICKNESS } from './extrude';
-import { distancePointToSegment } from './geometry';
+import { distancePointToSegment, footprintCorners, placedItemRotationY } from './geometry';
 import { itemDims } from './itemDims';
 import { ensureCounterClockwise, pointInPolygon, wallsOf } from './polygon';
 import {
@@ -389,7 +389,7 @@ export function ceilingRecessIssues(
       severity: 'BLOCK',
       itemIds,
       message: 'This recessed ceiling item cannot be placed here.',
-      details: { reason, ...extra },
+      details: { reason, host: 'ceiling', ...extra },
     });
 
   const planeOf = (x: number, z: number) => planeKeyAt(model.room, model.open, x, z);
@@ -457,4 +457,61 @@ export function ceilingRecessShapeMismatch(entry: Pick<PlacedEntry, 'anchor' | '
   return (
     entry.anchor === 'CEILING' && isRecessGuest(entry.dims) && !isCeilingRecessGuest(entry.dims)
   );
+}
+
+/**
+ * CV2-04g (F1): the narrow ceiling check of ONE recessed guest for a pointer move: its own geometry (depth, clearance, margin),
+ * overlap with every other CEILING item (guest rings as circles, others by footprint, ceiling rails by rod segment, same plane)
+ * and the hole cap of its plane. Same rules and reasons as {@link ceilingRecessIssues} but no full validation, no other guest's
+ * geometry and no scene walk beyond the CEILING items. Returns the first `details.reason`, or null.
+ */
+export function ceilingRecessGuestRefusal(
+  room: CeilingRoom,
+  scene: Pick<SceneDocument, 'items' | 'curtainRails'>,
+  dimsById: ReadonlyMap<string, ProductDims>,
+  guestId: string,
+): string | null {
+  const guest = scene.items.find((i) => i.id === guestId);
+  if (!guest || guest.anchor !== 'CEILING' || guest.parentItemId !== undefined) return null;
+  const dims = itemDims(guest, dimsById);
+  if (!isCeilingRecessGuest(dims)) return null;
+  const model = buildModel(room);
+  const geometry = ceilingRecessGeometry(room, guest, dims, model);
+  if (!geometry.supported) return geometry.reason;
+  const radius = ceilingRingRadius(dims);
+  const { x: cx, z: cz } = guest.position;
+  const plane = geometry.planeKey;
+  const planeOf = (x: number, z: number) => planeKeyAt(model.room, model.open, x, z);
+  let onPlane = 1;
+  for (const other of scene.items) {
+    if (other.id === guestId || other.anchor !== 'CEILING') continue;
+    const { x, z } = other.position;
+    if (!Number.isFinite(x) || !Number.isFinite(z) || planeOf(x, z) !== plane) continue;
+    const otherDims = itemDims(other, dimsById);
+    if (!otherDims) continue;
+    if (other.parentItemId === undefined && isCeilingRecessGuest(otherDims)) {
+      onPlane++;
+      if (Math.hypot(x - cx, z - cz) < radius + ceilingRingRadius(otherDims) - RECESS_OVERLAP_EPSILON)
+        return 'recess-overlap';
+      continue;
+    }
+    const corners = footprintCorners({
+      cx: x,
+      cz: z,
+      width: otherDims.width,
+      depth: otherDims.depth,
+      rotationY: placedItemRotationY(other, room.floorPolygon),
+    });
+    if (circleOverlapsPolygon(cx, cz, radius, corners)) return 'recess-overlap';
+  }
+  for (const { segment } of ceilingRailSegments(room, scene)) {
+    const [a, b] = segment;
+    if (distancePointToSegment([cx, cz], a, b) >= radius - RECESS_OVERLAP_EPSILON) continue;
+    const abx = b[0] - a[0];
+    const abz = b[1] - a[1];
+    const len2 = abx * abx + abz * abz;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((cx - a[0]) * abx + (cz - a[1]) * abz) / len2));
+    if (planeOf(a[0] + abx * t, a[1] + abz * t) === plane) return 'recess-overlap';
+  }
+  return onPlane > RECESS_CEILING_MAX_HOLES ? 'cutout-limit' : null;
 }

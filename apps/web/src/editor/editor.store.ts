@@ -73,6 +73,9 @@ import {
   railOverWindow,
   railsOverlap,
   recessOf,
+  effectiveCeilingRecess,
+  isCeilingRecessGuest,
+  ceilingRecessGuestRefusal,
   structureOpeningsOf,
   placedItemRotationY,
   type PlacementIssue,
@@ -131,7 +134,7 @@ import {
 import { capturedPermissions, clampCapturedMove, withCapturedEdit } from './capturedEdits';
 import { type EditorProduct } from './editor.api';
 import { isPickerMember } from '../catalog/family';
-import { recessNoticeKey } from './recessNotices';
+import { CEILING_RECESS_NOTICE, recessNoticeKey } from './recessNotices';
 import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
 import {
   type MeasurementKind,
@@ -320,6 +323,8 @@ export interface EditorState {
   toolbarPosition: { x: number; y: number } | null;
   dirty: boolean;
   dragging: boolean;
+  /** CV2-04g: while a recessed ceiling spot is dragged, the candidate position and whether its ceiling rules refuse it (preview ring colour). */
+  ceilingDragProbe: { x: number; z: number; refused: boolean } | null;
   /** Item/scan drag owner; unrelated touch releases must not end its gesture. */
   dragPointerId: number | null;
   /** Scene before a pointer drag, committed to undo history once on release. */
@@ -1418,11 +1423,12 @@ export function findDuplicatePlacement(
   for (const proposal of proposals) {
     let candidate = proposal;
     if (candidate.anchor !== 'SURFACE') {
-      const pinned = pinnedHeight(
+      const pinned = pinnedY(
         room,
-        { position: candidate.position, anchor: candidate.anchor, wallIndex: candidate.wallIndex },
+        scene,
+        { ...item, position: candidate.position, anchor: candidate.anchor, wallIndex: candidate.wallIndex },
+        products,
         product,
-        recessOf(scene, item.id, subject),
         scene.curtainRails,
       );
       if (pinned !== null) candidate = { ...candidate, position: { ...candidate.position, y: pinned } };
@@ -1749,6 +1755,72 @@ function candidates(
         );
     return spot ? [spot] : [];
   });
+}
+
+/**
+ * CV2-04g §4: the one pin of a ceiling/wall item. A recessed ceiling guest (CIRCLE, SPOT, resolved depth) is pinned at its
+ * product depth (`effectiveCeilingRecess`, the same read validation and `pinFixedItems` use) and ignores the per-item 54-B
+ * value; every other item keeps the 54-B read (`legacyRecess` overrides it, e.g. 0 for a replacement).
+ */
+function pinnedY(
+  room: RoomDocument,
+  scene: SceneDocument,
+  item: Pick<PlacedItem, 'id' | 'productId' | 'anchor' | 'position'> & Partial<Pick<PlacedItem, 'config' | 'wallIndex'>>,
+  products: Record<string, EditorProduct>,
+  product: EditorProduct,
+  rails?: SceneDocument['curtainRails'],
+  legacyRecess?: number,
+): number | null {
+  const dims = itemDims(item, dimsOf(products));
+  const recess = isCeilingRecessGuest(dims)
+    ? effectiveCeilingRecess(scene, item, dims!, room)
+    : (legacyRecess ?? recessOf(scene, item.id, { ...product, anchor: item.anchor }));
+  const facts = dims
+    ? { recessEligible: dims.recessEligible, resolvedRecessDepth: dims.resolvedRecessDepth, recessShape: dims.recessShape }
+    : {};
+  return pinnedHeight(room, item, { ...product, ...facts }, recess, rails);
+}
+
+/**
+ * CV2-04g §9.1: a recessed ceiling spot (current VALIDATED asset shape CIRCLE) that resolves no depth must never be placed as
+ * an ordinary flush spot. The API hides such products while `RECESS_ENABLED` is off, so this is the backstop for a stale
+ * catalogue entry: the notice is `editor.recess.reasons.flagOff` (or the reason the resolver gave). Null for every other product.
+ */
+export function ceilingRecessProductRefusal(product: EditorProduct | undefined): string | null {
+  if (!product || product.currentValidatedAsset?.recessShape !== 'CIRCLE') return null;
+  if ((product.resolvedRecessDepth ?? 0) > 0) return null;
+  return product.recessPlacementReason
+    ? (CEILING_RECESS_NOTICE[product.recessPlacementReason] ?? 'editor.recess.ceiling.depth')
+    : 'editor.recess.reasons.flagOff';
+}
+
+
+/**
+ * CV2-04g §4: runs the ceiling rules on the candidate scene before commit. Returns the notice key of the first recess BLOCK
+ * that names `itemId` (margin, overlap, clearance, cap, shape), or null. Nothing is committed here.
+ */
+function ceilingRecessRefusal(
+  room: RoomDocument,
+  candidate: SceneDocument,
+  products: Record<string, EditorProduct>,
+  itemId: string,
+  state: Pick<EditorState, 'validationBaseline' | 'surfaceValidationBaseline' | 'customFurnitureBaseline'>,
+): string | null {
+  const result = validateEditorScene(
+    room,
+    candidate,
+    products,
+    state.validationBaseline,
+    state.surfaceValidationBaseline,
+    state.customFurnitureBaseline,
+    { skipWalkway: true },
+  );
+  for (const issue of result.issues) {
+    if (issue.severity !== 'BLOCK' || issue.code !== 'ANCHOR_SURFACE' || !issue.itemIds.includes(itemId)) continue;
+    const reason = issue.details?.reason;
+    if (typeof reason === 'string' && CEILING_RECESS_NOTICE[reason]) return CEILING_RECESS_NOTICE[reason]!;
+  }
+  return null;
 }
 
 /**
@@ -2080,6 +2152,7 @@ const state: EditorState = {
   toolbarPosition: null,
   dirty: false,
   dragging: false,
+  ceilingDragProbe: null,
   dragPointerId: null,
   dragStartScene: null,
   validation: null,
@@ -2159,6 +2232,7 @@ const state: EditorState = {
       activeStructureId: null,
       elevationWall: 0,
       dragging: false,
+      ceilingDragProbe: null,
       dragPointerId: null,
       dragStartScene: null,
       dirty: false,
@@ -2550,6 +2624,7 @@ const state: EditorState = {
     set({
       ...(notice ? { placementNotice: notice } : {}),
       dragging: false,
+      ceilingDragProbe: null,
       dragPointerId: null,
       dragStartScene: null,
       surfaceDragSpots: [],
@@ -2569,6 +2644,7 @@ const state: EditorState = {
     set({
       scene: dragStartScene,
       dragging: false,
+      ceilingDragProbe: null,
       dragPointerId: null,
       dragStartScene: null,
       ...(changed ? { dirty: true, lastChangeAt: Date.now() } : {}),
@@ -2622,6 +2698,12 @@ const state: EditorState = {
     // A recess request is placed from the authoritative batch geometry just hydrated, never from an older entry.
     if (!products[product.id] || (product.resolvedRecessDepth ?? 0) > 0 || product.recessPlacementReason)
       get().addProducts([product]);
+    // CV2-04g §9.1: a recessed ceiling spot with no resolved depth (the flag is off) is never placed as an ordinary spot.
+    const flagOff = ceilingRecessProductRefusal(product);
+    if (flagOff) {
+      set({ placementNotice: flagOff, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return { ok: false, reason: flagOff };
+    }
     if (product.anchorType === 'SURFACE') {
       const picked = pickSurface({
         id,
@@ -2722,7 +2804,7 @@ const state: EditorState = {
               )
             : maxY
           : floorElevationAt(room, cx, cz);
-    const item: PlacedItem = {
+    let item: PlacedItem = {
       id,
       productId: product.id,
       variantId: null,
@@ -2733,6 +2815,16 @@ const state: EditorState = {
       origin: 'MANUAL',
       ...(wallIndex !== undefined ? { wallIndex } : {}),
     };
+    // CV2-04g §4: a recessed ceiling guest is pinned at its product depth and runs the ceiling rules on the candidate before commit.
+    if (anchor === 'CEILING' && isCeilingRecessGuest(itemDims(item, dimsOf(get().products)))) {
+      const pinned = pinnedY(room, scene, item, get().products, product);
+      if (pinned !== null) item = { ...item, position: { ...item.position, y: pinned } };
+      const refusal = ceilingRecessRefusal(room, { ...scene, items: [...scene.items, item] }, get().products, id, get());
+      if (refusal) {
+        set({ placementNotice: refusal, placementNoticeSeq: get().placementNoticeSeq + 1 });
+        return { ok: false, reason: refusal };
+      }
+    }
     get().commit((s) => ({ ...s, items: [...s.items, item] }));
     set({ ...selectionPatch({ item: id }), capturedNotice: null });
     return { ok: true, value: id };
@@ -2746,6 +2838,12 @@ const state: EditorState = {
     // already filters this, but a bundle can't be placed with one of its pieces missing a model.
     if (bundleProduct.bundleMembers.some((m) => !m.product.asset?.glbUrl))
       return { ok: false, reason: 'editor.surface.bundleRefused' };
+    // CV2-04g §9.1: a recessed ceiling spot that resolves no depth is never placed as an ordinary one, in a bundle either.
+    const bundleFlagOff = bundleProduct.bundleMembers.map((m) => ceilingRecessProductRefusal(m.product)).find((r) => r);
+    if (bundleFlagOff) {
+      set({ placementNotice: bundleFlagOff, placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return { ok: false, reason: bundleFlagOff };
+    }
     // Task 61 (S4): all or nothing, a member taller than the room refuses the whole bundle.
     if (
       bundleProduct.bundleMembers.some(
@@ -2900,6 +2998,8 @@ const state: EditorState = {
     // The swap keeps the item where it is, so the new product must allow that placement (D8).
     if (!allowedAnchorsOf(product).includes(item.anchor))
       return { ok: false, reason: 'editor.replaceAnchorRefused' };
+    const replaceFlagOff = ceilingRecessProductRefusal(product);
+    if (replaceFlagOff) return { ok: false, reason: replaceFlagOff };
     const size = geometricSize(product);
     // Task 61 (S4): no new too-tall item; one that already was too tall may be swapped for another (not new).
     const current = effectiveProduct(item, products[item.productId]);
@@ -2934,12 +3034,14 @@ const state: EditorState = {
     }
     // Fixed-height items (spots, curtains) keep the ceiling line `pinFixedItems` holds them to (a
     // curtain on its rail's rod); anything else stays under the lowest ceiling over its new footprint (C7).
-    const pinned = pinnedHeight(
+    const pinned = pinnedY(
       room,
-      { position: { x, y: 0, z }, anchor: item.anchor, ...(wall ? { wallIndex: wall.index } : {}) },
+      scene,
+      { ...item, productId: product.id, position: { x, y: 0, z }, ...(wall ? { wallIndex: wall.index } : {}) },
+      { ...products, [product.id]: product },
       product,
-      0,
       scene.curtainRails,
+      0,
     );
     const maxY = Math.max(
       0,
@@ -2987,6 +3089,11 @@ const state: EditorState = {
         : ({ ok: false, reason: recessedGuest ? recessNoticeKey('recess-host-disabled') : null } as const);
       if (!supported.ok) return { ok: false, reason: supported.reason ?? 'editor.surface.replaceRefused' };
       items = items.map((i) => (i.id === guest.id ? supported.item : i));
+    }
+    // CV2-04g §4: the ceiling rules run on the replacement before anything is committed.
+    if (next.anchor === 'CEILING' && isCeilingRecessGuest(itemDims(next, dimsAfter))) {
+      const refusal = ceilingRecessRefusal(room, { ...scene, items }, updatedProducts, itemId, get());
+      if (refusal) return { ok: false, reason: refusal };
     }
     const isFixture = product.fixtureType !== 'NONE';
     // The product cache changes only now that the replacement is accepted (a refusal leaves it untouched).
@@ -3057,6 +3164,8 @@ const state: EditorState = {
     if (isCustomFurnitureItem(item)) return refuse(CUSTOM_SWAP_REFUSED, CUSTOM_SWAP_REFUSED);
     // The plan has not loaded yet: refuse quietly rather than guess (the toolbar/shortcut works once it has).
     if (limit === undefined) return { ok: false, reason: 'LIMIT_UNKNOWN' };
+    const copyFlagOff = ceilingRecessProductRefusal(product);
+    if (copyFlagOff) return refuse(copyFlagOff, copyFlagOff);
     const decision = placeDecision(product, countedPlacements(scene, room), limit);
     if (decision === 'no3d') return refuse('NO_3D', 'editor.no3dModel');
     if (decision === 'quota') return refuse('QUOTA', 'editor.placementLimit');
@@ -3153,13 +3262,7 @@ const state: EditorState = {
         }
         const pinned =
           item && room && product
-            ? pinnedHeight(
-                room,
-                { position, anchor: item.anchor, wallIndex: onWall },
-                product,
-                recessOf(s, item.id, { ...product, anchor: item.anchor }),
-                s.curtainRails,
-              )
+            ? pinnedY(room, s, { ...item, position, wallIndex: onWall }, get().products, product, s.curtainRails)
             : null;
         if (pinned !== null) position = { ...position, y: pinned };
         if (
@@ -3171,6 +3274,24 @@ const state: EditorState = {
         )
           return s;
         if (!room) return { ...s, items: s.items };
+        // CV2-04g §4/F1: a recessed ceiling guest never moves to a place its ceiling rules refuse. Only the narrow per-guest rules
+        // run here (no full validation, so nothing extra on a touch drag either); the full validation stays at the drop. Mid-drag
+        // the spot just stops, the reason is shown once at the drop and the preview ring turns red meanwhile.
+        if (item.anchor === 'CEILING' && isCeilingRecessGuest(itemDims(item, dimsOf(get().products)))) {
+          const reason = ceilingRecessGuestRefusal(
+            room,
+            { ...s, items: s.items.map((i) => (i.id === id ? { ...item, position } : i)) },
+            dimsOf(get().products),
+            id,
+          );
+          const refusal = reason ? (CEILING_RECESS_NOTICE[reason] ?? 'editor.recess.ceiling.depth') : null;
+          if (get().dragging) set({ ceilingDragProbe: { x: position.x, z: position.z, refused: refusal !== null } });
+          if (refusal) {
+            if (get().dragging) refusedDragNotice = refusal;
+            else set({ placementNotice: refusal });
+            return s;
+          }
+        }
         // Direct recessed guests are re-based with the shared query; one that no longer fits refuses the whole move.
         const moved = carryAndRelevel(
           room,
@@ -3732,7 +3853,9 @@ const state: EditorState = {
       const state = get();
       const item = scene.items.find((candidate) => candidate.id === itemId);
       const product = item ? effectiveProduct(item, state.products[item.productId]) : undefined;
-      if (patch.recess !== undefined && item && product && Number.isFinite(patch.recess)) {
+      // CV2-04g: a recessed ceiling guest takes its depth from the product; the per-item value is ignored (and not stored).
+      const productGuest = item && isCeilingRecessGuest(itemDims(item, dimsOf(state.products)));
+      if (!productGuest && patch.recess !== undefined && item && product && Number.isFinite(patch.recess)) {
         const recess = Math.round(Math.max(0, Math.min(maxRecess({ ...product, anchor: item.anchor }), patch.recess)) * 1000) / 1000;
         if (recess > 0) next.recess = recess;
         else delete next.recess;
@@ -3756,7 +3879,7 @@ const state: EditorState = {
       };
       // The spot's own height follows its recess in the same step (one undo entry).
       const y =
-        item && product && state.room && (current?.recess ?? 0) !== (next.recess ?? 0)
+        !productGuest && item && product && state.room && (current?.recess ?? 0) !== (next.recess ?? 0)
           ? pinnedHeight(state.room, item, product, next.recess ?? 0)
           : null;
       return {
@@ -3823,7 +3946,12 @@ const state: EditorState = {
         productId: product.id,
         variantId: null,
         assetVersion: product.asset?.version ?? 1,
-        position: { x, y: pinnedHeight(room, { position, anchor: 'CEILING' }, product, 0) ?? 0, z },
+        position: {
+          x,
+          y:
+            pinnedY(room, scene, { id: 'default-spot', productId: product.id, position, anchor: 'CEILING' }, { ...get().products, [product.id]: product }, product, undefined, 0) ?? 0,
+          z,
+        },
         rotationY: 0,
         anchor: 'CEILING',
         origin: 'MANUAL',
