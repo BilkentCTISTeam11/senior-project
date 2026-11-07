@@ -75,7 +75,7 @@ test('§10.1 vertical slice: discover → register → room → design with two 
   await page.getByTestId('running-total').click();
   const sheet = page.getByRole('dialog', { name: 'Maliyet özeti' });
   await expect(sheet.getByText('Ara toplam')).toHaveCount(2);
-  await sheet.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
   // 8. Save, reload, the design comes back intact (FR-DSN-11, FR-ROOM-07).
   const total = await page.getByTestId('running-total').textContent();

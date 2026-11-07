@@ -258,6 +258,44 @@ def images_near_duplicate(images, policy):
     return sha_distinct >= minimum and perceptual < minimum
 
 
+def with_threshold(policy, threshold):
+    return dict(policy, images=dict(policy['images'], dhashHammingThreshold=threshold))
+
+
+def record_level_safe_threshold(record_images, policy, cap):
+    """Largest threshold <= cap under which NO reference record is blocked by `images_near_duplicate` (the S5 semantics: a record with at least
+    minDistinct sha-distinct images must keep at least minDistinct perceptually distinct ones). -1 never merges anything, so the loop always ends.
+
+    record_images: one list of images (sha256, dhash, width, height) per reviewed record."""
+    for threshold in range(cap, -2, -1):
+        cfg = with_threshold(policy, threshold)
+        if not any(images_near_duplicate(images, cfg) for images in record_images):
+            return threshold
+    raise ValueError('unreachable')
+
+
+def dropped_duplicates(records, policy):
+    """The images the greedy S5 rule drops at the policy threshold (re-encodes of a kept image), for the calibration receipt.
+
+    records: {record id: images}. Each entry names the dropped image, the kept image it duplicates and their Hamming distance."""
+    threshold = policy['images']['dhashHammingThreshold']
+    min_edge = policy['images']['minShortEdge']
+    dropped = []
+    for rid in sorted(records):
+        seen, kept = set(), []
+        for image in sorted(records[rid], key=lambda i: (i['sha256'], i['dhash'])):
+            if min(image['width'], image['height']) < min_edge or image['sha256'] in seen:
+                continue
+            seen.add(image['sha256'])
+            near = [(hamming(image['dhash'], other['dhash']), other['sha256']) for other in kept if hamming(image['dhash'], other['dhash']) <= threshold]
+            if near:
+                distance, other = min(near)
+                dropped.append(dict(record=rid, sha256=image['sha256'], keptSha256=other, distance=distance))
+            else:
+                kept.append(image)
+    return dropped
+
+
 def eligible_distinct_images(images, min_short_edge):
     """sha256-distinct images whose short edge reaches the gate minimum (the filter image_distinctness applies first)."""
     seen, result = set(), []

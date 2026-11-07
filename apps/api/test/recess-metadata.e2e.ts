@@ -71,6 +71,10 @@ describe('migrated recess columns and constraints (copied onto temporary tables)
     [0.2, 'RECTANGLE'],
     [1.5, 'RECTANGLE'],
     [null, 'RECTANGLE'],
+    // CV2-04g: CIRCLE is admitted (ceiling spots).
+    [0.065, 'CIRCLE'],
+    [0, 'CIRCLE'],
+    [null, 'CIRCLE'],
   ])('accepts depth %s with shape %s', async (depth, shape) => {
     expect(await probe(() => insertAsset(depth, shape))).toBe('accepted');
   });
@@ -88,6 +92,9 @@ describe('migrated recess columns and constraints (copied onto temporary tables)
     [0.2, 'OVAL', 'assets_3d_recess_positive_shape_check'],
     [null, 'OVAL', 'assets_3d_recess_shape_check'],
     [0, 'rectangle', 'assets_3d_recess_shape_check'],
+    [0.2, 'circle', 'assets_3d_recess_positive_shape_check'],
+    [null, 'circle', 'assets_3d_recess_shape_check'],
+    [0.065, '', 'assets_3d_recess_positive_shape_check'],
   ])('rejects depth %s with shape %s (%s)', async (depth, shape, constraint) => {
     expect(await probe(() => insertAsset(depth, shape))).toBe(constraint);
   });
@@ -109,11 +116,12 @@ describe('migrated recess columns and constraints (copied onto temporary tables)
 });
 
 describe('migrated host assignment on the real category rules (read only)', () => {
-  it('flags exactly the three approved hosts and leaves every default depth null', async () => {
+  it('flags exactly the three approved hosts (plus the CV3-01b template leaf) and leaves every default depth null', async () => {
     const hosts = await db.query<{ slug: string }>(
       `SELECT c.slug FROM category_placement_rules r JOIN categories c ON c.id = r.category_id WHERE r.accepts_recessed ORDER BY 1`,
     );
-    expect(hosts.rows.map((r) => r.slug)).toEqual(['lavabo-dolabi', 'mutfak-dolabi', 'tezgah']);
+    // CV3-01b §3.4: the HIDDEN mutfak-modulu leaf (migration 20261030120100) is created as a recess host too.
+    expect(hosts.rows.map((r) => r.slug)).toEqual(['lavabo-dolabi', 'mutfak-dolabi', 'mutfak-modulu', 'tezgah']);
     const defaults = await db.query<{ n: string }>('SELECT count(*) AS n FROM category_placement_rules WHERE default_recess_depth IS NOT NULL');
     expect(defaults.rows[0]!.n).toBe('0');
     const withDepth = await db.query<{ n: string }>('SELECT count(*) AS n FROM assets_3d WHERE recess_depth IS NOT NULL OR recess_shape IS NOT NULL');

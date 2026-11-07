@@ -1,0 +1,15 @@
+{"batch":"batch-02","scores":[
+{"id":"ja7513e05","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Yalnızca ~9 parça: sandalyesiz masa, halı/perde/lambader yok; eksikler belirtilmemiş."},
+{"id":"jf37542a5","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe TV'ye bakıyor, sehpa ve halı grupta; sade modern salon. Lamba yok."},
+{"id":"jb68e77de","styleCoherence":2,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["WRONG_STYLE","MISSING_ESSENTIAL","CRAMPED"],"comment":"Koyu ceviz/gri yerine açık meşe/beyaz; kanepe, halı, lamba yok; berjer-sehpa batı kapıya yakın."},
+{"id":"j592f5bfc","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa ve lamba yok; masasız koltuk, raf kapı kenarında. Ofis işlevi yok."},
+{"id":"j18b8c8f5","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Odada sadece sehpa, avize, perde; oturma ve bitki yok. Ucuz ve TV yok ama oda boş."},
+{"id":"jcba7ba2a","styleCoherence":4,"overall":4,"placementSense":5,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, halı üstünde sehpa, yanında lambader; kapı ve pencere açık. Sıcak ve uyumlu."},
+{"id":"jebbbf248","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Kanepe yok; sehpa çalışma koltuğunun yanında anlamsız, çalışma köşesi iyi. Oturma alanı eksik."},
+{"id":"jd6406d3f","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Yemek ve okuma köşesi mantıklı; kanepe TV'ye tam bakmıyor. Liste kesik, piyano görünmüyor."},
+{"id":"j18518f39","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo/koyu tavan açık tonlara ters; kanepe kapıyı kapatıyor, TV ve sehpa yok, lambaderler pencere önünde."},
+{"id":"j123c6648","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Çelişkili brife tek kanepe konmuş; oda boş ve ne minimal ne maksimal."},
+{"id":"j34a1233f","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE","CRAMPED"],"comment":"Mutfak ürünlerinin hepsi eksik (dürüst); sadece masa; sandalyeler masadan pahalı, masa kapı önünde."},
+{"id":"jd737e2d2","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Masa, koltuk karşılıklı ve lamba masada; kitaplık yok. Bütçeye uygun."},
+{"id":"j01c56841","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlar uyumlu, tüm istekler var; kanepe pencere önünde, lambader havada."}
+]}

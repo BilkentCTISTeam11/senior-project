@@ -56,7 +56,7 @@ test('a door is replaced with a catalog door, priced, saved and reloaded (task 5
   await expect(panel.getByRole('button', { name: 'Ürünü kaldır' })).toBeVisible();
   // The fitted product brings its own look: no procedural shape choice any more.
   await expect(panel.getByText('Şekil', { exact: true })).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
   await expect
     .poll(async () => {

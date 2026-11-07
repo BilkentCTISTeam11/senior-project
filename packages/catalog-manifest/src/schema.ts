@@ -239,6 +239,32 @@ export const ReferenceDimensionsSchema = z.strictObject({
     )
     .max(4),
 });
+/**
+ * CV2-16d1-lite: the `opening` block of a door or window record (`renoda-fixture`, role `opening`, category `kapi` or
+ * `pencere`). `type` and `operation` are what the importer writes to `product_opening_specs`; `nominal` is the clear
+ * opening the name advertises ("90x210") while `dimensions` stays the OUTER size the 50-A fit uses; `glassMeshes` and
+ * `materialNames` are measured from the GLB by the inspection step (names of `Glass*` meshes, names of all materials).
+ */
+export const OPENING_TYPES = ['DOOR', 'WINDOW'] as const;
+export const OPENING_OPERATIONS = [
+  'SINGLE_LEAF',
+  'DOUBLE_LEAF',
+  'SLIDING',
+  'FIXED',
+  'TILT_TURN',
+] as const;
+export const OpeningBlockSchema = z.strictObject({
+  type: z.enum(OPENING_TYPES),
+  operation: z.enum(OPENING_OPERATIONS),
+  nominal: z.strictObject({
+    width: z.number().positive().finite(),
+    height: z.number().positive().finite(),
+  }),
+  glazed: z.boolean(),
+  glassMeshes: z.array(IdSchema).max(32),
+  materialNames: z.array(IdSchema).max(64),
+});
+export type OpeningBlock = z.infer<typeof OpeningBlockSchema>;
 export const RecordSchema = z.strictObject({
   source: SourceSchema,
   familyKey: z.string().regex(/^(abo|renoda-fixture|renoda-sam3d):family:[a-f0-9]{32}$/),
@@ -264,6 +290,8 @@ export const RecordSchema = z.strictObject({
     )
     .optional(),
   nameTr: TextSchema.optional(),
+  /** CV2-05f: reviewed display name for a record whose source title is wrong (pinned side file); the gate still blocks brand tokens in the derived `publicName`. */
+  publicNameOverride: TextSchema.optional(),
   descriptionTr: z.string().max(4096).optional(),
   indicativePrice: z.number().nonnegative().finite().optional(),
   dimensions: DimensionsSchema.optional(),
@@ -299,6 +327,8 @@ export const RecordSchema = z.strictObject({
   mobile: z.union([AssetFactsSchema, WorkerMobileSchema]).optional(),
   images: z.array(ImageFactsSchema).max(100),
   modelProvenance: ModelProvenanceSchema.optional(),
+  /** CV2-16d1-lite: door/window facts (only `renoda-fixture` records of the `kapi` and `pencere` leaves). */
+  opening: OpeningBlockSchema.optional(),
   /** CV2-05a5 C7: declared origin policy, bound to its A-04 receipt. */
   originPolicy: z
     .strictObject({ policy: z.literal('editor_bbox_bottom_center'), a04ReceiptSha256: HashSchema })

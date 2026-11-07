@@ -47,7 +47,7 @@ async function setup(page: Page) {
   return { roomId, designId, headers, product: product! };
 }
 
-test('raised area and placed item level survive save and reload', async ({ page }) => {
+test('raised area and placed item level survive save and reload', async ({ page, isMobile }) => {
   test.setTimeout(90_000);
   const { roomId, designId, headers, product } = await setup(page);
   await page.goto(`/editor/${designId}`);
@@ -55,7 +55,7 @@ test('raised area and placed item level survive save and reload', async ({ page 
 
   await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Odayı özelleştir' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Ölçüler' });
+  const sheet = page.getByRole('dialog', { name: 'Odayı özelleştir' });
   // Scoped to this section: the dropped-ceiling area below (§15) reuses the same "Alan ekle" label.
   const raised = sheet.getByRole('region', { name: 'Yükseltilmiş alan' });
   await raised.getByRole('button', { name: 'Alan ekle' }).click();
@@ -74,7 +74,7 @@ test('raised area and placed item level survive save and reload', async ({ page 
   }
   await sheet.getByRole('button', { name: 'Ölçüleri kaydet' }).click();
   await expect(sheet.getByText('Oda ölçüleri güncellendi.')).toBeVisible();
-  await sheet.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
   const pickView = async (name: string) => {
     await page.getByRole('button', { name: 'Kamera', exact: true }).click();
@@ -88,6 +88,8 @@ test('raised area and placed item level survive save and reload', async ({ page 
   const catalogSheet = page.getByRole('dialog', { name: 'Katalog' });
   await catalogSheet.getByRole('searchbox', { name: 'Ara' }).fill(product.name);
   await catalogSheet.locator('button').filter({ hasText: product.name }).first().click();
+  // 60-G: on a phone the add leaves the catalogue at small instead of closing it; close it here.
+  if (isMobile) await catalogSheet.getByRole('button', { name: 'Kapat', exact: true }).click();
   await expect(catalogSheet).toHaveCount(0);
   await page.getByRole('button', { name: 'Kaydet' }).click();
   await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();

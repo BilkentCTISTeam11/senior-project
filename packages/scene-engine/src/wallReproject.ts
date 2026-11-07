@@ -18,8 +18,10 @@ import {
 import { ceilingElevationAt } from './ceilingAreas';
 import { footprintCorners, placedItemRotationY } from './geometry';
 import { ensureCounterClockwise, wallsOf, type WallSegment } from './polygon';
-import { CURTAIN_CATEGORIES, WALL_LENGTH_EPSILON, type ProductDims } from './validation';
+import { CURTAIN_CATEGORIES, WALL_LENGTH_EPSILON, wallCentreDistance, type ProductDims } from './validation';
 import { alongWall, backFaceMidpoint, nearestMountWall } from './wallMount';
+import { itemDims } from './itemDims';
+import { runOwnedPredicate } from './runs/frame';
 
 /** Metres: a correction smaller than this is not applied, so repeated calls are identity. */
 export const REPROJECT_EPSILON = 1e-4;
@@ -163,8 +165,12 @@ export function reprojectWallItems(
   const sameCount = oldWalls.length === newWalls.length;
   let changed = false;
 
+  const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item): PlacedItem => {
-    const dims = products.get(item.productId);
+    // CV3: run members and their slot guests move only with their run (CV3-03 `applyRunPoses`, M2), never on their own.
+    // MOD-1a §3.3: composition members move only with their group.
+    if (runOwned(item) || item.compositionId !== undefined) return item;
+    const dims = itemDims(item, products);
     if (!dims) return item;
 
     if (item.anchor === 'FLOOR') {
@@ -228,9 +234,12 @@ export function reprojectWallItems(
     }
 
     // Only the ceiling changed: keep the place on the wall, just re-check the height below.
+    // AI-07 E6c: a curtain that hung from a rail stays at the rail standoff, like validation expects.
+    const oldRailAlong = oldWall ? alongWall(oldWall, item.position.x, item.position.z) : along;
+    const gap = wallCentreDistance(dims, scene.curtainRails, item.wallIndex, oldRailAlong) - dims.depth / 2;
     const point = geometryUnchanged
       ? { x: item.position.x, z: item.position.z }
-      : wallItemPoint(wall, along, dims);
+      : wallItemPoint(wall, along, dims, gap);
     const placed: PlacedItem = {
       ...item,
       wallIndex,
@@ -246,8 +255,9 @@ export function reprojectWallItems(
 
 /**
  * The load-time fallback when the previous room is unknown: only wall items that are detached from their wall
- * (`d > depth / 2 + tolerance`) or whose wall index has no wall are repaired, by flush projection that keeps the
- * item's place along the wall (proportion is unrecoverable). Returns the same scene object when nothing moves.
+ * (`d > depth / 2 + tolerance`; a curtain on a rail: `|d - CURTAIN_RAIL_STANDOFF| > tolerance`) or whose wall index has no
+ * wall are repaired, by projection to that distance (flush, or the rail standoff) that keeps the item's place along the
+ * wall (proportion is unrecoverable). Returns the same scene object when nothing moves.
  */
 export function repairDetachedWallItems(
   room: RoomDocument,
@@ -257,17 +267,22 @@ export function repairDetachedWallItems(
 ): SceneDocument {
   const walls = wallsOf(ensureCounterClockwise(room.floorPolygon));
   let changed = false;
+  const runOwned = runOwnedPredicate(scene);
   const items = scene.items.map((item): PlacedItem => {
-    if (item.anchor !== 'WALL') return item;
-    const dims = products.get(item.productId);
+    if (item.anchor !== 'WALL' || runOwned(item) || item.compositionId !== undefined) return item;
+    const dims = itemDims(item, products);
     if (!dims) return item;
     const current = item.wallIndex === undefined ? undefined : walls[item.wallIndex];
     let wall = current;
+    // AI-07 E6c: a curtain hanging from a rail on its wall belongs at the rail standoff, not flush (same rule as validation).
+    let gap = 0;
     if (current) {
       const distance =
         (item.position.x - current.start[0]) * current.inwardNormal[0] +
         (item.position.z - current.start[1]) * current.inwardNormal[1];
-      if (distance <= dims.depth / 2 + tolerance) return item;
+      const expected = wallCentreDistance(dims, scene.curtainRails, item.wallIndex, alongWall(current, item.position.x, item.position.z));
+      gap = expected - dims.depth / 2;
+      if (expected > dims.depth / 2 ? Math.abs(distance - expected) <= tolerance : distance <= expected + tolerance) return item;
     } else {
       const centre: Vec2 = [item.position.x, item.position.z];
       const back = backFaceMidpoint(centre[0], centre[1], item.rotationY, dims.depth);
@@ -277,7 +292,7 @@ export function repairDetachedWallItems(
         undefined;
     }
     if (!wall) return item;
-    const point = wallItemPoint(wall, alongWall(wall, item.position.x, item.position.z), dims);
+    const point = wallItemPoint(wall, alongWall(wall, item.position.x, item.position.z), dims, gap);
     const result = moved(item, {
       ...item,
       wallIndex: wall.index,

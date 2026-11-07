@@ -1,6 +1,7 @@
 import { EditorAnnouncements } from './capturedAccessibility';
 import { CapturedObjectToolbar } from './CapturedObjectToolbar';
 import { catalogCategoryForCaptureKey, effectiveAnchor, toCaptureKey } from '@keyif/scene-schema';
+import { effectiveProduct } from '@keyif/scene-engine';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
@@ -20,17 +21,30 @@ import { useEditorStore } from './editor.store';
 import { groupIssues, issueText } from './issues';
 import { recessGuestIdsOf } from './recessSelectors';
 import { FloorPlanView } from './FloorPlanView';
+import { AiPreviewBanner, AiRuntime, AiSheet, AiStatusPill } from './sheets/AiSheet';
 import { CatalogSheet } from './sheets/CatalogSheet';
+import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
+import { useOpeningRemovePersister } from './useOpeningsPersist';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
+import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
+
+/** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
+export const LIFTED_BOTTOM =
+  'bottom-[max(0.75rem,env(safe-area-inset-bottom),calc(var(--editor-sheet-h,0px)+0.5rem))]';
+
+/** A new request (another system, another group) remounts the sheet and its draft. */
+const modularSheetKey = (request: NonNullable<ReturnType<typeof useEditorStore.getState>['modularSheet']>): string =>
+  request.mode === 'reconfigure' ? `reconfigure:${request.compositionId}` : `new:${request.systemSlug ?? request.draft?.s ?? ''}`;
 
 export function EditorShell({
   saving = false,
   onSave = async () => {},
   saveError = null,
   placeNotice = null,
+  spotsNotice = null,
   onShare,
   topBar,
 }: {
@@ -38,6 +52,8 @@ export function EditorShell({
   onSave?: () => Promise<void>;
   saveError?: string | null;
   placeNotice?: ReactNode;
+  /** CV2-16c2: the one-time "default spots added · remove" notice. */
+  spotsNotice?: ReactNode;
   onShare?: () => void;
   topBar?: ReactNode;
 }) {
@@ -46,6 +62,8 @@ export function EditorShell({
   const dirty = store.dirty;
   // 53-A: saves a column/interior wall dragged in 3D, and says why when it can't.
   const structureMoveError = useStructureMovePersister();
+  // 58-C: the shell toolbar's "Kaldır" / Delete on a door or window, and why a toolbar room change failed.
+  const shellActionError = useOpeningRemovePersister();
   useEffect(() => {
     if (!store.readOnly) return;
     const key = (event: KeyboardEvent) => {
@@ -73,8 +91,12 @@ export function EditorShell({
   const warnings = validation?.issues.filter((i) => i.severity === 'WARNING') ?? [];
   const mode = store.cameraMode;
   const closeSheet = () => store.openSheet(null);
+  // 60-A (B2): `--editor-sheet-h` is the open phone sheet's settled height (0 on md+, where this changes nothing).
+  const sheetLifted = store.sheet !== null && store.sheetSnap === 'small';
   const walking = mode === 'WALKTHROUGH';
   const readOnly = store.readOnly;
+  // MOD-3 §3.4: the configurator sheet exists only with the flag on (a hidden entry never opens it).
+  const modularOpen = !readOnly && store.modularEnabled && store.modularSheet !== null;
   const replacingCaptured =
     store.replaceTarget?.kind === 'captured'
       ? store.room?.capturedObjects.find((object) => object.id === store.replaceTarget?.id)
@@ -84,7 +106,33 @@ export function EditorShell({
       ? store.scene?.items.find((item) => item.id === store.replaceTarget?.id)
       : undefined;
 
-  const status = saving
+  // 60-E: what "Değiştir" ranks equivalents against — the placed product, or the captured object's box in its branch.
+  const replacingProduct = replacingItem ? effectiveProduct(replacingItem, store.products[replacingItem.productId]) : undefined;
+  const replaceReference: EquivalentReference | undefined = replacingCaptured
+    ? {
+        categorySlug: catalogCategoryForCaptureKey(
+          toCaptureKey(replacingCaptured.category, undefined, replacingCaptured.rawCategory),
+        ),
+        width: replacingCaptured.width,
+        depth: replacingCaptured.depth,
+        height: replacingCaptured.height,
+      }
+    : replacingProduct
+      ? {
+          categorySlug: replacingProduct.categorySlug,
+          width: replacingProduct.width,
+          depth: replacingProduct.depth,
+          height: replacingProduct.height,
+          price: replacingProduct.price,
+          anchorType: replacingProduct.anchorType,
+        }
+      : undefined;
+
+  const aiPhase = store.aiPhase;
+  const aiLocked = aiPhase !== 'idle';
+  const status = aiPhase === 'pending'
+    ? t('editor.ai.waiting')
+    : saving
     ? t('editor.saving')
     : dirty
       ? t('editor.unsaved')
@@ -96,9 +144,17 @@ export function EditorShell({
       <EditorAnnouncements />
       {/* Viewport fills the screen; everything else floats above it. */}
       <div className="absolute inset-0">
-        {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
+        {/* MOD-3 §3.4: the configurator canvas must hold the only WebGL context, so the Viewport is not mounted while it is open. */}
+        {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : modularOpen ? null : <Viewport />}
       </div>
 
+      {shellActionError && !structureMoveError && (
+        <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
+          <div role="alert" className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-medium text-white shadow-lg">
+            {shellActionError}
+          </div>
+        </div>
+      )}
       {structureMoveError && (
         <div className="pointer-events-none absolute inset-x-3 top-20 z-20 flex justify-center md:top-24">
           <div role="alert" className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-medium text-white shadow-lg">
@@ -133,10 +189,10 @@ export function EditorShell({
       {topBar}
       {!readOnly && (
         <div className="absolute left-3 top-3 z-10 flex items-center gap-3 md:left-8 md:top-8">
-          {!readOnly && !walking && <EditorMenu onShare={onShare} />}
+          {!readOnly && !walking && <EditorMenu onShare={onShare} shareDisabled={store.aiPreview !== null} />}
           <FloatPill
             onClick={() => void onSave()}
-            disabled={!dirty || saving}
+            disabled={!dirty || saving || aiPhase === 'pending'}
             aria-describedby="editor-save-status"
           >
             <Save className="size-4" aria-hidden />
@@ -188,11 +244,16 @@ export function EditorShell({
             {placeNotice}
           </Alert>
         )}
+        {spotsNotice && (
+          <Alert tone="info" className="pointer-events-auto w-full">
+            {spotsNotice}
+          </Alert>
+        )}
         {saveError && (
           <div className="pointer-events-auto w-full">
             <Alert tone="danger">
               {saveError}{' '}
-              {saveError === t('editor.conflict') && (
+              {(saveError === t('editor.conflict') || saveError === t('apiErrors.SCENE_CAPABILITY_REQUIRED')) && (
                 <button
                   type="button"
                   className="underline"
@@ -219,7 +280,7 @@ export function EditorShell({
           warnings.slice(0, 2).map((i, k) => (
             <p
               key={`w${k}`}
-              className="rounded-full bg-warning-600 px-3 py-1 text-xs font-medium text-white shadow"
+              className="rounded-full bg-warning-800 px-3 py-1 text-xs font-medium text-white shadow"
             >
               {issueText(t, i, recessGuestIds)}
             </p>
@@ -247,6 +308,10 @@ export function EditorShell({
       {/* Walkthrough is view-only: the rail and every editing panel are hidden, state is kept. */}
       {!readOnly && !walking && <CapturedObjectToolbar />}
       {!readOnly && !walking && <ToolRail />}
+      {!readOnly && <AiRuntime />}
+      {!readOnly && !walking && store.sheet === 'ai' && <AiSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet !== 'ai' && <AiStatusPill />}
+      {!readOnly && !walking && <AiPreviewBanner />}
       {!readOnly && !walking && store.sheet === 'catalog' && (
         <CatalogSheet
           key={store.catalogSession}
@@ -267,6 +332,7 @@ export function EditorShell({
           allowsAnchor={
             replacingCaptured ? effectiveAnchor(replacingCaptured) : replacingItem?.anchor
           }
+          reference={replaceReference}
         />
       )}
       {!readOnly &&
@@ -274,12 +340,12 @@ export function EditorShell({
         (store.sheet === 'room' ||
           store.sheet === 'floor' ||
           store.sheet === 'wall' ||
-          store.sheet === 'ceiling' ||
           store.sheet === 'openings' ||
           store.sheet === 'structures' ||
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
+      {modularOpen && store.modularSheet && <ModularSheet key={modularSheetKey(store.modularSheet)} request={store.modularSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
       {walking ? (
@@ -304,7 +370,11 @@ export function EditorShell({
       ) : (
         <div
           data-testid="editor-bottom-row"
-          className="pointer-events-none absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8"
+          className={cn(
+            'pointer-events-none absolute inset-x-3 z-10 flex items-center justify-between gap-2 md:inset-x-8 md:bottom-8',
+            // B2: over a small phone sheet the row rides on top of it, so undo stays one tap away after a pick.
+            sheetLifted ? LIFTED_BOTTOM : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]',
+          )}
         >
           <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
             <CameraMenu />
@@ -312,13 +382,13 @@ export function EditorShell({
           </div>
           {!readOnly && (
             <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-              <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0}>
+              <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0 || aiLocked}>
                 <Undo2 className="size-5" aria-hidden />
               </Fab>
               <Fab
                 label={t('editor.redo')}
                 onClick={store.redo}
-                disabled={store.future.length === 0}
+                disabled={store.future.length === 0 || aiLocked}
               >
                 <Redo2 className="size-5" aria-hidden />
               </Fab>

@@ -30,6 +30,77 @@
       "import": "./dist/family-attach.js",
       "require": "./dist/family-attach.cjs",
       "default": "./dist/family-attach.js"
+    },
+    "./bulk-import": {
+      "types": "./dist/bulk-import.d.ts",
+      "import": "./dist/bulk-import.js",
+      "require": "./dist/bulk-import.cjs",
+      "default": "./dist/bulk-import.js"
+    },
+    "./cv216-overlays": {
+      "types": "./dist/cv216-overlays.d.ts",
+      "import": "./dist/cv216-overlays.js",
+      "require": "./dist/cv216-overlays.cjs",
+      "default": "./dist/cv216-overlays.js"
+    },
+    "./r4-freeze": {
+      "types": "./dist/r4-freeze.d.ts",
+      "import": "./dist/r4-freeze.js",
+      "require": "./dist/r4-freeze.cjs",
+      "default": "./dist/r4-freeze.js"
+    },
+    "./surface-spec": {
+      "types": "./dist/surface-spec.d.ts",
+      "import": "./dist/surface-spec.js",
+      "require": "./dist/surface-spec.cjs",
+      "default": "./dist/surface-spec.js"
+    },
+    "./surface-import": {
+      "types": "./dist/surface-import.d.ts",
+      "import": "./dist/surface-import.js",
+      "require": "./dist/surface-import.cjs",
+      "default": "./dist/surface-import.js"
+    },
+    "./object-import": {
+      "types": "./dist/object-import.d.ts",
+      "import": "./dist/object-import.js",
+      "require": "./dist/object-import.cjs",
+      "default": "./dist/object-import.js"
+    },
+    "./data/renoda-standard-line.v1.json": "./data/renoda-standard-line.v1.json",
+    "./slug-refold": {
+      "types": "./dist/slug-refold.d.ts",
+      "import": "./dist/slug-refold.js",
+      "require": "./dist/slug-refold.cjs",
+      "default": "./dist/slug-refold.js"
+    },
+    "./tr-fold": {
+      "types": "./dist/tr-fold.d.ts",
+      "import": "./dist/tr-fold.js",
+      "require": "./dist/tr-fold.cjs",
+      "default": "./dist/tr-fold.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "cv216-overlays": [
+        "./dist/cv216-overlays.d.ts"
+      ],
+      "surface-spec": [
+        "./dist/surface-spec.d.ts"
+      ],
+      "surface-import": [
+        "./dist/surface-import.d.ts"
+      ],
+      "object-import": [
+        "./dist/object-import.d.ts"
+      ],
+      "slug-refold": [
+        "./dist/slug-refold.d.ts"
+      ],
+      "tr-fold": [
+        "./dist/tr-fold.d.ts"
+      ]
     }
   },
   "files": [

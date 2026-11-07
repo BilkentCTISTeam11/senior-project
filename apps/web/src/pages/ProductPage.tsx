@@ -1,13 +1,15 @@
 import { Box, ExternalLink, MapPin, Star } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
-import { formatDims, formatPrice, useProduct } from '../catalog/catalog.api';
+import { formatDims, formatPrice, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
+import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
 import { MediaViewer } from '../components/catalog/MediaViewer';
-import { ProductCreditsSection } from '../components/catalog/CreditLines';
+import { ProductCreditsSection, ProductTextureLine } from '../components/catalog/CreditLines';
 import { FamilyPicker } from '../components/catalog/FamilyPicker';
 import { ModelViewer } from '../components/catalog/ModelViewer';
+import { viewerTierUrls } from '../components/catalog/modelTier';
 import { ProductGrid } from '../components/catalog/ProductCard';
 import { ReviewsSection } from '../components/catalog/ReviewsSection';
 import { Button } from '../components/ui/Button';
@@ -25,6 +27,12 @@ export function ProductPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
   const product = useProduct(slug);
+  // CV2-17: a former slug answers with the product's canonical slug; the address bar then shows the canonical one (history replaced).
+  const canonicalSlug = product.isPlaceholderData ? undefined : product.data?.slug;
+  useEffect(() => {
+    if (slug && canonicalSlug && canonicalSlug !== slug)
+      void navigate(`/p/${canonicalSlug}`, { replace: true });
+  }, [slug, canonicalSlug, navigate]);
   const [imageIndex, setImageIndex] = useState(0);
   const [variantId, setVariantId] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -51,6 +59,8 @@ export function ProductPage() {
   const primaryLocation = p.vendor.locations[0];
   // F15: a vendor nobody serves (inquiry switched off) gets no contact action.
   const canInquire = p.vendor.contactPrefs?.inquiry !== false;
+  // CV2-16b1a: a surface finish (paint) is applied to a wall in the editor, never placed in a room as an object.
+  const canPlace = p.kind !== 'SURFACE';
   const family = p.family && familyIsEffective(p.family) ? p.family : null;
   // The previous product stays on screen (marked busy) while a chosen sibling loads.
   const switching = product.isPlaceholderData || (slug !== undefined && slug !== p.slug);
@@ -111,10 +121,17 @@ export function ProductPage() {
               <h1 className="text-2xl font-semibold tracking-tight">{p.name}</h1>
               <FavoriteToggleButton productId={p.id} />
             </div>
-            <p className="mt-2 text-lg font-semibold">{formatPrice(price, p.currency)}</p>
+            <p className="mt-2 text-lg font-semibold" data-testid="product-price">
+              {formatPrice(price, p.currency)}
+              {p.kind === 'SURFACE' && priceUnitSuffix(p.surface?.priceUnit)}
+              {p.priceIndicative && <IndicativeBadge />}
+            </p>
             <p className="mt-1 text-xs text-ink-500">
               {formatDims(p)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}
             </p>
+            {p.kind === 'SURFACE' && p.surface?.priceUnit === 'M2' && (
+              <ProductTextureLine slug={p.slug} />
+            )}
           </div>
 
           {family && (
@@ -224,17 +241,23 @@ export function ProductPage() {
           )}
 
           <div
-            className={cn('hidden gap-3 md:grid', canInquire ? 'md:grid-cols-2' : 'md:grid-cols-1')}
+            className={cn(
+              'hidden gap-3',
+              (canPlace || canInquire) && 'md:grid',
+              canPlace && canInquire ? 'md:grid-cols-2' : 'md:grid-cols-1',
+            )}
           >
-            <Button
-              size="sm"
-              className="h-10 rounded-lg"
-              disabled={switching || (!p.asset && !p.isBundle)}
-              title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
-              onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
-            >
-              {t('catalog.placeInRoom')}
-            </Button>
+            {canPlace && (
+              <Button
+                size="sm"
+                className="h-10 rounded-lg"
+                disabled={switching || (!p.asset && !p.isBundle)}
+                title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
+                onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
+              >
+                {t('catalog.placeInRoom')}
+              </Button>
+            )}
             {canInquire && (
               <Button
                 size="sm"
@@ -291,28 +314,32 @@ export function ProductPage() {
       )}
 
       {/* Phones: sticky action bar above the tab bar. */}
-      <div className="fixed inset-x-0 bottom-16 z-10 border-t border-ink-200 bg-ink-50/95 p-3 backdrop-blur md:hidden">
-        <div className="flex gap-3">
-          <Button
-            block
-            disabled={switching || (!p.asset && !p.isBundle)}
-            title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
-            onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
-          >
-            {t('catalog.placeInRoom')}
-          </Button>
-          {canInquire && (
-            <Button
-              block
-              variant="secondary"
-              disabled={switching}
-              onClick={() => navigate(`/messages/new?product=${p.slug}`)}
-            >
-              {t('catalog.askVendor')}
-            </Button>
-          )}
+      {(canPlace || canInquire) && (
+        <div className="fixed inset-x-0 bottom-16 z-10 border-t border-ink-200 bg-ink-50/95 p-3 backdrop-blur md:hidden">
+          <div className="flex gap-3">
+            {canPlace && (
+              <Button
+                block
+                disabled={switching || (!p.asset && !p.isBundle)}
+                title={p.asset || p.isBundle ? undefined : t('catalog.no3dCannotPlace')}
+                onClick={() => navigate('/rooms', { state: { placeProductId: p.id } })}
+              >
+                {t('catalog.placeInRoom')}
+              </Button>
+            )}
+            {canInquire && (
+              <Button
+                block
+                variant="secondary"
+                disabled={switching}
+                onClick={() => navigate(`/messages/new?product=${p.slug}`)}
+              >
+                {t('catalog.askVendor')}
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {viewerOpen && (
         <MediaViewer
@@ -324,7 +351,12 @@ export function ProductPage() {
         />
       )}
       {modelOpen && p.asset?.glbUrl && (
-        <ModelViewer url={p.asset.glbUrl} alt={p.name} onClose={() => setModelOpen(false)} />
+        <ModelViewer
+          product={p}
+          urls={viewerTierUrls(p.asset, { embedded: false })}
+          alt={p.name}
+          onClose={() => setModelOpen(false)}
+        />
       )}
     </article>
   );

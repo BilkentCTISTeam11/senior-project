@@ -15,8 +15,12 @@ interface DropdownMenuProps {
   className?: string;
   /** Positions the panel relative to the trigger, e.g. `right-0 top-full mt-2`. */
   panelClassName?: string;
+  /** Id of an element describing the trigger (e.g. a state its icon shows). */
+  describedBy?: string;
   /** Menu content; call `close()` after an action so the menu does not stay over the viewport. */
   children: (close: () => void) => ReactNode;
+  /** Called when the menu opens (60-A: the phone tool rail lowers an open sheet so the menu is not under it). */
+  onOpen?: () => void;
 }
 
 /**
@@ -31,7 +35,9 @@ export function DropdownMenu({
   size = 'md',
   className,
   panelClassName,
+  describedBy,
   children,
+  onOpen,
 }: DropdownMenuProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -98,9 +104,11 @@ export function DropdownMenu({
         label={label}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-describedby={describedBy}
         onClick={(e) => {
           openedByKeyboard.current = e.detail === 0;
-          setOpen((o) => !o);
+          if (!open) onOpen?.();
+          setOpen(!open);
         }}
       >
         {icon}

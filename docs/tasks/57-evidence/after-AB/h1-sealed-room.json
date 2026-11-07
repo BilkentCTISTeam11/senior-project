@@ -1,0 +1,608 @@
+{
+  "walk/SUN/asIs": {
+    "mean": 30.1,
+    "n": 26,
+    "lights": [
+      {
+        "type": "DirectionalLight",
+        "intensity": 1.6,
+        "castShadow": true
+      },
+      {
+        "type": "AmbientLight",
+        "intensity": 0.15,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      }
+    ],
+    "environment": false,
+    "toneMapping": 4,
+    "exposure": 1,
+    "cameraMode": "WALKTHROUGH",
+    "camera": [
+      4,
+      1.6,
+      5.3
+    ]
+  },
+  "walk/SUN/hemi0": {
+    "mean": 0,
+    "n": 26
+  },
+  "walk/SUN/sun0": {
+    "mean": 23.7,
+    "n": 26
+  },
+  "walk/SUN/noCasters": {
+    "mean": 139.9,
+    "n": 26
+  },
+  "walk/SUN/hemi0sun0": {
+    "mean": 0,
+    "n": 26
+  },
+  "walk/MOON/asIs": {
+    "mean": 9.1,
+    "n": 26,
+    "lights": [
+      {
+        "type": "DirectionalLight",
+        "intensity": 0.16000000000000003,
+        "castShadow": true
+      },
+      {
+        "type": "AmbientLight",
+        "intensity": 0.07,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      }
+    ],
+    "environment": false,
+    "toneMapping": 4,
+    "exposure": 1,
+    "cameraMode": "WALKTHROUGH",
+    "camera": [
+      4,
+      1.6,
+      5.3
+    ]
+  },
+  "walk/MOON/hemi0": {
+    "mean": 0,
+    "n": 26
+  },
+  "walk/MOON/sun0": {
+    "mean": 9.1,
+    "n": 26
+  },
+  "walk/MOON/noCasters": {
+    "mean": 32.4,
+    "n": 26
+  },
+  "walk/MOON/hemi0sun0": {
+    "mean": 0,
+    "n": 26
+  },
+  "orbitDefault/SUN/asIs": {
+    "mean": 24.3,
+    "n": 35,
+    "lights": [
+      {
+        "type": "DirectionalLight",
+        "intensity": 1.6,
+        "castShadow": true
+      },
+      {
+        "type": "AmbientLight",
+        "intensity": 0.15,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      }
+    ],
+    "environment": false,
+    "toneMapping": 4,
+    "exposure": 1,
+    "cameraMode": "ORBIT",
+    "camera": [
+      9.94,
+      6.21,
+      12.18
+    ]
+  },
+  "orbitDefault/SUN/hemi0": {
+    "mean": 0,
+    "n": 35
+  },
+  "orbitDefault/SUN/sun0": {
+    "mean": 24.3,
+    "n": 35
+  },
+  "orbitDefault/SUN/noCasters": {
+    "mean": 141,
+    "n": 35
+  },
+  "orbitDefault/SUN/hemi0sun0": {
+    "mean": 0,
+    "n": 35
+  },
+  "orbitDefault/MOON/asIs": {
+    "mean": 9.4,
+    "n": 35,
+    "lights": [
+      {
+        "type": "DirectionalLight",
+        "intensity": 0.16000000000000003,
+        "castShadow": true
+      },
+      {
+        "type": "AmbientLight",
+        "intensity": 0.07,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      }
+    ],
+    "environment": false,
+    "toneMapping": 4,
+    "exposure": 1,
+    "cameraMode": "ORBIT",
+    "camera": [
+      9.94,
+      6.21,
+      12.18
+    ]
+  },
+  "orbitDefault/MOON/hemi0": {
+    "mean": 0,
+    "n": 35
+  },
+  "orbitDefault/MOON/sun0": {
+    "mean": 9.4,
+    "n": 35
+  },
+  "orbitDefault/MOON/noCasters": {
+    "mean": 33,
+    "n": 35
+  },
+  "orbitDefault/MOON/hemi0sun0": {
+    "mean": 0,
+    "n": 35
+  },
+  "orbitAbove/SUN/asIs": {
+    "mean": 25,
+    "n": 35,
+    "lights": [
+      {
+        "type": "DirectionalLight",
+        "intensity": 1.6,
+        "castShadow": true
+      },
+      {
+        "type": "AmbientLight",
+        "intensity": 0.15,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      }
+    ],
+    "environment": false,
+    "toneMapping": 4,
+    "exposure": 1,
+    "cameraMode": "ORBIT",
+    "camera": [
+      4,
+      10,
+      9
+    ]
+  },
+  "orbitAbove/SUN/hemi0": {
+    "mean": 0,
+    "n": 35
+  },
+  "orbitAbove/SUN/sun0": {
+    "mean": 25,
+    "n": 35
+  },
+  "orbitAbove/SUN/noCasters": {
+    "mean": 143,
+    "n": 35
+  },
+  "orbitAbove/SUN/hemi0sun0": {
+    "mean": 0,
+    "n": 35
+  },
+  "orbitAbove/MOON/asIs": {
+    "mean": 9.8,
+    "n": 35,
+    "lights": [
+      {
+        "type": "DirectionalLight",
+        "intensity": 0.16000000000000003,
+        "castShadow": true
+      },
+      {
+        "type": "AmbientLight",
+        "intensity": 0.07,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": true
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "PointLight",
+        "intensity": 0,
+        "castShadow": false
+      },
+      {
+        "type": "SpotLight",
+        "intensity": 0,
+        "castShadow": false
+      }
+    ],
+    "environment": false,
+    "toneMapping": 4,
+    "exposure": 1,
+    "cameraMode": "ORBIT",
+    "camera": [
+      4,
+      10,
+      9
+    ]
+  },
+  "orbitAbove/MOON/hemi0": {
+    "mean": 0,
+    "n": 35
+  },
+  "orbitAbove/MOON/sun0": {
+    "mean": 9.8,
+    "n": 35
+  },
+  "orbitAbove/MOON/noCasters": {
+    "mean": 33.8,
+    "n": 35
+  },
+  "orbitAbove/MOON/hemi0sun0": {
+    "mean": 0,
+    "n": 35
+  }
+}

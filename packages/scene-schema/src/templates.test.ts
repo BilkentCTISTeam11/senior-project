@@ -20,6 +20,8 @@ describe('seed room templates', () => {
     for (const file of files) {
       const document: unknown = JSON.parse(await readFile(path.join(roomsDirectory, file), 'utf8'));
       expect(RoomDocumentSchema.parse(document).raisedAreas, file).toEqual([]);
+      // CV3-01a: wall ids are minted per room; a template seed never carries them.
+      expect(document, file).not.toHaveProperty('walls');
     }
   });
 });

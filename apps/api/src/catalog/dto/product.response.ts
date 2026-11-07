@@ -1,7 +1,8 @@
 import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ConfigModuleTypeSchema } from '@keyif/scene-schema';
 import { RECESS_PLACEMENT_REASONS, type RecessPlacementReason } from '@keyif/scene-engine';
-import { AnchorType, AssetTier, FamilyAxis, FixtureType, ProductKind, VariantType } from '../../generated/prisma/client';
+import { AnchorType, AssetTier, FamilyAxis, FixtureType, ProductKind, SurfacePriceUnit, VariantType } from '../../generated/prisma/client';
 import { type FamilyChip, type FamilyMember, type FamilySwatch, type ProductCardFamily, type ProductFamilyDetail } from '../product-families.query';
 import { type ProductCard, type ProductPage } from '../products.service';
 
@@ -10,6 +11,8 @@ export class SurfaceSpecResponse extends SurfaceSpecDto {
   @ApiProperty({ type: String, nullable: true }) declare paintCode: string;
   @ApiProperty({ type: Number, nullable: true }) declare coverageM2PerLitre: number;
   @ApiProperty({ type: Number }) declare coats: number;
+  @ApiProperty({ type: Number, nullable: true }) declare wastePct: number | null;
+  @ApiProperty({ type: Number, nullable: true }) declare packM2: number | null;
   @ApiProperty({ type: String }) productId!: string;
   @ApiProperty({ type: String, nullable: true }) colorMapUrl!: string | null;
   @ApiProperty({ type: String, nullable: true }) normalMapUrl!: string | null;
@@ -89,6 +92,9 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: String }) name!: string;
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
+  @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
+  @ApiProperty({ enum: SurfacePriceUnit, nullable: true, description: 'CV2-16b1a: a SURFACE price per m² or per litre; null for an object.' })
+  priceUnit!: SurfacePriceUnit | null;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
@@ -143,14 +149,22 @@ export class BatchAssetResponse {
   @ApiProperty({ type: Number, nullable: true }) boundsWidth!: number | null;
   @ApiProperty({ type: Number, nullable: true }) boundsDepth!: number | null;
   @ApiProperty({ type: Number, nullable: true }) boundsHeight!: number | null;
-  @ApiProperty({ type: Number, nullable: true, description: 'Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.' }) recessDepth!: number | null;
-  @ApiProperty({ type: String, nullable: true, description: 'Authored flange shape; only RECTANGLE is admitted.' }) recessShape!: string | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).' }) recessDepth!: number | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning.' }) recessShape!: string | null;
 }
 
 export class AssetVersionResponse {
   @ApiProperty({ type: Number }) version!: number;
   @ApiProperty({ type: String, nullable: true }) glbUrl!: string | null;
   @ApiProperty({ type: String, nullable: true }) mobileGlbUrl!: string | null;
+}
+
+/** CV3-01b §5: a template product's small mutable facts; the immutable revisions come from `/config-templates/revisions`. */
+export class ProductConfigTemplateResponse {
+  @ApiProperty({ type: String }) lineId!: string;
+  @ApiProperty({ enum: ['ACTIVE', 'HIDDEN'] }) lineStatus!: string;
+  @ApiProperty({ enum: ConfigModuleTypeSchema.options }) moduleType!: string;
+  @ApiProperty({ type: Number }) currentRev!: number;
 }
 
 export class ProductBatchResponse {
@@ -162,6 +176,7 @@ export class ProductBatchResponse {
   @ApiProperty({ type: String }) name!: string;
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
+  @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;
@@ -176,8 +191,14 @@ export class ProductBatchResponse {
   @ApiProperty({ type: BatchAssetResponse, nullable: true, description: 'Strict isCurrent && VALIDATED asset; never a newest or legacy fallback.' }) currentValidatedAsset!: BatchAssetResponse | null;
   @ApiProperty({ enum: FixtureType }) fixtureType!: FixtureType;
   @ApiProperty({ type: String }) categorySlug!: string;
+  @ApiProperty({ type: String, description: 'Category id (CV3-01b: template slots accept guests by category id).' }) categoryId!: string;
   @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
-  @ApiProperty({ type: Boolean }) available!: boolean;
+  @ApiProperty({ type: Boolean, description: 'Placeable now. CV3-01b: a platform template product is available while its line is ACTIVE.' }) available!: boolean;
+  @ApiPropertyOptional({
+    type: ProductConfigTemplateResponse, nullable: true,
+    description: 'CV3-01b: set for a configurable template product (absent once it is deleted; null while its line is DRAFT).',
+  })
+  configTemplate?: ProductConfigTemplateResponse | null;
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;
   @ApiProperty({ type: BatchVariantResponse, isArray: true }) variants!: BatchVariantResponse[];
   @ApiProperty({ type: BatchAssetResponse, nullable: true }) asset!: BatchAssetResponse | null;
@@ -244,6 +265,7 @@ export class ProductDetailCategoryResponse extends ProductCategoryResponse {
 
 export class ProductDetailResponse {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
+  @ApiProperty({ type: String, description: 'CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.' }) categorySlug!: string;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;
@@ -252,6 +274,7 @@ export class ProductDetailResponse {
   @ApiProperty({ type: String }) description!: string;
   @ApiProperty({ type: Number }) price!: number;
   @ApiProperty({ type: String }) currency!: string;
+  @ApiProperty({ type: Boolean, description: 'CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound.' }) priceIndicative!: boolean;
   @ApiProperty({ type: Number }) width!: number;
   @ApiProperty({ type: Number }) depth!: number;
   @ApiProperty({ type: Number }) height!: number;

@@ -7,6 +7,7 @@ import { EditorAnnouncements } from './capturedAccessibility';
 import { CapturedObjectToolbar, HiddenCapturedList } from './CapturedObjectToolbar';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
+import { resetCatalogMemory } from './catalogMemory';
 import { useEditorStore } from './editor.store';
 import { handleCapturedKey } from './capturedKeyboard';
 
@@ -23,6 +24,8 @@ vi.mock('../catalog/catalog.api', () => ({
 vi.mock('../catalog/categories.api', () => ({ useCategoryTree: mocks.categories }));
 vi.mock('../auth/auth.api', () => ({ useMe: mocks.me }));
 vi.mock('./editor.api', () => ({ fetchProductsBatch: mocks.fetch }));
+vi.mock('../api/client', () => ({ isApiError: () => false }));
+vi.mock('../configurator/modular.api', () => ({ fetchModularByProduct: vi.fn() }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     i18n: { language: 'en' },
@@ -68,6 +71,7 @@ const click = (label: string) =>
     button!.click();
   });
 beforeEach(() => {
+  resetCatalogMemory();
   vi.stubGlobal(
     'matchMedia',
     vi.fn(() => ({ matches: false })),
@@ -302,11 +306,12 @@ it('starts at a non-root branch, exposes children, sends the anchor to server an
   );
   expect(mocks.products).toHaveBeenLastCalledWith(
     expect.objectContaining({ category: 'buzdolabi', allowsAnchor: 'FLOOR', pageSize: 40 }),
+    expect.anything(),
   );
   expect(container.textContent).toContain('Small fridges');
   expect(container.textContent).toContain('editor.capturedSurfaceNote');
   click('Small fridges');
-  expect(mocks.products).toHaveBeenLastCalledWith(expect.objectContaining({ category: 'small' }));
+  expect(mocks.products).toHaveBeenLastCalledWith(expect.objectContaining({ category: 'small' }), expect.anything());
 });
 it('an unknown start branch keeps its query scope, retains anchor; captured quota disables picking but item replacement does not', () => {
   mocks.me.mockReturnValue({ data: { entitlements: { placementsPerDesign: { limit: 0 } } } });
@@ -321,6 +326,7 @@ it('an unknown start branch keeps its query scope, retains anchor; captured quot
   );
   expect(mocks.products).toHaveBeenLastCalledWith(
     expect.objectContaining({ category: 'renamed', allowsAnchor: 'WALL' }),
+    expect.anything(),
   );
   const productButton = () =>
     Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
@@ -368,7 +374,7 @@ it('does not client-filter SURFACE cards returned by server; bundles alone are e
       allowsAnchor="FLOOR"
     />,
   );
-  expect(mocks.products).toHaveBeenLastCalledWith(expect.objectContaining({ allowsAnchor: 'FLOOR' }));
+  expect(mocks.products).toHaveBeenLastCalledWith(expect.objectContaining({ allowsAnchor: 'FLOOR' }), expect.anything());
   expect(container.textContent).toContain('Surface result');
   expect(container.textContent).not.toContain('Bundle');
 });
@@ -424,6 +430,7 @@ it.each(['loading', 'error', 'missing'])(
     render(<CatalogSheet onClose={vi.fn()} branch="dekorasyon" />);
     expect(mocks.products).toHaveBeenLastCalledWith(
       expect.objectContaining({ category: 'dekorasyon' }),
+      expect.anything(),
     );
   },
 );

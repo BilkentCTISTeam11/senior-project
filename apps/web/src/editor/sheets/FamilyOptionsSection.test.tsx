@@ -269,7 +269,7 @@ it('one tap fetches the present and the chosen product fresh, swaps in one step 
   mocks.fetchProductsBatch.mockResolvedValue([current, editorProduct('b', { width: 1.1 })]);
   await render();
   await act(async () => radio('Bej').click());
-  expect(mocks.fetchProductsBatch).toHaveBeenCalledWith(['a', 'b']);
+  expect(mocks.fetchProductsBatch).toHaveBeenCalledWith(['a', 'b'], { saved: true });
   expect(useEditorStore.getState().scene!.items[0]!.productId).toBe('b');
   expect(useEditorStore.getState().past).toHaveLength(1);
   expect(useEditorStore.getState().sheet).toBeNull(); // the store closes the variant sheet

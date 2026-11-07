@@ -35,6 +35,18 @@ export function scopeOfSource(source: PlanSource): SnapshotScope {
     productSlugs: source.records.map((s) => s.record.slug),
   };
 }
+/** Scope of a bulk plan (CV2-05f3): the one vendor and the anchors' product ids and slugs; the snapshot query itself is the anchor-only one below. */
+export function scopeOfBulk(
+  vendor: { slug: string; email: string },
+  records: ReadonlyArray<{ ids: { productId: string }; slug: string }>,
+): SnapshotScope {
+  return {
+    vendorSlugs: [vendor.slug],
+    vendorEmails: [vendor.email.toLowerCase()],
+    productIds: records.map((r) => r.ids.productId),
+    productSlugs: records.map((r) => r.slug),
+  };
+}
 /**
  * Preflight: a database without the `vendor_free` plan was never bootstrapped, so every record would BLOCK with
  * `plan_vendor_free_missing`. Say so once, with one stable code, instead of thousands of per-record issues. The
@@ -75,6 +87,11 @@ export async function snapshot(
     'SELECT id,slug FROM products WHERE id=ANY($1::text[]) OR slug=ANY($2::text[])',
     [scope.productIds, scope.productSlugs],
   );
+  // CV2-17: a former slug (product_slug_redirects) is taken like a live one (`slug_taken`), so it is never re-minted.
+  const formerSlugs = await client.query(
+    'SELECT old_slug FROM product_slug_redirects WHERE old_slug=ANY($1::text[])',
+    [scope.productSlugs],
+  );
   const vendors = await client.query(
     `SELECT v.slug,v.id,v.user_id,b.vendor_profile_id,b.user_id AS bound_user FROM vendor_profiles v LEFT JOIN catalog_import_vendors b ON b.slug=v.slug WHERE v.slug=ANY($1::text[])`,
     [scope.vendorSlugs],
@@ -111,7 +128,10 @@ export async function snapshot(
       ]),
     ),
     productIds: existing.rows.map((p) => p.id),
-    productSlugs: existing.rows.map((p) => p.slug),
+    productSlugs: [
+      ...existing.rows.map((p) => p.slug),
+      ...formerSlugs.rows.map((r) => r.old_slug as string),
+    ],
     vendors: state,
   };
 }

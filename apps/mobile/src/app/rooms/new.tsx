@@ -1,8 +1,8 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { ChevronRight, LayoutTemplate, PencilRuler } from 'lucide-react-native';
+import { ChevronRight, LayoutTemplate, PencilRuler, Sparkles } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { placementSearch } from '../../rooms/placement';
+import { aiConfiguratorPath, placementSearch } from '../../rooms/placement';
 import { useSession } from '../../auth/session';
 import { useMe } from '../../api/client';
 import { captureEntry } from '../../capture/flow';
@@ -18,6 +18,7 @@ export default function NewRoom() {
     capabilityClass,
     !me.isPending && !me.isError && me.data ? me.data.entitlements.captureEnabled : undefined,
   );
+  const aiEnabled = !me.isPending && !me.isError && me.data?.entitlements.aiEnabled === true;
   const status = useSession((s) => s.status);
   if (status === 'guest')
     return (
@@ -66,6 +67,41 @@ export default function NewRoom() {
             </View>
           </Card>
         </Pressable>
+        {aiEnabled && (
+          <Pressable
+            testID="rooms-new-ai"
+            accessibilityRole="button"
+            accessibilityLabel={t('rooms.routes.ai.title')}
+            accessibilityHint={t('rooms.routes.ai.body')}
+            onPress={() => router.push(aiConfiguratorPath(place))}
+            style={{ minHeight: 44 }}
+          >
+            <Card
+              style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing[3] }}
+            >
+              <View aria-hidden>
+                <Sparkles size={30} color={colors.emerald[600]} />
+              </View>
+              <View style={{ flex: 1, gap: spacing[2] }}>
+                <Text
+                  style={{
+                    color: colors.ink[950],
+                    fontSize: typography.sizes[18],
+                    fontWeight: typography.weights.semibold,
+                  }}
+                >
+                  {t('rooms.routes.ai.title')}
+                </Text>
+                <Text numberOfLines={2} style={{ color: colors.ink[700] }}>
+                  {t('rooms.routes.ai.body')}
+                </Text>
+              </View>
+              <View aria-hidden>
+                <ChevronRight size={20} color={colors.ink[300]} />
+              </View>
+            </Card>
+          </Pressable>
+        )}
         <Pressable
           testID="rooms-new-template"
           accessibilityRole="button"

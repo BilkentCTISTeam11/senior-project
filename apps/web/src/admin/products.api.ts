@@ -19,8 +19,8 @@ export const checkLabelKey = (check: ProductCheck, kind: ProductKind | undefined
   kind === 'SURFACE' && (check === 'dimensions' || check === 'images') ? `admin.products.checks.surface.${check}` : `admin.products.checks.${check}`;
 export type Anchor = 'FLOOR' | 'WALL' | 'CEILING' | 'SURFACE';
 export const ANCHORS: Anchor[] = ['FLOOR', 'WALL', 'CEILING', 'SURFACE'];
-export type Fixture = 'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE';
-export const FIXTURES: Fixture[] = ['NONE', 'CHANDELIER', 'PENDANT', 'SPOT', 'LED_STRIP', 'FLOOR_LAMP', 'TABLE_LAMP', 'SCONCE'];
+export type Fixture = 'NONE' | 'CHANDELIER' | 'PENDANT' | 'SPOT' | 'LED_STRIP' | 'FLOOR_LAMP' | 'TABLE_LAMP' | 'SCONCE' | 'PANEL' | 'LINEAR';
+export const FIXTURES: Fixture[] = ['NONE', 'CHANDELIER', 'PENDANT', 'SPOT', 'LED_STRIP', 'FLOOR_LAMP', 'TABLE_LAMP', 'SCONCE', 'PANEL', 'LINEAR'];
 
 export interface ProductQueueRow {
   id: string;
@@ -40,7 +40,7 @@ export interface ProductQueueRow {
 
 export interface ProductDetail {
   kind?: ProductKind;
-  surface?: { targets: ('FLOOR' | 'WALL' | 'CEILING')[]; priceUnit: 'M2' | 'LITRE'; repeatWidth: number; repeatHeight: number } | null;
+  surface?: { targets: ('FLOOR' | 'WALL' | 'CEILING')[]; priceUnit: 'M2' | 'LITRE'; repeatWidth: number; repeatHeight: number; wastePct?: number | null; packM2?: number | null } | null;
   id: string;
   name: string;
   slug: string;
@@ -245,7 +245,7 @@ export const useSetPlacementRule = () =>
 
 export interface AssetRecessEdit {
   recessDepth: number | null;
-  recessShape: 'RECTANGLE' | null;
+  recessShape: 'RECTANGLE' | 'CIRCLE' | null;
   expectedUpdatedAt: string;
 }
 

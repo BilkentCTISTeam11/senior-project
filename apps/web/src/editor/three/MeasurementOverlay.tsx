@@ -9,8 +9,9 @@ import {
   placedItemRotationY,
   roomMeasureAlpha,
   wallsOf,
+  effectiveProduct,
 } from '@keyif/scene-engine';
-import { type PlacedItem, type RoomDocument } from '@keyif/scene-schema';
+import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { closestPointPair, formatCm } from '../measure';
@@ -177,9 +178,29 @@ export function ItemMeasurement({
  * neighbours (the validator's clearances) as lines on the floor between the closest points, each
  * with its distance. Hidden while anything is being dragged, when the numbers are in flux.
  */
+/** The floor outline of one placed item at its effective size (the spacing lines measure from it). */
+export function itemOutline(
+  scene: Pick<SceneDocument, 'items'>,
+  products: Record<string, EditorProduct>,
+  polygon: RoomDocument['floorPolygon'],
+  id: string,
+) {
+  const it = scene.items.find((i) => i.id === id);
+  const product = it ? effectiveProduct(it, products[it.productId]) : undefined;
+  if (!it || !product) return null;
+  const size = geometricSize(product);
+  return footprintCorners({
+    cx: it.position.x,
+    cz: it.position.z,
+    width: size.width,
+    depth: size.depth,
+    rotationY: placedItemRotationY(it, polygon),
+  });
+}
+
 export function SpacingLines() {
   const { t } = useTranslation();
-  const hoveredId = useEditorStore((s) => (s.measurements.spacing && !s.dragging ? s.hoveredItemId : null));
+  const hoveredId = useEditorStore((s) => (s.measurements.spacing && !s.dragging && s.aiPreview === null ? s.hoveredItemId : null));
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);
@@ -187,19 +208,7 @@ export function SpacingLines() {
     hoveredId ? s.validation?.clearances.find((c) => c.itemId === hoveredId) : undefined,
   );
   if (!hoveredId || !scene || !room || !clearance) return null;
-  const outline = (id: string) => {
-    const it = scene.items.find((i) => i.id === id);
-    const product = it ? products[it.productId] : undefined;
-    if (!it || !product) return null;
-    const size = geometricSize(product);
-    return footprintCorners({
-      cx: it.position.x,
-      cz: it.position.z,
-      width: size.width,
-      depth: size.depth,
-      rotationY: placedItemRotationY(it, room.floorPolygon),
-    });
-  };
+  const outline = (id: string) => itemOutline(scene, products, room.floorPolygon, id);
   const own = outline(hoveredId);
   if (!own) return null;
   const lines: { key: string; from: [number, number]; to: [number, number]; label: string }[] = [];

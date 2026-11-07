@@ -1,10 +1,10 @@
-import type { ModelCredit } from '@keyif/api-client';
+import type { ModelCredit, TextureCredit } from '@keyif/api-client';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { colors, spacing, typography } from '../theme';
-import { groupImageCredits, isHttpUrl, isUnmodified, useProductCredits } from './credits';
+import { groupImageCredits, isHttpUrl, isUnmodified, textureSourceCredits, useProductCredits } from './credits';
 
 /** Swipe-down dismissable sheet with a visible close button labelled by the OS ("Kapat"); the app stays underneath. */
 export const BROWSER_OPTIONS = (): WebBrowser.WebBrowserOpenOptions => ({ presentationStyle: WebBrowser.WebBrowserPresentationStyle.AUTOMATIC, dismissButtonStyle: 'close' });
@@ -36,14 +36,29 @@ export function ModelCreditView({ credit }: { credit: ModelCredit }) {
   </View>;
 }
 
+/** CV2-16b1b §4: the stored author (a Poly Haven artist) is named unless the fixed site attribution already starts with it (ambientCG). */
+export const showsTextureAuthor = (credit: Pick<TextureCredit, 'author' | 'attribution'>) => {
+  // Same rule as the web (review item 6): trimmed, case-insensitive.
+  const author = credit.author.trim();
+  return author.length > 0 && !credit.attribution.toLowerCase().startsWith(author.toLowerCase());
+};
+
+/** CV2-16b1a: a texture source line (e.g. the ambientCG plaster relief of a paint). */
+export function TextureCreditView({ credit }: { credit: TextureCredit }) {
+  const { t } = useTranslation();
+  return <Text testID="texture-credit" style={line}><Text style={label}>{t('credits.texture')}</Text>: {showsTextureAuthor(credit) && `${credit.author.trim()} · `}{credit.attribution} · <CreditLink href={credit.licenceUrl} context={t('credits.texture')}>{credit.licenceName}</CreditLink> · <ChangeNote changes={credit.changes} />{isHttpUrl(credit.sourceUrl) && <> · <CreditLink href={credit.sourceUrl} context={t('credits.texture')}>{t('credits.source')}</CreditLink></>}</Text>;
+}
+
 /** Native product-detail credits. Nothing renders for a product without import provenance. */
 export function ProductCreditsSection({ slug }: { slug: string }) {
   const { t } = useTranslation();
   const credits = useProductCredits(slug);
-  if (!credits.data || credits.data.models.length === 0) return null;
+  const textures = textureSourceCredits(credits.data?.textures);
+  if (!credits.data || (credits.data.models.length === 0 && textures.length === 0)) return null;
   return <View testID="product-credits" style={{ gap: spacing[3], borderWidth: 1, borderColor: colors.ink[200], borderRadius: 12, padding: spacing[3] }}>
     <Text accessibilityRole="header" style={{ color: colors.ink[500], fontWeight: typography.weights.semibold }}>{t('credits.productTitle')}</Text>
     {credits.data.models.map((model, index) => <ModelCreditView key={index} credit={model} />)}
+    {textures.map((texture, index) => <TextureCreditView key={`texture-${index}`} credit={texture} />)}
     <Pressable testID="all-credits" accessibilityRole="button" onPress={() => router.push('/credits')} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={link}>{t('credits.allCredits')}</Text></Pressable>
   </View>;
 }

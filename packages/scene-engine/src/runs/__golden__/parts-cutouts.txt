@@ -1,0 +1,6 @@
+# r open=end@20000
+r:WORKTOP:0 slab=r:WORKTOP:0 20000x6200x400 cut=0,0 e:lengthA+widthA y=8200..8600 worktop.white-stone white-stone q=0,0 20000,0 20000,6200 0,6200 holes=g[7650..12350x1150..4850]
+r:PLINTH:0 slab=r:PLINTH:0 20000x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=0,5320 20000,5320 20000,5500 0,5500
+r:PLINTH_RETURN:0 slab=r:PLINTH_RETURN:0 5320x1000x180 cut=0,0 e:- y=0..1000 front.white-matt - q=19820,0 20000,0 20000,5320 19820,5320
+inRun a,b,c
+WORKTOP_CUTOUT_UNCUT WARNING [h,c] {"runId":"r","reason":"skewed","key":"skewed"}

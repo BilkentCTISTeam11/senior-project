@@ -54,7 +54,7 @@ describe('public products and historical editor hydration', () => {
     const service = newProducts(orm({ product: {
       findFirst: vi.fn().mockResolvedValue({ ...product('bundle'), isBundle: true, bundleMembers: [member(nested)] }),
       findMany: vi.fn().mockResolvedValue([]), update,
-    }, interactionEvent: { create }, productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn().mockResolvedValue([]) }));
+    }, interactionEvent: { create }, productFamilyMember: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) }, $queryRaw: vi.fn(async (sql: { text?: string }) => (sql.text?.includes('product_slug_redirects') ? [{ id: 'resolved', slug: 'resolved', name: 'resolved' }] : [])) /* CV2-17 resolver */ }));
     const result = await service.detailBySlug('bundle', 'viewer');
     expect(result.bundleMembers[0]?.product).toEqual({ id: 'member', slug: 'member', name: 'member', width: 1, depth: 0.5, height: 0.5, price: 12, thumbnailUrl: null });
     expect(update).toHaveBeenCalledOnce(); expect(create).toHaveBeenCalledOnce();

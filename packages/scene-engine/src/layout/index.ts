@@ -1,0 +1,44 @@
+export * from './types';
+export * from './relations';
+export { solveLayout } from './coffeeFront';
+export {
+  layoutUnreachableOpenings,
+  layoutFloorObstacles,
+  keepWithImportance,
+  essentialTradeOk,
+} from './solve';
+export { hasImportance, importanceOf, counts, better, type RequestImportance } from './importance';
+export * from './kinds';
+export * from './quality';
+export * from './groups';
+export * from './density';
+export {
+  groupCohesion,
+  convexIntersectionArea,
+  COHESION_LIMITS,
+  type CohesionTrace,
+  type GroupCohesion,
+} from './cohesion';
+export {
+  COMFORT_OPTIONS,
+  USE_ZONE_LIMITS,
+  USE_ZONE_OPTIONS,
+  useZoneBlockedArea,
+  useZoneExemptions,
+  useZoneOverlap,
+  useZoneShape,
+  type ComfortOptions,
+  type UseZoneOptions,
+  type UseZoneShape,
+} from './useZones';
+export { pointRelationDistance } from './scoring';
+export { AXIS_SNAP_RAD, axisSnapped, preferredFacingAngle, VIEWING_ANGLE_RAD, VIEWING_BAND } from './effective';
+export {
+  floatingSeatRetarget,
+  livingPairRetarget,
+  viewingOf,
+  wallFacing,
+  type LivingPairChange,
+  type LivingPairOption,
+  type LivingPairOptions,
+} from './livingPair';

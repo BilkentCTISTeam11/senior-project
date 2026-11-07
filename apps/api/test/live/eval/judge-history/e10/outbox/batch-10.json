@@ -1,0 +1,15 @@
+{"batch":"batch-10","scores":[
+{"id":"jaf377065","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Yatak, masa, TV var; mutfak, gardirop, kanepe yok. Dar odada masa ve calisma masasi ic ice."},
+{"id":"j2d4d24db","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":1,"issues":["MISSING_ESSENTIAL"],"comment":"Bebek odasi bos: hicbir urun yerlesmemis."},
+{"id":"j4561e81e","styleCoherence":3,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["NONE"],"comment":"Kanepe, sehpa, avize makul; akvaryum ve somine yok ve belirtilmemis, renkler dogrulanamiyor."},
+{"id":"j384c33f8","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Berjer, hali, sifonyer, lamba, perde mantikli; besik yok (durust) ve sepet yok."},
+{"id":"j13606308","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE"],"comment":"Tum parcalar var ama premium his yok, bant altinda; misafir sandalyeleri masayi gormuyor."},
+{"id":"jf49cd781","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Sakin acik salon, hali sehpa TV var. Kanepe pencere onunde, lambader biraz serbest."},
+{"id":"j2b2fb139","styleCoherence":2,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL"],"comment":"Bordo duvar, komur tavan, loş ışık: sakin açık brife aykırı. Üç lambader pencere önünde; TV ve sehpa yok."},
+{"id":"j159ab90f","styleCoherence":4,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["BLOCKS_DOOR","FLOATING_ITEM"],"comment":"Parcalar tamam, ayna yok; komodin ve berjer kapi onunde, berjer acili ve havada."},
+{"id":"j52d4fa86","styleCoherence":2,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["WRONG_STYLE","MISSING_ESSENTIAL"],"comment":"Acik mese zemin, beyaz duvar; kanepe, hali, bilardo yok. Sehpa pencere onunde, berjerler TV ye uzak."},
+{"id":"j7ac5c2f2","styleCoherence":2,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["WRONG_STYLE","MISSING_ESSENTIAL"],"comment":"Beton yerine parke; mutfak, kanepe, TV, masa yok. Yatak, masa, gardirop ve sandalye yerlesmis."},
+{"id":"j714557dc","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Kanepe, sehpa, hali grubu iyi; yemek masasinda sandalye yok ve masa pencereye yaslanmis."},
+{"id":"j870413df","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Kosedeki 2 m masa etrafinda cok sandalye, kapiya yakin; vitrin ve konsol ic ice, hali kayik."},
+{"id":"j51a6eb39","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Ranza yok (yatak yok), stor hem yerlesmis hem NO_FIT; iki koltuk tek masada sikisik."}
+]}

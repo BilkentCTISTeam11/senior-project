@@ -1,0 +1,306 @@
+{
+  "schemaVersion": 1,
+  "revision": "cv2-16a-tree-1",
+  "note": "CV2-16a frozen taxonomy (spec rev 3, §2): the single source of the new slugs, parents, names, room types, roles, anchors (default first), importer default fixture types, units and price bands. M2 (20261102120100_catalog_cv216_tree), the CV2-16 overlays and their tests are generated from or checked against this file. Never edit after release; add a v2 file instead.",
+  "categories": [
+    {
+      "slug": "lineer-armatur",
+      "parentSlug": "aydinlatma",
+      "name": "Lineer Armatür",
+      "nameEn": "Linear Lights",
+      "sortOrder": 9,
+      "roomTypes": ["LIVING", "KITCHEN", "HALLWAY", "STUDY", "OFFICE", "RETAIL"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["CEILING", "WALL"],
+        "defaultFixture": "LINEAR",
+        "priceUnit": "PIECE",
+        "priceTry": {
+          "min": 800,
+          "max": 6000
+        }
+      }
+    },
+    {
+      "slug": "cam-bolme",
+      "parentSlug": "yapi-elemanlari",
+      "name": "Cam Bölme",
+      "nameEn": "Glass Partitions",
+      "sortOrder": 3,
+      "roomTypes": ["LIVING", "BATHROOM", "STUDY", "OFFICE", "RETAIL"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "priceUnit": "M2",
+        "priceTry": {
+          "min": 3000,
+          "max": 9000
+        }
+      }
+    },
+    {
+      "slug": "tasarim-uygulamalari",
+      "parentSlug": null,
+      "name": "Tasarım Uygulamaları",
+      "nameEn": "Design Features",
+      "sortOrder": 17,
+      "roomTypes": [],
+      "leaf": null
+    },
+    {
+      "slug": "gizli-aydinlatma",
+      "parentSlug": "tasarim-uygulamalari",
+      "name": "Gizli Aydınlatma",
+      "nameEn": "Cove & Hidden Lighting",
+      "sortOrder": 0,
+      "roomTypes": ["LIVING", "BEDROOM", "KITCHEN", "HALLWAY", "OFFICE", "RETAIL"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["CEILING", "WALL"],
+        "defaultFixture": "LED_STRIP",
+        "priceUnit": "METRE",
+        "priceTry": {
+          "min": 600,
+          "max": 2500
+        }
+      }
+    },
+    {
+      "slug": "led-profil",
+      "parentSlug": "tasarim-uygulamalari",
+      "name": "LED Profil",
+      "nameEn": "LED Profiles",
+      "sortOrder": 1,
+      "roomTypes": ["LIVING", "KITCHEN", "BEDROOM", "BATHROOM", "HALLWAY", "OFFICE", "RETAIL"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["CEILING", "WALL"],
+        "defaultFixture": "LINEAR",
+        "priceUnit": "METRE",
+        "priceTry": {
+          "min": 400,
+          "max": 2000
+        }
+      }
+    },
+    {
+      "slug": "duvar-nisi-ve-raf",
+      "parentSlug": "tasarim-uygulamalari",
+      "name": "Duvar Nişi ve Raf",
+      "nameEn": "Wall Niches & Shelves",
+      "sortOrder": 2,
+      "roomTypes": ["LIVING", "BEDROOM", "BATHROOM", "HALLWAY"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["WALL"],
+        "defaultFixture": "NONE",
+        "priceUnit": "PIECE",
+        "priceTry": {
+          "min": 2500,
+          "max": 15000
+        }
+      }
+    },
+    {
+      "slug": "tv-dolap-duvari",
+      "parentSlug": "tasarim-uygulamalari",
+      "name": "TV ve Dolap Duvarı",
+      "nameEn": "Media & Storage Walls",
+      "sortOrder": 3,
+      "roomTypes": ["LIVING", "BEDROOM", "STUDY"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["WALL"],
+        "defaultFixture": "NONE",
+        "priceUnit": "METRE",
+        "priceTry": {
+          "min": 6000,
+          "max": 25000
+        }
+      }
+    },
+    {
+      "slug": "duvar-paneli-cita",
+      "parentSlug": "tasarim-uygulamalari",
+      "name": "Duvar Paneli ve Çıta",
+      "nameEn": "Wall Panels & Slats",
+      "sortOrder": 4,
+      "roomTypes": ["LIVING", "BEDROOM", "HALLWAY", "OFFICE", "RETAIL"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["WALL", "CEILING"],
+        "defaultFixture": "NONE",
+        "priceUnit": "M2",
+        "priceTry": {
+          "min": 1200,
+          "max": 4500
+        }
+      }
+    },
+    {
+      "slug": "baslik-duvari",
+      "parentSlug": "tasarim-uygulamalari",
+      "name": "Başlık Duvarı",
+      "nameEn": "Headboard Walls",
+      "sortOrder": 5,
+      "roomTypes": ["BEDROOM"],
+      "leaf": {
+        "role": "object",
+        "anchors": ["WALL"],
+        "defaultFixture": "NONE",
+        "priceUnit": "PIECE",
+        "priceTry": {
+          "min": 6000,
+          "max": 30000
+        }
+      }
+    },
+    {
+      "slug": "hali-kaplama",
+      "parentSlug": "yuzey-malzemeleri",
+      "name": "Halı Kaplama",
+      "nameEn": "Carpet Flooring",
+      "sortOrder": 4,
+      "roomTypes": ["LIVING", "BEDROOM", "KIDS", "STUDY", "OFFICE", "RETAIL"],
+      "leaf": {
+        "role": "material",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "priceUnit": "M2",
+        "priceTry": {
+          "min": 400,
+          "max": 1800
+        }
+      }
+    },
+    {
+      "slug": "tas",
+      "parentSlug": "yuzey-malzemeleri",
+      "name": "Taş",
+      "nameEn": "Stone",
+      "sortOrder": 5,
+      "roomTypes": ["LIVING", "KITCHEN", "BATHROOM", "WC", "HALLWAY", "OUTDOOR", "RETAIL"],
+      "leaf": {
+        "role": "material",
+        "anchors": ["FLOOR", "WALL"],
+        "defaultFixture": "NONE",
+        "priceUnit": "M2",
+        "priceTry": {
+          "min": 1500,
+          "max": 6000
+        }
+      }
+    },
+    {
+      "slug": "beton-mikrocement",
+      "parentSlug": "yuzey-malzemeleri",
+      "name": "Beton ve Mikrobeton",
+      "nameEn": "Concrete & Microcement",
+      "sortOrder": 6,
+      "roomTypes": ["LIVING", "KITCHEN", "BATHROOM", "WC", "HALLWAY", "OFFICE", "RETAIL"],
+      "leaf": {
+        "role": "material",
+        "anchors": ["FLOOR", "WALL", "CEILING"],
+        "defaultFixture": "NONE",
+        "priceUnit": "M2",
+        "priceTry": {
+          "min": 1000,
+          "max": 3500
+        }
+      }
+    },
+    {
+      "slug": "duvar-kaplama",
+      "parentSlug": "yuzey-malzemeleri",
+      "name": "Duvar Kaplama",
+      "nameEn": "Wall Cladding",
+      "sortOrder": 7,
+      "roomTypes": ["LIVING", "DINING", "BEDROOM", "HALLWAY", "STUDY", "OFFICE", "RETAIL"],
+      "leaf": {
+        "role": "material",
+        "anchors": ["WALL"],
+        "defaultFixture": "NONE",
+        "priceUnit": "M2",
+        "priceTry": {
+          "min": 800,
+          "max": 4000
+        }
+      }
+    },
+    {
+      "slug": "tavan-kaplama",
+      "parentSlug": "yuzey-malzemeleri",
+      "name": "Tavan Kaplama",
+      "nameEn": "Ceiling Finishes",
+      "sortOrder": 8,
+      "roomTypes": ["LIVING", "KITCHEN", "BATHROOM", "HALLWAY", "OFFICE", "RETAIL"],
+      "leaf": {
+        "role": "material",
+        "anchors": ["CEILING"],
+        "defaultFixture": "NONE",
+        "priceUnit": "M2",
+        "priceTry": {
+          "min": 500,
+          "max": 2500
+        }
+      }
+    },
+    {
+      "slug": "zemin-kaplama",
+      "parentSlug": "yuzey-malzemeleri",
+      "name": "Laminat ve Vinil Zemin",
+      "nameEn": "Laminate & Vinyl Flooring",
+      "sortOrder": 9,
+      "roomTypes": [
+        "LIVING",
+        "DINING",
+        "KITCHEN",
+        "BEDROOM",
+        "KIDS",
+        "HALLWAY",
+        "STUDY",
+        "OFFICE",
+        "RETAIL"
+      ],
+      "leaf": {
+        "role": "material",
+        "anchors": ["FLOOR"],
+        "defaultFixture": "NONE",
+        "priceUnit": "M2",
+        "priceTry": {
+          "min": 400,
+          "max": 1500
+        }
+      }
+    }
+  ],
+  "existingLeafRules": [
+    {
+      "slug": "parke",
+      "anchors": ["FLOOR"]
+    },
+    {
+      "slug": "fayans",
+      "anchors": ["FLOOR", "WALL"]
+    },
+    {
+      "slug": "boya",
+      "anchors": ["WALL", "CEILING"]
+    },
+    {
+      "slug": "duvar-kagidi",
+      "anchors": ["WALL"]
+    }
+  ],
+  "devSeedNames": {
+    "hali-kaplama": {
+      "name": "Halı Kaplama",
+      "nameEn": "Carpet Flooring"
+    },
+    "tas": {
+      "name": "Taş",
+      "nameEn": "Stone"
+    }
+  }
+}

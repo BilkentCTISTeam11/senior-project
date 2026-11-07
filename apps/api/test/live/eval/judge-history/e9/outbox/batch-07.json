@@ -1,0 +1,15 @@
+{"batch":"batch-07","scores":[
+{"id":"j561a93ee","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Sadece sehpa, avize ve perde var; kanepe ve bitki yok, oturma düzeni oluşmamış."},
+{"id":"j3c5447de","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED","FLOATING_ITEM"],"comment":"Mutfak, gardırop, TV yok; masa doğu penceresinin önünde, sandalye yatağın yanında."},
+{"id":"jdda4c879","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Konsol, aplik, spot var; ayakkabılık ve ayna yok, konsolla geçiş ~73 cm."},
+{"id":"jae3cbdc8","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["BLOCKS_DOOR","FLOATING_ITEM"],"comment":"Çoğu öğe var ama TV doğu penceresini kapatıyor, kanepe TV'ye bakmıyor, avize berjerde."},
+{"id":"jb0e2c97e","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sade salon; kanepe-halı-sehpa-TV ilişkisi mantıklı, kanepe pencereye yakın."},
+{"id":"jf41612e4","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Çelişkili brief; yalnız duvara dayalı kanepe var, oda boş ama sorunsuz."},
+{"id":"j9b40e098","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Banyoda yalnız plafonyer var; tüm sıhhi öğeler katalogda yok diye yerleşmemiş."},
+{"id":"jc0a53176","styleCoherence":1,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["WRONG_STYLE","ODD_PRICE_BALANCE","FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Bordo duvar, antrasit tavan, loş ışık: 'açık tonlar' ters. 3 lambader pencere önünde, TV yok."},
+{"id":"j20f26c0f","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Yatak, masa, gardırop var; armut koltuk, LED, raf yok. Gardırop yatağa çok yakın."},
+{"id":"j6c067b8e","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Beşik yok; şifonyer, berjer, halı, perde iyi yerleşmiş ama bebek odası eksik kalmış."},
+{"id":"j80f8ff57","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Kanepe yok; masa, koltuk ve sehpa halıda üst üste, büyük salonda köşede toplanmış."},
+{"id":"jc05f2740","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa, koltuk, lamba, spot var; kitaplık, monitör, yazıcı yok; koltuk masanın yanında."},
+{"id":"jd6064ec5","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Başlık dışında tam; komodinler yatağın ayak ucunda ve pahalı (12300 TL), fiyat dengesiz."}
+]}

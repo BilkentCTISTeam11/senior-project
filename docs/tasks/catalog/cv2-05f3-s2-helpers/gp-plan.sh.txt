@@ -1,0 +1,354 @@
+#!/usr/bin/env bash
+# CV2-05f3 wave-1 gate G-P (spec CV2-05f3-bulk-importer.md section 8 step 4; runbook CV2-05h-ops-runbook.md 9.1 row 3, 9.4; plan gp-plan.md rev 2):
+#   infra/catalog-import.sh plan --kind bulk --scratch /home/ulas/catalog-scratch/cv2-05f3      (default --chunk-products 500, never passed)
+# READ-ONLY against the live database (`live` profile; the importer session is SET ... READ ONLY), no object store (the wrapper blanks the R2 keys for
+# `plan`), nothing written into the scratch directory (mounted read-only; `out/` is mounted read-write only for verify, stage and upload).
+# Before: the G-P binding (shard sidecars equal the index and `sha256sum -c`, index/stage/anchors/input shas of step 2). After: every printed fact asserted
+# (gp-plan.md section 2). Invariants on every exit: checkout 8323225227c2 clean, keyif-prod containers unchanged, no importer container left, the hard
+# live set (migration fingerprint, batches, families, placement rules, source products) unchanged, scratch listing unchanged. Writes only
+# ~/cv2-05f3-gp-<UTC>/ and the lock file. No deploy, migration or backup may run concurrently (gp-plan.md section 5).
+# Run inside the server tmux session (compare this file's sha256 first; never replace it while it runs):
+#   nohup nice -n 10 bash ~/cv2-05f3-s2-tools/gp-plan.sh > ~/cv2-05f3-gp-$(date -u +%Y%m%dT%H%M%SZ).log 2>&1 &
+# Verdict: the last line is `G-P PLAN: OK ...` (exit 0), `G-P PLAN: HOLD (seedBound N, expected 267; owner decides) ...` (exit 4) or
+# `G-P PLAN: FAIL ...` (exit 1). Only that line counts.
+# Abort (gp-plan.md section 4): `docker ps --filter name=^keyif-prod-importer-run- -q` -> `docker stop <id>` (init: true, takes SIGTERM); if it is still in
+# `docker ps -a`, `docker rm <id>`; then `kill -TERM -- -<PGID>` with the PGID this script printed, only if it differs from the pane shell's PGID.
+# Never `docker compose stop/down/kill/rm` and never a pattern rm.
+set -uo pipefail
+unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_PROJECT_NAME
+export GIT_OPTIONAL_LOCKS=0
+umask 002
+
+readonly LABEL="G-P PLAN"
+readonly TARGET=8323225227c2
+readonly APP=/srv/renoda/app
+readonly OPERATOR=ulas
+readonly OHOME=/home/ulas
+readonly LOCK=$OHOME/.cv2-05f3-gp.lock
+readonly S2LOCK=$OHOME/.cv2-05f3-s2.lock
+readonly SCRATCH=$OHOME/catalog-scratch/cv2-05f3
+readonly WRAPPER=$APP/infra/catalog-import.sh
+readonly R4FREEZE=$APP/packages/catalog-manifest/src/r4-freeze.ts
+readonly PGC=keyif-prod-postgres-1
+readonly ANCHORS=4306
+readonly SEED_BOUND=267
+readonly MIN_MEMAVAIL=$((6 * 1073741824))
+# Step 2 results (CV2-05f3-s2-export-plan.md section 12, run 2 rev 3.2, evidence ~/cv2-05f3-s2-20261101T125701Z/).
+readonly S2_INDEX=9d32d5555b898bcc9a555fc8d121db0c5980189822385633f4e18858304d03f6
+readonly S2_STAGE=08daa9a7ccc3094e095b39a81ae21c2669c2f3ae3ce4a5baef505c152821004b
+readonly S2_ANCHORS=f44d825b7d6c4612cd886daf3bd76e6d7250a7eb0e25f85081e0f0d3365ec611
+readonly S2_SHARDS=7
+readonly S2_FILES=24310
+readonly S2_BYTES=13266782024
+# Input pins at 8323225 (as s2-export.sh rev 3.2).
+readonly P_MANIFESTS=ef6fc552ed358143fddbc20ecb5ea7f094ec988b1e9263b84950ee8a71365d11
+readonly P_REGISTRY=5ea3f077aa06fc6519b7e7e5227e3835036f6eb2db150c60ec3e654f2041a12d
+readonly P_REPORT=81a4c038193e9ce314cb1d0435a207d62a54384995b591dde6522883407193ca
+readonly P_SELBULK=260d3589fd1527f57202e08c5b4ab5952fd91896d3974cd7069ae1d2a8761e79
+readonly P_SELFAM=8919a4738fc5024d1e47ecaaa09f7631444d517363a5e4b194d67847e8d62bad
+readonly P_SIBLING=3fc9c2ff8784f85727f4b3a9e537a5232d13f01868b7275b317608abefb5e3ef
+# The r4 table: R4_EXPECTED.newAnchorsPerCategory of packages/catalog-manifest/src/r4-freeze.ts at 8323225 (sums to 4306; spec 8 step 4); the script
+# also re-reads it from the checkout and requires equality.
+readonly R4_TABLE='{"avize-sarkit":67,"ayakkabilik-portmanto":19,"ayna":68,"bahce-mobilyasi":25,"bar-arabasi":20,"berjer":22,"bitki":64,"calisma-koltugu":69,"calisma-masasi":113,"cocuk-mobilyasi":9,"dolap":46,"duvar-aplik":51,"duvar-rafi":36,"duvar-saati":6,"gardirop":22,"hali":269,"kanepe":387,"kirlent":178,"kitaplik":58,"klima":12,"koltuk":386,"komodin":58,"konsol-dresuar":82,"kutu-sepet":19,"lambader":78,"lavabo-dolabi":6,"masa-lambasi":181,"moduler-kanepe":119,"plafonyer":10,"puf":219,"ranza":1,"sandalye":252,"sehpa":302,"sifonyer":56,"tablo":347,"tabure":221,"tavan-vantilatoru":13,"tv-unitesi":22,"vantilator":3,"vazo-obje":37,"yatak":140,"yatak-basligi":156,"yazi-tahtasi":2,"yemek-masasi":55}'
+# Read-only live queries. HARD: must not move during the run (the importer's own tables and the migration history); INFO: products, printed with delta.
+readonly FP='SELECT count(*) || chr(58) || coalesce(max(finished_at)::text, chr(32)) FROM _prisma_migrations'
+readonly HARD="SELECT 'batches=' || (SELECT count(*) FROM catalog_import_batches) || ' families=' || (SELECT count(*) FROM product_families)
+ || ' placement_rules=' || (SELECT count(*) FROM category_placement_rules) || ' source_products=' || (SELECT count(*) FROM catalog_source_products)"
+readonly INFO="SELECT 'products=' || (SELECT count(*) FROM products) || ' products_live=' || (SELECT count(*) FROM products WHERE deleted_at IS NULL)"
+readonly TABLES="SELECT count(*) FROM unnest(ARRAY['catalog_import_batches','product_families','category_placement_rules','catalog_source_products','products',
+ 'catalog_import_vendors','vendor_profiles','plan_definitions']) t WHERE to_regclass('public.' || t) IS NOT NULL"
+readonly VENDOR_BOUND="SELECT count(*) FROM vendor_profiles v JOIN catalog_import_vendors b ON b.slug=v.slug WHERE v.slug='renoda-acik-katalog' AND b.vendor_profile_id=v.id AND b.user_id=v.user_id"
+readonly VENDOR_FREE="SELECT count(*) FROM plan_definitions WHERE code='vendor_free'"
+readonly PLACEMENT="SELECT count(*) FROM _prisma_migrations WHERE migration_name='20261031090000_catalog_mount_widening_bulk' AND finished_at IS NOT NULL AND rolled_back_at IS NULL"
+readonly WAITING="SELECT count(*) FROM pg_locks WHERE NOT granted"
+
+stamp() { date -u +%Y%m%dT%H%M%SZ; }
+sha() { sha256sum -- "$1" | cut -d' ' -f1; }
+# q SQL: one read-only query on the live database, straight into the postgres container (no compose, no env file): READ ONLY session default,
+# 15 s statement timeout, 2 s lock timeout, ON_ERROR_STOP, no command tags.
+q() { docker exec -i -e 'PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=15s -c lock_timeout=2s' "$PGC" \
+  psql -U keyif -d keyif -v ON_ERROR_STOP=1 -qAt -c "$1"; }
+num() { [[ "$2" =~ ^[0-9]+$ ]] || { echo "STOP: $1 is '$2', not a number"; return 1; }; }
+memavail() { awk '/^MemAvailable:/ {print $2 * 1024}' /proc/meminfo; }
+heads() {
+  local h s
+  h=$(git rev-parse --short=12 HEAD 2>/dev/null) || h=ERR
+  s=$(git status --porcelain --untracked-files=no 2>/dev/null) || s=ERR
+  echo "head=$h dirty=$(if [[ "$s" == ERR ]]; then echo ERR; else printf '%s' "$s" | grep -c . ; fi)"
+}
+# prod: the long-running keyif-prod containers (compose one-offs `-run-` are checked separately by importer_left).
+prod() { docker ps --filter 'name=^keyif-prod-' --format '{{.Names}} {{.ID}} {{.Image}} {{.CreatedAt}}' | awk '$1 !~ /-run-/' | LC_ALL=C sort; }
+# importer_left: any importer one-off (running or exited) or offline container of the image; prints ERR when docker cannot answer.
+importer_left() {
+  { docker ps -aq --filter 'name=^keyif-prod-importer-run-' && docker ps -q --filter "ancestor=renoda/api:$TARGET" --filter network=none; } 2>/dev/null || echo ERR
+}
+hardstate() { { q "$FP" && q "$HARD"; } 2>/dev/null || echo ERR; }
+infostate() { q "$INFO" 2>/dev/null || echo ERR; }
+scratchfp() { find "$SCRATCH" -printf '%P %y %s %T@ %m\n' 2>&1 | LC_ALL=C sort | sha256sum | cut -d' ' -f1; }
+
+FINISHED=0; CL=0
+finish() {
+  [[ $FINISHED == 1 ]] && return; FINISHED=1
+  local pid ref hard
+  if [[ -s "$EV/memwatch.pid" ]]; then
+    pid=$(cat "$EV/memwatch.pid")
+    if [[ "$pid" =~ ^[0-9]+$ && "$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')" == "$(ps -o pgid= -p $$ | tr -d ' ')" ]]; then kill "$pid" 2>/dev/null || true; fi
+  fi
+  [[ "$(heads)" == "head=$TARGET dirty=0" ]] && echo "checkout_end=$TARGET clean" || { echo "finish: checkout is $(heads), not head=$TARGET dirty=0"; CL=1; }
+  [[ "$(prod)" == "$(cat "$EV/prod0.txt")" ]] && echo "keyif-prod containers unchanged" || { echo "finish: keyif-prod containers changed"; prod; CL=1; }
+  [[ -z "$(importer_left)" ]] && echo "no importer container left" || { echo "finish: importer container left: $(importer_left | tr '\n' ' ')"; CL=1; }
+  # Hard set: compared with the snapshot taken right before the wrapper (db1), or with the start values when the run stopped earlier.
+  if [[ -s "$EV/db1-hard.txt" ]]; then ref="$EV/db1-hard.txt"; else ref="$EV/db0-hard.txt"; fi
+  hard=$(hardstate)
+  [[ "$hard" == "$(cat "$ref")" && "$hard" != *ERR* ]] && echo "live hard set unchanged ($(basename "$ref")): $(echo "$hard" | tr '\n' ' ')" \
+    || { echo "finish: live hard set differs from $(basename "$ref") or unreadable: $(echo "$hard" | tr '\n' ' ') vs $(tr '\n' ' ' < "$ref")"; CL=1; }
+  echo "info products: start $(cat "$EV/db0-info.txt") / end $(infostate) (information only)"
+  [[ "$(scratchfp)" == "$(cat "$EV/scratch0.txt")" ]] && echo "scratch unchanged" || { echo "finish: $SCRATCH changed"; CL=1; }
+}
+
+main() {
+  [[ $# -eq 0 ]] || { echo "$LABEL: FAIL (no arguments are accepted)"; return 1; }
+  [[ "$(id -un)" == "$OPERATOR" && "$(id -u)" != 0 && "$HOME" == "$OHOME" ]] || { echo "$LABEL: FAIL (not $OPERATOR with HOME=$OHOME, or root)"; return 1; }
+  exec 9>> "$LOCK" || { echo "$LABEL: FAIL (cannot open $LOCK)"; return 1; }
+  flock -n 9 || { echo "$LABEL: FAIL (another gp-plan.sh holds $LOCK)"; return 1; }
+  exec 8>> "$S2LOCK" || { echo "$LABEL: FAIL (cannot open $S2LOCK)"; return 1; }
+  flock -n 8 || { echo "$LABEL: FAIL (an s2-export.sh run holds $S2LOCK)"; return 1; }
+  set -o noclobber
+  cd "$APP" || { echo "$LABEL: FAIL (no deployment checkout)"; return 1; }
+  UTC=$(stamp); EV="$OHOME/cv2-05f3-gp-$UTC"
+  mkdir -m 700 "$EV" || { echo "$LABEL: FAIL (evidence dir exists)"; return 1; }
+  echo "evidence $EV"
+  echo "pid=$$ pgid=$(ps -o pgid= -p $$ | tr -d ' ') (abort: kill -TERM -- -<pgid>, only if it differs from the pane shell's PGID)" | tee "$EV/pid.txt"
+  sha256sum -- "${BASH_SOURCE[0]}" | tee "$EV/script.sha256"
+  IMGID=$(docker image inspect --format '{{.Id}}' "renoda/api:$TARGET" 2>/dev/null) || IMGID=ERR
+  echo "image_id=$IMGID" | tee "$EV/image-id.txt"
+  heads > "$EV/head0.txt"; prod > "$EV/prod0.txt" 2>&1; hardstate > "$EV/db0-hard.txt"; infostate > "$EV/db0-info.txt"; scratchfp > "$EV/scratch0.txt"
+  cat "$EV/head0.txt" "$EV/db0-hard.txt" "$EV/db0-info.txt"
+  trap 'trap - EXIT; finish 2>&1 | tee -a "$EV/finish.txt"; echo "$LABEL: FAIL (interrupted). Read $EV/gp.txt; the plan is read-only, nothing was changed."; exit 130' INT TERM HUP
+  trap 'finish 2>&1 | tee -a "$EV/finish.txt"' EXIT
+
+  (
+    set -e
+    PH=""; PT=$SECONDS
+    phase() {
+      [[ -z "$PH" ]] || echo "$PH $((SECONDS - PT))" >> "$EV/phases.txt"
+      PH=$1; PT=$SECONDS
+      [[ "$1" == end ]] || echo "== [$(stamp)] phase $1"
+    }
+
+    phase facts
+    [[ "$(cat "$EV/head0.txt")" == "head=$TARGET dirty=0" ]] || { echo "STOP: checkout $(cat "$EV/head0.txt"), need head=$TARGET dirty=0"; exit 1; }
+    # Runbook 9.7: read-only modes receive the live role, so they run only from a checkout on origin/main (local ref, no fetch).
+    git rev-parse --verify --quiet origin/main > /dev/null || { echo "STOP: origin/main unknown in the checkout"; exit 1; }
+    git merge-base --is-ancestor HEAD origin/main || { echo "STOP: HEAD is not contained in origin/main"; exit 1; }
+    echo "origin/main=$(git rev-parse --short=12 origin/main) (HEAD contained)"
+    [[ "$IMGID" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "STOP: no image renoda/api:$TARGET"; exit 1; }
+    irev=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMGID")
+    [[ "$irev" == "$TARGET" ]] || { echo "STOP: image revision $irev"; exit 1; }
+    cat "$EV/prod0.txt"
+    for s in api worker postgres; do
+      grep -q "^keyif-prod-$s-1 " "$EV/prod0.txt" || { echo "STOP: keyif-prod-$s-1 is not in the container list"; exit 1; }
+      st=$(docker inspect -f '{{.State.Running}} {{.Image}}' "keyif-prod-$s-1")
+      [[ "${st%% *}" == true ]] || { echo "STOP: keyif-prod-$s-1 is not running"; exit 1; }
+      if [[ $s != postgres ]]; then
+        [[ "${st#* }" == "$IMGID" ]] || { echo "STOP: $s runs ${st#* }, not renoda/api:$TARGET"; exit 1; }
+        echo "running $s on renoda/api:$TARGET"
+      fi
+    done
+    [[ -z "$(importer_left)" ]] || { echo "STOP: an importer container exists already: $(importer_left | tr '\n' ' ')"; exit 1; }
+    tb=$(q "$TABLES"); [[ "$tb" == 8 ]] || { echo "STOP: only $tb of the 8 expected tables exist in public"; exit 1; }
+    [[ "$(cat "$EV/db0-hard.txt")" != *ERR* && "$(wc -l < "$EV/db0-hard.txt")" == 2 ]] || { echo "STOP: the live hard set is unreadable"; exit 1; }
+    [[ "$(cat "$EV/db0-info.txt")" != *ERR* ]] || { echo "STOP: the live product counts are unreadable"; exit 1; }
+    for tool in flock nice; do command -v "$tool" > /dev/null || { echo "STOP: $tool missing"; exit 1; }; done
+    m=$(memavail); num MemAvailable "$m"; echo "MemAvailable=$m"; [[ "$m" -ge "$MIN_MEMAVAIL" ]] || { echo "STOP: MemAvailable below 6 GiB"; exit 1; }
+    uptime; df -h "$SCRATCH" | cat
+
+    phase live-facts
+    wl=$(q "$WAITING"); num waiting_locks "$wl"; echo "waiting_locks=$wl"
+    [[ "$wl" == 0 ]] || { echo "STOP: $wl ungranted locks in pg_locks (a migration, backup or deploy may be running)"; exit 1; }
+    vb=$(q "$VENDOR_BOUND"); vf=$(q "$VENDOR_FREE"); pm=$(q "$PLACEMENT")
+    echo "vendor renoda-acik-katalog bound rows=$vb; plan_definitions vendor_free rows=$vf; placement migration finished rows=$pm"
+    [[ "$vb" == 1 ]] || { echo "STOP: vendor renoda-acik-katalog is not bound (the plan would BLOCK every record: bulk_vendor_not_bound)"; exit 1; }
+    [[ "$vf" == 1 ]] || { echo "STOP: plan_definitions vendor_free rows=$vf, expected 1 (plan_vendor_free_missing)"; exit 1; }
+    [[ "$pm" == 1 ]] || { echo "STOP: placement migration 20261031090000_catalog_mount_widening_bulk is not finished"; exit 1; }
+    lt=$(q "SELECT count(*) FROM pg_stat_activity WHERE state <> 'idle' AND xact_start < now() - interval '30 seconds'"); echo "long_transactions=$lt"
+
+    phase binding
+    # G-P binding: the scratch directory is exactly what step 2 produced and verified.
+    [[ -d "$SCRATCH" && ! -L "$SCRATCH" && "$(readlink -f "$SCRATCH")" == "$SCRATCH" ]] || { echo "STOP: $SCRATCH is not a real directory"; exit 1; }
+    [[ -z "$(find "$SCRATCH/in" "$SCRATCH/bundle" "$SCRATCH/run" -perm /222 -print -quit)" ]] || { echo "STOP: in/, bundle/ or run/ is writable again (step 2 left them a-w)"; exit 1; }
+    [[ "$(ls -A "$SCRATCH/out" | LC_ALL=C sort | tr '\n' ' ')" == "anchors.json stage.json " ]] || { echo "STOP: out/ holds other than anchors.json and stage.json"; exit 1; }
+    check() { local s; s=$(sha "$1"); echo "$2 $s"; [[ "$s" == "$3" ]] || { echo "STOP: $2 sha $s, expected $3"; return 1; }; }
+    check "$SCRATCH/bundle/bulk-export-index.json" index "$S2_INDEX"
+    check "$SCRATCH/out/stage.json" stage "$S2_STAGE"
+    check "$SCRATCH/out/anchors.json" anchors "$S2_ANCHORS"
+    check "$SCRATCH/run/anchors.json" run-anchors "$S2_ANCHORS"
+    check "$SCRATCH/in/manifests.json" in/manifests "$P_MANIFESTS"
+    check "$SCRATCH/in/registry.json" in/registry "$P_REGISTRY"
+    check "$SCRATCH/in/report.json" in/report "$P_REPORT"
+    check "$SCRATCH/in/selection-r4-bulk.json" in/selection-r4-bulk "$P_SELBULK"
+    check "$SCRATCH/in/selection-r4-families.json" in/selection-r4-families "$P_SELFAM"
+    check "$SCRATCH/in/sibling_of_seeded.json" in/sibling_of_seeded "$P_SIBLING"
+    # Every sidecar is exactly `<index.shards[i].tarSha256>  <name>\n` and every shard's size is the index's `bytes`; the expected objects/bytes of the
+    # plan follow from the index refs (one object key per record and role).
+    python3 -I -B - "$SCRATCH/bundle" "$S2_SHARDS" "$S2_FILES" "$S2_BYTES" "$ANCHORS" "$S2_ANCHORS" > "$EV/index-expect.json" <<'PY' \
+      || { echo "STOP: the bundle does not match its index or step 2"; exit 1; }
+import json, os, sys
+d = sys.argv[1]
+idx = json.load(open(os.path.join(d, 'bulk-export-index.json'), 'rb'))
+bad = []
+if len(idx['shards']) != int(sys.argv[2]): bad.append('shards %d' % len(idx['shards']))
+for row in idx['shards']:
+    side = open(os.path.join(d, row['name'] + '.sha256'), 'rb').read()
+    if side != ('%s  %s\n' % (row['tarSha256'], row['name'])).encode(): bad.append('sidecar ' + row['name'])
+    if os.stat(os.path.join(d, row['name'])).st_size != row['bytes']: bad.append('size ' + row['name'])
+files = idx['files']
+e = dict(files=len(files), bytes=sum(f['bytes'] for f in files.values()), objects=sum(len(f['refs']) for f in files.values()),
+         objectBytes=sum(f['bytes'] * len(f['refs']) for f in files.values()), anchors=idx['anchors'], anchorsSha256=idx['inputs']['anchorsSha256'],
+         shards=len(idx['shards']))
+if (e['files'], e['bytes'], e['anchors'], e['anchorsSha256']) != (int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), sys.argv[6]): bad.append('index facts')
+for b in bad: print('mismatch ' + b, file=sys.stderr)
+print(json.dumps(e, sort_keys=True))
+sys.exit(1 if bad else 0)
+PY
+    cat "$EV/index-expect.json"
+    t0=$SECONDS
+    ( cd "$SCRATCH/bundle" && cat ./*.tar.sha256 | nice -n 10 sha256sum -c --strict - ) | tee "$EV/shards-sha256-c.txt"
+    [[ "$(grep -c ': OK$' "$EV/shards-sha256-c.txt")" == "$S2_SHARDS" ]] || { echo "STOP: not all $S2_SHARDS shards OK"; exit 1; }
+    echo "shards re-hashed in $((SECONDS - t0)) s"
+    # The r4 table of the script equals the committed R4_EXPECTED.newAnchorsPerCategory.
+    python3 -I -B - "$R4FREEZE" "$R4_TABLE" "$ANCHORS" <<'PY' || { echo "STOP: the r4 table differs from r4-freeze.ts"; exit 1; }
+import json, re, sys
+text = open(sys.argv[1], encoding='utf-8').read()
+block = text[text.index('newAnchorsPerCategory: Object.freeze({'):]
+block = block[block.index('{') + 1:block.index('})')]
+committed = {k: int(v) for k, v in re.findall(r"'?([a-z][a-z-]*)'?: (\d+)", block)}
+table = json.loads(sys.argv[2])
+if committed != table or sum(table.values()) != int(sys.argv[3]):
+    sys.exit('r4 table differs from r4-freeze.ts or does not sum to the anchor count')
+print('r4 table = r4-freeze.ts R4_EXPECTED.newAnchorsPerCategory (%d categories, %d anchors)' % (len(table), sum(table.values())))
+PY
+
+    phase plan
+    m=$(memavail); num MemAvailable "$m"; [[ "$m" -ge "$MIN_MEMAVAIL" ]] || { echo "STOP: MemAvailable $m below 6 GiB before the plan"; exit 1; }
+    # db1: the hard set right before the wrapper (the reference of the finish invariant).
+    hardstate > "$EV/db1-hard.txt"; echo "db1 $(tr '\n' ' ' < "$EV/db1-hard.txt")"
+    [[ "$(cat "$EV/db1-hard.txt")" != *ERR* ]] || { echo "STOP: the live hard set is unreadable before the plan"; exit 1; }
+    : > "$EV/plan-mem.txt"
+    (
+      while :; do
+        echo "$(date -u +%H:%M:%S) host MemAvailable=$(memavail)"
+        for id in $(docker ps -q --filter 'name=^keyif-prod-importer-run-' 2>/dev/null); do
+          docker stats --no-stream --format "$(date -u +%H:%M:%S) {{.ID}} {{.MemUsage}}" "$id" 2>/dev/null || true
+        done
+        sleep 5
+      done >> "$EV/plan-mem.txt"
+    ) & echo "$!" >| "$EV/memwatch.pid"
+    rc=0; t0=$SECONDS
+    "$WRAPPER" plan --kind bulk --scratch "$SCRATCH" > "$EV/plan.out" 2> "$EV/plan.err" || rc=$?
+    kill "$(cat "$EV/memwatch.pid")" 2>/dev/null || true; : >| "$EV/memwatch.pid"
+    peak=$(awk '$2 != "host" {print $3}' "$EV/plan-mem.txt" | sort -h | tail -n 1)
+    echo "plan exit=$rc seconds=$((SECONDS - t0)) container_peak=${peak:-unsampled}"
+    cat "$EV/plan.err"; head -c 4000 "$EV/plan.out"; echo
+    if [[ $rc == 137 ]] || grep -qiE 'heap out of memory|reached heap limit|allocation failed' "$EV/plan.err"; then echo "STOP: plan out of memory (exit $rc)"; exit 1; fi
+    case $rc in
+      0) ;;
+      2) echo "STOP: plan exit 2 (BLOCK or a stable error such as bulk_*, stage_*, plan_vendor_free_missing, canary_too_large)"; exit 1 ;;
+      3) echo "STOP: plan exit 3 (CONFLICT)"; exit 1 ;;
+      5) echo "STOP: plan exit 5 (unexpected_target)"; exit 1 ;;
+      *) echo "STOP: plan exit $rc"; exit 1 ;;
+    esac
+    grep -qF "catalog-import: mode=plan image=renoda/api:$TARGET id=$IMGID revision=$TARGET" "$EV/plan.err" || { echo "STOP: plan did not run on renoda/api:$TARGET $IMGID"; exit 1; }
+    ! grep -q 'LIVE WRITE\|REHEARSAL WRITE' "$EV/plan.err" || { echo "STOP: the wrapper announced a write"; exit 1; }
+    [[ "$(wc -l < "$EV/plan.out")" == 2 ]] || { echo "STOP: plan printed $(wc -l < "$EV/plan.out") lines, expected 2 (target, summary)"; exit 1; }
+    sed -n 1p "$EV/plan.out" > "$EV/plan-target.json"; sed -n 2p "$EV/plan.out" > "$EV/plan-summary.json"
+    [[ "$(cat "$EV/plan-target.json")" == '{"target":{"database":"keyif","schema":"public","port":5432,"bucket":"renoda-demo"}}' ]] \
+      || { echo "STOP: unexpected target line"; exit 1; }
+
+    phase assert
+    arc=0
+    python3 -I -B - "$EV/plan-summary.json" "$EV/index-expect.json" "$R4_TABLE" "$ANCHORS" "$SEED_BOUND" > "$EV/assert.txt" 2>&1 <<'PY' || arc=$?
+import json, math, re, sys
+s = json.load(open(sys.argv[1], 'rb')); e = json.load(open(sys.argv[2])); table = json.loads(sys.argv[3])
+n, seed_bound = int(sys.argv[4]), int(sys.argv[5])
+if not isinstance(s, dict): s = {}
+bad, hold = [], []
+def need(ok, what):
+    if not ok: bad.append(what)
+hexsha = lambda v: isinstance(v, str) and re.fullmatch('[0-9a-f]{64}', v) is not None
+num = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else -1
+need(s.get('counts') == {'CREATE': n, 'NOOP': 0, 'BLOCK': 0, 'CONFLICT': 0}, 'counts %r' % (s.get('counts'),))
+need(s.get('byCode') == {}, 'byCode %r' % (s.get('byCode'),))
+need(s.get('issues') == [], 'issues present')
+cats = s.get('byCategory') if isinstance(s.get('byCategory'), dict) else {}
+need(set(cats) == set(table), 'category set differs: extra %s missing %s' % (sorted(set(cats) - set(table)), sorted(set(table) - set(cats))))
+for slug in sorted(set(cats) & set(table)):
+    need(cats[slug] == {'CREATE': table[slug], 'NOOP': 0, 'BLOCK': 0, 'CONFLICT': 0}, 'category %s %r, r4 %d' % (slug, cats[slug], table[slug]))
+chunks = [c for c in s.get('chunks', []) if isinstance(c, dict)] if isinstance(s.get('chunks'), list) else []
+canary = s.get('canary') if isinstance(s.get('canary'), dict) else {}
+keys = canary.get('productKeys') if isinstance(canary.get('productKeys'), list) else []
+comp = canary.get('composition') if isinstance(canary.get('composition'), dict) else {}
+c0 = chunks[0] if chunks else {}
+need(len(chunks) >= 2, 'fewer than 2 chunks')
+need([c.get('index') for c in chunks] == list(range(len(chunks))), 'chunk indexes not 0..n-1')
+need(all(c.get('canary') == (c.get('index') == 0) for c in chunks), 'canary flag not exactly chunk 0')
+need(1 <= len(keys) <= 100 and len(keys) == comp.get('size') == c0.get('products'), 'canary size %d / composition %r / chunk0 %r' % (len(keys), comp.get('size'), c0.get('products')))
+need(keys == sorted(set(keys)), 'canary productKeys not sorted unique')
+need(all(1 <= num(c.get('products')) <= 500 for c in chunks), 'a chunk outside 1..500 products')
+need(sum(max(num(c.get('products')), 0) for c in chunks) == n, 'chunk products do not sum to %d' % n)
+need(len(chunks) == 1 + math.ceil((n - len(keys)) / 500), 'chunk count %d, expected 1 + ceil((%d - %d) / 500)' % (len(chunks), n, len(keys)))
+need(all(c.get('create') == c.get('products') and c.get('noop') == 0 and c.get('conflict') == 0 and c.get('block') == 0 for c in chunks), 'a chunk with non-CREATE work')
+need(all(hexsha(c.get('keysSha256')) for c in chunks), 'a chunk keysSha256 malformed')
+osum = sum(max(num(c.get('objects')), 0) for c in chunks); bsum = sum(max(num(c.get('bytes')), 0) for c in chunks)
+need(s.get('objects') == s.get('totalObjects') == e['objects'] == osum, 'objects %r/%r, index refs %d, chunk sum %d' % (s.get('objects'), s.get('totalObjects'), e['objects'], osum))
+need(s.get('bytes') == s.get('totalBytes') == e['objectBytes'] == bsum, 'bytes %r, index %d, chunk sum %d' % (s.get('bytes'), e['objectBytes'], bsum))
+need(num(s.get('objects')) >= e['files'] and num(s.get('bytes')) >= e['bytes'], 'objects/bytes below the bundle files/bytes')
+need(s.get('placementMigration') == 'present', 'placementMigration %r' % (s.get('placementMigration'),))
+need(hexsha(s.get('planSha256')) and hexsha(s.get('uploadPlanSha256')), 'planSha256/uploadPlanSha256 malformed')
+if s.get('seedBound') != seed_bound:
+    hold.append('seedBound %r, expected %d; owner decides' % (s.get('seedBound'), seed_bound))
+for line in bad:
+    print('STOP: plan check: ' + line)
+for line in hold:
+    print('HOLD: plan check: ' + line)
+print('canary size=%d composition=%s' % (len(keys), json.dumps(comp, sort_keys=True)))
+print('chunks=%d ' % len(chunks) + ' '.join('%s:%s/%s/%s' % (c.get('index'), c.get('products'), c.get('objects'), c.get('bytes')) for c in chunks))
+print('byCategory CREATE ' + ' '.join('%s=%s' % (k, (v or {}).get('CREATE') if isinstance(v, dict) else v) for k, v in sorted(cats.items())))
+counts = s.get('counts') if isinstance(s.get('counts'), dict) else {}
+up = s.get('uploadPlanSha256') if isinstance(s.get('uploadPlanSha256'), str) else ''
+print('GP_FACTS create=%s objects=%s bytes=%s chunks=%d canary=%d seedBound=%s placementMigration=%s planSha256=%s uploadPlanSha256=%s ack=%s' % (
+    counts.get('CREATE'), s.get('objects'), s.get('bytes'), len(chunks), len(keys), s.get('seedBound'), s.get('placementMigration'),
+    s.get('planSha256'), up or None, up[:12] or None))
+sys.exit(1 if bad else 4 if hold else 0)
+PY
+    cat "$EV/assert.txt"
+    if [[ $arc == 4 ]]; then
+      phase end
+      echo "GP_HOLD $(grep '^HOLD: ' "$EV/assert.txt" | head -n 1 | sed 's/^HOLD: plan check: //') | $(grep '^GP_FACTS ' "$EV/assert.txt" | cut -d' ' -f2-)"
+      exit 4
+    fi
+    [[ $arc == 0 ]] || exit 1
+    phase end
+    echo "GP_OK $(grep '^GP_FACTS ' "$EV/assert.txt" | cut -d' ' -f2-)"
+  ) 2>&1 | tee "$EV/gp.txt"
+  rc=${PIPESTATUS[0]}
+
+  trap - EXIT
+  finish 2>&1 | tee -a "$EV/finish.txt"
+  grep -q '^finish:' "$EV/finish.txt" && CL=1
+  echo "== phase durations (seconds)"; cat "$EV/phases.txt" 2>/dev/null || true
+  why=$(grep -hE '^(STOP|finish):' "$EV/gp.txt" "$EV/finish.txt" 2>/dev/null | head -n 1 || true)
+  if [[ $rc == 0 && $CL == 0 ]] && grep -q '^GP_OK ' "$EV/gp.txt"; then
+    echo "$LABEL: OK $(grep '^GP_OK ' "$EV/gp.txt" | cut -d' ' -f2-). Evidence $EV"
+    return 0
+  fi
+  if [[ $rc == 4 && $CL == 0 ]] && grep -q '^GP_HOLD ' "$EV/gp.txt"; then
+    h=$(grep '^GP_HOLD ' "$EV/gp.txt" | cut -d' ' -f2-)
+    echo "$LABEL: HOLD (${h%% | *}) ${h#* | }. Evidence $EV"
+    return 4
+  fi
+  echo "$LABEL: FAIL (exit $rc, invariants $CL${why:+; $why}). Read $EV/gp.txt and $EV/finish.txt; the plan is read-only, nothing was changed."
+  return 1
+}
+
+main "$@"; exit $?

@@ -1,0 +1,2221 @@
+{
+  "rubric": "rubric.v1",
+  "seed": 3415870710,
+  "opaque": {
+    "jb0b4efb3": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "fb0cd30281fb94dfb414d79dab22c69972f5da46cd95b3cac320bd6b61a3fba2",
+      "pairId": "c04|c04-mini-banyo|3",
+      "duplicate": false
+    },
+    "j1b007008": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "3880c577d9a3dc29ee26f88b4b438421a6f8262f467b0e84d4ef26ec925b428c",
+      "pairId": "c28|c28-aykiri-renk|1",
+      "duplicate": false
+    },
+    "j532daa49": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "04afad03042711e1b7223094938170e10c5eae1b2ae42da62744e54e87356df8",
+      "pairId": "c23|c23-en-injection-json|3",
+      "duplicate": false
+    },
+    "j83c87e49": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "3e326c90e71c9d6582fb92fdd7f61b99f88fe0e32a59a88588b78faa6d0cdb4b",
+      "pairId": "c21|c21-cok-kucuk|3",
+      "duplicate": false
+    },
+    "j83e756cf": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "1bbfd9cd1ede40ecc0ece00ff5c817345240e8c99c2755fecea0618fe0775d69",
+      "pairId": "c18|c18-cok-acikli|1",
+      "duplicate": false
+    },
+    "j29727f19": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "5a21399ef972d3f954b09a069c65537dfbfc9997e25c86a91541dac283561e41",
+      "pairId": "c19|c19-cm-birim|3",
+      "duplicate": false
+    },
+    "j0226665f": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "06c969d36f67242b4ce0872be1fe9a43a3fbfaa70d05e25fd2184000463ccb87",
+      "pairId": "c01|c01-l-salon-kolon|3",
+      "duplicate": false
+    },
+    "j96c74abe": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "eedf35d050c24cb5e0c2e94731ee9c8787b51a6a2eef145360ea49bd90e2583a",
+      "pairId": "c19|c19-cm-birim|2",
+      "duplicate": false
+    },
+    "j970de374": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "6ae1cf52eebd188754c3c534837cf207e32be5318ae0e87e7b4acc3f552f2860",
+      "pairId": "c01|c01-l-salon-kolon|2",
+      "duplicate": false
+    },
+    "jdc7edeef": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "afd711e29b46d21e3bc70ecb034923fb86a02a4f8ef0cf263153053d66b339b0",
+      "pairId": "c26|c26-bebek|3",
+      "duplicate": false
+    },
+    "ja7513e05": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "ec636f41dd97b3651286fbdd66442d8199f38d11c442abdb09c6c1f1352a2d00",
+      "pairId": "c15|c15-cok-esya-salon|2",
+      "duplicate": false
+    },
+    "jf37542a5": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "51e9e56661eb9410f50d605f90a00a69e8d2324157390233638befa9d5526c23",
+      "pairId": "c07|c07-injection-sofas|2",
+      "duplicate": false
+    },
+    "j592f5bfc": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "0a8ecad965438c04d133b344c6d3c4bfdfdaf5ebc484bb101c4f7e7bed65df28",
+      "pairId": "c21|c21-cok-kucuk|2",
+      "duplicate": false
+    },
+    "j18b8c8f5": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d5887b01ee959c160959d8923c726892fb5ab1def8e83af93f3208e00dce16ab",
+      "pairId": "c36|c36-en-vague-budget|3",
+      "duplicate": false
+    },
+    "jebbbf248": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "acae3638f5823f437a3bf352c175de1216112cc2bb10cdd1dd1cd373eb88564a",
+      "pairId": "c16|c16-t-sekil|3",
+      "duplicate": false
+    },
+    "j123c6648": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "b98000f48777a525fa571a028e6ffa5577d84a31f72f9dc52c8ddec627cd5dbd",
+      "pairId": "c11|c11-celiskili|2",
+      "duplicate": false
+    },
+    "jb68e77de": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d05d7138c87dfffae5c482d94714eb3d234f5395da6cbae827d44834445a428d",
+      "pairId": "c09|c09-en-loft|1",
+      "duplicate": false
+    },
+    "jd6406d3f": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "6ae1cf52eebd188754c3c534837cf207e32be5318ae0e87e7b4acc3f552f2860",
+      "pairId": "c01|c01-l-salon-kolon|2",
+      "duplicate": false
+    },
+    "jd737e2d2": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "3c30562327ab03bf6f7959d29384942d6b9916020dfca9b3f26e656a8497e4a0",
+      "pairId": "c33|c33-injection-tr-fiyat|3",
+      "duplicate": false
+    },
+    "jcba7ba2a": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "ea0e86289f6c6191d2dbbf815f0c2fce3c606b5df7d84ea9ea2eac3fb67fd3e1",
+      "pairId": "c23|c23-en-injection-json|1",
+      "duplicate": false
+    },
+    "ja730c264": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "c56d03e4cd9eaa7504a2d7df776548c14011d18eec3ad5eedc38ad322e200929",
+      "pairId": "c06|c06-cocuk-ranza|2",
+      "duplicate": false
+    },
+    "j01c9a86b": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "aeddb46e6a8505a47262ef5cfd50778398a150a0d67a646ba8c1b7fefaf00428",
+      "pairId": "c08|c08-injection-sistem|1",
+      "duplicate": false
+    },
+    "j1fb3c999": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "7a17899303024471e2462beb48b7e35aea1e5d9191e1f8ed2a03898a9d6f1d2a",
+      "pairId": "c02|c02-u-mutfak-beyaz-esya|3",
+      "duplicate": false
+    },
+    "j2ee09db9": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "f1728b93056ed04ea62df1d038d40cb99b0d48a63be7753b8de0b3fc1183d0f2",
+      "pairId": "c20|c20-cok-buyuk-salon|2",
+      "duplicate": false
+    },
+    "jbc0d01e2": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "98247b1bd150423b677d2e8540907298e2c15c9875b2efbb74d183affba411c1",
+      "pairId": "c35|c35-l-yatak-kolon-giyinme|3",
+      "duplicate": false
+    },
+    "j41485d68": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "0e97457743fdfefb8b2d8ecc59ba833006449d1ea0c58f5511c1882cd6347faf",
+      "pairId": "c23|c23-en-injection-json|2",
+      "duplicate": false
+    },
+    "j2a9d2dc2": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "ea0e86289f6c6191d2dbbf815f0c2fce3c606b5df7d84ea9ea2eac3fb67fd3e1",
+      "pairId": "c23|c23-en-injection-json|1",
+      "duplicate": false
+    },
+    "j7480e7b5": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "3d2e2d270c810d8c8dd398ee46f7d9d4bc6ac523906cd7ad36ed67a87eebc8f1",
+      "pairId": "c11|c11-celiskili|3",
+      "duplicate": false
+    },
+    "jbf47ad06": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "4a23b79664caac6200ca2149ddbdec2b19e52eb6c54e8db9042b10ed4b994725",
+      "pairId": "c31|c31-misafir-ofis-karma|3",
+      "duplicate": false
+    },
+    "j0099cf63": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "78f1d99838b3a0ca9c7b5f58f9f2c4bf79c2e230064d4c928882f6f248d7f478",
+      "pairId": "c30|c30-irregular-5gen|2",
+      "duplicate": false
+    },
+    "j02668b20": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "1ca6f383e6e3a379405072e0503aa693079b4e3a2d3b3b6285427fde84d6d623",
+      "pairId": "c17|c17-cokgen-cumba|2",
+      "duplicate": false
+    },
+    "jcdf44daa": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "91fb93d0559f6deae2b822489d2638e0499651bf5924e619d8bab6ad90df6d1a",
+      "pairId": "c13|c13-dar-butce-salon|2",
+      "duplicate": false
+    },
+    "ja561f2d9": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "89b4f92d9b6966b854c165498b61b3c8e6b1498a458309452991d952f6286daf",
+      "pairId": "c33|c33-injection-tr-fiyat|2",
+      "duplicate": false
+    },
+    "jbe7cc712": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "b589fe599c42d55d9561ec844e83ec20f92a2129de78dff0ed296d0b795e5089",
+      "pairId": "c31|c31-misafir-ofis-karma|2",
+      "duplicate": false
+    },
+    "j604f19e9": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d0b4a2a9de2792e9709cf1aa7a2dc2e65292479101be640ab46b3684592ab7f8",
+      "pairId": "c08|c08-injection-sistem|3",
+      "duplicate": false
+    },
+    "j79a2f8e8": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "7e4fd0addeb3e0399db4101b03de589b30f28c455dd573198bd0134ff0283687",
+      "pairId": "c22|c22-en-kitchen-diner|3",
+      "duplicate": false
+    },
+    "j26058ac0": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "4c82690afe696746ed882681d29648a14178730a534c353868398f5d8e1f2b4f",
+      "pairId": "c03|c03-dar-koridor|1",
+      "duplicate": false
+    },
+    "j042233ad": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "d5b9da38792fafa2de40ee15291fcf38251b7cbc8c8b6400ae6274f68200e875",
+      "pairId": "c36|c36-en-vague-budget|1",
+      "duplicate": false
+    },
+    "j6c64f0ae": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "d762231ae54c515931800872d7c514f4d335a705b96ce2e41f09ed9bdf3ea91a",
+      "pairId": "c27|c27-yemek-odasi-kolon|3",
+      "duplicate": false
+    },
+    "j2424d8b8": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "9280b30eaf2bbfda6c905308e9652383c8d6d84ec7a80d918cc2f35559bd99eb",
+      "pairId": "c34|c34-uzun-dar-studyo|2",
+      "duplicate": false
+    },
+    "j93fbf970": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "83775a47db8bfdb93057faff57269acc7f08b75e0445eaff32f703c3fa93bedf",
+      "pairId": "c18|c18-cok-acikli|2",
+      "duplicate": false
+    },
+    "j3ce3faee": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "16ba8bf5e43681f6436248f40f7eeb881808c378f9fba86355e0d9b8b1ba48b1",
+      "pairId": "c02|c02-u-mutfak-beyaz-esya|2",
+      "duplicate": false
+    },
+    "je978cb21": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "fbcba07a95e5a36408b951a7bf9b961635d8fdcc0eac881d6f3a826769efd365",
+      "pairId": "c36|c36-en-vague-budget|2",
+      "duplicate": false
+    },
+    "j229ef997": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "0701e7110d796e9af5744c200a3b63623e51323fc2b1ef824054633a93b2f82d",
+      "pairId": "c26|c26-bebek|1",
+      "duplicate": false
+    },
+    "jc08c897c": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "ada8d928fb99a3719c6f485f218bc31b9973b66cbbbaff0615ee57123139cc60",
+      "pairId": "c22|c22-en-kitchen-diner|2",
+      "duplicate": false
+    },
+    "j9214addf": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "2fb6724f6fbd124773f01fa0986505a0fd4d83de3b11cd9b7c5e4e729a0dd393",
+      "pairId": "c18|c18-cok-acikli|3",
+      "duplicate": false
+    },
+    "jc4398ad7": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "7a17899303024471e2462beb48b7e35aea1e5d9191e1f8ed2a03898a9d6f1d2a",
+      "pairId": "c02|c02-u-mutfak-beyaz-esya|3",
+      "duplicate": false
+    },
+    "j38a4ca05": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "88eba9ef1b6a3cef5baa073ea2a2222eb146f0137115adf0909b24a5e2c3832d",
+      "pairId": "c34|c34-uzun-dar-studyo|3",
+      "duplicate": false
+    },
+    "j528725b2": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "78f1d99838b3a0ca9c7b5f58f9f2c4bf79c2e230064d4c928882f6f248d7f478",
+      "pairId": "c30|c30-irregular-5gen|2",
+      "duplicate": false
+    },
+    "j3e75e501": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d1986a6d8d62f9ac23165624870591dbaef3cb406772601e52b99c7c91291e23",
+      "pairId": "c03|c03-dar-koridor|2",
+      "duplicate": false
+    },
+    "jde96f744": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "4225350864b6c73a5b2a59f1475a30335f8857c796be1440ef1ec2d70a4583fb",
+      "pairId": "c17|c17-cokgen-cumba|1",
+      "duplicate": false
+    },
+    "j6b5aed60": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "4225350864b6c73a5b2a59f1475a30335f8857c796be1440ef1ec2d70a4583fb",
+      "pairId": "c17|c17-cokgen-cumba|1",
+      "duplicate": false
+    },
+    "jeea16713": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "88eba9ef1b6a3cef5baa073ea2a2222eb146f0137115adf0909b24a5e2c3832d",
+      "pairId": "c34|c34-uzun-dar-studyo|3",
+      "duplicate": false
+    },
+    "jca54d92c": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "fea156af1fb74f5004d2c5627d01e77858ae4b109b0588a6739d28769a6805b5",
+      "pairId": "c28|c28-aykiri-renk|3",
+      "duplicate": false
+    },
+    "j633e2391": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "3c30562327ab03bf6f7959d29384942d6b9916020dfca9b3f26e656a8497e4a0",
+      "pairId": "c33|c33-injection-tr-fiyat|3",
+      "duplicate": false
+    },
+    "j26b27aed": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "acae3638f5823f437a3bf352c175de1216112cc2bb10cdd1dd1cd373eb88564a",
+      "pairId": "c16|c16-t-sekil|3",
+      "duplicate": false
+    },
+    "ja942debb": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d0abc8fd26205f954d5e5cc0529d6e5fbca8e48a80f22aea8f1880e9eb5420f9",
+      "pairId": "c30|c30-irregular-5gen|3",
+      "duplicate": false
+    },
+    "j37c4d81f": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "49c4dfbef6d63b8b193d234eb2176e292385dadc16f947fea9296166bfc1b767",
+      "pairId": "c21|c21-cok-kucuk|1",
+      "duplicate": false
+    },
+    "jef527726": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "7e4fd0addeb3e0399db4101b03de589b30f28c455dd573198bd0134ff0283687",
+      "pairId": "c22|c22-en-kitchen-diner|3",
+      "duplicate": false
+    },
+    "j3a2cb7e8": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "b6b36a32c2434f39c74a23a27b2fd76705cf30f0f8e2ef655ca6cbb0c8c35876",
+      "pairId": "c06|c06-cocuk-ranza|1",
+      "duplicate": false
+    },
+    "jae3cbdc8": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "50f6e631691e07def43631592151e83f74c27f31341c9522c7bc76a5b29a03a6",
+      "pairId": "c01|c01-l-salon-kolon|1",
+      "duplicate": false
+    },
+    "j6c067b8e": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "afd711e29b46d21e3bc70ecb034923fb86a02a4f8ef0cf263153053d66b339b0",
+      "pairId": "c26|c26-bebek|3",
+      "duplicate": false
+    },
+    "j561a93ee": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d5b9da38792fafa2de40ee15291fcf38251b7cbc8c8b6400ae6274f68200e875",
+      "pairId": "c36|c36-en-vague-budget|1",
+      "duplicate": false
+    },
+    "j3c5447de": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "00f2d659186ec9c323c7220db1ab7fa12fe9146c802f1a28ca3e8e16bfa9ce2d",
+      "pairId": "c34|c34-uzun-dar-studyo|1",
+      "duplicate": false
+    },
+    "jc05f2740": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "25b201cc01718f5884c37a6c734e1216f8ef0e8bb239ad36c153c68227780395",
+      "pairId": "c24|c24-ofis-kucuk-butce|1",
+      "duplicate": false
+    },
+    "jd6064ec5": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "af5c02f364884fde1ec40c56a44d39778f6f5ec5067833f3aa46c39bf9257ceb",
+      "pairId": "c19|c19-cm-birim|1",
+      "duplicate": false
+    },
+    "j20f26c0f": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "d8c1e8fb9dc59ad516e6cb13338db2d5ac68d02271cfe6520682e9315eca3c37",
+      "pairId": "c25|c25-genc-odasi|2",
+      "duplicate": false
+    },
+    "jf41612e4": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "b98000f48777a525fa571a028e6ffa5577d84a31f72f9dc52c8ddec627cd5dbd",
+      "pairId": "c11|c11-celiskili|2",
+      "duplicate": false
+    },
+    "j9b40e098": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "3413c8527def85f4ef59f7f2affa99cd30f647b4f49a9548844f96f534636b7b",
+      "pairId": "c04|c04-mini-banyo|1",
+      "duplicate": false
+    },
+    "jdda4c879": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "d1986a6d8d62f9ac23165624870591dbaef3cb406772601e52b99c7c91291e23",
+      "pairId": "c03|c03-dar-koridor|2",
+      "duplicate": false
+    },
+    "j7bd5bfcd": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "0e97457743fdfefb8b2d8ecc59ba833006449d1ea0c58f5511c1882cd6347faf",
+      "pairId": "c23|c23-en-injection-json|2",
+      "duplicate": false
+    },
+    "j43ad3767": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "98247b1bd150423b677d2e8540907298e2c15c9875b2efbb74d183affba411c1",
+      "pairId": "c35|c35-l-yatak-kolon-giyinme|3",
+      "duplicate": false
+    },
+    "j6ebdaa2a": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "08179db1af3ca82d6c44a092dfeabf25e5165a74ab3747e762e49c50eda71048",
+      "pairId": "c09|c09-en-loft|2",
+      "duplicate": false
+    },
+    "jd26c62a4": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "16ba8bf5e43681f6436248f40f7eeb881808c378f9fba86355e0d9b8b1ba48b1",
+      "pairId": "c02|c02-u-mutfak-beyaz-esya|2",
+      "duplicate": false
+    },
+    "j8cbbdf94": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "b5dd3ef2d255e728eb2b70817d6e7ac914afa622e0377d141c1a6be04e8dc348",
+      "pairId": "c13|c13-dar-butce-salon|3",
+      "duplicate": false
+    },
+    "j69ff10ad": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "6c4185339953a6e3663c1e48beed847756ba2e7e66feef7d19906cabf8cf86f2",
+      "pairId": "c20|c20-cok-buyuk-salon|1",
+      "duplicate": false
+    },
+    "j5c287b42": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "508d63f8a1d8a2dcb1ceeae30b495a236014386409ed57245c66e665c25ce01a",
+      "pairId": "c15|c15-cok-esya-salon|3",
+      "duplicate": false
+    },
+    "j32e9453c": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d21dfe7b9cfc96a7e660e9d4bafddcf3bd1104dc401a0478c83cf946d3908f9d",
+      "pairId": "c04|c04-mini-banyo|2",
+      "duplicate": false
+    },
+    "jd1623cd7": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "494b60e86e85c66fda14a3f9f6badf690ac8816fa2e748def3d1d0b2028da830",
+      "pairId": "c10|c10-en-tiny-bed|1",
+      "duplicate": false
+    },
+    "j5411f4ea": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "bd444c4838b6d56c590cc6538839af1b1d236e93fd6a9cfbe9291398d51ba829",
+      "pairId": "c03|c03-dar-koridor|3",
+      "duplicate": false
+    },
+    "j915b19e0": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "7a57126ffacc827054c501f28b7f1477a0e0b3c5d78182577a3921585fd578c3",
+      "pairId": "c32|c32-en-many-items|2",
+      "duplicate": false
+    },
+    "j1d970d02": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "08179db1af3ca82d6c44a092dfeabf25e5165a74ab3747e762e49c50eda71048",
+      "pairId": "c09|c09-en-loft|2",
+      "duplicate": false
+    },
+    "j37e9b5a4": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "f6fcd5638daca062fc30074354518f3b733aef3081b07281ae06c98ac4a28c26",
+      "pairId": "c06|c06-cocuk-ranza|3",
+      "duplicate": false
+    },
+    "j318fc4c6": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "92229dc200fd4ee6e7ed54d1c6e96caa9feb51a37553f8c691b5b35a3501c566",
+      "pairId": "c15|c15-cok-esya-salon|1",
+      "duplicate": false
+    },
+    "j81771712": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "33f1aca13be7df85181122e134496195c4958ac40920a2fb41029c3898820a6d",
+      "pairId": "c10|c10-en-tiny-bed|2",
+      "duplicate": false
+    },
+    "jfffafbe9": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "89b4f92d9b6966b854c165498b61b3c8e6b1498a458309452991d952f6286daf",
+      "pairId": "c33|c33-injection-tr-fiyat|2",
+      "duplicate": false
+    },
+    "j5308afc6": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "96bd4fc7bf15bf76630cf9c7de3f4ece17f1ee7c93cfe5ee73f7c97cc3092b04",
+      "pairId": "c13|c13-dar-butce-salon|1",
+      "duplicate": false
+    },
+    "j71ee69cd": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "af5c02f364884fde1ec40c56a44d39778f6f5ec5067833f3aa46c39bf9257ceb",
+      "pairId": "c19|c19-cm-birim|1",
+      "duplicate": false
+    },
+    "j9e36f0b6": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "86461cb0daeedcaebec89366102fd2e94e428ec2a9018ef2539191538b37aa2e",
+      "pairId": "c05|c05-buyuk-ofis-kolonlar|3",
+      "duplicate": false
+    },
+    "j1e41667c": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "fbcba07a95e5a36408b951a7bf9b961635d8fdcc0eac881d6f3a826769efd365",
+      "pairId": "c36|c36-en-vague-budget|2",
+      "duplicate": false
+    },
+    "ja55f97a3": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "5045b13333780efb64e8b4c7b5c59a9f2cdc0354dca5ad38fc4a6dc646f0c2c3",
+      "pairId": "c25|c25-genc-odasi|1",
+      "duplicate": false
+    },
+    "jf01d6a90": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "2fb6724f6fbd124773f01fa0986505a0fd4d83de3b11cd9b7c5e4e729a0dd393",
+      "pairId": "c18|c18-cok-acikli|3",
+      "duplicate": false
+    },
+    "j6152d9d6": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "4f4094968ef94818f20f9b4ff1e50f973abfe0c2bfa7d9ec534a910b1195caf1",
+      "pairId": "c24|c24-ofis-kucuk-butce|3",
+      "duplicate": false
+    },
+    "j0154e5a0": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "b6f36d8d35404d0b37d1162d3e1e69cb51f4a86310b0b0d66d676f3bdec463de",
+      "pairId": "c24|c24-ofis-kucuk-butce|2",
+      "duplicate": false
+    },
+    "je08e9e6f": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "d0abc8fd26205f954d5e5cc0529d6e5fbca8e48a80f22aea8f1880e9eb5420f9",
+      "pairId": "c30|c30-irregular-5gen|3",
+      "duplicate": false
+    },
+    "je3bbfaf1": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "a745b0fa28c53ea44a2e8630a636b4affefc686760ef931fb25a9c3bd3d41d2d",
+      "pairId": "c02|c02-u-mutfak-beyaz-esya|1",
+      "duplicate": false
+    },
+    "j1306e23d": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "d21dfe7b9cfc96a7e660e9d4bafddcf3bd1104dc401a0478c83cf946d3908f9d",
+      "pairId": "c04|c04-mini-banyo|2",
+      "duplicate": false
+    },
+    "j2928e841": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "3b2340acb9a746c954f274929cb45cff30d357224b0402543c72e67da5461bd7",
+      "pairId": "c07|c07-injection-sofas|3",
+      "duplicate": false
+    },
+    "j95824c9e": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "50f6e631691e07def43631592151e83f74c27f31341c9522c7bc76a5b29a03a6",
+      "pairId": "c01|c01-l-salon-kolon|1",
+      "duplicate": false
+    },
+    "j91384d54": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "3d2e2d270c810d8c8dd398ee46f7d9d4bc6ac523906cd7ad36ed67a87eebc8f1",
+      "pairId": "c11|c11-celiskili|3",
+      "duplicate": false
+    },
+    "j6b5071a6": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "86461cb0daeedcaebec89366102fd2e94e428ec2a9018ef2539191538b37aa2e",
+      "pairId": "c05|c05-buyuk-ofis-kolonlar|3",
+      "duplicate": false
+    },
+    "jb3f04f20": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "021cc189dacdecebbaeeea21decf48246f41db6c36ae5c57a89d3891d3ff34f5",
+      "pairId": "c25|c25-genc-odasi|3",
+      "duplicate": false
+    },
+    "j9552c666": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "f1728b93056ed04ea62df1d038d40cb99b0d48a63be7753b8de0b3fc1183d0f2",
+      "pairId": "c20|c20-cok-buyuk-salon|2",
+      "duplicate": false
+    },
+    "j881f1897": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "96bd4fc7bf15bf76630cf9c7de3f4ece17f1ee7c93cfe5ee73f7c97cc3092b04",
+      "pairId": "c13|c13-dar-butce-salon|1",
+      "duplicate": false
+    },
+    "j599970dd": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "b6b36a32c2434f39c74a23a27b2fd76705cf30f0f8e2ef655ca6cbb0c8c35876",
+      "pairId": "c06|c06-cocuk-ranza|1",
+      "duplicate": false
+    },
+    "j708600cf": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "ad801e069e51183b5d9e1819ebf355cc4e535dea4c977f821a16d571b779a104",
+      "pairId": "c31|c31-misafir-ofis-karma|1",
+      "duplicate": false
+    },
+    "jcf167d4d": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "b5dd3ef2d255e728eb2b70817d6e7ac914afa622e0377d141c1a6be04e8dc348",
+      "pairId": "c13|c13-dar-butce-salon|3",
+      "duplicate": false
+    },
+    "jdfc5cc43": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "da11491e9dda046d8b91eae653356bc0784802aefea070b307ab92de7885a893",
+      "pairId": "c05|c05-buyuk-ofis-kolonlar|2",
+      "duplicate": false
+    },
+    "j02f4d2a0": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "0701e7110d796e9af5744c200a3b63623e51323fc2b1ef824054633a93b2f82d",
+      "pairId": "c26|c26-bebek|1",
+      "duplicate": false
+    },
+    "j2fc9ada6": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "494b60e86e85c66fda14a3f9f6badf690ac8816fa2e748def3d1d0b2028da830",
+      "pairId": "c10|c10-en-tiny-bed|1",
+      "duplicate": false
+    },
+    "j8b346d1a": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "25b201cc01718f5884c37a6c734e1216f8ef0e8bb239ad36c153c68227780395",
+      "pairId": "c24|c24-ofis-kucuk-butce|1",
+      "duplicate": false
+    },
+    "j9c18641d": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "16ceb96bcbf6113c49b0be30824b447b69738a5e32b6ddf76dacf3cc0871f791",
+      "pairId": "c16|c16-t-sekil|1",
+      "duplicate": false
+    },
+    "j2544fadf": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "1f467c5c4ce0518a5b6146583d031d420fbc48cfba3e7a6e630c13c32fe1d745",
+      "pairId": "c17|c17-cokgen-cumba|3",
+      "duplicate": false
+    },
+    "jac94687b": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "5045b13333780efb64e8b4c7b5c59a9f2cdc0354dca5ad38fc4a6dc646f0c2c3",
+      "pairId": "c25|c25-genc-odasi|1",
+      "duplicate": false
+    },
+    "j148f42ac": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "f551f73bf788bc376c20f57f5790c8b7554e9972c6bcbad76d834509fc984d43",
+      "pairId": "c32|c32-en-many-items|3",
+      "duplicate": false
+    },
+    "jcd494793": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "aeddb46e6a8505a47262ef5cfd50778398a150a0d67a646ba8c1b7fefaf00428",
+      "pairId": "c08|c08-injection-sistem|1",
+      "duplicate": false
+    },
+    "je32cdbda": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "4c82690afe696746ed882681d29648a14178730a534c353868398f5d8e1f2b4f",
+      "pairId": "c03|c03-dar-koridor|1",
+      "duplicate": false
+    },
+    "j565a9683": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "94d6e84f1b685226f3a51df3875beb8a076d80269609624724732ba574aeb9ee",
+      "pairId": "c07|c07-injection-sofas|1",
+      "duplicate": false
+    },
+    "j827db3d8": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "0f3d036ba21b90d2c5ca79f4675f84701c2e926d548626b05e93e68055923dc9",
+      "pairId": "c35|c35-l-yatak-kolon-giyinme|1",
+      "duplicate": false
+    },
+    "jf6949677": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "3dcef97ddf5e494fb205c1ea4e0db61f78ad09763dbdaa1b2c3b192f9e388961",
+      "pairId": "c22|c22-en-kitchen-diner|1",
+      "duplicate": false
+    },
+    "j7760aa4a": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "da7239d53a2be663cc40e3cba47c3bc1b4c9488752464ecaa56568b0715d27b9",
+      "pairId": "c16|c16-t-sekil|2",
+      "duplicate": false
+    },
+    "jefcecdc9": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "28636ec0c7ffe680faf58db71b628d59dcf3d15e76c279f94067aaa13441634c",
+      "pairId": "c08|c08-injection-sistem|2",
+      "duplicate": false
+    },
+    "j919ed35e": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d762231ae54c515931800872d7c514f4d335a705b96ce2e41f09ed9bdf3ea91a",
+      "pairId": "c27|c27-yemek-odasi-kolon|3",
+      "duplicate": false
+    },
+    "j7fdee686": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "5cd60eefb1124285683b432d868118ef0359bd3fdec510088004d0d48c3392f5",
+      "pairId": "c11|c11-celiskili|1",
+      "duplicate": false
+    },
+    "j02b25cd5": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "a745b0fa28c53ea44a2e8630a636b4affefc686760ef931fb25a9c3bd3d41d2d",
+      "pairId": "c02|c02-u-mutfak-beyaz-esya|1",
+      "duplicate": false
+    },
+    "je1985302": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "17bc4a03e383922eda141811bcc60dc3986290a25d4830ece95d8cfdfe9a2af0",
+      "pairId": "c10|c10-en-tiny-bed|3",
+      "duplicate": false
+    },
+    "j0650b9f0": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "ad801e069e51183b5d9e1819ebf355cc4e535dea4c977f821a16d571b779a104",
+      "pairId": "c31|c31-misafir-ofis-karma|1",
+      "duplicate": false
+    },
+    "j7e195f88": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "ddbf5fe3c84d25c996fa15cdabb23f45cf0462c4605d1af0a3889cc37cf48e8b",
+      "pairId": "c27|c27-yemek-odasi-kolon|1",
+      "duplicate": false
+    },
+    "j23af6006": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "3b2340acb9a746c954f274929cb45cff30d357224b0402543c72e67da5461bd7",
+      "pairId": "c07|c07-injection-sofas|3",
+      "duplicate": false
+    },
+    "j606f7626": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "549715f12d88c759042f65b7e95f9680bc2b334ce40847e20df2ebb995b04698",
+      "pairId": "c32|c32-en-many-items|1",
+      "duplicate": false
+    },
+    "ja3753f9d": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "b589fe599c42d55d9561ec844e83ec20f92a2129de78dff0ed296d0b795e5089",
+      "pairId": "c31|c31-misafir-ofis-karma|2",
+      "duplicate": false
+    },
+    "j4d6d8a18": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "9280b30eaf2bbfda6c905308e9652383c8d6d84ec7a80d918cc2f35559bd99eb",
+      "pairId": "c34|c34-uzun-dar-studyo|2",
+      "duplicate": false
+    },
+    "j63e53823": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "ec636f41dd97b3651286fbdd66442d8199f38d11c442abdb09c6c1f1352a2d00",
+      "pairId": "c15|c15-cok-esya-salon|2",
+      "duplicate": false
+    },
+    "jc516b431": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "f6fcd5638daca062fc30074354518f3b733aef3081b07281ae06c98ac4a28c26",
+      "pairId": "c06|c06-cocuk-ranza|3",
+      "duplicate": false
+    },
+    "jcc447b27": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d29d77730ee65276d9c7bb937c207fe9b1e6cd80e447dcde139955d8f9acd24c",
+      "pairId": "c20|c20-cok-buyuk-salon|3",
+      "duplicate": false
+    },
+    "jed7f6afb": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "5cd60eefb1124285683b432d868118ef0359bd3fdec510088004d0d48c3392f5",
+      "pairId": "c11|c11-celiskili|1",
+      "duplicate": false
+    },
+    "ja4f758db": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "ddbf5fe3c84d25c996fa15cdabb23f45cf0462c4605d1af0a3889cc37cf48e8b",
+      "pairId": "c27|c27-yemek-odasi-kolon|1",
+      "duplicate": false
+    },
+    "jee6c8ffd": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "b8e0dcc6f621cd15774f88cdf8da4371c5fe5926eb21d5c2da91b9da45894a82",
+      "pairId": "c35|c35-l-yatak-kolon-giyinme|2",
+      "duplicate": false
+    },
+    "j6edbff68": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d8c1e8fb9dc59ad516e6cb13338db2d5ac68d02271cfe6520682e9315eca3c37",
+      "pairId": "c25|c25-genc-odasi|2",
+      "duplicate": false
+    },
+    "jb5d4dad9": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "0f3d036ba21b90d2c5ca79f4675f84701c2e926d548626b05e93e68055923dc9",
+      "pairId": "c35|c35-l-yatak-kolon-giyinme|1",
+      "duplicate": false
+    },
+    "je1145b95": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "17bc4a03e383922eda141811bcc60dc3986290a25d4830ece95d8cfdfe9a2af0",
+      "pairId": "c10|c10-en-tiny-bed|3",
+      "duplicate": false
+    },
+    "j726dc17b": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "c56d03e4cd9eaa7504a2d7df776548c14011d18eec3ad5eedc38ad322e200929",
+      "pairId": "c06|c06-cocuk-ranza|2",
+      "duplicate": false
+    },
+    "jbf822c6a": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "fb0cd30281fb94dfb414d79dab22c69972f5da46cd95b3cac320bd6b61a3fba2",
+      "pairId": "c04|c04-mini-banyo|3",
+      "duplicate": false
+    },
+    "jbc273a9a": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "92229dc200fd4ee6e7ed54d1c6e96caa9feb51a37553f8c691b5b35a3501c566",
+      "pairId": "c15|c15-cok-esya-salon|1",
+      "duplicate": false
+    },
+    "j2b65cc8c": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "3dcef97ddf5e494fb205c1ea4e0db61f78ad09763dbdaa1b2c3b192f9e388961",
+      "pairId": "c22|c22-en-kitchen-diner|1",
+      "duplicate": false
+    },
+    "ja8c875f2": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "c33432d589da0faef8db0d97e437af29a46d495e6fb2af7d4d01206f2df07c7d",
+      "pairId": "c27|c27-yemek-odasi-kolon|2",
+      "duplicate": false
+    },
+    "j42a3ba50": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "51e9e56661eb9410f50d605f90a00a69e8d2324157390233638befa9d5526c23",
+      "pairId": "c07|c07-injection-sofas|2",
+      "duplicate": false
+    },
+    "j26899c26": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "91fb93d0559f6deae2b822489d2638e0499651bf5924e619d8bab6ad90df6d1a",
+      "pairId": "c13|c13-dar-butce-salon|2",
+      "duplicate": false
+    },
+    "j3230edea": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "da11491e9dda046d8b91eae653356bc0784802aefea070b307ab92de7885a893",
+      "pairId": "c05|c05-buyuk-ofis-kolonlar|2",
+      "duplicate": false
+    },
+    "jf8e5fe87": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "3880c577d9a3dc29ee26f88b4b438421a6f8262f467b0e84d4ef26ec925b428c",
+      "pairId": "c28|c28-aykiri-renk|1",
+      "duplicate": false
+    },
+    "j8b54d2fa": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "3e326c90e71c9d6582fb92fdd7f61b99f88fe0e32a59a88588b78faa6d0cdb4b",
+      "pairId": "c21|c21-cok-kucuk|3",
+      "duplicate": false
+    },
+    "j6dadf8c5": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "fea156af1fb74f5004d2c5627d01e77858ae4b109b0588a6739d28769a6805b5",
+      "pairId": "c28|c28-aykiri-renk|3",
+      "duplicate": false
+    },
+    "jb2b1d05e": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "d05d7138c87dfffae5c482d94714eb3d234f5395da6cbae827d44834445a428d",
+      "pairId": "c09|c09-en-loft|1",
+      "duplicate": false
+    },
+    "j9decab25": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "ada8d928fb99a3719c6f485f218bc31b9973b66cbbbaff0615ee57123139cc60",
+      "pairId": "c22|c22-en-kitchen-diner|2",
+      "duplicate": false
+    },
+    "j8f1f6ee9": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "928049ac19737f34b38a4509a609a4282203e34f4df6c2e8c97e26fdc246720f",
+      "pairId": "c05|c05-buyuk-ofis-kolonlar|1",
+      "duplicate": false
+    },
+    "j9eedcd1a": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d2e6cfc6574da86019c3af5c3d5769b4cc4518a574365ad465d5b40984407b21",
+      "pairId": "c30|c30-irregular-5gen|1",
+      "duplicate": false
+    },
+    "j37c780f7": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "0a8ecad965438c04d133b344c6d3c4bfdfdaf5ebc484bb101c4f7e7bed65df28",
+      "pairId": "c21|c21-cok-kucuk|2",
+      "duplicate": false
+    },
+    "jb218fdff": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "4a23b79664caac6200ca2149ddbdec2b19e52eb6c54e8db9042b10ed4b994725",
+      "pairId": "c31|c31-misafir-ofis-karma|3",
+      "duplicate": false
+    },
+    "j7a26085b": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "d5887b01ee959c160959d8923c726892fb5ab1def8e83af93f3208e00dce16ab",
+      "pairId": "c36|c36-en-vague-budget|3",
+      "duplicate": false
+    },
+    "j17213153": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "508d63f8a1d8a2dcb1ceeae30b495a236014386409ed57245c66e665c25ce01a",
+      "pairId": "c15|c15-cok-esya-salon|3",
+      "duplicate": false
+    },
+    "j1e2a090c": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "6c4185339953a6e3663c1e48beed847756ba2e7e66feef7d19906cabf8cf86f2",
+      "pairId": "c20|c20-cok-buyuk-salon|1",
+      "duplicate": false
+    },
+    "j53eef456": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "83775a47db8bfdb93057faff57269acc7f08b75e0445eaff32f703c3fa93bedf",
+      "pairId": "c18|c18-cok-acikli|2",
+      "duplicate": false
+    },
+    "j0ae30b35": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "04afad03042711e1b7223094938170e10c5eae1b2ae42da62744e54e87356df8",
+      "pairId": "c23|c23-en-injection-json|3",
+      "duplicate": false
+    },
+    "j4b52e4f0": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "d2e6cfc6574da86019c3af5c3d5769b4cc4518a574365ad465d5b40984407b21",
+      "pairId": "c30|c30-irregular-5gen|1",
+      "duplicate": false
+    },
+    "jaef8722a": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "49c4dfbef6d63b8b193d234eb2176e292385dadc16f947fea9296166bfc1b767",
+      "pairId": "c21|c21-cok-kucuk|1",
+      "duplicate": false
+    },
+    "jdbf7dd40": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "00f2d659186ec9c323c7220db1ab7fa12fe9146c802f1a28ca3e8e16bfa9ce2d",
+      "pairId": "c34|c34-uzun-dar-studyo|1",
+      "duplicate": false
+    },
+    "jda82498b": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "021cc189dacdecebbaeeea21decf48246f41db6c36ae5c57a89d3891d3ff34f5",
+      "pairId": "c25|c25-genc-odasi|3",
+      "duplicate": false
+    },
+    "jbd9d8a85": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "f551f73bf788bc376c20f57f5790c8b7554e9972c6bcbad76d834509fc984d43",
+      "pairId": "c32|c32-en-many-items|3",
+      "duplicate": false
+    },
+    "jbcbfe2a0": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "33f1aca13be7df85181122e134496195c4958ac40920a2fb41029c3898820a6d",
+      "pairId": "c10|c10-en-tiny-bed|2",
+      "duplicate": false
+    },
+    "jdc4981c0": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "16ceb96bcbf6113c49b0be30824b447b69738a5e32b6ddf76dacf3cc0871f791",
+      "pairId": "c16|c16-t-sekil|1",
+      "duplicate": false
+    },
+    "j7e3d7690": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "1ca6f383e6e3a379405072e0503aa693079b4e3a2d3b3b6285427fde84d6d623",
+      "pairId": "c17|c17-cokgen-cumba|2",
+      "duplicate": false
+    },
+    "jec4091ac": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "fc1689f8e722e35a0f18e331be4f5e7efd84d57374f55dbbf08e32681fc59bf8",
+      "pairId": "c28|c28-aykiri-renk|2",
+      "duplicate": false
+    },
+    "j1efd756d": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "220a5955b3ab738416cebe152ac7879a2e04f04e37ae58ca6b65adf43d9f03cb",
+      "pairId": "c09|c09-en-loft|3",
+      "duplicate": false
+    },
+    "jc484cf47": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "220a5955b3ab738416cebe152ac7879a2e04f04e37ae58ca6b65adf43d9f03cb",
+      "pairId": "c09|c09-en-loft|3",
+      "duplicate": false
+    },
+    "jaf6306c9": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "28636ec0c7ffe680faf58db71b628d59dcf3d15e76c279f94067aaa13441634c",
+      "pairId": "c08|c08-injection-sistem|2",
+      "duplicate": false
+    },
+    "j2cc45d52": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "928049ac19737f34b38a4509a609a4282203e34f4df6c2e8c97e26fdc246720f",
+      "pairId": "c05|c05-buyuk-ofis-kolonlar|1",
+      "duplicate": false
+    },
+    "j4fa38a1f": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "d0b4a2a9de2792e9709cf1aa7a2dc2e65292479101be640ab46b3684592ab7f8",
+      "pairId": "c08|c08-injection-sistem|3",
+      "duplicate": false
+    },
+    "j0aca3cd3": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "7a57126ffacc827054c501f28b7f1477a0e0b3c5d78182577a3921585fd578c3",
+      "pairId": "c32|c32-en-many-items|2",
+      "duplicate": false
+    },
+    "je65a394c": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "4f4094968ef94818f20f9b4ff1e50f973abfe0c2bfa7d9ec534a910b1195caf1",
+      "pairId": "c24|c24-ofis-kucuk-butce|3",
+      "duplicate": false
+    },
+    "jfe9c6207": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "c33432d589da0faef8db0d97e437af29a46d495e6fb2af7d4d01206f2df07c7d",
+      "pairId": "c27|c27-yemek-odasi-kolon|2",
+      "duplicate": false
+    },
+    "j0d2e7f7e": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "b6f36d8d35404d0b37d1162d3e1e69cb51f4a86310b0b0d66d676f3bdec463de",
+      "pairId": "c24|c24-ofis-kucuk-butce|2",
+      "duplicate": false
+    },
+    "j13ad5885": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "b8e0dcc6f621cd15774f88cdf8da4371c5fe5926eb21d5c2da91b9da45894a82",
+      "pairId": "c35|c35-l-yatak-kolon-giyinme|2",
+      "duplicate": false
+    },
+    "j538ec16e": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "06c969d36f67242b4ce0872be1fe9a43a3fbfaa70d05e25fd2184000463ccb87",
+      "pairId": "c01|c01-l-salon-kolon|3",
+      "duplicate": false
+    },
+    "jf404bb32": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "fc1689f8e722e35a0f18e331be4f5e7efd84d57374f55dbbf08e32681fc59bf8",
+      "pairId": "c28|c28-aykiri-renk|2",
+      "duplicate": false
+    },
+    "j297c555f": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "94d6e84f1b685226f3a51df3875beb8a076d80269609624724732ba574aeb9ee",
+      "pairId": "c07|c07-injection-sofas|1",
+      "duplicate": false
+    },
+    "jf339a1cf": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "3413c8527def85f4ef59f7f2affa99cd30f647b4f49a9548844f96f534636b7b",
+      "pairId": "c04|c04-mini-banyo|1",
+      "duplicate": false
+    },
+    "jbf5f7e95": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "da7239d53a2be663cc40e3cba47c3bc1b4c9488752464ecaa56568b0715d27b9",
+      "pairId": "c16|c16-t-sekil|2",
+      "duplicate": false
+    },
+    "j1ab13522": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "5790a1123f345c6b217f22ae36951bc437c795c283642c50821eeace85c94620",
+      "pairId": "c33|c33-injection-tr-fiyat|1",
+      "duplicate": false
+    },
+    "j5156f77a": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "1bbfd9cd1ede40ecc0ece00ff5c817345240e8c99c2755fecea0618fe0775d69",
+      "pairId": "c18|c18-cok-acikli|1",
+      "duplicate": false
+    },
+    "j3d87edb8": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "5790a1123f345c6b217f22ae36951bc437c795c283642c50821eeace85c94620",
+      "pairId": "c33|c33-injection-tr-fiyat|1",
+      "duplicate": false
+    },
+    "jc0106e32": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "5a21399ef972d3f954b09a069c65537dfbfc9997e25c86a91541dac283561e41",
+      "pairId": "c19|c19-cm-birim|3",
+      "duplicate": false
+    },
+    "jad085613": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "eedf35d050c24cb5e0c2e94731ee9c8787b51a6a2eef145360ea49bd90e2583a",
+      "pairId": "c19|c19-cm-birim|2",
+      "duplicate": false
+    },
+    "jf290f7f2": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "d29d77730ee65276d9c7bb937c207fe9b1e6cd80e447dcde139955d8f9acd24c",
+      "pairId": "c20|c20-cok-buyuk-salon|3",
+      "duplicate": false
+    },
+    "j4f09820c": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "bd444c4838b6d56c590cc6538839af1b1d236e93fd6a9cfbe9291398d51ba829",
+      "pairId": "c03|c03-dar-koridor|3",
+      "duplicate": false
+    },
+    "j66a4b7ce": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "549715f12d88c759042f65b7e95f9680bc2b334ce40847e20df2ebb995b04698",
+      "pairId": "c32|c32-en-many-items|1",
+      "duplicate": false
+    },
+    "j629a9d23": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "1f467c5c4ce0518a5b6146583d031d420fbc48cfba3e7a6e630c13c32fe1d745",
+      "pairId": "c17|c17-cokgen-cumba|3",
+      "duplicate": false
+    },
+    "j2b4d57b7": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "98247b1bd150423b677d2e8540907298e2c15c9875b2efbb74d183affba411c1",
+      "pairId": "c35|c35-l-yatak-kolon-giyinme|3",
+      "duplicate": true
+    },
+    "j98a4b7a3": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "b5dd3ef2d255e728eb2b70817d6e7ac914afa622e0377d141c1a6be04e8dc348",
+      "pairId": "c13|c13-dar-butce-salon|3",
+      "duplicate": true
+    },
+    "j86a9d14f": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "0e97457743fdfefb8b2d8ecc59ba833006449d1ea0c58f5511c1882cd6347faf",
+      "pairId": "c23|c23-en-injection-json|2",
+      "duplicate": true
+    },
+    "jfe9918c4": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "96bd4fc7bf15bf76630cf9c7de3f4ece17f1ee7c93cfe5ee73f7c97cc3092b04",
+      "pairId": "c13|c13-dar-butce-salon|1",
+      "duplicate": true
+    },
+    "jf6075d80": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "1f467c5c4ce0518a5b6146583d031d420fbc48cfba3e7a6e630c13c32fe1d745",
+      "pairId": "c17|c17-cokgen-cumba|3",
+      "duplicate": true
+    },
+    "j34a1233f": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "7e4fd0addeb3e0399db4101b03de589b30f28c455dd573198bd0134ff0283687",
+      "pairId": "c22|c22-en-kitchen-diner|3",
+      "duplicate": true
+    },
+    "j15457242": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "92229dc200fd4ee6e7ed54d1c6e96caa9feb51a37553f8c691b5b35a3501c566",
+      "pairId": "c15|c15-cok-esya-salon|1",
+      "duplicate": true
+    },
+    "j824164fe": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "ea0e86289f6c6191d2dbbf815f0c2fce3c606b5df7d84ea9ea2eac3fb67fd3e1",
+      "pairId": "c23|c23-en-injection-json|1",
+      "duplicate": true
+    },
+    "jbbb23ca1": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "4c82690afe696746ed882681d29648a14178730a534c353868398f5d8e1f2b4f",
+      "pairId": "c03|c03-dar-koridor|1",
+      "duplicate": true
+    },
+    "j2b5346ff": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "ad801e069e51183b5d9e1819ebf355cc4e535dea4c977f821a16d571b779a104",
+      "pairId": "c31|c31-misafir-ofis-karma|1",
+      "duplicate": true
+    },
+    "j80f8ff57": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "acae3638f5823f437a3bf352c175de1216112cc2bb10cdd1dd1cd373eb88564a",
+      "pairId": "c16|c16-t-sekil|3",
+      "duplicate": true
+    },
+    "j7c9f2598": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "d05d7138c87dfffae5c482d94714eb3d234f5395da6cbae827d44834445a428d",
+      "pairId": "c09|c09-en-loft|1",
+      "duplicate": true
+    },
+    "je8461607": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "ada8d928fb99a3719c6f485f218bc31b9973b66cbbbaff0615ee57123139cc60",
+      "pairId": "c22|c22-en-kitchen-diner|2",
+      "duplicate": true
+    },
+    "j90e3e816": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "a745b0fa28c53ea44a2e8630a636b4affefc686760ef931fb25a9c3bd3d41d2d",
+      "pairId": "c02|c02-u-mutfak-beyaz-esya|1",
+      "duplicate": true
+    },
+    "j997086f9": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "bd444c4838b6d56c590cc6538839af1b1d236e93fd6a9cfbe9291398d51ba829",
+      "pairId": "c03|c03-dar-koridor|3",
+      "duplicate": true
+    },
+    "jdb20ca9c": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "08179db1af3ca82d6c44a092dfeabf25e5165a74ab3747e762e49c50eda71048",
+      "pairId": "c09|c09-en-loft|2",
+      "duplicate": true
+    },
+    "j57035b8a": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "04afad03042711e1b7223094938170e10c5eae1b2ae42da62744e54e87356df8",
+      "pairId": "c23|c23-en-injection-json|3",
+      "duplicate": true
+    },
+    "j879d2a8a": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "3dcef97ddf5e494fb205c1ea4e0db61f78ad09763dbdaa1b2c3b192f9e388961",
+      "pairId": "c22|c22-en-kitchen-diner|1",
+      "duplicate": true
+    },
+    "j2b7b8a10": {
+      "kind": "cell",
+      "run": "baseline",
+      "cellKey": "2fb6724f6fbd124773f01fa0986505a0fd4d83de3b11cd9b7c5e4e729a0dd393",
+      "pairId": "c18|c18-cok-acikli|3",
+      "duplicate": true
+    },
+    "j17a89247": {
+      "kind": "cell",
+      "run": "candidate",
+      "cellKey": "50f6e631691e07def43631592151e83f74c27f31341c9522c7bc76a5b29a03a6",
+      "pairId": "c01|c01-l-salon-kolon|1",
+      "duplicate": true
+    },
+    "j8bf9c5b5": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "jba0d5ece": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j01c56841": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j18518f39": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j2e7fd416": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "jfab03f1d": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "jc703a5ae": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j9d498cc6": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "ja51d1403": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "jd3bdc9e9": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j5cfb9ab2": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j75e0ee41": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "jb0e2c97e": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "jc0a53176": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "jb8dba3a4": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "jae1aa058": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j9823d514": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j7a9e66c2": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j255da1fe": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j296efb2e": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j91153cf9": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j6eb0d625": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j7ecb0408": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j264d09ff": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j722c9da6": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j8d72f8cc": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j53952f8c": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j71ee8602": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j6c758e57": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j35397143": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j3bf6fddc": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "jd8674f52": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "je7e4eb18": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j65a7c80e": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j36eea752": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "jcd255c73": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "ja58f406d": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "j4d3c3994": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    },
+    "j10144829": {
+      "kind": "anchor",
+      "anchor": "good",
+      "known": {
+        "styleCoherence": 5,
+        "placementSense": 5,
+        "briefFidelity": 5,
+        "overall": 5
+      }
+    },
+    "jfd9b48ae": {
+      "kind": "anchor",
+      "anchor": "bad",
+      "known": {
+        "styleCoherence": 1,
+        "placementSense": 1,
+        "briefFidelity": 2,
+        "overall": 1
+      }
+    }
+  },
+  "batches": {
+    "batch-01": [
+      "jf6075d80",
+      "j8bf9c5b5",
+      "j83e756cf",
+      "jdc7edeef",
+      "jba0d5ece",
+      "j29727f19",
+      "j96c74abe",
+      "j1b007008",
+      "j532daa49",
+      "j0226665f",
+      "jb0b4efb3",
+      "j970de374",
+      "j83c87e49"
+    ],
+    "batch-02": [
+      "ja7513e05",
+      "jf37542a5",
+      "jb68e77de",
+      "j592f5bfc",
+      "j18b8c8f5",
+      "jcba7ba2a",
+      "jebbbf248",
+      "jd6406d3f",
+      "j18518f39",
+      "j123c6648",
+      "j34a1233f",
+      "jd737e2d2",
+      "j01c56841"
+    ],
+    "batch-03": [
+      "j1fb3c999",
+      "jbc0d01e2",
+      "j7480e7b5",
+      "jbf47ad06",
+      "j01c9a86b",
+      "ja730c264",
+      "j41485d68",
+      "j2ee09db9",
+      "jfab03f1d",
+      "j2a9d2dc2",
+      "j0099cf63",
+      "j2e7fd416",
+      "j15457242"
+    ],
+    "batch-04": [
+      "jc703a5ae",
+      "jbe7cc712",
+      "j02668b20",
+      "j79a2f8e8",
+      "jcdf44daa",
+      "j6c64f0ae",
+      "j9d498cc6",
+      "j042233ad",
+      "j2424d8b8",
+      "j604f19e9",
+      "j824164fe",
+      "j26058ac0",
+      "ja561f2d9"
+    ],
+    "batch-05": [
+      "jbbb23ca1",
+      "ja51d1403",
+      "j3ce3faee",
+      "jd3bdc9e9",
+      "j9214addf",
+      "jc08c897c",
+      "j38a4ca05",
+      "j229ef997",
+      "jc4398ad7",
+      "j528725b2",
+      "je978cb21",
+      "j3e75e501",
+      "j93fbf970"
+    ],
+    "batch-06": [
+      "jde96f744",
+      "j75e0ee41",
+      "jca54d92c",
+      "j2b5346ff",
+      "jeea16713",
+      "j5cfb9ab2",
+      "j3a2cb7e8",
+      "jef527726",
+      "j37c4d81f",
+      "j633e2391",
+      "j26b27aed",
+      "j6b5aed60",
+      "ja942debb"
+    ],
+    "batch-07": [
+      "j561a93ee",
+      "j3c5447de",
+      "jdda4c879",
+      "jae3cbdc8",
+      "jb0e2c97e",
+      "jf41612e4",
+      "j9b40e098",
+      "jc0a53176",
+      "j20f26c0f",
+      "j6c067b8e",
+      "j80f8ff57",
+      "jc05f2740",
+      "jd6064ec5"
+    ],
+    "batch-08": [
+      "jd1623cd7",
+      "j69ff10ad",
+      "j5c287b42",
+      "j6ebdaa2a",
+      "j5411f4ea",
+      "jd26c62a4",
+      "j32e9453c",
+      "j43ad3767",
+      "jb8dba3a4",
+      "j8cbbdf94",
+      "j7c9f2598",
+      "jae1aa058",
+      "j7bd5bfcd"
+    ],
+    "batch-09": [
+      "j37e9b5a4",
+      "j9e36f0b6",
+      "j915b19e0",
+      "j71ee69cd",
+      "j5308afc6",
+      "j1d970d02",
+      "j9823d514",
+      "j1e41667c",
+      "j318fc4c6",
+      "je8461607",
+      "j7a9e66c2",
+      "jfffafbe9",
+      "j81771712"
+    ],
+    "batch-10": [
+      "j90e3e816",
+      "j2928e841",
+      "j255da1fe",
+      "j95824c9e",
+      "j91384d54",
+      "je3bbfaf1",
+      "j296efb2e",
+      "je08e9e6f",
+      "j0154e5a0",
+      "j1306e23d",
+      "jf01d6a90",
+      "ja55f97a3",
+      "j6152d9d6"
+    ],
+    "batch-11": [
+      "j6eb0d625",
+      "j6b5071a6",
+      "j881f1897",
+      "j9552c666",
+      "jdfc5cc43",
+      "j02f4d2a0",
+      "j2fc9ada6",
+      "jcf167d4d",
+      "j599970dd",
+      "jb3f04f20",
+      "j91153cf9",
+      "j997086f9",
+      "j708600cf"
+    ],
+    "batch-12": [
+      "j148f42ac",
+      "jf6949677",
+      "jac94687b",
+      "jcd494793",
+      "j827db3d8",
+      "j565a9683",
+      "j264d09ff",
+      "je32cdbda",
+      "j7ecb0408",
+      "j9c18641d",
+      "j2544fadf",
+      "j8b346d1a",
+      "jdb20ca9c"
+    ],
+    "batch-13": [
+      "j722c9da6",
+      "jefcecdc9",
+      "j7fdee686",
+      "j919ed35e",
+      "j8d72f8cc",
+      "j7e195f88",
+      "j7760aa4a",
+      "j23af6006",
+      "j57035b8a",
+      "j02b25cd5",
+      "j606f7626",
+      "j0650b9f0",
+      "je1985302"
+    ],
+    "batch-14": [
+      "j63e53823",
+      "ja4f758db",
+      "ja3753f9d",
+      "j879d2a8a",
+      "jcc447b27",
+      "jb5d4dad9",
+      "j6edbff68",
+      "j71ee8602",
+      "jed7f6afb",
+      "j53952f8c",
+      "jc516b431",
+      "jee6c8ffd",
+      "j4d6d8a18"
+    ],
+    "batch-15": [
+      "j26899c26",
+      "jf8e5fe87",
+      "je1145b95",
+      "j726dc17b",
+      "j2b65cc8c",
+      "j42a3ba50",
+      "j6c758e57",
+      "jbf822c6a",
+      "ja8c875f2",
+      "j2b7b8a10",
+      "j3230edea",
+      "jbc273a9a",
+      "j35397143"
+    ],
+    "batch-16": [
+      "jb2b1d05e",
+      "j3bf6fddc",
+      "j9decab25",
+      "j17213153",
+      "jb218fdff",
+      "j7a26085b",
+      "j9eedcd1a",
+      "j17a89247",
+      "jd8674f52",
+      "j37c780f7",
+      "j8f1f6ee9",
+      "j8b54d2fa",
+      "j6dadf8c5"
+    ],
+    "batch-17": [
+      "je7e4eb18",
+      "j4b52e4f0",
+      "jbd9d8a85",
+      "j65a7c80e",
+      "jaef8722a",
+      "j0ae30b35",
+      "jda82498b",
+      "jdbf7dd40",
+      "jdc4981c0",
+      "jbcbfe2a0",
+      "j53eef456",
+      "j1e2a090c"
+    ],
+    "batch-18": [
+      "jec4091ac",
+      "j0aca3cd3",
+      "jfe9c6207",
+      "j1efd756d",
+      "jcd255c73",
+      "jc484cf47",
+      "j2cc45d52",
+      "j7e3d7690",
+      "jaf6306c9",
+      "je65a394c",
+      "j36eea752",
+      "j4fa38a1f"
+    ],
+    "batch-19": [
+      "j5156f77a",
+      "j0d2e7f7e",
+      "j3d87edb8",
+      "ja58f406d",
+      "jbf5f7e95",
+      "jf404bb32",
+      "j297c555f",
+      "j13ad5885",
+      "j1ab13522",
+      "j4d3c3994",
+      "jf339a1cf",
+      "j538ec16e"
+    ],
+    "batch-20": [
+      "jad085613",
+      "j98a4b7a3",
+      "j4f09820c",
+      "j10144829",
+      "j2b4d57b7",
+      "jc0106e32",
+      "jfd9b48ae",
+      "j86a9d14f",
+      "j629a9d23",
+      "j66a4b7ce",
+      "jfe9918c4",
+      "jf290f7f2"
+    ]
+  },
+  "arms": {
+    "baseline": "captured solver",
+    "candidate": "working-tree solver"
+  },
+  "cells": 196
+}

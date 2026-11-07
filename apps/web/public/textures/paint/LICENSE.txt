@@ -1,0 +1,12 @@
+Shared paint relief maps (CV2-16b1a §7)
+
+plaster-normal.png     sha256 425108d744e827dfcce7b642a9d50c66f69dbab54acd9a53a3c4526b033a39d6
+plaster-roughness.png  sha256 3254b37e0ce91f1b1b27882e5d8fc194a2ccf99247281d89c310cb941ddb9fe3
+
+Source: ambientCG, asset PaintedPlaster017 ("Painted Plaster 017"), 1K-PNG download
+        https://ambientcg.com/view?id=PaintedPlaster017
+        (zip sha256 b03f902257f07d1d07963e20c59ab4998c394a801b3929ebbd2fd3b5e2737407, downloaded 2026-11-02)
+Licence: CC0 1.0 Universal (https://docs.ambientcg.com/license/), credited on /credits anyway.
+Changes: plaster-normal.png is PaintedPlaster017_1K-PNG_NormalGL.png re-encoded from 16 to 8 bits per channel
+         (1024 x 512, not resized); plaster-roughness.png is PaintedPlaster017_1K-PNG_Roughness.png unchanged.
+Use: a renderer constant for every LITRE (paint) product; one texture tile covers 1 m x 0.5 m (2:1 aspect).

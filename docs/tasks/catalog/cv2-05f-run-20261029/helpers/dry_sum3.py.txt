@@ -1,0 +1,24 @@
+import json,os,collections
+S=os.path.expanduser('~/catalog-assets/cv2-05f-20261029/s6-v2'); B=os.path.expanduser('~/catalog-assets/cv2-05f-20261029')
+r=json.load(open(S+'/dry-run/report.json'))
+ids=set(r['adapter']['bulk']['gateIds']); recs={x['id']:x for x in r['gate']['records']}
+print('record keys',list(next(iter(recs.values())).keys()))
+acc={}
+for l in open(B+'/bundle-v2/final-manifest-v1.jsonl'):
+    x=json.loads(l); acc['abo:'+x['modelId']]=x['status']
+add=[recs[i] for i in ids]
+print('additions',len(add),'admitted',sum(1 for x in add if x['admitted']),'blocked',sum(1 for x in add if not x['admitted']))
+print('bundle accepted -> admitted',sum(1 for x in add if acc[x['id']]=='accepted' and x['admitted']),'| accepted but blocked',[ (x['id'],x.get('reasons') or x.get('blockers')) for x in add if acc[x['id']]=='accepted' and not x['admitted']][:10],'| quarantined but admitted',sum(1 for x in add if acc[x['id']]!='accepted' and x['admitted']))
+rs=collections.Counter()
+for x in add:
+    if not x['admitted']:
+        for k in (x.get('reasons') or x.get('blockers') or ['?']): rs[k]+=1
+print('blocked reasons (additions)',json.dumps(dict(rs.most_common(30))))
+base=[x for k,x in recs.items() if k not in ids]; print('base records',len(base),'admitted',sum(1 for x in base if x['admitted']))
+bl=r['adapter']['bulk']; print({k:(v if not isinstance(v,list) or len(v)<10 else len(v)) for k,v in bl.items() if k not in('gateIds',)} )
+bad = [x for x in add if acc[x['id']] == 'accepted' and not x['admitted']]
+c = collections.Counter(); cat = collections.Counter()
+for x in bad:
+    c[tuple(sorted(x.get('reasons') or x.get('blockers') or ['?']))] += 1
+print('accepted-but-blocked', len(bad), json.dumps({'|'.join(k): v for k, v in c.most_common(8)}))
+print('sample ids', [x['id'] for x in bad[:6]])

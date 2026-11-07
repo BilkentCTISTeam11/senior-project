@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { type RoomDocument, type SceneDocument, rectangularRoomPolygon } from '@keyif/scene-schema';
-import { DAY_PRESET, DEFAULT_EXTERIOR, NIGHT_PRESET } from '@keyif/scene-engine';
+import { DAY_PRESET, DEFAULT_EXTERIOR, NIGHT_PRESET, normaliseCurtainRails } from '@keyif/scene-engine';
 import { type EditorProduct } from './editor.api';
-import { capturedReplaceRefusal, structureTargetId, VIEWER_ACTIONS, useEditorStore } from './editor.store';
+import { capturedReplaceRefusal, curtainsOnRail, structureTargetId, VIEWER_ACTIONS, useEditorStore } from './editor.store';
 import { resolveOpeningProduct } from './openings';
 
 const room: RoomDocument = {
@@ -424,13 +424,33 @@ describe('fixed-height items: spots and curtains stay at the ceiling (task 43)',
     expect(useEditorStore.getState().past).toHaveLength(1); // only the add; no height entry
   });
 
-  it('hangs a curtain from the ceiling instead of at 1.4 m, and keeps it there', () => {
+  // 57-D: a curtain needs a korniş or a rail; a ceiling korniş on wall 0 (its rod 4 cm under the ceiling).
+  const withKornis = () => {
     reset();
+    useEditorStore.setState({
+      scene: {
+        ...scene,
+        items: [],
+        curtainRails: [{ id: 'k', wallIndex: 0, offset: 1, length: 2, height: 2.66, mount: 'CEILING' }],
+      },
+    });
+  };
+
+  it('hangs a curtain from a ceiling korniş instead of at 1.4 m, and keeps it there', () => {
+    withKornis();
     const store = useEditorStore.getState();
     const id = added(store.addItem(curtain));
-    expect(yOf(id)).toBeCloseTo(0.4); // 2.7 - 2.3
+    expect(yOf(id)).toBeCloseTo(0.36); // 2.7 - 0.04 - 2.3
     store.setItemHeight(id, 0);
-    expect(yOf(id)).toBeCloseTo(0.4);
+    expect(yOf(id)).toBeCloseTo(0.36);
+  });
+
+  it('refuses a curtain when the room has no korniş or rail (57-D)', () => {
+    reset();
+    const result = useEditorStore.getState().addItem(curtain);
+    expect(result).toEqual({ ok: false, reason: 'editor.curtainRail.needRail' });
+    expect(useEditorStore.getState().scene!.items).toHaveLength(0);
+    expect(useEditorStore.getState().placementNotice).toBe('editor.curtainRail.needRail');
   });
 
   it('puts a spot or curtain pulled down in an older design back at the ceiling on load', () => {
@@ -463,13 +483,15 @@ describe('fixed-height items: spots and curtains stay at the ceiling (task 43)',
   });
 
   it('carries spots and curtains along when the ceiling height changes', () => {
-    reset();
+    withKornis();
     const store = useEditorStore.getState();
     const s = added(store.addItem(spot));
     const c = added(store.addItem(curtain));
     store.setRoom({ ...room, ceilingHeight: 3 });
     expect(yOf(s)).toBeCloseTo(2.94);
-    expect(yOf(c)).toBeCloseTo(0.7);
+    // 57-D: the korniş follows the ceiling and its curtain follows the korniş.
+    expect(useEditorStore.getState().scene!.curtainRails![0]!.height).toBeCloseTo(2.96);
+    expect(yOf(c)).toBeCloseTo(0.66);
   });
 });
 
@@ -2146,16 +2168,22 @@ describe('curtain rails (54-C)', () => {
 
   it('adds a rail over a window and hangs a curtain under it on the rod, in front of the sill', () => {
     reset();
-    const id = added(useEditorStore.getState().addItem(curtain));
-    useEditorStore.getState().addCurtainRail('w');
+    expect(useEditorStore.getState().addCurtainRail('w')).toBe(true);
     const rail = useEditorStore.getState().scene!.curtainRails![0]!;
-    expect(rail).toMatchObject({ wallIndex: 0, offset: 1.25, height: 2.25 });
+    expect(rail).toMatchObject({ wallIndex: 0, offset: 1.25, mount: 'WALL' });
+    expect(rail.height).toBeCloseTo(2.25);
+    const id = added(useEditorStore.getState().addItem(curtain));
     // Dragged anywhere on wall 0, it snaps onto the rail.
     useEditorStore.getState().moveItem(id, { x: 3.9, y: 1, z: 0.05 }, 0);
     const item = curtainItem();
-    expect(item.position.x).toBeCloseTo(2.75);
+    // 57-D review: the whole 1.4 m curtain stays on the 1.25..2.75 rail (centre at most 2.05).
+    expect(item.position.x).toBeCloseTo(2.05);
     expect(item.position.y).toBeCloseTo(0.15);
     expect(item.position.z).toBeGreaterThan(0.12 + 0.05);
+    // 57-D: it never leaves its rail for a wall without one.
+    useEditorStore.getState().moveItem(id, { x: 3.95, y: 1, z: 1.5 }, 1);
+    expect(curtainItem()).toMatchObject({ wallIndex: 0 });
+    expect(curtainItem().position.x).toBeCloseTo(2.05);
   });
 
   it('grows a rail about its centre, removes it in one undo step each', () => {
@@ -2171,10 +2199,247 @@ describe('curtain rails (54-C)', () => {
   });
 
   it('flags a curtain without a rail as blocking', () => {
-    reset();
-    useEditorStore.getState().addItem(curtain);
+    // 57-D: one can no longer be placed without a rail, but an older design may hold one.
+    useEditorStore.getState().load({
+      designId: 'd',
+      roomId: 'room',
+      name: 'Old',
+      version: 1,
+      room: { ...room, openings: [window] },
+      scene: { ...scene, items: [{ ...scene.items[0]!, id: 'c', productId: 'curtain', position: { x: 2, y: 0.15, z: 0.27 } }] },
+      products: [curtain],
+    });
     const issues = useEditorStore.getState().validation?.issues.map((i) => i.code) ?? [];
     expect(issues).toContain('CURTAIN_NOT_ON_RAIL');
+  });
+
+  it('refuses a curtain without a rail, and one as a floor or ceiling item (57-D)', () => {
+    reset();
+    expect(useEditorStore.getState().addItem(curtain)).toEqual({ ok: false, reason: 'editor.curtainRail.needRail' });
+    useEditorStore.getState().addCurtainRail('w', 'CEILING');
+    expect(useEditorStore.getState().addItem({ ...curtain, anchorType: 'FLOOR' })).toEqual({
+      ok: false,
+      reason: 'editor.curtainRail.only',
+    });
+    const id = added(useEditorStore.getState().addItem(curtain));
+    expect(useEditorStore.getState().setItemAnchor(id, 'FLOOR')).toBe(false);
+    expect(curtainItem().anchor).toBe('WALL');
+  });
+
+  it('adds a ceiling korniş under the ceiling; one rail per window (57-D)', () => {
+    reset();
+    expect(useEditorStore.getState().addCurtainRail('w', 'CEILING')).toBe(true);
+    expect(useEditorStore.getState().addCurtainRail('w', 'WALL')).toBe(false);
+    expect(useEditorStore.getState().addCurtainRail('w', 'CEILING')).toBe(false);
+    const rails = useEditorStore.getState().scene!.curtainRails!;
+    expect(rails).toHaveLength(1);
+    expect(rails[0]).toMatchObject({ mount: 'CEILING' });
+    expect(rails[0]!.height).toBeCloseTo(2.66);
+    const id = added(useEditorStore.getState().addItem(curtain));
+    expect(curtainItem().id).toBe(id);
+    expect(curtainItem().position.y).toBeCloseTo(0.56); // 2.66 - 2.1
+  });
+
+  it('toggles the mount in place and moves the curtains with it, one undo step (57-D)', () => {
+    reset();
+    useEditorStore.getState().addCurtainRail('w', 'CEILING');
+    const railId = useEditorStore.getState().scene!.curtainRails![0]!.id;
+    added(useEditorStore.getState().addItem(curtain));
+    useEditorStore.getState().setCurtainRailMount(railId, 'WALL');
+    const rail = useEditorStore.getState().scene!.curtainRails![0]!;
+    expect(rail).toMatchObject({ id: railId, mount: 'WALL' });
+    // The rail starts where the korniş was, kept CEILING_CLEARANCE under the ceiling.
+    expect(rail.height).toBeCloseTo(2.65);
+    expect(curtainItem().position.y).toBeCloseTo(0.55);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene!.curtainRails![0]).toMatchObject({ mount: 'CEILING' });
+    expect(curtainItem().position.y).toBeCloseTo(0.56);
+  });
+
+  it('sets a wall rail height, clamped to the window head and the ceiling; a korniş ignores it (57-D)', () => {
+    reset();
+    useEditorStore.getState().addCurtainRail('w', 'WALL');
+    const railId = useEditorStore.getState().scene!.curtainRails![0]!.id;
+    added(useEditorStore.getState().addItem(curtain));
+    useEditorStore.getState().setCurtainRailHeight(railId, 2.4);
+    expect(useEditorStore.getState().scene!.curtainRails![0]!.height).toBeCloseTo(2.4);
+    expect(curtainItem().position.y).toBeCloseTo(0.3);
+    useEditorStore.getState().setCurtainRailHeight(railId, 1);
+    expect(useEditorStore.getState().scene!.curtainRails![0]!.height).toBeCloseTo(2.1); // window head
+    useEditorStore.getState().setCurtainRailHeight(railId, 5);
+    expect(useEditorStore.getState().scene!.curtainRails![0]!.height).toBeCloseTo(2.65);
+    expect(curtainItem().position.y).toBeCloseTo(0.55);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene!.curtainRails![0]!.height).toBeCloseTo(2.1);
+    useEditorStore.getState().setCurtainRailMount(railId, 'CEILING');
+    const past = useEditorStore.getState().past.length;
+    useEditorStore.getState().setCurtainRailHeight(railId, 2.2);
+    expect(useEditorStore.getState().past).toHaveLength(past);
+    expect(useEditorStore.getState().scene!.curtainRails![0]!.height).toBeCloseTo(2.66);
+  });
+
+  it('removes a rail with its curtains in one step; undo restores both (57-D)', () => {
+    reset();
+    useEditorStore.getState().addCurtainRail('w', 'CEILING');
+    const railId = useEditorStore.getState().scene!.curtainRails![0]!.id;
+    const id = added(useEditorStore.getState().addItem(curtain));
+    const state = useEditorStore.getState();
+    expect(curtainsOnRail(state.scene!, state.room!, state.products, railId)).toEqual([id]);
+    useEditorStore.getState().removeCurtainRail(railId);
+    expect(useEditorStore.getState().scene).not.toHaveProperty('curtainRails');
+    expect(useEditorStore.getState().scene!.items.some((i) => i.id === id)).toBe(false);
+    expect(useEditorStore.getState().selectedId).toBeNull();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().scene!.curtainRails).toHaveLength(1);
+    expect(useEditorStore.getState().scene!.items.some((i) => i.id === id)).toBe(true);
+  });
+
+  it('puts a curtain pulled flush to the wall back on its rail on load (57-D)', () => {
+    useEditorStore.getState().load({
+      designId: 'd',
+      roomId: 'room',
+      name: 'Old',
+      version: 1,
+      room: { ...room, openings: [window] },
+      scene: {
+        ...scene,
+        curtainRails: [{ id: 'k', wallIndex: 0, offset: 1.25, length: 1.5, height: 1, mount: 'CEILING' }],
+        items: [{ ...scene.items[0]!, id: 'c', productId: 'curtain', position: { x: 2, y: 0, z: 0.05 } }],
+      },
+      products: [curtain],
+    });
+    const item = curtainItem();
+    expect(item.position.z).toBeCloseTo(0.22);
+    expect(item.position.y).toBeCloseTo(0.56);
+    expect(useEditorStore.getState().scene!.curtainRails![0]!.height).toBeCloseTo(2.66);
+    expect(useEditorStore.getState().validation?.issues.map((i) => i.code)).not.toContain('WALL_ITEM_DETACHED');
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+
+  it('re-hangs a curtain on its korniş when a ceiling area is dropped over it (57-D)', () => {
+    reset();
+    useEditorStore.getState().addCurtainRail('w', 'CEILING');
+    added(useEditorStore.getState().addItem(curtain));
+    const r = useEditorStore.getState().room!;
+    useEditorStore.getState().setRoom({ ...r, ceilingAreas: [{ id: 'a', x: 1, z: 0, width: 2, depth: 1, elevation: 0.2 }] });
+    expect(useEditorStore.getState().scene!.curtainRails![0]!.height).toBeCloseTo(2.46);
+    expect(curtainItem().position.y).toBeCloseTo(0.36);
+  });
+});
+
+describe('curtain rails: 57-D review fixes', () => {
+  const curtain: EditorProduct = { ...wallProduct, id: 'curtain', categorySlug: 'perde', width: 1.4, depth: 0.1, height: 2.1 };
+  const window = { id: 'w', wallIndex: 0, type: 'WINDOW' as const, width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.4, swing: 'NONE' as const };
+  const reset = (r: RoomDocument = { ...room, openings: [window] }) =>
+    useEditorStore.setState({
+      scene: { ...scene, items: [] },
+      room: r,
+      products: { curtain },
+      past: [],
+      future: [],
+      dirty: false,
+      selectedId: null,
+      placementNotice: null,
+    });
+  const curtainItem = () => useEditorStore.getState().scene!.items.find((i) => i.productId === 'curtain' || i.productId === 'short')!;
+  const rails = () => useEditorStore.getState().scene!.curtainRails!;
+
+  it('replaces into a curtain on the rail rod, not flush on the wall', () => {
+    reset();
+    useEditorStore.getState().addCurtainRail('w', 'WALL');
+    const id = added(useEditorStore.getState().addItem(curtain));
+    const short: EditorProduct = { ...curtain, id: 'short', width: 0.6, depth: 0.3, height: 1.8 };
+    useEditorStore.getState().moveItem(id, { x: 1.3, y: 1, z: 0.1 }, 0);
+    expect(useEditorStore.getState().replaceItem(id, short)).toEqual({ ok: true, value: undefined });
+    const item = curtainItem();
+    expect(item.productId).toBe('short');
+    // At the rail standoff (not depth / 2 = 0.15 from the wall), its top at the 2.25 m rod.
+    expect(item.position.z).toBeCloseTo(0.22);
+    expect(item.position.y).toBeCloseTo(0.45);
+    // Fully on the rail: the 0.6 m curtain is centred at least 0.3 from its 1.25 start.
+    expect(item.position.x).toBeGreaterThanOrEqual(1.55 - 1e-9);
+    expect(useEditorStore.getState().validation?.issues.filter((i) => i.itemIds.includes(id)).map((i) => i.code) ?? []).toEqual([]);
+  });
+
+  it('hangs a legacy floor curtain back on a rail when it is put on the wall; refuses with no rail', () => {
+    const legacy = { ...scene.items[0]!, id: 'c', productId: 'curtain', anchor: 'FLOOR' as const, wallIndex: undefined, position: { x: 2, y: 0, z: 1 } };
+    useEditorStore.getState().load({
+      designId: 'd', roomId: 'room', name: 'Old', version: 1,
+      room: { ...room, openings: [window] },
+      scene: { ...scene, items: [legacy] },
+      products: [curtain],
+    });
+    // Unchanged since it was saved: a warning, the design still saves.
+    expect(useEditorStore.getState().validation?.issues).toContainEqual(
+      expect.objectContaining({ code: 'CURTAIN_NOT_ON_RAIL', severity: 'WARNING' }),
+    );
+    expect(useEditorStore.getState().setItemAnchor('c', 'WALL')).toBe(false);
+    expect(useEditorStore.getState().placementNotice).toBe('editor.curtainRail.needRail');
+    expect(useEditorStore.getState().setItemAnchor('c', 'SURFACE')).toBe(false);
+    useEditorStore.getState().addCurtainRail('w', 'CEILING');
+    expect(useEditorStore.getState().setItemAnchor('c', 'WALL')).toBe(true);
+    const item = curtainItem();
+    expect(item).toMatchObject({ anchor: 'WALL', wallIndex: 0 });
+    expect(item.position.z).toBeCloseTo(0.22);
+    expect(item.position.y).toBeCloseTo(0.56); // 2.66 - 2.1
+    expect(useEditorStore.getState().validation?.issues.map((i) => i.code)).not.toContain('CURTAIN_NOT_ON_RAIL');
+  });
+
+  it('stores a wall rail height in whole cm, then clamped; normalisation keeps it', () => {
+    // Ceiling 2.375: the clamp is 2.325, not a whole cm; it is stored as is.
+    reset({ ...room, ceilingHeight: 2.375, openings: [window] });
+    useEditorStore.getState().addCurtainRail('w', 'WALL');
+    const id = rails()[0]!.id;
+    useEditorStore.getState().setCurtainRailHeight(id, 2.2049);
+    expect(rails()[0]!.height).toBe(2.2);
+    useEditorStore.getState().setCurtainRailHeight(id, 3);
+    const stored = rails()[0]!.height;
+    expect(stored).toBeCloseTo(2.325);
+    const s = useEditorStore.getState();
+    expect(normaliseCurtainRails(s.room!, s.scene!)).toBe(s.scene);
+  });
+
+  it('spreads several curtains of one bundle along the rail', () => {
+    reset();
+    useEditorStore.getState().addCurtainRail('w', 'CEILING');
+    const panel: EditorProduct = { ...curtain, id: 'panel', width: 0.7 };
+    const result = useEditorStore.getState().addBundle({
+      ...wallProduct,
+      id: 'pair',
+      isBundle: true,
+      asset: null,
+      bundleMembers: [
+        { offsetX: 0, offsetY: 0, offsetZ: 0, rotationDelta: 0, product: panel },
+        { offsetX: 0, offsetY: 0, offsetZ: 0, rotationDelta: 0, product: panel },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    const xs = useEditorStore.getState().scene!.items.map((i) => i.position.x).sort();
+    // Rail 1.25..2.75: each panel centred in its own half, both fully on the rail.
+    expect(xs[0]).toBeCloseTo(1.625);
+    expect(xs[1]).toBeCloseTo(2.375);
+  });
+
+  it('trims a new rail short of the next window rail on the same wall', () => {
+    const second = { ...window, id: 'w2', offset: 2.8, width: 0.8 };
+    reset({ ...room, openings: [window, second] });
+    expect(useEditorStore.getState().addCurtainRail('w', 'WALL')).toBe(true);
+    expect(useEditorStore.getState().addCurtainRail('w2', 'CEILING')).toBe(true);
+    const [a, b] = rails();
+    expect(a!.offset + a!.length).toBeCloseTo(2.75);
+    expect(b!.offset).toBeCloseTo(2.75);
+    expect(b!.offset + b!.length).toBeCloseTo(3.75);
+  });
+
+  it('tells the user when a curtain off every rail is moved to a wall without one', () => {
+    useEditorStore.getState().load({
+      designId: 'd', roomId: 'room', name: 'Old', version: 1,
+      room: { ...room, openings: [window] },
+      scene: { ...scene, items: [{ ...scene.items[0]!, id: 'c', productId: 'curtain', position: { x: 2, y: 0.15, z: 0.27 } }] },
+      products: [curtain],
+    });
+    useEditorStore.getState().moveItem('c', { x: 3.9, y: 1, z: 1 }, 1);
+    expect(useEditorStore.getState().placementNotice).toBe('editor.curtainRail.needRail');
   });
 });
 
@@ -2224,5 +2489,75 @@ describe('read-only sharing guard', () => {
     expect(useEditorStore.getState().readOnly).toBe(false);
     store.setFloor('floor/changed');
     expect(useEditorStore.getState().scene?.floor.key).toBe('floor/changed');
+  });
+});
+
+describe('openings follow the room edit (CV2-16d0b)', () => {
+  const curtain: EditorProduct = { ...wallProduct, id: 'curtain', anchorType: 'WALL', categorySlug: 'perde', width: 1.4, depth: 0.1, height: 2.1 };
+  const win = { id: 'w', wallIndex: 0, type: 'WINDOW' as const, width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.4, swing: 'NONE' as const };
+  const roomWith = (patch: Partial<typeof win>): RoomDocument => ({ ...room, openings: [{ ...win, ...patch }] });
+  const railed = (): SceneDocument => ({
+    ...scene,
+    items: [
+      { id: 'c', productId: 'curtain', variantId: null, assetVersion: 1, position: { x: 2, y: 0.15, z: 0.22 }, rotationY: 0, anchor: 'WALL', wallIndex: 0, origin: 'MANUAL' },
+    ],
+    curtainRails: [{ id: 'r', wallIndex: 0, offset: 1.25, length: 1.5, height: 2.25, mount: 'WALL' }],
+    openings: [{ openingId: 'w', color: 'white' }],
+  });
+  const loadIt = (sceneDoc: SceneDocument) =>
+    useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'D', version: 3, room: roomWith({}), scene: sceneDoc, products: [curtain] });
+
+  it('moving the window in setRoom moves the rail and curtain, and the undo history follows', () => {
+    loadIt(railed());
+    useEditorStore.setState({ past: [railed()] });
+    useEditorStore.getState().setRoom(roomWith({ offset: 2 }));
+    const state = useEditorStore.getState();
+    expect(state.past[0]!.curtainRails![0]!.offset).toBeCloseTo(1.85);
+    expect(state.past[0]!.items[0]!.position.x).toBeCloseTo(2.6);
+    expect(state.scene!.curtainRails![0]!.offset).toBeCloseTo(1.85);
+    expect(state.scene!.items[0]!.position.x).toBeCloseTo(2.6);
+    expect(state.dirty).toBe(true);
+    expect(state.validation!.issues.filter((i) => i.code === 'CURTAIN_NOT_ON_RAIL')).toEqual([]);
+  });
+
+  it('narrowing the window keeps the curtain on its rail (no CURTAIN_NOT_ON_RAIL)', () => {
+    loadIt(railed());
+    useEditorStore.getState().setRoom(roomWith({ width: 0.4, offset: 1.8 }));
+    const state = useEditorStore.getState();
+    const rail = state.scene!.curtainRails![0]!;
+    expect(rail.length).toBeCloseTo(0.7);
+    expect(state.scene!.items[0]!.position.x).toBeGreaterThanOrEqual(rail.offset - 1e-9);
+    expect(state.scene!.items[0]!.position.x).toBeLessThanOrEqual(rail.offset + rail.length + 1e-9);
+    expect(state.validation!.issues.filter((i) => i.code === 'CURTAIN_NOT_ON_RAIL')).toEqual([]);
+  });
+
+  it('deleting the window prunes its finish and leaves the rail and curtain in place', () => {
+    loadIt(railed());
+    const before = useEditorStore.getState().scene!;
+    useEditorStore.getState().setRoom({ ...room, openings: [] });
+    const after = useEditorStore.getState().scene!;
+    expect(after.openings).toEqual([]);
+    expect(after.curtainRails).toEqual(before.curtainRails);
+    expect(after.items[0]!.position).toEqual(before.items[0]!.position);
+  });
+
+  it('load prunes nothing and is not dirty', () => {
+    loadIt({ ...railed(), openings: [{ openingId: 'w', color: 'white' }, { openingId: 'gone', color: 'oak' }] });
+    const state = useEditorStore.getState();
+    expect(state.scene!.openings).toHaveLength(2);
+    expect(state.dirty).toBe(false);
+    expect(state.past).toEqual([]);
+  });
+
+  it('adopts only the version: the local scene and history stay', () => {
+    loadIt(railed());
+    useEditorStore.getState().setRoom(roomWith({ offset: 2 }));
+    const before = useEditorStore.getState();
+    useEditorStore.getState().adoptDesignVersion(4);
+    const state = useEditorStore.getState();
+    expect(state.version).toBe(4);
+    expect(state.scene).toBe(before.scene);
+    expect(state.past).toBe(before.past);
+    expect(state.dirty).toBe(true);
   });
 });

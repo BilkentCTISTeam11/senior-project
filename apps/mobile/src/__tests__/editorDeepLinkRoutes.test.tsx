@@ -21,3 +21,12 @@ it.each([NativeEditor, WebEditor])('drops invalid panel/focus before the login r
   const props = jest.mocked(Redirect).mock.calls[0]![0];
   expect(props.href).toEqual({ pathname: '/auth/login', params: { returnTo: `/editor/${designId}` } });
 });
+it.each([NativeEditor, WebEditor])('CV2-16c2: keeps newRoom=1 in the login returnTo and drops any other value', async (Screen) => {
+  jest.mocked(useLocalSearchParams).mockReturnValue({ designId, newRoom: '1', place: focus });
+  await render(<Screen />);
+  expect(jest.mocked(Redirect).mock.calls[0]![0].href).toEqual({ pathname: '/auth/login', params: { returnTo: `/editor/${designId}?newRoom=1&place=${focus}` } });
+  jest.clearAllMocks();
+  jest.mocked(useLocalSearchParams).mockReturnValue({ designId, newRoom: 'yes&admin=1' });
+  await render(<Screen />);
+  expect(jest.mocked(Redirect).mock.calls[0]![0].href).toEqual({ pathname: '/auth/login', params: { returnTo: `/editor/${designId}` } });
+});

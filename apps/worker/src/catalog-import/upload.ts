@@ -105,49 +105,109 @@ export interface UploadSummary {
   uploaded: number;
   equal: number;
 }
-export async function uploadObjects(
-  store: ObjectStore,
-  uploadPlan: readonly SeedObject[],
-  bytesOf: ObjectBytes,
-  options: { yes: boolean; concurrency?: number; mode?: ConditionalMode },
-): Promise<UploadSummary> {
-  if (!options.yes) throw new Error('mutation_ack_required');
-  const states = await classifyObjects(store, uploadPlan);
-  // Refuse before the first write when any key holds other bytes.
-  if ([...states.values()].includes('different')) throw new Error('object_exists_different');
-  const todo = uploadPlan.filter((o) => states.get(o.key) === 'missing');
-  let uploaded = 0;
+/** One bounded pool for every parallel step (HEAD classify, PUT, HEAD verify): never more than 8 requests in flight (no request-rate bucket). */
+export const UPLOAD_CONCURRENCY_CAP = 8;
+async function pool<T>(items: readonly T[], concurrency: number, work: (item: T) => Promise<void>) {
+  const queue = [...items];
   let failure: unknown = null;
-  const queue = [...todo];
   const worker = async () => {
-    // Stop taking work after the first failure: the run must not keep writing after it reported failure.
-    for (let object = queue.shift(); object && failure === null; object = queue.shift()) {
+    // Stop taking work after the first failure: the run must not keep going after it reported failure.
+    for (let item = queue.shift(); item !== undefined && failure === null; item = queue.shift()) {
       try {
-        const outcome = await putVerified(
-          store,
-          object,
-          await bytesOf(object),
-          options.mode ?? 'if-none-match',
-        );
-        if (outcome === 'uploaded') uploaded++;
+        await work(item);
       } catch (error) {
         failure ??= error;
       }
     }
   };
   await Promise.allSettled(
-    Array.from({ length: Math.max(1, Math.min(options.concurrency ?? 4, 8)) }, worker),
+    Array.from({ length: Math.max(1, Math.min(concurrency, UPLOAD_CONCURRENCY_CAP)) }, worker),
   );
   if (failure !== null) throw failure;
+}
+/** HEAD-classify in parallel under the shared cap (the bulk path; the seed's `classifyObjects` stays sequential). */
+export async function classifyObjectsParallel(
+  store: ObjectStore,
+  objects: readonly SeedObject[],
+  concurrency = UPLOAD_CONCURRENCY_CAP,
+): Promise<Map<string, ObjectState>> {
+  const states = new Map<string, ObjectState>();
+  await pool(objects, concurrency, async (object) => {
+    states.set(object.key, await headObject(store, object));
+  });
+  return states;
+}
+export async function uploadObjects(
+  store: ObjectStore,
+  uploadPlan: readonly SeedObject[],
+  bytesOf: ObjectBytes,
+  options: {
+    yes: boolean;
+    concurrency?: number;
+    mode?: ConditionalMode;
+    /** CV2-05f3 (B11): parallel HEAD classify and verify under one cap of 8, and a per-key record of what happened (`UploadDetail`). */
+    bulk?: boolean;
+  },
+): Promise<UploadSummary & { detail?: UploadDetail }> {
+  if (!options.yes) throw new Error('mutation_ack_required');
+  const started = Date.now();
+  const states = options.bulk
+    ? await classifyObjectsParallel(
+        store,
+        uploadPlan,
+        options.concurrency ?? UPLOAD_CONCURRENCY_CAP,
+      )
+    : await classifyObjects(store, uploadPlan);
+  // Refuse before the first write when any key holds other bytes.
+  if ([...states.values()].includes('different')) throw new Error('object_exists_different');
+  const todo = uploadPlan.filter((o) => states.get(o.key) === 'missing');
+  let uploaded = 0;
+  const outcomes = new Map<string, 'uploaded' | 'equal'>();
+  await pool(
+    todo,
+    options.bulk ? (options.concurrency ?? UPLOAD_CONCURRENCY_CAP) : (options.concurrency ?? 4),
+    async (object) => {
+      const outcome = await putVerified(
+        store,
+        object,
+        await bytesOf(object),
+        options.mode ?? 'if-none-match',
+      );
+      outcomes.set(object.key, outcome);
+      if (outcome === 'uploaded') uploaded++;
+    },
+  );
   // Final verification of the whole plan, not only of what this run wrote.
-  for (const object of uploadPlan)
-    if ((await headObject(store, object)) !== 'equal') throw new Error('object_verify_failed');
-  return {
+  if (options.bulk)
+    await pool(uploadPlan, options.concurrency ?? UPLOAD_CONCURRENCY_CAP, async (object) => {
+      if ((await headObject(store, object)) !== 'equal') throw new Error('object_verify_failed');
+    });
+  else
+    for (const object of uploadPlan)
+      if ((await headObject(store, object)) !== 'equal') throw new Error('object_verify_failed');
+  const summary: UploadSummary = {
     objects: uploadPlan.length,
     bytes: uploadPlan.reduce((n, o) => n + o.bytes, 0),
     uploaded,
     equal: uploadPlan.length - uploaded,
   };
+  if (!options.bulk) return summary;
+  return {
+    ...summary,
+    detail: {
+      durationMs: Date.now() - started,
+      keys: uploadPlan.map((o) => ({
+        key: o.key,
+        bytes: o.bytes,
+        state: outcomes.get(o.key) === 'uploaded' ? 'uploaded' : 'equal',
+      })),
+    },
+  };
+}
+/** What `out/upload-KKK.json` records: every key of the chunk, whether this run wrote it, its bytes, and the duration. */
+export interface UploadDetail {
+  durationMs: number;
+  keys: { key: string; bytes: number; state: 'uploaded' | 'equal' }[];
 }
 
 /**

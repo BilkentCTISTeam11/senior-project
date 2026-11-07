@@ -1,0 +1,191 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
+import { isApiError } from '../api/client';
+import { toErrorText } from '../lib/errorText';
+import {
+  type OpeningInput,
+  type RoomView,
+  type StructureOpeningInput,
+  useUpdateRoom,
+} from '../rooms/rooms.api';
+import { useEditorStore } from './editor.store';
+import { openingAboveCeilingText } from './issues';
+import { refreshRoom } from './refreshRoom';
+import { focusEditorMenu } from './capturedAccessibility';
+import { shellLabel } from './shellSelection';
+
+/** A door/window in an outer wall, or in an interior wall (task 50-E). */
+export type AnyOpening = RoomOpening | StructureOpening;
+export const inInteriorWall = (o: AnyOpening): o is StructureOpening => 'structureId' in o;
+export const inOuterWall = (o: AnyOpening): o is RoomOpening => !inInteriorWall(o);
+
+function toStructureOpeningInput(o: StructureOpening): StructureOpeningInput {
+  return {
+    id: o.id,
+    structureId: o.structureId,
+    type: o.type,
+    width: o.width,
+    height: o.height,
+    sillHeight: o.sillHeight,
+    offset: o.offset,
+    swing: o.swing,
+  };
+}
+
+function toOpeningInput(o: RoomOpening): OpeningInput {
+  return {
+    id: o.id,
+    wallIndex: o.wallIndex,
+    type: o.type,
+    width: o.width,
+    height: o.height,
+    sillHeight: o.sillHeight,
+    offset: o.offset,
+    swing: o.swing,
+  };
+}
+
+/** The saved room with the unconfirmed draft put back, so it stays a draft (not saved, still draggable). */
+function withLocalDraft<R extends { openings: RoomOpening[]; structureOpenings?: StructureOpening[] }>(
+  room: R,
+  draft: AnyOpening,
+): R {
+  return inInteriorWall(draft)
+    ? { ...room, structureOpenings: [...(room.structureOpenings ?? []), draft] }
+    : { ...room, openings: [...room.openings, draft] };
+}
+
+/**
+ * CV2-16d0b: a PATCH that moved a window also rewrote the room's designs on the server (rails and curtains followed it, and the
+ * editor's `setRoom` did the same locally). When the open design is one of them, was clean when the PATCH started, was not edited
+ * or saved meanwhile (`canAdopt`), the editor takes the new version only, so its next autosave does not conflict. Otherwise it keeps
+ * its version and the next save resolves it through the normal 409 flow. The local scene is never replaced.
+ */
+function adoptReturnedVersion(result: Pick<RoomView, 'designVersions'>, canAdopt: boolean): void {
+  if (!canAdopt) return;
+  const designId = useEditorStore.getState().designId;
+  const returned = result.designVersions?.find((d) => d.id === designId);
+  if (returned) useEditorStore.getState().adoptDesignVersion(returned.version);
+}
+
+/** Every door/window of the room as the store holds it now. */
+export const allOpeningsOf = (room: { openings: RoomOpening[]; structureOpenings?: StructureOpening[] } | null) =>
+  room ? [...room.openings, ...(room.structureOpenings ?? [])] : [];
+
+/**
+ * The one way a door/window list is saved: `PATCH /rooms/:id` with every opening, shared by the "Kapı & pencere" cards
+ * and (task 58-C) the shell toolbar and the Delete key. Resolves false after calling `onError` with the reason.
+ *
+ * `draft: 'confirm'` (the cards) sends a draft at its latest position and confirms it. `draft: 'keep'` (the toolbar)
+ * never sends an unconfirmed draft: it is left out of the request and kept, still a draft, in the local room.
+ */
+export function useOpeningsPersist() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const update = useUpdateRoom();
+  const persist = async (
+    openings: AnyOpening[],
+    onError: (message: string) => void,
+    options: { draft: 'confirm' | 'keep' } = { draft: 'confirm' },
+  ): Promise<boolean> => {
+    const roomId = useEditorStore.getState().roomId;
+    if (!roomId) {
+      onError(t('common.error'));
+      return false;
+    }
+    const started = useEditorStore.getState();
+    try {
+      // A drag can update the Zustand room before this panel's render catches up. The current
+      // draft is authoritative, including its last offset and any locally edited dimensions.
+      const current = useEditorStore.getState();
+      const draft = allOpeningsOf(current.room).find((o) => o.id === current.draftOpeningId);
+      const keep = options.draft === 'keep';
+      const latestOpenings = keep
+        ? openings.filter((o) => o.id !== draft?.id)
+        : openings.map((o) => (o.id === draft?.id ? draft : o));
+      const result = await update.mutateAsync({
+        id: roomId,
+        input: {
+          openings: latestOpenings.filter(inOuterWall).map(toOpeningInput),
+          structureOpenings: latestOpenings.filter(inInteriorWall).map(toStructureOpeningInput),
+          baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
+        },
+      });
+      qc.setQueryData(['room', roomId], result);
+      const now = useEditorStore.getState();
+      const canAdopt = !started.dirty && now.scene === started.scene && now.version === started.version && now.designId === started.designId;
+      if (draft && !keep) useEditorStore.getState().confirmOpeningDraft(result.document);
+      else useEditorStore.getState().setRoom(keep && draft ? withLocalDraft(result.document, draft) : result.document);
+      adoptReturnedVersion(result, canAdopt);
+      return true;
+    } catch (e) {
+      // ROOM_DESIGNS_CHANGED is a routine race (the room itself did not change): no reload, so the user's draft door survives.
+      if (isApiError(e) && e.statusCode === 409 && e.code !== 'ROOM_DESIGNS_CHANGED') {
+        let cancelled: boolean;
+        try {
+          cancelled = await refreshRoom(qc, roomId);
+        } catch {
+          onError(`${t('apiErrors.CONFLICT')} ${t('editor.conflictReloadHint')}`);
+          return false;
+        }
+        onError(`${toErrorText(t, e)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}`);
+        return false;
+      }
+      onError(
+        !isApiError(e)
+          ? t('common.error')
+          : e.code === 'ROOM_TOO_MANY_DESIGNS' || e.code === 'ROOM_DESIGNS_CHANGED' // CV2-16d0b: the fan-out to the room's designs
+            ? toErrorText(t, e)
+            : e.code === 'STRUCTURE_INVALID' // the door/window would sit behind a column or wall (task 40)
+            ? t('editor.structures.blocksOpening')
+            : e.code === 'STRUCTURE_OPENING_INVALID' // task 50-E: junction, fit or overlap in an interior wall
+              ? t('editor.structureOpeningInvalid')
+              : e.code === 'OPENING_ABOVE_CEILING' // task 61-H: a door/window taller than the room's ceiling
+                ? openingAboveCeilingText(t, e.details)
+                : e.message,
+      );
+      return false;
+    }
+  };
+  return { persist, pending: update.isPending };
+}
+
+/**
+ * Task 58-C (S9): removes the door/window asked for by the shell toolbar's "Kaldır" or the Delete key, through the
+ * card's own remove path (no confirmation there either). A failure is shown for a few seconds.
+ */
+export function useOpeningRemovePersister() {
+  const { t } = useTranslation();
+  const { persist } = useOpeningsPersist();
+  const request = useEditorStore((s) => s.openingRemoveRequest);
+  const error = useEditorStore((s) => s.shellActionError);
+  useEffect(() => {
+    if (!request) return;
+    const { room, finishRemoveOpening } = useEditorStore.getState();
+    const name = shellLabel(t, room, { kind: 'opening', id: request });
+    let failure: string | null = null;
+    void persist(
+      allOpeningsOf(room).filter((o) => o.id !== request),
+      (message) => {
+        failure = message;
+      },
+      { draft: 'keep' },
+    ).then((ok) => {
+      finishRemoveOpening(failure);
+      if (!ok) return;
+      // The toolbar (and its focused button) went with the opening: focus a stable control and say what happened.
+      useEditorStore.getState().announceShell('editor.shell.removed', name);
+      focusEditorMenu();
+    });
+    // Only a new request starts a save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
+  useEffect(() => {
+    if (!error) return;
+    const timer = window.setTimeout(() => useEditorStore.setState({ shellActionError: null }), 4000);
+    return () => window.clearTimeout(timer);
+  }, [error]);
+  return error;
+}

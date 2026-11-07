@@ -302,7 +302,7 @@ describe('recessPlacement: candidate query on the proposed scene', () => {
     const guest = sinkAt('s', host);
     const wall = hostItem({ anchor: 'WALL', wallIndex: 0 });
     const wallGuest = sinkAt('s', wall);
-    for (const slug of ['mutfak-dolabi', 'lavabo-dolabi'])
+    for (const slug of ['mutfak-dolabi', 'lavabo-dolabi', 'mutfak-modulu'])
       expect(ask([wall], wallGuest, 'host', productMap(counterDims({ categorySlug: slug }), sinkDims()))).toEqual({
         supported: false,
         reason: 'recess-wall-host',
@@ -330,6 +330,12 @@ describe('recessPlacement: candidate query on the proposed scene', () => {
     expect(ask([host], { ...sinkAt('s', host), anchor: 'FLOOR' })).toEqual({ supported: false, reason: 'not-recessed' });
     const shapeless = productMap(counterDims(), sinkDims({ resolvedRecessDepth: 0, recessEligible: false, recessPlacementReason: 'recess-shape' }));
     expect(ask([host], sinkAt('s', host), 'host', shapeless)).toEqual({ supported: false, reason: 'recess-shape' });
+  });
+
+  it('CV2-04g: a CIRCLE guest never recesses into a surface (recess-shape) and is no rectangular cutout', () => {
+    const circle = productMap(counterDims(), sinkDims({ recessShape: 'CIRCLE' }));
+    expect(ask([host], sinkAt('s', host), 'host', circle)).toEqual({ supported: false, reason: 'recess-shape' });
+    expect(recessCutoutsByHost({ items: [host, sinkAt('s', host)] }, circle, polygon).size).toBe(0);
   });
 
   it('refuses overlap with another recessed guest (SAT 1e-7: touching allowed, micro-overlap not)', () => {

@@ -9,6 +9,7 @@ import {
   polygonArea,
   structureCorners,
   wallsOf,
+  effectiveProduct,
 } from '@keyif/scene-engine';
 import { useEditorStore } from './editor.store';
 import { formatCm, formatDims } from './measure';
@@ -20,7 +21,8 @@ import { formatCm, formatDims } from './measure';
 export function FloorPlanView() {
   const { t } = useTranslation();
   const room = useEditorStore((s) => s.room);
-  const scene = useEditorStore((s) => s.scene);
+  const scene = useEditorStore((s) => s.aiPreview ?? s.scene);
+  const aiLocked = useEditorStore((s) => s.aiPhase !== 'idle');
   const products = useEditorStore((s) => s.products);
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
   const readOnly = useEditorStore((s) => s.readOnly);
@@ -28,7 +30,7 @@ export function FloorPlanView() {
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
   const selectCaptured = useEditorStore((s) => s.selectCaptured);
   const select = useEditorStore((s) => s.select);
-  const validation = useEditorStore((s) => s.validation);
+  const validation = useEditorStore((s) => s.aiPreviewValidation ?? s.validation);
   const measurements = useEditorStore((s) => s.measurements);
   const zoom = useEditorStore((s) => s.planZoom); // the zoom buttons scale the SVG viewBox below
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
@@ -244,7 +246,7 @@ export function FloorPlanView() {
           })}
         {/* Placed items */}
         {scene.items.map((item) => {
-          const p = products[item.productId];
+          const p = effectiveProduct(item, products[item.productId]);
           if (!p) return null;
           const size = geometricSize(p);
           const pts = footprintCorners({
@@ -259,7 +261,7 @@ export function FloorPlanView() {
             (i) => i.severity === 'BLOCK' && i.itemIds.includes(item.id),
           );
           return (
-            <g key={item.id} onClick={readOnly ? undefined : () => select(item.id)} className={readOnly ? undefined : "cursor-pointer"}>
+            <g key={item.id} onClick={readOnly || aiLocked ? undefined : () => select(item.id)} className={readOnly || aiLocked ? undefined : "cursor-pointer"}>
               <polygon
                 points={pts.map((q) => q.join(',')).join(' ')}
                 fill={sel ? 'rgba(201,100,58,0.35)' : 'rgba(31,27,22,0.12)'}

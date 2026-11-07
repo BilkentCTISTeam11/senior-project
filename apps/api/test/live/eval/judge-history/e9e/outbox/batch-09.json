@@ -1,0 +1,15 @@
+{"batch":"batch-09","scores":[
+{"id":"j37e9b5a4","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Ranza ve hali yok; gardirop duvardan uzak, kitaplik pencereye yakin, stor kapi duvarinda."},
+{"id":"j9e36f0b6","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM"],"comment":"Masalar kenarda, koltuklar ortada kume halinde; masa-koltuk eslesmesi yok."},
+{"id":"j915b19e0","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Berjerler TV ile ayni yone bakiyor; yemek ve calisma kosesi mantikli, cok istek var."},
+{"id":"j71ee69cd","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM","ODD_PRICE_BALANCE","CRAMPED"],"comment":"Baslik yatagin arkasinda degil ve pencereyi kapatiyor; komodinler yan yana, pahali."},
+{"id":"j5308afc6","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Butceye uygun, kanepe-sehpa-TV duzgun; hali butce nedeniyle eksik."},
+{"id":"j1d970d02","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Berjerler sehpaya bakiyor, yemek alani toplu; duvar beyaz, bilardo yok."},
+{"id":"j9823d514","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Acik tonlu sakin salon; kanepe-hali-sehpa TV'ye dogru, tum istekler var."},
+{"id":"j1e41667c","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Sadece sehpa, avize, perde; kanepe ve bitki yok, sehpa avizeyle ayni noktada."},
+{"id":"j318fc4c6","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":2,"issues":["ODD_PRICE_BALANCE"],"comment":"Oturma grubu sofa ile karsilikli, TV yan tarafta; sandalyeler ve cok parca eksik."},
+{"id":"je8461607","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM","ODD_PRICE_BALANCE"],"comment":"Mutfak ekipmani yok; 5 pahali sandalye masadan uzak, 6. sandalye eksik."},
+{"id":"j7a9e66c2","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Bordo duvar, kapiyi kapatan 88k kanepe, camin onunde lambaderler; TV yok."},
+{"id":"jfffafbe9","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Masa, koltuk, kitaplik ve lamba var, butce icinde; koltuk masaya yan donuk."},
+{"id":"j81771712","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Yatak, gardirop, komodin yok; sadece masa ve koltuk, kapi yanina sikismis."}
+]}

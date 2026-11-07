@@ -13,7 +13,6 @@ import { PerUserRateCounter } from './per-user-throttle';
 @Module({
   // M9-1a: the per-account fixed-window counter behind @ThrottlePerUser (one per application).
   providers: [{ provide: PerUserRateCounter, useFactory: () => new PerUserRateCounter() }],
-  exports: [PerUserRateCounter],
   imports: [
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],
@@ -25,5 +24,8 @@ import { PerUserRateCounter } from './per-user-throttle';
       }),
     }),
   ],
+  // PerUserRateCounter: M9-1a @ThrottlePerUser. ThrottlerModule is re-exported so route-level guards in other modules
+  // (AiUserThrottlerGuard) can inject the same options and storage.
+  exports: [PerUserRateCounter, ThrottlerModule],
 })
 export class RateLimitModule {}

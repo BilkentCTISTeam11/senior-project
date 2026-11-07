@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+TL="${1:?}"
+C="$HOME/catalog-assets"; I="$C/cv2-05f-incoming-v1"; B="$C/cv2-05f-20261029"; T="$B/tools-reviewed-v1"; L="$B/logs"
+R() { python3 -I -B -u "$T/run-cv2-05f.py" "$@"; }
+mkdir -m 700 "$B/control-v1-prior"
+mv "$B/control-v1/control.json" "$B/control-v1-prior/control.json"
+cp "$B/control-v1/cv2-05f-policy.json" "$B/control-v1-prior/cv2-05f-policy.json"
+cp -f "$I/policy-run.json" "$B/control-v1/cv2-05f-policy.json"
+sha256sum "$B/control-v1/cv2-05f-policy.json"
+R control --base "$B" --tools-list-sha256 "$TL" --concurrency 2 --blkio --inputs-json "$B/inputs.json" | tee "$L/control2.json"
+NEW=$(python3 -I -B -c "import json;print(json.load(open('$L/control2.json'))['sha256'])")
+python3 -I -B "$I/rebind.py" "$TL" "$NEW"
+R verify --base "$B" --tools-list-sha256 "$TL" --control "$B/control-v1/control.json" --control-sha256 "$NEW" --through s4 | tee "$L/verify-s4-rebound.json" | cut -c1-300
+echo RESTAGE2_DONE

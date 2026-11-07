@@ -134,6 +134,11 @@ export async function attachSnapshot(
     `SELECT id,slug FROM products WHERE id=ANY($1::text[]) OR right(slug,9)=ANY($2::text[])${locked ? ' FOR SHARE' : ''}`,
     [plannedIds, scope.modelKeys.map(slugSuffix)],
   );
+  // CV2-17: former slugs with a planned suffix are taken too (never re-minted).
+  const formerSlugs = await client.query(
+    'SELECT old_slug FROM product_slug_redirects WHERE right(old_slug,9)=ANY($1::text[])',
+    [scope.modelKeys.map(slugSuffix)],
+  );
   const plannedIdSet = new Set(plannedIds);
   const familyIdRows = await client.query(
     `SELECT id FROM product_families WHERE id=ANY($1::text[])${locked ? ' FOR SHARE' : ''}`,
@@ -154,7 +159,10 @@ export async function attachSnapshot(
     ),
     // Only the ids the plan can mint (the slug-suffix match also returns unrelated products, whose ids are not a collision).
     productIds: existing.rows.map((p) => p.id as string).filter((id) => plannedIdSet.has(id)),
-    productSlugs: existing.rows.map((p) => p.slug as string),
+    productSlugs: [
+      ...existing.rows.map((p) => p.slug as string),
+      ...formerSlugs.rows.map((r) => r.old_slug as string),
+    ],
     familyIds: familyIdRows.rows.map((r) => r.id as string),
   };
 }

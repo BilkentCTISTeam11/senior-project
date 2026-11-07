@@ -1,0 +1,14 @@
+{"batch":"batch-34","scores":[
+{"id":"j7a946b69","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masalar simetrik dizilmiş ama sandalyeler az görünüyor; sahne ve DJ masası gösterilen kısımda yok."},
+{"id":"jffe880bf","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Yedi parça var; oturma ve çalışma bölgeleri birbirine girmiş, koltuk masanın ucunda, kitaplık uzakta."},
+{"id":"j56d0e740","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE"],"comment":"Berjer yok (NOT_SELECTED), toplam lüks bandın hafif altında; sofa-halı-avize grubu düzgün."},
+{"id":"j73fef501","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Belirsiz brife makul bir oturma köşesi; kanepe-halı-sehpa-avize uyumlu, perde pencerede; lamba/TV yok."},
+{"id":"jb8a7961f","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, sehpa, halı doğru ilişkide, lambader kanepe yanında; talimat içeren brief metni dikkate alınmadı."},
+{"id":"j8d235ac6","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Kanepe-koltuk-sehpa-halı düzenli grup; bitki ve stor perde yok, zemin seramik yerine meşe."},
+{"id":"jc0dab20e","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Masa sığmadı, lamba yok; masasız koltuk anlamsız kalıyor, sadece raf ve koltuk var."},
+{"id":"j9026e973","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["UNLIT"],"comment":"Kanepe ve masa-koltuk sade; aydınlatma yok (OVER_BUDGET), kanepe masaya bakıyor ama grup arasında odak yok."},
+{"id":"j577170c1","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Masa, gardırop, LED, armut koltuk yok; çalışma koltuğu masasız ortada duruyor, yalnızca yatak ve raf."},
+{"id":"jaafb0edc","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Mutfak ekipmanı hiç yok (NO_MATCH, dürüstçe listeli); geriye masa, tabure ve plafonyer kalmış."},
+{"id":"j29061191","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"İstenenlerin hepsi var, TV karşısında kanepe-halı-sehpa düzgün; lambader pek işlevsel değil."},
+{"id":"j12ee4e73","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":3,"issues":["WRONG_STYLE","BLOCKS_DOOR","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo duvar/koyu tavan, açık ton istendi; kanepe kapıyı kapatıyor, TV ünitesi ve sehpa yok."}
+]}

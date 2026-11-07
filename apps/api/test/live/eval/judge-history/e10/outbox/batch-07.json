@@ -1,0 +1,15 @@
+{"batch":"batch-07","scores":[
+{"id":"jb9b3b0d5","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM","ODD_PRICE_BALANCE"],"comment":"Japandi yatak seti tam; bir komodin kapi altinda yatagin ortasinda, komodinler pahali."},
+{"id":"j16d85703","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE"],"comment":"Tum parcalar var ama premium/endustriyel his yok, butce bant altinda; misafir sandalyeleri masayi gormuyor."},
+{"id":"j4a33fcb6","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Yatak odasi tam ve duzenli; yatak basligi yatagin yaninda dik duruyor, komodinler pahali."},
+{"id":"ja4fffc56","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe TV ye bakiyor, hali ve sehpa grupta; lambader hali uzerinde, sehpa acili."},
+{"id":"jc433b026","styleCoherence":2,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL"],"comment":"Bordo duvar, komur tavan, loş ışık: sakin açık brife aykırı. Üç lambader pencere önünde; TV ve sehpa yok."},
+{"id":"jff84e710","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Dev liste icin ~12 parca; kanepe/koltuk yok, TV karsisinda oturma yok. Masa ve calisma kosesi dagınık."},
+{"id":"jb45fb134","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED","ODD_PRICE_BALANCE"],"comment":"8 sandalye 2 m masaya sikismis; sandalyeler pahali, masa ucuz. Konsol masadan uzak."},
+{"id":"ja376624b","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa sigmadigi icin sadece koltuk ve raf; koltuk kapiya yakin ve masasiz anlamsiz."},
+{"id":"j1b38af64","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Masalar tek sutunda dizili, cogunun sandalyesi yok; sahne ve DJ gorunmuyor."},
+{"id":"j65331840","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Sadece masa ve koltuk gorunuyor; toplanti masasi, kitaplik, panel, bitki yok. Masalar duvar boyunca."},
+{"id":"j5b29dbbb","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED","FLOATING_ITEM"],"comment":"Mutfak cihazlari yok (durust). Masa 3 sandalye, ikisi masanin ustunde; ikinci avize masa disinda."},
+{"id":"j80a0173f","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Salon ve yemek karisik makul; yemek masasinda sandalye yok ve masa pencereye yaslanmis."},
+{"id":"j6b0dc037","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Sakin acik salon, hali sehpa TV var. Kanepe pencere onunde, lambader biraz serbest."}
+]}

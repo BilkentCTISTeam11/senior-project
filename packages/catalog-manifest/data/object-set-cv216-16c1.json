@@ -1,0 +1,1004 @@
+{
+  "families": [
+    {
+      "anchorAssetId": "spot-slim-100",
+      "axis": "SIZE",
+      "familyKey": "renoda-blender:spot-slim",
+      "members": [
+        {
+          "assetId": "spot-slim-80",
+          "label": "Ø80 mm",
+          "sortOrder": 0
+        },
+        {
+          "assetId": "spot-slim-100",
+          "label": "Ø100 mm",
+          "sortOrder": 1
+        },
+        {
+          "assetId": "spot-slim-120",
+          "label": "Ø120 mm",
+          "sortOrder": 2
+        },
+        {
+          "assetId": "spot-slim-150",
+          "label": "Ø150 mm",
+          "sortOrder": 3
+        },
+        {
+          "assetId": "spot-slim-200",
+          "label": "Ø200 mm",
+          "sortOrder": 4
+        }
+      ]
+    },
+    {
+      "anchorAssetId": "spot-cyl-90",
+      "axis": "SIZE",
+      "familyKey": "renoda-blender:spot-cyl",
+      "members": [
+        {
+          "assetId": "spot-cyl-60",
+          "label": "Ø60 mm",
+          "sortOrder": 0
+        },
+        {
+          "assetId": "spot-cyl-75",
+          "label": "Ø75 mm",
+          "sortOrder": 1
+        },
+        {
+          "assetId": "spot-cyl-90",
+          "label": "Ø90 mm",
+          "sortOrder": 2
+        },
+        {
+          "assetId": "spot-cyl-110",
+          "label": "Ø110 mm",
+          "sortOrder": 3
+        }
+      ]
+    }
+  ],
+  "records": [
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-slim-80",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Sıva üstü LED spot, Ø 80 × 30 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.08,
+        "height": 0.03,
+        "width": 0.08
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+        "receipt": {
+          "assetId": "spot-slim-80",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 13124,
+              "path": "spot-slim-80.glb",
+              "sha256": "3da9fdedb695eea5a03677d310bcef407fd9c7143e68cfe2029409e89c898613"
+            },
+            {
+              "bytes": 27830,
+              "path": "studio.webp",
+              "sha256": "ac8736e438cbb2db891837151c0d0ee30033820241c5a534f3334da7768af3aa"
+            },
+            {
+              "bytes": 210402,
+              "path": "lit.webp",
+              "sha256": "ca4fd8b6f73d41c79ae98240f658238c06688c4d21b8e09bf07e9da064efd924"
+            }
+          ],
+          "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+          "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+        },
+        "receiptSha256": "90426aa2d6cee8245842534db0391956bf2fa43130953927c727a31bcae4950a",
+        "script": "gen_light.py",
+        "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+      },
+      "images": [
+        {
+          "bytes": 27830,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "ac8736e438cbb2db891837151c0d0ee30033820241c5a534f3334da7768af3aa",
+          "width": 1024
+        },
+        {
+          "bytes": 210402,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "ca4fd8b6f73d41c79ae98240f658238c06688c4d21b8e09bf07e9da064efd924",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 6252,
+        "sha256": "da809ea6a0e586a7298d2ea2f29c067366da060488ad1fcc6378dbe391255500",
+        "triangles": 320
+      },
+      "mount": "ceiling",
+      "nameTr": "Sıva Üstü İnce LED Spot Ø80",
+      "price": 200,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.03999999910593033,
+            0.029999999329447746,
+            0.03999999910593033
+          ],
+          "min": [
+            -0.03999999910593033,
+            0,
+            -0.03999999910593033
+          ]
+        },
+        "bytes": 13124,
+        "sha256": "3da9fdedb695eea5a03677d310bcef407fd9c7143e68cfe2029409e89c898613",
+        "triangles": 320
+      },
+      "productKey": "renoda-blender:spot-slim-80",
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-slim-100",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Sıva üstü LED spot, Ø 100 × 35 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.1,
+        "height": 0.035,
+        "width": 0.1
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+        "receipt": {
+          "assetId": "spot-slim-100",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 13124,
+              "path": "spot-slim-100.glb",
+              "sha256": "99023f702d692e48ebd42c624f8f1f1b355726998889e4c5e7838294d7f1b096"
+            },
+            {
+              "bytes": 17258,
+              "path": "studio.webp",
+              "sha256": "b52c240ec0cb1d040d2b3bbda05cc95ef3bf38aa7a172901e796873c4fa6042b"
+            },
+            {
+              "bytes": 174840,
+              "path": "lit.webp",
+              "sha256": "7531567360186d5c19eae106e33e7348f42ecad5f68947eaf857d79e76a27fa4"
+            }
+          ],
+          "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+          "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+        },
+        "receiptSha256": "2c17ad59b29a5d576010c5014765c38f8e8cd0fed6356d497be24b2ed2eb6355",
+        "script": "gen_light.py",
+        "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+      },
+      "images": [
+        {
+          "bytes": 17258,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "b52c240ec0cb1d040d2b3bbda05cc95ef3bf38aa7a172901e796873c4fa6042b",
+          "width": 1024
+        },
+        {
+          "bytes": 174840,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "7531567360186d5c19eae106e33e7348f42ecad5f68947eaf857d79e76a27fa4",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 6244,
+        "sha256": "8455aa2608849b07c157b0b5f4f2b0184463c6e0f96b624e9da425d3cdf13fbf",
+        "triangles": 320
+      },
+      "mount": "ceiling",
+      "nameTr": "Sıva Üstü İnce LED Spot Ø100",
+      "price": 250,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.05000000074505806,
+            0.03500000014901161,
+            0.05000000074505806
+          ],
+          "min": [
+            -0.05000000074505806,
+            0,
+            -0.05000000074505806
+          ]
+        },
+        "bytes": 13124,
+        "sha256": "99023f702d692e48ebd42c624f8f1f1b355726998889e4c5e7838294d7f1b096",
+        "triangles": 320
+      },
+      "productKey": "renoda-blender:spot-slim-100",
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-slim-120",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Sıva üstü LED spot, Ø 120 × 35 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.12,
+        "height": 0.035,
+        "width": 0.12
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+        "receipt": {
+          "assetId": "spot-slim-120",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 13124,
+              "path": "spot-slim-120.glb",
+              "sha256": "9a5d8f92cfe02a884cfe9d3f6d4ded6373f21f7a6f9a5ce982f48c9bf03da1b7"
+            },
+            {
+              "bytes": 11904,
+              "path": "studio.webp",
+              "sha256": "28928a9f1f4abc3712d4d1cb1f73bbdbf6a393ec54c57eeaf5c321a79da56eab"
+            },
+            {
+              "bytes": 161184,
+              "path": "lit.webp",
+              "sha256": "d6bea1791455c74081e263e15d65f0312aeef00c06f4aa9f427a68e4cd840d80"
+            }
+          ],
+          "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+          "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+        },
+        "receiptSha256": "7457e9521a95ea17e2662b5ca2cea3f9aec2cc8a0078f92cf79e1ea81513e449",
+        "script": "gen_light.py",
+        "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+      },
+      "images": [
+        {
+          "bytes": 11904,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "28928a9f1f4abc3712d4d1cb1f73bbdbf6a393ec54c57eeaf5c321a79da56eab",
+          "width": 1024
+        },
+        {
+          "bytes": 161184,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "d6bea1791455c74081e263e15d65f0312aeef00c06f4aa9f427a68e4cd840d80",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 6240,
+        "sha256": "bca6c8f69d136e258355a98f78c73602e58fd9b0152849d964d778896adc1a99",
+        "triangles": 320
+      },
+      "mount": "ceiling",
+      "nameTr": "Sıva Üstü İnce LED Spot Ø120",
+      "price": 350,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.05999999865889549,
+            0.03500000014901161,
+            0.05999999865889549
+          ],
+          "min": [
+            -0.05999999865889549,
+            0,
+            -0.05999999865889549
+          ]
+        },
+        "bytes": 13124,
+        "sha256": "9a5d8f92cfe02a884cfe9d3f6d4ded6373f21f7a6f9a5ce982f48c9bf03da1b7",
+        "triangles": 320
+      },
+      "productKey": "renoda-blender:spot-slim-120",
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-slim-150",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Sıva üstü LED spot, Ø 150 × 40 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.15,
+        "height": 0.04,
+        "width": 0.15
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+        "receipt": {
+          "assetId": "spot-slim-150",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 13120,
+              "path": "spot-slim-150.glb",
+              "sha256": "3581886f65762294e5769eee53de07390a0089ab713cb16e1f3a2f99ee616d3c"
+            },
+            {
+              "bytes": 7600,
+              "path": "studio.webp",
+              "sha256": "17ed3c18f118e910b7838d2b9fd2de37989698aaf2aba24706dd26772f9882d5"
+            },
+            {
+              "bytes": 161924,
+              "path": "lit.webp",
+              "sha256": "6949d067d49a0c68b013fbf71a065a771472d6538a4c8a0f446d2011d6b57327"
+            }
+          ],
+          "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+          "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+        },
+        "receiptSha256": "495415a3c7d9342bf9a3cab52107688f59c47f8df360d1fcdfd4b0c214f12c29",
+        "script": "gen_light.py",
+        "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+      },
+      "images": [
+        {
+          "bytes": 7600,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "17ed3c18f118e910b7838d2b9fd2de37989698aaf2aba24706dd26772f9882d5",
+          "width": 1024
+        },
+        {
+          "bytes": 161924,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "6949d067d49a0c68b013fbf71a065a771472d6538a4c8a0f446d2011d6b57327",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 6160,
+        "sha256": "c8b96f051729c369d4e177aeb8d0810738a4e8c0ca8ffd1d8ead4f6559e64b66",
+        "triangles": 320
+      },
+      "mount": "ceiling",
+      "nameTr": "Sıva Üstü İnce LED Spot Ø150",
+      "price": 550,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.07500000298023224,
+            0.03999999910593033,
+            0.07500000298023224
+          ],
+          "min": [
+            -0.07500000298023224,
+            0,
+            -0.07500000298023224
+          ]
+        },
+        "bytes": 13120,
+        "sha256": "3581886f65762294e5769eee53de07390a0089ab713cb16e1f3a2f99ee616d3c",
+        "triangles": 320
+      },
+      "productKey": "renoda-blender:spot-slim-150",
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-slim-200",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Sıva üstü LED spot, Ø 200 × 45 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.2,
+        "height": 0.045,
+        "width": 0.2
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+        "receipt": {
+          "assetId": "spot-slim-200",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 13120,
+              "path": "spot-slim-200.glb",
+              "sha256": "70d2cb7677f464a2a04c6f3662654d8225bfae95ea69b7ae4a3ecc698578b355"
+            },
+            {
+              "bytes": 6422,
+              "path": "studio.webp",
+              "sha256": "408aa0958fb38e8b139bf8e10a796eb305ff0674ff37bdc0167ab9e98152db76"
+            },
+            {
+              "bytes": 140758,
+              "path": "lit.webp",
+              "sha256": "e9d221b8d29521a23126c2de1f62bdf19ede6935ed25137b96c4ea79d8523bad"
+            }
+          ],
+          "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+          "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+        },
+        "receiptSha256": "652bc29ddf5702fa062cb9ce78b6af331a7bb8265421d79ab46368b0a9a88fd0",
+        "script": "gen_light.py",
+        "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+      },
+      "images": [
+        {
+          "bytes": 6422,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "408aa0958fb38e8b139bf8e10a796eb305ff0674ff37bdc0167ab9e98152db76",
+          "width": 1024
+        },
+        {
+          "bytes": 140758,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "e9d221b8d29521a23126c2de1f62bdf19ede6935ed25137b96c4ea79d8523bad",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 6164,
+        "sha256": "655c7c3067a928c89449200957876e8f8b897f81c4dabba6a69ff2d3b2c65262",
+        "triangles": 320
+      },
+      "mount": "ceiling",
+      "nameTr": "Sıva Üstü İnce LED Spot Ø200",
+      "price": 800,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.10000000149011612,
+            0.04500000178813934,
+            0.10000000149011612
+          ],
+          "min": [
+            -0.10000000149011612,
+            0,
+            -0.10000000149011612
+          ]
+        },
+        "bytes": 13120,
+        "sha256": "70d2cb7677f464a2a04c6f3662654d8225bfae95ea69b7ae4a3ecc698578b355",
+        "triangles": 320
+      },
+      "productKey": "renoda-blender:spot-slim-200",
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-cyl-60",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Sıva üstü LED spot, Ø 60 × 80 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.06,
+        "height": 0.08,
+        "width": 0.06
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+        "receipt": {
+          "assetId": "spot-cyl-60",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 10484,
+              "path": "spot-cyl-60.glb",
+              "sha256": "45ea8b7a45d16e9bbdb518d3a486573e19134246a5ce969ff0cf93d215f4da57"
+            },
+            {
+              "bytes": 29684,
+              "path": "studio.webp",
+              "sha256": "be42bcc511a558883aa51929e96b3c77911a80a5a7a97beccf26baa6a6ae4ae4"
+            },
+            {
+              "bytes": 185572,
+              "path": "lit.webp",
+              "sha256": "6520ee9e520862059532c9ea29e9eb9dcac8667e2a17ede0b2a83082ff40f24e"
+            }
+          ],
+          "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+          "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+        },
+        "receiptSha256": "c587b4439e660b722c496268b8801a93f23cb613abb8ef8d4ad70d23a5ef16e8",
+        "script": "gen_light.py",
+        "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+      },
+      "images": [
+        {
+          "bytes": 29684,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "be42bcc511a558883aa51929e96b3c77911a80a5a7a97beccf26baa6a6ae4ae4",
+          "width": 1024
+        },
+        {
+          "bytes": 185572,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "6520ee9e520862059532c9ea29e9eb9dcac8667e2a17ede0b2a83082ff40f24e",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 6468,
+        "sha256": "cbbc77b41f9d7384f2f91a4cd99d1dd29235d2881c0f87263b6b7c3f5df5d574",
+        "triangles": 256
+      },
+      "mount": "ceiling",
+      "nameTr": "Sıva Üstü Silindir LED Spot Ø60",
+      "price": 100,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.029999999329447746,
+            0.07999999821186066,
+            0.029999999329447746
+          ],
+          "min": [
+            -0.029999999329447746,
+            0,
+            -0.029999999329447746
+          ]
+        },
+        "bytes": 10484,
+        "sha256": "45ea8b7a45d16e9bbdb518d3a486573e19134246a5ce969ff0cf93d215f4da57",
+        "triangles": 256
+      },
+      "productKey": "renoda-blender:spot-cyl-60",
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-cyl-75",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Sıva üstü LED spot, Ø 75 × 90 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.075,
+        "height": 0.09,
+        "width": 0.075
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+        "receipt": {
+          "assetId": "spot-cyl-75",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 12020,
+              "path": "spot-cyl-75.glb",
+              "sha256": "b1ac40d8f08fce3f3d6f027054e3d037c405fd2e210f07b54002944860ffbd68"
+            },
+            {
+              "bytes": 23810,
+              "path": "studio.webp",
+              "sha256": "2362a97175d3ecb46fb4585dcca85f214ede9d1d1bfeae402e06717cad7ccc2f"
+            },
+            {
+              "bytes": 161282,
+              "path": "lit.webp",
+              "sha256": "70810c39278c4f9ddc88fd4b35bc6472f19de964334d0c21a371b2ceb6850f57"
+            }
+          ],
+          "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+          "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+        },
+        "receiptSha256": "d87b5acb702c3ddac4d192232d10cf91748d4e0ce77bf6ac8b96545fb1933d7f",
+        "script": "gen_light.py",
+        "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+      },
+      "images": [
+        {
+          "bytes": 23810,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "2362a97175d3ecb46fb4585dcca85f214ede9d1d1bfeae402e06717cad7ccc2f",
+          "width": 1024
+        },
+        {
+          "bytes": 161282,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "70810c39278c4f9ddc88fd4b35bc6472f19de964334d0c21a371b2ceb6850f57",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 6852,
+        "sha256": "13ef783772240d7c5a3af1466da08eba243dad8e228ae556aaaf554d37bdb027",
+        "triangles": 256
+      },
+      "mount": "ceiling",
+      "nameTr": "Sıva Üstü Silindir LED Spot Ø75",
+      "price": 150,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.03750000149011612,
+            0.09000000357627869,
+            0.03750000149011612
+          ],
+          "min": [
+            -0.03750000149011612,
+            0,
+            -0.03750000149011612
+          ]
+        },
+        "bytes": 12020,
+        "sha256": "b1ac40d8f08fce3f3d6f027054e3d037c405fd2e210f07b54002944860ffbd68",
+        "triangles": 256
+      },
+      "productKey": "renoda-blender:spot-cyl-75",
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-cyl-90",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Sıva üstü LED spot, Ø 90 × 100 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.09,
+        "height": 0.1,
+        "width": 0.09
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+        "receipt": {
+          "assetId": "spot-cyl-90",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 12020,
+              "path": "spot-cyl-90.glb",
+              "sha256": "ff39862f90062f8c2fd55c8e09deb218895215338bd05ae6fe38a610e9d78537"
+            },
+            {
+              "bytes": 20956,
+              "path": "studio.webp",
+              "sha256": "4a5d7358f3f6bd7b03d1cfe0c83181a0c7a742a99b5bfe775e68724af855df29"
+            },
+            {
+              "bytes": 142768,
+              "path": "lit.webp",
+              "sha256": "f1924584a3bfba99bfa68ddcd9c403d522bc5849c3ef31bb773f38a1f81af96e"
+            }
+          ],
+          "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+          "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+        },
+        "receiptSha256": "4b2bd20c0f7e70bb70260ed40e0b01ea5a1d8856508d60c086cb3bf601161e9f",
+        "script": "gen_light.py",
+        "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+      },
+      "images": [
+        {
+          "bytes": 20956,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "4a5d7358f3f6bd7b03d1cfe0c83181a0c7a742a99b5bfe775e68724af855df29",
+          "width": 1024
+        },
+        {
+          "bytes": 142768,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "f1924584a3bfba99bfa68ddcd9c403d522bc5849c3ef31bb773f38a1f81af96e",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 6764,
+        "sha256": "7f5fe12c127dc5909c6a6d16bf70ab313dd83558f7e135503c30657f47038f06",
+        "triangles": 256
+      },
+      "mount": "ceiling",
+      "nameTr": "Sıva Üstü Silindir LED Spot Ø90",
+      "price": 200,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.04500000178813934,
+            0.10000000149011612,
+            0.04500000178813934
+          ],
+          "min": [
+            -0.04500000178813934,
+            0,
+            -0.04500000178813934
+          ]
+        },
+        "bytes": 12020,
+        "sha256": "ff39862f90062f8c2fd55c8e09deb218895215338bd05ae6fe38a610e9d78537",
+        "triangles": 256
+      },
+      "productKey": "renoda-blender:spot-cyl-90",
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-cyl-110",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Sıva üstü LED spot, Ø 110 × 120 mm, beyaz. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.11,
+        "height": 0.12,
+        "width": 0.11
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+        "receipt": {
+          "assetId": "spot-cyl-110",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 12020,
+              "path": "spot-cyl-110.glb",
+              "sha256": "e7068483936ec9765183bf816e0f04db9b04e97512d3b346d0f2d95cb7eec1b8"
+            },
+            {
+              "bytes": 15604,
+              "path": "studio.webp",
+              "sha256": "82c9510cec64d8b8735d92a0b3ed34a98edb772e5de80aa6ddb1897c57c1701a"
+            },
+            {
+              "bytes": 113248,
+              "path": "lit.webp",
+              "sha256": "72ca8b3201fd58a061369f4cad6a456d4b0f2faf325ed2f9da484cdfdeff164e"
+            }
+          ],
+          "paramsSha256": "24d219c7e670d958d1dbb76d9bd6d9752cb902d04b058cd8972d16051a075adc",
+          "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+        },
+        "receiptSha256": "514c9aa37df2c5c89c1cd4d33702cdf20bf3cd1bf4595b08140a75d3b967649e",
+        "script": "gen_light.py",
+        "scriptSha256": "9cdac5af474e5cd54286d239041b4ec72f91cedbdfef5c5ea563374cbc46c0ac"
+      },
+      "images": [
+        {
+          "bytes": 15604,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "82c9510cec64d8b8735d92a0b3ed34a98edb772e5de80aa6ddb1897c57c1701a",
+          "width": 1024
+        },
+        {
+          "bytes": 113248,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "72ca8b3201fd58a061369f4cad6a456d4b0f2faf325ed2f9da484cdfdeff164e",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 6844,
+        "sha256": "b75ec63bbfe533cc69318cf7672668400e7df0ca01c928530a2a48cf42758965",
+        "triangles": 256
+      },
+      "mount": "ceiling",
+      "nameTr": "Sıva Üstü Silindir LED Spot Ø110",
+      "price": 300,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.054999999701976776,
+            0.11999999731779099,
+            0.054999999701976776
+          ],
+          "min": [
+            -0.054999999701976776,
+            0,
+            -0.054999999701976776
+          ]
+        },
+        "bytes": 12020,
+        "sha256": "e7068483936ec9765183bf816e0f04db9b04e97512d3b346d0f2d95cb7eec1b8",
+        "triangles": 256
+      },
+      "productKey": "renoda-blender:spot-cyl-110",
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "setId": "cv216-16c1-spots",
+  "vendorSlug": "renoda-studyo"
+}

@@ -97,10 +97,11 @@ describe('capture registry integrity and draft parity', () => {
       expect(resolveCaptureKey(alias)).toBe(key);
     }
   });
-  it('matches the existing Prisma FixtureType values except NONE without importing Prisma', async () => {
+  it('is a subset of the Prisma FixtureType values except NONE, without importing Prisma (CV2-16a: PANEL/LINEAR are not capture types)', async () => {
     const prisma = await readFile(path.join(root, 'apps/api/prisma/schema.prisma'), 'utf8');
     const values = prisma.match(/enum FixtureType\s*\{([^}]+)\}/)![1]!.trim().split(/\s+/).filter((value) => value !== 'NONE');
-    expect(CaptureFixtureTypeSchema.options).toEqual(values);
+    for (const option of CaptureFixtureTypeSchema.options) expect(values).toContain(option);
+    expect(values.filter((value) => !(CaptureFixtureTypeSchema.options as readonly string[]).includes(value))).toEqual(['PANEL', 'LINEAR']);
   });
   it('assigns each missing parent its reviewed metadata and the union of descendant anchors', () => {
     for (const [key, [anchor, kind, role]] of Object.entries(addedParents)) {

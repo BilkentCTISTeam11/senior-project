@@ -7,9 +7,10 @@ import { Pressable, ScrollView, Share, Text, View, type NativeScrollEvent, type 
 import { useTranslation } from 'react-i18next';
 import { useSession } from '../../auth/session';
 import { requireAuth } from '../../auth/requireAuth';
-import { formatPrice } from '../../catalog/catalog';
+import { formatPrice, priceUnitSuffix } from '../../catalog/catalog';
+import { IndicativeLabel } from '../../catalog/IndicativeLabel';
 import { ProductCreditsSection } from '../../catalog/CreditLines';
-import { canInquire, dimensions, productShareUrl, rating, variantPrice } from '../../catalog/detail';
+import { canInquire, detailPriceUnit, dimensions, productShareUrl, rating, variantPrice } from '../../catalog/detail';
 import { FamilyPicker } from '../../catalog/FamilyPicker';
 import { familyIsEffective } from '../../catalog/family';
 import { useFavoriteIds, useToggleFavorite } from '../../catalog/favorites';
@@ -39,7 +40,7 @@ export default function ProductScreen() {
   if (shownSlug !== seenSlug) { setSeenSlug(shownSlug); setSelectedVariant(null); setPhotoIndex(0); }
   const family = p?.family && familyIsEffective(p.family) ? p.family : null;
   const variant = p?.variants.find((item) => item.id === selectedVariant);
-  const price = p ? formatPrice(variantPrice(p.price, variant?.priceDelta), p.currency, i18n.language) : '';
+  const price = p ? formatPrice(variantPrice(p.price, variant?.priceDelta), p.currency, i18n.language) + priceUnitSuffix(detailPriceUnit(p)) : '';
   const favorited = !!p && (favorites.data?.includes(p.id) ?? false);
   const onFavorite = () => {
     if (!p) return;
@@ -65,7 +66,7 @@ export default function ProductScreen() {
             {p.images.length > 1 && <View pointerEvents="none" style={{ position: 'absolute', bottom: spacing[3], alignSelf: 'center', flexDirection: 'row', gap: spacing[2] }}>{p.images.map((image, index) => <View key={image.id} testID={`product-photo-dot-${index}`} accessibilityState={{ selected: index === photoIndex }} style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: index === photoIndex ? colors.emerald[500] : colors.white }} />)}</View>}
           </View>
           <View style={{ padding: spacing.gutter, gap: spacing[5] }}>
-            <View style={{ gap: spacing[2] }}><Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}</Text></View>
+            <View style={{ gap: spacing[2] }}><Text accessibilityRole="header" style={{ fontSize: typography.sizes[24], fontWeight: typography.weights.bold, color: colors.ink[950] }}>{p.name}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing[2] }}><Text testID="product-price" style={{ fontSize: typography.sizes[20], fontWeight: typography.weights.semibold, color: colors.ink[950] }}>{price}</Text>{p.priceIndicative && <IndicativeLabel />}</View><Text style={{ color: colors.ink[500] }}>{dimensions(p, i18n.language)} · {t('catalog.anchor')}: {t(`catalog.anchors.${p.anchorType}`)}</Text></View>
             {family && <FamilyPicker family={family} selectedId={p.id} busy={product.isFetching} onSelect={(member) => {
               // `swap` makes the layout fade this replace instead of sliding a new screen in; `name` keeps the app bar title while the sibling loads.
               router.replace({ pathname: '/product/[slug]', params: { slug: member.slug, swap: '1', name: p.name } });

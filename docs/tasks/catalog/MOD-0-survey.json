@@ -1,0 +1,1302 @@
+{
+ "source": "catalogue window list, main 055bb664 (125 moduler-kanepe + 28 gardirop), read-only",
+ "date": "2026-11-02",
+ "included": [
+  {
+   "id": "2d9259dc-fd3e-50e0-b548-9b1309490bc4",
+   "category": "moduler-kanepe",
+   "name": "Alkove Elvas - Divano Modulare - Modulo a seduta singola con vano contenitore e cuscino extra, 93 x 100 cm, beige",
+   "series": "elvas",
+   "moduleKey": "seat",
+   "moduleType": "ARMLESS",
+   "finish": "beige",
+   "bbox_m": {
+    "w": 0.935,
+    "d": 1.0,
+    "h": 0.828
+   },
+   "centred": true,
+   "price": 34200.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "af02e7b8-6ef9-5dfc-ad01-7b23dc7124a4",
+   "category": "moduler-kanepe",
+   "name": "Alkove Elvas - Divano Modulare - Modulo chaise longue con vano contenitore e cuscino extra, 93 x 145 cm, lime",
+   "series": "elvas",
+   "moduleKey": "chaise",
+   "moduleType": "CHAISE (armless, both sides open)",
+   "finish": "lime",
+   "bbox_m": {
+    "w": 0.93,
+    "d": 1.45,
+    "h": 0.82
+   },
+   "centred": true,
+   "price": 24500.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "8db09453-a321-5bcc-873e-432480948ea4",
+   "category": "moduler-kanepe",
+   "name": "Alkove Elvas - Módulo uniplaza con almacenaje y cojín adicional para sofá modular, 93 x 100 cm, de lunares",
+   "series": "elvas",
+   "moduleKey": "seat",
+   "moduleType": "ARMLESS",
+   "finish": "de lunares",
+   "bbox_m": {
+    "w": 0.93,
+    "d": 1.0,
+    "h": 0.83
+   },
+   "centred": true,
+   "price": 35950.0,
+   "footprintDelta_cm": 0.5,
+   "mappable": true
+  },
+  {
+   "id": "77a42f5a-4f75-5090-8683-28d7dea1f9cf",
+   "category": "moduler-kanepe",
+   "name": "Alkove Modular Sofa",
+   "series": "elvas",
+   "moduleKey": "narrow-seat (series to confirm)",
+   "moduleType": "ARMLESS",
+   "finish": "grey",
+   "bbox_m": {
+    "w": 0.7,
+    "d": 1.0,
+    "h": 0.82
+   },
+   "centred": true,
+   "price": 29250.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "808c46ee-6c09-526b-ba9c-020b0f47df74",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component Armless Chair, 23\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "armless-chair",
+   "moduleType": "ARMLESS",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 0.674,
+    "d": 1.02,
+    "h": 1.058
+   },
+   "centred": true,
+   "price": 49450.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "fda62a3f-14a0-5fd8-8037-ebbf15720a18",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component Armless Chair, 23\"W, Stone",
+   "series": "bagley",
+   "moduleKey": "armless-chair",
+   "moduleType": "ARMLESS",
+   "finish": "Stone",
+   "bbox_m": {
+    "w": 0.621,
+    "d": 0.938,
+    "h": 0.97
+   },
+   "centred": true,
+   "price": 21650.0,
+   "footprintDelta_cm": 8.2,
+   "mappable": false
+  },
+  {
+   "id": "30b59d1f-0f60-5d5a-b18e-218525878f5e",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Armless Loveseat, Fabric, 44\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "armless-loveseat",
+   "moduleType": "ARMLESS",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 1.232,
+    "d": 0.978,
+    "h": 1.006
+   },
+   "centred": true,
+   "price": 49000.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "3d831754-cc82-5a35-a68e-c1d7903af698",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Armless Loveseat, Fabric, 44\"W, Linen",
+   "series": "bagley",
+   "moduleKey": "armless-loveseat",
+   "moduleType": "ARMLESS",
+   "finish": "Linen",
+   "bbox_m": {
+    "w": 1.237,
+    "d": 0.951,
+    "h": 1.008
+   },
+   "centred": true,
+   "price": 32300.0,
+   "footprintDelta_cm": 2.7,
+   "mappable": false
+  },
+  {
+   "id": "1f3360ce-8e23-58aa-995d-191651749b1f",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Armless Sofa, Fabric, 78\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "armless-sofa",
+   "moduleType": "ARMLESS",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 2.092,
+    "d": 1.127,
+    "h": 1.036
+   },
+   "centred": true,
+   "price": 40850.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "15b6517b-3335-5327-88de-996b8066ece5",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Armless Sofa, Fabric, 78\"W, Linen",
+   "series": "bagley",
+   "moduleKey": "armless-sofa",
+   "moduleType": "ARMLESS",
+   "finish": "Linen",
+   "bbox_m": {
+    "w": 1.962,
+    "d": 1.027,
+    "h": 0.973
+   },
+   "centred": true,
+   "price": 33200.0,
+   "footprintDelta_cm": 13.0,
+   "mappable": false
+  },
+  {
+   "id": "582d590f-b0e2-5390-bf01-784a28888eb4",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Corner, Fabric, 40\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "corner",
+   "moduleType": "CORNER",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 1.084,
+    "d": 1.146,
+    "h": 1.002
+   },
+   "centred": true,
+   "price": 51150.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "1303b0fa-7640-5c0d-99e1-4b9649a8f49b",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Corner, Fabric, 40\"W, Stone",
+   "series": "bagley",
+   "moduleKey": "corner",
+   "moduleType": "CORNER",
+   "finish": "Stone",
+   "bbox_m": {
+    "w": 1.084,
+    "d": 1.146,
+    "h": 1.002
+   },
+   "centred": true,
+   "price": 56250.0,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "3c4163d4-1d73-5415-be4d-b71f1509cae9",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Left-Facing Corner Sofa, Fabric, 90\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "laf-corner-sofa",
+   "moduleType": "CORNER_SOFA (arm left, corner right)",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 2.317,
+    "d": 1.061,
+    "h": 0.962
+   },
+   "centred": true,
+   "price": 48800.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "2dfb2641-0f22-5610-a4a2-c1761fa40f1e",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Left-Facing Corner Sofa, Fabric, 90\"W, Stone",
+   "series": "bagley",
+   "moduleKey": "laf-corner-sofa",
+   "moduleType": "CORNER_SOFA (arm left, corner right)",
+   "finish": "Stone",
+   "bbox_m": {
+    "w": 2.317,
+    "d": 1.061,
+    "h": 0.962
+   },
+   "centred": true,
+   "price": 49000.0,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "f11a5274-eccc-53a8-bb54-629d6d960264",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Left-Facing Loveseat, Fabric, 52\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "laf-loveseat",
+   "moduleType": "ARM_LEFT",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 1.388,
+    "d": 0.991,
+    "h": 0.989
+   },
+   "centred": true,
+   "price": 64650.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "122c43ba-2837-5247-b404-3550020f1686",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Left-Facing Loveseat, Fabric, 52\"W, Linen",
+   "series": "bagley",
+   "moduleKey": "laf-loveseat",
+   "moduleType": "ARM_LEFT",
+   "finish": "Linen",
+   "bbox_m": {
+    "w": 1.388,
+    "d": 0.991,
+    "h": 0.989
+   },
+   "centred": true,
+   "price": 42850.0,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "1bb383ec-e83f-550b-9528-5f9ec1145f80",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Left-Facing Sofa Chaise, Fabric, 41\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "laf-sofa-chaise",
+   "moduleType": "ARM_RIGHT (open lounge end left; name says left-facing)",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 2.238,
+    "d": 1.11,
+    "h": 1.019
+   },
+   "centred": true,
+   "price": 61100.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "07dfc54c-fe97-5d72-a1f6-b27077dbda38",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Left-Facing Sofa Chaise, Fabric, 41\"W, Stone",
+   "series": "bagley",
+   "moduleKey": "laf-sofa-chaise",
+   "moduleType": "ARM_RIGHT (open lounge end left; name says left-facing)",
+   "finish": "Stone",
+   "bbox_m": {
+    "w": 2.237,
+    "d": 1.11,
+    "h": 1.033
+   },
+   "centred": true,
+   "price": 39400.0,
+   "footprintDelta_cm": 0.1,
+   "mappable": true
+  },
+  {
+   "id": "d802fcc9-c140-525f-bccf-b984ef99ab85",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Left-Facing Sofa, Fabric, 75\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "laf-sofa",
+   "moduleType": "ARM_LEFT",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 1.962,
+    "d": 1.034,
+    "h": 0.946
+   },
+   "centred": true,
+   "price": 40900.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "7400aa5e-17e2-53af-8e80-4ab64df34ab2",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Left Facing Sofa, Fabric, 75\"W, Linen",
+   "series": "bagley",
+   "moduleKey": "laf-sofa",
+   "moduleType": "ARM_LEFT",
+   "finish": "Linen",
+   "bbox_m": {
+    "w": 1.962,
+    "d": 1.034,
+    "h": 0.946
+   },
+   "centred": true,
+   "price": 24900.0,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "8686d9f0-88ca-520b-bedf-c09154b49d70",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Right-Facing Corner Sofa, Fabric, 90\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "raf-corner-sofa",
+   "moduleType": "CORNER_SOFA (arm right, corner left)",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 2.323,
+    "d": 1.053,
+    "h": 0.948
+   },
+   "centred": true,
+   "price": 59950.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "ab8f0cf6-5182-5b23-af42-334f4e6b89b9",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Right-Facing Corner Sofa, Fabric, 90\"W, Linen",
+   "series": "bagley",
+   "moduleKey": "raf-corner-sofa",
+   "moduleType": "CORNER_SOFA (arm right, corner left)",
+   "finish": "Linen",
+   "bbox_m": {
+    "w": 2.317,
+    "d": 1.061,
+    "h": 0.961
+   },
+   "centred": true,
+   "price": 58550.0,
+   "footprintDelta_cm": 0.8,
+   "mappable": true
+  },
+  {
+   "id": "decb09a4-c0c4-523a-9c9c-acc9b4894981",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Right-Facing Loveseat, Fabric, 52\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "raf-loveseat",
+   "moduleType": "ARM_RIGHT",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 1.388,
+    "d": 0.991,
+    "h": 0.989
+   },
+   "centred": true,
+   "price": 30050.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "2de25001-7971-5ead-969f-d99d5a948656",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Right Facing Loveseat, Fabric, 52\"W, Linen",
+   "series": "bagley",
+   "moduleKey": "raf-loveseat",
+   "moduleType": "ARM_RIGHT",
+   "finish": "Linen",
+   "bbox_m": {
+    "w": 1.388,
+    "d": 0.991,
+    "h": 0.989
+   },
+   "centred": true,
+   "price": 42050.0,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "afd3aa4a-6551-5981-9c1b-ca5de56c7173",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Right-Facing Sofa Chaise, Fabric, 41\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "raf-sofa-chaise",
+   "moduleType": "ARM_LEFT (mirror; to confirm by render)",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 2.238,
+    "d": 1.11,
+    "h": 1.018
+   },
+   "centred": true,
+   "price": 43450.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "949e415e-dd4d-535c-8329-ab9a386ac0af",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Right-Facing Sofa Chaise, Fabric, 41\"W, Linen",
+   "series": "bagley",
+   "moduleKey": "raf-sofa-chaise",
+   "moduleType": "ARM_LEFT (mirror; to confirm by render)",
+   "finish": "Linen",
+   "bbox_m": {
+    "w": 2.237,
+    "d": 1.11,
+    "h": 1.033
+   },
+   "centred": true,
+   "price": 32000.0,
+   "footprintDelta_cm": 0.1,
+   "mappable": true
+  },
+  {
+   "id": "7220d1ee-2017-5a1b-800d-5094c6ebb4a2",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Right-Facing Sofa, Fabric, 75\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "raf-sofa",
+   "moduleType": "ARM_RIGHT",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 1.962,
+    "d": 1.034,
+    "h": 0.946
+   },
+   "centred": true,
+   "price": 51800.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "218f64a5-e3f0-53fa-aad1-4a3ba0dc7549",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Right-Facing Sofa, Fabric, 75\"W, Stone",
+   "series": "bagley",
+   "moduleKey": "raf-sofa",
+   "moduleType": "ARM_RIGHT",
+   "finish": "Stone",
+   "bbox_m": {
+    "w": 1.962,
+    "d": 1.034,
+    "h": 0.946
+   },
+   "centred": true,
+   "price": 69950.0,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "57b2598d-1a74-54a4-aafa-20f498b7343c",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Wedge, Fabric, 67\"W, Dove",
+   "series": "bagley",
+   "moduleKey": "wedge",
+   "moduleType": "CORNER",
+   "finish": "Dove",
+   "bbox_m": {
+    "w": 1.05,
+    "d": 1.042,
+    "h": 0.937
+   },
+   "centred": true,
+   "price": 41250.0,
+   "nominal": true,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  },
+  {
+   "id": "1f6c1506-94ed-5833-a29b-6b4a6504a606",
+   "category": "moduler-kanepe",
+   "name": "Bagley Sectional Component, Wedge, Fabric, 67\"W, Linen",
+   "series": "bagley",
+   "moduleKey": "wedge",
+   "moduleType": "CORNER",
+   "finish": "Linen",
+   "bbox_m": {
+    "w": 1.05,
+    "d": 1.042,
+    "h": 0.937
+   },
+   "centred": true,
+   "price": 32600.0,
+   "footprintDelta_cm": 0.0,
+   "mappable": true
+  }
+ ],
+ "excluded": [
+  {
+   "id": "af76febe-ab4d-5b3f-83dc-044283d5124a",
+   "category": "gardirop",
+   "name": "Alveare Home Anastasia Standing Jewelry Armoire, Walnut",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "43775a9f-32ac-511a-b8d1-246700f8bdf2",
+   "category": "gardirop",
+   "name": "Alveare Home Louisa Locking Jewelry Armoire, Black",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "c210a312-2c5f-5931-8691-fd7716feaf04",
+   "category": "gardirop",
+   "name": "Arga - Guardaroba, 123/160 x 50 x 182 cm (L x P x A), struttura in colore bianco con tenda grigio scuro",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "0bce9589-4bf4-563e-b56d-0822dc0cb36f",
+   "category": "gardirop",
+   "name": "Arga - Guardaroba, 123/160 x 50 x 182 cm (L x P x A), struttura in colore bianco con tenda tonalità talpa",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "c4460631-92b4-5eca-9e53-b4472866a26d",
+   "category": "gardirop",
+   "name": "Arga - Wardrobe",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "d826ca8c-3c75-5d25-b5c2-e51db6a3e492",
+   "category": "gardirop",
+   "name": "armadio a 2 ante modello Mira, 98 x 193 x 58 cm, quercia Sanremo",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "a0ef1852-167f-5146-8b1d-4b4e4b189543",
+   "category": "gardirop",
+   "name": "armadio a 3 ante con specchio modello Morava, 150 x 212 x 59 cm, quercia Sonoma",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "008fe89b-2e10-58ae-9990-eebcfd257053",
+   "category": "gardirop",
+   "name": "Armoire 3 portes avec miroir Mira, 140 x 207 x 58 cm, Chêne Sanremo",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "03fda064-0754-5208-a8a0-ba263200c81c",
+   "category": "gardirop",
+   "name": "Armoire à 2 portes, 65 x 41 x 198 cm, Blanc",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "e3a92bdd-fb96-59f6-9d73-ee51be49b9e0",
+   "category": "gardirop",
+   "name": "Armoire avec miroir Minho, 187 x 206 x 62 cm, Chêne Sanremo",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "d3eed061-df85-5b27-bd57-7c88de19e962",
+   "category": "gardirop",
+   "name": "Cinca 5-Door Wardrobe with Mirrors and Internal Storage Compartments, 226 x 216 x 62cm, White/Oak-Colour Accents",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "b17b3d91-de7c-57f2-8d8c-02b334da1952",
+   "category": "gardirop",
+   "name": "Desna - Armario de 6 puertas, 270 x 236 x 59 cm (blanco alpino/blanco brillante)",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "998b7e81-dcee-5e42-b373-911e0d0b8cc5",
+   "category": "gardirop",
+   "name": "Fils 2-Door Wardrobe, 86 x 198cm, White/Light Brown Oak-Effect",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "08ea2ac7-0c34-5b20-9500-cddfe9b713b4",
+   "category": "gardirop",
+   "name": "Germania Wardrobe Panel",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "b5e45471-9e4b-5158-b39d-95862df22089",
+   "category": "gardirop",
+   "name": "Hulio 2 Door Wardrobe, High Gloss, White, 170 x 76 x 47 cm",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "710cdf13-fba3-59b7-8383-0c540e7f5ed9",
+   "category": "gardirop",
+   "name": "Idro 2-Column Open Wardrobe, 177 x 48 x 200cm, Light Brown Oak-Effect",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "eef7c82a-0ac3-5e8e-aeb0-bb5baa26f591",
+   "category": "gardirop",
+   "name": "Inari Modern 2-Door 2-Drawer Wardrobe, 100 x 57 x 180 cm, Dark Grey",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "25fe3b5d-360a-582e-a314-565e7f868a7c",
+   "category": "gardirop",
+   "name": "Indre 3-Door 3-Drawer Wardrobe, 129 x 51 x 191cm, Dark Grey",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "e1626b11-fe49-5774-b06a-f7b3d5b5eb1d",
+   "category": "gardirop",
+   "name": "Kolva Sliding 2-Door Wardrobe, 180 x 61 x 197cm, Dark Grey",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "f522d7bb-5f5b-5b14-8dc4-33a4dbff4194",
+   "category": "gardirop",
+   "name": "Loue Sliding Door Wardrobe, 183 x 60 x 202cm, White/Light Brown Oak-Effect",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "d6cde6d2-e50e-527b-bfc6-4ab27cdddf2d",
+   "category": "gardirop",
+   "name": "Mira 4-Door Wardrobe with Mirrors, 181 x 207 x 58cm, Light Brown Oak-Effect",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "0cd37b4b-7fa9-5393-9abe-559a9fbc5105",
+   "category": "gardirop",
+   "name": "Morava 1-Door Wardrobe, 50 x 212 x 59cm, Light Brown Oak-Effect",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "55e05282-6119-5e41-ab55-367d86008816",
+   "category": "gardirop",
+   "name": "Morava 4-Door 2-Drawer Wardrobe with Mirrors, 200 x 59 x 212cm, Light Brown Oak-Effect",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "12983801-58a0-51ae-81d0-35ed6d04765a",
+   "category": "gardirop",
+   "name": "Moselle 2-Door Wardrobe, 100 x 60 x 196 cm, Light Brown Oak-Effect/White",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "fa277d3d-7647-5f62-aea9-6797160ff432",
+   "category": "gardirop",
+   "name": "Saale - Armario de 2 puertas correderas con espejo, 200 x 217,6 x 66 cm (roble Wellington)",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "1e8864a4-f1a8-58b6-a3fc-760ae94fa7ae",
+   "category": "gardirop",
+   "name": "Solutions 14840 203 Revolving Door Wardrobe with 6 Doors, Arctic White/Front Varnished White with Three Schubkästen",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "28f0a32a-00f0-567d-ae8a-13c66cff2876",
+   "category": "gardirop",
+   "name": "Vida Designs Corona Wardrobe, 1 Door, Solid Pine Wood, Solid Pine Wood, Distressed Waxed Pine Bedroom Wooden Storage Mexican Furniture",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "c3675d05-f7d1-5e01-8b8a-47bed7974b90",
+   "category": "gardirop",
+   "name": "Vida Designs Corona Wardrobe, 3 Door, Solid Pine Wood, Solid Pine Wood, Distressed Waxed Pine Bedroom Wooden Storage Mexican Furniture",
+   "reason": "wardrobe: single fixed unit; wardrobes belong to CV3-09 (D3)"
+  },
+  {
+   "id": "019ddf53-0e20-5287-bc80-bd026d5072f5",
+   "category": "moduler-kanepe",
+   "name": "Aiden Mid-Century Sectional with Tapered Wood Legs, 86\"W, Dark Grey",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "e4e93075-c073-508a-a6a3-2719ad8f6139",
+   "category": "moduler-kanepe",
+   "name": "Andover Leather Left-Facing L-Shaped Sectional, 124\"W, Charcoal",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "7e9b7e32-327a-512b-9f0f-753285c7227e",
+   "category": "moduler-kanepe",
+   "name": "Andover Leather Left-Facing L-Shaped Sectional, 124\"W, Driftwood",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "923a1fac-589a-56d9-a723-b1d3545d50aa",
+   "category": "moduler-kanepe",
+   "name": "Andover Leather Left-Facing Sofa-Chaise Sectional, 126\"W, Charcoal",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "1041a388-6b37-5a3b-b43b-9057e067417c",
+   "category": "moduler-kanepe",
+   "name": "Andover Leather Left-Facing Sofa-Chaise Sectional, 126\"W, Driftwood",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "fa7bdcf0-dacb-56e7-9835-0a931d750271",
+   "category": "moduler-kanepe",
+   "name": "Andover Leather Left-Facing U-Shaped Sectional, 134\"W, Charcoal",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "7b71e5b4-6cc8-52a8-ab57-2dc23ba286f5",
+   "category": "moduler-kanepe",
+   "name": "Andover Leather Left-Facing U-Shaped Sectional, 134\"W, Driftwood",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "9b4a8dd5-9c84-579f-bcdf-829346fbe03c",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Left Chaise Sofa Sectional, 126\"W, Grey Linen",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "3503c4a5-0cd2-58a3-9803-022cf8f93262",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Left Chaise Sofa Sectional, 126\"W, Pewter",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "b09fca93-cb34-5c9e-a52b-7f9a76c08eab",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Left L-Sectional Sofa, 124\"W, Dark Tan",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "6dc74f80-5e86-5e62-baed-0e7832b84524",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Left L-Sectional Sofa, 124\"W, Pewter",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "7c7b894c-19e0-540e-9c26-62173600d80c",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Left U-Sectional Sofa, 134\"W, Grey",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "36a4dd22-4403-54ab-94c6-11cf7f7d1663",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Left U-Sectional Sofa, 134\"W, Pewter",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "2322b0a3-4516-5983-9a10-540d2d5c2300",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Right Chaise Sofa Sectional, 126\"W, Linen",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "dbe26ecf-c0e5-51b9-aa2d-847fce03fe82",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Right Chaise Sofa Sectional, 126\"W, Pewter",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "b95e93eb-7b13-5e50-bd66-26d72baa8420",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Right L-Sectional Sofa, 124\"W, Dark Tan",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "b007b88d-3940-50e7-9122-b8c4a0b198d7",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Right L-Sectional Sofa, 124\"W, Pewter",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "87a56c26-5158-58d8-b1c2-e96f4a63b703",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Right U-Sectional, 134\"W, Tan",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "aead6f03-839c-581a-bc22-cb9ddc048d0b",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Right U-Sectional Sofa, 134\"W, Linen",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "bbf5d7c5-14f4-550b-aa95-d53e3593e516",
+   "category": "moduler-kanepe",
+   "name": "Andover Modern Right U-Sectional Sofa, 134\"W, Pewter",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "1e851a44-4d06-53b6-87a7-1b11948cd48c",
+   "category": "moduler-kanepe",
+   "name": "Andover Right-Facing L-Shaped Sectional, 124\"W, Driftwood Leather",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "6de9d81d-66da-5050-9ab0-f61982bb12ac",
+   "category": "moduler-kanepe",
+   "name": "Andover Right-Facing L-Shape Sectional, 124\"W, Saddle-Colored Leather",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "4d63f141-e522-5667-a493-3f97e6796fa7",
+   "category": "moduler-kanepe",
+   "name": "Andover Right-Facing Sofa-Chaise Sectional, 126\"W, Saddle-Colored Leather",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "95f384b1-c200-5d96-baca-fe27a138cacc",
+   "category": "moduler-kanepe",
+   "name": "Andover Right-Facing U-Shaped Sectional, 134\"W, Charcoal Leather",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "1ee5925f-12fd-5eaa-a66c-4889fb00b70f",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Left-Facing L-Shaped Sectional, 124\"W, Cream Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "0444a71b-b28e-547e-bcd4-9958525b8a2a",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Left-Facing L-Shaped Sectional, 124\"W, Dove Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "73bd2e02-2ef3-53e6-9423-f03d0a858a22",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Left-Facing Sofa-Chaise Sectional, 126\"W, Dove Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "e9d8d9f8-2839-50af-87e8-46141cbe6766",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Left-Facing Sofa-Chaise Sectional, 126\"W, Stone Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "57fc2212-1fae-53e6-bf8b-9ece564ac2b6",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Left-Facing U-Shaped Sectional, 134\"W, Dove Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "92aad60b-9941-5290-99a7-1225e0f26fa4",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Left-Facing U-Shaped Sectional, 134\"W, Stone Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "3893a60f-4d5a-5131-8f67-280567c066d2",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Right-Facing L-Shaped Sectional, 124\"W, Cream Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "ae9b8cac-dc8c-538a-8523-846d5fda55ec",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Right-Facing L-Shaped Sectional, 124\"W, Dove Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "c048d986-bae2-503e-a698-df7618741d0e",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Right-Facing Sofa-Chaise Sectional, 126\"W, Dove Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "51f8357d-5ea6-5fb4-8999-c3ecc97de4e9",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Right-Facing Sofa-Chaise Sectional, 126\"W, Stone Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "fa038c68-7866-5c74-a62c-c418ba75a531",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Right-Facing U-Shaped Sectional, 134\"W, Dove Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "5b5a8e21-b6af-5e1b-852f-cf8e6a5a77e5",
+   "category": "moduler-kanepe",
+   "name": "Andover Slipcover Right-Facing U-Shaped Sectional, 134\"W, Stone Fabric",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "417203c5-bc80-5e19-ac6d-c8a9fdde5660",
+   "category": "moduler-kanepe",
+   "name": "Blaine Modern Sectional Sofa, 79.5\"W, Navy Blue",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "50a7157a-aa1b-5b8b-b6ae-86d6dc76ab8f",
+   "category": "moduler-kanepe",
+   "name": "Carrigan Casual Sectional Sofa Couch with Slipcover, Navy",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "417cb508-03b1-53da-b5f8-82cae8345f04",
+   "category": "moduler-kanepe",
+   "name": "Carrigan Casual Sofa Chaise, 95\"W, Navy",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "fba9d717-7080-52aa-97f3-5e4644949070",
+   "category": "moduler-kanepe",
+   "name": "Carrigan Modern Sectional Sofa Couch with Slipcover, 103\"W, Khaki",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "07e38de5-c2fb-598c-a21c-2ba15d9815cc",
+   "category": "moduler-kanepe",
+   "name": "Carrigan Modern Sectional Sofa Couch with Slipcover, 103\"W, Natural",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "7f367259-2e94-541e-968d-286de490cd64",
+   "category": "moduler-kanepe",
+   "name": "Charles Classic Oversized Leather Sectional Sofa Couch, 92\"W, Saddle Brown",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "ae924262-c94d-5e02-a60f-6371cae62072",
+   "category": "moduler-kanepe",
+   "name": "Dalton Chaise Sectional Sofa Couch, 91.5\", Stone",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "f5dd1486-e450-5cbb-b854-dbdc951be96e",
+   "category": "moduler-kanepe",
+   "name": "Dalton Sectional, 37.5\"W, Charcoal",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "ff773181-f509-5696-8592-a0aeda1478f9",
+   "category": "moduler-kanepe",
+   "name": "Dalton Sectional Sofa Couch, 91.5\"W, Stone",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "d86a6b0f-2c43-57c9-a511-20aae4d8d832",
+   "category": "moduler-kanepe",
+   "name": "Dalton Sofa Chaise, 91.5\"W, Charcoal",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "bf0ad28e-34e3-5095-9578-e0c315b32c69",
+   "category": "moduler-kanepe",
+   "name": "Dalton Sofa Couch with Chaise, Sand",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "e80feede-c65d-5a98-822c-03394354ecec",
+   "category": "moduler-kanepe",
+   "name": "Devonshire Modern Farmhouse Sectional Sofa Couch, 114\"W, Tweed",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "4e519952-ecc4-534f-bc69-3fb600710944",
+   "category": "moduler-kanepe",
+   "name": "Djuran 3-Seater Upholstered L-Shaped Corner Sofa with Right Side Chaise, 230 x 158 x 86 cm, Stain-Resistant Polyester, Steel Grey",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "263bbae9-4b52-5c8f-b444-d382021cced4",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Low Back Contemporary Modern L-Sectional Sofa, 116\"W, Grey Linen",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "6ab873a0-ee5b-53c5-9095-6b6463f3a4c8",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Low Back Modern Left L-Sectional, 116\"W, Eclipse Blue",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "4ecb5b6b-6b7d-53da-be47-84259929d55d",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Low Back Modern Left Sofa Chaise Sectional, 115\"W, Beige",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "b8b0ce5a-b640-5a8a-a5f6-660ff266a5a3",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Low Back Modern Left U-Sectional, 117\"W, Beige",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "ed6f3bd3-8a35-518d-9254-31054e34b54a",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Low Back Modern Left U-Sectional Couch Sofa, 117\"W, Hunter Green",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "04330e44-baa3-517f-9581-4ef3fc906407",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Low Back Modern Right Chaise Sofa Sectional, 115\"W, Blue Ink",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "f09ba62a-a266-5798-9c1d-20cd9a6064f3",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Low Back Modern Right L-Sectional, 116\"W, Rouge Red",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "b3c8c81a-c9fd-5272-a5c4-62dedbf23d1f",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Low Back Modern Right U-Sectional, 117\"W, Navy",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "f21634f1-f13f-5a32-bb83-7b57fcd5a562",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Modern Left Facing L Shape Sectional, Leather, 116\"W, Charcoal",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "b01ab7ad-f57a-5598-9f5b-684bd62d42ec",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Modern Left-Facing Sofa Chaise Sectional, Leather, 115\"W, Charcoal",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "f64904fb-0383-5b42-8684-a04efa092dfb",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Modern Left-Facing U-Shape Sectional, Leather, 117\"W, Charcoal",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "dc8357ee-eb18-5e20-815b-1f72e46c3040",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Modern Right-Facing L-Shape Sectional, Leather, 116\"W, Charcoal",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "904d756a-6a83-55ac-b69d-7ff2cb21980e",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Modern Right-Facing Sofa Chaise Sectional, Leather, 115\"W, Charcoal",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "70be5967-d23c-54c7-a58c-90dc9a0c9b8f",
+   "category": "moduler-kanepe",
+   "name": "Edgewest Modern Right-Facing U-Shape Sectional, Leather, 117\"W, Saddle",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "cf31df30-1936-5023-9c32-abbf8f2bf216",
+   "category": "moduler-kanepe",
+   "name": "Emerly Modern Sectional Sofa, 96\"W, Ecru",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "9ac477a8-4de9-57af-a7a2-301c94f5b643",
+   "category": "moduler-kanepe",
+   "name": "Emerly Modern Sectional Sofa, 96\"W, Emerald",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "4249c1fd-6dea-5953-8809-0c5724c017ec",
+   "category": "moduler-kanepe",
+   "name": "Emerly Modern Sectional Sofa, 96\"W, Navy",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "00863fb9-2bca-50c2-a7d1-bd14caaa130c",
+   "category": "moduler-kanepe",
+   "name": "Emerly Modern Sectional Sofa, 96\"W, Pewter",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "f58fee35-6c6e-5d1d-aa6d-9864fd01b5fc",
+   "category": "moduler-kanepe",
+   "name": "Emerly Modern Sofa Chaise, 96\"W, Emerald",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "428fb948-b84d-561c-b9f8-69476a45a390",
+   "category": "moduler-kanepe",
+   "name": "Emerly Modern Sofa Chaise, 96\"W, Pewter",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "215e33c5-e7c4-5a51-8a94-b799417e601d",
+   "category": "moduler-kanepe",
+   "name": "Emerly Modern Sofa Chaise, 96\"W, Steel Grey",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "df59cf91-b0c1-53ce-bf4b-63d0d69fe888",
+   "category": "moduler-kanepe",
+   "name": "Enan 3-Seater Upholstered L-Shaped Corner Sofa with Right Side Chaise, 266 x 86 x 73 cm, Stain-Resistant Polyester, Light Grey",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "acd058c6-17c8-5b25-8a8c-0477d19a01b1",
+   "category": "moduler-kanepe",
+   "name": "Eva Mid-Century Modern Tufted Velvet Down-Filled Sectional Sofa Couch, 87\"W, Hunter Green",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "d0a628ca-31a2-59e3-981a-7228c2b30ae6",
+   "category": "moduler-kanepe",
+   "name": "Eva Mid-Century Modern Tufted Velvet Down-Filled Sectional Sofa Couch, 87\"W, Pewter",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "7d76bd5b-6724-5d13-b042-0c51a4396dc4",
+   "category": "moduler-kanepe",
+   "name": "Galga - Chaise d'appoint en tissu Malmo, 90 x 105 x 98 cm (longueur x largeur x hauteur), Gris foncé",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "d5e7b1fd-aac0-5e2f-a96e-31aa5c595b2a",
+   "category": "moduler-kanepe",
+   "name": "Genesse Sectional Sofa Couch, 91\"W, Smokey Blue",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "a8eb472a-1de2-5d86-a076-f0fdfc1323d8",
+   "category": "moduler-kanepe",
+   "name": "Goodwin Modern Sectional Sofa, 88.6\"W, Light Grey",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "eec14aba-3dff-5a61-bca2-0f971e316dc2",
+   "category": "moduler-kanepe",
+   "name": "Hoffman Down-Filled Chaise Sectional Sofa Couch, 87.5\"W, Dark Grey Tweed",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "68c15900-2df9-54fb-8789-061cad5540d0",
+   "category": "moduler-kanepe",
+   "name": "Hoffman Down-Filled Performance Fabric Living Room Sectional Sofa Couch, 127\"W, Ecru",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "99ffd068-224a-5610-909d-0383da43bdd2",
+   "category": "moduler-kanepe",
+   "name": "Hoffman Down-Filled Performance Fabric Sectional Sofa Couch, 127\"W, Grey Tweed",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "2af59e0a-8189-5a7f-9318-191802e9e8cc",
+   "category": "moduler-kanepe",
+   "name": "Hoffman Down-Filled Performance Living Room Sectional Sofa Couch, 127\"W, Dark Grey Tweed",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "d1ffa023-28d3-5d43-80da-917eeac1c240",
+   "category": "moduler-kanepe",
+   "name": "Isabel Traditional Sectional, 100\"W, Tan",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "4df81ac7-3266-5889-94fe-16fc597d5962",
+   "category": "moduler-kanepe",
+   "name": "Kristin Performance Fabric Sectional Sofa Couch, 93\"W, Sand",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "1faae995-820c-5330-b602-4f35cec08ce8",
+   "category": "moduler-kanepe",
+   "name": "Kristin Round Arm Performance Fabric Reversible Chaise Sofa Couch, 96.5\"W, Stone",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "2635c075-d929-542d-b344-cfd87074ceb9",
+   "category": "moduler-kanepe",
+   "name": "Kristin Sectional, 33\"W, Indigo",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "3d35c996-7330-596d-bab7-7bbb8336c9cf",
+   "category": "moduler-kanepe",
+   "name": "Kristin Sofa Chaise, 96.5\"W, Indigo",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "312250ed-81f7-5ee2-8240-0ee3a6521134",
+   "category": "moduler-kanepe",
+   "name": "North End Modern Wood Accent Sectional Sofa Couch, 78.3\"W, Grey Weave",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "2d2a5380-71e6-5a03-9f99-0862a6e51461",
+   "category": "moduler-kanepe",
+   "name": "Rai Tufted Arched Armless Loveseat Bench Settee, 52\"W, Dark Grey",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "9b741a0b-4fa2-5e60-a905-18d95d30d4b2",
+   "category": "moduler-kanepe",
+   "name": "Revolve Modern Upholstered Sofa with Reversible Sectional Chaise, 80\"W, Linen",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "bdb7e5f3-6981-5981-bbe5-a672f13cc134",
+   "category": "moduler-kanepe",
+   "name": "St. Cloud Modern Armless Straight Back Settee, 49\"W, Bear",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "31d8b107-e182-5b1e-9d39-0bd11fdc6e2e",
+   "category": "moduler-kanepe",
+   "name": "St. Cloud Modern Armless Straight Back Settee, 49\"W, Berry",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "d3a0ca80-523d-5ed6-bf12-be8bdf440f47",
+   "category": "moduler-kanepe",
+   "name": "St. Cloud Modern Armless Straight Back Settee, 49\"W, Brown",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "5bcbf04a-4ae6-53db-957a-27eaf6ccd253",
+   "category": "moduler-kanepe",
+   "name": "St. Cloud Modern Armless Straight Back Settee, 49\"W, Moondust",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "f3cc40c7-7bd9-5787-a742-0e40ce7df92a",
+   "category": "moduler-kanepe",
+   "name": "St. Cloud Modern Armless Straight Back Settee, 49\"W, Pebble",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "398edc1d-73a3-5314-84da-6d78553caa37",
+   "category": "moduler-kanepe",
+   "name": "St. Cloud Modern Armless Straight Back Settee, 49\"W, Steel",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  },
+  {
+   "id": "b8051df6-d6d3-58d7-8f22-75f9f5f5fca4",
+   "category": "moduler-kanepe",
+   "name": "St. Cloud ModernArmless Straight Back Settee, 49\"W, Tan",
+   "reason": "not a known module of a multi-piece series (complete sectional or single piece) (D7)"
+  }
+ ]
+}

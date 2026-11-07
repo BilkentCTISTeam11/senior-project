@@ -1,0 +1,556 @@
+{
+  "schema": "keyif.cv2-05f-category-rules/1",
+  "version": "cv2-05f-category-rules-v1",
+  "note": "Deterministic category corrections for the ABO bulk candidates (owner decisions 2026-10-29 after the review of sample Part A: 17 of 160 cards had a wrong category). Applied at S0 to the abo-mapped category, before any later stage; the seed (267) and the siblings of seeded anchors are never recategorised. First matching rule wins; a rule fires only for a candidate whose abo-mapped slug is in `from`, whose product type `pt` is in `pt` (when given), whose ABO name matches `name` (case-insensitive regular expression) and does not match `notName`. `itemOverrides` are single ids decided by the owner. The rules are data: changing them changes the pinned tools list. `mountRules` choose a per-item mount from the name, only when the mount is allowed for the corrected category in the widened role table and differs from the category default (`category` ['*'] = any category). Rules may also carry a size condition on the row's ext = [width, height, depth] in metres (minHeightM, maxHeightM, maxDepthM; a row without ext never matches one). Flag-sheet and sibling-smoke additions (2026-10-29): floor lamps and tall table lamps -> lambader, wardrobes -> gardirop, shoe cabinets -> ayakkabilik-portmanto, door/drawer cabinets in ayna/tablo/vazo-obje -> dolap, wall shelf boards in kitaplik -> duvar-rafi (wording in English, Spanish, Italian, French and German).",
+  "ownerStays": {
+    "wingback chairs": "berjer. The owner decided after the cards: 'berjer kategorisinde kalsin' (this overrides his card notes on B082VLJR5V, B0746H7RL8 and B075X467QG)",
+    "planters": "bitki (the owner leaves it to us; pt PLANTER outdoor items move to bitki too)",
+    "buffet / bar cabinet B07B78G1BW": "konsol-dresuar"
+  },
+  "rules": [
+    {
+      "id": "pendant-light",
+      "to": "avize-sarkit",
+      "from": [
+        "bahce-mobilyasi",
+        "vazo-obje",
+        "plafonyer",
+        "duvar-aplik",
+        "masa-lambasi",
+        "lambader"
+      ],
+      "name": "\\b(pendant|chandelier)\\b",
+      "notName": "\\b(planter|plant pot|flower pot)\\b",
+      "source": "Part A card B082JHXMHL"
+    },
+    {
+      "id": "hanging-light",
+      "to": "avize-sarkit",
+      "from": [
+        "bahce-mobilyasi"
+      ],
+      "pt": [
+        "LIGHT_FIXTURE"
+      ],
+      "name": "\\b(hanging|suspended)\\b",
+      "source": "owner reasoning on B082JHXMHL (nereye asabilir bunu): lights that hang belong to avize-sarkit, indoor or outdoor"
+    },
+    {
+      "id": "outdoor-ceiling-light",
+      "to": "plafonyer",
+      "from": [
+        "bahce-mobilyasi"
+      ],
+      "pt": [
+        "LIGHT_FIXTURE"
+      ],
+      "name": "\\b(flush[- ]mount|ceiling light)\\b",
+      "source": "review finding R-yellow: B082JHGQYP (outdoor flush-mount ceiling light) is a plafonyer"
+    },
+    {
+      "id": "outdoor-wall-light",
+      "to": "duvar-aplik",
+      "from": [
+        "bahce-mobilyasi"
+      ],
+      "pt": [
+        "LIGHT_FIXTURE"
+      ],
+      "name": "\\b(sconce|security light|motion[- ]sensor)\\b",
+      "source": "review finding: outdoor wall sconces and security lights (12 + 7 items) hang on the wall, as the owner decided for vanity fixtures"
+    },
+    {
+      "id": "pillow",
+      "to": "kirlent",
+      "from": [
+        "bahce-mobilyasi"
+      ],
+      "pt": [
+        "PILLOW"
+      ],
+      "source": "Part A cards B07JL5PLPK (outdoor pillow), B074VLRN76, B07BMQ657W, B07BMTXJ6B, B07JKJSM2S (mount)"
+    },
+    {
+      "id": "planter",
+      "to": "bitki",
+      "from": [
+        "bahce-mobilyasi"
+      ],
+      "pt": [
+        "PLANTER"
+      ],
+      "source": "Part A card B07QB8L1TK (planters stay in bitki); Part C card B078JLC1L8 (planter pot); the outdoor planters follow"
+    },
+    {
+      "id": "planter-pot",
+      "to": "bitki",
+      "from": [
+        "bahce-mobilyasi",
+        "vazo-obje",
+        "duvar-rafi"
+      ],
+      "name": "\\bplanter\\b",
+      "source": "Part C card B078JLC1L8 (Planter Pot goes to bitki, indoor/outdoor)"
+    },
+    {
+      "id": "tv-stand",
+      "to": "tv-unitesi",
+      "from": [
+        "sehpa",
+        "konsol-dresuar",
+        "dolap",
+        "ayakkabilik-portmanto",
+        "kitaplik",
+        "gardirop",
+        "calisma-masasi"
+      ],
+      "name": "\\b(TV|television)[ -](stand|unit|cabinet)\\b",
+      "notName": "coffee table|wall mount|monitor",
+      "source": "Part A card B07DYV7WNN"
+    },
+    {
+      "id": "dresser",
+      "to": "sifonyer",
+      "from": [
+        "yatak",
+        "kutu-sepet",
+        "yatak-basligi",
+        "dolap",
+        "komodin",
+        "sehpa",
+        "konsol-dresuar"
+      ],
+      "name": "\\b(dresser|chest of drawers)\\b",
+      "notName": "\\b(organizer|organiser|mirror)\\b",
+      "source": "Part A card B075Z93N8N; Part C card B07B4Z2WDQ (dresser in kutu-sepet); chests of drawers follow"
+    },
+    {
+      "id": "bed",
+      "to": "yatak",
+      "from": [
+        "kutu-sepet",
+        "dolap",
+        "calisma-masasi",
+        "sandalye",
+        "komodin",
+        "puf",
+        "konsol-dresuar"
+      ],
+      "name": "\\b(cadre de lit|bed frame|(twin|full|queen|king|double|single)( size)?( raised)? bed|bed with headboard)\\b",
+      "notName": "\\b(chair|sofa|side|bedside|nightstand|bench|dresser|ottoman)\\b",
+      "source": "Part A card B07GFRWJS7"
+    },
+    {
+      "id": "wall-or-corner-shelves",
+      "to": "duvar-rafi",
+      "from": [
+        "kitaplik",
+        "tv-unitesi",
+        "sehpa",
+        "konsol-dresuar",
+        "dolap",
+        "gardirop",
+        "ayakkabilik-portmanto",
+        "calisma-masasi"
+      ],
+      "name": "\\bcorner shelves\\b|\\bwall shel(f|ves)\\b|\\bfloating (wall )?shel(f|ves)\\b",
+      "notName": "\\b(mirror|bookcase|ladder)\\b",
+      "source": "Part C card B088HBRF7Y (rounded corner shelves, 31x31x5 cm, hang on the wall)"
+    },
+    {
+      "id": "headboard",
+      "to": "yatak-basligi",
+      "from": [
+        "vitrin",
+        "dolap",
+        "sehpa",
+        "kitaplik",
+        "konsol-dresuar",
+        "kutu-sepet",
+        "puf",
+        "komodin",
+        "gardirop"
+      ],
+      "name": "\\bheadboard\\b",
+      "notName": "\\b(bed|frame|storage)\\b",
+      "source": "Part B cards B07B4SCB53, B07B4YC7MT (Katama slipcover headboards in vitrin)"
+    },
+    {
+      "id": "kids-recliner",
+      "to": "koltuk",
+      "from": [
+        "cocuk-mobilyasi"
+      ],
+      "name": "\\brecliner\\b",
+      "source": "Part B card B07DYV7WN2 (kids recliner is a single armchair)"
+    },
+    {
+      "id": "vanity-light",
+      "to": "duvar-aplik",
+      "from": [
+        "plafonyer"
+      ],
+      "name": "\\bvanity (fixture|light)\\b|\\bwall sconce\\b",
+      "source": "Part B cards B07B4W24JT, B07B4YVX5Q (vanity fixtures are wall lights)"
+    },
+    {
+      "id": "kids-chair",
+      "to": "cocuk-mobilyasi",
+      "from": [
+        "puf",
+        "sandalye",
+        "koltuk"
+      ],
+      "name": "\\bkids?\\b.*\\bchairs?\\b|\\bchairs?\\b.*\\bkids?\\b",
+      "source": "Part A principle: puf only for real ottomans and poufs"
+    },
+    {
+      "id": "wingback",
+      "to": "berjer",
+      "from": [
+        "puf",
+        "sandalye",
+        "kanepe"
+      ],
+      "name": "\\bwing[ -]?back\\b",
+      "source": "Part A card B082VLJR5V, Part B cards B0746H7RL8, B075X467QG (berjer stays)"
+    },
+    {
+      "id": "sectional",
+      "to": "moduler-kanepe",
+      "from": [
+        "sandalye",
+        "koltuk",
+        "puf"
+      ],
+      "name": "\\bsectional\\b",
+      "source": "generalisation of the Part A chair findings (sectional pieces filed as chairs)"
+    },
+    {
+      "id": "chaise-sofa",
+      "to": "moduler-kanepe",
+      "from": [
+        "sandalye",
+        "koltuk",
+        "puf"
+      ],
+      "name": "\\bchaise\\b",
+      "notName": "\\b(lounge|lounger|daybed|de salle|d'appoint|de bureau)\\b",
+      "source": "Part C card B07BWMSLWY (Andover sofa-chaise sectional filed as sandalye); chaise sofas follow (the Rockwood chaise sibling is moduler-kanepe)"
+    },
+    {
+      "id": "sofa-in-puf",
+      "to": "kanepe",
+      "from": [
+        "puf",
+        "sandalye",
+        "koltuk"
+      ],
+      "name": "\\b(sofa|loveseat|love seat|couch)\\b",
+      "notName": "\\b(chair|sofa bed)\\b",
+      "source": "Part A principle: puf only for real ottomans and poufs"
+    },
+    {
+      "id": "one-seater-sofa",
+      "to": "koltuk",
+      "from": [
+        "kanepe"
+      ],
+      "name": "\\b(1|one)[ -]?seater\\b",
+      "source": "Part A card B07RG6ZCZ5"
+    },
+    {
+      "id": "slipcover-armchair",
+      "to": "koltuk",
+      "from": [
+        "yemek-masasi",
+        "sandalye"
+      ],
+      "name": "\\bslipcover\\b.*\\bchair\\b",
+      "source": "Part B card B07HSKB7M9 (Candice slipcover chair, owner: berjer or armchair)"
+    },
+    {
+      "id": "dining-chair-in-table",
+      "to": "sandalye",
+      "from": [
+        "yemek-masasi"
+      ],
+      "name": "\\bdining\\b.*\\bchairs?\\b|\\bkitchen chairs?\\b",
+      "notName": "\\b(table|dining set|seater)\\b",
+      "source": "Part B pattern: chairs filed under the dining table category"
+    },
+    {
+      "id": "side-chair",
+      "to": "sandalye",
+      "from": [
+        "puf",
+        "koltuk",
+        "berjer",
+        "kanepe"
+      ],
+      "name": "\\bdining\\b.*\\bchairs?\\b|\\bkitchen\\b.*\\bchairs?\\b|\\bside chair\\b|\\bopen[ -]?back\\b",
+      "notName": "\\b(with arms?|arm ?chair)\\b",
+      "source": "Part A cards B072FVHSZQ, B075YMY27C, B08568W12Z"
+    },
+    {
+      "id": "armless-accent-chair",
+      "to": "sandalye",
+      "from": [
+        "puf",
+        "koltuk",
+        "berjer",
+        "kanepe"
+      ],
+      "name": "\\barmless\\b",
+      "notName": "\\b(2[9]|[3-9]\\d)(\\.\\d+)?\"? ?W\\b",
+      "source": "Part A card B072FVHSZQ (21.6\"W armless accent chair: sandalye); the owner accepted the 32\"W St. Cloud armless chairs (cards B075X463FR, B075X4YDCS) as koltuk, so armless chairs of 29\"W and wider stay"
+    },
+    {
+      "id": "armchair-in-puf-or-sofa",
+      "to": "koltuk",
+      "from": [
+        "puf",
+        "kanepe"
+      ],
+      "name": "\\bchairs?\\b|\\brecliner\\b|\\barm ?chair\\b",
+      "notName": "\\b(bean ?bag|sofa|loveseat|love seat|couch|frame|print|wall art)\\b",
+      "source": "Part A cards B071ZLXZQ7, B07P5LM3KH, B07QJX1JYR"
+    },
+    {
+      "id": "armchair-in-sandalye",
+      "to": "koltuk",
+      "from": [
+        "sandalye"
+      ],
+      "name": "\\barm ?chair\\b|\\bliving[ -]?room chair\\b|\\bswivel[ -]base\\b|\\bclub chair\\b|\\boversized\\b.*\\bchair\\b|\\bupholstered chair\\b|\\brecliner\\b|\\blounge chair\\b|\\barmrests?\\b|\\bchair-and-a-half\\b",
+      "notName": "\\b(dining|kitchen|bar|desk|office|folding|bed chair|chair-bed|armless|couch|sofa|loveseat)\\b",
+      "source": "Part A cards B07HZ72LZ9, B082QD9P8H"
+    },
+    {
+      "id": "floor-lamp-by-name",
+      "to": "lambader",
+      "from": [
+        "masa-lambasi"
+      ],
+      "name": "\\bl[aá]mpara de (pie|piso|suelo)\\b|\\bfloor lamp\\b|\\barc l[aá]mp|\\bl[aá]mpara de arco\\b|\\blampada (da pavimento|da terra|ad arco)\\b|\\bpiantana\\b|\\blampadaire\\b|\\blampe sur pied\\b|\\bstehlampe\\b|\\bstehleuchte\\b|\\bstandleuchte\\b",
+      "source": "Flag-sheet cards B073P2MNHW (Arc lámpara), B075X2XZDD, B07B4Z9PL9 (Lámpara de pie), B07K54LSM8 (Lámpara de pie): owner 'zemine konur'; Spanish, Italian, French and German floor-lamp wording; code of the lamp misfire B073P3WGZZ (64 cm table lamp 'lámpara de pie ... Lámpara para mesa'): not when the name also says table/desk (para mesa, de mesa), and only from 90 cm",
+      "notName": "\\b(para mesa|de mesa|table|desk)\\b",
+      "minHeightM": 0.9
+    },
+    {
+      "id": "tall-lamp",
+      "to": "lambader",
+      "from": [
+        "masa-lambasi"
+      ],
+      "minHeightM": 1.0,
+      "source": "Flag-sheet cards B073P2MNHW (2.4 m) and B075X2XZDD (1.2 m): 'bu kadar uzun bir urun yuzeye konmaz'; owner/coordinator rule: a masa-lambasi taller than 1.0 m is a lambader"
+    },
+    {
+      "id": "wardrobe",
+      "to": "gardirop",
+      "from": [
+        "kitaplik",
+        "calisma-masasi",
+        "sehpa",
+        "dolap",
+        "komodin",
+        "konsol-dresuar",
+        "tv-unitesi"
+      ],
+      "name": "\\b(wardrobes?|guardaroba|armoire|kleiderschrank|garde-?robe|penderie|armario ropero)\\b",
+      "notName": "\\b\\d[- ]?drawers?\\b|\\b(shoe|jewel(l?ery)?)\\b|\\bzapatero\\b",
+      "source": "Flag-sheet cards B07QTKCH2J and B07QZ77FGN (Movian Arga Guardaroba in kitaplik: 'gardirop olcak'); Spanish, Italian, French and German wardrobe wording; small chests sold as '3-Drawer Wardrobe' stay"
+    },
+    {
+      "id": "shoe-cabinet",
+      "to": "ayakkabilik-portmanto",
+      "from": [
+        "calisma-masasi",
+        "sehpa",
+        "dolap",
+        "kitaplik",
+        "komodin",
+        "konsol-dresuar",
+        "tv-unitesi"
+      ],
+      "name": "\\bshoe (cabinet|cupboard|rack|storage|organi[sz]er)\\b|\\bscarpiera\\b|\\bzapatero\\b|\\bschuhschrank\\b|\\bschuhregal\\b|\\bmeuble [àa] chaussures\\b|\\bporte[- ]chaussures\\b",
+      "source": "Flag-sheet card B077HZ23BG (3-Door Shoe Cabinet in calisma-masasi: 'cabinet'); Spanish, Italian, French and German shoe-cabinet wording"
+    },
+    {
+      "id": "storage-cabinet-in-ayna",
+      "to": "dolap",
+      "from": [
+        "ayna",
+        "tablo",
+        "vazo-obje"
+      ],
+      "name": "\\b\\d[- ]?door\\b|\\bstorage cabinet\\b|\\bcupboard\\b|\\bcabinet\\b",
+      "notName": "\\b(mirror(ed)?|medicine|bathroom|vanity|jewel(l?ery)?|wall art|print)\\b",
+      "source": "Flag-sheet card B07K7K4CRV (2-Door 1-Drawer Storage Cabinet in ayna/WALL: 'bu bir cabinet, duvara asili da olmaz'); door/drawer cabinets in a mirror, picture or vase category are dolap (FLOOR)"
+    },
+    {
+      "id": "wall-shelf-board",
+      "to": "duvar-rafi",
+      "from": [
+        "kitaplik"
+      ],
+      "name": "\\bshelf\\b",
+      "notName": "\\b(book ?case|book ?shelf|etag[eè]re|ladder|shelving|unit|cube|tier|rack|lockers?|\\d[- ]shelf|shelves)\\b",
+      "maxHeightM": 0.25,
+      "maxDepthM": 0.3,
+      "source": "Sibling-smoke card B07B8P1JCT (Rivet Modern Metal Shelf 24in, 60 x 5 x 10 cm in kitaplik/FLOOR: 'bence duvara asiliyodur'): a name saying Shelf, no bookcase/etagere/ladder word, and a board geometry (height up to 25 cm, depth up to 30 cm) is a wall shelf"
+    },
+    {
+      "id": "armario-tall",
+      "to": "gardirop",
+      "from": [
+        "sehpa",
+        "calisma-masasi",
+        "kitaplik",
+        "komodin",
+        "konsol-dresuar",
+        "tv-unitesi",
+        "ayna",
+        "dolap"
+      ],
+      "name": "\\barmario\\b.*\\bpuertas?\\b",
+      "notName": "\\b(zapatero|colada|cesto)\\b",
+      "minHeightM": 1.5,
+      "source": "Coordinator decision 2026-10-29 on Spanish 'armario de N puertas' (B07JGZP16S, B07H8VCM68, B07H8SM6Q4): taller than 150 cm is a wardrobe (gardirop)"
+    },
+    {
+      "id": "armario-low",
+      "to": "dolap",
+      "from": [
+        "sehpa",
+        "calisma-masasi",
+        "kitaplik",
+        "komodin",
+        "konsol-dresuar",
+        "tv-unitesi",
+        "ayna"
+      ],
+      "name": "\\barmario\\b.*\\bpuertas?\\b",
+      "notName": "\\b(zapatero|colada|cesto)\\b",
+      "maxHeightM": 1.5,
+      "source": "Coordinator decision 2026-10-29: a Spanish 'armario de N puertas' of 150 cm or less is a cabinet (dolap)"
+    }
+  ],
+  "itemOverrides": {
+    "B07DW16RH2": {
+      "to": "sandalye",
+      "why": "owner review 2026-10-29 (Part A card B07DW16RH2): armless accent chair, not koltuk"
+    },
+    "B07QJX1JYR": {
+      "to": "sandalye",
+      "why": "owner note on card B07QJX1JYR (Part A): 'bence bu sandalye sinifina girer'; coordinator instruction 2026-10-29 (item override like B07DW16RH2)"
+    },
+    "B07QFP4ZSV": {
+      "to": "sandalye",
+      "why": "same family as B07QJX1JYR (Adrienne swivel-base chair, other colour): a family never splits"
+    },
+    "B073P5Y9LN": {
+      "to": "tablo",
+      "why": "code review finding: 'Chairs in Gold Wood Frame' is framed wall art (its sibling B073P5PZ5P is duvar-rafi wall art); the word chairs fired a chair rule"
+    }
+  },
+  "mountRules": [
+    {
+      "id": "portable-air-conditioner",
+      "category": [
+        "klima"
+      ],
+      "mount": "floor",
+      "name": "\\bportable\\b",
+      "source": "Part B cards B07N6RT9SM, B07YPV3KTC, B07YPXCY4Q; confirmed by Part C cards B07N6PKKWJ, B07N6Q9JB1, B07N6RTLP7, B07YPV3KSY, B07YPV7SN6 (portable air conditioners stand on the floor)"
+    },
+    {
+      "id": "argenton-bathroom-column",
+      "category": [
+        "lavabo-dolabi"
+      ],
+      "mount": "wall",
+      "name": "\\bArgenton\\b",
+      "source": "Part B card B07RMJPJMX (same owner note and family line as B07RMJPJM6: WALL default, FLOOR allowed)"
+    },
+    {
+      "id": "wall-mounted-storage",
+      "category": [
+        "dolap",
+        "lavabo-dolabi",
+        "kitaplik",
+        "gardirop",
+        "komodin",
+        "tv-unitesi",
+        "ayakkabilik-portmanto",
+        "yatak-basligi"
+      ],
+      "mount": "wall",
+      "name": "\\bwall[- ]?mount(ed|able)\\b|\\bfloating\\b.*\\bwall\\b|\\bwall (storage )?cabinet\\b|\\bwall hook\\b",
+      "notName": "\\bwindow\\b",
+      "source": "Part B cards B07B8FHTJ4 (wall mounted cabinet, WALL allowed for dolap), B07RMJPJM6 (wall-mounted bathroom cabinet); Part B card B07B8NY189 (wall hook: WALL)"
+    },
+    {
+      "id": "table-and-industrial-fan",
+      "category": [
+        "vantilator"
+      ],
+      "mount": "surface",
+      "name": "\\btable fan\\b|\\bdesk fan\\b|\\bhigh[- ]velocity\\b",
+      "source": "Part B cards B07XGQ9QJF, B07XJB28C7, B07XMV34PX (surface, FLOOR also allowed)"
+    },
+    {
+      "id": "sign-or-wall-art-in-vazo",
+      "category": [
+        "vazo-obje"
+      ],
+      "mount": "wall",
+      "name": "\\b(sign|chalkboard|bulletin board|wall art|plaque)\\b",
+      "source": "Part B card B07HSK7RLZ (decorative sign: WALL + SURFACE allowed)"
+    },
+    {
+      "id": "ladder-stands-on-the-floor",
+      "category": [
+        "vazo-obje"
+      ],
+      "mount": "floor",
+      "name": "\\bladder\\b",
+      "source": "generalisation of the owner's name rule (floor-standing)"
+    },
+    {
+      "id": "name-says-floor-standing",
+      "category": [
+        "*"
+      ],
+      "mount": "floor",
+      "name": "\\bfloor[- ]standing\\b|\\bstanding floor\\b|\\bfreestanding\\b",
+      "source": "owner rule 2026-10-29: the name picks the default anchor inside an allowed set"
+    },
+    {
+      "id": "name-says-tabletop",
+      "category": [
+        "*"
+      ],
+      "mount": "surface",
+      "name": "\\b(tabletop|table[- ]top|desktop|desk[- ]top)\\b|\\b(table|desk) (lamp|fan|clock|organizer|mirror)\\b",
+      "source": "owner rule 2026-10-29: the name picks the default anchor inside an allowed set"
+    },
+    {
+      "id": "name-says-wall-hung",
+      "category": [
+        "*"
+      ],
+      "mount": "wall",
+      "name": "\\bwall[- ]hung\\b|\\bwall[- ]hanging\\b|\\bwall[- ]mounted\\b",
+      "notName": "\\bwindow\\b",
+      "source": "owner rule 2026-10-29: the name picks the default anchor inside an allowed set"
+    }
+  ],
+  "seededFamilies": {
+    "note": "Siblings of a seeded (live) anchor are never recategorised and keep the seeded anchor's mount: a family must never split between the live seed and the bulk run. The seed itself is not changed here (see the review doc, 'live seed correction').",
+    "mountFreeze": {
+      "kirlent": "floor"
+    }
+  }
+}

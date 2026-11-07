@@ -5,6 +5,7 @@ import { config as loadEnv } from 'dotenv';
 import { resolve } from 'node:path';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
+import { configureBodyParsers } from '../../src/body-parsers';
 import { HttpExceptionFilter } from '../../src/common/http-exception.filter';
 import { NoopMailer } from '../../src/mail/adapters';
 import { MailerPort } from '../../src/mail/mailer.port';
@@ -30,8 +31,9 @@ export async function createTestApp(overrides: { token: InjectionToken; useValue
   const builder = Test.createTestingModule({ imports: [AppModule] });
   for (const override of overrides) builder.overrideProvider(override.token).useValue(override.useValue);
   const moduleRef = await builder.compile();
-  const app = moduleRef.createNestApplication({ logger: false });
+  const app = moduleRef.createNestApplication({ logger: false, bodyParser: false });
   app.use(cookieParser());
+  configureBodyParsers(app);
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalFilters(new HttpExceptionFilter());

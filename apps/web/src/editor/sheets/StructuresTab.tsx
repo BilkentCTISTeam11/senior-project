@@ -141,10 +141,19 @@ export function StructuresTab({ materialPicker }: { materialPicker?: StructureMa
     setStatus(null);
     try {
       const result = await update.mutateAsync({ id: roomId, input: { structures, baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt } });
+      // Read before setRoom, which drops an active id the new room no longer has.
+      const wasActive = useEditorStore.getState().activeStructureId === id;
       qc.setQueryData(['room', roomId], result);
       setRoom(result.document);
       forget(id);
-      setStatus({ id, tone: 'success', message: t(successKey) });
+      // A new card gets its id from the server (CV3-01a): its status and highlight follow that id. Each
+      // save sends at most one new card, so the one id the room did not have before is that card's.
+      const before = new Set(saved.map((s) => s.id));
+      const savedId = result.document.structures?.some((s) => s.id === id)
+        ? id
+        : (result.document.structures?.find((s) => !before.has(s.id))?.id ?? id);
+      if (wasActive) setActive(savedId);
+      setStatus({ id: savedId, tone: 'success', message: t(successKey) });
       return true;
     } catch (e) {
       let cancelled = false;

@@ -1,0 +1,15 @@
+{"batch":"batch-11","scores":[
+{"id":"j6eb0d625","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo/kömür 'açık ton' isteğine ters; devasa kanepe kapıyı kapatıyor, TV ve sehpa yok."},
+{"id":"j6b5071a6","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Yalnızca masa ve koltuk; toplantı, kitaplık, aydınlatma yok, 12 masa tamamlanmamış."},
+{"id":"j881f1897","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Bütçeye uygun, düzgün oturma grubu; halı bütçe nedeniyle dürüstçe eksik."},
+{"id":"j9552c666","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Masa kümeleri düzenli ama görünen sandalye az; sahne ve DJ görünmüyor."},
+{"id":"jdfc5cc43","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Sandalyeler masalardan kopuk yığınlar; yalnızca masa-koltuk, öteki ofis ürünleri yok."},
+{"id":"j02f4d2a0","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Sakin bebek odası ama temel parça beşik ve oyuncak sepeti eksik."},
+{"id":"j2fc9ada6","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Yatak, gardırop, masa yok; komodinler yatak olmadan ortada duruyor."},
+{"id":"jcf167d4d","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Ucuz ve düzgün öğrenci salonu; sehpa kanepeye yakın, lambader köşede, halı eksik."},
+{"id":"j599970dd","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Ranza yok; koltuklar masaya dönük değil, storlar pencere olmayan duvarda."},
+{"id":"jb3f04f20","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Yalnızca yatak ve raf; masa, gardırop, koltuk, LED yok; sıcak ışık koyu tona uymuyor."},
+{"id":"j91153cf9","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sakin salon; tüm parçalar mevcut, halı ve sehpa kanepenin önünde."},
+{"id":"j997086f9","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Yalnızca ayakkabılık ve aplik; konsol, ayna, spot yok; yürüme yolu 72 cm."},
+{"id":"j708600cf","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Çalışma koltuğu masadan uzakta kanepenin yanında; klima ve perde eksik."}
+]}

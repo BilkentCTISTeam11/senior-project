@@ -44,6 +44,8 @@ test('freeform corners close, wall length applies, and save opens editor', async
   await start(page);
   await page.getByTestId('configurator-name').fill('Freeform room');
   await page.getByTestId('configurator-mode-freeform').click();
+  // AI-13e: Freeform opens with the default rectangle; Clear gives the empty grid.
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await corners(page, [[2, 2], [7, 2], [7, 7], [2, 7], [2, 2]]);
   await expect(page.getByTestId('polygon-error')).toHaveCount(0);
   await corners(page, [[4.5, 2]]);
@@ -67,6 +69,8 @@ test('freeform corners close, wall length applies, and save opens editor', async
 test('self-intersecting polygon shows offending walls and prevents saving', async ({ page }) => {
   await start(page);
   await page.getByTestId('configurator-mode-freeform').click();
+  // AI-13e: Freeform opens with the default rectangle; Clear gives the empty grid.
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await corners(page, [[2, 2], [7, 7], [2, 7], [7, 2], [2, 2]]);
   await expect(page.getByTestId('polygon-error')).toHaveText('Polygon must be closed and non-self-intersecting');
   await expect(page.getByTestId('configurator-save')).toBeDisabled();

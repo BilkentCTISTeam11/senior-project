@@ -1,0 +1,1461 @@
+{
+  "adapter": {
+    "bulk": {
+      "baseRecords": 6,
+      "candidatesSha256": "b392183b2b22cef84fd332fa0f466a3286252643246ef4b4b583545660db6e43",
+      "completedSha256": "d3a82416348f9c1ef8374e42d3bd831327dc0fd84f76c87f621e43a75db58518",
+      "familiesSha256": "c7ec80f354c18f29a3b1f3f680ea3bb01bcaa420f3b47ba5c5eeddc3d3bc0891",
+      "frontReviewer": "numeric-gate:cv2-05f-front-features-48a29fe6f976",
+      "gateIds": [
+        "abo:B0000000A1",
+        "abo:B0000000A2",
+        "abo:B0000000A3",
+        "abo:B0000000A4"
+      ],
+      "manifestSha256": "c38d4b9e3fbe2537938a287d69e8568ea9922d84d12c80c70fca77367f90c799",
+      "numericGateOnly": {
+        "appearance": "not_reviewed",
+        "front": "numeric_front_screen_v1",
+        "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+        "profile": "bulk-abo-1",
+        "records": 4
+      },
+      "ownerDropFamilyCollisions": {
+        "count": 0,
+        "modelIds": []
+      },
+      "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+      "profile": "bulk-abo-1",
+      "publicNameOverridesSha256": "7eaa8d31e1148c61928b1375fae581f6628b07d2220ab19b5f90c652f486cc4a",
+      "siblingOfSeededSha256": "657b9c3042b9a6b891a12de830611ad2feb275a58d44b71cd295e0c4fd47766e",
+      "siblingsOfSeeded": 1,
+      "statuses": {
+        "accepted": 3,
+        "quarantined": 1
+      }
+    },
+    "bulkCategoryOverrides": {
+      "revision": "bulk-r1",
+      "sha256": "d229673b837bc7d66c0ee74759517a4f132e36e2566a7d0075a52277143381b1"
+    },
+    "categoryOverrides": {
+      "revision": "k1",
+      "sha256": "076510502ae4d099d9d3d40aeaa12ab1bd0d3dbb140826b22b58686de01e6072"
+    },
+    "completedSha256": "768e3462ff67218a65ab417226f2bc0fcbd1ebeee498407fde61d1c2210f7696",
+    "counts": {
+      "aStatus": {
+        "accepted": 6,
+        "quarantined": 3,
+        "rejected": 1
+      },
+      "bStatus": {
+        "ok": 6,
+        "review": 4
+      },
+      "inspected": 10,
+      "records": 10,
+      "source": {
+        "abo": 6,
+        "renoda-fixture": 1,
+        "renoda-sam3d": 3
+      }
+    },
+    "excluded": [],
+    "finalFiles": {
+      "A-09-final-manifest-report.md": "049134f4b441c7108c67b3821de8efd52d0556433d508385dd257b246d0153f2",
+      "INPUTS.json": "18dd71aace6a67f92cbe52ca6ed8dccfc190c6f14c97fd2c887f6175fcb9d90b",
+      "SUMMARY.json": "24f1f9e0640befd3987547bfb458907804f684619f7230f86b73270d5d7dd274",
+      "final-manifest-v1.jsonl": "f65b2558ea5191dc4edd240437b62c446b48cbf09a79f8e7d9cee3145428264a",
+      "fixture-approved-nominal.json": "c0ba300f87fd71683fa7e5cb1aa19245a66f97afac3c3f175554d479a5e2ee5a",
+      "sam-approved-nominal.json": "13ebb56c857b2fa043d420c62e53d8ce8e374d060bc3189e8127e199212c1f60"
+    },
+    "flagDispositions": {
+      "category_missing_from_b": {
+        "count": 1,
+        "disposition": "information"
+      },
+      "mobile_missing": {
+        "count": 3,
+        "disposition": "mobile_reason"
+      },
+      "numeric_gate_only": {
+        "count": 4,
+        "disposition": "information"
+      },
+      "selection_difference": {
+        "count": 1,
+        "disposition": "information"
+      },
+      "visual_not_checked": {
+        "count": 4,
+        "disposition": "information"
+      }
+    },
+    "manifestSha256": "f65b2558ea5191dc4edd240437b62c446b48cbf09a79f8e7d9cee3145428264a",
+    "records": [
+      {
+        "aReasons": [
+          "gates_passed"
+        ],
+        "aSelected": true,
+        "aStatus": "accepted",
+        "bStatus": "ok",
+        "blockers": [],
+        "category": {
+          "a": "sehpa",
+          "b": "sehpa",
+          "slug": "sehpa",
+          "used": "a"
+        },
+        "equivalents": [],
+        "flags": [],
+        "grossDeviation": false,
+        "id": "abo:B000000001",
+        "information": [],
+        "modelId": "B000000001",
+        "mount": "floor",
+        "referenceDeviation": [],
+        "referenceUnparseable": [],
+        "selected": true,
+        "source": "abo",
+        "sourceId": "abo-B000000001"
+      },
+      {
+        "aReasons": [
+          "scale_outlier"
+        ],
+        "aSelected": false,
+        "aStatus": "quarantined",
+        "bStatus": "review",
+        "blockers": [],
+        "category": {
+          "a": "sehpa",
+          "b": "sehpa",
+          "slug": "sehpa",
+          "used": "a"
+        },
+        "equivalents": [],
+        "flags": [],
+        "grossDeviation": false,
+        "id": "abo:B000000002",
+        "information": [],
+        "modelId": "B000000002",
+        "mount": "floor",
+        "referenceDeviation": [],
+        "referenceUnparseable": [],
+        "selected": false,
+        "source": "abo",
+        "sourceId": "abo-B000000002"
+      },
+      {
+        "aReasons": [
+          "gates_passed_with_flags"
+        ],
+        "aSelected": false,
+        "aStatus": "accepted",
+        "bStatus": "ok",
+        "blockers": [],
+        "category": {
+          "a": "sehpa",
+          "b": "sehpa",
+          "slug": "sehpa",
+          "used": "a"
+        },
+        "equivalents": [],
+        "flags": [
+          {
+            "code": "numeric_gate_only",
+            "detail": {
+              "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+              "profile": "bulk-abo-1"
+            },
+            "disposition": "information"
+          },
+          {
+            "code": "visual_not_checked",
+            "detail": null,
+            "disposition": "information"
+          }
+        ],
+        "grossDeviation": false,
+        "id": "abo:B0000000A1",
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "modelId": "B0000000A1",
+        "mount": "floor",
+        "referenceDeviation": [],
+        "referenceUnparseable": [],
+        "selected": false,
+        "source": "abo",
+        "sourceId": "abo-B0000000A1"
+      },
+      {
+        "aReasons": [
+          "scale_outlier"
+        ],
+        "aSelected": false,
+        "aStatus": "quarantined",
+        "bStatus": "review",
+        "blockers": [],
+        "category": {
+          "a": "sehpa",
+          "b": "sehpa",
+          "slug": "sehpa",
+          "used": "a"
+        },
+        "equivalents": [],
+        "flags": [
+          {
+            "code": "numeric_gate_only",
+            "detail": {
+              "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+              "profile": "bulk-abo-1"
+            },
+            "disposition": "information"
+          },
+          {
+            "code": "visual_not_checked",
+            "detail": null,
+            "disposition": "information"
+          }
+        ],
+        "grossDeviation": false,
+        "id": "abo:B0000000A2",
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "modelId": "B0000000A2",
+        "mount": "floor",
+        "referenceDeviation": [],
+        "referenceUnparseable": [],
+        "selected": false,
+        "source": "abo",
+        "sourceId": "abo-B0000000A2"
+      },
+      {
+        "aReasons": [
+          "gates_passed_with_flags"
+        ],
+        "aSelected": false,
+        "aStatus": "accepted",
+        "bStatus": "ok",
+        "blockers": [],
+        "category": {
+          "a": "sehpa",
+          "b": "sehpa",
+          "slug": "sehpa",
+          "used": "a"
+        },
+        "equivalents": [],
+        "flags": [
+          {
+            "code": "numeric_gate_only",
+            "detail": {
+              "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+              "profile": "bulk-abo-1"
+            },
+            "disposition": "information"
+          },
+          {
+            "code": "visual_not_checked",
+            "detail": null,
+            "disposition": "information"
+          }
+        ],
+        "grossDeviation": false,
+        "id": "abo:B0000000A3",
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "modelId": "B0000000A3",
+        "mount": "floor",
+        "referenceDeviation": [],
+        "referenceUnparseable": [],
+        "selected": false,
+        "source": "abo",
+        "sourceId": "abo-B0000000A3"
+      },
+      {
+        "aReasons": [
+          "gates_passed_with_flags"
+        ],
+        "aSelected": false,
+        "aStatus": "accepted",
+        "bStatus": "ok",
+        "blockers": [],
+        "category": {
+          "a": "sehpa",
+          "b": "sehpa",
+          "slug": "sehpa",
+          "used": "a"
+        },
+        "equivalents": [],
+        "flags": [
+          {
+            "code": "numeric_gate_only",
+            "detail": {
+              "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+              "profile": "bulk-abo-1"
+            },
+            "disposition": "information"
+          },
+          {
+            "code": "visual_not_checked",
+            "detail": null,
+            "disposition": "information"
+          }
+        ],
+        "grossDeviation": false,
+        "id": "abo:B0000000A4",
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "modelId": "B0000000A4",
+        "mount": "floor",
+        "referenceDeviation": [],
+        "referenceUnparseable": [],
+        "selected": false,
+        "source": "abo",
+        "sourceId": "abo-B0000000A4"
+      },
+      {
+        "aReasons": [
+          "gates_passed_with_flags"
+        ],
+        "aSelected": true,
+        "aStatus": "accepted",
+        "bStatus": "ok",
+        "blockers": [],
+        "category": {
+          "a": "panel_radiator",
+          "b": "petek",
+          "slug": "petek",
+          "used": "b"
+        },
+        "equivalents": [],
+        "flags": [
+          {
+            "code": "category_missing_from_b",
+            "detail": "panel_radiator",
+            "disposition": "information"
+          }
+        ],
+        "grossDeviation": false,
+        "id": "renoda-fixture:panel-radiator-600",
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "category_missing_from_b"
+          },
+          {
+            "a": "panel_radiator",
+            "b": "petek",
+            "code": "category_precedence",
+            "used": "b"
+          },
+          {
+            "code": "reference_deviation",
+            "kind": "generator_params",
+            "maxRatio": 0.1333
+          }
+        ],
+        "modelId": "panel-radiator-600",
+        "mount": "wall",
+        "referenceDeviation": [
+          {
+            "axes": {
+              "height": 0,
+              "width": 0.1333
+            },
+            "gross": false,
+            "kind": "generator_params",
+            "maxRatio": 0.1333
+          }
+        ],
+        "referenceUnparseable": [],
+        "selected": true,
+        "source": "renoda-fixture",
+        "sourceId": "fixture-panel-radiator-600"
+      },
+      {
+        "aReasons": [
+          "a02_fit_failed",
+          "final_a01_missing",
+          "scale_basis_missing"
+        ],
+        "aSelected": false,
+        "aStatus": "quarantined",
+        "bStatus": "review",
+        "blockers": [
+          "mobile_not_produced",
+          "mount_anchor_missing"
+        ],
+        "category": {
+          "a": null,
+          "b": "lavabo-dolabi",
+          "slug": "lavabo-dolabi",
+          "used": "b"
+        },
+        "equivalents": [],
+        "flags": [
+          {
+            "code": "selection_difference",
+            "detail": {
+              "aSelected": false,
+              "bSelected": true
+            },
+            "disposition": "information"
+          },
+          {
+            "code": "mobile_missing",
+            "detail": "NOT_PRODUCED",
+            "disposition": "mobile_reason"
+          }
+        ],
+        "grossDeviation": false,
+        "id": "renoda-sam3d:basin-pedestal",
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "selection_difference"
+          },
+          {
+            "code": "source_flag",
+            "flag": "mobile_missing"
+          },
+          {
+            "a": null,
+            "b": "lavabo-dolabi",
+            "code": "category_precedence",
+            "used": "b"
+          }
+        ],
+        "modelId": "basin-pedestal",
+        "mount": "floor",
+        "referenceDeviation": [],
+        "referenceUnparseable": [],
+        "selected": false,
+        "source": "renoda-sam3d",
+        "sourceId": "basin-pedestal"
+      },
+      {
+        "aReasons": [
+          "a02_fit_failed",
+          "final_a01_missing",
+          "owner_drop_visual_hold",
+          "scale_basis_missing"
+        ],
+        "aSelected": false,
+        "aStatus": "rejected",
+        "bStatus": "review",
+        "blockers": [
+          "mobile_not_produced",
+          "mount_anchor_missing",
+          "owner_drop"
+        ],
+        "category": {
+          "a": null,
+          "b": "kucuk-ev-aleti",
+          "slug": "kucuk-ev-aleti",
+          "used": "b"
+        },
+        "equivalents": [],
+        "flags": [
+          {
+            "code": "mobile_missing",
+            "detail": "NOT_PRODUCED",
+            "disposition": "mobile_reason"
+          }
+        ],
+        "grossDeviation": false,
+        "id": "renoda-sam3d:toaster-2-slot",
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "mobile_missing"
+          },
+          {
+            "a": null,
+            "b": "kucuk-ev-aleti",
+            "code": "category_precedence",
+            "used": "b"
+          }
+        ],
+        "modelId": "toaster-2-slot",
+        "mount": "surface",
+        "referenceDeviation": [],
+        "referenceUnparseable": [],
+        "selected": false,
+        "source": "renoda-sam3d",
+        "sourceId": "toaster-2-slot"
+      },
+      {
+        "aReasons": [
+          "gates_passed_with_flags"
+        ],
+        "aSelected": true,
+        "aStatus": "accepted",
+        "bStatus": "ok",
+        "blockers": [],
+        "category": {
+          "a": "camasir-makinesi",
+          "b": "camasir-makinesi",
+          "slug": "camasir-makinesi",
+          "used": "a"
+        },
+        "equivalents": [],
+        "flags": [
+          {
+            "code": "mobile_missing",
+            "detail": "MOBILE_DERIVATIVE_FAILED",
+            "disposition": "mobile_reason"
+          }
+        ],
+        "grossDeviation": false,
+        "id": "renoda-sam3d:washer-front-white",
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "mobile_missing"
+          },
+          {
+            "code": "mobile_worker_derivation",
+            "reason": "MOBILE_DERIVATIVE_FAILED"
+          },
+          {
+            "code": "reference_deviation",
+            "kind": "a02_target",
+            "maxRatio": 0
+          }
+        ],
+        "modelId": "washer-front-white",
+        "mount": "floor",
+        "referenceDeviation": [
+          {
+            "axes": {
+              "depth": 0,
+              "height": 0,
+              "width": 0
+            },
+            "gross": false,
+            "kind": "a02_target",
+            "maxRatio": 0
+          }
+        ],
+        "referenceUnparseable": [],
+        "selected": true,
+        "source": "renoda-sam3d",
+        "sourceId": "washer-front-white"
+      }
+    ],
+    "referenceDeviationGrossRatio": 0.25,
+    "samEquivalentsSha256": null,
+    "scaleEvidence": "owner-approved-measured-not-independent",
+    "schema": "keyif.a09-adapter-report/1",
+    "selection": {
+      "aOnly": [],
+      "bOnly": [],
+      "missingFromA": [],
+      "policyRevision": 3,
+      "revision": "r3-synthetic-basin",
+      "sha256": "dfca689591d0d99ffe36519ff1123f024bbe699504588714bfd13880f1f4eca0"
+    },
+    "supplement": null,
+    "unrecognisedReasons": {}
+  },
+  "gate": {
+    "admitted": 6,
+    "blocked": 4,
+    "byteTotals": {
+      "aggregateUnique": 1517,
+      "images": 681,
+      "mobile": 388,
+      "primary": 448
+    },
+    "categoryRolesSha256": "1972e8eafcfe00bcf485d264de3f998cb65dfb032161732161237a92336b6ca7",
+    "counts": {
+      "category": {
+        "camasir-makinesi": 1,
+        "kucuk-ev-aleti": 1,
+        "lavabo-dolabi": 1,
+        "petek": 1,
+        "sehpa": 6
+      },
+      "source": {
+        "abo": 6,
+        "renoda-fixture": 1,
+        "renoda-sam3d": 3
+      },
+      "status": {
+        "ok": 6,
+        "review": 4
+      }
+    },
+    "digestPolicy": {
+      "categoryRoles": "sha256 of stableJson(parsed role table)",
+      "inputArtifacts": "sha256 of exact input bytes",
+      "selection": "sha256 of stableJson(selection)"
+    },
+    "evidencePolicy": {
+      "attested": [
+        "front +Z",
+        "source scale basis",
+        "appearance not independently verified"
+      ],
+      "bulkProfile": {
+        "attested": [
+          "front: numeric screen, not viewed",
+          "appearance: not reviewed",
+          "source scale basis"
+        ],
+        "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+        "profile": "bulk-abo-1",
+        "records": 4
+      },
+      "measured": [
+        "sha256",
+        "bytes",
+        "triangles",
+        "textureSize",
+        "pbr",
+        "bounds",
+        "origin",
+        "imageDimensions"
+      ],
+      "nearDuplicateImagesDetected": false,
+      "scaleRemediation": "A should scale uniformly; regenerate rather than stretch when proportions differ by more than 10%. Importer never rescales geometry."
+    },
+    "limits": {
+      "maxFileBytes": 5242880,
+      "maxTexturePx": 2048,
+      "maxTriangles": 50000,
+      "minImageShortEdge": 800,
+      "minImages": 2,
+      "mobileMaxTexturePx": 1024,
+      "mobileMaxTriangles": 25000,
+      "originEpsilonM": 0.005,
+      "scaleAbsoluteFloorM": 0.005,
+      "scaleTolerance": 0.05
+    },
+    "mobileDerivationPending": 1,
+    "quarantine": [
+      "abo:B000000002",
+      "abo:B0000000A2",
+      "renoda-sam3d:basin-pedestal",
+      "renoda-sam3d:toaster-2-slot"
+    ],
+    "records": [
+      {
+        "admitted": true,
+        "id": "abo:B000000001",
+        "identity": {
+          "imageKeys": [
+            "abo:image:a71844b9f3fb966cf6253cc381adac8901f967d81edf5b6fc8e6f7f3bff68c78",
+            "abo:image:250cd2957165a8e6c23324dc6c85f1ba940a000109c594e88284b15c4d92ce30"
+          ],
+          "modelKey": "abo:model:B000000001",
+          "productKey": "abo:family:b9d94cc01b780390f0fb3ebcc41e3360"
+        },
+        "information": [],
+        "publicName": "Synthetic Side Table",
+        "reasons": [],
+        "scaleEvidence": "dataset-attested-not-real-world-size",
+        "selected": true
+      },
+      {
+        "admitted": false,
+        "id": "abo:B000000002",
+        "identity": {
+          "imageKeys": [
+            "abo:image:14273b4ca5b07b2b24f1fbf90da96764bcc9e0d6e88ec0847df71010310a8f89",
+            "abo:image:f89abad64ecb0989f327b22cf7f89409920582ce9637f394e2f259b139aa275c"
+          ],
+          "modelKey": "abo:model:B000000002",
+          "productKey": "abo:family:172ccad81f7816b900dcb73c15024177"
+        },
+        "information": [],
+        "publicName": "Synthetic Coffee Table",
+        "reasons": [
+          "status_review"
+        ],
+        "scaleEvidence": "dataset-attested-not-real-world-size",
+        "selected": false
+      },
+      {
+        "admitted": true,
+        "id": "abo:B0000000A1",
+        "identity": {
+          "imageKeys": [
+            "abo:image:0dd5696e464b054b463733a7a78080ae0c19df654d2d9551fa8a6512d64d4c33",
+            "abo:image:df1cc2498ff1f4cc9d3d3b93d87f4c1a8c3493870df818755007111828e1de80"
+          ],
+          "modelKey": "abo:model:B0000000A1",
+          "productKey": "abo:family:2f2d67f6684a848f6ba80a64ecf95d12"
+        },
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "publicName": "Synthetic Bulk Table A",
+        "reasons": [],
+        "scaleEvidence": "dataset-attested-not-real-world-size",
+        "selected": false
+      },
+      {
+        "admitted": false,
+        "id": "abo:B0000000A2",
+        "identity": {
+          "imageKeys": [
+            "abo:image:a88c86fb343b2c93c5112896c82313dd610881b220aaad6e9ce85fd37a5b30a7",
+            "abo:image:eb7bb52af036819084a10c3a9552e4d999c96f43d1c4dc6482b346f2be92dd06"
+          ],
+          "modelKey": "abo:model:B0000000A2",
+          "productKey": "abo:family:2502dc12de8d8655ee9bb07fc93a17fc"
+        },
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "publicName": "Synthetic Bulk Table B",
+        "reasons": [
+          "status_review"
+        ],
+        "scaleEvidence": "dataset-attested-not-real-world-size",
+        "selected": false
+      },
+      {
+        "admitted": true,
+        "id": "abo:B0000000A3",
+        "identity": {
+          "imageKeys": [
+            "abo:image:f39ee8a04a8e3e69583937723f9887665713070f77da767b4dfe47430b157814",
+            "abo:image:0b1e51f66b76e9291bf8f4522681dab5ef139426d4d62a2e0c39d7bceca8d419"
+          ],
+          "modelKey": "abo:model:B0000000A3",
+          "productKey": "abo:family:98e9d9998a75dffc76f88b3db035e543"
+        },
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "publicName": "Synthetic Bulk Table C",
+        "reasons": [],
+        "scaleEvidence": "dataset-attested-not-real-world-size",
+        "selected": false
+      },
+      {
+        "admitted": true,
+        "id": "abo:B0000000A4",
+        "identity": {
+          "imageKeys": [
+            "abo:image:31493dbb594d98035a67f60452bcecb7c716ac2637905d2c50a43e82f5996b97",
+            "abo:image:1bd22456199acfd6290463e9f3e3470e7d556f2ca2559129762603d61e331b5b"
+          ],
+          "modelKey": "abo:model:B0000000A4",
+          "productKey": "abo:family:b9d94cc01b780390f0fb3ebcc41e3360"
+        },
+        "information": [
+          {
+            "code": "numeric_gate_only",
+            "policySha256": "9b43c5b1e87a4d33a02076cd4a97c3cb2515b713aa4604aef77bf43236fd13bf",
+            "profile": "bulk-abo-1"
+          },
+          {
+            "code": "source_flag",
+            "flag": "numeric_gate_only"
+          },
+          {
+            "code": "source_flag",
+            "flag": "visual_not_checked"
+          }
+        ],
+        "publicName": "Synthetic Side Table Blue",
+        "reasons": [],
+        "scaleEvidence": "dataset-attested-not-real-world-size",
+        "selected": false
+      },
+      {
+        "admitted": true,
+        "id": "renoda-fixture:panel-radiator-600",
+        "identity": {
+          "imageKeys": [
+            "renoda-fixture:image:7dd68658e51197cf138ac8919e1b928482d471f84535bdd6fef18e22f45d34e6",
+            "renoda-fixture:image:8efb0823fed6fd4cde7f10294e5126cfadea7474878533fa5447e0e869770eac"
+          ],
+          "modelKey": "renoda-fixture:model:panel-radiator-600",
+          "productKey": "renoda-fixture:family:0ffb20e796d2973a97aca1ce6b5f9576"
+        },
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "category_missing_from_b"
+          },
+          {
+            "a": "panel_radiator",
+            "b": "petek",
+            "code": "category_precedence",
+            "used": "b"
+          },
+          {
+            "code": "reference_deviation",
+            "kind": "generator_params",
+            "maxRatio": 0.1333
+          }
+        ],
+        "publicName": "Panel Radiator 600",
+        "reasons": [],
+        "scaleEvidence": "owner-approved-measured-not-independent",
+        "selected": true
+      },
+      {
+        "admitted": false,
+        "id": "renoda-sam3d:basin-pedestal",
+        "identity": {
+          "imageKeys": [],
+          "modelKey": "renoda-sam3d:model:basin-pedestal",
+          "productKey": "renoda-sam3d:family:7fd3f1f6b7d3fa0d35cd48d6cb8126a2"
+        },
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "selection_difference"
+          },
+          {
+            "code": "source_flag",
+            "flag": "mobile_missing"
+          },
+          {
+            "a": null,
+            "b": "lavabo-dolabi",
+            "code": "category_precedence",
+            "used": "b"
+          }
+        ],
+        "publicName": "Basin Pedestal",
+        "reasons": [
+          "appearance_attestation_missing",
+          "dimensions_missing",
+          "images_not_distinct",
+          "mobile_missing",
+          "mobile_not_produced",
+          "model_generator_missing",
+          "mount_anchor_missing",
+          "photo_provenance_invalid",
+          "primary_missing",
+          "sam_image_set_invalid",
+          "scale_basis_missing",
+          "status_review"
+        ],
+        "scaleEvidence": "missing",
+        "selected": false
+      },
+      {
+        "admitted": false,
+        "id": "renoda-sam3d:toaster-2-slot",
+        "identity": {
+          "imageKeys": [],
+          "modelKey": "renoda-sam3d:model:toaster-2-slot",
+          "productKey": "renoda-sam3d:family:e5f7aa3e467472a3522b0260e14c1625"
+        },
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "mobile_missing"
+          },
+          {
+            "a": null,
+            "b": "kucuk-ev-aleti",
+            "code": "category_precedence",
+            "used": "b"
+          }
+        ],
+        "publicName": "Toaster 2 Slot",
+        "reasons": [
+          "appearance_attestation_missing",
+          "dimensions_missing",
+          "images_not_distinct",
+          "mobile_missing",
+          "mobile_not_produced",
+          "model_generator_missing",
+          "mount_anchor_missing",
+          "owner_drop",
+          "photo_provenance_invalid",
+          "primary_missing",
+          "sam_image_set_invalid",
+          "scale_basis_missing",
+          "status_review"
+        ],
+        "scaleEvidence": "missing",
+        "selected": false
+      },
+      {
+        "admitted": true,
+        "id": "renoda-sam3d:washer-front-white",
+        "identity": {
+          "imageKeys": [
+            "renoda-sam3d:image:eebfe9d0c4f2bad5f2be075792b86d3b7ce9f8202431684c4d04a52453f23ba9",
+            "renoda-sam3d:image:55c9c436f58ec85ad9ace3e21097e53d0100688809456647b12a02382ce781c8"
+          ],
+          "modelKey": "renoda-sam3d:model:washer-front-white",
+          "productKey": "renoda-sam3d:family:35348e467999daee64738b1b7d921c8a"
+        },
+        "information": [
+          {
+            "code": "source_flag",
+            "flag": "mobile_missing"
+          },
+          {
+            "code": "mobile_worker_derivation",
+            "reason": "MOBILE_DERIVATIVE_FAILED"
+          },
+          {
+            "code": "reference_deviation",
+            "kind": "a02_target",
+            "maxRatio": 0
+          }
+        ],
+        "publicName": "Washer Front White",
+        "reasons": [],
+        "scaleEvidence": "owner-approved-measured-not-independent",
+        "selected": true
+      }
+    ],
+    "scaleBasisDeclaredOnly": 0,
+    "schemaVersion": 1,
+    "seedAdmissible": true,
+    "seedBlockers": [],
+    "selectedCount": 3,
+    "selectionSha256": "dfca689591d0d99ffe36519ff1123f024bbe699504588714bfd13880f1f4eca0",
+    "sourceArtifacts": [
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B000000001-1.jpg",
+        "sha256": "a71844b9f3fb966cf6253cc381adac8901f967d81edf5b6fc8e6f7f3bff68c78"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B000000001-2.jpg",
+        "sha256": "250cd2957165a8e6c23324dc6c85f1ba940a000109c594e88284b15c4d92ce30"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B000000002-1.jpg",
+        "sha256": "14273b4ca5b07b2b24f1fbf90da96764bcc9e0d6e88ec0847df71010310a8f89"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B000000002-2.jpg",
+        "sha256": "f89abad64ecb0989f327b22cf7f89409920582ce9637f394e2f259b139aa275c"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A1-1.jpg",
+        "sha256": "0dd5696e464b054b463733a7a78080ae0c19df654d2d9551fa8a6512d64d4c33"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A1-2.jpg",
+        "sha256": "df1cc2498ff1f4cc9d3d3b93d87f4c1a8c3493870df818755007111828e1de80"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A2-1.jpg",
+        "sha256": "a88c86fb343b2c93c5112896c82313dd610881b220aaad6e9ce85fd37a5b30a7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A2-2.jpg",
+        "sha256": "eb7bb52af036819084a10c3a9552e4d999c96f43d1c4dc6482b346f2be92dd06"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A3-1.jpg",
+        "sha256": "f39ee8a04a8e3e69583937723f9887665713070f77da767b4dfe47430b157814"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A3-2.jpg",
+        "sha256": "0b1e51f66b76e9291bf8f4522681dab5ef139426d4d62a2e0c39d7bceca8d419"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A4-1.jpg",
+        "sha256": "31493dbb594d98035a67f60452bcecb7c716ac2637905d2c50a43e82f5996b97"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "abo:out/img/B0000000A4-2.jpg",
+        "sha256": "1bd22456199acfd6290463e9f3e3470e7d556f2ca2559129762603d61e331b5b"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:A-09-final-manifest-report.md",
+        "sha256": "049134f4b441c7108c67b3821de8efd52d0556433d508385dd257b246d0153f2"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:COMPLETED.json",
+        "sha256": "d3a82416348f9c1ef8374e42d3bd831327dc0fd84f76c87f621e43a75db58518"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:INPUTS.json",
+        "sha256": "e1f7503b5a1a6e89f2b390f40a0512ccbcce1f0f613609aa25779a565592df83"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:SUMMARY.json",
+        "sha256": "da646333abef2b1722ae919077696f3e0ba3a37e9fff8cd16c3c3a5f30172084"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:final-manifest-v1.jsonl",
+        "sha256": "c38d4b9e3fbe2537938a287d69e8568ea9922d84d12c80c70fca77367f90c799"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:fixture-approved-nominal.json",
+        "sha256": "22cabd2af3cd212fccecfd52cc8cc59896cea1e69328e426677d8f2c011ac9dd"
+      },
+      {
+        "kind": "a09_final",
+        "path": "additions:sam-approved-nominal.json",
+        "sha256": "22cabd2af3cd212fccecfd52cc8cc59896cea1e69328e426677d8f2c011ac9dd"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a01/abo-B000000001/receipt.json",
+        "sha256": "6ce4102ca803dfc39515ca7b0668e59a4f4b4b650aeda64661439e6ceb705af1"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a01/abo-B000000002/receipt.json",
+        "sha256": "7d606b8ab5d1bb2ede6e1e5e09291b02148d2d911f34e07df855f12e798bc305"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a01/fixture-panel-radiator-600/receipt.json",
+        "sha256": "8231cf0f1b358c3273b52d5ace7d6432972cbf4382793aecd3eed03ed0585daa"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a01/washer-front-white/receipt.json",
+        "sha256": "22f847261e0fb7cbcc1c367c2ba14521e886573f42a9eab30c47498eacbd57d2"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/abo-B000000001/front-view.json",
+        "sha256": "b4e3b4dfa4c2650c45f353584d4246864d14c8dc75067ed7fbbf5f1a71b8e209"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/abo-B000000001/receipt.json",
+        "sha256": "972f87bb0f0df677ba39d60965a92e91d35c649030b6f3a63256d2e7aa4894d9"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/abo-B000000002/front-view.json",
+        "sha256": "35b032c2fb51d6d4fb87a8bb52bbf3b017dc2d705a02ebc81d08ecd6418e561c"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/abo-B000000002/receipt.json",
+        "sha256": "aad6eebc56f10e0711edc81a22df53cd5c67b388dd44f1f158d97fc54af93e46"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/fixture-panel-radiator-600/front-view.json",
+        "sha256": "b573d0aaf1085d5eebf8d9448c3dc47608ee65509070e7c9b5eef2af4ec489f8"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/fixture-panel-radiator-600/receipt.json",
+        "sha256": "48e8219d80907abb0afd7c568e4233a77d7c0e528ebd5530417070893d91e771"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/washer-front-white/front-view.json",
+        "sha256": "9a0d1c12a270a8c11583851b300346d654be27621264582149fe53312fb3523e"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a04/washer-front-white/receipt.json",
+        "sha256": "3eabb5a65c2579b0fda74f6ee1ee1b4d13b911562d5349df44d4557700d8282f"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000001/mobile.glb",
+        "sha256": "35f916c9cf551b09d638fe458b518140ea1c2d2b134582026720116261459177"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000001/primary.glb",
+        "sha256": "41feec4e7e58bcf7e646ed51945021b0cef0e5497e325e02d178a25e761e88d0"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000001/receipt.json",
+        "sha256": "8b37a52db3308da409c3a4674bf0949a79ec92715804fdf0a25cd2e3332ed2bc"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000002/mobile.glb",
+        "sha256": "8f4253053f70de11176c3b5633ad7eaf0c18504a17310cfaa08a549cd510eb2d"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000002/primary.glb",
+        "sha256": "83a4f01bc66d0153730b43e765ebfcea787afc2043e4ca87a0cf1c5b359d4dc4"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/abo-B000000002/receipt.json",
+        "sha256": "9a19e44312acd591ecdf27841f98de4d95e4df1c37805692b3785bb048cfb503"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/fixture-panel-radiator-600/mobile.glb",
+        "sha256": "94d8fdf1e6921011b091580444491a827e3cba48a849c79fb61bcdaad31635e7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/fixture-panel-radiator-600/primary.glb",
+        "sha256": "21ebb69b49951de43626263a099139746c1d341bdf4c784b28625b60886cd564"
+      },
+      {
+        "kind": "approved_nominal",
+        "path": "catalog:a06/fixture-panel-radiator-600/receipt.json",
+        "sha256": "67297b0bafe9ed3a4b40b09b70e0c68c0f79957fba7f2c09fb6477a8de3503d7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a06/washer-front-white/primary.glb",
+        "sha256": "0b3785a15dc77979894cf8a0420557b12d3b08e057d31c808c58e95e30416314"
+      },
+      {
+        "kind": "approved_nominal",
+        "path": "catalog:a06/washer-front-white/receipt.json",
+        "sha256": "87f8244d390fd7e31fc7389ec24d56f058d1e7437b7aaf8380af42ff6d9f68b7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a07/visual-ledger.json",
+        "sha256": "36ac09ab3cae6df6c049e0c34476deb05ca3c4104fee75ab1090aad6f949bed4"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/abo-families.json",
+        "sha256": "fc8342f714d1d650a1a0deb9afa0671b6055f5a9f4248d993bb8ad33679512dc"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/abo-mapped.json",
+        "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/build-inputs.json",
+        "sha256": "21dacd1516b15fa0c0b0985bf272d821fc9d0f8a2e01c52475fb6a1ccadb4454"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/category-roles.json",
+        "sha256": "46dd4abe71c69da805d77f217e9745e17624f7ee750125c8c36bc18d060e125c"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09/control-v1/sam3d-sources.json",
+        "sha256": "6869cee29951b955ac0fbbc8b8ee3b9c66a5cdc9ba5ff7b16a0634795c95ab8e"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:a09c/washer-front-white/room.png",
+        "sha256": "55c9c436f58ec85ad9ace3e21097e53d0100688809456647b12a02382ce781c8"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1-v1/abo-B0000000A1/receipt.json",
+        "sha256": "8f68e27ab441c044d5884f013e2496c9386c787d33d4e2b27c82ac3dec0b0050"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1-v1/abo-B0000000A2/receipt.json",
+        "sha256": "194a4f8978b4855fec769656e9330c5a26d8367bf74bbdb1ae120818719d5654"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1-v1/abo-B0000000A3/receipt.json",
+        "sha256": "d0ceebdf1f77393e7ad3290c0606543e70fb7bd6d3d60c225c651514d4f9a0c7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1-v1/abo-B0000000A4/receipt.json",
+        "sha256": "9ed1b6bb17b5dd63573a6674922a0db5f5ec768a65ec4685ede7f401e7c5b7b6"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A1.front-features.json",
+        "sha256": "54d7adace75c1f4003dbb311b24ecd16562d06a8a79241247e184ec014474c58"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A2.front-features.json",
+        "sha256": "e490dcf8fb519fd86e3f961e274ddc347c15f27811865e3741ebcb538d5bbf08"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A3.front-features.json",
+        "sha256": "80e2a5152deb29be2839d9e96e5338c7a9542e47fb61c85c134581cc1f294ee8"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s1f-v1/abo-B0000000A4.front-features.json",
+        "sha256": "30b99758eef03357456bb5ec608ba3294b8621ba6c62abab078b535fc1f9ae20"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s3-v1/abo-B0000000A1/receipt.json",
+        "sha256": "d7f9f896039c3bf40ba1a5d4079b1dd388baa06898eafd9b08cd3420aef03872"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s3-v1/abo-B0000000A2/receipt.json",
+        "sha256": "7f74f27ee7755c9d82fd089171ef465b878335bde28c597798674475f081383e"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s3-v1/abo-B0000000A3/receipt.json",
+        "sha256": "54692887d3ac079bbf03e0790131d66ef05d0d6a7187cf2d151f92742d6805bf"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s3-v1/abo-B0000000A4/receipt.json",
+        "sha256": "2047449ca2c707aecfa0303779bb5cc1dff04df846edbe64aa7f21418878ee03"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A1/mobile.glb",
+        "sha256": "caef1bf91769bf44ce9cb53abfed1e1f6a0c689dfbe31e8af863bb0cd620ca4e"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A1/primary.glb",
+        "sha256": "d7798377837d8fcf82e481f0722bf18865bf1ed5cb98411d0f684134e89fbec1"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A1/receipt.json",
+        "sha256": "62c92f0968ed4318b711370e6ec407128bc539f86aab40cef893ba0088974a45"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A2/mobile.glb",
+        "sha256": "5a8ba2e14391ceac4d14276311f6af3b26068cce46daf6384e940149e0ef63fa"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A2/primary.glb",
+        "sha256": "8d98960c2e659f1c9286f171fd21d3269a48ab51744098acaa8a000183285dcf"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A2/receipt.json",
+        "sha256": "c5a9b3dd9bd3c1e0e886c66fe248c986bac035924367015f0e4b7c5cc8606c3d"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A3/mobile.glb",
+        "sha256": "0352abbe73d0d437348d51e228ca0d127a43b5bb0c94e0f7b2a129c4ed0aee2b"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A3/primary.glb",
+        "sha256": "fa76f09b2bab83f65d28e2f23805e7d12a894d19887f61f27c65a01dfecd9590"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A3/receipt.json",
+        "sha256": "d61fca3be0dd21db717c34ffb5b1aeaa4690b29d9644ca3288da71ab4d877509"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A4/mobile.glb",
+        "sha256": "3c51ea9d84a3892437739ee811ffaa04e839374611c53af7194c9ee5d0d83cca"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A4/primary.glb",
+        "sha256": "3cbec277b24b61d50d057c2a832079a1448ee4e30384e81722f37e503dbc43ce"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "catalog:cv2-05f/s4-v1/abo-B0000000A4/receipt.json",
+        "sha256": "f64f22dded9bd76e86d7c2bd1b1a7dbcf50cfb60e411fb7ccd754db31f119600"
+      },
+      {
+        "kind": "source_list",
+        "path": "control/abo-mapped.json",
+        "sha256": "ddeb57173fd4bd907438a9059a5f6e5211fb982db4c4804d79deadb5fcd37600"
+      },
+      {
+        "kind": "source_list",
+        "path": "control/selection-inputs.json",
+        "sha256": "1204f73e1b0d2f5538a39eceab712b1d1f19fa18913f9368037bc2a44ebe7fa7"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest-fix.jsonl",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest-fix2.jsonl",
+        "sha256": "f778f2ec2a5021a1a891f19980285ad7d290c236a5a06db791d6f594f21aa4cc"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:manifest.jsonl",
+        "sha256": "015ba55f4bafaf7cbc79f6073abba193ab958b8c2a3ddc913ce81b789170e2a9"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:out-fix2/panel-radiator-600-room.png",
+        "sha256": "8efb0823fed6fd4cde7f10294e5126cfadea7474878533fa5447e0e869770eac"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "fixtures:out-fix2/panel-radiator-600-studio.png",
+        "sha256": "7dd68658e51197cf138ac8919e1b928482d471f84535bdd6fef18e22f45d34e6"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:A-09-final-manifest-report.md",
+        "sha256": "049134f4b441c7108c67b3821de8efd52d0556433d508385dd257b246d0153f2"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:COMPLETED.json",
+        "sha256": "768e3462ff67218a65ab417226f2bc0fcbd1ebeee498407fde61d1c2210f7696"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:INPUTS.json",
+        "sha256": "18dd71aace6a67f92cbe52ca6ed8dccfc190c6f14c97fd2c887f6175fcb9d90b"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:SUMMARY.json",
+        "sha256": "24f1f9e0640befd3987547bfb458907804f684619f7230f86b73270d5d7dd274"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:final-manifest-v1.jsonl",
+        "sha256": "f65b2558ea5191dc4edd240437b62c446b48cbf09a79f8e7d9cee3145428264a"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:fixture-approved-nominal.json",
+        "sha256": "c0ba300f87fd71683fa7e5cb1aa19245a66f97afac3c3f175554d479a5e2ee5a"
+      },
+      {
+        "kind": "a09_final",
+        "path": "output:sam-approved-nominal.json",
+        "sha256": "13ebb56c857b2fa043d420c62e53d8ce8e374d060bc3189e8127e199212c1f60"
+      },
+      {
+        "kind": "a09_evidence",
+        "path": "sam:out/washer-front-white-studio.png",
+        "sha256": "eebfe9d0c4f2bad5f2be075792b86d3b7ce9f8202431684c4d04a52453f23ba9"
+      },
+      {
+        "kind": "selection",
+        "path": "selection-r3.json",
+        "sha256": "dfca689591d0d99ffe36519ff1123f024bbe699504588714bfd13880f1f4eca0"
+      }
+    ],
+    "totalRecords": 10
+  }
+}

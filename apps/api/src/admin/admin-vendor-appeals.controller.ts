@@ -109,7 +109,8 @@ export class AdminVendorAppealsController {
       const appeal = await this.claim(tx, id, OPEN, AppealStatus.ACCEPTED, { decisionNote: note, decidedAt: now, decidedById: admin.id });
       // The account must still be the one the appeal was about; a vendor approved meanwhile rolls everything back.
       const reinstated = await tx.vendorProfile.updateMany({
-        where: { id: appeal.vendorId, status: { in: [VendorStatus.REJECTED, VendorStatus.SUSPENDED] } },
+        // CV3-01b §3.3: never the platform line owner (it cannot file an appeal; defence in depth with the DB trigger).
+        where: { id: appeal.vendorId, status: { in: [VendorStatus.REJECTED, VendorStatus.SUSPENDED] }, platform: { is: null } },
         data: { status: VendorStatus.APPROVED, decisionReason: note, decidedAt: now, decidedById: admin.id },
       });
       if (reinstated.count === 0) {

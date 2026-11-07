@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import { mergeMeshData, type MeshData } from '../extrude';
+import { MATERIAL_SLOTS, type HandleStyle, type MaterialSlot } from './constants';
+import { boxMesh, meshTriangles, partsToMeshData } from './mesh';
+import { carcassLayout, type CarcassInput, type Part } from './parts';
+import { defaultOptions, loadRenodaLine, optionCombos, sizesOf, type LineTemplate } from './lineData.testkit';
+
+const data = loadRenodaLine();
+const inputOf = (t: LineTemplate, c: Partial<CarcassInput>): CarcassInput => {
+  const firstSlotKind = t.payload.slots?.[0]?.kind;
+  return { moduleType: t.moduleType, ...(firstSlotKind ? { firstSlotKind } : {}), width: t.width, height: t.height, depth: t.depth, options: defaultOptions(t.payload), line: data.line, handle: 'bar', inRun: false, ...c };
+};
+
+describe('CV3-02a boxMesh (§6)', () => {
+  const mesh = boxMesh([7200, 5800, 180], [-2910, 4600, -100], 'x', true);
+
+  it('is 6 outward quads, 24 vertices, 12 triangles, in metres', () => {
+    expect(mesh.positions.length).toBe(24 * 3);
+    expect(mesh.indices.length).toBe(36);
+    const xs = [...mesh.positions].filter((_, i) => i % 3 === 0);
+    const ys = [...mesh.positions].filter((_, i) => i % 3 === 1);
+    const zs = [...mesh.positions].filter((_, i) => i % 3 === 2);
+    expect([Math.min(...xs), Math.max(...xs)]).toEqual([expect.closeTo(-0.3, 6), expect.closeTo(-0.282, 6)]);
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([expect.closeTo(0.1, 6), expect.closeTo(0.82, 6)]);
+    expect([Math.min(...zs), Math.max(...zs)]).toEqual([expect.closeTo(-0.3, 6), expect.closeTo(0.28, 6)]);
+    // Every triangle winds towards its declared normal, and that normal points away from the box centre.
+    const centre = [-0.291, 0.46, -0.01];
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const [a, b, c] = [mesh.indices[t]!, mesh.indices[t + 1]!, mesh.indices[t + 2]!].map((i) => [0, 1, 2].map((k) => mesh.positions[i * 3 + k]!));
+      const u = [0, 1, 2].map((k) => b![k]! - a![k]!);
+      const v = [0, 1, 2].map((k) => c![k]! - a![k]!);
+      const cross = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+      const n = [0, 1, 2].map((k) => mesh.normals[mesh.indices[t]! * 3 + k]!);
+      expect(cross.reduce((s, x, k) => s + x * n[k]!, 0)).toBeGreaterThan(0);
+      expect([0, 1, 2].reduce((s, k) => s + (a![k]! - centre[k]!) * n[k]!, 0)).toBeGreaterThan(0);
+    }
+  });
+
+  it('UVs are metres with U along the grain: the length when it runs along it, the width when across', () => {
+    const uvExtent = (m: MeshData, face: number) => {
+      const us = [0, 1, 2, 3].map((i) => m.uvs[(face * 4 + i) * 2]!);
+      const vs = [0, 1, 2, 3].map((i) => m.uvs[(face * 4 + i) * 2 + 1]!);
+      return [Math.max(...us) - Math.min(...us), Math.max(...vs) - Math.min(...vs)].map((x) => Math.round(x * 1000) / 1000);
+    };
+    // Faces are emitted −X, +X, −Y, +Y, −Z, +Z; face 1 is the side panel's broad +X face (Y × Z = 0.72 × 0.58).
+    expect(uvExtent(mesh, 1)).toEqual([0.72, 0.58]);
+    expect(uvExtent(boxMesh([7200, 5800, 180], [0, 0, 0], 'x', false), 1)).toEqual([0.58, 0.72]);
+    // A door (thickness Z): grain along its height on the front face.
+    expect(uvExtent(boxMesh([7170, 5970, 180], [0, 0, 0], 'z', true), 5)).toEqual([0.717, 0.597]);
+  });
+});
+
+describe('CV3-02a partsToMeshData and budgets (§6)', () => {
+  it('merges per slot, skips invisible parts and never returns an empty mesh; mergeMeshData is exported', () => {
+    const parts = carcassLayout(inputOf(data.templates.find((t) => t.seedKey === 'ust-dolap')!, { options: { glass: true, hinge: 'L', shelves: 1 } })).parts;
+    const meshes = partsToMeshData(parts);
+    expect(Object.keys(meshes).sort()).toEqual(['carcass', 'front', 'glass', 'handle']);
+    expect(meshTriangles(meshes)).toBe(parts.length * 12);
+    const hidden = parts.map((p): Part => (p.slot === 'glass' ? { ...p, visible: false } : p));
+    expect(Object.keys(partsToMeshData(hidden)).sort()).toEqual(['carcass', 'front', 'handle']);
+    expect(partsToMeshData([])).toEqual({});
+    expect(mergeMeshData([]).indices.length).toBe(0);
+  });
+
+  const BUDGET = 600;
+  it.each(data.templates.map((t) => [t.seedKey, t] as const))('%s: every size × declared value × run × handle ≤ 600 triangles in ≤ 4 slot meshes', (key, t) => {
+    let max = 0;
+    for (const width of sizesOf(t.payload.params.width))
+      for (const height of sizesOf(t.payload.params.height))
+        for (const depth of sizesOf(t.payload.params.depth))
+          for (const options of optionCombos(t.payload))
+            for (const inRun of [false, true])
+              for (const handle of ['bar', 'knob', 'gola'] as HandleStyle[]) {
+                const meshes = partsToMeshData(carcassLayout(inputOf(t, { width, height, depth, options: { ...defaultOptions(t.payload), ...options }, inRun, handle })).parts);
+                const slots = Object.entries(meshes) as [MaterialSlot, MeshData][];
+                expect(slots.length).toBeLessThanOrEqual(4);
+                for (const [slot, m] of slots) {
+                  expect(MATERIAL_SLOTS).toContain(slot);
+                  expect(m.indices.length).toBeGreaterThan(0);
+                }
+                max = Math.max(max, meshTriangles(meshes));
+              }
+    expect(max).toBeLessThanOrEqual(BUDGET);
+    // Pinned per template (a change is a reviewed geometry change); independent of the order tests run in (review 15).
+    expect({ [key]: max }).toMatchSnapshot();
+  });
+
+  it('a 25-module U kitchen stays ≤ 15 000 triangles and ≤ 100 slot meshes (worst options: glass, bar handles, in a run)', () => {
+    const t = (key: string) => data.templates.find((x) => x.seedKey === key)!;
+    const modules: [string, Partial<CarcassInput>][] = [
+      // Wall A (base run, corner start): 0.9 corner + 3 × base + dishwasher + sink.
+      ['l-kose-alt', {}], ['alt-dolap', { width: 0.6 }], ['cekmeceli-alt', { width: 0.6 }], ['bulasik-makinesi-kapagi', {}], ['evye-alti', { width: 0.8 }],
+      // Wall B: oven under, drawers, base, blind corner, filler.
+      ['firin-alti', {}], ['cekmeceli-alt', { width: 0.8, options: { drawers: 4, drawerSplit: 'top-small' } }], ['alt-dolap', { width: 0.9 }], ['kor-kose-alt', { width: 1.2 }], ['alt-dolgu', {}],
+      // Wall C: tall bank and its end panel.
+      ['firin-boy', { height: 2.2 }], ['buzdolabi-boy', { height: 2.2 }], ['boy-dolap', { height: 2.2, options: { shelves: 5, hinge: 'L' } }], ['yan-panel', { height: 2.2 }],
+      // Wall units.
+      ['kose-ust', { height: 0.72 }], ['ust-dolap', { width: 0.6, options: { glass: true } }], ['ust-dolap', { width: 0.8, options: { glass: true } }], ['ust-dolap', { width: 0.9, options: { glass: true } }],
+      ['ust-dolap', { width: 1.2, options: { glass: true } }], ['ust-dolap', { width: 0.45 }], ['ust-dolap', { width: 0.6 }], ['acik-raf', { width: 0.9 }], ['ust-dolgu', {}], ['ust-dolap-kisa', { width: 0.6 }], ['ust-dolap', { width: 1.0 }],
+    ];
+    expect(modules).toHaveLength(25);
+    let triangles = 0;
+    let meshes = 0;
+    for (const [key, c] of modules) {
+      const tpl = t(key);
+      const out = partsToMeshData(carcassLayout(inputOf(tpl, { ...c, options: { ...defaultOptions(tpl.payload), ...c.options }, inRun: true })).parts);
+      triangles += meshTriangles(out);
+      meshes += Object.keys(out).length;
+    }
+    expect(triangles).toBeLessThanOrEqual(15_000);
+    expect(meshes).toBeLessThanOrEqual(100);
+    expect({ triangles, meshes }).toMatchSnapshot();
+  });
+});

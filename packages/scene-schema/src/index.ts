@@ -12,6 +12,18 @@
  * optional fields are allowed without a bump.
  */
 import { z } from 'zod';
+import {
+  CONFIG_DIMENSION_MAX,
+  CONFIG_OPTIONS_MAX,
+  ConfigOptionIdSchema,
+  ConfigOptionKeySchema,
+  ConfigOptionValueSchema,
+  noReservedOptionKeys,
+} from './configPrimitives';
+import { CompositionSchema, MODULAR_LIMITS } from './modular';
+
+export * from './configPrimitives';
+export * from './modular';
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -191,6 +203,17 @@ export const StructureOpeningSchema = z.object({
 });
 export type StructureOpening = z.infer<typeof StructureOpeningSchema>;
 
+/**
+ * CV3-01a: a stable identity for one room wall. `RoomDocument.walls[i]` describes edge
+ * `floorPolygon[i] → floorPolygon[i+1]`. Ids are minted by the server, unique per room and kept by
+ * room copies; `wallIndex` stays the key of all older wall-keyed data. Template seeds never carry them.
+ * The pattern admits `__proto__`: code that keys anything by wall id uses a `Map` (or
+ * `Object.create(null)`), never a plain object.
+ */
+export const WALL_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export const RoomWallSchema = z.object({ id: z.string().regex(WALL_ID_PATTERN) });
+export type RoomWall = z.infer<typeof RoomWallSchema>;
+
 export const RoomDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   source: RoomSourceSchema,
@@ -215,7 +238,20 @@ export const RoomDocumentSchema = z.object({
   /** Doors/windows in interior walls (task 50-E). Absent/empty means none, as for `structures`. */
   structureOpenings: z.array(StructureOpeningSchema).optional(),
   surfaceColors: SurfaceColorsSchema.optional(),
+  /** CV3-01a: one entry per polygon edge, in edge order. Absent on rooms saved before wall ids. */
+  walls: z.array(RoomWallSchema).optional(),
 }).superRefine((room, ctx) => {
+  if (room.walls) {
+    if (room.walls.length !== room.floorPolygon.length) ctx.addIssue({
+      code: 'custom', path: ['walls'],
+      message: 'There must be exactly one wall per polygon edge.',
+    });
+    const ids = new Set<string>();
+    room.walls.forEach(({ id }, index) => {
+      if (ids.has(id)) ctx.addIssue({ code: 'custom', path: ['walls', index, 'id'], message: 'Wall ids must be unique.' });
+      ids.add(id);
+    });
+  }
   const seen = new Set<number>();
   room.surfaceColors?.walls?.forEach(({ wallIndex }, index) => {
     if (seen.has(wallIndex) || wallIndex >= room.floorPolygon.length) ctx.addIssue({
@@ -232,9 +268,100 @@ export type RoomDocument = z.infer<typeof RoomDocumentSchema>;
 export const PlacementOriginSchema = z.enum(['MANUAL', 'AI']);
 export type PlacementOrigin = z.infer<typeof PlacementOriginSchema>;
 
+// CV3-01a (custom furniture): per-field shapes only. Cross-item rules (run and slot references, corners, limits) are
+// `validateScene` BLOCK issues, so a stored or filtered scene always parses. The shared option id/key/value shapes live
+// in ./configPrimitives (CV3-01b: the template revision schema reuses them without an import cycle).
+const ConfigOptionsSchema = z
+  .custom<unknown>(noReservedOptionKeys)
+  .pipe(
+    z
+      .record(ConfigOptionKeySchema, ConfigOptionValueSchema)
+      .refine((o) => Object.keys(o).length <= CONFIG_OPTIONS_MAX),
+  );
+
+/**
+ * The highest template revision a config may pin (CV3-01b-2 review S1): it fits the `integer` column with room to spare and
+ * equals the revisions read's 9-digit bound, so a crafted value is a 400, never a database error.
+ */
+export const CONFIG_TEMPLATE_REV_MAX = 999_999_999;
+
+/**
+ * CV3-03 ADR-03-1: a run's length bound, metres. Runs, insets and member offsets are frame-independent: they never change
+ * when the room or a structure is edited, and every member pose is derived from them (`applyRunPoses`).
+ */
+export const RUN_MAX_M = 30;
+
+/** A configured module (CV3): its own size in metres within a template revision's ranges (checked by `resolveConfig`). */
+export const PlacedItemConfigSchema = z
+  .object({
+    templateRev: z.number().int().positive().max(CONFIG_TEMPLATE_REV_MAX),
+    width: z.number().positive().max(CONFIG_DIMENSION_MAX.width),
+    height: z.number().positive().max(CONFIG_DIMENSION_MAX.height),
+    depth: z.number().positive().max(CONFIG_DIMENSION_MAX.depth),
+    options: ConfigOptionsSchema.default({}),
+    frontFinish: ConfigOptionIdSchema.optional(),
+    handle: ConfigOptionIdSchema.optional(),
+    carcass: ConfigOptionIdSchema.optional(),
+    worktop: ConfigOptionIdSchema.optional(),
+  })
+  .strict();
+export type PlacedItemConfig = z.infer<typeof PlacedItemConfigSchema>;
+
+/** An appliance or sink in a configured host's slot (CV3). */
+export const PlacedItemSlotSchema = z
+  .object({ hostItemId: z.string().min(1).max(64), key: ConfigOptionIdSchema })
+  .strict();
+export type PlacedItemSlot = z.infer<typeof PlacedItemSlotSchema>;
+
+/**
+ * CV2-16e0a: schema-level hard ceilings (metres) for a stored `params` value, so a scene can never carry absurd sizes.
+ * The per-product range (`product_param_specs`, 16e0b) is the real rule.
+ */
+export const PARAM_MAX_M = { width: 12, depth: 4, height: 4 } as const;
+
+/**
+ * CV2-16e0a: the chosen size of a stretchable product (the value, not intent: a clamp or snap is persisted here).
+ * Absent = the product's default size, exactly as before. Exclusive with `config`.
+ */
+export const PlacedItemParamsSchema = z
+  .object({
+    width: z.number().positive().max(PARAM_MAX_M.width).optional(),
+    depth: z.number().positive().max(PARAM_MAX_M.depth).optional(),
+    height: z.number().positive().max(PARAM_MAX_M.height).optional(),
+    open: z.number().min(0).max(1).optional(),
+  })
+  .strict();
+export type PlacedItemParams = z.infer<typeof PlacedItemParamsSchema>;
+
+/**
+ * CV2-16e0a: what a placed item is bound to (intent; `position`/`rotationY`/`wallIndex` stay as the cache). An `ITEM` host is not in the
+ * union; it is added later (CV3 worktops) together with its own capability key. Exclusive with `runId`, `slot`, `compositionId`, `parentItemId`.
+ */
+export const PlacedItemHostSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('RAIL'), railId: z.string().min(1).max(64) }).strict(),
+  z
+    .object({
+      kind: z.literal('OPENING'),
+      openingId: z.string().min(1).max(64),
+      place: z.enum(['BELOW', 'ABOVE', 'FILL']),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('WALL'),
+      wallIndex: z.number().int().nonnegative(),
+      from: z.number().finite().min(0),
+      to: z.number().finite().min(0),
+    })
+    .strict()
+    .refine((host) => host.to > host.from, { message: 'to must be greater than from', path: ['to'] }),
+]);
+export type PlacedItemHost = z.infer<typeof PlacedItemHostSchema>;
+
 /**
  * A catalog product placed in the design. Scale is always 1 (FR-VND-07) and
- * therefore not stored. Dimensions come from the product record, never from here.
+ * therefore not stored. Dimensions come from the product record, never from here,
+ * except for a configured module (CV3 `config`).
  */
 export const PlacedItemSchema = z.object({
   id: z.string().min(1),
@@ -250,6 +377,23 @@ export const PlacedItemSchema = z.object({
   /** For SURFACE anchors: the placed item whose top surface hosts this one. */
   parentItemId: z.string().min(1).optional(),
   origin: PlacementOriginSchema.default('MANUAL'),
+  /** CV3: a configured module; its size comes from here instead of the product (`itemDims`). */
+  config: PlacedItemConfigSchema.optional(),
+  /** CV3: the kitchen run that owns this item; its `wallIndex` is then derived from the run, not authoritative. */
+  runId: z.string().min(1).max(64).optional(),
+  /** CV3: the configured host slot this item sits in. */
+  slot: PlacedItemSlotSchema.optional(),
+  /**
+   * CV3-03 (ADR-03-1): metres from the run's fixed end to this member's near edge. Frame-independent; the member's
+   * `position`, `rotationY` and `wallIndex` are a cache derived from it (`applyRunPoses`).
+   */
+  runOffset: z.number().min(0).max(RUN_MAX_M).optional(),
+  /** MOD-1a: the composition (`SceneDocument.compositions`) this item is a member of; cross-item rules are `validateScene`. */
+  compositionId: z.string().min(1).max(64).optional(),
+  /** CV2-16e0a: the chosen size of a stretchable product; absent = the product's default size. Exclusive with `config`. */
+  params: PlacedItemParamsSchema.optional(),
+  /** CV2-16e0a: the host (rail, opening, wall span) this item is bound to; exclusive with run, slot, composition and surface parent. */
+  host: PlacedItemHostSchema.optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
@@ -280,16 +424,24 @@ export const StructureFinishSchema = z.object({
 export type StructureFinish = z.infer<typeof StructureFinishSchema>;
 
 /**
- * 54-C: a curtain rail (korniş) along a room wall, from `offset` metres after the wall's start for
+ * 54-C: a curtain rail along a room wall, from `offset` metres after the wall's start for
  * `length` metres, its rod `height` metres above the floor. A design-level fitting like a wall
  * finish, so each design of a room has its own. Curtains hang only from a rail.
+ *
+ * 57-D: `mount` says what holds it. `CEILING` is a korniş fixed under the local ceiling: its
+ * height follows the ceiling (the editor keeps writing that effective height to `height`, so a
+ * reader that drops `mount` still gets a wall rail at the right place). `WALL` (or absent, as in
+ * every design saved before 57-D) is a wall-mounted rail whose height the user sets.
  */
+export const CurtainRailMountSchema = z.enum(['CEILING', 'WALL']);
+export type CurtainRailMount = z.infer<typeof CurtainRailMountSchema>;
 export const CurtainRailSchema = z.object({
   id: z.string().min(1),
   wallIndex: z.number().int().nonnegative(),
   offset: z.number().finite(),
   length: z.number().positive().max(20),
   height: z.number().positive().max(10),
+  mount: CurtainRailMountSchema.optional(),
 });
 export type CurtainRail = z.infer<typeof CurtainRailSchema>;
 
@@ -416,6 +568,48 @@ const CapturedEditsSchema = z
     });
   });
 
+/** A run's wall: a room wall by its stable id (CV3-01a Part A) or one face of an interior wall. */
+export const KitchenRunWallRefSchema = z.union([
+  z.object({ wallId: z.string().min(1).max(64) }).strict(),
+  z.object({ structureId: z.string().min(1).max(64), side: z.enum(['A', 'B']) }).strict(),
+]);
+export type KitchenRunWallRef = z.infer<typeof KitchenRunWallRefSchema>;
+
+/**
+ * CV3 (ADR-03-1): a row of base or wall modules along one wall or interior-wall face. Only room-independent quantities are
+ * stored: the wall end the run is measured from (`fixedEnd`), its distance from that end (`inset`) and, per wall vertex,
+ * the run that meets this one there (`corners`). The span follows the members (`PlacedItem.runOffset`); there is no
+ * stored length. Replaces the 01a `start`/`end`/`corner` fields outright (never on `main`, no legacy reader).
+ */
+export const KitchenRunSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    kind: z.enum(['BASE', 'WALL']),
+    wall: KitchenRunWallRefSchema,
+    /** The wall end the run is measured from. */
+    fixedEnd: z.enum(['START', 'END']).default('START'),
+    /** Metres from that wall end to the run's fixed end. */
+    inset: z.number().min(0).max(RUN_MAX_M).default(0),
+    /** The run that meets this one at the wall's start / end vertex (reciprocity is a `validateScene` rule). */
+    corners: z
+      .object({ start: z.string().min(1).max(64).optional(), end: z.string().min(1).max(64).optional() })
+      .strict()
+      .optional(),
+    plinth: z
+      .object({ height: z.number().min(0.05).max(0.2), recess: z.number().min(0).max(0.1), finish: ConfigOptionIdSchema })
+      .strict()
+      .optional(),
+    cornice: z.object({ height: z.number().min(0.02).max(0.2), finish: ConfigOptionIdSchema }).strict().optional(),
+    /**
+     * CV3-04 (ADR-04-1): the run's worktop finish, a `worktop` option id of the run's line (BASE runs only). The worktop
+     * is derived per run, never stored; absent means the line's first visible worktop option. Needs
+     * `custom-furniture-v2`.
+     */
+    worktop: z.object({ finish: ConfigOptionIdSchema }).strict().optional(),
+  })
+  .strict();
+export type KitchenRun = z.infer<typeof KitchenRunSchema>;
+
 export const SceneDocumentSchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   roomId: z.string().min(1),
@@ -435,6 +629,10 @@ export const SceneDocumentSchema = z.object({
   structureFinishes: z.array(StructureFinishSchema).optional(),
   /** Optional (54-C): curtain rails on room walls; curtains hang only from these. */
   curtainRails: z.array(CurtainRailSchema).optional(),
+  /** Optional (CV3): kitchen runs; absent on every scene without custom furniture. */
+  kitchenRuns: z.array(KitchenRunSchema).max(8).optional(),
+  /** Optional (MOD-1a): placed modular groups; absent on every scene without one. */
+  compositions: z.array(CompositionSchema).max(MODULAR_LIMITS.compositions).optional(),
   lighting: z
     .object({
       preset: LightingPresetSchema.default('DAYLIGHT'),
@@ -444,10 +642,24 @@ export const SceneDocumentSchema = z.object({
       fixtures: z.array(FixtureLightSchema).optional(),
       /** Optional user-controlled sun; absence preserves legacy preset payloads without a write-back. */
       exterior: ExteriorLightSchema.optional(),
+      /**
+       * CV2-16c2: ids of the default ceiling spots placed when a room was created from a template or the configurator. Only an
+       * item listed here AND still showing the default spot product is a default spot (switch, quota exemption). Dangling ids
+       * are tolerated. Absent = none; an older client strips the key (the spots then count as ordinary items).
+       */
+      defaultSpotIds: z.array(z.string().min(1).max(64)).max(64).optional(),
+      /** CV2-16c2: the "Varsayılan spotlar" switch; `false` keeps the default spots placed (and priced) but dark. Absent = on. */
+      defaultSpotsOn: z.boolean().optional(),
     })
     .default({ preset: 'DAYLIGHT', fixtureItemId: null }),
 });
 export type SceneDocument = z.infer<typeof SceneDocumentSchema>;
+
+/**
+ * CV3-01a Part F: the API accepts a design save or check body up to this many bytes (JSON, exactly `PUT /designs/:id`
+ * and `POST /designs/:id/check`); every other route keeps 100 kB.
+ */
+export const DESIGN_BODY_LIMIT = 192 * 1024;
 
 // ───────────────────────────── helpers ─────────────────────────────
 
@@ -478,3 +690,5 @@ export * from './taxonomy';
 export * from './taxonomy/catalog';
 
 export * from './retypeCapturedObject';
+export * from './capabilities';
+export * from './configTemplates';

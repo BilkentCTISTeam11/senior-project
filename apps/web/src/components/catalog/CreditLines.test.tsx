@@ -6,9 +6,20 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import type * as ReactI18next from 'react-i18next';
 import type * as CreditsApi from '../../catalog/credits.api';
-import type { CatalogCredits, ModelCredit, ProductCredits } from '../../catalog/credits.api';
+import { textureLineParts, textureSourceCredits } from '../../catalog/credits.api';
+import type {
+  CatalogCredits,
+  ModelCredit,
+  ProductCredits,
+  TextureCredit,
+} from '../../catalog/credits.api';
 import { CreditsPage } from '../../pages/CreditsPage';
-import { CreditLink, ModelCreditView, ProductCreditsSection } from './CreditLines';
+import {
+  CreditLink,
+  ModelCreditView,
+  ProductCreditsSection,
+  ProductTextureLine,
+} from './CreditLines';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -226,4 +237,116 @@ it('opens external credit links in the same tab (browser Back works), keeping re
   expect(link.hasAttribute('target')).toBe(false);
   expect(link.getAttribute('rel')).toBe('noopener noreferrer nofollow');
   expect(link.getAttribute('aria-label')).toBe('ok');
+});
+
+const plaster: TextureCredit = {
+  source: 'ambientcg',
+  slot: 'normal',
+  licenceId: 'CC0-1.0',
+  licenceName: 'CC0 1.0',
+  licenceUrl: 'https://docs.ambientcg.com/license/',
+  author: 'ambientCG',
+  attribution: 'ambientCG (ambientcg.com) — CC0-1.0',
+  sourceUrl: 'https://ambientcg.com/view?id=PaintedPlaster017',
+  changes: 'resized to 1024 px',
+};
+
+it('credits the texture source of a paint once, even without a model (CV2-16b1a)', async () => {
+  state.product = {
+    data: {
+      productSlug: 'boya',
+      productName: 'Boya',
+      models: [],
+      textures: [plaster, { ...plaster, slot: 'roughness' }],
+    } satisfies ProductCredits,
+  };
+  const el = await mount(<ProductCreditsSection slug="boya" />);
+  expect(el.querySelector('[data-testid="product-credits"]')).not.toBeNull();
+  const lines = el.querySelectorAll('[data-testid="texture-credit"]');
+  expect(lines).toHaveLength(1);
+  expect(lines[0]?.textContent).toContain('ambientCG (ambientcg.com) — CC0-1.0');
+  expect(lines[0]?.querySelector('a[href="https://docs.ambientcg.com/license/"]')).not.toBeNull();
+});
+
+it('shows texture groups on the global page and keeps older payloads working (CV2-16b1a)', async () => {
+  const base: CatalogCredits = { groups: [], items: [], page: 1, pageSize: 50, total: 0 };
+  state.catalog = { data: base, isPending: false, isError: false };
+  const old = await mount(<CreditsPage />);
+  expect(old.querySelector('[data-testid="credits-texture-groups"]')).toBeNull();
+  state.catalog = {
+    data: {
+      ...base,
+      textureGroups: [
+        {
+          source: 'ambientcg',
+          licenceId: 'CC0-1.0',
+          licenceName: 'CC0 1.0',
+          licenceUrl: 'https://docs.ambientcg.com/license/',
+          attribution: 'ambientCG (ambientcg.com) — CC0-1.0',
+          productCount: 60,
+        },
+      ],
+    },
+    isPending: false,
+    isError: false,
+  };
+  const el = await mount(<CreditsPage />);
+  const section = el.querySelector('[data-testid="credits-texture-groups"]');
+  expect(section?.textContent).toContain('credits.texturesTitle');
+  expect(section?.textContent).toContain('credits.textureSources.ambientcg');
+  expect(section?.textContent).toContain('credits.products {"count":60}');
+});
+
+it('dedupes texture credits by source line', () => {
+  expect(textureSourceCredits(undefined)).toEqual([]);
+  expect(textureSourceCredits([plaster, { ...plaster, slot: 'roughness' }])).toEqual([plaster]);
+});
+
+const deck: TextureCredit = {
+  source: 'polyhaven',
+  slot: 'color',
+  licenceId: 'CC0-1.0',
+  licenceName: 'CC0 1.0',
+  licenceUrl: 'https://polyhaven.com/license',
+  author: 'Rob Tuytel / Poly Haven',
+  attribution: 'Poly Haven (polyhaven.com) — CC0-1.0',
+  sourceUrl: 'https://polyhaven.com/a/wood_floor_deck',
+  changes: 'resized to 1024 px, AO baked into colour, WebP',
+};
+
+it('names the Poly Haven artist and the site on the product credit line (CV2-16b1b)', async () => {
+  state.product = {
+    data: {
+      productSlug: 'parke',
+      productName: 'Parke',
+      models: [],
+      textures: [deck, { ...deck, slot: 'normal' }, plaster],
+    } satisfies ProductCredits,
+  };
+  const el = await mount(<ProductCreditsSection slug="parke" />);
+  const lines = [...el.querySelectorAll('[data-testid="texture-credit"]')].map(
+    (line) => line.textContent ?? '',
+  );
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toContain('Rob Tuytel / Poly Haven · Poly Haven (polyhaven.com) — CC0-1.0');
+  // ambientCG's author is the site itself: not repeated before its attribution.
+  expect(lines[1]).toContain('credits.texture: ambientCG (ambientcg.com) — CC0-1.0');
+});
+
+it('shows one short texture licence line on the product page, nothing without credited rows (CV2-16b1b)', async () => {
+  state.product = {
+    data: { productSlug: 'parke', productName: 'Parke', models: [], textures: [deck] },
+  };
+  const el = await mount(<ProductTextureLine slug="parke" />);
+  expect(el.querySelector('[data-testid="product-texture-line"]')?.textContent).toBe(
+    'credits.textureLine {"sources":"credits.textureSources.polyhaven","licence":"CC0"}',
+  );
+  state.product = { data: { productSlug: 'boya', productName: 'Boya', models: [] } };
+  const none = await mount(<ProductTextureLine slug="boya" />);
+  expect(none.querySelector('[data-testid="product-texture-line"]')).toBeNull();
+  expect(textureLineParts([plaster, { ...plaster, slot: 'roughness' }])).toEqual({
+    sources: ['ambientcg'],
+    licences: ['CC0'],
+  });
+  expect(textureLineParts([])).toBeNull();
 });

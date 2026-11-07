@@ -6,7 +6,7 @@ import {
   type RoomDocument,
   type SceneDocument,
 } from '@keyif/scene-schema';
-import { previousAnchorsOf, previousSurfaceBindingsOf, recessFieldsOf } from '@keyif/scene-engine';
+import { customFurnitureBaselineOf, previousAnchorsOf, previousSurfaceBindingsOf, recessFieldsOf } from '@keyif/scene-engine';
 import type { EditorProduct } from './editor.api';
 import { dimsOf, recessRootGeometryMapOf, validateEditorScene } from './editor.store';
 
@@ -117,7 +117,7 @@ describe('the editor validator path gives the server verdicts for saved recessed
     const scene = sceneOf(y);
     return validateEditorScene(
       room, scene, Object.fromEntries(products.map((p) => [p.id, p])),
-      previousAnchorsOf(scene), previousSurfaceBindingsOf(scene),
+      previousAnchorsOf(scene), previousSurfaceBindingsOf(scene), customFurnitureBaselineOf(scene, new Map()),
     );
   };
   const reasonsOf = (y: number, products: EditorProduct[]) =>

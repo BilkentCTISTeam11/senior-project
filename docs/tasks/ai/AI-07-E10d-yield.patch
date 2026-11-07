@@ -1,0 +1,730 @@
+diff --git a/packages/scene-engine/src/layout/solve.ts b/packages/scene-engine/src/layout/solve.ts
+index 18d1e753..d9ad48a2 100644
+--- a/packages/scene-engine/src/layout/solve.ts
++++ b/packages/scene-engine/src/layout/solve.ts
+@@ -67,6 +67,7 @@ import {
+   type LayoutResult,
+   type UnplacedReason,
+ } from './types';
++import { YIELD_OPTIONS, yieldOptional, type YieldOptions } from './yield';
+ 
+ const RequestSchema = z
+   .object({
+@@ -267,6 +268,9 @@ const PROMOTED_REASONS: ReadonlySet<string> = new Set([
+  * can wrap each of its return paths here (spec 4.4.4, E10d). Test seams: `limits`, the shared search budget (`LAYOUT_LIMITS`
+  * except in tests that exhaust it on purpose); `trace`, called with the displacement solve before its keep decision (an observer
+  * only: it never changes the result).
++ *
++ * AI-07 E10d (spec 4.5): with importance, `yieldOptional` runs on the winner of every return path: optional low-priority FLOOR
++ * items yield as `ROOM_FULL` in a tight room. Test and replay seam: `yieldOptions` (`YIELD_OPTIONS` except in the T calibration).
+  */
+ export function solveLayoutWith(
+   input: LayoutInput,
+@@ -274,8 +278,18 @@ export function solveLayoutWith(
+   comfort: ComfortOptions,
+   limits: { cost: number; total: number } = LAYOUT_LIMITS,
+   trace?: (displacement: DisplacementTrace) => void,
++  yieldOptions: YieldOptions = YIELD_OPTIONS,
+ ): LayoutResult {
+-  return solveRetries(input, zones, comfort, { cost: limits.cost, total: limits.total }, trace);
++  const winner = solveRetries(input, zones, comfort, { cost: limits.cost, total: limits.total }, trace);
++  // AI-07 E10d (spec 4.5.1, review finding 1): the yield pass wraps every return path of `solveRetries` (most cramped rooms are
++  // `COMPLETE` and return early there), with what the shared budget still has. Without importance the result is exactly E10b/E9.
++  if ((winner.status !== 'COMPLETE' && winner.status !== 'PARTIAL') || !hasImportance(input)) return winner;
++  return yieldOptional(
++    input,
++    winner,
++    { cost: limits.cost - winner.search.cost, total: limits.total - winner.search.total },
++    yieldOptions,
++  );
+ }
+ 
+ /** What a test sees of the displacement solve (`solveLayoutWith` `trace`): its inputs, the winner it competes with, its result. */
+diff --git a/packages/scene-engine/src/layout/types.ts b/packages/scene-engine/src/layout/types.ts
+index ef6f3c90..5800427c 100644
+--- a/packages/scene-engine/src/layout/types.ts
++++ b/packages/scene-engine/src/layout/types.ts
+@@ -43,7 +43,12 @@ export type UnplacedReason =
+   | 'BLOCKED'
+   | 'WALKWAY_BLOCKED'
+   | 'SEARCH_LIMIT'
+-  | 'BASELINE_BLOCKED';
++  | 'BASELINE_BLOCKED'
++  /**
++   * AI-07 E10d (spec 4.5.5): an optional low-priority FLOOR item the solver placed and then took out again because the room is
++   * tight (`yieldOptional`); only with importance. The API's `UNPLACED_CODES` already carry it (not repairable).
++   */
++  | 'ROOM_FULL';
+ 
+ export interface LayoutResult {
+   status: 'COMPLETE' | 'PARTIAL' | 'INVALID_INPUT' | 'BASELINE_BLOCKED';
+@@ -102,6 +107,13 @@ export interface LayoutResult {
+      * whose verdict is known (not kept); not solved (E10b review finding 2).
+      */
+     displaceRetry?: 'kept' | 'rejected' | 'skipped' | 'duplicate';
++    /**
++     * AI-07 E10d (spec 4.5.4): only with importance, when the yield pass's trigger fired (no 0.8 m walkway between the openings,
++     * or a use-zone intrusion between a yieldable and an essential item): accepted yields (`count`, each a candidate with its
++     * dependents), by the trigger each fixed (`walkway`: lifted the walkway, `useZone`: removed an intrusion pair), and
++     * `skipped` when the shared budget ran out before the pass finished.
++     */
++    yielded?: { count: number; walkway: number; useZone: number; skipped?: boolean };
+   };
+ }
+ 
+diff --git a/packages/scene-engine/src/layout/yield.ts b/packages/scene-engine/src/layout/yield.ts
+new file mode 100644
+index 00000000..d34610d8
+--- /dev/null
++++ b/packages/scene-engine/src/layout/yield.ts
+@@ -0,0 +1,270 @@
++import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
++import { previousAnchorsOf } from '../anchors';
++import { lightBudget, resolveFixtureLights } from '../lighting';
++import { previousSurfaceBindingsOf } from '../surfaceBindings';
++import { productKind, validateScene, type ValidationResult } from '../validation';
++import { walkwayClearance } from '../walkway';
++import { effectiveRelations } from './effective';
++import { hasImportance, importanceOf } from './importance';
++import { dependenciesOf, LayoutRelationsSchema } from './relations';
++import { lexical } from './scoring';
++import { layoutFloorObstacles, layoutUnreachableOpenings } from './solve';
++import type { LayoutInput, LayoutResult } from './types';
++import { USE_ZONE_LIMITS, useZoneExemptions, useZoneOverlap, useZoneShape } from './useZones';
++
++/** AI-07 E10d (spec 4.5): the yield pass's switches (a test and replay seam of `solveLayoutWith`, like the E9d switches). */
++export interface YieldOptions {
++  /** T: a non-essential FLOOR item yields only at or below this slot priority (pre-registered 2; spec 4.5.6). */
++  maxPriority: number;
++  /** The walkway between openings the pass restores (the registered CRAMPED proxy's `walkwayWidthM < 0.8`). */
++  walkwayM: number;
++  /** At most this many yields (a candidate with its dependents counts once) per input. */
++  maxYields: number;
++}
++export const YIELD_OPTIONS: Readonly<YieldOptions> = Object.freeze({
++  maxPriority: 2,
++  walkwayM: 0.8,
++  maxYields: 4,
++});
++
++/** What the yield pass did (`search.yielded`): accepted yields by the trigger they fixed; `skipped`: the budget ran out first. */
++export type YieldReport = NonNullable<LayoutResult['search']['yielded']>;
++
++/** An issue's identity across two validations (as `solveWith` compares baseline warnings). */
++const issueKey = (i: ValidationResult['issues'][number]) =>
++  JSON.stringify([i.code, [...i.itemIds].sort(lexical), i.details?.kind]);
++
++/**
++ * AI-07 E10d (spec 3.3, 4.5; owner decision 1): optional low-priority floor items yield in a tight room. A pure post-pass over the
++ * solve's winner, run by `solveLayoutWith` on every return path when the input has importance (review finding 1: most cramped
++ * rooms are `COMPLETE`). Without importance, on an invalid or blocked result, or with `maxYields` 0 it returns `result` itself.
++ *
++ * - **Trigger** (the registered CRAMPED proxy, `AI-07-E10-replay.md`): the scene has no `walkwayM` walkway between its openings
++ *   (`walkwayClearance` over `layoutFloorObstacles`, the test behind the `walkwayWidthM` metric), or a yieldable item and an
++ *   essential item form a use-zone intrusion pair (`useZoneOverlap` > `USE_ZONE_LIMITS.pairAreaM2`, not exempt by
++ *   `useZoneExemptions`, at least one of them zoned: the `useZoneIntrusions` metric's pair test). A scene item that is no request
++ *   (an existing item) counts as essential. No trigger: `result` itself, no `yielded` field.
++ * - **Yieldable** (3.3): a placed request that is not essential, has `priority <= maxPriority`, is FLOOR-anchored, is no rug, is no
++ *   light fixture (`fixtures` entry with `fixtureType !== 'NONE'`; review finding 12) and is no existing scene item.
++ * - **Candidates** (4.5.3, Q1): yieldable items by priority ascending, then larger footprint, then item id. An item with placed
++ *   dependents (a surface guest, the item of a model or effective `beside`/`under`/`above`/`centeredOn`/kind-pair relation to
++ *   it, a member of its group), followed transitively, yields only together with them, and only when every one of them is a
++ *   non-essential request that is no light fixture; no orphan is left.
++ * - **Accept** (4.5.4): greedy in that order, at most `maxYields`, until the trigger is gone. A candidate is accepted only when
++ *   its removal lifts the walkway from failing to passing at `walkwayM` or removes an intrusion pair of the trigger, adds no new
++ *   trigger (the walkway does not start failing, no new pair: removing a group anchor never un-exempts a pair), and the
++ *   revalidated scene (`validateScene` with the solver's options plus its layout-volume overlaps, `layoutUnreachableOpenings`) has
++ *   no new BLOCK issue and no new unreachable opening.
++ * - **Budget**: each trial (trigger re-check: one raster) and each revalidation (validator and reachability: two rasters) is
++ *   charged to `total` (+1) and `cost` (items² plus raster units, as `solveWith` counts) against `budget`, what the shared
++ *   `LAYOUT_LIMITS` budget still has; when it runs out the pass stops (`skipped: true`).
++ * - **Report**: a yielded request is unplaced `ROOM_FULL` (`issueCodes: []`), the status becomes `PARTIAL`, lights are resolved
++ *   again on the new scene; `search.yielded` counts the accepted yields by the trigger they fixed.
++ *
++ * Deterministic and order-independent: candidates, dependents and pairs are sorted by id; the scene keeps the winner's order.
++ */
++export function yieldOptional(
++  input: LayoutInput,
++  result: LayoutResult,
++  budget: { cost: number; total: number },
++  options: YieldOptions = YIELD_OPTIONS,
++): LayoutResult {
++  if ((result.status !== 'COMPLETE' && result.status !== 'PARTIAL') || !hasImportance(input) || options.maxYields <= 0)
++    return result;
++  const parsed = LayoutRelationsSchema.safeParse(input.relations);
++  if (!parsed.success) return result;
++  const importance = importanceOf(input);
++  const requests = new Map(input.requests.map((r) => [r.itemId, r]));
++  const existing = new Set(input.scene.items.map((i) => i.id));
++  const polygon = input.room.floorPolygon;
++  const lightFixture = (productId: string) => {
++    const f = input.fixtures.get(productId);
++    return f !== undefined && f.fixtureType !== 'NONE';
++  };
++  /** May leave the scene (alone when yieldable, else only with its host): a non-essential request, no existing item, no light. */
++  const optional = (id: string) => {
++    const r = requests.get(id);
++    return !!r && !existing.has(id) && importance.get(id)?.essential === false && !lightFixture(r.productId);
++  };
++  const yieldable = (item: PlacedItem) => {
++    const r = requests.get(item.id);
++    const d = r && input.products.get(r.productId);
++    return (
++      !!r &&
++      !!d &&
++      optional(item.id) &&
++      r.anchor === 'FLOOR' &&
++      item.anchor === 'FLOOR' &&
++      productKind(d, 'FLOOR') !== 'rug' &&
++      importance.get(item.id)!.priority <= options.maxPriority
++    );
++  };
++  /** An intrusion into this item's zone (or its footprint in a yieldable item's zone) is a trigger: essential or existing. */
++  const essentialItem = (id: string) => !requests.has(id) || importance.get(id)?.essential !== false;
++
++  // Dependents: who depends on whom, over the model relations, the effective ones (kind pairs, groups) and surface guests.
++  const down = new Map<string, Set<string>>();
++  const link = (item: string, target: string) => {
++    if (item !== target) down.set(target, (down.get(target) ?? new Set()).add(item));
++  };
++  for (const r of parsed.data.items) for (const t of dependenciesOf(r)) link(r.item, t);
++  for (const [id, e] of effectiveRelations(input, parsed.data)) {
++    for (const t of dependenciesOf(e)) link(id, t);
++    if (e.pair) link(id, e.pair.target);
++    if (e.group) link(id, e.group.anchor);
++  }
++  for (const i of result.scene.items) if (i.parentItemId) link(i.id, i.parentItemId);
++  /** `id` and every item in `scene` that depends on it, transitively; sorted. */
++  const withDependents = (id: string, scene: SceneDocument): string[] => {
++    const inScene = new Set(scene.items.map((i) => i.id));
++    const out = new Set([id]);
++    const stack = [id];
++    while (stack.length)
++      for (const d of [...(down.get(stack.pop()!) ?? [])].sort(lexical))
++        if (inScene.has(d) && !out.has(d)) {
++          out.add(d);
++          stack.push(d);
++        }
++    return [...out].sort(lexical);
++  };
++
++  const walkwayFails = (scene: SceneDocument) =>
++    walkwayClearance(polygon, input.room.openings, layoutFloorObstacles(input, scene), options.walkwayM).length > 0;
++  /** The trigger's intrusion pairs (`a\0b`, a < b): a yieldable item and an essential one, as `useZoneIntrusions` tests a pair. */
++  const pairsOf = (scene: SceneDocument): Set<string> => {
++    const exempt = useZoneExemptions(
++      scene.items.map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })),
++      input.products,
++      parsed.data.items,
++    );
++    const zoned = scene.items
++      .flatMap((item) => {
++        const d = input.products.get(item.productId);
++        const shape = d && useZoneShape(item, d, polygon);
++        return shape ? [{ item, shape }] : [];
++      })
++      .sort((a, b) => lexical(a.item.id, b.item.id));
++    const out = new Set<string>();
++    for (let a = 0; a < zoned.length; a++)
++      for (let b = a + 1; b < zoned.length; b++) {
++        const x = zoned[a]!,
++          y = zoned[b]!;
++        const trigger =
++          (yieldable(x.item) && essentialItem(y.item.id)) || (yieldable(y.item) && essentialItem(x.item.id));
++        if (!trigger || exempt(x.item.id, y.item.id) || (!x.shape.zones.length && !y.shape.zones.length)) continue;
++        if (useZoneOverlap(x.shape, y.shape) > USE_ZONE_LIMITS.pairAreaM2) out.add(`${x.item.id}\u0000${y.item.id}`);
++      }
++    return out;
++  };
++
++  let scene = result.scene;
++  let state = { walkway: walkwayFails(scene), pairs: pairsOf(scene) };
++  if (!state.walkway && !state.pairs.size) return result;
++
++  const xs = polygon.map((p) => p[0]),
++    zs = polygon.map((p) => p[1]);
++  const rasterUnits = Math.ceil(
++    (Math.ceil((Math.max(...xs) - Math.min(...xs)) / 0.1) * Math.ceil((Math.max(...zs) - Math.min(...zs)) / 0.1)) / 100,
++  );
++  let cost = 0,
++    total = 0;
++  const charge = (trial: SceneDocument, rasters: number) => {
++    total++;
++    cost += Math.max(1, trial.items.length) ** 2 + rasters * rasterUnits;
++  };
++  const exhausted = () => budget.cost - cost <= 0 || budget.total - total <= 0;
++  const validationOptions = {
++    previousAnchors: previousAnchorsOf(input.scene),
++    previousSurfaceBindings: previousSurfaceBindingsOf(input.scene),
++    walkwayWidth: 0.6,
++  };
++  let validation = result.validation;
++  let unreachable = result.unreachableOpeningIds;
++  const yielded = new Set<string>();
++  const report: YieldReport = { count: 0, walkway: 0, useZone: 0 };
++  const area = (item: PlacedItem) => {
++    const d = input.products.get(item.productId)!;
++    return d.width * d.depth;
++  };
++  const priority = (item: PlacedItem) => importance.get(item.id)!.priority;
++  const candidates = result.placed
++    .filter(yieldable)
++    .sort((a, b) => priority(a) - priority(b) || area(b) - area(a) || lexical(a.id, b.id));
++  for (const candidate of candidates) {
++    if (report.count >= options.maxYields || (!state.walkway && !state.pairs.size)) break;
++    if (yielded.has(candidate.id)) continue;
++    const ids = withDependents(candidate.id, scene);
++    if (!ids.every(optional)) continue;
++    if (exhausted()) {
++      report.skipped = true;
++      break;
++    }
++    const gone = new Set(ids);
++    const trial: SceneDocument = { ...scene, items: scene.items.filter((i) => !gone.has(i.id)) };
++    charge(trial, 1);
++    const next = { walkway: walkwayFails(trial), pairs: pairsOf(trial) };
++    const lifts = state.walkway && !next.walkway;
++    const clears = [...state.pairs].some((k) => !next.pairs.has(k));
++    const worse = (!state.walkway && next.walkway) || [...next.pairs].some((k) => !state.pairs.has(k));
++    if ((!lifts && !clears) || worse) continue;
++    if (exhausted()) {
++      report.skipped = true;
++      break;
++    }
++    charge(trial, 2);
++    const checked = validateScene(input.room, trial, input.products, validationOptions);
++    // The solver's own layout-volume overlaps are pairwise: the trial keeps exactly those of the items that remain.
++    const issues = [
++      ...checked.issues,
++      ...validation.issues.filter((i) => i.details?.kind === 'layout-volume' && !i.itemIds.some((id) => gone.has(id))),
++    ];
++    const blocks = new Set(validation.issues.filter((i) => i.severity === 'BLOCK').map(issueKey));
++    const reach = layoutUnreachableOpenings(input, trial);
++    if (
++      issues.some((i) => i.severity === 'BLOCK' && !blocks.has(issueKey(i))) ||
++      reach.some((id) => !unreachable.includes(id))
++    )
++      continue;
++    scene = trial;
++    validation = { ...checked, issues };
++    unreachable = reach;
++    state = next;
++    for (const id of ids) yielded.add(id);
++    report.count++;
++    if (lifts) report.walkway++;
++    else report.useZone++;
++  }
++  const search = { ...result.search, cost: result.search.cost + cost, total: result.search.total + total, yielded: report };
++  if (!yielded.size) return { ...result, search };
++  const lights = resolveFixtureLights({
++    room: input.room,
++    scene,
++    fixtures: input.fixtures,
++    budget: lightBudget(input.deviceTier ?? 'touch'),
++  });
++  const lit = lights.map((l) => l.itemId);
++  const before = new Map(result.unplaced.map((u) => [u.itemId, u]));
++  return {
++    ...result,
++    status: 'PARTIAL',
++    scene,
++    placed: result.placed.filter((i) => !yielded.has(i.id)),
++    unplaced: input.requests.flatMap((r) =>
++      yielded.has(r.itemId)
++        ? [{ itemId: r.itemId, reason: 'ROOM_FULL' as const, issueCodes: [] }]
++        : before.has(r.itemId)
++          ? [before.get(r.itemId)!]
++          : [],
++    ),
++    validation,
++    unreachableOpeningIds: unreachable,
++    litFixtureItemIds: lit,
++    unlitFixtureItemIds: scene.items
++      .filter((i) => {
++        const fixture = input.fixtures.get(i.productId);
++        return fixture && fixture.fixtureType !== 'NONE' && !lit.includes(i.id);
++      })
++      .map((i) => i.id),
++    search,
++  };
++}
+diff --git a/packages/scene-engine/src/layout/yield.test.ts b/packages/scene-engine/src/layout/yield.test.ts
+new file mode 100644
+index 00000000..d1bc88d5
+--- /dev/null
++++ b/packages/scene-engine/src/layout/yield.test.ts
+@@ -0,0 +1,374 @@
++import { describe, expect, it } from 'vitest';
++import { emptyScene, RoomDocumentSchema, type PlacedItem } from '@keyif/scene-schema';
++import type { FixtureDims } from '../lighting';
++import type { ProductDims } from '../validation';
++import { validateScene } from '../validation';
++import { walkwayClearance } from '../walkway';
++import { layoutFloorObstacles, layoutUnreachableOpenings, solveLayout, solveLayoutWith } from './solve';
++import { COMFORT_OPTIONS, USE_ZONE_OPTIONS } from './useZones';
++import { LAYOUT_LIMITS, type LayoutInput, type LayoutRequest, type LayoutResult } from './types';
++import { YIELD_OPTIONS, yieldOptional } from './yield';
++
++/**
++ * AI-07 E10d (spec 4.5, owner decision 1): optional low-priority FLOOR items yield as `ROOM_FULL` in a tight room. Full solves go
++ * through `solveTwice` and `reversed`; the item rules are checked on hand-built scenes through `yieldOptional` itself.
++ */
++
++function solveTwice(input: LayoutInput): LayoutResult {
++  const first = solveLayout(input);
++  expect(JSON.stringify(solveLayout(structuredClone(input)))).toBe(JSON.stringify(first));
++  return first;
++}
++/** The same input with its requests, relation items and product map in reverse order. */
++function reversed(input: LayoutInput): LayoutInput {
++  const relations = input.relations as { items: unknown[] };
++  return {
++    ...structuredClone(input),
++    products: new Map([...input.products].reverse()),
++    requests: [...input.requests].reverse(),
++    relations: { ...relations, items: [...relations.items].reverse() },
++  };
++}
++const sorted = (result: LayoutResult) =>
++  JSON.stringify({
++    placed: [...result.placed].sort((a, b) => (a.id < b.id ? -1 : 1)),
++    unplaced: [...result.unplaced].sort((a, b) => (a.itemId < b.itemId ? -1 : 1)),
++    search: result.search.yielded,
++  });
++
++const product = (productId: string, categorySlug: string, width: number, depth: number, height = 0.8, anchorType: ProductDims['anchorType'] = 'FLOOR'): ProductDims => ({
++  productId,
++  categorySlug,
++  width,
++  depth,
++  height,
++  anchorType,
++});
++const req = (itemId: string, productId: string, priority?: number, essential?: boolean, anchor: LayoutRequest['anchor'] = 'FLOOR'): LayoutRequest => ({
++  itemId,
++  productId,
++  variantId: null,
++  assetVersion: 1,
++  anchor,
++  ...(priority === undefined ? {} : { priority }),
++  ...(essential === undefined ? {} : { essential }),
++});
++const placed = (id: string, productId: string, x: number, z: number, rotationY = 0, extra: Partial<PlacedItem> = {}): PlacedItem => ({
++  id,
++  productId,
++  variantId: null,
++  assetVersion: 1,
++  position: { x, y: 0, z },
++  rotationY,
++  anchor: 'FLOOR',
++  origin: 'AI',
++  ...extra,
++});
++
++// A 5 x 1.5 m corridor: the door on the west wall (x = 0), a window on the east wall (x = 5). A 0.8 m deep item anywhere leaves at
++// most 0.7 m beside it: the 0.6 m walkway holds, the 0.8 m one (the registered CRAMPED proxy) does not.
++const corridor = RoomDocumentSchema.parse({
++  schemaVersion: 1,
++  source: 'TEMPLATE',
++  originClass: 'C',
++  floorPolygon: [
++    [0, 0],
++    [5, 0],
++    [5, 1.5],
++    [0, 1.5],
++  ],
++  ceilingHeight: 2.8,
++  openings: [
++    { id: 'door', wallIndex: 3, type: 'DOOR', width: 0.9, height: 2.1, offset: 0.3 },
++    { id: 'window', wallIndex: 1, type: 'WINDOW', width: 0.9, height: 1.2, sillHeight: 0.9, offset: 0.3 },
++  ],
++});
++// A 5 x 1.6 m hall, the openings centred on the short walls: the solver stands a 0.8 m armchair mid-hall, leaving no 0.8 m path.
++const hall = RoomDocumentSchema.parse({
++  ...corridor,
++  floorPolygon: [
++    [0, 0],
++    [5, 0],
++    [5, 1.6],
++    [0, 1.6],
++  ],
++  openings: corridor.openings.map((o) => ({ ...o, offset: 0.35 })),
++});
++// A 4 x 4 m room with the door on the west wall and a window on the east wall: room to walk around anything below.
++const open = RoomDocumentSchema.parse({
++  schemaVersion: 1,
++  source: 'TEMPLATE',
++  originClass: 'C',
++  floorPolygon: [
++    [0, 0],
++    [4, 0],
++    [4, 4],
++    [0, 4],
++  ],
++  ceilingHeight: 2.8,
++  openings: [
++    { id: 'door', wallIndex: 3, type: 'DOOR', width: 0.9, height: 2.1, offset: 1.5 },
++    { id: 'window', wallIndex: 1, type: 'WINDOW', width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.4 },
++  ],
++});
++
++const PRODUCTS = [
++  product('armchair', 'koltuk', 0.8, 0.8),
++  product('side', 'yan-sehpa', 0.4, 0.4, 0.5),
++  product('rug', 'hali', 0.8, 0.8, 0.01),
++  product('floor-lamp', 'lambader', 0.8, 0.8, 1.6),
++  product('table-lamp', 'masa-lambasi', 0.2, 0.2, 0.4, 'SURFACE'),
++  product('wardrobe', 'gardirop', 1.2, 0.6, 2),
++  product('console', 'konsol-dresuar', 1, 0.4, 0.8),
++];
++const FIXTURES = new Map<string, FixtureDims>([
++  ['floor-lamp', { productId: 'floor-lamp', fixtureType: 'FLOOR_LAMP', width: 0.8, depth: 0.8, height: 1.6, anchorType: 'FLOOR' }],
++  ['table-lamp', { productId: 'table-lamp', fixtureType: 'TABLE_LAMP', width: 0.2, depth: 0.2, height: 0.4, anchorType: 'SURFACE' }],
++]);
++const inputOf = (room: typeof corridor, requests: LayoutRequest[], relations: unknown[] = requests.map((r) => ({ item: r.itemId })), scene = emptyScene('e10d')): LayoutInput => ({
++  room,
++  scene,
++  products: new Map(PRODUCTS.map((p) => [p.productId, p])),
++  fixtures: FIXTURES,
++  requests,
++  relations: { items: relations },
++});
++/** A hand-built `COMPLETE` result: `items` (requests) on top of the input scene, validated as the solver validates. */
++function resultOf(input: LayoutInput, items: PlacedItem[]): LayoutResult {
++  const scene = { ...input.scene, items: [...input.scene.items, ...items] };
++  const validation = validateScene(input.room, scene, input.products, { walkwayWidth: 0.6 });
++  return {
++    status: 'COMPLETE',
++    scene,
++    placed: items,
++    unplaced: [],
++    validation,
++    unreachableOpeningIds: layoutUnreachableOpenings(input, scene),
++    relationErrors: [],
++    litFixtureItemIds: [],
++    unlitFixtureItemIds: [],
++    search: { cost: 0, total: 0 },
++  };
++}
++const walkway08 = (input: LayoutInput, result: LayoutResult) =>
++  walkwayClearance(input.room.floorPolygon, input.room.openings, layoutFloorObstacles(input, result.scene), 0.8).length === 0;
++const FULL = { cost: LAYOUT_LIMITS.cost, total: LAYOUT_LIMITS.total };
++const roomFull = (result: LayoutResult) => result.unplaced.filter((u) => u.reason === 'ROOM_FULL').map((u) => u.itemId);
++
++describe('AI-07 E10d yield pass', () => {
++  describe('full solve on a COMPLETE input (review finding 1)', () => {
++    const at = (priority: number) => inputOf(hall, [req('chair', 'armchair', priority, false)]);
++
++    it('a p2 armchair blocking the 0.8 m path yields as ROOM_FULL', () => {
++      const input = at(2);
++      const plain = solveLayoutWith(input, USE_ZONE_OPTIONS, COMFORT_OPTIONS, LAYOUT_LIMITS, undefined, { ...YIELD_OPTIONS, maxYields: 0 });
++      // Precondition: the E10b solve places the armchair, COMPLETE, and loses the 0.8 m walkway (0.6 m holds).
++      expect(plain.status).toBe('COMPLETE');
++      expect(plain.validation.ok).toBe(true);
++      expect(walkway08(input, plain)).toBe(false);
++      const result = solveTwice(input);
++      expect(result.status).toBe('PARTIAL');
++      expect(result.unplaced).toEqual([{ itemId: 'chair', reason: 'ROOM_FULL', issueCodes: [] }]);
++      expect(result.placed).toEqual([]);
++      expect(result.scene.items).toEqual([]);
++      expect(result.search.yielded).toEqual({ count: 1, walkway: 1, useZone: 0 });
++      expect(walkway08(input, result)).toBe(true);
++      expect(result.validation.ok).toBe(true);
++      expect(result.unreachableOpeningIds).toEqual([]);
++      // Charged to the shared budget, which it stays inside.
++      expect(result.search.total).toBeGreaterThan(plain.search.total);
++      expect(result.search.cost).toBeLessThanOrEqual(LAYOUT_LIMITS.cost);
++      expect(sorted(solveLayout(reversed(input)))).toBe(sorted(result));
++    });
++
++    it('a p3 armchair does not yield at T = 2; at T = 3 it does', () => {
++      const input = at(3);
++      const result = solveTwice(input);
++      expect(result.status).toBe('COMPLETE');
++      expect(result.search.yielded).toEqual({ count: 0, walkway: 0, useZone: 0 });
++      const t3 = solveLayoutWith(input, USE_ZONE_OPTIONS, COMFORT_OPTIONS, LAYOUT_LIMITS, undefined, { ...YIELD_OPTIONS, maxPriority: 3 });
++      expect(roomFull(t3)).toEqual(['chair']);
++    });
++
++    it('without importance the pass never runs: E9 result, no yielded field', () => {
++      const input = inputOf(hall, [req('chair', 'armchair')]);
++      const result = solveTwice(input);
++      expect(result.status).toBe('COMPLETE');
++      expect(result.search.yielded).toBeUndefined();
++      expect(JSON.stringify(result)).toBe(
++        JSON.stringify(solveLayoutWith(input, USE_ZONE_OPTIONS, COMFORT_OPTIONS, LAYOUT_LIMITS, undefined, { ...YIELD_OPTIONS, maxYields: 0 })),
++      );
++    });
++
++    it('an essential armchair never yields', () => {
++      const result = solveTwice(inputOf(hall, [req('chair', 'armchair', 0, true)]));
++      expect(result.status).toBe('COMPLETE');
++      expect(roomFull(result)).toEqual([]);
++    });
++  });
++
++  describe('item rules (hand-built corridor scene, the item at x = 2.5 against the south wall)', () => {
++    const blocking = (itemId: string, productId: string, priority: number, essential: boolean) => {
++      const input = inputOf(corridor, [req(itemId, productId, priority, essential), req('side', 'side', 5, true)]);
++      const result = resultOf(input, [placed(itemId, productId, 2.5, 0.4), placed('side', 'side', 4.6, 1.3)]);
++      expect(walkway08(input, result)).toBe(false);
++      return { input, result };
++    };
++
++    it('the hand-built p2 armchair yields like the solved one', () => {
++      const { input, result } = blocking('chair', 'armchair', 2, false);
++      const out = yieldOptional(input, result, FULL);
++      expect(roomFull(out)).toEqual(['chair']);
++      expect(out.search.yielded).toEqual({ count: 1, walkway: 1, useZone: 0 });
++      expect(out.search.total).toBe(2);
++    });
++
++    it.each([
++      ['an essential', 'armchair', 1, true],
++      ['a lambader (light fixture, review finding 12)', 'floor-lamp', 0, false],
++    ] as const)('%s never yields', (_label, productId, priority, essential) => {
++      const { input, result } = blocking('x', productId, priority, essential);
++      const out = yieldOptional(input, result, FULL);
++      expect(roomFull(out)).toEqual([]);
++      expect(out.placed).toEqual(result.placed);
++    });
++
++    it('a rug never yields', () => {
++      const input = inputOf(corridor, [req('chair', 'armchair', 5, true), req('rug', 'rug', 0, false)]);
++      const result = resultOf(input, [placed('chair', 'armchair', 2.5, 0.4), placed('rug', 'rug', 1.2, 1.0)]);
++      expect(walkway08(input, result)).toBe(false);
++      const out = yieldOptional(input, result, FULL);
++      expect(roomFull(out)).toEqual([]);
++      expect(out.search.yielded).toEqual({ count: 0, walkway: 0, useZone: 0 });
++      expect(out.search.total).toBe(0);
++    });
++
++    it('an existing scene item never yields (and counts as essential)', () => {
++      const scene = { ...emptyScene('e10d'), items: [placed('old', 'armchair', 2.5, 0.4, 0, { origin: 'MANUAL' })] };
++      const input = inputOf(corridor, [req('side', 'side', 1, false)], [{ item: 'side' }], scene);
++      const result = resultOf(input, [placed('side', 'side', 4.6, 1.3)]);
++      expect(walkway08(input, result)).toBe(false);
++      const out = yieldOptional(input, result, FULL);
++      // The side table is yieldable but removing it fixes nothing: no yield.
++      expect(out.scene.items.map((i) => i.id)).toEqual(['old', 'side']);
++      expect(out.search.yielded).toEqual({ count: 0, walkway: 0, useZone: 0 });
++    });
++
++    it('a SURFACE lamp never yields on its own, and keeps its host from yielding (a light never yields)', () => {
++      const input = inputOf(
++        corridor,
++        [req('chair', 'armchair', 2, false), req('lamp', 'table-lamp', 0, false, 'SURFACE'), req('side', 'side', 5, true)],
++        [{ item: 'chair' }, { item: 'lamp', onSurface: 'chair' }, { item: 'side' }],
++      );
++      const lamp = { ...placed('lamp', 'table-lamp', 2.5, 0.4, 0, { anchor: 'SURFACE', parentItemId: 'chair' }), position: { x: 2.5, y: 0.8, z: 0.4 } };
++      const result = resultOf(input, [placed('chair', 'armchair', 2.5, 0.4), lamp, placed('side', 'side', 4.6, 1.3)]);
++      const out = yieldOptional(input, result, FULL);
++      expect(roomFull(out)).toEqual([]);
++      expect(out.search.yielded).toEqual({ count: 0, walkway: 0, useZone: 0 });
++    });
++
++    it('no yield when the removal fixes nothing (a p0 side table far from the path)', () => {
++      const input = inputOf(corridor, [req('chair', 'armchair', 5, true), req('side', 'side', 0, false)]);
++      const result = resultOf(input, [placed('chair', 'armchair', 2.5, 0.4), placed('side', 'side', 4.6, 1.3)]);
++      const out = yieldOptional(input, result, FULL);
++      expect(roomFull(out)).toEqual([]);
++      expect(out.scene).toBe(result.scene);
++      // The trial was charged although nothing was accepted.
++      expect(out.search.total).toBe(1);
++    });
++
++    it('no trigger: the result itself, no yielded field', () => {
++      const input = inputOf(open, [req('chair', 'armchair', 0, false)]);
++      const result = resultOf(input, [placed('chair', 'armchair', 2, 3.5)]);
++      expect(walkway08(input, result)).toBe(true);
++      expect(yieldOptional(input, result, FULL)).toBe(result);
++    });
++
++    it('the budget stop: nothing left, nothing yielded, skipped reported', () => {
++      const { input, result } = blocking('chair', 'armchair', 2, false);
++      const out = yieldOptional(input, result, { cost: 0, total: 0 });
++      expect(roomFull(out)).toEqual([]);
++      expect(out.search.yielded).toEqual({ count: 0, walkway: 0, useZone: 0, skipped: true });
++      // One trial but no budget for its revalidation.
++      const half = yieldOptional(input, result, { cost: LAYOUT_LIMITS.cost, total: 1 });
++      expect(half.search.yielded).toEqual({ count: 0, walkway: 0, useZone: 0, skipped: true });
++      expect(half.search.total).toBe(1);
++    });
++  });
++
++  describe('use-zone trigger (4.5.2)', () => {
++    // An essential wardrobe against the south wall of the open room; a p2 console stands in its 0.7 m front strip.
++    const wardrobe = placed('wardrobe', 'wardrobe', 2, 0.3);
++    const consoleIn = placed('console', 'console', 2, 0.9, Math.PI);
++
++    it('a console intruding into an essential wardrobe\'s front yields (walkway fine)', () => {
++      const input = inputOf(open, [req('wardrobe', 'wardrobe', 4, true), req('console', 'console', 2, false)]);
++      const result = resultOf(input, [wardrobe, consoleIn]);
++      expect(walkway08(input, result)).toBe(true);
++      const out = yieldOptional(input, result, FULL);
++      expect(roomFull(out)).toEqual(['console']);
++      expect(out.search.yielded).toEqual({ count: 1, walkway: 0, useZone: 1 });
++      expect(out.status).toBe('PARTIAL');
++      // Order-independent: the same yield with the requests reversed.
++      const back = { ...input, requests: [...input.requests].reverse() };
++      expect(roomFull(yieldOptional(back, resultOf(back, [consoleIn, wardrobe]), FULL))).toEqual(['console']);
++    });
++
++    it('an intrusion between two optional items is no trigger', () => {
++      const input = inputOf(open, [req('wardrobe', 'wardrobe', 3, false), req('console', 'console', 2, false)]);
++      const result = resultOf(input, [wardrobe, consoleIn]);
++      expect(yieldOptional(input, result, FULL)).toBe(result);
++    });
++  });
++
++  describe('dependents (4.5.3): an anchor yields only with its non-essential guests, never leaving an orphan', () => {
++    // The p2 armchair hosts a side table `beside` it; both block the corridor's 0.8 m path.
++    const scene = (input: LayoutInput) =>
++      resultOf(input, [placed('chair', 'armchair', 2.5, 0.4), placed('guest', 'side', 3.15, 0.25), placed('side', 'side', 4.6, 1.3)]);
++    const relations = [{ item: 'chair' }, { item: 'guest', beside: { itemId: 'chair', side: 'right', gapM: 0.05 } }, { item: 'side' }];
++
++    it('with a non-essential guest: both yield, as one yield', () => {
++      const input = inputOf(corridor, [req('chair', 'armchair', 2, false), req('guest', 'side', 4, false), req('side', 'side', 5, true)], relations);
++      const out = yieldOptional(input, scene(input), FULL);
++      expect(roomFull(out)).toEqual(['chair', 'guest']);
++      expect(out.search.yielded).toEqual({ count: 1, walkway: 1, useZone: 0 });
++      expect(out.scene.items.map((i) => i.id)).toEqual(['side']);
++    });
++
++    it('with an essential guest: the anchor stays', () => {
++      const input = inputOf(corridor, [req('chair', 'armchair', 2, false), req('guest', 'side', 4, true), req('side', 'side', 5, true)], relations);
++      const out = yieldOptional(input, scene(input), FULL);
++      expect(roomFull(out)).toEqual([]);
++    });
++  });
++
++  describe('order and maxYields', () => {
++    // Four p1 consoles, each in the essential wardrobe's front strip at a different place along it: one yield per pair.
++    const wardrobe = { ...placed('wardrobe', 'wardrobe', 2, 0.3), productId: 'wide' };
++    const wide = product('wide', 'gardirop', 3.6, 0.6, 2);
++    const consoles = ['c1', 'c2', 'c3', 'c4', 'c5'].map((id, k) => placed(id, 'small', 0.5 + k * 0.75, 0.75));
++    const small = product('small', 'konsol-dresuar', 0.5, 0.3, 0.8);
++    const inputWith = (requests: LayoutRequest[]): LayoutInput => ({
++      ...inputOf(open, requests),
++      products: new Map([...PRODUCTS, wide, small].map((p) => [p.productId, p])),
++    });
++    const requests = [req('wardrobe', 'wide', 4, true), ...consoles.map((c, k) => req(c.id, 'small', k === 2 ? 0 : 1, false))];
++
++    it('at most maxYields accepted, the lowest priority first, then by id', () => {
++      const input = inputWith(requests);
++      const result = resultOf(input, [wardrobe, ...consoles]);
++      const out = yieldOptional(input, result, FULL);
++      expect(out.search.yielded).toEqual({ count: 4, walkway: 0, useZone: 4 });
++      // c3 is p0 (first); then p1 by id: c1, c2, c4; c5 stays (maxYields 4).
++      expect(roomFull(out)).toEqual(['c1', 'c2', 'c3', 'c4']);
++      const two = yieldOptional(input, result, FULL, { ...YIELD_OPTIONS, maxYields: 2 });
++      expect(roomFull(two)).toEqual(['c1', 'c3']);
++    });
++
++    it('order-independent: reversed requests and scene give the same yields', () => {
++      const input = inputWith([...requests].reverse());
++      const result = resultOf(input, [...consoles].reverse().concat(wardrobe));
++      expect(roomFull(yieldOptional(input, result, FULL)).sort()).toEqual(['c1', 'c2', 'c3', 'c4']);
++    });
++  });
++});

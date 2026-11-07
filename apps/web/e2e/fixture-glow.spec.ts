@@ -1,5 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { keepModuleEntries } from './moduleEntries';
 import path from 'node:path';
+
+test.beforeEach(keepModuleEntries);
 
 /**
  * CV2-14b/d: `on` fixtures glow, lamps outside the 6 light slots are marked "glow only", one button turns every lamp
@@ -276,7 +279,7 @@ test('evening preset: lamps glow when on and not when off; the panel marks lamps
     const master = panel.getByRole('button', { name: MASTER });
     await expect(master).toHaveAttribute('aria-pressed', 'true');
     const hint = panel.getByTestId('lamp-priority-hint');
-    await expect(hint).toContainText('11 açık lambadan yalnızca 6 tanesi gerçekten ışık verir');
+    await expect(hint).toContainText('Açık 11 lambadan en fazla 6 ışık gerçek ışık verir');
     await expect(hint).toContainText('avize, sarkıt ve tavan lambası, spot, lambader, masa lambası, aplik ve LED şerit');
     await expect(hint).toContainText('odanın merkezine en yakın');
     const badges = panel.getByTestId('glow-only-badge');
@@ -302,7 +305,7 @@ test('evening preset: lamps glow when on and not when off; the panel marks lamps
     await expect(badges).toHaveCount(5);
     await master.click();
     await expect(master).toHaveAttribute('aria-pressed', 'false');
-    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
     await shot(page, 'evening-off.png');
     const wholeOff = await luminance(page, await page.screenshot());
     // Evening preset only (CV2-14 §5): tone mapping and SwiftShader make daylight luminance meaningless.
@@ -313,7 +316,7 @@ test('evening preset: lamps glow when on and not when off; the panel marks lamps
     if (SHOTS) {
       const again = await openLamps(page);
       await again.getByRole('button', { name: MASTER }).click();
-      await again.getByRole('button', { name: 'Vazgeç' }).last().click();
+      await again.getByRole('button', { name: 'Kapat', exact: true }).last().click();
       for (const wall of [0, 1, 2, 3]) {
         await onStore(page, 'camera', wall);
         await shot(page, `evening-elevation-wall${wall}.png`);
@@ -356,7 +359,7 @@ test('day preset screenshots (manual evidence)', async ({ page, request }) => {
     await shot(page, 'day-on.png');
     const panel = await openLamps(page);
     await panel.getByRole('button', { name: MASTER }).click();
-    await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+    await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
     await shot(page, 'day-off.png');
   } finally {
     await cleanup(request, fixtures);

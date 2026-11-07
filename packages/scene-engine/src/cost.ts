@@ -6,9 +6,15 @@
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea } from './surfaces';
+import type { TemplateCatalog } from './templateCatalog';
+import type { ProductDims } from './validation';
+import { effectiveWastePct, wasteSource, type PricedSurface } from './surfaceWaste';
+import { runCostLines, type RunCostLine } from './runs/runCost';
+
+export type { RunCostLine } from './runs/runCost';
 
 export interface PricedProduct {
-  surface?: { priceUnit: 'M2' | 'LITRE'; coverageM2PerLitre?: number | null; coats?: number };
+  surface?: PricedSurface;
   /** Set for an active door/window product (task 50-A); only those can fill an opening. */
   opening?: { openingType: 'DOOR' | 'WINDOW' };
   productId: string;
@@ -17,6 +23,8 @@ export interface PricedProduct {
   currency: string;
   vendor: { id: string; slug: string; companyName: string };
   variants: { id: string; name: string; priceDelta: number }[];
+  /** CV3-01b: set when the product is a configurable template; it is never priced by its list price or vendor. */
+  configTemplate?: { lineId: string };
 }
 
 export interface CostLine {
@@ -51,26 +59,99 @@ export interface SurfaceCostLine {
   unitPrice: number;
   total: number;
   vendorId: string;
+  /** CV2-18: effective waste percent applied to `area` (0 for paint). `summarizeCost` always sets it; optional because stored legacy snapshots (inquiry, share) lack it, so readers use `?? 0`. */
+  wastePct?: number;
+  /** CV2-18: where the percent comes from (tooltip); only on M2 lines with waste. */
+  wasteSource?: 'vendor' | 'category';
+  /** CV2-18: whole packs billed and the pack size (m²); only when pack rounding applied. */
+  packs?: number;
+  packM2?: number;
 }
+/**
+ * CV3-01b §7: a configured module, listed for a quote ("Ölçüye özel (fiyat teklifle)"): built from the catalogue snapshot
+ * only, with no price and no vendor, so it never reaches totals, vendor subtotals, inquiry flags or inquiry snapshots.
+ */
+export interface ConfiguredCostLine {
+  itemId: string;
+  productId: string;
+  name: string;
+  lineId: string;
+  moduleType: string;
+  width: number;
+  height: number;
+  depth: number;
+  templateRev: number;
+  runId?: string;
+}
+
 export interface CostSummary {
   surfaceLines: SurfaceCostLine[];
   currency: string;
   lines: CostLine[];
+  /** CV3-01b §7: configured modules of the snapshot (no price, no vendor). */
+  configuredLines: ConfiguredCostLine[];
+  /**
+   * CV3-04 §7: the runs' worktop, plinth and cornice quantities (no price, no vendor). Only with `room` and `templates`
+   * (so an inquiry, which passes no templates, never has them); cutouts need `dims`. `summarizeCost` always sets it; the
+   * type is optional (04b review mn-7) because an older API and a stored share cost lack it: read `runLines ?? []`.
+   */
+  runLines?: RunCostLine[];
   vendors: VendorSubtotal[];
   total: number;
   itemCount: number;
-  /** Items whose product is missing from the catalog snapshot (deleted listing). */
+  /** Items whose product is missing from the catalog snapshot (deleted listing), and template products placed without
+   *  a `config` (CV3-01b §6.2: refused on save, never priced if a stored scene holds one), and configured items whose
+   *  product is not a template of the snapshot (CV3-01b §7). */
   unpriced: string[];
 }
 
-export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string, PricedProduct>, room?: RoomDocument): CostSummary {
+/**
+ * `templates` (CV3-01b §6.1) names the template products of the snapshot; without it no configured line and no run line
+ * is listed (an inquiry snapshot never needs them). `dims` (CV3-04 §7) lets the run lines list the recess cutouts.
+ */
+export function summarizeCost(
+  scene: SceneDocument,
+  products: ReadonlyMap<string, PricedProduct>,
+  room?: RoomDocument,
+  templates?: TemplateCatalog,
+  dims?: ReadonlyMap<string, ProductDims>,
+  /**
+   * 04b review: `runLines` precomputed by the caller (`runCostLinesOf`, from the parts it already holds), or `false` to
+   * leave them out (the editor until 04c feeds them from its `runPartsFor` selector). Omitted: computed here.
+   */
+  options: { runLines?: RunCostLine[] | false } = {},
+): CostSummary {
   const lines: CostLine[] = [];
+  const configuredLines: ConfiguredCostLine[] = [];
   const grouped = new Map<string, SurfaceCostLine>();
   const unpriced: string[] = [];
   let currency = 'TRY';
   for (const item of scene.items) {
+    // CV3-01a/01b §7: a configured module is never priced by its product's list price or vendor; it is listed for a
+    // quote when both the snapshot and the template catalogue have its product, otherwise it is unpriced.
+    if (item.config) {
+      const p = products.get(item.productId);
+      const template = templates?.get(item.productId);
+      if (!p || !template) unpriced.push(item.id);
+      else
+        configuredLines.push({
+          itemId: item.id,
+          productId: item.productId,
+          name: p.name,
+          lineId: template.lineId,
+          moduleType: template.moduleType,
+          width: item.config.width,
+          height: item.config.height,
+          depth: item.config.depth,
+          templateRev: item.config.templateRev,
+          ...(item.runId !== undefined ? { runId: item.runId } : {}),
+        });
+      continue;
+    }
     const p = products.get(item.productId);
-    if (!p) {
+    // CV3-01b §6.2: a template product without a config never enters `lines` or `vendors` (its 0 price and the
+    // platform owner must not reach the summary, inquiry flags or snapshots).
+    if (!p || p.configTemplate || templates?.has(item.productId)) {
       unpriced.push(item.id);
       continue;
     }
@@ -139,6 +220,7 @@ export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string
         unitPrice: round2(p.price + (variant?.priceDelta ?? 0)),
         total: 0,
         vendorId: p.vendor.id,
+        wastePct: 0,
       };
       line.area +=
         ref.structureId !== undefined
@@ -156,10 +238,20 @@ export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string
   for (const line of surfaceLines) {
     const p = products.get(line.productId)!;
     const spec = p.surface!;
-    line.quantity =
-      spec.priceUnit === 'M2'
-        ? Math.ceil(line.area * 100 - 1e-9) / 100
-        : Math.ceil(((line.area * (spec.coats ?? 2)) / (spec.coverageM2PerLitre ?? 10)) * 10 - 1e-9) / 10;
+    if (spec.priceUnit === 'M2') {
+      // CV2-18 §2.4: waste on the summed net area, then whole packs when the product has a pack size.
+      line.wastePct = effectiveWastePct(spec);
+      if (line.wastePct > 0) line.wasteSource = wasteSource(spec);
+      const gross = line.area * (1 + line.wastePct / 100);
+      const pack = spec.packM2 != null && spec.packM2 > 0 ? spec.packM2 : null;
+      if (pack) {
+        line.packs = Math.ceil(gross / pack - 1e-9);
+        line.packM2 = pack;
+        line.quantity = round2(line.packs * pack);
+      } else line.quantity = Math.ceil(gross * 100 - 1e-9) / 100;
+    } else
+      line.quantity =
+        Math.ceil(((line.area * (spec.coats ?? 2)) / (spec.coverageM2PerLitre ?? 10)) * 10 - 1e-9) / 10;
     line.total = round2(line.quantity * line.unitPrice);
     const v = byVendor.get(line.vendorId) ?? {
       vendorId: p.vendor.id,
@@ -176,6 +268,10 @@ export function summarizeCost(scene: SceneDocument, products: ReadonlyMap<string
     currency,
     surfaceLines,
     lines,
+    configuredLines,
+    // A run line never reaches the total, the vendors or an inquiry (§7, M4).
+    runLines:
+      options.runLines === false || !room || !templates ? [] : (options.runLines ?? runCostLines(room, scene, templates, dims)),
     vendors,
     total: round2(vendors.reduce((s, v) => s + v.subtotal, 0)),
     itemCount: lines.length,

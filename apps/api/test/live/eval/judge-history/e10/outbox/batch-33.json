@@ -1,0 +1,14 @@
+{"batch":"batch-33","scores":[
+{"id":"j0473499d","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Tüm parçalar var, sofa-sehpa-halı-avize grubu düzgün; TV karşı duvarda biraz uzak, bütçe bandın alt ucunda."},
+{"id":"j973c20de","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Kanepe yok; ortada oturmasız halı ve sehpa duruyor. Talimat içeren brief metni dikkate alınmadı."},
+{"id":"jac56fe9c","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Japandi parçalar uyumlu, ama avize yemek masası yerine berjerin üstünde; kanepe TV'ye bakmıyor."},
+{"id":"jf4eff131","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["ODD_PRICE_BALANCE"],"comment":"Yatak, iki komodin, gardırop ve halı doğru yerde; komodinler yataktan pahalı, fiyat dengesi garip."},
+{"id":"j2b0539df","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"İstenenlerin hepsi var, TV karşısında kanepe-halı-sehpa düzgün; lambader pek işlevsel değil."},
+{"id":"j5cd3ed3b","styleCoherence":4,"overall":4,"placementSense":5,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe TV'ye bakıyor, sehpa ve halı grubun içinde, lambader yanında; kapı ve pencere açık."},
+{"id":"je63c7595","styleCoherence":2,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["WRONG_STYLE","MISSING_ESSENTIAL"],"comment":"Beyaz boya ve açık meşe istenen bej duvar kağıdı/ceviz değil; berjer TV'ye sırtı dönük, listenin yarısı görünmüyor."},
+{"id":"jaba2dfbb","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM","CRAMPED"],"comment":"Bitki yok, zemin seramik değil meşe; koltuklar kanepeden kopuk, biri doğu penceresinin önünde."},
+{"id":"jad6b043b","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":3,"issues":["WRONG_STYLE","BLOCKS_DOOR","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo duvar/koyu tavan, açık ton istendi; kanepe kapıyı kapatıyor, TV ünitesi ve sehpa yok."},
+{"id":"j14c98901","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE","CRAMPED"],"comment":"Hepsi var ama toplam premium bandın çok altında, ucuz sandalyeler; misafir sandalyeleri masaya bakmıyor."},
+{"id":"j0e710757","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Modüler kanepe yok; kitaplık köşede değil, gruptan çok uzak; oturma grubu tutarlı ama kopuk."},
+{"id":"j1b7959e6","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, masa-koltuk-lamba mantıklı ve sade; bütçe sınırına yakın, pencereye bakan kanepe kabul edilebilir."}
+]}

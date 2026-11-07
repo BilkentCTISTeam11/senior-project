@@ -35,6 +35,11 @@ describe('productDimsOf: the one mapper for server and web', () => {
     expect(measured).toMatchObject({ width: 2, depth: 0.6, height: 0.9, acceptsRecessed: true });
   });
 
+  it('task 61 review (C2): carries the fixture type, so server and web tell rod-hung from flush ceiling items alike', () => {
+    expect(productDimsOf({ id: 's', width: 0.1, depth: 0.1, height: 0.08, anchorType: 'CEILING', fixtureType: 'SPOT' }).fixtureType).toBe('SPOT');
+    expect(productDimsOf({ id: 'c', width: 0.6, depth: 0.6, height: 0.6, anchorType: 'CEILING', fixtureType: 'CHANDELIER' }).fixtureType).toBe('CHANDELIER');
+  });
+
   it('takes the recess columns only from the resolved fields and the strict current asset', () => {
     const dims = productDimsOf({
       ...root(), resolvedRecessDepth: 0.2, recessEligible: true,
@@ -47,6 +52,13 @@ describe('productDimsOf: the one mapper for server and web', () => {
     });
     const none = productDimsOf(root({ currentValidatedAsset: null, asset: historic, recessPlacementReason: 'recess-depth' }));
     expect(recessFieldsOf(none)).toMatchObject({ resolvedRecessDepth: 0, recessEligible: false, recessPlacementReason: 'recess-depth', recessShape: null, recessAssetId: null, recessAssetVersion: null });
+  });
+
+  it('CV2-04g: a CIRCLE shape on the current asset is admitted (a ceiling guest); an unknown shape still is recess-shape', () => {
+    const spot = (recessShape: string | null) =>
+      productDimsOf({ id: 'spot', width: 0.1, depth: 0.1, height: 0.068, anchorType: 'CEILING', fixtureType: 'SPOT', resolvedRecessDepth: 0.065, recessEligible: true, currentValidatedAsset: { ...current, recessShape } });
+    expect(recessFieldsOf(spot('CIRCLE'))).toMatchObject({ resolvedRecessDepth: 0.065, recessEligible: true, recessPlacementReason: null, recessShape: 'CIRCLE' });
+    expect(recessFieldsOf(spot('OVAL'))).toMatchObject({ resolvedRecessDepth: 0, recessEligible: false, recessPlacementReason: 'recess-shape' });
   });
 
   it('F1: a positive depth without an authored RECTANGLE on the current asset becomes one loud recess-shape request', () => {

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { argon2id } from 'hash-wasm';
 import type pg from 'pg';
-import { sha256, stableJson } from '@keyif/catalog-manifest';
+import { openingSpecOf, sha256, stableJson } from '@keyif/catalog-manifest';
 import {
   HeightMapSchema,
   planSeedImport,
@@ -11,6 +11,7 @@ import {
   type PlanSource,
 } from '@keyif/catalog-manifest/seed-import';
 import type { ImportTarget } from './profile.js';
+import { assertImportableCategory } from './reserved-categories.js';
 import { requireVendorFreePlan, scopeOfSource, snapshot } from './snapshot.js';
 /**
  * Review m9 (owner decision 2026-10-28): the importer vendors get a password hash of a secret that exists only inside
@@ -38,6 +39,25 @@ export type HeadVerifier = (input: {
   key: string;
   bytes: number;
 }) => Promise<{ status: number; bytes: number }>;
+
+/** CV2-05f3: the first object that failed a public preflight; keys are public uuid paths, nothing secret. */
+export interface PreflightFailure {
+  key: string;
+  /** `status 404 bytes 0/123`, `error http_timeout` or `not_in_upload_plan`. */
+  reason: string;
+}
+export const preflightCheckReason = (check: { status: number; bytes: number }, expected: number) =>
+  `status ${check.status} bytes ${check.bytes}/${expected}`;
+export const preflightErrorReason = (error: unknown) =>
+  `error ${error instanceof Error ? error.message : String(error)}`;
+/**
+ * The unchanged machine code `public_object_preflight_failed`, with the first failure written as one stderr line and kept as
+ * the error's `cause`, so an operator can tell which object (and why) stopped the chunk.
+ */
+export function publicPreflightFailed(failure: PreflightFailure): Error {
+  process.stderr.write(`public preflight: first failure ${failure.key} ${failure.reason}\n`);
+  return new Error('public_object_preflight_failed', { cause: failure });
+}
 export interface ApplyInput {
   plan: PlanInput;
   target: ImportTarget;
@@ -139,7 +159,85 @@ export const INSERT_COLUMNS = {
     'is_default',
     'sort_order',
   ],
+  // CV2-16b1a: the surface path (`surface.ts`). Only these two tables join the global contract.
+  product_surface_specs: [
+    'product_id',
+    'targets',
+    'price_unit',
+    'repeat_width',
+    'repeat_height',
+    'color_map_url',
+    'normal_map_url',
+    'roughness_map_url',
+    'paint_hex',
+    'paint_code',
+    'coverage_m2_per_litre',
+    'coats',
+    // CV2-18: the importer never invents a waste override or pack size (NULL = category default / not sold in packs).
+    'waste_pct',
+    'pack_m2',
+  ],
+  catalog_source_textures: [
+    'id',
+    'batch_id',
+    'source_product_id',
+    'slot',
+    'variant_key',
+    'shared',
+    'sha256',
+    'object_key',
+    'product_image_id',
+    'source',
+    'asset_id',
+    'licence_id',
+    'licence_url',
+    'author',
+    'source_url',
+    'changes',
+  ],
 } satisfies Record<string, readonly string[]>;
+/**
+ * CV2-16b1a: per-kind contracts of a table that has no global one. The surface path writes `catalog_source_products` with
+ * `record_sha256` through `catalog_source_products:surface`; the seed/bulk/attach writes of that table (without `record_sha256`)
+ * stay outside any contract exactly as before, so `insert_columns_changed` keeps its meaning for them.
+ */
+export const KIND_INSERT_COLUMNS = {
+  'catalog_source_products:surface': [
+    'id',
+    'batch_id',
+    'source',
+    'product_key',
+    'product_id',
+    'record_sha256',
+  ],
+  // CV2-16b1b: the colourways of a textured surface (MATERIAL, value = the variant colour-map URL, priceDelta 0, stock fields NULL).
+  'product_variants:surface': [
+    'id',
+    'product_id',
+    'name',
+    'type',
+    'value',
+    'price_delta',
+    'available',
+    'sort_order',
+    'sku',
+    'stock',
+    'min_stock',
+    'lead_time_days',
+  ],
+  // CV2-16c1: the object path (`object.ts`) writes the same columns through its own sibling contract; `:surface` is unchanged.
+  'catalog_source_products:object': [
+    'id',
+    'batch_id',
+    'source',
+    'product_key',
+    'product_id',
+    'record_sha256',
+  ],
+  // CV2-16d1-lite: the opening spec of a door/window written by the seed path (type + operation only; 16d0a columns stay null).
+  'product_opening_specs:seed': ['product_id', 'opening_type', 'operation'],
+} satisfies Record<string, readonly string[]>;
+export type KindContract = keyof typeof KIND_INSERT_COLUMNS;
 /** Timestamp sentinel: `timestamp without time zone` columns hold UTC, written from SQL (never a JS Date). */
 export const SQL_NOW = Symbol('sql-now');
 const NOW_SQL = "(now() AT TIME ZONE 'UTC')";
@@ -149,12 +247,25 @@ export type ImportTable =
   | 'catalog_import_vendors'
   | 'catalog_source_products'
   | 'catalog_source_families'
-  | 'catalog_source_images';
+  | 'catalog_source_images'
+  | 'product_opening_specs'
+  | 'product_variants';
+/** The table a per-kind contract key writes (`<table>:<kind>`). */
+const tableOfContract = (key: KindContract) => key.slice(0, key.indexOf(':')) as ImportTable;
 const quoteIdent = (value: string) => `"${value.replace(/"/g, '""')}"`;
 /** Table and column names are closed application constants (typed); values are always bound. */
-export async function insert(client: pg.Client, table: ImportTable, data: Record<string, unknown>) {
+export async function insert(
+  client: pg.Client,
+  table: ImportTable,
+  data: Record<string, unknown>,
+  kindContract?: KindContract,
+) {
   const names = Object.keys(data);
-  const contract = (INSERT_COLUMNS as Record<string, readonly string[] | undefined>)[table];
+  if (kindContract && tableOfContract(kindContract) !== table)
+    throw new Error('insert_columns_changed');
+  const contract = kindContract
+    ? KIND_INSERT_COLUMNS[kindContract]
+    : (INSERT_COLUMNS as Record<string, readonly string[] | undefined>)[table];
   if (contract && (names.length !== contract.length || names.some((n) => !contract.includes(n))))
     throw new Error('insert_columns_changed');
   const values: unknown[] = [];
@@ -237,7 +348,10 @@ export async function apply(client: pg.Client, input: ApplyInput) {
       bytes: first.bytes,
     });
     if (check.status !== 200 || check.bytes !== first.bytes)
-      throw new Error('public_object_preflight_failed');
+      throw publicPreflightFailed({
+        key: first.key,
+        reason: preflightCheckReason(check, first.bytes),
+      });
   }
   // Hashing is slow (64 MiB, 3 passes): do it before the transaction and its advisory lock, one hash per vendor.
   const passwordHashes = new Map<string, string>();
@@ -288,38 +402,16 @@ export async function apply(client: pg.Client, input: ApplyInput) {
     });
     for (const vendor of current.vendors.filter(
       (v) => v.state === 'absent' && creates.some((r) => r.vendorSlug === v.slug),
-    )) {
-      const userId = uuid5(`vendor:${vendor.slug}:user`);
-      await insert(client, 'users', {
-        id: userId,
-        email: vendor.userEmail,
-        password_hash: passwordHashes.get(vendor.slug)!,
-        role: 'VENDOR_USER',
-        name: vendor.name,
-        email_verified: true,
-        updated_at: SQL_NOW,
-      });
-      await insert(client, 'vendor_profiles', {
+    ))
+      await createImporterVendor(client, {
+        batchId,
         id: vendor.id,
-        user_id: userId,
-        company_name: vendor.name,
         slug: vendor.slug,
-        tax_id: `import-${vendor.id}`,
+        name: vendor.name,
+        email: vendor.userEmail,
         description: source.vendors.find((v) => v.slug === vendor.slug)!.description,
-        status: 'APPROVED',
-        plan_id: (await client.query("SELECT id FROM plan_definitions WHERE code='vendor_free'"))
-          .rows[0].id,
-        contact_prefs: JSON.stringify({ inquiry: false }),
-        updated_at: SQL_NOW,
+        passwordHash: passwordHashes.get(vendor.slug)!,
       });
-      await insert(client, 'catalog_import_vendors', {
-        id: uuid5(`binding:${vendor.slug}`),
-        batch_id: batchId,
-        slug: vendor.slug,
-        user_id: userId,
-        vendor_profile_id: vendor.id,
-      });
-    }
     for (const row of creates) {
       const entry = source.records.find((s) => s.record.modelKey === row.modelKey)!;
       const m = entry.record;
@@ -328,7 +420,7 @@ export async function apply(client: pg.Client, input: ApplyInput) {
         [row.vendorSlug],
       );
       const category = await client.query('SELECT id FROM categories WHERE slug=$1', [
-        m.categorySlug,
+        assertImportableCategory(m.categorySlug),
       ]);
       await insertRecord(
         client,
@@ -353,7 +445,56 @@ export async function apply(client: pg.Client, input: ApplyInput) {
     return { batchId, counts: current.counts };
   });
 }
-async function insertRecord(
+/**
+ * The importer vendor (placeholder user with an unusable password, APPROVED profile on `vendor_free`, inquiry off) and its binding
+ * row, written inside the caller's batch transaction. Used by the seed `apply` and (CV2-16b1a) by the surface path when the vendor
+ * is absent (a scratch database); the caller records the vendor fingerprint after its own inserts.
+ */
+export async function createImporterVendor(
+  client: pg.Client,
+  vendor: {
+    batchId: string;
+    id: string;
+    slug: string;
+    name: string;
+    email: string;
+    description: string;
+    passwordHash: string;
+  },
+) {
+  const userId = uuid5(`vendor:${vendor.slug}:user`);
+  await insert(client, 'users', {
+    id: userId,
+    email: vendor.email,
+    password_hash: vendor.passwordHash,
+    role: 'VENDOR_USER',
+    name: vendor.name,
+    email_verified: true,
+    updated_at: SQL_NOW,
+  });
+  await insert(client, 'vendor_profiles', {
+    id: vendor.id,
+    user_id: userId,
+    company_name: vendor.name,
+    slug: vendor.slug,
+    tax_id: `import-${vendor.id}`,
+    description: vendor.description,
+    status: 'APPROVED',
+    plan_id: (await client.query("SELECT id FROM plan_definitions WHERE code='vendor_free'"))
+      .rows[0].id,
+    contact_prefs: JSON.stringify({ inquiry: false }),
+    updated_at: SQL_NOW,
+  });
+  await insert(client, 'catalog_import_vendors', {
+    id: uuid5(`binding:${vendor.slug}`),
+    batch_id: vendor.batchId,
+    slug: vendor.slug,
+    user_id: userId,
+    vendor_profile_id: vendor.id,
+  });
+  return { userId };
+}
+export async function insertRecord(
   client: pg.Client,
   entry: PlanSource['records'][number],
   batch: string,
@@ -396,6 +537,21 @@ async function insertRecord(
     is_bundle: false,
     updated_at: SQL_NOW,
   });
+  // CV2-16d1-lite: a door/window gets its spec row in the same transaction (the OBJECT-only trigger fires on it);
+  // `openingSpecOf` refuses a non-WALL anchor, a wrong type or a leaf without spec (`cam-bolme`, any other) with an opening block.
+  const spec = openingSpecOf({
+    categorySlug: m.categorySlug,
+    mount: m.mount,
+    anchorType: m.anchorType,
+    opening: m.opening,
+  });
+  if (spec)
+    await insert(
+      client,
+      'product_opening_specs',
+      { product_id: m.ids.productId, opening_type: spec.openingType, operation: spec.operation },
+      'product_opening_specs:seed',
+    );
   await insert(client, 'assets_3d', {
     id: m.ids.assetId,
     product_id: m.ids.productId,

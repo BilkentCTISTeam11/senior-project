@@ -63,6 +63,22 @@ describe('sharing view allowlists', () => {
     ])
       expect(text).not.toContain(forbidden);
   });
+  it('includes the wall ids (CV3-01a), so shared references resolve', () => {
+    const walls = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const doc = RoomDocumentSchema.parse({
+      schemaVersion: 1,
+      source: 'CONFIGURATOR_POLYGON',
+      originClass: 'C',
+      floorPolygon: [
+        [0, 0],
+        [4, 0],
+        [0, 3],
+      ],
+      ceilingHeight: 3,
+      walls,
+    });
+    expect(toPublicRoom({ id: 'room', name: 'Room', ceilingHeight: 3, document: doc } as unknown as Room).document.walls).toEqual(walls);
+  });
   it('hashes SHA-256 deterministically and generates independent 256-bit base64url values', () => {
     expect(hashToken('abc')).toBe(
       'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',

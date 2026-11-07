@@ -1,0 +1,57 @@
+#!/bin/bash
+# Round-2 S5-only phases (categories v2 rules + policy v3 + Dalton family detachment). usage: rerun3.sh <phase> <NEW_TL> ; phases: recat control rebind build
+set -euo pipefail
+set -o noclobber
+umask 002
+PH="${1:?}"; TL="${2:?}"
+OLDTL=49454bc23f79df81eb1ad8be87878fb7a5010331cf5842c2c7277b2ed79838df
+C="$HOME/catalog-assets"; I="$C/cv2-05f-incoming-v1"; B="$C/cv2-05f-20261029"; T="$B/tools-reviewed-v1"; P="$B/tools-prior-2"; L="$B/logs"; CV="$B/control-v1"
+R() { python3 -I -B -u "$T/run-cv2-05f.py" "$@"; }
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+js() { python3 -I -B -c "import json,sys;d=json.load(open(sys.argv[1]));print(d[sys.argv[2]])" "$1" "$2"; }
+OLDCS=036279cc6c4d805f0f66280ff7707c2b6bd0123d8224cc18fa979fd1c0b1d478
+test "$(sha "$CV/control-v2.json")" = "$OLDCS"
+case "$PH" in
+recat)
+  RP=$(python3 -I -B -c "import json;d=json.load(open('$B/inputs.json'));print(d['roles']['path'], d['roles']['sha256'], d['families']['path'], d['families']['sha256'])")
+  set -- $RP
+  echo "roles(unwidened) $1"; echo "families $3"
+  R recategorise --base "$B" --tools-list-sha256 "$TL" --candidates-sha256 "$(sha "$CV/candidates-v1.jsonl")" --roles "$1" --roles-sha256 "$2" --source-file candidates-v1.jsonl --target-file candidates-v3.jsonl --families "$3" --families-sha256 "$4" > "$L/recat3.json"
+  python3 -I -B -c "
+import json
+d=json.load(open('$L/recat3.json'))
+print('rows',d['rows'],'changed',d['changed'],'sha',d['sha256'][:16],'shardsTouched',d['shardsTouched'],'of',d['shards'])
+print('families',d['families'])
+print('byRule',json.dumps(d['byRule']))
+print('mountOverrides',json.dumps(d['mountOverrides']))
+print('widenedRoles',d['widenedRoles'])
+assert d['changed']==545,d['changed']
+assert d['families']['detached']==['B072C8Q9JB','B072FVHP11'],d['families']
+print('ASSERT_OK changed=545 detached=Dalton')
+"
+  sha256sum "$CV/candidates-v3.jsonl" "$CV/abo-families-amended.json" "$CV/category-roles-widened.json"; echo RECAT3_DONE ;;
+control)
+  python3 -I -B -c "
+import json,hashlib
+d=json.load(open('$B/inputs-v2.json'))
+p='$CV/abo-families-amended.json'
+d['families']=dict(path=p,sha256=hashlib.sha256(open(p,'rb').read()).hexdigest())
+json.dump(d,open('$B/inputs-v3.json','x'))
+print(json.dumps({k:(v['sha256'][:16] if isinstance(v,dict) and 'sha256' in v else '-') for k,v in d.items()}))
+"
+  R control --base "$B" --tools-list-sha256 "$TL" --concurrency 2 --blkio --inputs-json "$B/inputs-v3.json" --candidates-file candidates-v3.jsonl --control-name control-v3.json --policy-file cv2-05f-policy-v3.json > "$L/control-v3.json"
+  cat "$L/control-v3.json"; echo CONTROL3_DONE ;;
+rebind)
+  NEWCS=$(js "$L/control-v3.json" sha256)
+  R rebind --base "$B" --tools-list-sha256 "$TL" --control "$CV/control-v2.json" --control-sha256 "$OLDCS" --new-control "$CV/control-v3.json" --new-control-sha256 "$NEWCS" --old-tools-dir "$P" --old-tools-sha256 "$OLDTL" > "$L/rebind3.json"
+  cut -c1-700 "$L/rebind3.json"
+  R verify --base "$B" --tools-list-sha256 "$TL" --control "$CV/control-v3.json" --control-sha256 "$NEWCS" --through s4 > "$L/verify3-s4.json"
+  cut -c1-400 "$L/verify3-s4.json"; echo REBIND3_DONE ;;
+build)
+  NEWCS=$(js "$L/control-v3.json" sha256)
+  date -u +%T
+  python3 -I -B "$T/build-cv2-05f-manifest.py" --base "$B" --tools-list-sha256 "$TL" --control "$CV/control-v3.json" --control-sha256 "$NEWCS" --output-name bundle-v3 > "$L/build3.json"
+  date -u +%T; cut -c1-1200 "$L/build3.json"
+  ls -la "$B/bundle-v3" | cut -c1-120; du -sh "$B/bundle-v3"; sha256sum "$B"/bundle-v3/* "$B/bundle-v3.report.json" "$B/bundle-v3.margins.jsonl"
+  echo BUILD3_DONE ;;
+esac
