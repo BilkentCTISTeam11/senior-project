@@ -12,7 +12,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 
 | M | Frames | Initially reviewed | Revision | Positive | Class-ignore | Regions | Explicit 65/total | New pass |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| M01 | 59 | 59 | 3278 | 599 | 20 | 0 | 0/59 | Not started |
+| M01 | 59 | 59 | 3278 | 599 | 20 | 0 | 59/59 | Done r3280 (Claude) |
 | M02 | 60 | 60 | 2335 | 686 | 120 | 0 | 0/60 | Not started |
 | M03 | 90 | 90 | 3186 | 1248 | 127 | 0 | 0/90 | Not started |
 | M04 | 60 | 60 | 802 | 274 | 48 | 54 | 0/60 | Not started |
@@ -116,3 +116,13 @@ M01 service preparation was completed before this new interaction blocker:
 - No source pixels were downloaded. Temporary local authentication copy and login HTML were removed after verification. The current Chrome session remains logged into the tool; credentials must not be copied into this ledger. First-frame upper-region observations and existing overlays are insufficient for exhaustive certification.
 
 **New-pass progress remains 0/60 videos and 0/4,090 baseline frames certified.** On restored interaction, reuse M01's current 65-class service; do not repeat the original r3278-only startup script or overwrite its private baseline. Reinspect frame 1 completely before advancing. Owner requires a ledger commit after each completed video and a truthful checkpoint before a quota interruption. Publication still belongs to the orchestrator's combined commit/install script; no export, training or push ran.
+
+## Claude takeover — 2026-11-07 (owner authorisation)
+
+Codex's Computer Use access could not be restored. The owner told the orchestrator (Claude, %32) to take over ("sen yap, codex'i karıştırmayalım" / "üstlen, benden sana izin"), lifting the no-frame-view rule for this reinspection only. Frames are viewed only in the authenticated loopback review tool through the SSH tunnel in Chrome (an injected canvas overlay draws `/frames/` with saved boxes); no pixels were downloaded, copied or committed. Rules: OWNER-ANNOTATION-WORKFLOW-M04-M06.md plus Codex's handover notes.
+
+### M01 — complete (59/59)
+
+- Service: isolated 65-class package (`classes.json` sha256 `d31849000f0f…`, verified both locally and on the server), port 8765, starting revision 3279 (labels identical to the r3278 baseline).
+- All 59 frames were reviewed against all 65 classes, at full size where frames were dense (frames 21, 22, 38–40), with a boxless view for the busy ones. No missing, wrong or duplicate box was found. None of the seven newer classes occurs in M01. The ceiling fan behind the chandelier in frames 38–39 (`arka_ceiling_fan_1`) and the large recessed downlights labelled `spotlight` were kept, in line with neighbouring frames.
+- Certification was saved separately with no box or ignore changes: revision **3280**. A fresh read returned 59/59 `reviewed`, `exhaustive` and `exhaustive_classes` equal to the exact 65-class list, boxes and ignore regions byte-identical to before, `finished=true` and zero pending items.
