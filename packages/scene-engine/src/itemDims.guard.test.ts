@@ -70,6 +70,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/editor.store.ts", "if (!hd || !hostEligible(host, products[host.productId], guest, gd)) return [];", "host capability (carriesItems / acceptsRecessed)"],
   ["apps/web/src/editor/editor.store.ts", "return scene.items.some((host) => index.get(host.id) === host && hostEligible(host, products[host.productId], guest, guestDims))", "host capability (carriesItems / acceptsRecessed)"],
   ["apps/web/src/editor/editor.store.ts", "if (!hostEligible(host, bundleProducts[host.productId], guest, guestDims)) continue;", "host capability (carriesItems / acceptsRecessed)"],
+  ["apps/web/src/editor/editor.store.ts", "const product = extra.find((p) => p.id === productId) ?? products[productId];", "asset version of a catalogue product a modular module maps to (MOD-3b); reads no size", 2],
   ["apps/web/src/editor/editor.store.ts", "const current = freshCurrent ?? (item ? products[item.productId] : undefined);", "family swap identity"],
   ["apps/web/src/editor/editor.store.ts", "return Boolean(item && state.products[item.productId]?.fixtureType !== 'NONE');", "fixture type"],
   ["apps/web/src/editor/editor.store.ts", "const fixtureType = products[item.productId]?.fixtureType;", "fixture type"],

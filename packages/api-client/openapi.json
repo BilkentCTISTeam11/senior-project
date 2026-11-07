@@ -3104,6 +3104,70 @@
         ],
         "type": "object"
       },
+      "DesignModularCatalogueResponse": {
+        "properties": {
+          "systems": {
+            "items": {
+              "$ref": "#/components/schemas/DesignModularSystemResponse"
+            },
+            "type": "array"
+          },
+          "visibleProductIds": {
+            "description": "The ids of the stored scene's products the reader may see (what a save validates against).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "systems",
+          "visibleProductIds"
+        ],
+        "type": "object"
+      },
+      "DesignModularSystemResponse": {
+        "properties": {
+          "currentRev": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mapping": {
+            "description": "The public mapping fields only; publicly visible products only.",
+            "items": {
+              "$ref": "#/components/schemas/ModularPublicMappingResponse"
+            },
+            "type": "array"
+          },
+          "revisions": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "description": "Revision payloads by revision number: the pinned ones and the current one (non-ACTIVE systems: pinned, up to the published revision).",
+            "type": "object"
+          },
+          "status": {
+            "description": "A system that is not ACTIVE reports its published revision as `currentRev`.",
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "currentRev",
+          "revisions",
+          "mapping"
+        ],
+        "type": "object"
+      },
       "DesignResponse": {
         "properties": {
           "createdAt": {
@@ -17922,6 +17986,53 @@
         ]
       }
     },
+    "/api/v1/designs/{id}/modular-catalogue": {
+      "get": {
+        "description": "Owner-only. Exactly what a save loads for the stored scene: ACTIVE systems, and non-ACTIVE systems the scene already pins up to their published revision. Mapping rows carry the public fields only. Cache-Control: private, no-store.",
+        "operationId": "DesignsController_modularCatalogue_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignModularCatalogueResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "NOT_FOUND (flag off, or not your design)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The modular systems this design's stored scene needs, as the save validates them (flag on only)",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
     "/api/v1/designs/{id}/shares": {
       "get": {
         "operationId": "SharingController_listShares_v1",
@@ -18620,6 +18731,48 @@
         "summary": "Store locations of approved vendors as markers (FR-MAP-01), optional city/category filters (FR-MAP-02)",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/modular-systems/by-id/{id}": {
+      "get": {
+        "operationId": "ModularSystemsController_byId_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularPublicViewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND (flag off, unknown or not ACTIVE)"
+          }
+        },
+        "summary": "An ACTIVE system by id, with its payload and visible mapping (flag on only); same body as the slug read",
+        "tags": [
+          "modular-systems"
         ]
       }
     },

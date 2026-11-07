@@ -345,7 +345,40 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   useEffect(() => {
     mutableCamera.current = camera;
   }, [camera]);
+  // MOD-3 §3.4: the Viewport is unmounted while the configurator sheet is open. The pose is read the moment the sheet opens (the
+  // store notifies subscribers synchronously, before React unmounts this rig) and put back when the rig mounts again.
+  useEffect(
+    () =>
+      useEditorStore.subscribe((state, previous) => {
+        if (!state.modularSheet || previous.modularSheet) return;
+        // The walkthrough's eye pose is not an orbit pose: never saved, so the orbit camera is framed afresh on return.
+        if (state.cameraMode === 'WALKTHROUGH' || previous.cameraMode === 'WALKTHROUGH') return;
+        const pose = currentPose();
+        state.setModularCameraPose({ position: pose.position, target: pose.target });
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   useEffect(() => {
+    const saved = useEditorStore.getState().modularCameraPose;
+    if (saved && initialFrame.current) {
+      const restore = () => {
+        initialFrame.current = false;
+        useEditorStore.getState().setModularCameraPose(null);
+        applyPose({ position: saved.position, target: saved.target, fov: DEFAULT_FOV });
+        publishZoomLimits();
+      };
+      if (controls.current) {
+        restore();
+        return;
+      }
+      // The controls attach a frame late on some mounts: try again on the next frame, then frame the room as usual.
+      const id = requestAnimationFrame(() => {
+        if (controls.current && initialFrame.current) restore();
+        else frame('reset');
+      });
+      return () => cancelAnimationFrame(id);
+    }
     frame('reset');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, elevationWall, bounds, lightingMode]);

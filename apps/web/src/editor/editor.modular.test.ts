@@ -7,8 +7,8 @@ import { placeDecision } from './usePlaceProduct';
 
 /**
  * MOD-1a §6 (web, minimal): the editor keeps compositions intact but does not edit them yet. A member is never snapped or
- * clamped on its own, the counters count a valid composition once, and a design holding one opens read-only (the
- * build does not declare `modular-v1` until MOD-3).
+ * clamped on its own, the counters count a valid composition once. MOD-3b: the build declares `modular-v1`, so such a design
+ * opens for editing (the group editing itself is `editor.modular.store.test.ts`).
  */
 const seat = product('seat', { anchorType: 'FLOOR', width: 0.8, depth: 0.6, height: 0.8 });
 const chair = product('chair', { anchorType: 'FLOOR', width: 0.5, depth: 0.5, height: 0.9 });
@@ -33,12 +33,11 @@ const sofa = (): SceneDocument => ({
 
 beforeEach(() => loadScene(sofa(), [seat, chair]));
 
-describe('settleOnFloor skips composition members (MOD-1a §3.3)', () => {
-  it('a member dragged against or past a wall keeps the given position (no snap, no clamp) on the local floor', () => {
+describe('settleOnFloor skips composition members (MOD-1a §3.3, MOD-3b)', () => {
+  it('a member is never snapped or clamped on its own: a move goes to its group (read-only here, no catalogue), so it stays', () => {
     state().moveItem('k1', { x: 5.95, y: 0, z: 2 }, undefined, { snap: true });
-    expect(state().scene!.items.find((i) => i.id === 'k1')!.position).toEqual({ x: 5.95, y: 0, z: 2 });
-    state().moveItem('k0', { x: 6.5, y: 0, z: 2 });
-    expect(state().scene!.items.find((i) => i.id === 'k0')!.position).toEqual({ x: 6.5, y: 0, z: 2 });
+    expect(state().scene!.items.find((i) => i.id === 'k1')!.position).toEqual({ x: 2.8, y: 0, z: 2 });
+    expect(state().placementNotice).toBe('editor.modular.readOnlyGroup');
   });
 
   it('an ordinary floor item is still clamped inside the room', () => {
@@ -63,11 +62,11 @@ describe('counters (MOD-1a §6)', () => {
   });
 });
 
-describe('capability (MOD-1a §6)', () => {
-  it('the build does not declare modular-v1, so a scene with only a composition record is detected as outdated', () => {
-    expect(SUPPORTED_SCENE_CAPABILITIES).not.toContain('modular-v1');
-    expect(missingSceneCapabilities({ ...sceneOf([]), compositions: [composition] })).toEqual(['modular-v1']);
-    expect(missingSceneCapabilities({ ...sceneOf([floorItem('k0', 1, 1, { compositionId: 'c1' })]) })).toEqual(['modular-v1']);
+describe('capability (MOD-3b §3.1)', () => {
+  it('the build declares modular-v1, so a scene with a composition record or a member opens for editing', () => {
+    expect(SUPPORTED_SCENE_CAPABILITIES).toContain('modular-v1');
+    expect(missingSceneCapabilities({ ...sceneOf([]), compositions: [composition] })).toEqual([]);
+    expect(missingSceneCapabilities({ ...sceneOf([floorItem('k0', 1, 1, { compositionId: 'c1' })]) })).toEqual([]);
     expect(missingSceneCapabilities(sceneOf([floorItem('k0', 1, 1)]))).toEqual([]);
   });
 });

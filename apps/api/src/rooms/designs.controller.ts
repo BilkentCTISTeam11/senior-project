@@ -1,4 +1,4 @@
-import { applyDecorators, Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { applyDecorators, Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -6,6 +6,7 @@ import {
   ApiCreatedResponse,
   ApiHeader,
   ApiNoContentResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiPayloadTooLargeResponse,
@@ -15,13 +16,15 @@ import {
   ApiTags,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { type Response } from 'express';
 import { parseSceneCapabilities, SCENE_CAPABILITIES_HEADER } from '@keyif/scene-schema';
 import { IsBoolean, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Min } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { DesignsService } from './designs.service';
-import { DesignCheckResponse, DesignDetailResponse, DesignResponse, ErrorResponse } from './dto/room.response';
+import { DesignCheckResponse, DesignDetailResponse, DesignModularCatalogueResponse, DesignResponse, ErrorResponse } from './dto/room.response';
 
 /** CV3-01a Part D: the scene capabilities the client can round-trip; absent means none. Node lower-cases header names. */
 const CAPABILITIES = SCENE_CAPABILITIES_HEADER.toLowerCase();
@@ -109,6 +112,26 @@ export class DesignsController {
   @ApiOkResponse({ type: DesignDetailResponse })
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.designs.get(user.id, id);
+  }
+
+  @Get(':id/modular-catalogue')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'The modular systems this design\'s stored scene needs, as the save validates them (flag on only)',
+    description:
+      'Owner-only. Exactly what a save loads for the stored scene: ACTIVE systems, and non-ACTIVE systems the scene already pins up to ' +
+      'their published revision. Mapping rows carry the public fields only. Cache-Control: private, no-store.',
+  })
+  @ApiOkResponse({ type: DesignModularCatalogueResponse })
+  @ApiNotFoundResponse({ type: ErrorResponse, description: 'NOT_FOUND (flag off, or not your design)' })
+  async modularCatalogue(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const view = await this.designs.modularCatalogue(user.id, id);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return view;
   }
 
   @Put(':id')
