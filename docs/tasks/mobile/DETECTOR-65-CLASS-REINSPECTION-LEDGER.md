@@ -20,7 +20,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M06 | 60 | 60 | 103 | 514 | 1 | 53 | 60/60 | Done r104 (Claude) |
 | M07 | 60 | 60 | 156 | 499 | 0 | 93 | 60/60 | Done r157 (Claude) |
 | M08 | 60 | 60 | 115 | 560 | 0 | 136 | 60/60 | Done r116 (Claude) |
-| M09 | 90 | 90 | 3506 | 1069 | 10 | 0 | 0/90 | Not started |
+| M09 | 90 | 90 | 3506 | 1069 | 10 | 0 | 90/90 | Done r3508 (Claude) |
 | M10 | 89 | 89 | 2717 | 1017 | 65 | 0 | 0/89 | Not started |
 | M11 | 60 | 60 | 2816 | 619 | 0 | 0 | 0/60 | Not started |
 | M12 | 60 | 60 | 2638 | 1101 | 0 | 0 | 0/60 | Not started |
@@ -186,3 +186,12 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - Swapped from the 62-class package to the 65-class package on port 8825, with a backup at `.tmp/m08-review65/` at revision 115.
 - All 60 frames were reviewed. The dining showroom has no aplik, linear, troffer or ceiling fixture, no freezer, heater or coat rack. No correction was needed.
 - Revision **116**: certification only. Result: 60/60 exactly-65 scopes, 560 positive boxes, 136 local regions, `finished=true`.
+
+### M09 — complete (90/90)
+
+- Swapped to the 65-class package on port 8768, with a backup at `.tmp/m09-review65/` at revision 3506.
+- Revision 3507 made two changes in this appliance showroom:
+  - Deleted 4 `ceiling_fan` boxes, which were on square and slatted ceiling grilles (frames 49 and 87), together with their 4 objects.
+  - Changed all 71 `led_panel` boxes to `linear_light`. These are long suspended bar luminaires, checked in crops, and the change follows the owner's M51 rule.
+- No freezer, heater or coat rack appears. The refrigerators are upright fridge-freezers and correctly `refrigerator`. The wall-mounted perforated panels behind the appliances are architectural and stay unlabelled.
+- Revision **3508**: certification was saved separately. Result: 90/90 exactly-65 scopes, 1,065 positive / 10 class-ignore boxes, `finished=true`.
