@@ -1,6 +1,6 @@
 # CV2-16e0 — Product params, stretch kit and host binding (foundation)
 
-Status: spec rev 1 (not yet architect-reviewed). Base: `origin/main` 202a6d57 (live). ClickUp: z8tj1hpgxy (stretchable products); also
+Status: spec rev 2 (architect review applied; see the review log at the end). Base: `origin/main` 202a6d57 (live). ClickUp: z8tj1hpgxy (stretchable products); also
 serves z8tj1hu16u and z8tj1hpght. Language of this doc: English; user-facing copy is Turkish (section 6).
 Part of CV2-16 (`CV2-16-catalogue-completion-plan.md`, "16e", lines 336-380); item 8 of `CV2-00-catalog-plan.md`.
 
@@ -58,6 +58,7 @@ All citations are file:line on `origin/main` 202a6d57.
   (:23).
 - The API refuses a write with `409 SCENE_CAPABILITY_REQUIRED` (`details.missing`) when stored **or** submitted scene needs an
   undeclared key (`apps/api/src/rooms/designs.service.ts:575-588`; header read in `designs.controller.ts:27`).
+- The feature flag reaches the web through the design response, not a build flag: `design.features` (`apps/web/src/editor/EditorPage.tsx:78`, `apps/web/src/pages/SharePage.tsx:67`, today `features.customFurniture`).
 - The web declares only `['custom-furniture-v1','custom-furniture-v2']` (`apps/web/src/editor/editor.api.ts:243`); `modular-v1` is not
   declared (flag off). Flags live in `apps/api/src/config/env.schema.ts:20,26`.
 - **Plan correction.** CV2-16 line 90 says the `features` marker and `409 CLIENT_OUTDATED` exist only in the CV2-04 spec, and 16x
@@ -71,12 +72,13 @@ All citations are file:line on `origin/main` 202a6d57.
   (:152-159), vendor subtotal adds `unitPrice` (:187). Surfaces are the only quantity lines: `SurfaceCostLine` with `unit: 'M2'|'LITRE'`,
   `quantity` (ceil to 0.01 m², :232-235) and `total = round2(quantity * unitPrice)` (:236); `round2` at :263.
   Door/window products use an `opening:<id>` line (:161-178). CV3 configured modules and runs are listed with no price (:122-147).
+- The inquiry snapshot copies `{productId,name,variantName,unitPrice,vendorId}` through a whitelist (`apps/api/src/messaging/messaging.service.ts:378-384`). The vendor inbox sums `unitPrice` per line (`apps/api/src/messaging/vendor-inbox.service.ts:299-300`, `ownTotal`), the web thread page renders `l.unitPrice` (`apps/web/src/pages/messages/ThreadPage.tsx:321`), and the mobile app renders the same snapshot in `apps/mobile/src/messaging/DesignSnapshotCard.tsx` (shipped builds exist and cannot be updated).
 - `Product.price` is a single Decimal (`apps/api/prisma/schema.prisma:604`); there is no per-metre price or unit on an OBJECT.
 
 ### 1.5 Lighting and worktop, curtain rails, skirting
 
 - `FixtureType` already has `LED_STRIP` and `LINEAR` (`lighting.ts:8-18`); `FIXTURE_PROFILES.LED_STRIP` at :74, `LINEAR` at :121;
-  `LINEAR_SPLIT_LENGTH = 1.2` m (:167): a body this long gets two lights. `FLUSH_FIXTURES` includes both (`mountRules.ts:~25`).
+  `LINEAR_SPLIT_LENGTH = 1.2` m (:167): for LINEAR a body whose longer face side is >= 1.2 m gets two lights (`lighting.ts:466`, `:492`). LED_STRIP has its own profile and is not split; **LED_STRIP lighting is left unchanged**. `FLUSH_FIXTURES` includes both (`mountRules.ts:~25`).
 - **Worktop is already parametrised by CV3, but only inside kitchen runs.** `KitchenRun.worktop` is `{ finish }` only; the slab is
   derived per run and never stored (`index.ts:555-559`); `WORKTOP_MAX_PIECE = 3.6` splits at module boundaries
   (`runs/constants.ts:43`), front overhang and open-end rules (:39-41), cost lines in `runs/runCost.ts` (no price, quote-only, cost.ts:86).
@@ -109,13 +111,14 @@ Modelled on `product_opening_specs` (`schema.prisma:590-596`, `onDelete: Cascade
 | Column | Type | Rule |
 |---|---|---|
 | `product_id` | uuid PK, FK Product | OBJECT products only (a trigger/check, like CV2-03r's SURFACE rule); a product with a spec must have a current validated asset whose kit (2.5) passes |
-| `axes` | jsonb | array, 1-2 entries `{axis:'width'\|'height'\|'depth', min, max, step, default, mode:'SCALE'\|'REPEAT'}`; zod-validated on write; `0 < min <= default <= max`, `step > 0`, `(max-min)` multiple of `step` within 1e-6; `mode` per axis (section 3.2) |
+| `axes` | jsonb | array, exactly 1 entry in 16e0 `{axis:'width'\|'height'\|'depth', min, max, step, default, mode:'SCALE'\|'REPEAT'}`; zod-validated on write; `0 < min <= default <= max`, `step > 0`, `(max-min)` multiple of `step` within 1e-6; `mode` per axis (section 3.2) |
 | `open_enabled` | bool default false | curtain/blind `params.open` |
 | `price_unit` | enum `PIECE`/`METRE`/`M2`/`SLICE` | section 4 |
 | `base_price` | decimal(12,2) default 0 | fixed part, TRY |
 | `min_billable` | float default 0 | minimum quantity charged (e.g. 1.0 m2 for a blind) |
 | `host_kinds` | enum[] | allowed host kinds (2.4); empty = free placement |
-| `kit` | jsonb null | worker-derived measurements (2.5), never hand-typed |
+| `kit` | jsonb null | worker-derived measurements (3.1), never hand-typed |
+| `max_slices` | int default 64 | per-product slice cap for REPEAT; global hard ceiling 128 in the schema |
 | `revision` | int default 1 | bumped on any change; stored with the receipt (section 7) |
 
 The listing dimensions of the product (`width/depth/height`, `schema.prisma:609-611`) mean the **default assembly** (the `default` of
@@ -134,14 +137,18 @@ params: z.object({
 - Absent = the product's default size, exactly as today (byte-identical old scenes, no migration).
 - `PARAM_MAX_M` is a schema-level hard ceiling (proposal: width 12, depth 4, height 4) so a stored scene can never carry absurd
   values; the per-product range in `axes` is the real rule (engine, section 6.1).
-- Mutual exclusion: an item with `config` must not have `params` (`PARAM_ON_CONFIG_ITEM`, BLOCK in `validateScene`). Old clients drop
-  nothing they never wrote because of the capability gate below.
-- Stored as the **chosen value**, not a derived pose. Derived caches (slice count, world pose of a host-bound item) are recomputed on
-  load, so changing a spec never silently rewrites a design.
-- `itemDims` and `effectiveProduct` (`itemDims.ts`) gain a params branch: width/depth/height substituted from `params` (default from
-  the spec), height map nulled (like config, :45-52). `itemDims.guard.test.ts` is extended so a direct `product.width` read is still
-  a test failure. Config and params branches are exclusive.
+- Stored as the **chosen value**. A clamp or snap (spec revision, host clamp, step snap) is **persisted into `params.width`** with a WARNING
+  and is never auto-restored to the earlier value. There is one derived result per item: `itemDims` quantises through the spec and
+  footprint, price and render all read that one result, so they cannot disagree.
+- `ProductDims` (via `productDimsOf`, `productDims.ts:48`) carries `paramAxes` and `kit` for a product with a spec; `itemDims`
+  (`itemDims.ts:45-52`) and `effectiveProduct` (:30-43) use them to substitute and quantise (REPEAT: `caps + n*slice`, `n = round(...)`,
+  clamped to the spec range). The height map is null (like config).
+- The `itemDims.guard.test.ts` ALLOWED list (:26) is updated in the same part: the new `itemDims` params branch and `kitPlan` are the
+  only direct product-size reads added.
 - `PlacedItem.host` (2.4) is a second optional field.
+- **Exclusivity.** `params` is exclusive with `config`; `host` is exclusive with `runId`, `slot`, `compositionId` and `parentItemId`
+  (`PARAM_ON_CONFIG_ITEM` generalised to `PARAM_EXCLUSIVE`, BLOCK). Copying an item to another design **drops `host`** and re-clamps `params`.
+- "Sections" (radiator): the section count is `n`, the number of `Middle` slices on the REPEAT axis; the caps are extra and not counted.
 
 ### 2.4 `PlacedItem.host`
 
@@ -153,14 +160,25 @@ host: z.discriminatedUnion('kind', [
   { kind:'ITEM',    itemId },                                   // reserved; not accepted in 16e0 (worktop-to-cabinet is CV3's)
 ]).optional()
 ```
-- The host is **intent**; `position`/`rotationY`/`wallIndex` stay as the cache, like CV3's `runOffset` (index.ts, ADR-03-1). A pure
-  `applyHosts(scene, room)` in `scene-engine` (new `hosts.ts`) derives the cache from the host + params and is run after load and after
-  any room, opening or rail edit (the same place 16d0's `reconcileOpeningBindings` runs; ordering: openings/rails first, hosts after).
+- The host is **intent**; `position`/`rotationY`/`wallIndex` stay as the cache, like CV3's `runOffset` (ADR-03-1). `validateScene` **trusts the
+  stored pose** and emits a WARNING `HOST_POSE_STALE` when it differs from the host-derived pose (no BLOCK, no tolerance comparison).
+  `applyHosts` recomputes the cache on load and after edits, so an engine change never invalidates a saved design.
+- **Position in the real reconcile chain** (editor and fan-out): `reprojectWallItems` (`wallReproject.ts:151`) -> `reconcileOpeningBindings`
+  (16d0) -> `pinFixedItems` (`mountRules.ts:109`) -> `hangCurtains` (`editor.store.ts:622`) -> **`applyHosts`** (last).
+  Hosted items are exempt from `reprojectWallItems`, the way run-owned items are (`runOwnedPredicate`, `wallReproject.ts:24,168`).
+- **No second height rule for rails.** The `RAIL` host sets only the along-rail position and clamps `width`; height stays with
+  `hangCurtains` and `railHeight` (`curtainRails.ts:108`). `applyHosts` never writes `position.y` for a curtain.
+- **Keys follow edits.** `host.openingId` is re-keyed in the scene and in history when an opening id changes (as `reconcileOpeningBindings`
+  does for finishes), and `host.wallIndex` follows wall-index changes.
+- **16d0 correction.** 16d0 says placed items carry no opening id. With `host:{kind:'OPENING'}` they do, so 16d0's reconcile and
+  fan-out must re-key it. Recorded here; 16d0 gets a one-line amendment.
 - Curtains keep their 16d0 identity rule: rail membership stays overlap-based and `CURTAIN_NOT_ON_RAIL` stays BLOCK (16d0 §4.4); for a
-  curtain `host:{kind:'RAIL'}` is an optional convenience that (a) clamps and centres `params.width` on the rail, (b) lets the editor
-  move the curtain with the rail. If the two disagree the overlap rule wins and the host is dropped with `HOST_LOST`.
-- Edge cases: host target removed -> keep last pose, drop `host`, WARNING `HOST_LOST` (never delete the item); host span partly outside
-  the wall after a wall resize -> clamp, WARNING `HOST_CLAMPED`.
+  curtain `host:{kind:'RAIL'}` is a convenience (clamps and centres `params.width`, moves with the rail). If the overlap rule disagrees,
+  the overlap rule wins and the item is flagged, not silently re-hosted.
+- **Lost host.** If the target disappears the dangling host id is **kept** (inert), the item keeps its pose and a WARNING `HOST_LOST` shows on
+  every load. The editor offers an explicit **Unhost** action (`Bağlantıyı kaldır`). Nothing drops a host silently, including in the 16d0
+  room-resize fan-out; that fan-out loader gets `paramSpecs` and dims so it can clamp hosted items in other designs.
+- A host span partly outside the wall after a resize is clamped and persisted, with WARNING `HOST_CLAMPED`.
 
 ### 2.5 Capability keys and flag
 
@@ -169,10 +187,11 @@ host: z.discriminatedUnion('kind', [
   `requiredSceneCapabilities` derives them from the scene (`items.some(i => i.params !== undefined)`), so the existing 409
   `SCENE_CAPABILITY_REQUIRED` (`designs.service.ts:578`) applies unchanged; nothing is written by an old client.
 - Two keys, one flag: curtains/blinds/radiators use both; skirting/LED edge use host. A split lets 16e0a land without host.
-- The web adds the keys to `SUPPORTED_SCENE_CAPABILITIES` (`editor.api.ts:243`) only when the flag is on, so with the flag off a design
-  that needs them opens read-only (existing behaviour at :245-247).
-- With the flag off the server rejects a new `params`/`host` write with the same 422 code family as other flag-gated content
-  (follow `CUSTOM_FURNITURE_ENABLED` handling); existing stored values still load.
+- The capability declaration ships with the code: the web adds the keys to `SUPPORTED_SCENE_CAPABILITIES` (`editor.api.ts:243`). The flag
+  reaches the web as `design.features.itemParams` (EditorPage.tsx:78, SharePage.tsx:67) and gates the UI (handles, host picks). A design
+  needing a key the build lacks opens read-only (existing behaviour, :245-247).
+- With the flag off the server rejects a new `params`/`host` write with `422 FEATURE_DISABLED` (`details.flag: ITEM_PARAMS_ENABLED`);
+  stored values still load. The share view of an old client takes the same 409 `SCENE_CAPABILITY_REQUIRED` path (tested).
 - Deploy order: API first, then web. After the first such write the API is not rolled back below this release (same as plan :291-297).
 
 ## 3. The stretch kit
@@ -187,13 +206,13 @@ Kit (root, no transform)
  ├─ Middle     exactly one slice, x = 0 .. sliceLen, origin at slice start
  └─ CapEnd     end piece, authored at x = 0 .. capEndLen
 ```
-- Axis: long axis is +X; the assembled default length is `capStartLen + n0*sliceLen + capEndLen` where `n0` is the authored slice count
-  of the default assembly. The GLB stores **only the three parts** (smaller, one source of truth); the default assembly is built at
+- Axis: long axis is +X; the assembled default length is `capStartLen + n0*sliceLen + capEndLen` where `n0` comes from `spec.default`
+  (not from the GLB). The GLB stores **only the three parts** (smaller, one source of truth); the default assembly is built at
   runtime with `n0`. The worker derives bounds
   for the default assembly and writes them to `asset.bounds*`, so listing, search and the catalogue card keep working.
 - A fixture's emissive part stays a mesh named `Glow` inside `Middle` (and caps if needed), preserving `PlacedItemMesh.tsx:925`.
-- A second stretch axis (blind height, `cam-bolme` height) uses the same convention on +Y with nodes `CapBottom`/`MiddleV`/`CapTop`;
-  at most two axes per product. Patterns that need both axes at once (a window pane) are out of scope.
+- **Exactly one stretch axis per product in 16e0** (`axes` has one entry). Two-axis products are a future extension (section 9a); `axes` stays
+  an array so that is additive.
 - Origin/pivot: kit origin is the centre of the default assembly footprint; the runtime recentres after assembly, so stretching is
   symmetric around the item position unless the editor stretches from one end (section 6.2).
 
@@ -216,9 +235,11 @@ Kit (root, no transform)
 4. Name the three nodes exactly; one material per distinct look; no modifiers left unapplied; export glTF binary, meshopt allowed.
 5. Budget (mobile): `CapStart + CapEnd + Middle` <= 4k triangles combined; default assembly <= 6k; max assembly <= 20k (checked by the
    worker from `kit` and the spec's max axis).
-6. Fixture kits: `Glow` mesh name; `Middle` emissive surface uses a shared material so stretching does not multiply draw calls.
+6. REPEAT seams: the cut planes must carry identical smooth normals on both rings (no averaging across the seam), or shading shows a
+   line at every slice joint.
+7. Fixture kits: `Glow` mesh name; `Middle` emissive surface uses a shared material so stretching does not multiply draw calls.
 
-### 3.4 Runtime assembly in the web
+### 3.4 Runtime assembly in the web (rev 2: quantised data)
 
 - New `StretchKitMesh` in `apps/web/src/editor/three/`, used by `PlacedItemMesh` when the product has a `paramSpec` (replacing the plain
   clone path at :888-891; the existing tint/glow/shadow handling at :925+ is reused on the assembled group).
@@ -226,8 +247,13 @@ Kit (root, no transform)
   Web side builds geometry from the plan:
   - clone each part's geometry; for SCALE, bake the X scale into the vertex positions and multiply UV U by the same factor
     (no mesh `scale`, so normals/lighting and texture density stay correct); for REPEAT, translate copies.
+  - **Decode first.** KHR_mesh_quantization / meshopt attributes are converted to Float32 and the node matrix is applied before merging
+    (merging raw quantised data would corrupt it). Rotated `KHR_texture_transform` is forbidden on SCALE materials (the worker rejects it).
   - merge slices per material with `mergeGeometries` into one mesh per material (so draw calls = material count, independent of n).
-  - cache by `(productId, assetVersion, planKey)`; at most 8 cached assemblies per product; dispose on unload.
+  - cache by `(productId, assetVersion, planKey)`; at most 8 cached assemblies per product, **refcounted** (shared geometry is disposed only
+    when its last user unmounts or is evicted); a leak test covers mount/unmount/stretch cycles.
+- **Other viewers.** The raw-GLB viewers (`ProductViewerCanvas.tsx`, `ModelCanvas.tsx`) assemble the default kit instead of showing three loose
+  parts, and the worker renders the thumbnail from the default assembly. Both belong to 16e0d.
 - No `EXT_mesh_gpu_instancing` (not in the worker allow-list, `glb-budget.ts:4-19`; adding it is explicitly not needed here).
 - Interaction: while a handle is dragged, the preview re-plans per animation frame from the pure `kitPlan` and reuses cached slice
   geometry; the full merge runs on pointer-up (touch) or throttled to 30 Hz (desktop).
@@ -248,7 +274,7 @@ Kit (root, no transform)
 
 ### 3.6 Mobile performance
 
-- Limits: <= 64 slices per axis per item (importer rejects a spec that allows more); default assembly <= 6k triangles, max <= 20k.
+- Limits: per-product `max_slices` (default 64, hard ceiling 128; importer rejects a spec above its own cap); default assembly <= 6k triangles, max <= 20k.
 - One draw call per material per item; shadows: only the merged mesh casts; fixture kits share one `Glow` material.
 - Measure on the reference phone with the existing touch profile: 20 radiators + 10 LED strips + 4 curtains at max stretch, frame time
   not worse than the same scene with fixed items by more than a stated budget (proposal: 10 %). Result goes into the validation doc.
@@ -259,24 +285,32 @@ Kit (root, no transform)
 
 ### 4.1 Model
 
-`price` (existing) is the **unit price**; `product_param_specs` adds `price_unit`, `base_price`, `min_billable`.
+`price` (existing) is the **unit rate**; `product_param_specs` adds `price_unit`, `base_price`, `min_billable`.
 
 ```
 quantity = PIECE: 1
-           METRE: length along the stretched axis, metres
-           M2:    width * height, m2
-           SLICE: n (REPEAT slice count; radiator sections, shelf bays)
-billable = max(quantity, min_billable)           // only when min_billable > 0
+           METRE: length along the stretch axis, metres
+           M2:    width * height, m2          (needs two axes: future)
+           SLICE: n (REPEAT slice count; radiator sections)
+billable = max(quantity, min_billable)
 line     = round2( base_price + billable * (price + variant.priceDelta) )
 ```
-- Rounding: METRE and M2 quantities round **up** to 0.01 (same rule as surfaces, `cost.ts:232-235`); SLICE and PIECE are integers; the
-  line total uses `round2` (:263). The variant delta applies per unit (so a colour upcharge scales with length).
-- `unitPrice` in the existing `CostLine` keeps meaning "price of one unit"; `CostLine` gains optional `unit`, `quantity`, `lineTotal`
-  (absent = today's behaviour for every fixed item). `summarizeCost` uses `lineTotal ?? unitPrice` for vendor subtotal and grand total
-  (:187 today adds `unitPrice`). Surfaces keep `SurfaceCostLine`; no `CostLine` redesign (16d0 §5 keeps that out of scope too).
-- Inquiry snapshots and vendor subtotals include the quantity and unit so a quote can show "3.40 m x 120 TL/m".
-- Examples: LED strip METRE (no base); worktop METRE; curtain METRE of width with `base_price` for hardware; blind M2 with
-  `min_billable 1.0`; radiator SLICE with `base_price` for valves/fittings.
+- Rounding: METRE and M2 quantities round **up** to 0.01 (as surfaces, `cost.ts:232-235`); SLICE and PIECE are integers; `round2` (:263).
+- **Variant `priceDelta` is per unit** (a colour upcharge scales with length); the variant picker labels it `+{delta} TL/m` or `/dilim`.
+- `CostLine` gains optional `itemId` (already present), `unit`, `quantity`, `unitRate`, `params`, `specRevision`. For a params line
+  **`unitPrice` equals the line total**, so any consumer that only reads `unitPrice` (shipped mobile builds, old web) shows and sums the
+  right amount. An item without a spec has byte-identical lines to today. `summarizeCost` keeps adding `unitPrice` (cost.ts:187), no
+  change to the total logic.
+- **Snapshot and consumers (B1).** `messaging.service.ts:378-384` whitelist adds `itemId`, `unit`, `quantity`, `unitRate`, `params`,
+  `specRevision`; `vendor-inbox.service.ts:299-300` `ownTotal` keeps summing `unitPrice` (now the total) and is covered by a test with a params
+  line; the vendor-inbox and messaging response DTOs expose the new fields; `ThreadPage.tsx:321` and the mobile `DesignSnapshotCard.tsx`
+  show "3.40 m x 120 TL/m" when the fields exist and fall back to `unitPrice` otherwise. A snapshot round-trip test (build, store, read by
+  messaging, vendor inbox, web and mobile mappers) is mandatory.
+- **Display of the unit price.** Catalogue cards, search/sort and vendor screens show `{price} TL/{unit}` (and "+ {base} sabit" when
+  `base_price > 0`), not a bare price; sort by price uses the rate within the same unit and puts others after.
+- **No `paramSpec`** (null): the product is an ordinary fixed item, priced as a piece exactly as today; `params`/`host` on it is `PARAM_NOT_ALLOWED`.
+- **After a spec revision:** `specRevision` in the snapshot records which spec priced the line; stored params are clamped on load with a
+  WARNING and the clamped value is persisted on the next save (3.5/2.3); a snapshot already sent is never recomputed.
 
 ### 4.2 Which model for which family (recommendation)
 
@@ -285,7 +319,7 @@ line     = round2( base_price + billable * (price + variant.priceDelta) )
 | LED strip, skirting, rail | METRE | 0 | sold by cut length |
 | Radiator | SLICE (sections) | yes | sold by section count; fixings are a base |
 | Curtain | METRE of width | optional | fabric by width |
-| Blind | M2, min 1 m2 | optional | industry rule |
+| Blind | M2, min 1 m2 (future, two axes) | optional | industry rule |
 | Worktop (free-standing) | METRE | 0 | |
 
 Band pricing (plan :48 "deterministic bands in an overlay file") supplies `price`, `base_price`, `min_billable`; the owner checks the
@@ -307,12 +341,13 @@ All rules are pure functions in `scene-engine/src/hosts.ts`, used identically by
 | `WALL` span (LED at edge, skirting) | along the wall from `from` to `to`; anchor WALL or CEILING per product | `width = to - from` (stretch drives `to`) | cut at floor-level openings is skirting's own rule (16e4); wall-end clamp |
 | `ITEM` | not accepted in 16e0 | | worktop-to-cabinet is CV3's (see below) |
 
-- **LED strip along an edge.** Light type stays `LED_STRIP`/`LINEAR` (`lighting.ts:8-18`); `LINEAR_SPLIT_LENGTH` (:167) already adds a
-  second light for long bodies, so stretching changes light count with no new code. Emissive geometry always, real lights within the
+- **LED strip along an edge.** The proof LED strip is `fixtureType LINEAR` (not `LED_STRIP`), so the existing split applies (a body >= 1.2 m
+  gets two lights, `lighting.ts:466`, `:492`; `LINEAR_SPLIT_LENGTH` :167) and stretching changes the light count with no lighting change.
+  `LED_STRIP` lighting is left unchanged. A lighting test covers 0.5 m (one light) and 3 m (two lights). Emissive geometry always, real lights within the
   existing slots (plan :349-350). Edge hosts for **ceiling perimeter** are `WALL` span + `anchor CEILING`; coves belong to 16e1.
 - **Worktop.** CV3 already derives the kitchen-run worktop and its splits/cutouts/cost (1.5). 16e0 therefore provides **no cabinet
   binding**. A free-standing worktop product (vanity top, bar counter, desk surface) uses SCALE stretch with METRE/M2 pricing and no host;
-  it is the last family and optional (owner question Q4). A kitchen worktop stays in CV3.
+  it is the last family and optional (owner question Q3). A kitchen worktop stays in CV3.
 - **Curtain and rail.** `scene.curtainRails` (index.ts:582) stays the rail model; 16d3 adds the optional rail `productId`. 16e0 only
   needs `RAIL` hosts to reference `rail.id`.
 
@@ -325,11 +360,12 @@ All rules are pure functions in `scene-engine/src/hosts.ts`, used identically by
 | `PARAM_NOT_ALLOWED` | BLOCK | `params` on a product with no spec, or an axis the spec does not list |
 | `PARAM_OUT_OF_RANGE` | BLOCK (new/changed), WARNING (stored, spec revised) | outside `[min,max]` |
 | `PARAM_OFF_STEP` | WARNING + snap | not on a step; the server never rewrites, the editor snaps |
-| `PARAM_ON_CONFIG_ITEM` | BLOCK | both `config` and `params` |
 | `HOST_KIND_NOT_ALLOWED` | BLOCK | kind not in `host_kinds` |
 | `HOST_INVALID` | BLOCK | target id missing or on another wall |
 | `HOST_SPAN_OUT_OF_WALL` | BLOCK new / `HOST_CLAMPED` WARNING stored | span outside `[0, wallLength]` |
-| `HOST_LOST` | WARNING | see 2.4 |
+| `HOST_LOST` | WARNING | dangling host kept, each load (2.4) |
+| `HOST_POSE_STALE` | WARNING | stored pose differs from the host-derived pose |
+| `PARAM_EXCLUSIVE` | BLOCK | `params`+`config`, or `host` with `runId`/`slot`/`compositionId`/`parentItemId` |
 
 The API fills a `paramSpecs` map from the catalogue snapshot (as `designs.service.ts` collects catalogue ids), the editor from `products`.
 "New or changed" is diffed against the stored scene, the same method 50-A and 16d0 use.
@@ -343,6 +379,8 @@ The API fills a `paramSpecs` map from the catalogue snapshot (as `designs.servic
 - Beyond the range the handle stops at the limit with a short toast; no negative or zero length is reachable.
 - Properties sheet: numeric field(s) per axis (cm), min/max shown, stepper buttons (+/- one step), and for priced items the estimate line.
 - Host: "Pencerenin altına yerleştir" / "Rayın üzerine yerleştir" picks, then the item follows its host; unhosting leaves it in place.
+- A handle drag is **one history entry** (undo restores the whole stretch). The numeric fields and steppers are fully usable on touch (no hover, 44 px targets, numeric keypad).
+- The editor shows "Unhost" for a dangling host (2.4).
 - Duplicate and undo/redo preserve `params`/`host` exactly (extends `editor.duplicate.test.ts`); copy to another design keeps values.
 - Pre-16e3 look wizard flows are not part of 16e0.
 
@@ -360,6 +398,7 @@ The API fills a `paramSpecs` map from the catalogue snapshot (as `designs.servic
 | Rail missing | `Önce bir ray ekleyin. Perde rayın üzerine asılır.` |
 | Host lost | `Bağlı olduğu {pencere/ray} silindi; ürün olduğu yerde kaldı.` |
 | Clamped | `Ürün, duvar/pencere ölçüsüne sığacak şekilde kısaltıldı.` |
+| Unhost | `Bağlantıyı kaldır` |
 | Spec changed | `Ürünün ölçü aralığı değişti; ölçü en yakın geçerli değere getirildi (kaydedilmedi).` |
 | Out of range block | `Bu ölçü bu ürün için geçerli değil.` |
 
@@ -372,13 +411,15 @@ The API fills a `paramSpecs` map from the catalogue snapshot (as `designs.servic
 - The **worker** derives `kit` (cap lengths, slice length, node names present, triangle counts, uniform-cross-section check for SCALE)
   from the GLB; the importer compares kit vs. spec: REPEAT requires `step == sliceLen` within 1e-4; `min/max/default` must satisfy
   `caps + n*slice` for all allowed n; default assembly must equal the listing dimension within 1 cm; triangle budget (3.3).
-  A mismatch is a gate reason (`param_spec_kit_mismatch`), never auto-corrected.
+  Also: Middle is two vertex rings with normals x≈0 (checked by the worker), rotated texture transform on SCALE is rejected, and a quantised plus meshopt fixture is decoded in the test. A mismatch is a gate reason (`param_spec_kit_mismatch`), never auto-corrected.
 - Gate: `role_unsupported` (`gate.ts:281`) is lifted for stretch records of allow-listed generator sources only (same pattern as 16d1-lite
   openings), and the ceiling-origin rule (plan :89) needs the receipt-bound `originPolicy` path for `renoda-fixture` LED strips (16c).
 - Write: the spec row is written in the **same transaction** as the product (CV2-03r style); re-import with a changed overlay bumps
   `revision`; a placed item pinned at `assetVersion` (index.ts:325) keeps working because the kit is versioned with the asset.
-- Existing placed items when a spec changes: values are clamped on load with `PARAM_OUT_OF_RANGE` WARNING; nothing is rewritten until the
-  user saves (Q7).
+- Existing placed items when a spec changes: values are clamped on load with a `PARAM_OUT_OF_RANGE` WARNING and the clamped value is persisted
+  (never auto-restored); orchestrator-decided.
+
+The shared `ProductParamSpec`/`Kit` zod schema lives in 16e0b (API, importer and engine import it from there).
 
 ## 8. Slice plan
 
@@ -386,25 +427,30 @@ Each part is one spec-sized, reviewable PR (architect then code/web/API/security
 
 | Part | Size | Content | Depends on |
 |---|---|---|---|
-| **16e0a** schema + capabilities | S | `params`/`host` in `PlacedItemSchema`, `item-params-v1`/`item-host-v1`, `ITEM_PARAMS_ENABLED`, `requiredSceneCapabilities`, round-trip tests, web declared list behind the flag | none |
-| **16e0b** catalogue data + API | M | `product_param_specs` migration, DTO `paramSpec`, engine `itemDims`/`effectiveProduct` params branch, `validateItemParams`, `paramSpecs` snapshot in designs service, parity tests | 16e0a |
-| **16e0c** cost | S | `CostLine` optional `unit/quantity/lineTotal`, subtotal change, inquiry snapshot, rounding tests | 16e0b |
-| **16e0d** kit runtime | M | `kitPlan` (pure), `StretchKitMesh`, merge/cache, perf harness, programmatically generated fixture kit in tests, Blender authoring note | 16e0b |
-| **16e0e** editor | M | end handles, snap, sheet fields, Turkish copy, price line, duplicate/undo, Playwright desktop + touch | 16e0c, 16e0d |
-| **16e0f** importer + gate | S-M | overlay, worker `kit` derivation, mismatch gate, same-transaction write, receipt pin | 16e0b (parallel to 16e0d) |
-| **16e0g** host binding | M | `hosts.ts` (`applyHosts`), RAIL/OPENING/WALL rules, `HOST_*` codes, editor host pick, reconcile ordering with 16d0 | 16e0b, 16e0e; reconcile hook needs 16d0b to be merged first |
-
-16e0g can be cut into 16e0g1 (OPENING + WALL, needed by the radiator and LED strip proofs) and 16e0g2 (RAIL, waits for 16d0b/16d3).
+| **16e0a** schema + capabilities | S | `params`/`host` in `PlacedItemSchema`, keys, `ITEM_PARAMS_ENABLED`, `design.features.itemParams`, `422 FEATURE_DISABLED`, exclusivity, round-trip tests | none |
+| **16e0b** data, API, engine | **L** | `product_param_specs` migration, shared zod schema, DTO `paramSpec`, `ProductDims` axes/kit via `productDimsOf`, `itemDims` quantise, `validateItemParams`, paramSpecs snapshot, ALLOWED list update, parity tests | 16e0a |
+| **16e0c** cost + snapshot | M | `CostLine` fields, snapshot whitelist, vendor inbox, web ThreadPage, mobile DesignSnapshotCard, price display, round-trip test | 16e0b |
+| **16e0d** kit runtime | M | `kitPlan`, `StretchKitMesh`, decode/merge, refcounted cache, raw viewers, thumbnails, perf harness, generated fixture kits | 16e0b |
+| **16e0e** editor | M | end handles, snap, one-history-entry drag, sheet fields (touch), copy, price line, duplicate, Playwright (LED strip case) | 16e0c, 16e0d |
+| **16e0f** importer + gate | S-M | overlay, worker `kit` derivation and checks, mismatch gate, same-transaction write, receipt pin | 16e0b (parallel to d) |
+| **16e0g1** hosts: OPENING + WALL | M | `hosts.ts`, chain position, exemption from reproject, re-keying, `HOST_*`, Unhost, radiator-follows-window Playwright | 16e0b, 16e0e |
+| **16e0g2** hosts: RAIL | S-M | RAIL host, no height duplication, fan-out loader | g1, 16d0b |
+| **16e0h** proof kits + seed pins | M | Blender authoring of the LINEAR LED strip and the radiator kits (assets window), licence records, seed pins | 16e0f; before the acceptance run |
 
 ### 8.1 Order of the five families
 
-1. **LED strip.** SCALE, WALL-span/edge host, existing `LED_STRIP`/`LINEAR` lighting; no dependency on 16d. Proof for 16e0d/e/g1. Feeds 16c.
+1. **LED strip** (`fixtureType LINEAR`). SCALE, WALL-span/edge host, existing split lighting; no dependency on 16d. Proof for 16e0d/e/g1. Feeds 16c.
 2. **Radiator.** REPEAT by section, OPENING `BELOW` host, SLICE price. Proof of REPEAT and base price. No 16d dependency (windows exist).
 3. **Curtain.** SCALE or REPEAT pleats, RAIL host, `open`. Content and the open/close gesture are 16d3; it needs 16d0b rail reconcile.
-4. **Blind.** Two axes, M2 price, `min_billable`; 16d3, and the NVIDIA comparison in 16g-lite.
+4. **Blind.** Needs two axes (section 9a), so it waits for the extension; 16d3 may ship fixed-size blinds first, then the NVIDIA comparison in 16g-lite.
 5. **Worktop (free-standing).** SCALE, METRE; lowest priority; may be dropped (Q4). Kitchen worktops stay CV3.
 
 Skirting and looks wave use the same mechanism in 16e4 (profile kit with `Middle` only, caps optional, mitre logic in 16e4).
+
+## 9a. Future: two-axis products (not in 16e0)
+
+Blinds (width x height, M2 price) and `cam-bolme` need two stretch axes. The extension adds a second `axes` entry, nodes `CapBottom`/`MiddleV`/`CapTop`,
+a two-axis `kitPlan`, and M2 quantity. The schema, `itemDims` and price code are written against an `axes` array so this is additive.
 
 ## 9. Out of scope
 
@@ -441,9 +487,16 @@ Skirting and looks wave use the same mechanism in 16e4 (profile kit with `Middle
 **Web**
 - `StretchKitMesh` renders default, min and max assemblies from a generated kit (no Blender in CI); draw-call count independent of n;
   dispose on unload.
-- Playwright (desktop + touch): place LED strip, drag the end handle, value snaps and label updates, save, reload, equal; radiator under a
-  window follows a window resize; stale-client save returns 409 and reload works; undo/redo and duplicate keep params.
+- Playwright (desktop + touch): place LED strip, drag the end handle, value snaps and label updates, save, reload, equal; (radiator under a
+  window follows a window resize is in 16e0g1); stale-client save returns 409 and reload works; undo/redo and duplicate keep params.
 - `itemDims.parity.test.tsx` params case.
+
+**Added in rev 2**
+- Snapshot round-trip with a params line (messaging, vendor inbox `ownTotal`, web, mobile mapper); old client reading `unitPrice` sees the total.
+- Lighting: LINEAR at 0.5 m (one light) and 3 m (two), LED_STRIP unchanged.
+- Old-client 409 on the share view; stale pose cache after an engine bump (WARNING only); fan-out with hosts across two designs.
+- A handle drag undone as one history entry; geometry dispose/leak cycles; quantised plus meshopt kit; numeric fields on touch.
+- 50-design cap (the per-design limit) with params items; host exclusivity and copy-to-other-design dropping `host`; clamp persisted, not restored.
 
 **Importer/worker**
 - Kit derivation on three fixture GLBs (SCALE, REPEAT, broken names); mismatch reasons; same-transaction spec write; re-import bumps
@@ -457,17 +510,21 @@ Skirting and looks wave use the same mechanism in 16e4 (profile kit with `Middle
 4. Mobile budget (3.6) is measured and recorded in the validation doc.
 5. Kitchen-run worktops, rails, openings and every old scene behave exactly as before (existing suites unchanged).
 
-## 11. Owner questions (each with a recommendation)
+## 11. Owner questions (product-level only)
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| Q1 | Naming: `params.width` (linear = width) vs `params.length` | A: width/height/depth/open (matches 16d0 §4.4 and `itemDims`); B: add `length` | **A**, one vocabulary, no extra key |
-| Q2 | Radiator stretch | A: whole sections only (REPEAT); B: any width | **A**, radiators are sold by sections; B only for panel-type radiators later |
-| Q3 | Pricing shape | A: per unit only; B: base + per unit (+ optional minimum) | **B** (fittings, hardware, blind minimum) with the bands file feeding `price/base/min` |
-| Q4 | Free-standing worktop product | A: include as the 5th family; B: drop for now (CV3 covers kitchens) | **B**; keep SCALE kit ready, decide when a bathroom/bar need appears |
-| Q5 | Quantity rounding | A: ceil to 0.01 (as surfaces); B: ceil to 0.1 m (retail cut) | **A**, same rule everywhere; revisit if vendors sell in 10 cm cuts |
-| Q6 | Capability keys | A: two (`item-params-v1`, `item-host-v1`), one flag; B: one key | **A**, lets params land before host |
-| Q7 | Spec changes after designs exist | A: clamp on load, WARNING, no auto-save; B: block opening; C: auto-rewrite | **A** |
-| Q8 | Host removed (window/rail deleted) | A: keep pose, drop host, warn; B: delete item; C: block delete | **A** |
-| Q9 | Mobile limits | 64 slices, 6k default / 20k max triangles, +10 % frame budget | **Accept as proposed**; adjust after the 16e0d measurement |
-| Q10 | Should the plan text (16x "features marker / CLIENT_OUTDATED") be amended now that CV3's `X-Scene-Capabilities` is on main | A: yes, amend CV2-16 and CV2-16d0; B: leave | **A**, in the 16x slice, one-line edits |
+| # | Question | Recommendation |
+|---|---|---|
+| Q1 | Radiator stretch: whole sections only, or any width | **Whole sections only** (REPEAT); panel radiators in any width later |
+| Q2 | Pricing: per unit only, or base + per unit with a minimum | **Base + per unit + minimum**, bands file feeds `price/base/min` |
+| Q3 | Free-standing worktop product | **Drop for now** (CV3 covers kitchens); the SCALE kit stays ready |
+| Q4 | Mobile limits (<= 64 slices default, hard ceiling 128, 6k default / 20k max triangles, +10 % frame budget) | **Accept**, adjust after the 16e0d measurement |
+
+Orchestrator-decided (no owner input): naming `width/height/depth/open`; quantity rounding up to 0.01; two capability keys with one flag;
+clamp-persist-with-WARNING on spec revision; keep dangling host with Unhost; plan text amendment (16x and 16d0 one-liners).
+
+## Review log
+
+| Rev | Date | Change |
+|---|---|---|
+| 1 | 2026-11-07 | First draft |
+| 2 | 2026-11-07 | Architect review: B1 snapshot/consumers (`unitPrice` = total), B2 LINEAR LED strip, B3 chosen vs derived (persisted clamp, one `itemDims` result, stored pose trusted), B4 reconcile chain and host keys; should-fix 1-9 (dangling host + Unhost, flag via `design.features`, quantised GLBs, one axis, viewers, per-product slice caps + refcount, exclusivity, price display, slice plan with 16e0h), extra tests, nits, reduced owner questions |
