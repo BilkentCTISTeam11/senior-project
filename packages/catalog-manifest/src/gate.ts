@@ -18,6 +18,7 @@ import {
   type Source,
 } from './schema';
 import { byteCompare, planIdentity, sha256, stableJson } from './identity';
+import { isOpeningFixture, openingBlockViolations } from './opening';
 
 export const SCALE_TOLERANCE = 0.05;
 export const SCALE_ABS_FLOOR_M = 0.005;
@@ -110,11 +111,15 @@ export function assetFactsViolations(
     const valid =
       originRule === 'bottom-centre'
         ? zero((x + xx) / 2) && zero(y) && zero((z + zz) / 2)
-        : originRule === 'back-centre'
-          ? zero((x + xx) / 2) && zero((y + yy) / 2) && zero(z)
-          : originRule === 'back-bottom'
-            ? zero((x + xx) / 2) && zero(y) && zero(z)
-            : zero((x + xx) / 2) && zero(y) && zero((z + zz) / 2);
+        : originRule === 'opening-bottom-centre'
+          ? // CV2-16d1-lite: bottom centre on the sill, centred across the opening; depth is the signed z extent
+            // checked by `openingBlockViolations` (the model sits across the wall thickness).
+            zero((x + xx) / 2) && zero(y)
+          : originRule === 'back-centre'
+            ? zero((x + xx) / 2) && zero((y + yy) / 2) && zero(z)
+            : originRule === 'back-bottom'
+              ? zero((x + xx) / 2) && zero(y) && zero(z)
+              : zero((x + xx) / 2) && zero(y) && zero((z + zz) / 2);
     if (!valid) fail(`${role}_origin`);
   }
   if (role === 'mobile' && primary && !dimsMatch(boundsSize(asset), boundsSize(primary), limits))
@@ -278,7 +283,11 @@ export function evaluateGate(
         : undefined;
       if (!leaves.has(record.categorySlug)) fail('category_not_canonical_leaf');
       if (!mapping) fail('category_role_missing');
-      if (record.role !== 'object' || mapping?.role !== 'object') fail('role_unsupported');
+      // CV2-16d1-lite: `role_unsupported` is lifted only for `renoda-fixture` doors/windows (kapi, pencere; role `opening`
+      // in the table AND on the record); they must then pass the `opening` block below. Every other non-object stays refused.
+      const openingFixture = isOpeningFixture(record) && mapping?.role === 'opening';
+      if (!openingFixture && (record.role !== 'object' || mapping?.role !== 'object'))
+        fail('role_unsupported');
       if (mapping && (!mapping.mounts.includes(record.mount) || mapping.role !== record.role))
         fail('category_role_mismatch');
       const publicName = derivePublicName(record);
@@ -400,6 +409,11 @@ export function evaluateGate(
           : undefined
         : mapping?.originRules[record.mount]?.[record.source];
       if (!originRule && !record.originPolicy) fail('origin_rule_missing');
+      for (const code of openingBlockViolations(
+        record,
+        mapping?.originRules[record.mount]?.[record.source],
+      ))
+        fail(code);
       const inspectAsset = (asset: AssetFacts | undefined, role: 'primary' | 'mobile') => {
         if (!asset) {
           fail(`${role}_missing`);

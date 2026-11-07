@@ -71,6 +71,10 @@ describe('migrated recess columns and constraints (copied onto temporary tables)
     [0.2, 'RECTANGLE'],
     [1.5, 'RECTANGLE'],
     [null, 'RECTANGLE'],
+    // CV2-04g: CIRCLE is admitted (ceiling spots).
+    [0.065, 'CIRCLE'],
+    [0, 'CIRCLE'],
+    [null, 'CIRCLE'],
   ])('accepts depth %s with shape %s', async (depth, shape) => {
     expect(await probe(() => insertAsset(depth, shape))).toBe('accepted');
   });
@@ -88,6 +92,9 @@ describe('migrated recess columns and constraints (copied onto temporary tables)
     [0.2, 'OVAL', 'assets_3d_recess_positive_shape_check'],
     [null, 'OVAL', 'assets_3d_recess_shape_check'],
     [0, 'rectangle', 'assets_3d_recess_shape_check'],
+    [0.2, 'circle', 'assets_3d_recess_positive_shape_check'],
+    [null, 'circle', 'assets_3d_recess_shape_check'],
+    [0.065, '', 'assets_3d_recess_positive_shape_check'],
   ])('rejects depth %s with shape %s (%s)', async (depth, shape, constraint) => {
     expect(await probe(() => insertAsset(depth, shape))).toBe(constraint);
   });

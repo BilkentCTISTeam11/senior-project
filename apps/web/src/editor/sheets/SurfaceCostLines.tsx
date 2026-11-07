@@ -15,6 +15,10 @@ export function SurfaceCostLines({
 }) {
   const { t } = useTranslation();
   if (!lines.length) return null;
+  // CV2-18: the percent is read-only; legacy stored lines have no wastePct and render as before.
+  const wasteLines = lines.filter((line) => line.unit === 'M2' && (line.wastePct ?? 0) > 0);
+  const m2 = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pct = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 });
   return (
     <section
       className="mt-3 border-t border-ink-100 pt-3"
@@ -23,6 +27,9 @@ export function SurfaceCostLines({
       <h4 className="mb-2 text-xs font-semibold text-ink-600">
         {t('editor.surfaceProducts.costGroup')}
       </h4>
+      {wasteLines.length > 0 && (
+        <p className="mb-2 text-xs text-ink-500">{t('editor.surfaceProducts.wasteInfo')}</p>
+      )}
       <ul className="space-y-3">
         {lines.map((line) => {
           // 51-B: a wall line can also cover columns and interior walls painted the same.
@@ -40,6 +47,28 @@ export function SurfaceCostLines({
             maximumFractionDigits: line.unit === 'M2' ? 2 : 1,
           }).format(line.quantity);
           const unit = line.unit === 'M2' ? 'm²' : 'L';
+          const waste =
+            line.unit === 'M2' && (line.wastePct ?? 0) > 0
+              ? line.packs
+                ? t('editor.surfaceProducts.wastePacks', {
+                    count: line.packs,
+                    net: m2.format(line.area),
+                    pct: pct.format(line.wastePct ?? 0),
+                    gross: quantity,
+                  })
+                : t('editor.surfaceProducts.wasteNet', {
+                    net: m2.format(line.area),
+                    pct: pct.format(line.wastePct ?? 0),
+                    gross: quantity,
+                  })
+              : null;
+          const sourceText = line.wasteSource
+            ? t(
+                line.wasteSource === 'vendor'
+                  ? 'editor.surfaceProducts.wasteSourceVendor'
+                  : 'editor.surfaceProducts.wasteSourceCategory',
+              )
+            : undefined;
           return (
             <li
               key={`${line.productId}:${line.variantName ?? ''}:${line.target}:${line.wallIndexes.join(',')}:${line.structureIds?.join(',') ?? ''}`}
@@ -51,6 +80,17 @@ export function SurfaceCostLines({
                 {line.name}
                 {line.variantName && <span className="text-ink-500"> · {line.variantName}</span>}
               </p>
+              {waste && (
+                <p
+                  className="mt-1 text-xs text-ink-500"
+                  data-testid="surface-cost-waste"
+                  title={sourceText}
+                >
+                  {waste}
+                  {/* Touch devices and screen readers have no hover: the source is also read out. */}
+                  {sourceText && <span className="sr-only"> ({sourceText})</span>}
+                </p>
+              )}
               <div className="mt-1 flex flex-wrap justify-between gap-2">
                 <span className="text-xs text-ink-500">
                   {quantity} {unit} × {formatPrice(line.unitPrice, currency)}/{unit}

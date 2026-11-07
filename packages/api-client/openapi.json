@@ -244,7 +244,7 @@
             "type": "string"
           },
           "recessDepth": {
-            "description": "Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005.",
+            "description": "Metres from the normalised bottom-centre base to the underside of the rim (SURFACE sinks). For a CIRCLE ceiling spot (CV2-04g) it is the model height minus the visible flange thickness: the distance from the model top down to the flange top face, which lies in the ceiling plane. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005.",
             "maximum": 1.5,
             "minimum": 0,
             "type": [
@@ -253,9 +253,10 @@
             ]
           },
           "recessShape": {
-            "description": "Authored flange shape; omitted preserves the stored value.",
+            "description": "Authored flange shape: RECTANGLE or CIRCLE (recessed ceiling spots, CV2-04g); omitted preserves the stored value.",
             "enum": [
               "RECTANGLE",
+              "CIRCLE",
               null
             ],
             "type": [
@@ -396,14 +397,14 @@
             ]
           },
           "recessDepth": {
-            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).",
             "type": [
               "number",
               "null"
             ]
           },
           "recessShape": {
-            "description": "Authored flange shape; only RECTANGLE is admitted.",
+            "description": "Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE \"base to rim underside\" meaning.",
             "type": [
               "string",
               "null"
@@ -4831,6 +4832,31 @@
         },
         "type": "object"
       },
+      "ModularAdminRevisionResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "payloadVersion": {
+            "type": "number"
+          },
+          "rev": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rev",
+          "payloadVersion",
+          "payload",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "ModularBoundsMemberResponse": {
         "properties": {
           "cx": {
@@ -4900,6 +4926,123 @@
         "required": [
           "rect",
           "members"
+        ],
+        "type": "object"
+      },
+      "ModularCandidateMappedAtResponse": {
+        "properties": {
+          "finishKey": {
+            "type": "string"
+          },
+          "moduleKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey"
+        ],
+        "type": "object"
+      },
+      "ModularCandidatePageResponse": {
+        "properties": {
+          "items": {
+            "description": "By name.",
+            "items": {
+              "$ref": "#/components/schemas/ModularCandidateResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "ModularCandidateResponse": {
+        "properties": {
+          "depth": {
+            "description": "Metres.",
+            "type": "number"
+          },
+          "glbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "mappedAt": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ModularCandidateMappedAtResponse"
+              }
+            ],
+            "description": "Present when the product is mapped in this system (the first row, by module and finish)."
+          },
+          "mobileGlbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "INACTIVE",
+              "DELETED"
+            ],
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/ModularMappingVariantResponse"
+            },
+            "type": "array"
+          },
+          "width": {
+            "description": "Metres.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "width",
+          "depth",
+          "price",
+          "thumbnailUrl",
+          "glbUrl",
+          "mobileGlbUrl",
+          "variants"
         ],
         "type": "object"
       },
@@ -4985,6 +5128,13 @@
             "description": "Metres.",
             "type": "number"
           },
+          "glbUrl": {
+            "description": "Current validated asset.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "height": {
             "description": "Metres.",
             "type": "number"
@@ -4992,8 +5142,19 @@
           "id": {
             "type": "string"
           },
+          "mobileGlbUrl": {
+            "description": "Current validated asset, mobile derivative.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
+          },
+          "price": {
+            "description": "Product price (admin-only read, also for non-public products).",
+            "type": "number"
           },
           "status": {
             "enum": [
@@ -5011,6 +5172,13 @@
               "null"
             ]
           },
+          "thumbnailUrl": {
+            "description": "First product image.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "width": {
             "description": "Metres.",
             "type": "number"
@@ -5022,7 +5190,11 @@
           "width",
           "depth",
           "height",
-          "status"
+          "status",
+          "price",
+          "thumbnailUrl",
+          "glbUrl",
+          "mobileGlbUrl"
         ],
         "type": "object"
       },
@@ -5840,6 +6012,10 @@
           },
           "vendorId": {
             "type": "string"
+          },
+          "vendorName": {
+            "description": "The vendor company name.",
+            "type": "string"
           }
         },
         "required": [
@@ -5856,7 +6032,8 @@
           "moderatedVersion",
           "createdAt",
           "updatedAt",
-          "mappingCount"
+          "mappingCount",
+          "vendorName"
         ],
         "type": "object"
       },
@@ -6902,14 +7079,14 @@
             ]
           },
           "recessDepth": {
-            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).",
             "type": [
               "number",
               "null"
             ]
           },
           "recessShape": {
-            "description": "Authored flange shape; only RECTANGLE is admitted.",
+            "description": "Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE \"base to rim underside\" meaning.",
             "type": [
               "string",
               "null"
@@ -7058,6 +7235,10 @@
           },
           "category": {
             "$ref": "#/components/schemas/ProductDetailCategoryResponse"
+          },
+          "categorySlug": {
+            "description": "CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.",
+            "type": "string"
           },
           "colours": {
             "items": {
@@ -7228,6 +7409,7 @@
         },
         "required": [
           "kind",
+          "categorySlug",
           "surface",
           "opening",
           "id",
@@ -8563,7 +8745,7 @@
             "type": "string"
           },
           "defaultRecessDepth": {
-            "description": "CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves.",
+            "description": "CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves.",
             "maximum": 1.5,
             "type": [
               "number",
@@ -8921,6 +9103,12 @@
           "coverageM2PerLitre": {
             "type": "number"
           },
+          "packM2": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "paintCode": {
             "type": "string"
           },
@@ -8950,6 +9138,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "wastePct": {
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -8981,6 +9175,12 @@
           "normalMapUrl": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "packM2": {
+            "type": [
+              "number",
               "null"
             ]
           },
@@ -9028,6 +9228,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "wastePct": {
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13022,6 +13228,74 @@
         ]
       }
     },
+    "/api/v1/admin/modular-systems/{id}/candidates": {
+      "get": {
+        "description": "Vendor and category come from the system. `q` is a case-insensitive name search.",
+        "operationId": "AdminModularSystemsController_candidates_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive name search.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page number (50 products per page, by name).",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularCandidatePageResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The system vendor's non-deleted products in the system category subtree (the mapping picker), by name, 50 per page",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/modular-systems/{id}/mapping": {
       "put": {
         "operationId": "AdminModularSystemsController_putMapping_v1",
@@ -13169,6 +13443,63 @@
           }
         ],
         "summary": "Append revision (baseRev ?? 0) + 1 and move the system to it; baseRev is the compare-and-set token",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}/revisions/{rev}": {
+      "get": {
+        "operationId": "AdminModularSystemsController_revision_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Revision number (from 1).",
+            "in": "path",
+            "name": "rev",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularAdminRevisionResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One revision of a system in any status (read-only, the admin history)",
         "tags": [
           "admin"
         ]
@@ -18705,6 +19036,19 @@
       "get": {
         "operationId": "ProductsController_batch_v1",
         "parameters": [
+          {
+            "description": "CV2-04g: `new` (the default) asks for products to place NEW (picker, add, replace, copy): while RECESS_ENABLED is off a product whose current asset has recess shape CIRCLE (a recessed ceiling spot) is left out. Send `saved` to resolve ids already in a saved design or share (always returned, inert while the flag is off).",
+            "in": "query",
+            "name": "placement",
+            "required": false,
+            "schema": {
+              "enum": [
+                "new",
+                "saved"
+              ],
+              "type": "string"
+            }
+          },
           {
             "description": "Comma-separated product ids (max 100), given once",
             "in": "query",

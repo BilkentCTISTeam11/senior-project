@@ -567,7 +567,8 @@
       "adminTeam": "Admins & roles",
       "analytics": "Analytics",
       "plans": "Plans & limits",
-      "costs": "Costs & infrastructure"
+      "costs": "Costs & infrastructure",
+      "modularSystems": "Modular systems"
     },
     "table": {
       "records": "{{count}} records",
@@ -1231,6 +1232,8 @@
         },
         "surfaceKind": "Surface finish",
         "surfaceSummary": "{{targets}} · {{price}} TRY / {{unit}} · repeat {{w}} × {{h}} cm",
+        "surfaceWaste": "waste allowance {{pct}}%",
+        "surfacePack": "box/roll {{m2}} m²",
         "surfaceChecksNote": "A surface finish has no size, material or placement checks (it has no 3D model); its price, tile size and category (under Surface Finishes) are checked."
       }
     },
@@ -1475,7 +1478,17 @@
       "PLAN_EMPTY": "Nothing to change.",
       "PLAN_EXPECTED": "Send the current value of every changed limit.",
       "ASSET_NOT_FAILED": "This job is no longer failed.",
-      "ASSET_NOT_RETRYABLE": "The source file of this job is gone; a new upload is needed."
+      "ASSET_NOT_RETRYABLE": "The source file of this job is gone; a new upload is needed.",
+      "MODULAR_SLUG_TAKEN": "This URL key is used by another system.",
+      "MODULAR_CATEGORY_INVALID": "The category must be Modular sofas or one of its subcategories.",
+      "MODULAR_VENDOR_INVALID": "This vendor was not found.",
+      "MODULAR_STATUS_INVALID": "The system cannot take this status. Reasons below.",
+      "MODULAR_PAYLOAD_INVALID": "The revision is not valid. Reasons below.",
+      "MODULAR_ACTIVE_COVERAGE": "An active system must keep every preset fully mapped in its default finish.",
+      "MODULAR_REVISION_CONFLICT": "A newer revision was saved meanwhile. Load the latest and try again.",
+      "MODULAR_SYSTEM_VERSION_CONFLICT": "The system changed elsewhere. The page reloaded; your pending changes were kept, try again.",
+      "MODULAR_MAPPING_INVALID": "Some mappings are not valid. Check the marked cells.",
+      "MODULAR_MAPPING_CONFLICT": "Another mapping change touched the same products. Try again."
     },
     "categories": {
       "title": "Categories & Taxonomy",
@@ -2406,6 +2419,247 @@
         "CONFLICT": "The family may have been changed by someone else; reload the page and try again.",
         "FAMILY_DEFAULT_NOT_VISIBLE": "Only an option that customers can see can be made the default."
       }
+    },
+    "modular": {
+      "title": "Modular systems",
+      "subtitle": "Author modular sofa systems, map them to products and check them in 3D.",
+      "new": "New system",
+      "detailSubtitle": "Revision, mapping and check",
+      "tabsLabel": "System tabs",
+      "tabs": {
+        "general": "General",
+        "modules": "Modules",
+        "mapping": "Mapping",
+        "preview": "Check"
+      },
+      "status": {
+        "DRAFT": "Draft",
+        "ACTIVE": "Active",
+        "HIDDEN": "Hidden"
+      },
+      "rev": "Rev {{rev}}",
+      "coveragePresets": "Presets that would break: {{presets}}",
+      "moduleTypes": {
+        "ARM_LEFT": "Arm left",
+        "ARM_RIGHT": "Arm right",
+        "ARMLESS": "Armless",
+        "CORNER": "Corner",
+        "CORNER_SOFA_LEFT": "Corner sofa (arm left)",
+        "CORNER_SOFA_RIGHT": "Corner sofa (arm right)",
+        "CHAISE": "Chaise",
+        "OTTOMAN": "Ottoman"
+      },
+      "sides": {
+        "LEFT": "left",
+        "RIGHT": "right",
+        "FRONT": "front"
+      },
+      "shapes": {
+        "STRAIGHT": "Straight",
+        "L_LEFT": "L left",
+        "L_RIGHT": "L right"
+      },
+      "vendor": {
+        "search": "Search vendor (2+ letters)",
+        "clear": "Change",
+        "none": "No vendor found"
+      },
+      "list": {
+        "name": "Name",
+        "vendor": "Vendor",
+        "status": "Status",
+        "revisions": "Current / published rev",
+        "mappings": "Mappings",
+        "updated": "Updated",
+        "allStatuses": "All statuses",
+        "empty": "No modular systems yet",
+        "emptyHint": "Create the first one with “New system”."
+      },
+      "create": {
+        "title": "New modular system",
+        "subtitle": "The system opens as a draft; a revision is written next.",
+        "vendor": "Vendor",
+        "name": "Name",
+        "slug": "URL key",
+        "slugInvalid": "2–80 characters: lowercase letters, digits and hyphens. “revisions” and “by-product” are reserved.",
+        "category": "Category",
+        "submit": "Create"
+      },
+      "general": {
+        "title": "General",
+        "name": "Name",
+        "currentRev": "Current revision",
+        "publishedRev": "Published revision",
+        "contentVersion": "Content version",
+        "moderatedVersion": "Moderated version",
+        "slug": "URL key",
+        "createdAt": "Created",
+        "updatedAt": "Updated",
+        "actions": {
+          "publish": "Publish",
+          "republish": "Publish again",
+          "hide": "Hide"
+        },
+        "confirm": {
+          "publish": {
+            "title": "Publish “{{name}}”?",
+            "body": "Once published, customers can configure this system."
+          },
+          "republish": {
+            "title": "Publish “{{name}}” again?",
+            "body": "All publish conditions are checked again."
+          },
+          "hide": {
+            "title": "Hide “{{name}}”?",
+            "body": "New configuration is closed. Existing rooms are not affected."
+          }
+        },
+        "preconditions": "Publish conditions (preview)",
+        "preconditionsUnavailable": "The conditions could not be read now; the server checks them anyway.",
+        "preconditionsMet": "The conditions are met.",
+        "reasons": "Reasons for the refusal",
+        "preconditionsPreview": "Preview only; the server does the final check."
+      },
+      "modules": {
+        "immutable": "A saved revision cannot be changed; saving creates a new revision.",
+        "restored": "Your unsaved draft was restored.",
+        "discard": "Discard draft",
+        "viewLabel": "View",
+        "views": {
+          "form": "Form",
+          "json": "JSON"
+        },
+        "view": "View",
+        "issues": "Issues",
+        "breaks": "These sizes would break mapped products:",
+        "breakRow": "{{module}} × {{finish}}: Δ {{dw}} / {{dd}} cm",
+        "loadLatest": "Load the latest revision",
+        "saved": "Revision saved.",
+        "saveBlocked": "{{count}} issue(s); fix them to save.",
+        "save": "Save revision",
+        "jsonTitle": "Revision JSON",
+        "jsonHint": "The full payload, payloadVersion included. The form follows this text.",
+        "formBlocked": "The payload is too malformed for the form; fix it in JSON.",
+        "parseError": "JSON error: line {{line}}, column {{column}}.",
+        "moduleTable": "Modules ({{count}}/16)",
+        "addModule": "Add module",
+        "key": "Key",
+        "type": "Type",
+        "labelTr": "Name (TR)",
+        "labelEn": "Name (EN)",
+        "width": "Width (cm)",
+        "depth": "Depth (cm)",
+        "remove": "Delete",
+        "profile": "Profile",
+        "profileCustom": "custom – edit in JSON",
+        "fixed": "fixed",
+        "nudge": "Nudge",
+        "nudgeFor": "Nudge connector {{key}} (cm)",
+        "finishTable": "Finishes ({{count}}/48)",
+        "addFinish": "Add finish",
+        "colour": "Colour code",
+        "default": "default",
+        "presetTable": "Presets ({{count}}/16)",
+        "addPreset": "Add preset",
+        "shape": "Shape",
+        "chain": "Chain",
+        "chainHint": "module keys, comma separated",
+        "rules": "Rules",
+        "maxModules": "Max modules (1–8)",
+        "openEnd": "Open end",
+        "history": "Revision history",
+        "noRevisions": "No revisions yet.",
+        "revisionUnavailable": "This revision could not be read.",
+        "startFrom": "Start from this",
+        "moduleRow": "Module {{n}}",
+        "finishRow": "Finish {{n}}",
+        "presetRow": "Preset {{n}}"
+      },
+      "mapping": {
+        "noRevision": "Save a revision first",
+        "noRevisionHint": "Mapping follows the modules and finishes of the saved revision.",
+        "title": "Module × finish mapping",
+        "hint": "A product may differ from the module size by at most 1 cm.",
+        "module": "Module",
+        "pendingSet": "not saved",
+        "pendingRemove": "will be removed",
+        "change": "Change",
+        "pick": "Pick product",
+        "undo": "Undo",
+        "remove": "Remove",
+        "retiredTitle": "Retired keys",
+        "retiredHint": "The key of these rows is not in the current revision. Remove one before mapping the same product again.",
+        "retiredBadge": "retired key",
+        "banner": "Save problems",
+        "pendingCount": "Pending changes: {{count}}",
+        "save": "Save mapping",
+        "pickerTitle": "Pick a product",
+        "pickerFor": "{{module}} × {{finish}} · module {{w}} × {{d}} cm",
+        "search": "Search product name",
+        "noResults": "No products found.",
+        "wrongFootprint": "wrong size",
+        "mappedAt": "Mapped in this system: {{module}} × {{finish}}",
+        "variant": "Variant",
+        "unavailable": "unavailable",
+        "select": "Select",
+        "next": "Next"
+      },
+      "preview": {
+        "readOnly": "Checking is a compute request, so it does not run for a read-only role.",
+        "finish": "Finish",
+        "top": "Top view",
+        "rerun": "Check again",
+        "issues": "Issues",
+        "noIssues": "The revision has no issues.",
+        "noPresets": "No presets.",
+        "ok": "ok",
+        "broken": "has issues",
+        "open3d": "Open 3D",
+        "close3d": "Close 3D",
+        "missing": "unmapped (grey box)"
+      },
+      "reasons": {
+        "fallback": "Unknown reason: {{code}}",
+        "payload": "The revision is invalid: {{reason}}",
+        "path": "Cannot go from {{from}} to {{to}}.",
+        "no-revision": "Save a revision first.",
+        "schema": "Invalid field: {{a}}",
+        "duplicate-module": "Module key “{{a}}” appears twice.",
+        "duplicate-finish": "Finish key “{{a}}” appears twice.",
+        "duplicate-preset": "Preset key “{{a}}” appears twice.",
+        "duplicate-connector": "Module {{a}} has connector key “{{b}}” twice.",
+        "connector-face": "Connector “{{b}}” of module {{a}} is more than 5 mm off its face.",
+        "connector-mates": "The mating of connector “{{b}}” of module {{a}} is wrong.",
+        "free": "{{a}}: only an ottoman is free, and it has no connectors.",
+        "preset-module": "Preset “{{a}}” uses the unknown module “{{b}}”.",
+        "preset-layout": "Preset “{{a}}” cannot be laid out: {{reason}}",
+        "preset-overlap": "Modules of preset “{{a}}” overlap.",
+        "size": "The revision is over the 32 kB limit.",
+        "anchor": "The start of the chain is wrong.",
+        "chain": "The chain must be a straight sequence.",
+        "max-modules": "Too many modules.",
+        "key": "Unknown module or connector key.",
+        "unknown": "Unknown module or connector key.",
+        "finish": "Unknown finish key.",
+        "polarity": "Connectors do not mate (same side or different profile).",
+        "overlap": "Modules overlap.",
+        "key_unknown": "The module or finish key is not in the current revision.",
+        "footprint": "The product differs from the module by more than 1 cm{{where}}.",
+        "product_shape": "This product cannot be a module (bundle or surface product).",
+        "vendor": "The product belongs to another vendor{{where}}.",
+        "category": "The product is not in the system category{{where}}.",
+        "variant_owner": "This variant does not belong to the chosen product.",
+        "taken": "This product is mapped in another cell. Remove it there first.",
+        "deleted": "The product was deleted{{where}}.",
+        "duplicate": "The same cell was changed twice.",
+        "coverage": "Preset “{{a}}” is not fully mapped in the default finish.",
+        "hidden": "The mapped product is not public{{where}}."
+      },
+      "leave": {
+        "title": "Unsaved mapping changes",
+        "body": "{{count}} pending change(s) will be lost.",
+        "confirm": "Leave page"
+      }
     }
   },
   "common": {
@@ -3279,14 +3533,24 @@
       "noSpot": "These worktops have no free spot for this item: it needs room at least 3 cm from every edge and clear of other built-in items. Make room or add another worktop.",
       "renderUnsupported": "Part of this built-in item could not be shown, so a placeholder box is drawn instead. The design itself is not changed.",
       "overflowLimit": "A surface can show at most 4 openings; the others stay in the design but are not drawn.",
+      "ceiling": {
+        "depth": "This built-in spot's depth is missing or invalid, so it can't be placed. Choose another product.",
+        "shape": "This built-in spot doesn't match the ceiling (it needs a round rim and a ceiling mount). Choose another product.",
+        "margin": "Move it at least 3 cm in from the ceiling edge, a wall or a drop edge, so the hole stays whole.",
+        "clearance": "There isn't enough room above this ceiling for a spot that deep. Choose a shallower product.",
+        "overlap": "Another ceiling item is in the way. Move the spot so the rings don't touch it.",
+        "limit": "A ceiling level can take at most 64 built-in spots. Remove one first.",
+        "size": "The hole for this spot would be too small, so it can't be placed. Choose another product."
+      },
       "reasons": {
+        "flagOff": "Built-in ceiling spots are not available right now, so this product can't be placed.",
         "depth": "This product's built-in depth is missing or invalid, so it can't be built in. Choose another product.",
         "shape": "This product doesn't have a rectangular rim, so it can't be built in.",
-        "margin": "Move it at least 3 cm in from the edge of the worktop.",
+        "margin": "Move it at least 3 cm in from the edge.",
         "clearance": "The worktop is too thin for this product to sit that deep. Choose a thicker worktop or another product.",
         "hostDisabled": "This surface can't hold built-in items. Choose a worktop or a kitchen/vanity unit.",
         "wallHost": "Built-in items can't go into a wall-mounted unit. Choose a worktop that stands on the floor.",
-        "overlap": "Built-in items overlap. Move one of them so their openings don't touch.",
+        "overlap": "Built-in items overlap. Move one of them so they don't touch.",
         "size": "The opening for this product would be too small, so it can't be built in. Choose another product.",
         "limit": "A worktop can show at most 4 openings. Remove one or choose another surface.",
         "height": "The height of this item no longer matches its worktop. Move it, or reload the design to re-level it.",
@@ -3306,7 +3570,13 @@
       "empty": "No products found for this surface.",
       "costGroup": "Floor, walls and ceiling",
       "structureCount_one": "{{count}} column/interior wall",
-      "structureCount_other": "{{count}} columns/interior walls"
+      "structureCount_other": "{{count}} columns/interior walls",
+      "wasteInfo": "Waste allowance is the extra material needed for cuts and breakage.",
+      "wasteNet": "Net {{net}} m² + {{pct}}% waste allowance = {{gross}} m²",
+      "wastePacks_one": "Net {{net}} m² + {{pct}}% waste allowance → {{count}} box ({{gross}} m²)",
+      "wastePacks_other": "Net {{net}} m² + {{pct}}% waste allowance → {{count}} boxes ({{gross}} m²)",
+      "wasteSourceVendor": "Waste allowance set by the vendor",
+      "wasteSourceCategory": "Category default"
     },
     "openingProducts": {
       "replace": "Replace with product",
@@ -3796,7 +4066,7 @@
   },
   "assetRecess": {
     "title": "Recess depth",
-    "hint": "Metres from the model's bottom-centre base to the underside of its rim.",
+    "hint": "Metres from the model's bottom-centre base to the underside of its rim. For a recessed ceiling spot (circular flange): the model height minus the visible flange thickness, i.e. the distance from the model top down to the flange's top face in the ceiling plane.",
     "current": "Saved: {{value}}",
     "inherit": "Inherit the category default",
     "ordinary": "Ordinary item (0, not recessed)",
@@ -3807,7 +4077,9 @@
     "boundsHint": "Measured model height is {{height}} m; the depth must be smaller.",
     "noBounds": "There is no measured height; the recess depth cannot be saved.",
     "invalidDepth": "Depth must be between 0.005 and 1.5 m and smaller than the model height (a point or comma for decimals).",
-    "needsRectangle": "Confirm the rectangular rim to recess this model.",
+    "needsRectangle": "Confirm the rim shape (rectangular or circular) to recess this model.",
+    "circle": "The model's rim is circular (recessed ceiling spot); I verified it",
+    "circleHint": "Only for ceiling spots: the ring covers the cut-out by 8 mm.",
     "reset": "Reset",
     "saved": "Saved.",
     "adminOnly": "Only an admin can change the recess depth of this version.",
@@ -3815,7 +4087,8 @@
     "summary": {
       "inherit": "inherited",
       "ordinary": "ordinary (0)",
-      "recessed": "{{depth}} m, rectangular"
+      "recessed": "{{depth}} m, rectangular",
+      "recessedCircle": "{{depth}} m, circular (ceiling spot)"
     }
   },
   "vendorModel": {
@@ -4844,6 +5117,11 @@
     "paintCode": "Brand colour code",
     "coverage": "Coverage (m²/litre)",
     "coats": "Coats",
+    "wastePct": "Waste allowance (%)",
+    "wasteRange": "Between 0 and 30",
+    "packRange": "Between 0.1 and 50, at most 2 decimals",
+    "wasteDefault": "Leave empty for the category default: {{pct}}%",
+    "packM2": "m² per box / roll",
     "color": "Colour map",
     "normal": "Normal map",
     "roughness": "Roughness map",

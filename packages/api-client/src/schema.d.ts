@@ -796,6 +796,26 @@ export interface paths {
         patch: operations["AdminModularSystemsController_update_v1"];
         trace?: never;
     };
+    "/api/v1/admin/modular-systems/{id}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The system vendor's non-deleted products in the system category subtree (the mapping picker), by name, 50 per page
+         * @description Vendor and category come from the system. `q` is a case-insensitive name search.
+         */
+        get: operations["AdminModularSystemsController_candidates_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/modular-systems/{id}/mapping": {
         parameters: {
             query?: never;
@@ -824,6 +844,23 @@ export interface paths {
         put?: never;
         /** Append revision (baseRev ?? 0) + 1 and move the system to it; baseRev is the compare-and-set token */
         post: operations["AdminModularSystemsController_createRevision_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/modular-systems/{id}/revisions/{rev}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One revision of a system in any status (read-only, the admin history) */
+        get: operations["AdminModularSystemsController_revision_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4616,13 +4653,13 @@ export interface components {
         AssetRecessDto: {
             /** @description updatedAt of the version as loaded; a stale value is refused with 409. */
             expectedUpdatedAt: string;
-            /** @description Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005. */
+            /** @description Metres from the normalised bottom-centre base to the underside of the rim (SURFACE sinks). For a CIRCLE ceiling spot (CV2-04g) it is the model height minus the visible flange thickness: the distance from the model top down to the flange top face, which lies in the ceiling plane. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005. */
             recessDepth: number | null;
             /**
-             * @description Authored flange shape; omitted preserves the stored value.
+             * @description Authored flange shape: RECTANGLE or CIRCLE (recessed ceiling spots, CV2-04g); omitted preserves the stored value.
              * @enum {string|null}
              */
-            recessShape?: "RECTANGLE" | null;
+            recessShape?: "RECTANGLE" | "CIRCLE" | null;
         };
         AssetRecessResponse: {
             id: string;
@@ -4649,9 +4686,9 @@ export interface components {
             heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
-            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. */
+            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g). */
             recessDepth: number | null;
-            /** @description Authored flange shape; only RECTANGLE is admitted. */
+            /** @description Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning. */
             recessShape: string | null;
             /** @enum {string} */
             tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN";
@@ -5935,6 +5972,15 @@ export interface components {
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        ModularAdminRevisionResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            payload: {
+                [key: string]: unknown;
+            };
+            payloadVersion: number;
+            rev: number;
+        };
         ModularBoundsMemberResponse: {
             cx: number;
             cz: number;
@@ -5952,6 +5998,34 @@ export interface components {
         ModularBoundsResponse: {
             members: components["schemas"]["ModularBoundsMemberResponse"][];
             rect: components["schemas"]["ModularBoundsRectResponse"];
+        };
+        ModularCandidateMappedAtResponse: {
+            finishKey: string;
+            moduleKey: string;
+        };
+        ModularCandidatePageResponse: {
+            /** @description By name. */
+            items: components["schemas"]["ModularCandidateResponse"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        ModularCandidateResponse: {
+            /** @description Metres. */
+            depth: number;
+            glbUrl: string | null;
+            id: string;
+            /** @description Present when the product is mapped in this system (the first row, by module and finish). */
+            mappedAt?: components["schemas"]["ModularCandidateMappedAtResponse"];
+            mobileGlbUrl: string | null;
+            name: string;
+            price: number;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE" | "DELETED";
+            thumbnailUrl: string | null;
+            variants: components["schemas"]["ModularMappingVariantResponse"][];
+            /** @description Metres. */
+            width: number;
         };
         ModularCoverageCellResponse: {
             finishKey: string;
@@ -5976,14 +6050,22 @@ export interface components {
             deletedAt?: string | null;
             /** @description Metres. */
             depth: number;
+            /** @description Current validated asset. */
+            glbUrl: string | null;
             /** @description Metres. */
             height: number;
             id: string;
+            /** @description Current validated asset, mobile derivative. */
+            mobileGlbUrl: string | null;
             name: string;
+            /** @description Product price (admin-only read, also for non-public products). */
+            price: number;
             /** @enum {string} */
             status: "DRAFT" | "ACTIVE" | "INACTIVE" | "DELETED";
             /** Format: date-time */
             takenDownAt?: string | null;
+            /** @description First product image. */
+            thumbnailUrl: string | null;
             /** @description Metres. */
             width: number;
         };
@@ -6207,6 +6289,8 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             vendorId: string;
+            /** @description The vendor company name. */
+            vendorName: string;
         };
         ModularValidateResponse: {
             /** @description Module × finish of the current payload. */
@@ -6467,9 +6551,9 @@ export interface components {
             heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
-            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. */
+            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g). */
             recessDepth: number | null;
-            /** @description Authored flange shape; only RECTANGLE is admitted. */
+            /** @description Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning. */
             recessShape: string | null;
             thumbnailUrl: string | null;
             /** @enum {string} */
@@ -6498,6 +6582,8 @@ export interface components {
             averageScore: number;
             carriesItems: boolean;
             category: components["schemas"]["ProductDetailCategoryResponse"];
+            /** @description CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one. */
+            categorySlug: string;
             colours: string[];
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
@@ -6852,7 +6938,7 @@ export interface components {
              * @enum {string}
              */
             defaultFixture: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
-            /** @description CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves. */
+            /** @description CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves. */
             defaultRecessDepth?: number | null;
             /** @description CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock). */
             expectedUpdatedAt?: string;
@@ -6961,6 +7047,7 @@ export interface components {
             /** @default 2 */
             coats: number;
             coverageM2PerLitre?: number;
+            packM2?: number | null;
             paintCode?: string;
             paintHex?: string;
             /** @enum {string} */
@@ -6968,6 +7055,7 @@ export interface components {
             repeatHeight: number;
             repeatWidth: number;
             targets: ("FLOOR" | "WALL" | "CEILING")[];
+            wastePct?: number | null;
         };
         SurfaceSpecResponse: {
             /** @default 2 */
@@ -6975,6 +7063,7 @@ export interface components {
             colorMapUrl: string | null;
             coverageM2PerLitre?: number | null;
             normalMapUrl: string | null;
+            packM2?: number | null;
             paintCode?: string | null;
             paintHex?: string | null;
             /** @enum {string} */
@@ -6984,6 +7073,7 @@ export interface components {
             repeatWidth: number;
             roughnessMapUrl: string | null;
             targets: ("FLOOR" | "WALL" | "CEILING")[];
+            wastePct?: number | null;
         };
         SuspendDto: {
             /**
@@ -8868,6 +8958,41 @@ export interface operations {
             };
         };
     };
+    AdminModularSystemsController_candidates_v1: {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive name search. */
+                q?: string;
+                /** @description Page number (50 products per page, by name). */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularCandidatePageResponse"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     AdminModularSystemsController_putMapping_v1: {
         parameters: {
             query?: never;
@@ -8963,6 +9088,38 @@ export interface operations {
             };
             /** @description MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    AdminModularSystemsController_revision_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description Revision number (from 1). */
+                rev: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularAdminRevisionResponse"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12266,6 +12423,8 @@ export interface operations {
     ProductsController_batch_v1: {
         parameters: {
             query?: {
+                /** @description CV2-04g: `new` (the default) asks for products to place NEW (picker, add, replace, copy): while RECESS_ENABLED is off a product whose current asset has recess shape CIRCLE (a recessed ceiling spot) is left out. Send `saved` to resolve ids already in a saved design or share (always returned, inert while the flag is off). */
+                placement?: "new" | "saved";
                 /** @description Comma-separated product ids (max 100), given once */
                 ids?: unknown;
             };

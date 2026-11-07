@@ -7,6 +7,7 @@ import { formatPrice } from '../../catalog/catalog.api';
 import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { Button } from '../../components/ui/Button';
 import { selectRunParts, useEditorStore } from '../editor.store';
+import { pricedEditorSurface } from '../surfaceProducts';
 import { SurfaceCostLines } from './SurfaceCostLines';
 import { Sheet } from './Sheet';
 
@@ -24,7 +25,7 @@ export function useCostSummary() {
     const priced = new Map<string, PricedProduct>();
     for (const p of Object.values(products)) {
       priced.set(p.id, {
-        surface: p.kind === 'SURFACE' && p.available ? p.surface ?? undefined : undefined,
+        surface: pricedEditorSurface(p),
         opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
         // CV3-01b: a template product is never priced by its list price or vendor (as on the server). The reserved leaf
         // holds template products only, so it marks one whose line is DRAFT too (served with `configTemplate: null`).

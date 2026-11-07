@@ -10,7 +10,7 @@ import { type CapturedObject, type RoomDocument, type SceneDocument } from '@key
 import { effectiveCapturedObjects } from './capturedEdits';
 import { isAboveCeiling, liftUnderCeiling, localCeilingOver, verticalFit, type FitProduct } from './ceilingFit';
 import { itemDims } from './itemDims';
-import { pinFixedItems } from './mountRules';
+import { effectiveCeilingRecess, pinFixedItems } from './mountRules';
 import { floorElevationAt } from './raisedAreas';
 import { isRecessGuest, recessPlacement, type RecessRootGeometryMap } from './recessPlacement';
 import { surfaceHostOf, surfaceItemIndex } from './surfaceBindings';
@@ -99,7 +99,7 @@ export function adaptForLoad(
   const fit = fitProductsOf(dims);
   return resupportGuests(
     room,
-    settleFloorItems(room, liftUnderCeiling(room, pinFixedItems(room, scene, fit), fit)),
+    settleFloorItems(room, liftUnderCeiling(room, pinFixedItems(room, scene, fit, dims), fit)),
     dims,
     rootGeometry,
   );
@@ -125,7 +125,7 @@ export function ceilingOverflows(
   for (const item of adapted.items) {
     const d = itemDims(item, dims);
     if (!d) continue;
-    const fit = verticalFit(room, adapted, item, d);
+    const fit = verticalFit(room, adapted, item, d, effectiveCeilingRecess(adapted, item, d, room));
     // A wall run tops its units at the local ceiling (`deriveRuns`), so a unit taller than the room ends below the floor
     // and still pokes through: for run members the overflow counts either way.
     if (isAboveCeiling(fit) || (runOwned(item) && fit.overflow > 1e-6)) out.set(item.id, fit.overflow);

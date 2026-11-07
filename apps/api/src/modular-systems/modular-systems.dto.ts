@@ -54,6 +54,24 @@ export class ModularSystemListQueryDto {
   page?: number;
 }
 
+export class ModularCandidatesQueryDto {
+  @ApiPropertyOptional({ maxLength: 100, description: 'Case-insensitive name search.' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  @Matches(/\S/, { message: 'q must not be blank' })
+  @Matches(/^[^\0]*$/, { message: 'q must not contain NUL characters' })
+  q?: string;
+
+  @ApiPropertyOptional({ minimum: 1, default: 1, description: 'Page number (50 products per page, by name).' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  page?: number;
+}
+
 export class CreateModularSystemDto {
   @ApiProperty({ format: 'uuid', description: 'The vendor that owns the products (for ABO, the import vendor).' })
   @IsUUID('all')

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { argon2id } from 'hash-wasm';
 import type pg from 'pg';
-import { sha256, stableJson } from '@keyif/catalog-manifest';
+import { openingSpecOf, sha256, stableJson } from '@keyif/catalog-manifest';
 import {
   HeightMapSchema,
   planSeedImport,
@@ -173,6 +173,9 @@ export const INSERT_COLUMNS = {
     'paint_code',
     'coverage_m2_per_litre',
     'coats',
+    // CV2-18: the importer never invents a waste override or pack size (NULL = category default / not sold in packs).
+    'waste_pct',
+    'pack_m2',
   ],
   catalog_source_textures: [
     'id',
@@ -231,6 +234,8 @@ export const KIND_INSERT_COLUMNS = {
     'product_id',
     'record_sha256',
   ],
+  // CV2-16d1-lite: the opening spec of a door/window written by the seed path (type + operation only; 16d0a columns stay null).
+  'product_opening_specs:seed': ['product_id', 'opening_type', 'operation'],
 } satisfies Record<string, readonly string[]>;
 export type KindContract = keyof typeof KIND_INSERT_COLUMNS;
 /** Timestamp sentinel: `timestamp without time zone` columns hold UTC, written from SQL (never a JS Date). */
@@ -243,6 +248,7 @@ export type ImportTable =
   | 'catalog_source_products'
   | 'catalog_source_families'
   | 'catalog_source_images'
+  | 'product_opening_specs'
   | 'product_variants';
 /** The table a per-kind contract key writes (`<table>:<kind>`). */
 const tableOfContract = (key: KindContract) => key.slice(0, key.indexOf(':')) as ImportTable;
@@ -488,7 +494,7 @@ export async function createImporterVendor(
   });
   return { userId };
 }
-async function insertRecord(
+export async function insertRecord(
   client: pg.Client,
   entry: PlanSource['records'][number],
   batch: string,
@@ -531,6 +537,21 @@ async function insertRecord(
     is_bundle: false,
     updated_at: SQL_NOW,
   });
+  // CV2-16d1-lite: a door/window gets its spec row in the same transaction (the OBJECT-only trigger fires on it);
+  // `openingSpecOf` refuses a non-WALL anchor, a wrong type or a leaf without spec (`cam-bolme`, any other) with an opening block.
+  const spec = openingSpecOf({
+    categorySlug: m.categorySlug,
+    mount: m.mount,
+    anchorType: m.anchorType,
+    opening: m.opening,
+  });
+  if (spec)
+    await insert(
+      client,
+      'product_opening_specs',
+      { product_id: m.ids.productId, opening_type: spec.openingType, operation: spec.operation },
+      'product_opening_specs:seed',
+    );
   await insert(client, 'assets_3d', {
     id: m.ids.assetId,
     product_id: m.ids.productId,

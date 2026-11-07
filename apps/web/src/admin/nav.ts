@@ -70,12 +70,13 @@ export const moderationNav: AdminNavItem[] = [
   { to: '/admin/moderation/messages', key: 'admin.nav.messageReports', ready: true, areas: ['moderation'] },
 ];
 
-/** Ürünler: listing review (A10/A11), 3D models and Tier 1 (A20), placement (A22), proxy meshes (A23). */
+/** Ürünler: listing review (A10/A11), 3D models and Tier 1 (A20), placement (A22), proxy meshes (A23), modular systems (MOD-2). */
 export const productsNav: AdminNavItem[] = [
   { to: '/admin/products', key: 'admin.nav.productQueue', end: true, ready: true, areas: ['catalog'] },
   { to: '/admin/products/models', key: 'admin.nav.models', ready: true, areas: ['catalog'] },
   { to: '/admin/products/placement', key: 'admin.nav.placement', ready: true, areas: ['catalog'] },
   { to: '/admin/products/proxy-meshes', key: 'admin.nav.proxyMeshes', ready: true, areas: ['catalog'] },
+  { to: '/admin/modular-systems', key: 'admin.nav.modularSystems', ready: true, areas: ['catalog'] },
 ];
 
 /** Ayarlar: system settings and status (A18), policies (A17), plans and limits (A19), costs and infrastructure (A26). */

@@ -15,6 +15,7 @@ import {
   type CompositionModule,
   type ModularConnector,
   type ModularModule,
+  type ModularModuleType,
   type ModularSystemRevPayload,
   type PlacedItem,
   type RoomDocument,
@@ -25,6 +26,29 @@ import { aabbOf, convexPolygonsOverlap, footprintCorners, type Footprint } from 
 import { floorElevationAt, footprintTouchesBothLevels } from './raisedAreas';
 import { isCustomFurnitureItem } from './customFurniture';
 import type { PlacementIssue, Severity } from './validation';
+
+// ───────────────────────────── default connectors ─────────────────────────────
+
+/**
+ * MOD-00 §3.2 / MOD-2 §3.3 default connectors for a module type and footprint: stable keys `l`/`r`/`f`, side
+ * connectors on the back edge, FRONT carries `mates`. The admin form recomputes connectors from this; nothing else
+ * computes connector positions.
+ */
+export function defaultConnectors(type: ModularModuleType, footprint: { w: number; d: number }, profile = 'seat'): ModularConnector[] {
+  const { w, d } = footprint;
+  const left: ModularConnector = { key: 'l', x: -w / 2, z: -d / 2, side: 'LEFT', profile };
+  const right: ModularConnector = { key: 'r', x: w / 2, z: -d / 2, side: 'RIGHT', profile };
+  switch (type) {
+    case 'ARM_LEFT': return [right];
+    case 'ARM_RIGHT': return [left];
+    case 'ARMLESS':
+    case 'CHAISE': return [left, right];
+    case 'CORNER': return [left, { key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
+    case 'CORNER_SOFA_LEFT': return [{ key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
+    case 'CORNER_SOFA_RIGHT': return [{ key: 'f', x: -w / 2, z: d / 2, side: 'FRONT', profile, mates: 'RIGHT' }];
+    case 'OTTOMAN': return [];
+  }
+}
 
 // ───────────────────────────── catalogue ─────────────────────────────
 

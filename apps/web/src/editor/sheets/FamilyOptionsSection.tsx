@@ -60,7 +60,7 @@ export function FamilyOptionsSection({
     setBusy(member.productId);
     setError(null);
     try {
-      const fresh = await fetchProductsBatch([item.productId, member.productId]);
+      const fresh = await fetchProductsBatch([item.productId, member.productId], { saved: true });
       const current = fresh.find((p) => p.id === item.productId);
       const candidate = fresh.find((p) => p.id === member.productId);
       if (!current || !candidate) {

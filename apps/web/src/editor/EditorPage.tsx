@@ -61,7 +61,7 @@ export function EditorPage() {
     let active = true;
     // Items, plus the surface and door/window products the scene refers to (46b, 50-A).
     const ids = editorProductIds(design.data.scene, room.data.document);
-    fetchProductsBatch(ids)
+    fetchProductsBatch(ids, { saved: true })
       // CV3-01b §6.1: the template catalogue from the §5 reads (no request without template products).
       .then(async (products) => ({ products, templates: await fetchTemplateCatalog(design.data!.scene, products) }))
       .then(({ products, templates }) => {
