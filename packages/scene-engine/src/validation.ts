@@ -246,6 +246,17 @@ export interface PlacementIssue {
   details?: Record<string, string | number>;
 }
 
+/**
+ * Task 61 (S3/N2): the room-wall doors and windows whose head is above `room.ceilingHeight` (the room ceiling, not a
+ * local ceiling frame). The validator's aggregated OPENING_ABOVE_CEILING WARNING lists exactly these; task 59's issues
+ * panel shows one entry per opening from this predicate rather than a copy of the rule.
+ */
+export function roomOpeningsAboveCeiling<O extends { sillHeight: number; height: number }>(
+  room: { openings: readonly O[]; ceilingHeight: number },
+): O[] {
+  return room.openings.filter((o) => o.sillHeight + o.height > room.ceilingHeight + 1e-6);
+}
+
 export interface ItemClearance {
   itemId: string;
   /** Distance to each wall, index = wall index. */
@@ -1128,7 +1139,7 @@ export function validateScene(
   // Task 61 (owner Q1, S3/N2): room-wall doors and windows whose head is above the room's ceiling height —
   // the same rule as `isOpeningResizeSafe` (not the local ceiling, so a ceiling frame does not flag every
   // door). One aggregated room-level WARNING; the renderer clips them at the ceiling.
-  const highOpenings = room.openings.filter((o) => o.sillHeight + o.height > room.ceilingHeight + 1e-6);
+  const highOpenings = roomOpeningsAboveCeiling(room);
   if (highOpenings.length > 0) {
     issues.push({
       code: 'OPENING_ABOVE_CEILING',
