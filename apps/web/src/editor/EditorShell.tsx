@@ -18,6 +18,7 @@ import { ToolRail } from './chrome/ToolRail';
 import { WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { useEditorStore } from './editor.store';
+import { KitchenEstimateChip } from './KitchenEstimateChip';
 import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 import { groupIssues, issueText } from './issues';
 import { recessGuestIdsOf } from './recessSelectors';
@@ -236,6 +237,8 @@ export function EditorShell({
           <ArrowRight className="size-4" aria-hidden />
         </button>
       </div>
+
+      <KitchenEstimateChip readOnly={readOnly} />
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
       <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">

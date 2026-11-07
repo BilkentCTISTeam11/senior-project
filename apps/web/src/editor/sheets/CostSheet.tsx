@@ -1,11 +1,13 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
-import { type RunCostLine } from '@keyif/scene-engine';
+import { type ReferencePrice, type RunCostLine } from '@keyif/scene-engine';
+import { RENODA_REFERENCE_CARD_V1 } from '@keyif/scene-schema';
 import { formatPrice } from '../../catalog/catalog.api';
 import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { Button } from '../../components/ui/Button';
 import { costOf } from '../costOf';
+import { TOTAL_STEP_TRY, displayTry, spokenNumber } from '../kitchenPrice';
 import { selectRunParts, useEditorStore } from '../editor.store';
 import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
 import { SurfaceCostLines } from './SurfaceCostLines';
@@ -20,11 +22,13 @@ export function useCostSummary() {
   const room = useEditorStore((s) => s.room);
   const templates = useEditorStore((s) => s.templates);
   const runLines = useFrozenDuringRunDrag((s) => selectRunParts(s).runLines);
+  // CV3-05a5d: the indicative kitchen estimate is the editor's own (never a stored or shared cost), and only with custom furniture on.
+  const customFurniture = useEditorStore((s) => s.customFurnitureEnabled);
   return useMemo(() => {
     if (publicCost) return publicCost;
     if (!scene) return null;
-    return costOf(scene, products, room, templates, runLines);
-  }, [scene, products, room, publicCost, templates, runLines]);
+    return costOf(scene, products, room, templates, runLines, customFurniture ? RENODA_REFERENCE_CARD_V1 : undefined);
+  }, [scene, products, room, publicCost, templates, runLines, customFurniture]);
 }
 
 /** Screen 13 — Cost summary panel [FR-DSN-15/16 · FR-SCAN-10 · NFR-LEG-05]: one group per vendor, grand total, "Satıcılara sor". */
@@ -115,6 +119,7 @@ export function CostSheet({ onClose }: { onClose: () => void }) {
         </section>
       )}
       {runLines.length > 0 && <RunCostRows lines={runLines} />}
+      {customFurniture && cost.estimate && cost.estimate.lines.length > 0 && <KitchenEstimateGroup estimate={cost.estimate} runLines={runLines} />}
       <div className="mt-4 flex items-baseline gap-2 border-t border-ink-200 pt-3">
         <p className="flex-1 text-[15px] font-semibold">{t('editor.grandTotal')}</p>
         <p className="text-base font-semibold text-emerald-600">
@@ -192,6 +197,66 @@ function RunCostRows({ lines }: { lines: readonly RunCostLine[] }) {
         ))}
       </ul>
       <p className="mt-2 text-xs text-ink-500">{t('editor.costRuns.note')}</p>
+    </section>
+  );
+}
+
+/**
+ * CV3-05a5d: the indicative kitchen estimate ("tahmini"), computed on the client from the Renoda reference card and never
+ * stored, shared or sent (the server recomputes any estimate it needs from the saved design). It is a separate group:
+ * it does not enter the vendor total above (spec §5.3). Visible figures keep the tr-TR lira format; each carries a
+ * screen-reader twin with spoken numbers and no dash (ranges read "X ile Y arası").
+ */
+function KitchenEstimateGroup({ estimate, runLines }: { estimate: ReferencePrice; runLines: readonly RunCostLine[] }) {
+  const { t, i18n } = useTranslation();
+  const scene = useFrozenDuringRunDrag((s) => s.scene);
+  const products = useEditorStore((s) => s.products);
+  const lira = (kurus: number) => displayTry(kurus, TOTAL_STEP_TRY);
+  const rows = estimate.lines.map((line) => {
+    let label: string;
+    if (line.kind === 'module') {
+      const item = scene?.items.find((i) => i.id === line.itemId);
+      label = t('editor.kitchen.estimate.module', {
+        name: (item && products[item.productId]?.name) ?? line.moduleType ?? '',
+        cm: item?.config ? Math.round(item.config.width * 100) : 0,
+      });
+    } else {
+      const index = runLines.findIndex((r) => r.runId === line.runId);
+      const run = index < 0 ? '' : t('editor.kitchen.module.runLabel', { n: index + 1, kind: t(`editor.kitchen.module.kind.${runLines[index]!.kind}`) });
+      label = [t(`editor.costRuns.${line.kind}`), run].filter(Boolean).join(' · ');
+    }
+    return { key: `${line.kind}:${line.itemId ?? line.runId}`, label, amount: lira(line.kurus) };
+  });
+  const low = lira(estimate.low);
+  const high = lira(estimate.high);
+  return (
+    <section className="mt-3 rounded-xl bg-white p-3.5 ring-1 ring-ink-200" aria-labelledby="cost-estimate" data-testid="cost-estimate">
+      <h3 id="cost-estimate" className="mb-2 text-sm font-semibold">
+        {t('editor.kitchen.estimate.title')}
+        <IndicativeBadge />
+      </h3>
+      <ul className="space-y-1.5">
+        {rows.map((row) => (
+          <li key={row.key} className="flex items-baseline gap-3 text-[13px] text-ink-700" data-testid="cost-estimate-line">
+            <span className="min-w-0 flex-1">{row.label}</span>
+            <span className="shrink-0 tabular-nums font-medium text-ink-950">
+              <span aria-hidden="true">{t('editor.kitchen.modulePicker.price', { price: formatPrice(row.amount) })}</span>
+              <span className="sr-only">{t('editor.kitchen.modulePicker.priceSr', { amount: spokenNumber(i18n.language, row.amount) })}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 flex items-baseline gap-2 border-t border-ink-100 pt-2 text-sm font-semibold" data-testid="cost-estimate-range">
+        <span className="flex-1">
+          <span aria-hidden="true">{t('editor.kitchen.estimate.total')}</span>
+          <span className="sr-only">{t('editor.kitchen.estimate.totalSr', { low: spokenNumber(i18n.language, low), high: spokenNumber(i18n.language, high) })}</span>
+        </span>
+        <span className="shrink-0 tabular-nums" aria-hidden="true">
+          {t('editor.kitchen.picker.range', { low: formatPrice(low), high: formatPrice(high) })}
+          <span className="ml-1.5 text-xs font-normal text-ink-700">{t('editor.kitchen.estimate.vat')}</span>
+        </span>
+      </p>
+      <p className="mt-2 text-xs text-ink-700" data-testid="cost-estimate-disclaimer">{t('editor.kitchen.estimate.disclaimer')}</p>
     </section>
   );
 }

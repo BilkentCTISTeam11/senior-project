@@ -4437,6 +4437,17 @@
         "moveRight": "{{label}}: {{cm}} cm to the right"
       },
       "plansLeave": "There are unsaved changes. If you go to the plans page they are lost. Continue?",
+      "estimate": {
+        "title": "Kitchen (estimate)",
+        "chip": "+ Kitchen ~{{low}}–{{high}} estimate",
+        "chipSr": "Kitchen estimate: about {{low}} to {{high}} lira, VAT included. Open the cost summary.",
+        "vat": "incl. VAT",
+        "module": "{{name}} · {{cm}} cm",
+        "part": "{{part}} · {{run}}",
+        "total": "Kitchen total",
+        "totalSr": "Kitchen total about {{low}} to {{high}} lira, VAT included, estimate",
+        "disclaimer": "Prices are estimates calculated with Renoda reference rates and are not binding."
+      },
       "picker": {
         "title": {
           "frontFinish": "Front",
