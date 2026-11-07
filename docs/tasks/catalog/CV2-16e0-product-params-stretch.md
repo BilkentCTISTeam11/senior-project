@@ -320,7 +320,6 @@ line     = round2( base_price + billable * (price + variant.priceDelta) )
 | Radiator | SLICE (sections) | yes | sold by section count; fixings are a base |
 | Curtain | METRE of width | optional | fabric by width |
 | Blind | M2, min 1 m2 (future, two axes) | optional | industry rule |
-| Worktop (free-standing) | METRE | 0 | |
 
 Band pricing (plan :48 "deterministic bands in an overlay file") supplies `price`, `base_price`, `min_billable`; the owner checks the
 sample sheet.
@@ -346,8 +345,8 @@ All rules are pure functions in `scene-engine/src/hosts.ts`, used identically by
   `LED_STRIP` lighting is left unchanged. A lighting test covers 0.5 m (one light) and 3 m (two lights). Emissive geometry always, real lights within the
   existing slots (plan :349-350). Edge hosts for **ceiling perimeter** are `WALL` span + `anchor CEILING`; coves belong to 16e1.
 - **Worktop.** CV3 already derives the kitchen-run worktop and its splits/cutouts/cost (1.5). 16e0 therefore provides **no cabinet
-  binding**. A free-standing worktop product (vanity top, bar counter, desk surface) uses SCALE stretch with METRE/M2 pricing and no host;
-  it is the last family and optional (owner question Q3). A kitchen worktop stays in CV3.
+  binding**. A free-standing worktop product (vanity top, bar counter, desk surface) would use SCALE stretch with METRE pricing and no host, but it is
+  **out of scope** (owner decision 2026-11-07, Q3). A kitchen worktop stays in CV3.
 - **Curtain and rail.** `scene.curtainRails` (index.ts:582) stays the rail model; 16d3 adds the optional rail `productId`. 16e0 only
   needs `RAIL` hosts to reference `rail.id`.
 
@@ -443,7 +442,7 @@ Each part is one spec-sized, reviewable PR (architect then code/web/API/security
 2. **Radiator.** REPEAT by section, OPENING `BELOW` host, SLICE price. Proof of REPEAT and base price. No 16d dependency (windows exist).
 3. **Curtain.** SCALE or REPEAT pleats, RAIL host, `open`. Content and the open/close gesture are 16d3; it needs 16d0b rail reconcile.
 4. **Blind.** Needs two axes (section 9a), so it waits for the extension; 16d3 may ship fixed-size blinds first, then the NVIDIA comparison in 16g-lite.
-5. **Worktop (free-standing).** SCALE, METRE; lowest priority; may be dropped (Q3). Kitchen worktops stay CV3.
+5. **Worktop: out of scope** (owner decision 2026-11-07, Q3). The free-standing worktop is not built; kitchen worktops stay CV3. The SCALE kit is generic, so a worktop could be added later without mechanism changes.
 
 Skirting and looks wave use the same mechanism in 16e4 (profile kit with `Middle` only, caps optional, mitre logic in 16e4).
 
@@ -455,6 +454,7 @@ a two-axis `kitPlan`, and M2 quantity. The schema, `itemDims` and price code are
 ## 9. Out of scope
 
 - Kitchen-run worktop (CV3, `custom-furniture-v2`) and any cabinet host (`ITEM` reserved but rejected).
+- The free-standing worktop product (vanity top, bar counter, desk surface): out of scope by owner decision 2026-11-07 (Q3).
 - Looks (`scene.looks[]`, cove, niche, wainscot, backlit ceiling): 16e1+.
 - Curtain/blind content, pleat deformation visuals, open/close drag gesture, daylight tied to `open`: 16d3 (only the `open` field and
   `openFraction` plan hook land here).
