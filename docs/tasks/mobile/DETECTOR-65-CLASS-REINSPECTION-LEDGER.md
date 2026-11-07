@@ -45,7 +45,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M31 | 60 | 60 | 1364 | 663 | 1 | 0 | 60/60 | Done r1366 (Claude) |
 | M32 | 60 | 60 | 2081 | 848 | 2 | 0 | 60/60 | Done r2082 (Claude) |
 | M33 | 60 | 60 | 2694 | 505 | 0 | 0 | 60/60 | Done r2695 (Claude) |
-| M34 | 60 | 60 | 835 | 384 | 0 | 0 | 0/60 | Not started |
+| M34 | 60 | 60 | 835 | 384 | 0 | 0 | 60/60 | Done r839 (Claude) |
 | M35 | 60 | 60 | 754 | 412 | 0 | 0 | 0/60 | Not started |
 | M36 | 60 | 60 | 1044 | 452 | 0 | 0 | 0/60 | Not started |
 | M37 | 60 | 60 | 1639 | 704 | 0 | 0 | 0/60 | Not started |
@@ -471,3 +471,18 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - The black ceiling bulkhead slot is unlabelled, under the grille rule.
 - None of the newer classes appears.
 - Revision **2695**: certification only. Result: 60/60 exactly-65 scopes, 505 positive / 0 class-ignore boxes, `finished=true`.
+
+### M34 (port 8793, r835 → r839)
+
+- All 60 frames were checked one by one.
+- The bed's headboard has mirror-panel wings. A brass gooseneck lamp with a white globe is fixed on each wing, so the owner's headboard-lamp rule applies. None had been labelled.
+- **30 `wall_sconce` boxes added** across revisions 836–838, with objects `m34_sconce_l` and `m34_sconce_r`. They cover:
+  - Frames 7–28 and 52–58.
+  - Frame 19, which shows both lamps.
+- **Real lamp vs reflection:**
+  - Each lamp is mounted on a mirror panel, so the mirror shows a second, darker copy.
+  - Only the bright real globe, its arm and its brass mount were boxed.
+  - The reflected copy was left unlabelled, matching the darker reflected vase.
+- **Instance ids are approximate.** The side of each lamp could not always be told from the view; the ids are for tracking only.
+- Already consistent: the mesh is `room_divider` and the crystal fixtures are `chandelier`.
+- Revision **839**: certification was saved separately. Result: 60/60 exactly-65 scopes, 414 positive / 0 class-ignore boxes, `finished=true`.
