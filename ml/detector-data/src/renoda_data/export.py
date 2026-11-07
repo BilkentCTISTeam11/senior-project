@@ -17,7 +17,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from . import data, public_meta
+from . import data, folds, public_meta
 from .privacy import offline, pipeline_lock
 
 CLASSES_PATH = Path(__file__).with_name('classes.json')
@@ -494,7 +494,7 @@ def explicit_scope(frame, all_classes):
     return set(names)
 
 
-def snapshot_owner(private, config, test=False):
+def snapshot_owner(private, config, test=False, fold=None):
     all_classes, _ = latest_classes()
     era6 = len(CLASS_ERAS) == 5 and CLASS_ERAS[-1]['served_from'] is not None
     classes = {c: i + 1 for i, c in enumerate(config['classes'])}
@@ -502,6 +502,12 @@ def snapshot_owner(private, config, test=False):
         raise ValueError('UnknownTrainingClass')
     owner = config['owner']
     requested, val_codes = owner['codes'], set(owner.get('val_codes', []))
+    if fold:
+        if test:
+            raise folds.FoldConfigNotAllowedForTest
+        if val_codes:
+            raise folds.FoldWithValCodes
+        requested = fold.codes
     if test and val_codes:
         raise ValueError('TestValidationCodesForbidden')
     if not all(re.fullmatch(r'M\d{2,3}', c) for c in val_codes):
@@ -538,6 +544,8 @@ def snapshot_owner(private, config, test=False):
         frame_meta = {f['id']: f for f in manifest['frames']}
         if len(frame_meta) != len(manifest['frames']) or set(frame_meta) != set(manifest['keyframes']) or set(frame_meta) != set(labels['frames']):
             raise ValueError('OwnerFrameMismatch')
+        if fold:
+            folds.check_code(private, fold.manifest, meta, record, raw, frame_meta, all_classes)
         decision, exhaustive = era_decision(private, root, code, config, all_classes,
                                             label_frame_ids=labels['frames'])
         sizes = tuple(dict.fromkeys((40, *(era['class_count'] for era in CLASS_ERAS))))
@@ -553,7 +561,8 @@ def snapshot_owner(private, config, test=False):
         scope_frames = Counter()
         if era6:
             snapshots[code]['explicit_scope'] = scope_stats = dict(frames=0, class_list_sha256=scope_frames)
-        split = 'val' if test or role == 'calibration' or code in val_codes else 'train'
+        split = fold.split_of[code] if fold else (
+            'val' if test or role == 'calibration' or code in val_codes else 'train')
         inventory = {o['id']: o['class'] for o in labels.get('objects', [])}
         for frame_id, frame in labels['frames'].items():
             explicit = explicit_scope(frame, all_classes) if era6 else None
@@ -573,6 +582,8 @@ def snapshot_owner(private, config, test=False):
                          code=code, site_id=meta['site_id'], frame_id=frame_id,
                          exhaustive_category_ids=sorted(classes[c] for c in exhaustive(frame_id) | (explicit or set()) if c in classes),
                          ignore_regions=[])
+            if fold and split != 'train':
+                image['domain'] = 'store-fold-' + split
             for region in frame.get('ignore_regions', []):
                 bounds = clamp(region, width, height)
                 if bounds:
@@ -608,11 +619,12 @@ def snapshot_owner(private, config, test=False):
     return records, snapshots, metadata
 
 
-def assert_splits(records, metadata, config, private, test=False):
+def assert_splits(records, metadata, config, private, test=False, fold=None):
     keys, videos, sites = {}, {}, {}
     val_codes = set(config['owner'].get('val_codes', []))
     for code, meta in metadata.items():
-        split = 'val' if test or meta['role'] == 'calibration' or code in val_codes else 'train'
+        split = fold.split_of[code] if fold else (
+            'val' if test or meta['role'] == 'calibration' or code in val_codes else 'train')
         sites.setdefault(meta['site_id'], {}).setdefault(split, set()).add(code)
         for digest in data.hashes(meta):
             if digest in videos and videos[digest] != split:
@@ -634,7 +646,10 @@ def assert_splits(records, metadata, config, private, test=False):
     tainted = False
     for splits in sites.values():
         if len(splits) > 1:
-            if not splits.get('val', set()) <= val_codes:
+            if fold:
+                if not set().union(*splits.values()) <= set(fold.codes):
+                    raise ValueError('SiteSplitLeak')
+            elif not splits.get('val', set()) <= val_codes:
                 raise ValueError('SiteSplitLeak')
             tainted = True
     if not test:
@@ -643,6 +658,8 @@ def assert_splits(records, metadata, config, private, test=False):
         for meta in data.all_meta(private):
             if meta['role'] == 'test' and (meta['site_id'] in training_sites or set(data.hashes(meta)) & training_hashes):
                 raise ValueError('TestTrainingLeak')
+    if fold:
+        return dict(val_same_site=True, test_same_site=True, reason='fold-cv')
     return dict(val_same_site=tainted)
 
 
@@ -654,24 +671,34 @@ def check_forgotten(private, metadata):
             raise ValueError('ForgottenExportInput')
 
 
-def drop_near_duplicates(records):
+def dhash_bands(value):
     # Seven disjoint bands: hashes at distance <=6 share at least one band.
-    def bands(value):
-        return [(i, (value >> (i * 9)) & (1023 if i == 6 else 511)) for i in range(7)]
-    index = {}
+    return [(i, (value >> (i * 9)) & (1023 if i == 6 else 511)) for i in range(7)]
+
+
+def drop_near_duplicates(records, counters=None):
+    """Drop train rows near val/test rows, and val rows near test rows; test rows are kept."""
+    index = {'val': {}, 'test': {}}
     for record in records:
-        if record['split'] == 'val':
-            for band in bands(record['dhash']):
-                index.setdefault(band, set()).add(record['dhash'])
-    kept, dropped = [], 0
+        if record['split'] in index:
+            for band in dhash_bands(record['dhash']):
+                index[record['split']].setdefault(band, set()).add(record['dhash'])
+
+    def near(split, value):
+        found = set().union(*(index[split].get(b, set()) for b in dhash_bands(value)))
+        return any((value ^ other).bit_count() <= 6 for other in found)
+    kept, dropped = [], Counter()
     for record in records:
-        value = record['dhash']
-        candidates = set().union(*(index.get(b, set()) for b in bands(value))) if record['split'] == 'train' else set()
-        if any((value ^ other).bit_count() <= 6 for other in candidates):
-            dropped += 1
+        split, value = record['split'], record['dhash']
+        reason = next((f'{split}_vs_{other}' for other in ('val', 'test')
+                       if split != other and split != 'test' and near(other, value)), None)
+        if reason:
+            dropped[reason] += 1
         else:
             kept.append(record)
-    return kept, dropped
+    if counters is not None:
+        counters.update(dropped)
+    return kept, sum(dropped.values())
 
 
 def git_commit():
@@ -692,10 +719,10 @@ def canonical_order(record):
     return (source != 'owner', record['split'], source, *map(str, key))
 
 
-def write_outputs(private, stage, records, classes):
+def write_outputs(private, stage, records, classes, splits=('train', 'val')):
     records = sorted(records, key=canonical_order)
     categories = [dict(id=i+1, name=name) for i, name in enumerate(classes)]
-    coco = {split: dict(images=[], annotations=[], categories=categories) for split in ('train', 'val')}
+    coco = {split: dict(images=[], annotations=[], categories=categories) for split in splits}
     attribution, box_counts = [], {split: {} for split in coco}
     image_id, annotation_id = 0, 0
     for record in records:
@@ -745,6 +772,9 @@ def export_dataset(private, name, config_path, test=False):
     with offline():
         config = public_meta.load_export_config(config_path)
         config_hash = public_meta.config_sha(config_path)
+        fold = folds.load_plan(config['owner']['fold']) if config['owner'].get('fold') else None
+        if fold and test:
+            raise folds.FoldConfigNotAllowedForTest
         _, class_hash = latest_classes()
         cache = dict(records=[], dropped={}, related={}) if test else public_meta.cached_public(config_path)
         destination = private.path('eval' if test else 'exports', name)
@@ -755,22 +785,29 @@ def export_dataset(private, name, config_path, test=False):
         stage.mkdir(mode=0o700)  # Refuse an existing/incomplete build; never overwrite.
         try:
             with pipeline_lock(private):
-                records, snapshots, metadata = snapshot_owner(private, config, test)
+                records, snapshots, metadata = snapshot_owner(private, config, test, fold)
                 check_forgotten(private, metadata)
-                tainted = assert_splits(records, metadata, config, private, test)
+                tainted = assert_splits(records, metadata, config, private, test, fold)
             for record in records:
                 record['dhash'] = public_meta.dhash(Path(record['image']['file_name']))
             records.extend(cache['records'])
             check_image_paths(private, config, records)
-            records, near = drop_near_duplicates(records)
+            if fold:
+                folds.audit_gate(fold.fold, fold.group_of, records, fold.audit_max_pairs)
+            near_counts = Counter()
+            records, near = drop_near_duplicates(records, near_counts)
             if not test:
                 public_meta.assert_oi_mapping(cache, records)
-            counts = write_outputs(private, stage, records, config['classes'])
+            counts = write_outputs(private, stage, records, config['classes'],
+                                   ('train', 'val', 'test') if fold else ('train', 'val'))
             dropped = dict(cache.get('dropped', {}))
             dropped['near_duplicates'] = dropped.get('near_duplicates', 0) + near
+            if fold:
+                dropped.update({'near_duplicates_' + key: near_counts[key]
+                                for key in ('train_vs_val', 'train_vs_test', 'val_vs_test')})
             stats = dict(counts, dropped=dropped, owner_codes=len(metadata))
             private.write_json(stage / 'stats.json', stats)
-            codes = {split: sorted(code for code, meta in metadata.items() if ('val' if test or meta['role'] == 'calibration' or code in config['owner'].get('val_codes', []) else 'train') == split) for split in ('train', 'val')}
+            codes = fold.fold['split'] if fold else {split: sorted(code for code, meta in metadata.items() if ('val' if test or meta['role'] == 'calibration' or code in config['owner'].get('val_codes', []) else 'train') == split) for split in ('train', 'val')}
             manifest = dict(codes=codes, config_sha256=config_hash, classes_sha256=class_hash,
                             class_list_sha256=hashlib.sha256(json.dumps(config['classes'], separators=(',', ':')).encode()).hexdigest(),
                             classes=config['classes'], class_era=CLASS_ERAS[-1], git_commit=git_commit(),
@@ -779,10 +816,16 @@ def export_dataset(private, name, config_path, test=False):
                             seed=config['public']['seed'], owner_snapshots=snapshots,
                             counts=counts, dropped=dropped, related=cache.get('related', {}),
                             public_provenance=cache.get('provenance', {}), tainted=tainted)
+            if fold:
+                manifest['source_sha256']['folds.py'] = data.sha256(Path(folds.__file__))
+                manifest['fold'] = dict(
+                    manifest_id=fold.manifest['id'], manifest_sha256=fold.sha256, fold_id=fold.fold['id'],
+                    seed=fold.fold['seed'], algorithm=fold.manifest['algorithm'],
+                    group_split=fold.fold['group_split'])
             with pipeline_lock(private):
                 check_forgotten(private, metadata)
                 check_image_paths(private, config, records)
-                assert_splits([r for r in records if r['image']['source'] == 'owner'], metadata, config, private, test)
+                assert_splits([r for r in records if r['image']['source'] == 'owner'], metadata, config, private, test, fold)
                 if test:
                     for meta in metadata.values():
                         data.heldout_check(private, meta['site_id'], data.hashes(meta))
@@ -795,6 +838,7 @@ def export_dataset(private, name, config_path, test=False):
                     data_row = dict(run_id='export:' + name, codes=codes,
                                     site_ids=sorted({m['site_id'] for m in metadata.values()}),
                                     video_sha256=sorted({h for m in metadata.values() for h in data.hashes(m)}), created_at=data.now(),
+                                    **(dict(fold_id=fold.fold['id']) if fold else {}),
                                     class_era_decisions={code: snapshot['exhaustive_decision'] for code, snapshot in snapshots.items()})
                     private.append_row('runs.jsonl', data_row)
                 check_forgotten(private, metadata)

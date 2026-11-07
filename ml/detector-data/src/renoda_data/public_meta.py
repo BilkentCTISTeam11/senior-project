@@ -20,6 +20,8 @@ from pathlib import Path
 import yaml
 from PIL import Image
 
+from .folds import FoldError, FoldWithValCodes, valid_spec
+
 RELATED_FILE = Path(__file__).with_name('related-classes.json')
 PUBLIC_DOWNLOADS = {
     **{f'{split}-annotations-human-imagelabels-boxable.csv':
@@ -99,13 +101,21 @@ def load_export_config(path):
         owner.setdefault('m01_all_frames_rechecked', False)
         for key in ('codes', 'val_codes'):
             value = owner[key]
-            if key == 'codes' and value == 'all-finished':
+            if key == 'codes' and (value == 'all-finished' or (value == 'fold' and 'fold' in owner)):
                 continue
             if (not isinstance(value, list) or any(not isinstance(v, str) or
                     not re.fullmatch(r'[A-Z][0-9]{2,}', v) for v in value) or
                     len(value) != len(set(value))):
                 raise ValueError
         if not isinstance(owner['m01_all_frames_rechecked'], bool):
+            raise ValueError
+        if 'fold' in owner:
+            if owner['val_codes']:
+                raise FoldWithValCodes
+            if owner['codes'] not in ('all-finished', 'fold') or not valid_spec(owner['fold']):
+                raise ValueError
+            owner['codes'] = 'fold'
+        elif owner['codes'] == 'fold':
             raise ValueError
         public = config.setdefault('public', {})
         if not isinstance(public, dict):
@@ -128,6 +138,8 @@ def load_export_config(path):
                 not math.isfinite(config['min_box_px']) or config['min_box_px'] <= 0):
             raise ValueError
         return config
+    except FoldError:
+        raise
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError):
         raise PublicMetadataError('InvalidExportConfig') from None
 

@@ -51,6 +51,17 @@ def parser():
     snapshot.add_argument('--tag', choices=('era4', 'era5', 'era6'), required=True)
     snapshot.add_argument('codes', nargs='+')
     snapshot.add_argument('--config', help='Optional export configuration for the historical M01 override')
+    fold = commands.add_parser('folds').add_subparsers(dest='folds_command', required=True)
+    build = fold.add_parser('build')
+    build.add_argument('--seeds', required=True)
+    build.add_argument('--out', required=True)
+    build.add_argument('--id')
+    build.add_argument('--site', default='erkanlar-ayvali')
+    build.add_argument('--known-groups-file')
+    build.add_argument('--batch-boundaries', default='M21')
+    build.add_argument('--block-size', type=int, default=3)
+    fold.add_parser('verify').add_argument('manifest')
+    fold.add_parser('audit').add_argument('manifest')
     commands.add_parser('status').add_argument('--json', action='store_true')
     forget = commands.add_parser('forget')
     forget.add_argument('code')
@@ -92,6 +103,9 @@ def execute(args):
         if args.command == 'status':
             return data.status(private, config['classes'])
         with pipeline_lock(private):
+            if args.command == 'folds':
+                from . import folds
+                return getattr(folds, 'cli_' + args.folds_command)(private, args)
             if args.command == 'init':
                 if args.consent_ref_file:
                     path = private.path(Path(args.consent_ref_file).expanduser().absolute())
