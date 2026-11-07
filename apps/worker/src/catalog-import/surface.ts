@@ -966,6 +966,8 @@ async function insertSurfaceRecord(
       paint_code: spec.paintCode ?? null,
       coverage_m2_per_litre: spec.coverageM2PerLitre ?? null,
       coats: spec.coats ?? 2,
+      waste_pct: null,
+      pack_m2: null,
     });
   // The product thumbnail (0), then one per variant in variant order (the product page gallery).
   for (const [i, image] of r.images.entries())

@@ -11,6 +11,8 @@ export class SurfaceSpecResponse extends SurfaceSpecDto {
   @ApiProperty({ type: String, nullable: true }) declare paintCode: string;
   @ApiProperty({ type: Number, nullable: true }) declare coverageM2PerLitre: number;
   @ApiProperty({ type: Number }) declare coats: number;
+  @ApiProperty({ type: Number, nullable: true }) declare wastePct: number | null;
+  @ApiProperty({ type: Number, nullable: true }) declare packM2: number | null;
   @ApiProperty({ type: String }) productId!: string;
   @ApiProperty({ type: String, nullable: true }) colorMapUrl!: string | null;
   @ApiProperty({ type: String, nullable: true }) normalMapUrl!: string | null;
@@ -263,6 +265,7 @@ export class ProductDetailCategoryResponse extends ProductCategoryResponse {
 
 export class ProductDetailResponse {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
+  @ApiProperty({ type: String, description: 'CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.' }) categorySlug!: string;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;

@@ -6496,6 +6496,8 @@ export interface components {
             averageScore: number;
             carriesItems: boolean;
             category: components["schemas"]["ProductDetailCategoryResponse"];
+            /** @description CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one. */
+            categorySlug: string;
             colours: string[];
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
@@ -6959,6 +6961,7 @@ export interface components {
             /** @default 2 */
             coats: number;
             coverageM2PerLitre?: number;
+            packM2?: number | null;
             paintCode?: string;
             paintHex?: string;
             /** @enum {string} */
@@ -6966,6 +6969,7 @@ export interface components {
             repeatHeight: number;
             repeatWidth: number;
             targets: ("FLOOR" | "WALL" | "CEILING")[];
+            wastePct?: number | null;
         };
         SurfaceSpecResponse: {
             /** @default 2 */
@@ -6973,6 +6977,7 @@ export interface components {
             colorMapUrl: string | null;
             coverageM2PerLitre?: number | null;
             normalMapUrl: string | null;
+            packM2?: number | null;
             paintCode?: string | null;
             paintHex?: string | null;
             /** @enum {string} */
@@ -6982,6 +6987,7 @@ export interface components {
             repeatWidth: number;
             roughnessMapUrl: string | null;
             targets: ("FLOOR" | "WALL" | "CEILING")[];
+            wastePct?: number | null;
         };
         SuspendDto: {
             /**

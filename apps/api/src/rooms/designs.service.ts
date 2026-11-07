@@ -56,6 +56,7 @@ import {
   openingProductRefs,
   openingProductIds,
   roomOpenings,
+  pricedSurface,
   validateScene,
   type ValidationOptions,
   type ValidationResult,
@@ -779,7 +780,7 @@ export class DesignsService {
       if (visible) shown.add(p.id);
       if (p.kind === 'SURFACE') {
         priced.set(p.id, {
-          surface: visible && p.surface ? p.surface : undefined,
+          surface: visible && p.surface ? pricedSurface(p.surface, p.category.slug) : undefined,
           productId: p.id,
           name: p.name,
           price: Number(p.price),

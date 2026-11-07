@@ -72,13 +72,21 @@ export function surfaceUpdateData(
     surface?.priceUnit === 'LITRE'
       ? { colorMapUrl: null, normalMapUrl: null, roughnessMapUrl: null }
       : { paintHex: null, coverageM2PerLitre: null };
-  const nextSpec = surface ? { ...product.surface, ...surface, ...clear } : product.surface;
-  assertSurfaceSpec(kind, nextSpec, product.status === 'ACTIVE');
+  // CV2-18: paint has no waste or pack size. A LITRE update that itself names either value is refused (400, like create); the
+  // values STORED from an earlier M2 spec are cleared when the unit switches (surface_spec_waste_pack_m2_only).
+  const litre = surface?.priceUnit === 'LITRE';
+  const clearWaste = litre ? { wastePct: null, packM2: null } : {};
+  const nextSpec = surface ? { ...product.surface, ...surface, ...clear, ...clearWaste } : product.surface;
+  assertSurfaceSpec(
+    kind,
+    litre ? { ...nextSpec, wastePct: surface?.wastePct ?? null, packM2: surface?.packM2 ?? null } : nextSpec,
+    product.status === 'ACTIVE',
+  );
   const specs: Pick<Prisma.ProductUpdateInput, 'surface' | 'opening'> = {
     // The kind never changes, so a spec is only ever created or updated here, never deleted (the database refuses it).
     surface:
       kind === 'SURFACE' && surface
-        ? { upsert: { create: surface, update: { ...surface, ...clear } } }
+        ? { upsert: { create: surface, update: { ...surface, ...clear, ...clearWaste } } }
         : undefined,
     opening:
       opening === null && product.opening
