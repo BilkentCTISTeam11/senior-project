@@ -35,6 +35,8 @@ import {
   OBJECT_GENERATOR_IMAGE_DIGEST,
   OBJECT_INPUT_SHAS,
   OBJECT_SIZE_TABLE,
+  OBJECT_SET_ID_REC,
+  OBJECT_SIZE_TABLE_REC,
   OBJECT_ORIGIN_RULES,
   ObjectListingSchema,
   ObjectReceiptSchema,
@@ -55,7 +57,9 @@ import {
   serializeObjectVerifyReport,
   type FrozenAssetFacts,
   type LoadedObjectSet,
+  type ObjectCavityFacts,
   type ObjectGlowFacts,
+  type ObjectWave,
   type ObjectMeasured,
   type ObjectFamilyMemberRow,
   type ObjectPlan,
@@ -109,6 +113,14 @@ export const GENERATOR_DIR = 'tools/catalog-cv216/blender';
 export const GENERATOR_SCRIPT_PATH = `${GENERATOR_DIR}/gen_light.py`;
 export const GENERATOR_PARAMS_PATH = `${GENERATOR_DIR}/params-16c1.json`;
 export const OBJECT_SET_PATH = 'packages/catalog-manifest/data/object-set-cv216-16c1.json';
+/** The repository files of each object wave: `c1` (the 16c1 surface spots) and CV2-04g's `rec` (the recessed ceiling downlights). */
+export const OBJECT_WAVE_FILES: Readonly<Record<ObjectWave, { params: string; set: string }>> = {
+  c1: { params: GENERATOR_PARAMS_PATH, set: OBJECT_SET_PATH },
+  rec: {
+    params: `${GENERATOR_DIR}/params-04g.json`,
+    set: 'packages/catalog-manifest/data/object-set-cv216-04g.json',
+  },
+};
 export const OBJECT_IMPORT_SOURCE_PATH = 'packages/catalog-manifest/src/object-import.ts';
 const MAX_OBJECT_BYTES = 16 * 1024 * 1024;
 
@@ -150,6 +162,67 @@ export async function glowFacts(buffer: Buffer): Promise<ObjectGlowFacts> {
   }
   return { node, maxEmissive };
 }
+/**
+ * CV2-04g §5.2: the closed-can facts of the primary GLB's `Housing` mesh (world space, Y up): the triangles whose three vertices lie at the
+ * mesh's top (the top cap) are summed by area, and the largest radius around the Y axis among those top vertices is the can wall radius.
+ * `null` when there is no `Housing` node or mesh. A can without a cap has no such triangle (area 0): the verify rule `cavity_open`. `levels` lists
+ * every distinct (height, radius) vertex ring (1e-5 m grid) so verify can also check the ring Ø at the bottom, the flange step and the can wall.
+ */
+export async function cavityFacts(buffer: Buffer): Promise<ObjectCavityFacts | null> {
+  const doc = await readGlb(buffer);
+  const EPS = 1e-6;
+  const triangles: [number, number, number][][] = [];
+  const levels = new Map<string, { y: number; radius: number }>();
+  let top = -Infinity;
+  let found = false;
+  for (const node of doc.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (node.getName() !== 'Housing' || !mesh || mesh.getName() !== 'Housing') continue;
+    found = true;
+    const m = node.getWorldMatrix();
+    for (const primitive of mesh.listPrimitives()) {
+      const position = primitive.getAttribute('POSITION');
+      if (!position) continue;
+      const indices = primitive.getIndices();
+      const count = indices ? indices.getCount() : position.getCount();
+      const at = (k: number): [number, number, number] => {
+        const i = indices ? indices.getScalar(k) : k;
+        const v = position.getElement(i, [0, 0, 0]) as [number, number, number];
+        return [
+          m[0]! * v[0] + m[4]! * v[1] + m[8]! * v[2] + m[12]!,
+          m[1]! * v[0] + m[5]! * v[1] + m[9]! * v[2] + m[13]!,
+          m[2]! * v[0] + m[6]! * v[1] + m[10]! * v[2] + m[14]!,
+        ];
+      };
+      for (let k = 0; k + 2 < count; k += 3) {
+        const tri = [at(k), at(k + 1), at(k + 2)];
+        for (const v of tri) {
+          top = Math.max(top, v[1]);
+          // Every distinct (height, radius) the mesh has a vertex at (1e-5 m grid): the silhouette rings of the can.
+          const radius = Math.round(Math.hypot(v[0], v[2]) * 1e5) / 1e5;
+          const y = Math.round(v[1] * 1e5) / 1e5;
+          levels.set(`${y}:${radius}`, { y, radius });
+        }
+        triangles.push(tri);
+      }
+    }
+  }
+  if (!found || triangles.length === 0) return null;
+  let area = 0;
+  let radius = 0;
+  for (const tri of triangles) {
+    if (!tri.every((v) => v[1] >= top - EPS)) continue;
+    const [a, b, c] = tri as [
+      [number, number, number],
+      [number, number, number],
+      [number, number, number],
+    ];
+    // Area in the horizontal plane (x, z).
+    area += Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / 2;
+    for (const v of tri) radius = Math.max(radius, Math.hypot(v[0], v[2]));
+  }
+  return { topCapArea: area, topRadius: radius, levels: [...levels.values()] };
+}
 export interface ObjectBytes {
   primary: Buffer;
   mobile: Buffer;
@@ -168,6 +241,7 @@ export async function measureObject(
     rederivedMobileSha256: sha256(rederived),
     primaryGlow: await glowFacts(bytes.primary),
     mobileGlow: await glowFacts(bytes.mobile),
+    cavity: await cavityFacts(bytes.primary),
     images: await Promise.all(
       bytes.images.map(async (image, i) => {
         const facts = await inspectImageBuffer(image, `image-${i}.webp`, 'studio_render');
@@ -214,6 +288,12 @@ export async function verifyObjectRecord(
  * S2: the fields `freeze` reads from `params-16c1.json`, parsed before any path is built from them (`gen_light.py --check-params` validates the
  * whole file strictly; here only what the importer uses, with the same asset-id shape and unique ids).
  */
+const PhotometryParams = z.looseObject({
+  lumen: z.number().int().positive(),
+  watts: z.number().positive(),
+});
+const uniqueAssets = (assets: { assetId: string }[]) =>
+  new Set(assets.map((a) => a.assetId)).size === assets.length;
 const FreezeParamsSchema = z.looseObject({
   blender: z.literal(OBJECT_GENERATOR_BLENDER),
   assets: z
@@ -227,17 +307,40 @@ const FreezeParamsSchema = z.looseObject({
           profile: z.enum(['slim', 'cylinder']),
         }),
         listing: ObjectListingSchema,
-        photometry: z.looseObject({
-          lumen: z.number().int().positive(),
-          watts: z.number().positive(),
-        }),
+        photometry: PhotometryParams,
       }),
     )
     .min(1)
     .max(50)
-    .refine((assets) => new Set(assets.map((a) => a.assetId)).size === assets.length, 'unique'),
+    .refine(uniqueAssets, 'unique'),
 });
-const UNPINNED_LINE = /c1: \{ setSha256: null, verifyReportSha256: null \},/;
+/** CV2-04g: the `spot_recessed` params of `params-04g.json` (the fields `freeze` reads; `gen_light.py --check-params` validates the rest). */
+const FreezeParamsRecSchema = z.looseObject({
+  blender: z.literal(OBJECT_GENERATOR_BLENDER),
+  assets: z
+    .array(
+      z.looseObject({
+        assetId: z.string().regex(/^[a-z0-9-]{1,64}$/),
+        kind: z.literal('spot_recessed'),
+        build: z.looseObject({
+          ringDiameter: z.number().positive().max(0.5),
+          height: z.number().positive().max(0.5),
+          flange: z.number().positive().max(0.05),
+          recessDepth: z.number().positive().max(0.5),
+          cutDiameter: z.number().positive().max(0.5),
+          glowDiameter: z.number().positive().max(0.5),
+          cavityClosed: z.literal(true),
+        }),
+        listing: ObjectListingSchema,
+        photometry: PhotometryParams,
+      }),
+    )
+    .min(1)
+    .max(10)
+    .refine(uniqueAssets, 'unique'),
+});
+const unpinnedLine = (wave: ObjectWave) =>
+  new RegExp(`${wave}: \\{ setSha256: null, verifyReportSha256: null \\},`);
 export interface FreezeResult {
   setPath: string;
   setSha256: string;
@@ -260,62 +363,125 @@ export async function freezeObject(input: {
   repoRoot: string;
   scratch: string;
   gen: string;
+  /** CV2-04g: the wave to freeze (default `c1`; `rec` = the recessed downlights, its own params, set file and pin line). */
+  wave?: ObjectWave;
   build?: MobileBuilder;
   /** Test seam (never reachable from argv): the digest instead of the committed `OBJECT_GENERATOR_IMAGE_DIGEST`. */
   expectedImageDigest?: string;
 }): Promise<FreezeResult> {
   const build = input.build ?? buildMobile;
+  const wave: ObjectWave = input.wave ?? 'c1';
+  const waveFiles = OBJECT_WAVE_FILES[wave];
   const expectedDigest = input.expectedImageDigest ?? OBJECT_GENERATOR_IMAGE_DIGEST;
   if (!expectedDigest || !/^sha256:[a-f0-9]{64}$/.test(expectedDigest))
     throw new Error('object_generator_digest_unpinned');
   const sourcePath = join(input.repoRoot, OBJECT_IMPORT_SOURCE_PATH);
   const originalSource = await readFile(sourcePath, 'utf8');
-  if (!UNPINNED_LINE.test(originalSource)) throw new Error('pin_already_set');
-  const setPath = join(input.repoRoot, OBJECT_SET_PATH);
+  if (!unpinnedLine(wave).test(originalSource)) throw new Error('pin_already_set');
+  const setPath = join(input.repoRoot, waveFiles.set);
   if (existsSync(setPath)) throw new Error('freeze_exists');
-  const paramsBytes = await readRegular(join(input.repoRoot, GENERATOR_PARAMS_PATH), 1024 * 1024);
+  const paramsBytes = await readRegular(join(input.repoRoot, waveFiles.params), 1024 * 1024);
   const scriptBytes = await readRegular(join(input.repoRoot, GENERATOR_SCRIPT_PATH), 1024 * 1024);
   const paramsSha256 = sha256(paramsBytes);
   const scriptSha256 = sha256(scriptBytes);
-  let params: z.infer<typeof FreezeParamsSchema>;
+  // One normalised row per params asset, whatever the wave: the listing, the declared dimensions (m) and, for `rec`, the recess depth.
+  interface FreezeAsset {
+    assetId: string;
+    listing: z.infer<typeof ObjectListingSchema>;
+    dims: { width: number; depth: number; height: number };
+    recess?: { depth: number; shape: 'CIRCLE' };
+  }
+  const mm = (m: number) => Math.round(m * 1000);
+  let assets: FreezeAsset[];
   try {
-    params = FreezeParamsSchema.parse(JSON.parse(paramsBytes.toString('utf8')));
+    const json = JSON.parse(paramsBytes.toString('utf8')) as unknown;
+    if (wave === 'rec') {
+      const params = FreezeParamsRecSchema.parse(json);
+      // Rev 5 §11.10 shape, CV2-04g columns: id, ring Ø, H, flange, glow Ø, recess depth, cut-out Ø, watts, lumen (mm), as the pinned
+      // `OBJECT_SIZE_TABLE_REC` (the generator's `SIZE_TABLE_REC` mirrors it and `--check-params` pins it too).
+      if (
+        stableJson(
+          params.assets.map((a) => [
+            a.assetId,
+            mm(a.build.ringDiameter),
+            mm(a.build.height),
+            mm(a.build.flange),
+            mm(a.build.glowDiameter),
+            mm(a.build.recessDepth),
+            mm(a.build.cutDiameter),
+            a.photometry.watts,
+            a.photometry.lumen,
+          ]),
+        ) !==
+        stableJson(
+          OBJECT_SIZE_TABLE_REC.map((r) => [
+            r.assetId,
+            r.diameterMm,
+            r.heightMm,
+            r.recess!.flangeMm,
+            r.glowMm,
+            r.recess!.depthMm,
+            r.recess!.cutMm,
+            r.watts,
+            r.lumen,
+          ]),
+        )
+      )
+        throw new Error('object_size_table_mismatch');
+      assets = params.assets.map((a) => ({
+        assetId: a.assetId,
+        listing: a.listing,
+        dims: { width: a.build.ringDiameter, depth: a.build.ringDiameter, height: a.build.height },
+        recess: { depth: a.build.recessDepth, shape: 'CIRCLE' as const },
+      }));
+    } else {
+      const params = FreezeParamsSchema.parse(json);
+      // Rev 5 §11.10: the params are exactly the pinned size table: the 7 columns of gen_light.py's SIZE_TABLE (id, profile, Ø, H, glow Ø,
+      // watts, lumen), in order.
+      if (
+        stableJson(
+          params.assets.map((a) => [
+            a.assetId,
+            a.build.profile,
+            mm(a.build.bodyDiameter),
+            mm(a.build.bodyHeight),
+            mm(a.build.glowDiameter),
+            a.photometry.watts,
+            a.photometry.lumen,
+          ]),
+        ) !==
+        stableJson(
+          OBJECT_SIZE_TABLE.map((r) => [
+            r.assetId,
+            r.profile,
+            r.diameterMm,
+            r.heightMm,
+            r.glowMm,
+            r.watts,
+            r.lumen,
+          ]),
+        )
+      )
+        throw new Error('object_size_table_mismatch');
+      assets = params.assets.map((a) => ({
+        assetId: a.assetId,
+        listing: a.listing,
+        dims: {
+          width: a.build.bodyDiameter,
+          depth: a.build.bodyDiameter,
+          height: a.build.bodyHeight,
+        },
+      }));
+    }
   } catch (error) {
+    if (error instanceof Error && error.message === 'object_size_table_mismatch') throw error;
     throw new Error('object_params_invalid', { cause: error });
   }
-  // Rev 5 §11.10: the params are exactly the pinned size table: the 7 columns of gen_light.py's SIZE_TABLE (id, profile, Ø, H, glow Ø,
-  // watts, lumen), in order.
-  const mm = (m: number) => Math.round(m * 1000);
-  if (
-    stableJson(
-      params.assets.map((a) => [
-        a.assetId,
-        a.build.profile,
-        mm(a.build.bodyDiameter),
-        mm(a.build.bodyHeight),
-        mm(a.build.glowDiameter),
-        a.photometry.watts,
-        a.photometry.lumen,
-      ]),
-    ) !==
-    stableJson(
-      OBJECT_SIZE_TABLE.map((r) => [
-        r.assetId,
-        r.profile,
-        r.diameterMm,
-        r.heightMm,
-        r.glowMm,
-        r.watts,
-        r.lumen,
-      ]),
-    )
-  )
-    throw new Error('object_size_table_mismatch');
   const source = cv216Sources().find((s) => s.id === 'renoda-blender');
   if (!source) throw new Error('object_source_missing');
   const files = new Map<string, Buffer>();
   const records: ObjectRecord[] = [];
-  for (const asset of params.assets) {
+  for (const asset of assets) {
     const dir = join(input.gen, asset.assetId);
     const raw = JSON.parse(
       (await readRegular(join(dir, 'receipt.json'), 1024 * 1024)).toString('utf8'),
@@ -352,11 +518,8 @@ export async function freezeObject(input: {
     const facts: FrozenAssetFacts = {
       assetId: asset.assetId,
       listing: asset.listing,
-      dims: {
-        width: asset.build.bodyDiameter,
-        depth: asset.build.bodyDiameter,
-        height: asset.build.bodyHeight,
-      },
+      dims: asset.dims,
+      ...(asset.recess ? { recess: asset.recess } : {}),
       primary: {
         sha256: primaryFacts.sha256,
         bytes: primaryFacts.bytes,
@@ -386,11 +549,16 @@ export async function freezeObject(input: {
     records.push(record);
     for (const data of [glb!, mobile, studio!, lit!]) files.set(sha256(data), data);
   }
-  const set = buildObjectSet(records);
+  const set = buildObjectSet(records, undefined, wave);
   const text = serializeObjectSet(set);
   const loaded = loadObjectSetUnpinned(text);
   // Dry-run the pin rewrite before any write so a missing marker leaves nothing behind.
-  const pinned = pinObjectSetSource(originalSource, loaded.setSha256, loaded.verifyReportSha256);
+  const pinned = pinObjectSetSource(
+    originalSource,
+    loaded.setSha256,
+    loaded.verifyReportSha256,
+    wave,
+  );
   const sheet = join(input.scratch, 'out', 'sample-sheet.html');
   const sheetText = objectSampleSheet(set);
   // Every refusal before the first write: a stale sheet from another freeze must not be signed for this one.
@@ -437,17 +605,18 @@ export async function freezeObject(input: {
 }
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** One printable page: each product's two renders, name, dimensions and price ("tahmini"), for the owner's signature before G-R1. */
-export function objectSampleSheet(set: { records: ObjectRecord[] }) {
+export function objectSampleSheet(set: { records: ObjectRecord[]; setId?: string }) {
+  const rec = set.setId === OBJECT_SET_ID_REC;
   const rows = set.records
     .map((r) => {
       const imgs = r.images.map((i) => `<img src="../objects/${i.sha256}.webp" alt="">`).join('');
       const mm = (m: number) => Math.round(m * 1000);
-      return `<div class="r">${imgs}<p><b>${escapeHtml(r.nameTr)}</b><br>${mm(r.dims.width)} × ${mm(r.dims.depth)} × ${mm(r.dims.height)} mm · ${r.price} TL (tahmini)<br>${escapeHtml(r.descriptionTr)}<br><small>${escapeHtml(r.productKey)} · ${escapeHtml(r.licence.attribution)}</small></p></div>`;
+      return `<div class="r">${imgs}<p><b>${escapeHtml(r.nameTr)}</b><br>${mm(r.dims.width)} × ${mm(r.dims.depth)} × ${mm(r.dims.height)} mm${r.recess ? ` · gömme derinliği ${mm(r.recess.depth)} mm` : ''} · ${r.price} TL (tahmini)<br>${escapeHtml(r.descriptionTr)}<br><small>${escapeHtml(r.productKey)} · ${escapeHtml(r.licence.attribution)}</small></p></div>`;
     })
     .join('\n');
-  return `<!doctype html><html lang="tr"><meta charset="utf-8"><title>Renoda Stüdyo spotlar (CV2-16c1)</title>
+  return `<!doctype html><html lang="tr"><meta charset="utf-8"><title>${rec ? 'Renoda Stüdyo gömme downlightlar (CV2-04g)' : 'Renoda Stüdyo spotlar (CV2-16c1)'}</title>
 <style>body{font:12px sans-serif;margin:12mm}.r{display:flex;gap:8px;margin-bottom:10mm}.r img{width:60mm;height:60mm}</style>
-<h1>Renoda Stüdyo sıva üstü spotlar (${set.records.length} ürün)</h1>
+<h1>${rec ? 'Renoda Stüdyo gömme downlightlar' : 'Renoda Stüdyo sıva üstü spotlar'} (${set.records.length} ürün)</h1>
 ${rows}
 <p>Onay (Ulaş): ____________________ Tarih: __________</p></html>\n`;
 }
@@ -997,26 +1166,34 @@ async function insertObjectRecord(
     is_bundle: false,
     updated_at: SQL_NOW,
   });
-  await insert(client, 'assets_3d', {
-    id: ids.assetId,
-    product_id: ids.productId,
-    tier: 'TIER1_TEAM',
-    source_format: 'GLB',
-    raw_object_key: ids.primaryKey,
-    glb_object_key: ids.primaryKey,
-    glb_url: c.url(ids.primaryKey),
-    mobile_glb_url: c.url(ids.mobileKey),
-    triangle_count: r.primary.triangles,
-    file_size: r.primary.bytes,
-    bounds_width: bounds.max[0] - bounds.min[0],
-    bounds_height: bounds.max[1] - bounds.min[1],
-    bounds_depth: bounds.max[2] - bounds.min[2],
-    height_map: null,
-    version: 1,
-    status: 'VALIDATED',
-    is_current: true,
-    updated_at: SQL_NOW,
-  });
+  // CV2-04g: a recessed record also writes its recess metadata (metres; shape CIRCLE) through the sibling contract; every other record
+  // keeps the base `assets_3d` columns, so the c1 wave writes exactly what it wrote before.
+  await insert(
+    client,
+    'assets_3d',
+    {
+      id: ids.assetId,
+      product_id: ids.productId,
+      tier: 'TIER1_TEAM',
+      source_format: 'GLB',
+      raw_object_key: ids.primaryKey,
+      glb_object_key: ids.primaryKey,
+      glb_url: c.url(ids.primaryKey),
+      mobile_glb_url: c.url(ids.mobileKey),
+      triangle_count: r.primary.triangles,
+      file_size: r.primary.bytes,
+      bounds_width: bounds.max[0] - bounds.min[0],
+      bounds_height: bounds.max[1] - bounds.min[1],
+      bounds_depth: bounds.max[2] - bounds.min[2],
+      height_map: null,
+      version: 1,
+      status: 'VALIDATED',
+      is_current: true,
+      updated_at: SQL_NOW,
+      ...(r.recess ? { recess_depth: r.recess.depth, recess_shape: r.recess.shape } : {}),
+    },
+    r.recess ? 'assets_3d:object-recess' : undefined,
+  );
   await insert(
     client,
     'catalog_source_products',

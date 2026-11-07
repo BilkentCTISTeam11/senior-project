@@ -7,23 +7,26 @@ import { cv216Sources } from '../cv216-overlays';
 import { sha256, stableJson } from '../identity';
 import {
   OBJECT_SIZE_TABLE,
+  OBJECT_SIZE_TABLE_REC,
   buildObjectRecord,
   buildObjectSet,
   loadObjectSetUnpinned,
   objectListingFor,
   serializeObjectSet,
   type FrozenAssetFacts,
+  type ObjectCavityFacts,
   type ObjectFamily,
   type ObjectMeasured,
   type ObjectReceipt,
   type ObjectRecord,
+  type ObjectSizeRow,
 } from '../object-import';
 import type { AssetFacts } from '../schema';
 
 const hex = (label: string) => sha256(label);
 export const SYNTHETIC_IMAGE_DIGEST = `sha256:${'d'.repeat(64)}`;
 
-export const SYNTHETIC_ASSETS: FrozenAssetFacts[] = OBJECT_SIZE_TABLE.map((row, n) => {
+const syntheticAsset = (row: ObjectSizeRow, n: number): FrozenAssetFacts => {
   const d = row.diameterMm / 1000;
   const h = row.heightMm / 1000;
   const bytes = [40_000 + n * 1000, 30_000 + n * 100, 50_000 + n * 100];
@@ -55,8 +58,14 @@ export const SYNTHETIC_ASSETS: FrozenAssetFacts[] = OBJECT_SIZE_TABLE.map((row, 
       { role: 'room_render', sha256: hex(`r-${row.assetId}`), bytes: bytes[2]! },
     ],
     generator: { receipt },
+    ...(row.recess
+      ? { recess: { depth: row.recess.depthMm / 1000, shape: 'CIRCLE' as const } }
+      : {}),
   };
-});
+};
+export const SYNTHETIC_ASSETS: FrozenAssetFacts[] = OBJECT_SIZE_TABLE.map(syntheticAsset);
+/** CV2-04g S3: the three recessed sizes (records carry `recess`; one SIZE family, anchor Ø100). */
+export const SYNTHETIC_REC_ASSETS: FrozenAssetFacts[] = OBJECT_SIZE_TABLE_REC.map(syntheticAsset);
 export const blenderSource = () => {
   const row = cv216Sources().find((s) => s.id === 'renoda-blender');
   if (!row) throw new Error('renoda-blender missing');
@@ -64,12 +73,43 @@ export const blenderSource = () => {
 };
 export const syntheticObjectRecords = (): ObjectRecord[] =>
   SYNTHETIC_ASSETS.map((a) => buildObjectRecord(a, blenderSource()));
+export const syntheticRecRecords = (): ObjectRecord[] =>
+  SYNTHETIC_REC_ASSETS.map((a) => buildObjectRecord(a, blenderSource()));
+export const syntheticRecSetBytes = (
+  records: ObjectRecord[] = syntheticRecRecords(),
+  families?: ObjectFamily[],
+) => serializeObjectSet(buildObjectSet(records, families, 'rec'));
+export const syntheticRecLoadedSet = (records?: ObjectRecord[], families?: ObjectFamily[]) =>
+  loadObjectSetUnpinned(syntheticRecSetBytes(records, families));
 export const syntheticObjectSetBytes = (
   records: ObjectRecord[] = syntheticObjectRecords(),
   families?: ObjectFamily[],
 ) => serializeObjectSet(buildObjectSet(records, families));
 export const syntheticLoadedObjectSet = (records?: ObjectRecord[], families?: ObjectFamily[]) =>
   loadObjectSetUnpinned(syntheticObjectSetBytes(records, families));
+
+/** The measured closed can of a recessed record: bottom ring Ø, flange step (3 mm), can wall at `canRadius`, a cap of `capShare` of its disc. */
+export function syntheticCavity(
+  record: Pick<ObjectRecord, 'dims'>,
+  canRadius = record.dims.width / 2 - 0.003,
+  capShare = 0.99,
+): ObjectCavityFacts {
+  const ringR = record.dims.width / 2;
+  const flange = 0.003;
+  const top = record.dims.height;
+  return {
+    topRadius: canRadius,
+    topCapArea: capShare * Math.PI * canRadius ** 2,
+    levels: [
+      { y: 0, radius: ringR - 0.01 },
+      { y: 0, radius: ringR },
+      { y: flange, radius: ringR },
+      { y: flange, radius: canRadius },
+      { y: top, radius: canRadius },
+      { y: top, radius: 0 },
+    ],
+  };
+}
 
 /** Facts that pass every verify rule for `record`. */
 export function passingMeasured(record: ObjectRecord): ObjectMeasured {
@@ -85,6 +125,8 @@ export function passingMeasured(record: ObjectRecord): ObjectMeasured {
     origin: 'measured_bounds',
   });
   return {
+    // A closed can for a recessed record: the cap covers the disc of the can radius (ring radius − 3 mm, > cut radius + 4 mm).
+    ...(record.recess ? { cavity: syntheticCavity(record) } : {}),
     primary: facts(record.primary, 'primary.glb'),
     mobile: facts(record.mobile, 'mobile.glb'),
     rederivedMobileSha256: record.mobile.sha256,

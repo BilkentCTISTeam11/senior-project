@@ -272,6 +272,10 @@ describe('CV2-16c1 rev 4/5 sizes, prices and lumens (§11.3, §11.10 items 6-7)'
       'spot-cyl-75': 600,
       'spot-cyl-90': 800,
       'spot-cyl-110': 1200,
+      // CV2-04g S3: the recessed ceiling downlights (equal to the surface slim of the same Ø).
+      'spot-rec-80': 700,
+      'spot-rec-100': 1000,
+      'spot-rec-120': 1400,
     });
     expect(OBJECT_LUMEN_BY_ASSET[DEFAULT_SPOT_ASSET_ID]).toBe(DEFAULT_SPOT_PHOTOMETRY.lumen);
   });

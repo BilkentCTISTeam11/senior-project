@@ -14,7 +14,8 @@ Server run (owner's SSH pane, no sudo, no network):
         --params /work/params-16c1.json --out /work/out --image-digest "$(docker image inspect -f '{{.Id}}' renoda/blender:4.2.3)"
 
 The bytes it writes are pinned by `freeze --kind object` on the Mac; they are never regenerated elsewhere. `--check-params` validates the
-params file without Blender (no `bpy` import) and prints its sha256. Kinds: `spot_surface` (16c1); later 16c waves add theirs here.
+params file without Blender (no `bpy` import) and prints its sha256. Kinds: `spot_surface` (16c1, `params-16c1.json`) and `spot_recessed` (CV2-04g
+S3, `params-04g.json`: the closed-can recessed ceiling downlight, spec CV2-04g §6); later waves add theirs here.
 
 No third-party inputs: every mesh is built from the params below; no add-ons, no downloaded assets.
 """
@@ -30,8 +31,11 @@ import sys
 
 SCRIPT_NAME = "gen_light.py"
 SET_ID = "cv216-16c1-spots"
+SET_ID_REC = "cv216-04g-recessed"
 BLENDER_VERSION = "4.2.3"
-KINDS = ("spot_surface",)
+SURFACE_KINDS = ("spot_surface",)
+RECESSED_KINDS = ("spot_recessed",)
+KINDS = SURFACE_KINDS + RECESSED_KINDS
 PROFILES = ("slim", "cylinder")
 ASSET_ID_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-")
 IMAGE_DIGEST_PREFIX = "sha256:"
@@ -47,6 +51,21 @@ SIZE_TABLE = (
     ("spot-cyl-75", "cylinder", 75, 90, 50, 7, 600),
     ("spot-cyl-90", "cylinder", 90, 100, 60, 9, 800),
     ("spot-cyl-110", "cylinder", 110, 120, 75, 13, 1200),
+)
+
+
+# CV2-04g §2/§6: the recessed downlight. `RECESS_LIP` = flange cover of the ceiling cut-out (the cut is the ring minus 8 mm each side; mirrors
+# `RECESS_CIRCLE_LIP` of the engine); `RECESS_CAN_MARGIN` = the can wall stands at least this far outside the cut radius so no ray through the
+# hole reaches the background (also obliquely). Lengths in metres.
+RECESS_LIP = 0.008
+RECESS_CAN_MARGIN = 0.004
+LENS_CLEARANCE = 0.002
+# (assetId, ring Ø mm, H mm, flange t mm, glow Ø mm, glow height above the ceiling plane mm, W, lm): pinned like `OBJECT_SIZE_TABLE_REC` in
+# `object-import.ts` (the depth is H - t: 57 / 65 / 69 mm; the cut-out is the ring minus 16 mm: 64 / 84 / 104 mm). Lumen/W equal the surface slim.
+SIZE_TABLE_REC = (
+    ("spot-rec-80", 80, 60, 3, 52, 8, 8, 700),
+    ("spot-rec-100", 100, 68, 3, 70, 10, 12, 1000),
+    ("spot-rec-120", 120, 72, 3, 88, 12, 16, 1400),
 )
 
 
@@ -97,15 +116,11 @@ def _str_list(value, where, lo, hi):
     return value
 
 
-def validate_params(params):
-    """Strict shape and range check of `params-16c1.json` (raises ParamsError). Pure: no Blender."""
-    _keys(
-        params,
-        ["schemaVersion", "setId", "blender", "render", "housing", "glow", "licence", "maxTriangles", "assets"],
-        "params",
-    )
-    if params["schemaVersion"] != 1 or params["setId"] != SET_ID:
-        raise ParamsError("params: schemaVersion 1 and setId cv216-16c1-spots expected")
+def _validate_header(params, keys, set_id):
+    """The blocks both sets share: top-level keys, set id, Blender pin, render, housing, glow, licence. Returns `maxTriangles`."""
+    _keys(params, keys, "params")
+    if params["schemaVersion"] != 1 or params["setId"] != set_id:
+        raise ParamsError(f"params: schemaVersion 1 and setId {set_id} expected")
     if params["blender"] != BLENDER_VERSION:
         raise ParamsError(f"params.blender must be {BLENDER_VERSION}")
     render = params["render"]
@@ -134,7 +149,32 @@ def validate_params(params):
     _keys(licence, ["id", "author", "generator"], "licence")
     if licence != {"id": "CC0-1.0", "author": "Renoda", "generator": f"{SCRIPT_NAME} (renoda/blender:{BLENDER_VERSION})"}:
         raise ParamsError("licence: CC0-1.0 / Renoda / gen_light.py (renoda/blender:4.2.3) expected")
-    max_tris = _int(params["maxTriangles"], "maxTriangles", 1, 50_000)
+    return _int(params["maxTriangles"], "maxTriangles", 1, 50_000)
+
+
+def _validate_photometry(photometry, where):
+    _keys(photometry, ["watts", "lumen", "colorTemp", "beamDeg", "cri"], where)
+    _num(photometry["watts"], f"{where}.watts", 1, 200)
+    _int(photometry["lumen"], f"{where}.lumen", 50, 20_000)
+    _int(photometry["colorTemp"], f"{where}.colorTemp", 2200, 6500)
+    _num(photometry["beamDeg"], f"{where}.beamDeg", 10, 160)
+    _int(photometry["cri"], f"{where}.cri", 60, 100)
+
+
+def validate_params(params):
+    """Strict shape and range check of a params file (raises ParamsError). Dispatches on `setId`. Pure: no Blender."""
+    if isinstance(params, dict) and params.get("setId") == SET_ID_REC:
+        return validate_params_recessed(params)
+    return validate_params_surface(params)
+
+
+def validate_params_surface(params):
+    """Strict shape and range check of `params-16c1.json` (the `spot_surface` set)."""
+    max_tris = _validate_header(
+        params,
+        ["schemaVersion", "setId", "blender", "render", "housing", "glow", "licence", "maxTriangles", "assets"],
+        SET_ID,
+    )
     assets = params["assets"]
     if not isinstance(assets, list) or not 1 <= len(assets) <= 50:
         raise ParamsError("assets: 1..50 expected")
@@ -146,8 +186,8 @@ def validate_params(params):
         if not set(aid) <= ASSET_ID_CHARS or aid in seen:
             raise ParamsError(f"{where}.assetId invalid or duplicate")
         seen.add(aid)
-        if asset["kind"] not in KINDS:
-            raise ParamsError(f"{where}.kind must be one of {KINDS}")
+        if asset["kind"] not in SURFACE_KINDS:
+            raise ParamsError(f"{where}.kind must be one of {SURFACE_KINDS}")
         build = asset["build"]
         _keys(
             build,
@@ -183,13 +223,7 @@ def validate_params(params):
         _str_list(listing["materials"], f"{where}.listing.materials", 1, 4)
         _str_list(listing["colours"], f"{where}.listing.colours", 1, 3)
         _str_list(listing["styleTags"], f"{where}.listing.styleTags", 0, 3)
-        photometry = asset["photometry"]
-        _keys(photometry, ["watts", "lumen", "colorTemp", "beamDeg", "cri"], f"{where}.photometry")
-        _num(photometry["watts"], f"{where}.photometry.watts", 1, 200)
-        _int(photometry["lumen"], f"{where}.photometry.lumen", 50, 20_000)
-        _int(photometry["colorTemp"], f"{where}.photometry.colorTemp", 2200, 6500)
-        _num(photometry["beamDeg"], f"{where}.photometry.beamDeg", 10, 160)
-        _int(photometry["cri"], f"{where}.photometry.cri", 60, 100)
+        _validate_photometry(asset["photometry"], f"{where}.photometry")
     got = tuple(
         (
             a["assetId"],
@@ -205,6 +239,124 @@ def validate_params(params):
     if got != SIZE_TABLE:
         raise ParamsError("assets: the sizes differ from the pinned SIZE_TABLE (rev 4 §11.3)")
     return params
+
+
+def validate_params_recessed(params):
+    """Strict shape, range and self-check of `params-04g.json` (the `spot_recessed` set, CV2-04g §6). Params, not pixels."""
+    max_tris = _validate_header(
+        params,
+        ["schemaVersion", "setId", "blender", "render", "housing", "reflector", "glow", "licence", "maxTriangles", "assets"],
+        SET_ID_REC,
+    )
+    reflector = params["reflector"]
+    _keys(reflector, ["base", "roughness"], "reflector")
+    for k in ("base", "roughness"):
+        _num(reflector[k], f"reflector.{k}", 0, 1)
+    assets = params["assets"]
+    if not isinstance(assets, list) or not 1 <= len(assets) <= 10:
+        raise ParamsError("assets: 1..10 expected")
+    seen = set()
+    for n, asset in enumerate(assets):
+        where = f"assets[{n}]"
+        _keys(asset, ["assetId", "kind", "build", "listing", "photometry"], where)
+        aid = _str(asset["assetId"], f"{where}.assetId", 64)
+        if not set(aid) <= ASSET_ID_CHARS or aid in seen:
+            raise ParamsError(f"{where}.assetId invalid or duplicate")
+        seen.add(aid)
+        if asset["kind"] not in RECESSED_KINDS:
+            raise ParamsError(f"{where}.kind must be one of {RECESSED_KINDS}")
+        build = asset["build"]
+        _keys(
+            build,
+            [
+                "ringDiameter",
+                "height",
+                "flange",
+                "recessDepth",
+                "openingDiameter",
+                "canDiameter",
+                "cutDiameter",
+                "glowDiameter",
+                "glowAbovePlane",
+                "segments",
+                "cavityClosed",
+            ],
+            f"{where}.build",
+        )
+        ring = _num(build["ringDiameter"], f"{where}.build.ringDiameter", 0.05, 0.3)
+        height = _num(build["height"], f"{where}.build.height", 0.02, 0.2)
+        flange = _num(build["flange"], f"{where}.build.flange", 0.001, 0.01)
+        depth = _num(build["recessDepth"], f"{where}.build.recessDepth", 0.005, 0.2)
+        opening = _num(build["openingDiameter"], f"{where}.build.openingDiameter", 0.02, 0.3)
+        can = _num(build["canDiameter"], f"{where}.build.canDiameter", 0.03, 0.3)
+        cut = _num(build["cutDiameter"], f"{where}.build.cutDiameter", 0.03, 0.3)
+        glow_d = _num(build["glowDiameter"], f"{where}.build.glowDiameter", 0.01, 0.3)
+        above = _num(build["glowAbovePlane"], f"{where}.build.glowAbovePlane", 0.0001, 0.1)
+        seg = _int(build["segments"], f"{where}.build.segments", 8, 128)
+        if build["cavityClosed"] is not True:
+            raise ParamsError(f"{where}.build.cavityClosed must be true (a closed can: no ray through the hole reaches the background)")
+        # Self-checks (CV2-04g §6): depth = H - t; the cut is the ring minus the lip on each side; the flange covers the cut by >= the lip;
+        # the can wall stands >= 4 mm outside the cut radius; the lens lies above the plane line and under the top cap.
+        if abs(depth - (height - flange)) > 1e-9:
+            raise ParamsError(f"{where}.build: recessDepth must equal height - flange")
+        if abs(cut - (ring - 2 * RECESS_LIP)) > 1e-9:
+            raise ParamsError(f"{where}.build: cutDiameter must be the ring minus the 8 mm lip on each side")
+        if ring / 2 - cut / 2 < RECESS_LIP - 1e-9:
+            raise ParamsError(f"{where}.build: the flange must cover the cut-out by at least 8 mm")
+        if can / 2 < cut / 2 + RECESS_CAN_MARGIN - 1e-9:
+            raise ParamsError(f"{where}.build: can radius below the cut radius + 4 mm")
+        if can > ring + 1e-9:
+            raise ParamsError(f"{where}.build: the can must not be wider than the ring")
+        if not glow_d < opening < cut:
+            raise ParamsError(f"{where}.build: glow must fit inside the opening, and the opening inside the cut-out")
+        if above <= 0 or flange + above + LENS_CLEARANCE >= height:
+            raise ParamsError(f"{where}.build: the lens must lie above the plane line and under the top cap")
+        if estimate_triangles_recessed(build) > max_tris:
+            raise ParamsError(f"{where}: over maxTriangles ({estimate_triangles_recessed(build)} > {max_tris}) with {seg} segments")
+        listing = asset["listing"]
+        _keys(
+            listing,
+            ["categorySlug", "mount", "nameTr", "descriptionTr", "materials", "colours", "styleTags"],
+            f"{where}.listing",
+        )
+        if listing["categorySlug"] != "spot" or listing["mount"] != "ceiling":
+            raise ParamsError(f"{where}.listing: spot_recessed is a ceiling spot in `spot`")
+        name = _str(listing["nameTr"], f"{where}.listing.nameTr", 120)
+        desc = _str(listing["descriptionTr"], f"{where}.listing.descriptionTr", 600)
+        _str_list(listing["materials"], f"{where}.listing.materials", 1, 4)
+        _str_list(listing["colours"], f"{where}.listing.colours", 1, 3)
+        _str_list(listing["styleTags"], f"{where}.listing.styleTags", 0, 3)
+        # The legacy dev product "Gömme LED Spot" is found by name in the e2e specs: the new names must not contain it.
+        if "gömme led spot" in (name + " " + desc).casefold():
+            raise ParamsError(f"{where}.listing: must not contain the legacy name 'Gömme LED Spot'")
+        if f"Ø{round(ring * 1000)}" not in name:
+            raise ParamsError(f"{where}.listing.nameTr must state the ring diameter")
+        if f"montaj deliği Ø{round(cut * 1000)} mm" not in desc or "gömme spot" not in desc or "Fiyat tahminidir" not in desc:
+            raise ParamsError(f"{where}.listing.descriptionTr must state the cut-out, 'gömme spot' and 'Fiyat tahminidir'")
+        _validate_photometry(asset["photometry"], f"{where}.photometry")
+    got = tuple(
+        (
+            a["assetId"],
+            round(a["build"]["ringDiameter"] * 1000),
+            round(a["build"]["height"] * 1000),
+            round(a["build"]["flange"] * 1000),
+            round(a["build"]["glowDiameter"] * 1000),
+            round(a["build"]["glowAbovePlane"] * 1000),
+            a["photometry"]["watts"],
+            a["photometry"]["lumen"],
+        )
+        for a in assets
+    )
+    if got != SIZE_TABLE_REC:
+        raise ParamsError("assets: the sizes differ from the pinned SIZE_TABLE_REC (CV2-04g §6)")
+    return params
+
+
+def estimate_triangles_recessed(build):
+    """Upper bound of the triangles of the closed can: housing revolve (side quads ×2, top fan), reflector cone, glow fan."""
+    seg = build["segments"]
+    rings = len(recessed_profile(build)) - 1
+    return 2 * seg * (rings - 1) + seg + 2 * seg + seg
 
 
 def estimate_triangles(build):
@@ -284,6 +436,27 @@ def disc_down(radius, height, segments):
     return verts, faces
 
 
+def recessed_profile(build):
+    """The recessed can's outer revolve profile (radius, height) bottom to top, metres, ring face at z = 0: the ring's underside annulus, its
+    side, the flange top (the ceiling plane, z = t), the can wall up to the top and the top cap (a fan to the axis)."""
+    ring_r = build["ringDiameter"] / 2
+    can_r = build["canDiameter"] / 2
+    t = build["flange"]
+    h = build["height"]
+    return [(build["openingDiameter"] / 2, 0.0), (ring_r, 0.0), (ring_r, t), (can_r, t), (can_r, h), (0.0, h)]
+
+
+def recessed_glow_z(build):
+    """Height of the lens disc: above the plane line (z = t) by `glowAbovePlane`."""
+    return build["flange"] + build["glowAbovePlane"]
+
+
+def recessed_reflector(build):
+    """The matte reflector cone between the ring opening (z = 0) and the lens, faces inward (seen from below through the opening)."""
+    verts, faces = revolve([(build["openingDiameter"] / 2, 0.0), (build["glowDiameter"] / 2, recessed_glow_z(build))], build["segments"])
+    return verts, [list(reversed(f)) for f in faces]
+
+
 def reflector_cone(build):
     """The cylinder spot's inner reflector: from the mouth's lip down to the glow ring (open both ends, faces inward)."""
     r_mouth = build["bodyDiameter"] / 2 - 0.005
@@ -349,6 +522,33 @@ def build_spot(bpy, params, asset):
     gv, gf = disc_down(build["glowDiameter"] / 2, build["glowY"], seg)
     objects.append(make_object(bpy, "Glow", gv, gf, glow_mat, False))
     return objects
+
+
+def build_recessed(bpy, params, asset):
+    """The closed-can recessed downlight (CV2-04g §5.2/§6): `Housing` (ring + closed can), `Reflector` (dark matte cone) and `Glow` (lens, -Y)."""
+    build = asset["build"]
+    h = params["housing"]
+    housing_mat = make_material(bpy, "Housing", (h["base"],) * 3, h["roughness"], h["metallic"])
+    r = params["reflector"]
+    reflector_mat = make_material(bpy, "Reflector", (r["base"],) * 3, r["roughness"], 0.0)
+    g = params["glow"]
+    glow_mat = make_material(bpy, "Glow", tuple(g["emissive"]), 0.5, 0.0, tuple(g["emissive"]), g["factor"])
+    seg = build["segments"]
+    verts, faces = revolve(recessed_profile(build), seg)
+    objects = [make_object(bpy, "Housing", verts, faces, housing_mat, True)]
+    rv, rf = recessed_reflector(build)
+    objects.append(make_object(bpy, "Reflector", rv, rf, reflector_mat, True))
+    gv, gf = disc_down(build["glowDiameter"] / 2, recessed_glow_z(build), seg)
+    objects.append(make_object(bpy, "Glow", gv, gf, glow_mat, False))
+    return objects
+
+
+def extent(asset):
+    """What the renders need of either kind: (diameter, height, ceiling plane z, lens z, lens diameter). Metres, Blender Z up, face at z = 0."""
+    build = asset["build"]
+    if asset["kind"] == "spot_recessed":
+        return build["ringDiameter"], build["height"], build["flange"], recessed_glow_z(build), build["glowDiameter"]
+    return build["bodyDiameter"], build["bodyHeight"], build["bodyHeight"], build["glowY"], build["glowDiameter"]
 
 
 def export_glb(bpy, objects, path):
@@ -445,13 +645,13 @@ def area_light(bpy, name, location, target, energy, size):
 
 def render_studio(bpy, params, asset, path):
     """The spot from below at three-quarters on a light-grey sweep (studio render)."""
-    build = asset["build"]
-    size = max(build["bodyDiameter"], build["bodyHeight"])
+    diameter, body_height, _, _, _ = extent(asset)
+    size = max(diameter, body_height)
     world(bpy, (0.6, 0.62, 0.66), 0.15)
-    plane(bpy, "Backdrop", size * 20, (0, 0, build["bodyHeight"] + 0.0005), (math.pi, 0, 0), (0.45, 0.47, 0.5))
-    area_light(bpy, "Key", (size * 3, -size * 4, -size * 3), (0, 0, build["bodyHeight"] / 2), 1.2, size * 4)
-    area_light(bpy, "Fill", (-size * 4, -size * 2, -size * 1), (0, 0, build["bodyHeight"] / 2), 0.4, size * 4)
-    camera(bpy, (size * 2.2, -size * 3.2, -size * 2.0), (0, 0, build["bodyHeight"] * 0.4), 60)
+    plane(bpy, "Backdrop", size * 20, (0, 0, body_height + 0.0005), (math.pi, 0, 0), (0.45, 0.47, 0.5))
+    area_light(bpy, "Key", (size * 3, -size * 4, -size * 3), (0, 0, body_height / 2), 1.2, size * 4)
+    area_light(bpy, "Fill", (-size * 4, -size * 2, -size * 1), (0, 0, body_height / 2), 0.4, size * 4)
+    camera(bpy, (size * 2.2, -size * 3.2, -size * 2.0), (0, 0, body_height * 0.4), 60)
     setup_render(bpy, params["render"], path)
     bpy.ops.render.render(write_still=True)
 
@@ -460,10 +660,14 @@ def render_lit(bpy, params, asset, path):
     """The spot under a white ceiling in a room corner, switched on: its glow plus a spot lamp in its beam (room render)."""
     from mathutils import Vector  # noqa: PLC0415
 
-    build = asset["build"]
-    top = build["bodyHeight"]
+    _, _, top, lens_z, lens_d = extent(asset)
     world(bpy, (0.35, 0.36, 0.4), 0.08)
-    plane(bpy, "Ceiling", 3.0, (0, 0, top), (math.pi, 0, 0), (0.9, 0.9, 0.9))
+    if asset["kind"] == "spot_recessed":
+        # The ceiling has the circular cut-out (an annulus facing down); the can sits above it, the ring below.
+        cv, cf = revolve([(asset["build"]["cutDiameter"] / 2, top), (3.0, top)], asset["build"]["segments"])
+        make_object(bpy, "Ceiling", cv, cf, make_material(bpy, "Ceiling", (0.9, 0.9, 0.9), 0.8, 0.0), False)
+    else:
+        plane(bpy, "Ceiling", 3.0, (0, 0, top), (math.pi, 0, 0), (0.9, 0.9, 0.9))
     plane(bpy, "Wall", 3.0, (0, 0.45, top - 1.5), (math.pi / 2, 0, 0), (0.85, 0.83, 0.8))
     plane(bpy, "Floor", 3.0, (0, 0, top - 2.6), (0, 0, 0), (0.55, 0.5, 0.45))
     beam = math.radians(asset["photometry"]["beamDeg"])
@@ -473,10 +677,10 @@ def render_lit(bpy, params, asset, path):
     lamp.spot_size = min(beam, math.radians(175))
     lamp.spot_blend = 0.4
     lamp.color = colour_of_kelvin(asset["photometry"]["colorTemp"])
-    lamp.shadow_soft_size = build["glowDiameter"] / 2
+    lamp.shadow_soft_size = lens_d / 2
     obj = bpy.data.objects.new("Lamp", lamp)
     bpy.context.scene.collection.objects.link(obj)
-    obj.location = (0, 0, build["glowY"] - 0.002)
+    obj.location = (0, 0, lens_z - 0.002)
     obj.rotation_euler = (0, 0, 0)  # a Blender spot points down −Z by default
     camera(bpy, (0.55, -1.0, top - 1.0), tuple(Vector((0, 0.1, top - 0.3))), 26)
     setup_render(bpy, params["render"], path)
@@ -506,7 +710,7 @@ def generate(params_path, out_dir, image_digest, allow_other_blender):
         directory = os.path.join(out_dir, aid)
         os.makedirs(directory, exist_ok=False)
         reset_scene(bpy)
-        objects = build_spot(bpy, params, asset)
+        objects = build_recessed(bpy, params, asset) if asset["kind"] == "spot_recessed" else build_spot(bpy, params, asset)
         glb = os.path.join(directory, f"{aid}.glb")
         export_glb(bpy, objects, glb)
         render_studio(bpy, params, asset, os.path.join(directory, "studio.webp"))

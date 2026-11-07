@@ -53,6 +53,8 @@
 #   infra/catalog-import.sh apply      --kind object --plan-sha256 SHA --ack 12HEX --yes [--max-chunks 1 | --after-canary BATCHID]
 #   infra/catalog-import.sh report     --kind object
 #   infra/catalog-import.sh deactivate|reactivate|rollback --kind object --plan-sha256 SHA --ack 12HEX --yes (--batch ID | --wave)
+#   CV2-04g S3: every object mode takes `--set c1|rec` (default c1), passed through unchanged; `rec` is the recessed ceiling downlight wave
+#   (3 sizes, one SIZE family; runbook section 11.7) with its own pinned set, wave identity and canary: `plan --kind object --set rec`, ...
 #
 # Slug refold (CV2-17, docs/tasks/catalog/CV2-17-slug-tr-fold.md section 5.1 and 6): `--kind slug-refold` renames the importer surface slugs
 # (`--scope importer`) or the vendor-created product slugs (`--scope vendor`) to the shared Turkish fold, keeping each old slug as a redirect.
@@ -276,7 +278,7 @@ main() {
     [[ "$mode" != revert ]] || die "revert belongs to --kind slug-refold"
   fi
   [[ -z "$max_chunks" || "$max_chunks" =~ ^[1-9][0-9]{0,3}$ ]] || die "--max-chunks must be a positive number"
-  [[ -z "$set_name" || "$kind" == surface ]] || die "--set belongs to --kind surface"
+  [[ -z "$set_name" || "$kind" == surface || "$kind" == object ]] || die "--set belongs to --kind surface or object"
   if [[ "$kind" == bulk || "$kind" == surface || "$kind" == object ]]; then
     [[ -z "$wave" || "$wave" == __all__ ]] || die "--wave takes no value with --kind $kind (it means the whole wave)"
   else
@@ -313,6 +315,7 @@ main() {
   elif [[ "$kind" == object ]]; then
     in_list "$mode" "${OBJECT_MODES[@]}" || die "--kind object works with verify, snapshot, plan, upload, apply, report, rollback, deactivate and reactivate only (freeze runs on the Mac)"
     [[ -z "$metadata" ]] || die "--kind object has no embedded metadata"
+    [[ -z "$set_name" || "$set_name" == c1 || "$set_name" == rec ]] || die "--set must be c1 or rec with --kind object"
     if in_list "$mode" rollback deactivate reactivate; then
       [[ -n "$wave" || -n "$batch" ]] || die "$mode --kind object needs --batch ID or --wave"
     fi

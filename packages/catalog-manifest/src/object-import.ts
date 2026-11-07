@@ -7,6 +7,9 @@
  *    of the verify report, so changing it changes `verifyReportSha256`.
  *  - The frozen set `data/object-set-cv216-16c1.json`, written by the Mac-only `freeze` mode from the server's generator output and pinned by
  *    `OBJECT_SET_PINS.c1` (`freeze` rewrites exactly that marked line); `loadObjectSet` refuses an unpinned or changed set.
+ *  - CV2-04g S3: a second wave `rec` (`data/object-set-cv216-04g.json`, pin `OBJECT_SET_PINS.rec`): the recessed ceiling downlights
+ *    (`spot_recessed`, one SIZE family of three). Its records carry the optional `recess: {depth, shape: 'CIRCLE'}` (absent on every c1 record,
+ *    so the c1 record hashes and the c1 pin stay byte-identical); verify adds `recess_invalid` and `cavity_open`.
  *  - `objectRecordViolations`: the per-record verify rules over measured facts (bytes/shas, asset facts with the origin rule, dimensions, the
  *    re-derived mobile sha, the `Glow` rule, names).
  *  - `planObjectImport(snapshot, set)`: NOOP / CONFLICT / BLOCK / CREATE per record (as 16b1a §4: NOOP by `record_sha256` only).
@@ -26,7 +29,7 @@ import {
 import { assetFactsViolations, boundsSize, DEFAULT_LIMITS, dimsMatch, type Limits } from './gate';
 import { sha256, stableJson } from './identity';
 import { hasBrandToken } from './names';
-import { OBJECT_SET_C1_BYTES } from './object-data';
+import { OBJECT_SET_C1_BYTES, OBJECT_SET_REC_BYTES } from './object-data';
 import type { AssetFacts, OriginRule } from './schema';
 import { seedSlug } from './slug';
 import { uuid5 } from './uuid5';
@@ -45,15 +48,42 @@ export interface ObjectSetPin {
  * TODO(CV2-16c1 §7 step 1): both null until the ai-server `gen_light.py` run is scp'd to the Mac and `freeze --kind object` writes the set
  * and this line. Until then `loadObjectSet()` refuses (`object_set_unpinned`) and every connected mode stops before any connection.
  */
-export const OBJECT_SET_PINS: Readonly<{ c1: ObjectSetPin }> = Object.freeze({
+export const OBJECT_SET_PINS: Readonly<{ c1: ObjectSetPin; rec: ObjectSetPin }> = Object.freeze({
   // OBJECT_SET_PIN (the `freeze --kind object` mode rewrites exactly the next line)
   // prettier-ignore
   c1: { setSha256: '85328db11fe18f4c9f5f844c255a77c777be0c00bd2c30c6d04e642633510f1d', verifyReportSha256: '2c03a6304b610ab4878f12f110c92f511b00076ba2d9c48751b9d23ee667a22f' },
+  // OBJECT_SET_PIN_REC (CV2-04g S3: the `freeze --kind object --set rec` mode rewrites exactly the next line; null until the ai-server run)
+  // prettier-ignore
+  rec: { setSha256: null, verifyReportSha256: null },
 });
 
 /* -------------------------------------------------------------- constants */
 
 export const OBJECT_SET_ID_C1 = 'cv216-16c1-spots';
+/** CV2-04g S3: the recessed ceiling downlights wave. */
+export const OBJECT_SET_ID_REC = 'cv216-04g-recessed';
+/** The object waves (`--set c1|rec` of the importer; `c1` is the default and the only one before 04g). */
+export const OBJECT_WAVES = Object.freeze(['c1', 'rec'] as const);
+export type ObjectWave = (typeof OBJECT_WAVES)[number];
+export const OBJECT_SET_IDS: Readonly<Record<ObjectWave, string>> = Object.freeze({
+  c1: OBJECT_SET_ID_C1,
+  rec: OBJECT_SET_ID_REC,
+});
+/**
+ * CV2-04g §2/§6: the rules of a recessed ceiling guest, part of the verify report of the `rec` wave only (a change changes its
+ * `verifyReportSha256`). `lipM` = the flange covers the ceiling cut-out by this much (the engine's `RECESS_CIRCLE_LIP`: cut = ring - 2 lip),
+ * `canMarginM` = the can wall stands at least this far outside the cut radius, `depthToleranceM` = |depth - (height - flange)|.
+ */
+export const OBJECT_RECESS_RULES = Object.freeze({
+  shape: 'CIRCLE' as const,
+  depthMinM: 0.005,
+  depthMaxM: 1.5,
+  mounts: Object.freeze(['ceiling']),
+  fixtureTypes: Object.freeze(['SPOT']),
+  lipM: 0.008,
+  canMarginM: 0.004,
+  depthToleranceM: 0.001,
+});
 export const OBJECT_VENDOR_SLUG = 'renoda-studyo';
 /** The object sources of 16c: exactly the source list of migration M5 beyond the legacy and surface sources. */
 export const OBJECT_SOURCES = Object.freeze(['renoda-blender'] as const);
@@ -92,6 +122,8 @@ export const OBJECT_GENERATOR_IMAGE_DIGEST: string | null = 'sha256:4747ba54bfa3
 export const OBJECT_FAMILY_ORDER = Object.freeze([
   'renoda-blender:spot-slim',
   'renoda-blender:spot-cyl',
+  // CV2-04g S3 (a set holds the families of one wave: the order only ranks them inside a set).
+  'renoda-blender:spot-recessed',
 ] as const);
 const IMAGE_DIGEST = /^sha256:[a-f0-9]{64}$/;
 /** Same rounding step as the pinned seed defaults (`priceRoundingTry`). */
@@ -136,10 +168,16 @@ export function objectPrice(lumen: number): number {
   const raw = r.base + (r.span * (lumen - r.lumenMin)) / (r.lumenMax - r.lumenMin);
   return Math.min(r.max, Math.max(r.min, Math.round(raw / r.step) * r.step));
 }
+/** CV2-04g §6: the recess facts of a `spot_recessed` row (mm): depth = height − flange, cut-out = ring − 2 · lip. */
+export interface ObjectSizeRecess {
+  depthMm: number;
+  flangeMm: number;
+  cutMm: number;
+}
 export interface ObjectSizeRow {
   assetId: string;
   familyKey: string;
-  profile: 'slim' | 'cylinder';
+  profile: 'slim' | 'cylinder' | 'recessed';
   diameterMm: number;
   heightMm: number;
   glowMm: number;
@@ -147,17 +185,22 @@ export interface ObjectSizeRow {
   lumen: number;
   price: number;
   isDefault: boolean;
+  /** Only on a `recessed` row. */
+  recess?: ObjectSizeRecess;
 }
+const FAMILY_SLUG = { slim: 'slim', cylinder: 'cyl', recessed: 'recessed' } as const;
 const sizeRow = (
   assetId: string,
-  profile: 'slim' | 'cylinder',
+  profile: ObjectSizeRow['profile'],
   [diameterMm, heightMm, glowMm, watts, lumen, price]: number[],
   isDefault = false,
+  recess?: ObjectSizeRecess,
 ): ObjectSizeRow =>
   Object.freeze({
     assetId,
-    familyKey: `renoda-blender:spot-${profile === 'slim' ? 'slim' : 'cyl'}`,
+    familyKey: `renoda-blender:spot-${FAMILY_SLUG[profile]}`,
     profile,
+    ...(recess ? { recess: Object.freeze({ ...recess }) } : {}),
     diameterMm: diameterMm!,
     heightMm: heightMm!,
     glowMm: glowMm!,
@@ -182,14 +225,64 @@ export const OBJECT_SIZE_TABLE: readonly ObjectSizeRow[] = Object.freeze([
   sizeRow('spot-cyl-90', 'cylinder', [90, 100, 60, 9, 800, 200], true),
   sizeRow('spot-cyl-110', 'cylinder', [110, 120, 75, 13, 1200, 300]),
 ]);
+/**
+ * CV2-04g §6 (owner Q3, 2026-11-07): the three recessed sizes of ONE SIZE family, anchor and default Ø100, fixed before the freeze so
+ * `family_drift` cannot occur. Depth = H − t (57 / 65 / 69 mm; flange t 3 mm), cut-out = ring − 16 mm (64 / 84 / 104 mm), lumen/W equal the
+ * surface slim Ø80/Ø100/Ø120 (700 / 1000 / 1400 lm), price by the same lumen rule (200 / 250 / 350 TRY). Columns as `OBJECT_SIZE_TABLE`
+ * (Ø, H, glow Ø, W, lm, price) and the recess facts; the generator mirrors them in `SIZE_TABLE_REC` (`gen_light.py`).
+ */
+export const OBJECT_SIZE_TABLE_REC: readonly ObjectSizeRow[] = Object.freeze([
+  sizeRow('spot-rec-80', 'recessed', [80, 60, 52, 8, 700, 200], false, {
+    depthMm: 57,
+    flangeMm: 3,
+    cutMm: 64,
+  }),
+  sizeRow('spot-rec-100', 'recessed', [100, 68, 70, 12, 1000, 250], true, {
+    depthMm: 65,
+    flangeMm: 3,
+    cutMm: 84,
+  }),
+  sizeRow('spot-rec-120', 'recessed', [120, 72, 88, 16, 1400, 350], false, {
+    depthMm: 69,
+    flangeMm: 3,
+    cutMm: 104,
+  }),
+]);
+/** Every pinned size of every wave. */
+export const OBJECT_SIZE_ROWS_ALL: readonly ObjectSizeRow[] = Object.freeze([
+  ...OBJECT_SIZE_TABLE,
+  ...OBJECT_SIZE_TABLE_REC,
+]);
+/** The size table of one wave. */
+export const objectSizeTable = (wave: ObjectWave): readonly ObjectSizeRow[] =>
+  wave === 'rec' ? OBJECT_SIZE_TABLE_REC : OBJECT_SIZE_TABLE;
+/** The wave a pinned asset belongs to (`null` = not a pinned size). */
+export const objectWaveOfAsset = (assetId: string): ObjectWave | null =>
+  OBJECT_SIZE_TABLE.some((r) => r.assetId === assetId)
+    ? 'c1'
+    : OBJECT_SIZE_TABLE_REC.some((r) => r.assetId === assetId)
+      ? 'rec'
+      : null;
 export const objectSizeRow = (assetId: string) =>
-  OBJECT_SIZE_TABLE.find((r) => r.assetId === assetId);
-/** Rev 5 §11.10 item 7: assetId → internal lumen (16c2's `lumenOf` reads it later; the renderer does not). */
+  OBJECT_SIZE_ROWS_ALL.find((r) => r.assetId === assetId);
+/** Rev 5 §11.10 item 7: assetId → internal lumen (16c2's `lumenOf` reads it later; the renderer does not). CV2-04g: + the recessed sizes. */
 export const OBJECT_LUMEN_BY_ASSET: Readonly<Record<string, number>> = Object.freeze(
-  Object.fromEntries(OBJECT_SIZE_TABLE.map((r) => [r.assetId, r.lumen])),
+  Object.fromEntries(OBJECT_SIZE_ROWS_ALL.map((r) => [r.assetId, r.lumen])),
 );
 /** The listing of a size (rev 4 §11.3): unique names per member, description states that size; photometrics never shown. */
 export function objectListingFor(row: ObjectSizeRow) {
+  if (row.recess) {
+    // CV2-04g §6: states Ø, the cut-out and "gömme spot"; never the legacy name "Gömme LED Spot" (the e2e specs find it by name).
+    return {
+      categorySlug: 'spot',
+      mount: 'ceiling' as const,
+      nameTr: `Gömme Downlight LED Ø${row.diameterMm}`,
+      descriptionTr: `Tavana gömme spot (downlight) LED, Ø ${row.diameterMm} × ${row.heightMm} mm, beyaz; montaj deliği Ø${row.recess.cutMm} mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.`,
+      materials: ['alüminyum' as const],
+      colours: ['beyaz' as const],
+      styleTags: ['modern' as const, 'minimal' as const],
+    };
+  }
   const kind = row.profile === 'slim' ? 'İnce' : 'Silindir';
   return {
     categorySlug: 'spot',
@@ -265,6 +358,16 @@ export const ObjectRecordSchema = z.strictObject({
   anchorType: z.enum(['FLOOR', 'WALL', 'CEILING']),
   /** Must equal the leaf's CV2-16 default (`fixture_type_mismatch`). */
   fixtureType: z.string().min(1),
+  /**
+   * CV2-04g §6: the recess metadata written to `assets_3d.recess_depth` / `recess_shape` (metres; depth = model height − flange for a ceiling
+   * guest). Optional and omitted when absent, so every c1 record (and its `record_sha256`) is unchanged.
+   */
+  recess: z
+    .strictObject({
+      depth: z.number().positive().max(OBJECT_RECESS_RULES.depthMaxM),
+      shape: z.literal(OBJECT_RECESS_RULES.shape),
+    })
+    .optional(),
   dims: z.strictObject({ width: Metres, depth: Metres, height: Metres }),
   price: z.number().int().positive(),
   primary: PrimaryFactsSchema,
@@ -313,7 +416,7 @@ export const ObjectFamilySchema = z.strictObject({
 export type ObjectFamily = z.infer<typeof ObjectFamilySchema>;
 export const ObjectSetSchema = z.strictObject({
   schemaVersion: z.literal(1),
-  setId: z.literal(OBJECT_SET_ID_C1),
+  setId: z.enum([OBJECT_SET_ID_C1, OBJECT_SET_ID_REC]),
   vendorSlug: z.literal(OBJECT_VENDOR_SLUG),
   families: z.array(ObjectFamilySchema).max(50),
   records: z.array(ObjectRecordSchema).min(1).max(500),
@@ -412,15 +515,15 @@ export const objectFamilyIds = (familyKey: string): ObjectFamilyIds => ({
   familyId: uuid5(`object-family:${familyKey}`),
   sourceFamilyId: uuid5(`object-family:${familyKey}:source`),
 });
-/** The families block `freeze` writes: from `OBJECT_SIZE_TABLE`, members of the set only, by diameter, labels `Ø<D> mm`. */
+/** The families block `freeze` writes: from the pinned size tables, members of the set only, by diameter, labels `Ø<D> mm`. */
 export function objectFamiliesOf(
   records: readonly Pick<ObjectRecord, 'assetId'>[],
 ): ObjectFamily[] {
   const present = new Set(records.map((r) => r.assetId));
-  const keys = [...new Set(OBJECT_SIZE_TABLE.map((r) => r.familyKey))];
+  const keys = [...new Set(OBJECT_SIZE_ROWS_ALL.map((r) => r.familyKey))];
   return keys
     .map((familyKey) => {
-      const rows = OBJECT_SIZE_TABLE.filter(
+      const rows = OBJECT_SIZE_ROWS_ALL.filter(
         (r) => r.familyKey === familyKey && present.has(r.assetId),
       ).sort((x, y) => x.diameterMm - y.diameterMm);
       const anchor = rows.find((r) => r.isDefault);
@@ -514,6 +617,8 @@ export interface FrozenAssetFacts {
   mobile: { sha256: string; bytes: number; triangles: number };
   images: { role: 'studio_render' | 'room_render'; sha256: string; bytes: number }[];
   generator: { receipt: ObjectReceipt };
+  /** CV2-04g: the recess metadata of a `spot_recessed` asset (from the generator params). */
+  recess?: { depth: number; shape: 'CIRCLE' };
 }
 const sizePrice = (assetId: string) => {
   const row = objectSizeRow(assetId);
@@ -537,6 +642,7 @@ export function buildObjectRecord(facts: FrozenAssetFacts, source: Cv216Source):
     styleTags: [...facts.listing.styleTags],
     anchorType: facts.listing.mount.toUpperCase(),
     fixtureType: defaults.fixtureType,
+    ...(facts.recess ? { recess: { ...facts.recess } } : {}),
     dims: { ...facts.dims },
     price: sizePrice(facts.assetId),
     primary: {
@@ -567,10 +673,11 @@ export function buildObjectRecord(facts: FrozenAssetFacts, source: Cv216Source):
 export function buildObjectSet(
   records: ObjectRecord[],
   families: ObjectFamily[] = objectFamiliesOf(records),
+  wave: ObjectWave = 'c1',
 ): ObjectSet {
   return ObjectSetSchema.parse({
     schemaVersion: 1,
-    setId: OBJECT_SET_ID_C1,
+    setId: OBJECT_SET_IDS[wave],
     vendorSlug: OBJECT_VENDOR_SLUG,
     families,
     records,
@@ -593,6 +700,8 @@ export function objectVerifyReport(
     records: set.records.length,
     originRules: OBJECT_ORIGIN_RULES,
     glowRule: { fixtureTypes: GLOW_FIXTURE_TYPES, minEmissive: GLOW_MIN_EMISSIVE },
+    // CV2-04g: only a set with recess records embeds the rules, so the c1 report (and its pinned sha) is unchanged.
+    ...(set.records.some((r) => r.recess) ? { recessRules: OBJECT_RECESS_RULES } : {}),
     priceRule: OBJECT_PRICE_RULE,
     families: set.families.map((f) => ({
       familyKey: f.familyKey,
@@ -625,14 +734,16 @@ function assertSetShape(set: ObjectSet) {
     if (slugs.has(slug)) throw new Error('object_slug_duplicate');
     slugs.add(slug);
     if (objectReceiptViolation(r)) throw new Error('object_receipt_mismatch');
+    // CV2-04g: a pinned size belongs to one wave's set (an unpinned asset is left to the plan's `size_not_pinned`).
+    const wave = objectWaveOfAsset(r.assetId);
+    if (wave && OBJECT_SET_IDS[wave] !== set.setId) throw new Error('object_set_mixed');
   }
   // Re-review #4: families in the pinned order, the slim family first (its batch is the canary).
   const order = set.families.map((f) => f.familyKey);
   const pinned = OBJECT_FAMILY_ORDER.filter((k) => order.includes(k));
-  if (
-    stableJson(order) !== stableJson(pinned) ||
-    (order.length > 0 && order[0] !== OBJECT_FAMILY_ORDER[0])
-  )
+  // The canary family of the wave comes first: slim for c1, the recessed family for the 04g set.
+  const first = set.setId === OBJECT_SET_ID_REC ? OBJECT_FAMILY_ORDER[2] : OBJECT_FAMILY_ORDER[0];
+  if (stableJson(order) !== stableJson(pinned) || (order.length > 0 && order[0] !== first))
     throw new Error('object_family_invalid:order');
   const family = objectFamilyViolation(set);
   if (family) throw new Error(`object_family_invalid:${family}`);
@@ -660,11 +771,13 @@ export function objectReceiptViolation(r: ObjectRecord): string | null {
 }
 /**
  * The committed set, refused unless pinned (`object_set_unpinned`), byte-equal to the pin (`object_set_pin_mismatch`), canonical,
- * schema-valid, keys `<source>:<assetId>`, no duplicate key/slug, and its verify report equal to the pinned sha.
+ * schema-valid, of the wave's set id (`object_set_wrong_wave`), keys `<source>:<assetId>`, no duplicate key/slug, and its verify report equal
+ * to the pinned sha. `wave` is `c1` (default) or CV2-04g's `rec`.
  */
 export function loadObjectSet(
   bytes: string | null = OBJECT_SET_C1_BYTES,
   pin: ObjectSetPin = OBJECT_SET_PINS.c1,
+  wave: ObjectWave = 'c1',
 ): LoadedObjectSet {
   if (!pin.setSha256 || !pin.verifyReportSha256 || bytes === null)
     throw new Error('object_set_unpinned');
@@ -672,30 +785,43 @@ export function loadObjectSet(
   const value = JSON.parse(bytes) as unknown;
   if (stableJson(value) !== bytes) throw new Error('object_set_not_canonical');
   const set = ObjectSetSchema.parse(value);
+  if (set.setId !== OBJECT_SET_IDS[wave]) throw new Error('object_set_wrong_wave');
   assertSetShape(set);
   const reportSha = objectVerifyReportSha256(set, pin.setSha256);
   if (reportSha !== pin.verifyReportSha256) throw new Error('object_verify_report_mismatch');
   return { set, setSha256: pin.setSha256, verifyReportSha256: reportSha };
 }
-/** A loaded set from bytes with their own (computed) pin: `freeze` and tests. Same checks as `loadObjectSet`. */
+/** The committed, pinned set of one wave (the embedded bytes and `OBJECT_SET_PINS[wave]`). */
+export const loadObjectWave = (wave: ObjectWave): LoadedObjectSet =>
+  loadObjectSet(
+    wave === 'rec' ? OBJECT_SET_REC_BYTES : OBJECT_SET_C1_BYTES,
+    OBJECT_SET_PINS[wave],
+    wave,
+  );
+/** A loaded set from bytes with their own (computed) pin: `freeze` and tests. Same checks as `loadObjectSet`; the wave follows its set id. */
 export function loadObjectSetUnpinned(bytes: string): LoadedObjectSet {
   const setSha256 = sha256(bytes);
   const set = ObjectSetSchema.parse(JSON.parse(bytes));
-  return loadObjectSet(bytes, {
-    setSha256,
-    verifyReportSha256: objectVerifyReportSha256(set, setSha256),
-  });
+  const wave: ObjectWave = set.setId === OBJECT_SET_ID_REC ? 'rec' : 'c1';
+  return loadObjectSet(
+    bytes,
+    { setSha256, verifyReportSha256: objectVerifyReportSha256(set, setSha256) },
+    wave,
+  );
 }
-/** Rewrites the one marked pin line of `object-import.ts` source (the `freeze` mode). Refuses a source without the marker. */
+/** Rewrites the one marked pin line (`c1`, or CV2-04g's `rec`) of `object-import.ts` source (the `freeze` mode). Refuses a source without the marker. */
 export function pinObjectSetSource(
   source: string,
   setSha256: string,
   verifyReportSha256: string,
+  wave: ObjectWave = 'c1',
 ): string {
   if (!/^[a-f0-9]{64}$/.test(setSha256) || !/^[a-f0-9]{64}$/.test(verifyReportSha256))
     throw new Error('invalid_pin');
-  const line =
-    /(\/\/ OBJECT_SET_PIN[^\n]*\n\s*\/\/ prettier-ignore\n\s*c1: \{ setSha256: )(null|'[a-f0-9]{64}')(, verifyReportSha256: )(null|'[a-f0-9]{64}')( \},)/;
+  const marker = wave === 'rec' ? 'OBJECT_SET_PIN_REC' : 'OBJECT_SET_PIN';
+  const line = new RegExp(
+    `(\\/\\/ ${marker}[^\\n]*\\n\\s*\\/\\/ prettier-ignore\\n\\s*${wave}: \\{ setSha256: )(null|'[a-f0-9]{64}')(, verifyReportSha256: )(null|'[a-f0-9]{64}')( \\},)`,
+  );
   if (!line.test(source)) throw new Error('pin_marker_missing');
   return source.replace(line, `$1'${setSha256}'$3'${verifyReportSha256}'$5`);
 }
@@ -709,7 +835,20 @@ export interface ObjectGlowFacts {
   /** Largest emissive channel of that mesh's materials (factor × emissive strength). */
   maxEmissive: number;
 }
+/**
+ * CV2-04g §5.2/§6: what the importer measures of the primary GLB's `Housing` mesh to prove the can is CLOSED (no ray through the ceiling hole
+ * reaches the background): the triangle area of the top cap (triangles whose three vertices lie at the mesh's top) and the radius of the can
+ * wall at the top. `null` = no `Housing` mesh.
+ */
+export interface ObjectCavityFacts {
+  topCapArea: number;
+  topRadius: number;
+  /** Every distinct vertex ring (height, radius) of the `Housing` mesh, metres. */
+  levels: { y: number; radius: number }[];
+}
 export interface ObjectMeasured {
+  /** Only measured for a record with `recess`; absent or `null` there = an open cavity (`cavity_open`). */
+  cavity?: ObjectCavityFacts | null;
   primary: AssetFacts;
   mobile: AssetFacts;
   /** sha256 of `buildMobileDerivative(primary)` rebuilt now (must equal the record's mobile sha). */
@@ -782,7 +921,65 @@ export function objectRecordViolations(
     const ok = (g: ObjectGlowFacts) => g.node && g.maxEmissive >= GLOW_MIN_EMISSIVE;
     if (!ok(measured.primaryGlow) || !ok(measured.mobileGlow)) fail('glow_missing');
   }
+  for (const code of objectRecessViolations(record, measured)) fail(code);
   for (const code of objectNameViolations(record)) fail(code);
+  return codes;
+}
+/**
+ * CV2-04g §6: `recess_invalid` and `cavity_open`, only for a pinned recessed size or a record that carries `recess` (others: none).
+ *  - `recess_invalid`: the record has `recess` (a recessed size without it, or a plain size with it, fails); shape CIRCLE (schema), mount
+ *    `ceiling`, fixture `SPOT`; depth in [0.005, 1.5] and below the model height (declared and measured); `depth == height − flange` within
+ *    1 mm (the flange from the pinned row, i.e. the generator params); depth and cut-out equal the row.
+ *  - `cavity_open`: the measured top cap covers at least 95 % of a disc of the can radius, and that radius is at least the cut radius
+ *    (ring radius − lip) + 4 mm, so the hole shows a closed can.
+ */
+export function objectRecessViolations(
+  record: Pick<ObjectRecord, 'assetId' | 'recess' | 'mount' | 'fixtureType' | 'dims'>,
+  measured: Pick<ObjectMeasured, 'cavity' | 'primary'>,
+): string[] {
+  const row = objectSizeRow(record.assetId);
+  if (!record.recess && !row?.recess) return [];
+  const rules = OBJECT_RECESS_RULES;
+  const codes: string[] = [];
+  const { recess } = record;
+  const measuredHeight = boundsSize(measured.primary).height;
+  const flange = row?.recess ? row.recess.flangeMm / 1000 : Number.NaN;
+  if (
+    !recess ||
+    !row?.recess ||
+    recess.shape !== rules.shape ||
+    !rules.mounts.includes(record.mount) ||
+    !rules.fixtureTypes.includes(record.fixtureType) ||
+    !(recess.depth >= rules.depthMinM && recess.depth <= rules.depthMaxM) ||
+    !(recess.depth < record.dims.height) ||
+    !(recess.depth < measuredHeight) ||
+    !(Math.abs(recess.depth - (record.dims.height - flange)) <= rules.depthToleranceM) ||
+    !(Math.abs(recess.depth - row.recess.depthMm / 1000) <= rules.depthToleranceM)
+  )
+    codes.push('recess_invalid');
+  const cutRadius = record.dims.width / 2 - rules.lipM;
+  const cavity = measured.cavity;
+  // The silhouette must be the can of spec §5.2: lowest ring = the ring Ø, a flange step at the flange height with the ring radius, and a can
+  // wall (vertex ring at the can radius at the flange height, rising to the cap at the top).
+  const tol = 5e-4;
+  const ringR = record.dims.width / 2;
+  const levels = cavity?.levels ?? [];
+  const lowY = levels.length ? Math.min(...levels.map((l) => l.y)) : Number.NaN;
+  const lowRing = Math.max(...levels.filter((l) => l.y <= lowY + 1e-6).map((l) => l.radius), 0);
+  const near = (a: number, b: number) => Math.abs(a - b) <= tol;
+  const shapeOk =
+    !!cavity &&
+    !!row?.recess &&
+    near(lowRing, ringR) &&
+    levels.some((l) => near(l.y, lowY + flange) && near(l.radius, ringR)) &&
+    levels.some((l) => near(l.y, lowY + flange) && near(l.radius, cavity.topRadius));
+  if (
+    !cavity ||
+    !shapeOk ||
+    !(cavity.topCapArea >= 0.95 * Math.PI * cavity.topRadius ** 2) ||
+    !(cavity.topRadius >= cutRadius + rules.canMarginM - 1e-9)
+  )
+    codes.push('cavity_open');
   return codes;
 }
 /** The name rules of `gate.ts` (brand tokens) and the listing lengths. */
@@ -952,6 +1149,8 @@ export function staticObjectBlock(
   const size = objectSizeRow(record.assetId);
   if (!size) return 'size_not_pinned';
   if (size.price !== record.price) return 'price_invalid';
+  // CV2-04g: a recessed size carries its recess metadata, a plain size none.
+  if (!!size.recess !== !!record.recess) return 'recess_invalid';
   if (objectNameViolations(record).length) return 'name_invalid';
   return null;
 }
