@@ -44,7 +44,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M30 | 60 | 60 | 13 | 595 | 0 | 155 | 60/60 | Done r14 (Claude) |
 | M31 | 60 | 60 | 1364 | 663 | 1 | 0 | 60/60 | Done r1366 (Claude) |
 | M32 | 60 | 60 | 2081 | 848 | 2 | 0 | 60/60 | Done r2082 (Claude) |
-| M33 | 60 | 60 | 2694 | 505 | 0 | 0 | 0/60 | Not started |
+| M33 | 60 | 60 | 2694 | 505 | 0 | 0 | 60/60 | Done r2695 (Claude) |
 | M34 | 60 | 60 | 835 | 384 | 0 | 0 | 0/60 | Not started |
 | M35 | 60 | 60 | 754 | 412 | 0 | 0 | 0/60 | Not started |
 | M36 | 60 | 60 | 1044 | 452 | 0 | 0 | 0/60 | Not started |
@@ -460,3 +460,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The rail heads are `track_light` and the downlights are `spotlight`.
 - None of the newer classes appears.
 - Revision **2082**: certification only. Result: 60/60 exactly-65 scopes, 848 positive / 2 class-ignore boxes, `finished=true`.
+
+### M33 (port 8792, r2694 → r2695)
+
+- All 60 frames were checked one by one. No label change was needed.
+- Already consistent:
+  - The mesh is `room_divider`, and the round mirrors are `mirror`.
+  - The glass fixtures are `chandelier` and `pendant_light`.
+  - The domes are `security_camera`.
+- The black ceiling bulkhead slot is unlabelled, under the grille rule.
+- None of the newer classes appears.
+- Revision **2695**: certification only. Result: 60/60 exactly-65 scopes, 505 positive / 0 class-ignore boxes, `finished=true`.
