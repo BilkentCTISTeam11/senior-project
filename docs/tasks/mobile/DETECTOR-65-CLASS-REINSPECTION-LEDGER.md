@@ -35,7 +35,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M21 | 60 | 60 | 2190 | 593 | 0 | 107 | 60/60 | Done r2191 (Claude) |
 | M22 | 60 | 60 | 904 | 533 | 40 | 70 | 60/60 | Done r906 (Claude) |
 | M23 | 60 | 60 | 361 | 590 | 127 | 71 | 60/60 | Done r362 (Claude) |
-| M24 | 60 | 60 | 170 | 419 | 10 | 30 | 0/60 | Not started |
+| M24 | 60 | 60 | 170 | 419 | 10 | 30 | 60/60 | Done r171 (Claude) |
 | M25 | 60 | 60 | 180 | 486 | 23 | 0 | 0/60 | Not started |
 | M26 | 60 | 60 | 408 | 383 | 83 | 76 | 0/60 | Not started |
 | M27 | 60 | 60 | 18 | 1035 | 0 | 64 | 0/60 | Not started |
@@ -361,3 +361,17 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - They cover partial furniture at the frame edges, the forest mural, partial crystal chandeliers, and glimpses through the mesh. None hides a `wall_sconce`, `linear_light` or other newer-class object.
 - No change was made; M21 stays certified at r2191.
 - **Pending:** the same ignore-region audit for M01–M14 joins the final cross-video sweep.
+
+### M24 (port 8783, r170 → r171)
+
+- All 60 frames were checked one by one, and all 30 ignore regions were inspected individually. No label change was needed.
+- The ignore regions cover:
+  - Price cards and blurred stacked product packages.
+  - A small wall/ceiling box of unclear function.
+  - Track-rail ends.
+  - None of them hides a newer-class object.
+- Already consistent:
+  - The cage-bulb drops are `pendant_light` and the stick lamps are `floor_lamp`.
+  - The mirrored wardrobe doors are `wardrobe` + `mirror`, and the woven baskets are `box`.
+- Within this video the nightstands are `table` (consistently).
+- Revision **171**: certification only. Result: 60/60 exactly-65 scopes, 419 positive / 10 class-ignore boxes, 30 ignore regions, `finished=true`.
