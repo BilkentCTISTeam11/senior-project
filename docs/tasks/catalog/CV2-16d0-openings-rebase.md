@@ -1,7 +1,7 @@
 # CV2-16d0 — Openings rebase: CV2-04 rev 2 onto what main has today
 
 ClickUp z8tj1hpghn (doors, windows, curtains as products bound to openings), with z8tj1hpgxy (stretch, later) and z8tj1hrf0t (04g, out of scope).
-Status: SPEC rev 1, 2026-11-07. Spec only. No code, no database, no server, no push.
+Status: SPEC rev 2, 2026-11-07 (rev 1 got "revise first" from the architect review; see the review log at the end). Spec only. No code, no database, no server, no push.
 Base: `origin/main` 202a6d57 (live on renoda.app). Every "today" claim below cites `file:line` on that commit.
 Inputs: `CV2-04-openings-and-legacy-products.md` rev 2 (§2–§5, §9), `CV2-04-architect-review.md`, `CV2-16-catalogue-completion-plan.md`
 (16d0–16d4, 16x, 16e0, 0a decisions). Owner decisions of CV2-04 §0 and "Owner answers Q-A..Q-D" stay binding unless this spec says
@@ -79,7 +79,8 @@ the product is drawn at scale 1 and **the opening is resized to the product**, t
   price**; `railOverWindow` finds "its" window by span overlap, `railForWindow` builds one (`packages/scene-engine/src/curtainRails.ts:116-155`).
   Added only by `addCurtainRail` (`editor.store.ts:3432-3440`); UI `StyleSheets.tsx:513-560`.
 - Curtains are ordinary `perde` items, ceiling-hung (`mountRules.ts:34`), width fixed to the product (no stretch). A curtain must hang from a rail:
-  `CURTAIN_NOT_ON_RAIL` (WARNING), `CURTAIN_NOT_ON_WINDOW` (WARNING) `validation.ts:123,585,594`.
+  `CURTAIN_NOT_ON_WINDOW` is a WARNING (`validation.ts:585`); **`CURTAIN_NOT_ON_RAIL` is a BLOCK** for a wall curtain with no rail under it (`validation.ts:594`, constant `:123`).
+  Only the non-WALL variant is downgraded to WARNING for an unchanged stored item (`:989-992`, using the `unchanged` baseline test of `:902-903`). So a rail that narrows or moves away from its curtains would make the design unsaveable today.
 - **No code moves a rail when its window moves or is resized**: `railForWindow` has one caller (`addCurtainRail`); `setRoom` runs `relevelForRoom`
   (`editor.store.ts:3938-3965`, `:847-860`) which only re-normalises rail *heights* (`mountRules.ts:116`).
 
@@ -106,7 +107,7 @@ the product is drawn at scale 1 and **the opening is resized to the product**, t
 | 8 | Gate: lift `role_unsupported` for fixtures, new `opening` block (§7) | Same gap; plus the importer has **no opening-spec writer** | Gate block and a spec writer, both in 16d1-lite (section 4.1). |
 | 9 | Door clear size vs outer, units from `gen_fixture.py` (§5.1) | Fit and card use the product's `width`/`height` = **outer** | Fit on outer; show nominal clear size on the card (two display columns). |
 | 10 | `scanMatch` pricing, `CostLine.kind/owned` (§4) | No auto-matcher exists; user replacement of a captured object (M8-12) already creates an ordinary priced item (`capturedEdits.ts`) | **Deferred** to the matcher's owner. 16d0 keeps the `opening:<id>` line and adds nothing for `owned`. |
-| 11 | Sill from the product is implicit | Picker sends only width/height; a balcony door (2.2 m) on a window with sill 0.9 is refused by `validateOpeningResize` | `sill_height` column; patch carries it. |
+| 11 | Sill from the product is implicit | Picker sends only width/height; a balcony door (2.2 m) on an opening with sill 0.9 is refused by `validateOpeningResize` | `sill_height` column; patch carries it. The picker still never edits `type` (a balcony window opening stays a window; question 11). |
 | 12 | Catalogue legacy retirement T0–T3 with the editor re-pointing | Unchanged; depends on replacements being ACTIVE | 16d4, out of scope. |
 
 ## 2. The 16d0 engine
@@ -139,8 +140,8 @@ effectiveFit(spec, product: {width, height}, opening: {type, width, height, sill
 ```
 - `TYPE_MISMATCH` when `spec.openingType !== opening.type`.
 - Else `EXACT` when both deltas are within 1 mm, `FIT` when both within `OPENING_PRODUCT_TOLERANCE` (0.05, unchanged constant), otherwise `RESIZE`.
-- `patch` is what picking does: product outer `width`/`height`; `sillHeight = spec.sill_height` when set (else the opening's own); `swing` is added only
-  when `needsSwing` is true, to the first valid value (below). `patch` is null for `EXACT` and for `TYPE_MISMATCH`.
+- `patch` is what picking does: product outer `width`/`height`, **recentred**: `offset' = clamp(offset - dWidth/2, 0, wallLength - width')` (rev 2; today's picker leaves `offset` and grows to the right), `sillHeight = spec.sill_height` when set (else the opening's own); `swing` is added only
+  when `needsSwing` is true, to the first valid value (below). `patch` is null for `EXACT` and for `TYPE_MISMATCH`. The patch is checked with `validateOpeningResize` (wall ends, neighbours, sill + height <= ceiling); a failing patch makes the product `RESIZE_BLOCKED` in the picker (disabled, with the reason: `TOO_WIDE`, `TOO_TALL`, `OVERLAPS`). `effectiveFit` returns that reason when the caller passes the wall and ceiling.
 - `needsSwing`: `operation` SINGLE_LEAF/DOUBLE_LEAF on a door with `swing = NONE`; or SLIDING without a stack side (`INWARD_LEFT/RIGHT` are reused as "stacks left/right", inward/outward ignored,
   as CV2-04 §2.9). Hinged default: `INWARD_LEFT`; sliding default: `stack_hint`, else `INWARD_LEFT`. The picker shows the chosen swing and lets the user flip it
   (the existing opening swing control, `StyleSheets.tsx`, still edits it).
@@ -164,15 +165,19 @@ this is the `setRoom` path (`:3938`), which already maps it over `past` and `fut
 | Event (old to new room) | Opening finish (`scene.openings`) | Rail (`scene.curtainRails`) and its curtains |
 |---|---|---|
 | Opening **moved** (same id, offset changed) | unchanged (keyed by id) | The rail whose span overlapped the old window (max overlap) moves by the window-centre delta; its curtains translate by the same delta along the wall (`hangCurtains` re-hangs height). Clamped to the wall ends. |
-| Opening **resized** | unchanged; fit state is recomputed (`effectiveFit`), not stored | Rail shifts by the centre delta and its `length` changes by `(newWidth - oldWidth)`, clamped to `[0.3, wall length]` (a user-lengthened rail keeps its extra). Curtain items keep their own width (no stretch before 16e0); a panel now outside the rail is flagged by the existing `CURTAIN_NOT_ON_RAIL`. |
-| Opening **deleted** | Finish is **pruned** (it is already ignored by cost and validation, `openingProducts.ts:34-50`; today it lingers forever). Pruned in scene and history by the same relevel mapping. | Rail and curtains stay where they are (never deleted or silently moved); `CURTAIN_NOT_ON_WINDOW` shows if nothing is under them. |
+| Opening **resized** | unchanged; fit state is recomputed (`effectiveFit`), not stored | Rail shifts by the centre delta and its `length` changes by `(newWidth - oldWidth)`, clamped to `[0.3, wall length]` (a user-lengthened rail keeps its extra). Curtain items keep their own width (no stretch before 16e0). **Every curtain stays on its rail**: the curtain centre is clamped into `[rail.offset, rail.offset + rail.length]` (translated by the same delta first, then clamped), so `railAt` (`curtainRails.ts`) still finds a rail and the BLOCK at `validation.ts:594` cannot start firing. A curtain wider than the shortened rail keeps its centre on the rail and is reported by the existing frame/wall checks, never by a new BLOCK. |
+| Opening **deleted** | Finish is **pruned** (it is already ignored by cost and validation, `openingProducts.ts:34-50`; today it lingers forever). Pruned in scene and history by the same relevel mapping. | Rail and curtains stay where they are (never deleted or silently moved); `CURTAIN_NOT_ON_WINDOW` (WARNING) shows if nothing is under them. The rail still exists, so `:594` does not fire. |
 | Opening **type** differs from the product's spec (type edited, or stale data) | Finish kept, product ignored for render and cost as today; WARNING `OPENING_PRODUCT_TYPE_MISMATCH` (new, stored case; new assignments keep the 422) | n/a |
 | Wall index changed / wall count changed | Treated as delete plus new: finish pruned only if the id is gone, else kept | Rail untouched (its own `wallIndex` handling in `reprojectWallItems` stays) |
 | Draft confirm (id changes) | Re-keyed by the existing `moveOpeningFinishId` (`editor.store.ts:758,4064-4072`); nothing new, no item remap is needed because items carry no opening id | A rail over a draft window has no old identity: unchanged |
 | Loaded design, other design of the same room | `oldRoom = null`: prune orphans only, never move a rail (no pre-edit geometry). Not dirty. | Not moved; the rail may sit over nothing until the user edits (documented limitation; today's behaviour) |
 
-Server: **no fan-out** and no rail logic. `normalise` (`designs.service.ts`, via `catalogFor`) prunes orphan finishes on save; a room PATCH still checks only the ceiling (`rooms.service.ts:391-425`).
-The server adds one WARNING for a stored misfit (2.4).
+**Server fan-out (rev 2; supersedes rev 1's "no fan-out").** On a room PATCH whose openings changed, the server runs the same pure `reconcileOpeningBindings(current, next, scene, dims)` for **every live design of the room**, so a rail in another design is not stranded.
+- Where: `rooms.service.ts` PATCH, next to `assertDesignsFit` (`:322` calls it only when the ceiling shape changed; `:391-425` loads the room's designs and one `catalogFor` snapshot). New `reconcileDesigns(roomId, current, next)` shares that loader and runs when `openingsChanged(current, next)` (moved, resized, deleted, type) is true.
+- Write path: inside the existing `$transaction` (`:327-361`), after the room `updateMany` and the compare-and-set on `updatedAt`, and under the existing `designsStamp` race guard (`ROOM_DESIGNS_CHANGED`, `:344-349`): for each design whose reconciled scene differs, `design.updateMany({where: {id, version}, data: {scene, version: {increment: 1}, itemCount}})`. A failed compare-and-set rolls the whole PATCH back and returns `ROOM_DESIGNS_CHANGED` (client retries). Designs that do not change are not written. Unparsable scenes are skipped and logged, as `assertDesignsFit` does (`:402-405`).
+- The PATCH response gains `designVersions: [{id, version}]` for the designs it rewrote. The editor, which ran the same pure function in `setRoom`, adopts the new version for the open design only when its local scene equals the server's reconciled scene, else it reloads (otherwise its next autosave would hit `VERSION_CONFLICT`).
+- No validation BLOCK is introduced by this write; a reconciled scene is the user's scene with rails and curtains moved together.
+- `normalise` (`designs.service.ts`, via `catalogFor`) also prunes orphan finishes on a normal save. A stored misfit gets one WARNING (2.4).
 
 ### 2.4 Validation codes (engine, editor/server parity)
 
@@ -180,9 +185,10 @@ The server adds one WARNING for a stored misfit (2.4).
 |---|---|---|
 | `OPENING_PRODUCT_MISFIT` | WARNING | A finish's product is `RESIZE` for its opening (the hole no longer matches the product) |
 | `OPENING_PRODUCT_TYPE_MISMATCH` | WARNING | Stored finish whose spec type differs from the opening's |
-| `OPENING_PRODUCT_AS_ITEM` | BLOCK for a new reference, WARNING for a stored one (baseline, as C1) | A `PlacedItem.productId` that has an opening spec (2.5) |
+| `OPENING_PRODUCT_AS_ITEM` | BLOCK for a new reference, WARNING for a stored one. Stored baseline = the C1 baseline `previousAnchors` (same productId and anchor in the stored design), the very `unchanged` test of `validation.ts:902-903` that `:989` uses | A `PlacedItem.productId` that has an opening spec (2.5) |
 | `DOOR_SLIDE_CLEARANCE` | BLOCK new/changed, else WARNING | 2.2 |
 
+`CURTAIN_NOT_ON_RAIL` (`validation.ts:594`) gets the same unchanged-baseline downgrade as `:989`: BLOCK for a new or changed curtain, **WARNING** (reason `rail-moved`) for one whose id, product and anchor equal the stored design. It is a safety net for designs stored before this release and for any path the reconcile does not cover; the reconcile above is the primary fix.
 A stored finish never blocks saving after the room changed (CV2-04 finding 8). The 422 `OPENING_PRODUCT_INVALID` is unchanged.
 
 ### 2.5 API contract (smallest set)
@@ -192,7 +198,9 @@ A stored finish never blocks saving after the room changed (CV2-04 finding 8). T
 2. Editor batch returns the new fields with `opening` (type at `editor.api.ts:31`).
 3. `designs.service.ts`: `catalogFor` passes the opening specs to `validationOptions`; new refs of products with an opening spec as `PlacedItem` are refused with `OPENING_PRODUCT_AS_ITEM` (a `hasOpeningSpec` flag on `ProductDims`);
    orphan finishes pruned in `normalise`.
-4. No new endpoint, no new error code on a write path other than the validation code above, no change to `OPENING_PRODUCT_INVALID`.
+4. **One new write operation for picking (atomic, rev 2).** `POST /designs/:id/opening-product` with `{openingId, productId, variantId?, baseVersion, patch}` (or `productId: null` to clear). In one transaction it: locks the room row (`FOR UPDATE`, compare on `updatedAt`), validates the opening patch with the same rules as the room PATCH (`assertOpeningsFit`, overlap, sill+height under the ceiling), applies it to the room, runs the 2.3 fan-out for all designs of the room, then sets the finish on this design (compare-and-set on `baseVersion`, same 422 `OPENING_PRODUCT_INVALID` rules as `designs.service.ts:331-363`). Either everything lands or nothing: no half state where the room changed and the finish did not. The room PATCH and the scene PUT keep working unchanged for every other flow. Returns the design (as a save does) plus the room view.
+   Fallback if the architect rejects a new endpoint: the client keeps the two calls and, when the scene save fails after the room PATCH succeeded, **reverts the room PATCH** to the stored previous opening geometry (a second room PATCH with the saved previous values) and shows `editor.openingProducts.pickFailed` (tr: "Ürün uygulanamadı, oda ölçüleri eski haline getirildi."); a revert that itself fails tells the user the exact previous size. The single operation is preferred.
+   No other new error code besides `OPENING_PRODUCT_AS_ITEM` and the validation codes; no change to `OPENING_PRODUCT_INVALID`.
 5. Deploy order: migration, API, web, importer data. Rollback: set the batch's products INACTIVE (kill switch); the columns are inert when null.
 
 ### 2.6 Pricing by size
@@ -207,7 +215,7 @@ A stored finish never blocks saving after the room changed (CV2-04 finding 8). T
 ### 2.7 Editor (16d0c)
 
 - `OpeningProductPicker`: facets (type chips derived from `operation`, style from tags), "Daha fazla" for page 2 (the 40 cap at `:45` will bite in 16d1: ~28 doors and ~22 windows plus sizes),
-  tier labels from `effectiveFit`, `resize` becomes `applyToOpening(patch)` carrying `sillHeight` and `swing`, nominal size on the card, and a note "N diğer tasarım bu odayı kullanıyor" from the rooms API `designCount`
+  tier labels from `effectiveFit`, a pick calls the atomic operation of 2.5 (item 4) with the `effectiveFit` patch (width, height, offset, `sillHeight`, `swing`), nominal size on the card, and a note "N diğer tasarım bu odayı kullanıyor" from the rooms API `designCount`
   (`rooms.service.ts:83`) shown in the existing resize path (Q-A: no copy-room option, no extra confirm for `designCount = 1`).
 - Catalogue "place" on a product with an opening spec routes to the picker's "which opening?" step (`usePlaceProduct`); a stale client is stopped by the server rule 2.5.
 - `OpeningProduct` (`RoomShell.tsx:185`): sliding mirror only.
@@ -233,9 +241,10 @@ Source order per the catalog-sourcing decision (CV2-16 §0a.2–3): licensed CC0
 
 Dependencies: none beyond main. Does not need 16d0.
 - **Gate block.** In `gate.ts`, lift `role_unsupported` (`:281`) **only** for `source: renoda-fixture` records whose category role is `opening`, and add an `opening` block: nominal vs outer size, signed z extents against `[-WALL_THICKNESS, max(OPENING_FRAME_DEPTH, WINDOW_SILL_INWARD_REACH)]`, origin receipt (`opening-bottom-centre`, rule already in roles), `Glass*` mesh present for glazed styles, tint material names, new reason codes, tests. `fixture-policy.ts`: point at a **new** source file `fixture-sources-openings.json` instead of editing the pinned 36-row set (`:56-64`); the 8 exclusions are lifted by that file; reclassify the balcony model to kind `door`. Pinned roles/defaults untouched: overlay files.
-- **Spec writer.** The object path writes one `product_opening_specs` row per product in the same transaction (type from the category, `operation` from the record). 16d1-lite writes only `opening_type` and `operation`; the 16d0a columns stay null.
+- **Spec writer.** The object path writes one `product_opening_specs` row per product in the same transaction (type from the category, `operation` from the record). 16d1-lite writes only `opening_type` and `operation`; the 16d0a columns stay null. `cam-bolme` never gets a spec row (4.3).
 - **Assets.** The 8 existing CC0 renders (A's `gen_fixture.py`, "generated by Renoda"). Size data: outer, as declared (doors 1.04 × 2.17; windows per source) so the 50-A ±5 cm fit holds. Note the consequence: a door labelled "90 × 210" opens a 1.04 × 2.17 hole. Show the nominal in the name until 16d0a lands.
-- Owner decides: the Q-1 label policy (section 7), publish the 8 as ACTIVE or keep DRAFT until the 16d1 wave (recommend ACTIVE, they show at once in the existing picker).
+- **Acceptance of the writer:** `kapi` and `pencere` map to mount `wall` and anchor `WALL` (`category-roles.json:1219-1232`; the importer writes `anchor_type` from the record, `apply.ts:525`). A test proves the writer refuses (or the DB refuses) a spec row for a product with another anchor or for a SURFACE: `surface-spec.ts:39` for the API path, the OBJECT-only trigger (`20261027213000...migration.sql:125-126`) for the importer path.
+- Owner decides: the label policy (question 2 in section 7), publish the 8 as ACTIVE or keep DRAFT until the 16d1 wave (recommend ACTIVE, they show at once in the existing picker).
 
 ### 4.2 16d1 — door and window waves 1a/1b (M)
 
@@ -257,11 +266,12 @@ Dependencies: 16d1 gate and 16d0 (glazed doors); partitions also need **16e0 par
 ### 4.4 16d3 — curtains, rails, blinds incl. drag open/close (M, last)
 
 Dependencies: 16x (new capability key), **16e0 params and host binding**, 16d0b rail reconcile, 16h credits before any NVIDIA blind, 16g-lite for the blind pick.
+- **What ships without 16e0:** fixed-width curtains (today's model, hung on rails, priced as items) and the rail reconcile of 2.3 need neither 16e0 nor 16x, so the first curtain batch can ship right after 16d0b. **Sold rails** need 16x (capability key) but not 16e0. Stretch (`params.width`) and drag open/close need both.
 - **Binding.** Curtains stay ordinary `perde` items on a rail (no `openingId`). 16d3 adds to the rail: an optional `productId` (sold korniş/rail, priced as an item line) and, through 16e0, the curtain's `params.width` (stretch kit) and `params.open` (0..1). Rail-to-window identity stays overlap-based plus 2.3.
 - **Sources.** Curtains: Blender pleats × CC0 fabrics (ambientCG, Poly Haven) (ABO's 17 "perde" are wall art, 14 move to `tablo`, CV2-04 Q8); NVIDIA curtains and `blinds_window_*` (CC BY, 152k–609k triangles) decimated and compared at equal budget against parametric blinds; rails: Blender.
   Blinds merge slats into one mesh, or `EXT_mesh_gpu_instancing` is added to the worker allow-list with a viewer test (CV2-16 §1 Worker GLB row).
 - **Drag open/close.** `params.open` stored per item (saved, shared); one-finger drag on the panel or a blind's bottom rail, no conflict with camera orbit; curtains gather to the stack side by a baked pleat deformation, blinds scale the slat block; clamped to the window; daylight follows the fraction. Mouse and touch.
-- Owner decides: whether rails are sold products (Q-5), fabric palette size, whether blinds ship in the first curtain batch or after the NVIDIA comparison.
+- Owner decides: whether rails are sold products (question 5 in section 7), fabric palette size, whether blinds ship in the first curtain batch or after the NVIDIA comparison.
 
 ## 5. Out of scope
 
@@ -278,6 +288,9 @@ Dependencies: 16x (new capability key), **16e0 params and host binding**, 16d0b 
 
 **Unit (scene-engine)**
 - `effectiveFit` matrix: EXACT/FIT/RESIZE at 0, 1 mm, 5 cm, 5 cm + 1 mm per axis; TYPE_MISMATCH; sill patch for a balcony door on a 0.9-sill window; `needsSwing` for each operation; `productFitsOpening` wrapper unchanged (existing `openingProducts.test.ts:46-61` stay green).
+- `effectiveFit` recentre and limits: `offset' = offset - dWidth/2` clamped at both wall ends; sill patch pushing sill + height over the ceiling gives `TOO_TALL`; neighbour overlap gives `OVERLAPS`.
+- **Narrowing opening with a curtain present** (the review blocker): a window narrows or moves, its rail shrinks or shifts, every curtain centre is still inside the rail, and `validateScene` on the result has no `CURTAIN_NOT_ON_RAIL` BLOCK; same assertion for a curtain wider than the new rail.
+- `CURTAIN_NOT_ON_RAIL` baseline: a curtain whose rail is gone is BLOCK when new or changed and WARNING when id, product and anchor match the stored scene.
 - `reconcileOpeningBindings` matrix: window move, resize (wider, narrower, user-lengthened rail), delete, wall change, type change, draft confirm re-key in history, `oldRoom = null`; same-object identity when unchanged; two windows on one wall; a rail trimmed by its neighbour.
 - `effectiveDoorClearance`: hinged equals today's polygon; double; sliding rectangle; BLOCK only for new or changed assignment; parity editor store vs server `validateScene` on one scene.
 - `openingLinePrice` equals today's line for every existing fixture (`openingProducts.test.ts:80-102`).
@@ -286,25 +299,29 @@ Dependencies: 16x (new capability key), **16e0 params and host binding**, 16d0b 
 - Migration and chain test: columns, CHECKs, SLIDING-only refusals, OBJECT-only triggers still fire, inverse SQL commented; `run-migration-chain.cjs` and chain fixtures extended.
 - `opening-products.e2e.ts` extended: 422 unchanged for wrong type/unknown; `OPENING_PRODUCT_AS_ITEM` (new BLOCK, stored WARNING); orphan finish pruned on save; `DOOR_SLIDE_CLEARANCE` new vs kept; snapshot returns specs.
 - Vendor DTO: cross-field rules, `clear <= outer` refusal, OpenAPI diff reviewed.
+- Fan-out: PATCH an opening on a room with two designs (one open, one other) both holding a rail and a curtain; both designs' rails and curtains move, versions increment once, an unchanged third design is not written, a concurrent design save yields `ROOM_DESIGNS_CHANGED` with nothing written, and the response lists `designVersions`.
+- Atomic pick: the operation applies room patch and finish together; with a forced failure at the finish step the room is unchanged (rollback), a stale `baseVersion` returns the version conflict with the room unchanged, and an `OPENING_PRODUCT_INVALID` product leaves the room unchanged. Fallback path (if chosen): scene save fails after the room PATCH, the client reverts to the stored previous geometry and shows the Turkish message; a failing revert shows the previous size.
+- `cam-bolme` is excluded from opening specs: the importer writes no spec row for it, the API refuses one (not WALL anchor / not an opening type), and the trigger test covers a floor-anchored OBJECT with a spec.
 - Importer: gate unit tests for the `opening` block and each new reason code; idempotent re-run (second run NOOP); rollback of an openings batch; the spec row is written in the same transaction; a record with `opening` role but source other than `renoda-fixture` still fails `role_unsupported`.
 
 **Editor (Vitest + Playwright, desktop and mobile viewports)**
 - Picker: tiers and labels, pagination past 40, sill and swing applied, sliding mirror, nominal size shown, no-fit message, flow unchanged for products with null columns.
 - Moving or resizing a window in the room sheet moves its rail and curtains; undo and redo restore them (history relevel); another design of the room opens without mutation and not dirty.
+- Editor: after a window edit the open design adopts `designVersions` and the next autosave does not conflict.
 - Place from the catalogue on an opening product routes to the picker; a stale client drop is refused by the server.
 - E2E on isolated stack (API 3101, web 5274, DB `keyif_catalog_e2e`, Redis 6): pick door, resize, price in the cost sheet, save, reload, delist product then save.
 
 **Acceptance (16d0 done when)**
 1. Every existing 50-A flow is unchanged for a product whose five columns are null (regression run of the existing opening tests).
-2. A balcony door product fits a window opening of any sill without the resize being refused.
-3. Moving or resizing a window moves its rail and curtains; deleting it leaves them in place with the existing warning.
+2. A balcony door product fits a **DOOR** opening of any sill: the patch sets `sillHeight` to 0 and the resize is not refused. (Converting an existing balcony *window* opening into a door is out of scope, see question 11: the picker never edits `type`.)
+3. Moving or resizing a window moves its rail and curtains in this design **and in every other design of the room** (server fan-out); every curtain stays on its rail, so no `CURTAIN_NOT_ON_RAIL` BLOCK appears; deleting the window leaves rail and curtains in place with the existing warning.
 4. No scene key was added; the capability header behaviour is untouched; `SceneDocumentSchema` round-trips every stored fixture byte for byte.
 5. Cost for a fitted door is identical before and after; one function owns the line.
 6. Independent architect review of this spec, then code, web/editor, API and security reviewers per part; evidence recorded in a `CV2-16d0-validation.md`.
 
 ## 7. Open questions for the owner
 
-Short, each with the recommended option. Nothing here is decided until the owner answers.
+Short, each with the recommended option. Nothing here is decided until the owner answers. Numbers are stable: other sections refer to them.
 
 1. **Fit rule (supersedes CV2-04 Q2 "8 percent stretch").** Keep 50-A's way: product at its own size, the room opening is resized to it, ±5 cm tier. Recommend **yes** (matches the plan's 0b and needs no render change).
 2. **Door size labels.** The "90 × 210" doors are 104 × 217 outer. Show the nominal clear size on cards and keep the outer for fit. Recommend **yes** (columns `clear_*`).
@@ -316,3 +333,13 @@ Short, each with the recommended option. Nothing here is decided until the owner
 8. **Live check.** One read-only count on the live DB: do the legacy `mera-form` doors/windows have opening spec rows (decides whether `OPENING_PRODUCT_AS_ITEM` touches stored items). Recommend **yes**, read-only.
 9. **Glass cost fallback (16d2).** If transmission is too heavy on phones, accept an alpha fallback on touch. Recommend **yes**.
 10. **`scanMatch`/"Sende var" pricing** is deferred until an auto-matcher exists (your Q-B stays as the rule). Recommend **defer**.
+11. **Balcony window opening to a door (new).** A scanned or drawn balcony opening is often a `WINDOW` opening with sill 0; the picker never edits an opening's `type`, so a balcony door product (type DOOR) cannot be applied to it. Out of scope for 16d0. Options: (a) leave it, the user adds a door opening (recommended for 16d0); (b) later, allow the picker to convert a full-height window opening into a door after a confirm (own small spec, touches the room schema's type rules and the swing).
+12. **One endpoint for picking.** A product pick changes the room and the design, so I propose one atomic API operation (section 2.5 item 4) instead of two calls. Recommend **yes**; the fallback is client-side revert with a Turkish message.
+13. **Other designs of the room.** A window edit now also moves rails and curtains in the room's other designs (rewrites them, bumps their versions). Recommend **yes**; the alternative is leaving them stranded until opened.
+
+## 8. Review log
+
+| Rev | Date | Change |
+|---|---|---|
+| 1 | 2026-11-07 | First spec on main 202a6d57. |
+| 2 | 2026-11-07 | Architect review "revise first" applied. Blocker: `CURTAIN_NOT_ON_RAIL` is a BLOCK (`validation.ts:594`), baseline corrected; reconcile keeps curtains on rails; `:594` gets the `:989` unchanged-baseline downgrade; narrowing-opening test. Should-fix: balcony acceptance reworded to DOOR openings, window-to-door conversion asked (Q11); server fan-out of reconcile to all designs of the room with write path, transaction and `designVersions` (2.3); resize recentres with sill/TOO_TALL cases; atomic pick endpoint with revert fallback (2.5, Q12); importer writer mapping test (4.1). Nits: what 16d3 ships without 16e0 (4.4); AS_ITEM stored baseline named (2.4); question references tidied (4.1 points at question 2); tests added for cross-design fan-out and `cam-bolme` exclusion. |
