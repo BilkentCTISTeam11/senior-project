@@ -59,7 +59,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M45 | 60 | 60 | 63 | 503 | 48 | 9 | 60/60 | Done r64 (Claude) |
 | M46 | 60 | 60 | 207 | 929 | 229 | 0 | 60/60 | Done r208 (Claude) |
 | M47 | 120 | 120 | 712 | 1359 | 24 | 102 | 120/120 | Done r713 (Claude) |
-| M48 | 60 | 60 | 314 | 228 | 88 | 0 | 0/60 | Not started |
+| M48 | 60 | 60 | 314 | 228 | 88 | 0 | 60/60 | Done r315 (Claude) |
 | M49 | 180 | 180 | 427 | 907 | 64 | 177 | 0/180 | Not started |
 | M50 | 60 | 60 | 71 | 561 | 0 | 115 | 0/60 | Not started |
 | M51 | 60 | 60 | 196 | 750 | 0 | 143 | 0/60 | Not started |
@@ -633,3 +633,7 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The bamboo and tree planters are `potted_plant`, and the rail heads are `track_light`.
   - 102 ignore regions cover far crowded areas and price cards.
 - Revision **713**: certification only. Result: 120/120 exactly-65 scopes, 1,359 positive / 24 class-ignore boxes, 102 ignore regions, `finished=true`.
+
+### M48 (port 8807, r314 → r315)
+- Mattress showroom (Yumoş). All 60 frames scanned; no headboard lamps, pendants, grilles or planters. Round hanging product signs stay unlabelled, consistent with M45–M47.
+- No geometry changes; certified 60/60 exhaustive (228 positive, 88 class-ignore, 0 regions).
