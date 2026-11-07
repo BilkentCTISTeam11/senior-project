@@ -328,7 +328,7 @@ Frames were viewed locally only and deleted afterwards (owner permission for his
 | freezer | 0 (the kitchen fridge-freezer is RoomPlan's refrigerator) | 3 | all false: one is the water dispenser (owner), two are non-items |
 | range_hood | 1 | 1 | right class, box too small |
 | air_conditioner | 1 (wall split above the TV; owner confirmed it should be found) | 3 | all 3 boxes are at the balcony door and false; the real one is missed |
-| radiator/heater | 5 (3 living, 1 hall niche, 1 kitchen behind a cover) | 1 | model sees radiators as nothing |
+| radiator/heater | 3 in the scanned room (owner: kitchen, under the balcony window, right of the balcony door); the video agent's extra living-room and hall-niche radiators were miscounted or outside the scan | 1 | model sees radiators as nothing |
 | mirror | 1 (faceted frame, behind the sofa) | 11 | the rest are window, balcony-door, transom and display-cabinet glass |
 | plant | 1 large + 4 small pots, bamboo, a tree, dried flowers in a floor vase | 3 | undercount; vase called a plant |
 | wall_art | 3 hung frames + a woven board (≈12–15 canvases leaning, not hung) | 5 | |
