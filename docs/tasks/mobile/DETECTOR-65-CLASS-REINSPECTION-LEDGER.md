@@ -354,3 +354,10 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - No regions hide a lamp of the newer classes.
 - Already consistent: the yellow maple tree in a crate is `potted_plant`, the mesh is `room_divider`, and the glass-sphere fixture is `chandelier`.
 - Revision **362**: certification only. Result: 60/60 exactly-65 scopes, 590 positive / 127 class-ignore boxes, 71 ignore regions, `finished=true`.
+
+#### M21 addendum: ignore-region audit
+
+- After M22 showed that pre-65 ignore regions can hide newer-class objects, all 107 M21 ignore regions were inspected individually.
+- They cover partial furniture at the frame edges, the forest mural, partial crystal chandeliers, and glimpses through the mesh. None hides a `wall_sconce`, `linear_light` or other newer-class object.
+- No change was made; M21 stays certified at r2191.
+- **Pending:** the same ignore-region audit for M01–M14 joins the final cross-video sweep.
