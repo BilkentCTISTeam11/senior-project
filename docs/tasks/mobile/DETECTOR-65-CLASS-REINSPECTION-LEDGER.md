@@ -61,7 +61,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M47 | 120 | 120 | 712 | 1359 | 24 | 102 | 120/120 | Done r713 (Claude) |
 | M48 | 60 | 60 | 314 | 228 | 88 | 0 | 60/60 | Done r315 (Claude) |
 | M49 | 180 | 180 | 427 | 907 | 64 | 177 | 180/180 | Done r428 (Claude) |
-| M50 | 60 | 60 | 71 | 561 | 0 | 115 | 0/60 | Not started |
+| M50 | 60 | 60 | 71 | 561 | 0 | 115 | 60/60 | Done r72 (Claude) |
 | M51 | 60 | 60 | 196 | 750 | 0 | 143 | 0/60 | Not started |
 | M52 | 60 | 60 | 138 | 457 | 0 | 173 | 0/60 | Not started |
 | M53 | 60 | 60 | 99 | 560 | 0 | 205 | 0/60 | Not started |
@@ -642,3 +642,7 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - Furniture showroom (bedroom/kids sets). All 180 frames scanned; no headboard lamps, pendants, grilles or planters needing change.
 - Open owner question: a large bark-textured column (artificial palm trunk, frames 38, 50, 53, 161, 168) is visible only as trunk with no pot or foliage; left unlabelled. If the owner wants trunk-only views as `potted_plant`, add in the final sweep.
 - No geometry changes; certified 180/180 exhaustive (907 positive, 64 class-ignore, 177 regions).
+
+### M50 (port 8809, r71 → r72)
+- Dining/TV-unit showroom. All 60 frames scanned, wide store views (frames 53–54) cropped; track_light and chandelier already labelled, mirror reflections unlabelled.
+- No geometry changes; certified 60/60 exhaustive (561 positive, 0 class-ignore, 115 regions).
