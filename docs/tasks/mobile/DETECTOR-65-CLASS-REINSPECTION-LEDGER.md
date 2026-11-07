@@ -34,7 +34,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M20 | 55 | 55 | 277 | 324 | 22 | 0 | 55/55 | Done r279 (Claude) |
 | M21 | 60 | 60 | 2190 | 593 | 0 | 107 | 60/60 | Done r2191 (Claude) |
 | M22 | 60 | 60 | 904 | 533 | 40 | 70 | 60/60 | Done r906 (Claude) |
-| M23 | 60 | 60 | 361 | 590 | 127 | 71 | 0/60 | Not started |
+| M23 | 60 | 60 | 361 | 590 | 127 | 71 | 60/60 | Done r362 (Claude) |
 | M24 | 60 | 60 | 170 | 419 | 10 | 30 | 0/60 | Not started |
 | M25 | 60 | 60 | 180 | 486 | 23 | 0 | 0/60 | Not started |
 | M26 | 60 | 60 | 408 | 383 | 83 | 76 | 0/60 | Not started |
@@ -343,3 +343,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The mirrored wardrobe doors are `wardrobe` + `mirror`.
   - The rail heads are `track_light`, and the woven baskets are `box`.
 - Revision **906**: certification was saved separately. Result: 60/60 exactly-65 scopes, 556 positive / 40 class-ignore boxes, 47 ignore regions, `finished=true`.
+
+### M23 (port 8782, r361 → r362)
+
+- All 60 frames were checked one by one. The 41 small ignore regions were also inspected individually.
+- No label change was needed. The ignore regions cover:
+  - Sofa trays and price cards.
+  - Far track-light clusters, and the decorative log-storage wall.
+  - Blurred glimpses through the mesh.
+- No regions hide a lamp of the newer classes.
+- Already consistent: the yellow maple tree in a crate is `potted_plant`, the mesh is `room_divider`, and the glass-sphere fixture is `chandelier`.
+- Revision **362**: certification only. Result: 60/60 exactly-65 scopes, 590 positive / 127 class-ignore boxes, 71 ignore regions, `finished=true`.
