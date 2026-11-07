@@ -3,10 +3,11 @@ import { editorPointerEvents } from './handlePriority';
 import { capturedPermissions } from '../capturedEdits';
 import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
 import { fixtureOn, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
+import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
 import { CameraRig } from './CameraRig';
 import { clickClearsSelection } from './deselect';
 import { installClickGesture, takeClick } from './clickGesture';
@@ -112,6 +113,9 @@ function SceneContents() {
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const selectedShell = useEditorStore((s) => s.selectedShell);
   const { invalidate } = useThree();
+  // CV3-05a3 (§8): a run drag moves kitchen modules only; the room shell (walls, floor, ceiling, openings) reads none of
+  // that, so it keeps the scene it had when the drag began and re-renders nothing per move.
+  const shellScene = useFrozenDuringRunDrag((s) => s.aiPreview ?? s.scene);
   useEffect(
     () => invalidate(),
     [
@@ -162,7 +166,7 @@ function SceneContents() {
       ) : (
         <CameraRig room={room} mode={mode} />
       )}
-      <RoomShell room={shellRoom} scene={scene} />
+      <MemoRoomShell room={shellRoom} scene={shellScene ?? scene} />
       <CapturedObjectsMesh objects={captured} editable={editable} />
       {!readOnly && sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
@@ -242,6 +246,9 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
   ]);
   return null;
 }
+
+/** CV3-05a3 (§8): memoised here (the shell's handler tests call `RoomShell` as a plain function). */
+const MemoRoomShell = memo(RoomShell);
 
 export function Viewport() {
   const mode = useEditorStore((s) => s.cameraMode);

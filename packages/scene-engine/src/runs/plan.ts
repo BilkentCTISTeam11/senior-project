@@ -2414,7 +2414,7 @@ function ray(o: Vec2, r: Vec2, a: Vec2, b: Vec2): number {
  * reserve, else the joiner reserve (r4). An empty partner means no limit. `moving` stands in for the run's own end
  * module when the edited member was taken out (the drag layout).
  */
-export function editLimits(layout: RunsLayout, runId: string, moving?: CornerLeg): { fixed?: number; free?: number } {
+export function editLimits(layout: RunsLayout, runId: string, moving?: CornerLeg, preferMoving = false): { fixed?: number; free?: number } {
   const l = layout.runs.get(runId);
   if (!l?.frame) return {};
   const out: { fixed?: number; free?: number } = {};
@@ -2435,7 +2435,8 @@ export function editLimits(layout: RunsLayout, runId: string, moving?: CornerLeg
     const pEnd = partner ? endOf(partner, isQ ? 'end' : 'start') : null;
     if (!partner?.frame || !pEnd) continue;
     const own = endOf(l, side);
-    const mine: CornerLeg | undefined = own ? { width: own.member.width, depth: own.member.depth } : moving;
+    // `preferMoving` (a run drag): the moving module is the one that would stand at the end, not the member now nearest.
+    const mine: CornerLeg | undefined = preferMoving && moving ? moving : own ? { width: own.member.width, depth: own.member.depth } : moving;
     if (!mine) continue;
     const theirs: CornerLeg = { width: pEnd.member.width, depth: pEnd.member.depth };
     const P = isQ ? partner.frame.wall : l.frame.wall;

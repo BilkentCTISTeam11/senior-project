@@ -7,17 +7,19 @@ import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { Button } from '../../components/ui/Button';
 import { costOf } from '../costOf';
 import { selectRunParts, useEditorStore } from '../editor.store';
+import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
 import { SurfaceCostLines } from './SurfaceCostLines';
 import { Sheet } from './Sheet';
 
 /** Client-side mirror of the server summary (same engine); the server figure is authoritative at save/inquiry time. */
 export function useCostSummary() {
   const publicCost = useEditorStore(s => s.publicCost);
-  const scene = useEditorStore((s) => s.scene);
+  // CV3-05a3 (fallbacks 2 and 3): held while a run drag runs; the drop recomputes the lines once.
+  const scene = useFrozenDuringRunDrag((s) => s.scene);
   const products = useEditorStore((s) => s.products);
   const room = useEditorStore((s) => s.room);
   const templates = useEditorStore((s) => s.templates);
-  const runLines = useEditorStore((s) => selectRunParts(s).runLines);
+  const runLines = useFrozenDuringRunDrag((s) => selectRunParts(s).runLines);
   return useMemo(() => {
     if (publicCost) return publicCost;
     if (!scene) return null;

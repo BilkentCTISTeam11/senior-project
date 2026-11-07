@@ -16,22 +16,26 @@ export type RunEditResult = { ok: true; offsets: Map<string, number> } | { ok: f
 /** The highest `t` a member may reach: the far wall end (or the free corner's reserve). */
 const farLimit = (layout: RunLayout) => (layout.frame ? layout.frame.wallLength - layout.run.inset : Infinity);
 
+export type RunSnapKind = 'fixed-end' | 'neighbour' | 'corner' | 'wall-end';
+
 /**
- * Snaps a module of `width` dropped at `t` to the fixed end, a neighbour's edge or a corner limit within `threshold`
- * (nearest wins); otherwise `t` itself, never below 0.
+ * Snaps a module of `width` dropped at `t` to the fixed end, a neighbour's edge, a corner limit or the free wall end
+ * within `threshold` (nearest wins); otherwise `t` itself, never below 0. The free wall end (`wallLength - inset`) is a
+ * target only when no corner limit stands at that end.
  */
 export function snapAlongRun(
   layout: RunLayout,
   width: number,
   t: number,
   threshold = RUN_SNAP,
-): { runOffset: number; snappedTo: 'fixed-end' | 'neighbour' | 'corner' | null } {
-  const candidates: [number, 'fixed-end' | 'neighbour' | 'corner'][] = [];
+): { runOffset: number; snappedTo: RunSnapKind | null } {
+  const candidates: [number, RunSnapKind][] = [];
   if (layout.cornerLimits.fixed !== undefined) candidates.push([layout.cornerLimits.fixed, 'corner']);
   else candidates.push([0, 'fixed-end']);
   if (layout.cornerLimits.free !== undefined) candidates.push([layout.cornerLimits.free - width, 'corner']);
+  else if (layout.frame) candidates.push([farLimit(layout) - width, 'wall-end']);
   for (const m of layout.members) candidates.push([m.t1, 'neighbour'], [m.t0 - width, 'neighbour']);
-  let best: { runOffset: number; snappedTo: 'fixed-end' | 'neighbour' | 'corner' | null } = { runOffset: Math.max(0, t), snappedTo: null };
+  let best: { runOffset: number; snappedTo: RunSnapKind | null } = { runOffset: Math.max(0, t), snappedTo: null };
   let distance = threshold + 1e-12;
   for (const [value, kind] of candidates) {
     if (value < 0) continue;

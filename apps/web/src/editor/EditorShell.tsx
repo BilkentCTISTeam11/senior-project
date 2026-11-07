@@ -18,6 +18,7 @@ import { ToolRail } from './chrome/ToolRail';
 import { WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { useEditorStore } from './editor.store';
+import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 import { groupIssues, issueText } from './issues';
 import { recessGuestIdsOf } from './recessSelectors';
 import { FloorPlanView } from './FloorPlanView';
@@ -56,7 +57,8 @@ export function EditorShell({
   topBar?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const store = useEditorStore();
+  // CV3-05a3 phone test: held while a run drag writes the scene every frame (a shell render re-measures the canvas).
+  const store = useFrozenDuringRunDrag((s) => s);
   const dirty = store.dirty;
   // 53-A: saves a column/interior wall dragged in 3D, and says why when it can't.
   const structureMoveError = useStructureMovePersister();

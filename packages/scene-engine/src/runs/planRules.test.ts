@@ -153,6 +153,22 @@ describe('§4.2 editLimits', () => {
     const lone = sceneOf([lineMember('q1', 'q', 0.3)], [run('p', 'w0', { fixedEnd: 'END', corners: { end: 'q' } }), run('q', 'w1', { corners: { start: 'p' } })]);
     expect(editLimits(layoutRuns(room, lone, lineDims, CATALOG), 'q')).toEqual({});
   });
+
+  it('preferMoving: a drag takes the corner limit of the dragged module, not of the member now nearest the corner', () => {
+    const room = cornerRoom(87);
+    const plain = sceneOf([lineMember('q1', 'q', 0.3), lineMember('p1', 'p', 0.9)],
+      [run('p', 'w0', { fixedEnd: 'END', corners: { end: 'q' } }), run('q', 'w1', { corners: { start: 'p' } })]);
+    const lay = layoutRuns(room, plain, lineDims, CATALOG);
+    const own = editLimits(lay, 'q').fixed!;
+    // The same module as the nearest member, or as the moving one: one limit.
+    const q1 = lay.runs.get('q')!.members[0]!;
+    expect(editLimits(lay, 'q', { width: q1.width, depth: q1.depth }, true).fixed).toBeCloseTo(own, 9);
+    // A moving module that is deeper stands further out: its own limit differs from the nearest member's.
+    const deeper = editLimits(lay, 'q', { width: q1.width, depth: q1.depth + 0.25 }, true).fixed!;
+    expect(deeper).not.toBeCloseTo(own, 3);
+    // Without the flag the nearest member decides (the other edit actions).
+    expect(editLimits(lay, 'q', { width: q1.width, depth: q1.depth + 0.25 }).fixed).toBeCloseTo(own, 9);
+  });
 });
 
 describe('ADR-05a-3 runObstacles and the RUN_GAP rule', () => {

@@ -26,6 +26,7 @@ import {
   runDragCheck,
   runKindAccepts,
   runObstacles,
+  RUN_DRAG_SNAP,
   snapAlongRun,
   suggestReattach,
   DEFAULT_KITCHEN_LOOK,
@@ -64,7 +65,7 @@ import {
   type RunRefusal,
   type RunScope,
 } from './kitchen';
-import { deriveRunPoses, editorFurnitureBaseline, removalPlan, RUN_LOCKED, withoutItemRefs } from './runs';
+import { deriveRunPoses, deriveRunPosesWithLayout, editorFurnitureBaseline, removalPlan, RUN_LOCKED, withoutItemRefs } from './runs';
 
 export type KitchenCreateRequest = Omit<KitchenPlanRequest, 'lineId'> & { lineId?: string };
 
@@ -118,7 +119,7 @@ export interface KitchenSlice {
   loadKitchenCatalog: () => Promise<boolean>;
   /** The setup summary: the plan of `request` without writing it. */
   previewKitchen: (request: KitchenCreateRequest) => KitchenPlan | KitchenPlanRefusal;
-  commitRun: (mutate: (scene: SceneDocument) => SceneDocument | RunRefusal, options?: { transient?: boolean; limit?: number | null }) => RunActionResult;
+  commitRun: (mutate: (scene: SceneDocument) => SceneDocument | RunRefusal, options?: { transient?: boolean; limit?: number | null; runDrag?: RunDrag }) => RunActionResult;
   createKitchen: (request: KitchenCreateRequest, limit?: number | null) => RunActionResult;
   insertModule: (runId: string, productId: string, at: number, width?: number) => RunActionResult;
   moveModule: (id: string, t: number, options?: { transient?: boolean; coalesce?: boolean }) => RunActionResult;
@@ -254,11 +255,11 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
   };
 
   /** The edit layout of a run: `editLimits` as its corner limits (§4.2), with `exclude` taken out for its own move. */
-  const editLayout = (e: Env, scene: SceneDocument, runId: string, exclude?: { id: string; width: number; depth: number }) => {
+  const editLayout = (e: Env, scene: SceneDocument, runId: string, exclude?: { id: string; width: number; depth: number }, preferMoving = false) => {
     const layout = e.layout(scene);
     const l = layout.runs.get(runId)!;
     const without = exclude ? e.layout({ ...scene, items: scene.items.filter((i) => i.id !== exclude.id) }) : layout;
-    return { layout, l: { ...l, cornerLimits: editLimits(without, runId, exclude) } as RunLayout };
+    return { layout, l: { ...l, cornerLimits: editLimits(without, runId, exclude, preferMoving) } as RunLayout };
   };
 
   /** The first hard obstacle a module of the run meets at its new interval. */
@@ -281,7 +282,9 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
   ): { next: SceneDocument; validation: ValidationResult | null } | RunRefusal => {
     const s = get();
     const room = s.room!;
-    const next = deriveRunPoses(room, roundRuns(mutated), deps.dimsOf(s.products), s.templates, mutated, s.customFurnitureBaseline.runPoses);
+    // §8 fallback 1: the transient derive keeps its layout for `runPartsFor` (the layer's parts of this very scene).
+    const derive = options.transient ? deriveRunPosesWithLayout : deriveRunPoses;
+    const next = derive(room, roundRuns(mutated), deps.dimsOf(s.products), s.templates, mutated, s.customFurnitureBaseline.runPoses);
     if ((next.kitchenRuns?.length ?? 0) > KITCHEN_RUN_LIMIT) return { key: 'editor.kitchen.limit.runs', params: { limit: KITCHEN_RUN_LIMIT } };
     const members = (scene: SceneDocument) => scene.items.filter((i) => i.runId !== undefined && i.slot === undefined).length;
     if (members(next) > KITCHEN_MEMBER_LIMIT && members(next) > members(start)) return { key: 'editor.kitchen.limit.modules', params: { limit: KITCHEN_MEMBER_LIMIT } };
@@ -354,7 +357,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     const result = check(start, mutated, options);
     if (isRefusal(result)) return failWith(result);
     if (options.transient) {
-      set({ scene: result.next, dirty: true, lastChangeAt: Date.now() });
+      // One write per move (the drag's own state rides along): two writes re-rendered every subscriber twice.
+      set({ scene: result.next, dirty: true, lastChangeAt: Date.now(), ...(options.runDrag ? { runDrag: options.runDrag } : {}) });
       return { ok: true, changed: true };
     }
     write(start, result.next, result.validation!);
@@ -511,7 +515,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
   const dragLayoutOf = (e: Env, id: string) => {
     const hit = located(e, id);
     if (!hit || !hit.l.frame) return null;
-    const { l: el } = editLayout(e, e.scene, hit.l.run.id, { id, width: hit.m.width, depth: hit.m.depth });
+    // preferMoving: a corner limit is the dragged module's own (the member that would stand at the corner end).
+    const { l: el } = editLayout(e, e.scene, hit.l.run.id, { id, width: hit.m.width, depth: hit.m.depth }, true);
     const layout = { ...el, members: hit.l.members };
     const obstacles = runObstacles(hit.layout, hit.l.run.id, e.scene, e.dims, { room: e.room });
     return { hit, layout, snapLayout: { ...el, members: hit.l.members.filter((m) => m.item.id !== id) }, obstacles };
@@ -1165,14 +1170,22 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       if (!d) return null;
       const member = d.layout.members.find((m) => m.item.id === d.id)!;
       const quantised = Math.round(t * 100) / 100;
-      const snapped = round4(snapAlongRun(d.snapLayout, member.width, quantised).runOffset);
+      // Magnetic flush (CV3-05a3 phone test): within RUN_DRAG_SNAP of an edge it lands exactly on it; `round4` is the stored 0.1 mm.
+      const snapped = round4(snapAlongRun(d.snapLayout, member.width, quantised, RUN_DRAG_SNAP).runOffset);
       const result = runDragCheck(d.layout, d.id, snapped, d.obstacles);
       if (!result.ok) {
         if (!d.invalid) set({ runDrag: { ...d, invalid: true } });
         return result;
       }
-      if (Math.abs(snapped - d.offset) > EPS) commitRun((scene) => withOffsets(scene, new Map([[d.id, snapped]])), { transient: true });
-      set({ runDrag: { ...d, offset: snapped, invalid: false } });
+      const moved = Math.abs(snapped - d.offset) > EPS;
+      const next = { ...d, offset: snapped, invalid: false };
+      // A move that changes nothing (the finger is still inside one snap or 1 cm step) writes nothing at all.
+      if (!moved) {
+        if (d.invalid) set({ runDrag: next });
+        return result;
+      }
+      const written = commitRun((scene) => withOffsets(scene, new Map([[d.id, snapped]])), { transient: true, runDrag: next });
+      if (!written.ok || !written.changed) set({ runDrag: next });
       return result;
     },
 

@@ -342,6 +342,30 @@ const partsMemo = new WeakMap<RoomDocument, { templates: TemplateCatalog; dims: 
 const partsByScene = new WeakMap<SceneDocument, { room: RoomDocument; templates: TemplateCatalog; dims: ReadonlyMap<string, ProductDims>; memory: RunMemory | undefined; value: RunPartsSelection }>();
 /** How often the parts were computed (tests: the key holds). */
 export const runPartsComputations = { count: 0 };
+/** How often a computation reused a layout the action had already derived (tests: the drag derives once per move). */
+export const runLayoutReuses = { count: 0 };
+
+interface LayoutHint { room: RoomDocument; templates: TemplateCatalog; dims: ReadonlyMap<string, ProductDims>; memory: RunMemory | undefined; layout: RunsLayout }
+const layoutHints = new WeakMap<SceneDocument, LayoutHint>();
+
+/**
+ * CV3-05a §8 fallback 1 (05a3): the scene after a transient run edit and the layout its pose derivation already built.
+ * `runPartsFor` of exactly that scene (same room, catalogue, dims and memory) reuses the layout instead of deriving
+ * again, so a drag move lays the runs out once.
+ */
+export function deriveRunPosesWithLayout(
+  room: RoomDocument,
+  scene: SceneDocument,
+  dims: ReadonlyMap<string, ProductDims>,
+  templates: TemplateCatalog,
+  before: SceneDocument,
+  memory?: RunMemory,
+): SceneDocument {
+  if (!scene.kitchenRuns?.length) return scene;
+  const derived = deriveRuns(room, scene, dims, templates, before, memory);
+  layoutHints.set(derived.scene, { room, templates, dims, memory, layout: derived.layout });
+  return derived.scene;
+}
 
 export function runPartsFor(
   room: RoomDocument | null,
@@ -359,13 +383,33 @@ export function runPartsFor(
   if (hit && hit.templates === templates && hit.dims === dims && hit.memory === memory && hit.key === key) value = hit.value;
   else {
     runPartsComputations.count++;
-    const derived = deriveRuns(room, scene, dims, templates, scene, memory);
+    const hint = layoutHints.get(scene);
+    const reuse = !!hint && hint.room === room && hint.templates === templates && hint.dims === dims && hint.memory === memory;
+    if (reuse) runLayoutReuses.count++;
+    // A derived scene is its own fixed point: the pairing (poses applied, layout of the scene before them) is what
+    // `deriveRuns` returns for it, so the hinted layout is the one a second derivation would build.
+    const derived = reuse ? { scene, layout: hint!.layout } : deriveRuns(room, scene, dims, templates, scene, memory);
     const result = runParts(room, derived.scene, derived.layout, templates, dims);
-    value = { scene: derived.scene, layout: derived.layout, result, runLines: runCostLinesOf(derived.scene, derived.layout, result, templates, dims) };
+    value = withLazyLines({ scene: derived.scene, layout: derived.layout, result }, templates, dims);
     partsMemo.set(room, { templates, dims, memory, key, value });
   }
   partsByScene.set(scene, { room, templates, dims, memory, value });
   return value;
+}
+
+/** §8 fallback 2: the cost lines are computed on first read (the CostSheet, a drop), never mid-drag by the layer. */
+function withLazyLines(
+  base: { scene: SceneDocument; layout: RunsLayout; result: RunPartsResult },
+  templates: TemplateCatalog,
+  dims: ReadonlyMap<string, ProductDims>,
+): RunPartsSelection {
+  let lines: RunCostLine[] | undefined;
+  return {
+    ...base,
+    get runLines() {
+      return (lines ??= runCostLinesOf(base.scene, base.layout, base.result, templates, dims));
+    },
+  };
 }
 
 /**

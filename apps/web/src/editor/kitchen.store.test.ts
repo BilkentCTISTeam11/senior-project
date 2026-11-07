@@ -9,7 +9,8 @@ import {
   runMemberRotation,
   validateScene,
 } from '@keyif/scene-engine';
-import { dimsOf, saveSkipped, useEditorStore } from './editor.store';
+import { dimsOf, saveSkipped, selectRunParts, useEditorStore } from './editor.store';
+import { runLayoutReuses, runPartsFor } from './runs';
 import { blockIdentity, newBlocks, roundRuns, STEP_COALESCE_MS } from './kitchen';
 import { RUN_LOCKED, RUN_USE_KITCHEN } from './runs';
 import { LINE_ID, lineCatalog, lineProducts } from './three/cabinetTestKit';
@@ -720,6 +721,101 @@ describe('drag protocol (§5.3)', () => {
     expect(s().moveRunDrag(0.9)).toMatchObject({ ok: false });
     expect(item(l).runOffset).toBe(0);
     expect(s().startRunDrag(at('w0', 'BASE', 0.9), 2)).toMatchObject({ ok: false, refusal: { key: 'editor.kitchen.refuse.dragging' } });
+    s().cancelRunDrag();
+  });
+});
+
+describe('magnetic flush snap on a run drag (CV3-05a3 phone test)', () => {
+  /** The gaps of the Q base run (wall 0) by the engine, and its issues. */
+  const gaps = () => layoutRuns(s().room!, s().scene!, null, templates).runs.get(runOn('w0', 'BASE').id)!.gaps;
+  const gapIssues = () => issues().filter((i) => i.startsWith('RUN_GAP') || i.startsWith('CORNER_GAP'));
+  const edges = (id: string) => {
+    const l = layoutRuns(s().room!, s().scene!, null, templates).runs.get(runOn('w0', 'BASE').id)!;
+    const m = l.members.find((x) => x.item.id === id)!;
+    return [m.t0, m.t1] as const;
+  };
+
+  it('a module dragged away and back within the range lands exactly flush: no gap, no RUN_GAP, parts rebuilt', () => {
+    k2();
+    const panel = at('w0', 'BASE', 2.2);
+    const fifty = at('w0', 'BASE', 1.7);
+    s().startRunDrag(panel, 1);
+    expect(s().moveRunDrag(2.43)).toMatchObject({ ok: true });
+    expect(item(panel).runOffset).toBe(2.43);
+    expect(gaps()).toHaveLength(1);
+    // The worktop piece follows the move; the layer's parts are those of this very scene (derived once).
+    const farParts = runPartsFor(s().room, s().scene, s().customFurnitureBaseline.templates!, dimsOf(Object.fromEntries(products.map((p) => [p.id, p]))), s().customFurnitureBaseline.runPoses);
+    expect(farParts.scene).toBe(s().scene);
+    // Back to 2.223: 2.3 cm from the 50's edge (2.20), inside the range: exactly the edge.
+    expect(s().moveRunDrag(2.223)).toMatchObject({ ok: true });
+    expect(item(panel).runOffset).toBe(2.2);
+    expect(s().endRunDrag(1)).toEqual({ ok: true, changed: true });
+    expect(edges(panel)[0] - edges(fifty)[1]).toBeCloseTo(0, 12);
+    expect(gaps()).toEqual([]);
+    expect(gapIssues()).toEqual([]);
+    const nearParts = runPartsFor(s().room, s().scene, s().customFurnitureBaseline.templates!, dimsOf(Object.fromEntries(products.map((p) => [p.id, p]))), s().customFurnitureBaseline.runPoses);
+    expect(nearParts.result.runs.get(runOn('w0', 'BASE').id)!.parts).not.toEqual(farParts.result.runs.get(runOn('w0', 'BASE').id)!.parts);
+  });
+
+  it('outside the range the gap is kept (a deliberate filler-sized gap); the drop validates once', () => {
+    k2();
+    const panel = at('w0', 'BASE', 2.2);
+    s().startRunDrag(panel, 1);
+    // 4 cm from the edge: beyond 3 cm, so the 1 cm grid position stays.
+    expect(s().moveRunDrag(2.24)).toMatchObject({ ok: true });
+    expect(item(panel).runOffset).toBe(2.24);
+    s().endRunDrag(1);
+    expect(gaps().map((g) => Math.round(g.width * 1000) / 1000)).toEqual([0.04]);
+    expect(gapIssues()).toEqual(['RUN_GAP:WARNING']);
+  });
+
+  it('a corner gap closes: the module snaps exactly to the corner limit within the range, and keeps a larger gap', () => {
+    k2();
+    expect(s().setCorner(0, 'BASE', { type: 'NONE', owner: 'Q' }).ok).toBe(true);
+    for (const id of [at('w0', 'BASE', 1.3), at('w0', 'BASE', 0.8)]) expect(s().removeModule(id).ok).toBe(true);
+    const sink = at('w0', 'BASE', 0);
+    s().startRunDrag(sink, 1);
+    expect(s().moveRunDrag(0.4)).toMatchObject({ ok: true });
+    expect(s().moveRunDrag(0.021)).toMatchObject({ ok: true });
+    expect(item(sink).runOffset).toBe(0);
+    s().endRunDrag(1);
+    expect(issues().filter((i) => i.startsWith('CORNER_GAP'))).toEqual([]);
+    expect(edges(sink)[0]).toBe(0);
+    // 4 cm out of the corner: kept (a 4 cm gap at a corner is above the 3 mm tolerance).
+    s().startRunDrag(sink, 2);
+    s().moveRunDrag(0.04);
+    s().endRunDrag(2);
+    expect(item(sink).runOffset).toBe(0.04);
+    expect(issues().filter((i) => i.startsWith('CORNER_GAP'))).toEqual(['CORNER_GAP:WARNING']);
+  });
+
+  it('the free wall end is a magnet too', () => {
+    k2();
+    const panel = at('w0', 'BASE', 2.2);
+    s().startRunDrag(panel, 1);
+    // The Q wall is 3.0 m: the panel (0.018) stands flush to the wall end at t 2.982.
+    expect(s().moveRunDrag(2.96)).toMatchObject({ ok: true });
+    expect(item(panel).runOffset).toBe(2.982);
+    s().cancelRunDrag();
+  });
+
+  it('a drag move is one store write, an unchanged move none; the cost lines wait for the first read', () => {
+    k2();
+    const panel = at('w0', 'BASE', 2.2);
+    s().startRunDrag(panel, 1);
+    let writes = 0;
+    const off = useEditorStore.subscribe(() => writes++);
+    s().moveRunDrag(2.43);
+    expect(writes).toBe(1);
+    s().moveRunDrag(2.43);
+    s().moveRunDrag(2.432);
+    expect(writes).toBe(1);
+    off();
+    const reuses = runLayoutReuses.count;
+    const sel = selectRunParts(s());
+    expect(runLayoutReuses.count).toBe(reuses + 1);
+    const lines = Object.getOwnPropertyDescriptor(sel, 'runLines')!;
+    expect(typeof lines.get).toBe('function');
     s().cancelRunDrag();
   });
 });

@@ -7,6 +7,7 @@ import { Alert } from '../components/ui/Alert';
 import { ToastViewport } from '../components/ui/Toast';
 import { fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { saveSkipped, useEditorStore } from './editor.store';
+import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 import { blockedSaveReason } from './issues';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
@@ -31,7 +32,8 @@ export function EditorPage() {
   const design = useDesign(designId);
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
-  const store = useEditorStore();
+  // CV3-05a3 phone test: held while a run drag writes the scene every frame (a page render re-configures the canvas).
+  const store = useFrozenDuringRunDrag((s) => s);
   // CV3-01a (review C-F10): a design that needs a scene capability this build lacks opens read-only, so nothing is
   // edited that could never be saved.
   const outdatedScene = design.data ? missingSceneCapabilities(design.data.scene).length > 0 : false;
@@ -159,8 +161,8 @@ export function EditorPage() {
   }, []);
 
   // Autosave after idle (FR-DSN-11); also warn on unload when dirty (NFR-REL-02).
-  const dirty = useEditorStore((s) => s.dirty);
-  const lastChangeAt = useEditorStore((s) => s.lastChangeAt);
+  const dirty = useFrozenDuringRunDrag((s) => s.dirty);
+  const lastChangeAt = useFrozenDuringRunDrag((s) => s.lastChangeAt);
   const aiPhase = useEditorStore((s) => s.aiPhase);
   const roomSavePending = useEditorStore((s) => s.roomSavePending);
   const timer = useRef<number | null>(null);
