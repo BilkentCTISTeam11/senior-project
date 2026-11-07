@@ -5372,6 +5372,8 @@ export interface components {
             /** @example Nordic üçlü kanepe */
             name: string;
             opening?: components["schemas"]["OpeningSpecDto"] | null;
+            /** @description CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it). */
+            paramSpec?: components["schemas"]["ParamSpecDto"];
             /** @example 18999.9 */
             price: number;
             /** @description Vendor stock code, unique among your products */
@@ -6363,6 +6365,75 @@ export interface components {
             operation: "SINGLE_LEAF" | "DOUBLE_LEAF" | "SLIDING" | "FIXED" | "TILT_TURN";
             productId: string;
         };
+        ParamAxisDto: {
+            /** @enum {string} */
+            axis: "width" | "depth" | "height";
+            default: number;
+            max: number;
+            min: number;
+            /** @enum {string} */
+            mode: "SCALE" | "REPEAT";
+            step: number;
+        };
+        ParamKitResponse: {
+            capEndLen: number;
+            capStartLen: number;
+            nodes: ("CapStart" | "Middle" | "CapEnd")[];
+            sliceLen: number;
+            /** @description {capStart, middle, capEnd} triangle counts */
+            triangles: Record<string, never>;
+            uniformCrossSection: boolean;
+        };
+        ParamSpecDto: {
+            /** @description Exactly one axis in 16e0. */
+            axes: components["schemas"]["ParamAxisDto"][];
+            /**
+             * @description Fixed part, TRY, at most 2 decimals.
+             * @default 0
+             */
+            basePrice: number;
+            hostKinds?: ("RAIL" | "OPENING" | "WALL")[];
+            /**
+             * @description REPEAT slice cap, at most 128.
+             * @default 64
+             */
+            maxSlices: number;
+            /** @default 0 */
+            minBillable: number;
+            /** @default false */
+            openEnabled: boolean;
+            /**
+             * @default PIECE
+             * @enum {string}
+             */
+            priceUnit: "PIECE" | "METRE" | "M2" | "SLICE";
+        };
+        ParamSpecResponse: {
+            /** @description Exactly one axis in 16e0. */
+            axes: components["schemas"]["ParamAxisDto"][];
+            /**
+             * @description Fixed part, TRY, at most 2 decimals.
+             * @default 0
+             */
+            basePrice: number;
+            hostKinds?: ("RAIL" | "OPENING" | "WALL")[];
+            kit: components["schemas"]["ParamKitResponse"] | null;
+            /**
+             * @description REPEAT slice cap, at most 128.
+             * @default 64
+             */
+            maxSlices: number;
+            /** @default 0 */
+            minBillable: number;
+            /** @default false */
+            openEnabled: boolean;
+            /**
+             * @default PIECE
+             * @enum {string}
+             */
+            priceUnit: "PIECE" | "METRE" | "M2" | "SLICE";
+            revision: number;
+        };
         ParametricDto: {
             /**
              * @description Texture the front face with the first product photo
@@ -6452,6 +6523,8 @@ export interface components {
             mountable: boolean;
             name: string;
             opening: components["schemas"]["OpeningSpecResponse"] | null;
+            /** @description CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product). */
+            paramSpec: components["schemas"]["ParamSpecResponse"] | null;
             price: number;
             /** @description CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound. */
             priceIndicative: boolean;
@@ -6605,6 +6678,8 @@ export interface components {
             name: string;
             opening: components["schemas"]["OpeningSpecResponse"] | null;
             otherFromVendor: components["schemas"]["ProductCardResponse"][];
+            /** @description CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product). */
+            paramSpec: components["schemas"]["ParamSpecResponse"] | null;
             price: number;
             /** @description CV2-16b1a: the price is an estimate ("Tahmini"): the vendor is importer-bound. */
             priceIndicative: boolean;
@@ -7296,6 +7371,8 @@ export interface components {
             /** @example Nordic üçlü kanepe */
             name?: string;
             opening?: components["schemas"]["OpeningSpecDto"] | null;
+            /** @description CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it). */
+            paramSpec?: components["schemas"]["ParamSpecDto"];
             /** @example 18999.9 */
             price?: number;
             /** @description Vendor stock code, unique among your products */

@@ -4,6 +4,7 @@ import { fixtureOn, lumenScale } from './defaultSpotProduct';
 import { placedItemRotationY } from './geometry';
 import { wallsOf } from './polygon';
 import { itemDims } from './itemDims';
+import type { ParamDims } from './paramQuant';
 
 export type FixtureType =
   | 'NONE'
@@ -18,7 +19,7 @@ export type FixtureType =
   | 'LINEAR';
 export type DeviceTier = 'desktop' | 'touch';
 
-export interface FixtureDims {
+export interface FixtureDims extends ParamDims {
   productId: string;
   fixtureType: FixtureType;
   width: number;

@@ -121,3 +121,52 @@ describe('CV3-01a item dims parity (editor)', () => {
     expect(modelUrlOf({ assetVersion: 1, config: config(0.9) }, template, true)).toBeNull();
   });
 });
+
+/** CV2-16e0b: the same parity for a stretched item (`params`) — the editor reads the size through the shared `itemDims`. */
+describe('CV2-16e0b item dims parity (params, editor)', () => {
+  const strip: EditorProduct = {
+    ...template, id: 'strip', slug: 'strip', name: 'LED şerit', width: 1, depth: 0.03, height: 0.03, anchorType: 'FLOOR',
+    fixtureType: 'LINEAR', categorySlug: 'led-serit', asset: null,
+    paramSpec: {
+      axes: [{ axis: 'width', min: 0.5, max: 5, step: 0.01, default: 1, mode: 'SCALE' }],
+      openEnabled: false, priceUnit: 'METRE', basePrice: 0, minBillable: 0, maxSlices: 64, hostKinds: ['WALL'], kit: null, revision: 1,
+    },
+  };
+  const stretched = (id: string, x: number, width?: number): PlacedItem => ({
+    id, productId: 'strip', variantId: null, assetVersion: 1, position: { x, y: 0, z: 1.5 }, rotationY: 0,
+    anchor: 'FLOOR', origin: 'MANUAL', ...(width === undefined ? {} : { params: { width } }),
+  });
+  const loadStrips = (items: PlacedItem[]) =>
+    useEditorStore.getState().load({
+      designId: 'd', roomId: 'room', name: 'D', version: 1, room, scene: { ...emptyScene('room'), items }, products: [strip],
+    });
+
+  it('validation uses the stretched footprint (same engine path as the server)', () => {
+    // A 3 m strip centred 0.35 m from the wall leaves the 4 m room on the left; the default 1 m one at the same x does not.
+    loadStrips([stretched('long', 1, 3), stretched('short', 3, undefined)]);
+    const boundary = useEditorStore.getState().validation!.issues.filter((i) => i.code === 'ROOM_BOUNDARY');
+    expect(boundary.map((i) => i.itemIds[0])).toEqual(['long']);
+  });
+
+  it('the spacing-line outline uses the stretched width, snapped to the spec step', () => {
+    loadStrips([stretched('a', 2, 2.004), stretched('b', 3.5)]);
+    const { scene, products } = useEditorStore.getState();
+    const span = (id: string) => {
+      const xs = itemOutline(scene!, products, room.floorPolygon, id)!.map(([x]) => x);
+      return Math.round((Math.max(...xs) - Math.min(...xs)) * 100) / 100;
+    };
+    expect([span('a'), span('b')]).toEqual([2, 1]);
+  });
+
+  it('a stretched LINEAR strip changes its light count through the editor fixture map (0.5 m: 1, 3 m: 2)', async () => {
+    const { resolveLights } = await import('./three/fixtureLights');
+    const ceiling = (id: string, width: number): PlacedItem => ({
+      ...stretched(id, 2, width), anchor: 'CEILING', position: { x: 2, y: 2.68, z: 1.5 },
+    });
+    const countFor = (width: number) => {
+      const scene = { ...emptyScene('room'), items: [ceiling('s', width)] };
+      return resolveLights(room, scene, { strip: { ...strip, anchorType: 'CEILING' } }, 'desktop').resolved.filter((l) => l.itemId === 's').length;
+    };
+    expect([countFor(0.5), countFor(3)]).toEqual([1, 2]);
+  });
+});

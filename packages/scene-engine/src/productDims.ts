@@ -3,9 +3,10 @@
  * `ProductDims`. The server (`DesignsService.catalogFor`) and the web editor (`dimsOf`) both call it, so
  * the recess columns of the S-02 parity matrix cannot drift apart.
  */
-import type { AnchorType } from '@keyif/scene-schema';
+import type { AnchorType, ProductParamSpec } from '@keyif/scene-schema';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
 import type { HeightMap } from './openingCollision';
+import { paramDimsOfSpec } from './paramQuant';
 import { isRecessShape, type RecessPlacementReason } from './recessMetadata';
 import type { RecessRootGeometry } from './recessPlacement';
 import type { ProductDims } from './validation';
@@ -39,6 +40,8 @@ export interface ProductDimsSource extends ProductWithBounds {
   recessEligible?: boolean;
   recessPlacementReason?: RecessPlacementReason | null;
   currentValidatedAsset?: CurrentValidatedSource | null;
+  /** CV2-16e0b: the product's `product_param_specs` row (null/absent for an ordinary product). */
+  paramSpec?: ProductParamSpec | null;
 }
 
 /**
@@ -73,6 +76,8 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
     recessShape: current?.recessShape ?? null,
     recessAssetId: current?.id ?? null,
     recessAssetVersion: current?.version ?? null,
+    // CV2-16e0b: only a product with a spec carries stretch facts (no keys at all otherwise, so old dims stay identical).
+    ...paramDimsOfSpec(source.paramSpec),
   };
 }
 

@@ -1,7 +1,8 @@
 import { pickCurrentValidated, productPlacement } from '@keyif/scene-engine';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type ProductKind, type ProductOpeningSpec, type ProductSurfaceSpec, type SurfacePriceUnit } from '../generated/prisma/client';
+import { InteractionType, Prisma, type AnchorType, type FamilyAxis, type ProductKind, type ProductOpeningSpec, type ProductParamSpec, type ProductSurfaceSpec, type SurfacePriceUnit } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
+import { paramSpecOf } from './param-spec';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ProductQueryDto, ProductSort } from './dto/product-query.dto';
 import { publicContactPrefs } from './contact-prefs';
@@ -227,6 +228,7 @@ export class ProductsService {
     kind: string;
     surface: ProductSurfaceSpec | null;
     opening: ProductOpeningSpec | null;
+    paramSpec: ProductParamSpec | null;
     id: string;
     slug: string;
     name: string;
@@ -286,6 +288,7 @@ export class ProductsService {
       kind: p.kind,
       surface: p.surface,
       opening: p.opening,
+      paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,
       name: p.name,
@@ -352,6 +355,7 @@ export class ProductsService {
     const memberInclude = {
       surface: true,
       opening: true,
+      paramSpec: true,
       vendor: { select: { id: true, slug: true, companyName: true, status: true, ...IMPORT_VENDOR_SELECT } },
       category: { select: PLACEMENT_CATEGORY_SELECT },
       images: { orderBy: { sortOrder: 'asc' as const }, take: 1, select: { url: true } },
@@ -427,6 +431,7 @@ export class ProductsService {
       include: {
         surface: true,
         opening: true,
+        paramSpec: true,
         vendor: {
           select: {
             id: true,
@@ -510,6 +515,7 @@ export class ProductsService {
       categorySlug: p.category.slug,
       surface: p.surface,
       opening: p.opening,
+      paramSpec: paramSpecOf(p.paramSpec),
       id: p.id,
       slug: p.slug,
       name: p.name,
