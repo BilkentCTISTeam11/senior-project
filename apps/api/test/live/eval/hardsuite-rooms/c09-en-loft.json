@@ -1,0 +1,101 @@
+{
+  "source": "CONFIGURATOR_RECT",
+  "openings": [
+    {
+      "id": "1ddf3b10-5721-40a2-98b9-bf521c8800f2",
+      "type": "DOOR",
+      "swing": "INWARD_LEFT",
+      "width": 0.9,
+      "height": 2.1,
+      "offset": 4.05,
+      "wallIndex": 0,
+      "sillHeight": 0
+    },
+    {
+      "id": "cecd1da4-2695-45d8-8bc4-491632626df3",
+      "type": "DOOR",
+      "swing": "INWARD_LEFT",
+      "width": 0.9,
+      "height": 2.1,
+      "offset": 2.55,
+      "wallIndex": 3,
+      "sillHeight": 0
+    },
+    {
+      "id": "a7219806-df4d-468b-a347-cb5e07adcab4",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 1.65,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "a90d3671-f560-40b6-86e8-389b771030cd",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 3.9,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    },
+    {
+      "id": "b792bb51-965a-4efb-8ee9-a1126d731608",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.2,
+      "height": 1.2,
+      "offset": 6.15,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    }
+  ],
+  "structures": [
+    {
+      "x": 4.5,
+      "z": 3,
+      "id": "ai-structure-1",
+      "kind": "COLUMN",
+      "depth": 0.3,
+      "shape": "ROUND",
+      "width": 0.3,
+      "rotationY": 0
+    },
+    {
+      "x": 4.5,
+      "z": 3,
+      "id": "ai-structure-2",
+      "kind": "COLUMN",
+      "depth": 0.3,
+      "shape": "ROUND",
+      "width": 0.3,
+      "rotationY": 0
+    }
+  ],
+  "originClass": "C",
+  "raisedAreas": [],
+  "ceilingAreas": [],
+  "floorPolygon": [
+    [
+      0,
+      0
+    ],
+    [
+      9,
+      0
+    ],
+    [
+      9,
+      6
+    ],
+    [
+      0,
+      6
+    ]
+  ],
+  "ceilingHeight": 4,
+  "schemaVersion": 1,
+  "capturedObjects": []
+}

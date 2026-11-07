@@ -2,9 +2,11 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsEnum,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
+  IsPositive,
   IsString,
   Max,
   MaxLength,
@@ -38,4 +40,33 @@ export class OpeningSpecDto {
   @IsEnum(OpeningProductType)
   openingType!: OpeningProductType;
   @ApiProperty({ enum: OpeningOperation }) @IsEnum(OpeningOperation) operation!: OpeningOperation;
+  /** CV2-16d0a: all five are optional; null/absent keeps today's behaviour. Metres. Cross-field rules: `openingSpecProblem`. */
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Nominal clear passage width (display and sort only), m' })
+  @IsOptional()
+  @IsNumber()
+  @IsPositive()
+  @Max(10)
+  clearWidth?: number | null;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Nominal clear passage height, m' })
+  @IsOptional()
+  @IsNumber()
+  @IsPositive()
+  @Max(10)
+  clearHeight?: number | null;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Sill the product is meant for, m (DOOR: 0 or null)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(10)
+  sillHeight?: number | null;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'SLIDING only: depth of the surface track in front of the wall, m (0..0.30)' })
+  @IsOptional()
+  @IsNumber()
+  @IsPositive()
+  @Max(0.3)
+  slideDepth?: number | null;
+  @ApiPropertyOptional({ enum: ['LEFT', 'RIGHT'], nullable: true, description: 'SLIDING only: the side the panel stacks to as drawn' })
+  @IsOptional()
+  @IsIn(['LEFT', 'RIGHT'])
+  stackHint?: 'LEFT' | 'RIGHT' | null;
 }

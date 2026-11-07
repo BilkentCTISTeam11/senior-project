@@ -1,0 +1,15 @@
+{"batch":"batch-19","scores":[
+{"id":"j286dc12e","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Berjer, hali, sifonyer, lamba ve perde var; besik ve sepet katalogda yok (dogru belirtilmis), bebek odasi eksik."},
+{"id":"jecdfc29e","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Yatak, masa, raf var; gardirop, LED, armut koltuk yok; koltuk masaya degil kuzeye bakiyor, masa pencere onunde."},
+{"id":"jdce0686b","styleCoherence":4,"overall":3,"placementSense":2,"briefFidelity":5,"issues":["BLOCKS_DOOR","FLOATING_ITEM"],"comment":"Japandi malzeme uyumlu, tum parcalar var; komodin kapi onunde, yatak basligi yataktan ayri."},
+{"id":"jb0b13890","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Tum parcalar var, avize yatak ustunde; iki komodin ayni yanda ust uste, baslik dogu duvarinda kopuk."},
+{"id":"j338a4c87","styleCoherence":3,"overall":2,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa-koltuk-lamba duzgun ama istenen kanepe secilmemis (butce bol); oda yarim kalmis."},
+{"id":"j208844ae","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["ODD_PRICE_BALANCE"],"comment":"Yatak duvara dayali, iki komodin simetrik, hali altinda, gardirop yan duvarda; komodinler yatak kadar pahali."},
+{"id":"jb724cfe5","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Yalniz plafonyer yerlesmis; klozet, lavabo, dusakabin dahil her sey katalogda yok, banyo bos."},
+{"id":"j516930a4","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Masalar duvar boyunca sirali ama 12+12 ve diger kalemlerin cogu eksik; dolap, panel, tahta gorunmuyor."},
+{"id":"jcf3fbd40","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL"],"comment":"Kanepe kapiyi kapatiyor, lambaderler pencere onunde; bordo/antrasit kasvetli, TV unitesi ve sehpa yok."},
+{"id":"j0823fa98","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Acik tonlu sade salon, tum istekler var; kanepe pencere onunde, hali/sehpa TV ekseninden kayik."},
+{"id":"j16e1fea1","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["BLOCKS_DOOR"],"comment":"Yemek masasi/sandalyeler bati kapisinin onunde, TV kanepeden uzak ve yan; okuma kosesi ve halı iyi."},
+{"id":"j753b3b32","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, sehpa, hali tamam ve duzgun; sehpa halidan tasiyor, oda yarisi bos."},
+{"id":"j709ff135","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":1,"issues":["MISSING_ESSENTIAL"],"comment":"Bebek odasinda tek esya yok; her kalem NO_MATCH veya gecersiz iliski nedeniyle dusmus."}
+]}

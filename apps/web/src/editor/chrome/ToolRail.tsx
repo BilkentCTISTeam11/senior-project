@@ -9,6 +9,7 @@ import {
   Plus,
   Ruler,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,7 +21,7 @@ import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
 import { ZoomButtons } from './ZoomButtons';
 
-type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog'>;
+type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog' | 'ai'>;
 
 const TOOLS: { key: Tool; Icon: LucideIcon; labelKey: string }[] = [
   { key: 'floor', Icon: LayoutGrid, labelKey: 'editor.floor' },
@@ -96,6 +97,7 @@ export function ToolRail() {
   const { low } = useLowLight();
   const lowLightId = useId();
   const catalogOpen = sheet === 'catalog';
+  const aiPhase = useEditorStore((s) => s.aiPhase);
 
   // Phone footprint: 48 px buttons at right-3. Full-width banners keep `--tool-rail-clearance` (styles.css) clear of it.
   return (
@@ -157,6 +159,22 @@ export function ToolRail() {
         </span>
       )}
       <Fab
+        label={t('editor.ai.open')}
+        active={sheet === 'ai'}
+        data-testid="ai-fab"
+        className="relative"
+        onClick={() => openSheet(sheet === 'ai' ? null : 'ai')}
+      >
+        <Sparkles className="size-5" aria-hidden />
+        {aiPhase !== 'idle' && (
+          <span
+            aria-hidden
+            data-testid="ai-fab-dot"
+            className={`absolute right-1 top-1 size-3 rounded-full bg-emerald-500 ring-2 ring-ink-50 ${aiPhase === 'pending' ? 'animate-pulse' : ''}`}
+          />
+        )}
+      </Fab>
+      <Fab
         label={t('editor.addProduct')}
         active={catalogOpen}
         disabled={!canPlace}
@@ -164,7 +182,10 @@ export function ToolRail() {
       >
         <Plus className="size-5" aria-hidden />
       </Fab>
-      <ZoomButtons />
+      {/* The rail is taller with the AI button: on short (landscape) viewports it would overlap the bottom row. */}
+      <div className="[@media(max-height:479px)]:hidden">
+        <ZoomButtons />
+      </div>
     </div>
   );
 }

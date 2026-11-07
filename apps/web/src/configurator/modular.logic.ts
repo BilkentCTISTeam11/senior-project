@@ -1,0 +1,268 @@
+import {
+  appendModule,
+  chainOrder,
+  compositionBounds,
+  compositionDimensions,
+  compositionFromChain,
+  compositionIssues,
+  compositionToChain,
+  effectiveFinish,
+  layoutComposition,
+  modularCatalogOf,
+  modularMappingKey,
+  presetToComposition,
+  selfOverlaps,
+  type ChainFinishFallback,
+  type CompositionDraft,
+  type ModularCatalog,
+  type ModularMapping,
+  type PlacementIssue,
+} from '@keyif/scene-engine';
+import { decodeComposeDraft, encodeComposeDraft, type ModularSystemRevPayload, type PlacedItem } from '@keyif/scene-schema';
+import type { ModularPublicMapping, ModularPublicView } from './modular.api';
+
+/** What the configurator works from: one ACTIVE system, its current revision and the mapping the reader may see. */
+export interface ConfiguratorData {
+  system: ModularPublicView['system'];
+  rev: ModularSystemRevPayload;
+  catalog: ModularCatalog;
+  /** Engine mapping: only rows whose variant (if any) is available, so the engine never offers a finish the server refuses. */
+  mapping: ModularMapping;
+  targets: ReadonlyMap<string, ModularPublicMapping>;
+}
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** The data of a public read, or null when the payload does not parse (the page then shows "not available"). */
+export function buildConfiguratorData(view: ModularPublicView): ConfiguratorData | null {
+  const rows = view.mapping.filter((row) => row.variant === null || row.variant.available);
+  const catalog = modularCatalogOf({
+    systems: [{ id: view.system.id, status: 'ACTIVE', vendorId: '', currentRev: view.system.currentRev }],
+    revisions: [{ systemId: view.system.id, rev: view.system.currentRev, payload: view.payload }],
+    mapping: rows.map((row) => ({
+      systemId: view.system.id,
+      moduleKey: row.moduleKey,
+      finishKey: row.finishKey,
+      productId: row.product.id,
+      variantId: row.variant?.id ?? null,
+    })),
+  });
+  const entry = catalog.get(view.system.id);
+  const rev = entry?.revisions.get(view.system.currentRev);
+  if (!entry || !rev || rev.presets.length === 0) return null;
+  return {
+    system: view.system,
+    rev,
+    catalog,
+    mapping: entry.mapping,
+    targets: new Map(rows.map((row) => [modularMappingKey(row.moduleKey, row.finishKey), row])),
+  };
+}
+
+/** A deterministic id minter (`m1`, `m2`, …); real ids are minted when the group is placed (3b). */
+export function counterIds(prefix = 'm'): () => string {
+  let n = 0;
+  return () => `${prefix}${++n}`;
+}
+
+/** The label of a payload entry in the active language (presets only have a Turkish label). */
+export const labelOf = (entry: { labelTr: string; labelEn?: string }, language: string): string =>
+  language.startsWith('en') && entry.labelEn ? entry.labelEn : entry.labelTr;
+
+type Comp = CompositionDraft;
+
+/** The mapped product of a module in its effective finish. */
+export const targetOf = (comp: Pick<Comp, 'finishKey'>, module: Comp['modules'][number], data: ConfiguratorData) =>
+  data.targets.get(modularMappingKey(module.moduleKey, effectiveFinish(comp, module)));
+
+/**
+ * The price of the group: every member's `price + variant.priceDelta`, each rounded to 2 decimals and summed, the same
+ * per-item figure `summarizeCost` computes (no discount, D5). `unpriced` counts members without a mapped product.
+ */
+export function priceOf(comp: Comp, data: ConfiguratorData): { total: number; unpriced: number } {
+  let total = 0;
+  let unpriced = 0;
+  for (const module of comp.modules) {
+    const target = targetOf(comp, module, data);
+    if (!target) unpriced += 1;
+    else total = round2(total + round2(target.product.price + (target.variant?.priceDelta ?? 0)));
+  }
+  return { total, unpriced };
+}
+
+/** The draft as a scene holding only itself, with member items at the laid-out transforms. */
+export function draftScene(comp: Comp, data: ConfiguratorData) {
+  const layout = layoutComposition(comp, data.rev);
+  const composition = { ...comp, systemId: data.system.id, systemRev: data.system.currentRev };
+  const items: PlacedItem[] = comp.modules.map((module) => {
+    const t = layout.ok ? layout.transforms.get(module.itemId) : undefined;
+    const target = targetOf(comp, module, data);
+    return {
+      id: module.itemId,
+      productId: target?.product.id ?? 'unmapped',
+      variantId: target?.variant?.id ?? null,
+      assetVersion: 1,
+      position: { x: t?.x ?? 0, y: 0, z: t?.z ?? 0 },
+      rotationY: t?.rotationY ?? 0,
+      anchor: 'FLOOR',
+      origin: 'MANUAL',
+      compositionId: comp.id,
+    } as PlacedItem;
+  });
+  return { items, compositions: [composition] };
+}
+
+/** `compositionIssues` of the draft alone: layout, self-overlap, open end and finish mapping (room rules run after placing). */
+export function draftIssues(comp: Comp, data: ConfiguratorData): PlacementIssue[] {
+  return compositionIssues(draftScene(comp, data), data.catalog, undefined, {
+    visibleProductIds: new Set([...data.targets.values()].map((row) => row.product.id)),
+  });
+}
+
+export interface MemberView {
+  itemId: string;
+  moduleKey: string;
+  x: number;
+  z: number;
+  rotationY: number;
+  width: number;
+  depth: number;
+  glbUrl: string | null;
+  corners: [number, number][];
+}
+
+/** Members at their laid-out transforms (the group at the origin); empty when the draft does not lay out. */
+export function memberViews(comp: Comp, data: ConfiguratorData): { members: MemberView[]; rect: { minX: number; minZ: number; maxX: number; maxZ: number } | null } {
+  const bounds = compositionBounds(comp, data.rev);
+  if (!bounds) return { members: [], rect: null };
+  const members = comp.modules.map((module): MemberView => {
+    const box = bounds.members.get(module.itemId)!;
+    const target = targetOf(comp, module, data);
+    return {
+      itemId: module.itemId,
+      moduleKey: module.moduleKey,
+      x: box.cx,
+      z: box.cz,
+      rotationY: box.rotationY,
+      width: box.width,
+      depth: box.depth,
+      glbUrl: target ? (target.product.mobileGlb ?? target.product.glb) : null,
+      corners: box.corners as [number, number][],
+    };
+  });
+  return { members, rect: bounds.rect };
+}
+
+/**
+ * The modules in path order, read left to right: the order of `compositionToChain(comp, rev)`, the one the `?compose=` codec
+ * uses, so the strip and the shared link agree. Falls back to the stored path (`chainOrder`) when the chain is broken.
+ */
+export function orderedChain(comp: Comp, rev: ConfiguratorData['rev']) {
+  const path = chainOrder(comp);
+  const chain = compositionToChain(comp, rev);
+  if (!chain || chain.length !== path.length) return path;
+  const same = (list: typeof path) => list.every((m, i) => m.moduleKey === chain[i]!.moduleKey && m.finishKey === chain[i]!.finishKey);
+  return same(path) || !same([...path].reverse()) ? path : [...path].reverse();
+}
+
+export type EndSide = 'start' | 'end';
+
+/** The two ends of the chain (one end for a single module: new modules go to its free connector, on the right). */
+export function chainEnds(comp: Comp, rev: ConfiguratorData['rev']): { start: string | null; end: string } {
+  const order = orderedChain(comp, rev);
+  const first = order[0]!.itemId;
+  const last = order[order.length - 1]!.itemId;
+  return { start: first === last ? null : first, end: last };
+}
+
+export interface Candidate {
+  moduleKey: string;
+  /** Present when the module fits the connector but cannot be added: `max-modules`, `unmapped-module`, `overlap`, `layout`. */
+  disabled?: string;
+}
+
+/**
+ * The modules the "+" at `atItemId` offers: `appendModule` dry-runs. A module whose connectors do not fit is left out; one
+ * that fits but cannot be added (cap, no mapping, self-overlap) is listed disabled with the reason.
+ */
+export function candidatesAt(comp: Comp, data: ConfiguratorData, atItemId: string): Candidate[] {
+  const out: Candidate[] = [];
+  for (const def of data.rev.modules) {
+    if (def.free) continue;
+    const result = appendModule(comp, data.rev, atItemId, def.key, data.mapping, () => 'dry');
+    if (!result.ok) {
+      if (result.reason !== 'no-join' && result.reason !== 'unknown-module') out.push({ moduleKey: def.key, disabled: result.reason });
+      continue;
+    }
+    const bounds = compositionBounds(result.comp, data.rev);
+    if (!bounds) out.push({ moduleKey: def.key, disabled: 'layout' });
+    else if (selfOverlaps(bounds).length > 0) out.push({ moduleKey: def.key, disabled: 'overlap' });
+    else out.push({ moduleKey: def.key });
+  }
+  return out;
+}
+
+/**
+ * The first draft: with `from` (a product id) the first preset containing a module that product maps to, in the finish it
+ * is mapped in; otherwise the first preset that builds in the first finish. Null when no preset builds.
+ */
+export function initialDraft(data: ConfiguratorData, ids: () => string, from?: string | null): Comp | null {
+  const hit = from ? [...data.targets.values()].find((row) => row.product.id === from) : undefined;
+  const finishes = [...new Set([...(hit ? [hit.finishKey] : []), ...data.rev.finishes.map((f) => f.key)])];
+  const presets = data.rev.presets.filter((p) => !hit || p.chain.includes(hit.moduleKey));
+  for (const preset of [...presets, ...data.rev.presets.filter((p) => !presets.includes(p))])
+    for (const finish of finishes) {
+      const built = presetToComposition(data.rev, preset.key, finish, data.mapping, ids);
+      if (built.ok) return built.comp;
+    }
+  return null;
+}
+
+/** The product a "Odaya yerleştir" asks the room chooser to place: the first module's mapped product. */
+export function placeProductId(comp: Comp, data: ConfiguratorData): string | null {
+  const first = orderedChain(comp, data.rev)[0];
+  return first ? (targetOf(comp, first, data)?.product.id ?? null) : null;
+}
+
+/** The `?compose=` value of a draft: system, revision, group finish and the modules in chain order. */
+export function composeParamOf(comp: Comp, data: ConfiguratorData): string | null {
+  const chain = compositionToChain(comp, data.rev);
+  if (!chain) return null;
+  try {
+    return encodeComposeDraft({
+      s: data.system.id,
+      r: data.system.currentRev,
+      f: comp.finishKey,
+      m: chain.map((c) => (c.finishKey === undefined ? [c.moduleKey] : [c.moduleKey, c.finishKey])),
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Overall size and legs of the draft, or null when it does not lay out (the engine returns zeros then). */
+export function dimensionsOf(comp: Comp, data: ConfiguratorData): { width: number; depth: number; legs: number[] } | null {
+  const d = compositionDimensions(comp, data.rev);
+  return d.width > 0 && d.depth > 0 ? d : null;
+}
+
+/** What `compositionFromChain` refuses, plus the `?compose=` decode reasons, are all text keys of `configurator.reasons`. */
+export function restoreDraft(
+  data: ConfiguratorData,
+  raw: string,
+  ids: () => string,
+): { ok: true; comp: Comp; dropped: number; fallbacks: ChainFinishFallback[] } | { ok: false; reason: string } {
+  const decoded = decodeComposeDraft(raw);
+  if (!decoded.ok) return { ok: false, reason: `compose-${decoded.reason}` };
+  const { draft } = decoded;
+  // `s` is resolved only through the ACTIVE public read this page already made: a draft of another system is refused.
+  if (draft.s !== data.system.id) return { ok: false, reason: 'compose-system' };
+  const built = compositionFromChain(
+    data.rev,
+    draft.m.map(([moduleKey, finishKey]) => ({ moduleKey, ...(finishKey !== undefined ? { finishKey } : {}) })),
+    draft.f,
+    data.mapping,
+    ids,
+  );
+  return built.ok ? { ok: true, comp: built.comp, dropped: built.dropped.length, fallbacks: built.fallbacks } : built;
+}

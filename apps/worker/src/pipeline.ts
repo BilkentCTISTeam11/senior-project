@@ -5,14 +5,19 @@
  *   platform-generated placeholder, or REJECTED with a human-readable reason. The current version only changes
  *   once an asset is VALIDATED (admin approval promotes it).
  */
-import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob } from '@keyif/jobs';
+import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type ProcessAssetJob, type RepairAssetJob } from '@keyif/jobs';
 import type pino from 'pino';
 import { config } from './config.js';
 import { ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
-import { assertObjectAssetTarget, pool, promoteAsset, updateAsset } from './db.js';
+import { assertObjectAssetTarget, pool, promoteAsset, updateAsset, getScanTarget, saveRepairMetadata, createRepairChild, getRepairTarget, claimRepair, heartbeatRepair, finishRepair, markRepairEnqueued, markRepairUnavailable } from './db.js';
 import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb } from './glb.js';
-import { getObject, putObject } from './storage.js';
+import { getObject, putObject, putReviewObject } from './storage.js';
 import { issueReason } from './reason.js';
+import { analyseScan } from './repair/analyse.js';
+import { repairScan } from './repair/repair.js';
+import { renderScan } from './repair/render.js';
+import { analysisReportSchema, renderManifestSchema, VIEWS, sha256, type AnalysisReport } from './repair/contracts.js';
+import { assertRepairQuality, RepairQualityError } from './repair/heuristic.js';
 
 const budget = {
   maxTriangles: config.ASSET_MAX_TRIANGLES,
@@ -45,7 +50,7 @@ export async function tryBuildMobileDerivative(
   try {
     const { buffer, report } = await buildMobileDerivative(await readGlb(glb), mobileBudget, glb.length);
     const url = await putObject(mobileGlbObjectKey(assetId, productId, buffer), buffer, 'model/gltf-binary');
-    await updateAsset(assetId, { status, mobileGlbUrl: url });
+    await pool.query('UPDATE assets_3d SET mobile_glb_url = $2 WHERE id = $1 AND status = $3', [assetId, url, status]);
     log.info({ assetId, ...report }, 'mobile derivative ready');
   } catch (err) {
     log.warn({ assetId, err }, 'mobile derivative failed; full asset remains validated');
@@ -74,6 +79,8 @@ export async function handleJob(job: AssetJob, log: pino.Logger): Promise<AssetJ
   switch (job.type) {
     case 'process-asset':
       return processAsset(job, log);
+    case 'repair-asset':
+      return processRepair(job, log);
     case 'generate-parametric':
       return generateParametric(job, log);
   }
@@ -88,6 +95,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
   });
 
   try {
+    const sourceTarget = await getScanTarget(job.assetId, job.productId);
     await updateAsset(job.assetId, { status: 'CONVERTING' });
     const raw = await getObject(job.rawObjectKey);
 
@@ -124,7 +132,7 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
     doc = await normalizeGlb(doc);
     const out = await writeGlb(doc);
     const report = await inspectGlb(doc);
-    const issues = validateGlb(report, out.length, budget, job.declared);
+    const issues = validateGlb(report, out.length, budget, sourceTarget.declared);
 
     if (issues.length > 0) {
       const reason = issueReason(issues);
@@ -140,6 +148,8 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       return done({ status: 'REJECTED', reason, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
     }
 
+    // Only a source that passed validation spends Blender time on analysis and previews.
+    const checkpoint = await scanCheckpoint(job, out, log, sourceTarget);
     const key = fullGlbObjectKey(job.assetId, job.productId, out);
     const url = await putObject(key, out, 'model/gltf-binary');
     await updateAsset(job.assetId, {
@@ -155,10 +165,11 @@ async function processAsset(job: ProcessAssetJob, log: pino.Logger): Promise<Ass
       heightMap: heightMapOrNull(doc, job.assetId, log),
       processingMs: Date.now() - started,
     });
+    const repairedAssetId = await enqueueScanChild(job, key, out, checkpoint, log);
     await tryBuildMobileDerivative(job.assetId, job.productId, out, log, 'ADMIN_REVIEW');
     await tryBuildUsdzDerivative(job.assetId, job.productId, out, log);
     log.info({ assetId: job.assetId, triangles: report.triangleCount, bytes: out.length, ms: Date.now() - started }, 'asset passed validation, waiting for admin review');
-    return done({ status: 'ADMIN_REVIEW', glbObjectKey: key, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
+    return done({ status: 'ADMIN_REVIEW', repairedAssetId, glbObjectKey: key, triangleCount: report.triangleCount, fileSize: out.length, bounds: report.size });
   } catch (err) {
     if (err instanceof ConversionError) {
       await updateAsset(job.assetId, { status: 'REJECTED', rejectionReason: issueReason([{ code: err.code, message: err.message }]), processingMs: Date.now() - started });
@@ -215,5 +226,202 @@ async function generateParametric(job: GenerateParametricJob, log: pino.Logger):
     await updateAsset(job.assetId, { status: 'FAILED', rejectionReason: issueReason([{ code: 'PLACEHOLDER_FAILED', message: 'Placeholder generation failed. Please try again.' }]), processingMs: Date.now() - started });
     log.error({ assetId: job.assetId, err }, 'parametric generation failed');
     throw err;
+  }
+}
+
+// The producer is supplied by main; importing this pipeline never opens a Redis connection.
+let enqueueRepair: ((job: RepairAssetJob) => Promise<void>) | undefined;
+export function setRepairEnqueuer(producer: (job: RepairAssetJob) => Promise<void>): void {
+  enqueueRepair = producer;
+}
+export async function enqueueRepairJob(job: RepairAssetJob): Promise<void> {
+  if (!enqueueRepair) throw new Error('Repair queue producer unavailable');
+  await enqueueRepair(job);
+  await markRepairEnqueued(job.assetId);
+}
+
+async function renderManifest(assetId: string, phase: 'before' | 'after', bytes: Buffer,
+  analysis: AnalysisReport, signal: AbortSignal) {
+  const images = await renderScan(bytes, analysis.bounds, signal);
+  const entries = [];
+  for (const view of VIEWS) {
+    signal.throwIfAborted();
+    const png = images[view];
+    const hash = sha256(png);
+    const objectKey = `review/scan-repair/${assetId}/${phase}/${hash}-${view}.png`;
+    await putReviewObject(objectKey, png, 'image/png', signal);
+    entries.push({ view, objectKey, sha256: hash, width: 256, height: 256, contentType: 'image/png' });
+  }
+  return renderManifestSchema.parse({ schemaVersion: 1, assetId, inputHash: sha256(bytes), phase,
+    cameraRevision: 'gltf-six-v1', bounds: analysis.bounds, entries });
+}
+
+type ScanCheckpoint = { analysis: AnalysisReport; before?: unknown; declared: ProcessAssetJob['declared'] };
+async function scanCheckpoint(job: ProcessAssetJob, bytes: Buffer, log: pino.Logger, target: Awaited<ReturnType<typeof getScanTarget>>): Promise<ScanCheckpoint | null> {
+  // Nothing in this optional checkpoint may reject a valid uploaded source.
+  try {
+    if (target.tier !== 'TIER3_VENDOR_SCAN' || target.repairSourceAssetId) return null;
+    if (config.BLENDER_MODE === 'off') {
+      await saveRepairMetadata(job.assetId, { schemaVersion: 1, state: 'SKIPPED_BLENDER_UNAVAILABLE', analysis: null, before: null });
+      return null;
+    }
+    const signal = AbortSignal.timeout(config.SCAN_CHECKPOINT_TIMEOUT_MS);
+    const analysis = await analyseScan(bytes, signal);
+    if (analysis.inputHash !== sha256(bytes)) throw new Error('Analysis input hash mismatch');
+    let before;
+    let previewWarning;
+    try { before = await renderManifest(job.assetId, 'before', bytes, analysis, signal); }
+    catch (err) {
+      previewWarning = 'BEFORE_PREVIEW_UNAVAILABLE';
+      log.warn({ assetId: job.assetId, err: (err as Error).message }, 'before previews unavailable; is S3_REVIEW_BUCKET configured and Blender rendering?');
+    }
+    await saveRepairMetadata(job.assetId, { schemaVersion: 1, state: 'ANALYSED', analysis,
+      before: before ?? null, ...(previewWarning ? { previewWarning } : {}) });
+    return { analysis, before, declared: target.declared };
+  } catch (err) {
+    log.warn({ assetId: job.assetId, err }, 'optional scan analysis failed; source validation continues');
+    try { await saveRepairMetadata(job.assetId, { schemaVersion: 1, state: 'ANALYSIS_FAILED', analysis: null, before: null }); } catch { /* best effort */ }
+    return null;
+  }
+}
+async function enqueueScanChild(job: ProcessAssetJob, normalizedInputKey: string, bytes: Buffer,
+  checkpoint: ScanCheckpoint | null, log: pino.Logger): Promise<string | undefined> {
+  if (!checkpoint || checkpoint.analysis.strategy.strategy === 'none') return undefined;
+  try {
+    const child = await createRepairChild({ sourceAssetId: job.assetId, productId: job.productId,
+      inputHash: sha256(bytes), normalizedInputKey, analysis: checkpoint.analysis,
+      before: checkpoint.before, declared: checkpoint.declared });
+    if (['ADMIN_REVIEW', 'VALIDATED', 'REJECTED'].includes(child.status)) return child.id;
+    try {
+      await enqueueRepairJob({ type: 'repair-asset', assetId: child.id, productId: job.productId,
+        sourceAssetId: job.assetId, inputHash: sha256(bytes), algorithmVersion: 'heuristic-v1' });
+    } catch (err) { log.warn({ assetId: child.id, err }, 'repair enqueue deferred to reconciliation'); }
+    return child.id;
+  } catch (err) {
+    log.warn({ assetId: job.assetId, err }, 'repair child creation failed; source remains reviewable');
+    return undefined;
+  }
+}
+
+class RepairValidationError extends Error {}
+async function processRepair(job: RepairAssetJob, log: pino.Logger): Promise<AssetJobResult> {
+  const started = Date.now();
+  // Verify all queue identities before any update, including unavailable/claim writes.
+  const target = await getRepairTarget(job);
+  const result = (status: AssetJobResult['status'], reason?: string): AssetJobResult =>
+    ({ assetId: job.assetId, status, processingMs: Date.now() - started, reason });
+  if (['ADMIN_REVIEW', 'VALIDATED', 'REJECTED'].includes(target.status)) {
+    return result(target.status as 'ADMIN_REVIEW' | 'VALIDATED' | 'REJECTED');
+  }
+  if (config.BLENDER_MODE === 'off') {
+    await markRepairUnavailable(job.assetId);
+    return result('FAILED', 'SKIPPED_BLENDER_UNAVAILABLE');
+  }
+  const token = await claimRepair(job.assetId);
+  if (!token) return result('FAILED', 'REPAIR_NOT_CLAIMED');
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(new Error('Repair task deadline exceeded')), config.REPAIR_TASK_TIMEOUT_MS);
+  const { signal } = controller;
+  let heartbeatRunning = false;
+  const heartbeat = setInterval(() => {
+    if (heartbeatRunning) return;
+    heartbeatRunning = true;
+    void heartbeatRepair(job.assetId, token).then(ok => {
+      if (!ok) controller.abort(new Error('Repair lease lost'));
+    }).catch(() => controller.abort(new Error('Repair heartbeat failed')))
+      .finally(() => { heartbeatRunning = false; });
+  }, 30_000);
+  heartbeat.unref();
+  try {
+    const before = analysisReportSchema.parse(target.analysis);
+    const input = await getObject(target.normalizedInputKey, signal);
+    if (sha256(input) !== job.inputHash || before.inputHash !== job.inputHash) throw new RepairValidationError('Immutable input hash mismatch');
+    signal.throwIfAborted();
+    const repaired = await repairScan(input, before, signal);
+    const doc = await normalizeGlb(await readGlb(repaired.glb));
+    const bytes = await writeGlb(doc);
+    const report = await inspectGlb(doc);
+    const issues = validateGlb(report, bytes.length, budget, target.declared);
+    if (issues.length) throw new RepairValidationError(issueReason(issues));
+    const after = await analyseScan(bytes, signal);
+    if (after.inputHash !== sha256(bytes)) throw new RepairValidationError('Post-analysis hash mismatch');
+    assertRepairQuality(before, after);
+    const warnings: string[] = [];
+    const commonBounds = {
+      min: before.bounds.min.map((v, i) => Math.min(v, after.bounds.min[i]!)),
+      max: before.bounds.max.map((v, i) => Math.max(v, after.bounds.max[i]!)),
+    };
+    const frame = { ...before, bounds: { ...before.bounds, ...commonBounds,
+      width: commonBounds.max[0]! - commonBounds.min[0]!,
+      height: commonBounds.max[1]! - commonBounds.min[1]!,
+      depth: commonBounds.max[2]! - commonBounds.min[2]!,
+    } } as AnalysisReport;
+    let beforeManifest;
+    let afterManifest;
+    // Regenerate the child's comparison pair with the exact same common frame.
+    try { beforeManifest = await renderManifest(job.sourceAssetId, 'before', input, frame, signal); }
+    catch (err) {
+      warnings.push('BEFORE_PREVIEW_UNAVAILABLE');
+      log.warn({ assetId: job.assetId, err: (err as Error).message }, 'before previews unavailable; is S3_REVIEW_BUCKET configured and Blender rendering?');
+    }
+    try { afterManifest = await renderManifest(job.assetId, 'after', bytes, frame, signal); }
+    catch (err) {
+      warnings.push('AFTER_PREVIEW_UNAVAILABLE');
+      log.warn({ assetId: job.assetId, err: (err as Error).message }, 'after previews unavailable; is S3_REVIEW_BUCKET configured and Blender rendering?');
+    }
+    signal.throwIfAborted();
+    const key = fullGlbObjectKey(job.assetId, job.productId, bytes);
+    const url = await putObject(key, bytes, 'model/gltf-binary', undefined, signal);
+    let mobileGlbUrl: string | null = null;
+    let usdzUrl: string | null = null;
+    try {
+      const mobile = await buildMobileDerivative(await readGlb(bytes), mobileBudget, bytes.length);
+      signal.throwIfAborted();
+      mobileGlbUrl = await putObject(mobileGlbObjectKey(job.assetId, job.productId, mobile.buffer), mobile.buffer, 'model/gltf-binary', undefined, signal);
+    } catch { warnings.push('MOBILE_DERIVATIVE_UNAVAILABLE'); }
+    // USDZ remains optional. A deadline or lease loss cannot finalize a partial run.
+    try {
+      signal.throwIfAborted();
+      const usdz = await glbToUsdz(bytes, signal);
+      signal.throwIfAborted();
+      usdzUrl = await putObject(usdzObjectKey(job.assetId, job.productId, usdz), usdz, 'model/vnd.usdz+zip', undefined, signal);
+    } catch { warnings.push('USDZ_DERIVATIVE_UNAVAILABLE'); }
+    signal.throwIfAborted();
+    const updated = await finishRepair(job.assetId, token, { status: 'ADMIN_REVIEW', isCurrent: false,
+      rejectionReason: null, glbObjectKey: key, glbUrl: url, mobileGlbUrl, usdzUrl,
+      triangleCount: report.triangleCount, fileSize: bytes.length, bounds: report.size,
+      heightMap: heightMapOrNull(doc, job.assetId, log), processingMs: Date.now() - started },
+    { state: 'COMPLETED', afterAnalysis: after, metrics: repaired.metrics, warnings, before: beforeManifest ?? null,
+      ...(afterManifest ? { after: afterManifest } : {}) });
+    if (!updated) return result('FAILED', 'REPAIR_LEASE_LOST');
+    return { ...result('ADMIN_REVIEW'), glbObjectKey: key, triangleCount: report.triangleCount,
+      fileSize: bytes.length, bounds: report.size };
+  } catch (err) {
+    const conversionCode = err instanceof ConversionError ? err.code : undefined;
+    if (conversionCode === 'BLENDER_UNAVAILABLE') {
+      // Capability, not a fault of this scan: no retry spin; an explicit retry after restoring Blender can reuse the child.
+      await finishRepair(job.assetId, token, { status: 'FAILED', rejectionReason: issueReason([
+        { code: 'SKIPPED_BLENDER_UNAVAILABLE', message: 'Blender is unavailable; the scan was not repaired.' },
+      ]), processingMs: Date.now() - started }, { state: 'SKIPPED_BLENDER_UNAVAILABLE' });
+      return result('FAILED', 'SKIPPED_BLENDER_UNAVAILABLE');
+    }
+    // Deterministic outcomes are terminal no-ops: nothing was wrong with the infrastructure, so retrying cannot help.
+    const noSafeRepair = conversionCode === 'NO_SAFE_REPAIR';
+    const quality = err instanceof RepairQualityError;
+    if (noSafeRepair || quality || err instanceof RepairValidationError) {
+      const code = noSafeRepair ? 'NO_SAFE_REPAIR' : quality ? err.code : 'REPAIR_VALIDATION';
+      const message = (err as Error).message;
+      await finishRepair(job.assetId, token, { status: 'REJECTED', rejectionReason: issueReason([{ code, message }]),
+        processingMs: Date.now() - started }, { state: noSafeRepair ? 'SKIPPED_NO_SAFE_REPAIR' : 'REJECTED', rejectionCode: code });
+      log.info({ assetId: job.assetId, code }, 'repair child rejected without retry; source untouched');
+      return result('REJECTED', message);
+    }
+    await finishRepair(job.assetId, token, { status: 'FAILED', rejectionReason: issueReason([
+      { code: 'REPAIR_INFRASTRUCTURE', message: 'Scan repair infrastructure failed.' },
+    ]), processingMs: Date.now() - started }, { state: 'FAILED' });
+    throw err;
+  } finally {
+    clearTimeout(deadline);
+    clearInterval(heartbeat);
   }
 }

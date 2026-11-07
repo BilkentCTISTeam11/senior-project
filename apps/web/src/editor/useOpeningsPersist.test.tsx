@@ -5,12 +5,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { emptyScene, rectangularRoomPolygon, type RoomDocument, type RoomOpening } from '@keyif/scene-schema';
 import { useEditorStore } from './editor.store';
+import { ApiError } from '../api/client';
 import { allOpeningsOf, useOpeningRemovePersister, useOpeningsPersist } from './useOpeningsPersist';
 
 vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: () => {} },
   useTranslation: () => ({ t: (key: string, options?: { name?: string }) => (options?.name ? `${key}:${options.name}` : key) }),
 }));
+const apiGet = vi.fn();
+vi.mock('../api/client', async (original) => ({ ...(await original<Record<string, unknown>>()), api: (...args: unknown[]) => apiGet(...args) }));
 const mutateAsync = vi.fn();
 vi.mock('../rooms/rooms.api', () => ({ useUpdateRoom: () => ({ mutateAsync, isPending: false }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -53,6 +56,7 @@ async function mount(node: React.ReactNode) {
 
 beforeEach(() => {
   mutateAsync.mockReset();
+  apiGet.mockReset();
   // The server answers with what it was sent, as the room PATCH does.
   mutateAsync.mockImplementation(async ({ input }: { input: { openings: RoomOpening[] } }) => ({
     updatedAt: 'now',
@@ -125,4 +129,75 @@ it('a confirmed removal saves the room without the opening or the draft, announc
   expect(state).toMatchObject({ selectedShell: null, openingRemoveRequest: null, shellActionError: null });
   expect(state.shellNotice).toMatchObject({ key: 'editor.shell.removed', name: 'editor.openingTypes.DOOR 1' });
   expect(document.activeElement).toBe(menu);
+});
+
+const answerWith = (designVersions: { id: string; version: number }[]) =>
+  mutateAsync.mockImplementation(async ({ input }: { input: { openings: RoomOpening[] } }) => ({
+    updatedAt: 'now',
+    document: { ...room, openings: input.openings },
+    designVersions,
+  }));
+const keepAll = () => allOpeningsOf(useEditorStore.getState().room).filter((o) => o.id !== 'draft');
+
+it('adopts only the returned version when the design was clean and untouched (CV2-16d0b)', async () => {
+  await mount(<Probe />);
+  answerWith([{ id: 'd', version: 9 }]);
+  const scene = useEditorStore.getState().scene;
+  await act(async () => {
+    await holder.api!.persist(keepAll(), vi.fn(), { draft: 'keep' });
+  });
+  expect(useEditorStore.getState().version).toBe(9);
+  expect(useEditorStore.getState().scene).not.toBeNull();
+  expect(scene).not.toBeNull();
+});
+
+it('an edit made while the PATCH is in flight survives and keeps the local version', async () => {
+  await mount(<Probe />);
+  let edited: ReturnType<typeof useEditorStore.getState>['scene'] = null;
+  mutateAsync.mockImplementation(async ({ input }: { input: { openings: RoomOpening[] } }) => {
+    useEditorStore.setState((s) => ({ scene: { ...s.scene!, name: undefined, floor: { key: 'floor/in-flight' } }, dirty: true }));
+    edited = useEditorStore.getState().scene;
+    return { updatedAt: 'now', document: { ...room, openings: input.openings }, designVersions: [{ id: 'd', version: 9 }] };
+  });
+  await act(async () => {
+    await holder.api!.persist(keepAll(), vi.fn(), { draft: 'keep' });
+  });
+  const state = useEditorStore.getState();
+  expect(state.version).toBe(1);
+  expect(state.scene!.floor).toEqual(edited!.floor);
+  expect(state.scene!.floor).toEqual({ key: 'floor/in-flight' });
+});
+
+it('a design that was already dirty keeps its version', async () => {
+  await mount(<Probe />);
+  useEditorStore.setState({ dirty: true });
+  answerWith([{ id: 'd', version: 9 }]);
+  await act(async () => {
+    await holder.api!.persist(keepAll(), vi.fn(), { draft: 'keep' });
+  });
+  expect(useEditorStore.getState().version).toBe(1);
+});
+
+it('ignores a PATCH that did not rewrite the open design', async () => {
+  await mount(<Probe />);
+  answerWith([{ id: 'someone-else', version: 2 }]);
+  await act(async () => {
+    await holder.api!.persist(keepAll(), vi.fn(), { draft: 'keep' });
+  });
+  expect(useEditorStore.getState().version).toBe(1);
+});
+
+it('ROOM_DESIGNS_CHANGED keeps the draft door and does not reload the room', async () => {
+  await mount(<Probe />);
+  mutateAsync.mockRejectedValue(new ApiError({ statusCode: 409, code: 'ROOM_DESIGNS_CHANGED', message: 'x' }));
+  const onError = vi.fn();
+  let ok = true;
+  await act(async () => {
+    ok = await holder.api!.persist(allOpeningsOf(useEditorStore.getState().room), onError);
+  });
+  expect(ok).toBe(false);
+  expect(onError).toHaveBeenCalledWith('apiErrors.ROOM_DESIGNS_CHANGED');
+  expect(apiGet).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().draftOpeningId).toBe('draft');
+  expect(useEditorStore.getState().room!.openings.map((o) => o.id)).toContain('draft');
 });

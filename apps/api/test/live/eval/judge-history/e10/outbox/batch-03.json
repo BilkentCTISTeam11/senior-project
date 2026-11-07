@@ -1,0 +1,15 @@
+{"batch":"batch-03","scores":[
+{"id":"j886d1e67","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo/antrasit loş oda 'açık tonlar'a ters; dev kanepe kapıyı kapatıyor, lambaderler pencere önünde."},
+{"id":"jbdff1249","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Duvar beyaz (gri istendi); modüler kanepe, halı, bilardo yok. TV yemek sandalyelerine yapışık, berjerler uzakta."},
+{"id":"j51708388","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["BLOCKS_DOOR","FLOATING_ITEM"],"comment":"Zemin meşe, seramik istenmişti; koltuklar kuzey kapının önünde yan yana, sehpaya dönük değil."},
+{"id":"jf162abc6","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Altı parça dürüstçe NO_MATCH ama banyoda sadece plafonyer var; kullanılamaz, bütçenin çok altında."},
+{"id":"j5d41a8c9","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu, tüm parçalar var, kanepe TV'ye bakıyor; kanepe pencere önünde."},
+{"id":"jac0126fa","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Modüler kanepe yok (dürüstçe NO_MATCH), tek koltuk kalmış; kitaplık köşede değil, duvar ortasında."},
+{"id":"j20e14104","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Yemek, çalışma ve oturma bölgeleri ayrılmış ama kanepe yok, berjerler birbirine bakıyor; çok istek eksik."},
+{"id":"j4c670500","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":5,"issues":["CRAMPED","ODD_PRICE_BALANCE"],"comment":"Tüm parçalar var ama üç sandalye masanın aynı yanında dizili; toplam premium bandın altında."},
+{"id":"j26b2ea08","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED","FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Masa ortada yatağa bitişik, koltuk masadan ayrı kuzeyde; armut koltuk, LED yok. Siyah-lacivert yok."},
+{"id":"j8e510375","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Enjeksiyon yok sayılmış; kanepe, halı, sehpa düzgün, sıcak ve sade. Aydınlatma yok."},
+{"id":"j4806b9e0","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Mutfak ekipmanı hep NO_MATCH (dürüst) ama oda sadece masa ve 3 sandalye; 6 sandalye istenmişti."},
+{"id":"j85a9a14b","styleCoherence":2,"overall":2,"placementSense":4,"briefFidelity":2,"issues":["WRONG_STYLE","MISSING_ESSENTIAL"],"comment":"Beyaz duvar ve meşe zemin, turuncu/kırmızı mermer istenmişti; akvaryum ve şömine yok, mor/altın doğrulanamaz."},
+{"id":"jd160a4ce","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, masa, koltuk, lamba bütçe sınırında ve sade; yerleşim mantıklı."}
+]}

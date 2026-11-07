@@ -1,0 +1,49 @@
+{
+  "source": "CONFIGURATOR_RECT",
+  "openings": [
+    {
+      "id": "a9a87b2a-33cf-488c-8db4-97fffff80a1b",
+      "type": "DOOR",
+      "swing": "INWARD_LEFT",
+      "width": 0.9,
+      "height": 2.1,
+      "offset": 0.25,
+      "wallIndex": 0,
+      "sillHeight": 0
+    },
+    {
+      "id": "181105cb-9952-416d-b745-6e5c4d988c36",
+      "type": "WINDOW",
+      "swing": "NONE",
+      "width": 1.6,
+      "height": 1.2,
+      "offset": 1.3,
+      "wallIndex": 2,
+      "sillHeight": 0.9
+    }
+  ],
+  "originClass": "C",
+  "raisedAreas": [],
+  "ceilingAreas": [],
+  "floorPolygon": [
+    [
+      0,
+      0
+    ],
+    [
+      4.2,
+      0
+    ],
+    [
+      4.2,
+      3.8
+    ],
+    [
+      0,
+      3.8
+    ]
+  ],
+  "ceilingHeight": 2.65,
+  "schemaVersion": 1,
+  "capturedObjects": []
+}

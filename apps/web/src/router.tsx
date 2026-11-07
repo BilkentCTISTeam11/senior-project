@@ -107,6 +107,11 @@ export const router = createBrowserRouter([
       Component: (await import('./pages/ProductPreviewPage')).ProductPreviewPage,
     }),
   },
+  // MOD-3a: the standalone modular sofa configurator (web, and the WebView in the app).
+  ...['/configure/:systemSlug', '/embed/configure/:systemSlug'].map((path) => ({
+    path,
+    lazy: async () => ({ Component: (await import('./configurator/ConfiguratorPage')).ConfiguratorPage }),
+  })),
   {
     path: '/',
     element: (

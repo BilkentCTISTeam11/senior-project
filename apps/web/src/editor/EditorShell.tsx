@@ -21,6 +21,7 @@ import { useEditorStore } from './editor.store';
 import { groupIssues, issueText } from './issues';
 import { recessGuestIdsOf } from './recessSelectors';
 import { FloorPlanView } from './FloorPlanView';
+import { AiPreviewBanner, AiRuntime, AiSheet, AiStatusPill } from './sheets/AiSheet';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
@@ -120,7 +121,11 @@ export function EditorShell({
         }
       : undefined;
 
-  const status = saving
+  const aiPhase = store.aiPhase;
+  const aiLocked = aiPhase !== 'idle';
+  const status = aiPhase === 'pending'
+    ? t('editor.ai.waiting')
+    : saving
     ? t('editor.saving')
     : dirty
       ? t('editor.unsaved')
@@ -176,10 +181,10 @@ export function EditorShell({
       {topBar}
       {!readOnly && (
         <div className="absolute left-3 top-3 z-10 flex items-center gap-3 md:left-8 md:top-8">
-          {!readOnly && !walking && <EditorMenu onShare={onShare} />}
+          {!readOnly && !walking && <EditorMenu onShare={onShare} shareDisabled={store.aiPreview !== null} />}
           <FloatPill
             onClick={() => void onSave()}
-            disabled={!dirty || saving}
+            disabled={!dirty || saving || aiPhase === 'pending'}
             aria-describedby="editor-save-status"
           >
             <Save className="size-4" aria-hidden />
@@ -295,6 +300,10 @@ export function EditorShell({
       {/* Walkthrough is view-only: the rail and every editing panel are hidden, state is kept. */}
       {!readOnly && !walking && <CapturedObjectToolbar />}
       {!readOnly && !walking && <ToolRail />}
+      {!readOnly && <AiRuntime />}
+      {!readOnly && !walking && store.sheet === 'ai' && <AiSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet !== 'ai' && <AiStatusPill />}
+      {!readOnly && !walking && <AiPreviewBanner />}
       {!readOnly && !walking && store.sheet === 'catalog' && (
         <CatalogSheet
           key={store.catalogSession}
@@ -364,13 +373,13 @@ export function EditorShell({
           </div>
           {!readOnly && (
             <div className="pointer-events-auto flex items-center gap-2 md:gap-3">
-              <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0}>
+              <Fab label={t('editor.undo')} onClick={store.undo} disabled={store.past.length === 0 || aiLocked}>
                 <Undo2 className="size-5" aria-hidden />
               </Fab>
               <Fab
                 label={t('editor.redo')}
                 onClick={store.redo}
-                disabled={store.future.length === 0}
+                disabled={store.future.length === 0 || aiLocked}
               >
                 <Redo2 className="size-5" aria-hidden />
               </Fab>

@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "generator": "generate_fixtures.py",
+  "licence": "CC0-1.0",
+  "provenance": "Synthetic geometry computed from numbers in generate_fixtures.py; no third-party assets. GLBs are generated at test time (about 130 KB in total) and are not committed.",
+  "fixtures": [
+    {
+      "name": "open_bottom_box",
+      "file": "open_bottom_box.glb",
+      "description": "Textured 0.40 x 0.40 x 0.50 m box without a bottom face.",
+      "expect": {
+        "strategy": "cap_base",
+        "operations": [
+          "cap_base"
+        ],
+        "loopsBefore": 1,
+        "boundaryEdgesBefore": 4,
+        "boundaryEdgesAfter": 0,
+        "newFaceCount": 2,
+        "closedAfter": true,
+        "volume": 0.08,
+        "addedPlane": {
+          "axis": "y",
+          "value": 0,
+          "normalSign": -1,
+          "area": 0.16
+        },
+        "colourCode": "COLOUR_EXTENDED",
+        "patchColourLinear": [
+          0.6038,
+          0.1329,
+          0.0331
+        ]
+      }
+    },
+    {
+      "name": "open_bottom_solid_texture",
+      "file": "open_bottom_solid_texture.glb",
+      "description": "Same open-bottom box with a one-colour texture (folded into baseColorFactor by the normaliser): colour fallback path.",
+      "expect": {
+        "strategy": "cap_base",
+        "operations": [
+          "cap_base"
+        ],
+        "loopsBefore": 1,
+        "boundaryEdgesBefore": 4,
+        "boundaryEdgesAfter": 0,
+        "newFaceCount": 2,
+        "closedAfter": true,
+        "volume": 0.08,
+        "addedPlane": {
+          "axis": "y",
+          "value": 0,
+          "normalSign": -1,
+          "area": 0.16
+        },
+        "colourCode": "COLOUR_FALLBACK",
+        "patchColourLinear": [
+          0.6038,
+          0.1329,
+          0.0331
+        ]
+      }
+    },
+    {
+      "name": "box_side_hole",
+      "file": "box_side_hole.glb",
+      "description": "Closed 0.40 x 0.40 x 0.50 m box whose +X wall lacks one 2 cm x 2.5 cm cell.",
+      "expect": {
+        "strategy": "fill_holes",
+        "operations": [
+          "fill_holes"
+        ],
+        "loopsBefore": 1,
+        "boundaryEdgesBefore": 4,
+        "boundaryEdgesAfter": 0,
+        "newFaceCount": 2,
+        "closedAfter": true,
+        "volume": 0.08,
+        "addedPlane": {
+          "axis": "x",
+          "value": 0.2,
+          "normalSign": 1,
+          "area": 0.0005
+        },
+        "colourCode": "COLOUR_EXTENDED",
+        "patchColourLinear": [
+          0.6038,
+          0.1329,
+          0.0331
+        ]
+      }
+    },
+    {
+      "name": "half_chair_mirrored",
+      "file": "half_chair_mirrored.glb",
+      "description": "X-symmetric 0.5 x 0.5 x 0.9 m block missing one 15 cm triangle on the +X wall; the -X mirror exists.",
+      "expect": {
+        "strategy": "mirror_x",
+        "operations": [
+          "mirror_x"
+        ],
+        "loopsBefore": 1,
+        "boundaryEdgesBefore": 3,
+        "boundaryEdgesAfter": 0,
+        "newFaceCount": 1,
+        "closedAfter": true,
+        "volume": 0.225,
+        "addedPlane": {
+          "axis": "x",
+          "value": 0.25,
+          "normalSign": 1
+        }
+      }
+    },
+    {
+      "name": "closed_box",
+      "file": "closed_box.glb",
+      "description": "Closed 0.40 x 0.40 x 0.50 m box: nothing to repair.",
+      "expect": {
+        "strategy": "none",
+        "operations": [],
+        "loopsBefore": 0,
+        "boundaryEdgesBefore": 0
+      }
+    },
+    {
+      "name": "degenerate_empty",
+      "file": "degenerate_empty.glb",
+      "description": "A collapsed zero-area triangle; the second object (vertices only) is dropped by the exporter.",
+      "expect": {
+        "strategy": "none",
+        "operations": [],
+        "loopsBefore": 0,
+        "boundaryEdgesBefore": 0,
+        "blankRenderOk": true
+      }
+    }
+  ]
+}

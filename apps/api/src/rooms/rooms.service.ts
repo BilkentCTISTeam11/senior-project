@@ -1,7 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { ROOM_CAPTURE_QUEUE, ROOM_CAPTURE_JOB_OPTIONS, type ValidateRoomCaptureJob } from '@keyif/jobs';
 import { Queue } from 'bullmq';
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import {
   retypeCapturedObject,
   RetypeCapturedObjectError,
@@ -27,6 +27,8 @@ import {
   ensureCounterClockwise,
   newCeilingOffenders,
   openingsAboveCeiling,
+  openingsChanged,
+  reconcileOpeningBindings,
   mintWallIds,
   openingsOverlap,
   reanchorStructures,
@@ -60,6 +62,19 @@ import {
 
 /** 61-H: at most this many designs are named in a `ROOM_ITEMS_ABOVE_CEILING` error (`count` has the total). */
 const MAX_LISTED_DESIGNS = 10;
+/** CV2-16d0b: a room PATCH that changes its openings rewrites every live design of the room; above this many it is refused. */
+export const MAX_RECONCILED_DESIGNS = 50;
+
+/** The live designs of a room as one check or fan-out sees them (loaded once, outside the transaction). */
+interface LoadedRoomDesigns {
+  /** `designsStamp` at load time: the race guard compares it again inside the transaction. */
+  stamp: number;
+  /** Every live row, parsed or not; the cap counts these. */
+  total: number;
+  designs: { id: string; name: string; version: number; scene: SceneDocument }[];
+  /** One catalogue snapshot for all designs, built on first use. */
+  catalog: () => Promise<Awaited<ReturnType<DesignsService['catalogFor']>>>;
+}
 
 /** 61-H: whether an edit changes anything the ceiling check depends on (ceiling, dropped areas, frame, floor shape). */
 function ceilingShapeChanged(a: RoomDocument, b: RoomDocument): boolean {
@@ -81,6 +96,8 @@ export interface RoomView {
   captureStatus: CaptureStatus | null;
   captureReport?: CaptureReport | null;
   designCount: number;
+  /** CV2-16d0b: PATCH only; the designs this edit rewrote (rails and curtains followed a moved window), with their new versions. */
+  designVersions?: { id: string; version: number }[];
   createdAt: string;
   updatedAt: string;
 }
@@ -319,7 +336,21 @@ export class RoomsService {
     // Task 61-H: nothing may end up above the ceiling. Doors/windows (room walls, `ceilingHeight` only) for every PATCH;
     // the room's designs when the ceiling or floor shape changed (owner Q1).
     this.assertOpeningsFit(current, document);
-    const designsStamp = ceilingShapeChanged(current, document) ? await this.assertDesignsFit(id, current, document) : undefined;
+    // 61-H: the designs are checked when the ceiling or floor shape changed. CV2-16d0b: they are also followed (rails and curtains move
+    // with their window) when the openings changed. Both need the same load and the same race guard, so `designsStamp` exists for either.
+    const ceilingChanged = ceilingShapeChanged(current, document);
+    const openingsDiffer = openingsChanged(current, document);
+    const startedAt = Date.now();
+    const loaded = ceilingChanged || openingsDiffer ? await this.loadRoomDesigns(id) : undefined;
+    if (loaded && openingsDiffer && loaded.total > MAX_RECONCILED_DESIGNS)
+      throw new UnprocessableEntityException({
+        code: 'ROOM_TOO_MANY_DESIGNS',
+        message: 'This room has too many designs to update them all. Delete some designs and try again.',
+        details: { count: loaded.total, limit: MAX_RECONCILED_DESIGNS },
+      });
+    if (loaded && ceilingChanged) await this.assertDesignsFit(id, current, document, loaded);
+    const designsStamp = loaded?.stamp;
+    const reconciled = loaded && openingsDiffer ? await this.reconcileDesigns(current, document, loaded) : [];
     const scannedByUser = existing.captureStatus !== null || current.capturedObjects.length > 0;
     const changed =
       existing.source === RoomSource.CAPTURE &&
@@ -351,13 +382,97 @@ export class RoomsService {
           data: document.openings.map((o) => ({ id: o.id, roomId: id, ...openingRow(o) })),
         });
       }
+      // CV2-16d0b: only the writes run here. Each reconciled design is a compare-and-set on the version it was loaded at; a design
+      // saved in between (the stamp above also catches a new one) rolls the whole PATCH back as ROOM_DESIGNS_CHANGED.
+      for (const design of reconciled) {
+        const written = await tx.design.updateMany({
+          where: { id: design.id, version: design.version, deletedAt: null },
+          data: {
+            scene: design.scene as unknown as Prisma.InputJsonValue,
+            version: { increment: 1 },
+            itemCount: design.scene.items.length,
+          },
+        });
+        if (written.count !== 1)
+          throw new ConflictException({
+            code: 'ROOM_DESIGNS_CHANGED',
+            message: 'A design of this room was saved while the room was checked. Try again.',
+          });
+      }
       return tx.room.findUniqueOrThrow({
         where: { id },
         include: { _count: { select: { designs: { where: { deletedAt: null } } } } },
       });
     });
+    if (loaded && openingsDiffer)
+      this.log.log({
+        event: 'room.openings_reconcile',
+        roomId: id,
+        designs: loaded.total,
+        rewritten: reconciled.length,
+        durationMs: Date.now() - startedAt,
+      });
     if (changed) await this.enqueueCapture(room.id);
-    return this.view(room, room._count.designs);
+    return {
+      ...this.view(room, room._count.designs),
+      designVersions: reconciled.map((d) => ({ id: d.id, version: d.version + 1 })),
+    };
+  }
+
+  /** The room's live designs, parsed; an unparsable scene is skipped and logged (the cap still counts it). */
+  private async loadRoomDesigns(roomId: string): Promise<LoadedRoomDesigns> {
+    const stamp = await this.designsStamp(roomId);
+    const rows = await this.prisma.design.findMany({
+      where: { roomId, deletedAt: null },
+      select: { id: true, name: true, version: true, scene: true },
+      orderBy: { updatedAt: 'desc' },
+    });
+    const designs = rows.flatMap((row) => {
+      const parsed = SceneDocumentSchema.safeParse(row.scene);
+      if (!parsed.success) {
+        this.log.warn({ event: 'room.ceiling_check.unparsed_design', roomId, designId: row.id });
+        return [];
+      }
+      return [{ id: row.id, name: row.name, version: row.version, scene: parsed.data }];
+    });
+    let catalog: ReturnType<LoadedRoomDesigns['catalog']> | undefined;
+    return {
+      stamp,
+      total: rows.length,
+      designs,
+      // Merge with CV3: the template catalogue too, so kitchen runs are derived under each room as the save derives them.
+      catalog: () => {
+        if (!catalog) {
+          const items = designs.flatMap((d) => d.scene.items);
+          catalog = this.designs.catalogFor(
+            { ...(designs[0]!.scene as SceneDocument), items },
+            new Set(items.map((i) => i.productId)),
+            { templates: true },
+          );
+        }
+        return catalog;
+      },
+    };
+  }
+
+  /**
+   * CV2-16d0b (spec §2.3): the pure `reconcileOpeningBindings` for every live design of the room, so a rail in another design is not
+   * stranded. Runs outside the transaction; returns only the designs whose scene changed. It writes no new scene key, so no
+   * `X-Scene-Capabilities` check is needed.
+   */
+  private async reconcileDesigns(
+    current: RoomDocument,
+    next: RoomDocument,
+    loaded: LoadedRoomDesigns,
+  ): Promise<{ id: string; version: number; scene: SceneDocument }[]> {
+    if (loaded.designs.length === 0) return [];
+    // Curtains are the only items it moves: the catalogue is read only when some design has a rail to follow.
+    const needsProducts = loaded.designs.some((d) => (d.scene.curtainRails?.length ?? 0) > 0 && d.scene.items.length > 0);
+    const dims = needsProducts ? (await loaded.catalog()).dims : new Map();
+    return loaded.designs.flatMap((d) => {
+      const { scene } = reconcileOpeningBindings(current, next, d.scene, dims);
+      return scene === d.scene ? [] : [{ id: d.id, version: d.version, scene }];
+    });
   }
 
   /** 61-H: refuses a room-wall door/window that this edit puts above the ceiling (`openingsAboveCeiling`). */
@@ -388,35 +503,21 @@ export class RoomsService {
   /**
    * 61-H (owner Q1/Q2): refuses a room edit that puts an item or a visible scanned object of any live design of this room
    * above the ceiling, or further above it (`newCeilingOffenders`: the validator's predicate on the editor's load
-   * pipeline). One catalogue query for all designs (architect 2). Returns the designs' stamp for the race guard.
+   * pipeline). One catalogue query for all designs (architect 2); the caller loads them once (`loadRoomDesigns`) and holds the race guard.
    */
-  private async assertDesignsFit(roomId: string, current: RoomDocument, next: RoomDocument): Promise<number> {
-    const stamp = await this.designsStamp(roomId);
-    const rows = await this.prisma.design.findMany({
-      where: { roomId, deletedAt: null },
-      select: { id: true, name: true, scene: true },
-      orderBy: { updatedAt: 'desc' },
-    });
-    const designs = rows.flatMap((row) => {
-      const parsed = SceneDocumentSchema.safeParse(row.scene);
-      if (!parsed.success) {
-        this.log.warn({ event: 'room.ceiling_check.unparsed_design', roomId, designId: row.id });
-        return [];
-      }
-      return [{ id: row.id, name: row.name, scene: parsed.data }];
-    });
-    if (designs.length === 0) return stamp;
-    const items = designs.flatMap((d) => d.scene.items);
-    // Merge with CV3: the template catalogue too, so kitchen runs are derived under each room as the save derives them.
-    const { dims, templates } = await this.designs.catalogFor(
-      { ...(designs[0]!.scene as SceneDocument), items },
-      new Set(items.map((i) => i.productId)),
-      { templates: true },
-    );
+  private async assertDesignsFit(
+    roomId: string,
+    current: RoomDocument,
+    next: RoomDocument,
+    loaded: LoadedRoomDesigns,
+  ): Promise<void> {
+    const designs = loaded.designs;
+    if (designs.length === 0) return;
+    const { dims, templates } = await loaded.catalog();
     const offenders = designs
       .map((d) => ({ id: d.id, name: d.name, ...newCeilingOffenders(current, next, d.scene, dims, undefined, templates) }))
       .filter((d) => d.items.length > 0 || d.captured.length > 0);
-    if (offenders.length === 0) return stamp;
+    if (offenders.length === 0) return;
     this.log.log({ event: 'room.ceiling_check.refused', roomId, designs: offenders.length });
     throw new BadRequestException({
       code: 'ROOM_ITEMS_ABOVE_CEILING',

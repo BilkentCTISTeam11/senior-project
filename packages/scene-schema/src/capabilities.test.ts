@@ -20,7 +20,7 @@ const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-
 
 describe('MOD-1a scene capabilities', () => {
   it('modular-v1 is appended after the CV3 keys', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1']);
   });
 
   it('every capability has a flag', () => {
@@ -30,6 +30,8 @@ describe('MOD-1a scene capabilities', () => {
     expect(SCENE_CAPABILITY_FLAGS['custom-furniture-v1']).toBe('CUSTOM_FURNITURE_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['recess-ceiling-v1']).toBe('RECESS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['custom-furniture-v2']).toBe('CUSTOM_FURNITURE_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['item-params-v1']).toBe('ITEM_PARAMS_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['item-host-v1']).toBe('ITEM_PARAMS_ENABLED');
   });
 
   it('the capability set for each scene shape, in SCENE_CAPABILITIES order', () => {
@@ -56,5 +58,20 @@ describe('MOD-1a scene capabilities', () => {
     expect(
       requiredSceneCapabilities({ ...scene, kitchenRuns: [run], compositions: [composition] }, new Set(['spot'])),
     ).toEqual(['custom-furniture-v1', 'modular-v1', 'recess-ceiling-v1']);
+  });
+});
+
+describe('CV2-16e0a item params and host', () => {
+  const scene = emptyScene('room');
+  const host = { kind: 'RAIL', railId: 'rail-1' } as const;
+
+  it('params needs item-params-v1, host needs item-host-v1, both need both, in order', () => {
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, params: { width: 1.2 } }] })).toEqual(['item-params-v1']);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, host }] })).toEqual(['item-host-v1']);
+    expect(requiredSceneCapabilities({ ...scene, items: [{ ...item, params: {}, host }] })).toEqual(['item-params-v1', 'item-host-v1']);
+    expect(
+      requiredSceneCapabilities({ ...scene, items: [{ ...item, params: { open: 0 }, compositionId: 'c1' }] }),
+    ).toEqual(['modular-v1', 'item-params-v1']);
+    expect(requiredSceneCapabilities({ ...scene, items: [item] })).toEqual([]);
   });
 });
