@@ -245,7 +245,7 @@ export const useSetPlacementRule = () =>
 
 export interface AssetRecessEdit {
   recessDepth: number | null;
-  recessShape: 'RECTANGLE' | null;
+  recessShape: 'RECTANGLE' | 'CIRCLE' | null;
   expectedUpdatedAt: string;
 }
 

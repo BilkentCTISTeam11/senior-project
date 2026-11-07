@@ -100,8 +100,8 @@ describe('EditorPage SCENE_CAPABILITY_REQUIRED', () => {
 describe('design writes declare the scene capabilities', () => {
   it('sends X-Scene-Capabilities: custom-furniture-v1 since 03c, and v2 (run worktops) since 04c', async () => {
     const { SUPPORTED_SCENE_CAPABILITIES, sceneCapabilityHeaders, missingSceneCapabilities } = await vi.importActual<typeof EditorApi>('./editor.api');
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2']);
-    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2' });
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'recess-ceiling-v1']);
+    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,recess-ceiling-v1' });
     // A scene with a run worktop opens editable now (nothing missing).
     expect(missingSceneCapabilities({ items: [], kitchenRuns: [{ id: 'r', kind: 'BASE', wall: { wallId: 'w' }, fixedEnd: 'START', inset: 0, worktop: { finish: 'oak' } }] })).toEqual([]);
   });
@@ -122,6 +122,8 @@ describe('EditorPage opens a CV3 design editable since 03c (C-F10 read-only stay
     expect(state.designId).toBe('d');
     expect(state.scene!.kitchenRuns).toHaveLength(1);
     expect(state.readOnly).toBe(false);
+    // CV2-04g: the saved design's ids resolve in saved mode (a hidden recessed spot must still load).
+    expect(vi.mocked((await import('./editor.api')).fetchProductsBatch)).toHaveBeenCalledWith(expect.any(Array), { saved: true });
     expect(mocks.shell.props!.saveError ?? null).not.toBe('apiErrors.SCENE_CAPABILITY_REQUIRED');
     act(() => root.unmount());
   });

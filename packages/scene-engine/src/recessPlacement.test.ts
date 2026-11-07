@@ -332,6 +332,12 @@ describe('recessPlacement: candidate query on the proposed scene', () => {
     expect(ask([host], sinkAt('s', host), 'host', shapeless)).toEqual({ supported: false, reason: 'recess-shape' });
   });
 
+  it('CV2-04g: a CIRCLE guest never recesses into a surface (recess-shape) and is no rectangular cutout', () => {
+    const circle = productMap(counterDims(), sinkDims({ recessShape: 'CIRCLE' }));
+    expect(ask([host], sinkAt('s', host), 'host', circle)).toEqual({ supported: false, reason: 'recess-shape' });
+    expect(recessCutoutsByHost({ items: [host, sinkAt('s', host)] }, circle, polygon).size).toBe(0);
+  });
+
   it('refuses overlap with another recessed guest (SAT 1e-7: touching allowed, micro-overlap not)', () => {
     const first = sinkAt('first', host, -0.4, 0);
     // Width 0.6: centres 0.6 apart touch exactly; 0.6 - 2e-7 overlap by 2e-7 along x.

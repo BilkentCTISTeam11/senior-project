@@ -54,6 +54,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["packages/scene-engine/src/mountRules.ts", "return Math.max(0, Math.min(CEILING_EDGE_THICKNESS, geometricSize(subject).height - 0.002));", "the product passed in is effective (pinFixedItems wraps it in effectiveProduct)"],
   ["packages/scene-engine/src/mountRules.ts", "if (rail) return Math.max(0, railHeight(rail, room) - geometricSize(product).height);", "the product passed in is effective (pinFixedItems wraps it in effectiveProduct)"],
   ["packages/scene-engine/src/mountRules.ts", "geometricSize(product).height +", "the product passed in is effective (pinFixedItems wraps it in effectiveProduct)"],
+  ["packages/scene-engine/src/mountRules.ts", "? geometricSize(product).height - 0.002", "the product passed in is effective (pinFixedItems wraps it in effectiveProduct); a recessed ceiling guest is capped by its own height"],
   ["packages/scene-engine/src/productDims.ts", "...geometricSize(source),", "catalogue mappers; items read them through itemDims / itemRootGeometry"],
   ["packages/scene-engine/src/productDims.ts", "...geometricSize({ width: source.width, depth: source.depth, height: source.height, asset: current }),", "catalogue mappers; items read them through itemDims / itemRootGeometry"],
   ["packages/scene-engine/src/recessPlacement.ts", "const override = overrides?.get(dims.productId);", "withRootGeometry; items reach it through itemRootGeometry"],
