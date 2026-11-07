@@ -14,7 +14,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | M01 | 59 | 59 | 3278 | 599 | 20 | 0 | 59/59 | Done r3282 (Claude) |
 | M02 | 60 | 60 | 2335 | 686 | 120 | 0 | 60/60 | Done r2338 (Claude) |
-| M03 | 90 | 90 | 3186 | 1248 | 127 | 0 | 0/90 | Not started |
+| M03 | 90 | 90 | 3186 | 1248 | 127 | 0 | 90/90 | Done r3188 (Claude) |
 | M04 | 60 | 60 | 802 | 274 | 48 | 54 | 0/60 | Not started |
 | M05 | 90 | 90 | 149 | 888 | 7 | 128 | 0/90 | Not started |
 | M06 | 60 | 60 | 103 | 514 | 1 | 53 | 0/60 | Not started |
@@ -143,3 +143,13 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - Revision 2336 added 18 `wall_sconce` boxes for the two headboard reading lamps: `m02_sconce_plant_side` in frames 4–7, 28–34 and 58, and `m02_sconce_vase_side` in frames 8 and 22–26.
 - Revision 2337 deleted 8 grille `ceiling_fan` boxes in frames 9, 10 and 54–59, along with two unused objects. Four class-ignore `ceiling_fan` boxes in the mirror reflections of frames 43, 44 and 47 actually covered reflected track-light heads, so they became class-ignore `track_light` boxes.
 - Revision **2338**: certification was saved separately. Result: 60/60 exactly-65 scopes, boxes unchanged by the certification, 696 positive / 120 class-ignore boxes, `finished=true`, 0 pending items.
+
+### M03 — complete (90/90)
+
+- Swapped to the 65-class package on port 8820, with a private backup at `.tmp/m03-review65/` at revision 3186.
+- Revision 3187 changed three things:
+  - Deleted 11 `ceiling_fan` boxes on ceiling supply grilles and slot diffusers (frames 2, 3, 72–75 and 88), under the owner's grille decision.
+  - Turned one class-ignore `ceiling_fan` box on an open ceiling hatch with exposed wiring (frame 72) into a local ignore region.
+  - Changed all 25 `led_panel` boxes to `linear_light`: the long thin bar luminaires in frames 2–6, 70–75 and 84–89, all checked in crops. This follows the owner's M51 rule that long bar fixtures are `linear_light` and `led_panel` is only a wide flat panel. The matching objects were changed with them.
+- The vertical acrylic-and-bronze strips on the headboards (frames 21–31) were checked. They are part of the bed's design, not a lamp, and were left unlabelled.
+- Revision **3188**: certification was saved separately. Result: 90/90 exactly-65 scopes, 1,237 positive / 126 class-ignore boxes, 1 local region, `finished=true`.
