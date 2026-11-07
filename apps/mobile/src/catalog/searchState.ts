@@ -80,6 +80,6 @@ export function cardFromDetail(detail: ProductDetail): ProductCard {
     // The detail contract does not expose bundle fields yet; the app does not show bundles.
     isBundle: false, bundleItemCount: 0,
     averageScore: detail.averageScore, reviewCount: detail.reviewCount,
-    family: cardFamilyFromDetail(detail),
+    family: cardFamilyFromDetail(detail), modular: detail.modular,
     width: detail.width, height: detail.height, depth: detail.depth };
 }

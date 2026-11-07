@@ -6639,6 +6639,8 @@ export interface components {
             id: string;
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
+            /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
+            modular: components["schemas"]["ProductModularResponse"] | null;
             mountable: boolean;
             name: string;
             opening: components["schemas"]["OpeningSpecResponse"] | null;
@@ -6690,6 +6692,8 @@ export interface components {
             isBundle: boolean;
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
+            /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
+            modular: components["schemas"]["ProductModularResponse"] | null;
             mountable: boolean;
             name: string;
             price: number;
@@ -6791,6 +6795,8 @@ export interface components {
             /** @enum {string} */
             kind: "OBJECT" | "SURFACE";
             materials: string[];
+            /** @description ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off. */
+            modular: components["schemas"]["ProductModularResponse"] | null;
             mountable: boolean;
             name: string;
             opening: components["schemas"]["OpeningSpecResponse"] | null;
@@ -6852,6 +6858,12 @@ export interface components {
             height: number | null;
             url: string;
             width: number | null;
+        };
+        ProductModularResponse: {
+            /** @description The system single name, shown as is in both locales. */
+            name: string;
+            slug: string;
+            systemId: string;
         };
         ProductPageResponse: {
             facets: components["schemas"]["ProductFacetsResponse"];

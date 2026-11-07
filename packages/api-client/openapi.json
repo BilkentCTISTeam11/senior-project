@@ -6860,6 +6860,17 @@
             ],
             "type": "string"
           },
+          "modular": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductModularResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off."
+          },
           "mountable": {
             "type": "boolean"
           },
@@ -6968,7 +6979,8 @@
           "assetVersions",
           "familyId",
           "familyAxis",
-          "familyMemberCount"
+          "familyMemberCount",
+          "modular"
         ],
         "type": "object"
       },
@@ -7084,6 +7096,17 @@
             ],
             "type": "string"
           },
+          "modular": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductModularResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off."
+          },
           "mountable": {
             "type": "boolean"
           },
@@ -7154,7 +7177,8 @@
           "reviewCount",
           "vendor",
           "category",
-          "family"
+          "family",
+          "modular"
         ],
         "type": "object"
       },
@@ -7570,6 +7594,17 @@
             },
             "type": "array"
           },
+          "modular": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductModularResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off."
+          },
           "mountable": {
             "type": "boolean"
           },
@@ -7691,7 +7726,8 @@
           "vendor",
           "category",
           "otherFromVendor",
-          "family"
+          "family",
+          "modular"
         ],
         "type": "object"
       },
@@ -7874,6 +7910,26 @@
           "url",
           "width",
           "height"
+        ],
+        "type": "object"
+      },
+      "ProductModularResponse": {
+        "properties": {
+          "name": {
+            "description": "The system single name, shown as is in both locales.",
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "systemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "systemId",
+          "slug",
+          "name"
         ],
         "type": "object"
       },

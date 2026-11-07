@@ -29,6 +29,7 @@ vi.mock('../components/catalog/ReviewsSection', () => ({
 const detail = (slug: string): ProductDetail => {
   const m = FAMILY_MEMBERS.find((x) => x.slug === slug)!;
   return {
+    modular: null,
     id: m.productId,
     slug,
     name: `Kanepe ${m.label}`,

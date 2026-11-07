@@ -26,7 +26,7 @@ const tips = [
 ] as const;
 
 export default function Capture() {
-  const { place } = useLocalSearchParams<{ place?: string }>();
+  const { place, compose } = useLocalSearchParams<{ place?: string; compose?: string }>();
   const { t, i18n } = useTranslation();
   const status = useSession((s) => s.status);
   const me = useMe();
@@ -53,7 +53,7 @@ export default function Capture() {
       <Redirect
         href={{
           pathname: '/auth/gate',
-          params: { feature: 'rooms', returnTo: `/rooms/capture${placementSearch(place)}` },
+          params: { feature: 'rooms', returnTo: `/rooms/capture${placementSearch(place, compose)}` },
         }}
       />
     );
@@ -85,7 +85,7 @@ export default function Capture() {
           rawScan?.id ?? null,
         );
       }
-      router.replace(`/rooms/capture-review${placementSearch(place)}`);
+      router.replace(`/rooms/capture-review${placementSearch(place, compose)}`);
     } catch (error) {
       if (useSession.getState().principal?.id !== principalId) return;
       const nativeCode = captureNativeErrorCode(error);

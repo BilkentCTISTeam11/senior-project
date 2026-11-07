@@ -1,6 +1,6 @@
-import { Box, ExternalLink, MapPin, Star } from 'lucide-react';
+import { Box, ExternalLink, MapPin, Sofa, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatDims, formatPrice, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
@@ -61,12 +61,13 @@ export function ProductPage() {
   const canInquire = p.vendor.contactPrefs?.inquiry !== false;
   // CV2-16b1a: a surface finish (paint) is applied to a wall in the editor, never placed in a room as an object.
   const canPlace = p.kind !== 'SURFACE';
+  const configureHref = p.modular ? `/configure/${encodeURIComponent(p.modular.slug)}?from=${encodeURIComponent(p.id)}` : null;
   const family = p.family && familyIsEffective(p.family) ? p.family : null;
   // The previous product stays on screen (marked busy) while a chosen sibling loads.
   const switching = product.isPlaceholderData || (slug !== undefined && slug !== p.slug);
 
   return (
-    <article className="pb-28 md:pb-8" aria-busy={switching || undefined}>
+    <article className={cn(configureHref ? 'pb-48' : 'pb-28', 'md:pb-8')} aria-busy={switching || undefined}>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] md:gap-8">
         <div>
           <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-ink-100 md:aspect-[16/11]">
@@ -240,6 +241,18 @@ export function ProductPage() {
             </div>
           )}
 
+          {p.modular && configureHref && (
+            <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3" data-testid="product-modular-block">
+              <Sofa className="size-5 shrink-0 text-emerald-700" aria-hidden />
+              <p className="min-w-0 flex-1 text-sm text-ink-800">
+                <Trans i18nKey="catalog.modularPart" values={{ name: p.modular.name }} components={{ b: <strong /> }} />
+              </p>
+              <Button size="sm" className="h-11 min-w-11 shrink-0 rounded-lg" disabled={switching} data-testid="product-configure" onClick={() => navigate(configureHref)}>
+                {t('catalog.configure')}
+              </Button>
+            </div>
+          )}
+
           <div
             className={cn(
               'hidden gap-3',
@@ -314,8 +327,13 @@ export function ProductPage() {
       )}
 
       {/* Phones: sticky action bar above the tab bar. */}
-      {(canPlace || canInquire) && (
+      {(canPlace || canInquire || configureHref) && (
         <div className="fixed inset-x-0 bottom-16 z-10 border-t border-ink-200 bg-ink-50/95 p-3 backdrop-blur md:hidden">
+          {p.modular && configureHref && (
+            <Button block className="mb-3 h-11" disabled={switching} data-testid="product-configure-bar" onClick={() => navigate(configureHref)}>
+              {t('catalog.configure')}
+            </Button>
+          )}
           <div className="flex gap-3">
             {canPlace && (
               <Button

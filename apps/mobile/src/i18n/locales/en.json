@@ -880,6 +880,12 @@
       "OUTWARD_RIGHT": "Outward, right hinge"
     }
   },
+  "modular": {
+    "configure": "Configure",
+    "configureA11y": "Configure {{name}}",
+    "unavailable": "Configurator unavailable",
+    "unavailableBody": "This product cannot be configured right now."
+  },
   "productPreview": {
     "loading": "Loading 3D model…",
     "error": "The 3D preview could not be loaded.",

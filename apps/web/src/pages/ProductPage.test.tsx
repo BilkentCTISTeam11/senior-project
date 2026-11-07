@@ -18,9 +18,11 @@ const scene = vi.hoisted(() => ({
   priceUnit: 'M2' as 'M2' | 'LITRE',
   textures: [] as CreditsApi.TextureCredit[],
   placeholder: false,
+  modular: null as { systemId: string; slug: string; name: string } | null,
 }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
+  Trans: ({ i18nKey, values }: { i18nKey: string; values?: Record<string, unknown> }) => `${i18nKey} ${JSON.stringify(values)}`,
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
       options ? `${key} ${JSON.stringify(options)}` : key,
@@ -88,6 +90,7 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
       variants: [],
       asset: null,
       isBundle: false,
+      modular: scene.modular,
       bundleMembers: [],
       otherFromVendor: [],
       vendor: {
@@ -255,4 +258,41 @@ it('shows no texture line for a surface without credited textures', async () => 
   } finally {
     scene.kind = 'OBJECT';
   }
+});
+
+it('MOD-4: a modular product shows the series block and a Yapılandır button that opens the configurator with ?from', async () => {
+  scene.inquiry = true;
+  scene.modular = { systemId: 's1', slug: 'bagley', name: 'Bagley' };
+  try {
+    const el = await mount();
+    const block = el.querySelector('[data-testid="product-modular-block"]')!;
+    expect(block.textContent).toContain('catalog.modularPart');
+    expect(block.textContent).toContain('Bagley');
+    expect(el.querySelector('[data-testid="product-configure-bar"]')).not.toBeNull();
+    // "Odaya yerleştir" stays.
+    expect(el.textContent).toContain('catalog.placeInRoom');
+    await act(async () => el.querySelector<HTMLElement>('[data-testid="product-configure"]')!.click());
+    expect(lastRouter!.state.location.pathname).toBe('/configure/bagley');
+    expect(lastRouter!.state.location.search).toBe('?from=p1');
+  } finally {
+    scene.modular = null;
+  }
+});
+
+it('MOD-4: the phone bar button also opens the configurator', async () => {
+  scene.modular = { systemId: 's1', slug: 'bagley', name: 'Bagley' };
+  try {
+    const el = await mount();
+    await act(async () => el.querySelector<HTMLElement>('[data-testid="product-configure-bar"]')!.click());
+    expect(lastRouter!.state.location.pathname + lastRouter!.state.location.search).toBe('/configure/bagley?from=p1');
+  } finally {
+    scene.modular = null;
+  }
+});
+
+it('MOD-4: a product without a modular system shows no block', async () => {
+  const el = await mount();
+  expect(el.querySelector('[data-testid="product-modular-block"]')).toBeNull();
+  expect(el.querySelector('[data-testid="product-configure-bar"]')).toBeNull();
+  expect(el.textContent).not.toContain('catalog.configure');
 });

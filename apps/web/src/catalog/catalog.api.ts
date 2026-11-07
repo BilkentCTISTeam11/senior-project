@@ -35,6 +35,8 @@ export interface ProductCard {
   category: { id: string; slug: string; name: string };
   /** CV2-05v-2a: colour/material/size siblings; null (or absent on older payloads) without an effective family. */
   family?: ProductCardFamily | null;
+  /** MOD-4: the ACTIVE modular system this product belongs to; null without one or with the flag off. */
+  modular: { systemId: string; slug: string; name: string } | null;
 }
 
 export interface ProductPage {
@@ -149,6 +151,8 @@ export interface ProductDetail {
   otherFromVendor: ProductCard[];
   /** CV2-05v-2a: the visible picker members of this product's family (each with its own price, size and mount). */
   family?: ProductFamilyDetail | null;
+  /** MOD-4: the ACTIVE modular system this product belongs to; null without one or with the flag off. */
+  modular: { systemId: string; slug: string; name: string } | null;
   /** task 19: this product is a set — placed together with one click in the editor. */
   isBundle: boolean;
   bundleMembers: {

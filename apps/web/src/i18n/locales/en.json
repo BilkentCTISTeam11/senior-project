@@ -2758,6 +2758,9 @@
       "more": "More results"
     },
     "mountableBadge": "Wall-mount",
+    "modularBadge": "Modular",
+    "modularPart": "This product is part of the <b>{{name}}</b> modular series",
+    "configure": "Configure",
     "emptyMountable": "No wall-mountable products for this selection.",
     "modelViewerHint": "Drag to rotate · scroll to zoom",
     "modelHd": "HD",

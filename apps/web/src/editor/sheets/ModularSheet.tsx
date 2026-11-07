@@ -16,7 +16,7 @@ import { groupAccess } from '../modularEditing';
 
 /** System slugs seen in this tab, by system id: a `?compose=` draft names the system by id, the public read by slug. */
 const slugById = new Map<string, string>();
-export const rememberModularSlug = (view: Pick<ModularPublicView, 'system'>) => slugById.set(view.system.id, view.system.slug);
+export const rememberModularSlug = (system: { id: string; slug: string }) => slugById.set(system.id, system.slug);
 
 /** The system a group's products belong to: the first of its members' products that still reads as a public ACTIVE system. */
 async function fetchGroupSystem(productIds: readonly string[], signal: AbortSignal): Promise<ModularPublicView> {
@@ -122,7 +122,7 @@ export function ModularSheet({ request }: { request: ModularSheetRequest }) {
     staleTime: 60_000,
   });
   useEffect(() => {
-    if (query.data) rememberModularSlug(query.data);
+    if (query.data) rememberModularSlug(query.data.system);
   }, [query.data]);
 
   const source = useMemo((): Source | { error: string } | null => {

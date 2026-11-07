@@ -14,13 +14,8 @@ import { fetchProductsBatch } from '../editor.api';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
 import { type CatalogNav, catalogEntryKey, catalogQueryKey, readCatalogNav, writeCatalogNav } from '../catalogMemory';
 import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalentPages } from '../equivalents';
-import { fetchModularByProduct, type ModularPublicView } from '../../configurator/modular.api';
 import { useFocusTrap } from '../../configurator/useFocusTrap';
-import { isApiError } from '../../api/client';
 import { rememberModularSlug } from './ModularSheet';
-
-/** Products a by-product read answered 404 for in this session (not in a modular system): a re-tap asks nothing. */
-const NOT_MODULAR = new Set<string>();
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { Sheet } from './Sheet';
 import { useCatalogScrollMemory } from './useCatalogScrollMemory';
@@ -216,24 +211,18 @@ export function CatalogSheet({
     else collapseSheetAfterPick('catalog');
   };
   // `productId` is the card's product, or the member a swatch names: the sibling is fetched, rechecked and added itself.
-  // MOD-4 replaces this (MOD-00 §5.1): a tap on a card of an ACTIVE modular system offers "Tek ürün ekle" or "Yapılandır".
-  const [modularChoice, setModularChoice] = useState<{ productId: string; view: ModularPublicView } | null>(null);
-  const add = async (productId: string, plain = false) => {
+  // MOD-4: a card of an ACTIVE modular system (its `modular` field, flag on) offers "Tek ürün ekle" or "Yapılandır"; no extra request.
+  const modularEnabled = useEditorStore((s) => s.modularEnabled);
+  const [modularChoice, setModularChoice] = useState<{ productId: string; slug: string } | null>(null);
+  const add = async (productId: string, plain = false, modular: ProductCard['modular'] = null) => {
     if (atLimit) return;
     setAdding(productId);
     setNotice(null);
     try {
-      // One by-product read per tap, only with the flag on; a 404 (not in a system) goes straight on to the normal add.
-      if (!plain && mode === 'add' && useEditorStore.getState().modularEnabled && !NOT_MODULAR.has(productId)) {
-        const view = await fetchModularByProduct(productId).catch((error: unknown) => {
-          if (isApiError(error) && error.statusCode === 404) NOT_MODULAR.add(productId);
-          return null;
-        });
-        if (view) {
-          rememberModularSlug(view);
-          setModularChoice({ productId, view });
-          return;
-        }
+      if (!plain && mode === 'add' && modular && useEditorStore.getState().modularEnabled) {
+        rememberModularSlug({ id: modular.systemId, slug: modular.slug });
+        setModularChoice({ productId, slug: modular.slug });
+        return;
       }
       const [full] = await fetchProductsBatch([productId]);
       // Re-check after fetching: another placement may have happened while the request was pending.
@@ -293,7 +282,7 @@ export function CatalogSheet({
       <button
         type="button"
         disabled={atLimit || adding === p.id}
-        onClick={() => void add(p.id)}
+        onClick={() => void add(p.id, false, p.modular ?? null)}
         className="flex flex-col text-left disabled:opacity-50"
       >
         <div className="relative aspect-[4/3] bg-ink-100">
@@ -320,6 +309,11 @@ export function CatalogSheet({
               <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
                 <BrickWall className="size-3" aria-hidden />
                 {t('catalog.mountableBadge')}
+              </span>
+            )}
+            {p.modular && modularEnabled && (
+              <span data-testid="card-modular-badge" className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                {t('catalog.modularBadge')}
               </span>
             )}
           </div>
@@ -359,7 +353,7 @@ export function CatalogSheet({
   const choice = modularChoice && (
     <ModularChoice
       onSingle={() => { const id = modularChoice.productId; setModularChoice(null); void add(id, true); }}
-      onConfigure={() => { const slug = modularChoice.view.system.slug; setModularChoice(null); useEditorStore.getState().openModularSheet({ mode: 'new', systemSlug: slug }); }}
+      onConfigure={() => { const slug = modularChoice.slug; setModularChoice(null); useEditorStore.getState().openModularSheet({ mode: 'new', systemSlug: slug }); }}
       onCancel={() => setModularChoice(null)}
     />
   );
@@ -531,7 +525,7 @@ export function CatalogSheet({
   );
 }
 
-/** MOD-4 replaces this: the single-or-configure choice for a product of an ACTIVE modular system, a real modal outside the scrolling list. */
+/** MOD-4: the single-or-configure choice for a product of an ACTIVE modular system, a real modal outside the scrolling list. */
 function ModularChoice({ onSingle, onConfigure, onCancel }: { onSingle: () => void; onConfigure: () => void; onCancel: () => void }) {
   const { t } = useTranslation();
   const ref = useFocusTrap<HTMLDivElement>(onCancel);

@@ -5,23 +5,23 @@ import { createRoot, type Root } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as EditorApi from './editor.api';
-import { view as publicView } from '../configurator/modular.fixtures';
 import { testI18n } from '../test-i18n';
 import { editorKeydown } from './editorShortcuts';
 import { useEditorStore } from './editor.store';
 import { loadGroup, compOf, guestOn, sceneItem, storedGroup, entryOf, SYSTEM_ID } from './modularStore.fixtures';
 import { state } from './recessTestKit';
+import { ModularSheet } from './sheets/ModularSheet';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import { VariantSheet } from './sheets/StyleSheets';
 import { SelectedItemToolbar } from './three/PlacedItemMesh';
 
-/** MOD-3b §3.2 UI: the group toolbar, the two-choice delete, the member finish picker and the catalogue "Yapılandır" stub. */
+/** MOD-3b §3.2 UI: the group toolbar, the two-choice delete, the member finish picker and the catalogue tap (MOD-4). */
 vi.mock('@react-three/drei', () => ({ Edges: () => null, Html: () => null, useGLTF: vi.fn() }));
 vi.mock('@react-three/fiber', () => ({ useFrame: vi.fn(), useThree: vi.fn() }));
-const api = vi.hoisted(() => ({ byProduct: vi.fn(), fetchBatch: vi.fn() }));
-vi.mock('../configurator/modular.api', () => ({ fetchModularByProduct: api.byProduct }));
-vi.mock('../catalog/catalog.api', () => ({ useInfiniteProducts: () => ({ data: { pages: [{ items: [{ id: 'p1', name: 'P1', price: 1, currency: 'TRY', width: 1, depth: 1, height: 1, has3d: true, bundleItemCount: 0, vendor: { companyName: 'V' }, anchorType: 'FLOOR' }], nextCursor: null }] }, isLoading: false, hasNextPage: false, fetchNextPage: vi.fn() }), formatPrice: () => '1 TRY' }));
+const api = vi.hoisted(() => ({ byProduct: vi.fn(), bySlug: vi.fn(), fetchBatch: vi.fn(), modular: null as { systemId: string; slug: string; name: string } | null }));
+vi.mock('../configurator/modular.api', () => ({ fetchModularByProduct: api.byProduct, fetchModularBySlug: api.bySlug }));
+vi.mock('../catalog/catalog.api', () => ({ useInfiniteProducts: () => ({ data: { pages: [{ items: [{ id: 'p1', name: 'P1', price: 1, currency: 'TRY', width: 1, depth: 1, height: 1, has3d: true, bundleItemCount: 0, vendor: { companyName: 'V' }, anchorType: 'FLOOR', modular: api.modular }], nextCursor: null }] }, isLoading: false, hasNextPage: false, fetchNextPage: vi.fn() }), formatPrice: () => '1 TRY' }));
 vi.mock('../catalog/categories.api', () => ({ useCategoryTree: () => ({ data: [] }) }));
 vi.mock('../auth/auth.api', () => ({ useMe: () => ({ data: { entitlements: { placementsPerDesign: { limit: null } } } }) }));
 vi.mock('./editor.api', async (importOriginal) => ({ ...(await importOriginal<typeof EditorApi>()), fetchProductsBatch: api.fetchBatch }));
@@ -58,6 +58,8 @@ const click = (el: Element | null) => {
 
 beforeEach(() => {
   api.byProduct.mockReset();
+  api.bySlug.mockReset();
+  api.modular = null;
   api.fetchBatch.mockReset().mockResolvedValue([]);
   stored = storedGroup();
   loadGroup(stored.scene);
@@ -233,39 +235,60 @@ describe('member finish picker', () => {
   });
 });
 
-describe('catalogue tap (MOD-4 replaces this)', () => {
+describe('catalogue tap (MOD-4)', () => {
+  const MODULAR = { systemId: SYSTEM_ID, slug: 'bagley', name: 'Bagley' };
   const tap = async () => {
     await render(<CatalogSheet onClose={vi.fn()} />);
     await act(async () => host.querySelector<HTMLElement>('[data-product-id="p1"] button')!.click());
   };
-  it('offers Tek ürün ekle / Yapılandır after one by-product read for a modular product', async () => {
-    api.byProduct.mockResolvedValue(publicView());
+  it('offers Tek ürün ekle / Yapılandır for a modular card with no by-product request, and shows the badge', async () => {
+    api.modular = MODULAR;
     await tap();
-    expect(api.byProduct).toHaveBeenCalledTimes(1);
+    expect(api.byProduct).not.toHaveBeenCalled();
     expect(api.fetchBatch).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="card-modular-badge"]')!.textContent).toBe('Modüler');
     expect(host.querySelector('[data-testid="choice-single"]')!.textContent).toBe('Tek ürün ekle');
     click(host.querySelector('[data-testid="configure-product"]'));
     expect(state().modularSheet).toEqual({ mode: 'new', systemSlug: 'bagley' });
   });
+  it('Tek ürün ekle adds the single product', async () => {
+    api.modular = MODULAR;
+    await tap();
+    await act(async () => host.ownerDocument.querySelector<HTMLElement>('[data-testid="choice-single"]')!.click());
+    expect(api.fetchBatch).toHaveBeenCalledTimes(1);
+  });
   it('focuses Tek ürün ekle, and Escape closes the choice without adding', async () => {
-    api.byProduct.mockResolvedValue(publicView());
+    api.modular = MODULAR;
     await tap();
     expect(document.activeElement).toBe(host.ownerDocument.querySelector('[data-testid="choice-single"]'));
     act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     expect(host.ownerDocument.querySelector('[data-testid="modular-choice"]')).toBeNull();
     expect(api.fetchBatch).not.toHaveBeenCalled();
   });
-  it('a non-modular product (404) adds as before with a single request and no extra UI', async () => {
-    api.byProduct.mockRejectedValue(new Error('404'));
-    await tap();
-    expect(api.byProduct).toHaveBeenCalledTimes(1);
-    expect(api.fetchBatch).toHaveBeenCalledTimes(1);
-    expect(host.querySelector('[data-testid="modular-choice"]')).toBeNull();
-  });
-  it('makes no request with the flag off', async () => {
-    loadGroup(stored.scene, { enabled: false });
+  it('a non-modular card adds as before: no request but the batch, no badge, no choice', async () => {
     await tap();
     expect(api.byProduct).not.toHaveBeenCalled();
     expect(api.fetchBatch).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[data-testid="card-modular-badge"]')).toBeNull();
+    expect(host.querySelector('[data-testid="modular-choice"]')).toBeNull();
+  });
+  it('shows no badge and no choice with the flag off, even for a modular card', async () => {
+    api.modular = MODULAR;
+    loadGroup(stored.scene, { enabled: false });
+    await tap();
+    expect(host.querySelector('[data-testid="card-modular-badge"]')).toBeNull();
+    expect(host.querySelector('[data-testid="modular-choice"]')).toBeNull();
+    expect(api.byProduct).not.toHaveBeenCalled();
+    expect(api.fetchBatch).toHaveBeenCalledTimes(1);
+  });
+  it('a stale modular card whose system now answers 404 opens the configurator not-found state', async () => {
+    api.modular = MODULAR;
+    api.bySlug.mockRejectedValue(Object.assign(new Error('404'), { statusCode: 404 }));
+    await tap();
+    click(host.querySelector('[data-testid="configure-product"]'));
+    const request = state().modularSheet!;
+    await render(<ModularSheet request={request} />);
+    await vi.waitFor(() => expect(host.ownerDocument.querySelector('[data-testid="modular-sheet-error"]')).not.toBeNull());
+    expect(api.bySlug).toHaveBeenCalledWith('bagley', expect.anything());
   });
 });
