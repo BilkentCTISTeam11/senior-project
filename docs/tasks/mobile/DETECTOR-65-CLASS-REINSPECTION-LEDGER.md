@@ -30,7 +30,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M16 | 60 | 60 | 376 | 316 | 79 | 0 | 60/60 | Done r378 (Claude) |
 | M17 | 60 | 60 | 93 | 458 | 88 | 0 | 60/60 | Done r95 (Claude) |
 | M18 | 60 | 60 | 109 | 551 | 182 | 0 | 60/60 | Done r111 (Claude) |
-| M19 | 60 | 60 | 246 | 594 | 19 | 0 | 0/60 | Not started |
+| M19 | 60 | 60 | 246 | 594 | 19 | 0 | 60/60 | Done r247 (Claude) |
 | M20 | 55 | 55 | 277 | 324 | 22 | 0 | 0/55 | Not started |
 | M21 | 60 | 60 | 2190 | 593 | 0 | 107 | 0/60 | Not started |
 | M22 | 60 | 60 | 904 | 533 | 40 | 70 | 0/60 | Not started |
@@ -289,3 +289,16 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The track heads are `track_light`.
 - None of the newer classes appears.
 - Revision **111**: certification was saved separately. Result: 60/60 exactly-65 scopes, 551 positive / 179 class-ignore boxes, 3 ignore regions, `finished=true`.
+
+### M19 (port 8778, r246 → r247)
+
+- All 60 frames were checked one by one. No label change was needed.
+- Already consistent:
+  - The bamboo planters and the white blossom tree are `potted_plant`.
+  - The twig vase is `decoration`.
+  - The glass-globe fixture is `chandelier`.
+  - The round mirrors with a ring LED are `mirror`.
+  - The black mesh is `room_divider`.
+- The close-up partial bamboo stays class-ignore.
+- None of the newer classes appears.
+- Revision **247**: certification only. Result: 60/60 exactly-65 scopes, 594 positive / 19 class-ignore boxes, `finished=true`.
