@@ -7054,6 +7054,10 @@
           "category": {
             "$ref": "#/components/schemas/ProductDetailCategoryResponse"
           },
+          "categorySlug": {
+            "description": "CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.",
+            "type": "string"
+          },
           "colours": {
             "items": {
               "type": "string"
@@ -7223,6 +7227,7 @@
         },
         "required": [
           "kind",
+          "categorySlug",
           "surface",
           "opening",
           "id",
@@ -8916,6 +8921,12 @@
           "coverageM2PerLitre": {
             "type": "number"
           },
+          "packM2": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "paintCode": {
             "type": "string"
           },
@@ -8945,6 +8956,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "wastePct": {
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -8976,6 +8993,12 @@
           "normalMapUrl": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "packM2": {
+            "type": [
+              "number",
               "null"
             ]
           },
@@ -9023,6 +9046,12 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "wastePct": {
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [

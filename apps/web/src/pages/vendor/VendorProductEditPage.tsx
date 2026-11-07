@@ -1,4 +1,4 @@
-import { SurfaceSpecFields } from '../../vendor/SurfaceSpecFields';
+import { SurfaceSpecFields, surfaceWasteProblems } from '../../vendor/SurfaceSpecFields';
 import { OpeningSpecFields } from '../../vendor/OpeningSpecFields';
 import { defaultSurface, type SurfaceSpec, type OpeningSpec } from '../../vendor/products.api';
 import { VendorFamilyCard } from '../../vendor/components/FamilyContext';
@@ -180,7 +180,11 @@ function inputFromForm(form: ProductFormState): ProductInput {
                   coverageM2PerLitre: form.surface.coverageM2PerLitre,
                   coats: form.surface.coats,
                 }
-              : {}),
+              : {
+                  // CV2-18: empty input clears the override (null), it is never sent as 0.
+                  wastePct: form.surface.wastePct ?? null,
+                  packM2: form.surface.packM2 ?? null,
+                }),
           }
         : undefined,
     opening: form.kind === 'OBJECT' ? (form.opening ?? null) : undefined,
@@ -308,6 +312,10 @@ export function VendorProductEditPage() {
   const rootCategory = categories.data
     ? nodeAtPath(categories.data, form.categoryPath, 0)
     : undefined;
+  const leafCategory =
+    categories.data && form.categoryPath.length
+      ? nodeAtPath(categories.data, form.categoryPath, form.categoryPath.length - 1)
+      : undefined;
   const showFixture =
     rootCategory?.slug === 'aydinlatma' ||
     form.anchorType === 'CEILING' ||
@@ -341,6 +349,8 @@ export function VendorProductEditPage() {
         next.externalUrl = t('vendorProducts.validation.url');
       }
     }
+    if (form.kind === 'SURFACE' && Object.keys(surfaceWasteProblems(form.surface)).length)
+      next.surface = t('surfaceProducts.wasteRange');
     if (form.materials.length > 12) next.materials = t('vendorProducts.validation.chips');
     if (form.colours.length > 12) next.colours = t('vendorProducts.validation.chips');
     if (form.styleTags.length > 12) next.styleTags = t('vendorProducts.validation.chips');
@@ -764,6 +774,7 @@ export function VendorProductEditPage() {
               onChange={(v) => setField('surface', v)}
               productId={id}
               textures={product.data?.surface}
+              categorySlug={leafCategory?.slug}
             />
           )}
           {form.kind === 'OBJECT' && form.opening && (

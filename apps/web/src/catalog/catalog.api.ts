@@ -80,6 +80,8 @@ export interface StoreLocation {
 
 export interface ProductDetail {
   kind?: 'OBJECT' | 'SURFACE';
+  /** CV2-18: leaf category slug; absent on an older API. */
+  categorySlug?: string;
   /** A SURFACE's spec (CV2-03r); null for an object. */
   surface?: {
     priceUnit: SurfacePriceUnit;

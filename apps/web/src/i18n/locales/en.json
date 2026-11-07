@@ -1231,6 +1231,8 @@
         },
         "surfaceKind": "Surface finish",
         "surfaceSummary": "{{targets}} · {{price}} TRY / {{unit}} · repeat {{w}} × {{h}} cm",
+        "surfaceWaste": "waste allowance {{pct}}%",
+        "surfacePack": "box/roll {{m2}} m²",
         "surfaceChecksNote": "A surface finish has no size, material or placement checks (it has no 3D model); its price, tile size and category (under Surface Finishes) are checked."
       }
     },
@@ -3305,7 +3307,13 @@
       "empty": "No products found for this surface.",
       "costGroup": "Floor, walls and ceiling",
       "structureCount_one": "{{count}} column/interior wall",
-      "structureCount_other": "{{count}} columns/interior walls"
+      "structureCount_other": "{{count}} columns/interior walls",
+      "wasteInfo": "Waste allowance is the extra material needed for cuts and breakage.",
+      "wasteNet": "Net {{net}} m² + {{pct}}% waste allowance = {{gross}} m²",
+      "wastePacks_one": "Net {{net}} m² + {{pct}}% waste allowance → {{count}} box ({{gross}} m²)",
+      "wastePacks_other": "Net {{net}} m² + {{pct}}% waste allowance → {{count}} boxes ({{gross}} m²)",
+      "wasteSourceVendor": "Waste allowance set by the vendor",
+      "wasteSourceCategory": "Category default"
     },
     "openingProducts": {
       "replace": "Replace with product",
@@ -4843,6 +4851,11 @@
     "paintCode": "Brand colour code",
     "coverage": "Coverage (m²/litre)",
     "coats": "Coats",
+    "wastePct": "Waste allowance (%)",
+    "wasteRange": "Between 0 and 30",
+    "packRange": "Between 0.1 and 50, at most 2 decimals",
+    "wasteDefault": "Leave empty for the category default: {{pct}}%",
+    "packM2": "m² per box / roll",
     "color": "Colour map",
     "normal": "Normal map",
     "roughness": "Roughness map",

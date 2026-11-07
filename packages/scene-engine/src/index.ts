@@ -37,6 +37,7 @@ export * from './surfaceBindings';
 
 export * from './surfacePlacement';
 export * from './surfaces';
+export * from './surfaceWaste';
 export * from './captureClassify';
 
 export * from './capturedEdits';

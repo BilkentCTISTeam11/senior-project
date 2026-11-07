@@ -496,6 +496,7 @@ export class ProductsService {
     const { catalogImportVendor: _importVendor, ...vendor } = p.vendor;
     return {
       kind: p.kind,
+      categorySlug: p.category.slug,
       surface: p.surface,
       opening: p.opening,
       id: p.id,

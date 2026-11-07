@@ -1231,6 +1231,8 @@
         },
         "surfaceKind": "Yüzey malzemesi",
         "surfaceSummary": "{{targets}} · {{price}} ₺ / {{unit}} · tekrar {{w}} × {{h}} cm",
+        "surfaceWaste": "fire payı %{{pct}}",
+        "surfacePack": "kutu/rulo {{m2}} m²",
         "surfaceChecksNote": "Yüzey malzemesinde ölçü, malzeme ve yerleşim kontrolleri yoktur (3D model yok); fiyat, döşeme ölçüsü ve kategori (Yüzey Malzemeleri altında) kontrol edilir."
       }
     },
@@ -3303,7 +3305,13 @@
       "empty": "Bu yüzey için ürün bulunamadı.",
       "costGroup": "Zemin, duvar ve tavan",
       "structureCount_one": "{{count}} kolon/iç duvar",
-      "structureCount_other": "{{count}} kolon/iç duvar"
+      "structureCount_other": "{{count}} kolon/iç duvar",
+      "wasteInfo": "Fire payı; kesim ve kırılma için gereken fazladan malzemedir.",
+      "wasteNet": "Net {{net}} m² + %{{pct}} fire payı = {{gross}} m²",
+      "wastePacks_one": "Net {{net}} m² + %{{pct}} fire payı → {{count}} kutu ({{gross}} m²)",
+      "wastePacks_other": "Net {{net}} m² + %{{pct}} fire payı → {{count}} kutu ({{gross}} m²)",
+      "wasteSourceVendor": "Satıcının belirlediği fire payı",
+      "wasteSourceCategory": "Kategori varsayılanı"
     },
     "openingProducts": {
       "replace": "Ürünle değiştir",
@@ -4837,6 +4845,11 @@
     "paintCode": "Marka renk kodu",
     "coverage": "Kaplama (m²/litre)",
     "coats": "Kat sayısı",
+    "wastePct": "Fire payı (%)",
+    "wasteRange": "0–30 arası",
+    "packRange": "0,1–50 arası, en fazla 2 ondalık",
+    "wasteDefault": "Boş bırakırsan kategori varsayılanı: %{{pct}}",
+    "packM2": "Kutu / rulo başına m²",
     "color": "Renk haritası",
     "normal": "Normal haritası",
     "roughness": "Pürüzlülük haritası",
