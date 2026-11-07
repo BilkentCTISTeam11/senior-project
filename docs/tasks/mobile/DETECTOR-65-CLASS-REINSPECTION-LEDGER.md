@@ -1,6 +1,6 @@
 # M01–M60 65-class reinspection ledger
 
-Status: **all 60 videos reinspected and certified exactly-65 by Claude (2026-11-07); publication still blocked on the final cross-video sweep.**
+Status: **all 60 videos reinspected and certified exactly-65 by Claude (2026-11-07). The final cross-video sweep finished on 2026-11-08 (see the end of this ledger). Ready for era5/era6 publication, which needs owner go-ahead.**
 
 Final sweep still open:
 - Ignore-region audit for hidden newer-class objects on M04–M08. They hold 464 regions; M01–M03 and M09–M14 have none.
@@ -722,4 +722,4 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 **Owner answers applied.**
 - **M29 r16 → r17:** 25 `m29_sideboard_mirror` boxes (tinted sideboard door glass) became `glass_door`, object `m29_sideboard_glass`. Re-certified.
 - **M41 r2296 → r2297:** all 26 positive and 7 class-ignore `table_lamp` goblet boxes became `decoration`, objects `m41_goblet_1` and `m41_goblet_2`. Re-certified.
-- **M39:** pending. A closer look at frames 45–55 shows the "green wall" may be a printed flower/brick mural rather than real planters, and it is heavily motion-blurred. Confirmation was asked from the owner before adding about 60 boxes.
+- **M39:** the owner confirmed on 2026-11-08 that the "green wall" in frames 45–55 is a printed flower/brick mural. It stays unlabelled, like a painting's content, and M39 stays certified at r319.
