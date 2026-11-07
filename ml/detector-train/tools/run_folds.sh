@@ -133,9 +133,13 @@ source_dev="$("$FINDMNT" -n -o SOURCE --target "$PRIVATE" 2>/dev/null || true)"
 case "$source_dev" in */mapper/*|*renoda-veri*) ;; *) die "private root is not on the encrypted mapper device" 3 ;; esac
 apps="$("$NVIDIA_SMI" --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" || die "GPU query failed" 3
 [ -z "${apps//[$' \t\r\n']/}" ] || die "GPU is not idle (compute processes present)" 3
-if pgrep -f 'renoda-train (fit|evaluate)|renoda-data (review|export)' >/dev/null 2>&1; then
-  die "a train/review/export process is already running" 3
-fi
+# The tmux server keeps the argv of the command that first started it; it is not a pipeline process.
+busy=0
+for p in $(pgrep -f 'renoda-train (fit|evaluate)|renoda-data (review|export)' 2>/dev/null || true); do
+  [ "$(ps -o comm= -p "$p" 2>/dev/null || true)" = "tmux: server" ] && continue
+  busy=$((busy + 1))
+done
+[ "$busy" -eq 0 ] || die "a train/review/export process is already running" 3
 [ -d "$DATA_DIR" ] && [ -d "$TRAIN_DIR" ] || die "code directory missing"
 [ -f "$DATA_DIR/$MANIFEST" ] || die "manifest not found in the data dir"
 [ ! -e "$DATA_DIR/.deploy-incomplete" ] && [ ! -e "$TRAIN_DIR/.deploy-incomplete" ] \

@@ -117,7 +117,7 @@ trap restore_hint EXIT
 busy=0
 for p in $(pgrep -f 'renoda-train |renoda-data |run_folds.sh' </dev/null 2>/dev/null || true); do
   [ "$p" = "$$" ] && continue
-  case "$(cat "/proc/$p/comm" 2>/dev/null </dev/null || true)" in "tmux: server"|"") continue ;; esac
+  [ "$(ps -o comm= -p "$p" </dev/null 2>/dev/null || true)" = "tmux: server" ] && continue
   busy=$((busy + 1))
 done
 [ "$busy" -eq 0 ] || fail "a renoda train/data/review process is running"
@@ -200,7 +200,9 @@ done
 echo "offline uv sync ok"
 if [ "$TESTS" = 1 ]; then
   for d in detector-data detector-train; do
-    out="$(cd "$BASE/$d" && UV_OFFLINE=1 uv run --frozen pytest -q </dev/null 2>&1)" || fail "pytest failed in $d"
+    # The deployed tree is not a git repo; tests that record provenance read the commit from the env.
+    out="$(cd "$BASE/$d" && RENODA_DATA_GIT_COMMIT="$COMMIT" RENODA_TRAIN_GIT_COMMIT="$COMMIT" \
+      UV_OFFLINE=1 uv run --frozen pytest -q </dev/null 2>&1)" || fail "pytest failed in $d"
     printf '%s\n' "$out" | tail -n 1
   done
 fi

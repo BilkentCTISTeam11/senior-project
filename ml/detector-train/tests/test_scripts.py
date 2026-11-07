@@ -146,7 +146,7 @@ def test_dry_run_runs_nothing_and_arguments_are_validated(folds):
 
 
 def test_scripts_do_not_use_sudo_or_delete():
-    for path in (RUN_FOLDS, DEPLOY):
+    for path in (p for p in (RUN_FOLDS, DEPLOY) if p.exists()):  # ml/tools is not shipped to the server
         code = [line for line in path.read_text().splitlines() if not line.lstrip().startswith('#')]
         assert not any('sudo' in line for line in code)
         assert path is RUN_FOLDS or all('--delete-excluded' not in line for line in code)
@@ -162,6 +162,8 @@ def git(repo, *args):
 
 @pytest.fixture
 def deploy(tmp_path):
+    if not DEPLOY.exists():
+        pytest.skip('deploy_detector.sh lives in ml/tools, which is not shipped to the server')
     repo, home = tmp_path / 'repo', tmp_path / 'home'
     for d in ('detector-data', 'detector-train'):
         (repo / 'ml' / d).mkdir(parents=True)
