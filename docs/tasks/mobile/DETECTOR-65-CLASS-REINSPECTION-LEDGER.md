@@ -62,7 +62,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M48 | 60 | 60 | 314 | 228 | 88 | 0 | 60/60 | Done r315 (Claude) |
 | M49 | 180 | 180 | 427 | 907 | 64 | 177 | 180/180 | Done r428 (Claude) |
 | M50 | 60 | 60 | 71 | 561 | 0 | 115 | 60/60 | Done r72 (Claude) |
-| M51 | 60 | 60 | 196 | 750 | 0 | 143 | 0/60 | Not started |
+| M51 | 60 | 60 | 196 | 750 | 0 | 143 | 60/60 | Done r197 (Claude) |
 | M52 | 60 | 60 | 138 | 457 | 0 | 173 | 0/60 | Not started |
 | M53 | 60 | 60 | 99 | 560 | 0 | 205 | 0/60 | Not started |
 | M54 | 60 | 60 | 78 | 663 | 0 | 177 | 0/60 | Not started |
@@ -646,3 +646,7 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 ### M50 (port 8809, r71 → r72)
 - Dining/TV-unit showroom. All 60 frames scanned, wide store views (frames 53–54) cropped; track_light and chandelier already labelled, mirror reflections unlabelled.
 - No geometry changes; certified 60/60 exhaustive (561 positive, 0 class-ignore, 115 regions).
+
+### M51 (port 8810, r196 → r197)
+- Living/dining showroom (source of the linear_light rule). All 60 frames scanned; ceiling crops (frames 53, 55) confirm linear_light and track_light heads labelled. Floor vase with dried twigs stays `decoration`.
+- No geometry changes; certified 60/60 exhaustive (750 positive, 0 class-ignore, 143 regions).
