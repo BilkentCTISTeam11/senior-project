@@ -113,8 +113,9 @@ test('pending, review, toggling, preview banner, Uygula (one undo step) and the 
   const calls = await mockAi(page, designId, roomId, { delayMs: 1500 });
   await openAndPropose(page, designId);
 
-  // Pending: progress text, the save pill stays disabled.
-  await expect(page.getByTestId('ai-pending')).toBeVisible();
+  // Pending: the shared sheet opens at small (title row only), so the progress text is attached but not visible there; the save
+  // pill stays disabled.
+  await expect(page.getByTestId('ai-pending')).toBeAttached();
   await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
 
   // Review: groups, the preview banner, a modeless sheet (no dim layer) with the footer inside the viewport.
@@ -141,6 +142,9 @@ test('pending, review, toggling, preview banner, Uygula (one undo step) and the 
   expect((calls.accept[0] as { applied: { itemCount: number } }).applied.itemCount).toBe(4);
   const running = page.getByTestId('running-total');
   const applied = await running.textContent();
+  // Applied also opens at small: raise the sheet (End on its slider) to reach "Geri al".
+  await page.getByTestId('sheet-handle').focus();
+  await page.keyboard.press('End');
   await page.getByTestId('ai-undo').click();
   await expect(running).not.toHaveText(applied!);
 });
