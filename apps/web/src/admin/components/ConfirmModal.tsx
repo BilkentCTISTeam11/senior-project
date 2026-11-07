@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
 import { adminButton } from '../styles';
@@ -16,6 +16,7 @@ export function ConfirmModal({
   tone = 'primary',
   pending,
   error,
+  children,
   onConfirm,
   onClose,
 }: {
@@ -25,6 +26,8 @@ export function ConfirmModal({
   tone?: 'danger' | 'primary';
   pending?: boolean;
   error?: unknown;
+  /** Extra content between the description and the confirm buttons (e.g. a list of preconditions). */
+  children?: ReactNode;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -60,6 +63,7 @@ export function ConfirmModal({
             {description}
           </p>
         )}
+        {children}
         <p className="text-xs text-ink-500">{t('admin.decision.logged')}</p>
         {message && (
           <p role="alert" className="text-sm text-danger-600">

@@ -4827,6 +4827,31 @@
         },
         "type": "object"
       },
+      "ModularAdminRevisionResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "payloadVersion": {
+            "type": "number"
+          },
+          "rev": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rev",
+          "payloadVersion",
+          "payload",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "ModularBoundsMemberResponse": {
         "properties": {
           "cx": {
@@ -4896,6 +4921,123 @@
         "required": [
           "rect",
           "members"
+        ],
+        "type": "object"
+      },
+      "ModularCandidateMappedAtResponse": {
+        "properties": {
+          "finishKey": {
+            "type": "string"
+          },
+          "moduleKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "moduleKey",
+          "finishKey"
+        ],
+        "type": "object"
+      },
+      "ModularCandidatePageResponse": {
+        "properties": {
+          "items": {
+            "description": "By name.",
+            "items": {
+              "$ref": "#/components/schemas/ModularCandidateResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "ModularCandidateResponse": {
+        "properties": {
+          "depth": {
+            "description": "Metres.",
+            "type": "number"
+          },
+          "glbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "mappedAt": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ModularCandidateMappedAtResponse"
+              }
+            ],
+            "description": "Present when the product is mapped in this system (the first row, by module and finish)."
+          },
+          "mobileGlbUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "INACTIVE",
+              "DELETED"
+            ],
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/ModularMappingVariantResponse"
+            },
+            "type": "array"
+          },
+          "width": {
+            "description": "Metres.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "width",
+          "depth",
+          "price",
+          "thumbnailUrl",
+          "glbUrl",
+          "mobileGlbUrl",
+          "variants"
         ],
         "type": "object"
       },
@@ -4981,6 +5123,13 @@
             "description": "Metres.",
             "type": "number"
           },
+          "glbUrl": {
+            "description": "Current validated asset.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "height": {
             "description": "Metres.",
             "type": "number"
@@ -4988,8 +5137,19 @@
           "id": {
             "type": "string"
           },
+          "mobileGlbUrl": {
+            "description": "Current validated asset, mobile derivative.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
+          },
+          "price": {
+            "description": "Product price (admin-only read, also for non-public products).",
+            "type": "number"
           },
           "status": {
             "enum": [
@@ -5007,6 +5167,13 @@
               "null"
             ]
           },
+          "thumbnailUrl": {
+            "description": "First product image.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "width": {
             "description": "Metres.",
             "type": "number"
@@ -5018,7 +5185,11 @@
           "width",
           "depth",
           "height",
-          "status"
+          "status",
+          "price",
+          "thumbnailUrl",
+          "glbUrl",
+          "mobileGlbUrl"
         ],
         "type": "object"
       },
@@ -5836,6 +6007,10 @@
           },
           "vendorId": {
             "type": "string"
+          },
+          "vendorName": {
+            "description": "The vendor company name.",
+            "type": "string"
           }
         },
         "required": [
@@ -5852,7 +6027,8 @@
           "moderatedVersion",
           "createdAt",
           "updatedAt",
-          "mappingCount"
+          "mappingCount",
+          "vendorName"
         ],
         "type": "object"
       },
@@ -13047,6 +13223,74 @@
         ]
       }
     },
+    "/api/v1/admin/modular-systems/{id}/candidates": {
+      "get": {
+        "description": "Vendor and category come from the system. `q` is a case-insensitive name search.",
+        "operationId": "AdminModularSystemsController_candidates_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive name search.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page number (50 products per page, by name).",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularCandidatePageResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The system vendor's non-deleted products in the system category subtree (the mapping picker), by name, 50 per page",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/modular-systems/{id}/mapping": {
       "put": {
         "operationId": "AdminModularSystemsController_putMapping_v1",
@@ -13194,6 +13438,63 @@
           }
         ],
         "summary": "Append revision (baseRev ?? 0) + 1 and move the system to it; baseRev is the compare-and-set token",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/modular-systems/{id}/revisions/{rev}": {
+      "get": {
+        "operationId": "AdminModularSystemsController_revision_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Revision number (from 1).",
+            "in": "path",
+            "name": "rev",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularAdminRevisionResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One revision of a system in any status (read-only, the admin history)",
         "tags": [
           "admin"
         ]

@@ -17,6 +17,7 @@ import {
   removeModule,
   selfOverlaps,
   setModuleFinish,
+  defaultConnectors,
   structuralCompositionIssues,
   swapFinish,
   validateModularRevPayload,
@@ -458,5 +459,34 @@ describe('MOD-1a validateModularRevPayload and modularCatalogOf', () => {
     expect(bounds.rect.minZ).toBeCloseTo(-0.4955, 6);
     expect(bounds.members.size).toBe(3);
     expect(compositionBounds({ ...comp, anchorItemId: 'ghost' }, rev)).toBeNull();
+  });
+});
+
+describe('MOD-2 defaultConnectors (MOD-00 §3.2 table)', () => {
+  it('is the exported copy the test kit uses, with stable l/r/f keys and FRONT mates', () => {
+    const types = new Set<string>();
+    for (const t of Object.values(JOIN_TESTS)) {
+      for (const [key, type, w, d] of t.modules) {
+        types.add(type);
+        const connectors = defaultConnectors(type, { w, d });
+        expect(moduleDef(key, type, w, d).connectors).toEqual(connectors);
+        for (const c of connectors) {
+          expect(['l', 'r', 'f']).toContain(c.key);
+          if (c.side === 'FRONT') expect(c.mates).toBeDefined();
+          else expect(c.mates).toBeUndefined();
+        }
+      }
+    }
+    expect([...types].sort()).toEqual(['ARMLESS', 'ARM_LEFT', 'ARM_RIGHT', 'CHAISE', 'CORNER', 'CORNER_SOFA_LEFT'].sort());
+  });
+
+  it('puts connectors on the back edge, FRONT on the front, and carries the profile', () => {
+    expect(defaultConnectors('ARMLESS', { w: 2, d: 1 }, 'bagley')).toEqual([
+      { key: 'l', x: -1, z: -0.5, side: 'LEFT', profile: 'bagley' },
+      { key: 'r', x: 1, z: -0.5, side: 'RIGHT', profile: 'bagley' },
+    ]);
+    expect(defaultConnectors('CORNER', { w: 1, d: 1 })[1]).toEqual({ key: 'f', x: 0.5, z: 0.5, side: 'FRONT', profile: 'seat', mates: 'LEFT' });
+    expect(defaultConnectors('CORNER_SOFA_RIGHT', { w: 2, d: 1 })).toEqual([{ key: 'f', x: -1, z: 0.5, side: 'FRONT', profile: 'seat', mates: 'RIGHT' }]);
+    expect(defaultConnectors('OTTOMAN', { w: 1, d: 1 })).toEqual([]);
   });
 });

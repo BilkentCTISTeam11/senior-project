@@ -38,6 +38,7 @@ describe('MOD-1b modular systems', () => {
   const flags = { MODULAR_ENABLED: false };
   const emails: string[] = [];
   const productIds: string[] = [];
+  const categoryIds: string[] = [];
   let t: TestApp;
   let admin: string;
   let rootCategoryId: string;
@@ -190,6 +191,7 @@ describe('MOD-1b modular systems', () => {
     try {
       await purgeSystems();
       await t.prisma.product.deleteMany({ where: { id: { in: productIds } } });
+      await t.prisma.category.deleteMany({ where: { id: { in: categoryIds } } });
       await t.prisma.user.deleteMany({ where: { email: { in: emails } } });
     } finally {
       await t.close();
@@ -254,6 +256,17 @@ describe('MOD-1b modular systems', () => {
       const detail = await t.http().get(`${api}/admin/modular-systems/${id}`).set(bearer(admin)).expect(200);
       expect(detail.body.revisions.map((r: { rev: number }) => r.rev)).toEqual([2, 1]);
       expect(detail.body.currentRevision.rev).toBe(2);
+      // The admin revision read serves a DRAFT system's revisions (the pinned read does not) and carries the list vendor name.
+      const one = await t.http().get(`${api}/admin/modular-systems/${id}/revisions/1`).set(bearer(admin)).expect(200);
+      expect(Object.keys(one.body).sort()).toEqual(['createdAt', 'payload', 'payloadVersion', 'rev']);
+      expect(one.body).toMatchObject({ rev: 1, payloadVersion: 1 });
+      await t.http().get(`${api}/admin/modular-systems/${id}/revisions/3`).set(bearer(admin)).expect(404);
+      await t.http().get(`${api}/admin/modular-systems/${randomUUID()}/revisions/1`).set(bearer(admin)).expect(404);
+      await t.http().get(`${api}/admin/modular-systems/${id}/revisions/x`).set(bearer(admin)).expect(400);
+      await t.http().get(`${api}/admin/modular-systems/${id}/revisions/1`).expect(401);
+      await t.http().get(`${api}/admin/modular-systems/${id}/revisions/1`).set(bearer(vendor.token)).expect(403);
+      const listed = await t.http().get(`${api}/admin/modular-systems`).query({ vendorId: vendor.id }).set(bearer(admin)).expect(200);
+      expect(listed.body.items.find((x: { id: string }) => x.id === id).vendorName).toEqual(expect.any(String));
     });
 
     it('PATCH: a CAS race lands once; a no-op writes nothing; the status path refuses DRAFT -> HIDDEN', async () => {
@@ -408,6 +421,125 @@ describe('MOD-1b modular systems', () => {
       // Soft-deleting or taking down a mapped product stays free (designs and public reads handle it).
       await t.prisma.product.update({ where: { id: dove.get('corner')! }, data: { deletedAt: new Date() } });
       await t.prisma.product.update({ where: { id: dove.get('corner')! }, data: { deletedAt: null } });
+    });
+  });
+
+  describe('candidates (MOD-2)', () => {
+    const candidates = (id: string, qs = '', token = admin) => t.http().get(`${api}/admin/modular-systems/${id}/candidates${qs}`).set(bearer(token));
+
+    it('lists only the system vendor products of the category subtree; paging and q; rows carry media, variants and mappedAt', async () => {
+      const id = (await create().expect(201)).body.id as string;
+      await revise(id, null).expect(201);
+      const own = await Promise.all(Array.from({ length: 52 }, (_, i) => product('armless-chair', { name: `Cand ${stamp} ${String(i).padStart(2, '0')}` })));
+      const wrongVendor = await product('armless-chair', { vendorId: otherVendor.id, name: `Cand ${stamp} foreign` });
+      const wrongCategory = await product('armless-chair', { categoryId: otherCategoryId, name: `Cand ${stamp} outside` });
+      const deleted = await product('armless-chair', { deletedAt: new Date(), name: `Cand ${stamp} deleted` });
+      // The subtree rule is always exercised: this test creates its own child category (removed in afterAll).
+      const child = await t.prisma.category.create({ data: { name: `Cand ${stamp} child`, slug: `cand-${stamp}-child`, depth: 1, parentId: rootCategoryId } });
+      categoryIds.push(child.id);
+      const sub = await product('armless-chair', { categoryId: child.id, name: `Cand ${stamp} sub` });
+      // Non-public products are candidates too, with their status; a draft and an inactive one.
+      const draft = await product('armless-chair', { status: 'DRAFT', name: `Cand ${stamp} draft` });
+      const inactive = await product('armless-chair', { status: 'INACTIVE', name: `Cand ${stamp} inactive` });
+
+      const first = await candidates(id, `?q=${encodeURIComponent(`cand ${stamp}`.toUpperCase())}`).expect(200);
+      const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
+      expect(first.body).toMatchObject({ total: own.length + 3, page: 1, pageSize: 50 });
+      expect(first.body.items).toHaveLength(50);
+      const second = await candidates(id, `?q=${encodeURIComponent(`Cand ${stamp}`)}&page=2`).expect(200);
+      const seen = [...ids(first.body.items), ...ids(second.body.items)];
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(seen).toEqual(expect.arrayContaining(own));
+      for (const excluded of [wrongVendor, wrongCategory, deleted]) expect(seen).not.toContain(excluded);
+      expect(seen).toEqual(expect.arrayContaining([sub, draft, inactive]));
+      expect(second.body.items.length).toBe(own.length + 3 - 50);
+      const byId = new Map<string, { status: string }>([...first.body.items, ...second.body.items].map((r: { id: string; status: string }) => [r.id, r]));
+      expect(byId.get(draft)?.status).toBe('DRAFT');
+      expect(byId.get(inactive)?.status).toBe('INACTIVE');
+      expect(byId.get(sub)?.status).toBe('ACTIVE');
+
+      const narrow = await candidates(id, `?q=${encodeURIComponent(`${stamp} 07`)}`).expect(200);
+      expect(narrow.body.items.map((r: { name: string }) => r.name)).toEqual([`Cand ${stamp} 07`]);
+      expect(narrow.body.items[0]).toEqual({
+        id: own[7], name: `Cand ${stamp} 07`, status: 'ACTIVE', width: 0.674, depth: 1.02, price: expect.any(Number),
+        thumbnailUrl: null, glbUrl: null, mobileGlbUrl: null, variants: [],
+      });
+      await candidates(id, '?q=%00zz').expect(400);
+      // a blank q is refused (400), not read as "everything"
+      await candidates(id, '?q=%20%20%20').expect(400);
+      await candidates(id, '?q=%09').expect(400);
+      await candidates(id, '?q=').expect(400);
+      await candidates(id, '?q=zz-nothing-%25').expect(200);
+      await candidates(id, '?page=0').expect(400);
+      await candidates('not-a-uuid').expect(400);
+      await candidates('00000000-0000-4000-8000-000000000000').expect(404);
+    });
+
+    it('mappedAt, variants and current media; a query cannot widen vendor or category', async () => {
+      const { id, dove } = await bagley();
+      const chair = dove.get('armless-chair')!;
+      await t.prisma.productVariant.create({ data: { productId: chair, name: 'Gri', type: 'COLOUR', value: '#888888', available: false } });
+      await t.prisma.productImage.create({ data: { productId: chair, objectKey: `k-${stamp}`, url: `http://localhost/${stamp}.webp`, sortOrder: 0 } });
+      await t.prisma.asset3D.create({
+        data: { productId: chair, tier: 'TIER1_TEAM', sourceFormat: 'GLB', glbUrl: `http://localhost/${stamp}.glb`, mobileGlbUrl: `http://localhost/${stamp}-m.glb`, version: 1, status: 'VALIDATED', isCurrent: true, boundsWidth: 1, boundsDepth: 1, boundsHeight: 1 },
+      });
+      await candidates(id, `?vendorId=${otherVendor.id}`).expect(400);
+      await candidates(id, `?categoryId=${otherCategoryId}`).expect(400);
+      const res = await candidates(id, `?q=armless-chair ${stamp}`).expect(200);
+      const row = res.body.items.find((r: { id: string }) => r.id === chair);
+      expect(row).toMatchObject({
+        thumbnailUrl: `http://localhost/${stamp}.webp`, glbUrl: `http://localhost/${stamp}.glb`, mobileGlbUrl: `http://localhost/${stamp}-m.glb`,
+        variants: [{ name: 'Gri', available: false }], mappedAt: { moduleKey: 'armless-chair', finishKey: 'dove' },
+      });
+      const free = res.body.items.find((r: { id: string }) => r.id !== chair);
+      if (free) expect(free).not.toHaveProperty('mappedAt');
+
+      // Only the current VALIDATED asset feeds the URLs: a newer ADMIN_REVIEW or PENDING version never shows, and an old
+      // non-current one neither.
+      await t.prisma.asset3D.create({
+        data: { productId: chair, tier: 'TIER1_TEAM', sourceFormat: 'GLB', glbUrl: `http://localhost/${stamp}-review.glb`, mobileGlbUrl: `http://localhost/${stamp}-review-m.glb`, version: 2, status: 'ADMIN_REVIEW', isCurrent: true, boundsWidth: 1, boundsDepth: 1, boundsHeight: 1 },
+      });
+      await t.prisma.asset3D.create({
+        data: { productId: chair, tier: 'TIER1_TEAM', sourceFormat: 'GLB', glbUrl: `http://localhost/${stamp}-pending.glb`, version: 3, status: 'PENDING', isCurrent: false, boundsWidth: 1, boundsDepth: 1, boundsHeight: 1 },
+      });
+      const again = await candidates(id, `?q=armless-chair ${stamp}`).expect(200);
+      const same = again.body.items.find((r: { id: string }) => r.id === chair);
+      expect(same).toMatchObject({ glbUrl: `http://localhost/${stamp}.glb`, mobileGlbUrl: `http://localhost/${stamp}-m.glb` });
+      expect(JSON.stringify(same)).not.toContain('review');
+      expect(JSON.stringify(same)).not.toContain('pending');
+      // once the only current asset is not VALIDATED, there are no model URLs at all
+      await t.prisma.asset3D.updateMany({ where: { productId: chair, version: 1 }, data: { status: 'ADMIN_REVIEW' } });
+      const none = (await candidates(id, `?q=armless-chair ${stamp}`).expect(200)).body.items.find((r: { id: string }) => r.id === chair);
+      expect(none).toMatchObject({ glbUrl: null, mobileGlbUrl: null });
+      const detailNone = await t.http().get(`${api}/admin/modular-systems/${id}`).set(bearer(admin)).expect(200);
+      expect(detailNone.body.mapping.find((m: { productId: string }) => m.productId === chair).product).toMatchObject({ glbUrl: null, mobileGlbUrl: null });
+    });
+
+    it('MODERATOR, VENDOR_OPS and ANALYST read (200); CONTENT_EDITOR, vendors 403; anonymous 401', async () => {
+      const id = (await create().expect(201)).body.id as string;
+      const [moderator, ops, analyst, editor] = await Promise.all([staff('MODERATOR'), staff('VENDOR_OPS'), staff('ANALYST'), staff('CONTENT_EDITOR')]);
+      for (const token of [moderator, ops, analyst]) await candidates(id, '', token).expect(200);
+      await candidates(id, '', editor).expect(403);
+      await candidates(id, '', vendor.token).expect(403);
+      await t.http().get(`${api}/admin/modular-systems/${id}/candidates`).expect(401);
+    });
+
+    it('detail mapping rows carry the product price and current media, also for a non-public product', async () => {
+      const { id, dove } = await bagley();
+      const corner = dove.get('corner')!;
+      await t.prisma.product.update({ where: { id: corner }, data: { status: 'INACTIVE' } });
+      await t.prisma.productImage.create({ data: { productId: corner, objectKey: `d-${stamp}`, url: `http://localhost/${stamp}-d.webp`, sortOrder: 0 } });
+      await t.prisma.asset3D.create({
+        data: { productId: corner, tier: 'TIER1_TEAM', sourceFormat: 'GLB', glbUrl: `http://localhost/${stamp}-d.glb`, mobileGlbUrl: `http://localhost/${stamp}-dm.glb`, version: 1, status: 'VALIDATED', isCurrent: true, boundsWidth: 1, boundsDepth: 1, boundsHeight: 1 },
+      });
+      const res = await t.http().get(`${api}/admin/modular-systems/${id}`).set(bearer(admin)).expect(200);
+      const row = res.body.mapping.find((m: { productId: string }) => m.productId === corner);
+      expect(row.product).toMatchObject({
+        status: 'INACTIVE', price: expect.any(Number), thumbnailUrl: `http://localhost/${stamp}-d.webp`,
+        glbUrl: `http://localhost/${stamp}-d.glb`, mobileGlbUrl: `http://localhost/${stamp}-dm.glb`,
+      });
+      const bare = res.body.mapping.find((m: { productId: string }) => m.productId === dove.get('armless-chair'));
+      expect(bare.product).toMatchObject({ thumbnailUrl: null, glbUrl: null, mobileGlbUrl: null });
     });
   });
 
