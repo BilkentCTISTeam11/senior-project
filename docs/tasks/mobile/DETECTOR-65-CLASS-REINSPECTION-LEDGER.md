@@ -12,8 +12,8 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 
 | M | Frames | Initially reviewed | Revision | Positive | Class-ignore | Regions | Explicit 65/total | New pass |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
-| M01 | 59 | 59 | 3278 | 599 | 20 | 0 | 59/59 | Done r3280 (Claude) |
-| M02 | 60 | 60 | 2335 | 686 | 120 | 0 | 0/60 | Not started |
+| M01 | 59 | 59 | 3278 | 599 | 20 | 0 | 59/59 | Done r3282 (Claude) |
+| M02 | 60 | 60 | 2335 | 686 | 120 | 0 | 60/60 | Done r2338 (Claude) |
 | M03 | 90 | 90 | 3186 | 1248 | 127 | 0 | 0/90 | Not started |
 | M04 | 60 | 60 | 802 | 274 | 48 | 54 | 0/60 | Not started |
 | M05 | 90 | 90 | 149 | 888 | 7 | 128 | 0/90 | Not started |
@@ -126,3 +126,20 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - Service: isolated 65-class package (`classes.json` sha256 `d31849000f0f…`, verified both locally and on the server), port 8765, starting revision 3279 (labels identical to the r3278 baseline).
 - All 59 frames were reviewed against all 65 classes, at full size where frames were dense (frames 21, 22, 38–40), with a boxless view for the busy ones. No missing, wrong or duplicate box was found. None of the seven newer classes occurs in M01. The ceiling fan behind the chandelier in frames 38–39 (`arka_ceiling_fan_1`) and the large recessed downlights labelled `spotlight` were kept, in line with neighbouring frames.
 - Certification was saved separately with no box or ignore changes: revision **3280**. A fresh read returned 59/59 `reviewed`, `exhaustive` and `exhaustive_classes` equal to the exact 65-class list, boxes and ignore regions byte-identical to before, `finished=true` and zero pending items.
+
+### Owner decisions during the Claude pass (2026-11-07)
+
+- **Ceiling air grilles.** A long slatted supply grille set into a soffit (ducted AC outlet, with no unit visible) is not a product class. Delete any box on it, whether `ceiling_fan`, `air_conditioner` or anything else, and never add a new one. The owner considered `air_conditioner` and a new `air_vent` class and chose deletion.
+- **Gooseneck reading lamps fixed to the side of a headboard** are `wall_sconce` (a lamp fixed to the vertical panel of a piece of furniture). The box covers the head, the arm and the mount.
+
+### M01 — correction after the grille decision
+
+- Revision 3281: the two `arka_ceiling_fan_1` boxes on the grille (frames 38 and 39) were deleted, and their unused object was removed. The class-ignore `ceiling_fan` box in frame 20, a blurred thin wall strip that matches no class, became a class-agnostic local ignore region.
+- Revision **3282**: certification was saved separately. Result: 59/59 exactly-65 scopes, 597 positive / 19 class-ignore boxes, 1 local ignore region, `finished=true`.
+
+### M02 — complete (60/60)
+
+- The service was swapped to the isolated 65-class package with `.tmp/claude65/swap65.sh`. That script writes a private backup to `.tmp/m02-review65/pre-review-*-r2335`, stops only the verified M02 process gracefully, starts tmux `review-M02-65` on the original port 8766, and confirms the label dictionary is unchanged.
+- Revision 2336 added 18 `wall_sconce` boxes for the two headboard reading lamps: `m02_sconce_plant_side` in frames 4–7, 28–34 and 58, and `m02_sconce_vase_side` in frames 8 and 22–26.
+- Revision 2337 deleted 8 grille `ceiling_fan` boxes in frames 9, 10 and 54–59, along with two unused objects. Four class-ignore `ceiling_fan` boxes in the mirror reflections of frames 43, 44 and 47 actually covered reflected track-light heads, so they became class-ignore `track_light` boxes.
+- Revision **2338**: certification was saved separately. Result: 60/60 exactly-65 scopes, boxes unchanged by the certification, 696 positive / 120 class-ignore boxes, `finished=true`, 0 pending items.
