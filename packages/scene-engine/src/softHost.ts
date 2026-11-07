@@ -12,7 +12,13 @@ import type { ProductDims } from './validation';
 export const SOFT_SEAT_MIN_FRACTION = 0.05;
 export const SOFT_SEAT_MAX_FRACTION = 0.95;
 /** A model whose height is outside this band is not trusted to carry the fraction (fail closed). Metres. */
-export const SOFT_HOST_HEIGHT_BAND = { min: 0.6, max: 1.3 } as const;
+export const SOFT_HOST_HEIGHT_BAND = { min: 0.3, max: 1.3 } as const;
+/**
+ * Below this height the model is a platform/divan bed (or a low sofa): its top is the mattress/seat itself, not a
+ * headboard or backrest, so the seat plane is `LOW_MODEL_SEAT_FRACTION` of the height instead of the rule's fraction.
+ */
+export const LOW_MODEL_HEIGHT = 0.6;
+export const LOW_MODEL_SEAT_FRACTION = 0.9;
 
 /** The seat fraction a FLOOR host offers this guest, or null when it is not a soft host for it. */
 export function softSeatFraction(
@@ -25,7 +31,7 @@ export function softSeatFraction(
   if (f < SOFT_SEAT_MIN_FRACTION || f > SOFT_SEAT_MAX_FRACTION) return null;
   if (!guest.categorySlug || !host.softHostGuests?.includes(guest.categorySlug)) return null;
   if (!(host.height >= SOFT_HOST_HEIGHT_BAND.min && host.height <= SOFT_HOST_HEIGHT_BAND.max)) return null;
-  return f;
+  return host.height < LOW_MODEL_HEIGHT ? LOW_MODEL_SEAT_FRACTION : f;
 }
 
 /**

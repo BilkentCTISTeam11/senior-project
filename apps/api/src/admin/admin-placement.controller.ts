@@ -187,6 +187,22 @@ export class AdminPlacementController {
           throw new ConflictException({ code: 'RULE_REVISION_STALE', message: 'This rule changed since it was loaded. Reload and try again.', details: { currentUpdatedAt: current.updatedAt.toISOString() } });
         }
       }
+      // Task 63: soft-host guests must be real leaf categories, and guests and fraction are set or cleared together
+      // (judged on the resulting rule, so a one-sided edit of an existing rule is refused too).
+      if (dto.softHostGuests !== undefined || dto.softHostSeatFraction !== undefined) {
+        const current = await tx.categoryPlacementRule.findUnique({ where: { categoryId }, select: { softHostGuests: true, softHostSeatFraction: true } });
+        const guests = [...new Set(dto.softHostGuests ?? current?.softHostGuests ?? [])];
+        const fraction = dto.softHostSeatFraction !== undefined ? dto.softHostSeatFraction : (current?.softHostSeatFraction ?? null);
+        if ((guests.length > 0) !== (fraction !== null)) {
+          throw new BadRequestException({ code: 'PLACEMENT_SOFT_HOST', message: 'Soft-host guests and the seat fraction must be set or cleared together.' });
+        }
+        if (dto.softHostGuests !== undefined && guests.length) {
+          const leaves = await tx.category.findMany({ where: { slug: { in: guests }, children: { none: {} } }, select: { slug: true } });
+          const known = new Set(leaves.map((c) => c.slug));
+          const unknown = guests.filter((g) => !known.has(g));
+          if (unknown.length) throw new BadRequestException({ code: 'PLACEMENT_SOFT_HOST_GUEST', message: `Unknown leaf categories: ${unknown.join(', ')}.`, details: { unknown } });
+        }
+      }
       // Only the new recess fields preserve on omission; the old anchor/fixture semantics are unchanged.
       const data = {
         defaultAnchor: dto.defaultAnchor,

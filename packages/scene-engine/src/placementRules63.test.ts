@@ -30,6 +30,9 @@ const products = (extra: Partial<ProductDims> = {}) => new Map<string, ProductDi
   P('rad', { width: 1, depth: 0.1, height: 0.6, anchorType: 'WALL', categorySlug: 'petek' }),
   P('rug', { width: 2, depth: 1.5, height: 0.015, categorySlug: 'hali' }),
   P('lamp', { width: 0.3, depth: 0.3, height: 1.6, categorySlug: 'lambader' }),
+  P('cabinet', { width: 0.8, depth: 0.35, height: 0.7, anchorType: 'WALL', categorySlug: 'mutfak-dolabi' }),
+  P('hood', { width: 0.9, depth: 0.5, height: 0.4, anchorType: 'WALL', categorySlug: 'davlumbaz' }),
+  P('lowbed', { width: 1.6, depth: 2, height: 0.45, categorySlug: 'yatak', softHostGuests: ['kirlent'], softHostSeatFraction: 0.45 }),
   P('headboard', { width: 1.6, depth: 0.08, height: 0.9, anchorType: 'WALL', categorySlug: 'yatak-basligi' }),
 ]);
 const it0 = (id: string, productId: string, x: number, y: number, z: number, anchor: PlacedItem['anchor'], extra: Partial<PlacedItem> = {}): PlacedItem => ({
@@ -90,6 +93,26 @@ describe('task 63 A — soft hosts (cushions on a sofa or bed)', () => {
     expect(spot?.position.y).toBeCloseTo(0.42, 6);
     expect(spot?.hostId).toBe('s');
   });
+});
+
+describe('task 63 A — low beds (0.3-0.6 m model: the top is the mattress)', () => {
+  it('a 0.45 m bed accepts a cushion at 0.9 x height; a 0.2 m model still fails closed', () => {
+    const bed = it0('s', 'lowbed', 3, 0, 3, 'FLOOR');
+    expect(softSeatFraction(products().get('lowbed')!, 'FLOOR', { categorySlug: 'kirlent' })).toBe(0.9);
+    expect(run([bed, onSofa(0.4)]).issues.filter((i) => i.code === 'ANCHOR_SURFACE')).toEqual([]);
+    const flat = new Map(products()); flat.set('lowbed', { ...flat.get('lowbed')!, height: 0.2 });
+    expect(run([bed, onSofa(0.1)], flat).issues.find((i) => i.code === 'ANCHOR_SURFACE')).toMatchObject({ details: { reason: 'host-disabled' } });
+  });
+});
+
+describe('task 63 B — window dressing is never checked against what hangs behind it (owner Q2)', () => {
+  it.each([['radiator', 'rad', 0.5], ['wall shelf', 'shelf', 1.0], ['wall cabinet', 'cabinet', 1.0], ['hood', 'hood', 1.2], ['sconce', 'sconce', 1.0]])(
+    'a curtain, a blind and a rail over a %s do not BLOCK', (_n, product, y) => {
+      for (const dress of ['curtain', 'rail']) {
+        const r = run([wall('d', dress, 2.1, dress === 'rail' ? y : 0.2), wall('b', product, 2.1, y)]);
+        expect(kinds(r.issues), `${dress} over ${product}`).not.toContain('BLOCK:wall');
+      }
+    });
 });
 
 describe('task 63 B — two wall items overlap (BLOCK)', () => {

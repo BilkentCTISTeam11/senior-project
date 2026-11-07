@@ -15,7 +15,6 @@ const SHELF_SLUG = 'duvar-rafi';
 const SHELF_REST_TOLERANCE = 0.03;
 /** Window dressing: layered over a window by design. Curtains are not checked against furniture (owner Q2). */
 export const WINDOW_DRESSING = new Set(['perde', 'kornis', 'stor', 'tul']);
-const WALL_DECOR = new Set(['tablo', 'ayna', 'duvar-aplik', 'duvar-saati']);
 const OPENING_SLUGS = new Set(['kapi', 'pencere']);
 /** Thin floor items never trip the wall-vs-floor warning: lamps, plants, anything smaller than this plan area (m²). */
 const THIN_FLOOR_SLUGS = new Set(['lambader', 'bitki']);
@@ -38,8 +37,9 @@ export function wallPairLayered(a: PlacedEntry, b: PlacedEntry): boolean {
   if (sa === 'yatak-basligi' && ['tablo', 'duvar-aplik', 'ayna'].includes(sb)) return true;
   if (sb === 'yatak-basligi' && ['tablo', 'duvar-aplik', 'ayna'].includes(sa)) return true;
   if (unordered(sa, sb, 'duvar-aplik', 'ayna')) return true;
-  if (WINDOW_DRESSING.has(sa) && (WALL_DECOR.has(sb) || (WINDOW_DRESSING.has(sb) && sa !== sb))) return true;
-  if (WINDOW_DRESSING.has(sb) && WALL_DECOR.has(sa)) return true;
+  // Owner Q2: window dressing is layered over whatever hangs behind it (radiator, shelf, cabinet, hood, art); only two
+  // pieces of the same slug (two curtains, two rails) still overlap.
+  if (WINDOW_DRESSING.has(sa) || WINDOW_DRESSING.has(sb)) return sa !== sb;
   const rest = (art: PlacedEntry, shelf: PlacedEntry) =>
     SHELF_ART.has(slugOf(art)) && slugOf(shelf) === SHELF_SLUG && Math.abs(bottom(art) - top(shelf)) <= SHELF_REST_TOLERANCE;
   return rest(a, b) || rest(b, a);
