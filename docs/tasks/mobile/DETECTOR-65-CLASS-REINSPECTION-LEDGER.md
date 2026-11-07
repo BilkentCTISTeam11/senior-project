@@ -15,7 +15,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M01 | 59 | 59 | 3278 | 599 | 20 | 0 | 59/59 | Done r3282 (Claude) |
 | M02 | 60 | 60 | 2335 | 686 | 120 | 0 | 60/60 | Done r2338 (Claude) |
 | M03 | 90 | 90 | 3186 | 1248 | 127 | 0 | 90/90 | Done r3188 (Claude) |
-| M04 | 60 | 60 | 802 | 274 | 48 | 54 | 0/60 | Not started |
+| M04 | 60 | 60 | 802 | 274 | 48 | 54 | 60/60 | Done r841 (Claude) |
 | M05 | 90 | 90 | 149 | 888 | 7 | 128 | 0/90 | Not started |
 | M06 | 60 | 60 | 103 | 514 | 1 | 53 | 0/60 | Not started |
 | M07 | 60 | 60 | 156 | 499 | 0 | 93 | 0/60 | Not started |
@@ -153,3 +153,11 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - Changed all 25 `led_panel` boxes to `linear_light`: the long thin bar luminaires in frames 2–6, 70–75 and 84–89, all checked in crops. This follows the owner's M51 rule that long bar fixtures are `linear_light` and `led_panel` is only a wide flat panel. The matching objects were changed with them.
 - The vertical acrylic-and-bronze strips on the headboards (frames 21–31) were checked. They are part of the bed's design, not a lamp, and were left unlabelled.
 - Revision **3188**: certification was saved separately. Result: 90/90 exactly-65 scopes, 1,237 positive / 126 class-ignore boxes, 1 local region, `finished=true`.
+
+### M04 — complete (60/60)
+
+- Swapped to the 65-class package on port 8821, with a backup at `.tmp/m04-review65/` at revision 802.
+- While the review was running, the owner's open tool tab autosaved: the revision went from 802 to 839 with labels byte-identical. All writes re-read the live revision first.
+- Revision 840: changed all 19 `table_lamp` boxes to `wall_sconce`, together with their objects `m04_reading_left` and `m04_reading_right`. These are the white cylinder reading lights fixed to the upright back panel of the nightstands. Under the owner's rule, a lamp fixed to a furniture panel is an aplik, not a `table_lamp`.
+- A grey banded cylinder on the brick wall in frames 37–38 was shown to the owner, who identified it as a painted pipe. It stays unlabelled.
+- Revision **841**: certification was saved separately. Result: 60/60 exactly-65 scopes, 274 positive / 48 class-ignore boxes, 54 local regions, `finished=true`.
