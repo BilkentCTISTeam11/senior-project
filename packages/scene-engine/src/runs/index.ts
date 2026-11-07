@@ -15,6 +15,17 @@ export { cornerModuleMisplaced, runKindAccepts, runStructuralIssues, type Placed
 export { RUN_GEOMETRIC_CODES, runIssues } from './issues';
 export { cutsCross, runParts, type RunOpenEnd, type RunPart, type RunPartRole, type RunPartsResult } from './parts';
 export { runPartGroup, runPartMesh, runPartsToMeshData } from './partsMesh';
+export {
+  frontHeightMm,
+  optionTier,
+  priceDelta,
+  referencePrice,
+  tierRate,
+  toMm,
+  type ReferencePrice,
+  type ReferencePriceDelta,
+  type ReferencePriceLine,
+} from './referencePrice';
 export { runCostLines, runCostLinesOf, worktopJoints, type RunCostLine } from './runCost';
 export * from './obstacles';
 export * from './fill';

@@ -643,3 +643,4 @@ export * from './taxonomy/catalog';
 export * from './retypeCapturedObject';
 export * from './capabilities';
 export * from './configTemplates';
+export * from './rateCard';
