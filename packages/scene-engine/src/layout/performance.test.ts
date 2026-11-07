@@ -4,6 +4,9 @@ import { solveLayout } from './solve';
 import { LAYOUT_LIMITS, type LayoutInput, type LayoutRequest } from './types';
 import type { ProductDims } from '../validation';
 
+/** A shared CI runner measured 1.1x to 3x slower than a laptop on these solves (16.9 s against a 15 s bound), so CI gets 3x the time. */
+const SLOW = process.env.CI ? 3 : 1;
+
 /**
  * Benchmark-style regression tests. The time budgets are deliberately generous (several times the
  * measured cost on a developer laptop) so they only fail on an algorithmic regression, never on a
@@ -141,7 +144,7 @@ describe('E9d use zones (benchmark-style budget, review R2)', () => {
     ['64 dining tables in 10x8 m', 'yemek-masasi', 10, 8],
   ] as const)(
     '%s stays within one solve budget, second solve included',
-    { timeout: 40_000 },
+    { timeout: 40_000 * SLOW },
     (_label, slug, width, depth) => {
       const room = rectangle(width, depth);
       // A second door makes the walkway (and the comfort tier) non-trivial on two sides.
@@ -164,21 +167,21 @@ describe('E9d use zones (benchmark-style budget, review R2)', () => {
       );
       expect(result.search.cost).toBeLessThanOrEqual(LAYOUT_LIMITS.cost + 10_000);
       expect(result.search.total).toBeLessThanOrEqual(LAYOUT_LIMITS.total + 64);
-      expect(ms).toBeLessThan(15_000);
+      expect(ms).toBeLessThan(15_000 * SLOW);
       expect(result.validation.ok).toBe(true);
     },
   );
 });
 
 describe('E9c functional groups (benchmark-style budget)', () => {
-  it('solves a 25-item salon with three groups in 8x6 m in under 3 s', { timeout: 20_000 }, () => {
+  it('solves a 25-item salon with three groups in 8x6 m in under 3 s', { timeout: 20_000 * SLOW }, () => {
     const input = salon();
     expect(input.requests).toHaveLength(25);
     const { result, ms } = timed(input);
     console.info(
       `[perf] E9c salon 25 / 8x6: placed ${result.placed.length}, ${ms.toFixed(0)} ms, cost ${result.search.cost}`,
     );
-    expect(ms).toBeLessThan(3_000);
+    expect(ms).toBeLessThan(3_000 * SLOW);
     expect(result.placed.length).toBeGreaterThanOrEqual(20);
     expect(result.validation.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
     expect(result.unreachableOpeningIds).toEqual([]);
@@ -187,10 +190,10 @@ describe('E9c functional groups (benchmark-style budget)', () => {
 });
 
 describe('layout solver runtime and coverage (benchmark-style budgets)', () => {
-  it('places 40 small floor items in a 10x8 m room well within budget', { timeout: 20_000 }, () => {
+  it('places 40 small floor items in a 10x8 m room well within budget', { timeout: 20_000 * SLOW }, () => {
     const { result, ms } = timed(crowd(40, { width: 0.5, depth: 0.5 }, rectangle(10, 8)));
     console.info(`[perf] 40 small / 10x8: placed ${result.placed.length}, ${ms.toFixed(0)} ms`);
-    expect(ms).toBeLessThan(10_000);
+    expect(ms).toBeLessThan(10_000 * SLOW);
     // The old 512-sample square around the centre placed 14 of 40 here; 40 x 0.25 m2 is 12% of the floor.
     expect(result.placed.length).toBe(40);
     expect(result.status).toBe('COMPLETE');
@@ -199,36 +202,36 @@ describe('layout solver runtime and coverage (benchmark-style budgets)', () => {
     expect(result.unreachableOpeningIds).toEqual([]);
   });
 
-  it('places 40 large floor items in a 12x10 m room within budget', { timeout: 30_000 }, () => {
+  it('places 40 large floor items in a 12x10 m room within budget', { timeout: 30_000 * SLOW }, () => {
     const { result, ms } = timed(crowd(40, { width: 1.6, depth: 0.9 }, rectangle(12, 10)));
     console.info(`[perf] 40 large / 12x10: placed ${result.placed.length}, ${ms.toFixed(0)} ms`);
-    expect(ms).toBeLessThan(15_000);
+    expect(ms).toBeLessThan(15_000 * SLOW);
     expect(result.placed.length).toBeGreaterThanOrEqual(30);
     expect(result.validation.issues.filter((i) => i.code === 'ITEM_OVERLAP')).toEqual([]);
     expect(result.validation.issues.filter((i) => i.severity === 'BLOCK')).toEqual([]);
     expect(result.unreachableOpeningIds).toEqual([]);
   });
 
-  it('mixes wall-relation and free items in 10x8 m within budget', { timeout: 20_000 }, () => {
+  it('mixes wall-relation and free items in 10x8 m within budget', { timeout: 20_000 * SLOW }, () => {
     const { result, ms } = timed(crowd(40, { width: 0.5, depth: 0.5 }, rectangle(10, 8), true));
     console.info(
       `[perf] 40 small half-against / 10x8: placed ${result.placed.length}, ${ms.toFixed(0)} ms`,
     );
-    expect(ms).toBeLessThan(10_000);
+    expect(ms).toBeLessThan(10_000 * SLOW);
     expect(result.placed.length).toBeGreaterThanOrEqual(34);
     expect(result.unreachableOpeningIds).toEqual([]);
   });
 
-  it('rejects 64 items that cannot fit without searching for minutes', { timeout: 30_000 }, () => {
+  it('rejects 64 items that cannot fit without searching for minutes', { timeout: 30_000 * SLOW }, () => {
     // Worst case for the cheap pre-filter: every request enumerates the whole floor and fails.
     const { result, ms } = timed(crowd(64, { width: 9, depth: 7 }, rectangle(12, 10)));
     console.info(`[perf] 64 oversize / 12x10: placed ${result.placed.length}, ${ms.toFixed(0)} ms`);
-    expect(ms).toBeLessThan(15_000);
+    expect(ms).toBeLessThan(15_000 * SLOW);
     expect(result.placed.length).toBeLessThanOrEqual(1);
     expect(result.unplaced.length + result.placed.length).toBe(64);
   });
 
-  it('reports NO_FIT, not SEARCH_LIMIT, when the floor is simply full', { timeout: 20_000 }, () => {
+  it('reports NO_FIT, not SEARCH_LIMIT, when the floor is simply full', { timeout: 20_000 * SLOW }, () => {
     // 3x3 m room, 1.4 m cubes: only a few fit; the rest have no space, they were not "unsearched".
     const { result } = timed(crowd(8, { width: 1.4, depth: 1.4 }, rectangle(3, 3)));
     expect(result.placed.length).toBeGreaterThan(0);
