@@ -1,0 +1,143 @@
+{
+ "batch": "batch-39",
+ "scores": [
+  {
+   "id": "j44b9eedd",
+   "styleCoherence": 4,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 5,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Sofa-rug-table group facing TV with lamp; light Scandinavian setup, TV far away."
+  },
+  {
+   "id": "j33badfe1",
+   "styleCoherence": 4,
+   "overall": 2,
+   "placementSense": 2,
+   "briefFidelity": 4,
+   "issues": [
+    "FLOATING_ITEM"
+   ],
+   "comment": "Coffee table behind the sofa, armchairs and pouf unrelated to each other; plant unplaced."
+  },
+  {
+   "id": "j1038d07b",
+   "styleCoherence": 3,
+   "overall": 1,
+   "placementSense": 3,
+   "briefFidelity": 2,
+   "issues": [
+    "MISSING_ESSENTIAL"
+   ],
+   "comment": "Kitchen, bed, wardrobe, sofa and dining table all missing; only desk, TV and chairs."
+  },
+  {
+   "id": "j7f019366",
+   "styleCoherence": 5,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 5,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Sofa, rug, coffee table facing TV; calm light palette; lamp a bit isolated."
+  },
+  {
+   "id": "j223fdf45",
+   "styleCoherence": 3,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 3,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Text truncated; tables in orderly rows but chairs, stage and DJ table not visible."
+  },
+  {
+   "id": "jebfee3c3",
+   "styleCoherence": 3,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 4,
+   "issues": [
+    "ODD_PRICE_BALANCE",
+    "CRAMPED"
+   ],
+   "comment": "Both nightstands at bed foot and pricier than the bed; wardrobe blocked; bed near door."
+  },
+  {
+   "id": "j8235f314",
+   "styleCoherence": 3,
+   "overall": 1,
+   "placementSense": 1,
+   "briefFidelity": 1,
+   "issues": [
+    "MISSING_ESSENTIAL",
+    "FLOATING_ITEM"
+   ],
+   "comment": "Five chairs scattered with no table; the entire kitchen is unplaced."
+  },
+  {
+   "id": "ja7e66720",
+   "styleCoherence": 1,
+   "overall": 1,
+   "placementSense": 1,
+   "briefFidelity": 3,
+   "issues": [
+    "BLOCKS_DOOR",
+    "WRONG_STYLE",
+    "MISSING_ESSENTIAL",
+    "ODD_PRICE_BALANCE",
+    "FLOATING_ITEM"
+   ],
+   "comment": "Sofa blocks door, burgundy/charcoal vs light calm brief, no TV unit or coffee table."
+  },
+  {
+   "id": "j451dc7fe",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 5,
+   "issues": [
+    "BLOCKS_DOOR"
+   ],
+   "comment": "Japandi set complete, rug under bed; one nightstand partly in the door path."
+  },
+  {
+   "id": "j2bd7b6e5",
+   "styleCoherence": 4,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 5,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Basic living room done sensibly: sofa, rug, table facing TV, curtains at windows."
+  },
+  {
+   "id": "ja05c12d3",
+   "styleCoherence": 4,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 5,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Compact but sensible: sofa facing TV on rug with lamp; small for 'spacious'."
+  },
+  {
+   "id": "je1f08eb7",
+   "styleCoherence": 4,
+   "overall": 2,
+   "placementSense": 2,
+   "briefFidelity": 5,
+   "issues": [
+    "FLOATING_ITEM"
+   ],
+   "comment": "Sofa faces the window, rug and coffee table stand behind it, TV off to the side."
+  }
+ ]
+}

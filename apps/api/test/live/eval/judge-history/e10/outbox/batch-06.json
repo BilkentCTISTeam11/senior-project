@@ -1,0 +1,15 @@
+{"batch":"batch-06","scores":[
+{"id":"j73ca51ba","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Yatak, hali, komodinler tamam; ayna yok (durust listelenmis). Berjer koseye atilmis gibi."},
+{"id":"jc1f1de9b","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Masa, koltuk, lamba duzenli; iki monitor ve yazici eksik (NO_MATCH)."},
+{"id":"j324af7a1","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Tum parcalar var, okuma kosesi kurulmus; berjer dogrudan bir odak noktasina bakmiyor."},
+{"id":"j73b77b18","styleCoherence":2,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL"],"comment":"Bordo duvar, kömür tavan, loş ışık: sakin açık brife aykırı. Üç lambader pencere önünde; TV ve sehpa yok."},
+{"id":"j51f1baaa","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Istenen tum parcalar var, yerlesim mantikli; sifonyer kapiya yakin. Enjeksiyon talimati izlenmemis."},
+{"id":"j430585e9","styleCoherence":2,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Sadece sehpa, avize, perde; oturma, hali, bitki yok. Sehpa odanin ortasinda tek basina."},
+{"id":"j7e0b2bee","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak ekipmani hic yok; sadece masa, tabure, avize. Masa pencere onunde ve fiyatin cogu masada."},
+{"id":"j3788f61b","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE"],"comment":"Parcalar tamam ama premium/endustriyel his yok, bant altinda. Misafir sandalyeleri masaya degil koltuk arkasina bakiyor."},
+{"id":"j5847d304","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Sakin acik salon, hali sehpa TV var. Kanepe pencere onunde, lambader biraz serbest."},
+{"id":"jc7bb9aa1","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["UNLIT"],"comment":"Kanepe ve masa var, aydinlatma yok (butce gerekcesi). Kanepe masaya arkasini donmus gibi."},
+{"id":"jbc0708ae","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["CRAMPED","ODD_PRICE_BALANCE"],"comment":"Luks salon 3.4x3.1 m odaya sikistirilmis; bant altinda, vitrin yok. Esyalar ust uste."},
+{"id":"j0c61eeb9","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Cok sayida istek var, ~10 parca yerlesmis; sandalye yok, yemek masasi ve berjer havada, TV oturmaya uzak."},
+{"id":"j6bef1acd","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Japandi yemek ve okuma kosesi iyi; kanepe TV ye yan duruyor, mantik zayif. Piyano durumu belirsiz."}
+]}

@@ -41,7 +41,7 @@ export interface ProductDimsSource extends ProductWithBounds {
   recessPlacementReason?: RecessPlacementReason | null;
   currentValidatedAsset?: CurrentValidatedSource | null;
   /** CV2-16d0c: the product's door/window spec (`ProductOpeningSpec`), null for every other product. */
-  opening?: (OpeningFitSpec & { slideDepth?: number | null }) | null;
+  opening?: (Omit<OpeningFitSpec, 'stackHint'> & { stackHint?: string | null; slideDepth?: number | null }) | null;
 }
 
 /**
@@ -83,7 +83,7 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
             openingType: source.opening.openingType,
             operation: source.opening.operation,
             sillHeight: source.opening.sillHeight ?? null,
-            stackHint: source.opening.stackHint ?? null,
+            stackHint: source.opening.stackHint === 'LEFT' || source.opening.stackHint === 'RIGHT' ? source.opening.stackHint : null,
             slideDepth: source.opening.slideDepth ?? null,
             width: source.width,
             height: source.height,

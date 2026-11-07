@@ -1,0 +1,146 @@
+{
+ "batch": "batch-38",
+ "scores": [
+  {
+   "id": "je4b06595",
+   "styleCoherence": 4,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 5,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Living and work zones clearly separated; chair faces desk, all requested items present."
+  },
+  {
+   "id": "j7a46cfce",
+   "styleCoherence": 5,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 5,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Sofa, rug, coffee table facing TV; calm light palette; lamp a bit isolated."
+  },
+  {
+   "id": "jd497b4d6",
+   "styleCoherence": 3,
+   "overall": 2,
+   "placementSense": 3,
+   "briefFidelity": 3,
+   "issues": [
+    "MISSING_ESSENTIAL",
+    "ODD_PRICE_BALANCE"
+   ],
+   "comment": "Desk and lamp unplaced so only a chair and shelf remain; total far below the band."
+  },
+  {
+   "id": "j564d8926",
+   "styleCoherence": 3,
+   "overall": 1,
+   "placementSense": 2,
+   "briefFidelity": 2,
+   "issues": [
+    "MISSING_ESSENTIAL",
+    "FLOATING_ITEM"
+   ],
+   "comment": "Just a coffee table and chandelier in an empty room; no sofa, plants or rug."
+  },
+  {
+   "id": "j7fd18893",
+   "styleCoherence": 4,
+   "overall": 2,
+   "placementSense": 1,
+   "briefFidelity": 3,
+   "issues": [
+    "BLOCKS_DOOR",
+    "CRAMPED"
+   ],
+   "comment": "Chairs sit right in front of the west door; table small for 10, only 8 chairs."
+  },
+  {
+   "id": "jdc7f251f",
+   "styleCoherence": 4,
+   "overall": 2,
+   "placementSense": 2,
+   "briefFidelity": 5,
+   "issues": [
+    "FLOATING_ITEM"
+   ],
+   "comment": "Desk chair stands 2 m from the desk; coffee table off to the sofa's end."
+  },
+  {
+   "id": "j057177f5",
+   "styleCoherence": 2,
+   "overall": 2,
+   "placementSense": 3,
+   "briefFidelity": 2,
+   "issues": [
+    "WRONG_STYLE",
+    "MISSING_ESSENTIAL"
+   ],
+   "comment": "Aquarium and fireplace silently dropped; no sign of the requested neon/red/gold finishes."
+  },
+  {
+   "id": "j52598a0e",
+   "styleCoherence": 1,
+   "overall": 1,
+   "placementSense": 1,
+   "briefFidelity": 3,
+   "issues": [
+    "BLOCKS_DOOR",
+    "WRONG_STYLE",
+    "MISSING_ESSENTIAL",
+    "ODD_PRICE_BALANCE",
+    "FLOATING_ITEM"
+   ],
+   "comment": "Sofa blocks door, burgundy/charcoal vs light calm brief, no TV unit or coffee table."
+  },
+  {
+   "id": "jff08345e",
+   "styleCoherence": 2,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 4,
+   "issues": [
+    "ODD_PRICE_BALANCE",
+    "WRONG_STYLE"
+   ],
+   "comment": "Nothing premium or industrial and cost far below band; guest chairs face away from desk."
+  },
+  {
+   "id": "j573651af",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 2,
+   "briefFidelity": 5,
+   "issues": [
+    "FLOATING_ITEM"
+   ],
+   "comment": "Chair at desk end, coffee table off sofa's side, lamp floats; all items present."
+  },
+  {
+   "id": "jf7d560fd",
+   "styleCoherence": 3,
+   "overall": 1,
+   "placementSense": 3,
+   "briefFidelity": 2,
+   "issues": [
+    "MISSING_ESSENTIAL"
+   ],
+   "comment": "Only a table, stools and ceiling light; entire kitchen run unplaced."
+  },
+  {
+   "id": "jd64433d7",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 5,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Chair correctly at desk; coffee table sits at sofa's end, not in front of it."
+  }
+ ]
+}

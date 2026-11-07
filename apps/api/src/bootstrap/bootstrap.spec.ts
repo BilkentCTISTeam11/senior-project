@@ -47,10 +47,18 @@ describe('plan definitions', () => {
         .sort(),
     ).toEqual([PlanAudience.END_USER, PlanAudience.VENDOR]);
     expect(plans.find((p) => p.code === 'user_free')).toMatchObject({
-      roomQuota: 1,
-      designQuota: 1,
-      placementQuota: 50,
+      roomQuota: 3,
+      designQuota: 3,
+      placementQuota: 100,
+      captureEnabled: true,
+      aiEnabled: true,
+      // AI-12 F5 (owner 2026-11-02): per UTC month, per-plan daily attempts and US-cent cost cap.
+      aiAllowance: 10,
+      aiDailyAttempts: 10,
+      aiMonthlyCostCapCents: 50,
     });
+    expect(plans.find((p) => p.code === 'user_premium_monthly')).toMatchObject({ aiEnabled: true, aiAllowance: 300, aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
+    expect(plans.find((p) => p.code === 'user_premium_annual')).toMatchObject({ aiEnabled: true, aiAllowance: 300, aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 });
     expect(plans.find((p) => p.code === 'vendor_free')).toMatchObject({
       listingQuota: 10,
       modelQuota: 1,
@@ -65,7 +73,7 @@ describe('plan definitions', () => {
     });
     expect(plans.find((p) => p.code === 'user_free')).toMatchObject({
       roomQuota: 3,
-      designQuota: 1,
+      designQuota: 3,
     });
     expect(plans.find((p) => p.code === 'vendor_free')).toMatchObject({ listingQuota: 10 });
   });
@@ -101,7 +109,7 @@ describe('plan definitions', () => {
   it('sync overwrites an existing row', async () => {
     const { client, rows } = fakePlanClient([{ code: 'user_free', roomQuota: 99 }]);
     await seedPlans(client, 'sync', {});
-    expect(rows.get('user_free')).toMatchObject({ roomQuota: 1 });
+    expect(rows.get('user_free')).toMatchObject({ roomQuota: 3 });
   });
 });
 

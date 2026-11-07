@@ -1,0 +1,15 @@
+{"batch":"batch-10","scores":[
+{"id":"j90e3e816","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak ekipmanı yok; masa pencerenin önünde, 49000 TL masa ile 880 TL tabure dengesiz."},
+{"id":"j2928e841","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, sehpa, halı, TV düzgün; halı grubun altında, TV karşıda. Ek ışık yok."},
+{"id":"j255da1fe","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sakin salon; tüm parçalar mevcut, halı ve sehpa kanepenin önünde."},
+{"id":"j95824c9e","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Kanepe TV'ye bakmıyor, lambader odanın ortasında; çoğu istek karşılanmış."},
+{"id":"j91384d54","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Çelişkili brief için seyrek ama makul uzlaşma; kanepe, halı, avize var."},
+{"id":"je3bbfaf1","styleCoherence":3,"overall":2,"placementSense":4,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Masa ve tabureler düzgün ama tüm mutfak ürünleri eksik; masa fiyatı orantısız."},
+{"id":"j296efb2e","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo duvar/kömür tavan 'açık ton' isteğine ters; 3.4 m kanepe kapıyı kapatıyor, TV yok."},
+{"id":"je08e9e6f","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Koltuk, halı, kitaplık makul; sehpa koltuktan 3 m uzakta, modüler kanepe yok."},
+{"id":"j0154e5a0","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa, koltuk, lamba, spot sağlam; kitaplık, monitör ve yazıcı eksik."},
+{"id":"j1306e23d","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Banyoda yalnızca plafonyer var; klozet, lavabo, duşakabin vb. hiçbiri yok."},
+{"id":"jf01d6a90","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Koltuklar gruba arkasını dönük/rastgele; zemin seramik yerine meşe; bitki yok."},
+{"id":"ja55f97a3","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM","CRAMPED"],"comment":"Yatak odayı doldurmuş; masasız koltuk ortada, gardırop, armut koltuk, LED yok."},
+{"id":"j6152d9d6","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa-koltuk-lamba-raf-spot düzeni iyi; kitaplık, monitör, yazıcı eksik."}
+]}

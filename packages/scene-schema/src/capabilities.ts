@@ -6,11 +6,11 @@
  */
 import type { SceneDocument } from './index';
 
-export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1'] as const;
+export const SCENE_CAPABILITIES = ['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'item-params-v1', 'item-host-v1'] as const;
 export type SceneCapability = (typeof SCENE_CAPABILITIES)[number];
 
 /** The server and web feature flags that gate new or changed scene content, one per feature (MOD-1a §2.3). */
-export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED';
+export type FeatureFlagKey = 'CUSTOM_FURNITURE_ENABLED' | 'MODULAR_ENABLED' | 'RECESS_ENABLED' | 'ITEM_PARAMS_ENABLED';
 
 /** The flag each capability's content is gated by; every capability has one (a test asserts it). */
 export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFlagKey>> = {
@@ -18,6 +18,8 @@ export const SCENE_CAPABILITY_FLAGS: Readonly<Record<SceneCapability, FeatureFla
   'custom-furniture-v2': 'CUSTOM_FURNITURE_ENABLED',
   'modular-v1': 'MODULAR_ENABLED',
   'recess-ceiling-v1': 'RECESS_ENABLED',
+  'item-params-v1': 'ITEM_PARAMS_ENABLED',
+  'item-host-v1': 'ITEM_PARAMS_ENABLED',
 };
 
 /** Request header carrying the client's comma-separated capability keys. */
@@ -31,6 +33,7 @@ export const SCENE_CAPABILITIES_HEADER = 'X-Scene-Capabilities';
  * an item with `compositionId`. CV2-04g: `recess-ceiling-v1` when the scene holds a recessed ceiling spot; the scene alone cannot
  * know products, so the caller (server `catalogFor`, web `productDimsOf`) passes the ids of its eligible CIRCLE ceiling
  * guests as `recessedCeilingItemIds`. The argument defaults to empty, so every existing caller is unchanged.
+ * CV2-16e0a: `item-params-v1` when an item has `params`, `item-host-v1` when one has `host`.
  */
 export function requiredSceneCapabilities(
   scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions'>,
@@ -43,12 +46,16 @@ export function requiredSceneCapabilities(
     );
   const modular = (scene.compositions?.length ?? 0) > 0 || scene.items.some((item) => item.compositionId !== undefined);
   const recessCeiling = scene.items.some((item) => recessedCeilingItemIds.has(item.id));
+  const params = scene.items.some((item) => item.params !== undefined);
+  const host = scene.items.some((item) => item.host !== undefined);
   const worktop = custom && (scene.kitchenRuns?.some((run) => run.worktop !== undefined) ?? false);
   const needed = new Set<SceneCapability>([
     ...(custom ? (['custom-furniture-v1'] as const) : []),
     ...(worktop ? (['custom-furniture-v2'] as const) : []),
     ...(modular ? (['modular-v1'] as const) : []),
     ...(recessCeiling ? (['recess-ceiling-v1'] as const) : []),
+    ...(params ? (['item-params-v1'] as const) : []),
+    ...(host ? (['item-host-v1'] as const) : []),
   ]);
   return SCENE_CAPABILITIES.filter((key) => needed.has(key));
 }

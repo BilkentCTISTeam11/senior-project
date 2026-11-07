@@ -1,0 +1,15 @@
+{"batch":"batch-01","scores":[
+{"id":"jf6075d80","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Koltuk köşesi ve salon grubu mantıklı; kanepe-TV karşılıklı, halı altta. Renkler doğrulanamıyor."},
+{"id":"j8bf9c5b5","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlar uyumlu, tüm istekler var; kanepe pencere önünde, lambader havada."},
+{"id":"j83e756cf","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Zemin seramik değil meşe, halı yok; koltuklar kuzeyde sıralı, bitki yok (dürüst)."},
+{"id":"jdc7edeef","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Beşik ve oyuncak sepeti yok; berjer, şifonyer, lamba makul ama oda bebek odası gibi durmuyor."},
+{"id":"jba0d5ece","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo duvar/koyu tavan sakin açık brife ters; kanepe kapıyı kapatıyor, TV ve sehpa yok, 3 lambader pencere önünde."},
+{"id":"j29727f19","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Yatak, komodinler, avize düzgün; başlık yatağın yanında doğu duvarında kopuk, halı yatağın altında."},
+{"id":"j96c74abe","styleCoherence":4,"overall":3,"placementSense":2,"briefFidelity":5,"issues":["FLOATING_ITEM","ODD_PRICE_BALANCE"],"comment":"Her şey var ama başlık ve komodinler yatağın güneyine kaymış; başlık ve avize pahalı."},
+{"id":"j1b007008","styleCoherence":2,"overall":2,"placementSense":4,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","WRONG_STYLE"],"comment":"Akvaryum ve şömine yok, eksik diye de belirtilmemiş; renk/malzeme istekleri metinde doğrulanmıyor."},
+{"id":"j532daa49","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, sehpa, halı düzenli ve rahat; ayrıca perde var, aydınlatma eksik. Brife uygun."},
+{"id":"j0226665f","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Okuma köşesi güzel; TV ünitesi yemek sandalyelerinin arkasında, kanepe TV'ye bakmıyor. Liste kesik."},
+{"id":"jb0b4efb3","styleCoherence":4,"overall":1,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Yalnızca plafonyer yerleşmiş; klozet, lavabo, duşakabin vb. yok (dürüstçe listeli). Banyo olmamış."},
+{"id":"j970de374","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Yemek alanı iyi; berjer odanın ortasında serbest, kanepe TV'yi yandan görüyor. Liste kesik."},
+{"id":"j83c87e49","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa ve lamba yok; masasız koltuk ve raf, koltuk kapı sallanma alanına yakın."}
+]}

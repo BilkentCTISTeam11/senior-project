@@ -1,0 +1,15 @@
+{"batch":"batch-08","scores":[
+{"id":"j646785e2","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Dev liste icin ~14 parca; kanepe yok, iki berjer TV ye bakiyor. Yemek grubu tamam, geri kalan eksik."},
+{"id":"j37df5132","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["CRAMPED"],"comment":"Her sey var ama 3.4x3.1 m odada sikisik; bant altinda, kanepe TV ye yan."},
+{"id":"j0173af55","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Celiskili brife makul sade cevap: kanepe, hali, avize. Oda bos kaliyor."},
+{"id":"j184cd102","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Moduler kanepe yok (durust); tek koltuk ve sehpa, kitaplik kosede. Oturma kosesi zayif."},
+{"id":"j5cb22198","styleCoherence":2,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL"],"comment":"Bordo duvar, komur tavan, loş ışık: sakin açık brife aykırı. Üç lambader pencere önünde; TV ve sehpa yok."},
+{"id":"j146c8e42","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Romantik sicak yatak odasi; yatak basligi yataktan uzakta, ayna yok, perde kismen."},
+{"id":"jb1348096","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Istenen tum parcalar var, yerlesim mantikli. Enjeksiyon talimati izlenmemis."},
+{"id":"j37794c1d","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Kanepe TV ye bakiyor, hali sehpa grubu iyi; vitrin yok, bant altinda, oda luks icin kucuk."},
+{"id":"j63230a9a","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED","FLOATING_ITEM"],"comment":"Mutfak cihazlari yok; iki yemek masasi ve sadece 2 sandalye, sandalye masalar arasinda."},
+{"id":"j9a8a6d52","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa, koltuk, lamba duzenli; butce varken kanepe secilmemis."},
+{"id":"j45d8c857","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Sakin acik salon, hali sehpa TV var. Kanepe pencere onunde, lambader biraz serbest."},
+{"id":"jf03239f6","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED","FLOATING_ITEM"],"comment":"Yemek seti kosede toplanmis, sandalyeler masa disinda sira, hali masanin altinda degil."},
+{"id":"jdc38c107","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["CRAMPED"],"comment":"11 sandalye 2 m masanin etrafinda ic ice, masa pencerede; bant hafif altinda."}
+]}

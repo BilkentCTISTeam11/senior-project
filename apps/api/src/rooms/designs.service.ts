@@ -42,6 +42,7 @@ import {
   type TemplateCatalog,
   countedPlacements,
   type CostSummary,
+  type FixtureDims,
   productPlacement,
   type RecessResolution,
   productDimsOf,
@@ -125,7 +126,18 @@ export const SCENE_FEATURE_CHECKS = {
   // after `catalogFor` (`assertRecessCeilingCapability`); the flag rule needs no write-time check (with RECESS_ENABLED off
   // no item resolves a depth, so no content can be new or changed).
   'recess-ceiling-v1': 'assertRecessCeiling',
+  // CV2-16e0a: `params` and `host` share the one flag and the one check (run once, see `assertFeatures`).
+  'item-params-v1': 'assertItemParams',
+  'item-host-v1': 'assertItemParams',
 } as const satisfies Record<SceneCapability, string>;
+
+export interface CatalogSnapshot {
+  dims: Map<string, ProductDims>;
+  priced: Map<string, PricedProduct>;
+  recess: Map<string, ProductRecessFields>;
+  /** Lighting dimensions per placed OBJECT product (`fixtureType` NONE for non-fixtures). */
+  fixtures: Map<string, FixtureDims>;
+}
 
 /**
  * The scene's catalogue snapshot (`catalogFor`): engine dims, prices, recess fields, the template catalogue, the modular
@@ -135,6 +147,8 @@ export interface SceneCatalogue {
   dims: Map<string, ProductDims>;
   priced: Map<string, PricedProduct>;
   recess: Map<string, ProductRecessFields>;
+  /** Lighting dimensions per placed OBJECT product (`fixtureType` NONE for non-fixtures). */
+  fixtures: Map<string, FixtureDims>;
   templates: TemplateCatalog;
   modular: ModularCatalog;
   visible: ReadonlySet<string>;
@@ -182,7 +196,7 @@ export interface DesignSaveResult extends DesignView {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean };
+  features: { customFurniture: boolean; modular: boolean; itemParams: boolean };
 }
 
 /**
@@ -223,7 +237,11 @@ export class DesignsService {
   }
 
   private features(): DesignDetail['features'] {
-    return { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'), modular: this.config.get('MODULAR_ENABLED') };
+    return {
+      customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+      modular: this.config.get('MODULAR_ENABLED'),
+      itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
+    };
   }
 
   /**
@@ -308,44 +326,7 @@ export class DesignsService {
     const roomDoc = RoomDocumentSchema.parse(room.document);
     // CV3-03 §7: the server stores derived run poses (and the guests carried with them), never the client's cache.
     const scene = this.normalise(roomDoc, submitted, catalogue, storedScene);
-    const previous = surfaceReferences(SceneDocumentSchema.parse(design.scene), roomDoc);
-    const refs = surfaceReferences(scene, roomDoc).filter((ref) => {
-      const old = previous.find(
-        (r) => r.target === ref.target && r.wallIndex === ref.wallIndex && r.structureId === ref.structureId,
-      );
-      return JSON.stringify(old?.material) !== JSON.stringify(ref.material);
-    });
-    const surfaceRows = await this.prisma.product.findMany({
-      where: { id: { in: refs.flatMap((r) => r.material.productId ? [r.material.productId] : []) } },
-      include: { surface: true, vendor: { select: { status: true } } },
-    });
-    for (const ref of refs) {
-      if (!ref.material.productId) continue;
-      const p = surfaceRows.find((p) => p.id === ref.material.productId);
-      if (
-        !p ||
-        p.status !== 'ACTIVE' ||
-        p.deletedAt ||
-        p.takenDownAt ||
-        p.vendor.status !== 'APPROVED' ||
-        p.kind !== 'SURFACE' ||
-        !p.surface?.targets.includes(ref.target)
-      )
-        throw new UnprocessableEntityException({
-          code: 'SURFACE_PRODUCT_INVALID',
-          field: ref.target,
-          message: 'Choose an active surface product for this target.',
-        });
-    }
-    // Task 50-A: a door/window product fitted into an opening must be an active product of the
-    // opening's own type. Like surfaces, only refs that changed are checked, so a design whose
-    // door product was later delisted still saves (it shows as unpriced instead).
-    const previousOpenings = openingProductRefs(SceneDocumentSchema.parse(design.scene), roomDoc);
-    const openingRefs = openingProductRefs(scene, roomDoc).filter((ref) => {
-      const old = previousOpenings.find((r) => r.openingId === ref.openingId);
-      return old?.productId !== ref.productId || old?.variantId !== ref.variantId;
-    });
-    await this.assertOpeningProducts(openingRefs, roomDoc);
+    await this.assertProductRules(roomDoc, scene, storedScene);
     // FR-SUB-10 placement quota. CV2-16c2: up to the room's default-spot cap, listed default spots do not count; CV3 §9: a
     // kitchen run is one placement, its modules and slotted appliances are free.
     await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, roomDoc));
@@ -430,8 +411,54 @@ export class DesignsService {
   }
 
   /**
+   * The save rules for the surface and door/window products a scene refers to (extracted from `save`, behaviour unchanged;
+   * AI-04 repeats them on a proposal before it is returned). Only refs that changed against `storedScene` are checked, so a
+   * design whose product was later delisted still saves (it shows as unpriced instead).
+   */
+  async assertProductRules(roomDoc: RoomDocument, scene: SceneDocument, storedScene: SceneDocument): Promise<void> {
+    const previous = surfaceReferences(storedScene, roomDoc);
+    const refs = surfaceReferences(scene, roomDoc).filter((ref) => {
+      const old = previous.find(
+        (r) => r.target === ref.target && r.wallIndex === ref.wallIndex && r.structureId === ref.structureId,
+      );
+      return JSON.stringify(old?.material) !== JSON.stringify(ref.material);
+    });
+    const surfaceRows = await this.prisma.product.findMany({
+      where: { id: { in: refs.flatMap((r) => r.material.productId ? [r.material.productId] : []) } },
+      include: { surface: true, vendor: { select: { status: true } } },
+    });
+    for (const ref of refs) {
+      if (!ref.material.productId) continue;
+      const p = surfaceRows.find((p) => p.id === ref.material.productId);
+      if (
+        !p ||
+        p.status !== 'ACTIVE' ||
+        p.deletedAt ||
+        p.takenDownAt ||
+        p.vendor.status !== 'APPROVED' ||
+        p.kind !== 'SURFACE' ||
+        !p.surface?.targets.includes(ref.target)
+      )
+        throw new UnprocessableEntityException({
+          code: 'SURFACE_PRODUCT_INVALID',
+          field: ref.target,
+          message: 'Choose an active surface product for this target.',
+        });
+    }
+    // Task 50-A: a door/window product fitted into an opening must be an active product of the
+    // opening's own type. Like surfaces, only refs that changed are checked, so a design whose
+    // door product was later delisted still saves (it shows as unpriced instead).
+    const previousOpenings = openingProductRefs(storedScene, roomDoc);
+    const openingRefs = openingProductRefs(scene, roomDoc).filter((ref) => {
+      const old = previousOpenings.find((r) => r.openingId === ref.openingId);
+      return old?.productId !== ref.productId || old?.variantId !== ref.variantId;
+    });
+    await this.assertOpeningProducts(openingRefs, roomDoc);
+  }
+
+  /**
    * Task 50-A: a door/window product fitted into an opening must be an active product of the opening's own type (and a variant
-   * of it). Shared by the save and the atomic pick (CV2-16d0c); callers pass only the refs that are new or changed.
+   * of it). Shared by the save rules and the atomic pick (CV2-16d0c); callers pass only the refs that are new or changed.
    */
   async assertOpeningProducts(
     refs: { openingId: string; productId: string; variantId?: string }[],
@@ -686,6 +713,25 @@ export class DesignsService {
   }
 
   /**
+   * CV2-16e0a §2.5: a new or changed `params` or `host` on an item (compared with the stored item of the same id) needs
+   * `ITEM_PARAMS_ENABLED`; unchanged stored values stay saveable with the flag off, and removing one is no change.
+   * Details carry the flag name as well as the capability key.
+   */
+  private assertItemParams(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('ITEM_PARAMS_ENABLED')) return;
+    const before = new Map(stored.items.map((item) => [item.id, item] as const));
+    const changed = (field: 'params' | 'host') =>
+      scene.items.some((item) => item[field] !== undefined && JSON.stringify(item[field]) !== JSON.stringify(before.get(item.id)?.[field]));
+    const feature = changed('params') ? 'item-params-v1' : changed('host') ? 'item-host-v1' : null;
+    if (!feature) return;
+    throw new UnprocessableEntityException({
+      code: 'FEATURE_DISABLED',
+      message: 'Resizing and binding items is not available yet.',
+      details: { feature, flag: 'ITEM_PARAMS_ENABLED' },
+    });
+  }
+
+  /**
    * MOD-1a §5: every BLOCK of the composition rules (`compositionIssues`, with the stored scene's baseline under the same
    * catalogue) refuses the save with its code, before the quota (members are free on structural validity alone), as `assertConfiguredItems` does for `CONFIG_*`. Unchanged
    * compositions only warn where the engine downgrades them (a stored composition of an unknown system included).
@@ -784,7 +830,6 @@ export class DesignsService {
     productFilter?: ReadonlySet<string>,
     options: { templates?: boolean; stored?: SceneDocument } = {},
   ): Promise<SceneCatalogue> {
-    const recessOn = this.config.get('RECESS_ENABLED');
     const items = [...scene.items, ...(options.stored?.items ?? [])];
     // Every product the scene refers to (items, surfaces, fitted doors/windows), narrowed to
     // `productFilter` when one is given (a public share shows published products only).
@@ -795,6 +840,27 @@ export class DesignsService {
         ...openingProductIds(scene),
       ]),
     ].filter((id) => !productFilter || productFilter.has(id));
+    return this.loadCatalogue(ids, scene, items, productFilter, options);
+  }
+
+  /**
+   * The same snapshot for an explicit id list (AI-04 loads existing and chosen products together). `fixtures` carries the
+   * lighting type. No template or modular catalogue: the AI works with plain products.
+   */
+  async catalogForProductIds(productIds: Iterable<string>, productFilter?: ReadonlySet<string>): Promise<CatalogSnapshot> {
+    const ids = [...new Set(productIds)].filter((id) => !productFilter || productFilter.has(id));
+    const { dims, priced, recess, fixtures } = await this.loadCatalogue(ids, undefined, [], productFilter, {});
+    return { dims, priced, recess, fixtures };
+  }
+
+  private async loadCatalogue(
+    ids: string[],
+    scene: SceneDocument | undefined,
+    items: SceneDocument['items'],
+    productFilter: ReadonlySet<string> | undefined,
+    options: { templates?: boolean; stored?: SceneDocument },
+  ): Promise<SceneCatalogue> {
+    const recessOn = this.config.get('RECESS_ENABLED');
     const rows = ids.length
       ? await this.prisma.product.findMany({
           where: { id: { in: ids }, deletedAt: null },
@@ -812,6 +878,7 @@ export class DesignsService {
     const dims = new Map<string, ProductDims>();
     const priced = new Map<string, PricedProduct>();
     const recess = new Map<string, ProductRecessFields>();
+    const fixtures = new Map<string, FixtureDims>();
     const shown = new Set<string>();
     for (const p of rows) {
       // Same visibility as the public catalogue (PUBLIC_WHERE): a taken-down product or an unapproved vendor prices
@@ -859,6 +926,7 @@ export class DesignsService {
       });
       dims.set(p.id, entry);
       recess.set(p.id, recessFieldsOf(entry));
+      fixtures.set(p.id, { productId: p.id, fixtureType: p.fixtureType, width: p.width, depth: p.depth, height: p.height, anchorType: p.anchorType });
       priced.set(p.id, {
         opening: visible && p.opening ? { openingType: p.opening.openingType } : undefined,
         // CV3-01b §6.2: a template product is never priced by its list price or vendor (summarizeCost leaves it unpriced).
@@ -879,11 +947,11 @@ export class DesignsService {
       options.templates ? this.templateCatalogFor(rows, items) : new Map(),
       // MOD-1a §5: always a catalogue (empty when no system is loaded), never absent: the engine fails open without one. The
       // provider is asked only when the submitted or the stored scene holds modular content.
-      hasModularContent(scene) || (options.stored && hasModularContent(options.stored))
+      scene && (hasModularContent(scene) || (options.stored && hasModularContent(options.stored)))
         ? this.modularCatalogs.forScene(scene, options.stored, productFilter)
         : Promise.resolve<ModularCatalog>(new Map()),
     ]);
-    return { dims, priced, recess, templates, modular, visible: shown };
+    return { dims, priced, recess, fixtures, templates, modular, visible: shown };
   }
 
   /**
@@ -983,7 +1051,13 @@ export class DesignsService {
     };
   }
 
-  private async owned(userId: string, id: string): Promise<Design> {
+  /** The room's document (AI-04 needs it next to the design). */
+  async roomDocument(roomId: string): Promise<RoomDocument> {
+    const room = await this.prisma.room.findUniqueOrThrow({ where: { id: roomId } });
+    return RoomDocumentSchema.parse(room.document);
+  }
+
+  async owned(userId: string, id: string): Promise<Design> {
     const design = await this.prisma.design.findFirst({ where: { id, userId, deletedAt: null } });
     if (!design) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
     return design;

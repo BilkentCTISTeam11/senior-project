@@ -1,6 +1,25 @@
 {
   "components": {
     "schemas": {
+      "AcceptDto": {
+        "properties": {
+          "applied": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppliedDto"
+              }
+            ],
+            "description": "What the user actually applied; absent = the proposal-level counts."
+          },
+          "requestKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestKey"
+        ],
+        "type": "object"
+      },
       "AcceptVendorInviteDto": {
         "properties": {
           "password": {
@@ -137,6 +156,38 @@
         ],
         "type": "object"
       },
+      "AlternativesDto": {
+        "properties": {
+          "exclude": {
+            "description": "Product ids already shown; never returned again.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "description": "1..4, default 3",
+            "type": "number"
+          },
+          "maxUnitPrice": {
+            "description": "TRY per-unit price cap (object and opening slots).",
+            "type": "number"
+          },
+          "requestKey": {
+            "description": "The key of a stored proposal of this user for this design.",
+            "type": "string"
+          },
+          "slotId": {
+            "description": "A slot of that proposal; pinned slots (p1, p2...) are refused.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestKey",
+          "slotId"
+        ],
+        "type": "object"
+      },
       "AnchorType": {
         "enum": [
           "FLOOR",
@@ -255,6 +306,31 @@
           "openingId",
           "productId",
           "baseVersion"
+        ],
+        "type": "object"
+      },
+      "AppliedDto": {
+        "properties": {
+          "itemCount": {
+            "description": "Items the user kept when applying the proposal (0..200).",
+            "type": "number"
+          },
+          "suggestionsAccepted": {
+            "description": "AI-20a: existing-item suggestions the user approved (0..200).",
+            "type": "number"
+          },
+          "suggestionsOffered": {
+            "description": "AI-20a: existing-item suggestions the review offered (0..200).",
+            "type": "number"
+          },
+          "totalTry": {
+            "description": "TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative).",
+            "type": "number"
+          }
+        },
+        "required": [
+          "itemCount",
+          "totalTry"
         ],
         "type": "object"
       },
@@ -3134,6 +3210,10 @@
             "description": "CV3 custom furniture is enabled in this environment (CUSTOM_FURNITURE_ENABLED).",
             "type": "boolean"
           },
+          "itemParams": {
+            "description": "CV2 stretchable products and host binding are enabled in this environment (ITEM_PARAMS_ENABLED).",
+            "type": "boolean"
+          },
           "modular": {
             "description": "MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED).",
             "type": "boolean"
@@ -3141,7 +3221,8 @@
         },
         "required": [
           "customFurniture",
-          "modular"
+          "modular",
+          "itemParams"
         ],
         "type": "object"
       },
@@ -6505,8 +6586,18 @@
             "description": "AI uses per period",
             "type": "number"
           },
+          "aiDailyAttempts": {
+            "description": "End user: AI proposals a user may start per UTC day (charged or not)",
+            "minimum": 1,
+            "type": "number"
+          },
           "aiEnabled": {
             "type": "boolean"
+          },
+          "aiMonthlyCostCapCents": {
+            "description": "End user: ceiling on one user's UTC-month AI spend, US cents",
+            "minimum": 1,
+            "type": "number"
           },
           "captureEnabled": {
             "type": "boolean"
@@ -6663,6 +6754,23 @@
         },
         "required": [
           "limits"
+        ],
+        "type": "object"
+      },
+      "PriceBandDto": {
+        "properties": {
+          "max": {
+            "description": "TRY, hard ceiling for what the AI adds",
+            "type": "number"
+          },
+          "min": {
+            "description": "TRY, advisory lower bound",
+            "type": "number"
+          }
+        },
+        "required": [
+          "min",
+          "max"
         ],
         "type": "object"
       },
@@ -7876,6 +7984,72 @@
         ],
         "type": "object"
       },
+      "ProposeDto": {
+        "properties": {
+          "allowMoveManual": {
+            "description": "Consent to move the design's own items; only with mode PLACE_ONLY.",
+            "type": "boolean"
+          },
+          "baseVersion": {
+            "description": "Saved-design version the editor scene is based on (as in PUT /designs/:id).",
+            "type": "number"
+          },
+          "brief": {
+            "description": "1..2000 characters after normalisation (raw input up to 8000)",
+            "type": "string"
+          },
+          "existingSuggestions": {
+            "description": "AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY).",
+            "type": "boolean"
+          },
+          "locale": {
+            "description": "AI-15: language of the designer notes (the UI language); default tr.",
+            "enum": [
+              "tr",
+              "en"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "FULL_ROOM",
+              "PLACE_ONLY",
+              "PICK_ONLY"
+            ],
+            "type": "string"
+          },
+          "pinnedProductIds": {
+            "description": "Products the user chose (OBJECT, non-opening, non-bundle).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "priceBand": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PriceBandDto"
+              }
+            ],
+            "description": "AI-14 F8: absent = no budget (the AI picks what fits the design best)."
+          },
+          "requestKey": {
+            "description": "One per click; reused only for a network retry with exactly the same body.",
+            "type": "string"
+          },
+          "scene": {
+            "description": "The editor's current SceneDocument; absent means the saved scene.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "requestKey",
+          "baseVersion",
+          "brief",
+          "mode"
+        ],
+        "type": "object"
+      },
       "ProxyBounds": {
         "properties": {
           "d": {
@@ -8747,6 +8921,35 @@
         },
         "required": [
           "role"
+        ],
+        "type": "object"
+      },
+      "RoomDraftDto": {
+        "properties": {
+          "locale": {
+            "default": "tr",
+            "description": "Language of the summary and of the model's notes.",
+            "enum": [
+              "tr",
+              "en"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "3-2000 characters (trimmed), Turkish or English; no control characters except newline. CRLF becomes a newline and a lone CR or a tab becomes a space.",
+            "type": "string"
+          },
+          "units": {
+            "description": "Unit of bare numbers in the text; omitted = the model infers it.",
+            "enum": [
+              "m",
+              "cm"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "type": "object"
       },
@@ -10637,8 +10840,16 @@
           "aiAllowanceRemaining": {
             "type": "number"
           },
+          "aiDailyAttempts": {
+            "description": "AI proposals the user may start per UTC day",
+            "type": "number"
+          },
           "aiEnabled": {
             "type": "boolean"
+          },
+          "aiMonthlyCostCapCents": {
+            "description": "Ceiling on the user's UTC-month AI spend, US cents",
+            "type": "number"
           },
           "captureEnabled": {
             "type": "boolean"
@@ -10667,6 +10878,8 @@
           "captureEnabled",
           "aiEnabled",
           "aiAllowanceRemaining",
+          "aiDailyAttempts",
+          "aiMonthlyCostCapCents",
           "variantsEnabled"
         ],
         "type": "object"
@@ -17501,7 +17714,7 @@
                 }
               }
             },
-            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED) is off in this environment"
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 | modular-v1 | item-params-v1 | item-host-v1): the design uses a gated feature whose flag (CUSTOM_FURNITURE_ENABLED, MODULAR_ENABLED, ITEM_PARAMS_ENABLED) is off in this environment"
           },
           "default": {
             "content": {
@@ -17886,7 +18099,7 @@
                 }
               }
             },
-            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [
@@ -17897,6 +18110,123 @@
         "summary": "Save the scene: validates with FR-DSN-26, bumps the version, returns cost (FR-DSN-11)",
         "tags": [
           "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/accept": {
+      "post": {
+        "operationId": "AiProposeController_accept_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record that the user accepted a proposal (AI_ACCEPT, once per proposal)",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/alternatives": {
+      "post": {
+        "operationId": "AiProposeController_alternativesFor_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlternativesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "AlternativesResponse (see AI-06)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Code-only \"başka öner\" for one slot of a stored proposal: product ids and prices, no model call, no allowance",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/ai/propose": {
+      "post": {
+        "operationId": "AiProposeController_propose_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "ProposalResponse (see AI-04)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Propose a scene for this design (never saved). Allow clients at least 75 s.",
+        "tags": [
+          "ai"
         ]
       }
     },
@@ -17981,7 +18311,7 @@
                 }
               }
             },
-            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
+            "description": "FEATURE_DISABLED (details.feature: custom-furniture-v1 for new or changed custom-furniture content while CUSTOM_FURNITURE_ENABLED is off; modular-v1 for a new or structurally changed composition while MODULAR_ENABLED is off; item-params-v1 | item-host-v1 for a new or changed item params/host while ITEM_PARAMS_ENABLED is off, with details.flag; a moved group is unchanged for the flag rule, but it still needs a loaded system revision to lay out, and with no system it is refused), CONFIG_REQUIRED, CONFIG_TEMPLATE_UNKNOWN, CONFIG_LINE_UNAVAILABLE (details.itemIds: string[]), CONFIG_REVISION_STALE (details.itemIds, details.itemId, details.currentRev), CONFIG_INVALID (details.itemIds, details.itemId, details.reasons: {field, reason}[]), COMPOSITION_DUPLICATE_ID, COMPOSITION_UNKNOWN, COMPOSITION_MEMBER_MISMATCH, COMPOSITION_MEMBER_INVALID, COMPOSITION_INVALID, COMPOSITION_SYSTEM_UNKNOWN, COMPOSITION_SYSTEM_UNAVAILABLE, COMPOSITION_REVISION_STALE, COMPOSITION_MEMBER_MISSING, COMPOSITION_FINISH_MISMATCH, COMPOSITION_LAYOUT_MISMATCH, COMPOSITION_SELF_OVERLAP, COMPOSITION_OPEN_END (save only: details.compositionIds: string[], details.itemIds: string[]; a BLOCK of the modular composition rules, unchanged compositions only warn; check returns them as BLOCK issues in its validation), SCENE_ITEM_LIMIT (details.count, details.limit: 400), SURFACE_PRODUCT_INVALID, OPENING_PRODUCT_INVALID"
           }
         },
         "security": [
@@ -19857,6 +20187,36 @@
         "summary": "My rooms (FR-ROOM-06)",
         "tags": [
           "rooms"
+        ]
+      }
+    },
+    "/api/v1/rooms/ai/draft": {
+      "post": {
+        "operationId": "RoomDraftController_draft_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoomDraftDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "RoomDraftResponse (see AI-05)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Turn a free-text description into a room draft (the body of POST /rooms/rect or /rooms/polygon). Nothing is saved.",
+        "tags": [
+          "ai"
         ]
       }
     },

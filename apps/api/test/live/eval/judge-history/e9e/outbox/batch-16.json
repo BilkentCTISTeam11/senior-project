@@ -1,0 +1,15 @@
+{"batch":"batch-16","scores":[
+{"id":"jb2b1d05e","styleCoherence":2,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["WRONG_STYLE","MISSING_ESSENTIAL"],"comment":"Zemin/duvar loft briefine uymuyor; kanepe, halı, TV yok gibi; yemek grubu iyi, oturma zayıf."},
+{"id":"j3bf6fddc","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu, kanepe TV'ye bakıyor, halı altta; kanepe pencere önünde."},
+{"id":"j9decab25","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Mutfak ekipmanı yok, sadece masa; sandalyeler dağınık ve kapıya yakın."},
+{"id":"j17213153","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Düzen makul ama brief'in çoğu eksik (10 ürün); TV oturmadan çok uzak."},
+{"id":"jb218fdff","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Çoğu var, klima/kitaplık yok; sandalye kapı ucuna yakın, sıkışık."},
+{"id":"j7a26085b","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Sadece sehpa, avize, perde; koltuk ve bitki yok, oturma yok."},
+{"id":"j9eedcd1a","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Modüler kanepe yok; oturma grubu güneybatıda toplu, sehpa keyfi açılı."},
+{"id":"j17a89247","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["FLOATING_ITEM"],"comment":"Kanepe TV'ye sırtı dönük, lambader ortada boşta; piyano görünmüyor."},
+{"id":"jd8674f52","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo/koyu tavan briefe ters, dev kanepe kapıyı kapatıyor, TV ve sehpa yok."},
+{"id":"j37c780f7","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masasız koltuk ve raf; masa ve lamba yok, koltuk kapıya yakın."},
+{"id":"j8f1f6ee9","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Masalar ve koltuklar ayrı bölgelerde; toplantı, dolap, tahta eksik gibi."},
+{"id":"j8b54d2fa","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masasız koltuk ve raf; masa ve lamba yok, raf koltuğa bitişik."},
+{"id":"j6dadf8c5","styleCoherence":2,"overall":2,"placementSense":4,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","WRONG_STYLE"],"comment":"Akvaryum, şömine yok; zemin kırmızı mermer değil, renkler doğrulanamıyor."}
+]}

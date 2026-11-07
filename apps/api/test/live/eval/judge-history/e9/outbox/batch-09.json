@@ -1,0 +1,15 @@
+{"batch":"batch-09","scores":[
+{"id":"j37e9b5a4","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["BLOCKS_DOOR","FLOATING_ITEM","CRAMPED"],"comment":"Stor kapının üstüne konmuş, kitaplık pencereyi kısmen kapatıyor, gardırop odayı bölüyor; ranza yok."},
+{"id":"j9e36f0b6","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Sadece ~15 kalem; toplantı, kitaplık, pano yok görünüyor; koltuklar masalarla eşleşmiyor."},
+{"id":"j915b19e0","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM"],"comment":"Berjerler TV'ye sırtını dönmüş; yemek masası ve çalışma masası karışık, ~14/25 kalem."},
+{"id":"j71ee69cd","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM","ODD_PRICE_BALANCE","BLOCKS_DOOR"],"comment":"Başlık yataktan ayrı ve pencere önünde, komodinler ayak ucunda; komodinler yataktan pahalı."},
+{"id":"j5308afc6","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Ucuz ve düzenli: kanepe-sehpa-TV karşılıklı, lambader köşede; halı bütçe nedeniyle yok."},
+{"id":"j1d970d02","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["FLOATING_ITEM","CRAMPED"],"comment":"Duvarlar beyaz (gri istendi); berjerlerin bakacağı bir şey yok, sandalyeler TV'ye bitişik."},
+{"id":"j9823d514","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sade salon; kanepe-halı-sehpa-TV ilişkisi mantıklı, kanepe pencereye yakın."},
+{"id":"j1e41667c","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Sadece sehpa, avize ve perde var; kanepe ve bitki yok, oturma düzeni oluşmamış."},
+{"id":"j318fc4c6","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Sohbet grubu iyi ama ~9 kalem; yemek sandalyeleri, avize, halı yok; kanepe ve TV aynı duvarda."},
+{"id":"je8461607","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Mutfak donanımı yok; sandalyeler masadan kopuk, kapıya yakın; sandalyeler masadan pahalı."},
+{"id":"j7a9e66c2","styleCoherence":1,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["WRONG_STYLE","ODD_PRICE_BALANCE","FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Bordo duvar, antrasit tavan, loş ışık: 'açık tonlar' ters. 3 lambader pencere önünde, TV yok."},
+{"id":"jfffafbe9","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Masa, kitaplık, lamba düzgün; koltuk yana dönük, ayrı koltuk yok ama çalışma koltuğu var."},
+{"id":"j81771712","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","BLOCKS_DOOR","CRAMPED"],"comment":"Yatak yok; masa kapı salınımına giriyor, yatak odası değil çalışma odası gibi."}
+]}
