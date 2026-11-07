@@ -21,7 +21,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M07 | 60 | 60 | 156 | 499 | 0 | 93 | 60/60 | Done r157 (Claude) |
 | M08 | 60 | 60 | 115 | 560 | 0 | 136 | 60/60 | Done r116 (Claude) |
 | M09 | 90 | 90 | 3506 | 1069 | 10 | 0 | 90/90 | Done r3508 (Claude) |
-| M10 | 89 | 89 | 2717 | 1017 | 65 | 0 | 0/89 | Not started |
+| M10 | 89 | 89 | 2717 | 1017 | 65 | 0 | 89/89 | Done r2720 (Claude) |
 | M11 | 60 | 60 | 2816 | 619 | 0 | 0 | 0/60 | Not started |
 | M12 | 60 | 60 | 2638 | 1101 | 0 | 0 | 0/60 | Not started |
 | M13 | 86 | 86 | 1735 | 648 | 0 | 0 | 0/86 | Not started |
@@ -195,3 +195,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - Changed all 71 `led_panel` boxes to `linear_light`. These are long suspended bar luminaires, checked in crops, and the change follows the owner's M51 rule.
 - No freezer, heater or coat rack appears. The refrigerators are upright fridge-freezers and correctly `refrigerator`. The wall-mounted perforated panels behind the appliances are architectural and stay unlabelled.
 - Revision **3508**: certification was saved separately. Result: 90/90 exactly-65 scopes, 1,065 positive / 10 class-ignore boxes, `finished=true`.
+
+### M10 — complete (89/89)
+
+- Swapped to the 65-class package on port 8769, with a backup at `.tmp/m10-review65/` at revision 2717.
+- Startup took more than 30 s. The labels compared identical, and the revision rose to 2718 at startup. The swap script's wait was raised to 150 s.
+- Revision 2719 made three changes:
+  - Deleted 7 `ceiling_fan` boxes on ceiling grilles (frames 1–6).
+  - Changed 100 positive `led_panel` boxes on long bar luminaires to `linear_light`.
+  - Frame 68 had the chest freezer boxed as `refrigerator`, with the wrong identity `on_refrigerator_1`. It became `freezer` / `on_freezer_1`, matching frames 70–89.
+- The existing `heater`, `coat_rack` and `freezer` labels were checked in crops and kept. The single-door uprights stay `refrigerator`, because their freezer/fridge type cannot be told from the door.
+- Revision **2720**: certification was saved separately. Result: 89/89 exactly-65 scopes, 1,010 positive / 65 class-ignore boxes, `finished=true`.
