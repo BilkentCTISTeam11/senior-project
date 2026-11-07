@@ -3414,7 +3414,8 @@
         "wall": "Duvar {{n}}",
         "face": "Bölme {{n}} · {{side}} yüzü",
         "list": "Duvarlar",
-        "hint": "Mutfak kurulacak duvarlara dokun (en fazla üç bitişik duvar ya da bir bölme yüzü)."
+        "hint": "Mutfak kurulacak duvarlara dokun (en fazla üç bitişik duvar ya da bir bölme yüzü).",
+        "hasRun": "mutfak var"
       },
       "shape": {
         "straight": "Düz mutfak",
@@ -3444,9 +3445,9 @@
         },
         "blindBlocked": "Kör köşe için iki duvarda da yeterli yer yok.",
         "noneBlocked": "Köşesiz birleşim için yer yok.",
-        "continuingWall": "Devam eden duvar: {{wall}}",
-        "first": "ilk duvar",
-        "second": "ikinci duvar"
+        "continuingWall": "Devam eden duvar",
+        "lBlockedAngle": "L köşe sığmıyor: köşe dik değil.",
+        "leftEmpty": "Bu köşeye modül sığmadı; köşe boş bırakıldı."
       },
       "fridge": {
         "title": "Buzdolabı",
@@ -3497,7 +3498,8 @@
       "quotaHint": "Üst dolapları kapatmak dizi sayısını yarıya indirir.",
       "module": {
         "position": "Konum"
-      }
+      },
+      "plansLeave": "Kaydedilmemiş değişiklikler var. Planlar sayfasına gidersen bunlar kaybolur. Devam edilsin mi?"
     }
   },
   "messages": {

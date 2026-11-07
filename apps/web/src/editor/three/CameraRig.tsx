@@ -40,6 +40,12 @@ function prefersReducedMotion(): boolean {
  * a fixed position (straight above the room / eye level facing a wall): from there they orbit,
  * pan and zoom like "3D", including stepping back out of the room.
  */
+/** CV3-05a2 review m3: the vertical view offset (px) under an open phone kitchen sheet of `panelHeight` px. */
+export function kitchenViewOffset(sheet: string | null, width: number, height: number, panelHeight: number): number {
+  if (sheet !== 'kitchen' || width >= 768 || panelHeight <= 0) return 0;
+  return Math.round(Math.min(panelHeight, height * 0.45) / 2);
+}
+
 export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const { camera, size } = useThree();
@@ -52,12 +58,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const elevationWall = useEditorStore((s) => s.elevationWall);
   const dragging = useEditorStore((s) => s.dragging);
   const setOrbiting = useEditorStore((s) => s.setOrbiting);
-  // CV3-05a §6.1 (M9): on a phone the non-modal kitchen sheet covers the bottom of the view; the projection is shifted
-  // by half its height (≤ 45 %), so what the camera looks at stays centred in the part above the sheet.
-  const kitchenOffset = sheet === 'kitchen' && size.width < 768 ? Math.round(size.height * 0.225) : 0;
+  // CV3-05a §6.1 (M9) / 05a2 review m3: on a phone the non-modal kitchen sheet covers the bottom of the view; the
+  // projection (perspective or the top-down orthographic one) shifts by half the panel's measured height, so what the
+  // camera looks at stays centred in the part above the sheet.
+  const kitchenSheetHeight = useEditorStore((s) => s.kitchenSheetHeight);
+  const kitchenOffset = kitchenViewOffset(sheet, size.width, size.height, kitchenSheetHeight);
   useEffect(() => {
-    const cam = camera as PerspectiveCamera;
-    if (!cam.isPerspectiveCamera) return;
+    const cam = camera as PerspectiveCamera | OrthographicCamera;
     if (kitchenOffset > 0) cam.setViewOffset(size.width, size.height, 0, kitchenOffset, size.width, size.height);
     else cam.clearViewOffset();
     return () => cam.clearViewOffset();

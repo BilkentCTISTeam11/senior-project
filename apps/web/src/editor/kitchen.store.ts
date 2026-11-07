@@ -93,6 +93,9 @@ export interface KitchenSlice {
   /** CV3-05a §6.1: the Mutfak tool's setup (picked walls and options) while the sheet is open; the ghost previews it. */
   kitchenDraft: KitchenCreateRequest | null;
   setKitchenDraft: (draft: KitchenCreateRequest | null) => void;
+  /** Review m3: the kitchen panel's measured height (px, 0 when closed); the camera keeps the kitchen above it. */
+  kitchenSheetHeight: number;
+  setKitchenSheetHeight: (px: number) => void;
   /** The last refusal of a run action (the sheet announces it in its live region). */
   runNotice: { refusal: RunRefusal; seq: number } | null;
   /** §5.1: `customFurnitureEnabled && !readOnly`. */
@@ -672,6 +675,10 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     runNotice: null,
     kitchenDraft: null,
     setKitchenDraft: (kitchenDraft) => set({ kitchenDraft }),
+    kitchenSheetHeight: 0,
+    setKitchenSheetHeight: (kitchenSheetHeight) => {
+      if (get().kitchenSheetHeight !== kitchenSheetHeight) set({ kitchenSheetHeight });
+    },
     runEditingEnabled: enabled,
 
     loadKitchenCatalog: () => {

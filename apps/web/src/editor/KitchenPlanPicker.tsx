@@ -4,7 +4,7 @@
  * conditioner) in grey with their names, walls that already hold a run dimmed and picked walls numbered in chain order.
  * Screen readers get the same choice as a button list ("Duvar 2 · 3,00 m").
  */
-import { useMemo } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   footprintCorners,
@@ -19,6 +19,7 @@ import {
 import type { KitchenRunWallRef } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import { dimsOf, useEditorStore } from './editor.store';
+import { selectSteadyScene } from './kitchenPreview';
 
 export const wallRefKey = (ref: KitchenRunWallRef) => ('wallId' in ref ? `w:${ref.wallId}` : `s:${ref.structureId}:${ref.side}`);
 
@@ -35,7 +36,7 @@ interface Choice {
 export function useWallChoices(): Choice[] {
   const { t } = useTranslation();
   const room = useEditorStore((s) => s.room);
-  const scene = useEditorStore((s) => s.scene);
+  const scene = useEditorStore(selectSteadyScene);
   const templates = useEditorStore((s) => s.templates);
   return useMemo(() => {
     if (!room || !scene) return [];
@@ -65,9 +66,26 @@ const metres = (m: number, lng: string) => `${m.toLocaleString(lng.startsWith('t
 export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRef[]; onToggle: (ref: KitchenRunWallRef) => void }) {
   const { t, i18n } = useTranslation();
   const room = useEditorStore((s) => s.room);
-  const scene = useEditorStore((s) => s.scene);
+  const scene = useEditorStore(selectSteadyScene);
   const products = useEditorStore((s) => s.products);
   const choices = useWallChoices();
+  const hasRunId = useId();
+  // Review m1/m2: the SVG's own scale (px per metre), so bands and labels are sized in screen pixels.
+  const svg = useRef<SVGSVGElement>(null);
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      setBox((b) => (b.width === r.width && b.height === r.height ? b : { width: r.width, height: r.height }));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   // Numbered in the chain's own order (the wrap included) when the picks form one; else in tap order.
   const order = useMemo(() => {
     if (!room || !picks.length) return [] as string[];
@@ -78,7 +96,11 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
   const poly = room.floorPolygon;
   const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
   const pad = 0.6;
-  const vb = `${Math.min(...xs) - pad} ${Math.min(...zs) - pad} ${Math.max(...xs) - Math.min(...xs) + 2 * pad} ${Math.max(...zs) - Math.min(...zs) + 2 * pad}`;
+  const vbW = Math.max(...xs) - Math.min(...xs) + 2 * pad, vbH = Math.max(...zs) - Math.min(...zs) + 2 * pad;
+  const vb = `${Math.min(...xs) - pad} ${Math.min(...zs) - pad} ${vbW} ${vbH}`;
+  // Metres per screen pixel (preserveAspectRatio meet); a fallback scale before the first measurement.
+  const ppm = box.width > 0 && box.height > 0 ? Math.min(box.width / vbW, box.height / vbH) : 60;
+  const px = (n: number) => n / ppm;
   const dims = dimsOf(products);
   const noGo = scene.items.flatMap((item) => {
     const d = itemDims(item, dims);
@@ -91,6 +113,7 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
   return (
     <div className="select-none touch-pan-y" style={{ WebkitTouchCallout: 'none' }}>
       <svg
+        ref={svg}
         data-testid="kitchen-plan-picker"
         viewBox={vb}
         className="h-48 w-full rounded-xl bg-ink-100 md:h-56"
@@ -101,21 +124,23 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
         {noGo.map((n) => (
           <g key={n.id}>
             <polygon points={n.corners.map((c) => c.join(',')).join(' ')} fill="#a8a29e" opacity={0.8} />
-            <text x={n.x} y={n.z} fontSize={0.16} textAnchor="middle" fill="#44403c">{n.name}</text>
+            <text x={n.x} y={n.z} fontSize={px(12)} textAnchor="middle" fill="#44403c">{n.name}</text>
           </g>
         ))}
         {choices.map((c) => {
           const index = order.indexOf(c.key);
           const picked = index >= 0;
           const face = 'structureId' in c.ref;
-          // A partition face's band sits a little off the face (into its own side), so the two faces are tappable apart.
-          const off = face ? 0.12 : 0;
+          // Review m1: a partition face's band is one-sided: its 44 px lie wholly on the face's own side, so faces A and
+          // B never overlap however thin the partition is.
+          const off = face ? px(22) : 0;
           const [sx, sz] = [c.segment.start[0] + c.segment.inwardNormal[0] * off, c.segment.start[1] + c.segment.inwardNormal[1] * off];
           const [ex, ez] = [c.segment.end[0] + c.segment.inwardNormal[0] * off, c.segment.end[1] + c.segment.inwardNormal[1] * off];
-          const mx = (sx + ex) / 2 + c.segment.inwardNormal[0] * 0.3, mz = (sz + ez) / 2 + c.segment.inwardNormal[1] * 0.3;
+          const [vx, vz, wx, wz] = [c.segment.start[0], c.segment.start[1], c.segment.end[0], c.segment.end[1]];
+          const mx = (vx + wx) / 2 + c.segment.inwardNormal[0] * px(26), mz = (vz + wz) / 2 + c.segment.inwardNormal[1] * px(26);
           return (
             <g key={c.key} data-testid={`kitchen-pick-${c.key}`} opacity={c.hasRun ? 0.35 : 1}>
-              <line x1={sx} y1={sz} x2={ex} y2={ez} stroke={picked ? '#059669' : '#1f1b16'} strokeWidth={picked ? 6 : 3} vectorEffect="non-scaling-stroke" strokeLinecap="round" />
+              <line x1={vx} y1={vz} x2={wx} y2={wz} stroke={picked ? '#059669' : '#1f1b16'} strokeWidth={picked ? 6 : 3} vectorEffect="non-scaling-stroke" strokeLinecap="round" />
               {/* The 44 px tap band. */}
               <line
                 x1={sx} y1={sz} x2={ex} y2={ez} stroke="transparent" strokeWidth={44} vectorEffect="non-scaling-stroke"
@@ -123,8 +148,8 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
               />
               {picked && (
                 <g pointerEvents="none">
-                  <circle cx={mx} cy={mz} r={0.16} fill="#059669" />
-                  <text x={mx} y={mz + 0.06} fontSize={0.18} textAnchor="middle" fill="white" fontWeight={600}>{index + 1}</text>
+                  <circle cx={mx} cy={mz} r={px(11)} fill="#059669" />
+                  <text x={mx} y={mz + px(4.5)} fontSize={px(13)} textAnchor="middle" fill="white" fontWeight={600}>{index + 1}</text>
                 </g>
               )}
             </g>
@@ -140,6 +165,9 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
           );
         })}
       </svg>
+      <span id={hasRunId} hidden>
+        {t('editor.kitchen.chain.hasRun')}
+      </span>
       <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={t('editor.kitchen.pick.list')}>
         {choices.map((c) => {
           const index = order.indexOf(c.key);
@@ -148,6 +176,7 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
               <button
                 type="button"
                 aria-pressed={index >= 0}
+                aria-describedby={c.hasRun ? hasRunId : undefined}
                 onClick={() => onToggle(c.ref)}
                 className={cn(
                   'h-11 rounded-full border px-3 text-[13px] font-medium',
@@ -157,6 +186,7 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
               >
                 {index >= 0 ? `${index + 1}. ` : ''}
                 {c.label} · {metres(c.segment.length, i18n.language)}
+                {c.hasRun ? ` · ${t('editor.kitchen.pick.hasRun')}` : ''}
               </button>
             </li>
           );

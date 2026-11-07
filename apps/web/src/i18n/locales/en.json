@@ -3416,7 +3416,8 @@
         "wall": "Wall {{n}}",
         "face": "Partition {{n}} · side {{side}}",
         "list": "Walls",
-        "hint": "Tap the walls for the kitchen (up to three adjoining walls, or one partition face)."
+        "hint": "Tap the walls for the kitchen (up to three adjoining walls, or one partition face).",
+        "hasRun": "has a kitchen"
       },
       "shape": {
         "straight": "Straight kitchen",
@@ -3425,7 +3426,7 @@
       },
       "next": "Continue",
       "create": "Create",
-      "done": "Kitchen created: {{runs}} runs, {{modules}} modules.",
+      "done": "Kitchen created. Runs: {{runs}} · modules: {{modules}}.",
       "corner": {
         "title": "Corners",
         "n": "Corner {{n}}",
@@ -3446,9 +3447,9 @@
         },
         "blindBlocked": "Neither wall has room for a blind corner.",
         "noneBlocked": "There is no room for a plain corner joint.",
-        "continuingWall": "Continuing wall: {{wall}}",
-        "first": "first wall",
-        "second": "second wall"
+        "continuingWall": "Continuing wall",
+        "lBlockedAngle": "An L corner does not fit: the corner is not square.",
+        "leftEmpty": "No module fits this corner; it is left empty."
       },
       "fridge": {
         "title": "Fridge",
@@ -3485,7 +3486,7 @@
       },
       "summary": {
         "title": "Summary",
-        "counts": "{{runs}} runs, {{modules}} modules",
+        "counts": "Runs: {{runs}} · modules: {{modules}}",
         "sink": "Sink placed.",
         "cookingZone": "Cooking zone reserved.",
         "fridge": {
@@ -3499,7 +3500,8 @@
       "quotaHint": "Turning wall units off halves the number of runs.",
       "module": {
         "position": "Position"
-      }
+      },
+      "plansLeave": "There are unsaved changes. If you go to the plans page they are lost. Continue?"
     }
   },
   "messages": {

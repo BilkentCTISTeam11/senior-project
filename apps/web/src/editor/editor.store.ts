@@ -1871,6 +1871,8 @@ const state: EditorState = {
   openSheet: (sheet) =>
     set((s) => ({
       placementNotice: null,
+      // CV3-05a2 review m11: the Mutfak draft lives while its sheet is the open one (a walkthrough keeps it).
+      ...(sheet !== 'kitchen' ? { kitchenDraft: null } : {}),
       sheet: s.readOnly && sheet !== 'cost' ? null : sheet,
       ...(sheet !== null ? { surfacePick: null } : {}),
       catalogBranch: null,

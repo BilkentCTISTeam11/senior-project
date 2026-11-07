@@ -1,25 +1,27 @@
 /**
  * CV3-05a §6.1 (05a2) — the Mutfak tool: a non-modal sheet (the 3D view stays usable, ≤ 45 % of a phone's height) with
  * two steps: pick the walls on the plan, then set up the kitchen (corners, fridge, wall units, options, look) with the
- * planner's live summary, then "Oluştur" (one undo step). The 3D ghost of the plan is `KitchenGhost`, fed by the same
- * draft in the store. Module editing (05a3) and run settings (05a4) come after this part.
+ * planner's live summary, then "Oluştur" (one undo step). The plan is computed once (`selectKitchenPreview`) for the
+ * summary and the 3D ghost, and held still while a drag is in progress. Module editing (05a3) and run settings (05a4)
+ * come after this part.
  */
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { useNavigate } from 'react-router';
 import {
+  DEFAULT_KITCHEN_LOOK,
   kitchenChain,
   kitchenRoles,
   placementCount,
   type CornerChoice,
   type KitchenCornerOptions,
   type KitchenFridge,
+  type KitchenLook,
   type KitchenPlan,
-  type KitchenPlanRefusal,
 } from '@keyif/scene-engine';
-import type { KitchenRunWallRef } from '@keyif/scene-schema';
+import type { KitchenRunWallRef, RoomDocument } from '@keyif/scene-schema';
 import { useMe } from '../auth/auth.api';
-import { Chip } from '../components/ui/Chip';
+import { isEmbedded, postToHost } from '../embed/host';
 import { cn } from '../lib/cn';
 import { useEditorStore } from './editor.store';
 import {
@@ -32,16 +34,22 @@ import {
 } from './kitchen';
 import type { KitchenCreateRequest } from './kitchen.store';
 import { KitchenPlanPicker, wallRefKey } from './KitchenPlanPicker';
+import { selectKitchenPreview, selectSteadyScene } from './kitchenPreview';
 import { Sheet } from './sheets/Sheet';
 
 /** OD6: Solo 70 is preselected (and shown in the summary); the choice stays explicit. */
 export const DEFAULT_DRAFT: KitchenCreateRequest = { picks: [], fridge: { kind: 'SOLO', width: 0.7 } };
 const SOLO_WIDTHS = [0.6, 0.7, 0.8, 0.9] as const;
+const LOOK_KINDS = ['frontFinish', 'handle', 'carcass', 'worktop'] as const;
 
 const sectionClass = 'mt-4 first:mt-0';
 const legendClass = 'mb-1.5 text-[13px] font-semibold text-ink-950';
+const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 
-/** A radio group of chips (§6.5: chips are radio groups; a disabled one names its reason). */
+/**
+ * A radio group of chips (§6.5): one Tab stop (the checked chip, else the first enabled one), the arrow keys move and
+ * choose (review m9), and a disabled chip names its reason.
+ */
 function ChipRadios<T extends string>({
   label,
   value,
@@ -49,27 +57,49 @@ function ChipRadios<T extends string>({
   onChange,
 }: {
   label: string;
-  value: T;
+  value: T | null;
   options: { value: T; label: string; disabled?: string | null }[];
   onChange: (value: T) => void;
 }) {
   const id = useId();
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const stop = options.findIndex((o) => o.value === value) >= 0 ? options.findIndex((o) => o.value === value) : options.findIndex((o) => !o.disabled);
+  const onKey = (event: KeyboardEvent, index: number) => {
+    if (!ARROWS.has(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const step = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+    for (let k = 1; k <= options.length; k++) {
+      const next = (index + step * k + options.length * k) % options.length;
+      if (options[next]!.disabled) continue;
+      buttons.current[next]?.focus();
+      onChange(options[next]!.value);
+      return;
+    }
+  };
   return (
     <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
-      {options.map((o) => (
+      {options.map((o, index) => (
         <span key={o.value} className="contents">
-          <Chip
+          <button
+            ref={(el) => {
+              buttons.current[index] = el;
+            }}
+            type="button"
             role="radio"
             aria-checked={value === o.value}
-            aria-pressed={undefined}
-            active={value === o.value}
             disabled={!!o.disabled}
+            tabIndex={index === stop ? 0 : -1}
             aria-describedby={o.disabled ? `${id}-${o.value}` : undefined}
             onClick={() => onChange(o.value)}
-            className="h-11"
+            onKeyDown={(e) => onKey(e, index)}
+            className={cn(
+              'inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border px-4 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+              value === o.value ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-ink-200 bg-ink-50 text-ink-700 hover:bg-ink-100',
+            )}
           >
             {o.label}
-          </Chip>
+          </button>
           {o.disabled && (
             <span id={`${id}-${o.value}`} className="w-full text-xs text-ink-500">
               {o.disabled}
@@ -92,24 +122,34 @@ function Toggle({ label, checked, onChange, testId }: { label: string; checked: 
 
 const cmOf = (m: number) => Math.round(m * 100);
 
+/** The room-wall numbers (as the picker shows them) of a corner's P (ending there) and Q (starting there) walls. */
+const cornerWalls = (room: RoomDocument | null, vertex: number) => {
+  const n = room?.floorPolygon.length ?? 1;
+  return { P: ((vertex - 1 + n) % n) + 1, Q: vertex + 1 };
+};
+
 /** The corner chips of one chain vertex (OD4): L / Kör / Köşesiz, and "Devam eden duvar" for Kör and Köşesiz. */
-function CornerChoiceRow({ option, value, index, onChange }: { option: KitchenCornerOptions; value: CornerChoice; index: number; onChange: (c: CornerChoice) => void }) {
+function CornerChoiceRow({ option, value, index, onChange }: { option: KitchenCornerOptions; value: CornerChoice | null; index: number; onChange: (c: CornerChoice) => void }) {
   const { t } = useTranslation();
-  const owners = value.type === 'BLIND' ? option.blindOwners : value.type === 'NONE' ? option.noneOwners : [];
+  const room = useEditorStore((s) => s.room);
+  const owners = value?.type === 'BLIND' ? option.blindOwners : value?.type === 'NONE' ? option.noneOwners : [];
   const lReason = !option.allowL
-    ? t('editor.kitchen.corner.lBlocked', { what: t(`editor.kitchen.corner.what.${option.lBlocked?.what ?? 'wallEnd'}`) })
+    ? option.lBlocked?.what === 'angle'
+      ? t('editor.kitchen.corner.lBlockedAngle')
+      : t('editor.kitchen.corner.lBlocked', { what: t(`editor.kitchen.corner.what.${option.lBlocked?.what ?? 'wallEnd'}`) })
     : null;
   const pickType = (type: CornerChoice['type']) => {
     if (type === 'L') return onChange({ type: 'L', owner: 'Q' });
     const list = type === 'BLIND' ? option.blindOwners : option.noneOwners;
-    onChange({ type, owner: list.includes(option.defaultOwner) ? option.defaultOwner : (list[0] ?? option.defaultOwner) });
+    onChange({ type, owner: value?.type === type ? value.owner : list.includes(option.defaultOwner) ? option.defaultOwner : (list[0] ?? option.defaultOwner) });
   };
+  const walls = cornerWalls(room, option.vertex);
   return (
     <div className="mb-3" data-testid={`kitchen-corner-${option.vertex}`}>
       <p className="mb-1 text-xs text-ink-700">{t('editor.kitchen.corner.n', { n: index + 1 })}</p>
       <ChipRadios
         label={t('editor.kitchen.corner.n', { n: index + 1 })}
-        value={value.type}
+        value={value?.type ?? null}
         onChange={pickType}
         options={[
           { value: 'L', label: t('editor.kitchen.corner.L'), disabled: lReason },
@@ -117,43 +157,100 @@ function CornerChoiceRow({ option, value, index, onChange }: { option: KitchenCo
           { value: 'NONE', label: t('editor.kitchen.corner.NONE'), disabled: option.noneOwners.length ? null : t('editor.kitchen.corner.noneBlocked') },
         ]}
       />
-      {value.type !== 'L' && owners.length > 1 && (
-        <Toggle
-          label={t('editor.kitchen.corner.continuingWall', { wall: t(value.owner === 'P' ? 'editor.kitchen.corner.first' : 'editor.kitchen.corner.second') })}
-          checked={value.owner === 'P'}
-          onChange={(p) => onChange({ ...value, owner: p ? 'P' : 'Q' })}
-        />
+      {!value && <p className="mt-1 text-xs text-warning-600">{t('editor.kitchen.corner.leftEmpty')}</p>}
+      {value && value.type !== 'L' && owners.length > 1 && (
+        // Review m8: a two-option radio group named after the walls the picker shows.
+        <div className="mt-2">
+          <p className="mb-1 text-xs text-ink-700">{t('editor.kitchen.corner.continuingWall')}</p>
+          <ChipRadios
+            label={t('editor.kitchen.corner.continuingWall')}
+            value={value.owner}
+            onChange={(owner) => onChange({ ...value, owner })}
+            options={owners.map((o) => ({ value: o, label: t('editor.kitchen.pick.wall', { n: walls[o] }) }))}
+          />
+        </div>
       )}
     </div>
   );
 }
 
-export function KitchenSheet({ onClose }: { onClose: () => void }) {
+/**
+ * Review M3: the way to the plans never drops unsaved edits: the design is saved first; when it stays unsaved (a
+ * refused save) leaving is confirmed. In the app's WebView the host opens its own plans screen (`nav`).
+ */
+function PlansLink({ onSave }: { onSave?: () => Promise<void> }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const go = async () => {
+    if (useEditorStore.getState().dirty && onSave) await onSave().catch(() => undefined);
+    if (useEditorStore.getState().dirty && !window.confirm(t('editor.kitchen.plansLeave'))) return;
+    if (isEmbedded()) postToHost({ type: 'nav', path: '/plans', state: { reason: 'quota' } });
+    else navigate('/plans', { state: { reason: 'quota' } });
+  };
+  return (
+    <button type="button" className="underline" onClick={() => void go()} data-testid="kitchen-plans-link">
+      {t('editor.kitchen.plans')}
+    </button>
+  );
+}
+
+export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?: () => Promise<void> }) {
   const { t, i18n } = useTranslation();
   const status = useEditorStore((s) => s.kitchenCatalog.status);
   const lineId = useEditorStore((s) => s.kitchenCatalog.lineId);
   const templates = useEditorStore((s) => s.templates);
   const room = useEditorStore((s) => s.room);
-  const scene = useEditorStore((s) => s.scene);
-  const draft = useEditorStore((s) => s.kitchenDraft) ?? DEFAULT_DRAFT;
+  const scene = useEditorStore(selectSteadyScene);
+  const stored = useEditorStore((s) => s.kitchenDraft);
+  const draft = stored ?? DEFAULT_DRAFT;
   const setDraft = useEditorStore((s) => s.setKitchenDraft);
+  const setSheetHeight = useEditorStore((s) => s.setKitchenSheetHeight);
   const loadKitchenCatalog = useEditorStore((s) => s.loadKitchenCatalog);
-  const previewKitchen = useEditorStore((s) => s.previewKitchen);
   const createKitchen = useEditorStore((s) => s.createKitchen);
+  const preview = useEditorStore(selectKitchenPreview);
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
-  const [step, setStep] = useState<'pick' | 'setup' | 'done'>('pick');
+  // Review m11: the draft outlives a walkthrough round trip (the sheet remounts at its setup step).
+  const [step, setStep] = useState<'pick' | 'setup' | 'done'>(() => (stored?.picks.length ? 'setup' : 'pick'));
   const [created, setCreated] = useState<KitchenPlan['summary'] | null>(null);
   const [refusal, setRefusal] = useState<RunRefusal | null>(null);
 
   useEffect(() => {
     if (status === 'idle') void loadKitchenCatalog();
   }, [status, loadKitchenCatalog]);
-  // The draft (and so the ghost) lives while the sheet is open.
   useEffect(() => {
     if (!useEditorStore.getState().kitchenDraft) setDraft(DEFAULT_DRAFT);
-    return () => setDraft(null);
   }, [setDraft]);
+  // Review m3: the camera keeps the kitchen above the panel's measured height.
+  useEffect(() => {
+    const el = document.querySelector<HTMLDivElement>('[data-testid="kitchen-sheet"]');
+    if (!el) return;
+    const measure = () => setSheetHeight(Math.round(el.getBoundingClientRect().height));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return () => setSheetHeight(0);
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      setSheetHeight(0);
+    };
+  }, [setSheetHeight]);
+
+  const options = useMemo(() => (lineId ? [...templates.values()].find((e) => e.lineId === lineId)?.lineOptions : undefined), [templates, lineId]);
+  const roles = useMemo(() => (lineId ? kitchenRoles(templates, lineId) : null), [templates, lineId]);
+  /** Review m6: the look chip shown for a kind (the engine default, else the first visible option); the plan builds it. */
+  const shownLook = (kind: (typeof LOOK_KINDS)[number]) => {
+    const list = options?.[kind].filter((o) => !o.hidden) ?? [];
+    const chosen = draft.look?.[kind];
+    if (chosen && list.some((o) => o.id === chosen)) return chosen;
+    return list.some((o) => o.id === DEFAULT_KITCHEN_LOOK[kind]) ? DEFAULT_KITCHEN_LOOK[kind] : (list[0]?.id ?? DEFAULT_KITCHEN_LOOK[kind]);
+  };
+  // The draft the planner sees carries the shown look, so the chips are what gets built.
+  useEffect(() => {
+    if (!options || !stored) return;
+    const look = Object.fromEntries(LOOK_KINDS.map((k) => [k, shownLook(k)])) as unknown as KitchenLook;
+    if (LOOK_KINDS.some((k) => stored.look?.[k] !== look[k])) setDraft({ ...stored, look });
+  }, [options, stored]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (patch: Partial<KitchenCreateRequest>) => {
     setRefusal(null);
@@ -167,21 +264,28 @@ export function KitchenSheet({ onClose }: { onClose: () => void }) {
   };
 
   const chain = useMemo(() => (room && draft.picks.length ? kitchenChain(room, draft.picks, scene ?? undefined, templates) : null), [room, scene, templates, draft.picks]);
-  const plan = useMemo<KitchenPlan | KitchenPlanRefusal | null>(
-    () => (status === 'ready' && step === 'setup' && draft.picks.length ? previewKitchen(draft) : null),
-    [status, step, draft, previewKitchen, scene, room], // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const plan = preview?.plan ?? null;
   const summary = plan && !('refused' in plan) ? plan.summary : null;
-  const options = useMemo(() => {
-    const entry = lineId ? [...templates.values()].find((e) => e.lineId === lineId) : undefined;
-    return entry?.lineOptions;
-  }, [templates, lineId]);
-  const roles = useMemo(() => (lineId ? kitchenRoles(templates, lineId) : null), [templates, lineId]);
+  // Review M1: the corner chips stay on screen when a choice makes the plan refuse (the last good options).
+  const [lastCorners, setLastCorners] = useState<KitchenCornerOptions[]>([]);
+  if (summary && summary.corners !== lastCorners) setLastCorners(summary.corners);
+  const corners = summary?.corners ?? (plan && 'refused' in plan && plan.refused === 'corner' ? lastCorners : []);
   const label = (o: { labelTr: string; labelEn: string }) => (i18n.language.startsWith('tr') ? o.labelTr : o.labelEn);
 
-  const placements = scene ? (summary?.placements ?? 0) + countOf(scene) : 0;
+  const placements = scene ? (summary?.placements ?? 0) + placementCount(scene) : 0;
   const overQuota = overPlacementLimit(scene, limit);
+  const willExceed = limit !== null && !!summary && placements > limit && placements > (scene ? placementCount(scene) : 0);
   const chainRefusal = chain && 'refused' in chain ? planRefusal(chain) : null;
+
+  /**
+   * Review M1: corners are evaluated in chain order, each seeing what the previous one took: a change at corner k drops
+   * the stored choices of the corners after it, which take their preselect again.
+   */
+  const setCorner = (k: number, vertex: number, choice: CornerChoice) => {
+    const later = new Set(corners.slice(k + 1).map((c) => c.vertex));
+    const kept = Object.fromEntries(Object.entries(draft.corners ?? {}).filter(([v]) => !later.has(Number(v))));
+    update({ corners: { ...kept, [vertex]: choice } });
+  };
 
   const create = () => {
     const r = createKitchen(draft, limit);
@@ -238,16 +342,17 @@ export function KitchenSheet({ onClose }: { onClose: () => void }) {
     const ceilingClose = summary?.walls.find((w) => w.ceilingClose !== null)?.ceilingClose ?? null;
     return (
       <div>
-        {summary && summary.corners.length > 0 && (
+        {corners.length > 0 && (
           <fieldset className={sectionClass}>
             <legend className={legendClass}>{t('editor.kitchen.corner.title')}</legend>
-            {summary.corners.map((c, k) => (
+            {corners.map((c, k) => (
               <CornerChoiceRow
                 key={c.vertex}
                 option={c}
                 index={k}
-                value={draft.corners?.[c.vertex] ?? c.planned ?? c.preselect}
-                onChange={(choice) => update({ corners: { ...draft.corners, [c.vertex]: choice } })}
+                // Review m7: a corner the plan left empty shows no chip as chosen.
+                value={draft.corners?.[c.vertex] ?? (c.planned === undefined ? c.preselect : c.planned)}
+                onChange={(choice) => setCorner(k, c.vertex, choice)}
               />
             ))}
           </fieldset>
@@ -257,7 +362,8 @@ export function KitchenSheet({ onClose }: { onClose: () => void }) {
           <ChipRadios<KitchenFridge['kind']>
             label={t('editor.kitchen.fridge.title')}
             value={fridge.kind}
-            onChange={(kind) => update({ fridge: kind === 'SOLO' ? { kind, width: 0.7 } : { kind } })}
+            // Review m5: picking Solo again keeps its width.
+            onChange={(kind) => update({ fridge: kind === 'SOLO' ? { kind, width: fridge.kind === 'SOLO' ? fridge.width : 0.7 } : { kind } })}
             options={[
               { value: 'SOLO', label: t('editor.kitchen.fridge.solo') },
               { value: 'BUILT_IN', label: t('editor.kitchen.fridge.builtIn'), disabled: roles?.fridgeTall ? null : t('editor.kitchen.fridge.noTemplate') },
@@ -284,7 +390,12 @@ export function KitchenSheet({ onClose }: { onClose: () => void }) {
           <Toggle label={t('editor.kitchen.wallUnits')} checked={draft.wallUnits ?? true} onChange={(v) => update({ wallUnits: v })} testId="kitchen-wall-units" />
           {(draft.wallUnits ?? true) && wall0 && wall0.wallHeight !== null && (
             <>
-              <p className="text-xs text-ink-700">{t('editor.kitchen.wallHeight.fromCeiling', { cm: cmOf(wall0.wallHeight), ceiling: (wall0.ceiling).toLocaleString(i18n.language.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}</p>
+              <p className="text-xs text-ink-700">
+                {t('editor.kitchen.wallHeight.fromCeiling', {
+                  cm: cmOf(wall0.wallHeight),
+                  ceiling: wall0.ceiling.toLocaleString(i18n.language.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+                })}
+              </p>
               <div className="mt-1.5">
                 <ChipRadios
                   label={t('editor.kitchen.wallHeight.title')}
@@ -327,16 +438,15 @@ export function KitchenSheet({ onClose }: { onClose: () => void }) {
         {options && (
           <fieldset className={sectionClass}>
             <legend className={legendClass}>{t('editor.kitchen.look.title')}</legend>
-            {(['frontFinish', 'handle', 'carcass', 'worktop'] as const).map((kind) => {
+            {LOOK_KINDS.map((kind) => {
               const list = options[kind].filter((o) => !o.hidden);
               if (!list.length) return null;
-              const defaults = { frontFinish: 'white-matt', handle: 'bar-steel', carcass: 'white', worktop: 'white-quartz' };
               return (
                 <div key={kind} className="mb-2">
                   <p className="mb-1 text-xs text-ink-700">{t(`editor.kitchen.look.${kind}`)}</p>
                   <ChipRadios
                     label={t(`editor.kitchen.look.${kind}`)}
-                    value={draft.look?.[kind] ?? (list.some((o) => o.id === defaults[kind]) ? defaults[kind] : list[0]!.id)}
+                    value={shownLook(kind)}
                     onChange={(id) => update({ look: { ...draft.look, [kind]: id } })}
                     options={list.map((o) => ({ value: o.id, label: label(o) }))}
                   />
@@ -352,9 +462,15 @@ export function KitchenSheet({ onClose }: { onClose: () => void }) {
           ) : summary ? (
             <>
               <p className="text-[13px]">{t('editor.kitchen.summary.counts', { runs: summary.runs, modules: summary.modules })}</p>
-              <p className="text-[13px]" data-testid="kitchen-placements">
+              <p className={cn('text-[13px]', willExceed && 'font-medium text-warning-600')} data-testid="kitchen-placements">
                 {limit === null ? t('editor.placements', { count: placements }) : t('editor.placementsOf', { count: placements, limit })}
               </p>
+              {willExceed && (
+                // Review m4: the summary says so before Oluştur, which stays disabled.
+                <p className="text-[13px] text-warning-600" data-testid="kitchen-will-exceed">
+                  {t('editor.placementLimit')} {t('editor.kitchen.quotaHint')} <PlansLink onSave={onSave} />
+                </p>
+              )}
               <p className="text-[13px]">{t(summary.sink ? 'editor.kitchen.summary.sink' : 'editor.kitchen.noSink')}</p>
               {summary.cookingZone && <p className="text-[13px]">{t('editor.kitchen.summary.cookingZone')}</p>}
               <p className="text-[13px]">{t(`editor.kitchen.summary.fridge.${fridge.kind}`, { cm: fridge.kind === 'SOLO' ? cmOf(fridge.width) : 0 })}</p>
@@ -366,7 +482,7 @@ export function KitchenSheet({ onClose }: { onClose: () => void }) {
         </section>
         {overQuota && (
           <p role="alert" className="mt-3 text-[13px] text-warning-600" data-testid="kitchen-over-quota">
-            {t('editor.kitchen.overQuota')} <Link to="/plans" className="underline">{t('editor.kitchen.plans')}</Link>
+            {t('editor.kitchen.overQuota')} <PlansLink onSave={onSave} />
           </p>
         )}
         <div role="status" aria-live="polite" className="mt-2 text-[13px] text-warning-600" data-testid="kitchen-refusal">
@@ -376,7 +492,7 @@ export function KitchenSheet({ onClose }: { onClose: () => void }) {
               {refusal.key === 'editor.placementLimit' && (
                 <>
                   {' '}
-                  <span>{t('editor.kitchen.quotaHint')}</span> <Link to="/plans" className="underline">{t('editor.kitchen.plans')}</Link>
+                  <span>{t('editor.kitchen.quotaHint')}</span> <PlansLink onSave={onSave} />
                 </>
               )}
             </>
@@ -389,7 +505,7 @@ export function KitchenSheet({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             data-testid="kitchen-create"
-            disabled={!summary}
+            disabled={!summary || willExceed}
             onClick={create}
             className="h-11 flex-[2] rounded-full bg-emerald-600 text-sm font-semibold text-white disabled:opacity-40"
           >
@@ -405,11 +521,6 @@ export function KitchenSheet({ onClose }: { onClose: () => void }) {
       {body()}
     </Sheet>
   );
-}
-
-/** Placements of the current design (`placementCount`, a run is one). */
-function countOf(scene: Parameters<typeof overPlacementLimit>[0]): number {
-  return scene ? placementCount(scene) : 0;
 }
 
 function SummaryLines({ summary }: { summary: KitchenPlan['summary'] | null }) {

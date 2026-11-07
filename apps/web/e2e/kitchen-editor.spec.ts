@@ -57,8 +57,23 @@ test('Mutfak: an L from the wall picker, created in one step, saved with Ctrl+S 
   await page.getByRole('menuitem', { name: 'Mutfak', exact: true }).click();
   const sheet = page.getByTestId('kitchen-sheet');
   await expect(sheet).toBeVisible();
-  // The sheet is non-modal: the 3D canvas stays reachable on phones (no backdrop button).
   await expect(page.getByRole('dialog', { name: 'Mutfak' })).toBeVisible();
+  // M9 / review m13: the sheet is non-modal: above the panel the point hits the 3D canvas, not a backdrop.
+  const panelTop = (await sheet.boundingBox())!.y;
+  const hit = await page.evaluate((y) => document.elementFromPoint(window.innerWidth / 2, y)?.tagName, Math.max(80, panelTop - 40));
+  expect(hit).toBe('CANVAS');
+  // Review m3: on a phone the camera projection is offset by half the measured panel; on desktop not at all.
+  const viewOffset = () =>
+    page.evaluate(async () => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+      const camera = _roots.get(document.querySelector('canvas'))?.store.getState().camera;
+      return camera?.view?.enabled ? camera.view.offsetY : 0;
+    });
+  const phone = (page.viewportSize()?.width ?? 1280) < 768;
+  const panelHeight = (await sheet.boundingBox())!.height;
+  if (phone) await expect.poll(viewOffset).toBeGreaterThan(Math.round(panelHeight / 2) - 40);
+  else expect(await viewOffset()).toBe(0);
   // Q = wall 1 (starts at the origin), P = wall 4: an L.
   await sheet.getByRole('button', { name: /^Duvar 1 ·/ }).click();
   await sheet.getByRole('button', { name: /^Duvar 4 ·/ }).click();
@@ -87,6 +102,7 @@ test('Mutfak: an L from the wall picker, created in one step, saved with Ctrl+S 
   expect(created).toEqual({ base: 2, wall: 2, blocks: [], past: 1 });
   const before = await runsOf(page);
   await sheet.getByRole('button', { name: 'Kapat' }).click();
+  await expect.poll(viewOffset).toBe(0);
   // Ctrl+S, no idle wait: the write declares both scene capabilities.
   const saved = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes(`/api/v1/designs/${designId}`));
   const answered = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes(`/api/v1/designs/${designId}`));

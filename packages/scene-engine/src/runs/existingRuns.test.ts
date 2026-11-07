@@ -136,4 +136,28 @@ describe('planKitchen beside an existing run (05a2)', () => {
     const ends = along(next, base.id).map((x) => Number(x.split(', ')[1]!.replace(']', '')));
     expect(Math.max(...ends)).toBeLessThanOrEqual(2.4 - 0.62 + 1e-9);
   });
+
+  it('the lo end (a second kitchen on w1 after w0) and the wall units keep the reserve too', () => {
+    const first = ok(plan(room, request({ picks: [w('w0')], fridge: { kind: 'NONE' } })));
+    const scene = sceneWithPlan(room, sceneFor(room), first.runs, first.members, CATALOG, lineDims);
+    const second = ok(plan(room, request({ picks: [w('w1')], fridge: { kind: 'NONE' } }), scene));
+    const next = sceneWithPlan(room, scene, second.runs, second.members, CATALOG, lineDims);
+    expect(issuesOf(next).filter((i) => i.endsWith(':BLOCK'))).toEqual([]);
+    // w1 starts at vertex 1 (3, 0): its base modules start at least 0.62 m along it, its wall units 0.35 m.
+    const starts = (kind: 'BASE' | 'WALL') => Math.min(...along(next, runOf(next, 'w1', kind).id).map((x) => Number(x.split('[')[1]!.split(',')[0])));
+    expect(starts('BASE')).toBeGreaterThanOrEqual(0.62 - 1e-9);
+    expect(starts('WALL')).toBeGreaterThanOrEqual(0.35 - 1e-9);
+  });
+
+  it('no reserve when the neighbour run stops short of the vertex', () => {
+    // A first kitchen on w0 that ends 1.0 m before vertex 1 (a door there).
+    const doorRoom = rectRoom(3, 2.4, { ceilingHeight: 2.6, openings: [{ id: 'd', wallIndex: 0, type: 'DOOR', offset: 2.1, width: 0.8, sillHeight: 0, height: 2, swing: 'NONE' }] });
+    const first = ok(plan(doorRoom, request({ picks: [w('w0')], fridge: { kind: 'NONE' }, wallUnits: false })));
+    const scene = sceneWithPlan(doorRoom, sceneFor(doorRoom), first.runs, first.members, CATALOG, lineDims);
+    const alone = ok(plan(doorRoom, request({ picks: [w('w1')], fridge: { kind: 'NONE' }, wallUnits: false })));
+    const beside = ok(plan(doorRoom, request({ picks: [w('w1')], fridge: { kind: 'NONE' }, wallUnits: false }), scene));
+    const offsets = (p: typeof alone) => p.members.map((m) => [m.role, m.config.width, m.runOffset]).sort();
+    expect(offsets(beside)).toEqual(offsets(alone));
+  });
 });
+

@@ -30,8 +30,12 @@ function load(r: RoomDocument, enabled = true) {
   s().load({ designId: 'd', roomId: 'r', name: 'K', version: 1, room: r, scene: emptyScene('r'), products: lineProducts(), templates: lineCatalog(), customFurnitureEnabled: enabled });
   useEditorStore.setState({ kitchenCatalog: { status: 'ready', lineId: LINE_ID } });
 }
+let router: ReturnType<typeof createMemoryRouter>;
 async function render(node: React.ReactNode) {
-  const router = createMemoryRouter([{ path: '/', element: <I18nextProvider i18n={i18n}>{node}</I18nextProvider> }]);
+  router = createMemoryRouter([
+    { path: '/', element: <I18nextProvider i18n={i18n}>{node}</I18nextProvider> },
+    { path: '/plans', element: <p>plans</p> },
+  ]);
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -76,6 +80,7 @@ describe('KitchenSheet', () => {
     const fridge = [...container.querySelectorAll('[role="radiogroup"]')].find((g) => g.getAttribute('aria-label') === 'Buzdolabı')!;
     expect(fridge.querySelector('[aria-checked="true"]')!.textContent).toBe('Solo');
     expect(container.querySelector('[data-testid="kitchen-summary"]')!.textContent).toContain('4 dizi, 14 modül');
+    // M2: the ghost and the summary share one plan.
     expect(container.querySelector('[data-testid="kitchen-placements"]')!.textContent).toBe('4 / 15 ürün');
     expect(container.textContent).toContain('90 cm (tavan 2,60 m)');
     // The ghost reads the same draft.
@@ -87,7 +92,7 @@ describe('KitchenSheet', () => {
     expect(s().kitchenDraft).toBeNull();
   });
 
-  it('Köşesiz shows "Devam eden duvar" only with two allowed owners; the quota refusal names the plans link', async () => {
+  it('Köşesiz offers "Devam eden duvar" as a radio pair named after the walls; a plan over the quota warns and blocks Oluştur', async () => {
     load(room(3, 2.4));
     await render(<KitchenSheet onClose={() => undefined} />);
     await click(button(/^Duvar 4 ·/));
@@ -95,19 +100,83 @@ describe('KitchenSheet', () => {
     await click(button('Devam'));
     await click(button('Köşesiz'));
     expect(s().kitchenDraft!.corners![0]).toEqual({ type: 'NONE', owner: 'Q' });
-    const toggle = [...container.querySelectorAll('label')].find((l) => l.textContent?.startsWith('Devam eden duvar'));
-    expect(toggle).toBeDefined();
-    await click(toggle!.querySelector('input')!);
+    const pair = [...container.querySelectorAll('[role="radiogroup"]')].find((g) => g.getAttribute('aria-label') === 'Devam eden duvar')!;
+    expect([...pair.querySelectorAll('[role="radio"]')].map((r) => [r.textContent, r.getAttribute('aria-checked')])).toEqual([
+      ['Duvar 1', 'true'], ['Duvar 4', 'false'],
+    ]);
+    await click(button('Duvar 4'));
     expect(s().kitchenDraft!.corners![0]).toEqual({ type: 'NONE', owner: 'P' });
-    // Over the quota (D9): the refusal says so, with the plans link and the wall-unit hint.
+    // m4: 4 placements over a limit of 3: the summary warns and Oluştur stays disabled.
     meLimit.limit = 3;
     await click(button('L köşe'));
-    await click(container.querySelector('[data-testid="kitchen-create"]')!);
-    const refusal = container.querySelector('[data-testid="kitchen-refusal"]')!;
-    expect(refusal.textContent).toContain('Plan sınırına ulaştın.');
-    expect(refusal.textContent).toContain('Üst dolapları kapatmak');
-    expect(refusal.querySelector('a')!.getAttribute('href')).toBe('/plans');
-    expect(s().scene!.kitchenRuns ?? []).toEqual([]);
+    expect(container.querySelector('[data-testid="kitchen-will-exceed"]')!.textContent).toContain('Plan sınırına ulaştın.');
+    expect((container.querySelector('[data-testid="kitchen-create"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('M3: the plans link saves first, and confirms before leaving unsaved edits', async () => {
+    load(room(3, 2.4));
+    meLimit.limit = 1;
+    const onSave = vi.fn(async (): Promise<void> => undefined);
+    await render(<KitchenSheet onClose={() => undefined} onSave={onSave} />);
+    await click(button(/^Duvar 1 ·/));
+    await click(button('Devam'));
+    useEditorStore.setState({ dirty: true });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await click(container.querySelector('[data-testid="kitchen-plans-link"]')!);
+    await act(async () => undefined);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(router.state.location.pathname).toBe('/');
+    // A successful save leaves without asking.
+    onSave.mockImplementation(async () => useEditorStore.setState({ dirty: false }));
+    await click(container.querySelector('[data-testid="kitchen-plans-link"]')!);
+    await act(async () => undefined);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(router.state.location.pathname).toBe('/plans');
+    confirm.mockRestore();
+  });
+
+  it('M1: changing an earlier corner drops the later corners’ choices (no dead end); arrow keys move within a group', async () => {
+    load(room(3, 2.4));
+    await render(<KitchenSheet onClose={() => undefined} />);
+    for (const n of [4, 1, 2]) await click(button(new RegExp(`^Duvar ${n} ·`)));
+    await click(button('Devam'));
+    const second = container.querySelector('[data-testid="kitchen-corner-1"]')!;
+    await click([...second.querySelectorAll('button')].find((b) => b.textContent === 'Köşesiz')!);
+    expect(Object.keys(s().kitchenDraft!.corners!)).toEqual(['1']);
+    const first = container.querySelector('[data-testid="kitchen-corner-0"]')!;
+    await click([...first.querySelectorAll('button')].find((b) => b.textContent === 'Köşesiz')!);
+    expect(Object.keys(s().kitchenDraft!.corners!)).toEqual(['0']);
+    expect(container.querySelectorAll('[data-testid^="kitchen-corner-"]')).toHaveLength(2);
+    // m9: one Tab stop per group; the arrows choose.
+    const fridge = [...container.querySelectorAll('[role="radiogroup"]')].find((g) => g.getAttribute('aria-label') === 'Buzdolabı')!;
+    const radios = [...fridge.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(radios.map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+    await act(async () => radios[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
+    expect(s().kitchenDraft!.fridge).toEqual({ kind: 'BUILT_IN' });
+    // m5: Solo again keeps its width.
+    await click(radios[0]!);
+    await click(button('80 cm'));
+    await click(radios[0]!);
+    expect(s().kitchenDraft!.fridge).toEqual({ kind: 'SOLO', width: 0.8 });
+  });
+
+  it('m10/m11: walls with a run say so; the draft and step survive a remount (walkthrough) and go when the sheet closes', async () => {
+    load(room(3, 2.4));
+    s().createKitchen({ picks: [{ wallId: 'w0' }], fridge: { kind: 'NONE' }, wallUnits: false });
+    useEditorStore.setState({ sheet: 'kitchen' });
+    await render(<KitchenSheet onClose={() => s().openSheet(null)} />);
+    expect(button(/^Duvar 1 ·/).textContent).toBe('Duvar 1 · 3,00 m · mutfak var');
+    expect(button(/^Duvar 1 ·/).getAttribute('aria-describedby')).toBeTruthy();
+    await click(button(/^Duvar 2 ·/));
+    await click(button('Devam'));
+    act(() => root.unmount());
+    container.remove();
+    await render(<KitchenSheet onClose={() => s().openSheet(null)} />);
+    expect(container.querySelector('[data-testid="kitchen-summary"]')).not.toBeNull();
+    expect(s().kitchenDraft!.picks).toEqual([{ wallId: 'w1' }]);
+    act(() => s().openSheet(null));
+    expect(s().kitchenDraft).toBeNull();
   });
 
   it('L is disabled with its reason when a door is within 0.90 m of the corner; a U in a narrow room is refused in the summary', async () => {
