@@ -32,7 +32,7 @@ def make_fold(private, tainted=..., fold=None, row=None):
     rows = [r for r in private.rows('runs.jsonl') if r['run_id'] != 'export:synthetic']
     private.write_rows('runs.jsonl', rows + [{
         **dict(run_id='export:synthetic', codes=CODES, site_ids=['synthetic-site'], video_sha256=['c' * 64],
-               tainted=False, fold_id='f1'), **(row or {})}])
+               tainted=False, fold_id='f1', fold_manifest_sha256=SHA), **(row or {})}])
     return private
 
 
@@ -82,13 +82,16 @@ def test_fold_ledger_mismatch(private_export, row):  # noqa: F811
 
 
 def test_fold_ledger_hash_and_missing_fold_id(private_export):  # noqa: F811
-    make_fold(private_export, row=dict(fold_manifest_sha256=SHA))
+    make_fold(private_export)
     train.exported(private_export, 'synthetic')
-    rows = private_export.rows('runs.jsonl')
-    del rows[-1]['fold_id']
-    private_export.write_rows('runs.jsonl', rows)
-    with pytest.raises(ValueError, match='FoldLedgerMismatch'):
-        train.exported(private_export, 'synthetic')
+    for key in ('fold_id', 'fold_manifest_sha256'):
+        rows = private_export.rows('runs.jsonl')
+        saved = rows[-1].pop(key)
+        private_export.write_rows('runs.jsonl', rows)
+        with pytest.raises(ValueError, match='FoldLedgerMismatch'):
+            train.exported(private_export, 'synthetic')
+        rows[-1][key] = saved
+        private_export.write_rows('runs.jsonl', rows)
 
 
 def test_fold_id_in_ledger_without_fold_block_rejected(private_export):  # noqa: F811
@@ -243,3 +246,22 @@ def test_test_split_class_contract_checked(fold_export):
 
 def test_evaluator_module_exposes_grid():
     assert evaluate.IOU_GRID[0] == .5 and evaluate.IOU_GRID[-1] == .95 and len(evaluate.IOU_GRID) == 10
+
+
+def test_home_eval_split_unchanged(private_export):  # noqa: F811
+    """eval/<name> keeps the old path: no sweep, no markers, output under eval-<name>."""
+    fit(private_export)
+    folder = private_export.mkdir('eval', 'home1')
+    payload = private_export.read_json(private_export.path('exports', 'synthetic', 'val.json'))
+    private_export.write_json(folder / 'val.json', payload)
+    seen = {}
+
+    def evaluator(private, model, annotation, output, **kwargs):
+        seen.update(annotation=annotation, output=output, **kwargs)
+        return dict(scores={})
+
+    train.evaluate_run(private_export, 'yolox-synthetic-pilot', 'eval/home1', device='cpu',
+                       experiment_factory=factory, evaluator=evaluator)
+    assert seen['annotation'] == folder / 'val.json' and seen['allow_eval'] is True
+    assert seen['output'] == run_root(private_export) / 'eval-home1' and 'iou_sweep' not in seen
+    assert not (run_root(private_export) / 'test').exists()

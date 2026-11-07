@@ -850,7 +850,7 @@ def export_dataset(private, name, config_path, test=False):
                     data_row = dict(run_id='export:' + name, codes=codes,
                                     site_ids=sorted({m['site_id'] for m in metadata.values()}),
                                     video_sha256=sorted({h for m in metadata.values() for h in data.hashes(m)}), created_at=data.now(),
-                                    **(dict(fold_id=fold.fold['id']) if fold else {}),
+                                    **(dict(fold_id=fold.fold['id'], fold_manifest_sha256=fold.sha256) if fold else {}),
                                     class_era_decisions={code: snapshot['exhaustive_decision'] for code, snapshot in snapshots.items()})
                     private.append_row('runs.jsonl', data_row)
                 check_forgotten(private, metadata)

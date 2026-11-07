@@ -140,6 +140,7 @@ class FoldExportTests(unittest.TestCase):
         self.assertIn('folds.py', export['source_sha256'])
         row = self.private.rows('runs.jsonl')[0]
         self.assertEqual((row['codes'], row['fold_id']), (split, 'f1'))
+        self.assertEqual(row['fold_manifest_sha256'], export['fold']['manifest_sha256'])
         for key in ('train_vs_val', 'train_vs_test', 'val_vs_test'):
             self.assertIn('near_duplicates_' + key, export['dropped'])
 

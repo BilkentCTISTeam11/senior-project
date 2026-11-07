@@ -91,7 +91,7 @@ def _check_fold(private, root, manifest, row, fold):
         raise ValueError('InvalidValidationTaint')
     if (row.get('fold_id') != fold['fold_id'] or row.get('codes') != codes
             or row.get('codes', {}).get('test') != codes['test']
-            or row.get('fold_manifest_sha256', fold['manifest_sha256']) != fold['manifest_sha256']):
+            or row.get('fold_manifest_sha256') != fold['manifest_sha256']):
         raise ValueError('FoldLedgerMismatch')
 
 
