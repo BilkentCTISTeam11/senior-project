@@ -231,6 +231,12 @@ SceneDocument += {
 - **Rate card:** `base + perMetreWidth·w + perM2Front·frontArea + perDrawer·n + perShelf·n + finishTier·k +
   slotFee + worktop per m + plinth per m`, then `±spreadPct`. One pure function, **evaluated on the server only**
   (`GET /designs/:id/estimate`); rate cards never reach clients.
+  > **Amended by CV3-05a5 (2026-11-07).** (1) The card is one Zod-validated `RateCardV1` shared by the Renoda reference
+  > card and vendor cards; `finishTier·k` becomes per-kind tier tables (front per m², handle per piece or metre, carcass per
+  > metre, worktop per metre); `perDrawer`, `perShelf` and `slotFee` stay. (2) Integer mm and integer kuruş, per-line
+  > rounding, spread in basis points. (3) The **Renoda reference card** (public Renoda data) ships to the client so the UI
+  > shows instant estimates and deltas; **vendor cards stay server-only**, the 0.5-2x bound stays server-side, and a median
+  > band needs at least 3 vendor cards. See [CV3-05a5](CV3-05a5-catalog-picker.md) §5.
 - **Range source:** admin reference rates ("Renoda tahmini") until **≥ 3** approved vendor rate cards cover the
   user's region; then a median band over them. Vendor rate cards are moderated and bounded to 0.5–2× the reference.
 
