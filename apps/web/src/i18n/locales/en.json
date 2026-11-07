@@ -3414,10 +3414,17 @@
       },
       "pick": {
         "wall": "Wall {{n}}",
-        "face": "Partition {{n}} · side {{side}}",
+        "face": "Partition {{n}}, side {{side}}",
         "list": "Walls",
         "hint": "Tap the walls for the kitchen (up to three adjoining walls, or one partition face).",
-        "hasRun": "has a kitchen"
+        "hasRun": "has a kitchen",
+        "order": "order {{n}}",
+        "feature": {
+          "DOOR": "door",
+          "WINDOW": "window",
+          "noGo": "boiler, radiator, water heater, air conditioner",
+          "hasRun": "has a kitchen"
+        }
       },
       "shape": {
         "straight": "Straight kitchen",
@@ -3501,7 +3508,7 @@
       "module": {
         "position": "Position",
         "title": "Module",
-        "width": "Width (cm)",
+        "width": "Width",
         "custom": "Custom",
         "widthCm": "Width, cm",
         "height": "Height",
@@ -3514,20 +3521,42 @@
         "plus": "{{label}} +{{cm}} cm",
         "swapLeft": "Swap with the one on the left",
         "swapRight": "Swap with the one on the right",
-        "insertAfter": "Add a module beside it",
-        "adjust": "Adjust"
+        "insertAfter": "Choose a module to add beside it",
+        "adjust": "Adjust",
+        "listTitle": "Modules in the runs ({{count}})",
+        "runLabel": "Run {{n}}, {{kind}}",
+        "kind": {
+          "BASE": "Base",
+          "WALL": "Wall"
+        },
+        "row": "{{run}}, module {{n}}: {{name}}, {{cm}} cm",
+        "adjustNamed": "Adjust {{name}}",
+        "removed": "{{name}} removed.",
+        "removedWith": "{{name}} and {{n}} items attached to it removed. Use Undo to bring them back.",
+        "runRemoved": "Run removed. Use Undo to bring it back.",
+        "positionNow": "Position: {{cm}} cm from the start of the run.",
+        "positionValue": "{{cm}} cm from the start of the run",
+        "moveLeft": "{{label}}: {{cm}} cm to the left",
+        "moveRight": "{{label}}: {{cm}} cm to the right"
       },
       "plansLeave": "There are unsaved changes. If you go to the plans page they are lost. Continue?",
       "palette": {
         "title": "Modules",
-        "pickTarget": "Pick a place: tap a + mark in the 3D view.",
-        "insertHere": "Insert here ({{cm}} cm)",
+        "pickTarget": "Pick a place below, or tap a + mark in the 3D view.",
         "group": {
           "base": "Base",
           "wall": "Wall",
           "tall": "Tall",
           "corner": "Corner",
           "filler": "Fillers and panels"
+        },
+        "noTarget": "There is no place for this module.",
+        "targets": "Places to add it",
+        "target": {
+          "start": "{{run}}, at the start, {{cm}} cm",
+          "end": "{{run}}, at the end, {{cm}} cm",
+          "between": "Between {{a}} and {{b}}, {{cm}} cm",
+          "gap": "{{run}}, in the gap, {{cm}} cm"
         }
       },
       "newKitchen": "New kitchen",
@@ -3558,6 +3587,10 @@
           "L": "Left",
           "R": "Right"
         }
+      },
+      "step": {
+        "pick": "Pick the walls",
+        "setup": "Set up the kitchen"
       }
     }
   },

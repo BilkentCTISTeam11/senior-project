@@ -1690,6 +1690,8 @@ const state: EditorState = {
       runDrag: null,
       runSteps: null,
       runNotice: null,
+      runAnnouncement: null,
+      kitchenFocus: null,
       kitchenDraft: null,
       kitchenModule: null,
       kitchenInsert: null,

@@ -59,6 +59,7 @@ test('Mutfak: an L from the wall picker, created in one step, saved with Ctrl+S 
   await expect(sheet).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Mutfak' })).toBeVisible();
   // M9 / review m13: the sheet is non-modal: above the panel the point hits the 3D canvas, not a backdrop.
+  await expect(sheet.getByTestId('kitchen-plan-picker')).toBeVisible();
   const panelTop = (await sheet.boundingBox())!.y;
   const hit = await page.evaluate((y) => document.elementFromPoint(window.innerWidth / 2, y)?.tagName, Math.max(80, panelTop - 40));
   expect(hit).toBe('CANVAS');
@@ -75,11 +76,11 @@ test('Mutfak: an L from the wall picker, created in one step, saved with Ctrl+S 
   if (phone) await expect.poll(viewOffset).toBeGreaterThan(Math.round(panelHeight / 2) - 40);
   else expect(await viewOffset()).toBe(0);
   // Q = wall 1 (starts at the origin), P = wall 4: an L.
-  await sheet.getByRole('button', { name: /^Duvar 1 ·/ }).click();
-  await sheet.getByRole('button', { name: /^Duvar 4 ·/ }).click();
+  await sheet.getByRole('button', { name: /^Duvar 1,/ }).click();
+  await sheet.getByRole('button', { name: /^Duvar 4,/ }).click();
   await expect(sheet.getByTestId('kitchen-shape')).toHaveText('L mutfak');
   await sheet.getByRole('button', { name: 'Devam' }).click();
-  await expect(sheet.getByRole('radiogroup', { name: 'Buzdolabı' }).getByRole('radio', { name: 'Solo' })).toHaveAttribute('aria-checked', 'true');
+  await expect(sheet.getByRole('group', { name: 'Buzdolabı' }).getByRole('radio', { name: 'Solo' })).toHaveAttribute('aria-checked', 'true');
   await expect(sheet.getByTestId('kitchen-summary')).toContainText('4 dizi');
   // The live ghost: at most one mesh per run kind.
   const ghost = await page.evaluate(async () => {
@@ -101,7 +102,7 @@ test('Mutfak: an L from the wall picker, created in one step, saved with Ctrl+S 
   );
   expect(created).toEqual({ base: 2, wall: 2, blocks: [], past: 1 });
   const before = await runsOf(page);
-  await sheet.getByRole('button', { name: 'Kapat' }).click();
+  await sheet.getByRole('button', { name: 'Kapat' }).first().click();
   await expect.poll(viewOffset).toBe(0);
   // Ctrl+S, no idle wait: the write declares both scene capabilities.
   const saved = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes(`/api/v1/designs/${designId}`));
@@ -163,8 +164,8 @@ async function createL(page: Page) {
   await page.getByRole('button', { name: 'Özelleştir' }).click();
   await page.getByRole('menuitem', { name: 'Mutfak', exact: true }).click();
   const sheet = page.getByTestId('kitchen-sheet');
-  await sheet.getByRole('button', { name: /^Duvar 1 ·/ }).click();
-  await sheet.getByRole('button', { name: /^Duvar 4 ·/ }).click();
+  await sheet.getByRole('button', { name: /^Duvar 1,/ }).click();
+  await sheet.getByRole('button', { name: /^Duvar 4,/ }).click();
   await sheet.getByRole('button', { name: 'Devam' }).click();
   await sheet.getByTestId('kitchen-create').click();
   await expect(sheet.getByTestId('kitchen-done')).toBeVisible();
@@ -187,7 +188,7 @@ test('module editing: delete with close-up, drag along the run, stepper width wi
   await page.goto(`/editor/${designId}?perf=1`);
   await expect(page.getByTestId('editor')).toBeVisible();
   const sheet = await createL(page);
-  await sheet.getByRole('button', { name: 'Kapat' }).click();
+  await sheet.getByRole('button', { name: 'Kapat' }).first().click();
   // Q (wall 1, 4.00 m): L90 | … | sink 80 | … | panel. Delete the sink from its toolbar: the chain after it closes up.
   let q = await qBase(page);
   const sink = q.findIndex((m) => m.type === 'BASE_SINK');
@@ -259,12 +260,12 @@ test('module editing: delete with close-up, drag along the run, stepper width wi
   await page.getByTestId(`kitchen-palette-${base}`).click();
   await expect(page.getByTestId('kitchen-target-hint')).toBeVisible();
   // A chip that is not under the panel (on desktop the floating sheet covers the right side of the view).
-  await expect(page.locator('[data-testid^="kitchen-target-"]').first()).toBeVisible();
+  await expect(page.locator('[data-testid="kitchen-target-far"], [data-testid="kitchen-target-gap"], [data-testid="kitchen-target-fixed"]').first()).toBeVisible();
   const chip = await page.evaluate(() => {
-    for (const el of document.querySelectorAll<HTMLElement>('[data-testid^="kitchen-target-"]')) {
+    for (const el of document.querySelectorAll<HTMLElement>('[data-testid="kitchen-target-far"], [data-testid="kitchen-target-gap"], [data-testid="kitchen-target-fixed"]')) {
       const r = el.getBoundingClientRect();
       const x = r.left + r.width / 2, y = r.top + r.height / 2;
-      if (document.elementFromPoint(x, y) === el) return { x, y };
+      if (el.contains(document.elementFromPoint(x, y))) return { x, y };
     }
     return null;
   });
@@ -281,7 +282,7 @@ test('a second finger cancels a module drag and the module returns (mobile)', as
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
   const sheet = await createL(page);
-  await sheet.getByRole('button', { name: 'Kapat' }).click();
+  await sheet.getByRole('button', { name: 'Kapat' }).first().click();
   let q = await qBase(page);
   // The end panel goes, so the last module is free to move.
   await store(page, `s.getState().removeModule(${JSON.stringify(q[q.length - 1]!.id)});`);
@@ -295,8 +296,101 @@ test('a second finger cancels a module drag and the module returns (mobile)', as
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] });
   for (let k = 1; k <= 8; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: p.x + p.dx * 0.03 * k, y: p.y + p.dy * 0.03 * k, id: 1 }] });
   await expect.poll(() => store(page, 'return !!s.getState().runDrag')).toBe(true);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x + p.dx * 0.24, y: p.y + p.dy * 0.24, id: 1 }, { x: p.x + 80, y: p.y - 120, id: 2 }] });
+  const distance = () => cameraDistance(page);
+  const zoom0 = await distance();
+  const a = { x: p.x + p.dx * 0.24, y: p.y + p.dy * 0.24 };
+  // The second finger must land on the 3D view itself (not on the member toolbar or another control): try a few places.
+  const b = await page.evaluate(
+    ({ ax, ay }) => {
+      for (const [dx, dy] of [[0, -170], [0, 170], [-120, -140], [120, -140], [-150, 0], [150, 0]] as const) {
+        const x = ax + dx, y = ay + dy;
+        if (document.elementFromPoint(x, y)?.tagName === 'CANVAS') return { x, y };
+      }
+      return null;
+    },
+    { ax: a.x, ay: a.y },
+  );
+  expect(b).not.toBeNull();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...a, id: 1 }, { ...b!, id: 2 }] });
   await expect.poll(() => store(page, 'return !!s.getState().runDrag')).toBe(false);
   expect((await qBase(page)).find((m) => m.id === fifty)!.u).toBe(startU);
+  // The point of the cancel (M2, review mn11): the two fingers then pinch, and the camera zooms: spreading them moves it in.
+  const ux = Math.sign(b!.x - a.x), uy = Math.sign(b!.y - a.y);
+  for (let k = 1; k <= 10; k++)
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: a.x - ux * k * 6, y: a.y - uy * k * 6, id: 1 }, { x: b!.x + ux * k * 6, y: b!.y + uy * k * 6, id: 2 }],
+    });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(distance).toBeLessThan(zoom0 - 0.05);
+  // …and no drag leaked: the module is where it was, and no undo step was taken.
+  expect((await qBase(page)).find((m) => m.id === fifty)!.u).toBe(startU);
+});
+
+/** The orbit camera's distance to its target and its azimuth. */
+const cameraDistance = (page: Page) => cameraState(page).then((c) => c.distance);
+const cameraState = (page: Page) =>
+  page.evaluate(async () => {
+    const resources = performance.getEntriesByType('resource').map((e) => e.name);
+    const { _roots } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/@react-three_fiber.js'))!);
+    const { camera, controls } = _roots.get(document.querySelector('canvas')).store.getState();
+    return { distance: camera.position.distanceTo(controls.target), azimuth: controls.getAzimuthalAngle() as number };
+  });
+
+test('a finger swiping from an unselected module turns the camera (real OrbitControls, mobile)', async ({ page }, info) => {
+  test.skip(info.project.name !== 'mobile', 'touch');
+  test.setTimeout(120_000);
+  const { designId } = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  const sheet = await createL(page);
+  await sheet.getByRole('button', { name: 'Kapat' }).first().click();
+  const q = await qBase(page);
+  const target = q[Math.floor(q.length / 2)]!.id;
+  await store(page, 's.getState().select(null);');
+  const p = await screenOf(page, target);
+  const before = await cameraState(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] });
+  for (let k = 1; k <= 14; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: p.x + k * 9, y: p.y + k * 2, id: 1 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(async () => Math.abs((await cameraState(page)).azimuth - before.azimuth)).toBeGreaterThan(0.1);
+  // The module was neither selected nor dragged.
+  expect(await store(page, 'return s.getState().selectedId')).toBeNull();
+  expect(await store(page, 'return s.getState().past.length')).toBe(1);
+});
+
+test('the member toolbar is reachable beside the phone kitchen sheet; the module list works without the canvas', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const { designId } = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  const sheet = await createL(page);
+  // B1: "Dizideki modüller": select a module from the list (no canvas tap), then open its sheet with that row's Ayarla.
+  const list = sheet.getByTestId('kitchen-module-list');
+  await expect(list).toBeVisible();
+  const rows = list.locator('[data-module-row]');
+  const row = rows.nth(2);
+  await row.getByRole('button').first().click();
+  await expect(row.getByRole('button').first()).toHaveAttribute('aria-current', 'true');
+  // MJ5: with the sheet open, the toolbar's buttons are hit-testable (not under the panel) on the phone and the desktop.
+  const toolbar = page.getByTestId('kitchen-member-toolbar');
+  await expect(toolbar).toBeVisible();
+  const covered = await toolbar.getByRole('button', { name: 'Ayarla' }).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !(hit === el || el.contains(hit));
+  });
+  expect(covered).toBe(false);
+  if (info.project.name === 'mobile') {
+    const box = (await toolbar.getByRole('button', { name: 'Ayarla' }).boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  } else await toolbar.getByRole('button', { name: 'Ayarla' }).click();
+  const module = page.getByTestId('kitchen-module-sheet');
+  await expect(module).toBeVisible();
+  // M5: the kitchen sheet beneath is inert while the module sheet is open; Esc closes it and focus returns.
+  expect(await sheet.evaluate((el) => !!el.closest('[role="dialog"]')?.hasAttribute('inert'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(module).toBeHidden();
+  expect(await sheet.evaluate((el) => !!el.closest('[role="dialog"]')?.hasAttribute('inert'))).toBe(false);
 });

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../../lib/cn';
 import { FLOAT_SHADOW } from '../chrome/Fab';
@@ -31,13 +31,44 @@ export function Sheet({ title, onClose, children, tabs, modal = true, testId, st
   const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
   // Focus moves into the panel when it opens and back to whatever opened it when it closes.
+  // Review a11y M5: a stacked sheet says `aria-modal`, so it behaves that way: the panels underneath (the kitchen sheet) are
+  // `inert` while it is open (not reachable by Tab, hidden from assistive technology), and Tab / Shift+Tab loop inside it.
+  // The 3D view stays usable (a tap on another module retargets the sheet). The panels are released before focus goes back
+  // to the opener, which lives in one of them.
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
-    dialog.current?.focus();
+    const self = dialog.current;
+    const others = stacked
+      ? [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter((d) => d !== self && !d.contains(self) && !d.hasAttribute('inert'))
+      : [];
+    self?.focus();
+    for (const d of others) d.setAttribute('inert', '');
     return () => {
+      for (const d of others) d.removeAttribute('inert');
       if (opener && opener !== document.body && opener.isConnected) opener.focus();
     };
+    // Mount only: `stacked` never changes for one sheet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const trapTab = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!stacked || event.key !== 'Tab') return;
+    const root = dialog.current;
+    if (!root) return;
+    const focusable = [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter(
+      (el) => !el.hasAttribute('disabled') && el.tabIndex >= 0 && el.getAttribute('aria-hidden') !== 'true',
+    );
+    if (!focusable.length) return;
+    const first = focusable[0]!;
+    const last = focusable[focusable.length - 1]!;
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === root)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
   return (
     <div
       ref={dialog}
@@ -45,6 +76,7 @@ export function Sheet({ title, onClose, children, tabs, modal = true, testId, st
       role="dialog"
       aria-label={title}
       aria-modal={stacked ? true : modal ? undefined : false}
+      onKeyDown={trapTab}
       className={cn(
         'absolute inset-0 flex',
         stacked ? 'z-30' : 'z-20',
@@ -53,12 +85,8 @@ export function Sheet({ title, onClose, children, tabs, modal = true, testId, st
       )}
     >
       {modal && (
-        <button
-          type="button"
-          aria-label={t('common.cancel')}
-          onClick={onClose}
-          className="absolute inset-0 bg-ink-950/30 md:hidden"
-        />
+        // The backdrop is a tap target only: the X below is the named way to close (keyboard and screen readers).
+        <button type="button" tabIndex={-1} aria-hidden="true" onClick={onClose} className="absolute inset-0 bg-ink-950/30 md:hidden" />
       )}
       <div
         data-testid={testId}
@@ -75,8 +103,8 @@ export function Sheet({ title, onClose, children, tabs, modal = true, testId, st
           <button
             type="button"
             onClick={onClose}
-            aria-label={t('common.cancel')}
-            className="-mr-2 flex size-9 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 hover:text-ink-950"
+            aria-label={t('common.close')}
+            className="-mr-2 flex size-11 items-center justify-center rounded-full text-ink-500 hover:bg-ink-100 hover:text-ink-950"
           >
             <X className="size-[18px]" aria-hidden />
           </button>

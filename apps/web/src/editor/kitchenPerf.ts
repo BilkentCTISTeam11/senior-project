@@ -1,6 +1,6 @@
 /**
  * CV3-05a §8 (05a3): the drag cost per offset change (snap, ops, obstacle check, transient commit with pose
- * derivation), sampled in the editor and exposed with `?perf=1` (the owner's iPhone drag test) and to the tests as
+ * derivation), sampled in the editor (only with `?perf=1` or in a dev build) and exposed (the owner's iPhone drag test) and to the tests as
  * `window.__kitchenDragPerf`.
  */
 const SAMPLES = 240;
@@ -14,11 +14,30 @@ function summary(values: readonly number[]) {
 }
 
 const values: number[] = [];
+
+/**
+ * Review mn1: recorded only while measuring: `?perf=1` (read once) or a dev build (the e2e runs against the dev server).
+ * A production visit records nothing and leaves no global. The summary is computed on read (the PerfMeter's poll or the
+ * `window.__kitchenDragPerf` getter), never per sample.
+ */
+const enabled = (() => {
+  try {
+    return import.meta.env.DEV || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('perf') === '1');
+  } catch {
+    return false;
+  }
+})();
+let exposed = false;
 export const kitchenDragPerf = {
+  enabled,
   record(ms: number) {
+    if (!enabled) return;
     values.push(ms);
     if (values.length > SAMPLES) values.shift();
-    if (typeof window !== 'undefined') (window as unknown as { __kitchenDragPerf?: unknown }).__kitchenDragPerf = summary(values);
+    if (!exposed && typeof window !== 'undefined') {
+      exposed = true;
+      Object.defineProperty(window, '__kitchenDragPerf', { configurable: true, get: () => summary(values) });
+    }
   },
   summary: () => summary(values),
   reset() {

@@ -3,12 +3,13 @@
  * no vendor and no price. A tap inserts after the selected member (in its run), else starts "Hedef seçin": the 3D
  * view shows "+" chips where the module may go (`KitchenTargetChips`).
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { layoutRuns, runKindAccepts } from '@keyif/scene-engine';
 import type { ConfigModuleType } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import { dimsOf, useEditorStore } from './editor.store';
+import { insertAtTarget, targetName, useInsertTargets } from './kitchenTargetUi';
 
 const GROUPS: { key: string; types: ConfigModuleType[]; panelOnly?: boolean }[] = [
   { key: 'base', types: ['BASE', 'BASE_SINK', 'BASE_DRAWER'] },
@@ -24,6 +25,25 @@ export function KitchenPalette() {
   const templates = useEditorStore((s) => s.templates);
   const products = useEditorStore((s) => s.products);
   const insert = useEditorStore((s) => s.kitchenInsert);
+  const scene = useEditorStore((s) => s.scene);
+  const targets = useInsertTargets();
+  const list = useRef<HTMLUListElement>(null);
+  const focused = useRef<string | null>(null);
+  // Review a11y M3: when "Hedef seçin" starts, focus goes to the first target of the list below (the way in without
+  // a pointer); it is not moved again while the mode stays on.
+  useEffect(() => {
+    if (!insert) {
+      focused.current = null;
+      return;
+    }
+    if (focused.current === insert.productId) return;
+    const first = list.current?.querySelector('button');
+    if (first) {
+      focused.current = insert.productId;
+      first.focus();
+    }
+  }, [insert, targets]);
+  const nameOf = (id: string) => products[scene?.items.find((i) => i.id === id)?.productId ?? '']?.name ?? '';
   const groups = useMemo(() => {
     const entries = [...templates.entries()].filter(([, e]) => e.lineId === lineId && e.lineStatus === 'ACTIVE' && e.available && e.revisions.has(e.currentRev));
     return GROUPS.map((g) => ({
@@ -51,7 +71,10 @@ export function KitchenPalette() {
         const m = l?.members.find((x) => x.item.id === member.id);
         if (m) {
           const r = s.insertModule(run.id, productId, m.t1);
-          if (r.ok && r.ids?.[0]) s.select(r.ids[0]);
+          if (r.ok && r.ids?.[0]) {
+            s.select(r.ids[0]);
+            s.focusKitchen(r.ids[0]);
+          }
           return;
         }
       }
@@ -62,11 +85,28 @@ export function KitchenPalette() {
   return (
     <div data-testid="kitchen-palette">
       {insert && (
-        <div role="status" className="mb-2 flex items-center gap-2 rounded-lg bg-emerald-50 p-2 text-[13px] text-ink-950" data-testid="kitchen-target-hint">
-          <span className="flex-1">{t('editor.kitchen.palette.pickTarget')}</span>
-          <button type="button" className="h-9 rounded-full border border-ink-200 px-3 text-xs font-medium" onClick={() => useEditorStore.getState().setKitchenInsert(null)}>
-            {t('common.cancel')}
-          </button>
+        <div className="mb-2 rounded-lg bg-emerald-50 p-2 text-[13px] text-ink-950" data-testid="kitchen-target-hint">
+          <div className="flex items-center gap-2">
+            <p className="flex-1">{targets.length ? t('editor.kitchen.palette.pickTarget') : t('editor.kitchen.palette.noTarget')}</p>
+            <button type="button" className="h-11 rounded-full border border-ink-200 px-4 text-[13px] font-medium" onClick={() => useEditorStore.getState().setKitchenInsert(null)}>
+              {t('common.cancel')}
+            </button>
+          </div>
+          {targets.length > 0 && (
+            <ul ref={list} className="mt-2 space-y-1.5" aria-label={t('editor.kitchen.palette.targets')} data-testid="kitchen-target-list">
+              {targets.map((target) => (
+                <li key={`${target.runId}:${target.at}:${target.t}`}>
+                  <button
+                    type="button"
+                    className="min-h-11 w-full rounded-lg border border-emerald-500 bg-white px-3 py-1.5 text-left text-[13px] font-medium"
+                    onClick={() => insertAtTarget(target, insert.productId)}
+                  >
+                    {targetName(t, target, nameOf)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       {groups.map((g) => (

@@ -6,33 +6,70 @@
  * shown, it follows the corner); the look with "Diziyle aynı"; "Türünü değiştir" within the line. Steppers coalesce
  * (m6) and every press is checked; a refused press says why.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { layoutRuns, runKindAccepts } from '@keyif/scene-engine';
 import type { PlacedItemConfig } from '@keyif/scene-schema';
 import { ChipRadios } from './KitchenControls';
 import { dimsOf, useEditorStore } from './editor.store';
 import { kitchenRefusalText, type ModuleConfigPatch, type RunActionResult } from './kitchen';
+import { runScreenSign } from './kitchenCamera';
 import { Sheet } from './sheets/Sheet';
 
 const cm = (m: number) => Math.round(m * 100);
 const LOOK = ['frontFinish', 'handle', 'carcass'] as const;
 
-function Stepper({ label, value, onStep, steps, testId }: { label: string; value: string; onStep: (delta: number) => void; steps: number[]; testId?: string }) {
+/**
+ * A −/+ stepper. With `screenSign` (the "Konum" stepper) the buttons are named and ordered by what they do on screen
+ * ("5 cm sola", "1 cm sağa": the left ones move the module left, whatever way the run's `t` points); without it they are
+ * −/+ (review a11y m3, m6: the label carries no unit, the buttons do).
+ */
+function Stepper({
+  label,
+  value,
+  valueLabel,
+  onStep,
+  steps,
+  testId,
+  screenSign,
+}: {
+  label: string;
+  value: string;
+  /** What a screen reader hears for the value (the visible one may be bare). */
+  valueLabel?: string;
+  onStep: (delta: number) => void;
+  steps: number[];
+  testId?: string;
+  screenSign?: 1 | -1;
+}) {
   const { t } = useTranslation();
+  const deltas = [...[...steps].reverse().map((d) => -d), ...steps];
+  const ordered = screenSign === -1 ? deltas.reverse() : deltas;
+  const button = (d: number) => {
+    const size = Math.abs(d);
+    if (screenSign === undefined)
+      return { key: String(d), text: d < 0 ? `−${size}` : `+${size}`, name: t(d < 0 ? 'editor.kitchen.module.minus' : 'editor.kitchen.module.plus', { label, cm: size }) };
+    const left = d * screenSign < 0;
+    return { key: String(d), text: left ? `◀ ${size}` : `${size} ▶`, name: t(left ? 'editor.kitchen.module.moveLeft' : 'editor.kitchen.module.moveRight', { label, cm: size }) };
+  };
+  const side = (list: number[]) =>
+    list.map((d) => {
+      const b = button(d);
+      return (
+        <button key={b.key} type="button" className="h-11 min-w-11 rounded-full border border-ink-200 px-2 text-[13px] font-medium" aria-label={b.name} onClick={() => onStep(d)}>
+          <span aria-hidden>{b.text}</span>
+        </button>
+      );
+    });
+  const half = ordered.length / 2;
   return (
     <div className="flex items-center gap-1.5" role="group" aria-label={label} data-testid={testId}>
-      {[...steps].reverse().map((s) => (
-        <button key={`-${s}`} type="button" className="h-11 min-w-11 rounded-full border border-ink-200 px-2 text-[13px] font-medium" aria-label={t('editor.kitchen.module.minus', { label, cm: s })} onClick={() => onStep(-s)}>
-          −{s}
-        </button>
-      ))}
-      <span className="min-w-16 text-center text-[13px] font-semibold tabular-nums" aria-live="polite">{value}</span>
-      {steps.map((s) => (
-        <button key={`+${s}`} type="button" className="h-11 min-w-11 rounded-full border border-ink-200 px-2 text-[13px] font-medium" aria-label={t('editor.kitchen.module.plus', { label, cm: s })} onClick={() => onStep(s)}>
-          +{s}
-        </button>
-      ))}
+      {side(ordered.slice(0, half))}
+      <span className="min-w-16 text-center text-[13px] font-semibold tabular-nums" aria-live="polite">
+        <span aria-hidden={valueLabel ? true : undefined}>{value}</span>
+        {valueLabel && <span className="sr-only">{valueLabel}</span>}
+      </span>
+      {side(ordered.slice(half))}
     </div>
   );
 }
@@ -47,7 +84,17 @@ export function KitchenModuleSheet({ id }: { id: string }) {
   // The chips' reasons are checked once per settled scene: not again on every press of a coalesced stepper chain.
   const settled = useEditorStore((st) => (st.runSteps || st.dragging ? 'busy' : st.scene));
   const [notice, setNotice] = useState<string | null>(null);
+  const ids = useId();
   const item = scene?.items.find((i) => i.id === id);
+  // Review mn8: the sheet follows the selection (a tap on another module retargets it; none left, or the module gone, closes it).
+  const selectedId = useEditorStore((st) => st.selectedId);
+  const isRunMember = useEditorStore((st) => !!st.scene?.items.find((i) => i.id === st.selectedId && i.runId !== undefined && i.slot === undefined));
+  useEffect(() => {
+    const st = useEditorStore.getState();
+    if (st.kitchenModule !== id) return;
+    if (!item) st.openKitchenModule(null);
+    else if (selectedId !== id) st.openKitchenModule(selectedId && isRunMember ? selectedId : null);
+  }, [id, item, selectedId, isRunMember]);
   const entry = item ? templates.get(item.productId) : undefined;
   const payload = entry?.revisions.get(entry.currentRev);
   const layout = useMemo(() => (room && scene ? layoutRuns(room, scene, dimsOf(products), templates) : null), [room, scene, products, templates]);
@@ -68,6 +115,9 @@ export function KitchenModuleSheet({ id }: { id: string }) {
     }
     return out;
   }, [id, settled, payload, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const runId = item?.runId;
+  // Which way +t points on screen, as of this scene (the buttons re-read the camera when pressed).
+  const sign = room && scene && runId ? runScreenSign(room, scene, templates, runId) : 1;
   const optionReasons = useMemo(() => {
     const out = new Map<string, string | null>();
     if (!config || !payload) return out;
@@ -115,13 +165,13 @@ export function KitchenModuleSheet({ id }: { id: string }) {
       <Sheet title={products[item.productId]?.name ?? t('editor.kitchen.module.title')} onClose={close} testId="kitchen-module-sheet" stacked>
         <div className="space-y-4">
           <section>
-            <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.width')}</h3>
+            <h3 id={`${ids}-width`} className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.width')}</h3>
             {(wr.standard?.length ?? 0) > 0 && (
               <ChipRadios
-                label={t('editor.kitchen.module.width')}
+                labelledBy={`${ids}-width`}
                 value={String(config.width)}
                 onChange={(w) => resize({ width: Number(w) })}
-                options={(wr.standard ?? []).map((w) => ({ value: String(w), label: `${cm(w)}`, disabled: widthReasons.get(w) ?? null }))}
+                options={(wr.standard ?? []).map((w) => ({ value: String(w), label: `${cm(w)} cm`, disabled: widthReasons.get(w) ?? null }))}
               />
             )}
             {wr.max - wr.min > 1e-6 && (
@@ -156,17 +206,23 @@ export function KitchenModuleSheet({ id }: { id: string }) {
               <Stepper
                 label={t('editor.kitchen.module.position')}
                 value={`${cm(member.t0)} cm`}
+                valueLabel={t('editor.kitchen.module.positionValue', { cm: cm(member.t0) })}
                 steps={[1, 5]}
-                onStep={(d) => report(s().moveModule(id, member.t0 + d / 100, { coalesce: true }))}
+                screenSign={sign}
+                onStep={(d) => {
+                  // The button is named for a side of the screen: map it to `t` with the camera as it is now.
+                  const now = room && scene && runId ? runScreenSign(room, scene, templates, runId) : sign;
+                  report(s().moveModule(id, member.t0 + (d * sign * now) / 100, { coalesce: true }));
+                }}
                 testId="kitchen-position-stepper"
               />
             </section>
           )}
           {hr.max - hr.min > 1e-6 && (
             <section>
-              <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.height')}</h3>
+              <h3 id={`${ids}-height`} className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.height')}</h3>
               <ChipRadios
-                label={t('editor.kitchen.module.height')}
+                labelledBy={`${ids}-height`}
                 value={String(config.height)}
                 onChange={(h) => resize({ height: Number(h) })}
                 options={(hr.standard ?? [hr.min, hr.max]).map((h) => ({ value: String(h), label: `${cm(h)} cm` }))}
@@ -183,12 +239,12 @@ export function KitchenModuleSheet({ id }: { id: string }) {
           {Object.entries(payload.options).map(([key, d]) =>
             'values' in d && key !== 'panelOnly' ? (
               <section key={key}>
-                <h3 className="mb-1.5 text-[13px] font-semibold">{t(`editor.kitchen.option.${key}`, { defaultValue: key })}</h3>
+                <h3 id={`${ids}-o-${key}`} className="mb-1.5 text-[13px] font-semibold">{t(`editor.kitchen.option.${key}`, { defaultValue: key })}</h3>
                 {key === 'blindSide' ? (
                   <p className="text-[13px] text-ink-700">{optionLabel(key, config.options[key] as string)} · {t('editor.kitchen.module.blindSideFollows')}</p>
                 ) : (
                   <ChipRadios
-                    label={t(`editor.kitchen.option.${key}`, { defaultValue: key })}
+                    labelledBy={`${ids}-o-${key}`}
                     value={String(config.options[key] ?? d.default ?? d.values[0])}
                     onChange={(v) => {
                       const value = d.values.find((x) => String(x) === v)!;
@@ -205,9 +261,9 @@ export function KitchenModuleSheet({ id }: { id: string }) {
             const same = runMode(kind);
             return (
               <section key={kind}>
-                <h3 className="mb-1.5 text-[13px] font-semibold">{t(`editor.kitchen.look.${kind}`)}</h3>
+                <h3 id={`${ids}-l-${kind}`} className="mb-1.5 text-[13px] font-semibold">{t(`editor.kitchen.look.${kind}`)}</h3>
                 <ChipRadios
-                  label={t(`editor.kitchen.look.${kind}`)}
+                  labelledBy={`${ids}-l-${kind}`}
                   value={config[kind] ?? null}
                   onChange={(v) => configure({ [kind]: v === '__run' ? same : v })}
                   options={[
@@ -236,7 +292,8 @@ export function KitchenModuleSheet({ id }: { id: string }) {
               </ul>
             </section>
           )}
-          <p role="status" aria-live="polite" className="min-h-5 text-[13px] text-warning-600" data-testid="kitchen-module-notice">
+          {/* Review mn9: shown here; spoken once, by the announcer (the store's `runNotice`), not by a second live region. */}
+          <p className="min-h-5 text-[13px] text-warning-700" data-testid="kitchen-module-notice">
             {notice}
           </p>
         </div>

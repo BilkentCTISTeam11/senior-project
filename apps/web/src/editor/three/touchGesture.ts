@@ -18,8 +18,16 @@ let installed = false;
  * so they register both fingers of the pinch.
  */
 let secondFinger: (() => void) | null = null;
-export function onSecondFinger(handler: (() => void) | null): void {
+/**
+ * Registers the (single) second-finger handler and returns its disposer. The disposer clears the registration only
+ * while it is still this handler's: a press that ends late must not drop the handler a newer press registered (review
+ * MJ3: a stale handler once re-enabled the controls and cancelled another gesture's hold).
+ */
+export function onSecondFinger(handler: () => void): () => void {
   secondFinger = handler;
+  return () => {
+    if (secondFinger === handler) secondFinger = null;
+  };
 }
 
 const onDown = (e: PointerEvent) => {

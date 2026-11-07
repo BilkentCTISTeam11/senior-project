@@ -27,6 +27,12 @@ export interface InsertTarget {
   t: number;
   width: number;
   at: 'fixed' | 'far' | 'gap';
+  /** Review a11y M3: what the target is called to someone who cannot see it: the run's number and kind, its neighbours. */
+  runNumber: number;
+  kind: 'BASE' | 'WALL';
+  /** The member before it (lower `t`) and the one after it, when there is one. */
+  prev?: string;
+  next?: string;
   /** Where the chip floats (world metres): in front of the slot, at about worktop or wall-unit height. */
   position: [number, number, number];
 }
@@ -53,7 +59,9 @@ export function insertTargets(
   const height = payload.params.height.min;
   const layout = layoutRuns(room, scene, dims, templates, memory);
   const out: InsertTarget[] = [];
+  let runNumber = 0;
   for (const l of layout.runs.values()) {
+    runNumber++;
     if (!l.frame || !runKindAccepts(l.run.kind, entry.moduleType)) continue;
     const obstacles = runObstacles(layout, l.run.id, scene, dims, { room });
     const limits = editLimits(layout, l.run.id, l.members.length ? undefined : { width: standards[0]!, depth: payload.params.depth.min });
@@ -100,11 +108,19 @@ export function insertTargets(
       const wall = l.frame.wall;
       const depth = l.run.kind === 'BASE' ? 0.65 : 0.4;
       const y = l.run.kind === 'BASE' ? 0.95 : Math.max(1.5, ...l.members.map((m) => (m.pose ?? m.item).position.y + m.height / 2));
+      const sorted = [...l.members].sort((a, b) => a.t0 - b.t0);
+      const end = c.t + (c.room ?? width);
+      const prev = c.at === 'fixed' ? undefined : [...sorted].reverse().find((m) => m.t1 <= c.t + EPS);
+      const next = c.at === 'far' ? undefined : sorted.find((m) => m.t0 >= (c.at === 'fixed' ? c.t - EPS : end - EPS));
       out.push({
         runId: l.run.id,
         t: Math.round(c.t * 10000) / 10000,
         width,
         at: c.at,
+        runNumber,
+        kind: l.run.kind,
+        ...(prev ? { prev: prev.item.id } : {}),
+        ...(next ? { next: next.item.id } : {}),
         position: [wall.start[0] + wall.dir[0] * along + wall.inwardNormal[0] * depth, y, wall.start[1] + wall.dir[1] * along + wall.inwardNormal[1] * depth],
       });
       if (out.length >= MAX_TARGET_CHIPS) return out;

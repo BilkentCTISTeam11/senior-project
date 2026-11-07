@@ -10,11 +10,14 @@ const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
  */
 export function ChipRadios<T extends string>({
   label,
+  labelledBy,
   value,
   options,
   onChange,
 }: {
-  label: string;
+  /** The group's own name; omit it when a visible text names it (`labelledBy`) or a fieldset's legend does (review m5). */
+  label?: string;
+  labelledBy?: string;
   value: T | null;
   options: { value: T; label: string; disabled?: string | null }[];
   onChange: (value: T) => void;
@@ -36,7 +39,7 @@ export function ChipRadios<T extends string>({
     }
   };
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+    <div role="radiogroup" aria-label={labelledBy ? undefined : label} aria-labelledby={labelledBy} className="flex flex-wrap gap-1.5">
       {options.map((o, index) => (
         <span key={o.value} className="contents">
           <button
@@ -59,7 +62,7 @@ export function ChipRadios<T extends string>({
             {o.label}
           </button>
           {o.disabled && (
-            <span id={`${id}-${o.value}`} className="w-full text-xs text-ink-500">
+            <span id={`${id}-${o.value}`} className="w-full text-xs text-ink-700">
               {o.disabled}
             </span>
           )}

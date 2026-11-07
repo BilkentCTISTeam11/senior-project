@@ -14,7 +14,7 @@ import { LINE_ID, lineCatalog, lineProducts } from './cabinetTestKit';
  * CV3-05a §6.4 (05a3): the run member pointer protocol. The pointer ray is stubbed: client x / 100 is the along-wall
  * metre on wall 0 (which runs along +x from the origin), so a move of 10 px is 1 cm along the run.
  */
-const orbit = vi.hoisted(() => ({ controls: { enableRotate: true, enabled: false }, gl: { domElement: document.createElement('canvas') }, camera: {} }));
+const orbit = vi.hoisted(() => ({ controls: { enableRotate: true, rotateSpeed: 1, enabled: false }, gl: { domElement: document.createElement('canvas') }, camera: {} }));
 vi.mock('@react-three/fiber', () => ({ useFrame: () => undefined, useThree: () => orbit }));
 vi.mock('@react-three/drei', () => ({ Edges: () => null, Html: () => null }));
 vi.mock('../editor.api', () => ({ useProxyTemplates: () => ({ data: [] }), fetchProductsBatch: vi.fn() }));
@@ -54,7 +54,7 @@ const offset = () => s().scene!.items.find((i) => i.id === panel.id)!.runOffset;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
   resetTouchGestureForTests();
-  orbit.controls.enableRotate = true;
+  orbit.controls.rotateSpeed = 1;
   orbit.controls.enabled = false;
   s().load({ designId: 'd', roomId: 'r', name: 'K', version: 1, room, scene: emptyScene('r'), products, templates: lineCatalog(), customFurnitureEnabled: true });
   useEditorStore.setState({ kitchenCatalog: { status: 'ready', lineId: LINE_ID } });
@@ -75,7 +75,7 @@ describe('run member gestures (§6.4)', () => {
   it('a tap within 6 px selects; a finger moving on an unselected member orbits (the hold is released, no drag)', () => {
     finger('pointerdown', 1, true);
     act(() => handlers.onPointerDown(event(1, 'touch', 220)));
-    expect(orbit.controls.enableRotate).toBe(false);
+    expect(orbit.controls.rotateSpeed).toBe(0);
     act(() => handlers.onPointerUp(event(1, 'touch', 224)));
     expect(s().selectedId).toBe(panel.id);
     useEditorStore.setState({ selectedId: null });
@@ -83,7 +83,7 @@ describe('run member gestures (§6.4)', () => {
     act(() => handlers.onPointerDown(event(2, 'touch', 220)));
     act(() => handlers.onPointerMove(event(2, 'touch', 232)));
     expect(s().dragging).toBe(false);
-    expect(orbit.controls.enableRotate).toBe(true);
+    expect(orbit.controls.rotateSpeed).toBe(1);
     expect(target.setPointerCapture).not.toHaveBeenCalled();
   });
 

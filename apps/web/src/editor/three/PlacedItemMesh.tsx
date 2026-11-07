@@ -1271,7 +1271,7 @@ export function Draggable({
   }), []);
 
   // CV3-05a3 §6.4: a run member while run editing is on (tap, select-then-drag along its run, second-finger cancel).
-  const runGesture = useRunMemberGesture(item.id, holdOrbitWhileDown);
+  const runGesture = useRunMemberGesture(item.id);
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();

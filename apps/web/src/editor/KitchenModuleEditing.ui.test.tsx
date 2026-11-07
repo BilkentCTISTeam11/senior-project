@@ -116,8 +116,8 @@ describe('palette, toolbar, module sheet', () => {
     // P's drawer (its chain reaches the wall): 90 would push the 45 and the scribe past the wall.
     const drawer = q(0.5, 'w3');
     await render(<KitchenModuleSheet id={drawer} />);
-    const pWidths = [...container.querySelectorAll('[role="radiogroup"]')].find((g) => g.getAttribute('aria-label') === 'Genişlik (cm)')!;
-    const w90 = [...pWidths.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === '90')!;
+    const pWidths = [...container.querySelectorAll('[role="radiogroup"]')].find((g) => document.getElementById(g.getAttribute('aria-labelledby')!)?.textContent === 'Genişlik')!;
+    const w90 = [...pWidths.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === '90 cm')!;
     expect(w90.disabled).toBe(true);
     expect(document.getElementById(w90.getAttribute('aria-describedby')!)!.textContent).toBe('Modül dizinin sonuna sığmıyor.');
     act(() => root.unmount());
@@ -154,7 +154,7 @@ describe('palette, toolbar, module sheet', () => {
     const panel = q(2.355);
     await render(<KitchenModuleSheet id={panel} />);
     const pos = container.querySelector('[data-testid="kitchen-position-stepper"]')!;
-    await click([...pos.querySelectorAll('button')].find((b) => b.textContent === '+5')!);
+    await click(pos.querySelector('button[aria-label="Konum: 5 cm sağa"]')!);
     expect(item(panel).runOffset).toBe(2.405);
   });
 });
@@ -185,8 +185,10 @@ describe('keys and announcements (§6.4, §6.5)', () => {
   });
 
   it('a refusal is announced in the live region with its text', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await render(<KitchenAnnouncer />);
     act(() => void s().swapModule(q(0), 1));
+    act(() => vi.advanceTimersByTime(100));
     const live = container.querySelector('[data-testid="kitchen-notice"]')!;
     expect(live.getAttribute('role')).toBe('status');
     expect(live.textContent).toBe('Köşe modülünün yeri değiştirilemez; köşe türünü Dizi sekmesinden değiştir.');

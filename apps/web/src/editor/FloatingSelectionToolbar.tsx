@@ -3,10 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { GripVertical } from 'lucide-react';
 import { useEditorStore } from './editor.store';
 
-export function FloatingSelectionToolbar({ children }: { children: ReactNode }) {
+/** Review MJ5: Tailwind's `md` breakpoint (the kitchen sheet is a bottom panel below it, a side panel from it up). */
+const isPhone = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !window.matchMedia('(min-width: 768px)').matches;
+
+/**
+ * `liftAboveKitchenSheet` (the run member's toolbar): on a phone the non-modal kitchen sheet is a bottom panel over the
+ * 3D view, so the toolbar's default place, and any place the user dragged it to, stays above the panel's measured height.
+ */
+export function FloatingSelectionToolbar({ children, liftAboveKitchenSheet = false }: { children: ReactNode; liftAboveKitchenSheet?: boolean }) {
   const { t } = useTranslation();
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
   const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
+  const sheetHeight = useEditorStore((s) => s.kitchenSheetHeight);
   const viewport = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
@@ -28,14 +36,7 @@ export function FloatingSelectionToolbar({ children }: { children: ReactNode }) 
     return () => observer.disconnect();
   }, []);
 
-  const position = clampToolbarPosition(
-    storedPosition ?? {
-      x: viewportSize.width / 2,
-      y: viewportSize.height - toolbarSize.height / 2 - 104,
-    },
-    viewportSize,
-    toolbarSize,
-  );
+  const position = placeToolbar(storedPosition, viewportSize, toolbarSize, liftAboveKitchenSheet && sheetHeight > 0 && isPhone() ? sheetHeight + 12 : 0);
 
   const stopCanvasEvent = (event: React.PointerEvent<HTMLDivElement>) => event.stopPropagation();
   return (
@@ -102,6 +103,25 @@ export function FloatingSelectionToolbar({ children }: { children: ReactNode }) 
       </div>
     </div>
   );
+}
+
+/**
+ * Where the toolbar sits: its stored place, else bottom centre above the bottom row (104 px). `covered` (px, 0 for none) is
+ * the height of a panel over the bottom of the view (review MJ5: the phone's kitchen sheet): the toolbar, wherever it was
+ * put, stays above it.
+ */
+export function placeToolbar(
+  stored: { x: number; y: number } | null,
+  viewport: { width: number; height: number },
+  toolbar: { width: number; height: number },
+  covered = 0,
+) {
+  const clamped = clampToolbarPosition(
+    stored ?? { x: viewport.width / 2, y: viewport.height - toolbar.height / 2 - Math.max(104, covered) },
+    viewport,
+    toolbar,
+  );
+  return covered ? { x: clamped.x, y: Math.min(clamped.y, viewport.height - covered - toolbar.height / 2) } : clamped;
 }
 
 function clampToolbarPosition(

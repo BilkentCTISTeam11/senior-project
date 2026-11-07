@@ -40,7 +40,12 @@ export function PointerCaptureSafetyNet() {
       if (store.dragPointerId !== null && store.dragPointerId !== e.pointerId) return;
       const canvas = gl.domElement;
       if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-      if (useEditorStore.getState().dragging) useEditorStore.getState().setDragging(false, e.pointerId);
+      const now = useEditorStore.getState();
+      if (!now.dragging) return;
+      // Review MJ3: a run drag's cancel reverts (§5.3: no undo entry); only its lift drops it. Free and captured items
+      // keep their own rule (a cancel ends the drag where it is, as `Draggable.onPointerCancel` intends).
+      if (e.type === 'pointercancel' && now.runDrag) now.cancelDrag();
+      else now.setDragging(false, e.pointerId);
     };
     window.addEventListener('pointerup', releaseStuckCapture);
     window.addEventListener('pointercancel', releaseStuckCapture);

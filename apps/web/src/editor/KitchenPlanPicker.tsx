@@ -29,6 +29,8 @@ interface Choice {
   segment: WallSegment;
   /** Shown to people: the room wall's number, or the partition and its face. */
   label: string;
+  /** The short text drawn on the wall in the plan: the room wall's number, or the partition number and face ("1A"). */
+  tag: string;
   hasRun: boolean;
 }
 
@@ -46,7 +48,7 @@ export function useWallChoices(): Choice[] {
     (room.walls ?? []).forEach((wall, index) => {
       const ref = { wallId: wall.id };
       const r = resolveWall(room, ref);
-      if (r) out.push({ ref, key: wallRefKey(ref), segment: r.segment, label: t('editor.kitchen.pick.wall', { n: index + 1 }), hasRun: occupied.has(wallRefKey(ref)) });
+      if (r) out.push({ ref, key: wallRefKey(ref), segment: r.segment, label: t('editor.kitchen.pick.wall', { n: index + 1 }), tag: String(index + 1), hasRun: occupied.has(wallRefKey(ref)) });
     });
     (room.structures ?? [])
       .filter((st) => st.kind === 'WALL')
@@ -54,11 +56,20 @@ export function useWallChoices(): Choice[] {
         (['A', 'B'] as const).forEach((side) => {
           const ref = { structureId: st.id, side };
           const r = resolveWall(room, ref);
-          if (r) out.push({ ref, key: wallRefKey(ref), segment: r.segment, label: t('editor.kitchen.pick.face', { n: k + 1, side }), hasRun: occupied.has(wallRefKey(ref)) });
+          if (r) out.push({ ref, key: wallRefKey(ref), segment: r.segment, label: t('editor.kitchen.pick.face', { n: k + 1, side }), tag: `${k + 1}${side}`, hasRun: occupied.has(wallRefKey(ref)) });
         }),
       );
     return out;
   }, [room, scene, templates, t]);
+}
+
+/** Distance (m) from a point to a wall segment. */
+function distanceToSegment(x: number, z: number, seg: WallSegment): number {
+  const [ax, az] = seg.start;
+  const [bx, bz] = seg.end;
+  const len2 = (bx - ax) ** 2 + (bz - az) ** 2;
+  const k = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / len2));
+  return Math.hypot(x - (ax + k * (bx - ax)), z - (az + k * (bz - az)));
 }
 
 const metres = (m: number, lng: string) => `${m.toLocaleString(lng.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
@@ -110,6 +121,16 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
     return [{ id: item.id, corners, name: products[item.productId]?.name ?? category, x: item.position.x, z: item.position.z }];
   });
   const walls = room.walls ?? [];
+  // Review a11y m7: what sits on or at each wall (doors, windows, boiler, radiator…) changes what fits: the list says it.
+  const featuresOf = (c: Choice): string[] => {
+    const out: string[] = [];
+    if ('wallId' in c.ref) {
+      const index = walls.findIndex((w) => w.id === (c.ref as { wallId: string }).wallId);
+      for (const type of ['DOOR', 'WINDOW'] as const) if (room.openings.some((o) => o.wallIndex === index && o.type === type)) out.push(t(`editor.kitchen.pick.feature.${type}`));
+    }
+    for (const n of noGo) if (distanceToSegment(n.x, n.z, c.segment) < 0.7) out.push(n.name);
+    return out;
+  };
   return (
     <div className="select-none touch-pan-y" style={{ WebkitTouchCallout: 'none' }}>
       <svg
@@ -137,10 +158,20 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
           const [sx, sz] = [c.segment.start[0] + c.segment.inwardNormal[0] * off, c.segment.start[1] + c.segment.inwardNormal[1] * off];
           const [ex, ez] = [c.segment.end[0] + c.segment.inwardNormal[0] * off, c.segment.end[1] + c.segment.inwardNormal[1] * off];
           const [vx, vz, wx, wz] = [c.segment.start[0], c.segment.start[1], c.segment.end[0], c.segment.end[1]];
-          const mx = (vx + wx) / 2 + c.segment.inwardNormal[0] * px(26), mz = (vz + wz) / 2 + c.segment.inwardNormal[1] * px(26);
+          const mx = (vx + wx) / 2 + c.segment.inwardNormal[0] * px(face ? 54 : 32), mz = (vz + wz) / 2 + c.segment.inwardNormal[1] * px(face ? 54 : 32);
           return (
-            <g key={c.key} data-testid={`kitchen-pick-${c.key}`} opacity={c.hasRun ? 0.35 : 1}>
-              <line x1={vx} y1={vz} x2={wx} y2={wz} stroke={picked ? '#059669' : '#1f1b16'} strokeWidth={picked ? 6 : 3} vectorEffect="non-scaling-stroke" strokeLinecap="round" />
+            <g key={c.key} data-testid={`kitchen-pick-${c.key}`}>
+              <line
+                x1={vx} y1={vz} x2={wx} y2={wz} stroke={picked ? '#059669' : '#1f1b16'} strokeWidth={picked ? 6 : 3} vectorEffect="non-scaling-stroke" strokeLinecap="round"
+                strokeDasharray={c.hasRun ? '6 6' : undefined}
+              />
+              {/* Review a11y m7: every wall carries its number (the list's "Duvar 2"); the green badge is the chain order. */}
+              <text
+                x={(vx + wx) / 2 + c.segment.inwardNormal[0] * px(face ? 34 : 14)} y={(vz + wz) / 2 + c.segment.inwardNormal[1] * px(face ? 34 : 14) + px(4)}
+                fontSize={px(11)} textAnchor="middle" fill="#4f4840" pointerEvents="none"
+              >
+                {c.tag}
+              </text>
               {/* The 44 px tap band. */}
               <line
                 x1={sx} y1={sz} x2={ex} y2={ez} stroke="transparent" strokeWidth={44} vectorEffect="non-scaling-stroke"
@@ -161,10 +192,17 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
           const a = [wall.start[0] + wall.dir[0] * o.offset, wall.start[1] + wall.dir[1] * o.offset];
           const b = [a[0]! + wall.dir[0] * o.width, a[1]! + wall.dir[1] * o.width];
           return (
-            <line key={o.id} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={o.type === 'WINDOW' ? '#2563eb' : '#dc2626'} strokeWidth={6} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+            <line key={o.id} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={o.type === 'WINDOW' ? '#2563eb' : '#dc2626'} strokeWidth={6} strokeDasharray={o.type === 'WINDOW' ? '10 4' : undefined} vectorEffect="non-scaling-stroke" pointerEvents="none" />
           );
         })}
       </svg>
+      {/* Review a11y m7: a legend (colour is never the only cue: windows are dashed). */}
+      <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-700" data-testid="kitchen-plan-legend">
+        <li><span aria-hidden className="mr-1 inline-block h-1 w-4 bg-[#dc2626] align-middle" />{t('editor.kitchen.pick.feature.DOOR')}</li>
+        <li><span aria-hidden className="mr-1 inline-block h-1 w-4 border-t-4 border-dashed border-[#2563eb] align-middle" />{t('editor.kitchen.pick.feature.WINDOW')}</li>
+        <li><span aria-hidden className="mr-1 inline-block size-2.5 bg-[#a8a29e] align-middle" />{t('editor.kitchen.pick.feature.noGo')}</li>
+        <li><span aria-hidden className="mr-1 inline-block h-0 w-4 border-t-[3px] border-dashed border-ink-950 align-middle" />{t('editor.kitchen.pick.feature.hasRun')}</li>
+      </ul>
       <span id={hasRunId} hidden>
         {t('editor.kitchen.chain.hasRun')}
       </span>
@@ -181,12 +219,13 @@ export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRe
                 className={cn(
                   'h-11 rounded-full border px-3 text-[13px] font-medium',
                   index >= 0 ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-ink-200 bg-ink-50 text-ink-700',
-                  c.hasRun && 'opacity-60',
+                  c.hasRun && 'border-dashed border-ink-700',
                 )}
               >
-                {index >= 0 ? `${index + 1}. ` : ''}
-                {c.label} · {metres(c.segment.length, i18n.language)}
-                {c.hasRun ? ` · ${t('editor.kitchen.pick.hasRun')}` : ''}
+                {c.label}, {metres(c.segment.length, i18n.language)}
+                {featuresOf(c).length ? `, ${featuresOf(c).join(', ')}` : ''}
+                {c.hasRun ? `, ${t('editor.kitchen.pick.hasRun')}` : ''}
+                {index >= 0 ? `, ${t('editor.kitchen.pick.order', { n: index + 1 })}` : ''}
               </button>
             </li>
           );

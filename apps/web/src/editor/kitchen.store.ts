@@ -104,6 +104,15 @@ export interface KitchenSlice {
   setKitchenSheetHeight: (px: number) => void;
   /** The last refusal of a run action (the sheet announces it in its live region). */
   runNotice: { refusal: RunRefusal; seq: number } | null;
+  /** Review a11y M4/m3/m11: a polite, spoken-only announcement (a module or run removed, a new position). */
+  runAnnouncement: { refusal: RunRefusal; seq: number } | null;
+  announceRun: (key: string, params?: RunRefusal['params']) => void;
+  /** Review mn10: "+" on the member toolbar while the kitchen sheet is at its pick/setup step: show the palette. */
+  kitchenPaletteSeq: number;
+  showKitchenPalette: () => void;
+  /** Review a11y B1/M3/M4: where focus goes after an action unmounts the control that had it (a module id, or `sheet`). */
+  kitchenFocus: { target: string; seq: number } | null;
+  focusKitchen: (target: string | null) => void;
   /** §5.1: `customFurnitureEnabled && !readOnly`. */
   runEditingEnabled: () => boolean;
   loadKitchenCatalog: () => Promise<boolean>;
@@ -680,6 +689,12 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     runDrag: null,
     runSteps: null,
     runNotice: null,
+    runAnnouncement: null,
+    announceRun: (key, params) => set({ runAnnouncement: { refusal: { key, ...(params ? { params } : {}) }, seq: ++noticeSeq } }),
+    kitchenPaletteSeq: 0,
+    showKitchenPalette: () => set((s) => ({ kitchenPaletteSeq: s.kitchenPaletteSeq + 1 })),
+    kitchenFocus: null,
+    focusKitchen: (target) => set((s) => ({ kitchenFocus: target ? { target, seq: (s.kitchenFocus?.seq ?? 0) + 1 } : null })),
     kitchenDraft: null,
     setKitchenDraft: (kitchenDraft) => set({ kitchenDraft }),
     kitchenModule: null,
@@ -875,8 +890,19 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       const hit = located(e, id);
       if (!hit) return fail('editor.kitchen.refuse.detached');
       const { l, m } = hit;
+      const name = e.s.products[hit.m.item.productId]?.name ?? '';
+      // The row that takes focus once this one is gone: the next module of the run, else the previous, else the sheet.
+      const at = l.members.findIndex((x) => x.item.id === id);
+      const neighbour = l.members[at + 1]?.item.id ?? l.members[at - 1]?.item.id ?? 'sheet';
       // MJ3: the run's last member takes the run, and the partner's corner module, as `removeRun` does.
-      if (l.members.length === 1 && l.members[0]!.item.id === id) return get().removeRun(l.run.id, options);
+      if (l.members.length === 1 && l.members[0]!.item.id === id) {
+        const r = get().removeRun(l.run.id, options);
+        if (r.ok && !options.preview) {
+          get().announceRun('editor.kitchen.module.runRemoved');
+          get().focusKitchen('sheet');
+        }
+        return r;
+      }
       // m10 / MJ1 / mn1: the chain right behind it closes up, unless it reaches the far end (`pullBack`).
       const variant = (close: boolean) => {
         const plan = removalPlan(e.scene, id);
@@ -890,6 +916,10 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       const next = ok(closed) ? closed : variant(false);
       const removed = e.scene.items.filter((i) => i.id !== id && !isRefusal(next) && !next.items.some((x) => x.id === i.id)).map((i) => i.id);
       const r = options.preview ? dryRun(() => next) : commitRun(() => next);
+      if (r.ok && !options.preview) {
+        get().announceRun(removed.length ? 'editor.kitchen.module.removedWith' : 'editor.kitchen.module.removed', { name, n: removed.length + 1 });
+        get().focusKitchen(neighbour);
+      }
       return r.ok ? { ...r, removed } : r;
     },
 

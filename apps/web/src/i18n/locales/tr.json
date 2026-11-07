@@ -3412,10 +3412,17 @@
       },
       "pick": {
         "wall": "Duvar {{n}}",
-        "face": "Bölme {{n}} · {{side}} yüzü",
+        "face": "Bölme {{n}}, {{side}} yüzü",
         "list": "Duvarlar",
         "hint": "Mutfak kurulacak duvarlara dokun (en fazla üç bitişik duvar ya da bir bölme yüzü).",
-        "hasRun": "mutfak var"
+        "hasRun": "mutfak var",
+        "order": "sıra {{n}}",
+        "feature": {
+          "DOOR": "kapı",
+          "WINDOW": "pencere",
+          "noGo": "kombi, petek, termosifon, klima",
+          "hasRun": "mutfak var"
+        }
       },
       "shape": {
         "straight": "Düz mutfak",
@@ -3499,7 +3506,7 @@
       "module": {
         "position": "Konum",
         "title": "Modül",
-        "width": "Genişlik (cm)",
+        "width": "Genişlik",
         "custom": "Özel",
         "widthCm": "Genişlik, cm",
         "height": "Yükseklik",
@@ -3512,20 +3519,42 @@
         "plus": "{{label}} +{{cm}} cm",
         "swapLeft": "Soldakiyle yer değiştir",
         "swapRight": "Sağdakiyle yer değiştir",
-        "insertAfter": "Yanına modül ekle",
-        "adjust": "Ayarla"
+        "insertAfter": "Yanına eklenecek modülü seç",
+        "adjust": "Ayarla",
+        "listTitle": "Dizideki modüller ({{count}})",
+        "runLabel": "Dizi {{n}}, {{kind}}",
+        "kind": {
+          "BASE": "Alt",
+          "WALL": "Üst"
+        },
+        "row": "{{run}}, {{n}}. modül: {{name}}, {{cm}} cm",
+        "adjustNamed": "{{name}} modülünü ayarla",
+        "removed": "{{name}} kaldırıldı.",
+        "removedWith": "{{name}} ve ona bağlı {{n}} ürün kaldırıldı. Geri almak için Geri al.",
+        "runRemoved": "Dizi kaldırıldı. Geri almak için Geri al.",
+        "positionNow": "Konum: dizi başından {{cm}} cm.",
+        "positionValue": "Dizi başından {{cm}} cm",
+        "moveLeft": "{{label}}: {{cm}} cm sola",
+        "moveRight": "{{label}}: {{cm}} cm sağa"
       },
       "plansLeave": "Kaydedilmemiş değişiklikler var. Planlar sayfasına gidersen bunlar kaybolur. Devam edilsin mi?",
       "palette": {
         "title": "Modüller",
-        "pickTarget": "Hedef seçin: 3D görünümde + işaretine dokunun.",
-        "insertHere": "Buraya ekle ({{cm}} cm)",
+        "pickTarget": "Aşağıdan bir yer seç ya da 3D görünümde + işaretine dokun.",
         "group": {
           "base": "Alt",
           "wall": "Üst",
           "tall": "Boy",
           "corner": "Köşe",
           "filler": "Dolgu ve panel"
+        },
+        "noTarget": "Bu modül için uygun yer yok.",
+        "targets": "Eklenecek yerler",
+        "target": {
+          "start": "{{run}}, başına, {{cm}} cm",
+          "end": "{{run}}, sonuna, {{cm}} cm",
+          "between": "{{a}} ile {{b}} arasındaki boşluğa, {{cm}} cm",
+          "gap": "{{run}}, boşluğa, {{cm}} cm"
         }
       },
       "newKitchen": "Yeni mutfak",
@@ -3556,6 +3585,10 @@
           "L": "Sol",
           "R": "Sağ"
         }
+      },
+      "step": {
+        "pick": "Duvarları seç",
+        "setup": "Mutfağı ayarla"
       }
     }
   },
