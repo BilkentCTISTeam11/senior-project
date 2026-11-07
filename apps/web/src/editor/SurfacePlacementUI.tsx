@@ -2,13 +2,14 @@ import { Button } from '../components/ui/Button';
 import { cn } from '../lib/cn';
 import { isTouchFirst } from '../lib/device';
 import { useMediaQuery } from '../lib/useMediaQuery';
-import { useEffect, useId, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useEditorStore } from './editor.store';
+import { configureRefusal, useEditorStore } from './editor.store';
 import { selectRecessCutouts } from './recessSelectors';
 import { shellLabel } from './shellSelection';
 import { useRecessRenderRefused } from './three/recessRenderIssues';
 import { removalPlan } from './runs';
+import { useGroupAccess } from './useGroupAccess';
 
 /** Shared notice and keyboard/touch affordances. Confirmation stays inside the WebView. */
 export function SurfacePlacementUI() {
@@ -161,7 +162,78 @@ export function SurfacePlacementUI() {
   );
 }
 
+/**
+ * MOD-3 §3.2: deleting a group member offers two choices, "Modülü çıkar" (the neighbours re-chain; refused for the last
+ * module or a group that cannot be configured) and "Kanepeyi sil" (every member). The surface guests each choice takes are
+ * counted the way the single-item confirmation counts them.
+ */
+function DeleteGroupConfirm({ target }: { target: string }) {
+  const { t } = useTranslation();
+  const access = useGroupAccess(target);
+  const moduleGuests = useEditorStore((s) => (s.scene ? [...removalPlan(s.scene, target).removed].filter((id) => id !== target).length : 0));
+  const scene = useEditorStore((s) => s.scene);
+  const groupGuests = (() => {
+    if (!scene || !access) return 0;
+    const members = new Set(access.comp.modules.map((m) => m.itemId));
+    const gone = new Set<string>();
+    for (const id of members) for (const removed of removalPlan(scene, id).removed) if (!members.has(removed)) gone.add(removed);
+    return gone.size;
+  })();
+  const enabled = useEditorStore((s) => s.modularEnabled);
+  const cancel = () => useEditorStore.getState().cancelRemoveItem();
+  if (!access) return null;
+  const lastModule = access.comp.modules.length <= 1;
+  const refusal = configureRefusal(access, enabled);
+  const canRemoveModule = refusal === null && !lastModule;
+  const moduleHint = !canRemoveModule ? t(refusal ?? 'editor.modular.lastModule') : null;
+  const body = [
+    t('editor.modular.deleteBody'),
+    moduleGuests > 0 ? t('editor.modular.deleteModuleGuests', { count: moduleGuests }) : '',
+    groupGuests > 0 ? t('editor.modular.deleteGroupGuests', { count: groupGuests }) : '',
+    moduleHint ?? '',
+  ].filter(Boolean).join(' ');
+  return (
+    <ConfirmDeleteDialog
+      title={t('editor.modular.deleteTitle')}
+      body={body}
+      onCancel={cancel}
+      onConfirm={cancel}
+      actions={
+        <>
+          <Button
+            variant="secondary"
+            data-testid="remove-module"
+            disabled={!canRemoveModule}
+            onClick={() => {
+              // `removeItem` of a member is `removeModuleFromComposition` (a refusal raises its own notice).
+              useEditorStore.getState().removeItem(target);
+              cancel();
+            }}
+          >
+            {t('editor.modular.removeModule')}
+          </Button>
+          <Button
+            variant="danger"
+            data-testid="remove-group"
+            onClick={() => {
+              useEditorStore.getState().removeComposition(access.comp.id);
+              cancel();
+            }}
+          >
+            {t('editor.modular.removeGroup')}
+          </Button>
+        </>
+      }
+    />
+  );
+}
+
 function DeleteSurfaceConfirm({ target }: { target: string }) {
+  const isMember = useGroupAccess(target) !== null;
+  return isMember ? <DeleteGroupConfirm target={target} /> : <DeleteItemConfirm target={target} />;
+}
+
+function DeleteItemConfirm({ target }: { target: string }) {
   const { t } = useTranslation();
   // CV3-03c review m5: everything the delete takes (guests on it or built into it) and whether a kitchen run goes too.
   const count = useEditorStore((s) => (s.scene ? [...removalPlan(s.scene, target).removed].filter((id) => id !== target).length : 0));
@@ -200,11 +272,14 @@ function ConfirmDeleteDialog({
   body,
   onCancel,
   onConfirm,
+  actions,
 }: {
   title: string;
   body: string;
   onCancel: () => void;
   onConfirm: () => void;
+  /** Replaces the delete button (a dialog with more than one way to go on). */
+  actions?: ReactNode;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -227,13 +302,15 @@ function ConfirmDeleteDialog({
           e.stopPropagation();
           if (e.key === 'Escape') onCancel();
           if (e.key === 'Tab') {
-            const buttons = dialog.current!.querySelectorAll('button');
-            if (e.shiftKey && document.activeElement === buttons[0]) {
+            const buttons = [...dialog.current!.querySelectorAll('button')].filter((b) => !b.disabled);
+            const first = buttons[0];
+            const last = buttons[buttons.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
               e.preventDefault();
-              buttons[1]?.focus();
-            } else if (!e.shiftKey && document.activeElement === buttons[1]) {
+              last?.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
               e.preventDefault();
-              buttons[0]?.focus();
+              first?.focus();
             }
           }
         }}
@@ -244,13 +321,15 @@ function ConfirmDeleteDialog({
         <p id={`${id}-desc`} className="my-4 text-sm">
           {body}
         </p>
-        <div className="flex justify-end gap-4">
+        <div className="flex flex-wrap justify-end gap-3">
           <Button variant="secondary" onClick={onCancel}>
             {t('common.cancel')}
           </Button>
-          <Button variant="danger" onClick={onConfirm}>
-            {t('common.delete')}
-          </Button>
+          {actions ?? (
+            <Button variant="danger" onClick={onConfirm}>
+              {t('common.delete')}
+            </Button>
+          )}
         </div>
       </div>
     </div>

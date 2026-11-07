@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   shell: { props: null as null | Record<string, unknown> },
   design: {} as { data?: unknown },
   room: {} as { data?: unknown },
+  modularCatalogue: vi.fn(async (): Promise<unknown> => null),
 }));
 vi.mock('react-router', () => ({ useParams: () => ({ designId: 'd' }), useNavigate: () => vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => ({
@@ -32,6 +33,7 @@ vi.mock('./usePlaceProduct', () => ({ useEditorIntents: () => ({ spotsAdded: 0, 
 vi.mock('./editor.api', async (importOriginal) => ({
   ...(await importOriginal<typeof EditorApi>()),
   fetchProductsBatch: vi.fn(async () => []),
+  fetchModularCatalogueForScene: mocks.modularCatalogue,
   useDesign: () => mocks.design,
   useRoom: () => mocks.room,
   useSaveDesign: () => ({ mutateAsync: mocks.mutateAsync, isPending: false }),
@@ -100,8 +102,8 @@ describe('EditorPage SCENE_CAPABILITY_REQUIRED', () => {
 describe('design writes declare the scene capabilities', () => {
   it('sends X-Scene-Capabilities: custom-furniture-v1 since 03c, and v2 (run worktops) since 04c', async () => {
     const { SUPPORTED_SCENE_CAPABILITIES, sceneCapabilityHeaders, missingSceneCapabilities } = await vi.importActual<typeof EditorApi>('./editor.api');
-    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'recess-ceiling-v1']);
-    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,recess-ceiling-v1' });
+    expect(SUPPORTED_SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1']);
+    expect(sceneCapabilityHeaders()).toEqual({ 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,modular-v1,recess-ceiling-v1' });
     // A scene with a run worktop opens editable now (nothing missing).
     expect(missingSceneCapabilities({ items: [], kitchenRuns: [{ id: 'r', kind: 'BASE', wall: { wallId: 'w' }, fixedEnd: 'START', inset: 0, worktop: { finish: 'oak' } }] })).toEqual([]);
   });
@@ -127,7 +129,7 @@ describe('EditorPage opens a CV3 design editable since 03c (C-F10 read-only stay
     expect(mocks.shell.props!.saveError ?? null).not.toBe('apiErrors.SCENE_CAPABILITY_REQUIRED');
     act(() => root.unmount());
   });
-  it('MOD-1a: a design whose only modular content is a composition record opens read-only (modular-v1 not declared)', async () => {
+  it('MOD-3b: a design whose only modular content is a composition record opens editable (modular-v1 is declared)', async () => {
     mocks.mutateAsync.mockReset();
     const composition = {
       id: 'c1', systemId: '0b9a7c1e-6f1d-4a5b-9c2e-3d4f5a6b7c8d', systemRev: 1, finishKey: 'dove', anchorItemId: 'k0',
@@ -142,11 +144,58 @@ describe('EditorPage opens a CV3 design editable since 03c (C-F10 read-only stay
     await act(async () => undefined);
     const state = useEditorStore.getState();
     expect(state.designId).toBe('d');
-    expect(state.readOnly).toBe(true);
-    // The record is kept as loaded (never dropped by this build).
+    expect(state.readOnly).toBe(false);
+    // The record is kept as loaded.
     expect(state.scene!.compositions).toEqual([composition]);
+    act(() => root.unmount());
+  });
+});
+
+describe('MOD-3b §3.1: EditorPage wires the modular catalogue', () => {
+  const composition = {
+    id: 'c1', systemId: '0b9a7c1e-6f1d-4a5b-9c2e-3d4f5a6b7c8d', systemRev: 1, finishKey: 'dove', anchorItemId: 'k0',
+    position: { x: 1, z: 1 }, rotationY: 0, modules: [{ itemId: 'k0', moduleKey: 'seat' }],
+  };
+  const catalog = new Map([['sys', { status: 'ACTIVE', vendorId: 'v', currentRev: 1, revisions: new Map(), mapping: new Map() }]]);
+
+  it('passes the catalogue, the visible products and features.modular into load, and refreshes the catalogue after a save', async () => {
+    mocks.mutateAsync.mockReset();
+    mocks.modularCatalogue.mockReset().mockResolvedValue({ catalog, visibleProductIds: new Set(['p1']) });
+    useEditorStore.setState({ designId: null });
+    const scene = { ...emptyScene('r'), compositions: [composition] };
+    mocks.design = { data: { id: 'd', roomId: 'r', name: 'Salon', version: 3, scene, features: { customFurniture: false, modular: true } } };
+    mocks.room = { data: { id: 'r', document: roomDoc } };
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<EditorPage />));
+    await act(async () => undefined);
+    expect(mocks.modularCatalogue).toHaveBeenCalledWith('d', scene);
+    let state = useEditorStore.getState();
+    expect(state.modularEnabled).toBe(true);
+    expect(state.modularCatalog).toBe(catalog);
+    expect(state.modularVisibleProductIds).toEqual(new Set(['p1']));
+
+    const refreshed = new Map([['sys2', { status: 'ACTIVE', vendorId: 'v', currentRev: 2, revisions: new Map(), mapping: new Map() }]]);
+    mocks.modularCatalogue.mockResolvedValue({ catalog: refreshed, visibleProductIds: new Set(['p2']) });
+    mocks.mutateAsync.mockResolvedValue({ version: 4, scene });
     await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
-    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+    await act(async () => undefined);
+    expect(mocks.modularCatalogue).toHaveBeenLastCalledWith('d', scene);
+    state = useEditorStore.getState();
+    expect([...state.modularCatalog!.keys()].sort()).toEqual(['sys', 'sys2']);
+    expect(state.modularVisibleProductIds).toEqual(new Set(['p2']));
+    act(() => root.unmount());
+  });
+
+  it('keeps the flag off when the design carries no features.modular', async () => {
+    mocks.modularCatalogue.mockReset().mockResolvedValue(null);
+    useEditorStore.setState({ designId: null });
+    mocks.design = { data: { id: 'd', roomId: 'r', name: 'Salon', version: 3, scene: emptyScene('r') } };
+    mocks.room = { data: { id: 'r', document: roomDoc } };
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<EditorPage />));
+    await act(async () => undefined);
+    expect(useEditorStore.getState().modularEnabled).toBe(false);
+    expect(useEditorStore.getState().modularCatalog).toBeNull();
     act(() => root.unmount());
   });
 });

@@ -14,6 +14,13 @@ import { type EditorProduct, fetchFamily, fetchProductsBatch } from '../editor.a
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
 import { type CatalogNav, catalogEntryKey, catalogQueryKey, readCatalogNav, writeCatalogNav } from '../catalogMemory';
 import { EQUIV_PAGE_SIZE, EQUIV_PAGES, type EquivalentReference, rankEquivalentPages } from '../equivalents';
+import { fetchModularByProduct, type ModularPublicView } from '../../configurator/modular.api';
+import { useFocusTrap } from '../../configurator/useFocusTrap';
+import { isApiError } from '../../api/client';
+import { rememberModularSlug } from './ModularSheet';
+
+/** Products a by-product read answered 404 for in this session (not in a modular system): a re-tap asks nothing. */
+const NOT_MODULAR = new Set<string>();
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { Sheet } from './Sheet';
 import { useCatalogScrollMemory } from './useCatalogScrollMemory';
@@ -222,11 +229,25 @@ export function CatalogSheet({
     }
   };
   // `productId` is the card's product, or the member a swatch names: the sibling is fetched, rechecked and added itself.
-  const add = async (productId: string) => {
+  // MOD-4 replaces this (MOD-00 §5.1): a tap on a card of an ACTIVE modular system offers "Tek ürün ekle" or "Yapılandır".
+  const [modularChoice, setModularChoice] = useState<{ productId: string; view: ModularPublicView } | null>(null);
+  const add = async (productId: string, plain = false) => {
     if (atLimit) return;
     setAdding(productId);
     setNotice(null);
     try {
+      // One by-product read per tap, only with the flag on; a 404 (not in a system) goes straight on to the normal add.
+      if (!plain && mode === 'add' && useEditorStore.getState().modularEnabled && !NOT_MODULAR.has(productId)) {
+        const view = await fetchModularByProduct(productId).catch((error: unknown) => {
+          if (isApiError(error) && error.statusCode === 404) NOT_MODULAR.add(productId);
+          return null;
+        });
+        if (view) {
+          rememberModularSlug(view);
+          setModularChoice({ productId, view });
+          return;
+        }
+      }
       const [full] = await fetchProductsBatch([productId]);
       // Re-check after fetching: another placement may have happened while the request was pending.
       const latest = useEditorStore.getState();
@@ -356,7 +377,16 @@ export function CatalogSheet({
   );
 
   const views = ['similar', 'all'] as const;
+  const choice = modularChoice && (
+    <ModularChoice
+      onSingle={() => { const id = modularChoice.productId; setModularChoice(null); void add(id, true); }}
+      onConfigure={() => { const slug = modularChoice.view.system.slug; setModularChoice(null); useEditorStore.getState().openModularSheet({ mode: 'new', systemSlug: slug }); }}
+      onCancel={() => setModularChoice(null)}
+    />
+  );
   return (
+    <>
+    {choice}
     <Sheet
       title={title ?? (mode === 'replace' ? t('editor.replaceProduct') : t('editor.catalog'))}
       onClose={onClose}
@@ -518,6 +548,31 @@ export function CatalogSheet({
         )}
       </div>
     </Sheet>
+    </>
+  );
+}
+
+/** MOD-4 replaces this: the single-or-configure choice for a product of an ACTIVE modular system, a real modal outside the scrolling list. */
+function ModularChoice({ onSingle, onConfigure, onCancel }: { onSingle: () => void; onConfigure: () => void; onCancel: () => void }) {
+  const { t } = useTranslation();
+  const ref = useFocusTrap<HTMLDivElement>(onCancel);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink-950/40 p-4 md:items-center">
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={t('editor.modular.choiceTitle')} tabIndex={-1} data-testid="modular-choice" className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-4 shadow-xl">
+        <p className="text-sm font-semibold">{t('editor.modular.choiceTitle')}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" data-testid="choice-single" className="min-h-11 rounded-lg border border-ink-200 px-3 text-sm font-semibold" onClick={onSingle}>
+            {t('editor.modular.addSingle')}
+          </button>
+          <button type="button" data-testid="configure-product" className="min-h-11 rounded-lg bg-emerald-500 px-3 text-sm font-semibold text-white" onClick={onConfigure}>
+            {t('editor.modular.configure')}
+          </button>
+          <button type="button" className="min-h-11 rounded-lg px-3 text-sm" onClick={onCancel}>
+            {t('common.cancel')}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

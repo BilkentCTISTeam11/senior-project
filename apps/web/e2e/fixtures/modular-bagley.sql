@@ -114,6 +114,16 @@ BEGIN
     VALUES (gen_random_uuid()::text, vid, cat, 'E2E ' || p.name, 'e2e-bagley-config-' || p.suffix, p.price, p.w, p.d, p.h,
             'ACTIVE', now(), 1, 1, now(), 'OBJECT');
   END LOOP;
+  -- MOD-3b: the editor catalogue lists only products with a current VALIDATED 3D asset, so each configurator product borrows one
+  -- (the file of any validated asset already in the e2e database; bounds follow the product's own footprint). No asset in the
+  -- database -> no rows, and the editor specs then fail loudly instead of the fixture inventing a file.
+  INSERT INTO assets_3d (id, product_id, tier, source_format, glb_object_key, glb_url, thumbnail_url, triangle_count, file_size,
+                         bounds_width, bounds_depth, bounds_height, version, status, is_current, updated_at)
+  SELECT gen_random_uuid()::text, pr.id, src.tier, src.source_format, src.glb_object_key, src.glb_url, src.thumbnail_url,
+         src.triangle_count, src.file_size, pr.width, pr.depth, pr.height, 1, 'VALIDATED', true, now()
+    FROM products pr
+    CROSS JOIN (SELECT * FROM assets_3d WHERE status = 'VALIDATED' AND is_current ORDER BY id LIMIT 1) src
+   WHERE pr.slug LIKE 'e2e-bagley-config-%';
   -- An end user (own fixed test password, onboarding seen) who places the sofa into a room.
   INSERT INTO users (id, email, password_hash, role, name, email_verified, onboarding_seen, updated_at)
   VALUES (gen_random_uuid()::text, 'e2e-bagley-user@test.local',

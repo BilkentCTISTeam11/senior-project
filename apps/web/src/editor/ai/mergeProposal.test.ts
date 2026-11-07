@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyFurnitureBaseline, validateEditorScene } from '../editor.store';
 import { previousAnchorsOf, previousSurfaceBindingsOf } from '@keyif/scene-engine';
 import { ALL_SELECTED, FINISHES_SLOT_ID } from './ai.types';
-import { AiMergeError, mergeAiProposal } from './mergeProposal';
+import { AiMergeError, mergeAiProposal, suggestionProblem } from './mergeProposal';
 import {
   chosenProductOf, clone, deepFreezeForTest, fixture, itemIdOf, otherProductOf, productsById, proposalOf, type SelectionPatch, selectionOf, slotIdOf,
 } from './aiTestKit';
@@ -202,5 +202,67 @@ describe('hosts, guests and moved items', () => {
     // Without the PLACE_ONLY consent those ids are ignored.
     const ignored = mergeAiProposal({ current: base, proposal, selection: ALL_SELECTED, room, products, allowMove: false });
     expect(ignored.items).toEqual(base.items);
+  });
+});
+
+describe('MOD-3b: an AI proposal never touches a composition member', () => {
+  const member = (id: string, extra: Partial<PlacedItem> = {}): PlacedItem => ({
+    ...current.items[0]!, id, origin: 'MANUAL', compositionId: 'comp-1', ...extra,
+  });
+
+  it('a proposed move of a member is ignored, the member stays exactly where it is', () => {
+    const proposal = proposalOf();
+    const m = member('m1', { position: { x: 1, y: 0, z: 1 } });
+    const base = { ...clone(current), items: [m] };
+    proposal.scene = { ...proposal.scene, items: [{ ...m, position: { x: 3, y: 0, z: 3 }, origin: 'AI' as const }] };
+    proposal.aiItemIds = ['m1'];
+    proposal.slots = [];
+    const merged = mergeAiProposal({ current: base, proposal, selection: ALL_SELECTED, room, products, allowMove: true });
+    expect(merged.items).toEqual(base.items);
+  });
+
+  it('a new AI item that claims a compositionId is dropped', () => {
+    const proposal = proposalOf();
+    const sofa = itemIdOf('kanepe');
+    proposal.scene = {
+      ...proposal.scene,
+      items: proposal.scene.items.map((i) => (i.id === sofa ? { ...i, compositionId: 'comp-1' } : i)),
+    };
+    const merged = merge({}, proposal);
+    expect(ids(merged)).not.toContain(sofa);
+    expect(merged.items.every((i) => i.compositionId === undefined)).toBe(true);
+  });
+
+  it('a suggestion on a member is disabled, so REMOVE / SWAP / MOVE never apply to it', () => {
+    const m = member('m1');
+    const base = { ...clone(current), items: [m] };
+    const from = { productId: m.productId, position: { ...m.position }, rotationY: m.rotationY };
+    for (const action of ['REMOVE', 'MOVE', 'SWAP'] as const) {
+      const s = {
+        id: `s-${action}`, itemId: 'm1', action, reason: 'FLOW', note: null, from, priceDeltaTry: 0,
+        to: { position: { x: 2, y: 0, z: 2 }, rotationY: 0 },
+        swap: { productId: chosenProductOf('kanepe'), variantId: null, unitPrice: 1 },
+      } as unknown as Parameters<typeof suggestionProblem>[0];
+      expect(suggestionProblem(s, base, room, products)).toBe('editor.ai.suggestions.disabled.changed');
+    }
+    // The same item without a group is a valid target.
+    const free = { ...clone(current), items: [{ ...m, compositionId: undefined }] };
+    const removeFree = { id: 'r', itemId: 'm1', action: 'REMOVE', reason: 'FLOW', note: null, from, priceDeltaTry: 0 } as unknown as Parameters<typeof suggestionProblem>[0];
+    expect(suggestionProblem(removeFree, free, room, products)).toBeNull();
+  });
+
+  it('applyAiProposal leaves the group unchanged when the proposal moves a member', async () => {
+    const { useEditorStore } = await import('../editor.store');
+    const { loadFixture } = await import('./aiTestKit');
+    const m = member('m1', { position: { x: 1, y: 0, z: 1 } });
+    loadFixture({ ...clone(current), items: [m] });
+    const proposal = proposalOf();
+    proposal.designId = fixture.designId;
+    proposal.scene = { ...proposal.scene, items: [{ ...m, position: { x: 3, y: 0, z: 3 }, origin: 'AI' as const }] };
+    proposal.aiItemIds = ['m1'];
+    proposal.slots = [];
+    const before = useEditorStore.getState().scene!.items.find((i) => i.id === 'm1')!;
+    useEditorStore.getState().applyAiProposal(proposal, ALL_SELECTED, { allowMove: true });
+    expect(useEditorStore.getState().scene!.items.find((i) => i.id === 'm1')).toEqual(before);
   });
 });

@@ -82,7 +82,7 @@ const PRODUCT_MEDIA_SELECT = {
 } as const satisfies Prisma.ProductSelect;
 
 /** §5: the explicit public field set of a mapping entry (never sku, stock, minStock or leadTimeDays). */
-const PUBLIC_MAPPING_SELECT = {
+export const PUBLIC_MAPPING_SELECT = {
   moduleKey: true,
   finishKey: true,
   product: {
@@ -655,6 +655,12 @@ export class ModularSystemsService {
     return this.publicView(system.id);
   }
 
+  /** An ACTIVE system by id (flag on only): what a `?compose=` draft names. A non-ACTIVE id reads like a random uuid. */
+  async publicById(id: string) {
+    if (!this.config.get('MODULAR_ENABLED')) throw notFound();
+    return this.publicView(id);
+  }
+
   /** The ACTIVE system a publicly visible product is mapped to (flag on only). */
   async publicByProduct(productId: string) {
     if (!this.config.get('MODULAR_ENABLED')) throw notFound();
@@ -797,7 +803,7 @@ function adminMediaOf(
 }
 
 /** §5's public mapping entry: product `{id, name, price, thumbnail, glb, mobileGlb}` and variant `{id, name, priceDelta, available}`. */
-function publicMappingOf(row: PublicMappingRow) {
+export function publicMappingOf(row: PublicMappingRow) {
   const asset = row.product.assets[0];
   return {
     moduleKey: row.moduleKey,

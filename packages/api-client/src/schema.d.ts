@@ -2613,6 +2613,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/designs/{id}/modular-catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The modular systems this design's stored scene needs, as the save validates them (flag on only)
+         * @description Owner-only. Exactly what a save loads for the stored scene: ACTIVE systems, and non-ACTIVE systems the scene already pins up to their published revision. Mapping rows carry the public fields only. Cache-Control: private, no-store.
+         */
+        get: operations["DesignsController_modularCatalogue_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs/{id}/shares": {
         parameters: {
             query?: never;
@@ -2863,6 +2883,23 @@ export interface paths {
         };
         /** Store locations of approved vendors as markers (FR-MAP-01), optional city/category filters (FR-MAP-02) */
         get: operations["VendorsPublicController_locations_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modular-systems/by-id/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An ACTIVE system by id, with its payload and visible mapping (flag on only); same body as the slug read */
+        get: operations["ModularSystemsController_byId_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5634,6 +5671,28 @@ export interface components {
             itemParams: boolean;
             /** @description MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED). */
             modular: boolean;
+        };
+        DesignModularCatalogueResponse: {
+            systems: components["schemas"]["DesignModularSystemResponse"][];
+            /** @description The ids of the stored scene's products the reader may see (what a save validates against). */
+            visibleProductIds: string[];
+        };
+        DesignModularSystemResponse: {
+            currentRev: number;
+            id: string;
+            /** @description The public mapping fields only; publicly visible products only. */
+            mapping: components["schemas"]["ModularPublicMappingResponse"][];
+            /** @description Revision payloads by revision number: the pinned ones and the current one (non-ACTIVE systems: pinned, up to the published revision). */
+            revisions: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /**
+             * @description A system that is not ACTIVE reports its published revision as `currentRev`.
+             * @enum {string}
+             */
+            status: "DRAFT" | "ACTIVE" | "HIDDEN";
         };
         DesignResponse: {
             /** Format: date-time */
@@ -12042,6 +12101,36 @@ export interface operations {
             };
         };
     };
+    DesignsController_modularCatalogue_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesignModularCatalogueResponse"];
+                };
+            };
+            /** @description NOT_FOUND (flag off, or not your design) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     SharingController_listShares_v1: {
         parameters: {
             query?: never;
@@ -12495,6 +12584,36 @@ export interface operations {
                 };
             };
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ModularSystemsController_byId_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularPublicViewResponse"];
+                };
+            };
+            /** @description NOT_FOUND (flag off, unknown or not ACTIVE) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

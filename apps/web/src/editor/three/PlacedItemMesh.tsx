@@ -4,7 +4,7 @@ import { Html, useGLTF } from '@react-three/drei';
 import { ItemOutline, SELECTED_OUTLINE_COLOR } from './ItemOutline';
 import { selectionToolbarVisible } from '../shellSelection';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
-import { memo, Suspense, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
 import { Box3, Color, type Group, type Material, type Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
@@ -56,6 +56,9 @@ import { wallUnderRay } from './wallDrag';
 import { ceilingDragTarget } from './ceilingDrag';
 import { loadProxyTexture } from './proxyTexture';
 import { MountSwitch } from './MountSwitch';
+import { GroupToolbar } from '../GroupToolbar';
+import { ToolbarButton } from './ToolbarButton';
+export { ToolbarButton };
 import { DropInput } from './DropInput';
 import { trackPointer } from './handleDrag';
 import {
@@ -291,6 +294,9 @@ export function SelectedItemToolbar() {
   const item = scene?.items.find((candidate) => candidate.id === selectedId);
   const product = item && effectiveProduct(item, products[item.productId]);
   const visible = useEditorStore(selectionToolbarVisible);
+  // MOD-3 §3.2: a group member selects its whole group, which has its own toolbar.
+  const grouped = item?.compositionId !== undefined;
+  if (grouped && item && visible) return <GroupToolbar key={item.id} item={item} />;
   return item && product && visible ? (
     <SelectionToolbar key={item.id} item={item} product={product} />
   ) : null;
@@ -326,6 +332,9 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
   const isFixture = product.fixtureType !== 'NONE';
   // CV3-03c review m1: a run member or its slot guest keeps only what 05a does not own (variant, light, delete).
   const locked = isRunLocked(scene, item.id);
+  // MOD-3 §3.2: a modular group member keeps only what its group allows (turn, variant = its finishes, delete); a duplicate,
+  // a replacement and the mount switch are "Grubu yapılandır" (the store refuses them too; the group toolbar is the UI's).
+  const member = item.compositionId !== undefined;
   const lightOn = scene ? fixtureOn(scene, item) : true;
   // CV2-14d: the bulb says whether this lamp really lights the room, only glows (outside the light slots) or is off.
   const litIds = useLitFixtureIds(room, scene, products);
@@ -389,7 +398,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         <SpotRecessInput item={item} product={product} scene={scene} />
       )}
       {/* At the end, so it stays put when the rotate controls hide on the wall (U3). */}
-      {!locked && <MountSwitch item={item} product={product} />}
+      {!locked && !member && <MountSwitch item={item} product={product} />}
       {item.anchor === 'SURFACE' && (
         <ToolbarButton
           large
@@ -408,7 +417,9 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         ref={duplicateButton}
         label={t('editor.duplicate')}
         // Merge with CV3: a run member or slot guest, or a configured module, is not duplicated (`duplicateItem` refuses it).
-        unavailable={locked ? t(RUN_LOCKED) : isCustomFurnitureItem(item) ? t('editor.customFurniture.swapRefused') : undefined}
+        unavailable={
+          locked ? t(RUN_LOCKED) : member ? t('editor.modular.configureGroup') : isCustomFurnitureItem(item) ? t('editor.customFurniture.swapRefused') : undefined
+        }
         onClick={() => {
           const result = duplicateItem(item.id);
           // The toolbar remounts for the selected copy; keep keyboard focus on its Duplicate button.
@@ -419,7 +430,7 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
       </ToolbarButton>
       <ToolbarButton
         label={t('editor.replace')}
-        unavailable={locked ? t(RUN_LOCKED) : undefined}
+        unavailable={locked ? t(RUN_LOCKED) : member ? t('editor.modular.configureGroup') : undefined}
         onClick={() => (locked ? useEditorStore.setState({ placementNotice: RUN_LOCKED }) : startReplace(item.id))}
       >
         <Repeat2 className="size-4" />
@@ -734,69 +745,6 @@ function displayCentimetres(metres: number): string {
 function displayDegrees(radians: number): string {
   const degrees = ((((radians * 180) / Math.PI) % 360) + 360) % 360;
   return String((Math.round(degrees * 100) / 100) % 360);
-}
-
-/** Selection toolbar button: 32 px with a mouse, 44 px (WCAG 2.5.5) on touch-first or narrow screens, or when `large`. */
-export function ToolbarButton({
-  ref,
-  label,
-  onClick,
-  children,
-  danger,
-  pressed,
-  large,
-  unavailable,
-  cornerOnPhone,
-}: {
-  ref?: React.Ref<HTMLButtonElement>;
-  label: string;
-  onClick: () => void;
-  children: React.ReactNode;
-  danger?: boolean;
-  pressed?: boolean;
-  large?: boolean;
-  /** Why the action cannot run now: the button stays (focusable, aria-disabled) and explains itself on press. */
-  unavailable?: string;
-  /**
-   * Owner (test 58.2): below md the button floats as a round badge just above the toolbar's right end instead of taking
-   * a slot in the row (the phone row is full; a slot would wrap it onto a second line). 36 px visible, 44 px hit area,
-   * clear of the row's own buttons.
-   */
-  cornerOnPhone?: boolean;
-}) {
-  const reasonId = useId();
-  const size = cornerOnPhone
-    ? 'md:size-8 md:pointer-coarse:size-11 max-md:absolute max-md:-top-12 max-md:right-1 max-md:size-9 max-md:rounded-full max-md:border max-md:border-ink-200 max-md:bg-white max-md:shadow-md max-md:after:absolute max-md:after:-inset-1 max-md:after:content-[""]'
-    : large
-      ? 'size-11'
-      : 'size-8 max-md:size-11 pointer-coarse:size-11';
-  return (
-    <button
-      ref={ref}
-      type="button"
-      aria-label={label}
-      aria-pressed={pressed}
-      aria-disabled={unavailable ? true : undefined}
-      aria-describedby={unavailable ? reasonId : undefined}
-      title={unavailable ?? label}
-      onClick={onClick}
-      className={
-        (danger
-          ? `flex ${size} items-center justify-center rounded-md text-danger-600 hover:bg-danger-50`
-          : `flex ${size} items-center justify-center rounded-md text-ink-700 hover:bg-ink-100`) +
-        // A pressed toggle reads as pressed, not only to assistive technology.
-        (pressed ? ' bg-ink-200 ring-1 ring-inset ring-ink-400' : '') +
-        (unavailable ? ' opacity-50' : '')
-      }
-    >
-      {children}
-      {unavailable && (
-        <span id={reasonId} className="sr-only">
-          {unavailable}
-        </span>
-      )}
-    </button>
-  );
 }
 
 /**
