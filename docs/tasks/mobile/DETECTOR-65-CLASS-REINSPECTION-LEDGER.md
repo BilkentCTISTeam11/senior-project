@@ -27,7 +27,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M13 | 86 | 86 | 1735 | 648 | 0 | 0 | 86/86 | Done r1738 (Claude) |
 | M14 | 53 | 53 | 937 | 312 | 0 | 0 | 53/53 | Done r940 (Claude) |
 | M15 | 88 | 88 | 77 | 853 | 16 | 0 | 88/88 | Done r80 (Claude) |
-| M16 | 60 | 60 | 376 | 316 | 79 | 0 | 0/60 | Not started |
+| M16 | 60 | 60 | 376 | 316 | 79 | 0 | 60/60 | Done r378 (Claude) |
 | M17 | 60 | 60 | 93 | 458 | 88 | 0 | 0/60 | Not started |
 | M18 | 60 | 60 | 109 | 551 | 182 | 0 | 0/60 | Not started |
 | M19 | 60 | 60 | 246 | 594 | 19 | 0 | 0/60 | Not started |
@@ -259,3 +259,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The floor mirror in frame 81.
 - None of the newer classes appears.
 - Revision **80**: certification was saved separately. Result: 88/88 exactly-65 scopes, 823 positive / 16 class-ignore boxes, `finished=true`.
+
+### M16 (port 8775, r376 → r378)
+
+- All 60 frames were checked one by one.
+- **Convention kept.** In this bedroom, the wardrobe with mirrored doors keeps one `wardrobe` box plus one `mirror` box per mirrored door. The labels were already consistent across frames.
+- Revision **377**: deleted 3 class-ignore `glass_door` boxes in frames 5 and 13. They sat exactly on the tall wall mirrors `mirror_2` and `mirror_3`, which already had positive boxes, so they were masking positives.
+- **Kept as class-ignore:**
+  - The close-up mesh-divider `glass_door` boxes in frames 27–28.
+  - The mesh-edge `mirror` box in frame 14.
+- None of the newer classes appears. The lit nightstand interiors are not luminaires in the taxonomy.
+- Revision **378**: certification was saved separately. Result: 60/60 exactly-65 scopes, 316 positive / 76 class-ignore boxes, `finished=true`.
