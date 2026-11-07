@@ -7,7 +7,7 @@ import {
   type SceneDocument,
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
-import { countedPlacements, filterSceneItems } from '@keyif/scene-engine';
+import { countedPlacements, filterSceneItems, surfaceProductIds } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -121,7 +121,9 @@ export class SharingService {
     });
     if (!share) throw missing();
     const storedScene = SceneDocumentSchema.parse(share.design.scene);
-    const ids = [...new Set(storedScene.items.map((i) => i.productId))];
+    // Surface materials (floor/wall/ceiling `MaterialRef.productId`) are priced on the share too (owner-approved 2026-11-07):
+    // same allow-list below as for items; `shareView` then prices only the ids in `publishedIds` (CV2-18 follow-up).
+    const ids = [...new Set([...storedScene.items.map((i) => i.productId), ...surfaceProductIds(storedScene)])];
     const published = await this.prisma.product.findMany({
       // takenDownAt: an admin takedown also removes the product from an already shared link (same rule as PUBLIC_WHERE).
       // CV3-01b §3.3 (third allow-list place): a platform template product of a non-DRAFT line, keyed on the binding.
