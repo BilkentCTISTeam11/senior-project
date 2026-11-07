@@ -63,6 +63,23 @@ describe('sharing view allowlists', () => {
     ])
       expect(text).not.toContain(forbidden);
   });
+  it('05a5d: a shared design carries no price estimate, even with configured kitchen modules in the scene (Q6)', () => {
+    const scene = {
+      ...emptyScene('room'),
+      items: [
+        {
+          id: 'm1', productId: 'tpl', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0,
+          anchor: 'FLOOR' as const, origin: 'MANUAL' as const,
+          config: { templateRev: 1, width: 0.6, height: 0.86, depth: 0.6, options: {}, frontFinish: 'white-matt' },
+        },
+      ],
+    };
+    const design = { id: 'd', name: 'D', scene, updatedAt: new Date(0), userId: 'u', version: 3 } as unknown as Design;
+    const cost = summarizeCost(scene, new Map());
+    const text = JSON.stringify(toPublicDesign(design, cost));
+    expect(cost).not.toHaveProperty('estimate');
+    expect(text).not.toMatch(/estimate|cardVersion/);
+  });
   it('includes the wall ids (CV3-01a), so shared references resolve', () => {
     const walls = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     const doc = RoomDocumentSchema.parse({
