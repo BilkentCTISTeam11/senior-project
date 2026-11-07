@@ -36,6 +36,17 @@ async function openOpenings(page: Page) {
   return page.getByRole('dialog', { name: 'Kapı & pencere' });
 }
 
+
+/** On a phone a pointer pick lowers the sheet (60-B, intended): assert that, then raise it again with the handle's End key. */
+async function restoreSheet(page: Page) {
+  const handle = page.getByTestId('sheet-handle');
+  if ((await handle.count()) === 0) return; // desktop: no handle, nothing collapses
+  await expect(handle).toHaveAttribute('aria-valuenow', '0');
+  await handle.focus();
+  await page.keyboard.press('End');
+  await expect(handle).not.toHaveAttribute('aria-valuenow', '0');
+}
+
 async function seededDoor(page: Page) {
   const res = await page.request.get('/api/v1/products?category=kapi&has3d=true&pageSize=1');
   const { items } = (await res.json()) as { items: { id: string; name: string; width: number; height: number; price: number }[] };
@@ -52,12 +63,13 @@ test('a door is replaced with a catalog door, priced, saved and reloaded (task 5
   let panel = await openOpenings(page);
   await panel.getByRole('button', { name: 'Ürünle değiştir' }).click();
   await panel.getByRole('button', { name: new RegExp(door.name) }).click();
+  await restoreSheet(page);
   await expect(panel.getByText(door.name)).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Ürünü kaldır' })).toBeVisible();
   // The fitted product brings its own look: no procedural shape choice any more.
   await expect(panel.getByText('Şekil', { exact: true })).toHaveCount(0);
   await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
-  await page.getByRole('button', { name: 'Kaydet' }).click();
+  // CV2-16d0c: the pick is one atomic server call, so the design is already saved (nothing left for "Kaydet").
   await expect
     .poll(async () => {
       const saved = await page.request.get(`/api/v1/designs/${designId}`, { headers });

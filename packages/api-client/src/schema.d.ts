@@ -2633,6 +2633,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/designs/{id}/opening-product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CV2-16d0c: fit a door/window product into an opening atomically: the opening patch (recentred resize, sill, swing), the fan-out to every design of the room and the product on this design land together or not at all */
+        post: operations["DesignsController_applyOpeningProduct_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs/{id}/shares": {
         parameters: {
             query?: never;
@@ -4774,6 +4791,22 @@ export interface components {
             /** @description TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative). */
             totalTry: number;
         };
+        ApplyOpeningProductDto: {
+            /**
+             * Format: date-time
+             * @description The room's updatedAt the client loaded; mismatch gives 409 ROOM_CHANGED.
+             */
+            baseUpdatedAt?: string;
+            /** @description Version of the design the client loaded; mismatch gives 409 VERSION_CONFLICT and nothing is written. */
+            baseVersion: number;
+            /** @description A door or window of the design's room (outer or interior wall). */
+            openingId: string;
+            /** @description What the pick changes on the opening; omitted when the product already fits as is. */
+            patch?: components["schemas"]["OpeningProductPatchDto"];
+            /** @description The product to fit; null clears the opening's product (the patch is then ignored). */
+            productId: string | null;
+            variantId?: string;
+        };
         ApproveAssetDto: {
             /** @description updatedAt of the version as reviewed; a stale value is refused with 409 ASSET_REVISION_STALE. Omitted keeps the unconditional approval. */
             expectedUpdatedAt?: string;
@@ -6503,6 +6536,24 @@ export interface components {
             wallIndex: number;
             /** @description metres */
             width: number;
+        };
+        OpeningProductPatchDto: {
+            /** @description metres */
+            height: number;
+            /** @description distance from the wall start, metres */
+            offset: number;
+            /** @description metres */
+            sillHeight: number;
+            /** @enum {string} */
+            swing?: "NONE" | "INWARD_LEFT" | "INWARD_RIGHT" | "OUTWARD_LEFT" | "OUTWARD_RIGHT";
+            /** @description metres */
+            width: number;
+        };
+        OpeningProductResponse: {
+            /** @description The design as a save returns it (new version, validation, cost). */
+            design: components["schemas"]["DesignDetailResponse"];
+            /** @description The room after the patch; `designVersions` lists the other designs it rewrote. */
+            room: components["schemas"]["RoomResponse"];
         };
         OpeningSpecDto: {
             /** @description Nominal clear passage height, m */
@@ -12112,6 +12163,58 @@ export interface operations {
             };
             /** @description NOT_FOUND (flag off, or not your design) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    DesignsController_applyOpeningProduct_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyOpeningProductDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpeningProductResponse"];
+                };
+            };
+            /** @description OPENING_ABOVE_CEILING, OPENING_OVERLAP and the other room PATCH refusals */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT (details.currentVersion), ROOM_CHANGED, ROOM_DESIGNS_CHANGED; nothing is written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description OPENING_PRODUCT_INVALID, OPENING_PRODUCT_BLOCKED (details.issues: a sliding door that would block an item), ROOM_TOO_MANY_DESIGNS */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

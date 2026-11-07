@@ -3674,7 +3674,11 @@
       "COMPOSITION_SELF_OVERLAP": "Bu grubun modülleri üst üste biniyor.",
       "COMPOSITION_OPEN_END": "Bu modüler grubun açık bir ucu var.",
       "COMPOSITION_UNEVEN_FLOOR": "Bu modüler grup bir zemin basamağının üzerinde duruyor.",
-      "SLOT_LIMIT_DESIGN": "Bir tasarımda en fazla {{limit}} gömme eşya olabilir."
+      "SLOT_LIMIT_DESIGN": "Bir tasarımda en fazla {{limit}} gömme eşya olabilir.",
+      "OPENING_PRODUCT_MISFIT": "Bu kapı/pencere açıklığı, içine takılan ürünün ölçüsüne uymuyor. Ürünü yeniden seçin ya da açıklığı ürünün ölçüsüne getirin.",
+      "OPENING_PRODUCT_TYPE_MISMATCH": "Bu açıklığa takılan ürün başka türde (kapı/pencere) bir ürün; çizimde ve fiyatta sayılmaz. Ürünü yeniden seçin.",
+      "OPENING_PRODUCT_AS_ITEM": "Kapı ve pencere ürünleri odaya eşya olarak değil, bir açıklığa takılır. Açıklığın kartından “Ürünle değiştir”i kullanın.",
+      "DOOR_SLIDE_CLEARANCE": "Bu eşya sürgülü kapının açılma alanında; kapı tam açılamaz. Eşyayı kapının dışına alın."
     },
     "addLightingProduct": "Aydınlatma ürünü ekle",
     "surface": {
@@ -3757,7 +3761,25 @@
       "current": "Ürün",
       "noneFit": "Bu ölçüye uyan ürün yok. Aşağıdan birini seçerseniz açıklık o ürünün ölçüsüne getirilir.",
       "othersResize": "Ölçüsü farklı olanlar: seçerseniz açıklık ürünün ölçüsüne getirilir.",
-      "empty": "Katalogda bu türde ürün yok."
+      "empty": "Katalogda bu türde ürün yok.",
+      "resizes": "Oda ölçüsü değişir",
+      "state": {
+        "EXACT": "Tam uyar",
+        "FIT": "Uyar (±5 cm)"
+      },
+      "outer": "Dış ölçü {{width}}×{{height}} cm",
+      "swingSet": "Açılma: {{swing}}",
+      "stackSet": "Kayar kanat {{side}} toplanır",
+      "left": "sola",
+      "right": "sağa",
+      "sillSet": "Yerden yükseklik {{cm}} cm olur",
+      "blocked": "Bu ölçüde oda ölçüsü değişemediği için seçilemeyenler:",
+      "loadMore": "Daha fazla göster ({{shown}} / {{total}})",
+      "otherDesigns_one": "{{count}} diğer tasarım bu odayı kullanıyor; perde rayları ve perdeler onda da pencereyle birlikte kayar.",
+      "otherDesigns_other": "{{count}} diğer tasarım bu odayı kullanıyor; perde rayları ve perdeler onlarda da pencereyle birlikte kayar.",
+      "pickFailed": "Ürün uygulanamadı; oda ve tasarım olduğu gibi kaldı. Tekrar dene.",
+      "invalid": "Bu açıklık için uygun, aktif bir ürün seçin.",
+      "resizeNote": "Aşağıdakiler oda ölçüsünü değiştirir."
     },
     "pickWallNotColumn": "Kolona kapı veya pencere eklenemez. Bir duvara ya da iç duvara tıklayın.",
     "structureOpeningInvalid": "Bu iç duvarda kapı veya pencere buraya sığmıyor ya da başka bir duvarla/kolonla kesiştiği yere denk geliyor. Konumunu veya ölçüsünü değiştirin.",
@@ -5646,7 +5668,27 @@
     "SLIDING": "Sürgülü",
     "FIXED": "Sabit",
     "TILT_TURN": "Çift açılım",
-    "kindLocked": "Ürün türü, ürün oluşturulduktan sonra değiştirilemez."
+    "kindLocked": "Ürün türü, ürün oluşturulduktan sonra değiştirilemez.",
+    "opening": {
+      "clearWidth": "Net geçiş genişliği (cm)",
+      "clearHeight": "Net geçiş yüksekliği (cm)",
+      "sillHeight": "Yerden yükseklik (cm)",
+      "slideDepth": "Sürgü rayı derinliği (cm)",
+      "stackHint": "Kanat toplanma yönü (modelde)",
+      "stackNone": "Belirtilmedi",
+      "stackLeft": "Sola",
+      "stackRight": "Sağa",
+      "note": "Net ölçü kartta ve sıralamada gösterilir (örn. 90×210); oda ölçüsü dış ölçüye göre ayarlanır. Kapıda yerden yüksekliğe 0 yazarsan (balkon kapısı), seçilen kapı açıklığı yerden başlar."
+    },
+    "openingProblem": {
+      "POSITIVE": "0'dan büyük, en fazla 1000 cm olmalı.",
+      "CLEAR_EXCEEDS_OUTER": "Net ölçü, çerçeve dahil dış ölçüden büyük olamaz.",
+      "SILL_RANGE": "0 ile 1000 cm arasında olmalı.",
+      "DOOR_SILL_ZERO": "Kapıda yerden yükseklik 0 olmalı ya da boş bırakılmalı.",
+      "SLIDE_DEPTH_RANGE": "Sürgü rayı derinliği 0'dan büyük, en fazla 30 cm olmalı.",
+      "SLIDING_ONLY": "Bu alan yalnızca sürgülü ürünlerde kullanılır."
+    },
+    "openingInvalid": "Kapı/pencere ölçü alanlarında hata var."
   },
   "share": {
     "tabs": {

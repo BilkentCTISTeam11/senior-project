@@ -3675,7 +3675,11 @@
       "COMPOSITION_SELF_OVERLAP": "Modules of this group overlap.",
       "COMPOSITION_OPEN_END": "This modular group has an open end.",
       "COMPOSITION_UNEVEN_FLOOR": "This modular group stands across a floor step.",
-      "SLOT_LIMIT_DESIGN": "A design can hold at most {{limit}} built-in items."
+      "SLOT_LIMIT_DESIGN": "A design can hold at most {{limit}} built-in items.",
+      "OPENING_PRODUCT_MISFIT": "This door or window no longer matches the size of the product fitted into it. Pick the product again or resize the opening to it.",
+      "OPENING_PRODUCT_TYPE_MISMATCH": "The product fitted into this opening is for another type (door/window), so it is not drawn or priced. Pick a product again.",
+      "OPENING_PRODUCT_AS_ITEM": "Door and window products are fitted into an opening, not placed in the room as items. Use “Replace with product” on the opening's card.",
+      "DOOR_SLIDE_CLEARANCE": "This item is in the way of the sliding door, which cannot open fully. Move it out of the door's track."
     },
     "addLightingProduct": "Add lighting product",
     "surface": {
@@ -3759,7 +3763,25 @@
       "current": "Product",
       "noneFit": "No product fits this size. Pick one below and the opening is resized to it.",
       "othersResize": "Different size: picking one resizes the opening to the product.",
-      "empty": "No products of this type in the catalog."
+      "empty": "No products of this type in the catalog.",
+      "resizes": "Room size changes",
+      "state": {
+        "EXACT": "Exact fit",
+        "FIT": "Fits (within 5 cm)"
+      },
+      "outer": "Outer size {{width}}×{{height}} cm",
+      "swingSet": "Swing: {{swing}}",
+      "stackSet": "Sliding panel stacks {{side}}",
+      "left": "left",
+      "right": "right",
+      "sillSet": "Sill height becomes {{cm}} cm",
+      "blocked": "Cannot be picked, the opening cannot take this size:",
+      "loadMore": "Show more ({{shown}} / {{total}})",
+      "otherDesigns_one": "{{count}} other design uses this room; its curtain rails and curtains follow the window too.",
+      "otherDesigns_other": "{{count}} other designs use this room; their curtain rails and curtains follow the window too.",
+      "pickFailed": "The product could not be applied; the room and the design are unchanged. Try again.",
+      "invalid": "Choose an active product that suits this opening.",
+      "resizeNote": "The ones below change the room size."
     },
     "pickWallNotColumn": "A column can't take a door or window. Click a wall or an interior wall.",
     "structureOpeningInvalid": "The door or window doesn't fit in this interior wall here, or it meets another wall or a column. Move or resize it.",
@@ -5652,7 +5674,27 @@
     "SLIDING": "Sliding",
     "FIXED": "Fixed",
     "TILT_TURN": "Tilt and turn",
-    "kindLocked": "The product type is fixed once the product is created."
+    "kindLocked": "The product type is fixed once the product is created.",
+    "opening": {
+      "clearWidth": "Clear passage width (cm)",
+      "clearHeight": "Clear passage height (cm)",
+      "sillHeight": "Sill height (cm)",
+      "slideDepth": "Sliding track depth (cm)",
+      "stackHint": "Panel stack side (as modelled)",
+      "stackNone": "Not set",
+      "stackLeft": "Left",
+      "stackRight": "Right",
+      "note": "The clear size is shown on the card and used for sorting (e.g. 90×210); the room is resized to the outer size. For a door, a sill of 0 (balcony door) puts the chosen door opening on the floor."
+    },
+    "openingProblem": {
+      "POSITIVE": "Must be above 0 and at most 1000 cm.",
+      "CLEAR_EXCEEDS_OUTER": "The clear size cannot exceed the outer size (frame included).",
+      "SILL_RANGE": "Must be between 0 and 1000 cm.",
+      "DOOR_SILL_ZERO": "A door's sill must be 0 or empty.",
+      "SLIDE_DEPTH_RANGE": "Track depth must be above 0 and at most 30 cm.",
+      "SLIDING_ONLY": "Only sliding products use this field."
+    },
+    "openingInvalid": "Check the door/window size fields."
   },
   "share": {
     "tabs": {

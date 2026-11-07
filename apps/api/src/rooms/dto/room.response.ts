@@ -118,6 +118,14 @@ export class DesignCheckResponse {
   @ApiProperty({ type: CostResponse }) cost!: CostResponse;
 }
 
+/** CV2-16d0c: the result of the atomic pick (`POST /designs/:id/opening-product`). */
+export class OpeningProductResponse {
+  @ApiProperty({ type: DesignDetailResponse, description: 'The design as a save returns it (new version, validation, cost).' })
+  design!: DesignDetailResponse;
+  @ApiProperty({ type: RoomResponse, description: 'The room after the patch; `designVersions` lists the other designs it rewrote.' })
+  room!: RoomResponse;
+}
+
 export class DesignModularSystemResponse {
   @ApiProperty() id!: string;
   @ApiProperty({ enum: ['DRAFT', 'ACTIVE', 'HIDDEN'], description: 'A system that is not ACTIVE reports its published revision as `currentRev`.' }) status!: string;
