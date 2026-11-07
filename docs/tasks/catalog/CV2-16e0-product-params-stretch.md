@@ -443,7 +443,7 @@ Each part is one spec-sized, reviewable PR (architect then code/web/API/security
 2. **Radiator.** REPEAT by section, OPENING `BELOW` host, SLICE price. Proof of REPEAT and base price. No 16d dependency (windows exist).
 3. **Curtain.** SCALE or REPEAT pleats, RAIL host, `open`. Content and the open/close gesture are 16d3; it needs 16d0b rail reconcile.
 4. **Blind.** Needs two axes (section 9a), so it waits for the extension; 16d3 may ship fixed-size blinds first, then the NVIDIA comparison in 16g-lite.
-5. **Worktop (free-standing).** SCALE, METRE; lowest priority; may be dropped (Q4). Kitchen worktops stay CV3.
+5. **Worktop (free-standing).** SCALE, METRE; lowest priority; may be dropped (Q3). Kitchen worktops stay CV3.
 
 Skirting and looks wave use the same mechanism in 16e4 (profile kit with `Middle` only, caps optional, mitre logic in 16e4).
 
