@@ -20,6 +20,8 @@
     "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
   },
   "apiErrors": {
+    "ROOM_TOO_MANY_DESIGNS": "Bu odanın 50'den fazla tasarımı var; kapı/pencere değişikliği hepsine uygulanamıyor. Bazı tasarımları silip tekrar dene.",
+    "ROOM_DESIGNS_CHANGED": "Bu odanın bir tasarımı aynı anda kaydedildi; oda kaydedilmedi. Tekrar dene.",
     "POLYGON_INVALID": "Odanın şekli geçersiz: duvarlar kesişmemeli ve her köşe ayrı olmalı.",
     "POLYGON_TOO_LARGE": "Bir oda en fazla 1000 m genişliğinde olabilir.",
     "INQUIRY_DISABLED": "Bu satıcı şu anda ürün sorusu almıyor.",

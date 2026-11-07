@@ -20,6 +20,8 @@
     "USDZ_SOURCE_CONVERSION": "The USDZ file could not be converted."
   },
   "apiErrors": {
+    "ROOM_TOO_MANY_DESIGNS": "This room has more than 50 designs, so a door or window change cannot be applied to all of them. Delete some designs and try again.",
+    "ROOM_DESIGNS_CHANGED": "A design of this room was saved at the same time, so the room was not saved. Try again.",
     "POLYGON_INVALID": "The room's shape is invalid: walls must not cross and every corner must be distinct.",
     "POLYGON_TOO_LARGE": "A room can be at most 1000 m across.",
     "INQUIRY_DISABLED": "This vendor is not taking product inquiries right now.",

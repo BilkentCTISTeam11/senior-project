@@ -39,6 +39,8 @@ export class RoomResponse implements RoomView {
   @ApiProperty({ type: String, enum: ['PENDING', 'VALIDATED', 'NEEDS_USER', 'REJECTED'], nullable: true }) captureStatus!: CaptureStatus | null;
   @ApiPropertyOptional({ type: CaptureReportResponse, nullable: true, description: 'GET room detail only; at most 50 items, unconfirmed questions first.' }) captureReport?: CaptureReport | null;
   @ApiProperty() designCount!: number;
+  @ApiPropertyOptional({ type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, version: { type: 'number' } }, required: ['id', 'version'] }, description: 'PATCH only: the designs of this room the edit rewrote (rails and curtains followed a moved window) and their new versions.' })
+  designVersions?: { id: string; version: number }[];
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }

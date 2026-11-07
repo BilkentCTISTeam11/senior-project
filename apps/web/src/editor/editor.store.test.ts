@@ -2491,3 +2491,73 @@ describe('read-only sharing guard', () => {
     expect(useEditorStore.getState().scene?.floor.key).toBe('floor/changed');
   });
 });
+
+describe('openings follow the room edit (CV2-16d0b)', () => {
+  const curtain: EditorProduct = { ...wallProduct, id: 'curtain', anchorType: 'WALL', categorySlug: 'perde', width: 1.4, depth: 0.1, height: 2.1 };
+  const win = { id: 'w', wallIndex: 0, type: 'WINDOW' as const, width: 1.2, height: 1.2, sillHeight: 0.9, offset: 1.4, swing: 'NONE' as const };
+  const roomWith = (patch: Partial<typeof win>): RoomDocument => ({ ...room, openings: [{ ...win, ...patch }] });
+  const railed = (): SceneDocument => ({
+    ...scene,
+    items: [
+      { id: 'c', productId: 'curtain', variantId: null, assetVersion: 1, position: { x: 2, y: 0.15, z: 0.22 }, rotationY: 0, anchor: 'WALL', wallIndex: 0, origin: 'MANUAL' },
+    ],
+    curtainRails: [{ id: 'r', wallIndex: 0, offset: 1.25, length: 1.5, height: 2.25, mount: 'WALL' }],
+    openings: [{ openingId: 'w', color: 'white' }],
+  });
+  const loadIt = (sceneDoc: SceneDocument) =>
+    useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'D', version: 3, room: roomWith({}), scene: sceneDoc, products: [curtain] });
+
+  it('moving the window in setRoom moves the rail and curtain, and the undo history follows', () => {
+    loadIt(railed());
+    useEditorStore.setState({ past: [railed()] });
+    useEditorStore.getState().setRoom(roomWith({ offset: 2 }));
+    const state = useEditorStore.getState();
+    expect(state.past[0]!.curtainRails![0]!.offset).toBeCloseTo(1.85);
+    expect(state.past[0]!.items[0]!.position.x).toBeCloseTo(2.6);
+    expect(state.scene!.curtainRails![0]!.offset).toBeCloseTo(1.85);
+    expect(state.scene!.items[0]!.position.x).toBeCloseTo(2.6);
+    expect(state.dirty).toBe(true);
+    expect(state.validation.issues.filter((i) => i.code === 'CURTAIN_NOT_ON_RAIL')).toEqual([]);
+  });
+
+  it('narrowing the window keeps the curtain on its rail (no CURTAIN_NOT_ON_RAIL)', () => {
+    loadIt(railed());
+    useEditorStore.getState().setRoom(roomWith({ width: 0.4, offset: 1.8 }));
+    const state = useEditorStore.getState();
+    const rail = state.scene!.curtainRails![0]!;
+    expect(rail.length).toBeCloseTo(0.7);
+    expect(state.scene!.items[0]!.position.x).toBeGreaterThanOrEqual(rail.offset - 1e-9);
+    expect(state.scene!.items[0]!.position.x).toBeLessThanOrEqual(rail.offset + rail.length + 1e-9);
+    expect(state.validation.issues.filter((i) => i.code === 'CURTAIN_NOT_ON_RAIL')).toEqual([]);
+  });
+
+  it('deleting the window prunes its finish and leaves the rail and curtain in place', () => {
+    loadIt(railed());
+    const before = useEditorStore.getState().scene!;
+    useEditorStore.getState().setRoom({ ...room, openings: [] });
+    const after = useEditorStore.getState().scene!;
+    expect(after.openings).toEqual([]);
+    expect(after.curtainRails).toEqual(before.curtainRails);
+    expect(after.items[0]!.position).toEqual(before.items[0]!.position);
+  });
+
+  it('load prunes nothing and is not dirty', () => {
+    loadIt({ ...railed(), openings: [{ openingId: 'w', color: 'white' }, { openingId: 'gone', color: 'oak' }] });
+    const state = useEditorStore.getState();
+    expect(state.scene!.openings).toHaveLength(2);
+    expect(state.dirty).toBe(false);
+    expect(state.past).toEqual([]);
+  });
+
+  it('adopts only the version: the local scene and history stay', () => {
+    loadIt(railed());
+    useEditorStore.getState().setRoom(roomWith({ offset: 2 }));
+    const before = useEditorStore.getState();
+    useEditorStore.getState().adoptDesignVersion(4);
+    const state = useEditorStore.getState();
+    expect(state.version).toBe(4);
+    expect(state.scene).toBe(before.scene);
+    expect(state.past).toBe(before.past);
+    expect(state.dirty).toBe(true);
+  });
+});

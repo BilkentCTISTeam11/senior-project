@@ -6265,17 +6265,43 @@ export interface components {
             width: number;
         };
         OpeningSpecDto: {
+            /** @description Nominal clear passage height, m */
+            clearHeight?: number | null;
+            /** @description Nominal clear passage width (display and sort only), m */
+            clearWidth?: number | null;
             /** @enum {string} */
             openingType: "DOOR" | "WINDOW";
             /** @enum {string} */
             operation: "SINGLE_LEAF" | "DOUBLE_LEAF" | "SLIDING" | "FIXED" | "TILT_TURN";
+            /** @description Sill the product is meant for, m (DOOR: 0 or null) */
+            sillHeight?: number | null;
+            /** @description SLIDING only: depth of the surface track in front of the wall, m (0..0.30) */
+            slideDepth?: number | null;
+            /**
+             * @description SLIDING only: the side the panel stacks to as drawn
+             * @enum {string|null}
+             */
+            stackHint?: "LEFT" | "RIGHT" | null;
         };
         OpeningSpecResponse: {
+            /** @description Nominal clear passage height, m */
+            clearHeight?: number | null;
+            /** @description Nominal clear passage width (display and sort only), m */
+            clearWidth?: number | null;
             /** @enum {string} */
             openingType: "DOOR" | "WINDOW";
             /** @enum {string} */
             operation: "SINGLE_LEAF" | "DOUBLE_LEAF" | "SLIDING" | "FIXED" | "TILT_TURN";
             productId: string;
+            /** @description Sill the product is meant for, m (DOOR: 0 or null) */
+            sillHeight?: number | null;
+            /** @description SLIDING only: depth of the surface track in front of the wall, m (0..0.30) */
+            slideDepth?: number | null;
+            /**
+             * @description SLIDING only: the side the panel stacks to as drawn
+             * @enum {string|null}
+             */
+            stackHint?: "LEFT" | "RIGHT" | null;
         };
         ParametricDto: {
             /**
@@ -6819,6 +6845,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             designCount: number;
+            /** @description PATCH only: the designs of this room the edit rewrote (rails and curtains followed a moved window) and their new versions. */
+            designVersions?: {
+                id: string;
+                version: number;
+            }[];
             document: {
                 [key: string]: unknown;
             };

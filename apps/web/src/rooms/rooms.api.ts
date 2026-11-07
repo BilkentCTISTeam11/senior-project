@@ -25,6 +25,8 @@ export interface RoomView {
   ceilingHeight: number;
   document: RoomDocument;
   designCount: number;
+  /** CV2-16d0b: PATCH only; the designs of this room the edit rewrote (rails and curtains followed a moved window). */
+  designVersions?: { id: string; version: number }[];
   createdAt: string;
   updatedAt: string;
 }

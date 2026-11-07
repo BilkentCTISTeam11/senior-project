@@ -591,6 +591,13 @@ model ProductOpeningSpec {
   productId String @id @map("product_id")
   openingType OpeningProductType @map("opening_type")
   operation OpeningOperation
+  /// CV2-16d0a: nominal clear passage and the sill the product is meant for, metres; all five are optional (null = as before).
+  clearWidth Float? @map("clear_width")
+  clearHeight Float? @map("clear_height")
+  sillHeight Float? @map("sill_height")
+  /// SLIDING only: depth of the surface track in front of the wall plane, and the side the panel stacks to ('LEFT' | 'RIGHT').
+  slideDepth Float? @map("slide_depth")
+  stackHint String? @map("stack_hint")
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_opening_specs")
 }

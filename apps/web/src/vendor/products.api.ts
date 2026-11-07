@@ -75,6 +75,12 @@ export interface SurfaceSpec {
 export interface OpeningSpec {
   openingType: 'DOOR' | 'WINDOW';
   operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF' | 'SLIDING' | 'FIXED' | 'TILT_TURN';
+  /** CV2-16d0a: optional (null = as before). Metres. */
+  clearWidth?: number | null;
+  clearHeight?: number | null;
+  sillHeight?: number | null;
+  slideDepth?: number | null;
+  stackHint?: 'LEFT' | 'RIGHT' | null;
 }
 export const defaultSurface = (): SurfaceSpec => ({
   targets: ['FLOOR'],
