@@ -3,7 +3,7 @@
 ClickUp: `z8tj1hu2e3`. Parent: [MOD-00](MOD-00-modular-configurator.md) rev 2.4 (§3.1, §7, §8). Builds on:
 [MOD-1a](MOD-1a-contracts.md) rev 2, which provides the payload schema, `validateModularRevPayload`,
 `ModularCatalog` and `ModularCatalogProvider`.
-- **Status:** spec rev 2.1, 2026-11-04 (§6.1 from the MOD-1a security review); rev 2, 2026-11-02, docs only. Rev 1 had an independent architect/security review (APPROVE WITH
+- **Status:** spec rev 2.2, 2026-11-04 (§6.2 from the MOD-1b implementation reviews); rev 2.1 (§6.1 from the MOD-1a security review); rev 2, 2026-11-02, docs only. Rev 1 had an independent architect/security review (APPROVE WITH
   CHANGES: 1 blocking, 5 major, 9 minor/nit), all applied (§11). The owner gave the go on 2026-11-02 ("devam et").
 - **Precedent:** CV3-01b on `feature/cv3-01a` (HEAD 686c5ed3): the `config-lines` module and the migration
   `20261030120000_cv3_config_templates`. Line references are from that HEAD and from main 7ff80a19, and are
@@ -289,6 +289,18 @@ without the trigger.
 - **Share view:** the public share filter also drops composition records whose system is not ACTIVE (members stay as
   plain items), so anonymous viewers never see non-public system ids. Until MOD-3 renders groups, the share view may
   simply strip `compositions`.
+
+### 6.2 Implementation review additions (2026-11-04)
+- **`published_rev`** on `modular_systems`: raised to `current_rev` whenever a revision becomes current while ACTIVE.
+  For non-ACTIVE systems, the pairs read serves only revs ≤ `published_rev`, and the provider loads only stored pins
+  ≤ `published_rev` and never reports a higher `currentRev`. This closes the leak of revisions written while HIDDEN.
+- **Copy invite and HIDDEN systems (accepted):** copying a shared design also copies its pins to a HIDDEN system into
+  the recipient's account. The owner chose to share the design, and `published_rev` bounds what the pin reveals.
+- **Product writes refused by a mapping trigger** (category move, `isBundle`) return 409 `PRODUCT_MODULAR_MAPPED`
+  `{constraint}`, not 500. The mapping check also takes `FOR SHARE` on ancestor categories and on the variant row
+  against reparent/move races. Inserts are sorted by product; a deadlock maps to 409 `MODULAR_MAPPING_CONFLICT`.
+- **Unchanged rows** in a mapping PUT are not re-validated. Trigger functions use `SET search_path = public, pg_temp`.
+- **ANALYST** cannot call `POST :id/validate`, because it is a POST. This is accepted.
 
 ## 9. Risks
 | Risk | Mitigation |

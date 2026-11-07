@@ -137,7 +137,9 @@ export class SharingService {
     // load, the room already read, cost only (03b review m2, security 3).
     const { scene, cost } = await this.designs.shareView(share.designId, storedScene, share.design.room.document, publishedIds);
     // Published products only; a removed module takes its slot guests along and an emptied run goes too (CV3-01a).
-    const shown = filterSceneItems(scene, (i) => publishedIds.has(i.productId));
+    // MOD-1b §6.1: and only the composition records of ACTIVE systems (the others' members stay as plain items), so an
+    // anonymous viewer never learns a non-public system id.
+    const shown = await this.activeCompositionsOnly(filterSceneItems(scene, (i) => publishedIds.has(i.productId)));
     const products = await this.products.editorBatch(published.map((p) => p.id));
     // CV3-01b §5: the pinned revisions and line catalogues the shown configured items need (the viewer has no account).
     const config = await this.configLines.sceneReads(shown.items, products);
@@ -148,9 +150,34 @@ export class SharingService {
       configRevisions: config.revisions,
       configLines: config.lines,
       // Review C2: the share view lists configured modules (as the editor does) only while custom furniture is on.
-      // MOD-1a: the share view ignores `compositions` until MOD-3 (members render as plain items).
+      // MOD-1a: the share view ignores `compositions` until MOD-3 (members render as plain items); MOD-1b keeps only the
+      // records of ACTIVE systems.
       features: { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'), modular: this.config.get('MODULAR_ENABLED') },
     };
+  }
+
+  /**
+   * MOD-1b §6.1: drops every composition record whose system is not ACTIVE (unknown, DRAFT or HIDDEN) and strips the
+   * `compositionId` of its members, which stay as plain items. One indexed lookup, only for scenes holding compositions.
+   */
+  private async activeCompositionsOnly<S extends Pick<SceneDocument, 'items' | 'compositions'>>(scene: S): Promise<S> {
+    const comps = scene.compositions ?? [];
+    if (!comps.length && !scene.items.some((item) => item.compositionId !== undefined)) return scene;
+    const ids = [...new Set(comps.map((c) => c.systemId))];
+    const active = new Set(
+      ids.length
+        ? (await this.prisma.modularSystem.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true } })).map((s) => s.id)
+        : [],
+    );
+    const kept = comps.filter((c) => active.has(c.systemId));
+    const keptIds = new Set(kept.map((c) => c.id));
+    const items = scene.items.map((item) => {
+      if (item.compositionId === undefined || keptIds.has(item.compositionId)) return item;
+      const { compositionId: _compositionId, ...rest } = item;
+      return rest;
+    });
+    const { compositions: _compositions, ...rest } = scene;
+    return { ...rest, items, ...(kept.length ? { compositions: kept } : {}) } as S;
   }
 
   /**

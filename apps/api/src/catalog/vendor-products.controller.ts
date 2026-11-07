@@ -194,7 +194,7 @@ export class VendorProductsController {
   @Patch(':id')
   @ApiOperation({ summary: 'Edit a listing; variants array (when present) replaces the set, matched by id' })
   @ApiResponse({ status: 200, description: '' })
-  @ApiResponse({ status: 409, description: 'SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to' })
+  @ApiResponse({ status: 409, description: 'SKU_TAKEN, or FAMILY_MEMBER_NOT_BUNDLE / FAMILY_CONSTRAINT when the change would break the rules of the product family the listing belongs to, or PRODUCT_MODULAR_MAPPED {constraint} when it would break the listing\'s modular system mapping (category outside the system subtree, bundle)' })
   async update(
     @VendorId() vendorId: string,
     @Param('id', ParseUUIDPipe) id: string,

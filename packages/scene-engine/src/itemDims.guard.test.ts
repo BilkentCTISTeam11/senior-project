@@ -100,6 +100,8 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/api/src/messaging/messaging.service.ts", "currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,", "currency"],
   ["apps/api/src/messaging/vendor-inbox.service.ts", "(ownLines[0] ? byProduct.get(ownLines[0].productId)?.currency : undefined) ?? snapshot?.currency;", "currency and product name"],
   ["apps/api/src/messaging/vendor-inbox.service.ts", "const product = byProduct.get(l.productId);", "currency and product name"],
+  ["apps/api/src/modular-systems/modular-systems.service.ts", "const p = byId.get(e.productId);", "MOD-1b mapping pre-validation: the catalogue row's own width/depth against the module's nominal footprint (admin authoring, not item size)"],
+  ["apps/api/src/modular-systems/modular-systems.service.ts", "const p = dims.get(r.productId);", "MOD-1b footprint re-check of mapped products (admin authoring, not item size)"],
   ["apps/api/src/reviews/vendor-reviews.service.ts", "const entry = byProduct.get(r.productId) ?? { id: r.product.id, name: r.product.name, ratings: [] };", "review grouping", 2],
   ["apps/api/src/rooms/designs.service.ts", "const p = surfaceRows.find((p) => p.id === ref.material.productId);", "surface / door-window product validation"],
   ["apps/api/src/rooms/designs.service.ts", "const p = openingRows.find((row) => row.id === ref.productId);", "surface / door-window product validation"],
