@@ -50,7 +50,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M36 | 60 | 60 | 1044 | 452 | 0 | 0 | 60/60 | Done r1045 (Claude) |
 | M37 | 60 | 60 | 1639 | 704 | 0 | 0 | 60/60 | Done r1640 (Claude) |
 | M38 | 60 | 60 | 219 | 523 | 0 | 58 | 60/60 | Done r220 (Claude) |
-| M39 | 90 | 90 | 318 | 1230 | 0 | 132 | 0/90 | Not started |
+| M39 | 90 | 90 | 318 | 1230 | 0 | 132 | 90/90 | Done r319 (Claude) |
 | M40 | 90 | 90 | 25 | 1131 | 0 | 166 | 0/90 | Not started |
 | M41 | 90 | 90 | 2292 | 765 | 81 | 0 | 0/90 | Not started |
 | M42 | 60 | 60 | 774 | 453 | 17 | 37 | 0/60 | Not started |
@@ -528,3 +528,16 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The bamboo is `potted_plant`, and the round vanity mirror is `mirror`.
 - 58 ignore regions cover the mirror reflections and price cards.
 - Revision **220**: certification only. Result: 60/60 exactly-65 scopes, 523 positive / 0 class-ignore boxes, 58 ignore regions, `finished=true`.
+
+### M39 (port 8798, r318 → r319)
+
+- All 90 frames were checked one by one. No label change was needed.
+- This video was already labelled densely with the 65-class set: 1,230 boxes, 26 `wall_sconce`, and 132 ignore regions on mirror reflections and price cards.
+- **Kept as labelled** (named instances `m39_tv_glass*` and `m39_sideboard_glass*`):
+  - The tinted glass panels on the TV-unit and sideboard doors are `glass_door`.
+  - **Cross-video note:** M29 labels the same kind of panel `mirror`.
+- **Left unlabelled:** the wall-mounted artificial-flower planters on the decorative brick "green wall" in frames 44–55. The video is owner-labelled, so this is treated as a deliberate backdrop choice.
+- **Open item for the owner (both points above):**
+  - whether furniture glass/mirror door panels should be one class across videos;
+  - whether the green-wall planters should be `potted_plant`.
+- Revision **319**: certification only. Result: 90/90 exactly-65 scopes, 1,230 positive / 0 class-ignore boxes, 132 ignore regions, `finished=true`.
