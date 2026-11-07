@@ -71,7 +71,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M57 | 60 | 60 | 125 | 682 | 1 | 135 | 60/60 | Done r126 (Claude) |
 | M58 | 60 | 60 | 76 | 501 | 0 | 103 | 60/60 | Done r77 (Claude) |
 | M59 | 60 | 60 | 232 | 917 | 2 | 136 | 60/60 | Done r233 (Claude) |
-| M60 | 60 | 60 | 13 | 605 | 0 | 124 | 0/60 | Not started |
+| M60 | 60 | 60 | 13 | 605 | 0 | 124 | 60/60 | Done r14 (Claude) |
 
 ## Era/deployment baseline
 
@@ -682,3 +682,7 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 ### M59 (port 8818, r232 → r233)
 - Sofa showroom. All 60 frames scanned; ceiling never in frame (wide views 58/60 cropped), floor vases are `decoration`, price tags are ignore regions.
 - No geometry changes; certified 60/60 exhaustive (917 positive, 2 class-ignore, 136 regions).
+
+### M60 (port 8819, r13 → r14)
+- Living/dining showroom. All 60 frames scanned; bamboo/plant planters are `potted_plant`, green ceramic jars and small sideboard pots are `decoration`, price cards and round-mirror reflections are ignore regions.
+- No geometry changes; certified 60/60 exhaustive (605 positive, 0 class-ignore, 124 regions).
