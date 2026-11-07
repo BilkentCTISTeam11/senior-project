@@ -38,7 +38,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M24 | 60 | 60 | 170 | 419 | 10 | 30 | 60/60 | Done r171 (Claude) |
 | M25 | 60 | 60 | 180 | 486 | 23 | 0 | 60/60 | Done r181 (Claude) |
 | M26 | 60 | 60 | 408 | 383 | 83 | 76 | 60/60 | Done r410 (Claude) |
-| M27 | 60 | 60 | 18 | 1035 | 0 | 64 | 0/60 | Not started |
+| M27 | 60 | 60 | 18 | 1035 | 0 | 64 | 60/60 | Done r19 (Claude) |
 | M28 | 60 | 60 | 18 | 1225 | 0 | 119 | 0/60 | Not started |
 | M29 | 60 | 60 | 14 | 515 | 0 | 85 | 0/60 | Not started |
 | M30 | 60 | 60 | 13 | 595 | 0 | 155 | 0/60 | Not started |
@@ -398,3 +398,13 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - **Remaining ignore regions:** price cards, product packages, partial maple trees at the frame edges, and the wall electrical cabinet.
 - Already consistent: the peacock print is `painting_frame`, the mesh is `room_divider`, and the bamboo and maple are `potted_plant`.
 - Revision **410**: certification was saved separately. Result: 60/60 exactly-65 scopes, 392 positive / 83 class-ignore boxes, 75 ignore regions, `finished=true`.
+
+### M27 (port 8786, r18 → r19)
+
+- All 60 frames were checked one by one. No label change was needed.
+- This video was already labelled densely by the owner with the 65-class set: 1,035 boxes, 3 `wall_sconce`, and 64 owner ignore regions on price cards.
+- **Kept as the owner labelled it:** the tinted glass wardrobe doors are `glass_door` alongside the `wardrobe`.
+- Already consistent:
+  - The bamboo and the yellow blossom are `potted_plant`, and the mesh is `room_divider`.
+  - The rail heads are `track_light` and the downlights are `spotlight`.
+- Revision **19**: certification only. Result: 60/60 exactly-65 scopes, 1,035 positive / 0 class-ignore boxes, 64 ignore regions, `finished=true`.
