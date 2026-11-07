@@ -17,7 +17,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { sha256 } from '@keyif/catalog-manifest';
 import {
   OBJECT_SET_PINS,
-  OBJECT_SIZE_TABLE_REC,
   loadObjectSet,
   loadObjectSetUnpinned,
   objectFamilyIds,
@@ -46,7 +45,7 @@ import {
 } from '../src/catalog-import/testing/object-fixtures.js';
 
 /**
- * CV2-04g S3 DB-check (spec §6, §11 "Importer"). Runs ONLY through test/run-catalog-object-rec.cjs: a scratch database
+ * CV2-04g S3 DB-check (spec rev 6 §6.1, §11 "Importer": two families, nine products). Runs ONLY through test/run-catalog-object-rec.cjs: a scratch database
  * `keyif_cv216_scratch_<8 hex>` that runner creates with `prisma migrate deploy` + bootstrap and drops afterwards; the check refuses any other
  * name. The import goes through the real CLI (`--kind object --set rec`, profile `scratch`) with a frozen FIXTURE set (the real
  * `params-04g.json` and script, fixture closed-can GLBs/renders frozen by the real `freeze` into a temporary repository copy: the committed rec
@@ -55,7 +54,8 @@ import {
  */
 const SCRATCH = /^keyif_cv216_scratch_[a-f0-9]{8}$/;
 const MARK = 'c204a3b';
-const REC = 'renoda-blender:spot-recessed';
+const REC_A = 'renoda-blender:spot-rec';
+const REC_B = 'renoda-blender:spot-rec-deep';
 const repo = new URL('../../../', import.meta.url).pathname;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = Record<string, any>;
@@ -150,7 +150,7 @@ beforeAll(async () => {
   temps.push(scratchDir);
   const real = process.env.CV204G_REAL_SCRATCH;
   if (real) {
-    // The REAL committed set (ai-server run frozen on the Mac): its 12 objects are copied from the Mac scratch directory `freeze` wrote.
+    // The REAL committed set (ai-server run frozen on the Mac): its 36 objects are copied from the Mac scratch directory `freeze` wrote.
     expect(real.startsWith('/')).toBe(true);
     loaded = loadObjectSet(undefined, OBJECT_SET_PINS.rec, 'rec');
     cpSync(join(real, 'objects'), join(scratchDir, 'objects'), { recursive: true });
@@ -194,39 +194,46 @@ describe('CV2-04g S3 recessed object wave on a scratch database', () => {
   it('verify (offline, --set rec) passes and writes the verify report with the recess rules', async () => {
     const v = await cli(['verify', '--kind', 'object', '--set', 'rec', '--scratch', scratchDir]);
     expect(v.code, JSON.stringify(v)).toBe(0);
-    expect(last(v)).toMatchObject({ ok: true, records: 3, objects: 12 });
+    expect(last(v)).toMatchObject({ ok: true, records: 9, objects: 36 });
     const report = readFileSync(join(scratchDir, 'out', 'verify.json'), 'utf8');
     expect(sha256(report)).toBe(loaded.verifyReportSha256);
     expect(report).toContain('recessRules');
   }, 120_000);
 
-  it('plan on an empty database: 3 CREATE + 1 family CREATE in one chunk; the importer vendor is created by the apply (scratch copy)', async () => {
+  it('plan on an empty database: 9 CREATE + 2 family CREATE in two chunks (A canary, B); the importer vendor is created by the apply (scratch copy)', async () => {
     const p = await plan();
     expect(p).toMatchObject({
-      setId: 'cv216-04g-recessed',
-      counts: { CREATE: 3, NOOP: 0, CONFLICT: 0, BLOCK: 0 },
-      familyCounts: { CREATE: 1, NOOP: 0, CONFLICT: 0, BLOCK: 0 },
-      chunks: 1,
+      setId: 'cv216-04g-spots',
+      counts: { CREATE: 9, NOOP: 0, CONFLICT: 0, BLOCK: 0 },
+      familyCounts: { CREATE: 2, NOOP: 0, CONFLICT: 0, BLOCK: 0 },
+      chunks: 2,
       setSha256: loaded.setSha256,
     });
     evidence.plan = p.planSha256;
   });
 
-  it('canary apply (--max-chunks 1 = the single chunk): products, assets_3d recess columns, family, provenance, batch identity', async () => {
+  it('canary apply (Family A = chunk 0), refused for B without --after-canary, then Family B: products, recess columns, families, provenance, batch identity', async () => {
     const p = await plan();
     const canary = await applyCli(p.planSha256, ['--max-chunks', '1']);
     expect(canary.code, JSON.stringify(canary)).toBe(0);
     const c0 = last(canary).chunks[0];
-    expect(c0).toMatchObject({ index: 0, canary: true, created: 3, families: [REC] });
-    expect(last(canary).remainingChunks).toBe(0);
-    expect(await count('ACTIVE')).toBe(3);
+    expect(c0).toMatchObject({ index: 0, canary: true, created: 5, families: [REC_A] });
+    expect(last(canary).remainingChunks).toBe(1);
+    expect(await count('ACTIVE')).toBe(5);
+    expect((await applyCli((await plan()).planSha256)).code).toBe('canary_required');
+    const p2 = await plan();
+    const second = await applyCli(p2.planSha256, ['--after-canary', c0.batchId]);
+    expect(second.code, JSON.stringify(second)).toBe(0);
+    const c1 = last(second).chunks[0];
+    expect(c1).toMatchObject({ index: 1, canary: false, created: 4, families: [REC_B] });
+    expect(await count('ACTIVE')).toBe(9);
     // The recess metadata of every size is in the CURRENT VALIDATED asset row, in metres, shape CIRCLE.
     const rows = (
       await db.query(
         `SELECT p.name,p.kind,p.status,p.price::float AS price,p.width,p.depth,p.height,p.anchor_type,p.fixture_type,c.slug AS category,
                 a.status AS asset_status,a.is_current,a.recess_depth,a.recess_shape,a.bounds_height,a.glb_url,a.mobile_glb_url
            FROM products p JOIN assets_3d a ON a.product_id=p.id JOIN categories c ON c.id=p.category_id
-          WHERE p.id=ANY($1::text[]) ORDER BY p.width`,
+          WHERE p.id=ANY($1::text[]) ORDER BY p.height`,
         [ids()],
       )
     ).rows as Loose[];
@@ -245,6 +252,12 @@ describe('CV2-04g S3 recessed object wave on a scratch database', () => {
       ['Gömme Downlight LED Ø80', 200, 0.08, 0.06, 0.057, 'CIRCLE', 'VALIDATED', true],
       ['Gömme Downlight LED Ø100', 250, 0.1, 0.068, 0.065, 'CIRCLE', 'VALIDATED', true],
       ['Gömme Downlight LED Ø120', 350, 0.12, 0.072, 0.069, 'CIRCLE', 'VALIDATED', true],
+      ['Gömme Downlight LED Ø150', 550, 0.15, 0.076, 0.073, 'CIRCLE', 'VALIDATED', true],
+      ['Gömme Downlight LED Ø200', 800, 0.2, 0.08, 0.077, 'CIRCLE', 'VALIDATED', true],
+      ['Derin Işık Kesici Gömme Spot Ø60', 100, 0.076, 0.088, 0.085, 'CIRCLE', 'VALIDATED', true],
+      ['Derin Işık Kesici Gömme Spot Ø75', 150, 0.091, 0.098, 0.095, 'CIRCLE', 'VALIDATED', true],
+      ['Derin Işık Kesici Gömme Spot Ø90', 200, 0.106, 0.108, 0.105, 'CIRCLE', 'VALIDATED', true],
+      ['Derin Işık Kesici Gömme Spot Ø110', 300, 0.126, 0.123, 0.12, 'CIRCLE', 'VALIDATED', true],
     ]);
     for (const r of rows) {
       expect([r.kind, r.anchor_type, r.fixture_type, r.category]).toEqual([
@@ -253,35 +266,50 @@ describe('CV2-04g S3 recessed object wave on a scratch database', () => {
         'SPOT',
         'spot',
       ]);
-      // depth = model height − 3 mm flange, below the model height (the S1 CHECKs and `resolveRecessMetadata` admit it).
       expect(r.recess_depth).toBeLessThan(r.bounds_height);
       expect(r.height - r.recess_depth).toBeCloseTo(0.003, 9);
     }
-    // The family: Ø100 default, sort order by diameter, SIZE axis, provenance row on the canary batch.
-    const fam = objectFamilyIds(REC);
-    const members = (
-      await db.query(
-        'SELECT m.label,m.axis,m.is_default,m.sort_order FROM product_family_members m WHERE m.family_id=$1 ORDER BY m.sort_order',
-        [fam.familyId],
-      )
-    ).rows as Loose[];
-    expect(members.map((m) => [m.label, m.axis, m.is_default, m.sort_order])).toEqual([
+    // The families: A Ø100 default (5), B Ø75 default (4), sort order by diameter, provenance rows on their own chunk's batch.
+    const members = async (key: string) =>
+      (
+        await db.query(
+          'SELECT m.label,m.axis,m.is_default,m.sort_order FROM product_family_members m WHERE m.family_id=$1 ORDER BY m.sort_order',
+          [objectFamilyIds(key).familyId],
+        )
+      ).rows as Loose[];
+    expect(
+      (await members(REC_A)).map((m) => [m.label, m.axis, m.is_default, m.sort_order]),
+    ).toEqual([
       ['Ø80 mm', 'SIZE', false, 0],
       ['Ø100 mm', 'SIZE', true, 1],
       ['Ø120 mm', 'SIZE', false, 2],
+      ['Ø150 mm', 'SIZE', false, 3],
+      ['Ø200 mm', 'SIZE', false, 4],
     ]);
-    const anchor = objectIds(loaded.set.records.find((r) => r.assetId === 'spot-rec-100')!);
     expect(
-      await one(
-        'SELECT batch_id,product_key,anchor_product_id FROM catalog_source_families WHERE id=$1',
-        [fam.sourceFamilyId],
-      ),
-    ).toEqual({
-      batch_id: c0.batchId,
-      product_key: 'renoda-blender:spot-rec-100',
-      anchor_product_id: anchor.productId,
-    });
-    // record_sha256 of the provenance rows includes the recess field.
+      (await members(REC_B)).map((m) => [m.label, m.axis, m.is_default, m.sort_order]),
+    ).toEqual([
+      ['Ø60 mm', 'SIZE', false, 0],
+      ['Ø75 mm', 'SIZE', true, 1],
+      ['Ø90 mm', 'SIZE', false, 2],
+      ['Ø110 mm', 'SIZE', false, 3],
+    ]);
+    for (const [key, assetId, batchId] of [
+      [REC_A, 'spot-rec-100', c0.batchId],
+      [REC_B, 'spot-recd-75', c1.batchId],
+    ] as const) {
+      const anchor = objectIds(loaded.set.records.find((r) => r.assetId === assetId)!);
+      expect(
+        await one(
+          'SELECT batch_id,product_key,anchor_product_id FROM catalog_source_families WHERE id=$1',
+          [objectFamilyIds(key).sourceFamilyId],
+        ),
+      ).toEqual({
+        batch_id: batchId,
+        product_key: `renoda-blender:${assetId}`,
+        anchor_product_id: anchor.productId,
+      });
+    }
     for (const r of loaded.set.records)
       expect(
         (
@@ -300,13 +328,13 @@ describe('CV2-04g S3 recessed object wave on a scratch database', () => {
       selection_sha256: loaded.setSha256,
       report_sha256: loaded.verifyReportSha256,
       metadata_sha256: loaded.set.records[0]!.generator.paramsSha256,
-      counts: { canary: true, create: 3, families: [REC], chunk: 0, chunks: 1 },
+      counts: { canary: true, create: 5, families: [REC_A], chunk: 0, chunks: 2 },
     });
-    // The c1 wave left nothing behind: no c1 product, and no other asset row carries a recess.
     expect(await n("SELECT count(*) AS n FROM products WHERE slug LIKE 'siva-ustu-%'")).toBe(0);
-    expect(await n('SELECT count(*) AS n FROM assets_3d WHERE recess_depth IS NOT NULL')).toBe(3);
+    expect(await n('SELECT count(*) AS n FROM assets_3d WHERE recess_depth IS NOT NULL')).toBe(9);
     evidence.canary = c0.batchId;
-  }, 120_000);
+    evidence.second = c1.batchId;
+  }, 180_000);
 
   it('the S1 CHECKs hold on the written rows: a positive depth needs a shape; CIRCLE is accepted; a bad shape is refused', async () => {
     const asset = objectIds(loaded.set.records[1]!).assetId;
@@ -329,15 +357,14 @@ describe('CV2-04g S3 recessed object wave on a scratch database', () => {
 
   it('a second plan is all NOOP and apply writes nothing; a changed depth is CONFLICT source_revision_changed (exit 3)', async () => {
     const p = await plan();
-    expect(p.counts).toEqual({ CREATE: 0, NOOP: 3, CONFLICT: 0, BLOCK: 0 });
-    expect(p.familyCounts).toEqual({ CREATE: 0, NOOP: 1, CONFLICT: 0, BLOCK: 0 });
+    expect(p.counts).toEqual({ CREATE: 0, NOOP: 9, CONFLICT: 0, BLOCK: 0 });
+    expect(p.familyCounts).toEqual({ CREATE: 0, NOOP: 2, CONFLICT: 0, BLOCK: 0 });
     const again = await applyCli(p.planSha256);
     expect(again.code, JSON.stringify(again)).toBe(0);
     expect(last(again).chunks).toEqual([]);
-    expect(await count('ACTIVE')).toBe(3);
-    // The same wave with Ø100 declared 1 mm deeper: a different record_sha256 and set, the product is not silently rewritten.
+    expect(await count('ACTIVE')).toBe(9);
     const records = structuredClone(loaded.set.records);
-    records[1]!.recess!.depth = 0.0655;
+    records[6]!.recess!.depth = 0.0955;
     const moved = loadObjectSetUnpinned(
       serializeObjectSet(buildObjectSet(records, undefined, 'rec')),
     );
@@ -345,7 +372,7 @@ describe('CV2-04g S3 recessed object wave on a scratch database', () => {
     expect(q.code).toBe(3);
     expect(last(q).issues).toEqual([
       {
-        productKey: 'renoda-blender:spot-rec-100',
+        productKey: 'renoda-blender:spot-recd-75',
         class: 'CONFLICT',
         code: 'source_revision_changed',
       },
@@ -354,29 +381,31 @@ describe('CV2-04g S3 recessed object wave on a scratch database', () => {
       Number(
         (
           await one('SELECT recess_depth FROM assets_3d WHERE product_id=$1', [
-            objectIds(records[1]!).productId,
+            objectIds(records[6]!).productId,
           ])
         ).recess_depth,
       ),
-    ).toBe(0.065);
+    ).toBe(0.095);
   });
 
-  it('deactivate --wave: 3 INACTIVE and apply refused object_halted; reactivate --wave restores them', async () => {
+  it('deactivate --wave: 9 INACTIVE and apply refused object_halted; reactivate --wave restores them', async () => {
     const off = await switchCli('deactivate', loaded.setSha256, ['--wave']);
     expect(off.code, JSON.stringify(off)).toBe(0);
-    expect(await count('INACTIVE')).toBe(3);
-    // The recess columns stay (a hidden product keeps its asset); only the status moved.
-    expect(await n('SELECT count(*) AS n FROM assets_3d WHERE recess_depth IS NOT NULL')).toBe(3);
+    expect(await count('INACTIVE')).toBe(9);
+    expect(await n('SELECT count(*) AS n FROM assets_3d WHERE recess_depth IS NOT NULL')).toBe(9);
     const p = await plan();
     expect((await applyCli(p.planSha256)).code).toBe('object_halted');
     const on = await switchCli('reactivate', loaded.setSha256, ['--wave']);
     expect(on.code, JSON.stringify(on)).toBe(0);
-    expect(await count('ACTIVE')).toBe(3);
+    expect(last(on).summary).toMatchObject({ batches: 2, cleared: true });
+    expect(await count('ACTIVE')).toBe(9);
   }, 120_000);
 
-  it('rollback: the family with a member in a saved design is retained whole (exit 3); once the reference is gone the batch rolls back including the recess rows; re-apply restores it', async () => {
-    const [batch] = (await batches()).filter((b) => b.status === 'APPLIED');
-    const memberIds = ids();
+  it('rollback: Family B with a member in a saved design is retained whole (exit 3); once the reference is gone both batches roll back including the recess rows; re-apply restores them', async () => {
+    const applied = (await batches()).filter((b) => b.status === 'APPLIED');
+    const batchA = applied.find((b) => b.counts.canary)!;
+    const batchB = applied.find((b) => !b.counts.canary)!;
+    const idsB = ids().slice(5);
     const user = randomUUID();
     await insert(db, 'users', {
       id: user,
@@ -394,42 +423,43 @@ describe('CV2-04g S3 recessed object wave on a scratch database', () => {
     );
     const design = randomUUID();
     await db.query(
-      "INSERT INTO designs(id,user_id,room_id,name,scene,updated_at) VALUES($1,$2,$3,'Gömme spotlu oda',$4::jsonb,now())",
-      [design, user, room, JSON.stringify({ items: [{ id: 'i1', productId: memberIds[2] }] })],
+      "INSERT INTO designs(id,user_id,room_id,name,scene,updated_at) VALUES($1,$2,$3,'Derin spotlu oda',$4::jsonb,now())",
+      [design, user, room, JSON.stringify({ items: [{ id: 'i1', productId: idsB[1] }] })],
     );
-    const kept = await switchCli('rollback', batch!.plan_sha256, ['--batch', batch!.id]);
+    const kept = await switchCli('rollback', batchB.plan_sha256, ['--batch', batchB.id]);
     expect(kept.code, JSON.stringify(kept)).toBe(3);
     const r1 = kept.out.find((l) => l.batch)!.batch.result;
-    expect(r1).toMatchObject({ removed: [], familiesRetained: [objectFamilyIds(REC).familyId] });
-    expect([...r1.retained].sort()).toEqual([...memberIds].sort());
-    expect(await count()).toBe(3);
+    expect(r1).toMatchObject({ removed: [], familiesRetained: [objectFamilyIds(REC_B).familyId] });
+    expect([...r1.retained].sort()).toEqual([...idsB].sort());
+    expect(await count()).toBe(9);
     expect(
-      (await one('SELECT status FROM catalog_import_batches WHERE id=$1', [batch!.id])).status,
+      (await one('SELECT status FROM catalog_import_batches WHERE id=$1', [batchB.id])).status,
     ).toBe('APPLIED');
     await db.query('DELETE FROM designs WHERE id=$1', [design]);
-    const again = await switchCli('rollback', batch!.plan_sha256, ['--batch', batch!.id]);
-    expect(again.code, JSON.stringify(again)).toBe(0);
-    const r2 = again.out.find((l) => l.batch)!.batch.result;
-    expect([...r2.removed].sort()).toEqual([...memberIds].sort());
-    expect(r2.familiesRemoved).toEqual([objectFamilyIds(REC).familyId]);
+    for (const batch of [batchB, batchA]) {
+      const done = await switchCli('rollback', batch.plan_sha256, ['--batch', batch.id]);
+      expect(done.code, JSON.stringify(done)).toBe(0);
+      expect(
+        (await one('SELECT status FROM catalog_import_batches WHERE id=$1', [batch.id])).status,
+      ).toBe('ROLLED_BACK');
+    }
     expect(await count()).toBe(0);
     expect(await n('SELECT count(*) AS n FROM assets_3d WHERE recess_depth IS NOT NULL')).toBe(0);
     expect(
       await n("SELECT count(*) AS n FROM catalog_source_families WHERE source='renoda-blender'"),
     ).toBe(0);
-    expect(
-      (await one('SELECT status FROM catalog_import_batches WHERE id=$1', [batch!.id])).status,
-    ).toBe('ROLLED_BACK');
-    evidence.rollback = { retained: r1, removed: r2 };
-    // Re-apply from a fresh plan: the wave is back with its recess metadata.
+    evidence.rollback = { retained: r1 };
+    // Re-apply from a fresh plan: the wave is back with its recess metadata (canary first, then the second family).
     const p = await plan();
-    expect(p.counts).toEqual({ CREATE: 3, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
+    expect(p.counts).toEqual({ CREATE: 9, NOOP: 0, CONFLICT: 0, BLOCK: 0 });
     const re = await applyCli(p.planSha256, ['--max-chunks', '1']);
     expect(re.code, JSON.stringify(re)).toBe(0);
-    expect(await count('ACTIVE')).toBe(3);
-    expect(await n('SELECT count(*) AS n FROM assets_3d WHERE recess_depth IS NOT NULL')).toBe(3);
-    expect((await plan()).counts).toEqual({ CREATE: 0, NOOP: 3, CONFLICT: 0, BLOCK: 0 });
-    // The table the runner and the unit tests share.
-    expect(OBJECT_SIZE_TABLE_REC).toHaveLength(3);
-  }, 240_000);
+    const p2 = await plan();
+    const canaryId = last(re).chunks[0].batchId as string;
+    const re2 = await applyCli(p2.planSha256, ['--after-canary', canaryId]);
+    expect(re2.code, JSON.stringify(re2)).toBe(0);
+    expect(await count('ACTIVE')).toBe(9);
+    expect(await n('SELECT count(*) AS n FROM assets_3d WHERE recess_depth IS NOT NULL')).toBe(9);
+    expect((await plan()).counts).toEqual({ CREATE: 0, NOOP: 9, CONFLICT: 0, BLOCK: 0 });
+  }, 300_000);
 });

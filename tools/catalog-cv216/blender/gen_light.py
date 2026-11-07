@@ -14,8 +14,8 @@ Server run (owner's SSH pane, no sudo, no network):
         --params /work/params-16c1.json --out /work/out --image-digest "$(docker image inspect -f '{{.Id}}' renoda/blender:4.2.3)"
 
 The bytes it writes are pinned by `freeze --kind object` on the Mac; they are never regenerated elsewhere. `--check-params` validates the
-params file without Blender (no `bpy` import) and prints its sha256. Kinds: `spot_surface` (16c1, `params-16c1.json`) and `spot_recessed` (CV2-04g
-S3, `params-04g.json`: the closed-can recessed ceiling downlight, spec CV2-04g §6); later waves add theirs here.
+params file without Blender (no `bpy` import) and prints its sha256. Kinds: `spot_surface` (16c1, `params-16c1.json`), `spot_recessed` (CV2-04g
+S3, `params-04g.json` Family A: the closed-can recessed ceiling downlight, spec CV2-04g §6) and `spot_recessed_deep` (Family B: the deep anti-glare can); later waves add theirs here.
 
 No third-party inputs: every mesh is built from the params below; no add-ons, no downloaded assets.
 """
@@ -31,10 +31,10 @@ import sys
 
 SCRIPT_NAME = "gen_light.py"
 SET_ID = "cv216-16c1-spots"
-SET_ID_REC = "cv216-04g-recessed"
+SET_ID_REC = "cv216-04g-spots"
 BLENDER_VERSION = "4.2.3"
 SURFACE_KINDS = ("spot_surface",)
-RECESSED_KINDS = ("spot_recessed",)
+RECESSED_KINDS = ("spot_recessed", "spot_recessed_deep")
 KINDS = SURFACE_KINDS + RECESSED_KINDS
 PROFILES = ("slim", "cylinder")
 ASSET_ID_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-")
@@ -60,12 +60,27 @@ SIZE_TABLE = (
 RECESS_LIP = 0.008
 RECESS_CAN_MARGIN = 0.004
 LENS_CLEARANCE = 0.002
-# (assetId, ring Ø mm, H mm, flange t mm, glow Ø mm, glow height above the ceiling plane mm, W, lm): pinned like `OBJECT_SIZE_TABLE_REC` in
-# `object-import.ts` (the depth is H - t: 57 / 65 / 69 mm; the cut-out is the ring minus 16 mm: 64 / 84 / 104 mm). Lumen/W equal the surface slim.
+# Rev 6 §2: no product has a cut-out under 50 mm (a smaller hole cannot take a lamp body); mirrors `RECESS_CIRCLE_MIN_CUTOUT` / the importer.
+RECESS_MIN_CUTOUT = 0.05
+RECESS_MAX_DEPTH = 0.12
+# Family B (deep anti-glare): the lens sits 60-100 mm above the plane and at least 10 mm under the can top; baffle rings are 3 mm wide.
+DEEP_LENS_MIN = 0.06
+DEEP_LENS_MAX = 0.10
+DEEP_LENS_TOP_CLEARANCE = 0.010
+BAFFLE_WIDTH = 0.003
+# (assetId, kind, ring Ø mm, H mm, flange t mm, glow Ø mm, glow height above the ceiling plane mm, W, lm): pinned like `OBJECT_SIZE_TABLE_REC` in
+# `object-import.ts`. Depth = H - t; cut-out = ring - 16 mm (Family A nominal = ring Ø; Family B nominal = the cut-out, ring = cut-out + 16).
+# Lumen/W equal the surface slim (A) and cylinder (B) of the same index.
 SIZE_TABLE_REC = (
-    ("spot-rec-80", 80, 60, 3, 52, 8, 8, 700),
-    ("spot-rec-100", 100, 68, 3, 70, 10, 12, 1000),
-    ("spot-rec-120", 120, 72, 3, 88, 12, 16, 1400),
+    ("spot-rec-80", "spot_recessed", 80, 60, 3, 52, 8, 8, 700),
+    ("spot-rec-100", "spot_recessed", 100, 68, 3, 70, 10, 12, 1000),
+    ("spot-rec-120", "spot_recessed", 120, 72, 3, 88, 12, 16, 1400),
+    ("spot-rec-150", "spot_recessed", 150, 76, 3, 114, 14, 22, 2000),
+    ("spot-rec-200", "spot_recessed", 200, 80, 3, 158, 16, 30, 3000),
+    ("spot-recd-60", "spot_recessed_deep", 76, 88, 3, 46, 60, 5, 400),
+    ("spot-recd-75", "spot_recessed_deep", 91, 98, 3, 61, 70, 7, 600),
+    ("spot-recd-90", "spot_recessed_deep", 106, 108, 3, 76, 85, 9, 800),
+    ("spot-recd-110", "spot_recessed_deep", 126, 123, 3, 96, 100, 13, 1200),
 )
 
 
@@ -253,8 +268,8 @@ def validate_params_recessed(params):
     for k in ("base", "roughness"):
         _num(reflector[k], f"reflector.{k}", 0, 1)
     assets = params["assets"]
-    if not isinstance(assets, list) or not 1 <= len(assets) <= 10:
-        raise ParamsError("assets: 1..10 expected")
+    if not isinstance(assets, list) or not 1 <= len(assets) <= 20:
+        raise ParamsError("assets: 1..20 expected")
     seen = set()
     for n, asset in enumerate(assets):
         where = f"assets[{n}]"
@@ -265,10 +280,11 @@ def validate_params_recessed(params):
         seen.add(aid)
         if asset["kind"] not in RECESSED_KINDS:
             raise ParamsError(f"{where}.kind must be one of {RECESSED_KINDS}")
+        deep = asset["kind"] == "spot_recessed_deep"
         build = asset["build"]
         _keys(
             build,
-            [
+            (["baffleCount"] if deep else []) + [
                 "ringDiameter",
                 "height",
                 "flange",
@@ -286,13 +302,17 @@ def validate_params_recessed(params):
         ring = _num(build["ringDiameter"], f"{where}.build.ringDiameter", 0.05, 0.3)
         height = _num(build["height"], f"{where}.build.height", 0.02, 0.2)
         flange = _num(build["flange"], f"{where}.build.flange", 0.001, 0.01)
-        depth = _num(build["recessDepth"], f"{where}.build.recessDepth", 0.005, 0.2)
+        depth = _num(build["recessDepth"], f"{where}.build.recessDepth", 0.005, RECESS_MAX_DEPTH)
         opening = _num(build["openingDiameter"], f"{where}.build.openingDiameter", 0.02, 0.3)
         can = _num(build["canDiameter"], f"{where}.build.canDiameter", 0.03, 0.3)
         cut = _num(build["cutDiameter"], f"{where}.build.cutDiameter", 0.03, 0.3)
         glow_d = _num(build["glowDiameter"], f"{where}.build.glowDiameter", 0.01, 0.3)
         above = _num(build["glowAbovePlane"], f"{where}.build.glowAbovePlane", 0.0001, 0.1)
         seg = _int(build["segments"], f"{where}.build.segments", 8, 128)
+        if deep:
+            _int(build["baffleCount"], f"{where}.build.baffleCount", 1, 6)
+        if cut < RECESS_MIN_CUTOUT - 1e-9:
+            raise ParamsError(f"{where}.build: cutDiameter below the 50 mm minimum cut-out")
         if build["cavityClosed"] is not True:
             raise ParamsError(f"{where}.build.cavityClosed must be true (a closed can: no ray through the hole reaches the background)")
         # Self-checks (CV2-04g §6): depth = H - t; the cut is the ring minus the lip on each side; the flange covers the cut by >= the lip;
@@ -311,6 +331,12 @@ def validate_params_recessed(params):
             raise ParamsError(f"{where}.build: glow must fit inside the opening, and the opening inside the cut-out")
         if above <= 0 or flange + above + LENS_CLEARANCE >= height:
             raise ParamsError(f"{where}.build: the lens must lie above the plane line and under the top cap")
+        if deep:
+            # Family B (rev 6 §6): the lens is deep in the can, 60-100 mm above the plane and at least 10 mm under the top cap.
+            if not DEEP_LENS_MIN - 1e-9 <= above <= DEEP_LENS_MAX + 1e-9:
+                raise ParamsError(f"{where}.build: the lens must lie 60-100 mm above the plane (Family B)")
+            if height - (flange + above) < DEEP_LENS_TOP_CLEARANCE - 1e-9:
+                raise ParamsError(f"{where}.build: the lens must be at least 10 mm under the can top (Family B)")
         if estimate_triangles_recessed(build) > max_tris:
             raise ParamsError(f"{where}: over maxTriangles ({estimate_triangles_recessed(build)} > {max_tris}) with {seg} segments")
         listing = asset["listing"]
@@ -320,7 +346,7 @@ def validate_params_recessed(params):
             f"{where}.listing",
         )
         if listing["categorySlug"] != "spot" or listing["mount"] != "ceiling":
-            raise ParamsError(f"{where}.listing: spot_recessed is a ceiling spot in `spot`")
+            raise ParamsError(f"{where}.listing: a recessed spot is a ceiling spot in `spot`")
         name = _str(listing["nameTr"], f"{where}.listing.nameTr", 120)
         desc = _str(listing["descriptionTr"], f"{where}.listing.descriptionTr", 600)
         _str_list(listing["materials"], f"{where}.listing.materials", 1, 4)
@@ -329,14 +355,19 @@ def validate_params_recessed(params):
         # The legacy dev product "Gömme LED Spot" is found by name in the e2e specs: the new names must not contain it.
         if "gömme led spot" in (name + " " + desc).casefold():
             raise ParamsError(f"{where}.listing: must not contain the legacy name 'Gömme LED Spot'")
-        if f"Ø{round(ring * 1000)}" not in name:
-            raise ParamsError(f"{where}.listing.nameTr must state the ring diameter")
+        # Family A nominal = ring Ø; Family B nominal = the cut-out Ø (the ring is stated in the description).
+        nominal = round(cut * 1000) if deep else round(ring * 1000)
+        if f"Ø{nominal}" not in name:
+            raise ParamsError(f"{where}.listing.nameTr must state the nominal diameter")
         if f"montaj deliği Ø{round(cut * 1000)} mm" not in desc or "gömme spot" not in desc or "Fiyat tahminidir" not in desc:
             raise ParamsError(f"{where}.listing.descriptionTr must state the cut-out, 'gömme spot' and 'Fiyat tahminidir'")
+        if deep and (f"dış halka Ø{round(ring * 1000)} mm" not in desc or "asma tavan gerektirir" not in desc):
+            raise ParamsError(f"{where}.listing.descriptionTr must state the ring and 'asma tavan gerektirir' (Family B)")
         _validate_photometry(asset["photometry"], f"{where}.photometry")
     got = tuple(
         (
             a["assetId"],
+            a["kind"],
             round(a["build"]["ringDiameter"] * 1000),
             round(a["build"]["height"] * 1000),
             round(a["build"]["flange"] * 1000),
@@ -356,7 +387,7 @@ def estimate_triangles_recessed(build):
     """Upper bound of the triangles of the closed can: housing revolve (side quads ×2, top fan), reflector cone, glow fan."""
     seg = build["segments"]
     rings = len(recessed_profile(build)) - 1
-    return 2 * seg * (rings - 1) + seg + 2 * seg + seg
+    return 2 * seg * (rings - 1) + seg + 2 * seg + seg + 2 * seg * build.get("baffleCount", 0)
 
 
 def estimate_triangles(build):
@@ -454,7 +485,19 @@ def recessed_glow_z(build):
 def recessed_reflector(build):
     """The matte reflector cone between the ring opening (z = 0) and the lens, faces inward (seen from below through the opening)."""
     verts, faces = revolve([(build["openingDiameter"] / 2, 0.0), (build["glowDiameter"] / 2, recessed_glow_z(build))], build["segments"])
-    return verts, [list(reversed(f)) for f in faces]
+    faces = [list(reversed(f)) for f in faces]
+    # Family B: anti-glare baffle rings (annuli facing down) evenly up the tube, merged into the same Reflector mesh.
+    n = build.get("baffleCount", 0)
+    r_open, r_glow, lens_z = build["openingDiameter"] / 2, build["glowDiameter"] / 2, recessed_glow_z(build)
+    for k in range(1, n + 1):
+        z = lens_z * k / (n + 1)
+        r_out = r_open + (r_glow - r_open) * z / lens_z
+        r_in = max(r_out - BAFFLE_WIDTH, r_glow + 0.0005)
+        bv, bf = revolve([(r_in, z), (r_out, z)], build["segments"])
+        base = len(verts)
+        verts = verts + bv
+        faces = faces + [[i + base for i in f] for f in bf]
+    return verts, faces
 
 
 def reflector_cone(build):
@@ -546,7 +589,7 @@ def build_recessed(bpy, params, asset):
 def extent(asset):
     """What the renders need of either kind: (diameter, height, ceiling plane z, lens z, lens diameter). Metres, Blender Z up, face at z = 0."""
     build = asset["build"]
-    if asset["kind"] == "spot_recessed":
+    if asset["kind"] in RECESSED_KINDS:
         return build["ringDiameter"], build["height"], build["flange"], recessed_glow_z(build), build["glowDiameter"]
     return build["bodyDiameter"], build["bodyHeight"], build["bodyHeight"], build["glowY"], build["glowDiameter"]
 
@@ -662,7 +705,7 @@ def render_lit(bpy, params, asset, path):
 
     _, _, top, lens_z, lens_d = extent(asset)
     world(bpy, (0.35, 0.36, 0.4), 0.08)
-    if asset["kind"] == "spot_recessed":
+    if asset["kind"] in RECESSED_KINDS:
         # The ceiling has the circular cut-out (an annulus facing down); the can sits above it, the ring below.
         cv, cf = revolve([(asset["build"]["cutDiameter"] / 2, top), (3.0, top)], asset["build"]["segments"])
         make_object(bpy, "Ceiling", cv, cf, make_material(bpy, "Ceiling", (0.9, 0.9, 0.9), 0.8, 0.0), False)
@@ -710,7 +753,7 @@ def generate(params_path, out_dir, image_digest, allow_other_blender):
         directory = os.path.join(out_dir, aid)
         os.makedirs(directory, exist_ok=False)
         reset_scene(bpy)
-        objects = build_recessed(bpy, params, asset) if asset["kind"] == "spot_recessed" else build_spot(bpy, params, asset)
+        objects = build_recessed(bpy, params, asset) if asset["kind"] in RECESSED_KINDS else build_spot(bpy, params, asset)
         glb = os.path.join(directory, f"{aid}.glb")
         export_glb(bpy, objects, glb)
         render_studio(bpy, params, asset, os.path.join(directory, "studio.webp"))

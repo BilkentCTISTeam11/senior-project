@@ -61,7 +61,7 @@ export const OBJECT_SET_PINS: Readonly<{ c1: ObjectSetPin; rec: ObjectSetPin }> 
 
 export const OBJECT_SET_ID_C1 = 'cv216-16c1-spots';
 /** CV2-04g S3: the recessed ceiling downlights wave. */
-export const OBJECT_SET_ID_REC = 'cv216-04g-recessed';
+export const OBJECT_SET_ID_REC = 'cv216-04g-spots';
 /** The object waves (`--set c1|rec` of the importer; `c1` is the default and the only one before 04g). */
 export const OBJECT_WAVES = Object.freeze(['c1', 'rec'] as const);
 export type ObjectWave = (typeof OBJECT_WAVES)[number];
@@ -81,6 +81,12 @@ export const OBJECT_RECESS_RULES = Object.freeze({
   mounts: Object.freeze(['ceiling']),
   fixtureTypes: Object.freeze(['SPOT']),
   lipM: 0.008,
+  /** Rev 6 §2: no product has a cut-out under 50 mm (mirrors the engine's `RECESS_CIRCLE_MIN_CUTOUT`). */
+  minCutoutM: 0.05,
+  /** Family B (`recessed-deep`): the lens lies 60-100 mm above the plane and at least 10 mm under the can top. */
+  deepLensMinM: 0.06,
+  deepLensMaxM: 0.1,
+  deepLensTopClearanceM: 0.01,
   canMarginM: 0.004,
   depthToleranceM: 0.001,
 });
@@ -122,8 +128,9 @@ export const OBJECT_GENERATOR_IMAGE_DIGEST: string | null = 'sha256:4747ba54bfa3
 export const OBJECT_FAMILY_ORDER = Object.freeze([
   'renoda-blender:spot-slim',
   'renoda-blender:spot-cyl',
-  // CV2-04g S3 (a set holds the families of one wave: the order only ranks them inside a set).
-  'renoda-blender:spot-recessed',
+  // CV2-04g S3 (rev 6): Family A then Family B, the canary order of the `rec` wave. A set's families follow the RELATIVE order of this array.
+  'renoda-blender:spot-rec',
+  'renoda-blender:spot-rec-deep',
 ] as const);
 const IMAGE_DIGEST = /^sha256:[a-f0-9]{64}$/;
 /** Same rounding step as the pinned seed defaults (`priceRoundingTry`). */
@@ -173,11 +180,15 @@ export interface ObjectSizeRecess {
   depthMm: number;
   flangeMm: number;
   cutMm: number;
+  /** The model's outer ring Ø (= the record's dims width). Family A: the nominal size; Family B: cut-out + 16 mm. */
+  ringMm: number;
+  /** Lens height above the ceiling plane. */
+  lensAboveMm: number;
 }
 export interface ObjectSizeRow {
   assetId: string;
   familyKey: string;
-  profile: 'slim' | 'cylinder' | 'recessed';
+  profile: 'slim' | 'cylinder' | 'recessed' | 'recessed-deep';
   diameterMm: number;
   heightMm: number;
   glowMm: number;
@@ -188,7 +199,12 @@ export interface ObjectSizeRow {
   /** Only on a `recessed` row. */
   recess?: ObjectSizeRecess;
 }
-const FAMILY_SLUG = { slim: 'slim', cylinder: 'cyl', recessed: 'recessed' } as const;
+const FAMILY_SLUG = {
+  slim: 'slim',
+  cylinder: 'cyl',
+  recessed: 'rec',
+  'recessed-deep': 'rec-deep',
+} as const;
 const sizeRow = (
   assetId: string,
   profile: ObjectSizeRow['profile'],
@@ -226,26 +242,75 @@ export const OBJECT_SIZE_TABLE: readonly ObjectSizeRow[] = Object.freeze([
   sizeRow('spot-cyl-110', 'cylinder', [110, 120, 75, 13, 1200, 300]),
 ]);
 /**
- * CV2-04g §6 (owner Q3, 2026-11-07): the three recessed sizes of ONE SIZE family, anchor and default Ø100, fixed before the freeze so
- * `family_drift` cannot occur. Depth = H − t (57 / 65 / 69 mm; flange t 3 mm), cut-out = ring − 16 mm (64 / 84 / 104 mm), lumen/W equal the
- * surface slim Ø80/Ø100/Ø120 (700 / 1000 / 1400 lm), price by the same lumen rule (200 / 250 / 350 TRY). Columns as `OBJECT_SIZE_TABLE`
- * (Ø, H, glow Ø, W, lm, price) and the recess facts; the generator mirrors them in `SIZE_TABLE_REC` (`gen_light.py`).
+ * CV2-04g §6.1 (rev 6): the NINE recessed sizes in TWO SIZE families, fixed before the freeze so `family_drift` cannot occur. Family A
+ * `renoda-blender:spot-rec` (fixed round, nominal = ring Ø 80/100/120/150/200, default Ø100, 700/1000/1400/2000/3000 lm, 200/250/350/550/800 TRY)
+ * and Family B `renoda-blender:spot-rec-deep` (deep anti-glare, nominal = CUT-OUT Ø 60/75/90/110, ring = cut-out + 16 mm, default Ø75,
+ * 400/600/800/1200 lm, 100/150/200/300 TRY, depth 0.085-0.120). Depth = H − 3 mm flange; cut-out = ring − 16 mm. Columns as `OBJECT_SIZE_TABLE`
+ * (nominal Ø, H, glow Ø, W, lm, price) and the recess facts; the generator mirrors them in `SIZE_TABLE_REC` (`gen_light.py`).
  */
 export const OBJECT_SIZE_TABLE_REC: readonly ObjectSizeRow[] = Object.freeze([
   sizeRow('spot-rec-80', 'recessed', [80, 60, 52, 8, 700, 200], false, {
     depthMm: 57,
     flangeMm: 3,
     cutMm: 64,
+    ringMm: 80,
+    lensAboveMm: 8,
   }),
   sizeRow('spot-rec-100', 'recessed', [100, 68, 70, 12, 1000, 250], true, {
     depthMm: 65,
     flangeMm: 3,
     cutMm: 84,
+    ringMm: 100,
+    lensAboveMm: 10,
   }),
   sizeRow('spot-rec-120', 'recessed', [120, 72, 88, 16, 1400, 350], false, {
     depthMm: 69,
     flangeMm: 3,
     cutMm: 104,
+    ringMm: 120,
+    lensAboveMm: 12,
+  }),
+  sizeRow('spot-rec-150', 'recessed', [150, 76, 114, 22, 2000, 550], false, {
+    depthMm: 73,
+    flangeMm: 3,
+    cutMm: 134,
+    ringMm: 150,
+    lensAboveMm: 14,
+  }),
+  sizeRow('spot-rec-200', 'recessed', [200, 80, 158, 30, 3000, 800], false, {
+    depthMm: 77,
+    flangeMm: 3,
+    cutMm: 184,
+    ringMm: 200,
+    lensAboveMm: 16,
+  }),
+  sizeRow('spot-recd-60', 'recessed-deep', [60, 88, 46, 5, 400, 100], false, {
+    depthMm: 85,
+    flangeMm: 3,
+    cutMm: 60,
+    ringMm: 76,
+    lensAboveMm: 60,
+  }),
+  sizeRow('spot-recd-75', 'recessed-deep', [75, 98, 61, 7, 600, 150], true, {
+    depthMm: 95,
+    flangeMm: 3,
+    cutMm: 75,
+    ringMm: 91,
+    lensAboveMm: 70,
+  }),
+  sizeRow('spot-recd-90', 'recessed-deep', [90, 108, 76, 9, 800, 200], false, {
+    depthMm: 105,
+    flangeMm: 3,
+    cutMm: 90,
+    ringMm: 106,
+    lensAboveMm: 85,
+  }),
+  sizeRow('spot-recd-110', 'recessed-deep', [110, 123, 96, 13, 1200, 300], false, {
+    depthMm: 120,
+    flangeMm: 3,
+    cutMm: 110,
+    ringMm: 126,
+    lensAboveMm: 100,
   }),
 ]);
 /** Every pinned size of every wave. */
@@ -272,15 +337,26 @@ export const OBJECT_LUMEN_BY_ASSET: Readonly<Record<string, number>> = Object.fr
 /** The listing of a size (rev 4 §11.3): unique names per member, description states that size; photometrics never shown. */
 export function objectListingFor(row: ObjectSizeRow) {
   if (row.recess) {
-    // CV2-04g §6: states Ø, the cut-out and "gömme spot"; never the legacy name "Gömme LED Spot" (the e2e specs find it by name).
-    return {
+    // CV2-04g §6.1: states the cut-out and "gömme spot"; never the legacy name "Gömme LED Spot" (the e2e specs find it by name).
+    const r = row.recess;
+    const common = {
       categorySlug: 'spot',
       mount: 'ceiling' as const,
-      nameTr: `Gömme Downlight LED Ø${row.diameterMm}`,
-      descriptionTr: `Tavana gömme spot (downlight) LED, Ø ${row.diameterMm} × ${row.heightMm} mm, beyaz; montaj deliği Ø${row.recess.cutMm} mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.`,
       materials: ['alüminyum' as const],
       colours: ['beyaz' as const],
       styleTags: ['modern' as const, 'minimal' as const],
+    };
+    if (row.profile === 'recessed-deep')
+      // Family B: nominal = cut-out; the ring is stated; needs a suspended ceiling.
+      return {
+        ...common,
+        nameTr: `Derin Işık Kesici Gömme Spot Ø${row.diameterMm}`,
+        descriptionTr: `Derin ışık kesici gömme spot (downlight) LED, montaj deliği Ø${r.cutMm} mm, dış halka Ø${r.ringMm} mm, derinlik ${r.depthMm} mm, beyaz; asma tavan gerektirir. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.`,
+      };
+    return {
+      ...common,
+      nameTr: `Gömme Downlight LED Ø${row.diameterMm}`,
+      descriptionTr: `Tavana gömme spot (downlight) LED, Ø ${row.diameterMm} × ${row.heightMm} mm, beyaz; montaj deliği Ø${r.cutMm} mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.`,
     };
   }
   const kind = row.profile === 'slim' ? 'İnce' : 'Silindir';
@@ -741,10 +817,8 @@ function assertSetShape(set: ObjectSet) {
   // Re-review #4: families in the pinned order, the slim family first (its batch is the canary).
   const order = set.families.map((f) => f.familyKey);
   const pinned = OBJECT_FAMILY_ORDER.filter((k) => order.includes(k));
-  // The canary family of the wave comes first: slim for c1, the recessed family for the 04g set.
-  const first = set.setId === OBJECT_SET_ID_REC ? OBJECT_FAMILY_ORDER[2] : OBJECT_FAMILY_ORDER[0];
-  if (stableJson(order) !== stableJson(pinned) || (order.length > 0 && order[0] !== first))
-    throw new Error('object_family_invalid:order');
+  // Rev 6: the set's families follow the RELATIVE order of `OBJECT_FAMILY_ORDER` (c1: slim, cylinder; rec: A then B, Family A the canary).
+  if (stableJson(order) !== stableJson(pinned)) throw new Error('object_family_invalid:order');
   const family = objectFamilyViolation(set);
   if (family) throw new Error(`object_family_invalid:${family}`);
 }
@@ -845,6 +919,8 @@ export interface ObjectCavityFacts {
   topRadius: number;
   /** Every distinct vertex ring (height, radius) of the `Housing` mesh, metres. */
   levels: { y: number; radius: number }[];
+  /** Height of the `Glow` lens (mean y of its vertices); `null` when there is no `Glow` mesh. */
+  lensY: number | null;
 }
 export interface ObjectMeasured {
   /** Only measured for a record with `recess`; absent or `null` there = an open cavity (`cavity_open`). */
@@ -925,6 +1001,9 @@ export function objectRecordViolations(
   for (const code of objectNameViolations(record)) fail(code);
   return codes;
 }
+/** Rev 6 §2: a recessed product whose ceiling cut-out (ring − 2 × lip) is under the 50 mm floor. `ringWidthM` = the model's ring Ø in metres. */
+export const objectCutoutTooSmall = (ringWidthM: number) =>
+  !(ringWidthM - 2 * OBJECT_RECESS_RULES.lipM >= OBJECT_RECESS_RULES.minCutoutM - 1e-9);
 /**
  * CV2-04g §6: `recess_invalid` and `cavity_open`, only for a pinned recessed size or a record that carries `recess` (others: none).
  *  - `recess_invalid`: the record has `recess` (a recessed size without it, or a plain size with it, fails); shape CIRCLE (schema), mount
@@ -954,7 +1033,10 @@ export function objectRecessViolations(
     !(recess.depth < record.dims.height) ||
     !(recess.depth < measuredHeight) ||
     !(Math.abs(recess.depth - (record.dims.height - flange)) <= rules.depthToleranceM) ||
-    !(Math.abs(recess.depth - row.recess.depthMm / 1000) <= rules.depthToleranceM)
+    !(Math.abs(recess.depth - row.recess.depthMm / 1000) <= rules.depthToleranceM) ||
+    // Rev 6: the ring is the pinned ring, the cut-out is ring − 16 mm, and never under the 50 mm floor.
+    !(Math.abs(record.dims.width * 1000 - row.recess.ringMm) <= 1) ||
+    objectCutoutTooSmall(record.dims.width)
   )
     codes.push('recess_invalid');
   const cutRadius = record.dims.width / 2 - rules.lipM;
@@ -973,9 +1055,23 @@ export function objectRecessViolations(
     near(lowRing, ringR) &&
     levels.some((l) => near(l.y, lowY + flange) && near(l.radius, ringR)) &&
     levels.some((l) => near(l.y, lowY + flange) && near(l.radius, cavity.topRadius));
+  // The lens: above the plane line, at the pinned height; Family B (`recessed-deep`) 60-100 mm up and at least 10 mm under the can top.
+  const lens = cavity?.lensY ?? null;
+  const planeY = lowY + flange;
+  const lensAbove = lens === null ? Number.NaN : lens - planeY;
+  const lensOk =
+    lens !== null &&
+    !!row?.recess &&
+    lensAbove > 0 &&
+    Math.abs(lensAbove - row.recess.lensAboveMm / 1000) <= rules.depthToleranceM &&
+    (row.profile !== 'recessed-deep' ||
+      (lensAbove >= rules.deepLensMinM - tol &&
+        lensAbove <= rules.deepLensMaxM + tol &&
+        lowY + record.dims.height - lens >= rules.deepLensTopClearanceM - tol));
   if (
     !cavity ||
     !shapeOk ||
+    !lensOk ||
     !(cavity.topCapArea >= 0.95 * Math.PI * cavity.topRadius ** 2) ||
     !(cavity.topRadius >= cutRadius + rules.canMarginM - 1e-9)
   )

@@ -15,7 +15,7 @@
  * (test/catalog-object-rec.db-check.ts: verify, plan, canary apply with the recess columns, NOOP/CONFLICT, deactivate/reactivate, rollback with a
  * design-referenced member retained) -> drop.
  *
- * CV204G_REAL_SCRATCH=<abs dir> runs the DB-check against the REAL committed rec set (its 12 objects copied read-only from <dir>/objects; only
+ * CV204G_REAL_SCRATCH=<abs dir> runs the DB-check against the REAL committed rec set (its 36 objects copied read-only from <dir>/objects; only
  * possible after `freeze --kind object --set rec` pinned it); without it a fixture set is frozen into a temporary repository copy.
  */
 const { createRequire } = require('node:module');

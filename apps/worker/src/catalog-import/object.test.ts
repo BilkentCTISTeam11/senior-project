@@ -713,6 +713,10 @@ describe('CV2-04g S3 cavity facts (the closed-can measurement)', () => {
     // 24-gon inscribed in the circle: area = n/2 r² sin(2π/n) = 0.9886 of the disc.
     expect(closed!.topCapArea).toBeGreaterThan(0.98 * Math.PI * (rec.canDiameter / 2) ** 2);
     expect(closed!.topCapArea).toBeLessThanOrEqual(Math.PI * (rec.canDiameter / 2) ** 2);
+    // The Glow lens height (mean y of its vertices) is the plane (flange) + the lens height above it.
+    expect(closed!.lensY).toBeCloseTo(rec.flange + rec.glowAbove, 6);
+    const deep = FIXTURE_REC_SPOTS.find((a) => a.assetId === 'spot-recd-75')!.recessed!;
+    expect((await cavityFacts(await recessedGlb(deep)))!.lensY).toBeCloseTo(0.073, 6);
     const open = await cavityFacts(await recessedGlb({ ...rec, noCap: true }));
     expect(open).not.toBeNull();
     expect(open!.topCapArea).toBe(0);
@@ -753,19 +757,28 @@ describe('CV2-04g S3 cavity facts (the closed-can measurement)', () => {
 });
 
 describe('CV2-04g S3 freeze and verify of the rec wave', () => {
-  it('freezes the three recessed fixtures: record recess, one family, 12 objects, the rec pin line only, the sample sheet; verify passes', async () => {
+  it('freezes the nine recessed fixtures: record recess, two families, 36 objects, the rec pin line only, the sample sheet; verify passes', async () => {
     const { result, loaded, scratch, sourceText, bytes } = await frozenRec();
-    expect(result.records).toBe(3);
-    expect(result.objects).toBe(12);
-    expect(loaded.set.setId).toBe('cv216-04g-recessed');
+    expect(result.records).toBe(9);
+    expect(result.objects).toBe(36);
+    expect(loaded.set.setId).toBe('cv216-04g-spots');
     expect(loaded.set.records.map((r) => [r.assetId, r.price, r.recess])).toEqual([
       ['spot-rec-80', 200, { depth: 0.057, shape: 'CIRCLE' }],
       ['spot-rec-100', 250, { depth: 0.065, shape: 'CIRCLE' }],
       ['spot-rec-120', 350, { depth: 0.069, shape: 'CIRCLE' }],
+      ['spot-rec-150', 550, { depth: 0.073, shape: 'CIRCLE' }],
+      ['spot-rec-200', 800, { depth: 0.077, shape: 'CIRCLE' }],
+      ['spot-recd-60', 100, { depth: 0.085, shape: 'CIRCLE' }],
+      ['spot-recd-75', 150, { depth: 0.095, shape: 'CIRCLE' }],
+      ['spot-recd-90', 200, { depth: 0.105, shape: 'CIRCLE' }],
+      ['spot-recd-110', 300, { depth: 0.12, shape: 'CIRCLE' }],
     ]);
     expect(
       loaded.set.families.map((f) => [f.familyKey, f.anchorAssetId, f.members.length]),
-    ).toEqual([['renoda-blender:spot-recessed', 'spot-rec-100', 3]]);
+    ).toEqual([
+      ['renoda-blender:spot-rec', 'spot-rec-100', 5],
+      ['renoda-blender:spot-rec-deep', 'spot-recd-75', 4],
+    ]);
     // The c1 pin line is untouched (the null placeholder of the copy), only the rec line moved.
     expect(sourceText).toContain('c1: { setSha256: null, verifyReportSha256: null },');
     expect(sourceText).toContain(`rec: { setSha256: '${result.setSha256}'`);
@@ -774,12 +787,22 @@ describe('CV2-04g S3 freeze and verify of the rec wave', () => {
       /gömme derinliği 65 mm/,
     );
     const verified = await verifyObject(scratch, loaded);
-    expect(verified).toMatchObject({ ok: true, records: 3, objects: 12 });
+    expect(verified).toMatchObject({ ok: true, records: 9, objects: 36 });
     expect(sha256(readFileSync(join(scratch, 'out/verify.json'), 'utf8'))).toBe(
       loaded.verifyReportSha256,
     );
     expect(readFileSync(join(scratch, 'out/verify.json'), 'utf8')).toContain('recessRules');
-  }, 60_000);
+  }, 120_000);
+  it('a deep (Family B) lens outside 60-100 mm or under the top clearance is refused at freeze', async () => {
+    const shallow = FIXTURE_REC_SPOTS.map((a) =>
+      a.assetId === 'spot-recd-75' ? { ...a, recessed: { ...a.recessed!, glowAbove: 0.04 } } : a,
+    );
+    const failure = await frozenRec(shallow).then(
+      () => null,
+      (error: Error & { cause?: unknown }) => error,
+    );
+    expect(failure?.cause).toEqual({ assetId: 'spot-recd-75', violations: ['cavity_open'] });
+  }, 120_000);
   it('an open can (no top cap) is refused at freeze as cavity_open; a wrong depth in the params as object_size_table_mismatch', async () => {
     const open = FIXTURE_REC_SPOTS.map((a, i) =>
       i === 1 ? { ...a, recessed: { ...a.recessed!, noCap: true } } : a,

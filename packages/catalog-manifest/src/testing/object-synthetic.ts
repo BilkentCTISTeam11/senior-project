@@ -8,6 +8,7 @@ import { sha256, stableJson } from '../identity';
 import {
   OBJECT_SIZE_TABLE,
   OBJECT_SIZE_TABLE_REC,
+  objectSizeRow,
   buildObjectRecord,
   buildObjectSet,
   loadObjectSetUnpinned,
@@ -27,7 +28,7 @@ const hex = (label: string) => sha256(label);
 export const SYNTHETIC_IMAGE_DIGEST = `sha256:${'d'.repeat(64)}`;
 
 const syntheticAsset = (row: ObjectSizeRow, n: number): FrozenAssetFacts => {
-  const d = row.diameterMm / 1000;
+  const d = (row.recess?.ringMm ?? row.diameterMm) / 1000;
   const h = row.heightMm / 1000;
   const bytes = [40_000 + n * 1000, 30_000 + n * 100, 50_000 + n * 100];
   const receipt: ObjectReceipt = {
@@ -90,16 +91,19 @@ export const syntheticLoadedObjectSet = (records?: ObjectRecord[], families?: Ob
 
 /** The measured closed can of a recessed record: bottom ring Ø, flange step (3 mm), can wall at `canRadius`, a cap of `capShare` of its disc. */
 export function syntheticCavity(
-  record: Pick<ObjectRecord, 'dims'>,
+  record: Pick<ObjectRecord, 'dims'> & { assetId?: string },
   canRadius = record.dims.width / 2 - 0.003,
   capShare = 0.99,
 ): ObjectCavityFacts {
   const ringR = record.dims.width / 2;
   const flange = 0.003;
   const top = record.dims.height;
+  const row = 'assetId' in record ? objectSizeRow(String(record.assetId)) : undefined;
+  const lensAbove = (row?.recess?.lensAboveMm ?? 10) / 1000;
   return {
     topRadius: canRadius,
     topCapArea: capShare * Math.PI * canRadius ** 2,
+    lensY: flange + lensAbove,
     levels: [
       { y: 0, radius: ringR - 0.01 },
       { y: 0, radius: ringR },

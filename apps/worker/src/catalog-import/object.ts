@@ -173,10 +173,24 @@ export async function cavityFacts(buffer: Buffer): Promise<ObjectCavityFacts | n
   const EPS = 1e-6;
   const triangles: [number, number, number][][] = [];
   const levels = new Map<string, { y: number; radius: number }>();
+  let lensSum = 0;
+  let lensCount = 0;
   let top = -Infinity;
   let found = false;
   for (const node of doc.getRoot().listNodes()) {
     const mesh = node.getMesh();
+    if (node.getName() === 'Glow' && mesh?.getName() === 'Glow') {
+      const m = node.getWorldMatrix();
+      for (const primitive of mesh.listPrimitives()) {
+        const position = primitive.getAttribute('POSITION');
+        for (let i = 0; position && i < position.getCount(); i++) {
+          const v = position.getElement(i, [0, 0, 0]);
+          lensSum += m[1]! * v[0]! + m[5]! * v[1]! + m[9]! * v[2]! + m[13]!;
+          lensCount++;
+        }
+      }
+      continue;
+    }
     if (node.getName() !== 'Housing' || !mesh || mesh.getName() !== 'Housing') continue;
     found = true;
     const m = node.getWorldMatrix();
@@ -221,7 +235,12 @@ export async function cavityFacts(buffer: Buffer): Promise<ObjectCavityFacts | n
     area += Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / 2;
     for (const v of tri) radius = Math.max(radius, Math.hypot(v[0], v[2]));
   }
-  return { topCapArea: area, topRadius: radius, levels: [...levels.values()] };
+  return {
+    topCapArea: area,
+    topRadius: radius,
+    levels: [...levels.values()],
+    lensY: lensCount ? lensSum / lensCount : null,
+  };
 }
 export interface ObjectBytes {
   primary: Buffer;
@@ -321,7 +340,7 @@ const FreezeParamsRecSchema = z.looseObject({
     .array(
       z.looseObject({
         assetId: z.string().regex(/^[a-z0-9-]{1,64}$/),
-        kind: z.literal('spot_recessed'),
+        kind: z.enum(['spot_recessed', 'spot_recessed_deep']),
         build: z.looseObject({
           ringDiameter: z.number().positive().max(0.5),
           height: z.number().positive().max(0.5),
@@ -403,6 +422,7 @@ export async function freezeObject(input: {
         stableJson(
           params.assets.map((a) => [
             a.assetId,
+            a.kind === 'spot_recessed_deep' ? 'recessed-deep' : 'recessed',
             mm(a.build.ringDiameter),
             mm(a.build.height),
             mm(a.build.flange),
@@ -416,7 +436,8 @@ export async function freezeObject(input: {
         stableJson(
           OBJECT_SIZE_TABLE_REC.map((r) => [
             r.assetId,
-            r.diameterMm,
+            r.profile,
+            r.recess!.ringMm,
             r.heightMm,
             r.recess!.flangeMm,
             r.glowMm,

@@ -40,7 +40,7 @@ export function fixtureOn(
 
 /**
  * CV2-16c2 §11 (owner O5): the internal lumen of each CV2-16c1 spot size, keyed by product id
- * (`uuid5("object:renoda-blender:<assetId>:product")`, the same derivation as `DEFAULT_SPOT_PRODUCT_ID`; CV2-04g adds the three recessed sizes). Mirrors the canonical
+ * (`uuid5("object:renoda-blender:<assetId>:product")`, the same derivation as `DEFAULT_SPOT_PRODUCT_ID`; CV2-04g adds the nine recessed sizes). Mirrors the canonical
  * `OBJECT_LUMEN_BY_ASSET` of `@keyif/catalog-manifest/object-import` (the web cannot import it); an API test pins the equality.
  */
 export const SPOT_LUMEN_BY_PRODUCT_ID: Readonly<Record<string, number>> = Object.freeze({
@@ -53,10 +53,17 @@ export const SPOT_LUMEN_BY_PRODUCT_ID: Readonly<Record<string, number>> = Object
   'ee4935e8-e438-54b5-8c79-6219357664f0': 600, // spot-cyl-75
   'de949bd5-8ccc-5ac6-a279-f5405b304d73': 800, // spot-cyl-90
   '8cbf4764-787f-51b9-af11-44db4391d002': 1200, // spot-cyl-110
-  // CV2-04g S3: the recessed ceiling downlights (equal to the surface slim Ø80/Ø100/Ø120: lumenScale 0.7 / 1.0 / 1.4).
+  // CV2-04g S3 (rev 6): Family A, the fixed round recessed downlights (equal to the surface slim: lumenScale 0.7 / 1.0 / 1.4 / 2.0 / 3.0).
   'f6bf72f6-c7d7-5a8f-863a-49c53a7a206b': 700, // spot-rec-80
   'b1e8c47c-3d84-5252-8890-28d966ba3ac8': 1000, // spot-rec-100
   'a6eda650-e269-5beb-ac79-0c7e61f1d691': 1400, // spot-rec-120
+  '17ee5c16-13d9-5fa2-b8aa-0d90d3290956': 2000, // spot-rec-150
+  'ff2cdf60-adf4-5050-a699-a70c05db554a': 3000, // spot-rec-200
+  // Family B (deep anti-glare, nominal = cut-out): as the surface cylinder 0.4 / 0.6 / 0.8 / 1.2.
+  '7bbe0a7d-39a6-55af-abfa-39fa4c74e3fc': 400, // spot-recd-60
+  '211d287c-39a3-5b4d-9dcf-cbc8606c157b': 600, // spot-recd-75
+  '6d0f442b-7ec5-558b-9376-d2777b4b347d': 800, // spot-recd-90
+  '42d9e841-4345-5723-93be-1f438183b115': 1200, // spot-recd-110
 });
 /** The asset id behind each mapped product id (for the equality test against the canonical asset-keyed map). */
 export const SPOT_ASSET_BY_PRODUCT_ID: Readonly<Record<string, string>> = Object.freeze({
@@ -72,6 +79,12 @@ export const SPOT_ASSET_BY_PRODUCT_ID: Readonly<Record<string, string>> = Object
   'f6bf72f6-c7d7-5a8f-863a-49c53a7a206b': 'spot-rec-80',
   'b1e8c47c-3d84-5252-8890-28d966ba3ac8': 'spot-rec-100',
   'a6eda650-e269-5beb-ac79-0c7e61f1d691': 'spot-rec-120',
+  '17ee5c16-13d9-5fa2-b8aa-0d90d3290956': 'spot-rec-150',
+  'ff2cdf60-adf4-5050-a699-a70c05db554a': 'spot-rec-200',
+  '7bbe0a7d-39a6-55af-abfa-39fa4c74e3fc': 'spot-recd-60',
+  '211d287c-39a3-5b4d-9dcf-cbc8606c157b': 'spot-recd-75',
+  '6d0f442b-7ec5-558b-9376-d2777b4b347d': 'spot-recd-90',
+  '42d9e841-4345-5723-93be-1f438183b115': 'spot-recd-110',
 });
 /** The lumen each fixture type's render profile stands for (the default Ø100 spot keeps today's brightness). */
 export const RENDER_REFERENCE_LUMEN: Readonly<Record<string, number>> = Object.freeze({

@@ -234,24 +234,23 @@ export const FIXTURE_SPOTS: GenAsset[] = OBJECT_SIZE_TABLE.map((row) => ({
     glowY: row.profile === 'slim' ? 0.0005 : 0.01,
   },
 }));
-/** The three recessed sizes with the dimensions of `params-04g.json` (= `OBJECT_SIZE_TABLE_REC`; opening = cut − 4 mm, can = ring − 6 mm). */
+/** The nine recessed sizes with the dimensions of `params-04g.json` (= `OBJECT_SIZE_TABLE_REC`; opening = cut − 4 mm, can = ring − 6 mm). */
 export const FIXTURE_REC_SPOTS: GenAsset[] = OBJECT_SIZE_TABLE_REC.map((row) => ({
   assetId: row.assetId,
   shape: {
-    diameter: row.diameterMm / 1000,
+    diameter: row.recess!.ringMm / 1000,
     height: row.heightMm / 1000,
     glowDiameter: row.glowMm / 1000,
     glowY: 0.01,
   },
   recessed: {
-    ringDiameter: row.diameterMm / 1000,
+    ringDiameter: row.recess!.ringMm / 1000,
     height: row.heightMm / 1000,
     flange: row.recess!.flangeMm / 1000,
     openingDiameter: (row.recess!.cutMm - 4) / 1000,
-    canDiameter: (row.diameterMm - 6) / 1000,
+    canDiameter: (row.recess!.ringMm - 6) / 1000,
     glowDiameter: row.glowMm / 1000,
-    glowAbove:
-      (row.assetId === 'spot-rec-80' ? 8 : row.assetId === 'spot-rec-100' ? 10 : 12) / 1000,
+    glowAbove: row.recess!.lensAboveMm / 1000,
   },
 }));
 /**
