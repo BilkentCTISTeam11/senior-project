@@ -1,0 +1,167 @@
+/**
+ * CV3-05a §6.1 (3) — the Mutfak tool's wall picker: the room plan as an SVG with 44 px tap bands on the room walls and
+ * on each face of a partition, doors in red, windows in blue, no-go items (radiator, combi, water heater, air
+ * conditioner) in grey with their names, walls that already hold a run dimmed and picked walls numbered in chain order.
+ * Screen readers get the same choice as a button list ("Duvar 2 · 3,00 m").
+ */
+import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  footprintCorners,
+  itemDims,
+  KITCHEN_NO_GO,
+  kitchenChain,
+  layoutRuns,
+  resolveWall,
+  runWallKey,
+  type WallSegment,
+} from '@keyif/scene-engine';
+import type { KitchenRunWallRef } from '@keyif/scene-schema';
+import { cn } from '../lib/cn';
+import { dimsOf, useEditorStore } from './editor.store';
+
+export const wallRefKey = (ref: KitchenRunWallRef) => ('wallId' in ref ? `w:${ref.wallId}` : `s:${ref.structureId}:${ref.side}`);
+
+interface Choice {
+  ref: KitchenRunWallRef;
+  key: string;
+  segment: WallSegment;
+  /** Shown to people: the room wall's number, or the partition and its face. */
+  label: string;
+  hasRun: boolean;
+}
+
+/** Every pickable wall of the room: the room walls (by id) and both faces of each partition. */
+export function useWallChoices(): Choice[] {
+  const { t } = useTranslation();
+  const room = useEditorStore((s) => s.room);
+  const scene = useEditorStore((s) => s.scene);
+  const templates = useEditorStore((s) => s.templates);
+  return useMemo(() => {
+    if (!room || !scene) return [];
+    const occupied = new Set<string>();
+    for (const l of layoutRuns(room, scene, null, templates).runs.values()) if (l.frame && l.members.length && l.run.kind === 'BASE') occupied.add(runWallKey(l));
+    const out: Choice[] = [];
+    (room.walls ?? []).forEach((wall, index) => {
+      const ref = { wallId: wall.id };
+      const r = resolveWall(room, ref);
+      if (r) out.push({ ref, key: wallRefKey(ref), segment: r.segment, label: t('editor.kitchen.pick.wall', { n: index + 1 }), hasRun: occupied.has(wallRefKey(ref)) });
+    });
+    (room.structures ?? [])
+      .filter((st) => st.kind === 'WALL')
+      .forEach((st, k) =>
+        (['A', 'B'] as const).forEach((side) => {
+          const ref = { structureId: st.id, side };
+          const r = resolveWall(room, ref);
+          if (r) out.push({ ref, key: wallRefKey(ref), segment: r.segment, label: t('editor.kitchen.pick.face', { n: k + 1, side }), hasRun: occupied.has(wallRefKey(ref)) });
+        }),
+      );
+    return out;
+  }, [room, scene, templates, t]);
+}
+
+const metres = (m: number, lng: string) => `${m.toLocaleString(lng.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
+
+export function KitchenPlanPicker({ picks, onToggle }: { picks: KitchenRunWallRef[]; onToggle: (ref: KitchenRunWallRef) => void }) {
+  const { t, i18n } = useTranslation();
+  const room = useEditorStore((s) => s.room);
+  const scene = useEditorStore((s) => s.scene);
+  const products = useEditorStore((s) => s.products);
+  const choices = useWallChoices();
+  // Numbered in the chain's own order (the wrap included) when the picks form one; else in tap order.
+  const order = useMemo(() => {
+    if (!room || !picks.length) return [] as string[];
+    const chain = kitchenChain(room, picks);
+    return 'refused' in chain ? picks.map(wallRefKey) : chain.walls.map((w) => w.key);
+  }, [room, picks]);
+  if (!room || !scene) return null;
+  const poly = room.floorPolygon;
+  const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
+  const pad = 0.6;
+  const vb = `${Math.min(...xs) - pad} ${Math.min(...zs) - pad} ${Math.max(...xs) - Math.min(...xs) + 2 * pad} ${Math.max(...zs) - Math.min(...zs) + 2 * pad}`;
+  const dims = dimsOf(products);
+  const noGo = scene.items.flatMap((item) => {
+    const d = itemDims(item, dims);
+    const category = dims.get(item.productId)?.categorySlug;
+    if (!d || !category || !KITCHEN_NO_GO.has(category)) return [];
+    const corners = footprintCorners({ cx: item.position.x, cz: item.position.z, width: d.width, depth: d.depth, rotationY: item.rotationY });
+    return [{ id: item.id, corners, name: products[item.productId]?.name ?? category, x: item.position.x, z: item.position.z }];
+  });
+  const walls = room.walls ?? [];
+  return (
+    <div className="select-none touch-pan-y" style={{ WebkitTouchCallout: 'none' }}>
+      <svg
+        data-testid="kitchen-plan-picker"
+        viewBox={vb}
+        className="h-48 w-full rounded-xl bg-ink-100 md:h-56"
+        preserveAspectRatio="xMidYMid meet"
+        aria-hidden
+      >
+        <polygon points={poly.map((p) => p.join(',')).join(' ')} fill="#f7f4ef" stroke="none" />
+        {noGo.map((n) => (
+          <g key={n.id}>
+            <polygon points={n.corners.map((c) => c.join(',')).join(' ')} fill="#a8a29e" opacity={0.8} />
+            <text x={n.x} y={n.z} fontSize={0.16} textAnchor="middle" fill="#44403c">{n.name}</text>
+          </g>
+        ))}
+        {choices.map((c) => {
+          const index = order.indexOf(c.key);
+          const picked = index >= 0;
+          const face = 'structureId' in c.ref;
+          // A partition face's band sits a little off the face (into its own side), so the two faces are tappable apart.
+          const off = face ? 0.12 : 0;
+          const [sx, sz] = [c.segment.start[0] + c.segment.inwardNormal[0] * off, c.segment.start[1] + c.segment.inwardNormal[1] * off];
+          const [ex, ez] = [c.segment.end[0] + c.segment.inwardNormal[0] * off, c.segment.end[1] + c.segment.inwardNormal[1] * off];
+          const mx = (sx + ex) / 2 + c.segment.inwardNormal[0] * 0.3, mz = (sz + ez) / 2 + c.segment.inwardNormal[1] * 0.3;
+          return (
+            <g key={c.key} data-testid={`kitchen-pick-${c.key}`} opacity={c.hasRun ? 0.35 : 1}>
+              <line x1={sx} y1={sz} x2={ex} y2={ez} stroke={picked ? '#059669' : '#1f1b16'} strokeWidth={picked ? 6 : 3} vectorEffect="non-scaling-stroke" strokeLinecap="round" />
+              {/* The 44 px tap band. */}
+              <line
+                x1={sx} y1={sz} x2={ex} y2={ez} stroke="transparent" strokeWidth={44} vectorEffect="non-scaling-stroke"
+                style={{ cursor: 'pointer', pointerEvents: 'stroke' }} onClick={() => onToggle(c.ref)}
+              />
+              {picked && (
+                <g pointerEvents="none">
+                  <circle cx={mx} cy={mz} r={0.16} fill="#059669" />
+                  <text x={mx} y={mz + 0.06} fontSize={0.18} textAnchor="middle" fill="white" fontWeight={600}>{index + 1}</text>
+                </g>
+              )}
+            </g>
+          );
+        })}
+        {room.openings.map((o) => {
+          const wall = walls[o.wallIndex] ? resolveWall(room, { wallId: walls[o.wallIndex]!.id })?.segment : undefined;
+          if (!wall) return null;
+          const a = [wall.start[0] + wall.dir[0] * o.offset, wall.start[1] + wall.dir[1] * o.offset];
+          const b = [a[0]! + wall.dir[0] * o.width, a[1]! + wall.dir[1] * o.width];
+          return (
+            <line key={o.id} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={o.type === 'WINDOW' ? '#2563eb' : '#dc2626'} strokeWidth={6} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+          );
+        })}
+      </svg>
+      <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={t('editor.kitchen.pick.list')}>
+        {choices.map((c) => {
+          const index = order.indexOf(c.key);
+          return (
+            <li key={c.key}>
+              <button
+                type="button"
+                aria-pressed={index >= 0}
+                onClick={() => onToggle(c.ref)}
+                className={cn(
+                  'h-11 rounded-full border px-3 text-[13px] font-medium',
+                  index >= 0 ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-ink-200 bg-ink-50 text-ink-700',
+                  c.hasRun && 'opacity-60',
+                )}
+              >
+                {index >= 0 ? `${index + 1}. ` : ''}
+                {c.label} · {metres(c.segment.length, i18n.language)}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

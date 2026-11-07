@@ -21,6 +21,7 @@ import { groupIssues, issueText } from './issues';
 import { recessGuestIdsOf } from './recessSelectors';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
+import { KitchenSheet } from './KitchenSheet';
 import { useStructureMovePersister } from './useStructureMovePersister';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
@@ -279,6 +280,7 @@ export function EditorShell({
           store.sheet === 'structures' ||
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && <KitchenSheet onClose={closeSheet} />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}

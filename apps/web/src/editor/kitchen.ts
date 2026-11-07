@@ -139,7 +139,7 @@ export function planRefusal(r: RunPlanRefusal): RunRefusal {
     case 'aisle.refuseU':
       return { key: 'editor.kitchen.aisle.refuseU', params: { cm: r.cm } };
     case 'corner':
-      return { key: 'editor.kitchen.corner', params: { vertex: r.vertex } };
+      return { key: 'editor.kitchen.refuse.cornerChoice', params: { vertex: r.vertex } };
     case 'refuse.config':
       return { key: 'editor.kitchen.refuse.config', params: { role: r.role } };
     case 'unavailable':
@@ -164,14 +164,13 @@ export const KITCHEN_REFUSAL_KEYS: readonly string[] = [
   'editor.run.locked',
   'editor.placementLimit',
   'editor.kitchen.unavailable',
-  'editor.kitchen.corner',
   'editor.kitchen.aisle.refuseU',
   'editor.kitchen.limit.runs',
   'editor.kitchen.limit.modules',
   ...['empty', 'tooMany', 'notAdjacent', 'faceMixed', 'hasRun', 'unknownWall'].map((k) => `editor.kitchen.chain.${k}`),
   ...[
     'config', 'overflow', 'occupied', 'opening', 'corner', 'obstacle', 'cornerModule', 'cornerSwap', 'noNeighbour', 'kind',
-    'noWall', 'block', 'nothing', 'detached', 'notACorner', 'notAllowed', 'dragging', 'wallTooLow', 'notDragging',
+    'noWall', 'block', 'nothing', 'detached', 'notACorner', 'notAllowed', 'dragging', 'wallTooLow', 'notDragging', 'cornerChoice',
   ].map((k) => `editor.kitchen.refuse.${k}`),
 ];
 

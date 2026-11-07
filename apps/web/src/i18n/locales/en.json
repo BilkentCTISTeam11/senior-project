@@ -3330,7 +3330,6 @@
     },
     "kitchen": {
       "unavailable": "The Kitchen tool is not available right now.",
-      "corner": "The chosen corner type does not fit this corner.",
       "chain": {
         "empty": "Pick at least one wall first.",
         "tooMany": "You can pick at most three walls.",
@@ -3366,7 +3365,8 @@
         "notAllowed": "This corner type cannot be used at this corner.",
         "dragging": "Finish the drag in progress first.",
         "wallTooLow": "The ceiling is too low for wall units on this wall.",
-        "notDragging": "This change can only be made during a drag."
+        "notDragging": "This change can only be made during a drag.",
+        "cornerChoice": "The chosen corner type does not fit this corner."
       },
       "shortWorktop": "The worktop is {{cm}} cm in total; at least 180 cm is recommended for comfortable work.",
       "wallTooLow": "The ceiling is {{cm}} cm; no wall units were placed on this wall.",
@@ -3405,7 +3405,101 @@
       },
       "freeStretch": "{{cm}} cm left free (no module fits).",
       "lookSkipped_one": "{{count}} module does not offer this finish and was left unchanged.",
-      "lookSkipped_other": "{{count}} modules do not offer this finish and were left unchanged."
+      "lookSkipped_other": "{{count}} modules do not offer this finish and were left unchanged.",
+      "title": "Kitchen",
+      "entry": "Kitchen",
+      "card": {
+        "title": "Design a kitchen",
+        "body": "Pick the walls; units, sink and worktop are laid out for you."
+      },
+      "pick": {
+        "wall": "Wall {{n}}",
+        "face": "Partition {{n}} · side {{side}}",
+        "list": "Walls",
+        "hint": "Tap the walls for the kitchen (up to three adjoining walls, or one partition face)."
+      },
+      "shape": {
+        "straight": "Straight kitchen",
+        "L": "L-shaped kitchen",
+        "U": "U-shaped kitchen"
+      },
+      "next": "Continue",
+      "create": "Create",
+      "done": "Kitchen created: {{runs}} runs, {{modules}} modules.",
+      "corner": {
+        "title": "Corners",
+        "n": "Corner {{n}}",
+        "L": "L corner",
+        "BLIND": "Blind corner",
+        "NONE": "No corner unit",
+        "lBlocked": "An L corner does not fit: there is a {{what}} within 90 cm of the corner.",
+        "what": {
+          "door": "door",
+          "window": "window",
+          "tall": "tall unit",
+          "noGo": "boiler, radiator or similar",
+          "structure": "column or partition",
+          "wallEnd": "wall end",
+          "angle": "corner that is not square",
+          "run": "another run",
+          "step": "floor step"
+        },
+        "blindBlocked": "Neither wall has room for a blind corner.",
+        "noneBlocked": "There is no room for a plain corner joint.",
+        "continuingWall": "Continuing wall: {{wall}}",
+        "first": "first wall",
+        "second": "second wall"
+      },
+      "fridge": {
+        "title": "Fridge",
+        "solo": "Freestanding",
+        "builtIn": "Built-in",
+        "none": "Not in the kitchen",
+        "width": "Fridge width",
+        "noTemplate": "This line has no built-in fridge unit."
+      },
+      "extras": {
+        "ovenTall": "Tall oven unit",
+        "pantry": "Pantry unit"
+      },
+      "wallUnits": "Wall units",
+      "wallHeight": {
+        "title": "Wall unit height",
+        "auto": "From the ceiling",
+        "fromCeiling": "{{cm}} cm (ceiling {{ceiling}} m)"
+      },
+      "ceilingClose": "Close up to the ceiling ({{cm}} cm cornice)",
+      "fill": {
+        "title": "Filling",
+        "auto": "Fill automatically",
+        "empty": "Start empty"
+      },
+      "endPanels": "End panels at open ends",
+      "doorSegment": "Other side of the door ({{cm}} cm, +1 placement)",
+      "look": {
+        "title": "Look",
+        "frontFinish": "Fronts",
+        "handle": "Handle",
+        "carcass": "Carcass",
+        "worktop": "Worktop"
+      },
+      "summary": {
+        "title": "Summary",
+        "counts": "{{runs}} runs, {{modules}} modules",
+        "sink": "Sink placed.",
+        "cookingZone": "Cooking zone reserved.",
+        "fridge": {
+          "SOLO": "A {{cm}} cm gap for a freestanding fridge.",
+          "BUILT_IN": "A built-in fridge unit.",
+          "NONE": "No fridge in the kitchen."
+        }
+      },
+      "overQuota": "This design is over its plan's placement limit; remove items or upgrade your plan to save it.",
+      "plans": "Plans",
+      "quotaHint": "Turning wall units off halves the number of runs.",
+      "module": {
+        "position": "Position"
+      }
     }
   },
   "messages": {

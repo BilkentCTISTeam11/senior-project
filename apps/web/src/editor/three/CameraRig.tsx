@@ -52,6 +52,16 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
   const elevationWall = useEditorStore((s) => s.elevationWall);
   const dragging = useEditorStore((s) => s.dragging);
   const setOrbiting = useEditorStore((s) => s.setOrbiting);
+  // CV3-05a §6.1 (M9): on a phone the non-modal kitchen sheet covers the bottom of the view; the projection is shifted
+  // by half its height (≤ 45 %), so what the camera looks at stays centred in the part above the sheet.
+  const kitchenOffset = sheet === 'kitchen' && size.width < 768 ? Math.round(size.height * 0.225) : 0;
+  useEffect(() => {
+    const cam = camera as PerspectiveCamera;
+    if (!cam.isPerspectiveCamera) return;
+    if (kitchenOffset > 0) cam.setViewOffset(size.width, size.height, 0, kitchenOffset, size.width, size.height);
+    else cam.clearViewOffset();
+    return () => cam.clearViewOffset();
+  }, [camera, kitchenOffset, size.width, size.height]);
   const lightingMode = sheet === 'lighting' && (mode === 'ORBIT' || mode === 'DOLLHOUSE')
     ? mode
     : null;

@@ -90,6 +90,9 @@ export interface KitchenSlice {
   runDrag: RunDrag | null;
   /** m6: the scene before a chain of coalesced stepper presses. */
   runSteps: { start: SceneDocument } | null;
+  /** CV3-05a §6.1: the Mutfak tool's setup (picked walls and options) while the sheet is open; the ghost previews it. */
+  kitchenDraft: KitchenCreateRequest | null;
+  setKitchenDraft: (draft: KitchenCreateRequest | null) => void;
   /** The last refusal of a run action (the sheet announces it in its live region). */
   runNotice: { refusal: RunRefusal; seq: number } | null;
   /** §5.1: `customFurnitureEnabled && !readOnly`. */
@@ -667,6 +670,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     runDrag: null,
     runSteps: null,
     runNotice: null,
+    kitchenDraft: null,
+    setKitchenDraft: (kitchenDraft) => set({ kitchenDraft }),
     runEditingEnabled: enabled,
 
     loadKitchenCatalog: () => {

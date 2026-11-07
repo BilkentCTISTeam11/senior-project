@@ -123,3 +123,17 @@ describe('cornerChangePlan obstacles (05a1b review mn5/n5)', () => {
     expect(cornerChangePlan(layoutRuns(room, scene, lineDims, CATALOG), 0, 'BASE', choice, { obstacles: new Map() })).toMatchObject({ ok: true });
   });
 });
+
+describe('planKitchen beside an existing run (05a2)', () => {
+  it('a second straight kitchen on the next wall stops a plain-corner reserve short: no collision, no BLOCK', () => {
+    const first = ok(plan(room, request({ picks: [w('w0')], fridge: { kind: 'NONE' } })));
+    const scene = sceneWithPlan(room, sceneFor(room), first.runs, first.members, CATALOG, lineDims);
+    const second = ok(plan(room, request({ picks: [w('w3')], fridge: { kind: 'NONE' } }), scene));
+    const next = sceneWithPlan(room, scene, second.runs, second.members, CATALOG, lineDims);
+    expect(issuesOf(next).filter((i) => i.endsWith(':BLOCK'))).toEqual([]);
+    // w3 runs from (0, 2.4) to the vertex at (0, 0): its base modules end at least 0.62 m from it.
+    const base = runOf(next, 'w3', 'BASE');
+    const ends = along(next, base.id).map((x) => Number(x.split(', ')[1]!.replace(']', '')));
+    expect(Math.max(...ends)).toBeLessThanOrEqual(2.4 - 0.62 + 1e-9);
+  });
+});

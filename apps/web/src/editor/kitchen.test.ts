@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { emptyScene } from '@keyif/scene-schema';
 import { templateCatalogOf, type KitchenPlanWarning } from '@keyif/scene-engine';
 import { testI18n } from '../test-i18n';
+import en from '../i18n/locales/en.json';
+import tr from '../i18n/locales/tr.json';
 import {
   KITCHEN_REFUSAL_KEYS,
   KITCHEN_WARNING_CODES,
@@ -99,6 +101,22 @@ describe('kitchen helpers', () => {
     expect(overPlacementLimit(scene, 2)).toBe(false);
     expect(overPlacementLimit(scene, null)).toBe(false);
     expect(overPlacementLimit(null, 0)).toBe(false);
+  });
+});
+
+describe('kitchen UI keys (§6.5)', () => {
+  const flat = (o: unknown, prefix = ''): string[] =>
+    o && typeof o === 'object' ? Object.entries(o).flatMap(([k, v]) => flat(v, prefix ? `${prefix}.${k}` : k)) : [prefix];
+  it('tr and en hold the same editor.kitchen keys, including the §6.5 set', () => {
+    const trKeys = flat(tr.editor.kitchen).sort();
+    expect(flat(en.editor.kitchen).sort()).toEqual(trKeys);
+    for (const key of [
+      'corner.lBlocked', 'corner.continuingWall', 'fridge.title', 'fridge.solo', 'fridge.builtIn', 'fridge.none', 'fridge.width',
+      'extras.ovenTall', 'extras.pantry', 'wallHeight.fromCeiling', 'ceilingClose', 'aisle.refuseU', 'aisle.narrow', 'shortWorktop',
+      'wallTooLow', 'fridgeNoWall', 'noCookingZone', 'noGo.petek', 'noGo.kombi', 'noGo.termosifon', 'noGo.klima', 'freeStretch',
+      'module.position', 'chain.faceMixed',
+    ])
+      expect(trKeys, key).toContain(key);
   });
 });
 

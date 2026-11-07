@@ -975,6 +975,7 @@ export function planKitchen(
   };
   const newId = options.newId ?? defaultIds(scene);
   const walls = planWalls(ctx, chain);
+  reserveNeighbourCorners(ctx, chain, walls);
 
   // Corners in chain order: each one's options see what the previous corner took from the shared wall.
   const cornerOpts: KitchenCornerOptions[] = [];
@@ -2742,4 +2743,44 @@ export function planWallRunsFor(
   if ((scene.kitchenRuns?.length ?? 0) + out.kitchenRuns.length > (options.maxRuns ?? 8)) return { refused: 'limit.runs' };
   if (scene.items.filter((i) => i.runId !== undefined && i.slot === undefined).length + out.members.length > (options.maxMembers ?? 60)) return { refused: 'limit.modules' };
   return { runs: out.kitchenRuns, members: out.members, warnings: ctx.warnings };
+}
+
+/**
+ * 05a2: a chain end at a room vertex where the neighbouring wall (outside the chain) already holds a run of the same
+ * kind reaching that vertex. The engine pairs the two runs implicitly there, so the new run stops a plain-corner joiner
+ * reserve short (as `planWallRunsFor` does for wall units): two straight kitchens meeting at a vertex never collide.
+ */
+function reserveNeighbourCorners(ctx: Ctx, chain: KitchenChain, walls: PlanWall[]): void {
+  if (!ctx.scene.kitchenRuns?.length || !walls.length) return;
+  const n = ctx.room.floorPolygon.length;
+  const layout = layoutRuns(ctx.room, ctx.scene, ctx.dims, ctx.catalog);
+  const ring = wallsOf(ctx.polygon);
+  const reaches = (wallIndex: number, side: 'start' | 'end', kind: 'BASE' | 'WALL') =>
+    [...layout.runs.values()].some((x) => {
+      if (x.run.kind !== kind || !x.frame || !x.members.length || x.frame.roomWallIndex !== wallIndex) return false;
+      const spans = x.members.map((m) => alongInterval(x.frame!, m.t0, m.t1));
+      const a = Math.min(...spans.map((sp) => sp[0])), b = Math.max(...spans.map((sp) => sp[1]));
+      const reach = kind === 'BASE' ? 0.6 + WORKTOP_FRONT_OVERHANG : 0.35;
+      return side === 'start' ? a < reach + EPS : b > ring[wallIndex]!.length - reach - EPS;
+    });
+  for (const [k, side] of [[0, 'lo'], [walls.length - 1, 'hi']] as const) {
+    const w = walls[k]!;
+    if (w.cw.roomWallIndex === null) continue;
+    const vertex = side === 'lo' ? w.cw.roomWallIndex : (w.cw.roomWallIndex + 1) % n;
+    if (chain.corners.some((c) => c.vertex === vertex) || cornerVertex(ctx.room.floorPolygon, vertex).status === 'reflex') continue;
+    const neighbour = side === 'lo' ? (w.cw.roomWallIndex - 1 + n) % n : (w.cw.roomWallIndex + 1) % n;
+    if (chain.walls.some((x) => x.roomWallIndex === neighbour)) continue;
+    const at = side === 'lo' ? 'end' : 'start';
+    // This wall is the joiner: the neighbour's run owns the corner.
+    const owner = side === 'lo' ? 'P' : 'Q';
+    if (reaches(neighbour, at, 'BASE')) {
+      const reserve = cornerPlan(ctx, vertex, 'BASE', { type: 'NONE', owner }).joinerReserve + WORKTOP_FRONT_OVERHANG + 0.005;
+      w.base.push(side === 'lo' ? { u0: -1, u1: reserve, kind: 'run', id: 'corner', blocks: true } : { u0: w.L - reserve, u1: w.L + 1, kind: 'run', id: 'corner', blocks: true });
+      w.base.sort((a, b) => a.u0 - b.u0);
+    }
+    if (reaches(neighbour, at, 'WALL')) {
+      const reserve = cornerPlan(ctx, vertex, 'WALL', { type: 'NONE', owner }).joinerReserve + 0.005;
+      w.cw.occupied.WALL.push(side === 'lo' ? [-1, reserve] : [w.L - reserve, w.L + 1]);
+    }
+  }
 }

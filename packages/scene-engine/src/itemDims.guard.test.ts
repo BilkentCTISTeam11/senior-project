@@ -75,6 +75,8 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/editor.store.ts", "const hung = curtainOnRail(rail, curtainWall, along, geometricSize(product).height);", "curtain: effective product (hangCurtains, moveItem)"],
   ["apps/web/src/editor/editor.store.ts", "return Boolean(item && state.products[item.productId]?.fixtureType !== 'NONE');", "fixture type"],
   ["apps/web/src/editor/editor.store.ts", "const fixtureType = products[item.productId]?.fixtureType;", "fixture type"],
+  ["apps/web/src/editor/KitchenPlanPicker.tsx", "const category = dims.get(item.productId)?.categorySlug;", "no-go category for the wall picker (CV3-05a R5); the size is itemDims"],
+  ["apps/web/src/editor/KitchenPlanPicker.tsx", "return [{ id: item.id, corners, name: products[item.productId]?.name ?? category, x: item.position.x, z: item.position.z }];", "product name label"],
   ["apps/web/src/editor/kitchen.store.ts", "const entry = e.templates.get(i.productId);", "template current revision of a narrowed filler (CV3-05a setCorner); its size is the plan's"],
   ["apps/web/src/editor/kitchen.store.ts", "const entry = e.templates.get(item.productId);", "template current revision and finish kinds (CV3-05a §5.2 config and look)", 2],
   ["apps/web/src/editor/kitchen.store.ts", "const entry = e.templates.get(m.productId);", "planned member's template (module type for buildRunMember)"],

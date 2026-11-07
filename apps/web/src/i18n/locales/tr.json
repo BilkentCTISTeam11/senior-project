@@ -3328,7 +3328,6 @@
     },
     "kitchen": {
       "unavailable": "Mutfak aracı şu an kullanılamıyor.",
-      "corner": "Seçilen köşe türü bu köşeye uymuyor.",
       "chain": {
         "empty": "Önce en az bir duvar seç.",
         "tooMany": "En fazla üç duvar seçebilirsin.",
@@ -3364,7 +3363,8 @@
         "notAllowed": "Bu köşe türü bu köşede kullanılamıyor.",
         "dragging": "Önce süren sürüklemeyi bitir.",
         "wallTooLow": "Tavan çok alçak; bu duvara üst dolap konamıyor.",
-        "notDragging": "Bu değişiklik yalnızca sürükleme sırasında yapılabilir."
+        "notDragging": "Bu değişiklik yalnızca sürükleme sırasında yapılabilir.",
+        "cornerChoice": "Seçilen köşe türü bu köşeye uymuyor."
       },
       "shortWorktop": "Tezgâh toplam {{cm}} cm; rahat bir çalışma için en az 180 cm önerilir.",
       "wallTooLow": "Tavan {{cm}} cm; bu duvara üst dolap konmadı.",
@@ -3403,7 +3403,101 @@
       },
       "freeStretch": "{{cm}} cm boş kaldı (modül sığmıyor).",
       "lookSkipped_one": "{{count}} modül bu rengi desteklemediği için değişmedi.",
-      "lookSkipped_other": "{{count}} modül bu rengi desteklemediği için değişmedi."
+      "lookSkipped_other": "{{count}} modül bu rengi desteklemediği için değişmedi.",
+      "title": "Mutfak",
+      "entry": "Mutfak",
+      "card": {
+        "title": "Mutfak tasarla",
+        "body": "Duvarları seç; dolaplar, evye ve tezgâh otomatik yerleşsin."
+      },
+      "pick": {
+        "wall": "Duvar {{n}}",
+        "face": "Bölme {{n}} · {{side}} yüzü",
+        "list": "Duvarlar",
+        "hint": "Mutfak kurulacak duvarlara dokun (en fazla üç bitişik duvar ya da bir bölme yüzü)."
+      },
+      "shape": {
+        "straight": "Düz mutfak",
+        "L": "L mutfak",
+        "U": "U mutfak"
+      },
+      "next": "Devam",
+      "create": "Oluştur",
+      "done": "Mutfak oluşturuldu: {{runs}} dizi, {{modules}} modül.",
+      "corner": {
+        "title": "Köşeler",
+        "n": "Köşe {{n}}",
+        "L": "L köşe",
+        "BLIND": "Kör köşe",
+        "NONE": "Köşesiz",
+        "lBlocked": "L köşe sığmıyor: köşeye 90 cm içinde {{what}} var.",
+        "what": {
+          "door": "kapı",
+          "window": "pencere",
+          "tall": "boy dolap",
+          "noGo": "kombi, petek ya da benzeri",
+          "structure": "kolon ya da bölme",
+          "wallEnd": "duvar sonu",
+          "angle": "dik olmayan köşe",
+          "run": "başka bir dizi",
+          "step": "zemin basamağı"
+        },
+        "blindBlocked": "Kör köşe için iki duvarda da yeterli yer yok.",
+        "noneBlocked": "Köşesiz birleşim için yer yok.",
+        "continuingWall": "Devam eden duvar: {{wall}}",
+        "first": "ilk duvar",
+        "second": "ikinci duvar"
+      },
+      "fridge": {
+        "title": "Buzdolabı",
+        "solo": "Solo",
+        "builtIn": "Ankastre",
+        "none": "Mutfakta değil",
+        "width": "Buzdolabı genişliği",
+        "noTemplate": "Bu seride ankastre buzdolabı dolabı yok."
+      },
+      "extras": {
+        "ovenTall": "Fırın boy dolabı",
+        "pantry": "Kiler dolabı"
+      },
+      "wallUnits": "Üst dolaplar",
+      "wallHeight": {
+        "title": "Üst dolap yüksekliği",
+        "auto": "Tavana göre",
+        "fromCeiling": "{{cm}} cm (tavan {{ceiling}} m)"
+      },
+      "ceilingClose": "Tavana kadar kapat ({{cm}} cm korniş)",
+      "fill": {
+        "title": "Doldurma",
+        "auto": "Otomatik doldur",
+        "empty": "Boş başla"
+      },
+      "endPanels": "Açık uçlara yan panel",
+      "doorSegment": "Kapının diğer tarafı ({{cm}} cm, +1 yerleşim)",
+      "look": {
+        "title": "Görünüm",
+        "frontFinish": "Kapaklar",
+        "handle": "Kulp",
+        "carcass": "Gövde",
+        "worktop": "Tezgâh"
+      },
+      "summary": {
+        "title": "Özet",
+        "counts": "{{runs}} dizi, {{modules}} modül",
+        "sink": "Evye yerleştirildi.",
+        "cookingZone": "Pişirme bölgesi ayrıldı.",
+        "fridge": {
+          "SOLO": "Solo buzdolabı için {{cm}} cm boşluk.",
+          "BUILT_IN": "Ankastre buzdolabı dolabı.",
+          "NONE": "Buzdolabı mutfakta değil."
+        }
+      },
+      "overQuota": "Bu tasarım planının yerleşim sınırını aşıyor; kaydetmek için ürün çıkar ya da planını yükselt.",
+      "plans": "Planlar",
+      "quotaHint": "Üst dolapları kapatmak dizi sayısını yarıya indirir.",
+      "module": {
+        "position": "Konum"
+      }
     }
   },
   "messages": {

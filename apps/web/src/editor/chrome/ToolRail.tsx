@@ -1,5 +1,6 @@
 import {
   BrickWall,
+  ChefHat,
   Columns3,
   DoorOpen,
   LayoutGrid,
@@ -90,6 +91,7 @@ export function ToolRail() {
   const openSheet = useEditorStore((s) => s.openSheet);
   const openCatalog = useEditorStore((s) => s.openCatalog);
   const canPlace = mode !== 'FLOOR_PLAN';
+  const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
   const catalogOpen = sheet === 'catalog';
 
   // Phone footprint: 48 px buttons at right-3. Full-width banners keep `--tool-rail-clearance` (styles.css) clear of it.
@@ -119,6 +121,19 @@ export function ToolRail() {
                 {t(labelKey)}
               </MenuItem>
             ))}
+            {kitchenEnabled && (
+              // CV3-05a OD1: the Mutfak tool (flag on and editable only).
+              <MenuItem
+                icon={<ChefHat className="size-4 text-ink-500" aria-hidden />}
+                active={sheet === 'kitchen'}
+                onClick={() => {
+                  openSheet(sheet === 'kitchen' ? null : 'kitchen');
+                  close();
+                }}
+              >
+                {t('editor.kitchen.entry')}
+              </MenuItem>
+            )}
             <MenuSeparator />
             <MenuItem
               icon={<Paintbrush className="size-4 text-ink-500" aria-hidden />}

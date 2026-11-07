@@ -10,6 +10,14 @@ interface Props {
   children: ReactNode;
   /** Optional strip rendered under the title (e.g. the room panel's tabs). */
   tabs?: ReactNode;
+  /**
+   * CV3-05a §6.1 (M9): `false` keeps the 3D view usable: no backdrop, the wrapper lets pointers through and only the
+   * panel takes them; on phones the panel is at most 45 % of the height. The panel also locks page zoom gestures, text
+   * selection and the iOS callout (CV2-13 A2/A3), so a drag on it never zooms or selects.
+   */
+  modal?: boolean;
+  /** Extra test id on the panel. */
+  testId?: string;
 }
 
 /**
@@ -17,7 +25,7 @@ interface Props {
  * "CostSummaryPanel": 420 px, 20 px radius) and does not block the viewport; on phones it is a
  * bottom sheet over a dimmed viewport (FR-MOB-06).
  */
-export function Sheet({ title, onClose, children, tabs }: Props) {
+export function Sheet({ title, onClose, children, tabs, modal = true, testId }: Props) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
   // Focus moves into the panel when it opens and back to whatever opened it when it closes.
@@ -34,19 +42,28 @@ export function Sheet({ title, onClose, children, tabs }: Props) {
       tabIndex={-1}
       role="dialog"
       aria-label={title}
-      className="absolute inset-0 z-20 flex items-end outline-none md:inset-auto md:right-[108px] md:top-[104px] md:block md:w-[420px] md:max-w-[calc(100%-140px)]"
+      aria-modal={modal ? undefined : false}
+      className={cn(
+        'absolute inset-0 z-20 flex items-end outline-none md:inset-auto md:right-[108px] md:top-[104px] md:block md:w-[420px] md:max-w-[calc(100%-140px)]',
+        !modal && 'pointer-events-none md:pointer-events-auto',
+      )}
     >
-      <button
-        type="button"
-        aria-label={t('common.cancel')}
-        onClick={onClose}
-        className="absolute inset-0 bg-ink-950/30 md:hidden"
-      />
+      {modal && (
+        <button
+          type="button"
+          aria-label={t('common.cancel')}
+          onClick={onClose}
+          className="absolute inset-0 bg-ink-950/30 md:hidden"
+        />
+      )}
       <div
+        data-testid={testId}
         className={cn(
-          'relative flex max-h-[78%] w-full flex-col rounded-t-[20px] bg-ink-50 shadow-xl md:max-h-[calc(100vh-200px)] md:rounded-[20px]',
+          'relative flex w-full flex-col rounded-t-[20px] bg-ink-50 shadow-xl md:max-h-[calc(100vh-200px)] md:rounded-[20px]',
+          modal ? 'max-h-[78%]' : 'pointer-events-auto max-h-[45%] touch-pan-y select-none',
           FLOAT_SHADOW,
         )}
+        style={modal ? undefined : { WebkitTouchCallout: 'none' }}
       >
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-ink-300 md:hidden" aria-hidden />
         <div className="flex items-center gap-2 px-5 pb-2 pt-3 md:pt-5">

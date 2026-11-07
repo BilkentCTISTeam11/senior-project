@@ -148,7 +148,9 @@ export type Sheet =
   | 'structures'
   | 'lighting'
   | 'variant'
-  | 'cost';
+  | 'cost'
+  /** CV3-05a §6.1: the Mutfak tool (non-modal). */
+  | 'kitchen';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
 /** Metres. Applied the first time a baseboard is turned on; the height slider then owns it. */
@@ -1688,6 +1690,7 @@ const state: EditorState = {
       runDrag: null,
       runSteps: null,
       runNotice: null,
+      kitchenDraft: null,
       // The palette is merged into `templates`, which this load replaces: it is read again on the next Mutfak entry.
       kitchenCatalog: { status: 'idle', lineId: get().kitchenCatalog.lineId },
       dirty: false,
