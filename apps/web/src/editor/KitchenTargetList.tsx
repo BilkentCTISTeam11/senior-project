@@ -23,10 +23,27 @@ export function KitchenTargetList() {
   const focused = useRef<string | null>(null);
   // Review a11y M3: when "Hedef seçin" starts, focus goes to the first target of the list (the way in without a pointer);
   // it is not moved again while the mode stays on.
+  // CV3-05a5d: cancelling "Hedef seçin" (Cancel, X, Esc) returns focus to where the step was started ("Modül ekle" or the
+  // control that held focus), not to <body>. A successful insert has its own focus request (the new row) and wins.
+  const opener = useRef<HTMLElement | null>(null);
+  const wasPending = useRef(false);
   useEffect(() => {
     if (!insert) {
       focused.current = null;
+      if (wasPending.current) {
+        wasPending.current = false;
+        const active = document.activeElement;
+        if (!useEditorStore.getState().kitchenModulePicker && (!active || active === document.body)) {
+          const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="kitchen-add-module"]');
+          back?.focus();
+        }
+      }
       return;
+    }
+    if (!wasPending.current) {
+      wasPending.current = true;
+      const active = document.activeElement;
+      opener.current = active instanceof HTMLElement && active !== document.body && !active.closest('[data-kitchen-picker]') ? active : null;
     }
     if (focused.current === insert.productId) return;
     const first = list.current?.querySelector('button');

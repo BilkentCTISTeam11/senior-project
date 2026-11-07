@@ -15,7 +15,7 @@ import { useEditorStore } from './editor.store';
 import { editorKeydown } from './editorShortcuts';
 import { glyphModelOf } from './kitchenCardGlyph';
 import { KitchenModulePicker } from './KitchenModulePicker';
-import { KitchenTargetList } from './KitchenTargetList';
+import { KitchenAddModule, KitchenTargetList } from './KitchenTargetList';
 import { moduleCards } from './kitchenModuleCards';
 import { KitchenSheet } from './KitchenSheet';
 import { selectedInsertPoint } from './kitchenTargetUi';
@@ -313,6 +313,31 @@ describe('insert flow', () => {
     expect(s().scene!.items.length).toBe(count + 1);
     expect(s().kitchenInsert).toBeNull();
     expect(s().past).toHaveLength(1);
+  });
+
+  it('05a5d: cancelling "Hedef seçin" (Cancel, X, Esc) returns focus to "Modül ekle", not to <body>', async () => {
+    for (const how of ['cancel', 'close', 'esc'] as const) {
+      if (root) act(() => root.unmount());
+      container?.remove();
+      act(() => s().openKitchenModulePicker(true));
+      await render(
+        <>
+          <KitchenModulePicker />
+          <KitchenAddModule />
+        </>,
+      );
+      await click(card('cekmeceli-alt'));
+      expect(s().kitchenInsert).not.toBeNull();
+      const hint = container.querySelector('[data-testid="kitchen-target-hint"]')!;
+      const button =
+        how === 'cancel'
+          ? [...hint.querySelectorAll('button')].find((b) => b.textContent === 'Vazgeç')!
+          : hint.querySelector<HTMLButtonElement>('[data-testid="kitchen-target-close"]')!;
+      if (how === 'esc') act(() => void editorKeydown(new KeyboardEvent('keydown', { key: 'Escape' }), () => undefined));
+      else await click(button);
+      expect(s().kitchenInsert).toBeNull();
+      expect(document.activeElement).toBe(container.querySelector('[data-testid="kitchen-add-module"]'));
+    }
   });
 
   it('a selected member takes the module right after it, closes the picker and announces it', async () => {
