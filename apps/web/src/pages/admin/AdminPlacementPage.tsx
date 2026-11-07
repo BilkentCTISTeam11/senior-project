@@ -166,17 +166,22 @@ function Rules({ data }: { data: PlacementOverview }) {
   const leaves = data.categories.filter((c) => c.isLeaf);
   const [categoryId, setCategoryId] = useState(data.rules[0]?.categoryId ?? leaves[0]?.id ?? '');
   const rule = data.rules.find((r) => r.categoryId === categoryId);
-  const [draft, setDraft] = useState<{ key: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowed: Anchor[]; carriesItems: boolean; acceptsRecessed: boolean; recessDefault: string }>();
+  const [draft, setDraft] = useState<{ key: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowed: Anchor[]; carriesItems: boolean; acceptsRecessed: boolean; recessDefault: string; softGuests: string; softFraction: string }>();
   // The form follows the chosen category until it is edited.
   const form =
     draft && draft.key === categoryId
       ? draft
-      : { key: categoryId, defaultAnchor: rule?.defaultAnchor ?? 'FLOOR', defaultFixture: rule?.defaultFixture ?? 'NONE', allowed: rule?.allowedAnchors ?? ['FLOOR'], carriesItems: rule?.carriesItems ?? false, acceptsRecessed: rule?.acceptsRecessed ?? false, recessDefault: rule?.defaultRecessDepth == null ? '' : String(rule.defaultRecessDepth) };
+      : { key: categoryId, defaultAnchor: rule?.defaultAnchor ?? 'FLOOR', defaultFixture: rule?.defaultFixture ?? 'NONE', allowed: rule?.allowedAnchors ?? ['FLOOR'], carriesItems: rule?.carriesItems ?? false, acceptsRecessed: rule?.acceptsRecessed ?? false, recessDefault: rule?.defaultRecessDepth == null ? '' : String(rule.defaultRecessDepth), softGuests: (rule?.softHostGuests ?? []).join(', '), softFraction: rule?.softHostSeatFraction == null ? '' : String(rule.softHostSeatFraction) };
   const edit = (patch: Partial<typeof form>) => setDraft({ ...form, ...patch });
   // Empty clears the fallback; a value must be 0.005..1.5 m (decimal comma accepted).
   const recessDefault = form.recessDefault.trim() === '' ? null : parseMetres(form.recessDefault);
   const recessDefaultValid = recessDefault === null || isRecessDepthInRange(recessDefault);
-  const valid = form.allowed.includes(form.defaultAnchor) && recessDefaultValid;
+  // Task 63: plain comma-separated slugs, and a seat fraction 0.05..0.95 (empty clears).
+  const softGuests = form.softGuests.split(',').map((x) => x.trim()).filter(Boolean);
+  const softFraction = form.softFraction.trim() === '' ? null : parseMetres(form.softFraction);
+  const softValid = softGuests.length <= 8 && softGuests.every((x) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(x)) &&
+    (softFraction === null || (softFraction >= 0.05 && softFraction <= 0.95));
+  const valid = form.allowed.includes(form.defaultAnchor) && recessDefaultValid && softValid;
   const pending = setRule.isPending || removeRule.isPending;
 
   return (
@@ -290,6 +295,18 @@ function Rules({ data }: { data: PlacementOverview }) {
               <div aria-live="polite">{!recessDefaultValid && <p id="pl-recess-error" className="text-xs text-danger-600">{t('admin.placement.defaultRecessInvalid')}</p>}</div>
             </div>
           </AdminWrite>
+          <AdminWrite>
+            <div className="space-y-[7px]">
+              <label htmlFor="pl-soft-guests" className="block text-xs font-semibold text-ink-700">{t('admin.placement.softHostGuests')}</label>
+              <input id="pl-soft-guests" value={form.softGuests} disabled={pending} aria-invalid={softValid ? undefined : true}
+                onChange={(e) => edit({ softGuests: e.target.value })} className={adminControl} />
+              <label htmlFor="pl-soft-fraction" className="block text-xs font-semibold text-ink-700">{t('admin.placement.softHostSeatFraction')}</label>
+              <input id="pl-soft-fraction" inputMode="decimal" value={form.softFraction} disabled={pending} aria-invalid={softValid ? undefined : true}
+                onChange={(e) => edit({ softFraction: e.target.value })} className={adminControl} />
+              <p className="text-xs text-ink-500">{t('admin.placement.softHostHint')}</p>
+              <div aria-live="polite">{!softValid && <p className="text-xs text-danger-600">{t('admin.placement.softHostInvalid')}</p>}</div>
+            </div>
+          </AdminWrite>
           {form.allowed.includes(form.defaultAnchor) ? null : <p className="text-xs text-danger-600">{t('admin.placement.defaultMustBeAllowed')}</p>}
           {(setRule.isError || removeRule.isError) && <p role="alert" className="text-sm text-danger-600">{setRule.isError ? toErrorText(t, setRule.error) : t('admin.decision.failed')}</p>}
           <div className="flex justify-end gap-2.5">
@@ -314,6 +331,8 @@ function Rules({ data }: { data: PlacementOverview }) {
                   // the loaded revision turns a concurrent rule edit into a 409.
                   ...(form.acceptsRecessed !== (rule?.acceptsRecessed ?? false) ? { acceptsRecessed: form.acceptsRecessed } : {}),
                   ...(recessDefault !== (rule?.defaultRecessDepth ?? null) ? { defaultRecessDepth: recessDefault } : {}),
+                  ...(softGuests.join(',') !== (rule?.softHostGuests ?? []).join(',') ? { softHostGuests: softGuests } : {}),
+                  ...(softFraction !== (rule?.softHostSeatFraction ?? null) ? { softHostSeatFraction: softFraction } : {}),
                   ...(rule ? { expectedUpdatedAt: rule.updatedAt } : {}),
                 })}
               >

@@ -136,6 +136,8 @@ export interface PlacementOverview {
     carriesItems: boolean;
     acceptsRecessed: boolean;
     defaultRecessDepth: number | null;
+    softHostGuests?: string[];
+    softHostSeatFraction?: number | null;
     products: number;
     mismatched: number;
     category: { id: string; name: string; depth: number };
@@ -239,7 +241,7 @@ export const useUpdatePlacementType = () =>
   );
 
 export const useSetPlacementRule = () =>
-  useCatalogMutation(({ categoryId, ...body }: { categoryId: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowedAnchors: Anchor[]; carriesItems: boolean; acceptsRecessed?: boolean; defaultRecessDepth?: number | null; expectedUpdatedAt?: string }) =>
+  useCatalogMutation(({ categoryId, ...body }: { categoryId: string; defaultAnchor: Anchor; defaultFixture: Fixture; allowedAnchors: Anchor[]; carriesItems: boolean; acceptsRecessed?: boolean; defaultRecessDepth?: number | null; softHostGuests?: string[]; softHostSeatFraction?: number | null; expectedUpdatedAt?: string }) =>
     api(`/admin/placement/rules/${categoryId}`, { method: 'PUT', body }),
   );
 

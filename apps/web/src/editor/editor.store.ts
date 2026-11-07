@@ -82,6 +82,7 @@ import {
   type PreviousSurfaceBindings,
   type ProductDims,
   productDimsOf,
+  hostAcceptsGuest,
   ensureCounterClockwise,
   isRecessGuest,
   RECESS_MARGIN,
@@ -1205,7 +1206,7 @@ function remountForSwap(item: PlacedItem, product: EditorProduct, target: 'WALL'
   const dimsAfter = dimsOf({ ...products, [product.id]: product });
   for (const guest of items.filter((i) => i.parentItemId === item.id)) {
     const recessedGuest = isRecessGuest(itemDims(guest, dimsAfter));
-    const capable = recessedGuest ? product.acceptsRecessed === true : product.carriesItems;
+    const capable = hostAcceptsGuest(dimsAfter.get(product.id), next.anchor, itemDims(guest, dimsAfter));
     if (!capable)
       return {
         ok: false,
@@ -1352,7 +1353,8 @@ export function findDuplicatePlacement(
     (x - w.start[0]) * w.dir[0] + (z - w.start[1]) * w.dir[1];
 
   const proposals: PlacedItem[] = [];
-  const steps = [1, -1, 2, -2, 3, -3];
+  // Task 63: a wall overlap is a BLOCK (never a fallback), so a wall copy searches wider before giving up.
+  const steps = [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6];
   if (item.anchor === 'SURFACE') {
     const angle = item.rotationY;
     for (const [dx, dz] of planarOffsets(size)) {
@@ -1438,6 +1440,7 @@ export function findDuplicatePlacement(
       (issue) => OVERLAP_CODES.has(issue.code) && issue.itemIds.includes(copyId) && !known.has(issueKey(issue)),
     );
     if (overlaps.length === 0) return candidate;
+    if (overlaps.some((issue) => issue.details?.kind === 'wall')) continue;
     fallback ??= candidate; // `overOriginal` already ruled out the original
   }
   return fallback;
@@ -1474,7 +1477,7 @@ const positionKey = (p: { x: number; y: number; z: number }) =>
  */
 function hostEligible(
   host: PlacedItem,
-  product: EditorProduct | undefined,
+  hostDims: ProductDims | undefined,
   guest: PlacedItem,
   guestDims?: ProductDims,
 ) {
@@ -1482,7 +1485,8 @@ function hostEligible(
     host.id !== guest.id &&
     host.parentItemId === undefined &&
     (host.anchor === 'FLOOR' || host.anchor === 'WALL') &&
-    (isRecessGuest(guestDims) ? product?.acceptsRecessed === true : product?.carriesItems === true)
+    // Task 63: the one shared rule (carriesItems, the recess capability, or a soft host such as a sofa for a cushion).
+    hostAcceptsGuest(hostDims, host.anchor, guestDims)
   );
 }
 
@@ -1736,7 +1740,7 @@ function candidates(
   return scene.items.flatMap((host) => {
     if (index.get(host.id) !== host) return [];
     const hd = itemDims(host, dims);
-    if (!hd || !hostEligible(host, products[host.productId], guest, gd)) return [];
+    if (!hd || !hostEligible(host, hd, guest, gd)) return [];
     const spot = isRecessGuest(gd)
       ? recessSpot(scene, products, host, guest, room.floorPolygon, preserveRotation ? guest.rotationY : undefined)
       : surfaceSpot(
@@ -1760,9 +1764,10 @@ export function recessNoHostKey(
   products: Record<string, EditorProduct>,
   guest: PlacedItem,
 ): 'editor.recess.noHost' | 'editor.recess.noSpot' {
-  const guestDims = itemDims(guest, dimsOf(products));
+  const dims = dimsOf(products);
+  const guestDims = itemDims(guest, dims);
   const index = surfaceItemIndex(scene);
-  return scene.items.some((host) => index.get(host.id) === host && hostEligible(host, products[host.productId], guest, guestDims))
+  return scene.items.some((host) => index.get(host.id) === host && hostEligible(host, itemDims(host, dims), guest, guestDims))
     ? 'editor.recess.noSpot'
     : 'editor.recess.noHost';
 }
@@ -2854,8 +2859,8 @@ const state: EditorState = {
       // result never depends on member order; zero or several fitting roots refuse the whole bundle (CV2-09b1).
       const fitting: PlacedItem[] = [];
       for (const host of items) {
-        if (!hostEligible(host, bundleProducts[host.productId], guest, guestDims)) continue;
         const hostDims = itemDims(host, dimsOf(bundleProducts))!;
+        if (!hostEligible(host, hostDims, guest, guestDims)) continue;
         if (
           !surfaceContainsPoint(
             host,
@@ -2981,7 +2986,7 @@ const state: EditorState = {
     for (const guest of items.filter((i) => i.parentItemId === itemId)) {
       // Each guest needs the capability that fits it: carriesItems for an ordinary one, acceptsRecessed for a recessed one.
       const recessedGuest = isRecessGuest(itemDims(guest, dimsAfter));
-      const capable = recessedGuest ? product.acceptsRecessed === true : product.carriesItems;
+      const capable = hostAcceptsGuest(dimsAfter.get(product.id), next.anchor, itemDims(guest, dimsAfter));
       const supported = capable
         ? supportGuestDetailed(room, items, updatedProducts, guest)
         : ({ ok: false, reason: recessedGuest ? recessNoticeKey('recess-host-disabled') : null } as const);
