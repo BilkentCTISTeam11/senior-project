@@ -2517,7 +2517,7 @@ describe('openings follow the room edit (CV2-16d0b)', () => {
     expect(state.scene!.curtainRails![0]!.offset).toBeCloseTo(1.85);
     expect(state.scene!.items[0]!.position.x).toBeCloseTo(2.6);
     expect(state.dirty).toBe(true);
-    expect(state.validation.issues.filter((i) => i.code === 'CURTAIN_NOT_ON_RAIL')).toEqual([]);
+    expect(state.validation!.issues.filter((i) => i.code === 'CURTAIN_NOT_ON_RAIL')).toEqual([]);
   });
 
   it('narrowing the window keeps the curtain on its rail (no CURTAIN_NOT_ON_RAIL)', () => {
@@ -2528,7 +2528,7 @@ describe('openings follow the room edit (CV2-16d0b)', () => {
     expect(rail.length).toBeCloseTo(0.7);
     expect(state.scene!.items[0]!.position.x).toBeGreaterThanOrEqual(rail.offset - 1e-9);
     expect(state.scene!.items[0]!.position.x).toBeLessThanOrEqual(rail.offset + rail.length + 1e-9);
-    expect(state.validation.issues.filter((i) => i.code === 'CURTAIN_NOT_ON_RAIL')).toEqual([]);
+    expect(state.validation!.issues.filter((i) => i.code === 'CURTAIN_NOT_ON_RAIL')).toEqual([]);
   });
 
   it('deleting the window prunes its finish and leaves the rail and curtain in place', () => {
