@@ -28,7 +28,7 @@ export function EditorAnnouncements() {
     return item ? s.products[item.productId]?.name : undefined;
   });
   // Task 59: new issues get their own polite region, so they never compete with the selection message.
-  const issueMessage = useIssueAnnouncement();
+  const issueAnnouncement = useIssueAnnouncement();
   const captured = objects.find((object) => object.id === capturedId && object.visible);
   const message = captured
     ? t('editor.selectedScanned', { name: capturedLabel(captured, i18n.language) })
@@ -47,7 +47,7 @@ export function EditorAnnouncements() {
         {message}
       </div>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="issue-announcer">
-        {issueMessage}
+        <span key={issueAnnouncement.seq}>{issueAnnouncement.text}</span>
       </div>
     </>
   );

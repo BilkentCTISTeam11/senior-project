@@ -115,13 +115,30 @@ describe('syncNotices', () => {
   });
 });
 
+describe('review fixes', () => {
+  it('a baseline bump mid-drag does not swallow the issue the drop creates', () => {
+    const base = loaded();
+    const dragged = syncNotices(base, [], ctx({ dragging: true, baselineSeq: 1 }), T0 + 10);
+    expect(dragged.known).toEqual(base.known);
+    expect(dragged.baselineSeq).toBe(1);
+    const settled = syncNotices(dragged, [overlap], ctx({ baselineSeq: 1 }), T0 + 20);
+    expect(settled.fresh).toEqual({ [issueNoticeKey(overlap)]: T0 + 20 + ISSUE_NOTICE_MS });
+  });
+
+  it('a timer firing a few ms early still expires the key', () => {
+    const s = syncNotices(loaded(), [overlap], ctx(), T0);
+    expect(expireNotices(s, T0 + ISSUE_NOTICE_MS - 5).fresh).toEqual({});
+    expect(expireNotices(s, T0 + ISSUE_NOTICE_MS - 6)).toBe(s);
+  });
+});
+
 describe('timers', () => {
   const fresh = () => syncNotices(loaded(), [overlap], ctx(), T0);
 
   it('expires after 8 s through a 300 ms fade, with one deadline at a time', () => {
     const s = fresh();
     expect(nextNoticeDeadline(s)).toBe(T0 + ISSUE_NOTICE_MS);
-    expect(expireNotices(s, T0 + ISSUE_NOTICE_MS - 1)).toBe(s);
+    expect(expireNotices(s, T0 + ISSUE_NOTICE_MS - 6)).toBe(s);
     const fading = expireNotices(s, T0 + ISSUE_NOTICE_MS);
     expect(fading.fresh).toEqual({});
     expect(fading.leaving).toEqual({ [issueNoticeKey(overlap)]: T0 + ISSUE_NOTICE_MS + ISSUE_LEAVE_MS });
@@ -138,7 +155,7 @@ describe('timers', () => {
     expect(expireNotices(paused, T0 + 20_000).fresh).toEqual(paused.fresh);
     const resumed = pauseNotices(paused, false, T0 + 20_000);
     expect(resumed.fresh[issueNoticeKey(overlap)]).toBe(T0 + 20_000 + ISSUE_NOTICE_MS);
-    expect(expireNotices(resumed, T0 + 20_000 + ISSUE_NOTICE_MS - 1).fresh).toEqual(resumed.fresh);
+    expect(expireNotices(resumed, T0 + 20_000 + ISSUE_NOTICE_MS - 6).fresh).toEqual(resumed.fresh);
     expect(expireNotices(resumed, T0 + 20_000 + ISSUE_NOTICE_MS).fresh).toEqual({});
   });
 });

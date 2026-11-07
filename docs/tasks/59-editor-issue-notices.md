@@ -217,3 +217,15 @@ store moves one chair into the door swing (BLOCK) and the other onto it (WARNING
   so a selection message never hides a new-issue announcement; nothing is announced in read-only views.
 - **Evidence.** `docs/tasks/59-evidence/{pills,button-danger,panel-open,button-warning}-{desktop,mobile}.png` and
   `topbar-360-mobile.png`.
+
+## Review fixes
+
+- **Drag baseline.** `syncNotices` records a `baselineSeq` change seen while dragging (without touching `known`), so a save
+  or `setRoom` mid-drag no longer turns the drop's new issue into baseline.
+- **Touch pause.** The pill stack pauses on `onPointerEnter`/`onPointerLeave` only for `pointerType === 'mouse'` (mobile
+  browsers emulate `mouseenter` on tap and never send `mouseleave`); a pill tap also clears hover. Focus pause unchanged.
+- **Announcements.** The announcement text is snapshotted when a diff's `seq` first renders (a later product-name change
+  cannot re-announce), and the region renders `<span key={seq}>` so an identical message is announced again.
+- **Early timer.** The timeout is scheduled `deadline - now + 1` and `expireNotices` treats `expiry <= now + 5` as expired.
+- **Panel markers.** `useVisibleIssueIds` derives `panelOpen` as `sheet === 'issues' && !readOnly && cameraMode !== 'WALKTHROUGH'`
+  (chosen over closing the sheet: one place, no store side effect).

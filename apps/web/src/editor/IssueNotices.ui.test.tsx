@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,7 @@ import { testI18n } from '../test-i18n';
 import { EditorAnnouncements } from './capturedAccessibility';
 import type { EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
-import { IssuePills, IssuesStatusButton, useIssueNoticeClock } from './IssueNotices';
+import { IssuePills, IssuesStatusButton, useIssueNoticeClock, useVisibleIssueIds } from './IssueNotices';
 import { ISSUE_NOTICE_MS, useIssueNoticeStore } from './issueFreshness';
 import { IssuesSheet } from './sheets/IssuesSheet';
 
@@ -35,6 +35,9 @@ const issue = (code: string, itemIds: string[], severity: 'BLOCK' | 'WARNING' = 
 const swing = issue('DOOR_SWING', ['chair'], 'BLOCK');
 const overlap = issue('ITEM_OVERLAP', ['chair', 'sofa']);
 const walkway = issue('WALKWAY_CLEARANCE', []);
+/** jsdom has no PointerEvent: a mouse event carrying `pointerType` is what React's pointer enter/leave reads. */
+const pointerEvent = (type: string, pointerType: string, relatedTarget: EventTarget | null = null) =>
+  Object.assign(new MouseEvent(type, { bubbles: true, relatedTarget }), { pointerType });
 const setIssues = (issues: PlacementIssue[]) =>
   act(() => useEditorStore.setState({ validation: { ok: !issues.some((i) => i.severity === 'BLOCK'), issues, clearances: [] } as unknown as ValidationResult }));
 
@@ -127,10 +130,10 @@ describe('IssuePills', () => {
     expect(qa('[data-testid="issue-pill"]').map((p) => p.dataset.severity)).toEqual(['BLOCK']);
     act(() => vi.advanceTimersByTime(ISSUE_NOTICE_MS - 10));
     expect(qa('[data-testid="issue-pill"]')).toHaveLength(1);
-    act(() => vi.advanceTimersByTime(10));
+    act(() => vi.advanceTimersByTime(11));
     // Fading for 300 ms (hidden from assistive technology), then unmounted.
     expect(q('[data-testid="issue-pill"]')!.getAttribute('aria-hidden')).toBe('true');
-    act(() => vi.advanceTimersByTime(300));
+    act(() => vi.advanceTimersByTime(310));
     expect(qa('[data-testid="issue-pill"]')).toHaveLength(0);
     // The button still lists them.
     expect(q('[data-testid="issues-button"]')!.getAttribute('aria-label')).toBe('1 hata, 1 uyarı');
@@ -139,10 +142,10 @@ describe('IssuePills', () => {
   it('hover and focus pause; leaving gives the full 8 s again', () => {
     setIssues([swing]);
     const pill = q('[data-testid="issue-pill"]')!;
-    act(() => pill.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+    act(() => pill.dispatchEvent(pointerEvent('pointerover', 'mouse')));
     act(() => vi.advanceTimersByTime(20_000));
     expect(qa('[data-testid="issue-pill"]')).toHaveLength(1);
-    act(() => pill.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })));
+    act(() => pill.dispatchEvent(pointerEvent('pointerout', 'mouse', document.body)));
     act(() => vi.advanceTimersByTime(ISSUE_NOTICE_MS - 100));
     expect(qa('[data-testid="issue-pill"]')).toHaveLength(1);
     act(() => pill.focus());
@@ -151,8 +154,8 @@ describe('IssuePills', () => {
     act(() => pill.blur());
     act(() => vi.advanceTimersByTime(ISSUE_NOTICE_MS - 100));
     expect(qa('[data-testid="issue-pill"]')).toHaveLength(1);
-    act(() => vi.advanceTimersByTime(100));
-    act(() => vi.advanceTimersByTime(300));
+    act(() => vi.advanceTimersByTime(110));
+    act(() => vi.advanceTimersByTime(310));
     expect(qa('[data-testid="issue-pill"]')).toHaveLength(0);
   });
 
@@ -173,11 +176,66 @@ describe('IssuePills', () => {
     expect(announcer()!.split('; ')).toHaveLength(2);
   });
 
+  it('re-announces an identical message (new node per diff) and keeps the text snapshot', () => {
+    const announcer = () => q('[data-testid="issue-announcer"]')!;
+    setIssues([swing]);
+    const first = announcer().firstElementChild;
+    const text = announcer().textContent;
+    setIssues([]);
+    setIssues([swing]);
+    expect(announcer().textContent).toBe(text);
+    expect(announcer().firstElementChild).not.toBe(first);
+    // A product name changing later does not rewrite the announced text.
+    setIssues([swing, walkway]);
+    const before = announcer().textContent;
+    act(() => useEditorStore.setState({ products: { ...useEditorStore.getState().products, c: product('c', 'Başka') } }));
+    expect(announcer().textContent).toBe(before);
+  });
+
+  it('a touch pointer entering the pills does not pause; a mouse does', () => {
+    setIssues([swing]);
+    const pills = q('[data-testid="issue-pill"]')!;
+    const fire = (type: string, pointerType: string) =>
+      act(() => {
+        pills.dispatchEvent(pointerEvent(type, pointerType));
+      });
+    fire('pointerover', 'touch');
+    act(() => vi.advanceTimersByTime(ISSUE_NOTICE_MS + 10));
+    act(() => vi.advanceTimersByTime(400));
+    expect(qa('[data-testid="issue-pill"]')).toHaveLength(0);
+    setIssues([]);
+    setIssues([swing]);
+    fire('pointerover', 'mouse');
+    act(() => vi.advanceTimersByTime(ISSUE_NOTICE_MS + 800));
+    expect(qa('[data-testid="issue-pill"]')).toHaveLength(1);
+  });
+
   it('a pill tap opens the panel at that entry', () => {
     setIssues([swing]);
     act(() => q('[data-testid="issue-pill"]')!.click());
     expect(useEditorStore.getState().sheet).toBe('issues');
     expect(useIssueNoticeStore.getState().target?.key).toBe(q('[data-testid="issue-entry"]')!.dataset.key);
+  });
+});
+
+describe('useVisibleIssueIds', () => {
+  it('an open issues sheet marks every issue only while the panel is rendered (not walking)', () => {
+    const seen = { blocked: new Set<string>(), warned: new Set<string>() };
+    function Probe() {
+      const ids = useVisibleIssueIds();
+      useEffect(() => {
+        seen.blocked = ids.blocked;
+        seen.warned = ids.warned;
+      });
+      return null;
+    }
+    act(() => root.render(<I18nextProvider i18n={i18n}><Harness /><Probe /></I18nextProvider>));
+    setIssues([swing]);
+    act(() => useEditorStore.setState({ sheet: 'issues' }));
+    act(() => useIssueNoticeStore.getState().reset());
+    expect(seen.blocked.has('chair')).toBe(true);
+    act(() => useEditorStore.setState({ cameraMode: 'WALKTHROUGH' }));
+    expect(seen.blocked.size).toBe(0);
   });
 });
 

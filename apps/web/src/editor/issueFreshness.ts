@@ -71,7 +71,10 @@ export function syncNotices(
   ctx: IssueSyncContext,
   now: number,
 ): IssueNoticeData {
-  if (ctx.dragging && state.known !== null && state.loadSeq === ctx.loadSeq) return state;
+  if (ctx.dragging && state.known !== null && state.loadSeq === ctx.loadSeq) {
+    // Record a mid-drag baseline bump (save, relevel) without touching `known`: the settle diff stays a normal diff.
+    return state.baselineSeq === ctx.baselineSeq ? state : { ...state, baselineSeq: ctx.baselineSeq };
+  }
   const keys = issues.map(issueNoticeKey);
   const present = new Set(keys);
   if (state.known === null || state.loadSeq !== ctx.loadSeq) {
@@ -121,7 +124,8 @@ export function expireNotices(state: IssueNoticeData, now: number): IssueNoticeD
   let changed = Object.keys(leaving).length !== Object.keys(state.leaving).length;
   if (!state.paused) {
     for (const [key, expiry] of Object.entries(state.fresh)) {
-      if (expiry > now) continue;
+      // A timer that fires a few ms early must not leave the key fresh forever.
+      if (expiry > now + 5) continue;
       delete fresh[key];
       leaving[key] = now + ISSUE_LEAVE_MS;
       changed = true;

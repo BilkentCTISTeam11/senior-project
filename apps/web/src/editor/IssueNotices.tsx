@@ -47,7 +47,7 @@ export function useIssueNoticeClock(): void {
   const deadline = useIssueNoticeStore(nextNoticeDeadline);
   useEffect(() => {
     if (deadline === null) return;
-    const timeout = window.setTimeout(() => expire(), Math.max(0, deadline - Date.now()));
+    const timeout = window.setTimeout(() => expire(), Math.max(0, deadline - Date.now() + 1));
     return () => window.clearTimeout(timeout);
   }, [deadline, expire]);
   // A new editor (another design, the share page) starts with nothing fresh.
@@ -58,8 +58,9 @@ export function useIssueNoticeClock(): void {
 export function useVisibleIssueIds(): { blocked: Set<string>; warned: Set<string> } {
   const issues = useNoticeIssues();
   const fresh = useIssueNoticeStore((s) => s.fresh);
-  const panelOpen = useEditorStore((s) => s.sheet === 'issues');
   const readOnly = useEditorStore((s) => s.readOnly);
+  // The panel only renders outside read-only and WALKTHROUGH, so only then does it drive the markers.
+  const panelOpen = useEditorStore((s) => s.sheet === 'issues' && !s.readOnly && s.cameraMode !== 'WALKTHROUGH');
   const selectedId = useEditorStore((s) => s.selectedId);
   // Only a hover over an item with an issue matters: other hovers do not re-render the scene.
   const hoveredId = useEditorStore((s) =>
@@ -174,8 +175,13 @@ export function IssuePills() {
     <div
       className="contents"
       data-testid="issue-pills"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      // Touch browsers emulate mouseenter on tap and never send mouseleave: only a real mouse pauses.
+      onPointerEnter={(e) => {
+        if (e.pointerType === 'mouse') setHovered(true);
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'mouse') setHovered(false);
+      }}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
@@ -193,6 +199,7 @@ export function IssuePills() {
             aria-hidden={gone || undefined}
             tabIndex={gone ? -1 : undefined}
             onClick={() => {
+              setHovered(false);
               focusEntry(key);
               openSheet('issues');
             }}
@@ -212,18 +219,26 @@ export function IssuePills() {
   );
 }
 
-/** One polite announcement per validation diff ("2 yeni sorun: A; B", at most two texts). */
-export function useIssueAnnouncement(): string {
+/**
+ * One polite announcement per validation diff ("2 yeni sorun: A; B", at most two texts). The text is snapshotted the
+ * first time a diff's `seq` renders, so a product name that resolves later never causes a second announcement; the
+ * `seq` lets the region re-announce an identical message (it keys the node).
+ */
+export function useIssueAnnouncement(): { text: string; seq: number } {
   const { t } = useTranslation();
   const announcement = useIssueNoticeStore((s) => s.announcement);
   const readOnly = useEditorStore((s) => s.readOnly);
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
-  if (!announcement || readOnly) return '';
-  const guests = recessGuestIdsOf(scene, products);
-  const list = announcement.issues
-    .slice(0, 2)
-    .map((issue) => issueText(t, issue, guests))
-    .join('; ');
-  return t('editor.issuesPanel.announce', { count: announcement.issues.length, list });
+  const [snapshot, setSnapshot] = useState<{ seq: number; text: string }>({ seq: 0, text: '' });
+  if (announcement && announcement.seq !== snapshot.seq) {
+    const guests = recessGuestIdsOf(scene, products);
+    const list = announcement.issues
+      .slice(0, 2)
+      .map((issue) => issueText(t, issue, guests))
+      .join('; ');
+    setSnapshot({ seq: announcement.seq, text: t('editor.issuesPanel.announce', { count: announcement.issues.length, list }) });
+  }
+  if (!announcement || readOnly) return { text: '', seq: snapshot.seq };
+  return snapshot;
 }
