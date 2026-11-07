@@ -26,7 +26,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M12 | 60 | 60 | 2638 | 1101 | 0 | 0 | 60/60 | Done r2642 (Claude) |
 | M13 | 86 | 86 | 1735 | 648 | 0 | 0 | 86/86 | Done r1738 (Claude) |
 | M14 | 53 | 53 | 937 | 312 | 0 | 0 | 53/53 | Done r940 (Claude) |
-| M15 | 88 | 88 | 77 | 853 | 16 | 0 | 0/88 | Not started |
+| M15 | 88 | 88 | 77 | 853 | 16 | 0 | 88/88 | Done r80 (Claude) |
 | M16 | 60 | 60 | 376 | 316 | 79 | 0 | 0/60 | Not started |
 | M17 | 60 | 60 | 93 | 458 | 88 | 0 | 0/60 | Not started |
 | M18 | 60 | 60 | 109 | 551 | 182 | 0 | 0/60 | Not started |
@@ -244,3 +244,18 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - In frame 51 a `mirror` box covered the round mirror reflected in the mirrored wardrobe doors. It became a class-ignore box, because a reflection is not a second product.
 - None of the newer classes appears.
 - Revision **940**: certification was saved separately. Result: 53/53 exactly-65 scopes, 306 positive / 1 class-ignore box, `finished=true`.
+
+### M15 (port 8774, r78 → r80)
+
+- All 88 frames were checked one by one. No new boxes were needed. **30 false boxes** were deleted in revision **79**:
+  - **Ceiling slot grilles.** Seven `ceiling_fan` boxes in frames 0–2 sat on dark ceiling slot grilles. They were deleted under the grille rule.
+  - **Wall service hatch.** The flush-painted wall service hatch was not furniture. It had been labelled `cabinet_1` (frames 10–14, 16–18, 21), `mirror_1` (frames 12, 83, 87), `painting_frame_1` (frame 15) and `room_divider_1` (frames 84, 85, 87). Every one of those boxes was deleted.
+  - **Wrong whole-wall mirror.** Frame 20 had a `mirror_1` box covering the whole wall. It was deleted.
+  - **Duplicate decoration.** Frame 45 had a `decoration_1` box on the same object as the overlapping `mirror` box. The `decoration_1` box was deleted.
+  - **Mesh divider labelled twice.** In frames 68–70 the metal mesh divider also carried a `curtain_1` box, and in frame 77 a `mirror_2` box. In frame 80 the oval mirror also carried a `room_divider_1` box. These duplicate boxes were deleted, and the actual `room_divider` / `mirror` boxes were kept.
+- **Kept after checking:**
+  - The grey `curtain` in frame 46.
+  - The round mirrors in frames 58–59, including their reflections. They are real mirrors, not ring lights.
+  - The floor mirror in frame 81.
+- None of the newer classes appears.
+- Revision **80**: certification was saved separately. Result: 88/88 exactly-65 scopes, 823 positive / 16 class-ignore boxes, `finished=true`.
