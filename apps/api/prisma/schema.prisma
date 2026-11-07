@@ -677,7 +677,7 @@ enum ParamHostKind {
 /// CV2-16e0b (spec 2.2): the stretch spec of an OBJECT product, 1:1. `axes` holds exactly one axis in 16e0
 /// ({axis, min, max, step, default, mode}); `kit` is worker-derived (never hand-typed); `revision` is bumped by a trigger on
 /// any change. The shared zod contract is ProductParamSpecSchema in @keyif/scene-schema. Raw SQL in migration
-/// 20261107150000_product_param_specs adds the CHECKs and triggers (OBJECT only, shape, revision, content touch).
+/// 20261107200000_product_param_specs adds the CHECKs and triggers (OBJECT only, shape, revision, content touch).
 model ProductParamSpec {
   productId   String         @id @map("product_id")
   axes        Json

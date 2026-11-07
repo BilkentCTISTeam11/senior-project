@@ -1,5 +1,5 @@
 -- MUST run inside one transaction (psql -1 -f ...): the refusal guard and the drops are only atomic that way.
--- Reviewed rollback of 20261107150000_product_param_specs (CV2-16e0b). Refuses while any spec exists, so no stretch data is lost
+-- Reviewed rollback of 20261107200000_product_param_specs (CV2-16e0b). Refuses while any spec exists, so no stretch data is lost
 -- silently; delete the rows deliberately first. Placed items carrying `params`/`host` in stored scenes are not touched (they would
 -- need the API of the same release); roll the API back first, never below the first release that wrote such a scene.
 SET LOCAL lock_timeout = '10s';

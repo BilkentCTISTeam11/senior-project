@@ -1,7 +1,7 @@
 -- CV2-16e0b (spec docs/tasks/catalog/CV2-16e0-product-params-stretch.md section 2.2): the stretch spec of an OBJECT product.
 -- Additive and forward-only: two enums and one table; no existing column, row or trigger is changed. Data is written only by
 -- the vendor/admin API (flag ITEM_PARAMS_ENABLED) and, from 16e0f, the importer; never by this migration.
--- Reviewed rollback: prisma/rollbacks/20261107150000_product_param_specs.sql (refuses while rows exist).
+-- Reviewed rollback: prisma/rollbacks/20261107200000_product_param_specs.sql (refuses while rows exist).
 -- The CHECKs are a floor; the zod schema (ProductParamSpecSchema, scene-schema) is the rule.
 SET LOCAL lock_timeout = '10s';
 SET LOCAL statement_timeout = '120s';
