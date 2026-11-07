@@ -4438,6 +4438,48 @@
         "moveRight": "{{label}}: {{cm}} cm to the right"
       },
       "plansLeave": "There are unsaved changes. If you go to the plans page they are lost. Continue?",
+      "picker": {
+        "title": {
+          "frontFinish": "Front",
+          "handle": "Handle",
+          "carcass": "Carcass",
+          "worktop": "Worktop"
+        },
+        "entry": {
+          "section": "Look",
+          "worktopRun": "Worktop (this run)"
+        },
+        "scope": {
+          "label": "Apply to",
+          "kitchen": "Whole kitchen",
+          "run": "This run",
+          "module": "This module"
+        },
+        "sameAsRun": "Same as the run: {{name}}",
+        "mixed": "Mixed",
+        "current": "Now: {{name}}",
+        "delta": {
+          "included": "Included",
+          "plus": "+{{price}}",
+          "minus": "−{{price}}"
+        },
+        "selected": "Selected",
+        "total": {
+          "kitchen": "Kitchen total",
+          "run": "Run total",
+          "module": "Module total"
+        },
+        "range": "about {{low}}–{{high}}",
+        "vat": "incl. VAT",
+        "disclaimer": "Prices are estimates from Renoda reference rates and are not binding. Ask the makers for a quote.",
+        "single": "Only option",
+        "done": "Done",
+        "options": "{{kind}} options",
+        "applied": "{{kind}}: {{name}} applied.",
+        "appliedDelta": "{{kind}}: {{name}} applied, {{delta}}.",
+        "skipped": "{{count}} modules do not take this option.",
+        "unavailable": "This option is not available for this module."
+      },
       "palette": {
         "title": "Modules",
         "closeTargets": "Stop picking a place",

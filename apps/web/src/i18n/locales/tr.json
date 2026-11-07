@@ -4432,6 +4432,48 @@
         "moveRight": "{{label}}: {{cm}} cm sağa"
       },
       "plansLeave": "Kaydedilmemiş değişiklikler var. Planlar sayfasına gidersen bunlar kaybolur. Devam edilsin mi?",
+      "picker": {
+        "title": {
+          "frontFinish": "Kapak",
+          "handle": "Kulp",
+          "carcass": "Gövde",
+          "worktop": "Tezgâh"
+        },
+        "entry": {
+          "section": "Görünüm",
+          "worktopRun": "Tezgâh (bu dizi)"
+        },
+        "scope": {
+          "label": "Nereye uygulansın",
+          "kitchen": "Tüm mutfak",
+          "run": "Bu dizi",
+          "module": "Bu modül"
+        },
+        "sameAsRun": "Diziyle aynı: {{name}}",
+        "mixed": "Karışık",
+        "current": "Şimdiki: {{name}}",
+        "delta": {
+          "included": "Dahil",
+          "plus": "+{{price}}",
+          "minus": "−{{price}}"
+        },
+        "selected": "Seçili",
+        "total": {
+          "kitchen": "Mutfak toplamı",
+          "run": "Dizi toplamı",
+          "module": "Modül toplamı"
+        },
+        "range": "yaklaşık {{low}}–{{high}}",
+        "vat": "KDV dahil",
+        "disclaimer": "Fiyatlar Renoda referans oranlarıyla hesaplanan tahminlerdir, bağlayıcı değildir. Kesin fiyat için üreticilerden teklif alın.",
+        "single": "Tek seçenek",
+        "done": "Bitti",
+        "options": "{{kind}} seçenekleri",
+        "applied": "{{kind}}: {{name}} uygulandı.",
+        "appliedDelta": "{{kind}}: {{name}} uygulandı, {{delta}}.",
+        "skipped": "{{count}} modül bu seçeneği almıyor.",
+        "unavailable": "Bu seçenek bu modül için uygun değil."
+      },
       "palette": {
         "title": "Modüller",
         "closeTargets": "Hedef seçmeyi kapat",

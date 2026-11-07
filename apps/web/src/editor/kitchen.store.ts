@@ -45,6 +45,7 @@ import {
 } from '@keyif/scene-engine';
 import { CONFIG_MODULE_ANCHOR, type KitchenRun, type PlacedItem, type PlacedItemConfig, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { buildRunMember } from './buildPlacedItem';
+import type { KitchenPickerTarget } from './kitchenPickerData';
 import { applyLook, applyRunParts, isRefusal, LOOK_KINDS, membersOfRun, modeOf, reconfigure, round4, runIdsOf } from './kitchenLook';
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
@@ -97,6 +98,9 @@ export interface KitchenSlice {
   /** §6.1 (M9): the module sheet stacked over the kitchen sheet (the member it edits), or null. */
   kitchenModule: string | null;
   openKitchenModule: (id: string | null) => void;
+  /** CV3-05a5b: the option picker (a stacked sheet over the module or kitchen sheet), or null. */
+  kitchenPicker: KitchenPickerTarget | null;
+  openKitchenPicker: (target: KitchenPickerTarget | null) => void;
   /** §6.2: the palette's "Hedef seçin" mode: the template to insert at a tapped "+" target chip, or null. */
   kitchenInsert: { productId: string } | null;
   setKitchenInsert: (insert: { productId: string } | null) => void;
@@ -680,6 +684,8 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       if (kitchenModule === null && get().runSteps) get().flushRunSteps();
       set({ kitchenModule, ...(kitchenModule ? { selectedId: kitchenModule } : {}) });
     },
+    kitchenPicker: null,
+    openKitchenPicker: (kitchenPicker) => set({ kitchenPicker }),
     kitchenInsert: null,
     setKitchenInsert: (kitchenInsert) => set({ kitchenInsert }),
     kitchenSheetHeight: 0,
