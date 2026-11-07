@@ -257,7 +257,24 @@ test('module editing: delete with close-up, drag along the run, stepper width wi
   await page.getByRole('menuitem', { name: 'Mutfak', exact: true }).click();
   const base = await store<string>(page, "return [...s.getState().templates.entries()].find(([, e]) => e.moduleType === 'BASE' && 'shelves' in e.revisions.get(e.currentRev).options)[0]");
   const count = (await qBase(page)).length;
-  await page.getByTestId(`kitchen-palette-${base}`).click();
+  // CV3-05a5c: "Modül ekle" opens the module picker (catalogue-like cards); a card starts "Hedef seçin".
+  await page.getByTestId('kitchen-add-module').click();
+  const picker = page.getByTestId('kitchen-module-picker-sheet');
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole('tab', { name: 'Alt' })).toHaveAttribute('aria-selected', 'true');
+  const card = picker.getByTestId(`kitchen-module-card-${base}`);
+  await expect(card).toBeVisible();
+  await expect(card.locator('svg[data-glyph="module"]')).toBeVisible();
+  await expect(card).toContainText(/~₺[\d.]+/);
+  await expect(card).toContainText('KDV dahil');
+  // Esc closes the picker first and leaves the kitchen sheet (and no insert) behind.
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(page.getByTestId('kitchen-sheet')).toBeVisible();
+  expect(await store(page, 'return s.getState().kitchenInsert')).toBeNull();
+  await page.getByTestId('kitchen-add-module').click();
+  await picker.getByTestId(`kitchen-module-card-${base}`).click();
+  await expect(picker).toBeHidden();
   await expect(page.getByTestId('kitchen-target-hint')).toBeVisible();
   // A chip that is not under the panel (on desktop the floating sheet covers the right side of the view).
   await expect(page.locator('[data-testid="kitchen-target-far"], [data-testid="kitchen-target-gap"], [data-testid="kitchen-target-fixed"]').first()).toBeVisible();
@@ -273,6 +290,13 @@ test('module editing: delete with close-up, drag along the run, stepper width wi
   await page.mouse.click(chip!.x, chip!.y);
   await expect.poll(async () => (await qBase(page)).length).toBe(count + 1);
   expect(await store<string[]>(page, "return s.getState().validation.issues.filter((i) => i.severity === 'BLOCK').map((i) => i.code)")).toEqual([]);
+  // The member toolbar's "+" opens the same module picker (not a text list); Esc closes it.
+  await expect(page.getByTestId('kitchen-member-toolbar')).toBeVisible();
+  await page.getByTestId('kitchen-member-toolbar').getByRole('button', { name: 'Yanına eklenecek modülü seç' }).click();
+  await expect(page.getByTestId('kitchen-module-picker-sheet')).toBeVisible();
+  await expect(page.getByTestId('kitchen-module-picker-sheet').getByRole('tablist')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('kitchen-module-picker-sheet')).toBeHidden();
 });
 
 test('a second finger cancels a module drag and the module returns (mobile)', async ({ page }, info) => {
