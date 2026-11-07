@@ -37,7 +37,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M23 | 60 | 60 | 361 | 590 | 127 | 71 | 60/60 | Done r362 (Claude) |
 | M24 | 60 | 60 | 170 | 419 | 10 | 30 | 60/60 | Done r171 (Claude) |
 | M25 | 60 | 60 | 180 | 486 | 23 | 0 | 60/60 | Done r181 (Claude) |
-| M26 | 60 | 60 | 408 | 383 | 83 | 76 | 0/60 | Not started |
+| M26 | 60 | 60 | 408 | 383 | 83 | 76 | 60/60 | Done r410 (Claude) |
 | M27 | 60 | 60 | 18 | 1035 | 0 | 64 | 0/60 | Not started |
 | M28 | 60 | 60 | 18 | 1225 | 0 | 119 | 0/60 | Not started |
 | M29 | 60 | 60 | 14 | 515 | 0 | 85 | 0/60 | Not started |
@@ -386,3 +386,15 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - The far air conditioner, refrigerator and smoke detectors stay class-ignore.
 - None of the newer classes appears.
 - Revision **181**: certification only. Result: 60/60 exactly-65 scopes, 486 positive / 23 class-ignore boxes, `finished=true`.
+
+### M26 (port 8785, r408 → r410)
+
+- All 60 frames were checked one by one. The 70 small ignore regions were inspected individually.
+- Revision **409**: **9 `wall_sconce` boxes added** for the small caged bulb lamps fixed to the brick wall on both sides of the bed headboard.
+  - Frames 40, 41, 42 and 45–47.
+  - Two objects were created: `m26_sconce_l` and `m26_sconce_r`.
+  - One ignore region in frame 46 that covered the right lamp was removed.
+  - In frames 43–44 the lamp seen inside the tall mirror is a reflection, so it was not labelled.
+- **Remaining ignore regions:** price cards, product packages, partial maple trees at the frame edges, and the wall electrical cabinet.
+- Already consistent: the peacock print is `painting_frame`, the mesh is `room_divider`, and the bamboo and maple are `potted_plant`.
+- Revision **410**: certification was saved separately. Result: 60/60 exactly-65 scopes, 392 positive / 83 class-ignore boxes, 75 ignore regions, `finished=true`.
