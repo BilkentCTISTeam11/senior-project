@@ -4744,6 +4744,16 @@ export interface components {
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        AppliedDto: {
+            /** @description Items the user kept when applying the proposal (0..200). */
+            itemCount: number;
+            /** @description AI-20a: existing-item suggestions the user approved (0..200). */
+            suggestionsAccepted?: number;
+            /** @description AI-20a: existing-item suggestions the review offered (0..200). */
+            suggestionsOffered?: number;
+            /** @description TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative). */
+            totalTry: number;
+        };
         ApplyOpeningProductDto: {
             /**
              * Format: date-time
@@ -4759,16 +4769,6 @@ export interface components {
             /** @description The product to fit; null clears the opening's product (the patch is then ignored). */
             productId: string | null;
             variantId?: string;
-        };
-        AppliedDto: {
-            /** @description Items the user kept when applying the proposal (0..200). */
-            itemCount: number;
-            /** @description AI-20a: existing-item suggestions the user approved (0..200). */
-            suggestionsAccepted?: number;
-            /** @description AI-20a: existing-item suggestions the review offered (0..200). */
-            suggestionsOffered?: number;
-            /** @description TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative). */
-            totalTry: number;
         };
         ApproveAssetDto: {
             /** @description updatedAt of the version as reviewed; a stale value is refused with 409 ASSET_REVISION_STALE. Omitted keeps the unconditional approval. */

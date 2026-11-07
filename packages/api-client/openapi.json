@@ -268,6 +268,31 @@
         ],
         "type": "object"
       },
+      "AppliedDto": {
+        "properties": {
+          "itemCount": {
+            "description": "Items the user kept when applying the proposal (0..200).",
+            "type": "number"
+          },
+          "suggestionsAccepted": {
+            "description": "AI-20a: existing-item suggestions the user approved (0..200).",
+            "type": "number"
+          },
+          "suggestionsOffered": {
+            "description": "AI-20a: existing-item suggestions the review offered (0..200).",
+            "type": "number"
+          },
+          "totalTry": {
+            "description": "TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative).",
+            "type": "number"
+          }
+        },
+        "required": [
+          "itemCount",
+          "totalTry"
+        ],
+        "type": "object"
+      },
       "ApplyOpeningProductDto": {
         "properties": {
           "baseUpdatedAt": {
@@ -306,31 +331,6 @@
           "openingId",
           "productId",
           "baseVersion"
-        ],
-        "type": "object"
-      },
-      "AppliedDto": {
-        "properties": {
-          "itemCount": {
-            "description": "Items the user kept when applying the proposal (0..200).",
-            "type": "number"
-          },
-          "suggestionsAccepted": {
-            "description": "AI-20a: existing-item suggestions the user approved (0..200).",
-            "type": "number"
-          },
-          "suggestionsOffered": {
-            "description": "AI-20a: existing-item suggestions the review offered (0..200).",
-            "type": "number"
-          },
-          "totalTry": {
-            "description": "TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative).",
-            "type": "number"
-          }
-        },
-        "required": [
-          "itemCount",
-          "totalTry"
         ],
         "type": "object"
       },
