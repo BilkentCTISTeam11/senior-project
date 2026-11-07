@@ -502,3 +502,62 @@ def test_markdown_adds_ap5095_column_and_single_store_caveat(tmp_path):
     assert 'AP50-95' in text and 'one store' in text
     off = dict(quality_gate='q', scores={'obj_cls': evaluate_predictions(coco(), [], bootstrap=0)})
     assert 'AP50-95' not in _markdown(off) and 'one store' not in _markdown(off)
+
+
+def _store_class_arrays(rows_by_video, boxes):
+    """rows_by_video: per video list of (score, flag); builds the pre-sorted structure used by the bootstrap."""
+    rows = sorted(((score, flag, video) for video, rows in enumerate(rows_by_video) for score, flag in rows),
+                  key=lambda r: -r[0])
+    return (np.array([r[1] for r in rows], dtype=float), np.array([r[2] for r in rows], dtype=int))
+
+
+class ScriptedRng:
+    def __init__(self, draws):
+        self.draws = list(draws)
+
+    def integers(self, low, high, size):
+        return np.array(self.draws.pop(0))
+
+
+def test_shared_bootstrap_two_videos_hand_computed():
+    from renoda_train.evaluate import _shared_bootstrap
+    # Video 0 holds a detected box, video 1 a missed one.
+    cls = dict(id=1, ok=True, boxes=np.array([1, 1]), levels=[_store_class_arrays([[(.9, 1)], []], 0)])
+    per_class, means, undefined, interval = _shared_bootstrap(
+        [cls], ['A', 'B'], 4, ScriptedRng([[0, 0], [1, 1], [0, 1], [1, 0]]), False)
+    assert per_class[1]['ap50'] == pytest.approx([1.0, 0.0, 51 / 101, 51 / 101])
+    assert means['all', 'ap50'] == per_class[1]['ap50'] and undefined == 0
+    assert interval([0., 1.]) == pytest.approx([.025, .975])
+
+
+def test_shared_bootstrap_matches_naive_resample_and_reports_timing():
+    import time
+
+    from renoda_train.evaluate import _ap, _shared_bootstrap
+    rng = np.random.default_rng(5)
+    videos, classes, draws = 12, 65, 1000
+    data = []
+    for cid in range(classes):
+        rows = [[(float(rng.random()), int(rng.random() < .6)) for _ in range(int(rng.integers(0, 6)))]
+                for _ in range(videos)]
+        boxes = [sum(f for _, f in r) + int(rng.integers(0, 3)) for r in rows]
+        if sum(boxes):
+            data.append((cid, rows, boxes))
+    structs = [dict(id=cid, ok=True, boxes=np.array(boxes), levels=[_store_class_arrays(rows, 0)])
+               for cid, rows, boxes in data]
+    started = time.perf_counter()
+    per_class, means, undefined, _ = _shared_bootstrap(structs, list(range(videos)), draws,
+                                                       np.random.default_rng(9), False)
+    elapsed = time.perf_counter() - started
+    naive = np.random.default_rng(9)
+    expected = {cid: [] for cid, _, _ in data}
+    for _ in range(draws):
+        picks = naive.integers(0, videos, size=videos)
+        for cid, rows, boxes in data:
+            total = sum(boxes[v] for v in picks)
+            if total:
+                expected[cid].append(_ap([r for v in picks for r in rows[v]], total))
+    for cid, values in expected.items():
+        assert per_class[cid]['ap50'] == pytest.approx(values, abs=1e-12)
+    print(f'shared bootstrap 12 videos x {len(data)} classes x {draws} draws: {elapsed:.2f}s')
+    assert elapsed < 60

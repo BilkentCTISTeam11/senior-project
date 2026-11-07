@@ -90,7 +90,6 @@ def _check_fold(private, root, manifest, row, fold):
             or not all(private.path(root / f'{split}.json').is_file() for split in ('train', 'val', 'test'))):
         raise ValueError('InvalidValidationTaint')
     if (row.get('fold_id') != fold['fold_id'] or row.get('codes') != codes
-            or row.get('codes', {}).get('test') != codes['test']
             or row.get('fold_manifest_sha256') != fold['manifest_sha256']):
         raise ValueError('FoldLedgerMismatch')
 
@@ -584,26 +583,39 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
 
 
 def _test_marker(private, root, rows, checkpoint_sha):
-    """Crash-safe once-only guard: .evaluating before inference, .evaluated after the metrics."""
-    folder = private.mkdir(root / 'test')
-    evaluating, evaluated = private.path(folder / '.evaluating'), private.path(folder / '.evaluated')
-    metrics = [private.path(folder / name) for name in ('metrics.json', 'metrics.md')]
-    if evaluated.exists():
-        raise ValueError('TestAlreadyEvaluated')
-    retries = 0
-    if evaluating.exists():
-        previous = private.read_json(evaluating, default={})
-        if any(path.exists() for path in metrics) or previous.get('checkpoint_sha256') != checkpoint_sha:
+    """Crash-safe once-only guard: .evaluating before inference, .evaluated once metrics.json is durable.
+
+    The whole check-and-create runs under the pipeline lock and creates files exclusively.
+    """
+    with pipeline_lock(private):
+        folder = private.mkdir(root / 'test')
+        evaluating, evaluated = private.path(folder / '.evaluating'), private.path(folder / '.evaluated')
+        metrics = [private.path(folder / name) for name in ('metrics.json', 'metrics.md')]
+        if evaluated.exists():
+            raise ValueError('TestAlreadyEvaluated')
+        retries = 0
+        if evaluating.exists():
+            try:
+                previous = json.loads(evaluating.read_text())
+                recorded, retries = previous['checkpoint_sha256'], previous['retries'] + 1
+            except (OSError, ValueError, KeyError, TypeError):
+                raise ValueError('TestEvaluationInconsistent') from None
+            if any(path.exists() for path in metrics) or recorded != checkpoint_sha:
+                raise ValueError('TestEvaluationInconsistent')
+            private.append_row('test_retries.jsonl', dict(run_id=rows[0]['run_id'], retries=retries,
+                                                          checkpoint_sha256=checkpoint_sha, at=lifecycle.now()))
+            evaluating.unlink()
+        elif any(path.exists() for path in metrics):
             raise ValueError('TestEvaluationInconsistent')
-        retries = previous.get('retries', 0) + 1
-        private.append_row('test_retries.jsonl', dict(run_id=rows[0]['run_id'], retries=retries,
-                                                      checkpoint_sha256=checkpoint_sha, at=lifecycle.now()))
-        evaluating.unlink()
-    elif any(path.exists() for path in metrics):
-        raise ValueError('TestEvaluationInconsistent')
-    with private.create_file(evaluating) as file:
-        json.dump(dict(checkpoint_sha256=checkpoint_sha, started_at=lifecycle.now(), retries=retries), file)
-    return folder, evaluating, evaluated
+        with private.create_file(evaluating) as file:
+            json.dump(dict(checkpoint_sha256=checkpoint_sha, started_at=lifecycle.now(), retries=retries), file)
+    return evaluating, evaluated
+
+
+def _finish_test_marker(private, evaluating, evaluated):
+    with private.create_file(evaluated) as file:
+        json.dump(dict(finished_at=lifecycle.now()), file)
+    evaluating.unlink()
 
 
 def evaluate_run(private, run_id, split='val', *, device=None, experiment_factory=build_experiment,
@@ -632,6 +644,13 @@ def evaluate_run(private, run_id, split='val', *, device=None, experiment_factor
             if (not rows[0].get('fold_id') or private.path(root / '.active').exists()
                     or private.read_json(root / 'status.json', default={}).get('state') != 'completed'):
                 raise ValueError('TestEvaluationNotAllowed')
+            # The export must still be exactly what this run trained on, before any marker is consumed.
+            _, export_manifest, _, _, export_sha = exported(private, rows[0]['export'])
+            fold = export_manifest.get('fold') or {}
+            if (fold.get('fold_id') != rows[0]['fold_id']
+                    or fold.get('manifest_sha256') != rows[0].get('fold_manifest_sha256')
+                    or export_sha != state['contract'].get('export_sha256')):
+                raise ValueError('FoldLedgerMismatch')
             annotation = private.path('exports', safe_name(rows[0]['export']), 'test.json')
             output, allow_eval, sweep = private.path(root / 'test'), False, True
         elif split.startswith('eval/') and len(split.split('/')) == 2:
@@ -652,13 +671,11 @@ def evaluate_run(private, run_id, split='val', *, device=None, experiment_factor
             model = experiment.get_model().to(device)
             model.load_state_dict(state['ema'])
             options = dict(iou_sweep=True) if sweep else {}
+            if marker:
+                options['after_metrics'] = lambda: _finish_test_marker(private, *marker)
             report = evaluator(private, model, annotation, output, device=device,
                 input_size=tuple(contract['input_size']), seed=rows[0]['seed'],
                 allow_eval=allow_eval, chosen_score=contract['chosen_score'], **options)
-        if marker:
-            with private.create_file(marker[2]) as file:
-                json.dump(dict(finished_at=lifecycle.now()), file)
-            marker[1].unlink()
         return dict(score_definitions=len(report['scores']), splits=sum(
             len(score['splits']) for score in report['scores'].values()))
 

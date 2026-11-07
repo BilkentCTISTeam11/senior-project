@@ -58,10 +58,12 @@ def _ranked(rows, boxes, threshold=None):
     return rows, tp, fp, precision, recall
 
 
-def _ap(rows, boxes):
-    if not boxes:
-        return None
-    _, _, _, precision, recall = _ranked(rows, boxes)
+def _ap_sorted(flags, boxes):
+    """101-point AP from true-positive flags already ordered by descending score."""
+    tp = np.cumsum(flags, dtype=float)
+    fp = np.cumsum(1 - flags, dtype=float)
+    precision = tp / np.maximum(tp + fp, 1)
+    recall = tp / max(boxes, 1)
     if not len(precision):
         return 0.
     envelope = np.maximum.accumulate(precision[::-1])[::-1]
@@ -70,6 +72,13 @@ def _ap(rows, boxes):
     valid = indices < len(envelope)
     values[valid] = envelope[indices[valid]]
     return float(np.mean(values))
+
+
+def _ap(rows, boxes):
+    if not boxes:
+        return None
+    rows, _, _, _, _ = _ranked(rows, boxes)
+    return _ap_sorted(np.array([r[1] for r in rows], dtype=float), boxes)
 
 
 def _operating(rows, boxes, threshold):
@@ -196,20 +205,21 @@ def _mean(values):
     return float(np.mean(values)) if values else None
 
 
-def _by_video(images, outcomes):
-    grouped = {}
-    for image in images:
-        rows, boxes, _ = outcomes[image['id']]
-        old = grouped.get(image.get('code'), ([], 0))
-        grouped[image.get('code')] = (old[0] + rows, old[1] + boxes)
-    return grouped
+def _class_arrays(images, outcomes, unit_index):
+    """Rows of one class and threshold as (true-positive flags, video index), sorted once by score."""
+    rows = [(score, flag, unit_index[image.get('code')])
+            for image in images for score, flag in outcomes[image['id']][0]]
+    rows.sort(key=lambda row: -row[0])
+    return (np.array([r[1] for r in rows], dtype=float), np.array([r[2] for r in rows], dtype=int))
 
 
 def _shared_bootstrap(classes, units, draws, rng, sweep, progress=None):
     """One video-cluster resample per draw, applied to every class at once.
 
-    `classes` holds one entry per class with GT in the point estimate. A class with no GT
-    in a resample is left out of that draw's means (never counted as 0).
+    `classes` holds one entry per class with GT in the point estimate: id, ok, boxes (GT count
+    per video) and levels (one (flags, video) pair per IoU threshold, pre-sorted by score).
+    A resample repeats a video's rows by its draw count, so nothing is re-sorted per draw.
+    A class with no GT in a resample is left out of that draw's means (never counted as 0).
     """
     keys = ('ap50', 'ap50_95') if sweep else ('ap50',)
     per_class = {c['id']: {key: [] for key in keys} for c in classes}
@@ -218,16 +228,17 @@ def _shared_bootstrap(classes, units, draws, rng, sweep, progress=None):
     for draw in range(draws):
         if progress is not None and draw % 10 == 0:
             progress()
-        drawn = [units[index] for index in rng.integers(0, len(units), size=len(units))]
+        counts = np.bincount(rng.integers(0, len(units), size=len(units)), minlength=len(units))
         values, missing = {}, False
         for c in classes:
-            boxes = sum(c['by_t'][0].get(unit, ((), 0))[1] for unit in drawn)
+            boxes = int(counts @ c['boxes'])
             if not boxes:
                 missing = True
                 continue
-            aps = [_ap([r for unit in drawn for r in by_unit.get(unit, ((), 0))[0]], boxes)
-                   for by_unit in c['by_t']]
-            values[c['id']] = {'ap50': aps[0], 'ap50_95': float(np.mean(aps))}
+            aps = [_ap_sorted(np.repeat(flags, counts[video]), boxes) for flags, video in c['levels']]
+            values[c['id']] = {'ap50': aps[0]}
+            if sweep:
+                values[c['id']]['ap50_95'] = float(np.mean(aps))
             for key in keys:
                 per_class[c['id']][key].append(values[c['id']][key])
         undefined += missing
@@ -278,6 +289,8 @@ def evaluate_predictions(coco, predictions, *, seed=0, bootstrap=200, score_defi
         home = domain != 'public-val'
         store = domain in STORE_DOMAINS.values()
         per_class, shared = [], []
+        units = sorted({im.get('code') for im in images}, key=str)
+        unit_index = {unit: index for index, unit in enumerate(units)}
         for category in coco['categories']:
             if progress is not None:
                 progress()
@@ -314,8 +327,11 @@ def evaluate_predictions(coco, predictions, *, seed=0, bootstrap=200, score_defi
                 entry['ap_by_iou'] = [_ap([r for v in level.values() for r in v[0]], boxes) for level in by_t]
                 entry['ap50_95'] = _mean(entry['ap_by_iou']) if boxes else None
             if store and boxes:
-                shared.append(dict(id=cid, ok=status == 'ok', by_t=[
-                    _by_video(eligible, level) for level in (by_t if iou_sweep else [outcomes])]))
+                video_boxes = np.zeros(len(units), dtype=int)
+                for im in eligible:
+                    video_boxes[unit_index[im.get('code')]] += outcomes[im['id']][1]
+                shared.append(dict(id=cid, ok=status == 'ok', boxes=video_boxes, levels=[
+                    _class_arrays(eligible, level, unit_index) for level in (by_t if iou_sweep else [outcomes])]))
             per_class.append(entry)
         aps = [c['ap50'] for c in per_class if c['ap50'] is not None]
         summary = dict(images=len(images), domain='store videos' if store else ('home' if home else 'web photos'),
@@ -329,7 +345,6 @@ def evaluate_predictions(coco, predictions, *, seed=0, bootstrap=200, score_defi
                 mean_ap50_95_ok_classes=_mean([c['ap50_95'] for c in ok if c['ap50_95'] is not None]),
                 classes_without_gt=[c['name'] for c in per_class if c['ap50'] is None])
         if store:
-            units = sorted({im.get('code') for im in images}, key=str)
             draws = store_bootstrap if bootstrap else 0
             summary['bootstrap'] = dict(unit='video', draws=0, videos=len(units), undefined_draws=0)
             summary['mean_ap50_ci95'] = None
@@ -443,7 +458,7 @@ def _decode_batch(raw, images, scales, category_ids, *, test_conf=.01, nms_iou=.
 
 def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu', input_size=(640, 640),
                      seed=0, bootstrap=200, allow_eval=False, chosen_score=None, progress=None,
-                     batch_size=8, subset_size=None, iou_sweep=False):
+                     batch_size=8, subset_size=None, iou_sweep=False, after_metrics=None):
     """Inference/write adapter. All IO stays inside the guarded root, outputs in runs/."""
     from renoda_data.privacy import offline
 
@@ -522,5 +537,7 @@ def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu
                       quality_gate='not judged; public validation does not establish home-domain quality')
         private.mkdir(output)
         private.write_json(output / 'metrics.json', report)
+        if after_metrics is not None:
+            after_metrics()  # e.g. the once-only test marker, as soon as metrics.json is durable
         private.write_text(output / 'metrics.md', _markdown(report))
         return report

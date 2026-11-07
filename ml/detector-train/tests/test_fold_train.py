@@ -1,13 +1,12 @@
 """DETECTOR-FOLDS-01 Part B: fold export acceptance, test-split evaluation. Synthetic only."""
 
 import builtins
-import json
 from pathlib import Path
 
 import pytest
 import torch
 from renoda_data.privacy import PrivateRoot
-from test_train import SETTINGS, SyntheticExperiment, fit, run_root
+from test_train import SyntheticExperiment, fit, run_root
 from test_train import private_export as private_export  # noqa: F401
 
 from renoda_train import evaluate, train
@@ -265,3 +264,50 @@ def test_home_eval_split_unchanged(private_export):  # noqa: F811
     assert seen['annotation'] == folder / 'val.json' and seen['allow_eval'] is True
     assert seen['output'] == run_root(private_export) / 'eval-home1' and 'iou_sweep' not in seen
     assert not (run_root(private_export) / 'test').exists()
+
+
+def test_test_split_refuses_export_changed_after_training(fold_export):
+    fit(fold_export)
+    path = fold_export.path('exports', 'synthetic', 'export.json')
+    manifest = fold_export.read_json(path)
+    fold_export.write_json(path, dict(manifest, note='edited after training'))
+    with pytest.raises(ValueError, match='FoldLedgerMismatch'):
+        run_test_split(fold_export)
+    assert not (run_root(fold_export) / 'test').exists()
+    # A changed fold id in the export also fails (ledger row of the export updated to match).
+    fold_export.write_json(path, manifest)
+    fold_export.write_json(path, dict(manifest, fold=dict(manifest['fold'], fold_id='f9')))
+    rows = fold_export.rows('runs.jsonl')
+    next(r for r in rows if r['run_id'] == 'export:synthetic')['fold_id'] = 'f9'
+    fold_export.write_rows('runs.jsonl', rows)
+    with pytest.raises(ValueError, match='FoldLedgerMismatch'):
+        run_test_split(fold_export)
+    assert not (run_root(fold_export) / 'test').exists()
+
+
+@pytest.mark.parametrize('body', ['', 'not json', '[]', '{"checkpoint_sha256": 1}', '{"retries": 0}'])
+def test_garbage_evaluating_marker_is_inconsistent(fold_export, body):
+    fit(fold_export)
+    folder = fold_export.mkdir(run_root(fold_export) / 'test')
+    (folder / '.evaluating').write_text(body)
+    with pytest.raises(ValueError, match='TestEvaluationInconsistent'):
+        run_test_split(fold_export)
+
+
+def test_evaluated_marker_written_before_metrics_md(fold_export):
+    fit(fold_export)
+
+    def evaluator(private, model, annotation, output, *, after_metrics, **kwargs):
+        private.write_json(output / 'metrics.json', {})
+        after_metrics()
+        raise RuntimeError('crash before metrics.md')
+
+    private = fold_export
+    private.mkdir(run_root(private) / 'test')
+    with pytest.raises(RuntimeError):
+        run_test_split(private, evaluator=evaluator)
+    folder = run_root(private) / 'test'
+    assert (folder / '.evaluated').is_file() and not (folder / '.evaluating').exists()
+    assert not (folder / 'metrics.md').exists()
+    with pytest.raises(ValueError, match='TestAlreadyEvaluated'):
+        run_test_split(private)

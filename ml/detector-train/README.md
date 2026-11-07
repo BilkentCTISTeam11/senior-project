@@ -195,3 +195,18 @@ reviews reported no remaining blocker. Independent evaluator verification:
 `42 passed, 1 skipped in 0.86s`. CUDA throughput, the 3-hour pilot estimate and
 the actual pilot remain unverified on the server. No remote access or commit
 was performed.
+
+## Fold runs: test-split evaluation (DETECTOR-FOLDS-01)
+
+`renoda-train evaluate --run <id> --split test` works once per completed fold run. Before
+inference it checks that the export still matches the run (fold id, fold manifest sha and export
+sha recorded at fit), then writes `runs/<id>/test/.evaluating`. `.evaluated` is created as soon as
+`metrics.json` is durable (before `metrics.md`); only then is `.evaluating` removed.
+
+- `TestAlreadyEvaluated`: `.evaluated` exists. If `metrics.md` is missing after a crash, regenerate it
+  from `metrics.json` with `renoda_train.evaluate._markdown`; never re-run inference.
+- Crash before metrics (`.evaluating` only, no metrics, same checkpoint): simply run the command again;
+  one retry is logged per crash in `ledger/test_retries.jsonl`.
+- `TestEvaluationInconsistent` (metrics present without `.evaluated`, a different checkpoint, or an
+  unreadable `.evaluating`): the run is not auto-recoverable. Inspect `runs/<id>/test/` by hand; only the
+  owner may decide to delete the partial files, which spends the once-only guarantee knowingly.
