@@ -88,6 +88,7 @@ fail() { echo "deploy: $*" >&2; exit 3; }
 [[ "$TREE" =~ ^[0-9a-f]{64}$ ]] || fail "tree sha is not 64 hex"
 [ -n "$BASE" ] || fail "empty base"
 # Everything below that reads files must not read this script (it arrives on stdin): use </dev/null.
+export PATH="$HOME/.local/bin:$PATH"   # uv lives here; non-interactive ssh shells omit it
 sumcmd="sha256sum"; command -v sha256sum >/dev/null 2>&1 || sumcmd="shasum -a 256"
 # Regular files only (symlinks and empty directories are not covered); caches, venvs and markers pruned.
 tree_sha() {
@@ -112,9 +113,14 @@ restore_hint() {
 trap restore_hint EXIT
 
 # 1. Refuse while anything uses the pipeline: processes, run markers, review locks, the pipeline lock.
-if pgrep -f 'renoda-train |renoda-data |run_folds.sh' </dev/null >/dev/null 2>&1; then
-  fail "a renoda train/data/review process is running"
-fi
+# The tmux server keeps the argv of the command that first started it; it is not a pipeline process.
+busy=0
+for p in $(pgrep -f 'renoda-train |renoda-data |run_folds.sh' </dev/null 2>/dev/null || true); do
+  [ "$p" = "$$" ] && continue
+  case "$(cat "/proc/$p/comm" 2>/dev/null </dev/null || true)" in "tmux: server"|"") continue ;; esac
+  busy=$((busy + 1))
+done
+[ "$busy" -eq 0 ] || fail "a renoda train/data/review process is running"
 if [ -d "$PRIVATE" ]; then
   active=0
   while IFS= read -r marker; do
