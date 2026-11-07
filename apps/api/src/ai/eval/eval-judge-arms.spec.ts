@@ -9,7 +9,7 @@ import {
   requestInfoOf, retest, round3Gates, type ArmData, type ArmMatch, type ArmsAnalysis, type ArmsKey,
 } from '../../../test/live/eval/judge-arms';
 import {
-  ANCHORS, buildJudgeBatches, DUPLICATES_PER_ARM, type ArmRenderItem, type CellKeyEntry, type Issue, type JudgeBatchOutput, type JudgeKey,
+  ANCHORS, buildJudgeBatches, DUPLICATES_PER_ARM, type ArmRenderItem, type CellKeyEntry, type Issue, type JudgeBatchOutput,
 } from '../../../test/live/eval/judge';
 import { writeCapture, writeManifest, type CorpusEntry } from '../../../test/live/eval/layout-capture';
 import { renderArmsCli } from '../../../test/live/eval/layout-replay';

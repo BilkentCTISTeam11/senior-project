@@ -349,7 +349,6 @@ describe('AI-19 review: G guards and H limits', () => {
   const CURTAIN: ProductDims = { productId: 'curtain', categorySlug: 'perde', width: 4.2, depth: 0.07, height: 2.2, anchorType: 'WALL' };
   const CONSOLE: ProductDims = { productId: 'console', categorySlug: 'konsol-dresuar', width: 1.8, depth: 0.4, height: 0.8, anchorType: 'FLOOR' };
   const products = new Map([...PRODUCTS.map((p) => [p.productId, p] as const), [CURTAIN.productId, CURTAIN], [CONSOLE.productId, CONSOLE]]);
-  const wallGap = (z: number, depth: number) => 4 - (z + depth / 2);
 
   it('the stand-off counts as against the wall only for a FLOOR TV over a strip; a console there is off its wall', () => {
     const input: LayoutInput = {

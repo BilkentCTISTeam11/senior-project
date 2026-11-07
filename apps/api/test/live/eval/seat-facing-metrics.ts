@@ -196,7 +196,6 @@ async function main(): Promise<void> {
       // AI-19 A/C: chairs square to their table, ring armchairs square to the coffee table, coffee table behind its sofa.
       const polygon = input.room.floorPolygon;
       const rot = (i: PlacedItem) => placedItemRotationY(i, polygon);
-      const facesTowards = (i: PlacedItem, t: PlacedItem) => degOff(input, i, t.position.x, t.position.z) < 90;
       const groups = ((arm.engine as Partial<typeof distEngine>).detectGroups ?? detectGroups)(
         result.scene.items.map((i) => ({ id: i.id, productId: i.productId, anchor: i.anchor })), input.products, relations as never,
       );

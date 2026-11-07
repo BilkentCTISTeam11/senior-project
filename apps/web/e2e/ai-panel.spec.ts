@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
  */
 const fixture = JSON.parse(
   readFileSync(fileURLToPath(new URL('../src/editor/ai/__fixtures__/proposal.full-room.json', import.meta.url)), 'utf8'),
-) as { products: { id: string; price: number; categorySlug?: string }[]; response: Record<string, any> };
+) as { products: { id: string; price: number; categorySlug?: string }[]; response: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 // The fixture is what the real server pipeline produced (apps/api/src/ai/propose/contract-fixture.ts): look things up by category.
@@ -21,6 +21,7 @@ const chosen = new Set(fixture.response.slots.map((s: { productId: string | null
 // A second table that fits where the proposed one stands.
 const TABLE_ALT = fixture.products.find((p) => p.categorySlug === 'sehpa' && !chosen.has(p.id))!.id;
 
+// eslint-disable-next-line no-empty-pattern
 test.beforeEach(({}, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', 'AI-06 runs on the Pixel 7 project only');
 });
