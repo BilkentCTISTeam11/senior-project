@@ -36,7 +36,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M22 | 60 | 60 | 904 | 533 | 40 | 70 | 60/60 | Done r906 (Claude) |
 | M23 | 60 | 60 | 361 | 590 | 127 | 71 | 60/60 | Done r362 (Claude) |
 | M24 | 60 | 60 | 170 | 419 | 10 | 30 | 60/60 | Done r171 (Claude) |
-| M25 | 60 | 60 | 180 | 486 | 23 | 0 | 0/60 | Not started |
+| M25 | 60 | 60 | 180 | 486 | 23 | 0 | 60/60 | Done r181 (Claude) |
 | M26 | 60 | 60 | 408 | 383 | 83 | 76 | 0/60 | Not started |
 | M27 | 60 | 60 | 18 | 1035 | 0 | 64 | 0/60 | Not started |
 | M28 | 60 | 60 | 18 | 1225 | 0 | 119 | 0/60 | Not started |
@@ -375,3 +375,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The mirrored wardrobe doors are `wardrobe` + `mirror`, and the woven baskets are `box`.
 - Within this video the nightstands are `table` (consistently).
 - Revision **171**: certification only. Result: 60/60 exactly-65 scopes, 419 positive / 10 class-ignore boxes, 30 ignore regions, `finished=true`.
+
+### M25 (port 8784, r180 → r181)
+
+- All 60 frames were checked one by one. No label change was needed, and there are no ignore regions.
+- Already consistent:
+  - The yellow-blossom shrub is `potted_plant`, and the mesh is `room_divider`.
+  - The wall mirrors, the sideboards (`cabinet`) and the vases (`decoration`) are labelled correctly.
+  - The ceiling downlights are `spotlight` and the rail heads are `track_light`.
+- The far air conditioner, refrigerator and smoke detectors stay class-ignore.
+- None of the newer classes appears.
+- Revision **181**: certification only. Result: 60/60 exactly-65 scopes, 486 positive / 23 class-ignore boxes, `finished=true`.
