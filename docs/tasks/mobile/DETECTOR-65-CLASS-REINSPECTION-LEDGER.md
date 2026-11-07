@@ -23,7 +23,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M09 | 90 | 90 | 3506 | 1069 | 10 | 0 | 90/90 | Done r3508 (Claude) |
 | M10 | 89 | 89 | 2717 | 1017 | 65 | 0 | 89/89 | Done r2720 (Claude) |
 | M11 | 60 | 60 | 2816 | 619 | 0 | 0 | 60/60 | Done r2818 (Claude) |
-| M12 | 60 | 60 | 2638 | 1101 | 0 | 0 | 60/60 | Done r2640 (Claude) |
+| M12 | 60 | 60 | 2638 | 1101 | 0 | 0 | 60/60 | Done r2642 (Claude) |
 | M13 | 86 | 86 | 1735 | 648 | 0 | 0 | 0/86 | Not started |
 | M14 | 53 | 53 | 937 | 312 | 0 | 0 | 0/53 | Not started |
 | M15 | 88 | 88 | 77 | 853 | 16 | 0 | 0/88 | Not started |
@@ -222,5 +222,5 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - `m12_bamboo_sofa`, the bamboo behind the grey and white sofa: frames 1–11 and 43–49.
   - `m12_bamboo_back`, the planter behind the dining and armchair area, including where seen through the mesh: frames 12–17, 23, 31–32 and 37–40.
   - `m12_bamboo_tall`, the tall bamboo with a white planter: frames 18–22.
-- Revision 2639 also added one `decoration` box, `m12_blossom_tree`, for the cream blossom tree partly visible in frame 38. In M12 that tree is labelled `decoration`, while M01 labels the same kind of tree `potted_plant`. The video's own convention was kept, and the class choice for blossom trees is left as an open consistency point for the owner.
+- Revision 2639 also added one `decoration` box, `m12_blossom_tree`, for the cream blossom tree partly visible in frame 38. In M12 that tree is labelled `decoration`, while M01 labels the same kind of tree `potted_plant`. The owner then decided that artificial trees in pots or vases are `potted_plant`. Revision 2641 changed 12 cream-blossom and red-leaf tree boxes to `potted_plant` (`m12_blossom_tree` and `m12_red_tree`). Revision **2642** re-certified the video. Flower bouquets in vases and twig arrangements stay `decoration`.
 - Revision **2640**: certification was saved separately. Result: 60/60 exactly-65 scopes, 1,137 positive boxes, `finished=true`.
