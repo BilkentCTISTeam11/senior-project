@@ -1,134 +1,201 @@
 # M9-1a fixes — parts A (suggestion logic) and B (review UX)
 
-Status: draft for architect review, 2026-11-07. The owner approved fixes 1–9 after run (a)
-(`M9-1a-verification.md` §4a). This spec covers fixes 1, 2, 3, 4, 6 and 8 plus the offline-save message.
-Fix 5 (training data) goes to the retrain. Fix 7 (post-processing time) is part D, fix 9 (curtain layers) part C;
-both are separate.
+Status: rev 2, 2026-11-07, after the architect review. The owner approved fixes 1–9 after run (a)
+(`M9-1a-verification.md` §4a). This spec covers fixes 1, 2, 4, 6 and 8 plus the offline-save message.
+- Fix 3 (more classes) is cut down: see A4.
+- Fix 5 (training data) goes to the retrain.
+- Fix 7 (post-processing time) is part D and fix 9 (curtain layers) part C. Both are separate.
 
-Evidence: raw scan 1794066803505-… (living room + kitchen, 240.9 s), the owner's findings and the video ground truth in
-the verification doc. Baseline: 32 suggestions reached review, at least 18 of them wrong; 40/40 marks (limit hit); 15
-marks were mirrors (1 real).
+Evidence: raw scan 1794066803505-… (living room + kitchen, 240.9 s); the owner's findings and the video ground truth in
+the verification doc. Baseline: 32 suggestions at review, at least 18 of them wrong; 40/40 marks (limit hit); 15 mirror
+marks (1 real).
 
-## A. Suggestion logic (native `RoomDetectorMath.swift` / `RoomDetector.swift` / `RoomCaptureHost.swift`, JS `detectorClasses.ts` / `markDefaults.ts`)
+Paths are under `apps/mobile/`; RDM = `modules/capabilities/ios/RoomDetectorMath.swift`.
+
+## A. Suggestion logic
+
+### A0. Contract (JS → native)
+- `detectorClassesJSON` (`src/capture/detectorClasses.ts`) gains per-class `glassProne?: boolean` and a top-level map
+  of per-key caps.
+- The payload stays an array for backward compatibility. The key caps travel in a new native option `detectorKeyLimits`
+  (JSON `{ [captureKey]: number }`), alongside the existing `detectorClasses`.
+- `RoomDetectorClass` gains `var glassProne: Bool? = nil`. Decode the new fields leniently: a wrong type means
+  "absent". It must never make `detectorClassesFromJSON` return nil, which would switch the detector off.
+- The key-limit map is parsed separately. Each value is clamped to [1, 40]; NaN, missing or wrong-typed values mean
+  "default 6".
+- Jest asserts that the classes JSON stays well under 64 KB, at about 12 KB today.
+- The raw-scan `settings` gains `keyLimits` (the effective map) and `glassProneClasses`. Numbers and strings only.
 
 ### A1. Glass is not a mirror (fix 1)
-- New reason `opening`, checked after `surface` and before the duplicate pass. A **wall** cluster of a glass-prone class
-  is rejected when its fused position projects inside a live RoomPlan window, door or opening on the same wall. The
-  opening rectangle is expanded by 10 cm on each side. Glass-prone classes: `mirror`, `painting_frame`,
-  `air_conditioner`, `chandelier`. Chandelier is included because the balcony transom reflects the dining chandelier.
-- The class list is data: a new `glassProne: true` flag per class in `detectorClassesJSON`, so it can be tuned without
-  native changes.
-- Live openings: `RoomCaptureHost` already freezes the live room for `liveWalls`. Add `liveOpenings` the same way, from
-  `CapturedRoom.windows/doors/openings`: centre, yaw, width, height and the parent wall id when RoomPlan gives one; else
-  the nearest wall within 0.3 m. Read only: RoomDocument openings and their ids are not touched (roomplan was told).
-- No live openings (RoomPlan found none): the rule is skipped and the reason never fires.
+- **Data path.**
+  - `RoomCaptureHost` builds `liveOpenings: [RoomOpeningSnapshot]` next to `liveWalls`, in both freeze paths
+    (`RoomCaptureHost.swift` ~412 and ~419). Source: `CapturedRoom.windows`, `.doors` and `.openings`.
+  - Each entry holds the centre, yaw, width, height and `parentIdentifier` when present.
+  - Thread it through `RoomDetector.snapshot(…)` and `detectorMarkReasons(…, liveOpenings: [RoomOpeningSnapshot] = [])`.
+    The default keeps existing tests compiling.
+  - Read only: RoomDocument openings and their ids are untouched.
+- **Rule** inside the resolved-surface branch of `detectorMarkReasons`, after `detectorSurfaceHit` resolves the live
+  wall and before the duplicate test:
+  - Scope: a wall cluster whose class has `glassProne`.
+  - Openings on that wall: those whose `parentIdentifier` equals the wall id, or, without a parent, whose centre lies
+    ≤ 0.3 m from the wall plane with a facing that matches modulo π.
+  - Project each opening into wall-local coordinates with the same basis as `detectorSurfaceHit`:
+    x = dot(p − c, (n.z, 0, −n.x)), y = p.y − c.y.
+  - If the cluster's local point lies inside an opening rectangle expanded by 0.10 m, the reason is `opening`.
+  - An `opening` cluster never enters `kept`, so it cannot suppress a real neighbour.
+- `glassProne: true` for `mirror`, `painting_frame`, `air_conditioner` and `chandelier`. Chandelier is included because
+  the transom reflects the dining chandelier.
+- Live RoomPlan sometimes misses or shifts openings; with no opening the rule simply does not fire. Debug stats gain
+  `liveOpenings` (count) and `openingRejected` (count), so a run that missed the door can be explained.
 
-### A2. Per-key budget (fix 2)
-- The global limit stays at 40, but a single capture key may take at most `maxMarks` slots (default 6).
-  `lighting.spotlight` gets 20: the living room has 13 spots plus about 6 in the kitchen.
-- A cluster that would exceed its key's cap gets reason `keyLimit`. It takes no global slot, so later keys still fit.
-- Per-class `maxMarks` comes from `detectorClassesJSON`; native clamps it to [1, 40].
+### A2. Per-key cap (fix 2)
+- The global limit stays 40. Each capture key takes at most its cap: default 6, `lighting.spotlight` 20. Several
+  classes share a key (`spotlight` and `surface_spotlight` → `lighting.spotlight`), so the cap is per key, not per class.
+- Order inside the resolved branch: `opening` → duplicate test → **key cap** → global slot.
+  - A cluster over its key's cap gets `keyLimit`. It enters `kept`, as `limit` does today, so a nearby lower cluster
+    of another class is still treated as its duplicate.
+  - It takes no global slot.
+- Manual marks hold global slots first (unchanged) but do **not** count towards key caps.
+- Global `limit` has priority over `keyLimit` when both apply, so today's `limit` semantics hold.
 
 ### A3. Cross-class duplicates (fix 4)
-- Today a lower-scoring eligible cluster on the same surface within the cluster radius of a kept one becomes
-  `duplicate`, whatever its class. That merged the water dispenser (0.74) into a false freezer.
-- New rule: the cross-class duplicate pass applies only when both keys are in the same taxonomy family
-  (`detectorKeyFamily`), or when the two clusters' median boxes overlap with IoU ≥ 0.5 in the surface plane (wall:
-  local x/y; floor and ceiling: x/z).
-- The kept one is the cluster with the higher `maxScore × min(n, 10)`, not `maxScore` alone. The visiting order changes
-  accordingly; ties keep input order.
+- One ranking function `detectorRank(cluster) = maxScore × min(n, 10)`; ties keep input order. Use it in
+  `detectorMarkReasons` and in `RoomDetector.snapshot` (which today sorts by `maxScore` separately), so the row order and
+  the mark order match.
+- A cross-class duplicate needs the existing same-surface radius **and** one of:
+  - (a) the same taxonomy family (`detectorKeyFamily`);
+  - (b) for wall clusters only, the wall-local boxes (position ± size/2) overlap with IoU ≥ 0.5.
+  - Floor and ceiling clusters use (a) only: their size is an image box, not a plan footprint.
+- Known effects:
+  - The water dispenser (`utilities`) vs freezer (`appliances`) are no longer merged.
+  - `decor` covers mirror, wall art, plant and room divider, so these still merge with each other.
+  - The ceiling-lamp vs chandelier test (RoomDetectorTests.swift ~152) stays a duplicate (same `lighting` family);
+    re-check it.
 
-### A4. More classes suggestable (fix 3)
-Map these classes, now null, to existing registry keys, each with its own threshold:
+### A4. More classes (fix 3) — cut down
+The registry gives `appliances.small`, `kitchen.sink` and `textiles.cushion` only the SURFACE anchor. The detector only
+reaches FLOOR, WALL and CEILING (`placementAllows`, SurfacePlacement.swift ~52), so no cluster is ever made. That is why
+`small_appliance` had 15 raw detections and no cluster.
+- **Decision: no change in this part.** Sink, cushion, small appliances and decoration move to the M9-1a+ "Bu ne?" /
+  SURFACE-placement track: a counter- or seat-height heuristic on a floor or furniture hit, which needs its own design.
+- Note: `decor.plant` works today only through its FLOOR anchor.
+- `water_dispenser` is mapped already. A3 lets it through.
 
-| cls | key | threshold | maxMarks |
-|---|---|---|---|
-| `sink` | `kitchen.sink` | 0.8 | 2 |
-| `cushion` | `textiles.cushion` | 0.8 | 8 |
-| `small_appliance` | `appliances.small` (already mapped) | 0.75 | 8 |
-| `trash_can` | none in the registry; stays null | — | — |
-| `decoration` | stays null (no key; candidate for the M9-1a+ "Bu ne?" prompt) | — | — |
+### A5. Per-key sizes and wall merge (fix 8)
+**Sizes** (JS only: `src/capture/markDefaults.ts`, used by `normalizeCapture`; no native change).
+- Each listed key gets its own default and per-side min/max for the measured sides, applied through the existing
+  `fit()` (floor 0.05 m). Heights stay capped by the ceiling.
+- Unlisted keys and `FLAT_DETECTED_KEYS` (rug, ceiling, spotlight, track) keep today's behaviour.
+- Values in metres:
 
-- `small_appliance` had 15 raw detections but no cluster. The implementer must find out why (placement score,
-  surface, or anchors) and report it. The fix must not lower the 0.5 placement score globally.
-- Cushions sit on sofas: check `textiles.cushion` allowed anchors. If SURFACE is not reachable from the detector's
-  surface hit (floor/wall/ceiling only), keep cushion null and report it rather than force a FLOOR anchor.
-
-### A5. Per-class sizes (fix 8)
-- Replace the generic fallback in `markSize` / `detectedMarkSize` with per-key defaults and ranges for every suggestable
-  key: `{ default: [w, d, h], min: [w, h], max: [w, h] }`. The measured sides are clamped to the key's range, not to
-  ×0.5–×2 of the default. Proposed values, in metres:
-
-| key | default w × d × h | measured range (w, h) |
+| key | default w × d × h | measured range |
 |---|---|---|
 | decor.plant | 0.5 × 0.5 × 1.0 | w 0.15–1.5, h 0.2–2.8 |
-| decor.mirror | 0.6 × 0.03 × 0.9 | w 0.2–3.0, h 0.2–2.5 |
+| decor.mirror (WALL) | 0.6 × 0.03 × 0.9 | w 0.2–3.0, h 0.2–2.5 |
+| decor.mirror (FLOOR) | 0.6 × 0.05 × 1.6 | w 0.3–1.0, h 0.5–2.2 |
 | decor.wall_art | 0.6 × 0.03 × 0.5 | w 0.1–3.0, h 0.1–2.0 |
 | appliances.range_hood | 0.6 × 0.45 × 0.6 | w 0.4–1.5, h 0.1–1.2 |
-| textiles.curtain | 1.4 × 0.15 × 2.4 | w 0.4–4.0, h 0.4–3.2 |
-| climate.air_conditioner | 0.9 × 0.25 × 0.3 | w 0.5–1.4, h 0.2–0.5 |
+| textiles.curtain | 1.4 × 0.15 × 2.4 | w 0.4–4.0, h 1.0–3.2 |
+| climate.air_conditioner (WALL) | 0.9 × 0.25 × 0.3 | w 0.5–1.4, h 0.2–0.5 |
+| climate.air_conditioner (FLOOR) | 0.5 × 0.4 × 1.7 | w 0.3–0.8, h 0.5–1.8 |
 | climate.radiator | 1.0 × 0.1 × 0.6 | w 0.3–2.5, h 0.2–1.0 |
 | lighting.chandelier | 0.6 × 0.6 × 0.6 | w 0.25–1.5, h 0.2–1.5 |
-| kitchen.sink | 0.8 × 0.5 × 0.2 | w 0.35–1.5 |
-| textiles.cushion | 0.45 × 0.15 × 0.45 | w 0.25–0.8, h 0.25–0.8 |
-| appliances.small | 0.25 × 0.25 × 0.3 | w 0.1–0.6, h 0.1–0.6 |
 
-  Unlisted keys keep today's behaviour, so the change is bounded. Heights are still capped by the ceiling.
-- **Merge touching boxes of the same key on one wall.** After fusing, two wall clusters with the same key on the same
-  live wall merge into one mark when their local rectangles overlap or the gap between them is ≤ 10 cm. The merged
-  rectangle is their union, its score the max and its n the sum. Case: the 220 cm mirror came out as 3 boxes. Merged
-  marks are capped by the key's range above.
-- Curtains: the measured width is today often the gathered panel. With the 0.4 m minimum, narrow side panels survive.
-  Layer and rod work is part C.
+**Wall merge** (native, in `detectorMarkReasons`, before the global slot is taken):
+- Only for wall clusters of box-like keys: mirror, wall_art, curtain, radiator, range_hood. Lamps and spots are never
+  merged.
+- Candidates are clusters of the same key on the same **resolved** live wall (`hit.surfaceId`). Their local rectangles
+  overlap, or the gap is ≤ 0.10 m.
+- Eligible clusters merge. A fragment that failed only `observations` or `score` joins when the merged n ≥ 3 and the
+  merged maxScore ≥ the class threshold. A fragment that failed for any other reason does not join.
+- The merged mark is the union rectangle: its position is the rectangle centre on the wall and its size the union size.
+  Its n is the sum, its maxScore the max, and its view the n-weighted mean. These are carried by override fields on
+  `DetectorCluster` (`merged: Bool`, `mergedFrom: Int`, overridden `position`, `size` and `view`), used by
+  `detectorRoomMark` and `eligible`. Absorbed clusters get reason `merged`.
+- A merged mark takes one global slot and one key-cap slot.
+- Accepted risk: two real mirrors hung ≤ 10 cm apart become one box; the user can split them in the editor later.
 
 ### A6. Debug output
-`placementDebug` / clusters gain the new reasons (`opening`, `keyLimit`) and, for merged marks, `mergedFrom: n`. The raw
-scan stays numbers only (CON-12 wording unchanged; the test-phase carve-out does not apply to M9-1a).
+New reasons: `opening`, `keyLimit`, `merged`. Merged clusters carry `mergedFrom`. Stats gain `liveOpenings` and
+`openingRejected`. Every value stays a finite number or a short string; the whitelist in RDM ~371 already passes these.
+Numbers only (CON-12; the test-phase carve-out does not apply to M9-1a).
 
-## B. Review screen (`capture-review.tsx`, `ObjectCorrections.tsx`, suggestion list)
+## B. Review screen (`src/app/rooms/capture-review.tsx`, `src/capture/ObjectCorrections.tsx`)
 
 ### B1. Tap a suggestion → highlight its box (fix 6)
-- Tapping a row in "Önerilen eşyalar" selects that suggestion. The review plan (`FloorPlanCanvas`) draws its footprint
-  with the selection style (4 px copper) and scrolls or pans the plan so it is visible. A second tap, or another row,
-  moves the selection.
-- Wall items have a thin footprint. Draw the selected wall item as a short thick segment on its wall line, so it can be
-  seen in plan.
-- The row shows the size (`w × h` in cm) and the surface (yer / duvar / tavan), so the owner can judge it without the
-  editor.
-- Accessibility: the row is a toggle (`accessibilityState.selected`). Selection is announced ("{{item}} planda
-  gösteriliyor"). Ekle / Kaldır keep working while a row is selected.
-- `capture-review` currently disables Save while an object is selected (`selectedObject !== null`). A selected
-  suggestion must not block Save.
+- New state `focusedSuggestion`, keyed by the row's `objectKey` (indices shift on add or remove). It is separate from
+  `selectedObject`, which opens `ObjectEditor` and blocks Save.
+- `highlightObjectId = focusedSuggestion ?? selectedObject`. `selectObject` clears `focusedSuggestion`; adding or
+  removing the focused row clears it. Save is **not** disabled by a focused suggestion.
+- Tapping a row toggles focus. The row is a toggle (`accessibilityState.selected`), and focus is announced
+  ("{{item}} planda gösteriliyor").
+  - Ekle / Kaldır keep working.
+  - The existing focus-move logic in `act()` stays separate.
+- `FloorPlanCanvas` already draws the 4 px copper selection. New: a selected **wall** item is drawn as a 6 px segment on
+  its wall line, its own width long, because its footprint is too thin to see.
+- If the plan is above the fold, scroll it into view when a row is focused.
+- The row already shows the size. Add the surface label (yer / duvar / tavan) in TR and EN.
 
 ### B2. Offline save message
-- `POST /rooms/capture` failing on a network error (no response) shows "İnternet bağlantısı yok. Tarama telefonda
-  duruyor; bağlanınca tekrar kaydet." in place of the generic error. The review state is kept (it is already kept today;
-  verify). Other errors keep today's message.
+- The save call (`capture-review.tsx` ~226) has `.catch(() => toast.show(t('common.error')))`. When the error is a
+  network failure (the fetch threw, so there is no HTTP response), show a new string instead: TR "İnternet bağlantısı
+  yok. Tarama telefonda duruyor; bağlanınca tekrar kaydet." and EN equivalent.
+- HTTP errors keep today's message. Verify the review state survives (test).
 
 ## Tests
-- Swift unit tests (`RoomDetectorTests.swift`):
-  - A1: inside/outside an expanded opening, no openings, wrong wall;
-  - A2: the per-key cap does not consume global slots;
-  - A3: same family vs different family, IoU path, `score×n` order;
-  - A5: merging adjacent and gapped boxes, union and caps.
-- Jest:
-  - `detectorClassesJSON` carries `glassProne` and `maxMarks`;
-  - the `detectedMarkSize` ranges for each listed key;
-  - the B1 selection and highlight, Save enabled while selected;
-  - B2 offline message.
-- Replay check: write a small script that runs the A-rules over the clusters in raw scan 1794066803505-…. The raw scan has
-  clusters but not the live openings, so A1 is checked on the phone. Report the before/after count per key.
+**Swift** (`modules/capabilities/tests/RoomDetectorTests.swift`):
+- A1:
+  - inside and outside the expanded rectangle;
+  - an opening on a different wall at the same world point;
+  - no openings;
+  - non-finite or zero-size opening dims, which must be ignored;
+  - an `opening` cluster not suppressing its neighbour.
+- A2:
+  - the key cap does not consume global slots;
+  - a manual mark of the same key does not count;
+  - 40 manual marks, then `limit` over `keyLimit`;
+  - two classes sharing one key.
+- A3:
+  - same and different family;
+  - the wall IoU path;
+  - floor clusters ignoring IoU;
+  - the `detectorRank` order and its tie stability;
+  - the existing lamp/chandelier test re-checked.
+- A5 merge:
+  - three boxes into one;
+  - a gap of exactly 0.10 m;
+  - different first-observation ids resolving to the same live wall;
+  - fragment rescue rules;
+  - the merged mark through `detectorRoomMark`.
+- Backward compatibility:
+  - old classes JSON without the new fields gives today's reasons;
+  - a wrong-typed `glassProne` or key limit does not disable the detector.
+
+**Jest:**
+- `detectorClassesJSON` fields and byte size;
+- `detectedMarkSize` ranges per listed key, both anchors where listed;
+- B1: Save enabled while a suggestion is focused; focus survives removing another row; focus cleared on removing the
+  focused row;
+- B2: network error message vs HTTP error message.
+
+**Replay** (scratch script, not shipped): apply A2, A3 (wall IoU and family) and the A5 merge to the clusters in raw scan
+1794066803505-… and print before/after counts per key. The raw scan has no live openings, so A1 is checked on the phone.
 
 ## Out of scope
-New registry keys (pipes, sockets, trash can), curtain layers (C), post-processing profiling (D), the retrain, catalogue
-match (M9-1b).
+- SURFACE-anchored detection (sink, cushion, small appliances, decoration), the "Bu ne?" prompt;
+- new registry keys (pipes, sockets, trash can);
+- curtain layers (C);
+- post-processing profiling (D);
+- the retrain;
+- the catalogue match (M9-1b).
 
 ## Phone check after implementation
 Re-scan the same living room and kitchen, flag on, ANE. Targets, against the ground truth in the verification doc:
 - mirrors ≤ 2;
-- no AC or mirror inside the balcony door;
+- no AC or mirror inside the balcony door (if `liveOpenings` > 0);
 - the water dispenser suggested;
 - the 220 cm mirror as one box;
-- the plant ≥ 1.8 m;
+- the plant box ≥ 1.8 m tall;
 - the hood ≥ 50 cm wide;
-- false suggestions halved (≤ 9).
+- curtains ≥ 1 m tall;
+- false suggestions ≤ 9.
