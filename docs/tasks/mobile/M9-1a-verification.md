@@ -233,6 +233,7 @@ Step 7 commands. Run them from `apps/api`. The register CLI loads no `.env`, so 
 `--yes` for a dry run first.
 ```sh
 cd /Users/ulasctmac/projects/renoda-m9/apps/api
+# bash: zsh does not word-split $E (use ${=E} in zsh)
 E=$(grep -E '^(NODE_ENV|DATABASE_URL|S3_ENDPOINT|S3_REGION|S3_FORCE_PATH_STYLE|S3_BUCKET|S3_PRIVATE_BUCKET|S3_ACCESS_KEY_ID|S3_SECRET_ACCESS_KEY)=' .env | sed -E 's/[[:space:]]+#.*$//' | xargs)
 env $E pnpm detector:register -- --deactivate m9-yolox-s-e150 --expect-database keyif_m9 --yes
 # afterwards (rollback path; the archive is in the scratchpad bundle dir):
@@ -252,6 +253,8 @@ The flag was toggled with a new guarded script (scratchpad `part4/flag.sh`, keyi
 | 3 | PASS (function) / quality poor | 32 suggestions; owner pressed Tümünü ekle; room 01a1b6bb… saved with 32 `DETECTOR` + 39 `ROOMPLAN` captured objects; worker `room capture checked` NEEDS_USER (2 ASK `OBJECT_WALL_CROSSING`: a RoomPlan stair and a detector freezer) |
 | 4 | FAIL (size) | positions roughly right; sizes are clamped defaults — see the size check below |
 | 6 | PASS | (a) cached model, airplane mode: the scan ran with the detector (raw 1794077875810-…, `model.source` downloaded, 40 marks, limit hit again). (b) cache cleared by a flag-off `/me` at 22:01, flag on, capture opened offline: the app showed `MODEL_MISSING`; the scan completed (raw 1794078380969-…, 37.5 s, 8 RoomPlan objects, 0 detections, 0 marks, `model.classCount` null); after reconnecting the app re-downloaded the model (`detector-model` 200 at 22:06:28). Saving offline shows a generic "Something went wrong"; a clearer offline message is a finding. Note: the dev client loads JS from Metro, so the app must be open before going offline |
+| 5 | PASS (placement) | raw 1794066803505-…: 4,869 rays — floor 3,056 accepted of 4,016 plane hits, ceiling 103 of 266, wall hits 2,844, no hit 1,714; marks on floor 8, ceiling 2, wall 30. Quality of what was placed: see the owner findings (some boxes outside the room) |
+| 7 | PASS | `--deactivate` (keyif_m9) → the endpoint answered 404 `DETECTOR_NONE` (own curl 22:09:44, phone 22:10:29); re-activated with a sidecar regenerated from the registered archive's own metadata (class-order digest matches 08c9d6eb…) → phone `detector-model` 200 at 22:11:59. The cache clear after the 404 follows the code path (`clearDetectorModel`); the presigned re-download is not in the API log |
 
 Measurements (raw scan 1794066803505-…, salon + kitchen, 240.9 s, ANE `computeUnits: all`):
 
