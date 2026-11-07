@@ -113,6 +113,10 @@ jobs:
         run: pnpm typecheck
 
       - name: Unit tests
+        # One package's vitest at a time: `pnpm -r` otherwise starts four vitest runs at once, each sized to all cores,
+        # which oversubscribes the self-hosted Mac (and times out the scroll and benchmark tests). Same script locally.
+        env:
+          pnpm_config_workspace_concurrency: '1'
         run: pnpm test
 
   # README "Verification" row 2: API integration suites against the live stack
