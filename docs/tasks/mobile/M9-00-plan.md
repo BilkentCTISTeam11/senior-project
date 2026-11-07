@@ -453,3 +453,15 @@ One combined score drives catalogue matching, parametric fitting and generation 
   - **Room-level check.** Scan 2–3 of the owner's rooms. He rates the room photo against the editor view from 1 to
     5 ("Bu benim odam mı?"); the target is 4 or more. If a room scores lower, find the item that breaks it and
     tighten that category. Final values are set after the owner's labelling and this check.
+
+### Owner decisions after the M9-1a phone run (2026-11-07)
+
+- Order: the 9 run (a) fixes (M9-1a-verification.md) → re-scan the same living room and compare → catalogue import →
+  M9-1b match → M9-1c generation trial.
+- **KVKK and the CON-12 carve-out are skipped for the test phase.** The owner will have all legal documents done
+  before customers. Applied scope: item crops and generated meshes may be stored only for the owner's and the team's
+  test accounts behind the detector flag, in private storage, purgeable per room; nothing reaches other users until
+  the KVKK review, consent text and carve-out are written.
+- The match test runs against the **live catalogue**: 266 curated seed products plus the 4,000+ imported products.
+  Live R2 and the live DB stay read-only; the snapshot route is agreed with the catalog-v2 orchestrator first, and
+  needs the owner's go.
