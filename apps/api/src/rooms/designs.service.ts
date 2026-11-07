@@ -69,6 +69,8 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { type Design, InteractionType, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModularCatalogProvider } from './modular-catalog.provider';
+import { PUBLIC_MAPPING_SELECT, publicMappingOf } from '../modular-systems/modular-systems.service';
+import { PUBLIC_PRODUCT_INPUT } from '../catalog/public-where';
 import { placeEventItems } from './place-events';
 
 /** CV2-09a1 per-product recess metadata, server-derived from catalogue data only; never client authority. */
@@ -192,6 +194,18 @@ export interface DesignView {
 export interface DesignSaveResult extends DesignView {
   validation: ValidationResult;
   cost: CostSummary;
+}
+
+/** MOD-3b §3.1: `GET /designs/:id/modular-catalogue`. */
+export interface DesignModularCatalogue {
+  systems: {
+    id: string;
+    status: string;
+    currentRev: number;
+    revisions: Record<string, unknown>;
+    mapping: ReturnType<typeof publicMappingOf>[];
+  }[];
+  visibleProductIds: string[];
 }
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
@@ -522,6 +536,50 @@ export class DesignsService {
     const normalised = this.normalise(roomDoc, parsed, catalogue, stored);
     const { validation, cost } = await this.evaluate(design.roomId, normalised, stored, undefined, catalogue, roomDoc);
     return { validation, cost };
+  }
+
+  /**
+   * MOD-3b §3.1: the editor's design-scoped modular catalogue. Exactly what the provider loads for this design's **stored**
+   * scene (pinned non-ACTIVE systems only up to `publishedRev`, plus ACTIVE ones), plus the public by-product mapping
+   * fields of the loaded systems. Owner-only; 404 with the flag off.
+   */
+  async modularCatalogue(userId: string, id: string): Promise<DesignModularCatalogue> {
+    if (!this.config.get('MODULAR_ENABLED')) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
+    const design = await this.owned(userId, id);
+    const parsed = SceneDocumentSchema.safeParse(design.scene);
+    if (!parsed.success) return { systems: [], visibleProductIds: [] };
+    const stored = parsed.data;
+    const { modular, visible } = await this.catalogFor(stored, undefined, { stored });
+    const ids = [...modular.keys()];
+    const rows = ids.length
+      ? await this.prisma.modularSystemProduct.findMany({
+          where: { systemId: { in: ids }, product: PUBLIC_PRODUCT_INPUT },
+          orderBy: [{ moduleKey: 'asc' }, { finishKey: 'asc' }],
+          select: { systemId: true, ...PUBLIC_MAPPING_SELECT },
+        })
+      : [];
+    const members = new Set((stored.compositions ?? []).flatMap((c) => c.modules.map((m) => m.itemId)));
+    // Member products the reader may see, plus the mapped products of the returned systems (public rows only).
+    const memberProducts = new Set(stored.items.filter((i) => members.has(i.id)).map((i) => i.productId));
+    const mapped = rows.filter((row) => modular.get(row.systemId)?.mapping.has(`${row.moduleKey}|${row.finishKey}`)).map((row) => row.product.id);
+    const shown = new Set([...[...visible].filter((pid) => memberProducts.has(pid)), ...mapped]);
+    return {
+      systems: ids.map((systemId) => {
+        const entry = modular.get(systemId)!;
+        return {
+          id: systemId,
+          status: entry.status,
+          currentRev: entry.currentRev,
+          revisions: Object.fromEntries([...entry.revisions].sort(([a], [b]) => a - b).map(([rev, payload]) => [String(rev), payload])),
+          // Only the rows the provider's mapping holds, so the two reads of one request cannot disagree.
+          mapping: rows
+            .filter((row) => row.systemId === systemId && entry.mapping.has(`${row.moduleKey}|${row.finishKey}`))
+            .map(publicMappingOf),
+        };
+      }),
+      // Only what the editor needs: the products of the composition members plus the mapped products it was sent.
+      visibleProductIds: [...shown],
+    };
   }
 
   async rename(userId: string, id: string, name: string): Promise<DesignView> {

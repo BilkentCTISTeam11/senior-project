@@ -5,7 +5,7 @@ import { useNavigate, useParams } from 'react-router';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { ToastViewport } from '../components/ui/Toast';
-import { fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
+import { fetchModularCatalogueForScene, fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { blockedSaveReason } from './issues';
 import { EditorShell } from './EditorShell';
@@ -63,8 +63,13 @@ export function EditorPage() {
     const ids = editorProductIds(design.data.scene, room.data.document);
     fetchProductsBatch(ids, { saved: true })
       // CV3-01b §6.1: the template catalogue from the §5 reads (no request without template products).
-      .then(async (products) => ({ products, templates: await fetchTemplateCatalog(design.data!.scene, products) }))
-      .then(({ products, templates }) => {
+      .then(async (products) => ({
+        products,
+        templates: await fetchTemplateCatalog(design.data!.scene, products),
+        // MOD-3 §3.1: the design-scoped modular catalogue (null without a group or when the flag is off: groups are then read-only).
+        modular: await fetchModularCatalogueForScene(design.data!.id, design.data!.scene),
+      }))
+      .then(({ products, templates, modular }) => {
         if (!active) return;
         useEditorStore.getState().load({
           designId: design.data!.id,
@@ -76,6 +81,9 @@ export function EditorPage() {
           products,
           templates,
           customFurnitureEnabled: design.data!.features?.customFurniture ?? false,
+          modularCatalog: modular?.catalog ?? null,
+          ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),
+          modularEnabled: design.data!.features?.modular ?? false,
           readOnly: outdatedScene,
         });
         if (outdatedScene) {
@@ -118,6 +126,10 @@ export function EditorPage() {
         autosave,
       });
       s.markSaved(result.version, result.scene, { scene: s.scene, name: s.name });
+      // MOD-3 §3.1: refresh the modular catalogue for the scene the server now holds (a new group's system, its revisions).
+      void fetchModularCatalogueForScene(s.designId, result.scene).then((modular) => {
+        if (modular) useEditorStore.getState().setModularCatalogue(modular);
+      });
       autosaveOff.current = false;
       return null;
     } catch (e) {

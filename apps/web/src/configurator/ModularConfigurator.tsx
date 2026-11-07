@@ -1,4 +1,4 @@
-import { effectiveFinish, modularMappingKey } from '@keyif/scene-engine';
+import { effectiveFinish, modularMappingKey, type CompositionDraft } from '@keyif/scene-engine';
 import { Redo2, Undo2, X } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,9 +34,18 @@ export interface PlaceRequest {
 interface Props {
   data: ConfiguratorData;
   init?: ConfiguratorInit;
-  onPlace: (request: PlaceRequest) => void;
+  /** The primary button. The draft is the configurator's own (throwaway ids): the editor places or applies it (MOD-3b). */
+  onPlace: (request: PlaceRequest, draft: CompositionDraft) => void;
   /** The 3D canvas was created (the host's `ready`). */
   onReady?: () => void;
+  /** The primary button's label, default "Odaya yerleştir" (the editor's reconfigure says "Uygula"). */
+  placeLabel?: string;
+  /** The primary action is running: the button is disabled. */
+  busy?: boolean;
+  /** A line under the primary button (the editor's refusal text). */
+  placeNotice?: ReactNode;
+  /** Whether the draft was edited since opening (the editor asks before discarding it). */
+  onEditedChange?: (edited: boolean) => void;
 }
 
 const cm = (m: number) => Math.round(m * 100);
@@ -65,7 +74,7 @@ const chip = (active: boolean) =>
  * swatches, the module strip, the issues and the total with the primary button. Every edit is an engine helper through
  * the local store; this component never computes a transform.
  */
-export function ModularConfigurator({ data, init, onPlace, onReady }: Props) {
+export function ModularConfigurator({ data, init, onPlace, onReady, placeLabel, busy = false, placeNotice, onEditedChange }: Props) {
   const { t, i18n } = useTranslation();
   const language = i18n.language ?? 'tr';
   const store = useModularConfigurator(data, init);
@@ -120,6 +129,10 @@ export function ModularConfigurator({ data, init, onPlace, onReady }: Props) {
       ];
     return [t(`configurator.reasons.${notice.kind === 'refused' ? notice.reason : notice.code}`, { defaultValue: t('configurator.reasons.fallback') })];
   })();
+  const edited = store.past.length > 0;
+  useEffect(() => {
+    onEditedChange?.(edited);
+  }, [edited, onEditedChange]);
   const keysNow = order.map((m) => m.moduleKey).join('|');
   const presetActive = (chain: readonly string[]) => chain.join('|') === keysNow || [...chain].reverse().join('|') === keysNow;
 
@@ -155,7 +168,7 @@ export function ModularConfigurator({ data, init, onPlace, onReady }: Props) {
   const place = () => {
     const productId = placeProductId(draft, data);
     if (blocked || !productId || compose === null) return;
-    onPlace({ compose, productId });
+    onPlace({ compose, productId }, draft);
   };
 
   const addButton = (side: EndSide) =>
@@ -342,9 +355,14 @@ export function ModularConfigurator({ data, init, onPlace, onReady }: Props) {
             </p>
             {price.unpriced > 0 && <p className="w-full text-xs text-danger-600">{t('configurator.summary.unpriced', { count: price.unpriced })}</p>}
           </div>
-          <Button block data-testid="place" disabled={blocked} aria-describedby={blocked ? 'place-hint' : undefined} onClick={place}>
-            {t('configurator.place.button')}
+          <Button block data-testid="place" disabled={blocked || busy} aria-describedby={blocked ? 'place-hint' : undefined} onClick={place}>
+            {placeLabel ?? t('configurator.place.button')}
           </Button>
+          {placeNotice && (
+            <p role="alert" data-testid="place-notice" className="text-sm text-danger-600">
+              {placeNotice}
+            </p>
+          )}
           {blocked && (
             <p id="place-hint" className="text-xs text-ink-500">
               {t('configurator.place.blocked')}

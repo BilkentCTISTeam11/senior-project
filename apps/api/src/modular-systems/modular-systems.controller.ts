@@ -85,6 +85,19 @@ export class ModularSystemsController {
   }
 
   @Public()
+  @Get('by-id/:id')
+  @Throttle(THROTTLE)
+  @ApiOperation({ summary: 'An ACTIVE system by id, with its payload and visible mapping (flag on only); same body as the slug read' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOkResponse({ type: ModularPublicViewResponse })
+  @ApiNotFoundResponse({ type: ApiErrorDto, description: 'NOT_FOUND (flag off, unknown or not ACTIVE)' })
+  async byId(@Param('id', ParseUUIDPipe) id: string, @Res({ passthrough: true }) res: Response) {
+    const view = await this.systems.publicById(id);
+    res.setHeader('Cache-Control', MODULAR_VIEW_CACHE);
+    return view;
+  }
+
+  @Public()
   @Get(':slug')
   @Throttle(THROTTLE)
   @ApiOperation({ summary: 'An ACTIVE system by slug, with its payload and visible mapping (flag on only)' })
