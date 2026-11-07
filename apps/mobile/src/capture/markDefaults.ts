@@ -39,12 +39,44 @@ export function markSize(key: string, anchor: AnchorType, ceiling: number) {
 }
 /** Flat detector keys: the box's second side is a foreshortened depth, not a height. */
 export const FLAT_DETECTED_KEYS: readonly string[] = ['textiles.rug', 'lighting.ceiling', 'lighting.spotlight', 'lighting.track'];
+interface DetectedSizeSpec {
+  /** Default width, depth, height in metres; only the unmeasured side (the depth) comes from here for a measured box. */
+  readonly size: readonly [number, number, number];
+  readonly width: readonly [number, number];
+  readonly height: readonly [number, number];
+}
+/**
+ * Per-key defaults and measured ranges (M9-1a fixes A5, from the owner's living-room scan). A key listed under an
+ * anchor applies to that anchor only; `ANY` covers every anchor. Unlisted keys and FLAT_DETECTED_KEYS keep the
+ * half-to-twice-default rule.
+ */
+const DETECTED_SIZES: Readonly<Record<string, Readonly<Partial<Record<AnchorType | 'ANY', DetectedSizeSpec>>>>> = {
+  'decor.plant': { ANY: { size: [0.5, 0.5, 1], width: [0.15, 1.5], height: [0.2, 2.8] } },
+  'decor.mirror': {
+    WALL: { size: [0.6, 0.03, 0.9], width: [0.2, 3], height: [0.2, 2.5] },
+    FLOOR: { size: [0.6, 0.05, 1.6], width: [0.3, 1], height: [0.5, 2.2] },
+  },
+  'decor.wall_art': { ANY: { size: [0.6, 0.03, 0.5], width: [0.1, 3], height: [0.1, 2] } },
+  'appliances.range_hood': { ANY: { size: [0.6, 0.45, 0.6], width: [0.4, 1.5], height: [0.1, 1.2] } },
+  'textiles.curtain': { ANY: { size: [1.4, 0.15, 2.4], width: [0.4, 4], height: [1, 3.2] } },
+  'climate.air_conditioner': {
+    WALL: { size: [0.9, 0.25, 0.3], width: [0.5, 1.4], height: [0.2, 0.5] },
+    FLOOR: { size: [0.5, 0.4, 1.7], width: [0.3, 0.8], height: [0.5, 1.8] },
+  },
+  'climate.radiator': { ANY: { size: [1, 0.1, 0.6], width: [0.3, 2.5], height: [0.2, 1] } },
+  'lighting.chandelier': { ANY: { size: [0.6, 0.6, 0.6], width: [0.25, 1.5], height: [0.2, 1.5] } },
+};
 /**
  * A detected box keeps the measured sides it can see: width and height for upright keys, width and depth for flat
- * keys; the third side comes from the defaults. Each measured side stays within half and twice its default and at
- * least 5 cm; heights never exceed the ceiling.
+ * keys; the third side comes from the defaults. Listed keys use their own range per side; the rest stay within half
+ * and twice their default. Every side is at least 5 cm and heights never exceed the ceiling.
  */
 export function detectedMarkSize(key: string, anchor: AnchorType, ceiling: number, measured: readonly [number, number]) {
+  const spec = FLAT_DETECTED_KEYS.includes(key) ? undefined : DETECTED_SIZES[key]?.[anchor] ?? DETECTED_SIZES[key]?.ANY;
+  if (spec) {
+    const within = (value: number, [min, max]: readonly [number, number]) => Math.max(0.05, Math.min(max, Math.max(min, value)));
+    return { width: within(measured[0], spec.width), depth: spec.size[1], height: Math.min(within(measured[1], spec.height), ceiling) };
+  }
   const base = markSize(key, anchor, ceiling);
   const fit = (value: number, reference: number) => Math.max(0.05, Math.min(reference * 2, Math.max(reference * 0.5, value)));
   return FLAT_DETECTED_KEYS.includes(key)

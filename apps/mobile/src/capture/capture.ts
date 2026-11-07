@@ -4,7 +4,7 @@ import { capabilityClass } from '../capabilities';
 import { useSession } from '../auth/session';
 import i18n from '../i18n';
 import type { CaptureProbeSetup, CaptureResult } from './types';
-import { detectorClassesJSON, type DetectorMode } from './detectorClasses';
+import { detectorClassesJSON, detectorKeyLimitsJSON, type DetectorMode } from './detectorClasses';
 import { detectorReadiness } from './detectorState';
 import { markKeysJSON } from './markDefaults';
 import type { RawScanRecord } from './rawScans';
@@ -19,7 +19,7 @@ export interface CaptureOptions { probe?: CaptureProbeSetup; detector?: Detector
 type RoomCaptureModule = {
   startCapture(
     labels: Record<string, string>,
-    options?: { ownerKey: string; probe?: CaptureProbeSetup; detector?: DetectorMode; detectorClasses?: string; detectorVersion?: string; markKeys: string },
+    options?: { ownerKey: string; probe?: CaptureProbeSetup; detector?: DetectorMode; detectorClasses?: string; detectorKeyLimits?: string; detectorVersion?: string; markKeys: string },
   ): Promise<CaptureResult | { result: CaptureResult; rawScan: RawScanRecord | null }>;
   listRoomScans?: unknown;
 };
@@ -51,10 +51,11 @@ export async function startCapture(options: CaptureOptions = {}): Promise<Captur
   const readiness = detectorReadiness();
   const devMode = __DEV__ && options.detector && options.detector !== 'off' ? options.detector : undefined;
   const mode = devMode ?? (readiness.state !== 'off' ? 'ane' : undefined);
-  const detectorOptions: { detector?: DetectorMode; detectorClasses?: string; detectorVersion?: string } = mode
+  const detectorOptions: { detector?: DetectorMode; detectorClasses?: string; detectorKeyLimits?: string; detectorVersion?: string } = mode
     ? {
         detector: mode,
         detectorClasses: detectorClassesJSON(i18n.language.startsWith('tr') ? 'tr' : 'en'),
+        detectorKeyLimits: detectorKeyLimitsJSON(),
         ...(readiness.state !== 'off' && readiness.version ? { detectorVersion: readiness.version } : {}),
       }
     : {};

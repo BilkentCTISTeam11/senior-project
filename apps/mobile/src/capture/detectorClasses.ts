@@ -81,16 +81,33 @@ export function detectorThreshold(cls: string): number {
  */
 export const DETECTOR_THRESHOLDS: Readonly<Record<string, number>> = {
   ceiling_fan: 0.85,
+  freezer: 0.85,
   microwave: 0.85,
   mirror: 0.85,
   painting_frame: 0.85,
 };
+/**
+ * Classes that see the room through glass: a hit inside a live door or window is a reflection (A1), not an object.
+ * The transom reflects the dining chandelier, so it is listed too.
+ */
+export const GLASS_PRONE_CLASSES: readonly string[] = ['mirror', 'painting_frame', 'air_conditioner', 'chandelier'];
+/** One capture key (not one class) gives at most this many suggestions per scan; native clamps overrides to [1, 40]. */
+export const DETECTOR_KEY_LIMIT_DEFAULT = 6;
+/** Realistic counts per room (run (a), 2026-11-07): one real mirror produced 15 marks; freezers were all false. */
+export const DETECTOR_KEY_LIMITS: Readonly<Record<string, number>> = {
+  'lighting.spotlight': 20, 'decor.mirror': 3, 'appliances.freezer': 2, 'appliances.range_hood': 2,
+  'utilities.water_dispenser': 2, 'climate.air_conditioner': 4, 'climate.ceiling_fan': 3,
+};
+/** Overrides only; native applies the default of 6 to every other key. */
+export function detectorKeyLimitsJSON(): string {
+  return JSON.stringify(DETECTOR_KEY_LIMITS);
+}
 /** Derived from the shared taxonomy, independent of the manual mark picker. */
 export function detectorClassesJSON(locale: 'tr' | 'en'): string {
   return JSON.stringify(Object.entries(DETECTOR_CLASSES).map(([cls, key]) => {
     const def = CAPTURE_REGISTRY.find((entry) => entry.key === key);
     return { cls, key, name: key ? captureKeyLabel(key, locale) : cls,
       anchors: def?.allowedAnchors ?? [], roomPlanDuplicate: duplicates.has(cls),
-      threshold: detectorThreshold(cls) };
+      threshold: detectorThreshold(cls), ...(GLASS_PRONE_CLASSES.includes(cls) ? { glassProne: true } : {}) };
   }));
 }

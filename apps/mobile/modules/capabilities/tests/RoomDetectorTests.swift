@@ -167,6 +167,176 @@ struct RoomDetectorTests {
     // A wall cluster without a live wall is `unplaceable` before the limit and takes no slot.
     let lost = cluster(mirrorClass, "wall", UUID().uuidString, SIMD3(0, 1.5, 5), score: 0.99)
     assert(detectorMarkReasons([lost, farChandelier], manual: thirtyNine, liveWalls: [wallA]) == ["unplaceable", "eligible"])
+    // M9-1a fixes part A (A0-A5). Wall A: centre (0, 1.35, 0), yaw 0, so world x = local x and local y = world y - 1.35.
+    do {
+      func wallBox(_ e: RoomDetectorClass, _ wall: RoomWallSnapshot, x: Float, y: Float = 1.5, z: Float = 0, size: SIMD2<Float> = SIMD2(0.5, 0.4),
+                   score: Float = 0.9, n: Int = 3, id: String? = nil, view: SIMD2<Float>? = nil) -> DetectorCluster {
+        var c = DetectorCluster(cls: e.cls, entry: e, surface: "wall", surfaceId: id ?? wall.identifier)
+        for i in 0..<n { c.add(point: SIMD3(x, y, z), size: size, score: i == 0 ? score : 0.3, view: view) }
+        return c
+      }
+      func ceilingAt(_ e: RoomDetectorClass, _ x: Float, score: Float = 0.9, n: Int = 3, z: Float = 0) -> DetectorCluster {
+        var c = DetectorCluster(cls: e.cls, entry: e, surface: "ceiling", surfaceId: nil)
+        for i in 0..<n { c.add(point: SIMD3(x, 2.7, z), size: SIMD2(0.2, 0.2), score: i == 0 ? score : 0.3) }
+        return c
+      }
+      let glass = RoomDetectorClass(cls: "mirror", key: "decor.mirror", name: "Ayna", anchors: ["WALL"], roomPlanDuplicate: false, threshold: 0.85, glassProne: true)
+      let art = RoomDetectorClass(cls: "painting_frame", key: "decor.wall_art", name: "Tablo", anchors: ["WALL"], roomPlanDuplicate: false, threshold: 0.85, glassProne: true)
+      let radiator = RoomDetectorClass(cls: "radiator", key: "climate.radiator", name: "Radyator", anchors: ["WALL"], roomPlanDuplicate: false)
+      let spot = RoomDetectorClass(cls: "spotlight", key: "lighting.spotlight", name: "Spot", anchors: ["CEILING"], roomPlanDuplicate: false)
+      let surfaceSpot = RoomDetectorClass(cls: "surface_spotlight", key: "lighting.spotlight", name: "Spot", anchors: ["CEILING"], roomPlanDuplicate: false)
+      let panel = RoomDetectorClass(cls: "led_panel", key: "lighting.ceiling", name: "Panel", anchors: ["CEILING"], roomPlanDuplicate: false)
+      let hang = RoomDetectorClass(cls: "chandelier", key: "lighting.chandelier", name: "Avize", anchors: ["CEILING"], roomPlanDuplicate: false)
+      func door(parent: String?, x: Double = 0, z: Double = 0, yaw: Double = 0, width: Double = 1, height: Double = 2.1) -> RoomOpeningSnapshot {
+        RoomOpeningSnapshot(identifier: UUID().uuidString, parent: parent, x: x, y: 1.05, z: z, yaw: yaw, width: width, height: height)
+      }
+      let manualOf = { (count: Int, key: String) in (0..<count).map { DetectorManualPoint(key: key, position: SIMD3(Float($0) * 2, 9, 9)) } }
+      // A1: the opening spans local x in [-0.5, 0.5] and local y in [-1.35, 0.75] (world y 0 to 2.1); grown by 0.10.
+      let parented = door(parent: wallA.identifier)
+      func reasonsFor(_ x: Float, y: Float = 1.5, openings: [RoomOpeningSnapshot], e: RoomDetectorClass = glass) -> String {
+        detectorMarkReasons([wallBox(e, wallA, x: x, y: y)], manual: [], liveWalls: [wallA, wallB], liveOpenings: openings)[0]
+      }
+      assert(reasonsFor(0.59, openings: [parented]) == "opening")
+      assert(reasonsFor(0.61, openings: [parented]) == "eligible")
+      assert(reasonsFor(0, y: 2.19, openings: [parented]) == "opening" && reasonsFor(0, y: 2.21, openings: [parented]) == "eligible")
+      assert(reasonsFor(0.2, openings: []) == "eligible")
+      assert(reasonsFor(0.2, openings: [parented], e: RoomDetectorClass(cls: "mirror", key: "decor.mirror", name: "Ayna", anchors: ["WALL"], roomPlanDuplicate: false, threshold: 0.85)) == "eligible")
+      // The same world point on another wall's opening does not count; a parentless one belongs to its wall by facing and distance.
+      assert(reasonsFor(0.2, openings: [door(parent: wallB.identifier)]) == "eligible")
+      assert(reasonsFor(0.2, openings: [door(parent: nil, z: 0.1)]) == "opening")
+      assert(reasonsFor(0.2, openings: [door(parent: nil, z: 0.5)]) == "eligible")
+      assert(reasonsFor(0.2, openings: [door(parent: nil, yaw: .pi / 2)]) == "eligible")
+      assert(reasonsFor(0.2, openings: [door(parent: nil, yaw: .pi)]) == "opening")
+      // Nonfinite or zero-size openings are ignored.
+      for bad in [door(parent: wallA.identifier, width: .nan), door(parent: wallA.identifier, height: 0), door(parent: wallA.identifier, width: -1), door(parent: wallA.identifier, x: .infinity)] {
+        assert(reasonsFor(0.2, openings: [bad]) == "eligible")
+      }
+      // An opening cluster is never kept: it suppresses no neighbour and takes no slot. The ceiling is not a wall: no rule.
+      let nearReal = wallBox(art, wallA, x: 0.9, score: 0.88)
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0.55, score: 0.99), nearReal], manual: [], liveWalls: [wallA], liveOpenings: [parented]) == ["opening", "eligible"])
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0.55, score: 0.99), nearReal], manual: [], liveWalls: [wallA]) == ["eligible", "duplicate"])
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0.55, score: 0.99), nearReal], manual: thirtyNine, liveWalls: [wallA], liveOpenings: [parented]) == ["opening", "eligible"])
+      // A2: the cap is per capture key, not per class; keyLimit takes no global slot and the manual marks do not count.
+      let spots = (0..<8).map { ceilingAt(spot, Float($0) * 1.5) }
+      assert(detectorMarkReasons(spots, manual: [], liveWalls: []) == Array(repeating: "eligible", count: 6) + ["keyLimit", "keyLimit"])
+      assert(detectorMarkReasons(spots, manual: [], liveWalls: [], keyLimits: ["lighting.spotlight": 20]) == Array(repeating: "eligible", count: 8))
+      assert(detectorMarkReasons(spots, manual: [], liveWalls: [], keyLimits: ["lighting.spotlight": 3]).filter { $0 == "keyLimit" }.count == 5)
+      let tail = ceilingAt(hang, 20, score: 0.8)
+      assert(detectorMarkReasons(spots + [tail], manual: manualOf(36, "decor.mirror"), liveWalls: [], keyLimits: ["lighting.spotlight": 3]) == Array(repeating: "eligible", count: 3) + Array(repeating: "keyLimit", count: 5) + ["eligible"])
+      assert(detectorMarkReasons(Array(spots.prefix(4)), manual: manualOf(2, "lighting.spotlight"), liveWalls: [], keyLimits: ["lighting.spotlight": 3]) == ["eligible", "eligible", "eligible", "keyLimit"])
+      assert(detectorMarkReasons(Array(spots.prefix(2)), manual: manualOf(40, "decor.mirror"), liveWalls: [], keyLimits: ["lighting.spotlight": 1]) == ["limit", "limit"])
+      let shared = [ceilingAt(spot, 0), ceilingAt(surfaceSpot, 2), ceilingAt(spot, 4), ceilingAt(surfaceSpot, 6)]
+      assert(detectorMarkReasons(shared, manual: [], liveWalls: [], keyLimits: ["lighting.spotlight": 2]) == ["eligible", "eligible", "keyLimit", "keyLimit"])
+      // A keyLimit cluster is kept, so a lower neighbour of another class still counts as its duplicate.
+      assert(detectorMarkReasons([ceilingAt(spot, 0), ceilingAt(spot, 5, score: 0.8), ceilingAt(panel, 5.1, score: 0.7)], manual: [], liveWalls: [], keyLimits: ["lighting.spotlight": 1]) == ["eligible", "keyLimit", "duplicate"])
+      // Wrong limits are clamped or ignored.
+      let limits = detectorKeyLimitsFromJSON(#"{"lighting.spotlight":20,"a.low":0,"a.high":99,"a.round":2.6,"a.text":"x","a.null":null,"a.bool":true}"#)
+      assert(limits == ["lighting.spotlight": 20, "a.low": 1, "a.high": 40, "a.round": 3])
+      assert(detectorKeyLimitsFromJSON(nil).isEmpty && detectorKeyLimitsFromJSON("[1]").isEmpty && detectorKeyLimitsFromJSON("nope").isEmpty)
+      assert(detectorKeyLimitsFromJSON(#"{"a.b":2}"# + String(repeating: " ", count: 65537)).isEmpty)
+      // A3: the rank is score x min(n, 10); ties keep input order, and it drives the duplicate winner.
+      let steady = ceilingAt(hang, 0, score: 0.8, n: 8), sharp = ceilingAt(panel, 0.1, score: 0.9, n: 3)
+      assert(abs(detectorRank(steady) - 6.4) < 1e-5 && abs(detectorRank(sharp) - 2.7) < 1e-5 && abs(detectorRank(ceilingAt(hang, 0, score: 0.8, n: 25)) - 8) < 1e-5)
+      assert(detectorRankOrder([sharp, steady]) == [1, 0])
+      assert(detectorRankOrder([sharp, ceilingAt(hang, 5, score: 0.9, n: 3), steady, ceilingAt(hang, 9, score: 0.9, n: 3)]) == [2, 0, 1, 3])
+      assert(detectorMarkReasons([sharp, steady], manual: [], liveWalls: []) == ["duplicate", "eligible"])
+      // Same family merges as before; a different family needs a wall box IoU >= 0.5; floor and ceiling use the family only.
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(art, wallA, x: 0.1, score: 0.88)], manual: [], liveWalls: [wallA]) == ["eligible", "duplicate"])
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(radiator, wallA, x: 0.1, score: 0.88)], manual: [], liveWalls: [wallA]) == ["eligible", "duplicate"]) // IoU 0.67
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(radiator, wallA, x: 0.2, score: 0.88)], manual: [], liveWalls: [wallA]) == ["eligible", "eligible"]) // IoU 0.43
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(radiator, wallA, x: 0.0, size: SIMD2(2, 1.5), score: 0.88)], manual: [], liveWalls: [wallA]) == ["eligible", "eligible"])
+      var cornerRadiator = wallBox(radiator, wallB, x: 2, z: 0.1); cornerRadiator.n = 3
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 1.9), cornerRadiator], manual: [], liveWalls: [wallA, wallB]) == ["eligible", "eligible"])
+      let plantClass = RoomDetectorClass(cls: "potted_plant", key: "decor.plant", name: "Bitki", anchors: ["FLOOR"], roomPlanDuplicate: false)
+      let stove = RoomDetectorClass(cls: "hob", key: "appliances.hob", name: "Ocak", anchors: ["FLOOR"], roomPlanDuplicate: false)
+      func floorAt(_ e: RoomDetectorClass, score: Float) -> DetectorCluster {
+        var c = DetectorCluster(cls: e.cls, entry: e, surface: "floor", surfaceId: nil)
+        for i in 0..<3 { c.add(point: SIMD3(1, 0, 1), size: SIMD2(0.5, 0.4), score: i == 0 ? score : 0.3) }
+        return c
+      }
+      assert(detectorMarkReasons([floorAt(plantClass, score: 0.9), floorAt(stove, score: 0.8)], manual: [], liveWalls: []) == ["eligible", "eligible"])
+      assert(detectorMarkReasons([floorAt(plantClass, score: 0.9), floorAt(plantClass, score: 0.8)], manual: [], liveWalls: []) == ["eligible", "duplicate"])
+      // A5: three adjacent boxes become one union box; absorbed ones are `merged` and the plan carries the merged cluster.
+      let trio = [wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.5), wallBox(glass, wallA, x: 1)]
+      let plan = detectorMarkPlan(trio, manual: [], liveWalls: [wallA])
+      assert(plan.reasons == ["eligible", "merged", "merged"])
+      let union = plan.clusters[0]
+      assert(union.merged && union.mergedFrom == 3 && union.n == 9 && abs(union.maxScore - 0.9) < 1e-6)
+      assert(abs(union.size.x - 1.5) < 1e-4 && abs(union.size.y - 0.4) < 1e-4 && abs(union.position.x - 0.5) < 1e-4 && abs(union.position.y - 1.5) < 1e-4)
+      let unionMark = detectorRoomMark(union, liveWalls: [wallA])!
+      assert(unionMark.size == union.size && unionMark.observations == 9 && abs(unionMark.position.x - 0.5) < 1e-4 && unionMark.isFinite)
+      assert(JSONSerialization.isValidJSONObject(["marks": [unionMark.json]]) && unionMark.json["origin"] as? String == "detected")
+      assert(!trio[0].merged && trio[0].n == 3 && trio[0].size == SIMD2(0.5, 0.4)) // the input is untouched
+      // A gap of exactly 0.10 m merges; 0.11 m does not. A second wall's box never joins.
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.6)], manual: [], liveWalls: [wallA]) == ["eligible", "merged"])
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.61)], manual: [], liveWalls: [wallA]) == ["eligible", "eligible"])
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 1.9), wallBox(glass, wallB, x: 2, z: 0.1)], manual: [], liveWalls: [wallA, wallB]) == ["eligible", "eligible"])
+      // First-observation ids that RoomPlan re-identified still resolve to the same live wall.
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.5, id: UUID().uuidString), wallBox(glass, wallA, x: 1, id: "gone")], manual: [], liveWalls: [wallA]) == ["eligible", "merged", "merged"])
+      // A chain whose union passes the key's largest measured size (mirror 3.0 x 2.5 m) is not one object: nothing merges.
+      let chain = (-3...3).map { wallBox(glass, wallA, x: Float($0) * 0.5) }
+      assert(detectorMarkPlan(chain, manual: [], liveWalls: [wallA], keyLimits: ["decor.mirror": 20]).reasons.allSatisfy { $0 == "eligible" })
+      assert(detectorMarkPlan(Array(chain.prefix(6)), manual: [], liveWalls: [wallA]).reasons == ["eligible"] + Array(repeating: "merged", count: 5)) // 3.0 m is allowed
+      // Only box-like keys merge: wall lamps stay separate.
+      let sconce = RoomDetectorClass(cls: "table_lamp", key: "lighting.table_lamp", name: "Lamba", anchors: ["WALL"], roomPlanDuplicate: false)
+      assert(detectorMarkReasons([wallBox(sconce, wallA, x: 0), wallBox(sconce, wallA, x: 0.5, score: 0.88)], manual: [], liveWalls: [wallA]) == ["eligible", "eligible"])
+      // Fragments: n < 3 or a low score joins only when the merged n >= 3 and the merged max score reaches the threshold.
+      let pieces = [wallBox(glass, wallA, x: 0, n: 1), wallBox(glass, wallA, x: 0.5, n: 1), wallBox(glass, wallA, x: 1, n: 1)]
+      assert(detectorMarkPlan(pieces, manual: [], liveWalls: [wallA]).reasons == ["eligible", "merged", "merged"])
+      assert(detectorMarkPlan(pieces, manual: [], liveWalls: [wallA]).clusters[0].n == 3)
+      assert(detectorMarkReasons(Array(pieces.prefix(2)), manual: [], liveWalls: [wallA]) == ["observations", "observations"])
+      let weak = [wallBox(glass, wallA, x: 0, score: 0.7), wallBox(glass, wallA, x: 0.5, score: 0.7)]
+      assert(detectorMarkReasons(weak, manual: [], liveWalls: [wallA]) == ["score", "score"])
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.5, score: 0.7, n: 1)], manual: [], liveWalls: [wallA]) == ["eligible", "merged"])
+      // A fragment that failed for another reason (here a manual mark next to it) does not join.
+      let nearManual = [DetectorManualPoint(key: "decor.mirror", position: SIMD3(0.5, 1.5, 0.2))]
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.5, n: 1)], manual: nearManual, liveWalls: [wallA]) == ["eligible", "observations"])
+      // A merged box takes one global slot and one key-cap slot; limit wins over keyLimit.
+      let far = wallBox(glass, wallA, x: 1.8)
+      assert(detectorMarkReasons(trio + [far], manual: [], liveWalls: [wallA], keyLimits: ["decor.mirror": 1]) == ["eligible", "merged", "merged", "keyLimit"])
+      assert(detectorMarkReasons(trio + [far], manual: [], liveWalls: [wallA], keyLimits: ["decor.mirror": 2]) == ["eligible", "merged", "merged", "eligible"])
+      assert(detectorMarkReasons(trio + [far], manual: thirtyNine, liveWalls: [wallA], keyLimits: ["decor.mirror": 1]) == ["eligible", "merged", "merged", "limit"])
+      // The merged view is the n-weighted mean of the members' views; a reflection inside an opening never joins.
+      let viewed = detectorMarkPlan([wallBox(glass, wallA, x: 0, view: SIMD2(0, 1)), wallBox(glass, wallA, x: 0.5, view: SIMD2(0, 1))], manual: [], liveWalls: [wallA]).clusters[0]
+      assert(viewed.view == SIMD2(0, 1) && detectorRoomMark(viewed, liveWalls: [wallA])?.view == SIMD2(0, 1))
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 1), wallBox(glass, wallA, x: 0.5)], manual: [], liveWalls: [wallA], liveOpenings: [parented]) == ["eligible", "opening"])
+      // Rotated wall B (yaw pi/2, local x = 2 - z): a parented and a parentless opening both reject inside, accept outside.
+      let doorB = door(parent: wallB.identifier, x: 2, z: 2), doorBFree = door(parent: nil, x: 2.05, z: 2, yaw: .pi / 2)
+      for d in [doorB, doorBFree] {
+        assert(detectorMarkReasons([wallBox(glass, wallB, x: 2, z: 2.2)], manual: [], liveWalls: [wallA, wallB], liveOpenings: [d]) == ["opening"])
+        assert(detectorMarkReasons([wallBox(glass, wallB, x: 2, z: 1.5)], manual: [], liveWalls: [wallA, wallB], liveOpenings: [d]) == ["opening"])
+        assert(detectorMarkReasons([wallBox(glass, wallB, x: 2, z: 1.3)], manual: [], liveWalls: [wallA, wallB], liveOpenings: [d]) == ["eligible"])
+      }
+      assert(detectorMarkReasons([wallBox(glass, wallB, x: 2, z: 2.2)], manual: [], liveWalls: [wallA, wallB], liveOpenings: [door(parent: nil, x: 2.05, z: 2, yaw: 0)]) == ["eligible"])
+      // The union guard leaves every member of an over-long chain unmerged (mirror limit 3.0 m wide).
+      let longChain = detectorMarkPlan(chain, manual: [], liveWalls: [wallA], keyLimits: ["decor.mirror": 20])
+      assert(longChain.clusters.allSatisfy { !$0.merged && $0.n == 3 } && !longChain.reasons.contains("merged"))
+      // A merged lead can still be `keyLimit` or `opening`; its absorbed members stay `merged` either way.
+      let strong = wallBox(glass, wallA, x: -1.8, score: 0.99, n: 10)
+      assert(detectorMarkReasons(trio + [strong], manual: [], liveWalls: [wallA], keyLimits: ["decor.mirror": 1]) == ["keyLimit", "merged", "merged", "eligible"])
+      let wide = SIMD2<Float>(1.4, 0.4)
+      let straddle = [wallBox(glass, wallA, x: -0.65, size: wide), wallBox(glass, wallA, x: 0.65, size: wide)]
+      assert(detectorMarkReasons(straddle, manual: [], liveWalls: [wallA]) == ["eligible", "merged"])
+      assert(detectorMarkReasons(straddle, manual: [], liveWalls: [wallA], liveOpenings: [parented]) == ["opening", "merged"])
+      // Key limits: only short lowercase keys, at most 128 entries.
+      let longKey = String(repeating: "a", count: 65)
+      assert(detectorKeyLimitsFromJSON(#"{"ok.key_1-x":3,"Upper.case":3,"has space":3,"semi;colon":3,"":3,"\#(longKey)":3,"\#(String(repeating: "b", count: 64))":2}"#) == ["ok.key_1-x": 3, String(repeating: "b", count: 64): 2])
+      let many = "{" + (0..<300).map { "\"k\($0)\":2" }.joined(separator: ",") + "}"
+      let manyLimits = detectorKeyLimitsFromJSON(many)
+      assert(manyLimits.count == 128 && manyLimits.values.allSatisfy { $0 == 2 })
+      // Backward compatibility: no new fields gives today's reasons; wrong-typed new fields never disable the detector.
+      let old = detectorClassesFromJSON(#"[{"cls":"mirror","key":"decor.mirror","name":"Ayna","anchors":["WALL"],"roomPlanDuplicate":false,"threshold":0.85}]"#)!
+      assert(old[0].glassProne == nil && old[0].threshold == 0.85)
+      assert(detectorMarkReasons([wallBox(old[0], wallA, x: 0.2)], manual: [], liveWalls: [wallA], liveOpenings: [parented]) == ["eligible"])
+      let typed = detectorClassesFromJSON(#"[{"cls":"mirror","key":"decor.mirror","name":"Ayna","anchors":["WALL"],"roomPlanDuplicate":false,"glassProne":true},"# +
+        #"{"cls":"a","key":null,"name":"A","anchors":[],"roomPlanDuplicate":false,"glassProne":"yes"},"# +
+        #"{"cls":"b","key":"x.y","name":"B","anchors":[],"roomPlanDuplicate":false,"glassProne":{"v":1},"threshold":0.6}]"#)!
+      let badThreshold = detectorClassesFromJSON(#"[{"cls":"a","key":"x.y","name":"A","anchors":["WALL"],"roomPlanDuplicate":false,"threshold":"high"},"# +
+        #"{"cls":"b","key":"x.z","name":"B","anchors":["WALL"],"roomPlanDuplicate":false,"threshold":{"v":1}}]"#)
+      assert(badThreshold?.count == 2 && badThreshold?[0].threshold == nil && badThreshold?[0].markThreshold == 0.7 && badThreshold?[1].threshold == nil)
+      assert(typed.count == 3 && typed[0].glassProne == true && typed[1].glassProne == nil && typed[2].glassProne == nil && typed[2].threshold == 0.6 && typed[1].key == nil)
+      assert(detectorMarkReasons([wallBox(typed[0], wallA, x: 0.2, score: 0.69)], manual: [], liveWalls: [wallA]) == ["score"])
+    }
     // A finite synthesised SurfaceHit per surface, with the new `detector` method.
     let liveWall = RoomWallSnapshot(identifier: UUID().uuidString, x: 0, y: 1.35, z: -2, yaw: 0, width: 4, height: 2.7, depth: 0.1)
     let floorHit = detectorSurfaceHit(surface: "floor", surfaceId: nil, position: SIMD3(1, 0, 1), liveWalls: [liveWall])!

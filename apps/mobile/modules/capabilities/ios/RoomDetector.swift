@@ -21,6 +21,15 @@ struct DetectorSnapshot {
   let json: [String: Any]?
   let eligible: [DetectorCluster]
 }
+/// Live doors, windows and openings for the glass rule; read only, RoomDocument openings are untouched.
+func placementOpenings(_ room: CapturedRoom) -> [RoomOpeningSnapshot] {
+  (room.doors + room.windows + room.openings).map { surface in
+    let t = surface.transform
+    return RoomOpeningSnapshot(identifier: surface.identifier.uuidString, parent: surface.parentIdentifier?.uuidString,
+      x: Double(t.columns.3.x), y: Double(t.columns.3.y), z: Double(t.columns.3.z), yaw: atan2(-Double(t.columns.0.z), Double(t.columns.0.x)),
+      width: Double(surface.dimensions.x), height: Double(surface.dimensions.y))
+  }.filter { $0.isFinite }
+}
 struct DetectorOverlayResult {
   let timestamp: Double
   let sensor: CGSize
@@ -48,6 +57,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private let mode: RoomDetectorMode
   private let classes: [String: RoomDetectorClass]
   private let classesValid: Bool
+  private let keyLimits: [String: Int]
   private let room: LiveRoomMailbox
   private var model: MLModel?
   private var labels: [String] = []
@@ -67,8 +77,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
 
   private let modelVersion: String?
   /// `modelVersion` pins the downloaded model JS considers current; nil accepts the newest cached one.
-  init(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, room: LiveRoomMailbox, modelVersion: String? = nil) {
-    self.mode = mode; self.room = room; self.modelVersion = modelVersion
+  init(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, room: LiveRoomMailbox, modelVersion: String? = nil, keyLimits: [String: Int] = [:]) {
+    self.mode = mode; self.room = room; self.modelVersion = modelVersion; self.keyLimits = keyLimits
     classesValid = classes != nil
     modelInfo = ["classCount": NSNull(), "computeUnits": mode == .gpu ? "cpuAndGPU" : "all"]
     self.classes = Dictionary((classes ?? []).map { ($0.cls, $0) }, uniquingKeysWith: { first, _ in first })
@@ -216,24 +226,28 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   }
   /// Call only after stopping and draining the tap. Queue barrier then snapshots all numeric state:
   /// the bounded raw-scan block and the eligible clusters (by score) that become detected marks.
-  func snapshot(manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot], completion: @escaping @Sendable (DetectorSnapshot) -> Void) {
+  func snapshot(manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot], liveOpenings: [RoomOpeningSnapshot] = [],
+                completion: @escaping @Sendable (DetectorSnapshot) -> Void) {
     queue.async { [self] in
-      let reasons = detectorMarkReasons(clusters, manual: manual, liveWalls: liveWalls)
-      let ranked = clusters.indices.sorted { clusters[$0].maxScore > clusters[$1].maxScore || (clusters[$0].maxScore == clusters[$1].maxScore && $0 < $1) }
-      let eligible = ranked.filter { reasons[$0] == "eligible" }.map { clusters[$0] }
+      let plan = detectorMarkPlan(clusters, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, keyLimits: keyLimits)
+      let reasons = plan.reasons, marked = plan.clusters
+      let ranked = detectorRankOrder(marked)
+      let eligible = ranked.filter { reasons[$0] == "eligible" }.map { marked[$0] }
       let rows = ranked.map { index -> [String: Any] in
-        let c = clusters[index], reason = reasons[index]
+        let c = marked[index], reason = reasons[index]
         var row: [String: Any] = ["cls": c.cls, "key": c.entry.key ?? "", "n": c.n, "maxScore": c.maxScore,
           "position": [c.position.x, c.position.y, c.position.z], "size": [c.size.x, c.size.y], "surface": c.surface, "wouldMark": reason == "eligible", "reason": reason]
         if let id = c.surfaceId { row["surfaceId"] = id }
+        if c.merged { row["mergedFrom"] = c.mergedFrom }
         return row
       }
       let thresholds = Dictionary(classes.values.filter { $0.markThreshold != detectorDefaultMarkScore }.map { ($0.cls, $0.markThreshold) }, uniquingKeysWith: { first, _ in first })
+      let glassProne = classes.values.filter { $0.glassProne == true }.map(\.cls).sorted()
       func latency(_ values: [Double]) -> [String: Any] {
         ["p50": detectorPercentile(values, 0.5) as Any? ?? NSNull(), "p95": detectorPercentile(values, 0.95) as Any? ?? NSNull(), "max": values.max() as Any? ?? NSNull()]
       }
-      let json = detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.7, "placementScore": 0.5, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": detectorDefaultMarkScore, "markThresholds": thresholds, "manualProximity": 0.5, "markLimit": 40, "maxFrames": 1500, "maxDetectionRows": 3000],
-        "stats": ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking, "preprocess": latency(preprocessing), "inference": latency(inference), "post": latency(post), "frameRowsDropped": frameLog.rowsDropped, "detectionRowsDropped": detectionLog.rowsDropped, "thermalSeconds": thermalSeconds, "modelLoadMs": loadMs],
+      let json = detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.7, "placementScore": 0.5, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": detectorDefaultMarkScore, "markThresholds": thresholds, "keyLimits": keyLimits, "keyLimitDefault": detectorDefaultKeyLimit, "glassProneClasses": glassProne, "manualProximity": 0.5, "markLimit": 40, "maxFrames": 1500, "maxDetectionRows": 3000],
+        "stats": ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking, "liveOpenings": liveOpenings.filter(\.isFinite).count, "openingRejected": reasons.filter { $0 == "opening" }.count, "preprocess": latency(preprocessing), "inference": latency(inference), "post": latency(post), "frameRowsDropped": frameLog.rowsDropped, "detectionRowsDropped": detectionLog.rowsDropped, "thermalSeconds": thermalSeconds, "modelLoadMs": loadMs],
         "placementDebug": placementDebug.json, "status": status as Any? ?? NSNull(), "frames": frameLog.rows, "detections": detectionLog.rows, "clusters": rows])
       completion(DetectorSnapshot(json: json, eligible: eligible))
     }

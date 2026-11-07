@@ -153,6 +153,10 @@ it.each(['ane', 'gpu'] as const)('passes detector %s and its taxonomy only in de
   const options = native.startCapture.mock.calls[0]![1];
   expect(options.detector).toBe(detector);
   expect(JSON.parse(options.detectorClasses)).toHaveLength(61);
+  expect(JSON.parse(options.detectorKeyLimits)).toEqual({
+  'lighting.spotlight': 20, 'decor.mirror': 3, 'appliances.freezer': 2, 'appliances.range_hood': 2,
+  'utilities.water_dispenser': 2, 'climate.air_conditioner': 4, 'climate.ceiling_fan': 3,
+});
 });
 it.each([true, false])('omits detector options when off (dev=%s)', async (dev) => {
   const original = __DEV__;
@@ -164,6 +168,7 @@ it.each([true, false])('omits detector options when off (dev=%s)', async (dev) =
     const options = native.startCapture.mock.calls[0]![1];
     expect(options).not.toHaveProperty('detector');
     expect(options).not.toHaveProperty('detectorClasses');
+    expect(options).not.toHaveProperty('detectorKeyLimits');
     expect(native.startCapture.mock.calls[0]![0]).not.toHaveProperty('detectorStatus');
   } finally { Object.defineProperty(globalThis, '__DEV__', { value: original, configurable: true, writable: true }); }
 });

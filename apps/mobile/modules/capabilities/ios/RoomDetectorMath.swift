@@ -22,6 +22,22 @@ struct RoomDetectorClass: Decodable {
   let roomPlanDuplicate: Bool
   /// Per-class mark score from `detectorClasses.ts`; missing or invalid values use the default.
   var threshold: Float? = nil
+  /// Reflects the room through glass (mirror, frame, air conditioner, chandelier): inside a live door or window it is a reflection.
+  var glassProne: Bool? = nil
+}
+extension RoomDetectorClass {
+  private enum CodingKeys: String, CodingKey { case cls, key, name, anchors, roomPlanDuplicate, threshold, glassProne }
+  /// `threshold` and `glassProne` decode leniently: a wrong type means absent and must never switch the detector off.
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    cls = try c.decode(String.self, forKey: .cls)
+    key = try c.decodeIfPresent(String.self, forKey: .key)
+    name = try c.decode(String.self, forKey: .name)
+    anchors = try c.decode([String].self, forKey: .anchors)
+    roomPlanDuplicate = try c.decode(Bool.self, forKey: .roomPlanDuplicate)
+    threshold = (try? c.decodeIfPresent(Float.self, forKey: .threshold)) ?? nil
+    glassProne = (try? c.decodeIfPresent(Bool.self, forKey: .glassProne)) ?? nil
+  }
 }
 let detectorDefaultMarkScore: Float = 0.7
 /// 0.5 is the placement score: below it nothing is fused, so a lower threshold would mean nothing.
@@ -38,6 +54,25 @@ func detectorKeyFamily(_ key: String) -> Substring { key.split(separator: ".", m
 func detectorClassesFromJSON(_ json: String?) -> [RoomDetectorClass]? {
   guard let json, let data = json.data(using: .utf8), data.count <= 65536 else { return nil }
   return try? JSONDecoder().decode([RoomDetectorClass].self, from: data)
+}
+/// One key (not one class) takes at most this many suggestions unless `detectorKeyLimits` says otherwise.
+let detectorDefaultKeyLimit = 6
+let detectorMaxKeyLimit = 40
+/// `{ captureKey: cap }`. Each value is clamped to [1, 40]; a missing, nonfinite or wrong-typed value means the default.
+func detectorKeyLimitsFromJSON(_ json: String?) -> [String: Int] {
+  guard let json, let data = json.data(using: .utf8), data.count <= 65536,
+    let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+  var result: [String: Int] = [:]
+  // Bounded keys and count keep `settings.keyLimits` in the raw scan small; sorted so the first 128 are deterministic.
+  func valid(_ key: String) -> Bool {
+    (1...64).contains(key.utf8.count) && key.utf8.allSatisfy { ($0 >= 97 && $0 <= 122) || ($0 >= 48 && $0 <= 57) || $0 == 95 || $0 == 46 || $0 == 45 }
+  }
+  for (key, value) in object.sorted(by: { $0.key < $1.key }) where valid(key) {
+    guard result.count < 128 else { break }
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(), number.doubleValue.isFinite else { continue }
+    result[key] = Int(min(Double(detectorMaxKeyLimit), max(1, number.doubleValue.rounded())))
+  }
+  return result
 }
 /// All coordinates here are top-left pixels. UIKit/CI adapters live in RoomDetector.swift.
 enum DetectorOrientation: CaseIterable { case portrait, upsideDown, landscapeRight, landscapeLeft }
@@ -234,16 +269,23 @@ struct DetectorCluster {
   var sizes: [SIMD2<Float>] = []
   /// Horizontal unit directions from the camera to each hit (x, z), kept like `points`.
   var views: [SIMD2<Float>] = []
+  /// Set on a wall box that absorbed its neighbours (`detectorMergeWallBoxes`): the union rectangle's centre, size and view.
+  var merged = false
+  var mergedFrom = 1
+  var positionOverride: SIMD3<Float>?
+  var sizeOverride: SIMD2<Float>?
+  var viewOverride: SIMD2<Float>?
   var position: SIMD3<Float> {
-    SIMD3(median(points.map(\.x)), median(points.map(\.y)), median(points.map(\.z)))
+    positionOverride ?? SIMD3(median(points.map(\.x)), median(points.map(\.y)), median(points.map(\.z)))
   }
-  var size: SIMD2<Float> { SIMD2(median(sizes.map(\.x)), median(sizes.map(\.y))) }
+  var size: SIMD2<Float> { sizeOverride ?? SIMD2(median(sizes.map(\.x)), median(sizes.map(\.y))) }
   private func median(_ values: [Float]) -> Float {
     let s = values.sorted(); return s.isEmpty ? 0 : (s[(s.count - 1) / 2] + s[s.count / 2]) / 2
   }
   /// The mean viewing direction on the floor plane: a floor item's fused point is its front-bottom edge, so the
   /// normaliser moves the centre half a depth further along it.
   var view: SIMD2<Float>? {
+    if merged { return viewOverride }
     let sum = views.reduce(SIMD2<Float>.zero, +)
     let length = simd_length(sum)
     return length.isFinite && length > 1e-3 ? sum / length : nil
@@ -268,35 +310,163 @@ struct DetectorCluster {
   }
 }
 func detectorClusterRadius(_ surface: String) -> Float { surface == "ceiling" ? 0.35 : surface == "wall" ? 0.4 : 0.6 }
-/// Reasons in input order. Clusters are visited by score (ties keep input order): the single-cluster rules; then the
-/// live surface (a wall cluster whose wall cannot be resolved is `unplaceable`); then the cross-class duplicate pass
-/// (the same object often flips class: a lower-scoring eligible cluster on the same resolved surface within the
-/// cluster radius of a kept one becomes `duplicate`); then the limit, in which the manual marks hold the first
-/// slots. Neither `unplaceable` nor `duplicate` takes a slot.
-func detectorMarkReasons(_ clusters: [DetectorCluster], manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot],
-                         limit: Int = 40) -> [String] {
-  let order = clusters.indices.sorted { clusters[$0].maxScore > clusters[$1].maxScore || (clusters[$0].maxScore == clusters[$1].maxScore && $0 < $1) }
+/// One ranking for the mark order and the raw-scan rows: the best score, weighted by up to 10 observations.
+func detectorRank(_ cluster: DetectorCluster) -> Float { cluster.maxScore * Float(min(cluster.n, 10)) }
+/// Indices by rank, best first; ties keep input order.
+func detectorRankOrder(_ clusters: [DetectorCluster]) -> [Int] {
+  let ranks = clusters.map(detectorRank)
+  return clusters.indices.sorted { ranks[$0] > ranks[$1] || (ranks[$0] == ranks[$1] && $0 < $1) }
+}
+/// Wall-local coordinates with the basis of `detectorSurfaceHit`: x along (n.z, 0, -n.x) from the wall centre, y up.
+func detectorWallLocal(_ p: SIMD3<Float>, wall: RoomWallSnapshot) -> SIMD2<Float> {
+  let normal = SIMD3(Float(sin(wall.yaw)), 0, Float(cos(wall.yaw)))
+  let centre = SIMD3(Float(wall.x), Float(wall.y), Float(wall.z))
+  return SIMD2(simd_dot(p - centre, SIMD3(normal.z, 0, -normal.x)), p.y - centre.y)
+}
+/// Whether a wall-local point lies inside a live door, window or opening of that wall, grown by `margin`.
+/// An opening belongs to the wall by its parent id, or without a parent by facing (modulo pi) and 0.3 m of plane distance.
+/// Openings with nonfinite or zero dimensions are ignored.
+func detectorInOpening(_ local: SIMD2<Float>, wall: RoomWallSnapshot, openings: [RoomOpeningSnapshot], margin: Float = 0.10) -> Bool {
+  let normal = SIMD3(Float(sin(wall.yaw)), 0, Float(cos(wall.yaw)))
+  let centre = SIMD3(Float(wall.x), Float(wall.y), Float(wall.z))
+  for opening in openings where opening.isFinite && wall.isFinite {
+    let p = SIMD3(Float(opening.x), Float(opening.y), Float(opening.z))
+    if let parent = opening.parent {
+      guard parent.uppercased() == wall.identifier.uppercased() else { continue }
+    } else {
+      guard roomWallYawDifference(opening.yaw, wall.yaw) <= .pi / 12, abs(simd_dot(p - centre, normal)) <= 0.3 else { continue }
+    }
+    let at = detectorWallLocal(p, wall: wall)
+    if abs(at.x - local.x) <= Float(opening.width) / 2 + margin && abs(at.y - local.y) <= Float(opening.height) / 2 + margin { return true }
+  }
+  return false
+}
+func detectorLiveWall(_ hit: SurfaceHit, liveWalls: [RoomWallSnapshot]) -> RoomWallSnapshot? {
+  hit.kind == .wall ? hit.surfaceId.flatMap { id in liveWalls.first { UUID(uuidString: $0.identifier) == id } } : nil
+}
+/// Keys whose wall box is one rectangle the detector may see in pieces. Lamps and spots are never merged.
+/// Value: the largest union (width, height) a merge may reach, the upper measured range of `markDefaults.ts`. A chain of
+/// overlapping boxes (a wall of window glass read as mirrors) that grows past it is not one object, so nothing merges.
+let detectorMergeKeys: [String: SIMD2<Float>] = ["decor.mirror": SIMD2(3, 2.5), "decor.wall_art": SIMD2(3, 2), "textiles.curtain": SIMD2(4, 3.2),
+  "climate.radiator": SIMD2(2.5, 1), "appliances.range_hood": SIMD2(1.5, 1.2)]
+let detectorMergeGap: Float = 0.10
+/// Merges same-key wall boxes on one resolved live wall whose local rectangles overlap or lie within 10 cm. Eligible
+/// clusters always join; a fragment that failed only `observations` or `score` joins when the merged n >= 3 and the merged
+/// max score reaches the threshold. The merged cluster replaces the best-ranked member; the others are `absorbed`.
+func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout Set<Int>, manual: [DetectorManualPoint],
+                            liveWalls: [RoomWallSnapshot], liveOpenings: [RoomOpeningSnapshot]) {
+  struct Candidate { let index: Int; let hit: SurfaceHit; let rect: CGRect; let whole: Bool }
+  var groups: [String: [Candidate]] = [:], groupOrder: [String] = []
+  for index in clusters.indices {
+    let c = clusters[index]
+    guard let key = c.entry.key, c.surface == "wall", detectorMergeKeys[key] != nil, !c.entry.roomPlanDuplicate else { continue }
+    let base = c.reason(manual: manual, slots: 1)
+    let whole = base == "eligible"
+    if !whole {
+      var probe = c; probe.n = max(3, probe.n); probe.maxScore = 1
+      guard base == "observations" || base == "score", probe.reason(manual: manual, slots: 1) == "eligible" else { continue }
+    }
+    guard let hit = detectorSurfaceHit(surface: c.surface, surfaceId: c.surfaceId, position: c.position, liveWalls: liveWalls),
+      let wallId = hit.surfaceId, c.size.x.isFinite, c.size.y.isFinite else { continue }
+    if c.entry.glassProne == true, let wall = detectorLiveWall(hit, liveWalls: liveWalls),
+      detectorInOpening(hit.local, wall: wall, openings: liveOpenings) { continue }
+    let id = "\(key)|\(wallId.uuidString)"
+    if groups[id] == nil { groupOrder.append(id) }
+    groups[id, default: []].append(Candidate(index: index, hit: hit,
+      rect: CGRect(x: CGFloat(hit.local.x - c.size.x / 2), y: CGFloat(hit.local.y - c.size.y / 2), width: CGFloat(c.size.x), height: CGFloat(c.size.y)), whole: whole))
+  }
+  let rank = detectorRankOrder(clusters)
+  let position = Dictionary(uniqueKeysWithValues: rank.enumerated().map { ($1, $0) })
+  let tolerance = CGFloat(detectorMergeGap) + 1e-4
+  for id in groupOrder {
+    let items = groups[id] ?? []
+    guard items.count > 1 else { continue }
+    var parent = Array(items.indices)
+    func root(_ i: Int) -> Int { var i = i; while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }; return i }
+    for i in items.indices { for j in items.indices where j > i {
+      let a = items[i].rect, b = items[j].rect
+      let gapX = abs(a.midX - b.midX) - (a.width + b.width) / 2, gapY = abs(a.midY - b.midY) - (a.height + b.height) / 2
+      if gapX <= tolerance && gapY <= tolerance { parent[root(j)] = root(i) }
+    } }
+    var components: [Int: [Candidate]] = [:]
+    for i in items.indices { components[root(i), default: []].append(items[i]) }
+    for member in components.values.sorted(by: { $0[0].index < $1[0].index }) where member.count > 1 {
+      let ordered = member.sorted { position[$0.index]! < position[$1.index]! }
+      let lead = ordered.first(where: \.whole) ?? ordered[0]
+      let n = ordered.reduce(0) { $0 + clusters[$1.index].n }
+      let score = ordered.map { clusters[$0.index].maxScore }.max() ?? 0
+      guard n >= 3, score >= clusters[lead.index].entry.markThreshold else { continue }
+      let minX = ordered.map(\.rect.minX).min()!, maxX = ordered.map(\.rect.maxX).max()!
+      let minY = ordered.map(\.rect.minY).min()!, maxY = ordered.map(\.rect.maxY).max()!
+      guard let limit = clusters[lead.index].entry.key.flatMap({ detectorMergeKeys[$0] }),
+        Float(maxX - minX) <= limit.x + 1e-4, Float(maxY - minY) <= limit.y + 1e-4 else { continue }
+      let centre = SIMD2(Float((minX + maxX) / 2), Float((minY + maxY) / 2))
+      let axis = SIMD3(lead.hit.normal.z, 0, -lead.hit.normal.x)
+      var viewSum = SIMD2<Float>.zero
+      for item in ordered { if let v = clusters[item.index].view { viewSum += v * Float(clusters[item.index].n) } }
+      var m = clusters[lead.index]
+      m.n = n; m.maxScore = score; m.merged = true; m.mergedFrom = ordered.count
+      m.positionOverride = m.position + axis * (centre.x - lead.hit.local.x) + SIMD3(0, centre.y - lead.hit.local.y, 0)
+      m.sizeOverride = SIMD2(Float(maxX - minX), Float(maxY - minY))
+      m.viewOverride = simd_length(viewSum) > 1e-3 ? simd_normalize(viewSum) : nil
+      clusters[lead.index] = m
+      for item in ordered where item.index != lead.index { absorbed.insert(item.index) }
+    }
+  }
+}
+/// `clusters` is the input with merged wall boxes in place of their best member; absorbed members keep their own data.
+struct DetectorMarkPlan { let reasons: [String]; let clusters: [DetectorCluster] }
+/// Reasons in input order. First the wall boxes of box-like keys merge (`merged` for the absorbed ones). Clusters are then
+/// visited by `detectorRank` (ties keep input order): the single-cluster rules; then the live surface (a wall cluster whose
+/// wall cannot be resolved is `unplaceable`); for glass-prone wall classes, a point inside a live door or window is an
+/// `opening` (never kept, so it suppresses nothing); then the cross-class duplicate pass (a lower-ranked eligible cluster
+/// on the same resolved surface within the cluster radius of a kept one becomes `duplicate` when both share a taxonomy
+/// family, or, on a wall, their local boxes overlap with IoU >= 0.5); then the global limit, in which the manual marks hold
+/// the first slots, and the per-key cap (`keyLimit`, default 6; manual marks do not count). `limit` wins over `keyLimit`.
+/// None of `unplaceable`, `opening`, `duplicate`, `keyLimit` or `merged` takes a global slot.
+func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot],
+                      liveOpenings: [RoomOpeningSnapshot] = [], keyLimits: [String: Int] = [:], limit: Int = 40) -> DetectorMarkPlan {
+  var clusters = input, absorbed = Set<Int>()
+  detectorMergeWallBoxes(&clusters, absorbed: &absorbed, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings)
   var reasons = Array(repeating: "", count: clusters.count)
+  for index in absorbed { reasons[index] = "merged" }
   // Walls compare by the resolved live wall, not the id of the first observation (RoomPlan re-identifies walls).
-  var kept: [(kind: PlacementSurfaceKind, wall: UUID?, position: SIMD3<Float>)] = []
+  var kept: [(kind: PlacementSurfaceKind, wall: UUID?, position: SIMD3<Float>, family: Substring, box: CGRect?)] = []
   var slots = max(0, limit - manual.count)
-  for index in order {
+  var perKey: [String: Int] = [:]
+  for index in detectorRankOrder(clusters) where !absorbed.contains(index) {
     let cluster = clusters[index]
     var reason = cluster.reason(manual: manual, slots: 1)
     if reason == "eligible" {
       let position = cluster.position, radius = detectorClusterRadius(cluster.surface)
       if let hit = detectorSurfaceHit(surface: cluster.surface, surfaceId: cluster.surfaceId, position: position, liveWalls: liveWalls) {
-        if kept.contains(where: { $0.kind == hit.kind && $0.wall == hit.surfaceId && simd_distance($0.position, position) <= radius }) {
+        let key = cluster.entry.key ?? "", family = detectorKeyFamily(key)
+        let size = cluster.size
+        let box: CGRect? = hit.kind == .wall && size.x.isFinite && size.y.isFinite
+          ? CGRect(x: CGFloat(hit.local.x - size.x / 2), y: CGFloat(hit.local.y - size.y / 2), width: CGFloat(size.x), height: CGFloat(size.y)) : nil
+        if cluster.entry.glassProne == true, let wall = detectorLiveWall(hit, liveWalls: liveWalls),
+          detectorInOpening(hit.local, wall: wall, openings: liveOpenings) {
+          reason = "opening"
+        } else if kept.contains(where: { other in
+          other.kind == hit.kind && other.wall == hit.surfaceId && simd_distance(other.position, position) <= radius
+            && (other.family == family || ((other.box.flatMap { a in box.map { detectorIoU(a, $0) } } ?? 0) >= 0.5))
+        }) {
           reason = "duplicate"
         } else {
-          kept.append((hit.kind, hit.surfaceId, position))
-          if slots <= 0 { reason = "limit" } else { slots -= 1 }
+          kept.append((hit.kind, hit.surfaceId, position, family, box))
+          if slots <= 0 { reason = "limit" }
+          else if perKey[key, default: 0] >= (keyLimits[key] ?? detectorDefaultKeyLimit) { reason = "keyLimit" }
+          else { slots -= 1; perKey[key, default: 0] += 1 }
         }
       } else { reason = "unplaceable" }
     }
     reasons[index] = reason
   }
-  return reasons
+  return DetectorMarkPlan(reasons: reasons, clusters: clusters)
+}
+func detectorMarkReasons(_ clusters: [DetectorCluster], manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot],
+                         liveOpenings: [RoomOpeningSnapshot] = [], keyLimits: [String: Int] = [:], limit: Int = 40) -> [String] {
+  detectorMarkPlan(clusters, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, keyLimits: keyLimits, limit: limit).reasons
 }
 /// The cluster's live surface as a hit for the shared mark reseat: floor +Y, ceiling -Y, a wall its own normal.
 /// A wall cluster needs its live wall (by id, else the nearest within 0.3 m); without one, or with any

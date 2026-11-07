@@ -59,22 +59,23 @@ describe('normalizer: detected marks', () => {
       detected('lighting.ceiling', 'CEILING', [2.5, 2.7, 2], [0.5, 0.3]),
     ]));
     const [plant, rug, light] = input.capturedObjects.filter((object) => object.source === 'DETECTOR');
-    const plantDefault = markSize('decor.plant', 'FLOOR', 2.7);
-    expect(plant).toMatchObject({ width: 0.5, height: 0.8, depth: plantDefault.depth });
+    // decor.plant has its own detected depth (A5), not the generic floor default.
+    expect(plant).toMatchObject({ width: 0.5, height: 0.8, depth: 0.5 });
     expect(rug).toMatchObject({ width: 1.8, depth: 1.0, height: markSize('textiles.rug', 'FLOOR', 2.7).height, position: { y: 0 } });
     const lightDefault = markSize('lighting.ceiling', 'CEILING', 2.7);
     expect(light).toMatchObject({ width: 0.5, depth: 0.3, height: lightDefault.height });
     expect(light!.position.y).toBeCloseTo(2.7 - lightDefault.height);
   });
 
-  it('clamps each measured side to half and twice its default, at least 5 cm and never above the ceiling', () => {
+  it('clamps each measured side to its per-key range (half and twice the default for unlisted keys), at least 5 cm and never above the ceiling', () => {
     const { input } = normalizeCapture(scan([
       detected('climate.radiator', 'WALL', [2, 0.5, 0], [0.01, 9]),
       detected('lighting.spotlight', 'CEILING', [2.5, 2.7, 2], [0.001, 5]),
       detected('textiles.curtain', 'WALL', [5, 1.2, 2], [9, 9]),
     ]));
     const [radiator, spot, curtain] = input.capturedObjects.filter((object) => object.source === 'DETECTOR');
-    expect(radiator).toMatchObject({ width: 0.5, height: 1.2 });
+    // Radiator range: width 0.3-2.5, height 0.2-1.
+    expect(radiator).toMatchObject({ width: 0.3, height: 1 });
     // Spotlight default 0.1 × 0.1: half is 0.05, twice 0.2.
     expect(spot).toMatchObject({ width: 0.05, depth: 0.2 });
     expect(curtain).toMatchObject({ width: 4, height: 2.7 });
@@ -100,7 +101,7 @@ describe('normalizer: detected marks', () => {
   });
 
   it('moves an upright floor item from its front-bottom edge to its centre: against a near wall, else along the view', () => {
-    const depth = markSize('decor.plant', 'FLOOR', 2.7).depth;
+    const depth = 0.5; // the detected plant depth (A5)
     const { input } = normalizeCapture(scan([
       // 0.45 m from the x = 5 wall: within 0.3 m + depth/2 of it.
       { ...detected('decor.plant', 'FLOOR', [4.55, 0, 2], [0.5, 0.8]), view: [1, 0] },
@@ -174,7 +175,7 @@ describe('per-class thresholds', () => {
     for (const row of rows) expect(row.threshold).toBe(detectorThreshold(row.cls));
     for (const row of rows) expect(row.threshold).toBeGreaterThanOrEqual(0.5);
     expect(DETECTOR_DEFAULT_THRESHOLD).toBe(0.7);
-    expect(Object.keys(DETECTOR_THRESHOLDS).sort()).toEqual(['ceiling_fan', 'microwave', 'mirror', 'painting_frame']);
+    expect(Object.keys(DETECTOR_THRESHOLDS).sort()).toEqual(['ceiling_fan', 'freezer', 'microwave', 'mirror', 'painting_frame']);
     for (const cls of Object.keys(DETECTOR_THRESHOLDS)) {
       const row = rows.find((candidate) => candidate.cls === cls)!;
       expect(row.key).not.toBeNull();

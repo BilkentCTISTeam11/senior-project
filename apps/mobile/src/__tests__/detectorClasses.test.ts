@@ -1,5 +1,5 @@
 import { CAPTURE_REGISTRY, captureKeyLabel } from '@keyif/scene-schema';
-import { DETECTOR_CLASSES, detectorClassesJSON } from '../capture/detectorClasses';
+import { DETECTOR_CLASSES, DETECTOR_KEY_LIMITS, GLASS_PRONE_CLASSES, detectorClassesJSON, detectorKeyLimitsJSON } from '../capture/detectorClasses';
 import { pickableCaptureKey } from '../capture/markDefaults';
 import { normalizeCapture } from '../capture/normalizeCapture';
 import { sampleScanV2 } from '../capture/sample';
@@ -27,4 +27,22 @@ it.each(['tr', 'en'] as const)('derives %s names and default-first anchors from 
 it('numeric detector logs have no effect on normal save input', () => {
   const raw = sampleScanV2();
   expect(normalizeCapture({ ...raw, detector: { stats: { inferred: 3 }, clusters: [{ wouldMark: true }] } } as typeof raw)).toEqual(normalizeCapture(raw));
+});
+it.each(['tr', 'en'] as const)('marks the glass-prone classes in the %s JSON and stays far below the native 64 KB cap', (locale) => {
+  const rows: { cls: string; glassProne?: unknown }[] = JSON.parse(detectorClassesJSON(locale));
+  expect(rows.filter((row) => row.glassProne === true).map((row) => row.cls).sort()).toEqual(['air_conditioner', 'chandelier', 'mirror', 'painting_frame']);
+  expect(rows.filter((row) => 'glassProne' in row && row.glassProne !== true)).toEqual([]);
+  expect([...GLASS_PRONE_CLASSES].every((cls) => cls in DETECTOR_CLASSES && DETECTOR_CLASSES[cls] !== null)).toBe(true);
+  expect(Buffer.byteLength(detectorClassesJSON(locale))).toBeLessThan(16 * 1024);
+});
+it('sends per-key caps as overrides in native bounds, with the shared spotlight key raised', () => {
+  expect(JSON.parse(detectorKeyLimitsJSON())).toEqual({
+  'lighting.spotlight': 20, 'decor.mirror': 3, 'appliances.freezer': 2, 'appliances.range_hood': 2,
+  'utilities.water_dispenser': 2, 'climate.air_conditioner': 4, 'climate.ceiling_fan': 3,
+});
+  for (const [key, cap] of Object.entries(DETECTOR_KEY_LIMITS)) {
+    expect(Object.values(DETECTOR_CLASSES)).toContain(key);
+    expect(Number.isInteger(cap) && cap >= 1 && cap <= 40).toBe(true);
+  }
+  expect(Buffer.byteLength(detectorKeyLimitsJSON())).toBeLessThan(1024);
 });

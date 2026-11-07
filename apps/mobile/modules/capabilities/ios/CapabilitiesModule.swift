@@ -241,6 +241,7 @@ public class CapabilitiesModule: Module {
     }
     roomDetectorMode = RoomDetectorMode(option: options["detector"])
     roomDetectorClasses = roomDetectorMode == .off ? nil : detectorClassesFromJSON(options["detectorClasses"])
+    roomDetectorKeyLimits = roomDetectorMode == .off ? [:] : detectorKeyLimitsFromJSON(options["detectorKeyLimits"])
     roomDetectorVersion = options["detectorVersion"]
     if let version = roomDetectorVersion, !detectorVersionValid(version) { roomDetectorMode = .off; roomDetectorClasses = nil }
     #if DEBUG
@@ -265,6 +266,7 @@ public class CapabilitiesModule: Module {
   }
 
   private var roomMarkKeys: [RoomMarkKey] = []
+  private var roomDetectorKeyLimits: [String: Int] = [:]
 
   private func presentCapture(labels: [String: String], ownerKey: String) {
     // Expo's scene-aware utility chooses the current controller. Never use a global root window.
@@ -289,14 +291,14 @@ public class CapabilitiesModule: Module {
       #if DEBUG
       let host = MainActor.assumeIsolated {
         RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, probeSetup: self.roomProbeSetup, detectorMode: self.roomDetectorMode, detectorClasses: self.roomDetectorClasses,
-                        detectorVersion: self.roomDetectorVersion) { [weak self] outcome in
+                        detectorVersion: self.roomDetectorVersion, detectorKeyLimits: self.roomDetectorKeyLimits) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }
       #else
       let host = MainActor.assumeIsolated {
         RoomCaptureHost(labels: labels, ownerKey: ownerKey, markKeys: self.roomMarkKeys, detectorMode: self.roomDetectorMode,
-                        detectorClasses: self.roomDetectorClasses, detectorVersion: self.roomDetectorVersion) { [weak self] outcome in
+                        detectorClasses: self.roomDetectorClasses, detectorVersion: self.roomDetectorVersion, detectorKeyLimits: self.roomDetectorKeyLimits) { [weak self] outcome in
           self?.finishCapture(outcome)
         }
       }

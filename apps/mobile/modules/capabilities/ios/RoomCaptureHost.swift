@@ -23,6 +23,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
   private var colorSampler: RoomColorSampler?
   private var frozenLiveRoom: CapturedRoom?
   private var liveWalls: [RoomWallSnapshot] = []
+  private var liveOpenings: [RoomOpeningSnapshot] = []
   private let markKeys: [RoomMarkKey]
   private var marks: [RoomMark] = []
   private var selectedMarkKey: RoomMarkKey?
@@ -66,7 +67,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
 
   #if DEBUG
   init(labels: [String: String], ownerKey: String, markKeys: [RoomMarkKey], probeSetup: RoomProbeSetup = .off, detectorMode: RoomDetectorMode = .off, detectorClasses: [RoomDetectorClass]? = nil,
-       detectorVersion: String? = nil, completion: @escaping (RoomCaptureOutcome) -> Void) {
+       detectorVersion: String? = nil, detectorKeyLimits: [String: Int] = [:], completion: @escaping (RoomCaptureOutcome) -> Void) {
     self.labels = labels
     self.ownerKey = ownerKey
     self.markKeys = markKeys
@@ -82,11 +83,11 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       colorSampler = sampler; frameTap.register(sampler)
     }
     if let probe { frameTap.register(probe); frameTap.observer = probe }
-    installDetector(mode: detectorMode, classes: detectorClasses, version: detectorVersion)
+    installDetector(mode: detectorMode, classes: detectorClasses, version: detectorVersion, keyLimits: detectorKeyLimits)
   }
   #else
   init(labels: [String: String], ownerKey: String, markKeys: [RoomMarkKey], detectorMode: RoomDetectorMode = .off, detectorClasses: [RoomDetectorClass]? = nil,
-       detectorVersion: String? = nil, completion: @escaping (RoomCaptureOutcome) -> Void) {
+       detectorVersion: String? = nil, detectorKeyLimits: [String: Int] = [:], completion: @escaping (RoomCaptureOutcome) -> Void) {
     self.labels = labels
     self.ownerKey = ownerKey
     self.markKeys = markKeys
@@ -97,14 +98,14 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       let sampler = RoomColorSampler(room: latestRoom, marks: colorMarks)
       colorSampler = sampler; frameTap.register(sampler)
     }
-    installDetector(mode: detectorMode, classes: detectorClasses, version: detectorVersion)
+    installDetector(mode: detectorMode, classes: detectorClasses, version: detectorVersion, keyLimits: detectorKeyLimits)
   }
   #endif
 
   /// Registers before the tap starts. A missing or refused model only logs its status; the scan never waits for it.
-  private func installDetector(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, version: String?) {
+  private func installDetector(mode: RoomDetectorMode, classes: [RoomDetectorClass]?, version: String?, keyLimits: [String: Int]) {
     guard mode != .off else { return }
-    let consumer = RoomDetector(mode: mode, classes: classes, room: latestRoom, modelVersion: version)
+    let consumer = RoomDetector(mode: mode, classes: classes, room: latestRoom, modelVersion: version, keyLimits: keyLimits)
     detector = consumer; frameTap.register(consumer)
     #if DEBUG
     consumer.deliver = { [weak self] result in
@@ -409,14 +410,14 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
         frameTap.whenIdle { [weak self] in
           guard let self, self.phase == .processing else { return }
           self.frozenLiveRoom = self.latestRoom.close()
-          if let live = self.frozenLiveRoom { self.liveWalls = placementWalls(live) }
+          if let live = self.frozenLiveRoom { self.liveWalls = placementWalls(live); self.liveOpenings = placementOpenings(live) }
           // The snapshot comes before stop, so its marks are in place before didPresent reseats them.
           self.takeDetectorSnapshot()
         }
         return
       }
       frozenLiveRoom = latestRoom.close()
-      if let live = frozenLiveRoom { liveWalls = placementWalls(live) }
+      if let live = frozenLiveRoom { liveWalls = placementWalls(live); liveOpenings = placementOpenings(live) }
       captureView.captureSession.stop()
     case .preview:
       guard let room = processedRoom, let session = frozenSession else { return }
@@ -437,7 +438,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     guard let detector else { captureView.captureSession.stop(); return }
     let token = UUID()
     detectorSnapshotToken = token
-    detector.snapshot(manual: detectorManualPoints, liveWalls: liveWalls) { [weak self] snapshot in
+    detector.snapshot(manual: detectorManualPoints, liveWalls: liveWalls, liveOpenings: liveOpenings) { [weak self] snapshot in
       DispatchQueue.main.async { [weak self] in
         guard let self, self.phase == .processing || self.phase == .preview else { return }
         var json = snapshot.json
@@ -688,7 +689,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     clearMarkMode(); marks.removeAll(); colorMarks.offer([]); frozenLiveRoom = nil
     undoTimer?.invalidate(); undoTimer = nil
     undoButton.isHidden = true; addButton.isEnabled = false
-    _ = latestRoom.close(); liveWalls.removeAll()
+    _ = latestRoom.close(); liveWalls.removeAll(); liveOpenings.removeAll()
     sceneActivation.cancel()
     completion = nil
     processedRoom = nil
