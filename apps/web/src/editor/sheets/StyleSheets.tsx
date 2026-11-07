@@ -17,7 +17,18 @@ import {
   wallsOf,
 } from '@keyif/scene-engine';
 import { type MaterialRef, type RoomOpening } from '@keyif/scene-schema';
-import { type AnyOpening, inInteriorWall, useOpeningsPersist } from '../useOpeningsPersist';
+import {
+  type AnyOpening,
+  inInteriorWall,
+  openingPickErrorText,
+  type OpeningProductPatch,
+  useApplyOpeningProduct,
+  useOpeningsPersist,
+} from '../useOpeningsPersist';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../api/client';
+import { type RoomView } from '../../rooms/rooms.api';
+import { type EditorProduct } from '../editor.api';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Chip, ChipRow } from '../../components/ui/Chip';
@@ -652,6 +663,9 @@ function OpeningsTab() {
   const products = useEditorStore((s) => s.products);
   const openingPickFailed = useEditorStore((s) => s.openingPickFailed);
   const { persist: persistOpenings, pending } = useOpeningsPersist();
+  const applyOpeningProduct = useApplyOpeningProduct();
+  // Read from the cache the editor page already filled (`designCount` for the picker's note); never an extra request from here.
+  const roomQuery = useQuery({ queryKey: ['room', roomId], queryFn: () => api<RoomView>(`/rooms/${roomId}`), enabled: false });
   const update = { isPending: pending };
   const [adding, setAdding] = useState(false);
   const [newType, setNewType] = useState<(typeof NEW_OPENING_TYPES)[number]>('DOOR');
@@ -764,35 +778,22 @@ function OpeningsTab() {
     }
   };
 
-  // Task 50-A: fitting a product sets the opening to the product's frame-inclusive size, with the
-  // same fit/overlap checks as typing a size. The message shows in that opening's card.
-  const resizeTo = async (o: AnyOpening, size: { width: number; height: number }) => {
-    const fail = (message: string) => setSizeStatus({ id: o.id, tone: 'danger', message });
+  // Task 50-A / CV2-16d0c: fitting a product is ONE atomic server call (the opening patch with the same fit/overlap checks as typing a
+  // size, the room's other designs and the product together). The message shows in that opening's card.
+  const pickProduct = async (o: AnyOpening, product: EditorProduct | null, patch: OpeningProductPatch | null) => {
     setSizeStatus(null);
-    const problem = validateOpeningResize({
-      offset: o.offset,
-      width: size.width,
-      height: size.height,
-      sillHeight: o.sillHeight,
-      wallLength: hostLength(o),
-      ceilingHeight: room.ceilingHeight,
-      siblings: siblingsOf(o),
-    });
-    if (problem) {
-      fail(t(SIZE_ERROR_KEY[problem]));
-      return false;
-    }
-    const ok = await persist(
-      allOpenings.map((x) => (x.id === o.id ? { ...o, ...size } : x)),
-      fail,
-    );
-    if (ok)
+    try {
+      await applyOpeningProduct({ openingId: o.id, product, patch });
       setSizeDrafts((prev) => {
         const next = { ...prev };
         delete next[o.id];
         return next;
       });
-    return ok;
+      return true;
+    } catch (e) {
+      setSizeStatus({ id: o.id, tone: 'danger', message: openingPickErrorText(t, e) });
+      return false;
+    }
   };
 
   const startAdd = () => {
@@ -1017,7 +1018,9 @@ function OpeningsTab() {
                 {!isDraft && o.type !== 'OPENING' && (
                   <OpeningProductPicker
                     opening={{ ...o, type: o.type }}
-                    resize={(size) => resizeTo(o, size)}
+                    context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o) }}
+                    apply={(product, patch) => pickProduct(o, product, patch)}
+                    otherDesigns={Math.max(0, (roomQuery.data?.designCount ?? 1) - 1)}
                   />
                 )}
                 {isDraft && (

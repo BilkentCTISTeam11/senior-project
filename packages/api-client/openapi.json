@@ -217,6 +217,47 @@
         ],
         "type": "object"
       },
+      "ApplyOpeningProductDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "The room's updatedAt the client loaded; mismatch gives 409 ROOM_CHANGED.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "baseVersion": {
+            "description": "Version of the design the client loaded; mismatch gives 409 VERSION_CONFLICT and nothing is written.",
+            "type": "number"
+          },
+          "openingId": {
+            "description": "A door or window of the design's room (outer or interior wall).",
+            "type": "string"
+          },
+          "patch": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OpeningProductPatchDto"
+              }
+            ],
+            "description": "What the pick changes on the opening; omitted when the product already fits as is."
+          },
+          "productId": {
+            "description": "The product to fit; null clears the opening's product (the patch is then ignored).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "openingId",
+          "productId",
+          "baseVersion"
+        ],
+        "type": "object"
+      },
       "ApproveAssetDto": {
         "properties": {
           "expectedUpdatedAt": {
@@ -6210,6 +6251,68 @@
           "width",
           "height",
           "offset"
+        ],
+        "type": "object"
+      },
+      "OpeningProductPatchDto": {
+        "properties": {
+          "height": {
+            "description": "metres",
+            "type": "number"
+          },
+          "offset": {
+            "description": "distance from the wall start, metres",
+            "type": "number"
+          },
+          "sillHeight": {
+            "description": "metres",
+            "type": "number"
+          },
+          "swing": {
+            "enum": [
+              "NONE",
+              "INWARD_LEFT",
+              "INWARD_RIGHT",
+              "OUTWARD_LEFT",
+              "OUTWARD_RIGHT"
+            ],
+            "type": "string"
+          },
+          "width": {
+            "description": "metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "width",
+          "height",
+          "offset",
+          "sillHeight"
+        ],
+        "type": "object"
+      },
+      "OpeningProductResponse": {
+        "properties": {
+          "design": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DesignDetailResponse"
+              }
+            ],
+            "description": "The design as a save returns it (new version, validation, cost)."
+          },
+          "room": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RoomResponse"
+              }
+            ],
+            "description": "The room after the patch; `designVersions` lists the other designs it rewrote."
+          }
+        },
+        "required": [
+          "design",
+          "room"
         ],
         "type": "object"
       },
@@ -18016,6 +18119,82 @@
           }
         ],
         "summary": "Duplicate (quota enforced)",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/opening-product": {
+      "post": {
+        "operationId": "DesignsController_applyOpeningProduct_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyOpeningProductDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningProductResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "OPENING_ABOVE_CEILING, OPENING_OVERLAP and the other room PATCH refusals"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT (details.currentVersion), ROOM_CHANGED, ROOM_DESIGNS_CHANGED; nothing is written"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "OPENING_PRODUCT_INVALID, OPENING_PRODUCT_BLOCKED (details.issues: a sliding door that would block an item), ROOM_TOO_MANY_DESIGNS"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CV2-16d0c: fit a door/window product into an opening atomically: the opening patch (recentred resize, sill, swing), the fan-out to every design of the room and the product on this design land together or not at all",
         "tags": [
           "designs"
         ]

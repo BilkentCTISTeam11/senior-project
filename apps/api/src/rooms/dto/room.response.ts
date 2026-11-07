@@ -114,3 +114,11 @@ export class DesignCheckResponse {
   @ApiProperty({ type: ValidationResponse }) validation!: ValidationResponse;
   @ApiProperty({ type: CostResponse }) cost!: CostResponse;
 }
+
+/** CV2-16d0c: the result of the atomic pick (`POST /designs/:id/opening-product`). */
+export class OpeningProductResponse {
+  @ApiProperty({ type: DesignDetailResponse, description: 'The design as a save returns it (new version, validation, cost).' })
+  design!: DesignDetailResponse;
+  @ApiProperty({ type: RoomResponse, description: 'The room after the patch; `designVersions` lists the other designs it rewrote.' })
+  room!: RoomResponse;
+}

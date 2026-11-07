@@ -105,6 +105,19 @@ export interface CostSummary {
   unpriced: string[];
 }
 
+
+/**
+ * CV2-16d0c (spec §2.6): the price of one door/window product fitted into an opening, in one place. A door or window is a fixed-size
+ * product, sold by the piece: its list price plus the variant's price difference. 16d3 and 16e0 add per-metre and per-m² units here
+ * (curtains by width) without touching the caller. Same arithmetic as before the extraction.
+ */
+export function openingLinePrice(
+  product: Pick<PricedProduct, 'price'>,
+  variant?: { priceDelta: number } | null,
+): { unitPrice: number; unit: 'PIECE' } {
+  return { unitPrice: round2(product.price + (variant?.priceDelta ?? 0)), unit: 'PIECE' };
+}
+
 /**
  * `templates` (CV3-01b §6.1) names the template products of the snapshot; without it no configured line and no run line
  * is listed (an inquiry snapshot never needs them). `dims` (CV3-04 §7) lets the run lines list the recess cutouts.
@@ -182,7 +195,7 @@ export function summarizeCost(
         productId: p.productId,
         name: p.name,
         variantName: variant?.name ?? null,
-        unitPrice: round2(p.price + (variant?.priceDelta ?? 0)),
+        unitPrice: openingLinePrice(p, variant).unitPrice,
         vendorId: p.vendor.id,
       });
     }

@@ -8,6 +8,7 @@ import { geometricSize, type ProductWithBounds } from './geometricSize';
 import type { HeightMap } from './openingCollision';
 import { isRecessShape, type RecessPlacementReason } from './recessMetadata';
 import type { RecessRootGeometry } from './recessPlacement';
+import type { OpeningFitSpec } from './openingProducts';
 import type { ProductDims } from './validation';
 
 /** The strict `isCurrent && VALIDATED` asset (09a1 `pickCurrentValidated`); null when there is none. */
@@ -39,6 +40,8 @@ export interface ProductDimsSource extends ProductWithBounds {
   recessEligible?: boolean;
   recessPlacementReason?: RecessPlacementReason | null;
   currentValidatedAsset?: CurrentValidatedSource | null;
+  /** CV2-16d0c: the product's door/window spec (`ProductOpeningSpec`), null for every other product. */
+  opening?: (OpeningFitSpec & { slideDepth?: number | null }) | null;
 }
 
 /**
@@ -73,6 +76,20 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
     recessShape: current?.recessShape ?? null,
     recessAssetId: current?.id ?? null,
     recessAssetVersion: current?.version ?? null,
+    // The outer (frame-inclusive) listing size, not the model bounds: that is what the opening is fitted to.
+    ...(source.opening
+      ? {
+          openingSpec: {
+            openingType: source.opening.openingType,
+            operation: source.opening.operation,
+            sillHeight: source.opening.sillHeight ?? null,
+            stackHint: source.opening.stackHint ?? null,
+            slideDepth: source.opening.slideDepth ?? null,
+            width: source.width,
+            height: source.height,
+          },
+        }
+      : {}),
   };
 }
 
