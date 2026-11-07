@@ -8,12 +8,13 @@ import { openingProductRefs, roomOpenings } from './openingProducts';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
 import type { ProductDims } from './validation';
+import { effectiveWastePct, wasteSource, type PricedSurface } from './surfaceWaste';
 import { runCostLines, type RunCostLine } from './runs/runCost';
 
 export type { RunCostLine } from './runs/runCost';
 
 export interface PricedProduct {
-  surface?: { priceUnit: 'M2' | 'LITRE'; coverageM2PerLitre?: number | null; coats?: number };
+  surface?: PricedSurface;
   /** Set for an active door/window product (task 50-A); only those can fill an opening. */
   opening?: { openingType: 'DOOR' | 'WINDOW' };
   productId: string;
@@ -58,6 +59,13 @@ export interface SurfaceCostLine {
   unitPrice: number;
   total: number;
   vendorId: string;
+  /** CV2-18: effective waste percent applied to `area` (0 for paint). `summarizeCost` always sets it; optional because stored legacy snapshots (inquiry, share) lack it, so readers use `?? 0`. */
+  wastePct?: number;
+  /** CV2-18: where the percent comes from (tooltip); only on M2 lines with waste. */
+  wasteSource?: 'vendor' | 'category';
+  /** CV2-18: whole packs billed and the pack size (m²); only when pack rounding applied. */
+  packs?: number;
+  packM2?: number;
 }
 /**
  * CV3-01b §7: a configured module, listed for a quote ("Ölçüye özel (fiyat teklifle)"): built from the catalogue snapshot
@@ -212,6 +220,7 @@ export function summarizeCost(
         unitPrice: round2(p.price + (variant?.priceDelta ?? 0)),
         total: 0,
         vendorId: p.vendor.id,
+        wastePct: 0,
       };
       line.area +=
         ref.structureId !== undefined
@@ -229,10 +238,20 @@ export function summarizeCost(
   for (const line of surfaceLines) {
     const p = products.get(line.productId)!;
     const spec = p.surface!;
-    line.quantity =
-      spec.priceUnit === 'M2'
-        ? Math.ceil(line.area * 100 - 1e-9) / 100
-        : Math.ceil(((line.area * (spec.coats ?? 2)) / (spec.coverageM2PerLitre ?? 10)) * 10 - 1e-9) / 10;
+    if (spec.priceUnit === 'M2') {
+      // CV2-18 §2.4: waste on the summed net area, then whole packs when the product has a pack size.
+      line.wastePct = effectiveWastePct(spec);
+      if (line.wastePct > 0) line.wasteSource = wasteSource(spec);
+      const gross = line.area * (1 + line.wastePct / 100);
+      const pack = spec.packM2 != null && spec.packM2 > 0 ? spec.packM2 : null;
+      if (pack) {
+        line.packs = Math.ceil(gross / pack - 1e-9);
+        line.packM2 = pack;
+        line.quantity = round2(line.packs * pack);
+      } else line.quantity = Math.ceil(gross * 100 - 1e-9) / 100;
+    } else
+      line.quantity =
+        Math.ceil(((line.area * (spec.coats ?? 2)) / (spec.coverageM2PerLitre ?? 10)) * 10 - 1e-9) / 10;
     line.total = round2(line.quantity * line.unitPrice);
     const v = byVendor.get(line.vendorId) ?? {
       vendorId: p.vendor.id,

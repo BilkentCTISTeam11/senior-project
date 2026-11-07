@@ -68,6 +68,8 @@ export interface SurfaceSpec {
   paintCode?: string | null;
   coverageM2PerLitre?: number | null;
   coats?: number;
+  wastePct?: number | null;
+  packM2?: number | null;
   colorMapUrl?: string | null;
   normalMapUrl?: string | null;
   roughnessMapUrl?: string | null;

@@ -11,6 +11,8 @@ export class SurfaceSpecResponse extends SurfaceSpecDto {
   @ApiProperty({ type: String, nullable: true }) declare paintCode: string;
   @ApiProperty({ type: Number, nullable: true }) declare coverageM2PerLitre: number;
   @ApiProperty({ type: Number }) declare coats: number;
+  @ApiProperty({ type: Number, nullable: true }) declare wastePct: number | null;
+  @ApiProperty({ type: Number, nullable: true }) declare packM2: number | null;
   @ApiProperty({ type: String }) productId!: string;
   @ApiProperty({ type: String, nullable: true }) colorMapUrl!: string | null;
   @ApiProperty({ type: String, nullable: true }) normalMapUrl!: string | null;
@@ -147,8 +149,8 @@ export class BatchAssetResponse {
   @ApiProperty({ type: Number, nullable: true }) boundsWidth!: number | null;
   @ApiProperty({ type: Number, nullable: true }) boundsDepth!: number | null;
   @ApiProperty({ type: Number, nullable: true }) boundsHeight!: number | null;
-  @ApiProperty({ type: Number, nullable: true, description: 'Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.' }) recessDepth!: number | null;
-  @ApiProperty({ type: String, nullable: true, description: 'Authored flange shape; only RECTANGLE is admitted.' }) recessShape!: string | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).' }) recessDepth!: number | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning.' }) recessShape!: string | null;
 }
 
 export class AssetVersionResponse {
@@ -263,6 +265,7 @@ export class ProductDetailCategoryResponse extends ProductCategoryResponse {
 
 export class ProductDetailResponse {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
+  @ApiProperty({ type: String, description: 'CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one.' }) categorySlug!: string;
   @ApiProperty({ type: SurfaceSpecResponse, nullable: true }) surface!: SurfaceSpecResponse | null;
   @ApiProperty({ type: OpeningSpecResponse, nullable: true }) opening!: OpeningSpecResponse | null;
   @ApiProperty({ type: String }) id!: string;

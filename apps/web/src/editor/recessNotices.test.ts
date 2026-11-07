@@ -100,3 +100,36 @@ describe('validation issue copy', () => {
     expect(recessIssueKey({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [], message: 'm' }, true)).toBeNull();
   });
 });
+
+describe('ceiling-host issues say ceiling, worktop issues are unchanged (CV2-04g)', () => {
+  const issue = (reason: string, host?: string): PlacementIssue => ({
+    code: 'ANCHOR_SURFACE',
+    severity: 'BLOCK',
+    itemIds: ['g'],
+    message: 'engine text',
+    details: { reason, ...(host ? { host } : {}) },
+  });
+  const ceiling: Record<string, string> = {
+    'recess-depth': 'editor.recess.ceiling.depth',
+    'recess-shape': 'editor.recess.ceiling.shape',
+    'recess-margin': 'editor.recess.ceiling.margin',
+    'recess-clearance': 'editor.recess.ceiling.clearance',
+    'recess-overlap': 'editor.recess.ceiling.overlap',
+    'cutout-limit': 'editor.recess.ceiling.limit',
+    'cutout-size': 'editor.recess.ceiling.size',
+  };
+
+  it.each(Object.entries(ceiling))('%s on the ceiling uses %s (and the copy exists in TR and EN)', (reason, key) => {
+    expect(recessIssueKey(issue(reason, 'ceiling'), false)).toBe(key);
+    expect(lookup(en, key), key).toEqual(expect.any(String));
+    expect(lookup(tr, key), key).toEqual(expect.any(String));
+  });
+
+  it('the same reasons without the ceiling tag keep the worktop text', () => {
+    expect(recessIssueKey(issue('recess-clearance'), false)).toBe('editor.recess.reasons.clearance');
+    expect(recessIssueKey(issue('cutout-limit'), false)).toBe('editor.recess.reasons.limit');
+    expect(recessIssueKey(issue('recess-depth'), false)).toBe('editor.recess.reasons.depth');
+    expect(recessIssueKey(issue('recess-shape'), false)).toBe('editor.recess.reasons.shape');
+    expect(recessIssueKey(issue('cutout-size'), false)).toBe('editor.recess.reasons.size');
+  });
+});

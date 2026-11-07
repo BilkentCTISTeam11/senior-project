@@ -584,6 +584,8 @@ model ProductSurfaceSpec {
   paintCode String? @map("paint_code")
   coverageM2PerLitre Float? @map("coverage_m2_per_litre")
   coats Int @default(2)
+  wastePct Float? @map("waste_pct")
+  packM2 Float? @map("pack_m2")
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_surface_specs")
 }
@@ -998,7 +1000,7 @@ model Asset3D {
   heightMap        Json?             @map("height_map")
   /// CV2-09a1: null inherits the category fallback, 0 is explicitly ordinary, positive = metres from the normalised bottom-centre base to the underside of the rim.
   recessDepth      Float?            @map("recess_depth")
-  /// CV2-09a1: authored flange shape; only RECTANGLE is admitted (DB CHECK).
+  /// CV2-09a1: authored flange shape; RECTANGLE or CIRCLE (CV2-04g, ceiling spots) is admitted (DB CHECK).
   recessShape      String?           @map("recess_shape")
   version          Int               @default(1)
   status           AssetStatus       @default(PENDING)

@@ -33,6 +33,12 @@ export const RECESS_MAX_CUTOUTS = 4;
 export const RECESS_OVERLAP_EPSILON = 1e-7;
 /** Round-off slack for exact thresholds (3 cm margin, 2 cm clearance), metres. */
 export const RECESS_NUMERIC_EPSILON = 1e-7;
+/** CV2-04g: the flange covers the cut by this much, so the hole radius is the ring radius minus it, metres. */
+export const RECESS_CIRCLE_LIP = 0.008;
+/** CV2-04g: at most this many recessed ceiling guests per ceiling plane (geometry holes, no shader array). */
+export const RECESS_CEILING_MAX_HOLES = 64;
+/** CV2-04g: fixture types that may be recessed into the ceiling; later parts extend it, each with its own review. */
+export const RECESS_CEILING_FIXTURES: ReadonlySet<string> = new Set(['SPOT']);
 /** Category slugs that never host a recess when WALL-anchored (CV3-01b: the template leaf `mutfak-modulu` too). */
 export const RECESS_WALL_NON_HOSTS: ReadonlySet<string> = new Set(['mutfak-dolabi', 'lavabo-dolabi', 'mutfak-modulu']);
 
@@ -97,6 +103,17 @@ export type RecessPlacementResult =
 export function isRecessGuest(dims: ProductDims | undefined): dims is ProductDims & { resolvedRecessDepth: number } {
   const depth = dims?.resolvedRecessDepth;
   return dims?.recessEligible === true && typeof depth === 'number' && Number.isFinite(depth) && depth > 0;
+}
+
+/**
+ * CV2-04g: a product that sinks into the room ceiling: a recess guest with an authored CIRCLE flange and a fixture type in
+ * {@link RECESS_CEILING_FIXTURES}. The item's anchor (CEILING, no parent) is checked by the caller.
+ */
+export function isCeilingRecessGuest<D extends Pick<ProductDims, 'recessEligible' | 'resolvedRecessDepth' | 'recessShape' | 'fixtureType'>>(
+  dims: D | undefined,
+): dims is D & { resolvedRecessDepth: number } {
+  return dims?.recessEligible === true &&
+    typeof dims.resolvedRecessDepth === 'number' && Number.isFinite(dims.resolvedRecessDepth) && dims.resolvedRecessDepth > 0 && dims.recessShape === 'CIRCLE' && RECESS_CEILING_FIXTURES.has(dims.fixtureType ?? '');
 }
 
 /** A WALL kitchen/vanity unit is never a recess host. */
@@ -214,7 +231,9 @@ function recessGroups(scene: Pick<SceneDocument, 'items'>, products: ReadonlyMap
   const index = surfaceItemIndex(scene);
   const groups = new Map<string, RecessGroup>();
   for (const item of scene.items) {
-    if (!isRecessGuest(itemDims(item, products))) continue;
+    const dims = itemDims(item, products);
+    // CV2-04g: a CIRCLE guest is a ceiling spot; on a surface it is a `recess-shape` BLOCK, never a rectangular cutout.
+    if (!isRecessGuest(dims) || dims.recessShape === 'CIRCLE') continue;
     const host = surfaceHostOf(item, index);
     if (!host || !products.has(host.productId)) continue;
     const group = groups.get(host.id) ?? { host, children: [] };
@@ -298,6 +317,8 @@ export function recessPlacement(
   if (!guestDims) return fail('unknown-product');
   if (guest.anchor !== 'SURFACE') return fail('not-recessed');
   if (!isRecessGuest(guestDims)) return fail(guestDims.recessPlacementReason ?? 'not-recessed');
+  // CV2-04g: a CIRCLE flange only recesses into the ceiling.
+  if (guestDims.recessShape === 'CIRCLE') return fail('recess-shape');
 
   const matches = scene.items.filter((item) => item.id === candidateHost.id);
   if (matches.length === 0) return fail('missing-host');

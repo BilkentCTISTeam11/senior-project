@@ -45,6 +45,7 @@ import {
   productPlacement,
   type RecessResolution,
   productDimsOf,
+  recessedCeilingItemIds,
   recessFieldsOf,
   previousAnchorsOf,
   previousSurfaceBindingsOf,
@@ -56,6 +57,7 @@ import {
   openingProductRefs,
   openingProductIds,
   roomOpenings,
+  pricedSurface,
   validateScene,
   type ValidationOptions,
   type ValidationResult,
@@ -118,6 +120,10 @@ export const SCENE_FEATURE_CHECKS = {
   // CV3-04: `custom-furniture-v2` (worktops) is CV3 content too; the CV3 check covers it (run once, see below).
   'custom-furniture-v2': 'assertCustomFurniture',
   'modular-v1': 'assertModular',
+  // CV2-04g: `recess-ceiling-v1` needs the catalogue to know which items are recessed ceiling guests, so its client check runs
+  // after `catalogFor` (`assertRecessCeilingCapability`); the flag rule needs no write-time check (with RECESS_ENABLED off
+  // no item resolves a depth, so no content can be new or changed).
+  'recess-ceiling-v1': 'assertRecessCeiling',
 } as const satisfies Record<SceneCapability, string>;
 
 /**
@@ -293,6 +299,7 @@ export class DesignsService {
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options, modular systems) serves the
     // CONFIG_* and COMPOSITION_* checks and the validation below.
     const catalogue = await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene });
+    this.assertRecessCeilingCapability(storedScene, submitted, catalogue, capabilities);
     this.assertConfiguredItems(storedScene, submitted, catalogue);
     this.assertCompositions(storedScene, submitted, catalogue);
 
@@ -467,6 +474,7 @@ export class DesignsService {
     this.assertItemCount(parsed);
     this.assertRunItems(stored, parsed);
     const catalogue = await this.catalogFor(parsed, undefined, { templates: true, stored });
+    this.assertRecessCeilingCapability(stored, parsed, catalogue, capabilities);
     this.assertConfiguredItems(stored, parsed, catalogue);
     // MOD-1a review: check never throws on composition BLOCKs; it returns them in the validation, so the configurator can
     // list every issue. Save refuses them (`assertCompositions`).
@@ -618,6 +626,28 @@ export class DesignsService {
           message: `A kitchen run can hold at most ${RUN_ITEM_LIMIT} modules.`,
           details: { runId, count, limit: RUN_ITEM_LIMIT },
         });
+  }
+
+  /** CV2-04g: nothing to refuse by flag: with `RECESS_ENABLED` off no product resolves a depth, so no scene content is a recessed guest. */
+  private assertRecessCeiling(): void {}
+
+  /**
+   * CV2-04g §4.1: a client may write a scene with a recessed ceiling spot only when it declared `recess-ceiling-v1`; an older
+   * tab would pin the spot flush and re-save a wrong `y`. 409, nothing written. Stored and submitted scenes both count.
+   */
+  private assertRecessCeilingCapability(
+    stored: SceneDocument,
+    scene: SceneDocument,
+    { dims }: SceneCatalogue,
+    declared: ReadonlySet<string>,
+  ): void {
+    const needs = (s: SceneDocument) => requiredSceneCapabilities(s, recessedCeilingItemIds(s, dims)).includes('recess-ceiling-v1');
+    if ((needs(stored) || needs(scene)) && !declared.has('recess-ceiling-v1'))
+      throw new ConflictException({
+        code: 'SCENE_CAPABILITY_REQUIRED',
+        message: 'This design uses features this version of the app cannot save. Reload to continue.',
+        details: { missing: ['recess-ceiling-v1'] },
+      });
   }
 
   /**
@@ -779,7 +809,7 @@ export class DesignsService {
       if (visible) shown.add(p.id);
       if (p.kind === 'SURFACE') {
         priced.set(p.id, {
-          surface: visible && p.surface ? p.surface : undefined,
+          surface: visible && p.surface ? pricedSurface(p.surface, p.category.slug) : undefined,
           productId: p.id,
           name: p.name,
           price: Number(p.price),

@@ -15,7 +15,7 @@ export interface RecessAssetFields {
 
 export interface RecessPayload {
   recessDepth: number | null;
-  recessShape: 'RECTANGLE' | null;
+  recessShape: 'RECTANGLE' | 'CIRCLE' | null;
   expectedUpdatedAt: string;
 }
 
@@ -53,6 +53,8 @@ export function AssetRecessControls({
     mode: modeOf(asset.recessDepth),
     depth: asset.recessDepth && asset.recessDepth > 0 ? String(asset.recessDepth) : '',
     rect: asset.recessShape === 'RECTANGLE',
+    // CV2-04g: a circular flange (recessed ceiling spot); mutually exclusive with the rectangle.
+    circle: asset.recessShape === 'CIRCLE',
   };
   const [draft, setDraft] = useState<(typeof server & { key: string; touched: boolean }) | undefined>();
   // The form follows the chosen version until it is edited.
@@ -64,22 +66,24 @@ export function AssetRecessControls({
   const depthInvalid =
     form.mode === 'recessed' &&
     (height === null || !(typeof depth === 'number' && isRecessDepthInRange(depth) && depth < height));
-  const rectMissing = form.mode === 'recessed' && !form.rect;
+  const rectMissing = form.mode === 'recessed' && !form.rect && !form.circle;
   const valid = !depthInvalid && !rectMissing;
   // No complaint before the user has typed or left the field; the save button stays disabled meanwhile.
   const depthError = depthInvalid && (height === null || form.touched || form.depth !== '')
     ? height === null ? t('assetRecess.noBounds') : t('assetRecess.invalidDepth')
     : null;
   const rectError = rectMissing && form.depth !== '' ? t('assetRecess.needsRectangle') : null;
-  const shape = form.rect ? 'RECTANGLE' : null;
-  const dirty = depth !== asset.recessDepth || shape !== (asset.recessShape === 'RECTANGLE' ? 'RECTANGLE' : null);
+  const shape = form.rect ? 'RECTANGLE' : form.circle ? 'CIRCLE' : null;
+  const dirty =
+    depth !== asset.recessDepth ||
+    shape !== (asset.recessShape === 'RECTANGLE' || asset.recessShape === 'CIRCLE' ? asset.recessShape : null);
 
   const summary =
     asset.recessDepth === null
       ? t('assetRecess.summary.inherit')
       : asset.recessDepth === 0
         ? t('assetRecess.summary.ordinary')
-        : t('assetRecess.summary.recessed', { depth: asset.recessDepth });
+        : t(asset.recessShape === 'CIRCLE' ? 'assetRecess.summary.recessedCircle' : 'assetRecess.summary.recessed', { depth: asset.recessDepth });
 
   return (
     <div className="space-y-3" data-testid="asset-recess">
@@ -127,12 +131,24 @@ export function AssetRecessControls({
                 checked={form.rect}
                 disabled={pending}
                 aria-describedby={[`${id}-rect-hint`, rectError ? `${id}-rect-error` : ''].filter(Boolean).join(' ')}
-                onChange={(e) => edit({ rect: e.target.checked })}
+                onChange={(e) => edit({ rect: e.target.checked, circle: e.target.checked ? false : form.circle })}
                 className="mt-1"
               />
               <span>{t('assetRecess.rectangle')}</span>
             </label>
             <p id={`${id}-rect-hint`} className="ml-6 text-xs text-ink-500">{t('assetRecess.rectangleHint')}</p>
+            <label className="mt-2 flex items-start gap-2 text-sm text-ink-700">
+              <input
+                type="checkbox"
+                checked={form.circle}
+                disabled={pending}
+                aria-describedby={`${id}-circle-hint`}
+                onChange={(e) => edit({ circle: e.target.checked, rect: e.target.checked ? false : form.rect })}
+                className="mt-1"
+              />
+              <span>{t('assetRecess.circle')}</span>
+            </label>
+            <p id={`${id}-circle-hint`} className="ml-6 text-xs text-ink-500">{t('assetRecess.circleHint')}</p>
             <div aria-live="polite">{rectError && <p id={`${id}-rect-error`} className="ml-6 text-xs text-danger-600">{rectError}</p>}</div>
           </div>
           {error && (

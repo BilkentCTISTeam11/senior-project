@@ -1232,6 +1232,8 @@
         },
         "surfaceKind": "Yüzey malzemesi",
         "surfaceSummary": "{{targets}} · {{price}} ₺ / {{unit}} · tekrar {{w}} × {{h}} cm",
+        "surfaceWaste": "fire payı %{{pct}}",
+        "surfacePack": "kutu/rulo {{m2}} m²",
         "surfaceChecksNote": "Yüzey malzemesinde ölçü, malzeme ve yerleşim kontrolleri yoktur (3D model yok); fiyat, döşeme ölçüsü ve kategori (Yüzey Malzemeleri altında) kontrol edilir."
       }
     },
@@ -3528,14 +3530,24 @@
       "noSpot": "Bu tezgâhlarda ürün için boş yer yok: ürün her kenardan en az 3 cm içeride ve diğer gömme ürünlerden ayrı durmalı. Yer açın veya başka bir tezgâh ekleyin.",
       "renderUnsupported": "Bu gömme ürünün bir kısmı gösterilemedi, bu yüzden yerine yer tutucu kutu çiziliyor. Tasarımın kendisi değişmedi.",
       "overflowLimit": "Bu yüzeyde en fazla 4 açıklık gösterilebilir; diğerleri tasarımda durur ama çizilmez.",
+      "ceiling": {
+        "depth": "Bu gömme spotun derinliği eksik ya da geçersiz, yerleştirilemez. Başka bir ürün seçin.",
+        "shape": "Bu gömme spot tavana uymuyor (yuvarlak çerçeve ve tavan montajı gerekir). Başka bir ürün seçin.",
+        "margin": "Deliğin bozulmaması için tavan kenarından, duvardan veya asma tavan kenarından en az 3 cm içeri alın.",
+        "clearance": "Tavanın üstünde bu kadar derin bir spot için yeterli boşluk yok. Daha sığ bir ürün seçin.",
+        "overlap": "Başka bir tavan ürünü yolda. Spotu halkaları ona değmeyecek şekilde taşıyın.",
+        "limit": "Bir tavan seviyesine en fazla 64 gömme spot yerleştirilebilir. Önce birini kaldırın.",
+        "size": "Bu spot için açılacak delik çok küçük olurdu, yerleştirilemez. Başka bir ürün seçin."
+      },
       "reasons": {
+        "flagOff": "Gömme tavan spotları şu anda kullanılamıyor, bu ürün yerleştirilemez.",
         "depth": "Bu ürünün gömme derinliği eksik veya geçersiz, bu yüzden gömülemiyor. Başka bir ürün seçin.",
         "shape": "Bu ürünün kenarı dikdörtgen olmadığı için gömülemiyor.",
-        "margin": "Tezgâhın kenarından en az 3 cm içeri alın.",
+        "margin": "Kenardan en az 3 cm içeri alın.",
         "clearance": "Tezgâh bu ürünün bu kadar gömülmesi için çok ince. Daha kalın bir tezgâh veya başka bir ürün seçin.",
         "hostDisabled": "Bu yüzey gömme ürün kabul etmiyor. Bir tezgâh veya mutfak/lavabo dolabı seçin.",
         "wallHost": "Duvara monte dolaba gömme ürün konamaz. Zeminde duran bir tezgâh seçin.",
-        "overlap": "Gömme ürünler üst üste biniyor. Açıklıkları birbirine değmeyecek şekilde birini kaydırın.",
+        "overlap": "Gömme ürünler üst üste biniyor. Birini, birbirine değmeyecek şekilde taşıyın.",
         "size": "Bu ürünün açıklığı çok küçük kalacağı için gömülemiyor. Başka bir ürün seçin.",
         "limit": "Bir tezgâhta en fazla 4 açıklık gösterilebilir. Birini kaldırın veya başka bir yüzey seçin.",
         "height": "Ürünün yüksekliği artık tezgâhına uymuyor. Taşıyın veya tasarımı yeniden yükleyerek hizalayın.",
@@ -3555,7 +3567,13 @@
       "empty": "Bu yüzey için ürün bulunamadı.",
       "costGroup": "Zemin, duvar ve tavan",
       "structureCount_one": "{{count}} kolon/iç duvar",
-      "structureCount_other": "{{count}} kolon/iç duvar"
+      "structureCount_other": "{{count}} kolon/iç duvar",
+      "wasteInfo": "Fire payı; kesim ve kırılma için gereken fazladan malzemedir.",
+      "wasteNet": "Net {{net}} m² + %{{pct}} fire payı = {{gross}} m²",
+      "wastePacks_one": "Net {{net}} m² + %{{pct}} fire payı → {{count}} kutu ({{gross}} m²)",
+      "wastePacks_other": "Net {{net}} m² + %{{pct}} fire payı → {{count}} kutu ({{gross}} m²)",
+      "wasteSourceVendor": "Satıcının belirlediği fire payı",
+      "wasteSourceCategory": "Kategori varsayılanı"
     },
     "openingProducts": {
       "replace": "Ürünle değiştir",
@@ -4041,7 +4059,7 @@
   },
   "assetRecess": {
     "title": "Gömme derinliği",
-    "hint": "Modelin tabanından (alt-orta) gömülü kenarın altına, metre cinsinden.",
+    "hint": "Modelin tabanından (alt-orta) gömülü kenarın altına, metre cinsinden. Tavana gömme spot için (yuvarlak flanş): model yüksekliği eksi görünen flanş kalınlığı, yani model tepesinden tavan düzlemindeki flanşın üst yüzüne olan uzaklık.",
     "current": "Kayıtlı: {{value}}",
     "inherit": "Kategori varsayılanını devral",
     "ordinary": "Sıradan ürün (0, gömülmez)",
@@ -4052,7 +4070,9 @@
     "boundsHint": "Ölçülen model yüksekliği {{height}} m; derinlik bundan küçük olmalı.",
     "noBounds": "Ölçülen yükseklik yok; gömme derinliği kaydedilemez.",
     "invalidDepth": "Derinlik 0,005 ile 1,5 m arasında ve model yüksekliğinden küçük olmalı (ondalık için nokta veya virgül).",
-    "needsRectangle": "Gömmek için dikdörtgen kenarı onaylamalısın.",
+    "needsRectangle": "Gömmek için kenar şeklini (dikdörtgen veya yuvarlak) onaylamalısın.",
+    "circle": "Modelin kenarı yuvarlak (tavana gömme spot); doğruladım",
+    "circleHint": "Yalnızca tavan spotları için: halka montaj deliğini 8 mm örter.",
     "reset": "Geri al",
     "saved": "Kaydedildi.",
     "adminOnly": "Bu sürümün gömme derinliğini yalnızca admin değiştirir.",
@@ -4060,7 +4080,8 @@
     "summary": {
       "inherit": "devralınır",
       "ordinary": "sıradan (0)",
-      "recessed": "{{depth}} m, dikdörtgen"
+      "recessed": "{{depth}} m, dikdörtgen",
+      "recessedCircle": "{{depth}} m, yuvarlak (tavan spotu)"
     }
   },
   "vendorModel": {
@@ -5089,6 +5110,11 @@
     "paintCode": "Marka renk kodu",
     "coverage": "Kaplama (m²/litre)",
     "coats": "Kat sayısı",
+    "wastePct": "Fire payı (%)",
+    "wasteRange": "0–30 arası",
+    "packRange": "0,1–50 arası, en fazla 2 ondalık",
+    "wasteDefault": "Boş bırakırsan kategori varsayılanı: %{{pct}}",
+    "packM2": "Kutu / rulo başına m²",
     "color": "Renk haritası",
     "normal": "Normal haritası",
     "roughness": "Pürüzlülük haritası",

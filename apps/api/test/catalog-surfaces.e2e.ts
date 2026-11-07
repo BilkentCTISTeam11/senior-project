@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { pricedSurface, summarizeCost } from '@keyif/scene-engine';
 import { StorageService } from '../src/storage/storage.service';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -129,6 +130,9 @@ describe('surface catalog and design costs', () => {
       asset: null,
     });
     const detail = await t.http().get(`/api/v1/products/${batch.body[0].slug}`).expect(200);
+    // CV2-18: every source of a SURFACE product for the editor carries the category slug (batch also serves the share view).
+    expect(batch.body[0].categorySlug).toBe(stamp);
+    expect(detail.body.categorySlug).toBe(stamp);
     expect(detail.body.surface.colorMapUrl).toBeTruthy();
     const found = await t
       .http()
@@ -141,7 +145,7 @@ describe('surface catalog and design costs', () => {
       .expect(200);
     expect(absent.body.total).toBe(0);
   });
-  it('saves and reads floor costs and rejects the wrong target', async () => {
+  it('saves and reads floor costs, CV2-18 §6.3 parity (editor batch -> pricedSurface -> summarizeCost equals the API cost), and rejects the wrong target', async () => {
     const design = await t
       .http()
       .post('/api/v1/designs')
@@ -164,6 +168,42 @@ describe('surface catalog and design costs', () => {
       .set(bearer(user))
       .expect(200);
     expect(read.body.cost.surfaceLines).toEqual(saved.body.cost.surfaceLines);
+    // CV2-18: an unknown category and no override bill the net area (wastePct 0); the vendor override and pack size apply on read.
+    expect(saved.body.cost.surfaceLines[0].wastePct).toBe(0);
+    await t.prisma.productSurfaceSpec.update({ where: { productId }, data: { wastePct: 10 } });
+    const withWaste = await t.http().get(`/api/v1/designs/${design.body.id}`).set(bearer(user)).expect(200);
+    expect(withWaste.body.cost.surfaceLines[0]).toMatchObject({ area: 12, wastePct: 10, quantity: 13.2, total: 3300 });
+    await t.prisma.productSurfaceSpec.update({ where: { productId }, data: { packM2: 2.4 } });
+    const withPacks = await t.http().get(`/api/v1/designs/${design.body.id}`).set(bearer(user)).expect(200);
+    expect(withPacks.body.cost.surfaceLines[0]).toMatchObject({ packs: 6, packM2: 2.4, quantity: 14.4, total: 3600 });
+    // === CV2-18 §6.3 PARITY TEST ===
+    // CV2-18 §6.3 parity: the editor path (batch payload -> pricedSurface -> summarizeCost) equals the API cost.
+    const batch = (await t.http().get(`/api/v1/products/batch?ids=${productId}`).expect(200)).body[0];
+    expect(batch.categorySlug).toBe(stamp);
+    const webCost = summarizeCost(
+      withPacks.body.scene,
+      new Map([
+        [
+          productId,
+          {
+            surface: pricedSurface(batch.surface, batch.categorySlug),
+            productId,
+            name: batch.name,
+            price: batch.price,
+            currency: batch.currency,
+            vendor: batch.vendor,
+            variants: [],
+          },
+        ],
+      ]),
+      (await t.http().get(`/api/v1/rooms/${roomId}`).set(bearer(user)).expect(200)).body.document,
+    );
+    const pick = (lines: Record<string, unknown>[]) =>
+      lines.map(({ wastePct, wasteSource, packs, packM2, quantity, total, area }) => ({ wastePct, wasteSource, packs, packM2, quantity, total, area }));
+    expect(pick(webCost.surfaceLines as never)).toEqual(pick(withPacks.body.cost.surfaceLines));
+    // NOT asserted here: the share view. `SharingService.publicView` collects `publishedIds` from scene ITEMS only, so a shared design
+    // never prices its surface products (surfaceLines is [] there, before and after CV2-18). Reported to the orchestrator.
+    await t.prisma.productSurfaceSpec.update({ where: { productId }, data: { wastePct: null, packM2: null } });
     await t.prisma.productSurfaceSpec.update({ where: { productId }, data: { targets: ['WALL'] } });
     const wrong = await t
       .http()

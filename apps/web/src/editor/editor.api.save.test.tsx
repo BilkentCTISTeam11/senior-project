@@ -26,7 +26,7 @@ it('merges the save response into the cached design and sends X-Scene-Capabiliti
   await act(async () => root.render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>));
   await act(async () => void (await mutate!({ scene, baseVersion: 1 })));
   expect(qc.getQueryData(['design', 'd'])).toMatchObject({ version: 2, features: { customFurniture: true } });
-  expect(mocks.api).toHaveBeenCalledWith('/designs/d', expect.objectContaining({ method: 'PUT', headers: { 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2' } }));
+  expect(mocks.api).toHaveBeenCalledWith('/designs/d', expect.objectContaining({ method: 'PUT', headers: { 'X-Scene-Capabilities': 'custom-furniture-v1,custom-furniture-v2,recess-ceiling-v1' } }));
   act(() => root.unmount());
   qc.clear();
 });

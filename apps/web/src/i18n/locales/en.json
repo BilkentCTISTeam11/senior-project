@@ -1232,6 +1232,8 @@
         },
         "surfaceKind": "Surface finish",
         "surfaceSummary": "{{targets}} · {{price}} TRY / {{unit}} · repeat {{w}} × {{h}} cm",
+        "surfaceWaste": "waste allowance {{pct}}%",
+        "surfacePack": "box/roll {{m2}} m²",
         "surfaceChecksNote": "A surface finish has no size, material or placement checks (it has no 3D model); its price, tile size and category (under Surface Finishes) are checked."
       }
     },
@@ -3530,14 +3532,24 @@
       "noSpot": "These worktops have no free spot for this item: it needs room at least 3 cm from every edge and clear of other built-in items. Make room or add another worktop.",
       "renderUnsupported": "Part of this built-in item could not be shown, so a placeholder box is drawn instead. The design itself is not changed.",
       "overflowLimit": "A surface can show at most 4 openings; the others stay in the design but are not drawn.",
+      "ceiling": {
+        "depth": "This built-in spot's depth is missing or invalid, so it can't be placed. Choose another product.",
+        "shape": "This built-in spot doesn't match the ceiling (it needs a round rim and a ceiling mount). Choose another product.",
+        "margin": "Move it at least 3 cm in from the ceiling edge, a wall or a drop edge, so the hole stays whole.",
+        "clearance": "There isn't enough room above this ceiling for a spot that deep. Choose a shallower product.",
+        "overlap": "Another ceiling item is in the way. Move the spot so the rings don't touch it.",
+        "limit": "A ceiling level can take at most 64 built-in spots. Remove one first.",
+        "size": "The hole for this spot would be too small, so it can't be placed. Choose another product."
+      },
       "reasons": {
+        "flagOff": "Built-in ceiling spots are not available right now, so this product can't be placed.",
         "depth": "This product's built-in depth is missing or invalid, so it can't be built in. Choose another product.",
         "shape": "This product doesn't have a rectangular rim, so it can't be built in.",
-        "margin": "Move it at least 3 cm in from the edge of the worktop.",
+        "margin": "Move it at least 3 cm in from the edge.",
         "clearance": "The worktop is too thin for this product to sit that deep. Choose a thicker worktop or another product.",
         "hostDisabled": "This surface can't hold built-in items. Choose a worktop or a kitchen/vanity unit.",
         "wallHost": "Built-in items can't go into a wall-mounted unit. Choose a worktop that stands on the floor.",
-        "overlap": "Built-in items overlap. Move one of them so their openings don't touch.",
+        "overlap": "Built-in items overlap. Move one of them so they don't touch.",
         "size": "The opening for this product would be too small, so it can't be built in. Choose another product.",
         "limit": "A worktop can show at most 4 openings. Remove one or choose another surface.",
         "height": "The height of this item no longer matches its worktop. Move it, or reload the design to re-level it.",
@@ -3557,7 +3569,13 @@
       "empty": "No products found for this surface.",
       "costGroup": "Floor, walls and ceiling",
       "structureCount_one": "{{count}} column/interior wall",
-      "structureCount_other": "{{count}} columns/interior walls"
+      "structureCount_other": "{{count}} columns/interior walls",
+      "wasteInfo": "Waste allowance is the extra material needed for cuts and breakage.",
+      "wasteNet": "Net {{net}} m² + {{pct}}% waste allowance = {{gross}} m²",
+      "wastePacks_one": "Net {{net}} m² + {{pct}}% waste allowance → {{count}} box ({{gross}} m²)",
+      "wastePacks_other": "Net {{net}} m² + {{pct}}% waste allowance → {{count}} boxes ({{gross}} m²)",
+      "wasteSourceVendor": "Waste allowance set by the vendor",
+      "wasteSourceCategory": "Category default"
     },
     "openingProducts": {
       "replace": "Replace with product",
@@ -4047,7 +4065,7 @@
   },
   "assetRecess": {
     "title": "Recess depth",
-    "hint": "Metres from the model's bottom-centre base to the underside of its rim.",
+    "hint": "Metres from the model's bottom-centre base to the underside of its rim. For a recessed ceiling spot (circular flange): the model height minus the visible flange thickness, i.e. the distance from the model top down to the flange's top face in the ceiling plane.",
     "current": "Saved: {{value}}",
     "inherit": "Inherit the category default",
     "ordinary": "Ordinary item (0, not recessed)",
@@ -4058,7 +4076,9 @@
     "boundsHint": "Measured model height is {{height}} m; the depth must be smaller.",
     "noBounds": "There is no measured height; the recess depth cannot be saved.",
     "invalidDepth": "Depth must be between 0.005 and 1.5 m and smaller than the model height (a point or comma for decimals).",
-    "needsRectangle": "Confirm the rectangular rim to recess this model.",
+    "needsRectangle": "Confirm the rim shape (rectangular or circular) to recess this model.",
+    "circle": "The model's rim is circular (recessed ceiling spot); I verified it",
+    "circleHint": "Only for ceiling spots: the ring covers the cut-out by 8 mm.",
     "reset": "Reset",
     "saved": "Saved.",
     "adminOnly": "Only an admin can change the recess depth of this version.",
@@ -4066,7 +4086,8 @@
     "summary": {
       "inherit": "inherited",
       "ordinary": "ordinary (0)",
-      "recessed": "{{depth}} m, rectangular"
+      "recessed": "{{depth}} m, rectangular",
+      "recessedCircle": "{{depth}} m, circular (ceiling spot)"
     }
   },
   "vendorModel": {
@@ -5095,6 +5116,11 @@
     "paintCode": "Brand colour code",
     "coverage": "Coverage (m²/litre)",
     "coats": "Coats",
+    "wastePct": "Waste allowance (%)",
+    "wasteRange": "Between 0 and 30",
+    "packRange": "Between 0.1 and 50, at most 2 decimals",
+    "wasteDefault": "Leave empty for the category default: {{pct}}%",
+    "packM2": "m² per box / roll",
     "color": "Colour map",
     "normal": "Normal map",
     "roughness": "Roughness map",

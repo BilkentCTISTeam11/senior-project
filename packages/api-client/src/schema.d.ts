@@ -4653,13 +4653,13 @@ export interface components {
         AssetRecessDto: {
             /** @description updatedAt of the version as loaded; a stale value is refused with 409. */
             expectedUpdatedAt: string;
-            /** @description Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005. */
+            /** @description Metres from the normalised bottom-centre base to the underside of the rim (SURFACE sinks). For a CIRCLE ceiling spot (CV2-04g) it is the model height minus the visible flange thickness: the distance from the model top down to the flange top face, which lies in the ceiling plane. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005. */
             recessDepth: number | null;
             /**
-             * @description Authored flange shape; omitted preserves the stored value.
+             * @description Authored flange shape: RECTANGLE or CIRCLE (recessed ceiling spots, CV2-04g); omitted preserves the stored value.
              * @enum {string|null}
              */
-            recessShape?: "RECTANGLE" | null;
+            recessShape?: "RECTANGLE" | "CIRCLE" | null;
         };
         AssetRecessResponse: {
             id: string;
@@ -4686,9 +4686,9 @@ export interface components {
             heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
-            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. */
+            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g). */
             recessDepth: number | null;
-            /** @description Authored flange shape; only RECTANGLE is admitted. */
+            /** @description Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning. */
             recessShape: string | null;
             /** @enum {string} */
             tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN";
@@ -6549,9 +6549,9 @@ export interface components {
             heightMap: Record<string, never> | null;
             id: string;
             mobileGlbUrl: string | null;
-            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. */
+            /** @description Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g). */
             recessDepth: number | null;
-            /** @description Authored flange shape; only RECTANGLE is admitted. */
+            /** @description Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning. */
             recessShape: string | null;
             thumbnailUrl: string | null;
             /** @enum {string} */
@@ -6580,6 +6580,8 @@ export interface components {
             averageScore: number;
             carriesItems: boolean;
             category: components["schemas"]["ProductDetailCategoryResponse"];
+            /** @description CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one. */
+            categorySlug: string;
             colours: string[];
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
@@ -6934,7 +6936,7 @@ export interface components {
              * @enum {string}
              */
             defaultFixture: "NONE" | "CHANDELIER" | "PENDANT" | "SPOT" | "LED_STRIP" | "FLOOR_LAMP" | "TABLE_LAMP" | "SCONCE" | "PANEL" | "LINEAR";
-            /** @description CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves. */
+            /** @description CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves. */
             defaultRecessDepth?: number | null;
             /** @description CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock). */
             expectedUpdatedAt?: string;
@@ -7043,6 +7045,7 @@ export interface components {
             /** @default 2 */
             coats: number;
             coverageM2PerLitre?: number;
+            packM2?: number | null;
             paintCode?: string;
             paintHex?: string;
             /** @enum {string} */
@@ -7050,6 +7053,7 @@ export interface components {
             repeatHeight: number;
             repeatWidth: number;
             targets: ("FLOOR" | "WALL" | "CEILING")[];
+            wastePct?: number | null;
         };
         SurfaceSpecResponse: {
             /** @default 2 */
@@ -7057,6 +7061,7 @@ export interface components {
             colorMapUrl: string | null;
             coverageM2PerLitre?: number | null;
             normalMapUrl: string | null;
+            packM2?: number | null;
             paintCode?: string | null;
             paintHex?: string | null;
             /** @enum {string} */
@@ -7066,6 +7071,7 @@ export interface components {
             repeatWidth: number;
             roughnessMapUrl: string | null;
             targets: ("FLOOR" | "WALL" | "CEILING")[];
+            wastePct?: number | null;
         };
         SuspendDto: {
             /**
@@ -12415,6 +12421,8 @@ export interface operations {
     ProductsController_batch_v1: {
         parameters: {
             query?: {
+                /** @description CV2-04g: `new` (the default) asks for products to place NEW (picker, add, replace, copy): while RECESS_ENABLED is off a product whose current asset has recess shape CIRCLE (a recessed ceiling spot) is left out. Send `saved` to resolve ids already in a saved design or share (always returned, inert while the flag is off). */
+                placement?: "new" | "saved";
                 /** @description Comma-separated product ids (max 100), given once */
                 ids?: unknown;
             };
