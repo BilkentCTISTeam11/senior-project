@@ -51,7 +51,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M37 | 60 | 60 | 1639 | 704 | 0 | 0 | 60/60 | Done r1640 (Claude) |
 | M38 | 60 | 60 | 219 | 523 | 0 | 58 | 60/60 | Done r220 (Claude) |
 | M39 | 90 | 90 | 318 | 1230 | 0 | 132 | 90/90 | Done r319 (Claude) |
-| M40 | 90 | 90 | 25 | 1131 | 0 | 166 | 0/90 | Not started |
+| M40 | 90 | 90 | 25 | 1131 | 0 | 166 | 90/90 | Done r26 (Claude) |
 | M41 | 90 | 90 | 2292 | 765 | 81 | 0 | 0/90 | Not started |
 | M42 | 60 | 60 | 774 | 453 | 17 | 37 | 0/60 | Not started |
 | M43 | 90 | 90 | 308 | 793 | 147 | 8 | 0/90 | Not started |
@@ -541,3 +541,16 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - whether furniture glass/mirror door panels should be one class across videos;
   - whether the green-wall planters should be `potted_plant`.
 - Revision **319**: certification only. Result: 90/90 exactly-65 scopes, 1,230 positive / 0 class-ignore boxes, 132 ignore regions, `finished=true`.
+
+### M40 (port 8799, r25 → r26)
+
+- All 90 frames were checked one by one. No label change was needed.
+- The video was already labelled densely with the 65-class set:
+  - 18 `wall_sconce` boxes on the headboard-panel lamps.
+  - `pendant_light` on the bedside cord drops.
+  - The tinted glass wardrobe doors are `glass_door` alongside the `wardrobe`.
+  - 166 ignore regions on mirror and glass reflections and price cards.
+- Already consistent:
+  - The egg-shade lamps on S-shaped stands are `floor_lamp`.
+  - The pink-blossom tree is `potted_plant`, and the butterfly print is `painting_frame`.
+- Revision **26**: certification only. Result: 90/90 exactly-65 scopes, 1,131 positive / 0 class-ignore boxes, 166 ignore regions, `finished=true`.
