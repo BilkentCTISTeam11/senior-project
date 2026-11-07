@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -7,9 +7,11 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AdminAreas } from '../admin/admin-access';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -19,13 +21,16 @@ import { Role } from '../generated/prisma/client';
 import {
   CreateModularRevisionDto,
   CreateModularSystemDto,
+  ModularCandidatesQueryDto,
   ModularSystemListQueryDto,
   PutModularMappingDto,
   UpdateModularSystemDto,
 } from './modular-systems.dto';
 import {
+  ModularCandidatePageResponse,
   ModularMappingWriteResponse,
   ModularRevisionCreatedResponse,
+  ModularAdminRevisionResponse,
   ModularSystemDetailResponse,
   ModularSystemPageResponse,
   ModularSystemResponse,
@@ -33,6 +38,8 @@ import {
 } from './modular-systems.responses';
 import { ModularSystemsService } from './modular-systems.service';
 
+/** Every admin modular read (list, detail, revision, candidates) shares this limit; the writes keep the global default. */
+const THROTTLE = { default: { limit: 120, ttl: 60_000 } };
 const MAPPING_REASONS = 'key_unknown, footprint {dw, dd} (cm), product_shape, vendor, category, variant_owner, taken, deleted, duplicate';
 
 /**
@@ -49,6 +56,7 @@ export class AdminModularSystemsController {
   constructor(private readonly systems: ModularSystemsService) {}
 
   @Get()
+  @Throttle(THROTTLE)
   @ApiOperation({ summary: 'Modular systems, newest first, 100 per page' })
   @ApiOkResponse({ type: ModularSystemPageResponse })
   list(@Query() query: ModularSystemListQueryDto) {
@@ -56,11 +64,35 @@ export class AdminModularSystemsController {
   }
 
   @Get(':id')
+  @Throttle(THROTTLE)
   @ApiOperation({ summary: 'One system: current payload, revision list and the mapping with product name, dims and status' })
   @ApiOkResponse({ type: ModularSystemDetailResponse })
   @ApiNotFoundResponse({ type: ApiErrorDto, description: 'NOT_FOUND' })
   detail(@Param('id', ParseUUIDPipe) id: string) {
     return this.systems.detail(id);
+  }
+
+  @Get(':id/revisions/:rev')
+  @Throttle(THROTTLE)
+  @ApiOperation({ summary: 'One revision of a system in any status (read-only, the admin history)' })
+  @ApiParam({ name: 'id', type: String, format: 'uuid' })
+  @ApiParam({ name: 'rev', schema: { type: 'integer', minimum: 1 }, description: 'Revision number (from 1).' })
+  @ApiOkResponse({ type: ModularAdminRevisionResponse })
+  @ApiNotFoundResponse({ type: ApiErrorDto, description: 'NOT_FOUND' })
+  revision(@Param('id', ParseUUIDPipe) id: string, @Param('rev', ParseIntPipe) rev: number) {
+    return this.systems.revision(id, rev);
+  }
+
+  @Get(':id/candidates')
+  @Throttle(THROTTLE)
+  @ApiOperation({
+    summary: "The system vendor's non-deleted products in the system category subtree (the mapping picker), by name, 50 per page",
+    description: 'Vendor and category come from the system. `q` is a case-insensitive name search.',
+  })
+  @ApiOkResponse({ type: ModularCandidatePageResponse })
+  @ApiNotFoundResponse({ type: ApiErrorDto, description: 'NOT_FOUND' })
+  candidates(@Param('id', ParseUUIDPipe) id: string, @Query() query: ModularCandidatesQueryDto) {
+    return this.systems.candidates(id, query);
   }
 
   @Post()

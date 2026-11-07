@@ -8,7 +8,6 @@ import {
   emptyScene,
   type Composition,
   type CompositionModule,
-  type ModularConnector,
   type ModularModule,
   type ModularModuleType,
   type ModularSystemRevPayload,
@@ -16,6 +15,7 @@ import {
   type SceneDocument,
 } from '@keyif/scene-schema';
 import {
+  defaultConnectors,
   effectiveFinish,
   layoutComposition,
   modularCatalogOf,
@@ -26,24 +26,8 @@ import {
 } from './compositions';
 import type { ProductDims } from './validation';
 
-/** MOD-00 §3.2 default connectors (side connectors on the back edge). */
-export function defaultConnectors(type: ModularModuleType, w: number, d: number, profile = 'seat'): ModularConnector[] {
-  const left: ModularConnector = { key: 'l', x: -w / 2, z: -d / 2, side: 'LEFT', profile };
-  const right: ModularConnector = { key: 'r', x: w / 2, z: -d / 2, side: 'RIGHT', profile };
-  switch (type) {
-    case 'ARM_LEFT': return [right];
-    case 'ARM_RIGHT': return [left];
-    case 'ARMLESS':
-    case 'CHAISE': return [left, right];
-    case 'CORNER': return [left, { key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
-    case 'CORNER_SOFA_LEFT': return [{ key: 'f', x: w / 2, z: d / 2, side: 'FRONT', profile, mates: 'LEFT' }];
-    case 'CORNER_SOFA_RIGHT': return [{ key: 'f', x: -w / 2, z: d / 2, side: 'FRONT', profile, mates: 'RIGHT' }];
-    case 'OTTOMAN': return [];
-  }
-}
-
 export const moduleDef = (key: string, moduleType: ModularModuleType, w: number, d: number, profile?: string): ModularModule => ({
-  key, moduleType, labelTr: key, labelEn: key, footprint: { w, d }, connectors: defaultConnectors(moduleType, w, d, profile),
+  key, moduleType, labelTr: key, labelEn: key, footprint: { w, d }, connectors: defaultConnectors(moduleType, { w, d }, profile),
   ...(moduleType === 'OTTOMAN' ? { free: true as const } : {}),
 });
 

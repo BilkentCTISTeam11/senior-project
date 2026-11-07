@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { describe, expect, it, vi } from 'vitest';
 import { Prisma } from '../generated/prisma/client';
 import { parseModularPairs } from './modular-systems.controller';
 import { isDeadlock, modularMappingViolation } from './mapping-errors';
-import { footprintMiss, mappingConstraintOf } from './modular-systems.service';
+import { ModularCandidatesQueryDto } from './modular-systems.dto';
+import { MODULAR_CANDIDATES_PAGE, ModularSystemsService, footprintMiss, mappingConstraintOf } from './modular-systems.service';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -60,5 +63,61 @@ describe('MOD-1b mapping-errors', () => {
     expect(isDeadlock({ cause: { originalCode: '40P01' } })).toBe(true);
     expect(isDeadlock(new Error('deadlock detected'))).toBe(true);
     expect(isDeadlock(new Error('timeout'))).toBe(false);
+  });
+});
+
+describe('MOD-2 candidates', () => {
+  const dto = (plain: object) => plainToInstance(ModularCandidatesQueryDto, plain);
+  it('query: q 1..100 chars, page a positive integer; both optional', () => {
+    expect(validateSync(dto({}))).toHaveLength(0);
+    expect(validateSync(dto({ q: 'dove', page: '2' }))).toHaveLength(0);
+    expect(dto({ page: '2' }).page).toBe(2);
+    expect(validateSync(dto({ q: '' }))).not.toHaveLength(0);
+    expect(validateSync(dto({ q: 'x'.repeat(101) }))).not.toHaveLength(0);
+    expect(validateSync(dto({ page: '0' }))).not.toHaveLength(0);
+  });
+
+  function service(system: { vendorId: string; categoryId: string } | null, rows: unknown[] = []) {
+    const prisma = {
+      modularSystem: { findUnique: vi.fn().mockResolvedValue(system) },
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'cat-root' }, { id: 'cat-leaf' }]),
+      product: { findMany: vi.fn().mockResolvedValue(rows), count: vi.fn().mockResolvedValue(rows.length) },
+    };
+    return { prisma, svc: new ModularSystemsService(prisma as never, {} as never, {} as never) };
+  }
+
+  it('404 for an unknown system', async () => {
+    await expect(service(null).svc.candidates('x', {})).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
+  });
+
+  it('filters by the system vendor and category subtree, never by the query; 50 per page; name search', async () => {
+    const { prisma, svc } = service({ vendorId: 'v1', categoryId: 'c1' });
+    await svc.candidates('s1', { q: 'Dove', page: 3 });
+    const arg = prisma.product.findMany.mock.calls[0]![0];
+    expect(arg.where).toEqual({
+      vendorId: 'v1', deletedAt: null, status: { not: 'DELETED' },
+      categoryId: { in: ['cat-root', 'cat-leaf'] }, name: { contains: 'Dove', mode: 'insensitive' },
+    });
+    expect(arg.take).toBe(MODULAR_CANDIDATES_PAGE);
+    expect(arg.skip).toBe(2 * MODULAR_CANDIDATES_PAGE);
+  });
+
+  it('shapes rows: price as a number, current media, variants, mappedAt only when mapped here', async () => {
+    const row = (id: string, mapped: boolean) => ({
+      id, name: id, status: 'ACTIVE', width: 1, depth: 2, price: { toString: () => '12.50' },
+      images: [{ url: 'https://x/t.webp' }], assets: [{ glbUrl: 'https://x/a.glb', mobileGlbUrl: null }],
+      variants: [{ id: 'va', name: 'Gri', available: true }],
+      modularMappings: mapped ? [{ moduleKey: 'corner', finishKey: 'dove' }] : [],
+    });
+    const { svc } = service({ vendorId: 'v1', categoryId: 'c1' }, [row('a', true), { ...row('b', false), images: [], assets: [] }]);
+    const res = await svc.candidates('s1', {});
+    expect(res).toMatchObject({ total: 2, page: 1, pageSize: 50 });
+    expect(res.items[0]).toEqual({
+      id: 'a', name: 'a', status: 'ACTIVE', width: 1, depth: 2, price: 12.5, thumbnailUrl: 'https://x/t.webp',
+      glbUrl: 'https://x/a.glb', mobileGlbUrl: null, variants: [{ id: 'va', name: 'Gri', available: true }],
+      mappedAt: { moduleKey: 'corner', finishKey: 'dove' },
+    });
+    expect(res.items[1]).toMatchObject({ thumbnailUrl: null, glbUrl: null, mobileGlbUrl: null });
+    expect(res.items[1]).not.toHaveProperty('mappedAt');
   });
 });

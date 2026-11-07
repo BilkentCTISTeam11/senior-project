@@ -50,12 +50,15 @@ import { SHADOW_ONLY_LAYER } from './shadowLayers';
 import { registerOpeningGlass, useOpeningGlass } from './glazedOpenings';
 import { SHELL_FADE_PRIORITY, shellFade } from './shellFade';
 import { CeilingKornis } from './CeilingKornis';
+import { CeilingHolePreview } from './CeilingHolePreview';
 import { ceilingColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
 import { surfaceMaps } from './surfaceTextures';
 import { isPaintProduct, PAINT_NORMAL_SCALE, usePaintRelief } from './paintRelief';
 import { useEditorStore } from '../editor.store';
+import { selectCeilingHoles } from '../ceilingHoleSelectors';
+import { ceilingPlaneGeometry } from './ceilingHoleGeometry';
 import { arcVisible } from './doorArc';
 import { draggedStructure } from '../structures';
 import { toGeometry } from './meshData';
@@ -465,6 +468,50 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
     [geometry],
   );
   const ceilingFrameTopGeos = useMemo(() => geometry.ceilingFrameTops.map(toGeometry), [geometry]);
+  // CV2-04g §5.1: the recessed spots' holes. The planes that carry one are rebuilt from their hole polygons (a plane whose
+  // holes did not change keeps its geometry); every other plane keeps today's geometry untouched. Holes are frozen while a
+  // spot is dragged (`selectCeilingHoles`), so a pointer move rebuilds nothing.
+  const holeValidation = useEditorStore((s) => s.validation);
+  const holeDragging = useEditorStore((s) => s.dragging);
+  const holeSelectedId = useEditorStore((s) => s.selectedId);
+  const holeFeed = selectCeilingHoles({
+    scene,
+    room,
+    products,
+    validation: holeValidation,
+    dragging: holeDragging,
+    selectedId: holeSelectedId,
+  });
+  // The flat ceiling mesh sits at `ceilingHeight` (position prop); dropped areas and the frame ring are drawn at world y.
+  const holeGeos = useMemo(() => {
+    const next = new Map<string, BufferGeometry>();
+    for (const [key, plane] of holeFeed) next.set(key, ceilingPlaneGeometry(plane, key !== 'flat'));
+    return next;
+  }, [holeFeed]);
+  // Dispose only what left the map (a plane whose holes changed or went away); everything on unmount.
+  const heldHoleGeos = useRef<Map<string, BufferGeometry>>(new Map());
+  useEffect(() => {
+    const kept = new Set(holeGeos.values());
+    heldHoleGeos.current.forEach((geo) => {
+      if (!kept.has(geo)) geo.dispose();
+    });
+    heldHoleGeos.current = holeGeos;
+  }, [holeGeos]);
+  useEffect(
+    () => () => {
+      heldHoleGeos.current.forEach((geo) => geo.dispose());
+    },
+    [],
+  );
+  // Dev-server only (never in a build): the number of cut holes, read by the Playwright editor spec.
+  const holeCount = [...holeFeed.values()].reduce((sum, plane) => sum + plane.holes.length, 0);
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    document.documentElement.dataset.ceilingHoles = String(holeCount);
+    return () => void delete document.documentElement.dataset.ceilingHoles;
+  }, [holeCount]);
+  const flatCeilingGeo = holeGeos.get('flat') ?? floorGeo;
+  const frameHoleGeo = holeGeos.get('frame') ?? null;
   const ceilingFrameRiserGeos = useMemo(
     () => geometry.ceilingFrameRisers.map(toGeometry),
     [geometry],
@@ -984,13 +1031,13 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
               droppedCeilingTopMeshes.current[index] = mesh;
             }}
             name="shell-ceiling-dropped-top"
-            geometry={geo}
+            geometry={holeGeos.get(`area:${index}`) ?? geo}
             receiveShadow
             {...ceilingPick}
           >
             <SurfaceMaterial product={ceilingSurface.product} variantId={scene.ceiling?.variantId} materialKey={ceilingKey} transparent doubleSided />
           </mesh>
-          <SurfaceTransitionOverlay geometry={geo} materialKey={ceilingKey} />
+          <SurfaceTransitionOverlay geometry={holeGeos.get(`area:${index}`) ?? geo} materialKey={ceilingKey} />
         </group>
       ))}
       {droppedCeilingRiserGeos.map((geo, index) => (
@@ -1011,8 +1058,8 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       ))}
       {/* Task 15 follow-up: the whole-room ceiling frame's border ring and its open-centre drop —
           same pattern as the positioned dropped-ceiling area above. */}
-      {ceilingFrameTopGeos.map((geo, index) => (
-        <group key={`ceiling-frame-top-${index}`}>
+      {(frameHoleGeo ? [frameHoleGeo] : ceilingFrameTopGeos).map((geo, index) => (
+        <group key={frameHoleGeo ? 'ceiling-frame-top-holes' : `ceiling-frame-top-${index}`}>
           <mesh
             ref={(mesh) => {
               ceilingFrameTopMeshes.current[index] = mesh;
@@ -1046,7 +1093,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
       <mesh
         ref={ceilingMesh}
         name="shell-ceiling"
-        geometry={floorGeo}
+        geometry={flatCeilingGeo}
         position={[0, room.ceilingHeight, 0]}
         receiveShadow
         {...ceilingPick}
@@ -1065,6 +1112,7 @@ export function RoomShell({ room, scene }: { room: RoomDocument; scene: SceneDoc
         )}
       </mesh>
       <CeilingKornis room={room} rails={scene.curtainRails} />
+      <CeilingHolePreview room={room} scene={scene} />
       {/*
         61-G: the ceiling slab's 10 cm edge along each inner wall line, facing out of the room — the
         counterpart of the floor's `floorEdge`. It fades with the ceiling plane, so over a faded wall

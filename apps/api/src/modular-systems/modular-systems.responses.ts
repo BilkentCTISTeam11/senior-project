@@ -23,6 +23,7 @@ export class ModularSystemResponse {
 
 export class ModularSystemSummaryResponse extends ModularSystemResponse {
   @ApiProperty() mappingCount!: number;
+  @ApiProperty({ description: 'The vendor company name.' }) vendorName!: string;
 }
 
 export class ModularSystemPageResponse {
@@ -40,6 +41,13 @@ export class ModularRevisionResponse {
   @ApiProperty() createdById!: string;
 }
 
+export class ModularAdminRevisionResponse {
+  @ApiProperty() rev!: number;
+  @ApiProperty() payloadVersion!: number;
+  @ApiProperty({ type: 'object', additionalProperties: true }) payload!: Record<string, unknown>;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+}
+
 export class ModularRevisionListItemResponse {
   @ApiProperty() rev!: number;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
@@ -52,6 +60,10 @@ export class ModularMappingProductResponse {
   @ApiProperty({ description: 'Metres.' }) depth!: number;
   @ApiProperty({ description: 'Metres.' }) height!: number;
   @ApiProperty({ enum: PRODUCT_STATUSES }) status!: string;
+  @ApiProperty({ description: 'Product price (admin-only read, also for non-public products).' }) price!: number;
+  @ApiProperty({ type: String, nullable: true, description: 'First product image.' }) thumbnailUrl!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Current validated asset.' }) glbUrl!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Current validated asset, mobile derivative.' }) mobileGlbUrl!: string | null;
   @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true }) deletedAt!: string | null;
   @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true }) takenDownAt!: string | null;
 }
@@ -60,6 +72,33 @@ export class ModularMappingVariantResponse {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
   @ApiProperty() available!: boolean;
+}
+
+export class ModularCandidateMappedAtResponse {
+  @ApiProperty() moduleKey!: string;
+  @ApiProperty() finishKey!: string;
+}
+
+export class ModularCandidateResponse {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: PRODUCT_STATUSES }) status!: string;
+  @ApiProperty({ description: 'Metres.' }) width!: number;
+  @ApiProperty({ description: 'Metres.' }) depth!: number;
+  @ApiProperty() price!: number;
+  @ApiProperty({ type: String, nullable: true }) thumbnailUrl!: string | null;
+  @ApiProperty({ type: String, nullable: true }) glbUrl!: string | null;
+  @ApiProperty({ type: String, nullable: true }) mobileGlbUrl!: string | null;
+  @ApiProperty({ type: [ModularMappingVariantResponse] }) variants!: ModularMappingVariantResponse[];
+  @ApiPropertyOptional({ type: ModularCandidateMappedAtResponse, description: 'Present when the product is mapped in this system (the first row, by module and finish).' })
+  mappedAt?: ModularCandidateMappedAtResponse;
+}
+
+export class ModularCandidatePageResponse {
+  @ApiProperty({ type: [ModularCandidateResponse], description: 'By name.' }) items!: ModularCandidateResponse[];
+  @ApiProperty() total!: number;
+  @ApiProperty() page!: number;
+  @ApiProperty() pageSize!: number;
 }
 
 export class ModularMappingRowResponse {

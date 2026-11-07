@@ -31,6 +31,18 @@ export const surfaceSpecSchema = z
     paintCode: z.string().max(40).nullable().optional(),
     coverageM2PerLitre: z.number().finite().min(1).max(30).nullable().optional(),
     coats: z.number().int().min(1).max(3).default(2),
+    // CV2-18: vendor waste override (percent; null = category default) and m² per box/roll (2 decimals so packs x size is exact).
+    wastePct: z.number().finite().min(0).max(30).nullable().optional(),
+    packM2: z
+      .number()
+      .finite()
+      .min(0.1)
+      .max(50)
+      .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-9, {
+        message: 'Pack size has at most 2 decimals.',
+      })
+      .nullable()
+      .optional(),
   })
   .superRefine((s, ctx) => {
     if (s.priceUnit === 'LITRE') {
@@ -45,6 +57,9 @@ export const surfaceSpecSchema = z
       for (const key of ['colorMapUrl', 'normalMapUrl', 'roughnessMapUrl'] as const)
         if (s[key])
           ctx.addIssue({ code: 'custom', path: [key], message: 'Paint cannot have textures.' });
+      for (const key of ['wastePct', 'packM2'] as const)
+        if (s[key] != null)
+          ctx.addIssue({ code: 'custom', path: [key], message: 'Paint has no waste or pack size.' });
     }
   });
 export type SurfaceSpecInput = z.input<typeof surfaceSpecSchema>;

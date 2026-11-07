@@ -173,6 +173,9 @@ export const INSERT_COLUMNS = {
     'paint_code',
     'coverage_m2_per_litre',
     'coats',
+    // CV2-18: the importer never invents a waste override or pack size (NULL = category default / not sold in packs).
+    'waste_pct',
+    'pack_m2',
   ],
   catalog_source_textures: [
     'id',

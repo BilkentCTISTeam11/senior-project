@@ -24,7 +24,7 @@ const p: PricedProduct = {
   currency: 'TRY',
   vendor: { id: 'v', slug: 'v', companyName: 'Vendor' },
   variants: [{ id: other, name: 'Dark', priceDelta: 2 }],
-  surface: { priceUnit: 'M2' },
+  surface: { priceUnit: 'M2', categorySlug: 'unknown-cat' },
 };
 describe('surface areas', () => {
   it('computes floors, ceilings and walls', () => {
@@ -98,7 +98,7 @@ describe('surface cost', () => {
     expect(
       summarizeCost(
         s,
-        new Map([[id, { ...p, surface: { priceUnit: 'LITRE', coverageM2PerLitre: 7, coats: 2 } }]]),
+        new Map([[id, { ...p, surface: { priceUnit: 'LITRE', coverageM2PerLitre: 7, coats: 2, categorySlug: 'boya' } }]]),
         room,
       ).surfaceLines[0],
     ).toMatchObject({ quantity: 3.5, total: 35 });
@@ -148,7 +148,7 @@ it('does not round floating point noise into another hundredth or tenth', () => 
     ] as [number, number][],
   };
   expect(summarizeCost(scene, new Map([[id, p]]), narrow).surfaceLines[0]?.quantity).toBe(3.3);
-  const paint = { ...p, surface: { priceUnit: 'LITRE' as const, coats: 1, coverageM2PerLitre: 3 } };
+  const paint = { ...p, surface: { priceUnit: 'LITRE' as const, coats: 1, coverageM2PerLitre: 3, categorySlug: 'boya' } };
   expect(summarizeCost(scene, new Map([[id, paint]]), narrow).surfaceLines[0]?.quantity).toBe(1.1);
 });
 it('groups unknown variants with base-price wall references', () => {
@@ -193,7 +193,7 @@ describe('column and interior wall surfaces (51-B)', () => {
         { structureId: 'removed', material: { key: 'wall/paint-white', productId: id } },
       ],
     };
-    const wallProduct = { ...p, surface: { priceUnit: 'M2' as const } };
+    const wallProduct = { ...p, surface: { priceUnit: 'M2' as const, categorySlug: 'unknown-cat' } };
     const cost = summarizeCost(scene, new Map([[id, wallProduct]]), withStructures);
     expect(cost.surfaceLines).toHaveLength(1);
     expect(cost.surfaceLines[0]).toMatchObject({ target: 'WALL', wallIndexes: [0], structureIds: ['iw'] });

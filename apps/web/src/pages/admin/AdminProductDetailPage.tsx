@@ -170,13 +170,23 @@ function Preview({ product: p }: { product: ProductDetail }) {
 function surfaceSummary(t: (key: string, options?: Record<string, unknown>) => string, p: ProductDetail): string {
   const spec = p.surface;
   if (!spec) return `${p.price} ${p.currency}`;
-  return t('admin.products.detail.surfaceSummary', {
+  const base = t('admin.products.detail.surfaceSummary', {
     targets: spec.targets.map((target) => t(`admin.placement.anchors.${target}`)).join(', '),
     unit: spec.priceUnit === 'M2' ? 'm²' : t('surfaceProducts.litre'),
     price: p.price,
     w: formatSize(spec.repeatWidth),
     h: formatSize(spec.repeatHeight),
   });
+  // CV2-18: read-only waste override and pack size (only when the vendor set them).
+  const extra = [
+    spec.wastePct != null
+      ? t('admin.products.detail.surfaceWaste', { pct: new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 }).format(spec.wastePct) })
+      : null,
+    spec.packM2 != null
+      ? t('admin.products.detail.surfacePack', { m2: new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 }).format(spec.packM2) })
+      : null,
+  ].filter(Boolean);
+  return extra.length ? `${base} · ${extra.join(' · ')}` : base;
 }
 
 function Checklist({ product: p }: { product: ProductDetail }) {

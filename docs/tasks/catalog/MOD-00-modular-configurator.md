@@ -1,6 +1,6 @@
 # MOD-00 — Modular product configurator (modular sofas; wardrobes via CV3-09)
 
-ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.5, 2026-11-02** — MOD-1b sync (one system per product, 16 pairs, own revision guard). Rev 2.4: MOD-1a review sync: 40-char OptionId, payload in bytes, transform-aware layout severity ([MOD-1a](MOD-1a-contracts.md)). Rev 2.3: — owner decisions D8–D10 on the MOD-0 result (§0a): v1 = Bagley, per-module finish, prices as listed. Rev 2.2: MOD-0 findings applied ([MOD-0-survey.md](MOD-0-survey.md)): corner by rotation, module type from the render, corner sofas; rev 2.1 recorded owner decisions D1–D7 (§0a). Docs only, no code.
+ClickUp: `z8tj1hu2e3` (parent `z8tj1hpghh` "Katalog v2"). Status: **spec rev 2.6, 2026-11-04** — D11, placement without a ghost. Rev 2.5.1 (connector nudge = z only, MOD-2 review). Rev 2.5, 2026-11-02 — MOD-1b sync (one system per product, 16 pairs, own revision guard). Rev 2.4: MOD-1a review sync: 40-char OptionId, payload in bytes, transform-aware layout severity ([MOD-1a](MOD-1a-contracts.md)). Rev 2.3: — owner decisions D8–D10 on the MOD-0 result (§0a): v1 = Bagley, per-module finish, prices as listed. Rev 2.2: MOD-0 findings applied ([MOD-0-survey.md](MOD-0-survey.md)): corner by rotation, module type from the render, corner sofas; rev 2.1 recorded owner decisions D1–D7 (§0a). Docs only, no code.
 Rev 1 had an independent architect review ([MOD-00-architect-review.md](MOD-00-architect-review.md), APPROVE WITH
 CHANGES, F1–F19); all findings are accepted and applied (§12).
 Source: `origin/main` 597abde3 (worktree `renoda-modular`, branch `docs/modular-configurator`).
@@ -25,6 +25,7 @@ All §11 recommendations accepted ("1. evet … 6. evet. 7. … Evet."); D8–D1
 | D8 | MOD-0 gate (1 of 2 by the letter): **Bagley alone is enough for v1.** Elvas and other series come later (§8 "Later"). |
 | D9 | **Per-module finish is supported:** each module may carry its own fabric/colour (mixed-colour sofa). The group finish stays the default and the one-tap "change all". |
 | D10 | Bagley prices stay as listed in the catalogue; the configurator shows the plain sum (D5). |
+| D11 | (2026-11-04) Groups are placed without a ghost: a free spot is searched and the group is placed directly, then it can be dragged. The ghost comes with CV2-12. MOD-2 code starts after MOD-1b (#71) is on `main`. |
 | D7 | MOD-0 data comes read-only from the catalogue window. **Scope rule from the owner:** only products known to be modular and part of a multi-piece series enter the survey group ("Sadece modüler ve fazla parçası olduğunu bildiğin ürünleri bu gruba al"). Complete sectionals, single-piece sofas and series with only one live piece are left out, without further analysis. |
 
 ## 0. Summary
@@ -149,7 +150,8 @@ ModularSystemProduct   systemId, moduleKey, finishKey, productId, variantId?   (
   - Same-side joins are never valid.
   - Join maths: the child is rotated so that its connector side points opposite the parent's, then translated so the
     two connector points coincide.
-- **Default connector table** (from `moduleType` + `footprint`; admin may nudge `x`/`z` within ±0.1 m before freezing):
+- **Default connector table** (from `moduleType` + `footprint`; admin may nudge only `z` of LEFT/RIGHT connectors within
+  ±0.1 m before freezing; FRONT is fixed, since connectors must stay on their face within 5 mm; MOD-2 §3.1):
 
 | Type | Connectors |
 |---|---|
@@ -383,8 +385,10 @@ Each path gets a store test.
     - The editor schema-validates it and rebuilds the composition with the engine.
     - The server never trusts it; the normal save rules apply.
     - Choosing the design reuses the existing `?place=` flow, so the same route works in separate WebViews.
-- **Placement layer:** MOD-3 uses CV2-12 `requestPlacement` if it is on `main` by then. Otherwise MOD-3 ships its own
-  minimal ghost placement, built on `usePlaceProduct`, and switches to CV2-12 later.
+- **Placement layer (owner D11, 2026-11-04):** the editor has no ghost for any product yet, so MOD-3 places a group
+  directly in a searched free spot (`compositionBounds`), and the user can drag it afterwards. If no free spot is found,
+  nothing is placed and a notice is shown. A composite ghost is added when CV2-12 `requestPlacement` lands on `main`
+  (MOD-3 §3.4).
 - **Yeniden yapılandır** on the group:
   - Opens the configurator with the stored composition.
   - Apply uses `diffForReconfigure`: surviving modules keep their ids and guests, added modules get new ids, and
