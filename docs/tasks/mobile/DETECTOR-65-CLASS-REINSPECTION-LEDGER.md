@@ -58,7 +58,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M44 | 60 | 60 | 751 | 612 | 98 | 45 | 60/60 | Done r752 (Claude) |
 | M45 | 60 | 60 | 63 | 503 | 48 | 9 | 60/60 | Done r64 (Claude) |
 | M46 | 60 | 60 | 207 | 929 | 229 | 0 | 60/60 | Done r208 (Claude) |
-| M47 | 120 | 120 | 712 | 1359 | 24 | 102 | 0/120 | Not started |
+| M47 | 120 | 120 | 712 | 1359 | 24 | 102 | 120/120 | Done r713 (Claude) |
 | M48 | 60 | 60 | 314 | 228 | 88 | 0 | 0/60 | Not started |
 | M49 | 180 | 180 | 427 | 907 | 64 | 177 | 0/180 | Not started |
 | M50 | 60 | 60 | 71 | 561 | 0 | 115 | 0/60 | Not started |
@@ -623,3 +623,13 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - Price cards and far items are class-ignore.
 - None of the newer classes appears.
 - Revision **208**: certification only. Result: 60/60 exactly-65 scopes, 929 positive / 229 class-ignore boxes, `finished=true`.
+
+### M47 (port 8806, r712 → r713)
+
+- All 120 frames were checked one by one. No label change was needed.
+- The video was already labelled densely with the 65-class set:
+  - 15 `coat_rack` boxes on the hallway hook units.
+  - The mirrored wardrobe doors are `wardrobe` + `mirror`.
+  - The bamboo and tree planters are `potted_plant`, and the rail heads are `track_light`.
+  - 102 ignore regions cover far crowded areas and price cards.
+- Revision **713**: certification only. Result: 120/120 exactly-65 scopes, 1,359 positive / 24 class-ignore boxes, 102 ignore regions, `finished=true`.
