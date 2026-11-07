@@ -77,7 +77,9 @@ import {
   recessOf,
   effectiveCeilingRecess,
   isCeilingRecessGuest,
-  ceilingRecessGuestRefusal,
+  ceilingRecessGuestRefusalDetail,
+  ceilingHoleRadius,
+  RECESS_FLAT_CEILING_ALLOWANCE,
   structureOpeningsOf,
   placedItemRotationY,
   type PlacementIssue,
@@ -190,7 +192,9 @@ export const BASEBOARD_HEIGHT_MAX = 0.2;
 
 export type AiPhase = 'idle' | 'pending' | 'review';
 
-export type PlacementResult<T = undefined> = { ok: true; value: T } | { ok: false; reason: string };
+/** CV2-04g (S2b): values a notice key interpolates (`{{need}}`, `{{have}}`, `{{size}}`). */
+export type NoticeParams = Record<string, string | number>;
+export type PlacementResult<T = undefined> = { ok: true; value: T } | { ok: false; reason: string; params?: NoticeParams };
 export interface SurfacePick {
   guest: PlacedItem;
   spots: SurfaceCandidate[];
@@ -207,6 +211,8 @@ export interface EditorState {
   surfacePick: SurfacePick | null;
   surfaceDragSpots: SurfaceCandidate[];
   placementNotice: string | null;
+  /** CV2-04g (S2b): the values of the current notice (valid only while `key` is the shown notice). */
+  placementNoticeParams: { key: string; values: NoticeParams } | null;
   /** Bumped whenever a family swap raises a notice, so a repeat of the same notice restarts its display timer. */
   placementNoticeSeq: number;
   deleteTarget: string | null;
@@ -456,7 +462,15 @@ export interface EditorState {
     mutate: (scene: SceneDocument) => SceneDocument,
     options?: { transient?: boolean },
   ) => void;
-  addItem: (product: EditorProduct, position?: { x: number; z: number }) => PlacementResult<string>;
+  /**
+   * `options.fallbackMembers` (CV2-04g S2b): the other members of the product's family (loaded by the caller). A recessed
+   * ceiling spot that does not fit at the drop point falls back to the largest smaller member that does.
+   */
+  addItem: (
+    product: EditorProduct,
+    position?: { x: number; z: number },
+    options?: { fallbackMembers?: readonly EditorProduct[] },
+  ) => PlacementResult<string>;
   /** Adds every member of a bundle product (task 19) at once, each at `basePosition + its own
    *  fixed offset`, as ordinary independent `PlacedItem`s in a single undo step. Returns the new
    *  items' ids in the bundle's own member order. */
@@ -1928,6 +1942,29 @@ export function ceilingRecessProductRefusal(product: EditorProduct | undefined):
 }
 
 
+/** CV2-04g (S2b): one ceiling-rule refusal: the notice key, the engine reason and (clearance) the numbers the copy shows. */
+interface CeilingRefusal {
+  notice: string;
+  reason: string;
+  params?: NoticeParams;
+}
+
+/** `recess-clearance` details (`depthCm`, `availableCm`) as the `{{need}}`/`{{have}}` values of the clearance copy. */
+function clearanceParams(details: Record<string, unknown> | undefined): { params?: NoticeParams } {
+  return typeof details?.depthCm === 'number' && typeof details?.availableCm === 'number'
+    ? { params: { need: details.depthCm, have: details.availableCm } }
+    : {};
+}
+
+/** The notice patch of a refusal: key, values (so the copy interpolates) and a bumped sequence. */
+function refusalNotice(refusal: { notice: string; params?: NoticeParams }, seq: number) {
+  return {
+    placementNotice: refusal.notice,
+    placementNoticeParams: refusal.params ? { key: refusal.notice, values: refusal.params } : null,
+    placementNoticeSeq: seq + 1,
+  };
+}
+
 /**
  * CV2-04g §4: runs the ceiling rules on the candidate scene before commit. Returns the notice key of the first recess BLOCK
  * that names `itemId` (margin, overlap, clearance, cap, shape), or null. Nothing is committed here.
@@ -1938,7 +1975,7 @@ function ceilingRecessRefusal(
   products: Record<string, EditorProduct>,
   itemId: string,
   state: Pick<EditorState, 'validationBaseline' | 'surfaceValidationBaseline' | 'customFurnitureBaseline'>,
-): string | null {
+): CeilingRefusal | null {
   const result = validateEditorScene(
     room,
     candidate,
@@ -1951,7 +1988,44 @@ function ceilingRecessRefusal(
   for (const issue of result.issues) {
     if (issue.severity !== 'BLOCK' || issue.code !== 'ANCHOR_SURFACE' || !issue.itemIds.includes(itemId)) continue;
     const reason = issue.details?.reason;
-    if (typeof reason === 'string' && CEILING_RECESS_NOTICE[reason]) return CEILING_RECESS_NOTICE[reason]!;
+    if (typeof reason === 'string' && CEILING_RECESS_NOTICE[reason])
+      return { notice: CEILING_RECESS_NOTICE[reason]!, reason, ...clearanceParams(issue.details) };
+  }
+  return null;
+}
+
+/** CV2-04g (S2b): every product of a family needs a dropped ceiling (even the smallest is deeper than a flat ceiling allows). */
+function everyMemberNeedsDrop(products: readonly EditorProduct[]): boolean {
+  return products.every((p) => (p.resolvedRecessDepth ?? 0) > RECESS_FLAT_CEILING_ALLOWANCE + 1e-7);
+}
+
+/**
+ * CV2-04g (S2b): the placement fallback. `item` (carrying `product`) was refused with `recess-clearance` at its point; the
+ * largest SMALLER member of the same family (by footprint width) whose pinned item passes the same ceiling rules there is
+ * the replacement. Null when no member fits. Pure: nothing is committed here.
+ */
+function ceilingFallbackItem(
+  room: RoomDocument,
+  scene: SceneDocument,
+  state: Pick<EditorState, 'products' | 'validationBaseline' | 'surfaceValidationBaseline' | 'customFurnitureBaseline'>,
+  item: PlacedItem,
+  product: EditorProduct,
+  members: readonly EditorProduct[],
+): { item: PlacedItem; product: EditorProduct; sizeMm: number } | null {
+  // The ring diameter (the smaller footprint side) orders the members; a recessed spot has no configured size.
+  const width = (p: EditorProduct) => Math.min(p.width, p.depth);
+  const smaller = members
+    .filter((m) => m.id !== product.id && m.asset?.glbUrl && width(m) < width(product) - 1e-9)
+    .sort((a, b) => width(b) - width(a));
+  for (const member of smaller) {
+    const products = { ...state.products, [member.id]: member };
+    let candidate: PlacedItem = { ...item, productId: member.id, assetVersion: member.asset?.version ?? 1 };
+    const dims = itemDims(candidate, dimsOf(products));
+    if (!dims || !isCeilingRecessGuest(dims)) continue;
+    const pinned = pinnedY(room, scene, candidate, products, member);
+    if (pinned !== null) candidate = { ...candidate, position: { ...candidate.position, y: pinned } };
+    if (ceilingRecessRefusal(room, { ...scene, items: [...scene.items, candidate] }, products, item.id, state)) continue;
+    return { item: candidate, product: member, sizeMm: Math.round(ceilingHoleRadius(dims) * 2000) };
   }
   return null;
 }
@@ -2081,6 +2155,8 @@ function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: str
 
 /** Reason a root drag frame was refused (a carried recessed guest no longer fits), shown once when the drag ends. */
 let refusedDragNotice: string | null = null;
+/** CV2-04g (S2b): the values of `refusedDragNotice` (clearance numbers), shown with it at the drop. */
+let refusedDragParams: NoticeParams | null = null;
 
 /**
  * The pure core of `replaceItem` (also used by the AI review to trial-swap a proposed product): the scene with the item's
@@ -2197,7 +2273,8 @@ export function computeReplacement(
   // CV2-04g §4: the ceiling rules run on the replacement before anything is committed.
   if (baselines && next.anchor === 'CEILING' && isCeilingRecessGuest(itemDims(next, dimsAfter))) {
     const refusal = ceilingRecessRefusal(room, { ...scene, items }, updatedProducts, itemId, baselines);
-    if (refusal) return { ok: false, reason: refusal };
+    // S2b: a size/family swap that does not fit is refused as a whole with the numbers ("X cm gerekiyor, burada Y cm").
+    if (refusal) return { ok: false, reason: refusal.notice, ...(refusal.params ? { params: refusal.params } : {}) };
   }
   const isFixture = product.fixtureType !== 'NONE';
   return {
@@ -2241,9 +2318,10 @@ const state: EditorState = {
   surfacePick: null,
   surfaceDragSpots: [],
   placementNotice: null,
+  placementNoticeParams: null,
   placementNoticeSeq: 0,
   deleteTarget: null,
-  clearPlacementNotice: () => set({ placementNotice: null }),
+  clearPlacementNotice: () => set({ placementNotice: null, placementNoticeParams: null }),
   startSurfacePick: (guest) => {
     const result = pickSurface(guest);
     if (!result.ok && result.notice) set({ placementNotice: result.notice });
@@ -2927,6 +3005,7 @@ const state: EditorState = {
     if (dragging) {
       if (!get().dragging) {
         refusedDragNotice = null;
+        refusedDragParams = null;
         const guest = scene?.items.find((i) => i.id === get().selectedId);
         set({
           dragging: true,
@@ -2955,9 +3034,13 @@ const state: EditorState = {
       dragStartScene && scene && dragStartScene !== scene && content(dragStartScene) !== content(scene),
     );
     const notice = refusedDragNotice;
+    const noticeParams = refusedDragParams;
     refusedDragNotice = null;
+    refusedDragParams = null;
     set({
-      ...(notice ? { placementNotice: notice } : {}),
+      ...(notice
+        ? { placementNotice: notice, placementNoticeParams: noticeParams ? { key: notice, values: noticeParams } : null }
+        : {}),
       dragging: false,
       ceilingDragProbe: null,
       dragPointerId: null,
@@ -3024,7 +3107,7 @@ const state: EditorState = {
     });
   },
 
-  addItem: (product, position) => {
+  addItem: (product, position, options) => {
     const { room, scene, products } = get();
     const id = newId();
     if (!room || !scene) return { ok: false, reason: 'editor.surface.noHost' };
@@ -3151,17 +3234,39 @@ const state: EditorState = {
       ...(wallIndex !== undefined ? { wallIndex } : {}),
     };
     // CV2-04g §4: a recessed ceiling guest is pinned at its product depth and runs the ceiling rules on the candidate before commit.
+    let fallbackNotice: { notice: string; params: NoticeParams } | null = null;
     if (anchor === 'CEILING' && isCeilingRecessGuest(itemDims(item, dimsOf(get().products)))) {
       const pinned = pinnedY(room, scene, item, get().products, product);
       if (pinned !== null) item = { ...item, position: { ...item.position, y: pinned } };
       const refusal = ceilingRecessRefusal(room, { ...scene, items: [...scene.items, item] }, get().products, id, get());
       if (refusal) {
-        set({ placementNotice: refusal, placementNoticeSeq: get().placementNoticeSeq + 1 });
-        return { ok: false, reason: refusal };
+        // S2b: a member that does not fit at this point falls back to the largest SMALLER member of its family that does
+        // (announced with `fallbackSize`); with none, the dedicated drop-only copy when even the smallest needs a drop.
+        const members = options?.fallbackMembers ?? [];
+        const fitted = refusal.reason === 'recess-clearance' ? ceilingFallbackItem(room, scene, get(), item, product, members) : null;
+        if (fitted) {
+          item = fitted.item;
+          fallbackNotice = {
+            notice: 'editor.recess.fallbackSize',
+            params: { size: fitted.sizeMm },
+          };
+          get().addProducts([fitted.product]);
+        } else {
+          const final: CeilingRefusal =
+            refusal.reason === 'recess-clearance' && members.length > 0 && everyMemberNeedsDrop([product, ...members])
+              ? { notice: 'editor.recess.ceiling.dropOnly', reason: refusal.reason }
+              : refusal;
+          set(refusalNotice(final, get().placementNoticeSeq));
+          return { ok: false, reason: final.notice, ...(final.params ? { params: final.params } : {}) };
+        }
       }
     }
     get().commit((s) => ({ ...s, items: [...s.items, item] }));
-    set({ ...selectionPatch({ item: id }), capturedNotice: null });
+    set({
+      ...selectionPatch({ item: id }),
+      capturedNotice: null,
+      ...(fallbackNotice ? refusalNotice(fallbackNotice, get().placementNoticeSeq) : {}),
+    });
     return { ok: true, value: id };
   },
 
@@ -3498,17 +3603,24 @@ const state: EditorState = {
         // run here (no full validation, so nothing extra on a touch drag either); the full validation stays at the drop. Mid-drag
         // the spot just stops, the reason is shown once at the drop and the preview ring turns red meanwhile.
         if (item.anchor === 'CEILING' && isCeilingRecessGuest(itemDims(item, dimsOf(get().products)))) {
-          const reason = ceilingRecessGuestRefusal(
+          const detail = ceilingRecessGuestRefusalDetail(
             room,
             { ...s, items: s.items.map((i) => (i.id === id ? { ...item, position } : i)) },
             dimsOf(get().products),
             id,
           );
-          const refusal = reason ? (CEILING_RECESS_NOTICE[reason] ?? 'editor.recess.ceiling.depth') : null;
+          const refusal: { notice: string; params?: NoticeParams } | null = detail
+            ? {
+                notice: CEILING_RECESS_NOTICE[detail.reason] ?? 'editor.recess.ceiling.depth',
+                ...clearanceParams(detail.details),
+              }
+            : null;
           if (get().dragging) set({ ceilingDragProbe: { x: position.x, z: position.z, refused: refusal !== null } });
           if (refusal) {
-            if (get().dragging) refusedDragNotice = refusal;
-            else set({ placementNotice: refusal });
+            if (get().dragging) {
+              refusedDragNotice = refusal.notice;
+              refusedDragParams = refusal.params ?? null;
+            } else set(refusalNotice(refusal, get().placementNoticeSeq));
             return s;
           }
         }

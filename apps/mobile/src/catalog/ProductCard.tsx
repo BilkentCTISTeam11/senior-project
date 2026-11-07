@@ -11,7 +11,7 @@ import { colors, radii, spacing, typography } from '../theme';
 import { useFavoriteIds, useToggleFavorite } from './favorites';
 import { formatPrice, priceUnitSuffix } from './catalog';
 import { IndicativeLabel } from './IndicativeLabel';
-import { familyPriceFrom, isPickerMember, SWATCH_LIMIT, swatchesThatFit, type FamilySwatch } from './family';
+import { familyPickerHidden, familyPriceFrom, isPickerMember, SWATCH_LIMIT, swatchesThatFit, type FamilySwatch } from './family';
 
 /** CV2-05v-4: visible swatch face is 24 pt, the touch target around it 44 pt. */
 const SWATCH_FACE = 24;
@@ -30,7 +30,8 @@ function FamilySwatches({ product }: { product: Product }) {
   const { t } = useTranslation();
   const [width, setWidth] = useState(0);
   const family = product.family;
-  if (!family) return null;
+  // CV2-04g S4: a spot family's size is chosen in the editor; the card keeps the "from" price and shows no swatches.
+  if (!family || familyPickerHidden(family)) return null;
   const all = family.swatches.filter((swatch) => isPickerMember(swatch.axis)).slice(0, SWATCH_LIMIT);
   if (!all.length) return null;
   const swatches = width === 0 ? [] : swatchesThatFit(all, family.memberCount, Math.max(1, Math.floor(width / SWATCH_SLOT)));

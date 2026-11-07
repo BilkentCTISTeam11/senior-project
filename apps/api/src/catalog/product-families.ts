@@ -89,6 +89,28 @@ export function familyUnionAxis(axes: readonly unknown[]): FamilyAxisName {
   return familyAxisFromFlags(union);
 }
 
+/**
+ * CV2-04g S4: leaf category slugs whose SIZE families are chosen in the editor only (recessed and surface spots: the
+ * size is a fit question that depends on the ceiling). A rename of one of these slugs fails the seed test.
+ */
+export const EDITOR_ONLY_FAMILY_CATEGORIES: readonly string[] = ['spot'];
+
+/** Where a family's option picker appears: everywhere (`ALL`) or only in the editor (`EDITOR`). */
+export type FamilyPickerScope = 'ALL' | 'EDITOR';
+
+/**
+ * CV2-04g S4: `EDITOR` only when EVERY given (visible) member is filed in an `EDITOR_ONLY_FAMILY_CATEGORIES` leaf and the union
+ * axis of the members is exactly `SIZE`; otherwise `ALL`, so a mixed family, a colour family inside `spot` or an empty list
+ * keep their picker. The one derivation behind `cardFamilyOf` and `familyDetailOf`.
+ */
+export function familyPickerScopeOf(
+  members: readonly { axis: unknown; categorySlug: string }[],
+): FamilyPickerScope {
+  if (members.length === 0) return 'ALL';
+  if (!members.every((m) => EDITOR_ONLY_FAMILY_CATEGORIES.includes(m.categorySlug))) return 'ALL';
+  return familyUnionAxis(members.map((m) => m.axis)) === 'SIZE' ? 'EDITOR' : 'ALL';
+}
+
 /** Turkish picker heading of an axis: `Renk`, `Malzeme`, `Boyut`, combinations joined with ` · `, no flag `Seçenekler`. */
 export function familyAxisHeading(axis: FamilyAxisName): string {
   const f = AXIS_FLAGS[axis];

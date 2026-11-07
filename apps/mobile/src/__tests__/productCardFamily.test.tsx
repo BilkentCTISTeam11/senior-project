@@ -159,3 +159,19 @@ describe('ProductCard family swatches and price', () => {
     expect(screen.queryByTestId('card-swatch-sofa-mnt')).toBeNull();
   });
 });
+
+describe('ProductCard pickerScope (CV2-04g S4)', () => {
+  it('hides the swatches for an EDITOR family but keeps the family "from" price', async () => {
+    await setLanguage('tr');
+    const screen = await show(withFamily({ family: cardFamily({ pickerScope: 'EDITOR' }) }));
+    expect(screen.queryByTestId('card-swatches-sofa-gri')).toBeNull();
+    expect(screen.getByText("₺58.900'den")).toBeTruthy();
+  });
+
+  it('keeps the swatches for ALL and for a family without pickerScope (a build against an older API)', async () => {
+    await setLanguage('tr');
+    expect((await show(withFamily({ family: cardFamily({ pickerScope: 'ALL' }) }))).queryByTestId('card-swatches-sofa-gri')).not.toBeNull();
+    expect((await show(base)).queryByTestId('card-swatches-sofa-gri')).not.toBeNull();
+  });
+});
+

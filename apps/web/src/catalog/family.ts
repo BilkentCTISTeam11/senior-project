@@ -56,6 +56,14 @@ export function familyHeadingKeys(axis: string | null | undefined): string[] {
   return keys.length > 0 ? keys : ['catalog.family.options'];
 }
 
+/**
+ * CV2-04g S4: the option picker (and the card swatches) are hidden when the API says the size is chosen in the editor only
+ * (`pickerScope === 'EDITOR'`). A missing value (an older API) keeps today's picker.
+ */
+export const familyPickerHidden = (
+  family: { pickerScope?: string | null } | null | undefined,
+): boolean => family?.pickerScope === 'EDITOR';
+
 /** Members that may appear in a picker: allow-listed axis only, in the API's order (sort order, then id). */
 export const pickerMembers = <T extends { axis: string }>(members: readonly T[]): T[] =>
   members.filter((member) => isPickerMember(member.axis));

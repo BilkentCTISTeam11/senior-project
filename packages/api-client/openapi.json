@@ -6924,6 +6924,14 @@
             "description": "Visible picker members, this card product included.",
             "type": "number"
           },
+          "pickerScope": {
+            "description": "CV2-04g: where the option picker may appear; EDITOR = the size is chosen in the editor only. Absent (older API) means ALL.",
+            "enum": [
+              "ALL",
+              "EDITOR"
+            ],
+            "type": "string"
+          },
           "priceMax": {
             "type": "number"
           },
@@ -7779,6 +7787,14 @@
               "$ref": "#/components/schemas/FamilyMemberResponse"
             },
             "type": "array"
+          },
+          "pickerScope": {
+            "description": "CV2-04g: same value as the card family block.",
+            "enum": [
+              "ALL",
+              "EDITOR"
+            ],
+            "type": "string"
           }
         },
         "required": [

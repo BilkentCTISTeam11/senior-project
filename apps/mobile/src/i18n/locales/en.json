@@ -241,6 +241,8 @@
       "more": "+{{count}}",
       "priceFrom": "from {{price}}",
       "priceFromAny": "from {{price}}",
+      "sizeInEditor": "You choose the size in the editor after placing it.",
+      "needsDrop": "needs a dropped ceiling",
       "openOption": "{{name}}: {{label}} option",
       "notMatching": "does not match the current filters",
       "unavailableOption": "Not available",

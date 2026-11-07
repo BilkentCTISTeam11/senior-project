@@ -6607,6 +6607,11 @@ export interface components {
             id: string;
             /** @description Visible picker members, this card product included. */
             memberCount: number;
+            /**
+             * @description CV2-04g: where the option picker may appear; EDITOR = the size is chosen in the editor only. Absent (older API) means ALL.
+             * @enum {string}
+             */
+            pickerScope?: "ALL" | "EDITOR";
             priceMax: number;
             priceMin: number;
             /** @description This card product first, then sort order, at most 6. */
@@ -6788,6 +6793,11 @@ export interface components {
             axis: components["schemas"]["FamilyAxis"];
             id: string;
             members: components["schemas"]["FamilyMemberResponse"][];
+            /**
+             * @description CV2-04g: same value as the card family block.
+             * @enum {string}
+             */
+            pickerScope?: "ALL" | "EDITOR";
         };
         ProductImageResponse: {
             height: number | null;
