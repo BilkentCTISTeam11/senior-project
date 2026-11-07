@@ -25,7 +25,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M11 | 60 | 60 | 2816 | 619 | 0 | 0 | 60/60 | Done r2818 (Claude) |
 | M12 | 60 | 60 | 2638 | 1101 | 0 | 0 | 60/60 | Done r2642 (Claude) |
 | M13 | 86 | 86 | 1735 | 648 | 0 | 0 | 86/86 | Done r1738 (Claude) |
-| M14 | 53 | 53 | 937 | 312 | 0 | 0 | 0/53 | Not started |
+| M14 | 53 | 53 | 937 | 312 | 0 | 0 | 53/53 | Done r940 (Claude) |
 | M15 | 88 | 88 | 77 | 853 | 16 | 0 | 0/88 | Not started |
 | M16 | 60 | 60 | 376 | 316 | 79 | 0 | 0/60 | Not started |
 | M17 | 60 | 60 | 93 | 458 | 88 | 0 | 0/60 | Not started |
@@ -234,3 +234,13 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - 2 `range_hood` boxes for wall hoods cut off at the top of frame 9.
 - The storefront `glass_door` labels are real glazed doors and stay. Hair dryers and straighteners are outside the taxonomy (`small_appliance` covers countertop kitchen appliances only) and stay unlabelled.
 - Revision **1738**: certification was saved separately. Result: 86/86 exactly-65 scopes, 673 positive boxes, `finished=true`.
+
+### M14 — complete (53/53)
+
+- Swapped to the 65-class package on port 8773, with a backup at `.tmp/m14-review65/`. The labels were unchanged; the revision rose from 937 to 938 at startup.
+- Revision 939 made three fixes:
+  - **Duplicate mirror.** The round log-frame mirror had both an outer and an inner `mirror` box in frames 11–14 and 17. The inner box was deleted each time, leaving one box per physical mirror.
+  - In frame 18 the same mirror was labelled `decoration`. It became `mirror` / `m14_log_mirror`.
+  - In frame 51 a `mirror` box covered the round mirror reflected in the mirrored wardrobe doors. It became a class-ignore box, because a reflection is not a second product.
+- None of the newer classes appears.
+- Revision **940**: certification was saved separately. Result: 53/53 exactly-65 scopes, 306 positive / 1 class-ignore box, `finished=true`.
