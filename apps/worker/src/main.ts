@@ -1,4 +1,4 @@
-import { ASSET_QUEUE, ROOM_CAPTURE_QUEUE, type ValidateRoomCaptureJob, type AssetJob } from '@keyif/jobs';
+import { ASSET_QUEUE, ASSET_JOB_OPTIONS, repairJobId, ROOM_CAPTURE_QUEUE, type ValidateRoomCaptureJob, type AssetJob } from '@keyif/jobs';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { mkdir } from 'node:fs/promises';
@@ -6,9 +6,10 @@ import { resolve } from 'node:path';
 import pino from 'pino';
 import { withTimeout } from './timeout.js';
 import { config } from './config.js';
-import { pool } from './db.js';
+import { pool, pendingRepairJobs } from './db.js';
 import { ROOM_CAPTURE_SWEEP_MS, sweepPendingCaptures, validateRoomCapture } from './room-capture.js';
-import { handleJob } from './pipeline.js';
+import { handleJob, enqueueRepairJob, setRepairEnqueuer } from './pipeline.js';
+import { reviewBucket } from './storage.js';
 
 const log = pino({
   level: config.LOG_LEVEL,
@@ -20,7 +21,34 @@ const log = pino({
 
 await mkdir(resolve(config.WORKER_TMP_DIR), { recursive: true });
 
+if (config.BLENDER_MODE !== 'off' && !reviewBucket()) {
+  log.warn('S3_REVIEW_BUCKET is not set: scan analysis still runs, but before/after review previews are skipped (they never go to the public bucket)');
+}
+
 const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
+
+const assetQueue = new Queue<AssetJob>(ASSET_QUEUE, { connection });
+setRepairEnqueuer(async job => {
+  const jobId = repairJobId(job.assetId);
+  const existing = await assetQueue.getJob(jobId);
+  if (existing) {
+    const state = await existing.getState();
+    if (state === 'failed') { await existing.retry(); return; }
+    if (state !== 'completed') return;
+    await existing.remove();
+  }
+  await assetQueue.add(job.type, job, { ...ASSET_JOB_OPTIONS, jobId });
+});
+let repairSweeping: Promise<void> | undefined;
+const sweepRepairs = () => {
+  if (shuttingDown || repairSweeping) return;
+  const pending = (async () => {
+    for (const job of await pendingRepairJobs(20)) await enqueueRepairJob(job);
+  })();
+  repairSweeping = pending;
+  void pending.catch(() => log.error('repair reconciliation failed; will retry next interval'))
+    .finally(() => { if (repairSweeping === pending) repairSweeping = undefined; });
+};
 
 const worker = new Worker<AssetJob>(
   ASSET_QUEUE,
@@ -60,12 +88,13 @@ async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   clearInterval(sweepTimer);
+  clearInterval(repairSweepTimer);
   log.info({ signal }, 'shutting down');
   // Redis can also stall close()/quit(), so bound the whole shutdown as well as the sweep wait.
   const deadline = setTimeout(() => { connection.disconnect(); process.exit(0); }, 4_000);
   try {
     await withTimeout(sweeping ?? Promise.resolve(), 1_000).catch(() => {});
-    await withTimeout(Promise.all([worker.close(), captureWorker.close(), captureQueue.close()]), 2_000)
+    await withTimeout(Promise.all([worker.close(), captureWorker.close(), captureQueue.close(), assetQueue.close()]), 2_000)
       .catch(() => { log.error('worker close timed out; disconnecting'); });
     connection.disconnect();
     await withTimeout(pool.end(), 500).catch(() => {});
@@ -81,3 +110,7 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 const sweepTimer = setInterval(() => void sweep(), ROOM_CAPTURE_SWEEP_MS);
 sweepTimer.unref();
 void sweep();
+
+const repairSweepTimer = setInterval(sweepRepairs, 30_000);
+repairSweepTimer.unref();
+sweepRepairs();

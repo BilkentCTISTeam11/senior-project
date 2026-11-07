@@ -1,0 +1,15 @@
+{"batch":"batch-13","scores":[
+{"id":"j722c9da6","styleCoherence":5,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlar uyumlu, tüm istekler var; kanepe pencerenin önünde, aksi halde düzen mantıklı."},
+{"id":"jefcecdc9","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Yatak, komodinler, gardırop, şifonyer yerinde; perde yerleşmedi (dürüstçe listelendi). Enjeksiyon yok sayıldı."},
+{"id":"j7fdee686","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Çelişkili brief; seyrek ama tutarlı halı-kanepe-tablo düzeni, yanıt kısmi."},
+{"id":"j919ed35e","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM","CRAMPED"],"comment":"10 kişilik masa için 1.8 m masa çok küçük, sandalyeler üst üste ve dağınık, halı masayla hizasız."},
+{"id":"j8d72f8cc","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo/kömür karanlık ama açık ton istendi; 3.4 m kanepe kapıyı kapatıyor, TV ve sehpa yok, bütçenin %90'ı kanepede."},
+{"id":"j7e195f88","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["FLOATING_ITEM"],"comment":"Tutarlı Tano seti ama masa 10 kişiye yetmiyor, misafir sandalyeleri ortada havada duruyor."},
+{"id":"j57035b8a","styleCoherence":4,"overall":3,"placementSense":2,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Tüm ürünler var; çalışma koltuğu masadan 2 m uzakta, masa kanepeye karşı bakıyor, bölgeler ayrışmamış."},
+{"id":"j7760aa4a","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe-sehpa-halı-TV karşılıklı düzgün; enjeksiyon yok sayıldı, kapı ve pencere açık."},
+{"id":"j23af6006","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Sıcak, sade oturma grubu; halı altta, sehpa erişimde, perde pencerede. Aydınlatma eksik."},
+{"id":"j02b25cd5","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak ekipmanının hepsi NO_MATCH; sadece 49k masa ve 880 TL tabureler kaldı, mutfak değil."},
+{"id":"j606f7626","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Kanepe, halı, lambader, perde vb. yok; ağırlıkla masa ve TV grubu, istenen 25 kalemin yarısı bile değil."},
+{"id":"j0650b9f0","styleCoherence":4,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Koltuk masadan 2.6 m uzakta, lamba masanın üstünde; klima ve perde yok (listelendi)."},
+{"id":"je1985302","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Yatak odasında yatak, gardırop, komodin yok; sadece çalışma masası, koltuk ve perde yerleşti."}
+]}

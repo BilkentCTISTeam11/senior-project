@@ -506,6 +506,93 @@ export function presetToComposition(
   return { ok: true, comp: normaliseComposition(comp) };
 }
 
+/** A requested finish that exists in the revision but is not mapped for that module, and the finish it got instead. */
+export interface ChainFinishFallback {
+  moduleKey: string;
+  requested: string;
+  used: string;
+}
+
+/**
+ * Orientation check for attaching `child` after `parent`: the mating (parent connector, child connector) pairs over the
+ * parent's free connectors. Convention (documented, not ambiguity): a chain is listed LEFT TO RIGHT, so when a parent
+ * offers only side connectors, its RIGHT connector wins over its LEFT one. Everything else with more than one
+ * candidate is ambiguous: a FRONT turn against a side join, several RIGHT/FRONT/LEFT pairs on the chosen connector,
+ * or child-side ties (the child could join the parent connector with two of its own connectors).
+ */
+function attachCandidates(parent: ModularModule, used: ReadonlySet<string>, child: ModularModule): 'none' | 'ambiguous' | 'ok' {
+  const pairs: { parent: ModularConnector; child: ModularConnector }[] = [];
+  for (const p of parent.connectors)
+    if (!used.has(p.key)) for (const c of child.connectors) if (connectorsMate(p, c)) pairs.push({ parent: p, child: c });
+  if (!pairs.length) return 'none';
+  const front = pairs.filter((x) => x.parent.side === 'FRONT');
+  if (front.length && front.length !== pairs.length) return 'ambiguous';
+  if (front.length) return front.length === 1 ? 'ok' : 'ambiguous';
+  const right = pairs.filter((x) => x.parent.side === 'RIGHT');
+  const chosen = right.length ? right : pairs;
+  return chosen.length === 1 ? 'ok' : 'ambiguous';
+}
+
+/**
+ * MOD-3 §2.3: the ONE rebuild path for a `?compose=` draft, same revision or not. A straight chain listed LEFT TO
+ * RIGHT, head first, each module attached at the previous module's free connector exactly as `appendModule` does
+ * (the parent's RIGHT connector is preferred over its LEFT one; that convention is not ambiguity). Unknown module
+ * keys are dropped first (listed in `dropped`, and not counted towards `maxModules`). A requested finish that is
+ * mapped is kept as an override; an unknown finish key falls back silently like `presetToComposition` (group finish,
+ * else the first mapped one); a finish that exists but is not mapped for the module is reported in `fallbacks`.
+ * Refused as `ambiguous` when a module has more than one way to attach (a corner turn against a side join, or a tie
+ * on the child's own connectors), `no-attach` when it joins nowhere, and with `appendModule`/`presetToComposition`
+ * reasons otherwise (`max-modules`, `unmapped-module`, `unknown-finish`, `empty`).
+ */
+export function compositionFromChain(
+  rev: ModularSystemRevPayload,
+  chain: ReadonlyArray<{ moduleKey: string; finishKey?: string }>,
+  groupFinish: string,
+  mapping: ModularMapping,
+  ids: () => string,
+): { ok: true; comp: CompositionDraft; dropped: string[]; fallbacks: ChainFinishFallback[] } | { ok: false; reason: string } {
+  if (!rev.finishes.some((f) => f.key === groupFinish)) return { ok: false, reason: 'unknown-finish' };
+  const defs = new Map(rev.modules.map((m) => [m.key, m]));
+  const dropped: string[] = [];
+  const kept = chain.filter((c) => {
+    if (defs.has(c.moduleKey)) return true;
+    dropped.push(c.moduleKey);
+    return false;
+  });
+  if (!kept.length) return { ok: false, reason: 'empty' };
+  if (kept.length > rev.rules.maxModules) return { ok: false, reason: 'max-modules' };
+  const id = ids();
+  const head = kept[0]!;
+  const headFinish = finishFor(rev, head.moduleKey, groupFinish, mapping);
+  if (!headFinish) return { ok: false, reason: 'unmapped-module' };
+  const headId = ids();
+  let comp: CompositionDraft = {
+    id, finishKey: groupFinish, anchorItemId: headId, position: { x: 0, z: 0 }, rotationY: 0,
+    modules: [{ itemId: headId, moduleKey: head.moduleKey, ...headFinish }],
+  };
+  const fallbacks: ChainFinishFallback[] = [];
+  const withRequested = (c: CompositionDraft, itemId: string, requested: string | undefined): CompositionDraft => {
+    if (requested === undefined || !rev.finishes.some((f) => f.key === requested)) return c;
+    const set = setModuleFinish(c, itemId, requested, mapping);
+    if (set.ok) return set.comp;
+    const module = c.modules.find((m) => m.itemId === itemId)!;
+    fallbacks.push({ moduleKey: module.moduleKey, requested, used: effectiveFinish(c, module) });
+    return c;
+  };
+  comp = withRequested(comp, headId, head.finishKey);
+  let tail = headId;
+  for (const next of kept.slice(1)) {
+    const parent = defs.get(comp.modules.find((m) => m.itemId === tail)!.moduleKey)!;
+    const verdict = attachCandidates(parent, usedConnectors(comp, tail), defs.get(next.moduleKey)!);
+    if (verdict === 'ambiguous') return { ok: false, reason: 'ambiguous' };
+    const appended = appendModule(comp, rev, tail, next.moduleKey, mapping, ids);
+    if (!appended.ok) return { ok: false, reason: appended.reason === 'no-join' ? 'no-attach' : appended.reason };
+    tail = appended.comp.modules[appended.comp.modules.length - 1]!.itemId;
+    comp = withRequested(appended.comp, tail, next.finishKey);
+  }
+  return { ok: true, comp: normaliseComposition(comp), dropped, fallbacks };
+}
+
 const usedConnectors = (comp: ShapeOf, itemId: string): Set<string> =>
   new Set(
     comp.modules.flatMap((m) => [
@@ -633,6 +720,62 @@ export function chainOrder(comp: ShapeOf): CompositionModule[] {
   if (!first) return [head];
   if (!second) return [head, ...walk(first)];
   return [...walk(first).reverse(), byId.get(head.itemId)!, ...walk(second)];
+}
+
+/**
+ * The composition as `{moduleKey, finishKey?}` LEFT TO RIGHT (the codec and `compositionFromChain` convention): the
+ * path order of `chainOrder`, reversed when its first module joins the next one at a LEFT connector. The head of the
+ * rebuilt composition is the first entry, so it may differ from this composition's head. `null` when the composition
+ * is not a path (`compositionShapeReasons` is non-empty) or its revision lacks a module.
+ */
+export function compositionToChain(
+  comp: ShapeOf,
+  rev: ModularSystemRevPayload,
+): { moduleKey: string; finishKey?: string }[] | null {
+  if (chainShape(comp).reasons.length) return null;
+  const defs = new Map(rev.modules.map((m) => [m.key, m]));
+  let order = chainOrder(comp);
+  if (order.some((m) => !defs.has(m.moduleKey))) return null;
+  if (order.length > 1) {
+    const [first, second] = [order[0]!, order[1]!];
+    const key = second.attach?.toItemId === first.itemId ? second.attach.toConnector : first.attach?.connector;
+    const side = defs.get(first.moduleKey)!.connectors.find((c) => c.key === key)?.side;
+    if (side === 'LEFT') order = [...order].reverse();
+  }
+  return order.map((m) => ({ moduleKey: m.moduleKey, ...(m.finishKey !== undefined ? { finishKey: m.finishKey } : {}) }));
+}
+
+/**
+ * Overall width (x extent) by depth (z extent) of the laid-out group at rotation 0. `legs` is the length of each arm
+ * of an L: a leg is a maximal run of chain-contiguous members (path order) with equal rotation, measured along the
+ * run's own width axis; the corner module sits in the first run. `legs` is `[]` unless there are exactly two runs
+ * (straight, S/U and other shapes have none). All zero when the group does not lay out.
+ */
+export function compositionDimensions(
+  comp: Pick<Composition, 'anchorItemId' | 'modules' | 'position' | 'rotationY'>,
+  rev: ModularSystemRevPayload,
+): { width: number; depth: number; legs: number[] } {
+  const bounds = compositionBounds({ ...comp, position: { x: 0, z: 0 }, rotationY: 0 }, rev);
+  if (!bounds) return { width: 0, depth: 0, legs: [] };
+  const runs: { rotationY: number; corners: [number, number][] }[] = [];
+  for (const m of chainOrder(comp)) {
+    const box = bounds.members.get(m.itemId)!;
+    const rotation = normaliseAngle(box.rotationY);
+    let run = runs[runs.length - 1];
+    if (!run || Math.abs(normaliseAngle(run.rotationY - rotation)) >= 1e-6) runs.push((run = { rotationY: rotation, corners: [] }));
+    run.corners.push(...(box.corners as [number, number][]));
+  }
+  return {
+    width: bounds.rect.maxX - bounds.rect.minX,
+    depth: bounds.rect.maxZ - bounds.rect.minZ,
+    legs:
+      runs.length !== 2
+        ? []
+        : runs.map((l) => {
+            const along = l.corners.map(([x, z]) => x * Math.cos(l.rotationY) - z * Math.sin(l.rotationY));
+            return Math.max(...along) - Math.min(...along);
+          }),
+  };
 }
 
 /**

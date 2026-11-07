@@ -1,0 +1,15 @@
+{"batch":"batch-13","scores":[
+{"id":"je005e2b8","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo duvar, kursuni tavan, loş isik: sakin acik ton degil. Kanepe kapiyi kapatiyor, TV/sehpa yok."},
+{"id":"je6c24521","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Masa, 8 sandalye, avize tamam ama masa kapiya cok yakin; konsol masadan uzak, bir sandalye disarda."},
+{"id":"ja0262b70","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Ranza yok, yani cocuk odasinda yatak yok; stor pencere olmayan batı duvarinda."},
+{"id":"j532c59f3","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Masa, koltuk, kitaplik, 4 sandalye var; toplanti masasi, pano, bitki yok; misafir sandalyeleri ortada."},
+{"id":"j5f33e484","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe-hali-sehpa-TV ekseni net; kanepe cam onunde. Acik tonlar uyumlu, butce icinde."},
+{"id":"ja0b115a6","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Masa, koltuk, kitaplik, lamba mantikli; butce icinde. Enjeksiyon talimati yok sayildi."},
+{"id":"j6d8b8a52","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Kitaplik secilmemis (butce vardi); koltuk masaya degil yana bakiyor. Enjeksiyon yok sayildi."},
+{"id":"j09e656ce","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["CRAMPED","ODD_PRICE_BALANCE"],"comment":"Kanepe kapiya bitisik, TV 5 m uzakta; hepsi var ama toplam lux bandin altinda."},
+{"id":"jf7b7b6ef","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Kanepe yok; hali ve sehpa oturma olmadan ortada duruyor. Masa-koltuk dogru, aydinlatma var."},
+{"id":"j4d6359b7","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Baslik yatagin basinda degil yan tarafa konmus; komodinler yatak basini cevrelemiyor."},
+{"id":"jb27e6b72","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM"],"comment":"Koltuk masadan uzak yatak yaninda; armut koltuk ve LED yok. Siyah-lacivert dogrulanamiyor."},
+{"id":"j8dbd9168","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Yatak, komodin, gardirop yok; butce bol ama hali bile OVER_BUDGET denmis. Koltuk masaya bakmiyor."},
+{"id":"j89ebf08e","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Masa, avize, 8 sandalye duzgun; konsol masadan cok uzak, bir sandalye duvara dayali."}
+]}

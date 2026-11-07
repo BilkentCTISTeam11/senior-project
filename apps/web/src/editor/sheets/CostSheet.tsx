@@ -1,13 +1,12 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
-import { type PricedProduct, type RunCostLine, summarizeCost } from '@keyif/scene-engine';
-import { CONFIG_MODULE_CATEGORY_SLUG } from '@keyif/scene-schema';
+import { type RunCostLine } from '@keyif/scene-engine';
 import { formatPrice } from '../../catalog/catalog.api';
 import { IndicativeBadge } from '../../components/catalog/IndicativeBadge';
 import { Button } from '../../components/ui/Button';
+import { costOf } from '../costOf';
 import { selectRunParts, useEditorStore } from '../editor.store';
-import { pricedEditorSurface } from '../surfaceProducts';
 import { SurfaceCostLines } from './SurfaceCostLines';
 import { Sheet } from './Sheet';
 
@@ -22,35 +21,7 @@ export function useCostSummary() {
   return useMemo(() => {
     if (publicCost) return publicCost;
     if (!scene) return null;
-    const priced = new Map<string, PricedProduct>();
-    for (const p of Object.values(products)) {
-      priced.set(p.id, {
-        surface: pricedEditorSurface(p),
-        opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
-        // CV3-01b: a template product is never priced by its list price or vendor (as on the server). The reserved leaf
-        // holds template products only, so it marks one whose line is DRAFT too (served with `configTemplate: null`).
-        ...(p.configTemplate || p.categorySlug === CONFIG_MODULE_CATEGORY_SLUG
-          ? { configTemplate: { lineId: p.configTemplate?.lineId ?? '' } }
-          : {}),
-        // CV2-16e0b: plumbed from the catalogue like the server does; priced from 16e0c on.
-        ...(p.paramSpec
-          ? { paramSpec: { priceUnit: p.paramSpec.priceUnit, basePrice: p.paramSpec.basePrice, minBillable: p.paramSpec.minBillable, revision: p.paramSpec.revision } }
-          : {}),
-        productId: p.id,
-        name: p.name,
-        price: p.price,
-        currency: p.currency,
-        vendor: p.vendor,
-        variants: p.variants.map((v) => ({
-          id: v.id,
-          name: v.name,
-          priceDelta: v.priceDelta,
-        })),
-      });
-    }
-    // CV3-04 §8.2: the run lines come from the one `runPartsFor` selector (the layer's computation, with the editor's
-    // dims), never a second run of the engine.
-    return summarizeCost(scene, priced, room ?? undefined, templates, undefined, { runLines });
+    return costOf(scene, products, room, templates, runLines);
   }, [scene, products, room, publicCost, templates, runLines]);
 }
 

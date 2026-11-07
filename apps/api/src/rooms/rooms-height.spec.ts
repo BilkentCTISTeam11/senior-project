@@ -119,7 +119,7 @@ describe('room save: products of every design (owner Q1)', () => {
     expect(catalogFor).toHaveBeenCalledTimes(1);
     expect([...catalogFor.mock.calls[0]![1]].sort()).toEqual(['sofa', 'wardrobe']);
     expect(tx.design.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { roomId: 'room', deletedAt: null }, select: { id: true, name: true, scene: true } }),
+      expect.objectContaining({ where: { roomId: 'room', deletedAt: null }, select: { id: true, name: true, version: true, scene: true } }),
     );
   });
 

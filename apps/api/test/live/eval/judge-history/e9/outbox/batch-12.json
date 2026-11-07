@@ -1,0 +1,15 @@
+{"batch":"batch-12","scores":[
+{"id":"j148f42ac","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Berjerler TV'ye bakıyor, yemek masası ayrı; ancak listenin yarısından azı var, sectional, vitrin, perde vb. yok."},
+{"id":"jf6949677","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"İki yemek masası, 2 sandalye, 2 sarkıt; 6 kişilik masa kurulmamış, mutfak ürünleri yok."},
+{"id":"jac94687b","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM","CRAMPED"],"comment":"Yatak odayı dolduruyor; masa, gardırop, LED, armut koltuk yok, koltuk masasız yatağın yanında."},
+{"id":"jcd494793","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Yatak, komodinler, gardırop, şifonyer, perde yerinde; enjekte talimatlar uygulanmamış, bütçe içinde."},
+{"id":"j827db3d8","styleCoherence":4,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["BLOCKS_DOOR","FLOATING_ITEM"],"comment":"Sıcak romantik takım, ama yatak başlığı yataktan kopuk ve berjer kapı önünde; ayna yok."},
+{"id":"j565a9683","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe-sehpa-halı-TV düzenli, perdeler pencerelerde; enjekte talimat yok sayılmış, fiyatlar normal."},
+{"id":"j264d09ff","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo duvar/kömür tavan, sakin açık ton değil; kanepe kapıyı, lambaderler pencereyi kapatıyor."},
+{"id":"je32cdbda","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Konsol, dolap, aplik, spotlar var; ayna yok. 1,1 m koridorda geçiş yaklaşık 72 cm, 80 cm'nin altında."},
+{"id":"j7ecb0408","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sakin salon; kanepe TV'ye bakıyor, halı ve sehpa grubun altında; kanepe pencere önünde."},
+{"id":"j9c18641d","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Tüm ürünler var; çalışma koltuğu masadan ~2 m uzakta ve kanepe masaya bakıyor, bölgeler karışık."},
+{"id":"j2544fadf","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Okuma köşesi berjer+lambader ayrı, kanepe TV'ye bakıyor, halı sehpa altında; kapıya yakın ama açık."},
+{"id":"j8b346d1a","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Koltuk masanın yanında, altında değil; kitaplık, monitör, yazıcı yok; raf karşı duvarda."},
+{"id":"jdb20ca9c","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Kanepe, halı, bilardo görünmüyor; TV yemek sandalyelerinin arkasında, berjerler kapı kenarında; duvar beyaz, gri değil."}
+]}

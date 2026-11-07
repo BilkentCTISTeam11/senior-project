@@ -89,11 +89,13 @@ function CaptureView() {
 function SceneContents() {
   const readOnly = useEditorStore((s) => s.readOnly);
   const room = useEditorStore((s) => s.room);
-  const scene = useEditorStore((s) => s.scene);
+  // AI-06: while a proposal is under review the merged preview scene is drawn instead of the real one.
+  const scene = useEditorStore((s) => s.aiPreview ?? s.scene);
+  const aiLocked = useEditorStore((s) => s.aiPhase !== 'idle');
   const products = useEditorStore((s) => s.products);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
   const selectedId = useEditorStore((s) => s.selectedId);
-  const validation = useEditorStore((s) => s.validation);
+  const validation = useEditorStore((s) => s.aiPreviewValidation ?? s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
   const sheet = useEditorStore((s) => s.sheet);
   const wallPick = useEditorStore((s) => s.wallPick);
@@ -134,7 +136,7 @@ function SceneContents() {
   const warned = new Set(
     validation?.issues.filter((i) => i.severity === 'WARNING').flatMap((i) => i.itemIds) ?? [],
   );
-  const editable = !readOnly && mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
+  const editable = !readOnly && !aiLocked && mode !== 'FLOOR_PLAN' && mode !== 'WALKTHROUGH' && !wallPick;
   const fixtureOverrides = new Map(
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );

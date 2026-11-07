@@ -8,15 +8,17 @@ vi.mock('./config.js', () => ({ config: { BLENDER_MODE: 'local', WORKER_TMP_DIR:
 import { config } from './config.js';
 import { usdzToGlb } from './convert.js';
 let script: string;
+const glbOutput = Buffer.alloc(20); glbOutput.write('glTF', 0, 'ascii'); glbOutput.writeUInt32LE(2, 4); glbOutput.writeUInt32LE(20, 8);
 beforeEach(() => {
   vi.clearAllMocks(); config.BLENDER_MODE = 'local'; config.WORKER_TMP_DIR = tmpdir();
   vi.mocked(execFile).mockImplementation(((command: string, args: string[], _options: object, callback: (error: Error | null, output?: object) => void) => {
+    if (command === 'docker' && args[0] === 'rm') { callback(null, {}); return; }
     const mount = command === 'docker' ? args[args.indexOf('-v') + 1]!.split(':/work')[0]! : undefined;
     const local = (path: string) => mount ? join(mount, basename(path)) : path;
     void (async () => {
       script = await readFile(local(args[args.indexOf('--python') + 1]!), 'utf8');
       expect(await readFile(local(args[args.indexOf('--') + 1]!))).toEqual(Buffer.from('usdz'));
-      await writeFile(local(args[args.indexOf('--') + 2]!), Buffer.from('glb'));
+      await writeFile(local(args[args.indexOf('--') + 2]!), glbOutput);
       callback(null, { stdout: 'KEYIF_USDZ_SOURCE {"metersPerUnit":0.01,"upAxis":"Y"}\n', stderr: '' });
     })().catch((error: Error) => callback(error));
   }) as never);
@@ -25,9 +27,9 @@ describe('USDZ source conversion', () => {
   it('passes triangle/texture budgets to local Blender and logs stage units', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     try {
-      expect(await usdzToGlb(Buffer.from('usdz'))).toEqual(Buffer.from('glb'));
+      expect(await usdzToGlb(Buffer.from('usdz'))).toEqual(glbOutput);
       expect(execFile).toHaveBeenCalledWith('blender', [
-        '--background', '--python', expect.stringMatching(/\/convert.py$/), '--',
+        '--background', '--python-exit-code', '1', '--python', expect.stringMatching(/\/convert.py$/), '--',
         expect.stringMatching(/\/model.usdz$/), expect.stringMatching(/\/model.glb$/), '50000', '2048',
       ], { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 }, expect.any(Function));
       expect(script).toContain('UsdGeom.GetStageMetersPerUnit(stage)');
@@ -46,8 +48,8 @@ describe('USDZ source conversion', () => {
     config.BLENDER_MODE = 'docker';
     await usdzToGlb(Buffer.from('usdz'));
     expect(execFile).toHaveBeenCalledWith('docker', [
-      'run', '--rm', '--network', 'none', '-v', expect.stringMatching(/:\/work$/),
-      'keyif-blender:test', 'blender', '--background', '--python', '/work/convert.py', '--',
+      'run', '--rm', '--name', expect.stringMatching(/^keyif-blender-/), '--network', 'none', '-v', expect.stringMatching(/:\/work$/),
+      'keyif-blender:test', 'blender', '--background', '--python-exit-code', '1', '--python', '/work/convert.py', '--',
       '/work/model.usdz', '/work/model.glb', '50000', '2048',
     ], { timeout: 180_000, maxBuffer: 16 * 1024 * 1024 }, expect.any(Function));
   });

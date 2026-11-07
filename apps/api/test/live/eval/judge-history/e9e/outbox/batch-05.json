@@ -1,0 +1,15 @@
+{"batch":"batch-05","scores":[
+{"id":"jbbb23ca1","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Ayna yok; konsol ve ayakkabılık ile geçiş ~72 cm, istenen 80 cm altında."},
+{"id":"ja51d1403","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sade salon, tüm istenenler var; kanepe pencere önünde, TV hafif ofset."},
+{"id":"j3ce3faee","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak donanımı yok; 49k masa taburelerden çok pahalı, masa pencere ve kapıya sıkışık."},
+{"id":"jd3bdc9e9","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo/antrasit loş oda açık ton isteğine ters; 3.4 m kanepe kapıyı kapatıyor, TV ve sehpa yok."},
+{"id":"j9214addf","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["BLOCKS_DOOR"],"comment":"Bitki yok, zemin meşe (seramik istendi); koltuk batı kapısının önünde, grup köşeye yığılmış."},
+{"id":"jc08c897c","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak ve avize yok, 6 kişilik masaya 5 sandalye; sandalye masadan pahalı, masa yerleşimi düzgün."},
+{"id":"j38a4ca05","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Yalnız yatak, masa, gardırop, 2 sandalye; mutfak ve çalışma/TV/kanepe yok, masa-gardırop araları dar."},
+{"id":"j229ef997","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Beşik ve sepet katalogda yok (dürüst listelenmiş); berjer, şifonyer, halı, perde mantıklı."},
+{"id":"jc4398ad7","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak parçaları yok; 49k masa taburelerle köşede makul ama oda mutfağa benzemiyor."},
+{"id":"j528725b2","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Modüler kanepe yok; sehpa halıdan ayrı kalmış, kitaplık köşede, lambader koltuğun yanında."},
+{"id":"je978cb21","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Sehpa ve avize pencere önünde tek başına; kanepe, bitki, halı yok; oturulabilir oda değil."},
+{"id":"j3e75e501","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Ayna ve ayakkabılık yok; konsol, 2 aplik, spotlar var; iki aplik yan yana."},
+{"id":"j93fbf970","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["BLOCKS_DOOR","FLOATING_ITEM"],"comment":"Sehpa batı kapısı önünde, koltuktan uzak; puf ortada tek başına; bitki yok."}
+]}

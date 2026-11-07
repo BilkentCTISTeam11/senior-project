@@ -4,10 +4,12 @@ import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nest
 import { ASSET_JOB_OPTIONS, ASSET_QUEUE, type AssetJob, type AssetSourceFormat } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
 import { IsOptional, Matches } from 'class-validator';
+import { AiUsageService } from '../ai/ai-usage.service';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
 import { hasRequiredDimensions, hasRequiredGeometry, isObjectProduct } from '../catalog/object-product';
 import { claimLost } from '../common/claim';
+import { AppConfigService } from '../config/app-config.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { AssetSourceFormat as SourceFormat, AssetStatus, InteractionType, Role } from '../generated/prisma/client';
@@ -55,6 +57,8 @@ export class AdminCostsController {
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
     @InjectQueue(ASSET_QUEUE) private readonly queue: Queue<AssetJob>,
+    private readonly aiUsage: AiUsageService,
+    private readonly config: AppConfigService,
   ) {}
 
   private async usage(month: string): Promise<MonthUsage> {
@@ -65,6 +69,7 @@ export class AdminCostsController {
       this.prisma.vendorAiUsage.count({ where: { createdAt: window } }),
       this.prisma.interactionEvent.count({ where: { type: InteractionType.AI_ACCEPT, createdAt: window } }),
       // A processing job is every 3D version the worker had to handle (uploads, placeholders, Tier 1 deliveries).
+      // AI-08 repair children are counted on purpose: each one is a real Blender job and costs compute like an upload.
       this.prisma.asset3D.count({ where: { createdAt: window } }),
     ]);
     return { month, visualSearches, vendorAi, userAi, modelJobs };
@@ -105,18 +110,28 @@ export class AdminCostsController {
           sourceFormat: true,
           rejectionReason: true,
           rawObjectKey: true,
+          repairSourceAssetId: true,
           updatedAt: true,
           product: { select: { id: true, name: true, vendor: { select: { companyName: true } } } },
         },
       }),
     ]);
     const current = trend[trend.length - 1]!;
+    // AI-04: the measured USD spend of the month (summed from ai_calls) against the AI_MONTHLY_BUDGET_USD ceiling. The
+    // legacy `aiBudgetUsedPercent` below stays the TRY estimate from the A18 settings, hence the different name.
+    const aiSpend = await this.aiUsage.monthlySpendMicroUsd(start);
+    const aiBudget = this.config.ai.monthlyBudgetMicroUsd;
     const count = (s: AssetStatus) => statusCounts.find((c) => c.status === s)?._count._all ?? 0;
     return {
       month,
       units,
       usage: current,
       estimate: estimate(current),
+      aiLedger: {
+        spendMicroUsd: aiSpend.toString(),
+        budgetMicroUsd: aiBudget.toString(),
+        usedPercent: aiBudget > 0n ? Math.round(Number((aiSpend * 1000n) / aiBudget)) / 10 : null,
+      },
       aiBudgetUsedPercent: units.aiBudget > 0 && estimate(current).ai !== null ? Math.round((estimate(current).ai! / units.aiBudget) * 1000) / 10 : null,
       trend: trend.map((u) => ({ ...u, estimate: estimate(u) })),
       queue: {
@@ -125,7 +140,8 @@ export class AdminCostsController {
         failedThisMonth,
         avgProcessingMs: avgProcessing._avg.processingMs === null ? null : Math.round(avgProcessing._avg.processingMs),
       },
-      failed: failed.map(({ rawObjectKey, ...a }) => ({ ...a, retryable: a.sourceFormat === SourceFormat.GENERATED || rawObjectKey !== null })),
+      // A repair child copies its source's raw key but is never a process-asset job: only the root scan upload is retryable here.
+      failed: failed.map(({ rawObjectKey, ...a }) => ({ ...a, retryable: a.repairSourceAssetId === null && (a.sourceFormat === SourceFormat.GENERATED || rawObjectKey !== null) })),
     };
   }
 
@@ -143,9 +159,12 @@ export class AdminCostsController {
     if (!asset || !product || (generated && !geometry)) {
       throw new NotFoundException({ code: 'NOT_FOUND', message: '3D job not found.' });
     }
+    // AI-08: a repair child (it copies the source's raw key and says GLB) must never be re-queued as process-asset: that would
+    // clone or mis-parse the source's upload into the child and relabel it as repaired. The worker's own reconciliation owns its retries.
+    if (asset.repairSourceAssetId) throw claimLost(true, { code: 'ASSET_NOT_RETRYABLE', message: 'A repaired version cannot be retried here; the uploaded scan stays reviewable on its own.' });
     if (!generated && !asset.rawObjectKey) throw claimLost(true, { code: 'ASSET_NOT_RETRYABLE', message: 'The source file of this job is gone; ask for a new upload.' });
     await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.asset3D.updateMany({ where: { id, productId: asset.productId, product: { kind: 'OBJECT' }, status: AssetStatus.FAILED }, data: { status: AssetStatus.PENDING, rejectionReason: null } });
+      const claimed = await tx.asset3D.updateMany({ where: { id, productId: asset.productId, repairSourceAssetId: null, product: { kind: 'OBJECT' }, status: AssetStatus.FAILED }, data: { status: AssetStatus.PENDING, rejectionReason: null } });
       if (claimed.count === 0) {
         const exists = await tx.asset3D.count({ where: { id, productId: asset.productId, product: { kind: 'OBJECT' } } });
         throw claimLost(exists > 0, { code: 'ASSET_NOT_FAILED', message: 'This job is no longer failed.' }, '3D job not found.');

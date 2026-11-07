@@ -1,0 +1,15 @@
+{"batch":"batch-17","scores":[
+{"id":"je0106e0b","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Tek seri Mira, sicak ve uyumlu; yatak basligi yataktan ayri duruyor, ayna yok, perde tek pencerede."},
+{"id":"j987a96dd","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Acik tonlu sade salon, tum istekler var; kanepe pencere onunde, hali/sehpa TV ekseninden kayik."},
+{"id":"jb5f00835","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Yatak, hali, gardirop, makyaj masasi var; iki komodin ayni yanda, baslik yataktan kopuk, perde yok."},
+{"id":"j81763f71","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Konsol, ayakkabilik, aplik, spotlar tamam; konsolla gecis ~73 cm (<80), ayna katalogda yok."},
+{"id":"j9e945bc9","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Cok uzun listeden az kalem var; kanepe, hali, perde, lambalar gorunmuyor; berjerlerden biri TV'ye sirt cevirmis."},
+{"id":"j827a0165","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL"],"comment":"Kanepe kapiyi kapatiyor, lambaderler pencere onunde; bordo/antrasit kasvetli, TV unitesi ve sehpa yok."},
+{"id":"j15daa0ed","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Yemek odasina kanepe+TV sikistirilmis; yemek masasinin sandalyesi yok, kanepe-TV hizasi makul."},
+{"id":"j5cbbb055","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"12 masa/koltuk istenmis, cok azi yerlesmis; misafir sandalyeleri masa yaninda, dolaplar pencere onunde."},
+{"id":"j2aef67ac","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Celiskili brife makul cevap: tek kanepe, sade oda; yine de esyasiz ve vurgusuz."},
+{"id":"je7cc21c6","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["BLOCKS_DOOR","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak ogeleri katalogda yok (durust); iki yemek masasi, 2 sandalye, biri kapi onunde, sandalye pahali."},
+{"id":"j9d04bb61","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Masa, koltuk, lamba ve kitaplik tamam; sade, butce icinde ve gecis acik."},
+{"id":"jd87f2a52","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Japandi'ye uygun, okuma kosesi iyi; yemek sandalyeleri TV onunde, piyano gorunmuyor, kanepe TV'ye uzak."},
+{"id":"jb8f0fc69","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Kanepe, masa, lamba var ve butce icinde; masaya sandalye yok, kanepe-masa karsilikli, oda sade."}
+]}

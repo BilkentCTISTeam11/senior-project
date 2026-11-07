@@ -1,8 +1,9 @@
-import { LayoutTemplate, PencilRuler } from 'lucide-react';
+import { LayoutTemplate, PencilRuler, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { placementSearch } from '../editor/usePlaceProduct';
 import { useMe } from '../auth/auth.api';
+import { cn } from '../lib/cn';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ONBOARDING_DISMISSED_KEY, RoomsOnboarding } from '../rooms/RoomsOnboarding';
 
@@ -13,6 +14,7 @@ export function RoomNewPage() {
   const place = placementSearch(new URLSearchParams(location.search).get('place'));
   const navigate = useNavigate();
   const me = useMe();
+  const aiEnabled = me.data?.entitlements?.aiEnabled === true;
   const forced = (location.state as { showOnboarding?: boolean } | null)?.showOnboarding === true;
   const dismissed = sessionStorage.getItem(ONBOARDING_DISMISSED_KEY) === 'true';
   const showOnboarding = forced || (me.data?.onboardingSeen === false && !dismissed);
@@ -38,6 +40,15 @@ export function RoomNewPage() {
           title={t('rooms.routes.templates.title')}
           body={t('rooms.routes.templates.body')}
         />
+        {aiEnabled && (
+          <RouteCard
+            className="sm:col-span-2"
+            to={`/rooms/new/configurator?${place ? `${place.slice(1)}&` : ''}ai=1`}
+            icon={<Sparkles className="size-5" aria-hidden />}
+            title={t('rooms.routes.ai.title')}
+            body={t('rooms.routes.ai.body')}
+          />
+        )}
       </div>
       <p className="mt-4 rounded-lg bg-copper-100 px-4 py-2.5 text-sm text-copper-600">
         {t('rooms.captureSoon')}
@@ -51,7 +62,9 @@ function RouteCard({
   icon,
   title,
   body,
+  className,
 }: {
+  className?: string;
   to: string;
   icon: React.ReactNode;
   title: string;
@@ -60,7 +73,10 @@ function RouteCard({
   return (
     <Link
       to={to}
-      className="block rounded-xl border border-ink-200 bg-ink-50 p-3 transition-colors hover:border-emerald-500 hover:bg-white"
+      className={cn(
+        'block rounded-xl border border-ink-200 bg-ink-50 p-3 transition-colors hover:border-emerald-500 hover:bg-white',
+        className,
+      )}
     >
       <span className="flex size-10 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
         {icon}

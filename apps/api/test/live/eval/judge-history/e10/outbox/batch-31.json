@@ -1,0 +1,14 @@
+{"batch":"batch-31","scores":[
+{"id":"j3ee19622","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":3,"issues":["WRONG_STYLE","BLOCKS_DOOR","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo duvar/koyu tavan, açık ton istendi; kanepe kapıyı kapatıyor, TV ünitesi ve sehpa yok."},
+{"id":"j3764981d","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["CRAMPED","ODD_PRICE_BALANCE"],"comment":"Hepsi var ama toplam banttan çok düşük; koltuk masaya göre yanlış dönük, sandalyeler sıkışık."},
+{"id":"j481b64b9","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Ayna eksik; 1.1 m koridorda konsol geçişi ~70 cm'ye düşürüyor, istenen 80 cm sağlanmıyor."},
+{"id":"ja8304906","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Gardırop, koltuk, LED, armut koltuk yok; masa pencereyi kısmen kapatıyor, oda yatakla dolu."},
+{"id":"ja3ae92ee","styleCoherence":4,"overall":3,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Modüler kanepe yok; koltuk batı penceresinin önünde, oturma alanı eğik duvara bakmıyor."},
+{"id":"j8467b104","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"İstenenlerin hepsi var, TV karşısında kanepe-halı-sehpa düzgün; lambader pek işlevsel değil."},
+{"id":"j8cbfa18e","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["UNLIT"],"comment":"Sade ve ferah, ama aydınlatma bütçe yüzünden yok; koltuk masaya değil doğuya bakıyor."},
+{"id":"jc169c626","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Hepsi var; sehpa oturma grubundan uzakta havada, okuma köşesi ayrışmıyor, kanepe TV'den uzak."},
+{"id":"jd73a4c75","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM","CRAMPED"],"comment":"Masa 2 m, 8 kişilik değil; sandalyeler masanın etrafında değil dağınık, biri pencere önünde."},
+{"id":"jcc414dff","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Gardırop yok; iki komodin yatağın ayak ucunda yan yana, komodinler yataktan pahalı."},
+{"id":"j46c15c46","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE","MISSING_ESSENTIAL"],"comment":"Vitrin yok, bütçe bandının altında; sehpa kanepenin arkasında, kanepe TV'ye bakmıyor."},
+{"id":"j42820504","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Dev listeden az parça görünür; kanepe/oturma grubu yok, TV'nin karşısında oturma yok."}
+]}

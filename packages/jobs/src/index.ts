@@ -30,7 +30,18 @@ export interface GenerateParametricJob {
   photoUrl?: string;
 }
 
-export type AssetJob = ProcessAssetJob | GenerateParametricJob;
+/** Immutable child identity; source bytes and strategy are re-read from persisted rows. */
+export interface RepairAssetJob {
+  type: 'repair-asset';
+  assetId: string;
+  productId: string;
+  sourceAssetId: string;
+  inputHash: string;
+  algorithmVersion: 'heuristic-v1';
+}
+
+export const repairJobId = (assetId: string): string => `repair-${assetId}-heuristic-v1`;
+export type AssetJob = ProcessAssetJob | GenerateParametricJob | RepairAssetJob;
 
 export interface AssetJobResult {
   assetId: string;
@@ -42,6 +53,8 @@ export interface AssetJobResult {
   fileSize?: number;
   bounds?: { width: number; depth: number; height: number };
   processingMs: number;
+  repairedAssetId?: string;
+  repairState?: string;
 }
 
 /** CON-06 budget; the API passes its configured values so both sides agree. */

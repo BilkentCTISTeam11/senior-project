@@ -1,13 +1,19 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ASSET_JOB_OPTIONS, type RepairAssetJob } from '@keyif/jobs';
 const state = vi.hoisted(() => ({
   events: [] as string[],
   query: vi.fn(),
   getJobs: vi.fn(),
+  getJob: vi.fn(),
+  pendingRepairJobs: vi.fn(),
+  enqueueRepairJob: vi.fn(),
+  producer: undefined as undefined | ((job: RepairAssetJob) => Promise<void>),
   add: vi.fn(),
   close: vi.fn(),
   disconnect: vi.fn(),
   end: vi.fn(),
   error: vi.fn(),
+  warn: vi.fn(),
 }));
 vi.mock('./config.js', () => ({
   config: {
@@ -16,9 +22,11 @@ vi.mock('./config.js', () => ({
     WORKER_TMP_DIR: '/tmp/keyif-m8-21-worker-tmp',
     REDIS_URL: 'unused',
     ROOM_CAPTURE_CONCURRENCY: 2,
+    BLENDER_MODE: 'local',
   },
 }));
 vi.mock('./db.js', () => ({
+  pendingRepairJobs: state.pendingRepairJobs,
   pool: {
     query: (...args: unknown[]) => {
       state.events.push('query');
@@ -27,9 +35,13 @@ vi.mock('./db.js', () => ({
     end: state.end,
   },
 }));
-vi.mock('./pipeline.js', () => ({ handleJob: vi.fn() }));
+vi.mock('./pipeline.js', () => ({
+  handleJob: vi.fn(),
+  setRepairEnqueuer: (producer: (job: RepairAssetJob) => Promise<void>) => { state.producer = producer; },
+  enqueueRepairJob: state.enqueueRepairJob,
+}));
 vi.mock('node:fs/promises', () => ({ mkdir: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('pino', () => ({ default: () => ({ info: vi.fn(), error: state.error }) }));
+vi.mock('pino', () => ({ default: () => ({ info: vi.fn(), error: state.error, warn: state.warn }) }));
 vi.mock('ioredis', () => ({
   Redis: class {
     disconnect = state.disconnect;
@@ -38,6 +50,7 @@ vi.mock('ioredis', () => ({
 vi.mock('bullmq', () => ({
   Queue: class {
     getJobs = state.getJobs;
+    getJob = state.getJob;
     add = state.add;
     close = state.close;
   },
@@ -48,15 +61,26 @@ vi.mock('bullmq', () => ({
     close = state.close;
   },
 }));
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.resetModules();
+  vi.resetAllMocks();
+  state.events.length = 0;
+  state.producer = undefined;
+  state.query.mockResolvedValue({ rows: [] });
+  state.pendingRepairJobs.mockResolvedValue([]);
+  state.getJobs.mockResolvedValue([]);
+  state.getJob.mockResolvedValue(null);
+  state.add.mockResolvedValue(undefined);
+  state.enqueueRepairJob.mockImplementation((job: RepairAssetJob) => state.producer!(job));
+  state.close.mockResolvedValue(undefined);
+  state.end.mockResolvedValue(undefined);
+});
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
 it('startup installs signals before a nonblocking sweep; hung Redis sweeps cannot overlap; shutdown is bounded', async () => {
-  vi.useFakeTimers();
-  vi.resetModules();
-  vi.clearAllMocks();
-  state.events.length = 0;
   state.query.mockResolvedValue({ rows: [{ id: 'pending-room' }] });
   state.getJobs.mockImplementation(() => new Promise(() => {}));
   state.close.mockImplementation(() => new Promise(() => {}));
@@ -78,8 +102,113 @@ it('startup installs signals before a nonblocking sweep; hung Redis sweeps canno
   expect(state.getJobs).toHaveBeenCalledTimes(2);
   signals.get('SIGTERM')!();
   await vi.advanceTimersByTimeAsync(3_501);
-  expect(state.close).toHaveBeenCalledTimes(3); // both consumers plus their queue
+  expect(state.close).toHaveBeenCalledTimes(4); // both consumers and both queues
   expect(state.disconnect).toHaveBeenCalled();
   expect(exit).toHaveBeenCalledWith(0);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+
+const repairJob: RepairAssetJob = {
+  type: 'repair-asset', assetId: 'child', productId: 'product', sourceAssetId: 'source',
+  inputHash: 'a'.repeat(64), algorithmVersion: 'heuristic-v1',
+};
+
+/** No OS signals, Redis, DB or worker jobs escape these startup tests. */
+async function startMain() {
+  const signals = new Map<string, () => void>();
+  vi.spyOn(process, 'on').mockImplementation((event, listener) => {
+    signals.set(String(event), listener as () => void);
+    return process;
+  });
+  vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+  await import('./main.js');
+  await vi.advanceTimersByTimeAsync(0);
+  return async () => {
+    signals.get('SIGTERM')!();
+    await vi.advanceTimersByTimeAsync(4_001);
+    expect(vi.getTimerCount()).toBe(0);
+  };
+}
+
+it('reconciles persisted pending/expired work through the deterministic repair producer', async () => {
+  state.pendingRepairJobs.mockResolvedValueOnce([repairJob]).mockResolvedValue([]);
+  const stop = await startMain();
+  expect(state.pendingRepairJobs).toHaveBeenCalledWith(20);
+  expect(state.enqueueRepairJob).toHaveBeenCalledWith(repairJob);
+  expect(state.add).toHaveBeenCalledWith('repair-asset', repairJob, {
+    ...ASSET_JOB_OPTIONS, jobId: 'repair-child-heuristic-v1',
+  });
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(state.pendingRepairJobs).toHaveBeenCalledTimes(2);
+  await stop();
+});
+
+it.each(['active', 'waiting', 'delayed'])(
+  'does not duplicate an existing %s repair job', async queueState => {
+    const stop = await startMain();
+    state.getJob.mockResolvedValue({ getState: vi.fn().mockResolvedValue(queueState) });
+    await state.producer!(repairJob);
+    expect(state.add).not.toHaveBeenCalled();
+    await stop();
+  },
+);
+
+it('retries failed repair jobs instead of losing deterministic IDs to queue deduplication', async () => {
+  const stop = await startMain();
+  const retry = vi.fn().mockResolvedValue(undefined);
+  state.getJob.mockResolvedValue({ getState: vi.fn().mockResolvedValue('failed'), retry });
+  await state.producer!(repairJob);
+  expect(retry).toHaveBeenCalledOnce();
+  expect(state.add).not.toHaveBeenCalled();
+  await stop();
+});
+
+it('removes completed queue entries before recovering an expired persisted attempt', async () => {
+  const stop = await startMain();
+  const remove = vi.fn().mockResolvedValue(undefined);
+  state.getJob.mockResolvedValue({ getState: vi.fn().mockResolvedValue('completed'), remove });
+  await state.producer!(repairJob);
+  expect(remove).toHaveBeenCalledOnce();
+  expect(state.add).toHaveBeenCalledWith('repair-asset', repairJob, expect.objectContaining({ jobId: 'repair-child-heuristic-v1' }));
+  expect(remove.mock.invocationCallOrder[0]).toBeLessThan(state.add.mock.invocationCallOrder[0]!);
+  await stop();
+});
+
+it('keeps reconciliation non-overlapping while the DB or enqueue promise is pending', async () => {
+  let releasePending!: (jobs: RepairAssetJob[]) => void;
+  state.pendingRepairJobs.mockImplementationOnce(() => new Promise<RepairAssetJob[]>(resolve => { releasePending = resolve; }));
+  const stop = await startMain();
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(state.pendingRepairJobs).toHaveBeenCalledOnce();
+  releasePending([]);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(state.pendingRepairJobs).toHaveBeenCalledTimes(2);
+  await stop();
+});
+
+it('retries failed reconciliation on the next interval without unhandled rejection', async () => {
+  state.pendingRepairJobs.mockRejectedValueOnce(new Error('DB unavailable')).mockResolvedValue([]);
+  const stop = await startMain();
+  expect(state.error).toHaveBeenCalledWith('repair reconciliation failed; will retry next interval');
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(state.pendingRepairJobs).toHaveBeenCalledTimes(2);
+  await stop();
+});
+
+it('warns once at startup when Blender is on but the private review bucket is missing', async () => {
+  vi.stubEnv('S3_REVIEW_BUCKET', '');
+  const stop = await startMain();
+  expect(state.warn).toHaveBeenCalledTimes(1);
+  expect(state.warn).toHaveBeenCalledWith(expect.stringContaining('S3_REVIEW_BUCKET is not set'));
+  await stop();
+  vi.unstubAllEnvs();
+});
+
+it('does not warn when the private review bucket is configured', async () => {
+  vi.stubEnv('S3_REVIEW_BUCKET', 'keyif-review');
+  const stop = await startMain();
+  expect(state.warn).not.toHaveBeenCalled();
+  await stop();
+  vi.unstubAllEnvs();
 });

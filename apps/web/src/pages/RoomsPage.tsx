@@ -12,6 +12,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { COMPOSE_PARAM_MAX } from '@keyif/scene-schema';
 import { fetchProductsBatch } from '../editor/editor.api';
 import { placementSearch } from '../editor/usePlaceProduct';
 import { isApiError } from '../api/client';
@@ -46,12 +47,19 @@ type DialogState =
   | { kind: 'deleteDesign'; design: DesignView }
   | null;
 
+/** MOD-3a §2.3: the `compose` draft of a configurator hand-off, kept only when it is within the length cap (the editor validates it in 3b). */
+function composeSearch(value: unknown, place: string): string {
+  if (!place || typeof value !== 'string' || value.length === 0 || value.length > COMPOSE_PARAM_MAX) return '';
+  return `${place.includes('?') ? '&' : '?'}compose=${encodeURIComponent(value)}`;
+}
+
 /** Screen 16 — My Rooms · saved designs [FR-ROOM-06 · FR-DSN-12 · UC-24]: one row per room, "Aç" opens the latest design. */
 export function RoomsPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const place = placementSearch(new URLSearchParams(location.search).get('place') ?? (location.state as { placeProductId?: string } | null)?.placeProductId);
+  const editorSearch = place + composeSearch(new URLSearchParams(location.search).get('compose'), place);
   const [productName, setProductName] = useState('');
   useEffect(() => {
     let active = true;
@@ -94,7 +102,7 @@ export function RoomsPage() {
           roomId: dialog.room.id,
           name: dialog.name.trim(),
         });
-        navigate(`/editor/${created.id}${place}`);
+        navigate(`/editor/${created.id}${editorSearch}`);
         return;
       }
       if (dialog.kind === 'renameRoom')
@@ -120,7 +128,7 @@ export function RoomsPage() {
 
   const openRoom = (room: RoomView, roomDesigns: DesignView[]) => {
     const latest = [...roomDesigns].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-    if (latest) navigate(`/editor/${latest.id}${place}`);
+    if (latest) navigate(`/editor/${latest.id}${editorSearch}`);
     else setDialog({ kind: 'newDesign', room, name: room.name });
   };
 
@@ -294,7 +302,7 @@ export function RoomsPage() {
                         </div>
                         <div className="flex flex-wrap gap-1">
                           <Link
-                            to={`/editor/${design.id}${place}`}
+                            to={`/editor/${design.id}${editorSearch}`}
                             className="inline-flex h-8 items-center rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-white hover:bg-emerald-600"
                           >
                             {t(place ? 'placement.here' : 'rooms.actions.openDesign')}
