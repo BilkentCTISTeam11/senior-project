@@ -1,6 +1,6 @@
 # CV2-16e0 — Product params, stretch kit and host binding (foundation)
 
-Status: spec rev 3 (architect review applied; owner decisions of 2026-11-07 recorded in section 11). Base: `origin/main` 202a6d57 (live). ClickUp: z8tj1hpgxy (stretchable products); also
+Status: spec rev 4 (re-review applied; owner decisions of 2026-11-07 recorded in section 11). Base: `origin/main` 202a6d57 (live). ClickUp: z8tj1hpgxy (stretchable products); also
 serves z8tj1hu16u and z8tj1hpght. Language of this doc: English; user-facing copy is Turkish (section 6).
 Part of CV2-16 (`CV2-16-catalogue-completion-plan.md`, "16e", lines 336-380); item 8 of `CV2-00-catalog-plan.md`.
 
@@ -161,11 +161,17 @@ host: z.discriminatedUnion('kind', [
 ]).optional()
 ```
 - The host is **intent**; `position`/`rotationY`/`wallIndex` stay as the cache, like CV3's `runOffset` (ADR-03-1). `validateScene` **trusts the
-  stored pose** and emits a WARNING `HOST_POSE_STALE` when it differs from the host-derived pose (no BLOCK, no tolerance comparison).
+  stored pose** and emits a WARNING `HOST_POSE_STALE` when it differs from the host-derived pose (no BLOCK; the comparison uses `REPROJECT_EPSILON` = 1e-4, `wallReproject.ts:27`).
   `applyHosts` recomputes the cache on load and after edits, so an engine change never invalidates a saved design.
-- **Position in the real reconcile chain** (editor and fan-out): `reprojectWallItems` (`wallReproject.ts:151`) -> `reconcileOpeningBindings`
+- **Fan-out (pure engine only).** The 16d0 room-resize fan-out runs the pure engine functions `reconcileOpeningBindings` then `applyHosts`;
+  `hangCurtains` is editor-side and is not part of it.
+  **Fan-out writes only host re-keys** (`openingId`, `wallIndex`). It never persists a clamp: a clamp needed in another design shows as a
+  `HOST_CLAMPED` WARNING on load and is persisted only when that design is saved in the editor. The fan-out loader (paramSpecs, dims) is
+  needed from 16e0g1 onward.
+- **Position in the editor reconcile chain** (there are two: `editor.store.ts:856` and `:2114-2115`, both ending in `hangCurtains`): `reprojectWallItems` (`wallReproject.ts:151`) -> `reconcileOpeningBindings`
   (16d0) -> `pinFixedItems` (`mountRules.ts:109`) -> `hangCurtains` (`editor.store.ts:622`) -> **`applyHosts`** (last).
-  Hosted items are exempt from `reprojectWallItems`, the way run-owned items are (`runOwnedPredicate`, `wallReproject.ts:24,168`).
+  Only items with a **live** host are exempt from `reprojectWallItems`, the way run-owned items are (`runOwnedPredicate`, `wallReproject.ts:24,168`);
+  items with a dangling host reproject normally.
 - **No second height rule for rails.** The `RAIL` host sets only the along-rail position and clamps `width`; height stays with
   `hangCurtains` and `railHeight` (`curtainRails.ts:108`). `applyHosts` never writes `position.y` for a curtain.
 - **Keys follow edits.** `host.openingId` is re-keyed in the scene and in history when an opening id changes (as `reconcileOpeningBindings`
@@ -183,7 +189,7 @@ host: z.discriminatedUnion('kind', [
 ### 2.5 Capability keys and flag
 
 - New keys in `SCENE_CAPABILITIES`: **`item-params-v1`** (any item with `params`) and **`item-host-v1`** (any item with `host`), both
-  mapped in `SCENE_CAPABILITY_FLAGS` to a new `FeatureFlagKey` **`ITEM_PARAMS_ENABLED`** (API `env.schema.ts`, default false; web build flag).
+  mapped in `SCENE_CAPABILITY_FLAGS` to a new `FeatureFlagKey` **`ITEM_PARAMS_ENABLED`** (API `env.schema.ts`, default false; reaches the web as `design.features.itemParams`).
   `requiredSceneCapabilities` derives them from the scene (`items.some(i => i.params !== undefined)`), so the existing 409
   `SCENE_CAPABILITY_REQUIRED` (`designs.service.ts:578`) applies unchanged; nothing is written by an old client.
 - Two keys, one flag: curtains/blinds/radiators use both; skirting/LED edge use host. A split lets 16e0a land without host.
@@ -266,6 +272,10 @@ Kit (root, no transform)
 - All engine footprints, wall-distance, floor and ceiling checks read `itemDims`, which now returns the stretched size (2.3), so
   validation, snapping, `lighting.ts` and `mountRules.ts` pick it up without per-site changes. Rotated footprints use the existing
   `footprintCorners` helpers.
+- **Lighting dims.** `lighting` reads `input.fixtures` (`lighting.ts:405`). On the web that map is built by `fixtureDimsOf`
+  (`apps/web/src/editor/three/fixtureLights.ts:19-32`), which today uses `geometricSize(product)`, **not** `productDimsOf`, so a stretched length
+  would not reach it by itself. 16e0b changes `fixtureDimsOf` (and the server's equivalent) to derive from `productDimsOf`, carrying axes/kit, and
+  adds a test that a stretched LINEAR strip changes its light count through `input.fixtures`.
 - Height map is null for a params item (like config), so surface-support falls back to the box top.
 - Opening/door collision: a floor radiator or tall partition that stretches into a door swing is a `BLOCK` for a new/changed value and
   a `WARNING` for a kept stored one, matching the diff-against-stored rule 16d0 uses (§2.2 sliding clearance).
@@ -303,9 +313,14 @@ line     = round2( base_price + billable * (price + variant.priceDelta) )
   change to the total logic.
 - **Snapshot and consumers (B1).** `messaging.service.ts:378-384` whitelist adds `itemId`, `unit`, `quantity`, `unitRate`, `params`,
   `specRevision`; `vendor-inbox.service.ts:299-300` `ownTotal` keeps summing `unitPrice` (now the total) and is covered by a test with a params
-  line; the vendor-inbox and messaging response DTOs expose the new fields; `ThreadPage.tsx:321` and the mobile `DesignSnapshotCard.tsx`
+  line; the vendor-inbox and messaging response DTOs expose the new fields; `ThreadPage.tsx:321`, `VendorInquiryDetailPage.tsx:216`,
+  `InquiryContextPanel.tsx`, `apps/web/src/vendor/inbox.api.ts`, `apps/web/src/messaging/messaging.api.ts`, the mobile
+  `messaging/designs.ts` and `DesignSnapshotCard.tsx`, the editor `CostSheet.tsx`, the sharing views, and the vendor-inbox line mapper
+  (`vendor-inbox.service.ts:~341-348`, which today copies `unitPrice` only) all carry or show the new fields; they
   show "3.40 m x 120 TL/m" when the fields exist and fall back to `unitPrice` otherwise. A snapshot round-trip test (build, store, read by
   messaging, vendor inbox, web and mobile mappers) is mandatory.
+- `PricedProduct` (`cost.ts:15`) gains `paramSpec` (price unit, base, minimum, revision) so `summarizeCost` can price a params item; server
+  and editor build it from the same catalogue mapper.
 - **Display of the unit price.** Catalogue cards, search/sort and vendor screens show `{price} TL/{unit}` (and "+ {base} sabit" when
   `base_price > 0`), not a bare price; sort by price uses the rate within the same unit and puts others after.
 - **No `paramSpec`** (null): the product is an ordinary fixed item, priced as a piece exactly as today; `params`/`host` on it is `PARAM_NOT_ALLOWED`.
@@ -334,7 +349,7 @@ All rules are pure functions in `scene-engine/src/hosts.ts`, used identically by
 
 | Host | Placement result | Params clamp | Notes |
 |---|---|---|---|
-| `RAIL` (curtain, blind) | centred on the rail span, at standoff `CURTAIN_RAIL_STANDOFF` (`curtainRails.ts:17`), height from `railHeight` | `width <= rail.length`; min/max from spec | rail trimmed/moved by 16d0 reconcile -> `applyHosts` re-clamps. Overlap rule still authoritative (2.4). |
+| `RAIL` (curtain, blind) | centred on the rail span, at standoff `CURTAIN_RAIL_STANDOFF` (`curtainRails.ts:17`), no height write (height stays `hangCurtains`/`railHeight`) | `width <= rail.length`; min/max from spec | rail trimmed/moved by 16d0 reconcile -> `applyHosts` re-clamps. Overlap rule still authoritative (2.4). |
 | `OPENING` `BELOW` (radiator) | wall = the opening's wall, centred on the opening, bottom at the product's mount height, flush to wall | `width <= opening.width` (spec `max` may be smaller) | opening resize/move recentres; removal -> `HOST_LOST` |
 | `OPENING` `FILL` (blind in reveal, later) | inside the reveal | width/height = opening reveal | only after 16d3 |
 | `WALL` span (LED at edge, skirting) | along the wall from `from` to `to`; anchor WALL or CEILING per product | `width = to - from` (stretch drives `to`) | cut at floor-level openings is skirting's own rule (16e4); wall-end clamp |
@@ -360,7 +375,7 @@ All rules are pure functions in `scene-engine/src/hosts.ts`, used identically by
 | `PARAM_OUT_OF_RANGE` | BLOCK (new/changed), WARNING (stored, spec revised) | outside `[min,max]` |
 | `PARAM_OFF_STEP` | WARNING + snap | not on a step; the server never rewrites, the editor snaps |
 | `HOST_KIND_NOT_ALLOWED` | BLOCK | kind not in `host_kinds` |
-| `HOST_INVALID` | BLOCK | target id missing or on another wall |
+| `HOST_INVALID` | BLOCK | only for a **new or changed** host whose target is missing or on another wall; a stored dangling host gives `HOST_LOST` WARNING |
 | `HOST_SPAN_OUT_OF_WALL` | BLOCK new / `HOST_CLAMPED` WARNING stored | span outside `[0, wallLength]` |
 | `HOST_LOST` | WARNING | dangling host kept, each load (2.4) |
 | `HOST_POSE_STALE` | WARNING | stored pose differs from the host-derived pose |
@@ -371,7 +386,7 @@ The API fills a `paramSpecs` map from the catalogue snapshot (as `designs.servic
 
 ### 6.2 Editor UX
 
-- Selecting a params item shows **two end handles** on the stretch axis (and top/bottom for a second axis). Dragging an end moves that end
+- Selecting a params item shows **two end handles** on the stretch axis (one axis only in 16e0). Dragging an end moves that end
   and keeps the other fixed; the item position is re-derived. Handles reuse the existing handle system (`handleDrag.ts`,
   `handlePriority.ts`, `TOUCH_HANDLE_RADIUS` 0.14 m) so they do not conflict with camera orbit or item drag; touch targets are >= 44 px.
 - Values snap to `step` (REPEAT: to whole slices). While dragging, a dimension label shows the live length (existing `DimensionLine.tsx`).
@@ -380,7 +395,7 @@ The API fills a `paramSpecs` map from the catalogue snapshot (as `designs.servic
 - Host: "Pencerenin altına yerleştir" / "Rayın üzerine yerleştir" picks, then the item follows its host; unhosting leaves it in place.
 - A handle drag is **one history entry** (undo restores the whole stretch). The numeric fields and steppers are fully usable on touch (no hover, 44 px targets, numeric keypad).
 - The editor shows "Unhost" for a dangling host (2.4).
-- Duplicate and undo/redo preserve `params`/`host` exactly (extends `editor.duplicate.test.ts`); copy to another design keeps values.
+- Duplicate and undo/redo preserve `params`/`host` exactly (extends `editor.duplicate.test.ts`); copy to another design keeps `params` (re-clamped) and drops `host`.
 - Pre-16e3 look wizard flows are not part of 16e0.
 
 ### 6.3 Turkish copy (draft; the owner/Dilara may adjust)
@@ -416,7 +431,7 @@ The API fills a `paramSpecs` map from the catalogue snapshot (as `designs.servic
 - Write: the spec row is written in the **same transaction** as the product (CV2-03r style); re-import with a changed overlay bumps
   `revision`; a placed item pinned at `assetVersion` (index.ts:325) keeps working because the kit is versioned with the asset.
 - Existing placed items when a spec changes: values are clamped on load with a `PARAM_OUT_OF_RANGE` WARNING and the clamped value is persisted
-  (never auto-restored); orchestrator-decided.
+  (never auto-restored).
 
 The shared `ProductParamSpec`/`Kit` zod schema lives in 16e0b (API, importer and engine import it from there).
 
@@ -508,7 +523,8 @@ a two-axis `kitPlan`, and M2 quantity. The schema, `itemDims` and price code are
 2. Old clients never lose params/host (409 path), and with the flag off nothing new can be written.
 3. Collision, lighting and cost all read the stretched size (no stale fixed dimension anywhere; guard test green).
 4. Mobile budget (3.6) is measured and recorded in the validation doc.
-5. Kitchen-run worktops, rails, openings and every old scene behave exactly as before (existing suites unchanged).
+5. A radiator follows its window: resize or move the window and the radiator stays centred below it, after save and reload (16e0g1).
+6. Kitchen-run worktops, rails, openings and every old scene behave exactly as before (existing suites unchanged).
 
 ## 11. Owner decisions (2026-11-07)
 
@@ -531,3 +547,4 @@ clamp-persist-with-WARNING on spec revision; keep dangling host with Unhost; pla
 | 1 | 2026-11-07 | First draft |
 | 2 | 2026-11-07 | Architect review: B1 snapshot/consumers (`unitPrice` = total), B2 LINEAR LED strip, B3 chosen vs derived (persisted clamp, one `itemDims` result, stored pose trusted), B4 reconcile chain and host keys; should-fix 1-9 (dangling host + Unhost, flag via `design.features`, quantised GLBs, one axis, viewers, per-product slice caps + refcount, exclusivity, price display, slice plan with 16e0h), extra tests, nits, reduced owner questions |
 | 3 | 2026-11-07 | Owner decisions Q1-Q4 recorded (section 11) |
+| 4 | 2026-11-07 | Re-review: complete B1 consumer list and `PricedProduct.paramSpec`; fan-out limited to pure engine functions and host re-keys only; second editor chain; live-host-only reproject exemption; `REPROJECT_EPSILON`; HOST_INVALID only for new/changed; lighting dims built via `productDimsOf` (current `fixtureDimsOf` is not); nits |
