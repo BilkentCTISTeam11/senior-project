@@ -29,7 +29,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M15 | 88 | 88 | 77 | 853 | 16 | 0 | 88/88 | Done r80 (Claude) |
 | M16 | 60 | 60 | 376 | 316 | 79 | 0 | 60/60 | Done r378 (Claude) |
 | M17 | 60 | 60 | 93 | 458 | 88 | 0 | 60/60 | Done r95 (Claude) |
-| M18 | 60 | 60 | 109 | 551 | 182 | 0 | 0/60 | Not started |
+| M18 | 60 | 60 | 109 | 551 | 182 | 0 | 60/60 | Done r111 (Claude) |
 | M19 | 60 | 60 | 246 | 594 | 19 | 0 | 0/60 | Not started |
 | M20 | 55 | 55 | 277 | 324 | 22 | 0 | 0/55 | Not started |
 | M21 | 60 | 60 | 2190 | 593 | 0 | 107 | 0/60 | Not started |
@@ -278,3 +278,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - Already consistent: the bamboo planter is `potted_plant`, the Mona Lisa print is `painting_frame`, and the mesh divider is `room_divider`.
 - None of the newer classes appears.
 - Revision **95**: certification was saved separately. Result: 60/60 exactly-65 scopes, 454 positive / 88 class-ignore boxes, `finished=true`.
+
+### M18 (port 8777, r109 → r111)
+
+- All 60 frames were checked one by one.
+- Revision **110**: the 3 class-ignore `air_conditioner` boxes in frames 3–5 sat on the black linear ceiling slot grille. Under the grille rule they became local ignore regions; no unit is visible.
+- Already consistent:
+  - The bamboo planters are `potted_plant`.
+  - The wall panel above the TV unit is `tv_upper_module`.
+  - The track heads are `track_light`.
+- None of the newer classes appears.
+- Revision **111**: certification was saved separately. Result: 60/60 exactly-65 scopes, 551 positive / 179 class-ignore boxes, 3 ignore regions, `finished=true`.
