@@ -24,7 +24,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M10 | 89 | 89 | 2717 | 1017 | 65 | 0 | 89/89 | Done r2720 (Claude) |
 | M11 | 60 | 60 | 2816 | 619 | 0 | 0 | 60/60 | Done r2818 (Claude) |
 | M12 | 60 | 60 | 2638 | 1101 | 0 | 0 | 60/60 | Done r2642 (Claude) |
-| M13 | 86 | 86 | 1735 | 648 | 0 | 0 | 0/86 | Not started |
+| M13 | 86 | 86 | 1735 | 648 | 0 | 0 | 86/86 | Done r1738 (Claude) |
 | M14 | 53 | 53 | 937 | 312 | 0 | 0 | 0/53 | Not started |
 | M15 | 88 | 88 | 77 | 853 | 16 | 0 | 0/88 | Not started |
 | M16 | 60 | 60 | 376 | 316 | 79 | 0 | 0/60 | Not started |
@@ -224,3 +224,13 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - `m12_bamboo_tall`, the tall bamboo with a white planter: frames 18–22.
 - Revision 2639 also added one `decoration` box, `m12_blossom_tree`, for the cream blossom tree partly visible in frame 38. In M12 that tree is labelled `decoration`, while M01 labels the same kind of tree `potted_plant`. The owner then decided that artificial trees in pots or vases are `potted_plant`. Revision 2641 changed 12 cream-blossom and red-leaf tree boxes to `potted_plant` (`m12_blossom_tree` and `m12_red_tree`). Revision **2642** re-certified the video. Flower bouquets in vases and twig arrangements stay `decoration`.
 - Revision **2640**: certification was saved separately. Result: 60/60 exactly-65 scopes, 1,137 positive boxes, `finished=true`.
+
+### M13 — complete (86/86)
+
+- Swapped to the 65-class package on port 8772, with a backup at `.tmp/m13-review65/`. The labels were unchanged; the revision rose from 1735 to 1736 at startup.
+- **Missing labels.** In this electronics store the suspended bar luminaires had never been labelled. Revision 1737 added 25 owner boxes, drawn on the tool canvas and checked in overlays:
+  - 20 `linear_light` boxes in frames 1–4, 7, 11 and 84–86. Only clearly separable lit or unlit bars were boxed. Bare rails were left out.
+  - 2 `spotlight` boxes for recessed lights at the left edge of frame 1.
+  - 2 `range_hood` boxes for wall hoods cut off at the top of frame 9.
+- The storefront `glass_door` labels are real glazed doors and stay. Hair dryers and straighteners are outside the taxonomy (`small_appliance` covers countertop kitchen appliances only) and stay unlabelled.
+- Revision **1738**: certification was saved separately. Result: 86/86 exactly-65 scopes, 673 positive boxes, `finished=true`.
