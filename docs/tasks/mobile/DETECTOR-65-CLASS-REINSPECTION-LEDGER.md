@@ -22,7 +22,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M08 | 60 | 60 | 115 | 560 | 0 | 136 | 60/60 | Done r116 (Claude) |
 | M09 | 90 | 90 | 3506 | 1069 | 10 | 0 | 90/90 | Done r3508 (Claude) |
 | M10 | 89 | 89 | 2717 | 1017 | 65 | 0 | 89/89 | Done r2720 (Claude) |
-| M11 | 60 | 60 | 2816 | 619 | 0 | 0 | 0/60 | Not started |
+| M11 | 60 | 60 | 2816 | 619 | 0 | 0 | 60/60 | Done r2818 (Claude) |
 | M12 | 60 | 60 | 2638 | 1101 | 0 | 0 | 0/60 | Not started |
 | M13 | 86 | 86 | 1735 | 648 | 0 | 0 | 0/86 | Not started |
 | M14 | 53 | 53 | 937 | 312 | 0 | 0 | 0/53 | Not started |
@@ -206,3 +206,10 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - Frame 68 had the chest freezer boxed as `refrigerator`, with the wrong identity `on_refrigerator_1`. It became `freezer` / `on_freezer_1`, matching frames 70–89.
 - The existing `heater`, `coat_rack` and `freezer` labels were checked in crops and kept. The single-door uprights stay `refrigerator`, because their freezer/fridge type cannot be told from the door.
 - Revision **2720**: certification was saved separately. Result: 89/89 exactly-65 scopes, 1,010 positive / 65 class-ignore boxes, `finished=true`.
+
+### M11 — complete (60/60)
+
+- Swapped to the 65-class package on port 8770, with a backup at `.tmp/m11-review65/` at revision 2816.
+- Revision 2817: changed 4 `glass_door` boxes (`on_glass_door_1`, frames 21 and 40–42) to `room_divider`. They are black-framed metal mesh divider panels, and the owner's rule says mesh panels are `room_divider`, never `glass_door`. The same panels are already `room_divider` in other frames.
+- A blurred round ceiling device in frame 4 could not be identified as a class and stays unlabelled. None of the newer classes appears.
+- Revision **2818**: certification was saved separately. Result: 60/60 exactly-65 scopes, 619 positive boxes, `finished=true`.
