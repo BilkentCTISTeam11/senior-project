@@ -24,7 +24,7 @@ def parser():
     fit.add_argument('--run-suffix', help='new run id when settings change (letters, digits, -)')
     evaluate = commands.add_parser('evaluate', allow_abbrev=False)
     evaluate.add_argument('--run', required=True)
-    evaluate.add_argument('--split', default='val')
+    evaluate.add_argument('--split', default='val', help='val, test (fold runs, once only) or eval/<name>')
     commands.add_parser('status')
     return root
 

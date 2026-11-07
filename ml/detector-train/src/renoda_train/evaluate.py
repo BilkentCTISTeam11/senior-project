@@ -11,6 +11,9 @@ from collections import defaultdict
 import numpy as np
 
 SCORE_DEFINITIONS = ('obj_cls', 'cls')
+IOU_GRID = [round(.5 + .05 * step, 2) for step in range(10)]
+STORE_DOMAINS = {'store-fold-val': 'store-val', 'store-fold-test': 'store-test'}
+STORE_DRAWS = 1000
 
 
 def _xyxy(box):
@@ -132,6 +135,9 @@ def _prepare_predictions(coco, predictions, score_definition, test_conf, nms_iou
 
 
 def _domain(image, split):
+    # Fold domains win over the name-based rule below, so an export name cannot reclassify them.
+    if image.get('domain') in STORE_DOMAINS:
+        return STORE_DOMAINS[image['domain']]
     if image.get('source') != 'owner' and image.get('domain') != 'home':
         return 'public-val'
     role = image.get('role', image.get('split', split))
@@ -140,7 +146,7 @@ def _domain(image, split):
     return 'calibration'
 
 
-def _match(image, category, detections, ground_truth):
+def _match(image, category, detections, ground_truth, iou_threshold=.5):
     boxes = ground_truth.get((image['id'], category), [])
     matched, rows, ignored = set(), [], 0
     regions = [r['bbox'] for r in image.get('ignore_regions', [])
@@ -150,7 +156,7 @@ def _match(image, category, detections, ground_truth):
             continue
         available = [i for i in range(len(boxes)) if i not in matched]
         best = max(available, key=lambda i: _iou(box, boxes[i]), default=None)
-        if best is not None and _iou(box, boxes[best]) >= .5:
+        if best is not None and _iou(box, boxes[best]) >= iou_threshold:
             matched.add(best)
             rows.append((score, 1))
         elif any(_intersection(box, region) / _area(box) >= .5 for region in regions):
@@ -186,9 +192,59 @@ def _bootstrap(outcomes, images, iterations, rng, home, progress=None):
                 bootstrap_samples=len(values), bootstrap_unit='site' if home else 'image')
 
 
+def _mean(values):
+    return float(np.mean(values)) if values else None
+
+
+def _by_video(images, outcomes):
+    grouped = {}
+    for image in images:
+        rows, boxes, _ = outcomes[image['id']]
+        old = grouped.get(image.get('code'), ([], 0))
+        grouped[image.get('code')] = (old[0] + rows, old[1] + boxes)
+    return grouped
+
+
+def _shared_bootstrap(classes, units, draws, rng, sweep, progress=None):
+    """One video-cluster resample per draw, applied to every class at once.
+
+    `classes` holds one entry per class with GT in the point estimate. A class with no GT
+    in a resample is left out of that draw's means (never counted as 0).
+    """
+    keys = ('ap50', 'ap50_95') if sweep else ('ap50',)
+    per_class = {c['id']: {key: [] for key in keys} for c in classes}
+    means = {(scope, key): [] for scope in ('all', 'ok') for key in keys}
+    undefined = 0
+    for draw in range(draws):
+        if progress is not None and draw % 10 == 0:
+            progress()
+        drawn = [units[index] for index in rng.integers(0, len(units), size=len(units))]
+        values, missing = {}, False
+        for c in classes:
+            boxes = sum(c['by_t'][0].get(unit, ((), 0))[1] for unit in drawn)
+            if not boxes:
+                missing = True
+                continue
+            aps = [_ap([r for unit in drawn for r in by_unit.get(unit, ((), 0))[0]], boxes)
+                   for by_unit in c['by_t']]
+            values[c['id']] = {'ap50': aps[0], 'ap50_95': float(np.mean(aps))}
+            for key in keys:
+                per_class[c['id']][key].append(values[c['id']][key])
+        undefined += missing
+        for scope, wanted in (('all', classes), ('ok', [c for c in classes if c['ok']])):
+            for key in keys:
+                mean = _mean([values[c['id']][key] for c in wanted if c['id'] in values])
+                if mean is not None:
+                    means[scope, key].append(mean)
+
+    def interval(values):
+        return np.percentile(values, [2.5, 97.5]).tolist() if values else None
+    return per_class, means, undefined, interval
+
+
 def evaluate_predictions(coco, predictions, *, seed=0, bootstrap=200, score_definition='obj_cls',
                          fixed_threshold=.30, split=None, test_conf=.01, nms_iou=.65, max_detections=300,
-                         _prepared=None, progress=None):
+                         _prepared=None, progress=None, iou_sweep=False, store_bootstrap=STORE_DRAWS):
     """Evaluate export-id, xywh detections without exposing paths or identities.
 
     A score-only detection is already scored; objectness/class_score detections
@@ -217,50 +273,112 @@ def evaluate_predictions(coco, predictions, *, seed=0, bootstrap=200, score_defi
     result = dict(score_definition=score_definition, fixed_threshold=fixed_threshold,
                   best_f1_policy='diagnostic-only; never selects operating or test thresholds', splits={})
     rng = np.random.default_rng(seed)
+    thresholds = IOU_GRID if iou_sweep else [.5]
     for domain, images in domains.items():
         home = domain != 'public-val'
-        per_class = []
+        store = domain in STORE_DOMAINS.values()
+        per_class, shared = [], []
         for category in coco['categories']:
             if progress is not None:
                 progress()
             cid = category['id']
             eligible = [im for im in images if cid in im.get('exhaustive_category_ids', [])]
-            outcomes = {im['id']: _match(im, cid, prepared.get(im['id'], []), gt) for im in eligible}
+            if iou_sweep:
+                by_t = [{im['id']: _match(im, cid, prepared.get(im['id'], []), gt, t) for im in eligible}
+                        for t in thresholds]
+                outcomes = by_t[0]
+            else:
+                outcomes = {im['id']: _match(im, cid, prepared.get(im['id'], []), gt) for im in eligible}
             rows = [r for value in outcomes.values() for r in value[0]]
             boxes = sum(v[1] for v in outcomes.values())
             sites = {im.get('site_id') for im in eligible}
+            if store:  # The cluster unit is the video (code), not the site.
+                sites = {im.get('code') for im in eligible if outcomes[im['id']][1]}
             site_insufficient = home and (None in sites or len(sites) < 3)
             status = 'no-eval' if not eligible else ('insufficient' if boxes < 20 or site_insufficient else 'ok')
-            interval = _bootstrap(outcomes, eligible, bootstrap, rng, home, progress) if eligible else dict(
-                ap50_ci95=None, bootstrap_samples=0, bootstrap_unit='site' if home else 'image')
-            per_class.append(dict(category_id=cid, name=category['name'], status=status,
-                                  images=len(eligible), boxes=boxes, sites=len(sites - {None}) if home else None,
-                                  insufficient_boxes=boxes < 20, insufficient_sites=bool(site_insufficient),
-                                  ignored_detections=sum(v[2] for v in outcomes.values()),
-                                  ap50=_ap(rows, boxes), fixed=_operating(rows, boxes, fixed_threshold),
-                                  best_f1_diagnostic=_best_f1(rows, boxes), **interval))
+            if store:
+                interval = dict(ap50_ci95=None, bootstrap_samples=0, bootstrap_unit='video')
+            elif eligible:
+                interval = _bootstrap(outcomes, eligible, bootstrap, rng, home, progress)
+            else:
+                interval = dict(ap50_ci95=None, bootstrap_samples=0, bootstrap_unit='site' if home else 'image')
+            entry = dict(category_id=cid, name=category['name'], status=status,
+                         images=len(eligible), boxes=boxes, sites=len(sites - {None}) if home else None,
+                         insufficient_boxes=boxes < 20, insufficient_sites=bool(site_insufficient),
+                         ignored_detections=sum(v[2] for v in outcomes.values()),
+                         ap50=_ap(rows, boxes), fixed=_operating(rows, boxes, fixed_threshold),
+                         best_f1_diagnostic=_best_f1(rows, boxes), **interval)
+            if store:
+                entry['videos'] = entry.pop('sites')
+            if iou_sweep:
+                entry['ap_by_iou'] = [_ap([r for v in level.values() for r in v[0]], boxes) for level in by_t]
+                entry['ap50_95'] = _mean(entry['ap_by_iou']) if boxes else None
+            if store and boxes:
+                shared.append(dict(id=cid, ok=status == 'ok', by_t=[
+                    _by_video(eligible, level) for level in (by_t if iou_sweep else [outcomes])]))
+            per_class.append(entry)
         aps = [c['ap50'] for c in per_class if c['ap50'] is not None]
-        result['splits'][domain] = dict(images=len(images), domain='home' if home else 'web photos',
-                                       mean_ap50=float(np.mean(aps)) if aps else None,
-                                       gate_judged=False, classes=per_class)
+        summary = dict(images=len(images), domain='store videos' if store else ('home' if home else 'web photos'),
+                       mean_ap50=float(np.mean(aps)) if aps else None,
+                       gate_judged=False, classes=per_class)
+        if iou_sweep:
+            ok = [c for c in per_class if c['status'] == 'ok']
+            summary.update(
+                mean_ap50_95=_mean([c['ap50_95'] for c in per_class if c['ap50_95'] is not None]),
+                mean_ap50_ok_classes=_mean([c['ap50'] for c in ok if c['ap50'] is not None]),
+                mean_ap50_95_ok_classes=_mean([c['ap50_95'] for c in ok if c['ap50_95'] is not None]),
+                classes_without_gt=[c['name'] for c in per_class if c['ap50'] is None])
+        if store:
+            units = sorted({im.get('code') for im in images}, key=str)
+            draws = store_bootstrap if bootstrap else 0
+            summary['bootstrap'] = dict(unit='video', draws=0, videos=len(units), undefined_draws=0)
+            summary['mean_ap50_ci95'] = None
+            if iou_sweep:
+                summary.update(mean_ap50_95_ci95=None, mean_ap50_ok_classes_ci95=None,
+                               mean_ap50_95_ok_classes_ci95=None)
+            if draws and shared and None not in units and len(units) >= 3:
+                per_draw, means, undefined, interval = _shared_bootstrap(
+                    shared, units, draws, np.random.default_rng(seed), iou_sweep, progress)
+                for entry in per_class:
+                    if entry['category_id'] in per_draw:
+                        values = per_draw[entry['category_id']]
+                        entry.update(ap50_ci95=interval(values['ap50']), bootstrap_samples=len(values['ap50']))
+                        if iou_sweep:
+                            entry['ap50_95_ci95'] = interval(values['ap50_95'])
+                summary.update(mean_ap50_ci95=interval(means['all', 'ap50']))
+                summary['bootstrap'] = dict(unit='video', draws=draws, videos=len(units), undefined_draws=undefined)
+                if iou_sweep:
+                    summary.update(mean_ap50_95_ci95=interval(means['all', 'ap50_95']),
+                                   mean_ap50_ok_classes_ci95=interval(means['ok', 'ap50']),
+                                   mean_ap50_95_ok_classes_ci95=interval(means['ok', 'ap50_95']))
+        result['splits'][domain] = summary
     result['quality_gate'] = 'not judged; public validation does not establish home-domain quality'
     return result
 
 
 def _markdown(report):
+    sweep = any('ap50_95' in row for scored in report['scores'].values()
+                for domain in scored['splits'].values() for row in domain['classes'])
     lines = ['# Federated evaluation', '', report['quality_gate'], '',
-             '| Score | Split | Class | Images | Boxes | AP50 | Precision @ .30 | Recall @ .30 | Status |',
-             '|---|---|---|---:|---:|---:|---:|---:|---|']
+             '| Score | Split | Class | Images | Boxes | AP50 |' + (' AP50-95 |' if sweep else '')
+             + ' Precision @ .30 | Recall @ .30 | Status |',
+             '|---|---|---|---:|---:|---:|' + ('---:|' if sweep else '') + '---:|---:|---|']
     def fmt(value):
         return '—' if value is None else f'{value:.4f}'
+    stores = False
     for score, scored in report['scores'].items():
         for split, domain in scored['splits'].items():
+            stores = stores or split.startswith('store-')
             for row in domain['classes']:
                 # Category names belong to the fixed class list, never image metadata.
                 name = row['name'].replace('|', ' ').replace('\n', ' ')
                 lines.append(f"| {score} | {split} | {name} | {row['images']} | {row['boxes']} | "
-                             f"{fmt(row['ap50'])} | {fmt(row['fixed']['precision'])} | "
+                             f"{fmt(row['ap50'])} | " + (f"{fmt(row['ap50_95'])} | " if sweep else '')
+                             + f"{fmt(row['fixed']['precision'])} | "
                              f"{fmt(row['fixed']['recall'])} | {row['status']} |")
+    if stores:
+        lines += ['', 'All store videos come from one store: these numbers measure unseen recordings of the '
+                  'same store, not an unseen store or home. Intervals resample 12 videos and are coarse.']
     return '\n'.join(lines) + '\n'
 
 
@@ -325,7 +443,7 @@ def _decode_batch(raw, images, scales, category_ids, *, test_conf=.01, nms_iou=.
 
 def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu', input_size=(640, 640),
                      seed=0, bootstrap=200, allow_eval=False, chosen_score=None, progress=None,
-                     batch_size=8, subset_size=None):
+                     batch_size=8, subset_size=None, iou_sweep=False):
     """Inference/write adapter. All IO stays inside the guarded root, outputs in runs/."""
     from renoda_data.privacy import offline
 
@@ -385,7 +503,8 @@ def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu
         split = ('eval/' if annotation_path.relative_to(private.root).parts[0] == 'eval' else '')
         split += annotation_path.parent.name
         scores = {score: evaluate_predictions(coco, [], seed=seed, bootstrap=bootstrap, _prepared=prepared[score],
-                                              score_definition=score, split=split, progress=progress)
+                                              score_definition=score, split=split, progress=progress,
+                                              iou_sweep=iou_sweep)
                   for score in SCORE_DEFINITIONS}
         if chosen_score is None:
             available = [(score, values['splits'].get('public-val', {}).get('mean_ap50'))
@@ -398,7 +517,8 @@ def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu
         report = dict(scores=scores, chosen_score=chosen_score, score_selection=selection,
                       evaluation=dict(mode='subset' if len(indices) < total_images else 'full',
                                       total_images=total_images, images=len(indices), seed=seed,
-                                      nonfinite_rows=nonfinite_rows, batch_size=batch_size),
+                                      nonfinite_rows=nonfinite_rows, batch_size=batch_size,
+                                      **(dict(iou_sweep=True) if iou_sweep else {})),
                       quality_gate='not judged; public validation does not establish home-domain quality')
         private.mkdir(output)
         private.write_json(output / 'metrics.json', report)

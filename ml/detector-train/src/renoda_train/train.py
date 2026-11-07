@@ -75,6 +75,26 @@ def source_commit():
     return value
 
 
+def _check_fold(private, root, manifest, row, fold):
+    """Fold exports are tainted by design; accept them only when manifest and ledger agree."""
+    taint = manifest.get('tainted')
+    if (not isinstance(taint, dict) or taint.get('reason') != 'fold-cv'
+            or set(taint) - {'val_same_site', 'test_same_site', 'reason'}
+            or any(type(value) is not bool for key, value in taint.items() if key != 'reason')
+            or not isinstance(fold, dict)
+            or not re.fullmatch('[0-9a-f]{64}', str(fold.get('manifest_sha256')))
+            or not isinstance(fold.get('fold_id'), str)):
+        raise ValueError('InvalidValidationTaint')
+    codes = manifest.get('codes')
+    if (not isinstance(codes, dict) or not {'train', 'val', 'test'} <= set(codes)
+            or not all(private.path(root / f'{split}.json').is_file() for split in ('train', 'val', 'test'))):
+        raise ValueError('InvalidValidationTaint')
+    if (row.get('fold_id') != fold['fold_id'] or row.get('codes') != codes
+            or row.get('codes', {}).get('test') != codes['test']
+            or row.get('fold_manifest_sha256', fold['manifest_sha256']) != fold['manifest_sha256']):
+        raise ValueError('FoldLedgerMismatch')
+
+
 def exported(private, name, *, allow_tainted_val=False):
     """Read only a train export and its provenance. Never accept eval/ as input."""
     name = safe_name(name)
@@ -86,7 +106,11 @@ def exported(private, name, *, allow_tainted_val=False):
     if not rows or rows[-1].get('tainted'):
         raise ValueError('TaintedOrUnregisteredExport')
     validation_taint = manifest.get('tainted', False)
-    if isinstance(validation_taint, dict):
+    fold = manifest.get('fold')
+    if fold is not None:
+        _check_fold(private, root, manifest, rows[-1], fold)
+        validation_taint = False  # Fold taint is structural: accepted only with a matching ledger row.
+    elif isinstance(validation_taint, dict):
         if (set(validation_taint) - {'val_same_site'}
                 or any(type(value) is not bool for value in validation_taint.values())):
             raise ValueError('InvalidValidationTaint')
@@ -96,6 +120,8 @@ def exported(private, name, *, allow_tainted_val=False):
     if validation_taint and not allow_tainted_val:
         raise ValueError('TaintedValidation')
     row = rows[-1]
+    if fold is None and 'fold_id' in row:
+        raise ValueError('FoldLedgerMismatch')
     if row['codes'] != manifest['codes']:
         raise ValueError('ExportLedgerMismatch')
     codes = lifecycle.codes_in_run(row)
@@ -328,6 +354,9 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
                     video_sha256=source_row['video_sha256'], config_sha256=config_sha,
                     classes_sha256=manifest['classes_sha256'], git_commit=revision,
                     seed=options['seed'], allow_tainted_val=bool(allow_tainted_val),
+                    **(dict(fold_id=manifest['fold']['fold_id'],
+                            fold_manifest_sha256=manifest['fold']['manifest_sha256'])
+                       if manifest.get('fold') else {}),
                     created_at=lifecycle.now()))
         except BaseException:
             active.unlink(missing_ok=True)
@@ -554,7 +583,31 @@ def _fit(private, export_name, profile, resume, *, settings, device, experiment_
                 epochs=completed_epoch, steps=global_step, wall_clock_seconds=policy.elapsed)
 
 
-def evaluate_run(private, run_id, split='val'):
+def _test_marker(private, root, rows, checkpoint_sha):
+    """Crash-safe once-only guard: .evaluating before inference, .evaluated after the metrics."""
+    folder = private.mkdir(root / 'test')
+    evaluating, evaluated = private.path(folder / '.evaluating'), private.path(folder / '.evaluated')
+    metrics = [private.path(folder / name) for name in ('metrics.json', 'metrics.md')]
+    if evaluated.exists():
+        raise ValueError('TestAlreadyEvaluated')
+    retries = 0
+    if evaluating.exists():
+        previous = private.read_json(evaluating, default={})
+        if any(path.exists() for path in metrics) or previous.get('checkpoint_sha256') != checkpoint_sha:
+            raise ValueError('TestEvaluationInconsistent')
+        retries = previous.get('retries', 0) + 1
+        private.append_row('test_retries.jsonl', dict(run_id=rows[0]['run_id'], retries=retries,
+                                                      checkpoint_sha256=checkpoint_sha, at=lifecycle.now()))
+        evaluating.unlink()
+    elif any(path.exists() for path in metrics):
+        raise ValueError('TestEvaluationInconsistent')
+    with private.create_file(evaluating) as file:
+        json.dump(dict(checkpoint_sha256=checkpoint_sha, started_at=lifecycle.now(), retries=retries), file)
+    return folder, evaluating, evaluated
+
+
+def evaluate_run(private, run_id, split='val', *, device=None, experiment_factory=build_experiment,
+                 evaluator=evaluate_dataset):
     private.startup()
     with offline():
         run_id = safe_name(run_id)
@@ -570,9 +623,17 @@ def evaluate_run(private, run_id, split='val'):
         if (digest(state['contract']) != rows[0]['config_sha256']
                 or contract['classes'] != [c['name'] for c in training_categories]):
             raise ValueError('CheckpointContractMismatch')
+        sweep, marker = False, None
         if split == 'val':
             annotation = private.path('exports', safe_name(rows[0]['export']), 'val.json')
             output, allow_eval = root, False
+            sweep = bool(rows[0].get('fold_id'))
+        elif split == 'test':
+            if (not rows[0].get('fold_id') or private.path(root / '.active').exists()
+                    or private.read_json(root / 'status.json', default={}).get('state') != 'completed'):
+                raise ValueError('TestEvaluationNotAllowed')
+            annotation = private.path('exports', safe_name(rows[0]['export']), 'test.json')
+            output, allow_eval, sweep = private.path(root / 'test'), False, True
         elif split.startswith('eval/') and len(split.split('/')) == 2:
             name = safe_name(split.split('/')[1])
             annotation = private.path('eval', name, 'val.json')
@@ -581,15 +642,23 @@ def evaluate_run(private, run_id, split='val'):
             raise ValueError('InvalidEvaluationSplit')
         if private.read_json(annotation)['categories'] != training_categories:
             raise ValueError('EvaluationClassContractMismatch')
-        if not torch.cuda.is_available():
+        device = device or 'cuda'
+        if device == 'cuda' and not torch.cuda.is_available():
             raise RuntimeError('CUDARequired')
+        if split == 'test':
+            marker = _test_marker(private, root, rows, lifecycle.sha256(root / 'checkpoint.pt'))
         with quiet_libraries():
-            experiment = build_experiment(len(contract['classes']), input_size=contract['input_size'])
-            model = experiment.get_model().to('cuda')
+            experiment = experiment_factory(len(contract['classes']), input_size=contract['input_size'])
+            model = experiment.get_model().to(device)
             model.load_state_dict(state['ema'])
-            report = evaluate_dataset(private, model, annotation, output, device='cuda',
+            options = dict(iou_sweep=True) if sweep else {}
+            report = evaluator(private, model, annotation, output, device=device,
                 input_size=tuple(contract['input_size']), seed=rows[0]['seed'],
-                allow_eval=allow_eval, chosen_score=contract['chosen_score'])
+                allow_eval=allow_eval, chosen_score=contract['chosen_score'], **options)
+        if marker:
+            with private.create_file(marker[2]) as file:
+                json.dump(dict(finished_at=lifecycle.now()), file)
+            marker[1].unlink()
         return dict(score_definitions=len(report['scores']), splits=sum(
             len(score['splits']) for score in report['scores'].values()))
 

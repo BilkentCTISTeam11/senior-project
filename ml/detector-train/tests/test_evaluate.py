@@ -352,3 +352,153 @@ def test_inference_retains_only_capped_nms_results_and_eval_directory_is_test(pr
     assert len(calls) == 2
     assert set(result['scores']['cls']['splits']) == {'test'}
     assert result['scores']['cls']['splits']['test']['classes'][0]['ap50'] == 1
+
+
+# ---- DETECTOR-FOLDS-01 Part B: IoU sweep and store-fold domains ----------------------------------
+
+def store_coco(videos=4, categories=2, domain='store-fold-test'):
+    data = coco(images=videos, categories=categories)
+    for index, image in enumerate(data['images']):
+        image.update(source='owner', domain=domain, code=f'M{index + 1:02d}', site_id='store')
+    return data
+
+
+def sweep(data, predictions, **kwargs):
+    return evaluate_predictions(data, predictions, iou_sweep=True, bootstrap=kwargs.pop('bootstrap', 0), **kwargs)
+
+
+def test_default_output_has_no_sweep_keys_and_sweep_keeps_ap50():
+    data = coco(images=2)
+    gt(data, 1)
+    gt(data, 2, bbox=(0, 0, 10, 10))
+    predictions = [prediction(score=.9), prediction(2, bbox=(0, 0, 10, 8), score=.8)]
+    off = evaluate_predictions(data, predictions, bootstrap=5)
+    on = sweep(data, predictions, bootstrap=5)
+    row_off, row_on = off['splits']['public-val']['classes'][0], on['splits']['public-val']['classes'][0]
+    assert 'ap50_95' not in row_off and 'mean_ap50_95' not in off['splits']['public-val']
+    extra = ('ap50_95', 'ap_by_iou')
+    assert [{k: v for k, v in c.items() if k not in extra} for c in on['splits']['public-val']['classes']] \
+        == off['splits']['public-val']['classes']
+    assert {k: v for k, v in row_on.items() if k not in ('ap50_95', 'ap_by_iou')} == row_off
+
+
+def test_iou_sweep_partial_thresholds_known_fraction():
+    data = coco(images=1, categories=1)
+    gt(data, bbox=(0, 0, 100, 100))
+    # IoU .72: a true positive at .50-.70 only (five of ten thresholds).
+    row = class_result(data, [prediction(bbox=(0, 0, 72, 100))], iou_sweep=True)
+    assert row['ap_by_iou'] == [1.0] * 5 + [0.0] * 5
+    assert row['ap50'] == 1.0 and row['ap50_95'] == pytest.approx(.5)
+
+
+def test_ignore_region_applies_at_every_threshold():
+    data = coco(images=2, categories=1)
+    data['images'][0]['ignore_regions'] = [dict(bbox=[0, 0, 100, 100], category_id=None)]
+    gt(data, 1, bbox=(0, 0, 100, 100))
+    gt(data, 2, bbox=(0, 0, 100, 100))
+    predictions = [prediction(1, bbox=(0, 0, 60, 100), score=.9), prediction(2, bbox=(0, 0, 100, 100), score=.8)]
+    row = class_result(data, predictions, iou_sweep=True)
+    # At .90 the first detection misses its box but sits inside the ignore region: no false positive.
+    assert row['ap_by_iou'][8] == pytest.approx(51 / 101)
+    assert row['ignored_detections'] == 0  # reported at IoU .50, where it is a match
+    assert row['ap_by_iou'][0] == pytest.approx(1.0)
+
+
+def test_store_domains_are_fold_domains_even_with_test_in_the_split_name():
+    data = store_coco(videos=3, domain='store-fold-val')
+    result = evaluate_predictions(data, [], bootstrap=0, split='test-export')
+    assert list(result['splits']) == ['store-val']
+    data = store_coco(videos=3)
+    assert list(evaluate_predictions(data, [], bootstrap=0, split='val-export')['splits']) == ['store-test']
+    plain = coco()
+    plain['images'][0].update(source='owner', site_id='s')
+    assert list(evaluate_predictions(plain, [], bootstrap=0, split='home-test')['splits']) == ['test']
+
+
+def test_store_domain_uses_video_units_and_insufficient_counts_videos():
+    data = store_coco(videos=4, categories=2)
+    for image in (1, 2):
+        for _ in range(20):
+            gt(data, image, category=1)
+    gt(data, 3, category=2)
+    result = sweep(data, [], bootstrap=1, store_bootstrap=20)
+    classes = result['splits']['store-test']['classes']
+    assert classes[0]['boxes'] == 40 and classes[0]['videos'] == 2 and classes[0]['status'] == 'insufficient'
+    assert 'sites' not in classes[0] and classes[0]['bootstrap_unit'] == 'video'
+    for image in (3, 4):
+        for _ in range(20):
+            gt(data, image, category=1)
+    ok = sweep(data, [], bootstrap=1, store_bootstrap=20)['splits']['store-test']['classes'][0]
+    assert ok['videos'] == 4 and ok['status'] == 'ok'
+
+
+def test_store_shared_resample_excludes_undefined_classes_not_zero():
+    data = store_coco(videos=4, categories=2)
+    for image in (1, 2, 3, 4):
+        gt(data, image, category=1)
+    gt(data, 1, category=2)
+    predictions = [prediction(i, category=1) for i in (1, 2, 3, 4)] + [prediction(1, category=2)]
+    result = sweep(data, predictions, bootstrap=1, store_bootstrap=200)
+    domain = result['splits']['store-test']
+    assert domain['mean_ap50'] == domain['mean_ap50_95'] == 1.0
+    # Class 2 exists only in M01: draws without M01 leave it out instead of scoring it 0.
+    assert domain['bootstrap'] == dict(unit='video', draws=200, videos=4, undefined_draws=domain['bootstrap']['undefined_draws'])
+    assert 0 < domain['bootstrap']['undefined_draws'] < 200
+    assert domain['mean_ap50_ci95'] == [1.0, 1.0] and domain['mean_ap50_95_ci95'] == [1.0, 1.0]
+    assert domain['classes'][1]['ap50_ci95'] == [1.0, 1.0]
+    assert domain['classes_without_gt'] == []
+
+
+def test_store_bootstrap_default_is_1000_draws_and_deterministic():
+    data = store_coco(videos=3, categories=1)
+    for image in (1, 2, 3):
+        gt(data, image)
+    predictions = [prediction(1), prediction(2, bbox=(0, 0, 8, 10)), prediction(3, bbox=(50, 50, 10, 10))]
+    first = evaluate_predictions(data, predictions, iou_sweep=True, seed=3)
+    second = evaluate_predictions(data, predictions, iou_sweep=True, seed=3)
+    assert first['splits']['store-test']['bootstrap']['draws'] == 1000
+    assert first == second
+    low, high = first['splits']['store-test']['mean_ap50_95_ci95']
+    assert 0 <= low <= first['splits']['store-test']['mean_ap50_95'] <= high <= 1
+
+
+def test_store_fewer_than_three_videos_has_no_interval():
+    data = store_coco(videos=2, categories=1)
+    gt(data, 1)
+    result = sweep(data, [prediction()], bootstrap=1)
+    domain = result['splits']['store-test']
+    assert domain['mean_ap50_ci95'] is None and domain['bootstrap']['draws'] == 0
+
+
+def test_empty_gt_classes_excluded_from_mean_and_listed():
+    data = store_coco(videos=3, categories=3)
+    gt(data, 1, category=1)
+    domain = sweep(data, [prediction(1, category=1)])['splits']['store-test']
+    assert domain['mean_ap50'] == domain['mean_ap50_95'] == 1.0
+    assert domain['classes_without_gt'] == ['class_2', 'class_3']
+    assert domain['classes'][1]['ap50_95'] is None
+    assert domain['mean_ap50_ok_classes'] is None  # one class with 1 box is 'insufficient', not ok
+
+
+def test_ok_class_means_use_status_ok_only():
+    data = store_coco(videos=4, categories=2)
+    for image in (1, 2, 3, 4):
+        for _ in range(5):
+            gt(data, image, category=1)
+    gt(data, 1, category=2)
+    predictions = [prediction(i, category=1, bbox=(0, 0, 10, 10)) for i in (1, 2, 3, 4)]
+    domain = sweep(data, predictions)['splits']['store-test']
+    assert [c['status'] for c in domain['classes']] == ['ok', 'insufficient']
+    assert domain['mean_ap50_ok_classes'] == domain['classes'][0]['ap50']
+    assert domain['mean_ap50_95_ok_classes'] == domain['classes'][0]['ap50_95']
+
+
+def test_markdown_adds_ap5095_column_and_single_store_caveat(tmp_path):
+    from renoda_train.evaluate import _markdown
+    data = store_coco(videos=3, categories=1)
+    gt(data, 1)
+    report = dict(quality_gate='q', scores={'obj_cls': sweep(data, [prediction()])})
+    text = _markdown(report)
+    assert 'AP50-95' in text and 'one store' in text
+    off = dict(quality_gate='q', scores={'obj_cls': evaluate_predictions(coco(), [], bootstrap=0)})
+    assert 'AP50-95' not in _markdown(off) and 'one store' not in _markdown(off)

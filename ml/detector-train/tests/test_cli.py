@@ -81,3 +81,12 @@ def test_allow_tainted_val_is_an_explicit_fit_flag(monkeypatch, capsys):
     assert cli.main(['fit', '--export', 'synthetic', '--allow-tainted-val']) == 0
     assert calls == [dict(allow_tainted_val=True)]
     assert json.loads(capsys.readouterr().out) == dict(completed=1, stopped=0)
+
+
+def test_evaluate_test_split_is_routed_to_evaluate_run(monkeypatch, capsys):
+    monkeypatch.setattr(cli, 'PrivateRoot', lambda: SimpleNamespace(startup=lambda: None))
+    calls = []
+    monkeypatch.setattr(train, 'evaluate_run', lambda *args: calls.append(args) or dict(score_definitions=2, splits=2))
+    assert cli.main(['evaluate', '--run', 'yolox-x-full', '--split', 'test']) == 0
+    assert calls[0][1:] == ('yolox-x-full', 'test')
+    assert json.loads(capsys.readouterr().out) == dict(score_definitions=2, splits=2)
