@@ -66,7 +66,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M52 | 60 | 60 | 138 | 457 | 0 | 173 | 60/60 | Done r139 (Claude) |
 | M53 | 60 | 60 | 99 | 560 | 0 | 205 | 60/60 | Done r100 (Claude) |
 | M54 | 60 | 60 | 78 | 663 | 0 | 177 | 60/60 | Done r79 (Claude) |
-| M55 | 90 | 90 | 126 | 921 | 1 | 162 | 0/90 | Not started |
+| M55 | 90 | 90 | 126 | 921 | 1 | 162 | 90/90 | Done r127 (Claude) |
 | M56 | 60 | 60 | 117 | 890 | 0 | 172 | 0/60 | Not started |
 | M57 | 60 | 60 | 125 | 682 | 1 | 135 | 0/60 | Not started |
 | M58 | 60 | 60 | 76 | 501 | 0 | 103 | 0/60 | Not started |
@@ -662,3 +662,7 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 ### M54 (port 8813, r78 → r79)
 - Living/dining showroom. All 60 frames scanned; potted tree is `potted_plant`; gold candle holders and urns on the sideboard are `decoration` (no lamp parts), mirror reflections are ignore regions.
 - No geometry changes; certified 60/60 exhaustive (663 positive, 0 class-ignore, 177 regions).
+
+### M55 (port 8814, r126 → r127)
+- Sofa/TV-unit showroom. All 90 frames scanned; the red vase with gold glitter stems is `decoration` (artificial ornament, not a plant), spiral staircase has no class, mirror reflections are ignore regions.
+- No geometry changes; certified 90/90 exhaustive (921 positive, 1 class-ignore, 162 regions).
