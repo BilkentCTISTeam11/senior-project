@@ -666,7 +666,15 @@ def git_commit():
     return value
 
 
+def canonical_order(record):
+    """Owner rows by (split, code, frame_id), then public rows by (split, source, key)."""
+    key = record['key'] if isinstance(record['key'], tuple) else (record['key'],)
+    source = record['image']['source']
+    return (source != 'owner', record['split'], source, *map(str, key))
+
+
 def write_outputs(private, stage, records, classes):
+    records = sorted(records, key=canonical_order)
     categories = [dict(id=i+1, name=name) for i, name in enumerate(classes)]
     coco = {split: dict(images=[], annotations=[], categories=categories) for split in ('train', 'val')}
     attribution, box_counts = [], {split: {} for split in coco}

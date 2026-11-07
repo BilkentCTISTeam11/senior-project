@@ -25,7 +25,8 @@ for package, module in (
 @pytest.fixture(autouse=True)
 def historical_era4(request, monkeypatch, tmp_path):
     if request.module.__name__ not in {
-            'test_class_eras', 'test_class_era4', 'test_export', 'test_export_cli'}:
+            'test_class_eras', 'test_class_era4', 'test_export', 'test_export_cli',
+            'test_export_golden', 'test_export_folds'}:
         return
     from renoda_data import export
     config = json.loads(export.CLASSES_PATH.read_text())
