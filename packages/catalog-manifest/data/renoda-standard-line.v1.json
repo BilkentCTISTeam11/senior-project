@@ -1,5 +1,5 @@
 {
-  "note": "CV3-02 §11 frozen Renoda standard kitchen line, version 1. Shared by the engine tests (02a), the seed CLI (02c, which resolves acceptsCategorySlugs to category ids and stores the payloads as template revisions) and the web fixture (02b). Sizes in metres; fridgeSplit in mm from the floor. A change here is a reviewed geometry/data change: write a new version file instead of editing this one once seeded. CV3-04a added the five worktop entries and their worktop.* material keys (options are add-only, so no new line or template revision is needed; the finish is stored on the run, ADR-04-1). Sinks and hobs bind as CV2-09 recess guests (CV3-00 §4.3), not as slots. CV3-00 D13 (2026-11-04, owner): an add-only revision of the seeded line: the full-height Boy dolgu filler template (FILLER, 0.03–0.15 × 2.00–2.40) beside tall units, and the end panel yan-panel in the front finish (R12: a new template revision via --revise-templates; stored members keep revision 1).",
+  "note": "CV3-02 §11 frozen Renoda standard kitchen line, version 1. Shared by the engine tests (02a), the seed CLI (02c, which resolves acceptsCategorySlugs to category ids and stores the payloads as template revisions) and the web fixture (02b). Sizes in metres; fridgeSplit in mm from the floor. A change here is a reviewed geometry/data change: write a new version file instead of editing this one once seeded. CV3-04a added the five worktop entries and their worktop.* material keys (options are add-only, so no new line or template revision is needed; the finish is stored on the run, ADR-04-1). Sinks and hobs bind as CV2-09 recess guests (CV3-00 §4.3), not as slots. CV3-05a5a (2026-11-07, owner approval of CV3-05a5-market-options.md): add-only line options, 10 fronts, 5 handles, 2 carcass and 5 worktops with tiers 0-3 and flat colours (stored designs and existing entries are untouched; prices live in the RateCardV1, not here). CV3-00 D13 (2026-11-04, owner): an add-only revision of the seeded line: the full-height Boy dolgu filler template (FILLER, 0.03–0.15 × 2.00–2.40) beside tall units, and the end panel yan-panel in the front finish (R12: a new template revision via --revise-templates; stored members keep revision 1).",
   "version": 1,
   "line": {
     "slug": "renoda-standart",
@@ -62,6 +62,86 @@
           "colourHex": "#6b4a33",
           "materialKey": "front.walnut",
           "tier": 1
+        },
+        {
+          "id": "cream-matt",
+          "labelTr": "Mat krem",
+          "labelEn": "Matt cream",
+          "colourHex": "#e6dcc6",
+          "materialKey": "front.cream-matt",
+          "tier": 0
+        },
+        {
+          "id": "greige-matt",
+          "labelTr": "Mat kum (greige)",
+          "labelEn": "Matt greige",
+          "colourHex": "#b9ad9c",
+          "materialKey": "front.greige-matt",
+          "tier": 0
+        },
+        {
+          "id": "oak-grey",
+          "labelTr": "Gri meşe",
+          "labelEn": "Grey oak",
+          "colourHex": "#9a8f82",
+          "materialKey": "front.oak-grey",
+          "tier": 1
+        },
+        {
+          "id": "oak-dark",
+          "labelTr": "Koyu meşe",
+          "labelEn": "Dark oak",
+          "colourHex": "#8a6a47",
+          "materialKey": "front.oak-dark",
+          "tier": 1
+        },
+        {
+          "id": "sage-matt",
+          "labelTr": "Mat adaçayı yeşili",
+          "labelEn": "Matt sage green",
+          "colourHex": "#8c9b84",
+          "materialKey": "front.sage-matt",
+          "tier": 1
+        },
+        {
+          "id": "navy-matt",
+          "labelTr": "Mat lacivert",
+          "labelEn": "Matt navy",
+          "colourHex": "#2f3e55",
+          "materialKey": "front.navy-matt",
+          "tier": 1
+        },
+        {
+          "id": "lake-white-silk",
+          "labelTr": "İpek mat beyaz lake",
+          "labelEn": "Silk-matt white lacquer",
+          "colourHex": "#f0efe9",
+          "materialKey": "front.lake-white-silk",
+          "tier": 2
+        },
+        {
+          "id": "lake-black-matt",
+          "labelTr": "Mat siyah lake",
+          "labelEn": "Matt black lacquer",
+          "colourHex": "#232323",
+          "materialKey": "front.lake-black-matt",
+          "tier": 2
+        },
+        {
+          "id": "lake-green-deep",
+          "labelTr": "Koyu yeşil lake",
+          "labelEn": "Deep green lacquer",
+          "colourHex": "#34493d",
+          "materialKey": "front.lake-green-deep",
+          "tier": 3
+        },
+        {
+          "id": "lake-navy-deep",
+          "labelTr": "Gece mavisi lake",
+          "labelEn": "Midnight blue lacquer",
+          "colourHex": "#1f2b3f",
+          "materialKey": "front.lake-navy-deep",
+          "tier": 3
         }
       ],
       "handle": [
@@ -96,6 +176,46 @@
           "colourHex": "#8c8f93",
           "materialKey": "handle.gola",
           "tier": 1
+        },
+        {
+          "id": "knob-black",
+          "labelTr": "Siyah düğme kulp",
+          "labelEn": "Black knob",
+          "colourHex": "#1f1f1f",
+          "materialKey": "handle.knob-black",
+          "tier": 0
+        },
+        {
+          "id": "bar-gold",
+          "labelTr": "Altın çubuk kulp",
+          "labelEn": "Gold bar handle",
+          "colourHex": "#b8975a",
+          "materialKey": "handle.bar-gold",
+          "tier": 2
+        },
+        {
+          "id": "bar-bronze",
+          "labelTr": "Mat bronz çubuk kulp",
+          "labelEn": "Matt bronze bar handle",
+          "colourHex": "#7a5c3e",
+          "materialKey": "handle.bar-bronze",
+          "tier": 2
+        },
+        {
+          "id": "profile-black",
+          "labelTr": "Siyah profil kulp",
+          "labelEn": "Black profile handle",
+          "colourHex": "#1f1f1f",
+          "materialKey": "handle.profile-black",
+          "tier": 2
+        },
+        {
+          "id": "push-open",
+          "labelTr": "Dokun-aç (kulpsuz)",
+          "labelEn": "Push-open (handleless)",
+          "colourHex": "#8c8f93",
+          "materialKey": "handle.push-open",
+          "tier": 2
         }
       ],
       "carcass": [
@@ -122,6 +242,22 @@
           "colourHex": "#c8a77c",
           "materialKey": "carcass.oak-light",
           "tier": 1
+        },
+        {
+          "id": "grey-light",
+          "labelTr": "Açık gri",
+          "labelEn": "Light grey",
+          "colourHex": "#cfd0d0",
+          "materialKey": "carcass.grey-light",
+          "tier": 0
+        },
+        {
+          "id": "black-matt",
+          "labelTr": "Mat siyah (HPL)",
+          "labelEn": "Matt black (HPL)",
+          "colourHex": "#232323",
+          "materialKey": "carcass.black-matt",
+          "tier": 2
         }
       ],
       "worktop": [
@@ -164,6 +300,46 @@
           "colourHex": "#f3f2ee",
           "materialKey": "worktop.white-quartz",
           "tier": 2
+        },
+        {
+          "id": "dark-stone-lam",
+          "labelTr": "Koyu gri taş görünümlü laminat",
+          "labelEn": "Dark grey stone-look laminate",
+          "colourHex": "#5f6063",
+          "materialKey": "worktop.dark-stone-lam",
+          "tier": 0
+        },
+        {
+          "id": "oak-solid",
+          "labelTr": "Masif meşe",
+          "labelEn": "Solid oak",
+          "colourHex": "#b0834f",
+          "materialKey": "worktop.oak-solid",
+          "tier": 1
+        },
+        {
+          "id": "granite-grey",
+          "labelTr": "Gri granit",
+          "labelEn": "Grey granite",
+          "colourHex": "#6c6e70",
+          "materialKey": "worktop.granite-grey",
+          "tier": 2
+        },
+        {
+          "id": "quartz-anthracite",
+          "labelTr": "Antrasit kuvars",
+          "labelEn": "Anthracite quartz",
+          "colourHex": "#3a3b3d",
+          "materialKey": "worktop.quartz-anthracite",
+          "tier": 2
+        },
+        {
+          "id": "porcelain-marble",
+          "labelTr": "Beyaz mermer desenli porselen",
+          "labelEn": "White marble-look porcelain",
+          "colourHex": "#ecebe6",
+          "materialKey": "worktop.porcelain-marble",
+          "tier": 3
         }
       ]
     }

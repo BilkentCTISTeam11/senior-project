@@ -401,6 +401,8 @@ describe('CV3-02a carcass constants', () => {
       { path: 'panelT', code: 'not-representable' }, { path: 'backT', code: 'too-small' }, { path: 'toeRecess', code: 'too-large' },
     ]);
     expect([handleStyleOf('handle.bar-steel'), handleStyleOf('handle.knob-steel'), handleStyleOf('handle.gola'), handleStyleOf(undefined)]).toEqual(['bar', 'knob', 'gola', 'bar']);
+    // CV3-05a5a: knob-black is a knob; push-open and profile-black have no geometry of their own yet and draw as a bar.
+    expect([handleStyleOf('handle.knob-black'), handleStyleOf('handle.push-open'), handleStyleOf('handle.profile-black'), handleStyleOf('handle.bar-gold')]).toEqual(['knob', 'bar', 'bar', 'bar']);
   });
 });
 

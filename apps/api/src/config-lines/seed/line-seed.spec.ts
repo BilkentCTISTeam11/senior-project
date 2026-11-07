@@ -80,6 +80,20 @@ describe('line options merge (add only)', () => {
     expect(merged.next.frontFinish[0]!.colourHex).toBe('#000000');
   });
 
+  it('CV3-05a5a: the approved market options are a pure addition to the 18 seeded entries (no conflict, no change)', () => {
+    const data = loadRenodaStandardLine().line.options;
+    const counts = { frontFinish: 6, handle: 4, carcass: 3, worktop: 5 } as const;
+    const seeded = ConfigLineOptionsSchema.parse(Object.fromEntries(Object.entries(counts).map(([kind, n]) => [kind, data[kind as keyof typeof counts].slice(0, n)])));
+    const merged = mergeLineOptions(seeded, data);
+    expect([merged.conflicts, merged.hidden]).toEqual([[], []]);
+    expect(merged.added).toHaveLength(22);
+    expect(stableJson(merged.next)).toBe(stableJson(data));
+    expect(Object.keys(counts).map((kind) => data[kind as keyof typeof counts].length)).toEqual([16, 9, 5, 10]);
+    // Every new entry has a tier and a flat colour (no paid assets).
+    for (const kind of Object.keys(counts) as (keyof typeof counts)[])
+      for (const o of data[kind]) expect([o.id, typeof o.tier, /^#[0-9a-f]{6}$/.test(o.colourHex ?? '')]).toEqual([o.id, 'number', true]);
+  });
+
   it('is a no-op on the data itself', () => {
     const data = loadRenodaStandardLine().line.options;
     const merged = mergeLineOptions(data, data);
