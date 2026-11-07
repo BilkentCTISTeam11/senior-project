@@ -60,7 +60,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M46 | 60 | 60 | 207 | 929 | 229 | 0 | 60/60 | Done r208 (Claude) |
 | M47 | 120 | 120 | 712 | 1359 | 24 | 102 | 120/120 | Done r713 (Claude) |
 | M48 | 60 | 60 | 314 | 228 | 88 | 0 | 60/60 | Done r315 (Claude) |
-| M49 | 180 | 180 | 427 | 907 | 64 | 177 | 0/180 | Not started |
+| M49 | 180 | 180 | 427 | 907 | 64 | 177 | 180/180 | Done r428 (Claude) |
 | M50 | 60 | 60 | 71 | 561 | 0 | 115 | 0/60 | Not started |
 | M51 | 60 | 60 | 196 | 750 | 0 | 143 | 0/60 | Not started |
 | M52 | 60 | 60 | 138 | 457 | 0 | 173 | 0/60 | Not started |
@@ -637,3 +637,8 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 ### M48 (port 8807, r314 → r315)
 - Mattress showroom (Yumoş). All 60 frames scanned; no headboard lamps, pendants, grilles or planters. Round hanging product signs stay unlabelled, consistent with M45–M47.
 - No geometry changes; certified 60/60 exhaustive (228 positive, 88 class-ignore, 0 regions).
+
+### M49 (port 8808, r427 → r428)
+- Furniture showroom (bedroom/kids sets). All 180 frames scanned; no headboard lamps, pendants, grilles or planters needing change.
+- Open owner question: a large bark-textured column (artificial palm trunk, frames 38, 50, 53, 161, 168) is visible only as trunk with no pot or foliage; left unlabelled. If the owner wants trunk-only views as `potted_plant`, add in the final sweep.
+- No geometry changes; certified 180/180 exhaustive (907 positive, 64 class-ignore, 177 regions).
