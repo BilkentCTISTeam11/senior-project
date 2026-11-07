@@ -394,3 +394,42 @@ test('the member toolbar is reachable beside the phone kitchen sheet; the module
   await expect(module).toBeHidden();
   expect(await sheet.evaluate((el) => !!el.closest('[role="dialog"]')?.hasAttribute('inert'))).toBe(false);
 });
+
+/** CV3-05a5b: the option picker from the kitchen sheet's look rows: the shown delta is the real change of the price. */
+test('option picker: Kapak for the whole kitchen moves the price by exactly the shown delta; Esc and the close X', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { designId } = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  const sheet = await createL(page);
+  const midKurus = () =>
+    page.evaluate(async () => {
+      const resources = performance.getEntriesByType('resource').map((e) => e.name);
+      const { useEditorStore } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/editor.store.ts'))!);
+      const { priceOfScene } = await import(/* @vite-ignore */ resources.find((n) => n.includes('/src/editor/kitchenPrice.ts'))!);
+      const st = useEditorStore.getState();
+      return priceOfScene(st, st.scene).mid as number;
+    });
+  await sheet.getByTestId('picker-row-frontFinish').click();
+  const picker = page.getByTestId('kitchen-picker-sheet');
+  await expect(picker).toBeVisible();
+  await expect(picker.getByTestId('kitchen-picker-total')).toContainText('KDV dahil');
+  const before = await midKurus();
+  const card = picker.locator('[data-card="lake-green-deep"]');
+  const shown = (await card.locator('[id*="-d-"]').textContent())!;
+  await card.click();
+  const after = await midKurus();
+  expect(after).toBeGreaterThan(before);
+  const lira = Math.round(((after - before) * 1.2) / 100 / 50) * 50;
+  expect(shown.replace(/[^\d]/g, '')).toBe(String(lira));
+  expect(await store<number>(page, 'return s.getState().past.length')).toBe(2);
+  // Esc closes the picker first, the kitchen sheet stays.
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(sheet).toBeVisible();
+  // Close X.
+  await sheet.getByTestId('picker-row-handle').click();
+  await expect(picker).toBeVisible();
+  await picker.getByRole('button', { name: 'Kapat', exact: true }).first().click();
+  await expect(picker).toBeHidden();
+});

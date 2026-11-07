@@ -3,7 +3,7 @@
  * disabled chip names its reason, from a check of that size) and an "Özel" −/+ 1 cm stepper with a cm field; the
  * "Konum" −/+ 1 / 5 cm stepper along the run (m10, for touch screen-reader users); heights (wall 54/72/90, top-aligned;
  * tall 217/235); the depth when it is not fixed; the declared options (infeasible values disabled; `blindSide` only
- * shown, it follows the corner); the look with "Diziyle aynı"; "Türünü değiştir" within the line. Steppers coalesce
+ * shown, it follows the corner); the look as summary rows that open the option picker (05a5b); "Türünü değiştir" within the line. Steppers coalesce
  * (m6) and every press is checked; a refused press says why.
  */
 import { useEffect, useId, useMemo, useState } from 'react';
@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { layoutRuns, runKindAccepts } from '@keyif/scene-engine';
 import type { PlacedItemConfig } from '@keyif/scene-schema';
 import { ChipRadios, Disclosure, PRESS } from './KitchenControls';
+import { KitchenLookRow } from './KitchenLookRow';
 import { dimsOf, useEditorStore } from './editor.store';
 import { kitchenRefusalText, type ModuleConfigPatch, type RunActionResult } from './kitchen';
 import { runScreenSign } from './kitchenCamera';
@@ -76,7 +77,7 @@ function Stepper({
 }
 
 export function KitchenModuleSheet({ id }: { id: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const templates = useEditorStore((s) => s.templates);
@@ -139,16 +140,6 @@ export function KitchenModuleSheet({ id }: { id: string }) {
   const resize = (size: { width?: number; height?: number; depth?: number }, coalesce = false) => report(s().resizeModule(id, size, { coalesce }));
   const configure = (patch: ModuleConfigPatch, coalesce = false) => report(s().setModuleConfig(id, patch, { coalesce }));
   const { width: wr, height: hr, depth: dr } = payload.params;
-  const runMode = (kind: (typeof LOOK)[number]) => {
-    const counts = new Map<string, number>();
-    for (const m of l.members) {
-      const v = m.item.config?.[kind];
-      if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
-    }
-    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
-  };
-  const lineOptions = entry.lineOptions;
-  const label = (o: { labelTr: string; labelEn: string }) => (i18n.language.startsWith('tr') ? o.labelTr : o.labelEn);
   const optionLabel = (key: string, v: string | number | boolean) => t(`editor.kitchen.optionValue.${key}.${String(v)}`, { defaultValue: String(v) });
   const types = [...templates.entries()].filter(([pid, e]) => pid !== item.productId && e.lineId === entry.lineId && e.lineStatus === 'ACTIVE' && e.available && runKindAccepts(l.run.kind, e.moduleType));
 
@@ -263,24 +254,13 @@ export function KitchenModuleSheet({ id }: { id: string }) {
               </section>
             ) : null,
           )}
-          {LOOK.filter((k) => payload.finishKinds.includes(k)).map((kind) => {
-            const list = lineOptions[kind].filter((o) => !o.hidden);
-            const same = runMode(kind);
-            return (
-              <section key={kind}>
-                <h4 id={`${ids}-l-${kind}`} className="mb-1.5 text-[13px] font-semibold">{t(`editor.kitchen.look.${kind}`)}</h4>
-                <ChipRadios
-                  labelledBy={`${ids}-l-${kind}`}
-                  value={config[kind] ?? null}
-                  onChange={(v) => configure({ [kind]: v === '__run' ? same : v })}
-                  options={[
-                    ...(same && same !== config[kind] ? [{ value: '__run', label: t('editor.kitchen.module.sameAsRun') }] : []),
-                    ...list.map((o) => ({ value: o.id, label: label(o) })),
-                  ]}
-                />
-              </section>
-            );
-          })}
+          {/* CV3-05a5b: the look chips became summary rows; each opens the option picker (module scope first). */}
+          {LOOK.filter((k) => payload.finishKinds.includes(k)).map((kind) => (
+            <KitchenLookRow key={kind} target={{ kind, scope: 'module', runId: item.runId, moduleId: id }} />
+          ))}
+          {l.run.kind === 'BASE' && (
+            <KitchenLookRow target={{ kind: 'worktop', scope: 'run', runId: item.runId }} title={t('editor.kitchen.picker.entry.worktopRun')} />
+          )}
           </Disclosure>
           )}
           {types.length > 0 && (

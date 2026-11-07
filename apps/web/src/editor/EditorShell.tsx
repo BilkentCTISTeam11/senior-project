@@ -5,7 +5,7 @@ import { effectiveProduct } from '@keyif/scene-engine';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../catalog/catalog.api';
 import { Alert } from '../components/ui/Alert';
@@ -35,6 +35,8 @@ import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
+const KitchenOptionPicker = lazy(() => import('./KitchenOptionPicker').then((m) => ({ default: m.KitchenOptionPicker })));
+
 export const LIFTED_BOTTOM =
   'bottom-[max(0.75rem,env(safe-area-inset-bottom),calc(var(--editor-sheet-h,0px)+0.5rem))]';
 
@@ -343,6 +345,11 @@ export function EditorShell({
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'kitchen' && store.customFurnitureEnabled && <KitchenSheet onClose={closeSheet} onSave={onSave} />}
       {!readOnly && !walking && store.kitchenModule && store.customFurnitureEnabled && <KitchenModuleSheet id={store.kitchenModule} />}
+      {!readOnly && !walking && store.kitchenPicker && store.customFurnitureEnabled && (
+        <Suspense fallback={null}>
+          <KitchenOptionPicker target={store.kitchenPicker} />
+        </Suspense>
+      )}
       {!readOnly && <KitchenAnnouncer />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
 

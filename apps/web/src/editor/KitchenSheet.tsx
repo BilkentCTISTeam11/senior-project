@@ -33,6 +33,7 @@ import {
   type RunRefusal,
 } from './kitchen';
 import type { KitchenCreateRequest } from './kitchen.store';
+import { KitchenLookRow } from './KitchenLookRow';
 import { KitchenModuleList } from './KitchenModuleList';
 import { KitchenPalette } from './KitchenPalette';
 import { KitchenPlanPicker, wallRefKey } from './KitchenPlanPicker';
@@ -137,7 +138,6 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
   const loadKitchenCatalog = useEditorStore((s) => s.loadKitchenCatalog);
   const createKitchen = useEditorStore((s) => s.createKitchen);
   const preview = useEditorStore(selectKitchenPreview);
-  const lookId = useId();
   const me = useMe();
   const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
   // Review m11: the draft outlives a walkthrough round trip (the sheet remounts at its setup step).
@@ -237,7 +237,6 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
   const [lastCorners, setLastCorners] = useState<KitchenCornerOptions[]>([]);
   if (summary && summary.corners !== lastCorners) setLastCorners(summary.corners);
   const corners = summary?.corners ?? (plan && 'refused' in plan && plan.refused === 'corner' ? lastCorners : []);
-  const label = (o: { labelTr: string; labelEn: string }) => (i18n.language.startsWith('tr') ? o.labelTr : o.labelEn);
 
   const placements = scene ? (summary?.placements ?? 0) + placementCount(scene) : 0;
   const overQuota = overPlacementLimit(scene, limit);
@@ -283,6 +282,14 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
             </>
           )}
           <KitchenModuleList />
+          <section className="mt-3" data-testid="kitchen-look-rows">
+            <h3 className={legendClass}>{t('editor.kitchen.picker.entry.section')}</h3>
+            <div className="space-y-2">
+              {LOOK_KINDS.map((kind) => (
+                <KitchenLookRow key={kind} target={{ kind, scope: 'kitchen' }} />
+              ))}
+            </div>
+          </section>
           <h3 ref={step === 'modules' ? heading : undefined} tabIndex={-1} className={cn(legendClass, 'mt-3 outline-none')}>
             {t('editor.kitchen.palette.title')}
           </h3>
@@ -432,21 +439,11 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
         {options && (
           <fieldset className={sectionClass}>
             <legend className={legendClass}>{t('editor.kitchen.look.title')}</legend>
-            {LOOK_KINDS.map((kind) => {
-              const list = options[kind].filter((o) => !o.hidden);
-              if (!list.length) return null;
-              return (
-                <div key={kind} className="mb-2">
-                  <p id={`${lookId}-${kind}`} className="mb-1 text-xs text-ink-700">{t(`editor.kitchen.look.${kind}`)}</p>
-                  <ChipRadios
-                    labelledBy={`${lookId}-${kind}`}
-                    value={shownLook(kind)}
-                    onChange={(id) => update({ look: { ...draft.look, [kind]: id } })}
-                    options={list.map((o) => ({ value: o.id, label: label(o) }))}
-                  />
-                </div>
-              );
-            })}
+            <div className="space-y-2">
+              {LOOK_KINDS.filter((kind) => options[kind].some((o) => !o.hidden)).map((kind) => (
+                <KitchenLookRow key={kind} target={{ kind, scope: 'kitchen', draft: true }} />
+              ))}
+            </div>
           </fieldset>
         )}
         <section className={cn(sectionClass, 'rounded-xl bg-white p-3 ring-1 ring-ink-200')} aria-labelledby="kitchen-summary" data-testid="kitchen-summary">
