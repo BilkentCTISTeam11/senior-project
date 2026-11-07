@@ -14,6 +14,8 @@ import {
 } from '@keyif/scene-schema';
 import { type PreviousAnchors } from './anchors';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
+import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
+import { softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
   isRecessGuest,
@@ -81,6 +83,14 @@ export interface ProductDims {
   allowedAnchors?: AnchorType[];
   /** Category support capability; guest validation is introduced in CV2-08a2. */
   carriesItems?: boolean;
+  /**
+   * Task 63: guest category slugs this (FLOOR) host accepts although `carriesItems` is false (cushions on a sofa or bed),
+   * and the seat height as a fraction of the model height they rest at. Server-derived like the other capabilities.
+   */
+  softHostGuests?: readonly string[];
+  softHostSeatFraction?: number | null;
+  /** Task 63: the product name, only so issue details can name the items (`ITEM_OVERLAP`). */
+  name?: string;
   /** Catalog category slug (e.g. "hali", "sandalye"); drives the overlap exceptions below. */
   categorySlug?: string;
   /**
@@ -959,17 +969,30 @@ export function validateScene(
         } else {
           // A request that cannot be honoured (invalid depth/shape/no current asset) never degrades silently.
           if (p.dims.recessPlacementReason) block(p.dims.recessPlacementReason);
-          if (host.dims.carriesItems !== true) {
+          // Task 63: a soft host (sofa, bed) accepts only its listed guest categories, at the seat plane.
+          const carries = host.dims.carriesItems === true;
+          const seatFraction = carries ? null : softSeatFraction(host.dims, host.anchor, p.dims);
+          if (!carries && seatFraction === null) {
             if (sameBinding) issues.push({
               code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
               message: 'The saved supporting surface no longer accepts new items.',
             });
             else block('host-disabled');
           }
-          const support = surfaceSupport(host.fp, host.item.position.y, host.dims.height, host.dims.heightMap, p.fp);
+          // A saved cushion whose host stopped being soft (rule rolled back, fraction edited) keeps its warning, not a BLOCK:
+          // its y is judged against the seat range, not the host top.
+          const support = seatFraction !== null
+            ? softSeatSupport(host.fp, host.item.position.y, host.dims.height, seatFraction, p.fp)
+            : surfaceSupport(host.fp, host.item.position.y, host.dims.height, host.dims.heightMap, p.fp);
+          const y = p.item.position.y, tol = SURFACE_BASE_TOLERANCE + SURFACE_NUMERIC_EPSILON;
+          const inSeatRange = (r: { min: number; max: number }) => y >= r.min - tol && y <= r.max + tol;
           if (!support.supported) block(support.reason);
-          else if (!Number.isFinite(p.item.position.y) ||
-            Math.abs(p.item.position.y - support.topY) > SURFACE_BASE_TOLERANCE + SURFACE_NUMERIC_EPSILON)
+          else if (!Number.isFinite(y)) block('base-height');
+          else if (support.source === 'seat-fraction') {
+            // Any y in [bottom + 5% h, bottom + 95% h] is a seat; the fraction is the preferred spot, never required.
+            if (!inSeatRange(support.range!)) block('base-height');
+          } else if (Math.abs(y - support.topY) > tol &&
+            !(sameBinding && !carries && inSeatRange(softSeatRange(host.item.position.y, host.dims.height))))
             block('base-height');
         }
       }
@@ -1189,19 +1212,12 @@ export function validateScene(
     }
   }
 
-  // CV3-03 m16: two wall-anchored items whose footprints and heights overlap, one of them a run member, unless exempt
-  // (members of one resolved run, a resolved corner pair, slot guest and host). Covers free shelves against wall units
-  // and T-joins of different runs.
+  // Task 63 B + C: wall-vs-wall overlap is a BLOCK (no run-member shortcut, no legacy softening), wall-vs-floor a WARNING.
   const wallItems = placed.filter((p) => p.anchor === 'WALL');
-  for (let i = 0; i < wallItems.length; i++)
-    for (let j = i + 1; j < wallItems.length; j++) {
-      const a = wallItems[i]!, b = wallItems[j]!;
-      if (!layout.memberOf.has(a.id) && !layout.memberOf.has(b.id)) continue;
-      if (overlapExempt(a, b)) continue;
-      const band = Math.min(a.item.position.y + a.dims.height, b.item.position.y + b.dims.height) - Math.max(a.item.position.y, b.item.position.y);
-      if (band > 1e-4 && convexPolygonsOverlap(a.corners, b.corners))
-        issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id], message: 'Two wall items overlap.', details: { kind: 'wall' } });
-    }
+  issues.push(...wallOverlapIssues(wallItems, overlapExempt));
+  issues.push(...wallFloorIssues(wallItems, floorItems, (e) => productKind(e.dims, e.anchor) === 'rug',
+    // Two run members are judged by the run engine (RUN_STACK_CONFLICT and friends), not twice.
+    (a, b) => overlapExempt(a, b) || (layout.memberOf.has(a.id) && layout.memberOf.has(b.id))));
 
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.

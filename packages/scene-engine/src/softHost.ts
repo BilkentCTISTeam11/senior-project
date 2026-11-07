@@ -1,0 +1,61 @@
+/**
+ * Task 63 — soft hosts. A sofa, armchair or bed does not carry items (owner rule 2026-10-24) but accepts the guest
+ * categories its rule lists (cushions). The guest rests on the seat plane, a fixed fraction of the host's model height
+ * (the heightMap is a follow-up: most seeded sofas have none). One pure definition for the server and the editor.
+ */
+import type { AnchorType } from '@keyif/scene-schema';
+import { isRecessGuest } from './recessPlacement';
+import { surfaceSupport, type SurfaceSupport } from './surfaceSupport';
+import type { Footprint } from './geometry';
+import type { ProductDims } from './validation';
+
+export const SOFT_SEAT_MIN_FRACTION = 0.05;
+export const SOFT_SEAT_MAX_FRACTION = 0.95;
+/** A model whose height is outside this band is not trusted to carry the fraction (fail closed). Metres. */
+export const SOFT_HOST_HEIGHT_BAND = { min: 0.6, max: 1.3 } as const;
+
+/** The seat fraction a FLOOR host offers this guest, or null when it is not a soft host for it. */
+export function softSeatFraction(
+  host: ProductDims,
+  hostAnchor: AnchorType,
+  guest: Pick<ProductDims, 'categorySlug'>,
+): number | null {
+  const f = host.softHostSeatFraction;
+  if (hostAnchor !== 'FLOOR' || typeof f !== 'number' || !Number.isFinite(f)) return null;
+  if (f < SOFT_SEAT_MIN_FRACTION || f > SOFT_SEAT_MAX_FRACTION) return null;
+  if (!guest.categorySlug || !host.softHostGuests?.includes(guest.categorySlug)) return null;
+  if (!(host.height >= SOFT_HOST_HEIGHT_BAND.min && host.height <= SOFT_HOST_HEIGHT_BAND.max)) return null;
+  return f;
+}
+
+/**
+ * Whether `host` (placed with `hostAnchor`) may carry `guest`: the recess capability for a recessed guest, otherwise
+ * `carriesItems` or the soft-host list. The one definition the picker, drag, bundles, replacement and validation share.
+ */
+export function hostAcceptsGuest(host: ProductDims | undefined, hostAnchor: AnchorType, guest: ProductDims | undefined): boolean {
+  if (!host) return false;
+  if (isRecessGuest(guest)) return host.acceptsRecessed === true;
+  return host.carriesItems === true || (guest !== undefined && softSeatFraction(host, hostAnchor, guest) !== null);
+}
+
+/** The y range a soft guest may rest in (fraction edits or a rollback never make saved cushions unsavable). */
+export function softSeatRange(bottomY: number, height: number) {
+  return { min: bottomY + SOFT_SEAT_MIN_FRACTION * height, max: bottomY + SOFT_SEAT_MAX_FRACTION * height };
+}
+
+export type SeatSupport =
+  | { supported: true; topY: number; source: 'seat-fraction'; range: { min: number; max: number } }
+  | Extract<SurfaceSupport, { supported: false }>;
+
+/** Footprint support as `surfaceSupport` (no heightMap), with the top at the seat plane. */
+export function softSeatSupport(
+  host: Footprint,
+  bottomY: number,
+  height: number,
+  fraction: number,
+  guest: Footprint,
+): SeatSupport {
+  const base = surfaceSupport(host, bottomY, height, undefined, guest);
+  if (!base.supported) return base;
+  return { supported: true, topY: bottomY + fraction * height, source: 'seat-fraction', range: softSeatRange(bottomY, height) };
+}
