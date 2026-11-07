@@ -47,7 +47,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M33 | 60 | 60 | 2694 | 505 | 0 | 0 | 60/60 | Done r2695 (Claude) |
 | M34 | 60 | 60 | 835 | 384 | 0 | 0 | 60/60 | Done r839 (Claude) |
 | M35 | 60 | 60 | 754 | 412 | 0 | 0 | 60/60 | Done r755 (Claude) |
-| M36 | 60 | 60 | 1044 | 452 | 0 | 0 | 0/60 | Not started |
+| M36 | 60 | 60 | 1044 | 452 | 0 | 0 | 60/60 | Done r1045 (Claude) |
 | M37 | 60 | 60 | 1639 | 704 | 0 | 0 | 0/60 | Not started |
 | M38 | 60 | 60 | 219 | 523 | 0 | 58 | 0/60 | Not started |
 | M39 | 90 | 90 | 318 | 1230 | 0 | 132 | 0/90 | Not started |
@@ -496,3 +496,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The domes are `security_camera` and the crystal fixtures are `chandelier`.
 - None of the newer classes appears.
 - Revision **755**: certification only. Result: 60/60 exactly-65 scopes, 412 positive / 0 class-ignore boxes, `finished=true`.
+
+### M36 (port 8795, r1044 → r1045)
+
+- All 60 frames were checked one by one. No label change was needed.
+- Already consistent:
+  - The bamboo planter is `potted_plant`.
+  - The driftwood wall branch decor is `decoration`.
+  - The globe cluster is `chandelier`, the drops are `pendant_light`, and the spots on the surface rail are `surface_spotlight`.
+  - The framed prints are `painting_frame`.
+- None of the newer classes appears.
+- Revision **1045**: certification only. Result: 60/60 exactly-65 scopes, 452 positive / 0 class-ignore boxes, `finished=true`.
