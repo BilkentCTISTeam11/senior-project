@@ -54,7 +54,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M40 | 90 | 90 | 25 | 1131 | 0 | 166 | 90/90 | Done r26 (Claude) |
 | M41 | 90 | 90 | 2292 | 765 | 81 | 0 | 90/90 | Done r2295 (Claude) |
 | M42 | 60 | 60 | 774 | 453 | 17 | 37 | 60/60 | Done r776 (Claude) |
-| M43 | 90 | 90 | 308 | 793 | 147 | 8 | 0/90 | Not started |
+| M43 | 90 | 90 | 308 | 793 | 147 | 8 | 90/90 | Done r309 (Claude) |
 | M44 | 60 | 60 | 751 | 612 | 98 | 45 | 0/60 | Not started |
 | M45 | 60 | 60 | 63 | 503 | 48 | 9 | 0/60 | Not started |
 | M46 | 60 | 60 | 207 | 929 | 229 | 0 | 0/60 | Not started |
@@ -580,3 +580,13 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - Already consistent:
   - `television` + `tv_unit`, the mesh `room_divider`, and the horse-sculpture `decoration`.
 - Revision **776**: certification was saved separately. Result: 60/60 exactly-65 scopes, 460 positive / 17 class-ignore boxes, 37 ignore regions, `finished=true`.
+
+### M43 (port 8802, r308 → r309)
+
+- All 90 frames were checked one by one. No label change was needed.
+- Already consistent:
+  - The topiary, bamboo and white-blossom trees are `potted_plant`.
+  - The mesh is `room_divider`, the peacock and portrait prints are `painting_frame`, and the ornate and round mirrors are `mirror`.
+  - The mirrored wardrobe doors carry the reflected beds and sofas as class-ignore boxes.
+- None of the newer classes appears.
+- Revision **309**: certification only. Result: 90/90 exactly-65 scopes, 793 positive / 147 class-ignore boxes, 8 ignore regions, `finished=true`.
