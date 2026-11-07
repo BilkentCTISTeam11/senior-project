@@ -17,7 +17,7 @@ import { useEditorStore } from './editor.store';
 import { kitchenRefusalText, type RunActionResult } from './kitchen';
 import { ChipRadios, PRESS, PRESS_DARK } from './KitchenControls';
 import { baselineOf, countedPrice, lineOptionsFor, optionDeltas, runScopeOf, scopesOf, type KitchenPickerTarget, type PickerScope } from './kitchenPickerData';
-import { DELTA_STEP_TRY, TOTAL_STEP_TRY, displayTry, scopedTotal } from './kitchenPrice';
+import { DELTA_STEP_TRY, TOTAL_STEP_TRY, displayTry, scopedTotal, spokenNumber } from './kitchenPrice';
 import { OptionSwatch } from './KitchenSwatch';
 import { Sheet } from './sheets/Sheet';
 import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
@@ -39,10 +39,10 @@ export function deltaText(t: T, kurus: number): string {
 }
 
 /** The same figure in words ("300 lira daha ucuz"): glyphs like − and + are dropped by several screen readers. */
-export function deltaSpoken(t: T, kurus: number): string {
+export function deltaSpoken(t: T, kurus: number, language = 'tr'): string {
   const lira = displayTry(kurus, DELTA_STEP_TRY);
   if (lira === 0) return t('editor.kitchen.picker.delta.noneSr');
-  const amount = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 }).format(Math.abs(lira));
+  const amount = spokenNumber(language, Math.abs(lira));
   return t(lira > 0 ? 'editor.kitchen.picker.delta.moreSr' : 'editor.kitchen.picker.delta.lessSr', { amount });
 }
 
@@ -229,7 +229,7 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
     const params = { kind: kindName, name: name ? label(name) : card.id };
     const base = card.delta === undefined || card.delta === null || target.draft
       ? t('editor.kitchen.picker.applied', params)
-      : t('editor.kitchen.picker.appliedDelta', { ...params, delta: deltaSpoken(t, card.delta) });
+      : t('editor.kitchen.picker.appliedDelta', { ...params, delta: deltaSpoken(t, card.delta, i18n.language) });
     const where = target.draft ? '' : t(`editor.kitchen.picker.scope.${scope}`);
     setPending([where && `${where},`, base, skipped].filter(Boolean).join(' '));
   };
@@ -368,7 +368,7 @@ export function KitchenOptionPicker({ target }: { target: KitchenPickerTarget })
                         ) : (
                           <>
                             <span aria-hidden="true" data-delta="visible">{deltaText(t, c.delta!)}</span>
-                            <span className="sr-only" data-delta="spoken">{deltaSpoken(t, c.delta!)}</span>
+                            <span className="sr-only" data-delta="spoken">{deltaSpoken(t, c.delta!, i18n.language)}</span>
                           </>
                         )}
                       </span>

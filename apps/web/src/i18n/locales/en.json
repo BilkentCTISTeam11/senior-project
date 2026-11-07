@@ -4512,19 +4512,20 @@
         "title": "Add a module",
         "add": "Add a module",
         "tabs": "Module groups",
-        "tabSpoken": "{{group}}, {{count}} modules",
+        "tabSpoken": "{{count}} modules",
         "size": "{{w}}×{{d}}×{{h}} cm",
         "sizeSr": "width {{w}}, depth {{d}}, height {{h}} centimetres",
         "price": "~{{price}}",
         "priceSr": "about {{amount}} lira, VAT included, estimate",
-        "hint": "Prices are estimates, VAT included. Press Enter to add.",
+        "hint": "Prices are estimates, VAT included. Select a module to add it.",
         "empty": "No modules on this line",
         "added": "{{name}} added",
         "pickPlace": "{{name}} · choose a place",
         "reason": {
           "noRun": "No run in this kitchen can take this module.",
           "config": "This module cannot be added right now.",
-          "noPlace": "No place for it."
+          "noPlace": "No place for it.",
+          "refused": "This module cannot be added right now."
         }
       },
       "newKitchen": "New kitchen",

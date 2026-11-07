@@ -7,7 +7,8 @@ import { DEFAULT_KITCHEN_LOOK, newModuleConfig, referencePrice, runKindAccepts, 
 import { RENODA_REFERENCE_CARD_V1, type ConfigModuleType, type PlacedItem, type RateCardV1, type SceneDocument } from '@keyif/scene-schema';
 import type { EditorProduct } from './editor.api';
 import { defaultOptions, glyphModelOf, type GlyphModel } from './kitchenCardGlyph';
-import { LOOK_KINDS, modeOf } from './kitchenLook';
+import { LOOK_KINDS, lookOfItems, modeOf, neighbourHeight } from './kitchenLook';
+import type { InsertPoint } from './kitchenTargetUi';
 import { pickerStats } from './kitchenPickerData';
 
 export const MODULE_GROUPS: { key: string; types: ConfigModuleType[]; panelOnly?: boolean }[] = [
@@ -18,7 +19,7 @@ export const MODULE_GROUPS: { key: string; types: ConfigModuleType[]; panelOnly?
   { key: 'filler', types: ['FILLER', 'END_PANEL', 'WALL'], panelOnly: true },
 ];
 
-export type CardReason = 'noRun' | 'config' | 'noPlace';
+export type CardReason = 'noRun' | 'config' | 'noPlace' | 'refused';
 
 export interface ModuleCardData {
   id: string;
@@ -32,6 +33,10 @@ export interface ModuleCardData {
   reason: CardReason | null;
   /** The mid price in kuruş excluding KDV (display rounding and KDV happen in the UI), or null when it cannot be priced. */
   priceKurus: number | null;
+  /** True when the price is that of the real insert (a known insert point: the neighbour's look and height), else the run's mode look ("~"). */
+  atInsertPoint: boolean;
+  /** The front colour the glyph is filled with (the look the module would take). */
+  colourHex?: string;
 }
 
 export type ModuleLook = Partial<Record<(typeof LOOK_KINDS)[number], string>>;
@@ -58,6 +63,8 @@ export function moduleCards(
   scene: SceneDocument | null,
   runId?: string,
   card: RateCardV1 = RENODA_REFERENCE_CARD_V1,
+  /** A known insert point (a selected member): modules its run accepts are priced as inserted there (review web M1). */
+  point: InsertPoint | null = null,
 ): ModuleCardData[] {
   const entries = [...templates.entries()].filter(([, e]) => e.lineId === lineId && e.lineStatus === 'ACTIVE' && e.available && e.revisions.has(e.currentRev));
   const runs = scene?.kitchenRuns ?? [];
@@ -77,13 +84,15 @@ export function moduleCards(
       const payload = e.revisions.get(e.currentRev)!;
       const product = products[id];
       const width = product?.width ?? payload.params.width.min;
-      const height = payload.params.height.min;
+      const exact = !!point && runKindAccepts(point.runKind, e.moduleType);
+      const cardLook = exact && point.neighbour ? lookOfItems([point.neighbour.item]) : look;
+      const height = (exact && point.neighbour ? neighbourHeight(point.runKind, point.neighbour.height, payload.params.height) : undefined) ?? payload.params.height.min;
       const depth = payload.params.depth.min;
       const options = defaultOptions(payload.options);
       const role: KitchenRoleEntry = { productId: id, entry: e, payload };
       let reason: CardReason | null = scene && !runs.some((r) => runKindAccepts(r.kind, e.moduleType)) ? 'noRun' : null;
       if (scene && reason === null) {
-        const made = newModuleConfig(role, { width, height }, look);
+        const made = newModuleConfig(role, { width, height }, cardLook);
         if (!made.ok) reason = 'config';
         else priced.push({ id: `card:${id}`, productId: id, config: made.config } as unknown as PlacedItem);
       }
@@ -96,6 +105,8 @@ export function moduleCards(
         glyph: glyphModelOf(e.moduleType, width, height, options, (payload.slots ?? []).map((s) => s.kind)),
         reason,
         priceKurus: null,
+        atInsertPoint: exact,
+        colourHex: e.lineOptions.frontFinish.find((o) => o.id === cardLook.frontFinish)?.colourHex,
       });
     }
   }

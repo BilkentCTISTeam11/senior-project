@@ -10,6 +10,31 @@ import type { ModuleLookPatch, RunPartsPatch, RunRefusal, RunScope } from './kit
 
 export const LOOK_KINDS = ['frontFinish', 'handle', 'carcass'] as const;
 
+/**
+ * The member a new module is inserted next to: the one whose centre is nearest to `at` (ties: first). ONE rule for the store's
+ * `insertModule` (look and wall height) and the module picker's price of an insert at a known point (CV3-05a5c review web M1).
+ */
+export function neighbourFor<M extends { t0: number; t1: number }>(members: readonly M[], at: number): M | undefined {
+  return [...members].sort((a, b) => Math.abs((a.t0 + a.t1) / 2 - at) - Math.abs((b.t0 + b.t1) / 2 - at))[0];
+}
+
+const EPS_RANGE = 1e-6;
+/** The height a new wall unit takes from its neighbour, when the template accepts it; undefined = the template's own. */
+export function neighbourHeight(runKind: 'BASE' | 'WALL', neighbourHeightM: number | undefined, range: { min: number; max: number }): number | undefined {
+  return runKind === 'WALL' && neighbourHeightM !== undefined && neighbourHeightM >= range.min - EPS_RANGE && neighbourHeightM <= range.max + EPS_RANGE ? neighbourHeightM : undefined;
+}
+
+/** The look of the given items (most common value per kind), over the defaults. */
+export function lookOfItems(items: readonly (PlacedItem | undefined)[]): Record<(typeof LOOK_KINDS)[number], string> {
+  const configs = items.map((i) => i?.config).filter((c): c is PlacedItemConfig => !!c);
+  const out = { ...DEFAULT_KITCHEN_LOOK } as Record<(typeof LOOK_KINDS)[number], string>;
+  for (const k of LOOK_KINDS) {
+    const v = modeOf(configs.map((c) => c[k]));
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
 export const round4 = (m: number) => Math.round(m * 10000) / 10000 + 0;
 export const isRefusal = (x: unknown): x is RunRefusal => typeof x === 'object' && x !== null && 'key' in x && !('items' in x);
 

@@ -18,15 +18,16 @@ import { PRESS, PRESS_DARK } from './KitchenControls';
 import { KitchenModuleGlyph } from './KitchenModuleGlyph';
 import { MODULE_GROUPS, moduleCards, type ModuleCardData } from './kitchenModuleCards';
 import { ANNOUNCE_DEBOUNCE_MS, columnsFor } from './KitchenOptionPicker';
-import { TOTAL_STEP_TRY, displayTry } from './kitchenPrice';
-import { chooseModule } from './kitchenTargetUi';
+import { TOTAL_STEP_TRY, displayTry, spokenNumber } from './kitchenPrice';
+import { chooseModule, selectedInsertPoint } from './kitchenTargetUi';
+import { kitchenRefusalText } from './kitchen';
 import { Sheet } from './sheets/Sheet';
 import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 
 export const MODULE_CARD_MIN_PX = 150;
 
 export function KitchenModulePicker() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const ids = useId();
   const scene = useFrozenDuringRunDrag((s) => s.scene);
   const templates = useEditorStore((s) => s.templates);
@@ -34,6 +35,8 @@ export function KitchenModulePicker() {
   const lineId = useEditorStore((s) => s.kitchenCatalog.lineId);
   const status = useEditorStore((s) => s.kitchenCatalog.status);
   const selectedRun = useEditorStore((s) => s.scene?.items.find((i) => i.id === s.selectedId && i.runId !== undefined)?.runId);
+  const selectedId = useEditorStore((s) => s.selectedId);
+  const room = useEditorStore((s) => s.room);
   const close = useCallback(() => useEditorStore.getState().openKitchenModulePicker(false), []);
   // The picker belongs to the kitchen sheet: it closes with it (the store resets the flag), and when the catalogue is gone.
   const hasRuns = useEditorStore((s) => !!s.scene?.kitchenRuns?.length);
@@ -42,10 +45,16 @@ export function KitchenModulePicker() {
   }, [hasRuns, status, close]);
 
   // Cards a tap found no place for stay unavailable until the scene changes.
-  const [blocked, setBlocked] = useState<{ scene: unknown; ids: ReadonlySet<string> }>({ scene: null, ids: new Set() });
-  const data = useMemo(() => moduleCards(templates, products, lineId, scene, selectedRun), [templates, products, lineId, scene, selectedRun]);
+  const [blocked, setBlocked] = useState<{ scene: unknown; map: ReadonlyMap<string, { reason: 'noPlace' | 'refused'; text?: string }> }>({ scene: null, map: new Map() });
+  // A selected member is a known insert point: modules its run takes are priced as inserted there (the neighbour's look and height).
+  const point = useMemo(() => selectedInsertPoint({ selectedId, scene, room, products, templates }), [selectedId, scene, room, products, templates]);
+  const data = useMemo(() => moduleCards(templates, products, lineId, scene, selectedRun, undefined, point), [templates, products, lineId, scene, selectedRun, point]);
   const cards = useMemo<ModuleCardData[]>(
-    () => data.map((c) => (blocked.scene === scene && blocked.ids.has(c.id) && c.reason === null ? { ...c, reason: 'noPlace' as const } : c)),
+    () =>
+      data.map((c) => {
+        const b = blocked.scene === scene ? blocked.map.get(c.id) : undefined;
+        return b && c.reason === null ? { ...c, reason: b.reason } : c;
+      }),
     [data, blocked, scene],
   );
   const tabs = useMemo(() => MODULE_GROUPS.map((g) => g.key).filter((key) => cards.some((c) => c.group === key)), [cards]);
@@ -84,7 +93,7 @@ export function KitchenModulePicker() {
     const key = tabs[to]!;
     setChosenTab(key);
     tabButtons.current[key]?.focus();
-    say(t('editor.kitchen.modulePicker.tabSpoken', { group: t(`editor.kitchen.palette.group.${key}`), count: cards.filter((c) => c.group === key).length }));
+    if (key !== tab) say(t('editor.kitchen.modulePicker.tabSpoken', { count: cards.filter((c) => c.group === key).length }));
   };
 
   // Grid: roving tab stop and arrows by the column count the grid really has.
@@ -121,21 +130,26 @@ export function KitchenModulePicker() {
     buttons.current[to]?.focus();
   };
 
-  const reasonText = (c: ModuleCardData) => t(`editor.kitchen.modulePicker.reason.${c.reason}`);
+  const blockedText = (c: ModuleCardData) => (blocked.scene === scene ? blocked.map.get(c.id)?.text : undefined);
+  const reasonText = (c: ModuleCardData) => blockedText(c) ?? t(`editor.kitchen.modulePicker.reason.${c.reason}`);
   const choose = (c: ModuleCardData) => {
     if (c.reason) {
       say(`${c.name}. ${reasonText(c)}`);
       return;
     }
-    const result = chooseModule(c.id);
+    const { result, refusal } = chooseModule(c.id);
     if (result === 'inserted') {
       // The picker closes first, then the region of the shell speaks (this one unmounts).
       close();
       useEditorStore.getState().announceRun('editor.kitchen.modulePicker.added', { name: c.name });
     } else if (result === 'target') close();
-    else if (result === 'noPlace') {
-      setBlocked((b) => ({ scene, ids: new Set([...(b.scene === scene ? b.ids : []), c.id]) }));
-      say(`${c.name}. ${t('editor.kitchen.modulePicker.reason.noPlace')}`);
+    else {
+      // No place (or a refusal with no place elsewhere): the card stays, unavailable, with the reason, spoken in this region
+      // (the shell's announcer sits outside the modal).
+      const text = result === 'refused' && refusal ? kitchenRefusalText(t, refusal) : undefined;
+      const reason = result === 'refused' ? 'refused' : 'noPlace';
+      setBlocked((b) => ({ scene, map: new Map([...(b.scene === scene ? b.map : []), [c.id, { reason, ...(text ? { text } : {}) }]]) }));
+      say(`${c.name}. ${text ?? t('editor.kitchen.modulePicker.reason.noPlace')}`);
     }
   };
 
@@ -159,7 +173,7 @@ export function KitchenModulePicker() {
         stacked
         tabs={
           tabs.length > 0 ? (
-            <div role="tablist" aria-label={t('editor.kitchen.modulePicker.tabs')} className="flex gap-1.5 overflow-x-auto px-4 pb-2" data-testid="kitchen-module-tabs">
+            <div role="tablist" aria-label={t('editor.kitchen.modulePicker.tabs')} className="flex gap-1.5 overflow-x-auto px-4 pb-2 pt-1" data-testid="kitchen-module-tabs">
               {tabs.map((key, index) => (
                 <button
                   key={key}
@@ -175,7 +189,7 @@ export function KitchenModulePicker() {
                   data-tab={key}
                   onClick={() => {
                     setChosenTab(key);
-                    say(t('editor.kitchen.modulePicker.tabSpoken', { group: t(`editor.kitchen.palette.group.${key}`), count: cards.filter((c) => c.group === key).length }));
+                    if (key !== tab) say(t('editor.kitchen.modulePicker.tabSpoken', { count: cards.filter((c) => c.group === key).length }));
                   }}
                   onKeyDown={(e) => onTabKey(e, index)}
                   className={cn(
@@ -198,7 +212,7 @@ export function KitchenModulePicker() {
               <p className="text-[13px] text-ink-700">{t('common.loading')}</p>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 {[0, 1, 2, 3].map((k) => (
-                  <div key={k} className="h-36 animate-pulse rounded-xl bg-ink-100" aria-hidden="true" />
+                  <div key={k} className="h-36 animate-pulse motion-reduce:animate-none rounded-xl bg-ink-100" aria-hidden="true" />
                 ))}
               </div>
             </div>
@@ -213,8 +227,9 @@ export function KitchenModulePicker() {
               <div role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-tab-${tab}`}>
               <ul
                 ref={setGridEl}
-                aria-label={t(`editor.kitchen.palette.group.${tab}`)}
+                aria-label={t('editor.kitchen.modulePicker.tabSpoken', { count: list.length })}
                 aria-describedby={`${ids}-hint`}
+                role="list"
                 data-testid="kitchen-module-grid"
                 className="grid gap-2"
                 style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${MODULE_CARD_MIN_PX}px, 1fr))` }}
@@ -227,7 +242,7 @@ export function KitchenModulePicker() {
                   const lira = price(c);
                   const disabled = c.reason !== null;
                   return (
-                    <li key={c.id} className="contents">
+                    <li key={c.id} role="listitem" className="flex">
                       <button
                         ref={(el) => {
                           buttons.current[index] = el;
@@ -243,14 +258,14 @@ export function KitchenModulePicker() {
                         onFocus={() => setActive(c.id)}
                         onKeyDown={(e) => onKey(e, index)}
                         className={cn(
-                          'flex min-h-11 select-none flex-col items-center gap-1 rounded-xl border border-ink-200 bg-white p-2 text-center [-webkit-touch-callout:none] [touch-action:pan-y]',
+                          'flex min-h-11 w-full select-none flex-col items-center gap-1 rounded-xl border border-ink-200 bg-white p-2 text-center [-webkit-touch-callout:none] [touch-action:pan-y]',
                           disabled && 'cursor-not-allowed',
                           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600',
                           PRESS,
                         )}
                       >
                         <span aria-hidden="true" className={cn('flex h-20 w-full items-center justify-center rounded-lg bg-ink-100 p-1.5', disabled && 'opacity-60')}>
-                          <KitchenModuleGlyph model={c.glyph} className="h-full max-w-full" />
+                          <KitchenModuleGlyph model={c.glyph} colourHex={c.colourHex} className="h-full max-w-full" />
                         </span>
                         <span id={nameId} className={cn('text-[13px] font-medium leading-tight text-ink-950', disabled && 'opacity-60')}>
                           {c.name}
@@ -266,7 +281,7 @@ export function KitchenModulePicker() {
                                 {t('editor.kitchen.modulePicker.price', { price: formatPrice(lira) })}
                               </span>
                               <span className="sr-only" data-price="spoken">
-                                {t('editor.kitchen.modulePicker.priceSr', { amount: new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 }).format(lira) })}
+                                {t('editor.kitchen.modulePicker.priceSr', { amount: spokenNumber(i18n.language, lira) })}
                               </span>
                             </span>
                             <span aria-hidden="true" className="text-[11px] leading-none text-ink-700">

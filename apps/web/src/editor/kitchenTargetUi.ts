@@ -5,8 +5,10 @@
  */
 import { useMemo } from 'react';
 import type { TFunction } from 'i18next';
-import type { SceneDocument } from '@keyif/scene-schema';
+import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
 import { layoutRuns, runKindAccepts } from '@keyif/scene-engine';
+import { neighbourFor } from './kitchenLook';
+import type { RunRefusal } from './kitchen';
 import { dimsOf, useEditorStore, type EditorState } from './editor.store';
 import { insertTargets, type InsertTarget } from './kitchenTargets';
 
@@ -59,35 +61,70 @@ export function insertAtTarget(target: InsertTarget, productId: string): boolean
 
 export type ChooseResult = 'inserted' | 'target' | 'noPlace' | 'refused';
 
+/** Where "Modül ekle" would put a module right now when a run member is selected: the run, the point and the neighbour it copies. */
+export interface InsertPoint {
+  runId: string;
+  runKind: 'BASE' | 'WALL';
+  at: number;
+  neighbour?: { item: PlacedItem; height: number };
+}
+
+export function selectedInsertPoint(s: Pick<EditorState, 'selectedId' | 'scene' | 'room' | 'products' | 'templates'>): InsertPoint | null {
+  const member = s.selectedId ? s.scene?.items.find((i) => i.id === s.selectedId && i.runId !== undefined && i.slot === undefined) : undefined;
+  if (!member || !s.room || !s.scene) return null;
+  const run = s.scene.kitchenRuns?.find((r) => r.id === member.runId);
+  if (!run) return null;
+  const l = layoutRuns(s.room, s.scene, dimsOf(s.products), s.templates).runs.get(run.id);
+  const m = l?.members.find((x) => x.item.id === member.id);
+  if (!l || !m) return null;
+  // The far side of the selected member, in t; the neighbour is the SAME rule `insertModule` applies (review web M1).
+  const n = neighbourFor(l.members, m.t1);
+  return { runId: run.id, runKind: run.kind, at: m.t1, ...(n ? { neighbour: { item: n.item, height: n.height } } : {}) };
+}
+
+export interface ChooseOutcome {
+  result: ChooseResult;
+  /** The store's refusal when `result` is `refused`. */
+  refusal?: RunRefusal;
+}
+
+const placesFor = (s: EditorState, productId: string) =>
+  s.room && s.scene ? insertTargets(s.room, s.scene, s.templates, dimsOf(s.products), productId, s.products[productId]?.width, s.customFurnitureBaseline.runPoses) : [];
+
+/** "Hedef seçin" for `productId`, announced (the picker that named it is gone): "{name} · yer seçin". */
+function startTargetMode(s: EditorState, productId: string) {
+  s.setKitchenInsert({ productId });
+  s.announceRun('editor.kitchen.modulePicker.pickPlace', { name: s.products[productId]?.name ?? productId });
+}
+
 /**
  * CV3-05a5c: a module card was chosen. A selected run member whose run accepts the module gets it right after it
- * (`inserted`, focus on the new row); otherwise "Hedef seçin" starts (`target`: the list and the 3D "+" chips) when the
- * engine offers at least one place, else nothing starts (`noPlace`). A store refusal leaves things as they are (`refused`).
+ * (`inserted`, focus on the new row, a pending "Hedef seçin" is replaced). A store refusal falls back to the target list when
+ * the engine offers a place elsewhere (`target`), else `refused` with the refusal. Without an insert point "Hedef seçin" starts
+ * (`target`) when there is a place, else `noPlace`.
  */
-export function chooseModule(productId: string): ChooseResult {
+export function chooseModule(productId: string): ChooseOutcome {
   const s = useEditorStore.getState();
   const entry = s.templates.get(productId);
-  const member = s.selectedId ? s.scene?.items.find((i) => i.id === s.selectedId && i.runId !== undefined && i.slot === undefined) : undefined;
-  if (member && entry && s.room && s.scene) {
-    const run = s.scene.kitchenRuns?.find((r) => r.id === member.runId);
-    if (run && runKindAccepts(run.kind, entry.moduleType)) {
-      // After the selected member, in its run (the far side of it, in t).
-      const l = layoutRuns(s.room, s.scene, dimsOf(s.products), s.templates).runs.get(run.id);
-      const m = l?.members.find((x) => x.item.id === member.id);
-      if (m) {
-        const r = s.insertModule(run.id, productId, m.t1);
-        if (!r.ok) return 'refused';
-        if (r.ids?.[0]) {
-          s.select(r.ids[0]);
-          s.focusKitchen(r.ids[0]);
-        }
-        return 'inserted';
+  const point = selectedInsertPoint(s);
+  if (point && entry && runKindAccepts(point.runKind, entry.moduleType)) {
+    const r = s.insertModule(point.runId, productId, point.at);
+    if (r.ok) {
+      s.setKitchenInsert(null);
+      if (r.ids?.[0]) {
+        s.select(r.ids[0]);
+        s.focusKitchen(r.ids[0]);
       }
+      return { result: 'inserted' };
     }
+    const refusal = r.refusal;
+    if (placesFor(s, productId).length) {
+      startTargetMode(s, productId);
+      return { result: 'target', ...(refusal ? { refusal } : {}) };
+    }
+    return { result: 'refused', ...(refusal ? { refusal } : {}) };
   }
-  if (!s.room || !s.scene) return 'noPlace';
-  const places = insertTargets(s.room, s.scene, s.templates, dimsOf(s.products), productId, s.products[productId]?.width, s.customFurnitureBaseline.runPoses);
-  if (!places.length) return 'noPlace';
-  s.setKitchenInsert({ productId });
-  return 'target';
+  if (!placesFor(s, productId).length) return { result: 'noPlace' };
+  startTargetMode(s, productId);
+  return { result: 'target' };
 }

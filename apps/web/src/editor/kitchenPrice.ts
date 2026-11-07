@@ -40,3 +40,10 @@ export function scopedTotal(price: ReferencePrice, scene: SceneDocument, scope: 
   const spread = Math.round((mid * spreadBp) / 10_000);
   return { low: mid - spread, mid, high: mid + spread };
 }
+
+/**
+ * A whole number as a screen reader should hear it, in the UI language (a Turkish "3.400" is read "three point four" by an
+ * English voice). The VISIBLE price keeps `formatPrice`'s tr-TR lira format for every language (one product rule, `aria-hidden`).
+ */
+export const spokenNumber = (language: string, value: number): string =>
+  new Intl.NumberFormat(language.startsWith('tr') ? 'tr-TR' : 'en-US', { maximumFractionDigits: 0 }).format(value);

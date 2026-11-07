@@ -28,9 +28,7 @@ import {
   RUN_DRAG_SNAP,
   snapAlongRun,
   suggestReattach,
-  DEFAULT_KITCHEN_LOOK,
   type CornerChoice,
-  type KitchenLook,
   type KitchenPlan,
   type KitchenPlanRefusal,
   type KitchenPlanRequest,
@@ -46,7 +44,7 @@ import {
 import { CONFIG_MODULE_ANCHOR, type KitchenRun, type PlacedItem, type PlacedItemConfig, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { buildRunMember } from './buildPlacedItem';
 import type { KitchenPickerTarget } from './kitchenPickerData';
-import { applyLook, applyRunParts, isRefusal, LOOK_KINDS, membersOfRun, modeOf, reconfigure, round4, runIdsOf } from './kitchenLook';
+import { applyLook, applyRunParts, isRefusal, lookOfItems, membersOfRun, neighbourFor, neighbourHeight, reconfigure, round4, runIdsOf } from './kitchenLook';
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
 import {
@@ -228,18 +226,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
 
   const lineOf = (l?: RunLayout | null): string | null => l?.members.find((m) => m.lineId)?.lineId ?? get().kitchenCatalog.lineId;
 
-  const lookOf = (items: readonly (PlacedItem | undefined)[]): KitchenLook => {
-    const configs = items.map((i) => i?.config).filter((c): c is PlacedItemConfig => !!c);
-    return {
-      ...DEFAULT_KITCHEN_LOOK,
-      ...Object.fromEntries(
-        LOOK_KINDS.flatMap((k) => {
-          const v = modeOf(configs.map((c) => c[k]));
-          return v === undefined ? [] : [[k, v]];
-        }),
-      ),
-    };
-  };
+  const lookOf = lookOfItems;
 
   const roleEntry = (e: Env, productId: string): KitchenRoleEntry | null => {
     const entry = e.templates.get(productId);
@@ -752,9 +739,9 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       if (!role || role.entry.lineStatus !== 'ACTIVE' || !role.entry.available) return fail('editor.kitchen.unavailable');
       if (!runKindAccepts(l.run.kind, role.entry.moduleType)) return fail('editor.kitchen.refuse.kind');
       // The new member takes its neighbour's look (and a wall unit its neighbour's height).
-      const neighbour = [...l.members].sort((a, b) => Math.abs((a.t0 + a.t1) / 2 - at) - Math.abs((b.t0 + b.t1) / 2 - at))[0];
+      const neighbour = neighbourFor(l.members, at);
       const look = lookOf([neighbour?.item]);
-      const height = neighbour && l.run.kind === 'WALL' && inRange(neighbour.height, role.payload.params.height) ? neighbour.height : undefined;
+      const height = neighbourHeight(l.run.kind, neighbour?.height, role.payload.params.height);
       const w = width ?? e.s.products[productId]?.width ?? role.payload.params.width.min;
       const made = newModuleConfig(role, { width: w, ...(height !== undefined ? { height } : {}) }, look);
       if (!made.ok) return fail('editor.kitchen.refuse.config');

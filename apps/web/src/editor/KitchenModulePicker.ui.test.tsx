@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { referencePrice } from '@keyif/scene-engine';
@@ -16,9 +17,13 @@ import { glyphModelOf } from './kitchenCardGlyph';
 import { KitchenModulePicker } from './KitchenModulePicker';
 import { KitchenTargetList } from './KitchenTargetList';
 import { moduleCards } from './kitchenModuleCards';
+import { KitchenSheet } from './KitchenSheet';
+import { selectedInsertPoint } from './kitchenTargetUi';
 import { pickerStats } from './kitchenPickerData';
 import { displayTry } from './kitchenPrice';
 import { LINE_ID, lineCatalog, lineProducts } from './three/cabinetTestKit';
+
+vi.mock('../auth/auth.api', () => ({ useMe: () => ({ data: { entitlements: { placementsPerDesign: { limit: 50 } } } }) }));
 
 /** CV3-05a5c: the module picker (tabs, cards, glyphs, prices, reasons, keyboard, insert flow). K2: an L kitchen from two walls. */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -378,7 +383,7 @@ describe('a11y, perf, strings', () => {
     await click(tab('tall'));
     expect(text('kitchen-module-live')).toBe('');
     await act(async () => void vi.advanceTimersByTime(500));
-    expect(text('kitchen-module-live')).toMatch(/^Boy, \d+ modül$/);
+    expect(text('kitchen-module-live')).toMatch(/^\d+ modül$/);
   });
 
   it('no price evaluation and no re-render of the prices while a run drag writes the scene', async () => {
@@ -402,5 +407,195 @@ describe('a11y, perf, strings', () => {
     const pick = (d: typeof tr) => keys((d as { editor: { kitchen: { modulePicker: unknown } } }).editor.kitchen.modulePicker).sort();
     expect(pick(en as unknown as typeof tr)).toEqual(pick(tr));
     expect(pick(tr).length).toBeGreaterThanOrEqual(15);
+  });
+});
+
+const realLine = (id: string) => referencePrice(s().scene!, templates, [], RENODA).lines.find((l) => l.itemId === id)!.kurus;
+const cardPrice = (id: string, point = selectedInsertPoint(s())) => moduleCards(templates, s().products, LINE_ID, s().scene, point?.runId, undefined, point).find((x) => x.id === id)!;
+
+describe('review web M1: the price of the insert point (mixed runs)', () => {
+  it('BASE: neighbour look differs from the run’s mode; the card equals the real line, the mode price does not', async () => {
+    makeRoom();
+    useEditorStore.setState({ selectedId: sinkMember().id });
+    const point = selectedInsertPoint(s())!;
+    const neighbour = point.neighbour!.item;
+    act(() => void s().setModuleConfig(neighbour.id, { frontFinish: 'lake-green-deep' }));
+    useEditorStore.setState({ selectedId: sinkMember().id, past: [], future: [] });
+    const exact = cardPrice('tpl-alt-dolap');
+    expect(exact.atInsertPoint).toBe(true);
+    expect(cardPrice('tpl-alt-dolap', null).priceKurus).not.toBe(exact.priceKurus);
+    await render();
+    await click(card('alt-dolap'));
+    expect(s().past).toHaveLength(1);
+    expect(realLine(s().selectedId!)).toBe(exact.priceKurus);
+    // One undo restores the scene; a pending "Hedef seçin" never survives an auto-insert.
+    act(() => s().undo());
+    expect(s().scene!.items.some((i) => i.id === neighbour.id)).toBe(true);
+  });
+
+  it('WALL: the neighbour’s height (0.72) and look price the card, not the template minimum (0.54)', async () => {
+    const wallRun = s().scene!.kitchenRuns!.find((r) => r.kind === 'WALL' && s().scene!.items.some((i) => i.runId === r.id && i.productId === 'tpl-kose-ust'))!;
+    const members = s().scene!.items.filter((i) => i.runId === wallRun.id && i.productId === 'tpl-ust-dolap').sort((a, b) => (b.runOffset ?? 0) - (a.runOffset ?? 0));
+    act(() => void s().removeModule(members[0]!.id));
+    useEditorStore.setState({ selectedId: members[1]!.id, past: [], future: [] });
+    act(() => void s().setModuleConfig(members[1]!.id, { frontFinish: 'lake-green-deep' }));
+    useEditorStore.setState({ past: [], future: [] });
+    const point = selectedInsertPoint(s())!;
+    expect(point.runKind).toBe('WALL');
+    const exact = cardPrice('tpl-ust-dolap');
+    expect(exact.atInsertPoint).toBe(true);
+    expect(cardPrice('tpl-ust-dolap', null).priceKurus).not.toBe(exact.priceKurus);
+    await render();
+    await click(container.querySelector('[data-tab="wall"]')!);
+    await click(card('ust-dolap'));
+    const added = s().scene!.items.find((i) => i.id === s().selectedId)!;
+    expect(added.id).not.toBe(members[1]!.id);
+    expect(realLine(added.id)).toBe(exact.priceKurus);
+  });
+
+  it('"Modül ekle" with a pending "Hedef seçin" replaces it when a member is selected', async () => {
+    makeRoom();
+    useEditorStore.setState({ selectedId: sinkMember().id, kitchenInsert: { productId: 'tpl-evye-alti' } });
+    await render();
+    await click(card('alt-dolap'));
+    expect(s().kitchenInsert).toBeNull();
+  });
+});
+
+describe('review web M2: a refused insert', () => {
+  it('falls back to the target list when another place exists', async () => {
+    makeRoom();
+    useEditorStore.setState({ selectedId: sinkMember().id });
+    const real = s().insertModule;
+    useEditorStore.setState({ insertModule: (() => ({ ok: false, refusal: { key: 'editor.kitchen.refuse.config' } })) as never });
+    await render();
+    await click(card('alt-dolap'));
+    useEditorStore.setState({ insertModule: real });
+    expect(s().kitchenInsert).toEqual({ productId: 'tpl-alt-dolap' });
+    expect(s().kitchenModulePicker).toBe(false);
+  });
+
+  it('with no other place the card becomes unavailable with the refusal text, spoken in the picker', async () => {
+    useEditorStore.setState({ selectedId: baseMember().id });
+    const real = s().insertModule;
+    useEditorStore.setState({ insertModule: (() => ({ ok: false, refusal: { key: 'editor.kitchen.refuse.config' } })) as never });
+    await render();
+    await click(tab('corner'));
+    useEditorStore.setState({ selectedId: null });
+    vi.useFakeTimers();
+    // A kitchen with no place for a second blind corner: via the selected member the store refuses, no target elsewhere.
+    useEditorStore.setState({ selectedId: baseMember().id });
+    await click(card('kor-kose-alt'));
+    useEditorStore.setState({ insertModule: real });
+    const c = card('kor-kose-alt');
+    expect(c.getAttribute('aria-disabled')).toBe('true');
+    expect(s().kitchenModulePicker).toBe(true);
+    expect(document.getElementById(c.getAttribute('aria-describedby')!)!.textContent).not.toBe('');
+    await act(async () => void vi.advanceTimersByTime(500));
+    expect(text('kitchen-module-live')).toContain('tpl-kor-kose-alt');
+  });
+});
+
+describe('review a11y', () => {
+  it('M1: the spoken price follows the UI language ("3,400" in English), the visible price keeps the lira format', async () => {
+    await act(async () => void (await i18n.changeLanguage('en')));
+    await render();
+    const spoken = card('evye-alti').querySelector('[data-price="spoken"]')!.textContent!;
+    expect(spoken).toMatch(/^about [\d,]+ lira, VAT included, estimate$/);
+    expect(spoken).toMatch(/\d,\d{3}/);
+    expect(spoken).not.toMatch(/\d\.\d{3}/);
+    expect(card('evye-alti').querySelector('[data-price="visible"]')!.textContent).toMatch(/^~₺\d/);
+    await i18n.changeLanguage('tr');
+  });
+
+  it('M2: choosing a card without a selection announces "{name} · yer seçin" and the list points at the hint', async () => {
+    await render(
+      <>
+        <KitchenModulePicker />
+        <KitchenTargetList />
+      </>,
+    );
+    await click(card('cekmeceli-alt'));
+    expect(s().runAnnouncement?.refusal).toMatchObject({ key: 'editor.kitchen.modulePicker.pickPlace', params: { name: 'tpl-cekmeceli-alt' } });
+    const list = container.querySelector('[data-testid="kitchen-target-list"]')!;
+    const hint = document.getElementById(list.getAttribute('aria-describedby')!)!;
+    expect(hint.textContent).toContain('yer seçin');
+  });
+
+  it('m1: after choosing with a selected member, real focus is on the new module’s row (kitchen sheet + picker)', async () => {
+    makeRoom();
+    useEditorStore.setState({ selectedId: sinkMember().id, sheet: 'kitchen' });
+    const router = createMemoryRouter([{ path: '/', element: <><KitchenSheet onClose={() => undefined} /><KitchenModulePicker /></> }]);
+    await render(<RouterProvider router={router} />);
+    await click(card('alt-dolap'));
+    const id = s().selectedId!;
+    const row = container.querySelector(`[data-module-row="${id}"]`);
+    expect(row).not.toBeNull();
+    expect(row!.contains(document.activeElement)).toBe(true);
+  });
+
+  it('m2: a tab change is spoken once as a count; clicking the selected tab says nothing', async () => {
+    vi.useFakeTimers();
+    await render();
+    await click(tab('base'));
+    await act(async () => void vi.advanceTimersByTime(500));
+    expect(text('kitchen-module-live')).toBe('');
+    expect(container.querySelector('[role="list"]')!.getAttribute('aria-label')).toMatch(/^\d+ modül$/);
+  });
+
+  it('m3–m6: list semantics without display:contents, motion-safe skeleton, ring room above the tabs, no "Enter" in the hint', async () => {
+    await render();
+    expect(container.querySelector('[role="list"]')).not.toBeNull();
+    expect([...container.querySelectorAll('[role="listitem"]')].every((li) => !li.className.includes('contents'))).toBe(true);
+    expect(container.querySelector('[role="tablist"]')!.className).toContain('pt-1');
+    expect(text('kitchen-module-grid')).not.toContain('Enter');
+    expect(container.textContent).not.toContain('Enter');
+    useEditorStore.setState({ kitchenCatalog: { status: 'loading', lineId: LINE_ID }, templates: new Map() });
+    await act(async () => root.render(<I18nextProvider i18n={i18n}><KitchenModulePicker /></I18nextProvider>));
+    expect(container.querySelector('.animate-pulse')!.className).toContain('motion-reduce:animate-none');
+  });
+
+  it('glyph fill: the card glyph takes the run’s front colour', async () => {
+    await render();
+    const body = card('alt-dolap').querySelector('[data-part="body"]')!;
+    expect(body.getAttribute('fill')).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('axe: disabled card, loading, empty, a non-first tab and the target step are clean', async () => {
+    const check = async () => {
+      const r = await axe(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+      expect(r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(',')}`)).toEqual([]);
+    };
+    dropWallRuns();
+    await render();
+    await click(tab('wall'));
+    expect(card('ust-dolap').getAttribute('aria-disabled')).toBe('true');
+    await check();
+    await click(tab('tall'));
+    await check();
+    // The target step.
+    act(() => root.unmount());
+    container.remove();
+    await render(
+      <>
+        <KitchenModulePicker />
+        <KitchenTargetList />
+      </>,
+    );
+    await click(tab('base'));
+    await click(card('cekmeceli-alt'));
+    if (s().kitchenInsert) await check();
+    // Loading and empty.
+    act(() => root.unmount());
+    container.remove();
+    useEditorStore.setState({ kitchenCatalog: { status: 'loading', lineId: LINE_ID }, templates: new Map(), kitchenInsert: null });
+    await render();
+    await check();
+    useEditorStore.setState({ kitchenCatalog: { status: 'ready', lineId: LINE_ID } });
+    act(() => root.unmount());
+    container.remove();
+    await render();
+    expect(container.querySelector('[data-testid="kitchen-module-empty"]')).not.toBeNull();
+    await check();
   });
 });

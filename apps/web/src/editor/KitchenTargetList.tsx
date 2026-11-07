@@ -4,7 +4,7 @@
  * replaces is gone: the module cards live in `KitchenModulePicker`.
  */
 import { Plus, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../lib/cn';
 import { PRESS, PRESS_ON } from './KitchenControls';
@@ -18,6 +18,7 @@ export function KitchenTargetList() {
   const insert = useEditorStore((s) => s.kitchenInsert);
   const scene = useFrozenDuringRunDrag((s) => s.scene);
   const targets = useInsertTargets();
+  const hintId = useId();
   const list = useRef<HTMLUListElement>(null);
   const focused = useRef<string | null>(null);
   // Review a11y M3: when "Hedef seçin" starts, focus goes to the first target of the list (the way in without a pointer);
@@ -40,7 +41,7 @@ export function KitchenTargetList() {
   return (
     <div className="mb-2 rounded-lg bg-emerald-50 p-2 text-[13px] text-ink-950" data-testid="kitchen-target-hint">
       <div className="flex items-center gap-2">
-        <p className="flex-1">
+        <p id={hintId} className="flex-1">
           {module && <span className="block font-semibold">{t('editor.kitchen.modulePicker.pickPlace', { name: module })}</span>}
           {targets.length ? t('editor.kitchen.palette.pickTarget') : t('editor.kitchen.palette.noTarget')}
         </p>
@@ -58,7 +59,7 @@ export function KitchenTargetList() {
         </button>
       </div>
       {targets.length > 0 && (
-        <ul ref={list} className="mt-2 space-y-1.5" aria-label={t('editor.kitchen.palette.targets')} data-testid="kitchen-target-list">
+        <ul ref={list} aria-describedby={hintId} className="mt-2 space-y-1.5" aria-label={t('editor.kitchen.palette.targets')} data-testid="kitchen-target-list">
           {targets.map((target) => (
             <li key={`${target.runId}:${target.at}:${target.t}`}>
               <button

@@ -92,7 +92,7 @@ rendered product photos beyond §4.3, new module types, interior layout (D11), c
 2. A sticky **tab row**: Alt · Üst · Boy · Köşe · Dolgu ve panel (`KitchenPalette.tsx:16-22`), only when non-empty;
    `role="tablist"`. The selected tab and per-tab scroll are kept while the kitchen sheet is open.
 3. **Grid** (2 columns, 3 from `md`) of **module cards**: glyph (§4.3), name, `60×60×86 cm`, one mid price `~₺3.400` with the
-   `IndicativeBadge` ("tahmini"). Modules the run kind does not accept (`runKindAccepts`) are hidden, not disabled.
+   `IndicativeBadge` ("tahmini"). Modules the run kind does not accept (`runKindAccepts`) are hidden, not disabled. **Rev note (05a5c, 2026-11-07, owner decision):** they stay visible and `aria-disabled` with a reason ("Bu mutfakta bu modül için uygun dizi yok"), for discoverability.
 4. Card tap:
    - a member is selected and the run accepts it → insert after it (as today), close the picker, announce "Alt dolap eklendi";
    - else close the picker, `setKitchenInsert` → the existing "Hedef seçin" hint with the target list and 3D chips (logic
