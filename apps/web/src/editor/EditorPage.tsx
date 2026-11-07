@@ -103,6 +103,8 @@ export function EditorPage() {
   const doSave = async (autosave = false): Promise<string | null> => {
     const s = useEditorStore.getState();
     if (s.readOnly || !s.scene || !s.designId) return t('common.error');
+    // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
+    if (s.aiPhase === 'pending') return null;
     if (save.isPending) return t('editor.roomHeight.designSaveBusy');
     // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
     if (autosave && s.roomSavePending) return null;
@@ -166,17 +168,18 @@ export function EditorPage() {
   // Autosave after idle (FR-DSN-11); also warn on unload when dirty (NFR-REL-02).
   const dirty = useEditorStore((s) => s.dirty);
   const lastChangeAt = useEditorStore((s) => s.lastChangeAt);
+  const aiPhase = useEditorStore((s) => s.aiPhase);
   const roomSavePending = useEditorStore((s) => s.roomSavePending);
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
-    if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt && !roomSavePending)
+    if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt && !roomSavePending && aiPhase !== 'pending')
       timer.current = window.setTimeout(() => void doSave(true), AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, lastChangeAt, roomSavePending]);
+  }, [dirty, lastChangeAt, roomSavePending, aiPhase]);
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!useEditorStore.getState().readOnly && useEditorStore.getState().dirty)

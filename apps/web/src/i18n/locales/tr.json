@@ -20,6 +20,8 @@
     "USDZ_SOURCE_CONVERSION": "USDZ dosyası dönüştürülemedi."
   },
   "apiErrors": {
+    "ROOM_TOO_MANY_DESIGNS": "Bu odanın 50'den fazla tasarımı var; kapı/pencere değişikliği hepsine uygulanamıyor. Bazı tasarımları silip tekrar dene.",
+    "ROOM_DESIGNS_CHANGED": "Bu odanın bir tasarımı aynı anda kaydedildi; oda kaydedilmedi. Tekrar dene.",
     "POLYGON_INVALID": "Odanın şekli geçersiz: duvarlar kesişmemeli ve her köşe ayrı olmalı.",
     "POLYGON_TOO_LARGE": "Bir oda en fazla 1000 m genişliğinde olabilir.",
     "INQUIRY_DISABLED": "Bu satıcı şu anda ürün sorusu almıyor.",
@@ -2250,11 +2252,14 @@
         "placementQuota": "Tasarım başına ürün",
         "aiEnabled": "AI",
         "aiAllowance": "AI kullanım hakkı",
-        "captureEnabled": "Oda tarama"
+        "captureEnabled": "Oda tarama",
+        "aiDailyAttempts": "Günlük AI denemesi",
+        "aiMonthlyCostCapCents": "Aylık AI maliyet sınırı (ABD senti)"
       },
       "on": "Açık",
       "off": "Kapalı",
       "unlimited": "Sınırsız",
+      "minOne": "En az 1 olan bir tam sayı gir.",
       "usedThisMonth_one": "Bu ay: {{count}}",
       "usedThisMonth_other": "Bu ay: {{count}}",
       "noRows": "Bu plan türünde bu görünüme ait limit yok.",
@@ -2269,7 +2274,7 @@
         "END_USER": {
           "stop": "Oda, tasarım ve AI hakkı dolunca yenisi oluşturulamaz.",
           "keep": "Limit düşürülürse mevcut oda ve tasarımlar silinmez.",
-          "note": "AI hakkı abonelik başlarken verilir; değişiklik mevcut abonelerin kalan hakkını değiştirmez."
+          "note": "AI hakkı takvim ayı başına verilir ve değişiklik hemen uygulanır: kalan = yeni hak eksi bu ayın önerileri. Günlük AI denemesi ve aylık maliyet sınırı en az 1'dir."
         }
       },
       "impact": "Değişiklik etkisi",
@@ -2868,6 +2873,10 @@
       "templates": {
         "title": "Hazır şablon",
         "body": "Hazır bir oda planından başla"
+      },
+      "ai": {
+        "title": "Yazarak oluştur",
+        "body": "Odanı kısaca anlat, ölçüleri yapay zekâ doldursun"
       }
     },
     "new": {
@@ -2966,7 +2975,8 @@
         "INWARD_RIGHT": "İçe, sağa",
         "OUTWARD_LEFT": "Dışa, sola",
         "OUTWARD_RIGHT": "Dışa, sağa"
-      }
+      },
+      "OPENING": "Boşluk"
     },
     "templates": {
       "title": "Şablon seç",
@@ -2983,7 +2993,121 @@
       "polygon": "En az üç köşeli, kapalı ve kesişmeyen bir oda çiz.",
       "openings": "Kapı ve pencerelerin genişliği ile konumu seçilen duvara sığmalı."
     },
-    "captureSoon": "LiDAR ile oda taraması telefonda yakında."
+    "captureSoon": "LiDAR ile oda taraması telefonda yakında.",
+    "ai": {
+      "title": "Yazarak oluştur",
+      "body": "Odanı bir iki cümleyle anlat; ölçüleri, kapı ve pencereleri aşağıdaki forma biz dolduralım. Kaydetmeden önce her şeyi düzenleyebilirsin.",
+      "textLabel": "Odanı anlat",
+      "placeholder": "Örn. 4x5 salon, kuzeyde kapı, güneyde iki pencere",
+      "counter": "{{count}} / {{max}} karakter",
+      "unitsLabel": "Sayıların birimi",
+      "unitsAuto": "Otomatik",
+      "unitsM": "Metre (m)",
+      "unitsCm": "Santimetre (cm)",
+      "submit": "AI ile doldur",
+      "working": "Hazırlanıyor…",
+      "retry": "Tekrar dene",
+      "overwrite": {
+        "body": "Formda yaptığın değişikliklerin üzerine yazılacak. Devam edilsin mi?",
+        "confirm": "Üzerine yaz",
+        "cancel": "Vazgeç"
+      },
+      "resultHint": "Bu bir taslak: ölçüleri kontrol et, istediğini değiştir. Kaydet düğmesine basana kadar hiçbir şey oluşturulmaz.",
+      "assumptionsTitle": "Varsayımlar",
+      "warningsTitle": "Taslağa eklenemeyenler",
+      "notesTitle": "Notlar",
+      "structures": {
+        "label": "Kolon ve bölme duvarları",
+        "column_one": "{{count}} kolon",
+        "column_other": "{{count}} kolon",
+        "wall_one": "{{count}} bölme duvarı",
+        "wall_other": "{{count}} bölme duvarı",
+        "hint": "Oda oluşturulduktan sonra editörde düzenlenir.",
+        "dropped_one": "Ölçüleri değiştirdiğin için {{count}} kolon veya bölme duvarı odaya sığmadı, kaldırıldı.",
+        "dropped_other": "Ölçüleri değiştirdiğin için {{count}} kolon veya bölme duvarı odaya sığmadı, kaldırıldı.",
+        "hidden_one": "Taslaktaki {{count}} kolon veya bölme duvarı yalnızca “{{mode}}” modunda ve tamamlanmış bir odayla kaydedilir; şu an kaydedilmeyecek. O moda dönersen geri gelir.",
+        "hidden_other": "Taslaktaki {{count}} kolon veya bölme duvarı yalnızca “{{mode}}” modunda ve tamamlanmış bir odayla kaydedilir; şu an kaydedilmeyecek. O moda dönersen geri gelir."
+      },
+      "structureKinds": {
+        "COLUMN": "kolon",
+        "WALL": "bölme duvarı"
+      },
+      "compass": {
+        "N": "kuzey",
+        "E": "doğu",
+        "S": "güney",
+        "W": "batı"
+      },
+      "fields": {
+        "width": "genişlik",
+        "height": "yükseklik",
+        "sillHeight": "denizlik yüksekliği",
+        "offset": "konum"
+      },
+      "reasons": {
+        "WALL_TOO_SHORT": "duvar çok kısa",
+        "NO_FREE_SPACE": "duvarda boş yer yok",
+        "TOO_TALL": "tavana sığmıyor",
+        "STRUCTURE_OUTSIDE": "odanın dışında kalıyor",
+        "STRUCTURE_BLOCKS_OPENING": "kapı veya pencereyi kapatıyor",
+        "STRUCTURE_DOOR_SWING": "kapının açılma alanına giriyor"
+      },
+      "assumptions": {
+        "CEILING_DEFAULT": "Tavan yüksekliği belirtilmedi; {{value}} m alındı.",
+        "CEILING_CLAMPED": "Tavan yüksekliği {{from}} m yerine {{to}} m yapıldı (izin verilen aralık 2–6 m).",
+        "DIM_ORDER": "Ölçüler genişlik {{width}} m (doğu-batı) ve derinlik {{depth}} m (kuzey-güney) olarak alındı.",
+        "OPENING_DEFAULT_SIZE": "{{type}} için ölçü verilmedi; standart ölçü kullanıldı.",
+        "OPENING_STANDARD_SIZE": "{{type}} için genişlik verilmedi; katalogdaki standart ölçü ({{width}} m) kullanıldı.",
+        "OPENING_CENTRED": "{{type}} duvarın ortasına yerleştirildi.",
+        "OPENING_DISTRIBUTED": "{{wall}} üzerindeki {{count}} açıklık eşit aralıkla dağıtıldı.",
+        "OPENING_CLAMPED": "{{type}} için {{field}} makul bir aralığa getirildi.",
+        "OPENING_SWING_DEFAULT": "Kapıların açılma yönü varsayılan (içe, sola) bırakıldı.",
+        "COMPASS_AMBIGUOUS": "“{{compass}}” birden fazla duvara denk geldi; en uzun duvar ({{wall}}) seçildi.",
+        "STRUCTURE_DEFAULT_SIZE": "{{kind}} için ölçü verilmedi; standart ölçü kullanıldı.",
+        "POLYGON_AXIS_SNAPPED": "Birbirine çok yakın köşeler hizalandı.",
+        "RECT_DETECTED": "Oda dikdörtgen olarak algılandı.",
+        "NAME_DEFAULT": "Oda adı belirtilmedi; varsayılan ad verildi."
+      },
+      "warnings": {
+        "UNKNOWN": "İstediklerinden bir kısmı taslağa eklenemedi.",
+        "OPENING_DROPPED": "{{type}} eklenemedi ({{reason}}).",
+        "STRUCTURE_DROPPED": "{{kind}} eklenemedi ({{reason}}).",
+        "OPENINGS_CAPPED": "Bir odada en fazla 20 kapı ve pencere olabilir; fazlası eklenmedi.",
+        "STRUCTURES_CAPPED": "Bir odada en fazla 20 kolon ve bölme duvarı olabilir; fazlası eklenmedi.",
+        "UNSUPPORTED": "Tarifindeki bir istek bu sürümde desteklenmiyor (ör. bölme duvarına kapı); ayrıntı notlarda.",
+        "DOOR_SWING_OVERLAP": "İki kapının açılma alanları çakışıyor; açılma yönlerini editörde kontrol et."
+      },
+      "invalid": {
+        "RECT_DIMS": "Genişlik ve derinlik 1–30 m arasında olmalı.",
+        "POLYGON_INVALID": "Çizilen köşeler geçerli bir oda oluşturmuyor.",
+        "WALL_REF": "Bir kapı, pencere veya kolon için duvar anlaşılamadı.",
+        "STRUCTURE_OUTSIDE": "Bir kolon veya bölme duvarı odanın dışında kalıyor.",
+        "STRUCTURE_BLOCKS_OPENING": "Bir kolon veya bölme duvarı kapı ya da pencereyi kapatıyor.",
+        "STRUCTURE_DOOR_SWING": "Bir kolon veya bölme duvarı kapının açılma alanına giriyor.",
+        "UNIT_RANGE": "Bazı ölçüler santimetre gibi görünüyor; metre cinsinden yaz (ör. 2,60 m)."
+      },
+      "errors": {
+        "ROOM_DRAFT_INVALID": "Bu tarifle geçerli bir oda çıkaramadım. Ölçüleri ve kapı/pencere duvarlarını biraz daha net yazıp tekrar dene.",
+        "AI_BUSY": "Başka bir yapay zekâ isteğin şu anda çalışıyor. Bitince tekrar dene.",
+        "AI_DAILY_LIMIT": "Bugünkü yapay zekâ hakkın doldu. Yarın tekrar dene ya da odayı elle doldur.",
+        "AI_DRAFT_LIMIT": "Bugün için oda taslağı hakkın doldu. Yarın tekrar dene ya da odayı elle doldur.",
+        "AI_USER_BUDGET_EXCEEDED": "Bu ayki yapay zekâ kullanım sınırına ulaştın. Gelecek ay tekrar deneyebilir ya da odayı elle doldurabilirsin.",
+        "AI_RATE_LIMITED": "Çok sık istek gönderdin. Biraz bekleyip tekrar dene.",
+        "RATE_LIMITED": "Çok sık istek gönderdin. Biraz bekleyip tekrar dene.",
+        "AI_BUDGET_EXCEEDED": "Yapay zekâ özelliği bu ay için geçici olarak kapalı. Odayı elle doldurabilirsin.",
+        "AI_UNAVAILABLE": "Yapay zekâ şu anda yanıt vermiyor. Biraz sonra tekrar dene.",
+        "AI_NOT_CONFIGURED": "Yapay zekâ özelliği şu anda kullanılamıyor. Odayı elle doldurabilirsin.",
+        "AI_TIMEOUT": "Yanıt çok uzun sürdü. Tekrar dene.",
+        "AI_ABORTED": "İstek yarıda kesildi. Tekrar dene.",
+        "AI_REFUSAL": "Bu açıklamadan oda taslağı hazırlanamadı. Odanı farklı kelimelerle anlatmayı dene.",
+        "AI_OUTPUT_FAILED": "Yapay zekâ geçerli bir yanıt veremedi. Tekrar dene.",
+        "AI_INPUT_TOO_LARGE": "Açıklama çok uzun. Kısaltıp tekrar dene.",
+        "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
+        "FEATURE_NOT_IN_PLAN": "Yapay zekâ ile oda oluşturma planında yok.",
+        "QUOTA_EXCEEDED": "Oda hakkın dolmuş. Yeni bir oda için planını yükselt veya eski bir odayı sil.",
+        "VALIDATION_FAILED": "Açıklama {{min}}–{{max}} karakter arasında olmalı."
+      }
+    }
   },
   "editor": {
     "replaceAnchorRefused": "Bu ürün mevcut yerleşim türüne uygun değil",
@@ -3081,6 +3205,10 @@
     "lightingNote": "Işık, dış ışık ve seçilen armatürle değişir; fotometrik simülasyon değildir.",
     "variant": "Seçenek",
     "noVariants": "Bu ürünün satıcı tanımlı seçeneği yok.",
+    "sheet": {
+      "resize": "Panel yüksekliği",
+      "snap": { "peek": "Küçük", "half": "Yarım", "full": "Tam" }
+    },
     "costTitle": "Maliyet özeti",
     "costRuns": {
       "title": "Mutfak dizisi ölçüleri (fiyat teklifle)",
@@ -3495,6 +3623,7 @@
       "SLOT_DUPLICATE": "Bu yerde zaten bir gömme eşya var.",
       "SLOT_LIMIT": "Bir modülde en fazla {{limit}} gömme eşya olabilir.",
       "ITEM_DUPLICATE_ID": "İki eşyanın kimliği aynı.",
+      "PARAM_EXCLUSIVE": "Boyutu ayarlanan ya da bir yere bağlanan eşya aynı anda mutfak modülü, gömme eşya, modüler grup üyesi ya da başka eşyanın üstünde olamaz.",
       "CONFIG_REQUIRED": "Ayarlanabilir bir modülün ölçüsü ve seçenekleri seçilmeli.",
       "CONFIG_TEMPLATE_UNKNOWN": "Bu modülün şablonu bulunamadı.",
       "CONFIG_LINE_UNAVAILABLE": "Bu modül artık sunulmuyor.",
@@ -3706,6 +3835,348 @@
       "change": "Değiştir",
       "affectsDesigns_one": "Bu, odanın {{count}} tasarımını değiştirir.",
       "affectsDesigns_other": "Bu, odanın {{count}} tasarımını değiştirir."
+    },
+    "ai": {
+      "open": "Yapay zekâ",
+      "title": "Yapay zekâ ile tasarla",
+      "waiting": "AI önerisi bekleniyor",
+      "allowance": "Bu ay kalan öneri hakkı: {{n}}",
+      "allowanceOf": "Bu ay kalan öneri hakkı: {{n}} / {{total}}",
+      "costLine": "Başarılı her öneri 1 hak harcar; hata olursa harcanmaz.",
+      "promise": "Uygulamadan önce hiçbir şey değişmez.",
+      "submit": "Öner",
+      "brief": {
+        "label": "Odanı anlat",
+        "placeholder": "Örn. sade, sıcak renklerde bir oturma odası; rahat bir kanepe ve okuma köşesi olsun.",
+        "counter": "{{count}} / {{max}}"
+      },
+      "examples": [
+        "Sade ve ferah bir oturma odası",
+        "Çalışma köşesi olan sıcak bir yatak odası",
+        "Çocuklar için renkli ve güvenli bir oyun odası"
+      ],
+      "examplesByRoom": {
+        "LIVING": ["Sade ve ferah bir oturma odası", "Okuma köşesi olan sıcak bir salon", "Misafir ağırlamaya uygun modern bir salon"],
+        "BEDROOM": ["Yumuşak tonlarda sakin bir yatak odası", "Çalışma köşesi olan sıcak bir yatak odası", "Bol depolamalı aydınlık bir yatak odası"],
+        "KIDS": ["Renkli ve güvenli bir oyun odası", "Çalışma masalı sakin bir çocuk odası", "Pastel tonlarda aydınlık bir bebek odası"],
+        "DINING": ["Altı kişilik sıcak bir yemek odası", "Ahşap tonlarda aydınlık bir yemek köşesi", "Modern ve sade bir yemek odası"],
+        "KITCHEN": ["Beyaz tonlarda aydınlık bir mutfak", "Ahşap detaylı sıcak bir mutfak", "Küçük yemek alanı olan modern bir mutfak"],
+        "BATHROOM": ["Temiz ve aydınlık bir banyo", "Doğal tonlarda sıcak bir banyo", "Gri tonlarda modern bir banyo"],
+        "STUDY": ["Işığı iyi, sakin bir çalışma odası", "Depolamalı modern bir ev ofisi", "Okuma koltuklu sıcak bir çalışma odası"]
+      },
+      "band": {
+        "title": "Eklenecek ürünler için bütçe",
+        "max": "En çok (TL)",
+        "min": "En az (TL)",
+        "existing": "Odadaki mevcut ürünler ({{amount}}) bu bütçeye dahil değil"
+      },
+      "form": {
+        "briefRequired": "Odayı kısaca anlat.",
+        "bandRequired": "Bir bütçe gir.",
+        "bandMaxMissing": "Üst sınırı da gir.",
+        "bandOrder": "En az tutar, en çok tutardan büyük olamaz."
+      },
+      "progress": {
+        "read": "Odanı ve isteğini okuyorum…",
+        "pick": "Ürünleri seçiyorum…",
+        "place": "Yerleşimi hesaplıyorum…",
+        "slow": "Biraz uzun sürüyor, en fazla 1 dakika…",
+        "long": "Hâlâ çalışıyor. Paneli kapatsan da sonuç kaybolmaz.",
+        "retry": "Bağlantı koptu, aynı istek yeniden deneniyor…",
+        "busy": "İlk istek hâlâ sürüyor, bekleniyor…",
+        "elapsed": "Geçen süre: yaklaşık {{s}} sn",
+        "closePanel": "Paneli kapat, arka planda sürsün"
+      },
+      "suggestions": {
+        "applied": "{{count}} mevcut eşya değişikliği de uygulandı.",
+        "hint": "Bunlar varsayılan olarak kapalı; yalnızca açtığınız öneriler uygulanır.",
+        "item": "Eşya",
+        "unsafe": "Açtığınız bir öneri başka bir eşyayla çakışıyor veya geçişi daraltıyor. O öneriyi kapatın.",
+        "totalLine": "Bunun {{amount}} kadarı mevcut eşya değişikliği.",
+        "action": {
+          "MOVE": "Yerini değiştir (önizlemede görün)",
+          "SWAP": "{{to}} ile değiştir",
+          "REMOVE": "Kaldır"
+        },
+        "reason": {
+          "STYLE": "Stil",
+          "COLOUR": "Renk",
+          "SIZE": "Boyut",
+          "FLOW": "Geçiş",
+          "FUNCTION": "Kullanım",
+          "DUPLICATE": "Fazlalık",
+          "OTHER": "Öneri"
+        },
+        "disabled": {
+          "drift": "Tasarım öneriden sonra değişti; bu öneri artık uygulanamaz.",
+          "changed": "Bu eşya öneriden sonra değişti.",
+          "product": "Önerilen ürün artık mevcut değil.",
+          "swap": "Önerilen ürün bu eşyanın yerine sığmıyor."
+        }
+      },
+      "groups": {
+        "floor": "Zemin",
+        "walls": "Duvarlar",
+        "baseboard": "Süpürgelik",
+        "ceiling": "Tavan",
+        "openings": "Kapı ve pencereler",
+        "lighting": "Aydınlatma",
+        "furniture": "Mobilya",
+        "appliances": "Beyaz eşya ve cihazlar",
+        "textiles": "Tekstil ve dekor",
+        "curtains": "Perdeler",
+        "moved": "Taşınan ürünlerin",
+        "suggestions": "Mevcut eşyalar için öneriler",
+        "picked": "Seçildi, yerleştirilmedi",
+        "unplaced": "Eklenemeyenler",
+        "finishes": "Kaplamalar"
+      },
+      "rows": {
+        "baseboard": "Süpürgelik: {{color}}, {{cm}} cm",
+        "lightPreset": "Işık modu: {{preset}}",
+        "opening": "Duvar {{wall}} · {{type}}",
+        "items": "{{count}} ürün",
+        "replacesWalls_one": "Kendi verdiğin {{count}} duvar kaplaması bununla değişecek.",
+        "replacesWalls_other": "Kendi verdiğin {{count}} duvar kaplaması bununla değişecek."
+      },
+      "lightPreset": {
+        "DAYLIGHT": "Gün ışığı",
+        "WARM_EVENING": "Sıcak akşam",
+        "COOL_WHITE": "Soğuk beyaz",
+        "DIM": "Loş"
+      },
+      "reason": {
+        "STYLE_MATCH": "Stile uygun",
+        "COLOUR_MATCH": "Renge uygun",
+        "SIZE_FIT": "Ölçüye uygun",
+        "PRICE_FIT": "Fiyata uygun",
+        "MATERIAL": "Malzeme",
+        "COMPLEMENTS": "Tamamlayıcı"
+      },
+      "pinned": "Senin seçtiğin ürün",
+      "noPrice": "fiyat yok",
+      "noPriceNote": "Fiyatı olmayan ürünler toplama katılmaz.",
+      "unplaced": {
+        "NO_FIT": "Odada yeri bulunamadı",
+        "BLOCKED": "Başka ürüne ya da kapıya çakışıyor",
+        "WALKWAY_BLOCKED": "Yürüme yolunu kapatıyor",
+        "SEARCH_LIMIT": "Uygun yer bulunamadı",
+        "NO_SUPPORT": "Üzerine konacağı bir yüzey yok",
+        "NO_WINDOW": "Odada pencere yok",
+        "NO_WALL": "Uygun duvar yok",
+        "NO_MATCH": "Uygun ürün bulunamadı",
+        "NO_USABLE_ASSET": "3B modeli olan ürün yok",
+        "NOT_SELECTED": "Yapay zekâ uygun ürün bulamadı",
+        "OVER_BUDGET": "Bütçeye sığmadı",
+        "STALE_PRODUCT": "Ürün bu arada değişti",
+        "QUOTA_ITEMS": "Ürün sınırı nedeniyle çıkarıldı",
+        "WINDOW_FULL": "Bu pencerede ikinci perdeye yer yok",
+        "TOO_MANY_SLOTS": "Planda çok fazla farklı ürün olduğu için çıkarıldı",
+        "ROOM_FULL": "Oda dolu: bu ürün için yeterli boş alan kalmadı",
+        "BED_HAS_HEADBOARD": "Yatağın kendi başlığı var: ayrı başlık eklenmedi",
+        "ONE_CURTAIN_PER_WINDOW": "Her pencereye bir perde: fazlası eklenmedi",
+        "HOST_MISSING": "Bar taburesi için tezgâh, ada ya da bar masası yok: eklenmedi",
+        "generic": "Yerleştirilemedi"
+      },
+      "unplacedCause": {
+        "CATEGORY_EMPTY": "bu kategoride henüz ürün yok",
+        "PRICE_WINDOW": "ürünler var ama bu fiyat aralığında yok",
+        "ROOM_TYPE": "bu oda tipi için ürün yok"
+      },
+      "wish": {
+        "matched": "İstenen renk: {{colours}}",
+        "unmatched": "İstenen renk ({{colours}}) bu katalogda/bütçede bulunamadı"
+      },
+      "resize": {
+        "title": "Ölçüsü değişecek açıklıklar",
+        "product": "Önerilen ürün",
+        "kind": {
+          "WINDOW": "Pencere",
+          "DOOR": "Kapı"
+        },
+        "change": "{{kind}} {{from}} → {{to}} olacak",
+        "afterApply": "Öneriyi uyguladıktan sonra onaylayabilirsiniz.",
+        "roomPlan": "Bu değişiklik oda planını değiştirir; \"Geri al\" ile geri alınmaz.",
+        "currentOnly": "Değişiklik yalnızca bu tasarımda kontrol edilir.",
+        "otherDesigns": {
+          "WINDOW": "Bu oda {{count}} tasarımda kullanılıyor; pencere hepsinde değişir. Diğer tasarımlar kontrol edilmez: oradaki eşyalar yeni pencere ölçüsüne göre denetlenmez, o tasarımlarda bu pencereye takılı ürün artık uymasa da kalır.",
+          "DOOR": "Bu oda {{count}} tasarımda kullanılıyor; kapı hepsinde değişir. Diğer tasarımlar kontrol edilmez: oradaki eşyalar yeni kapı ölçüsüne göre denetlenmez, o tasarımlarda bu kapıya takılı ürün artık uymasa da kalır."
+        },
+        "scanned": "Taranmış odada bu değişiklik oda kontrolünü yeniden başlatır.",
+        "approve": {
+          "WINDOW": "Pencereyi değiştir ve tak",
+          "DOOR": "Kapıyı değiştir ve tak"
+        },
+        "confirmOthers": "Değişiklik bu odanın {{count}} tasarımının hepsini etkiler. Yine de değiştirilsin mi?",
+        "confirm": "Evet, değiştir ve tak",
+        "notNow": "Şimdi değil",
+        "done": {
+          "WINDOW": "Pencere değişti ve ürün takıldı. Ölçü değişikliği kalıcıdır; düzenleyicideki \"Geri al\" yalnızca ürünü ve korniş genişletmesini geri alır.",
+          "DOOR": "Kapı değişti ve ürün takıldı. Ölçü değişikliği kalıcıdır; düzenleyicideki \"Geri al\" yalnızca ürünü geri alır."
+        },
+        "stale": "Oda değişti, öneri artık geçerli değil.",
+        "unavailable": "Önerilen ürün artık kullanılamıyor.",
+        "draftOpen": "Önce eklemekte olduğunuz kapı/pencereyi onaylayın ya da vazgeçin.",
+        "retry": "Oda yenilendi; öneri hâlâ geçerli, tekrar deneyin.",
+        "notFitted": "Ölçü değişti ama ürün takılamadı (düzenleyici kilitli). Panel serbest kalınca tekrar dokunun."
+      },
+      "unmet": {
+        "title": "Katalogda karşılığı olmayan istekler",
+        "hint": "Bu istekler için katalogda ürün grubu yok."
+      },
+      "notes": {
+        "title": "Tasarımcı notları",
+        "kind": { "COLOR_LIGHT": "Renk ve ışık", "LAYOUT": "Yerleşim", "IDEA": "Fikir" }
+      },
+      "groupOff": "Tümünü kaldır",
+      "groupOn": "Tümünü ekle",
+      "mode": {
+        "title": "Yapay zekâ ne yapsın?",
+        "fullRoom": "Odayı tasarla",
+        "fullRoomHint": "Yeni mobilya, aydınlatma ve dekor ekler, sığanları yerleştirir; zemin, duvar, tavan ve perdeyi değiştirebilir (kapı ve pencereyi yalnızca istersen). Senin ürünlerin yerinde kalır.",
+        "pickOnly": "Ürün öner",
+        "pickOnlyHint": "Zemin, duvar ve tavan kaplamalarını ve perdeleri uygular (kapı ve pencereyi yalnızca istersen); mobilyayı yerleştirmeden listeler (sonra yerleştirebilirsin). Senin ürünlerin yerinde kalır.",
+        "placeOnly": "Yalnızca yerleştir",
+        "placeOnlyHint": "Yeni ürün seçmez. Öneride seçilen ürünleri yerleştirir ya da izin verirsen kendi ürünlerinin yerini değiştirir."
+      },
+      "consent": {
+        "switch": "Benimkileri de düzenle",
+        "text": "Odandaki {{n}} ürünün yeri değişebilir. Ürünler silinmez ya da değişmez; tek adımda geri alabilirsin. AI'nın eklediği ürünler her zaman yeniden düzenlenebilir.",
+        "yes": "Evet, düzenleyebilir",
+        "no": "Vazgeç",
+        "none": "Odanda düzenlenecek ürün yok",
+        "tooMany": "En fazla 64 ürün yeniden düzenlenebilir"
+      },
+      "pins": {
+        "count": "Seçtiğin {{n}} ürün yerleştirilecek",
+        "limit": "İlk 12 ürün yerleştirilecek"
+      },
+      "drafts": "Önce yapı düzenlemelerini kaydet ya da vazgeç",
+      "resume": {
+        "banner": "Yarım kalan bir öneri var. Getir (ücretsiz, hakkın tekrar harcanmaz).",
+        "fetch": "Getir",
+        "discard": "Yoksay",
+        "blocked": "Yeni bir öneri istemeden önce bunu getir ya da yoksay.",
+        "later": "Sonra getir",
+        "retry": "Tekrar dene",
+        "drift": "Sahne öneriden sonra değişti",
+        "replayed": "Önceki öneri getirildi, hakkın tekrar harcanmadı."
+      },
+      "confirm": {
+        "discard": "Öneri silinecek; hakkın geri gelmez.",
+        "again": "Yeni bir öneri 1 hak harcar (kalan {{n}}).",
+        "placeAll": "Yeni bir öneri 1 hak harcar (kalan {{n}}). Seçtiğin ürünler yerleştirilecek."
+      },
+      "upsell": {
+        "empty": "Bu ayki öneri hakkın bitti. Premium planda ayda {{n}} öneri var.",
+        "emptyPremium": "Hakkın yenilenince tekrar dene.",
+        "noPlan": "Yapay zekâ asistanı planında yok.",
+        "cta": "Planları gör"
+      },
+      "preview": {
+        "banner": "Önizleme — henüz uygulanmadı",
+        "planChip": "Plan görünümü (hızlı)"
+      },
+      "pill": {
+        "pending": "Öneri hazırlanıyor…",
+        "review": "Önizleme · Uygula · Vazgeç"
+      },
+      "loadingProducts": "Ürün bilgileri alınıyor…",
+      "productsFailed": "Ürün bilgileri alınamadı.",
+      "belowMin": "Alt sınırın altında kaldı; yeniden önerebilirsin.",
+      "downgrades": "Bütçe için {{count}} ürün daha ucuz bir seçenekle değiştirildi: {{names}}",
+      "unlit": "{{count}} lamba ışık bütçesi nedeniyle sönük",
+      "repairSkipped": "Yerleşim iyileştirmesi atlandı; bazı ürünler yerleşemedi.",
+      "warnings": {
+        "ROOM_OVER_CAPACITY": "Oda bu kadar eşya için küçük; yerleşim kalabalık görünebilir.",
+        "TV_RETARGETED": "TV ile koltuk karşılıklı yerleştirildi."
+      },
+      "quotaItems": "Planında bu tasarım için en fazla {{limit}} ürün var; {{n}} ürünü çıkar.",
+      "totals": {
+        "proposed": "Önerilen: {{added}} · Bütçe: {{budget}}",
+        "proposedOnly": "Önerilen: {{added}}",
+        "design": "Toplam tasarım: {{total}}",
+        "footnote": "Güncel katalog fiyatlarıyla",
+        "over": "Bütçeyi {{amount}} aşıyor"
+      },
+      "apply": "Uygula",
+      "discard": "Vazgeç",
+      "again": "Yeniden öner",
+      "applied": "Öneri uygulandı: {{items}} ürün, {{finishes}} kaplama.",
+      "undo": "Geri al",
+      "add": "Ekle",
+      "placeAll": "Hepsini yerleştirt",
+      "newProposal": "Yeni öneri iste",
+      "nothingSelected": "Hiçbir şey seçili değil",
+      "productsMissing": "Ürün bilgileri eksik",
+      "swapFailed": "Değişiklik uygulanamadı",
+      "blocked": "Bu haliyle uygulanamaz",
+      "alternatives": {
+        "button": "Başka öner",
+        "more": "Daha fazla",
+        "swapped": "Değiştirildi · geri al",
+        "noFit": "Bu yere sığmıyor",
+        "none": "Başka seçenek bulunamadı.",
+        "delta": "{{amount}}",
+        "overBudget": "Bütçeyi {{amount}} aşar",
+        "error": "Şu an başka öneri getirilemedi.",
+        "noTarget": "Bu öneri için alternatif yok."
+      },
+      "error": {
+        "renew": "Yeniden iste",
+        "edit": "Düzenle",
+        "back": "Tamam",
+        "setBudget": "Bütçeyi {{min}} yap"
+      },
+      "errors": {
+        "NETWORK": "Bağlantı koptu. Aynı istek yeniden deneniyor; hakkın iki kez harcanmaz.",
+        "UNREADABLE": "Öneri okunamadı. Tekrar getirmeyi dene; hakkın tekrar harcanmaz.",
+        "VALIDATION_FAILED": "Bütçeyi ve açıklamayı kontrol et.",
+        "NOTHING_TO_PLACE": "Yerleştirilecek ürün yok. \"Benimkileri de düzenle\"yi aç.",
+        "SCENE_INVALID": "Tasarım verisi okunamadı. Sayfayı yenile.",
+        "SCENE_ROOM_MISMATCH": "Tasarım verisi okunamadı. Sayfayı yenile.",
+        "AI_PROPOSAL_INVALID": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene.",
+        "PAYLOAD_TOO_LARGE": "İstek çok büyük. Bazı ürünleri çıkarıp tekrar dene.",
+        "FEATURE_NOT_IN_PLAN": "Yapay zekâ asistanı planında yok.",
+        "NOT_FOUND": "Tasarım bulunamadı.",
+        "VERSION_CONFLICT": "Bu tasarım başka bir yerde değiştirildi.",
+        "VERSION_CONFLICT_REFRESH": "Tasarım değişti; öneriyi güncel tasarımla yeniden iste.",
+        "AI_IDEMPOTENCY_CONFLICT": "İstek çakıştı. Tekrar dene.",
+        "AI_BUSY": "Başka bir yapay zekâ isteğin çalışıyor. Bitince tekrar dene.",
+        "AI_DAILY_LIMIT": "Bugünkü deneme sınırına ulaştın (günde {{limit}} deneme; başarısız denemeler de sayılır). Yarın tekrar dene.",
+        "AI_USER_BUDGET_EXCEEDED": "Bu ayın yapay zekâ kullanım maliyeti sınırına ulaştın. Öneri hakkından ayrıdır, ayın 1'inde yenilenir.",
+        "AI_RATE_LIMITED": "Çok sık istek gönderdin. Biraz bekleyip tekrar dene.",
+        "RATE_LIMITED": "Çok sık istek gönderdin. Biraz bekleyip tekrar dene.",
+        "AI_ABORTED": "İstek yarıda kesildi. Tekrar dene.",
+        "AI_REFUSAL": "Bu açıklamadan öneri çıkaramadım. Farklı kelimelerle anlat.",
+        "AI_INPUT_TOO_LARGE": "Açıklama ya da tasarım çok büyük. Kısaltıp tekrar dene.",
+        "AI_OUTPUT_FAILED": "Yapay zekâ geçerli bir yanıt veremedi. Hakkın harcanmadı.",
+        "AI_TIMEOUT": "Yanıt çok uzun sürdü. Hakkın harcanmadı; tekrar dene.",
+        "AI_UNAVAILABLE": "Yapay zekâ şu anda yanıt vermiyor. Biraz sonra tekrar dene.",
+        "AI_NOT_CONFIGURED": "Yapay zekâ şu anda yanıt vermiyor. Biraz sonra tekrar dene.",
+        "AI_BUDGET_EXCEEDED": "Yapay zekâ bu ay için geçici olarak kapalı.",
+        "AI_INTERNAL": "Beklenmeyen bir hata oluştu. Biraz sonra tekrar dene."
+      },
+      "quota": {
+        "ai_propose": "Bu ayki öneri hakkın bitti.",
+        "design_place": "Bu tasarım plan ürün sınırında ({{limit}}). Bir ürünü çıkar ya da planını yükselt."
+      },
+      "proposalFailed": {
+        "BASELINE_BLOCKED": "Tasarımında çakışan ürünler var; önce onları düzelt (kırmızı uyarılar editörde).",
+        "PINNED_UNUSABLE": "\"{{name}}\" yapay zekâ ile kullanılamıyor ({{reason}}).",
+        "PINNED_OVER_BUDGET": "Seçtiğin ürünler bütçeyi aşıyor ({{pinnedTotal}}). Bütçeyi artır.",
+        "TOO_MANY_ITEMS": "Çok fazla ürünü yeniden düzenlemeye çalışıyorsun (en fazla 64).",
+        "BUDGET_TOO_LOW": "Bu bütçeyle gerekli ürünler karşılanamıyor. En az {{min}} gerekli.",
+        "NO_CANDIDATES": "Bu açıklama ve bütçeyle uygun ürün bulamadım. Bütçeyi artır ya da açıklamayı değiştir.",
+        "NOTHING_PLACED": "Hiçbir ürün yerleştirilemedi. Oda dar olabilir ya da bütçe yalnızca kaplamalara yetti.",
+        "TOO_LARGE": "Öneri hazırlanamadı. Hakkın harcanmadı; tekrar dene.",
+        "SAVE_RULES": "Öneri hazırlanamadı. Hakkın harcanmadı; tekrar dene.",
+        "RETRIES_EXHAUSTED": "Öneri hazırlanamadı. Hakkın harcanmadı; tekrar dene.",
+        "COST_CAP": "Öneri hazırlanamadı. Hakkın harcanmadı; tekrar dene.",
+        "WALL_TIME": "Öneri çok uzun sürdü. Hakkın harcanmadı; tekrar dene.",
+        "OFF_TOPIC": "Yalnızca odanı tasarlamaya yardım edebilirim. İstediğin odayı anlat. Öneri hakkından düşülmedi ama bugünkü denemelerinden biri sayıldı.",
+        "generic": "Öneri hazırlanamadı. Hakkın harcanmadı; tekrar dene."
+      }
     },
     "family": {
       "title": "Model seçenekleri",

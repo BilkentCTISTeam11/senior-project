@@ -1,0 +1,15 @@
+{"batch":"batch-20","scores":[
+{"id":"j362a590a","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Dar stüdyoda masa kapi/gardirop onunde sikisik, sandalyeler tek uçta; mutfak, kanepe, TV, calisma masasi yok."},
+{"id":"ja2292967","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED"],"comment":"Masa ve sandalyeler kuzeybati kosede duvara yapisik, oda bos kalmis; 10 kisilik masa degil, sandalye az."},
+{"id":"ja2b32e36","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Yatak duvara dayali, komodinler simetrik, gardirop/sifonyer/perde yerinde; butce icinde, sade ve tutarli."},
+{"id":"j3b1d02cb","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Acik tonlu sade salon, tum istekler var; kanepe pencere onunde, hali/sehpa TV ekseninden kayik."},
+{"id":"j7ef3e063","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL"],"comment":"Kanepe kapiyi kapatiyor, lambaderler pencere onunde; bordo/antrasit kasvetli, TV unitesi ve sehpa yok."},
+{"id":"j042281c1","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Acik tonlu, tum parcalar var; kanepe-hali-sehpa-TV duzenli, lambader kanepe yaninda; TV biraz uzak."},
+{"id":"j2339004a","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE"],"comment":"Masa-koltuk-lamba iliskisi iyi; misafir sandalyeleri masaya bakmiyor, kitaplik uzak, endustriyel/premium his yok."},
+{"id":"j2ef94c43","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak ogeleri katalogda yok (belirtilmis); kalan masa cok pahali (50.7k), plafonyer yerine avize, mutfak bos."},
+{"id":"jc0b24349","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["UNLIT"],"comment":"Kanepe ve masa-koltuk var, sade; aydinlatma yok (lamba butce nedeniyle atilmis), kanepe kapiya cok yakin."},
+{"id":"j3145b803","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Cekyat, masa-koltuk-lamba, kitaplik, gardirop, perde yerinde ve gecis acik; klima katalogda yok."},
+{"id":"j8b2112d7","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":1,"issues":["MISSING_ESSENTIAL"],"comment":"Yatak odasinda yatak, komodin, gardirop yok; yalniz calisma masasi, koltuk ve perde yerlesmis."},
+{"id":"j9679f178","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Yatak kuzey duvarinda, komodinler yanlarinda, avize ustte, gardirop/sifonyer/perde yerinde; butce icinde."},
+{"id":"j66d78062","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM"],"comment":"Tum parcalar var, oturma grubu duzgun; calisma koltugu sehpa yaninda ortada, masadan 2 m uzakta."}
+]}

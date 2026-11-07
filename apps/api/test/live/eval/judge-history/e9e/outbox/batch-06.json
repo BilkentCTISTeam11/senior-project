@@ -1,0 +1,15 @@
+{"batch":"batch-06","scores":[
+{"id":"jde96f744","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Tüm parçalar var; berjer halının ortasında, okuma köşesi grupla karışmış."},
+{"id":"j75e0ee41","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo/antrasit loş oda açık ton isteğine ters; 3.4 m kanepe kapıyı kapatıyor, TV ve sehpa yok."},
+{"id":"jca54d92c","styleCoherence":2,"overall":2,"placementSense":4,"briefFidelity":2,"issues":["WRONG_STYLE","MISSING_ESSENTIAL"],"comment":"Akvaryum, şömine sessizce yok; zemin parke, kırmızı mermer değil; yerleşim düzgün."},
+{"id":"j2b5346ff","styleCoherence":4,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Koltuk masadan 2.5 m uzakta, masa gardıropla yapışık; klima ve perde eksik."},
+{"id":"jeea16713","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Mutfak, kanepe, TV, çalışma masası yok; sandalye masa ile çakışıyor, gardırop masaya bitişik."},
+{"id":"j5cfb9ab2","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sade salon, tüm istenenler var; kanepe pencere önünde, TV hafif ofset."},
+{"id":"j3a2cb7e8","styleCoherence":4,"overall":2,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Ranza, gardırop, halı yok; stor pencerenin olmadığı duvarda; masa-kitaplık makul."},
+{"id":"jef527726","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak donanımı yok; 6 kişilik masaya 3 sandalye, ikinci avize sandalyenin üstünde."},
+{"id":"j37c4d81f","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Küçük odada yalnız duvar rafı sığmış; masa, koltuk, lamba yok (sığmadı olarak dürüst)."},
+{"id":"j633e2391","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masa, koltuk, lamba düzgün; kitaplık seçilmemiş, bant içinde ama eksik."},
+{"id":"j26b27aed","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Kanepe yok, çalışma koltuğu halıda oturma grubunda; masadan 2 m uzak, düzen dağınık."},
+{"id":"j6b5aed60","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Berjer+lambader güney köşede ayrı okuma noktası; kanepe halı sehpa grubu ve TV düzgün."},
+{"id":"ja942debb","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Modüler kanepe yok; kitaplık batı penceresinin önünde, sehpa halı ve koltuktan uzak."}
+]}

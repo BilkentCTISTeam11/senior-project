@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "briefs": [
+    {
+      "id": "h1",
+      "text": "Japandi tarzı, sakin ama sıcak bir açık plan yaşam alanı istiyorum. 6-8 kişilik masif ahşap yemek masası ve sandalyeleri, köşede kitap okuma köşesi (berjer + lambader + küçük sehpa), büyük bir L koltuk ve TV ünitesi, kolonun etrafını da değerlendir. Zemin açık meşe parke, duvarlar kırık beyaz, katmanlı aydınlatma (sarkıt, spot, lambader). Perdeler keten, halı doğal lif. Bir de piyano koymak istiyorum.",
+      "roomHint": "salon",
+      "styleHint": "japandi",
+      "bandTier": "generous",
+      "band": {
+        "min": 0,
+        "max": 10000000
+      },
+      "expect": "PLACED",
+      "essentials": [
+        "yemek-masasi",
+        "kanepe",
+        "berjer",
+        "tv-unitesi"
+      ],
+      "split": "hard",
+      "room": "h1-acik-plan"
+    },
+    {
+      "id": "h2",
+      "text": "Endüstriyel tarzda tek kişilik stüdyo. Hepsi bu odada olacak: mutfak hattı (buzdolabı, bulaşık makinesi, ankastre fırın, ocak), iki kişilik yemek masası, çift kişilik yatak, gardırop, küçük bir kanepe ve TV, çalışma masası. Geçiş yolu kapanmasın. Siyah metal ve koyu ahşap, beton görünümlü zemin, bir duvar tuğla dokulu olabilir.",
+      "roomHint": "studyo",
+      "styleHint": "endüstriyel",
+      "bandTier": "generous",
+      "band": {
+        "min": 0,
+        "max": 10000000
+      },
+      "expect": "PLACED",
+      "essentials": [
+        "yatak",
+        "gardirop",
+        "kanepe",
+        "calisma-masasi"
+      ],
+      "split": "hard",
+      "room": "h2-dar-studyo"
+    },
+    {
+      "id": "h3",
+      "text": "8 yaşında çocuk odası ama ara sıra misafir de kalacak. Ranza ya da açılır yatak, çalışma masası ve sandalye, bol depolama (dolap, kitaplık), oyun alanı için yerde boşluk ve yumuşak halı. Renkli ama yorucu olmayan, İskandinav tarzı; pastel yeşil duvar, açık zemin, karartma perde, gece lambası.",
+      "roomHint": "cocuk-odasi",
+      "styleHint": "sandinavyan",
+      "bandTier": "generous",
+      "band": {
+        "min": 0,
+        "max": 10000000
+      },
+      "expect": "PLACED",
+      "essentials": [
+        "yatak",
+        "calisma-masasi",
+        "kitaplik",
+        "hali"
+      ],
+      "split": "hard",
+      "room": "h3-cocuk-misafir"
+    },
+    {
+      "id": "h4",
+      "text": "Amerikan mutfaklı açık plan salon, yemek ve mutfak tek odada. Sıcak, modern ve sade bir stil; açık meşe parke, kırık beyaz duvarlar, tavanda gizli LED bordür.\nMutfak: 6,64 m'lik kuzey duvar boyunca alt ve üst dolaplar; buzdolabı, fırın, ocak, davlumbaz ve bulaşık makinesi bu duvarda. Mutfağın önünde 2 bar sandalyeli küçük bir ada ya da bar tezgahı.\nYemek alanı: odanın ortasında, mutfakla salon arasında 6 kişilik yemek masası ve 6 sandalye; masanın üstünde sarkıt avize.\nSalon: batı tarafta, 3,12 m'lik pencereli batı duvarına yakın. Köşe ya da 3 kişilik koltuk, bir berjer, orta sehpa, altında halı; koltuğun karşısında TV ünitesi. Salon ve yemek alanı arasında rahat bir geçiş kalsın.\nDoğu duvar (5,70 m): pencere ve balkon kapısı var; balkon kapısının önü boş kalsın.\nGirişteki girinti ve WC/merdiven geçişinin önü açık kalsın, oraya mobilya koyma; girişe dar bir portmanto ya da konsol uygun.\nPerdeler bütün pencerelerde, tavana yakın kornişten tül ve fon perde. Aydınlatma: salon ve yemek alanında sarkıt ya da spot, koltuk yanında lambader.\nOrta bütçe, gereksiz ürün ekleme.",
+      "roomHint": "salon",
+      "styleHint": "modern",
+      "bandTier": "mid",
+      "band": {
+        "min": 0,
+        "max": 900000
+      },
+      "expect": "PLACED",
+      "essentials": [
+        "kanepe",
+        "tv-unitesi",
+        "yemek-masasi",
+        "perde"
+      ],
+      "split": "hard",
+      "room": "h4-giris-girintili"
+    }
+  ]
+}

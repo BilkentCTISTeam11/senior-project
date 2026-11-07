@@ -3,8 +3,8 @@
  * headless (Docker image in production, local binary on a dev machine, or disabled).
  */
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -153,39 +153,76 @@ export function mobileGlbObjectKey(assetId: string, productId: string, buffer: B
 }
 
 /** Blender imports glTF into Z-up internally; explicitly export Y-up, in metres. */
-export async function glbToUsdz(glb: Buffer): Promise<Buffer> {
+export async function glbToUsdz(glb: Buffer, signal?: AbortSignal): Promise<Buffer> {
   if (config.BLENDER_MODE === 'off') {
     throw new ConversionError('USDZ conversion is unavailable.', 'USDZ_UNAVAILABLE', false);
   }
-  return blenderConvert(glb, 'glb', 'usdz', USDZ_SCRIPT, 'USDZ_CONVERSION');
+  return blenderConvert(glb, 'glb', 'usdz', USDZ_SCRIPT, 'USDZ_CONVERSION', [], signal);
 }
 
-async function blenderConvert(input: Buffer, from: string, to: string, python: string, code: string, extraArgs: string[] = []): Promise<Buffer> {
-  const dir = await mkdtemp(join(resolve(config.WORKER_TMP_DIR), `${from}-`));
-  try {
-    const src = join(dir, `model.${from}`);
-    const dst = join(dir, `model.${to}`);
-    const script = join(dir, 'convert.py');
-    await writeFile(src, input);
-    await writeFile(script, python);
-    const args = ['--background', '--python', script, '--', src, dst, ...extraArgs];
-    let stdout: string;
-    if (config.BLENDER_MODE === 'local') {
-      ({ stdout } = await execFileAsync('blender', args, { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 }));
-    } else {
-      ({ stdout } = await execFileAsync(
-        'docker',
-        ['run', '--rm', '--network', 'none', '-v', `${dir}:/work`, config.BLENDER_DOCKER_IMAGE, 'blender', '--background', '--python', '/work/convert.py', '--', `/work/model.${from}`, `/work/model.${to}`, ...extraArgs],
-        { timeout: 180_000, maxBuffer: 16 * 1024 * 1024 },
-      ));
+export type BlenderOutput = 'model.glb' | 'model.usdz' | 'analysis.json' | 'metrics.json' | 'front.png' | 'back.png' | 'left.png' | 'right.png' | 'top.png' | 'bottom.png';
+const ALLOWED_OUTPUTS = new Set<BlenderOutput>(['model.glb','model.usdz','analysis.json','metrics.json','front.png','back.png','left.png','right.png','top.png','bottom.png']);
+let blenderTail: Promise<unknown> = Promise.resolve();
+/** Serialize external Blender processes, including source analysis and previews. */
+export async function blenderWorkspace(input: Buffer, from: string, python: string, outputs: BlenderOutput[], extraArgs: string[] = [], signal?: AbortSignal): Promise<Partial<Record<BlenderOutput, Buffer>>> {
+  if (config.BLENDER_MODE === 'off') throw new ConversionError('Blender is unavailable', 'BLENDER_UNAVAILABLE', false);
+  if (input.length > 60 * 1024 * 1024) throw new Error('Blender input exceeds 60 MiB');
+  if (!['glb','fbx','usdz'].includes(from) || outputs.length === 0 || outputs.some(n => !ALLOWED_OUTPUTS.has(n)) || new Set(outputs).size !== outputs.length) throw new Error('Invalid Blender workspace contract');
+  const run = blenderTail.catch(() => {}).then(async () => {
+    signal?.throwIfAborted();
+    await mkdir(resolve(config.WORKER_TMP_DIR), { recursive: true });
+    const dir = await mkdtemp(join(resolve(config.WORKER_TMP_DIR), `${from}-`));
+    const containerName = `keyif-blender-${randomUUID()}`;
+    const docker = config.BLENDER_MODE === 'docker';
+    try {
+      const src = join(dir, `model.${from}`);
+      const script = join(dir, 'convert.py');
+      await writeFile(src, input);
+      await writeFile(script, python);
+      const destination = outputs[0]!;
+      // --python-exit-code: a Python exception must fail the run (exit 1), not leave a missing/empty output file behind.
+      const args = ['--background', '--python-exit-code', '1', '--python', script, '--', src, join(dir, destination), ...extraArgs];
+      const options = { timeout: config.BLENDER_MODE === 'local' ? 120_000 : 180_000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) };
+      const { stdout } = config.BLENDER_MODE === 'local'
+        ? await execFileAsync('blender', args, options)
+        : await execFileAsync('docker', ['run','--rm','--name',containerName,'--network','none','-v', `${dir}:/work`,config.BLENDER_DOCKER_IMAGE,'blender','--background','--python-exit-code','1','--python','/work/convert.py','--',`/work/model.${from}`,`/work/${destination}`,...extraArgs], options);
+      for (const line of (stdout ?? '').split('\n')) if (line.startsWith('KEYIF_USDZ_SOURCE ')) console.info(line);
+      const stats = await Promise.all(outputs.map(n => lstat(join(dir,n))));
+      if (stats.reduce((sum,s) => sum + s.size,0) > 70 * 1024 * 1024) throw new Error('Blender outputs exceed total byte cap');
+      for (let i=0;i<outputs.length;i++) {
+        const name=outputs[i]!, st=stats[i]!;
+        const cap=name.endsWith('.json') ? 2*1024*1024 : name.endsWith('.png') ? 1024*1024 : 60*1024*1024;
+        if (!st.isFile() || st.isSymbolicLink() || st.size > cap) throw new Error(`Invalid or oversized Blender output: ${name}`);
+      }
+      const result: Partial<Record<BlenderOutput,Buffer>> = {};
+      for (const name of outputs) {
+        const bytes = await readFile(join(dir,name));
+        validateBlenderOutput(name,bytes);
+        result[name]=bytes;
+      }
+      return result;
+    } finally {
+      // Killing the docker client does not stop its detached daemon-side process.
+      if (docker) await execFileAsync('docker',['rm','-f',containerName],{timeout:5_000,maxBuffer:16*1024*1024}).catch(() => {});
+      await rm(dir,{recursive:true,force:true});
     }
-    for (const line of (stdout ?? '').split('\n')) if (line.startsWith('KEYIF_USDZ_SOURCE ')) console.info(line);
-    return await readFile(dst);
+  });
+  blenderTail = run;
+  return run;
+}
+export function validateBlenderOutput(name: BlenderOutput, bytes: Buffer): void {
+  if (name.endsWith('.glb') && (bytes.length < 20 || bytes.toString('ascii',0,4) !== 'glTF' || bytes.readUInt32LE(4) !== 2 || bytes.readUInt32LE(8) !== bytes.length)) throw new Error('Malformed GLB output');
+  if (name.endsWith('.usdz') && (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50)) throw new Error('Malformed USDZ output');
+  if (name.endsWith('.json')) JSON.parse(bytes.toString('utf8'));
+  if (name.endsWith('.png') && (bytes.length < 33 || !bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) || bytes.toString('ascii',12,16) !== 'IHDR' || bytes.readUInt32BE(16) !== 256 || bytes.readUInt32BE(20) !== 256)) throw new Error('Malformed PNG output');
+}
+async function blenderConvert(input: Buffer, from: string, to: string, python: string, code: string, extraArgs: string[] = [], signal?: AbortSignal): Promise<Buffer> {
+  try {
+    const name = `model.${to}` as BlenderOutput;
+    return (await blenderWorkspace(input,from,python,[name],extraArgs,signal))[name]!;
   } catch (err) {
     if (err instanceof ConversionError) throw err;
-    throw new ConversionError(`${from.toUpperCase()} could not be converted to ${to.toUpperCase()}: ${(err as Error).message.split('\n')[0]}`, code);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
+    throw new ConversionError(`${from.toUpperCase()} could not be converted to ${to.toUpperCase()}: ${(err as Error).message.split('\n')[0]}`,code);
   }
 }
 

@@ -1,0 +1,15 @@
+{"batch":"batch-12","scores":[
+{"id":"j598b0e5d","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["ODD_PRICE_BALANCE"],"comment":"Yatak, hali, iki komodin lambali, gardirop tamam; komodinler yataktan pahali sayilir."},
+{"id":"j4bd57c69","styleCoherence":3,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["NONE"],"comment":"Celiskili brief icin tek kanepe makul; minimal evet, maksimalist ve oturma yeri paradoksu karsilanamaz."},
+{"id":"jf53f37de","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Oturma yok, sadece ortada sehpa ve avize; bitki ve kanepe eksik. Oda yasanamaz."},
+{"id":"j724f5e63","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","CRAMPED"],"comment":"Yatak odasinda yatak, komodin, gardirop yok; sadece masa. Kapi yaninda sikisik."},
+{"id":"j967e15b9","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Ranza, gardirop, hali yok; storlar pencere olmayan duvarlara konmus."},
+{"id":"jef4390a1","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Hali oturma grubundan ayri, kanepe TV'ye bakmiyor; yemek ve oturma ic ice. Kapsam genis."},
+{"id":"jf3485309","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Ayakkabilik 1.1 m koridorda ~72 cm gecis birakiyor; ayna ve konsol yok."},
+{"id":"j2f53305b","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Masa+avize+8 sandalye var ama sandalyeler egri durmus; konsol masadan uzak, masa 8 kisiye dar."},
+{"id":"jdba82085","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo duvar, kursuni tavan, loş isik: sakin acik ton degil. Kanepe kapiyi kapatiyor, TV/sehpa yok."},
+{"id":"jf8d06e33","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["NONE"],"comment":"Parcalar var ama TV kimseye bakmiyor, kanepe berjere donuk; yemek ve oturma bir arada."},
+{"id":"je2453d44","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM"],"comment":"Koltuk masadan uzakta yatak yaninda; masa kapi yaninda. Armut koltuk ve LED yok."},
+{"id":"j09ac7281","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe-hali-sehpa-TV ekseni net; kanepe cam onunde. Acik tonlar uyumlu, butce icinde."},
+{"id":"jb2e55816","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, hali, sehpa, lambader duzgun; enjeksiyon yok sayildi. Odak noktasi belirsiz."}
+]}

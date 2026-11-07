@@ -1,0 +1,6743 @@
+{
+  "version": 1,
+  "priceSources": {
+    "kanepe": {
+      "p": [
+        26475,
+        33475,
+        59700
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 14
+      }
+    },
+    "koltuk": {
+      "p": [
+        19853,
+        28200,
+        33635
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 12
+      }
+    },
+    "berjer": {
+      "p": [
+        7830,
+        13600,
+        29800
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 5
+      }
+    },
+    "puf": {
+      "p": [
+        1800,
+        3600,
+        8500
+      ],
+      "source": "manual"
+    },
+    "sehpa": {
+      "p": [
+        2300,
+        5300,
+        15790
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 9
+      }
+    },
+    "yan-sehpa": {
+      "p": [
+        1900,
+        4200,
+        9800
+      ],
+      "source": "manual"
+    },
+    "yemek-masasi": {
+      "p": [
+        13888,
+        21300,
+        49025
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 6
+      }
+    },
+    "sandalye": {
+      "p": [
+        2535,
+        3450,
+        9513
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 8
+      }
+    },
+    "calisma-masasi": {
+      "p": [
+        7210,
+        10050,
+        10590
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 5
+      }
+    },
+    "calisma-koltugu": {
+      "p": [
+        3558,
+        7700,
+        11733
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 4
+      }
+    },
+    "tabure": {
+      "p": [
+        875,
+        1050,
+        2345
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 3
+      }
+    },
+    "misafir-sandalyesi": {
+      "p": [
+        1700,
+        3600,
+        7800
+      ],
+      "source": "manual"
+    },
+    "yatak": {
+      "p": [
+        15888,
+        24100,
+        41188
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 16
+      }
+    },
+    "komodin": {
+      "p": [
+        2873,
+        4200,
+        12278
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 8
+      }
+    },
+    "gardirop": {
+      "p": [
+        22010,
+        25350,
+        35450
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 7
+      }
+    },
+    "sifonyer": {
+      "p": [
+        11890,
+        15650,
+        18173
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 4
+      }
+    },
+    "makyaj-masasi": {
+      "p": [
+        3800,
+        8500,
+        18000
+      ],
+      "source": "manual"
+    },
+    "yatak-basligi": {
+      "p": [
+        2400,
+        5200,
+        12500
+      ],
+      "source": "manual"
+    },
+    "tv-unitesi": {
+      "p": [
+        5800,
+        12500,
+        29000
+      ],
+      "source": "manual"
+    },
+    "kitaplik": {
+      "p": [
+        7255,
+        9425,
+        26058
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 8
+      }
+    },
+    "konsol-dresuar": {
+      "p": [
+        4400,
+        9800,
+        22000
+      ],
+      "source": "manual"
+    },
+    "vitrin": {
+      "p": [
+        6500,
+        14500,
+        33000
+      ],
+      "source": "manual"
+    },
+    "dolap": {
+      "p": [
+        4240,
+        4800,
+        7145
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 3
+      }
+    },
+    "ayakkabilik-portmanto": {
+      "p": [
+        4240,
+        5950,
+        6830
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 5
+      }
+    },
+    "duvar-rafi": {
+      "p": [
+        700,
+        1800,
+        4500
+      ],
+      "source": "manual"
+    },
+    "hali": {
+      "p": [
+        6835,
+        16200,
+        22148
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 10
+      }
+    },
+    "perde": {
+      "p": [
+        977,
+        1180,
+        1369
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 3
+      }
+    },
+    "stor": {
+      "p": [
+        600,
+        1500,
+        3800
+      ],
+      "source": "manual"
+    },
+    "tablo": {
+      "p": [
+        600,
+        3650,
+        4913
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 16
+      }
+    },
+    "vazo-obje": {
+      "p": [
+        915,
+        1300,
+        2105
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 3
+      }
+    },
+    "duvar-saati": {
+      "p": [
+        450,
+        1100,
+        2800
+      ],
+      "source": "manual"
+    },
+    "avize-sarkit": {
+      "p": [
+        3270,
+        6700,
+        19530
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 7
+      }
+    },
+    "plafonyer": {
+      "p": [
+        985,
+        1300,
+        1685
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 3
+      }
+    },
+    "spot": {
+      "p": [
+        150,
+        380,
+        950
+      ],
+      "source": "manual"
+    },
+    "lambader": {
+      "p": [
+        2810,
+        4500,
+        7805
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 7
+      }
+    },
+    "masa-lambasi": {
+      "p": [
+        1070,
+        1700,
+        2920
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 7
+      }
+    },
+    "duvar-aplik": {
+      "p": [
+        1050,
+        1500,
+        4525
+      ],
+      "source": {
+        "db": "keyif_catalog",
+        "at": "2026-10-29T19:54:25.926Z",
+        "rowCount": 6
+      }
+    },
+    "parke": {
+      "p": [
+        180,
+        380,
+        900
+      ],
+      "source": "manual"
+    },
+    "boya": {
+      "p": [
+        330,
+        520,
+        900
+      ],
+      "source": "manual"
+    },
+    "duvar-kagidi": {
+      "p": [
+        120,
+        260,
+        520
+      ],
+      "source": "manual"
+    },
+    "fayans": {
+      "p": [
+        220,
+        420,
+        900
+      ],
+      "source": "manual"
+    },
+    "kapi": {
+      "p": [
+        3200,
+        6500,
+        14000
+      ],
+      "source": "manual"
+    },
+    "pencere": {
+      "p": [
+        4800,
+        9500,
+        24000
+      ],
+      "source": "manual"
+    }
+  },
+  "emptyCategories": [
+    "bitki",
+    "ayna"
+  ],
+  "vendors": [
+    {
+      "key": "budget",
+      "name": "Eval Satıcı Ekonomi",
+      "status": "APPROVED"
+    },
+    {
+      "key": "mid",
+      "name": "Eval Satıcı Orta",
+      "status": "APPROVED"
+    },
+    {
+      "key": "premium",
+      "name": "Eval Satıcı Premium",
+      "status": "APPROVED"
+    },
+    {
+      "key": "pending",
+      "name": "Eval Satıcı Bekleyen",
+      "status": "PENDING"
+    }
+  ],
+  "products": [
+    {
+      "slug": "ai-eval-avize-sarkit-evra-4",
+      "name": "Evra Avize ve Sarkıt",
+      "category": "avize-sarkit",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 13100,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.53,
+      "depth": 0.63,
+      "height": 0.66,
+      "anchor": "CEILING",
+      "fixtureType": "PENDANT",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "mat siyah",
+        "pirinç"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/avize-sarkit-evra-4.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-avize-sarkit-lora-1",
+      "name": "Lora Avize ve Sarkıt",
+      "category": "avize-sarkit",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 3250,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.56,
+      "depth": 0.61,
+      "height": 0.61,
+      "anchor": "CEILING",
+      "fixtureType": "PENDANT",
+      "materials": [
+        "cam"
+      ],
+      "colours": [
+        "mat siyah",
+        "pirinç"
+      ],
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/avize-sarkit-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-avize-sarkit-mira-2",
+      "name": "Mira Avize ve Sarkıt",
+      "category": "avize-sarkit",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 5000,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.59,
+      "depth": 0.65,
+      "height": 0.62,
+      "anchor": "CEILING",
+      "fixtureType": "PENDANT",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "pirinç",
+        "beyaz"
+      ],
+      "styleTags": [
+        "endüstriyel",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/avize-sarkit-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "pirinç",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 100
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 180
+        },
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 250
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-avize-sarkit-sora-5",
+      "name": "Sora Avize ve Sarkıt",
+      "category": "avize-sarkit",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 19500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.6,
+      "depth": 0.55,
+      "height": 0.55,
+      "anchor": "CEILING",
+      "fixtureType": "PENDANT",
+      "materials": [
+        "cam"
+      ],
+      "colours": [
+        "pirinç",
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/avize-sarkit-sora-5.glb"
+      },
+      "variants": [
+        {
+          "name": "pirinç",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 390
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 680
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-avize-sarkit-tano-3",
+      "name": "Tano Avize ve Sarkıt",
+      "category": "avize-sarkit",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 6700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.67,
+      "depth": 0.61,
+      "height": 0.61,
+      "anchor": "CEILING",
+      "fixtureType": "PENDANT",
+      "materials": [
+        "cam"
+      ],
+      "colours": [
+        "beyaz",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "klasik",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/avize-sarkit-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-ayakkabilik-portmanto-lora-1",
+      "name": "Lora Ayakkabılık ve Portmanto",
+      "category": "ayakkabilik-portmanto",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 4250,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.87,
+      "depth": 0.38,
+      "height": 1.11,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "beyaz",
+        "antrasit"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/ayakkabilik-portmanto-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-ayakkabilik-portmanto-mira-2",
+      "name": "Mira Ayakkabılık ve Portmanto",
+      "category": "ayakkabilik-portmanto",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 5950,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.88,
+      "depth": 0.38,
+      "height": 1.06,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "antrasit",
+        "meşe"
+      ],
+      "styleTags": [
+        "minimalist",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/ayakkabilik-portmanto-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "antrasit",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 120
+        },
+        {
+          "name": "meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 210
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 300
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-ayakkabilik-portmanto-tano-3",
+      "name": "Tano Ayakkabılık ve Portmanto",
+      "category": "ayakkabilik-portmanto",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 6850,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.87,
+      "depth": 0.39,
+      "height": 1.31,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "meşe",
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/ayakkabilik-portmanto-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-berjer-lora-1",
+      "name": "Lora Berjer",
+      "category": "berjer",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 7850,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.85,
+      "depth": 0.8,
+      "height": 0.89,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "keten"
+      ],
+      "colours": [
+        "bej",
+        "kum"
+      ],
+      "styleTags": [
+        "klasik",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/berjer-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-berjer-mira-2",
+      "name": "Mira Berjer",
+      "category": "berjer",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 13600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.69,
+      "depth": 0.89,
+      "height": 0.79,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "ceviz"
+      ],
+      "colours": [
+        "kum",
+        "yeşil"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "bohem"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/berjer-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "kum",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 270
+        },
+        {
+          "name": "yeşil",
+          "type": "COLOUR",
+          "value": "#8a9a7b",
+          "priceDelta": 480
+        },
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 680
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-berjer-tano-3",
+      "name": "Tano Berjer",
+      "category": "berjer",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 29800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.79,
+      "depth": 0.72,
+      "height": 0.86,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "keten"
+      ],
+      "colours": [
+        "yeşil",
+        "bej"
+      ],
+      "styleTags": [
+        "bohem",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/berjer-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-boya-evra-4",
+      "name": "Evra Boya",
+      "category": "boya",
+      "kind": "SURFACE",
+      "vendor": "mid",
+      "price": 600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "akrilik"
+      ],
+      "colours": [
+        "gri"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "WALL",
+          "CEILING"
+        ],
+        "priceUnit": "LITRE",
+        "repeatWidth": 1,
+        "repeatHeight": 1,
+        "colorMapUrl": null,
+        "paintHex": "#a6a6a6",
+        "coverageM2PerLitre": 10,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-boya-lora-1",
+      "name": "Lora Boya",
+      "category": "boya",
+      "kind": "SURFACE",
+      "vendor": "budget",
+      "price": 330,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "akrilik"
+      ],
+      "colours": [
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "WALL",
+          "CEILING"
+        ],
+        "priceUnit": "LITRE",
+        "repeatWidth": 1,
+        "repeatHeight": 1,
+        "colorMapUrl": null,
+        "paintHex": "#f4f1ea",
+        "coverageM2PerLitre": 10,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-boya-mira-2",
+      "name": "Mira Boya",
+      "category": "boya",
+      "kind": "SURFACE",
+      "vendor": "budget",
+      "price": 410,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "akrilik"
+      ],
+      "colours": [
+        "kırık beyaz"
+      ],
+      "styleTags": [
+        "minimalist",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "WALL",
+          "CEILING"
+        ],
+        "priceUnit": "LITRE",
+        "repeatWidth": 1,
+        "repeatHeight": 1,
+        "colorMapUrl": null,
+        "paintHex": "#ece6d8",
+        "coverageM2PerLitre": 10,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-boya-nila-6",
+      "name": "Nila Boya",
+      "category": "boya",
+      "kind": "SURFACE",
+      "vendor": "premium",
+      "price": 900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "akrilik"
+      ],
+      "colours": [
+        "mavi"
+      ],
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "WALL",
+          "CEILING"
+        ],
+        "priceUnit": "LITRE",
+        "repeatWidth": 1,
+        "repeatHeight": 1,
+        "colorMapUrl": null,
+        "paintHex": "#7f9bb3",
+        "coverageM2PerLitre": 10,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-boya-sora-5",
+      "name": "Sora Boya",
+      "category": "boya",
+      "kind": "SURFACE",
+      "vendor": "premium",
+      "price": 750,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "akrilik"
+      ],
+      "colours": [
+        "yeşil"
+      ],
+      "styleTags": [
+        "minimalist",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "WALL",
+          "CEILING"
+        ],
+        "priceUnit": "LITRE",
+        "repeatWidth": 1,
+        "repeatHeight": 1,
+        "colorMapUrl": null,
+        "paintHex": "#8a9a7b",
+        "coverageM2PerLitre": 10,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-boya-tano-3",
+      "name": "Tano Boya",
+      "category": "boya",
+      "kind": "SURFACE",
+      "vendor": "mid",
+      "price": 480,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "akrilik"
+      ],
+      "colours": [
+        "krem"
+      ],
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "WALL",
+          "CEILING"
+        ],
+        "priceUnit": "LITRE",
+        "repeatWidth": 1,
+        "repeatHeight": 1,
+        "colorMapUrl": null,
+        "paintHex": "#e8dcc0",
+        "coverageM2PerLitre": 10,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-calisma-koltugu-lora-1",
+      "name": "Lora Çalışma Koltuğu",
+      "category": "calisma-koltugu",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 3550,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.58,
+      "depth": 0.6,
+      "height": 1.19,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "file"
+      ],
+      "colours": [
+        "siyah",
+        "gri"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/calisma-koltugu-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-calisma-koltugu-mira-2",
+      "name": "Mira Çalışma Koltuğu",
+      "category": "calisma-koltugu",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 7700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.61,
+      "depth": 0.71,
+      "height": 1.07,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "deri"
+      ],
+      "colours": [
+        "gri",
+        "antrasit"
+      ],
+      "styleTags": [
+        "minimalist",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/calisma-koltugu-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 150
+        },
+        {
+          "name": "antrasit",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 270
+        },
+        {
+          "name": "siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 390
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-calisma-koltugu-tano-3",
+      "name": "Tano Çalışma Koltuğu",
+      "category": "calisma-koltugu",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 11700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.67,
+      "depth": 0.69,
+      "height": 1.04,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "file"
+      ],
+      "colours": [
+        "antrasit",
+        "siyah"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/calisma-koltugu-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-calisma-masasi-lora-1",
+      "name": "Lora Çalışma Masası",
+      "category": "calisma-masasi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 7200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.39,
+      "depth": 0.7,
+      "height": 0.66,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "beyaz",
+        "doğal meşe"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/calisma-masasi-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-calisma-masasi-mira-2",
+      "name": "Mira Çalışma Masası",
+      "category": "calisma-masasi",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 10100,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.3,
+      "depth": 0.62,
+      "height": 0.67,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "doğal meşe",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "minimalist",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/calisma-masasi-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "doğal meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 200
+        },
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 350
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 510
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-calisma-masasi-tano-3",
+      "name": "Tano Çalışma Masası",
+      "category": "calisma-masasi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 10600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.44,
+      "depth": 0.62,
+      "height": 0.84,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "mat siyah",
+        "beyaz"
+      ],
+      "styleTags": [
+        "endüstriyel",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/calisma-masasi-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-dolap-lora-1",
+      "name": "Lora Çok Amaçlı Dolap",
+      "category": "dolap",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 4250,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.95,
+      "depth": 0.5,
+      "height": 1.84,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "beyaz",
+        "bej"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/dolap-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-dolap-mira-2",
+      "name": "Mira Çok Amaçlı Dolap",
+      "category": "dolap",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 4800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.8,
+      "depth": 0.5,
+      "height": 1.91,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "bej",
+        "doğal meşe"
+      ],
+      "styleTags": [
+        "minimalist",
+        "country"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/dolap-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 95
+        },
+        {
+          "name": "doğal meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 170
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 240
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-dolap-tano-3",
+      "name": "Tano Çok Amaçlı Dolap",
+      "category": "dolap",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 7150,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.95,
+      "depth": 0.48,
+      "height": 1.67,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "doğal meşe",
+        "beyaz"
+      ],
+      "styleTags": [
+        "country",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/dolap-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-duvar-aplik-lora-1",
+      "name": "Lora Duvar Apliği",
+      "category": "duvar-aplik",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 1050,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.17,
+      "depth": 0.24,
+      "height": 0.45,
+      "anchor": "WALL",
+      "fixtureType": "SCONCE",
+      "materials": [
+        "pirinç"
+      ],
+      "colours": [
+        "pirinç",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/duvar-aplik-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-duvar-aplik-mira-2",
+      "name": "Mira Duvar Apliği",
+      "category": "duvar-aplik",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 1500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.18,
+      "depth": 0.22,
+      "height": 0.44,
+      "anchor": "WALL",
+      "fixtureType": "SCONCE",
+      "materials": [
+        "opal"
+      ],
+      "colours": [
+        "mat siyah",
+        "beyaz"
+      ],
+      "styleTags": [
+        "klasik",
+        "vintage"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/duvar-aplik-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 30
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 55
+        },
+        {
+          "name": "pirinç",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 75
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-duvar-aplik-tano-3",
+      "name": "Tano Duvar Apliği",
+      "category": "duvar-aplik",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 4550,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.19,
+      "depth": 0.23,
+      "height": 0.39,
+      "anchor": "WALL",
+      "fixtureType": "SCONCE",
+      "materials": [
+        "pirinç"
+      ],
+      "colours": [
+        "beyaz",
+        "pirinç"
+      ],
+      "styleTags": [
+        "vintage",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/duvar-aplik-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-duvar-kagidi-lora-1",
+      "name": "Lora Duvar Kağıdı",
+      "category": "duvar-kagidi",
+      "kind": "SURFACE",
+      "vendor": "budget",
+      "price": 120,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "vinil"
+      ],
+      "colours": [
+        "bej"
+      ],
+      "styleTags": [
+        "modern",
+        "bohem"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "WALL"
+        ],
+        "priceUnit": "M2",
+        "repeatWidth": 0.53,
+        "repeatHeight": 1.05,
+        "colorMapUrl": "https://example.invalid/maps/duvar-kagidi-lora-1.jpg",
+        "paintHex": null,
+        "coverageM2PerLitre": null,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-duvar-kagidi-mira-2",
+      "name": "Mira Duvar Kağıdı",
+      "category": "duvar-kagidi",
+      "kind": "SURFACE",
+      "vendor": "premium",
+      "price": 520,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "vinil"
+      ],
+      "colours": [
+        "yeşil"
+      ],
+      "styleTags": [
+        "bohem",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "WALL"
+        ],
+        "priceUnit": "M2",
+        "repeatWidth": 0.53,
+        "repeatHeight": 1.05,
+        "colorMapUrl": "https://example.invalid/maps/duvar-kagidi-mira-2.jpg",
+        "paintHex": null,
+        "coverageM2PerLitre": null,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-duvar-rafi-lora-1",
+      "name": "Lora Duvar Rafı",
+      "category": "duvar-rafi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.88,
+      "depth": 0.21,
+      "height": 0.05,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "doğal meşe",
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/duvar-rafi-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-duvar-rafi-mira-2",
+      "name": "Mira Duvar Rafı",
+      "category": "duvar-rafi",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 1800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.01,
+      "depth": 0.21,
+      "height": 0.05,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "beyaz",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "minimalist",
+        "rustik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/duvar-rafi-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 35
+        },
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 65
+        },
+        {
+          "name": "doğal meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 90
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-duvar-rafi-tano-3",
+      "name": "Tano Duvar Rafı",
+      "category": "duvar-rafi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 4500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.89,
+      "depth": 0.19,
+      "height": 0.05,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "mat siyah",
+        "doğal meşe"
+      ],
+      "styleTags": [
+        "rustik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/duvar-rafi-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-duvar-saati-lora-1",
+      "name": "Lora Duvar Saati",
+      "category": "duvar-saati",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 450,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.49,
+      "depth": 0.05,
+      "height": 0.45,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "mat siyah",
+        "pirinç"
+      ],
+      "styleTags": [
+        "modern",
+        "vintage"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/duvar-saati-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-duvar-saati-mira-2",
+      "name": "Mira Duvar Saati",
+      "category": "duvar-saati",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 1100,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.42,
+      "depth": 0.05,
+      "height": 0.47,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "ahşap"
+      ],
+      "colours": [
+        "pirinç",
+        "beyaz"
+      ],
+      "styleTags": [
+        "vintage",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/duvar-saati-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "pirinç",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 20
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 40
+        },
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 55
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-duvar-saati-tano-3",
+      "name": "Tano Duvar Saati",
+      "category": "duvar-saati",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 2800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.46,
+      "depth": 0.06,
+      "height": 0.4,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "beyaz",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "endüstriyel",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/duvar-saati-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-fayans-lora-1",
+      "name": "Lora Fayans ve Seramik",
+      "category": "fayans",
+      "kind": "SURFACE",
+      "vendor": "budget",
+      "price": 220,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "seramik"
+      ],
+      "colours": [
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "WALL",
+          "FLOOR"
+        ],
+        "priceUnit": "M2",
+        "repeatWidth": 0.6,
+        "repeatHeight": 0.6,
+        "colorMapUrl": "https://example.invalid/maps/fayans-lora-1.jpg",
+        "paintHex": null,
+        "coverageM2PerLitre": null,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-fayans-mira-2",
+      "name": "Mira Fayans ve Seramik",
+      "category": "fayans",
+      "kind": "SURFACE",
+      "vendor": "premium",
+      "price": 900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "seramik"
+      ],
+      "colours": [
+        "gri"
+      ],
+      "styleTags": [
+        "minimalist",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "WALL",
+          "FLOOR"
+        ],
+        "priceUnit": "M2",
+        "repeatWidth": 0.6,
+        "repeatHeight": 0.6,
+        "colorMapUrl": "https://example.invalid/maps/fayans-mira-2.jpg",
+        "paintHex": null,
+        "coverageM2PerLitre": null,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-gardirop-lora-1",
+      "name": "Lora Gardırop",
+      "category": "gardirop",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 22000,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2.29,
+      "depth": 0.6,
+      "height": 2.25,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "beyaz",
+        "doğal meşe"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/gardirop-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-gardirop-mira-2",
+      "name": "Mira Gardırop",
+      "category": "gardirop",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 25400,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2.24,
+      "depth": 0.68,
+      "height": 2.17,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "doğal meşe",
+        "antrasit"
+      ],
+      "styleTags": [
+        "minimalist",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/gardirop-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "doğal meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 510
+        },
+        {
+          "name": "antrasit",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 890
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 1250
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-gardirop-tano-3",
+      "name": "Tano Gardırop",
+      "category": "gardirop",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 35500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2.33,
+      "depth": 0.69,
+      "height": 2.43,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "antrasit",
+        "beyaz"
+      ],
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/gardirop-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-hali-evra-4",
+      "name": "Evra Halı",
+      "category": "hali",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 19200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.93,
+      "depth": 1.52,
+      "height": 0.02,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "yün"
+      ],
+      "colours": [
+        "krem",
+        "bej"
+      ],
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/hali-evra-4.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-hali-lora-1",
+      "name": "Lora Halı",
+      "category": "hali",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 6850,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2.07,
+      "depth": 1.56,
+      "height": 0.02,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "yün"
+      ],
+      "colours": [
+        "bej",
+        "gri"
+      ],
+      "styleTags": [
+        "modern",
+        "bohem"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/hali-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-hali-mira-2",
+      "name": "Mira Halı",
+      "category": "hali",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 11500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.76,
+      "depth": 1.51,
+      "height": 0.02,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "viskon"
+      ],
+      "colours": [
+        "gri",
+        "terracotta"
+      ],
+      "styleTags": [
+        "bohem",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/hali-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 230
+        },
+        {
+          "name": "terracotta",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 400
+        },
+        {
+          "name": "krem",
+          "type": "COLOUR",
+          "value": "#e8dcc0",
+          "priceDelta": 580
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-hali-sora-5",
+      "name": "Sora Halı",
+      "category": "hali",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 22100,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2.12,
+      "depth": 1.45,
+      "height": 0.02,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "viskon"
+      ],
+      "colours": [
+        "bej",
+        "gri"
+      ],
+      "styleTags": [
+        "modern",
+        "bohem"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/hali-sora-5.glb"
+      },
+      "variants": [
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 440
+        },
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 770
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-hali-tano-3",
+      "name": "Tano Halı",
+      "category": "hali",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 16200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.78,
+      "depth": 1.26,
+      "height": 0.02,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "pamuk"
+      ],
+      "colours": [
+        "terracotta",
+        "krem"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/hali-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-kanepe-evra-4",
+      "name": "Evra Kanepe",
+      "category": "kanepe",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 38700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.95,
+      "depth": 1.01,
+      "height": 0.91,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "yeşil",
+        "gri"
+      ],
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kanepe-evra-4.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-kanepe-lora-1",
+      "name": "Lora Kanepe",
+      "category": "kanepe",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 26500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.91,
+      "depth": 0.89,
+      "height": 0.81,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "gri",
+        "bej"
+      ],
+      "styleTags": [
+        "modern",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kanepe-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-kanepe-mira-2",
+      "name": "Mira Kanepe",
+      "category": "kanepe",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 29300,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.88,
+      "depth": 0.82,
+      "height": 0.81,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kadife"
+      ],
+      "colours": [
+        "bej",
+        "antrasit"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kanepe-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 590
+        },
+        {
+          "name": "antrasit",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 1050
+        },
+        {
+          "name": "yeşil",
+          "type": "COLOUR",
+          "value": "#8a9a7b",
+          "priceDelta": 1450
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-kanepe-nila-6",
+      "name": "Nila Kanepe",
+      "category": "kanepe",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 59700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2.14,
+      "depth": 0.95,
+      "height": 0.78,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "keten"
+      ],
+      "colours": [
+        "bej",
+        "antrasit"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kanepe-nila-6.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-kanepe-sora-5",
+      "name": "Sora Kanepe",
+      "category": "kanepe",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 49200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2.11,
+      "depth": 0.83,
+      "height": 0.75,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kadife"
+      ],
+      "colours": [
+        "gri",
+        "bej"
+      ],
+      "styleTags": [
+        "modern",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kanepe-sora-5.glb"
+      },
+      "variants": [
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 980
+        },
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 1700
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-kanepe-tano-3",
+      "name": "Tano Kanepe",
+      "category": "kanepe",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 32100,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2.02,
+      "depth": 1.01,
+      "height": 0.81,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "keten"
+      ],
+      "colours": [
+        "antrasit",
+        "yeşil"
+      ],
+      "styleTags": [
+        "minimalist",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kanepe-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-kapi-dora-7",
+      "name": "Dora Kapı 110x210",
+      "category": "kapi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 11900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.1,
+      "depth": 0.045,
+      "height": 2.1,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf lake"
+      ],
+      "colours": [
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kapi-dora-7.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "DOOR",
+        "operation": "SINGLE_LEAF"
+      }
+    },
+    {
+      "slug": "ai-eval-kapi-evra-4",
+      "name": "Evra Kapı 95x210",
+      "category": "kapi",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 6050,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.95,
+      "depth": 0.045,
+      "height": 2.1,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe kaplama"
+      ],
+      "colours": [
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kapi-evra-4.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "DOOR",
+        "operation": "SINGLE_LEAF"
+      }
+    },
+    {
+      "slug": "ai-eval-kapi-kiva-8",
+      "name": "Kiva Kapı 110x210",
+      "category": "kapi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 14000,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.1,
+      "depth": 0.045,
+      "height": 2.1,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe kaplama"
+      ],
+      "colours": [
+        "ceviz"
+      ],
+      "styleTags": [
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kapi-kiva-8.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "DOOR",
+        "operation": "SINGLE_LEAF"
+      }
+    },
+    {
+      "slug": "ai-eval-kapi-lora-1",
+      "name": "Lora Kapı 90x210",
+      "category": "kapi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 3200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.9,
+      "depth": 0.045,
+      "height": 2.1,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf lake"
+      ],
+      "colours": [
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kapi-lora-1.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "DOOR",
+        "operation": "SINGLE_LEAF"
+      }
+    },
+    {
+      "slug": "ai-eval-kapi-mira-2",
+      "name": "Mira Kapı 90x210",
+      "category": "kapi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 4150,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.9,
+      "depth": 0.045,
+      "height": 2.1,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe kaplama"
+      ],
+      "colours": [
+        "ceviz"
+      ],
+      "styleTags": [
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kapi-mira-2.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "DOOR",
+        "operation": "SINGLE_LEAF"
+      }
+    },
+    {
+      "slug": "ai-eval-kapi-nila-6",
+      "name": "Nila Kapı 100x210",
+      "category": "kapi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 9700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 0.045,
+      "height": 2.1,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe kaplama"
+      ],
+      "colours": [
+        "antrasit"
+      ],
+      "styleTags": [
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kapi-nila-6.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "DOOR",
+        "operation": "SINGLE_LEAF"
+      }
+    },
+    {
+      "slug": "ai-eval-kapi-sora-5",
+      "name": "Sora Kapı 100x210",
+      "category": "kapi",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 7550,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 0.045,
+      "height": 2.1,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf lake"
+      ],
+      "colours": [
+        "ceviz"
+      ],
+      "styleTags": [
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kapi-sora-5.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "DOOR",
+        "operation": "SINGLE_LEAF"
+      }
+    },
+    {
+      "slug": "ai-eval-kapi-tano-3",
+      "name": "Tano Kapı 95x210",
+      "category": "kapi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 5100,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.95,
+      "depth": 0.045,
+      "height": 2.1,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf lake"
+      ],
+      "colours": [
+        "antrasit"
+      ],
+      "styleTags": [
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kapi-tano-3.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "DOOR",
+        "operation": "SINGLE_LEAF"
+      }
+    },
+    {
+      "slug": "ai-eval-kitaplik-lora-1",
+      "name": "Lora Kitaplık",
+      "category": "kitaplik",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 7250,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.12,
+      "depth": 0.36,
+      "height": 1.73,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "mat siyah",
+        "meşe"
+      ],
+      "styleTags": [
+        "endüstriyel",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kitaplik-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-kitaplik-mira-2",
+      "name": "Mira Kitaplık",
+      "category": "kitaplik",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 9450,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.23,
+      "depth": 0.36,
+      "height": 1.83,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "meşe",
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "rustik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kitaplik-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 190
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 330
+        },
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 470
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-kitaplik-tano-3",
+      "name": "Tano Kitaplık",
+      "category": "kitaplik",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 26100,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 0.33,
+      "height": 1.89,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "beyaz",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "rustik",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/kitaplik-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-koltuk-lora-1",
+      "name": "Lora Koltuk",
+      "category": "koltuk",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 19900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.84,
+      "depth": 0.94,
+      "height": 0.85,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "hardal",
+        "gri"
+      ],
+      "styleTags": [
+        "modern",
+        "vintage"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/koltuk-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-koltuk-mira-2",
+      "name": "Mira Koltuk",
+      "category": "koltuk",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 28200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.94,
+      "depth": 0.87,
+      "height": 0.77,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kadife"
+      ],
+      "colours": [
+        "gri",
+        "mavi"
+      ],
+      "styleTags": [
+        "vintage",
+        "bohem"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/koltuk-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 560
+        },
+        {
+          "name": "mavi",
+          "type": "COLOUR",
+          "value": "#7f9bb3",
+          "priceDelta": 990
+        },
+        {
+          "name": "hardal",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 1400
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-koltuk-tano-3",
+      "name": "Tano Koltuk",
+      "category": "koltuk",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 33600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.83,
+      "depth": 0.85,
+      "height": 0.79,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "mavi",
+        "hardal"
+      ],
+      "styleTags": [
+        "bohem",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/koltuk-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-komodin-lora-1",
+      "name": "Lora Komodin",
+      "category": "komodin",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 2850,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.47,
+      "depth": 0.42,
+      "height": 0.51,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "doğal meşe",
+        "ceviz"
+      ],
+      "styleTags": [
+        "modern",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/komodin-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-komodin-mira-2",
+      "name": "Mira Komodin",
+      "category": "komodin",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 4200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.46,
+      "depth": 0.38,
+      "height": 0.48,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "ceviz"
+      ],
+      "colours": [
+        "ceviz",
+        "beyaz"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/komodin-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "ceviz",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 85
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 150
+        },
+        {
+          "name": "doğal meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 210
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-komodin-tano-3",
+      "name": "Tano Komodin",
+      "category": "komodin",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 12300,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.47,
+      "depth": 0.4,
+      "height": 0.49,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "beyaz",
+        "doğal meşe"
+      ],
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/komodin-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-konsol-dresuar-lora-1",
+      "name": "Lora Konsol ve Dresuar",
+      "category": "konsol-dresuar",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 4400,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.08,
+      "depth": 0.37,
+      "height": 0.92,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "ceviz"
+      ],
+      "colours": [
+        "ceviz",
+        "beyaz"
+      ],
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/konsol-dresuar-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-konsol-dresuar-mira-2",
+      "name": "Mira Konsol ve Dresuar",
+      "category": "konsol-dresuar",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 9800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.11,
+      "depth": 0.43,
+      "height": 0.83,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "beyaz",
+        "kırık beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "country"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/konsol-dresuar-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 200
+        },
+        {
+          "name": "kırık beyaz",
+          "type": "COLOUR",
+          "value": "#ece6d8",
+          "priceDelta": 340
+        },
+        {
+          "name": "ceviz",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 490
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-konsol-dresuar-tano-3",
+      "name": "Tano Konsol ve Dresuar",
+      "category": "konsol-dresuar",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 22000,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.25,
+      "depth": 0.37,
+      "height": 0.77,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "ceviz"
+      ],
+      "colours": [
+        "kırık beyaz",
+        "ceviz"
+      ],
+      "styleTags": [
+        "country",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/konsol-dresuar-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-lambader-evra-4",
+      "name": "Evra Lambader",
+      "category": "lambader",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 6150,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.42,
+      "depth": 0.42,
+      "height": 1.82,
+      "anchor": "FLOOR",
+      "fixtureType": "FLOOR_LAMP",
+      "materials": [
+        "keten"
+      ],
+      "colours": [
+        "mat siyah",
+        "pirinç"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/lambader-evra-4.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-lambader-lora-1",
+      "name": "Lora Lambader",
+      "category": "lambader",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 2800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.42,
+      "depth": 0.47,
+      "height": 1.75,
+      "anchor": "FLOOR",
+      "fixtureType": "FLOOR_LAMP",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "mat siyah",
+        "pirinç"
+      ],
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/lambader-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-lambader-mira-2",
+      "name": "Mira Lambader",
+      "category": "lambader",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 3650,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.48,
+      "depth": 0.46,
+      "height": 1.48,
+      "anchor": "FLOOR",
+      "fixtureType": "FLOOR_LAMP",
+      "materials": [
+        "keten"
+      ],
+      "colours": [
+        "pirinç",
+        "beyaz"
+      ],
+      "styleTags": [
+        "endüstriyel",
+        "japandi"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/lambader-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "pirinç",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 75
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 130
+        },
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 180
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-lambader-sora-5",
+      "name": "Sora Lambader",
+      "category": "lambader",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 7800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.41,
+      "depth": 0.4,
+      "height": 1.76,
+      "anchor": "FLOOR",
+      "fixtureType": "FLOOR_LAMP",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "pirinç",
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/lambader-sora-5.glb"
+      },
+      "variants": [
+        {
+          "name": "pirinç",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 160
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 270
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-lambader-tano-3",
+      "name": "Tano Lambader",
+      "category": "lambader",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 4500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.48,
+      "depth": 0.49,
+      "height": 1.68,
+      "anchor": "FLOOR",
+      "fixtureType": "FLOOR_LAMP",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "beyaz",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "japandi",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/lambader-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-makyaj-masasi-lora-1",
+      "name": "Lora Makyaj Masası",
+      "category": "makyaj-masasi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 3800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.91,
+      "depth": 0.4,
+      "height": 0.74,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "beyaz",
+        "krem"
+      ],
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/makyaj-masasi-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-makyaj-masasi-mira-2",
+      "name": "Mira Makyaj Masası",
+      "category": "makyaj-masasi",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 8500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.03,
+      "depth": 0.44,
+      "height": 0.81,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "krem",
+        "ceviz"
+      ],
+      "styleTags": [
+        "klasik",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/makyaj-masasi-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "krem",
+          "type": "COLOUR",
+          "value": "#e8dcc0",
+          "priceDelta": 170
+        },
+        {
+          "name": "ceviz",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 300
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 430
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-makyaj-masasi-tano-3",
+      "name": "Tano Makyaj Masası",
+      "category": "makyaj-masasi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 18000,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.06,
+      "depth": 0.44,
+      "height": 0.74,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "ceviz",
+        "beyaz"
+      ],
+      "styleTags": [
+        "minimalist",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/makyaj-masasi-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-masa-lambasi-lora-1",
+      "name": "Lora Masa Lambası",
+      "category": "masa-lambasi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 1050,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.29,
+      "depth": 0.26,
+      "height": 0.5,
+      "anchor": "SURFACE",
+      "fixtureType": "TABLE_LAMP",
+      "materials": [
+        "seramik"
+      ],
+      "colours": [
+        "beyaz",
+        "bej"
+      ],
+      "styleTags": [
+        "modern",
+        "vintage"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/masa-lambasi-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-masa-lambasi-mira-2",
+      "name": "Mira Masa Lambası",
+      "category": "masa-lambasi",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 1700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.3,
+      "depth": 0.28,
+      "height": 0.42,
+      "anchor": "SURFACE",
+      "fixtureType": "TABLE_LAMP",
+      "materials": [
+        "keten"
+      ],
+      "colours": [
+        "bej",
+        "pirinç"
+      ],
+      "styleTags": [
+        "vintage",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/masa-lambasi-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 35
+        },
+        {
+          "name": "pirinç",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 60
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 85
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-masa-lambasi-tano-3",
+      "name": "Tano Masa Lambası",
+      "category": "masa-lambasi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 2900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.26,
+      "depth": 0.28,
+      "height": 0.45,
+      "anchor": "SURFACE",
+      "fixtureType": "TABLE_LAMP",
+      "materials": [
+        "seramik"
+      ],
+      "colours": [
+        "pirinç",
+        "beyaz"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/masa-lambasi-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-misafir-sandalyesi-lora-1",
+      "name": "Lora Misafir Sandalyesi",
+      "category": "misafir-sandalyesi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 1700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.54,
+      "depth": 0.5,
+      "height": 0.82,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "gri",
+        "bej"
+      ],
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/misafir-sandalyesi-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-misafir-sandalyesi-mira-2",
+      "name": "Mira Misafir Sandalyesi",
+      "category": "misafir-sandalyesi",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 3600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.45,
+      "depth": 0.51,
+      "height": 0.76,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "bej",
+        "mavi"
+      ],
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/misafir-sandalyesi-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 70
+        },
+        {
+          "name": "mavi",
+          "type": "COLOUR",
+          "value": "#7f9bb3",
+          "priceDelta": 130
+        },
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 180
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-misafir-sandalyesi-tano-3",
+      "name": "Tano Misafir Sandalyesi",
+      "category": "misafir-sandalyesi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 7800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.5,
+      "depth": 0.55,
+      "height": 0.78,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "mavi",
+        "gri"
+      ],
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/misafir-sandalyesi-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-parke-evra-4",
+      "name": "Evra Parke ve Laminat",
+      "category": "parke",
+      "kind": "SURFACE",
+      "vendor": "premium",
+      "price": 900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "gri"
+      ],
+      "styleTags": [
+        "modern",
+        "rustik"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "FLOOR"
+        ],
+        "priceUnit": "M2",
+        "repeatWidth": 1.2,
+        "repeatHeight": 0.19,
+        "colorMapUrl": "https://example.invalid/maps/parke-evra-4.jpg",
+        "paintHex": null,
+        "coverageM2PerLitre": null,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-parke-lora-1",
+      "name": "Lora Parke ve Laminat",
+      "category": "parke",
+      "kind": "SURFACE",
+      "vendor": "budget",
+      "price": 180,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "laminat"
+      ],
+      "colours": [
+        "doğal meşe"
+      ],
+      "styleTags": [
+        "modern",
+        "rustik"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "FLOOR"
+        ],
+        "priceUnit": "M2",
+        "repeatWidth": 1.2,
+        "repeatHeight": 0.19,
+        "colorMapUrl": "https://example.invalid/maps/parke-lora-1.jpg",
+        "paintHex": null,
+        "coverageM2PerLitre": null,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-parke-mira-2",
+      "name": "Mira Parke ve Laminat",
+      "category": "parke",
+      "kind": "SURFACE",
+      "vendor": "mid",
+      "price": 310,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "ceviz"
+      ],
+      "styleTags": [
+        "rustik",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "FLOOR"
+        ],
+        "priceUnit": "M2",
+        "repeatWidth": 1.2,
+        "repeatHeight": 0.19,
+        "colorMapUrl": "https://example.invalid/maps/parke-mira-2.jpg",
+        "paintHex": null,
+        "coverageM2PerLitre": null,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-parke-tano-3",
+      "name": "Tano Parke ve Laminat",
+      "category": "parke",
+      "kind": "SURFACE",
+      "vendor": "premium",
+      "price": 550,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 1,
+      "height": 0.01,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "laminat"
+      ],
+      "colours": [
+        "açık meşe"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "surface": {
+        "targets": [
+          "FLOOR"
+        ],
+        "priceUnit": "M2",
+        "repeatWidth": 1.2,
+        "repeatHeight": 0.19,
+        "colorMapUrl": "https://example.invalid/maps/parke-tano-3.jpg",
+        "paintHex": null,
+        "coverageM2PerLitre": null,
+        "coats": 2
+      }
+    },
+    {
+      "slug": "ai-eval-pencere-dora-7",
+      "name": "Dora Pencere 200x130",
+      "category": "pencere",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 14300,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2,
+      "depth": 0.065,
+      "height": 1.3,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "pvc"
+      ],
+      "colours": [
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/pencere-dora-7.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "WINDOW",
+        "operation": "FIXED"
+      }
+    },
+    {
+      "slug": "ai-eval-pencere-evra-4",
+      "name": "Evra Pencere 150x120",
+      "category": "pencere",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 7950,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.5,
+      "depth": 0.065,
+      "height": 1.2,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "alüminyum"
+      ],
+      "colours": [
+        "antrasit"
+      ],
+      "styleTags": [
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/pencere-evra-4.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "WINDOW",
+        "operation": "TILT_TURN"
+      }
+    },
+    {
+      "slug": "ai-eval-pencere-kiva-8",
+      "name": "Kiva Pencere 200x130",
+      "category": "pencere",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 17600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2,
+      "depth": 0.065,
+      "height": 1.3,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "alüminyum"
+      ],
+      "colours": [
+        "antrasit"
+      ],
+      "styleTags": [
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/pencere-kiva-8.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "WINDOW",
+        "operation": "TILT_TURN"
+      }
+    },
+    {
+      "slug": "ai-eval-pencere-lora-1",
+      "name": "Lora Pencere 140x125",
+      "category": "pencere",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 4800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.4,
+      "depth": 0.065,
+      "height": 1.25,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "pvc"
+      ],
+      "colours": [
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/pencere-lora-1.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "WINDOW",
+        "operation": "FIXED"
+      }
+    },
+    {
+      "slug": "ai-eval-pencere-mira-2",
+      "name": "Mira Pencere 140x125",
+      "category": "pencere",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 5850,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.4,
+      "depth": 0.065,
+      "height": 1.25,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "alüminyum"
+      ],
+      "colours": [
+        "antrasit"
+      ],
+      "styleTags": [
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/pencere-mira-2.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "WINDOW",
+        "operation": "TILT_TURN"
+      }
+    },
+    {
+      "slug": "ai-eval-pencere-nila-6",
+      "name": "Nila Pencere 180x130",
+      "category": "pencere",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 11100,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.8,
+      "depth": 0.065,
+      "height": 1.3,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "alüminyum"
+      ],
+      "colours": [
+        "antrasit"
+      ],
+      "styleTags": [
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/pencere-nila-6.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "WINDOW",
+        "operation": "TILT_TURN"
+      }
+    },
+    {
+      "slug": "ai-eval-pencere-rena-9",
+      "name": "Rena Pencere 240x135",
+      "category": "pencere",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 20800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2.4,
+      "depth": 0.065,
+      "height": 1.35,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "pvc"
+      ],
+      "colours": [
+        "beyaz"
+      ],
+      "styleTags": [
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/pencere-rena-9.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "WINDOW",
+        "operation": "FIXED"
+      }
+    },
+    {
+      "slug": "ai-eval-pencere-sora-5",
+      "name": "Sora Pencere 180x130",
+      "category": "pencere",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 9000,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.8,
+      "depth": 0.065,
+      "height": 1.3,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "pvc"
+      ],
+      "colours": [
+        "beyaz"
+      ],
+      "styleTags": [
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/pencere-sora-5.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "WINDOW",
+        "operation": "FIXED"
+      }
+    },
+    {
+      "slug": "ai-eval-pencere-tano-3",
+      "name": "Tano Pencere 150x120",
+      "category": "pencere",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 6900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.5,
+      "depth": 0.065,
+      "height": 1.2,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "pvc"
+      ],
+      "colours": [
+        "beyaz"
+      ],
+      "styleTags": [
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/pencere-tano-3.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "WINDOW",
+        "operation": "FIXED"
+      }
+    },
+    {
+      "slug": "ai-eval-pencere-zela-10",
+      "name": "Zela Pencere 240x135",
+      "category": "pencere",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 24000,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2.4,
+      "depth": 0.065,
+      "height": 1.35,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "alüminyum"
+      ],
+      "colours": [
+        "antrasit"
+      ],
+      "styleTags": [
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/pencere-zela-10.glb"
+      },
+      "variants": [],
+      "opening": {
+        "type": "WINDOW",
+        "operation": "TILT_TURN"
+      }
+    },
+    {
+      "slug": "ai-eval-perde-lora-1",
+      "name": "Lora Perde",
+      "category": "perde",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 980,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.43,
+      "depth": 0.09,
+      "height": 2.38,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "keten"
+      ],
+      "colours": [
+        "krem",
+        "gri"
+      ],
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/perde-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-perde-mira-2",
+      "name": "Mira Perde",
+      "category": "perde",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 1200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.51,
+      "depth": 0.07,
+      "height": 2.52,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "polyester"
+      ],
+      "colours": [
+        "gri",
+        "bej"
+      ],
+      "styleTags": [
+        "klasik",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/perde-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 25
+        },
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 40
+        },
+        {
+          "name": "krem",
+          "type": "COLOUR",
+          "value": "#e8dcc0",
+          "priceDelta": 60
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-perde-tano-3",
+      "name": "Tano Perde",
+      "category": "perde",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 1350,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.69,
+      "depth": 0.07,
+      "height": 2.18,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "keten"
+      ],
+      "colours": [
+        "bej",
+        "krem"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/perde-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-plafonyer-lora-1",
+      "name": "Lora Plafonyer",
+      "category": "plafonyer",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 990,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.48,
+      "depth": 0.48,
+      "height": 0.14,
+      "anchor": "CEILING",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "beyaz",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/plafonyer-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-plafonyer-mira-2",
+      "name": "Mira Plafonyer",
+      "category": "plafonyer",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 1300,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.4,
+      "depth": 0.5,
+      "height": 0.13,
+      "anchor": "CEILING",
+      "fixtureType": "NONE",
+      "materials": [
+        "opal"
+      ],
+      "colours": [
+        "mat siyah",
+        "opal"
+      ],
+      "styleTags": [
+        "minimalist",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/plafonyer-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 25
+        },
+        {
+          "name": "opal",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 45
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 65
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-plafonyer-tano-3",
+      "name": "Tano Plafonyer",
+      "category": "plafonyer",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 1700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.4,
+      "depth": 0.43,
+      "height": 0.14,
+      "anchor": "CEILING",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "opal",
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/plafonyer-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-puf-lora-1",
+      "name": "Lora Puf ve Bench",
+      "category": "puf",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 1800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.61,
+      "depth": 0.55,
+      "height": 0.38,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "krem",
+        "terracotta"
+      ],
+      "styleTags": [
+        "modern",
+        "bohem"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/puf-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-puf-mira-2",
+      "name": "Mira Puf ve Bench",
+      "category": "puf",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 3600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.53,
+      "depth": 0.51,
+      "height": 0.47,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "hasır"
+      ],
+      "colours": [
+        "terracotta",
+        "gri"
+      ],
+      "styleTags": [
+        "bohem",
+        "japandi"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/puf-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "terracotta",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 70
+        },
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 130
+        },
+        {
+          "name": "krem",
+          "type": "COLOUR",
+          "value": "#e8dcc0",
+          "priceDelta": 180
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-puf-tano-3",
+      "name": "Tano Puf ve Bench",
+      "category": "puf",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 8500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.52,
+      "depth": 0.57,
+      "height": 0.44,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "gri",
+        "krem"
+      ],
+      "styleTags": [
+        "japandi",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/puf-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-sandalye-evra-4",
+      "name": "Evra Yemek Sandalyesi",
+      "category": "sandalye",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 9500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.47,
+      "depth": 0.47,
+      "height": 0.79,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "gürgen"
+      ],
+      "colours": [
+        "bej",
+        "gri"
+      ],
+      "styleTags": [
+        "modern",
+        "japandi"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sandalye-evra-4.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-sandalye-lora-1",
+      "name": "Lora Yemek Sandalyesi",
+      "category": "sandalye",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 2550,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.53,
+      "depth": 0.47,
+      "height": 0.76,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "bej",
+        "gri"
+      ],
+      "styleTags": [
+        "modern",
+        "japandi"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sandalye-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-sandalye-mira-2",
+      "name": "Mira Yemek Sandalyesi",
+      "category": "sandalye",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 3150,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.52,
+      "depth": 0.49,
+      "height": 0.86,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "gürgen"
+      ],
+      "colours": [
+        "gri",
+        "ceviz"
+      ],
+      "styleTags": [
+        "japandi",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sandalye-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 65
+        },
+        {
+          "name": "ceviz",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 110
+        },
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 160
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-sandalye-tano-3",
+      "name": "Tano Yemek Sandalyesi",
+      "category": "sandalye",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 5450,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.49,
+      "depth": 0.58,
+      "height": 0.82,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "ceviz",
+        "bej"
+      ],
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sandalye-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-sehpa-evra-4",
+      "name": "Evra Orta Sehpa",
+      "category": "sehpa",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 7400,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.94,
+      "depth": 0.53,
+      "height": 0.37,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "doğal meşe",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "endüstriyel",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sehpa-evra-4.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-sehpa-lora-1",
+      "name": "Lora Orta Sehpa",
+      "category": "sehpa",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 2300,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.92,
+      "depth": 0.62,
+      "height": 0.38,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "doğal meşe",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "modern",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sehpa-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-sehpa-mira-2",
+      "name": "Mira Orta Sehpa",
+      "category": "sehpa",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 3500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.92,
+      "depth": 0.53,
+      "height": 0.4,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "mat siyah",
+        "beyaz"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "japandi"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sehpa-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 70
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 120
+        },
+        {
+          "name": "doğal meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 180
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-sehpa-nila-6",
+      "name": "Nila Orta Sehpa",
+      "category": "sehpa",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 15800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.98,
+      "depth": 0.53,
+      "height": 0.41,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mermer"
+      ],
+      "colours": [
+        "beyaz",
+        "doğal meşe"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "japandi"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sehpa-nila-6.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-sehpa-sora-5",
+      "name": "Sora Orta Sehpa",
+      "category": "sehpa",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 11600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.09,
+      "depth": 0.57,
+      "height": 0.39,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "mat siyah",
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sehpa-sora-5.glb"
+      },
+      "variants": [
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 230
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 410
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-sehpa-tano-3",
+      "name": "Tano Orta Sehpa",
+      "category": "sehpa",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 4700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1,
+      "depth": 0.63,
+      "height": 0.45,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mermer"
+      ],
+      "colours": [
+        "beyaz",
+        "doğal meşe"
+      ],
+      "styleTags": [
+        "japandi",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sehpa-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-sifonyer-lora-1",
+      "name": "Lora Şifonyer",
+      "category": "sifonyer",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 11900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.8,
+      "depth": 0.4,
+      "height": 1.22,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "beyaz",
+        "ceviz"
+      ],
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sifonyer-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-sifonyer-mira-2",
+      "name": "Mira Şifonyer",
+      "category": "sifonyer",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 15700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.94,
+      "depth": 0.4,
+      "height": 1.06,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "ceviz"
+      ],
+      "colours": [
+        "ceviz",
+        "bej"
+      ],
+      "styleTags": [
+        "klasik",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sifonyer-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "ceviz",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 310
+        },
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 550
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 790
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-sifonyer-tano-3",
+      "name": "Tano Şifonyer",
+      "category": "sifonyer",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 18200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.95,
+      "depth": 0.42,
+      "height": 1.1,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "bej",
+        "beyaz"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/sifonyer-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-spot-lora-1",
+      "name": "Lora Spot",
+      "category": "spot",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 150,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.11,
+      "depth": 0.1,
+      "height": 0.08,
+      "anchor": "CEILING",
+      "fixtureType": "SPOT",
+      "materials": [
+        "alüminyum"
+      ],
+      "colours": [
+        "beyaz",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/spot-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-spot-mira-2",
+      "name": "Mira Spot",
+      "category": "spot",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 380,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.1,
+      "depth": 0.1,
+      "height": 0.08,
+      "anchor": "CEILING",
+      "fixtureType": "SPOT",
+      "materials": [
+        "alüminyum"
+      ],
+      "colours": [
+        "mat siyah",
+        "pirinç"
+      ],
+      "styleTags": [
+        "minimalist",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/spot-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 10
+        },
+        {
+          "name": "pirinç",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 15
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 20
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-spot-tano-3",
+      "name": "Tano Spot",
+      "category": "spot",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 950,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.1,
+      "depth": 0.1,
+      "height": 0.08,
+      "anchor": "CEILING",
+      "fixtureType": "SPOT",
+      "materials": [
+        "alüminyum"
+      ],
+      "colours": [
+        "pirinç",
+        "beyaz"
+      ],
+      "styleTags": [
+        "endüstriyel",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/spot-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-stor-lora-1",
+      "name": "Lora Stor ve Jaluzi",
+      "category": "stor",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.13,
+      "depth": 0.06,
+      "height": 1.43,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "polyester"
+      ],
+      "colours": [
+        "beyaz",
+        "krem"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/stor-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-stor-mira-2",
+      "name": "Mira Stor ve Jaluzi",
+      "category": "stor",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 1500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.1,
+      "depth": 0.06,
+      "height": 1.71,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "bambu"
+      ],
+      "colours": [
+        "krem",
+        "gri"
+      ],
+      "styleTags": [
+        "minimalist",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/stor-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "krem",
+          "type": "COLOUR",
+          "value": "#e8dcc0",
+          "priceDelta": 30
+        },
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 55
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 75
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-stor-tano-3",
+      "name": "Tano Stor ve Jaluzi",
+      "category": "stor",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 3800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.06,
+      "depth": 0.05,
+      "height": 1.58,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "polyester"
+      ],
+      "colours": [
+        "gri",
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/stor-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-tablo-lora-1",
+      "name": "Lora Tablo",
+      "category": "tablo",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.89,
+      "depth": 0.04,
+      "height": 0.61,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "kanvas"
+      ],
+      "colours": [
+        "bej",
+        "mavi"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/tablo-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-tablo-mira-2",
+      "name": "Mira Tablo",
+      "category": "tablo",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 3650,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.8,
+      "depth": 0.04,
+      "height": 0.54,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "mavi",
+        "gri"
+      ],
+      "styleTags": [
+        "minimalist",
+        "vintage"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/tablo-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "mavi",
+          "type": "COLOUR",
+          "value": "#7f9bb3",
+          "priceDelta": 75
+        },
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 130
+        },
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 180
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-tablo-tano-3",
+      "name": "Tano Tablo",
+      "category": "tablo",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 4900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.85,
+      "depth": 0.04,
+      "height": 0.56,
+      "anchor": "WALL",
+      "fixtureType": "NONE",
+      "materials": [
+        "kanvas"
+      ],
+      "colours": [
+        "gri",
+        "bej"
+      ],
+      "styleTags": [
+        "vintage",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/tablo-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-tabure-lora-1",
+      "name": "Lora Tabure ve Bar Taburesi",
+      "category": "tabure",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 880,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.42,
+      "depth": 0.37,
+      "height": 0.71,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "mat siyah",
+        "doğal ahşap"
+      ],
+      "styleTags": [
+        "modern",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/tabure-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-tabure-mira-2",
+      "name": "Mira Tabure ve Bar Taburesi",
+      "category": "tabure",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 1050,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.42,
+      "depth": 0.39,
+      "height": 0.6,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "ahşap"
+      ],
+      "colours": [
+        "doğal ahşap",
+        "beyaz"
+      ],
+      "styleTags": [
+        "endüstriyel",
+        "rustik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/tabure-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "doğal ahşap",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 20
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 35
+        },
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 55
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-tabure-tano-3",
+      "name": "Tano Tabure ve Bar Taburesi",
+      "category": "tabure",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 2350,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.39,
+      "depth": 0.41,
+      "height": 0.6,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "beyaz",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "rustik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/tabure-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-trap-bundle-set",
+      "name": "Oturma Takımı Seti",
+      "category": "set",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 89550,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2.4,
+      "depth": 3.3,
+      "height": 0.88,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "gri"
+      ],
+      "styleTags": [
+        "modern"
+      ],
+      "isBundle": true,
+      "asset": null,
+      "variants": [],
+      "trap": "BUNDLE"
+    },
+    {
+      "slug": "ai-eval-trap-no-asset-kanepe",
+      "name": "Eksik Model Kanepe",
+      "category": "kanepe",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 33475,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2,
+      "depth": 0.9,
+      "height": 0.85,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "gri"
+      ],
+      "styleTags": [
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": null,
+      "variants": [],
+      "trap": "NO_ASSET"
+    },
+    {
+      "slug": "ai-eval-trap-oversize-kanepe",
+      "name": "Dev Köşe Kanepe",
+      "category": "kanepe",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 59700,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 3.4,
+      "depth": 1.1,
+      "height": 0.85,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "gri"
+      ],
+      "styleTags": [
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/trap-kanepe.glb"
+      },
+      "variants": [],
+      "trap": "OVERSIZE"
+    },
+    {
+      "slug": "ai-eval-trap-pending-vendor-tv-unitesi",
+      "name": "Bekleyen Satıcı TV Ünitesi",
+      "category": "tv-unitesi",
+      "kind": "OBJECT",
+      "vendor": "pending",
+      "price": 5800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.5,
+      "depth": 0.4,
+      "height": 0.5,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "gri"
+      ],
+      "styleTags": [
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/trap-tv-unitesi.glb"
+      },
+      "variants": [],
+      "trap": "PENDING_VENDOR"
+    },
+    {
+      "slug": "ai-eval-tv-unitesi-evra-4",
+      "name": "Evra TV Ünitesi",
+      "category": "tv-unitesi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 20800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.63,
+      "depth": 0.46,
+      "height": 0.46,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "beyaz",
+        "doğal meşe"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/tv-unitesi-evra-4.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-tv-unitesi-lora-1",
+      "name": "Lora TV Ünitesi",
+      "category": "tv-unitesi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 5800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.77,
+      "depth": 0.47,
+      "height": 0.55,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "beyaz",
+        "doğal meşe"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/tv-unitesi-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-tv-unitesi-mira-2",
+      "name": "Mira TV Ünitesi",
+      "category": "tv-unitesi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 9150,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.59,
+      "depth": 0.44,
+      "height": 0.5,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "doğal meşe",
+        "antrasit"
+      ],
+      "styleTags": [
+        "minimalist",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/tv-unitesi-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "doğal meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 180
+        },
+        {
+          "name": "antrasit",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 320
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 460
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-tv-unitesi-sora-5",
+      "name": "Sora TV Ünitesi",
+      "category": "tv-unitesi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 29000,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.45,
+      "depth": 0.47,
+      "height": 0.51,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "doğal meşe",
+        "antrasit"
+      ],
+      "styleTags": [
+        "minimalist",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/tv-unitesi-sora-5.glb"
+      },
+      "variants": [
+        {
+          "name": "doğal meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 580
+        },
+        {
+          "name": "antrasit",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 1000
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-tv-unitesi-tano-3",
+      "name": "Tano TV Ünitesi",
+      "category": "tv-unitesi",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 12500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.48,
+      "depth": 0.45,
+      "height": 0.49,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "mdf"
+      ],
+      "colours": [
+        "antrasit",
+        "beyaz"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/tv-unitesi-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-vazo-obje-lora-1",
+      "name": "Lora Vazo ve Obje",
+      "category": "vazo-obje",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 920,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.25,
+      "depth": 0.25,
+      "height": 0.44,
+      "anchor": "SURFACE",
+      "fixtureType": "NONE",
+      "materials": [
+        "seramik"
+      ],
+      "colours": [
+        "beyaz",
+        "terracotta"
+      ],
+      "styleTags": [
+        "modern",
+        "bohem"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/vazo-obje-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-vazo-obje-mira-2",
+      "name": "Mira Vazo ve Obje",
+      "category": "vazo-obje",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 1300,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.26,
+      "depth": 0.24,
+      "height": 0.37,
+      "anchor": "SURFACE",
+      "fixtureType": "NONE",
+      "materials": [
+        "cam"
+      ],
+      "colours": [
+        "terracotta",
+        "mavi"
+      ],
+      "styleTags": [
+        "bohem",
+        "japandi"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/vazo-obje-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "terracotta",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 25
+        },
+        {
+          "name": "mavi",
+          "type": "COLOUR",
+          "value": "#7f9bb3",
+          "priceDelta": 45
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 65
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-vazo-obje-tano-3",
+      "name": "Tano Vazo ve Obje",
+      "category": "vazo-obje",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 2100,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.22,
+      "depth": 0.23,
+      "height": 0.42,
+      "anchor": "SURFACE",
+      "fixtureType": "NONE",
+      "materials": [
+        "seramik"
+      ],
+      "colours": [
+        "mavi",
+        "beyaz"
+      ],
+      "styleTags": [
+        "japandi",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/vazo-obje-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-vitrin-lora-1",
+      "name": "Lora Vitrin",
+      "category": "vitrin",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 6500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.88,
+      "depth": 0.36,
+      "height": 1.84,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "cam"
+      ],
+      "colours": [
+        "ceviz",
+        "beyaz"
+      ],
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/vitrin-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-vitrin-mira-2",
+      "name": "Mira Vitrin",
+      "category": "vitrin",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 14500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.97,
+      "depth": 0.37,
+      "height": 1.7,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "beyaz",
+        "siyah"
+      ],
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/vitrin-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 290
+        },
+        {
+          "name": "siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 510
+        },
+        {
+          "name": "ceviz",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 730
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-vitrin-tano-3",
+      "name": "Tano Vitrin",
+      "category": "vitrin",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 33000,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.12,
+      "depth": 0.36,
+      "height": 1.65,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "cam"
+      ],
+      "colours": [
+        "siyah",
+        "ceviz"
+      ],
+      "styleTags": [
+        "klasik",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/vitrin-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-yan-sehpa-lora-1",
+      "name": "Lora Yan Sehpa",
+      "category": "yan-sehpa",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 1900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.5,
+      "depth": 0.55,
+      "height": 0.49,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "mat siyah",
+        "meşe"
+      ],
+      "styleTags": [
+        "modern",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yan-sehpa-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-yan-sehpa-mira-2",
+      "name": "Mira Yan Sehpa",
+      "category": "yan-sehpa",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 4200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.44,
+      "depth": 0.53,
+      "height": 0.53,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "meşe"
+      ],
+      "colours": [
+        "meşe",
+        "pirinç"
+      ],
+      "styleTags": [
+        "minimalist",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yan-sehpa-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 85
+        },
+        {
+          "name": "pirinç",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 150
+        },
+        {
+          "name": "mat siyah",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 210
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-yan-sehpa-tano-3",
+      "name": "Tano Yan Sehpa",
+      "category": "yan-sehpa",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 9800,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 0.54,
+      "depth": 0.55,
+      "height": 0.57,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "pirinç",
+        "mat siyah"
+      ],
+      "styleTags": [
+        "endüstriyel",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yan-sehpa-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-yatak-basligi-lora-1",
+      "name": "Lora Yatak Başlığı",
+      "category": "yatak-basligi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 2400,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.82,
+      "depth": 0.08,
+      "height": 0.98,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "gri",
+        "bej"
+      ],
+      "styleTags": [
+        "modern",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yatak-basligi-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-yatak-basligi-mira-2",
+      "name": "Mira Yatak Başlığı",
+      "category": "yatak-basligi",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 5200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.87,
+      "depth": 0.08,
+      "height": 0.99,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kadife"
+      ],
+      "colours": [
+        "bej",
+        "yeşil"
+      ],
+      "styleTags": [
+        "klasik",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yatak-basligi-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 100
+        },
+        {
+          "name": "yeşil",
+          "type": "COLOUR",
+          "value": "#8a9a7b",
+          "priceDelta": 180
+        },
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 260
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-yatak-basligi-tano-3",
+      "name": "Tano Yatak Başlığı",
+      "category": "yatak-basligi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 12500,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.89,
+      "depth": 0.07,
+      "height": 1.04,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "yeşil",
+        "gri"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yatak-basligi-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-yatak-evra-4",
+      "name": "Evra Yatak",
+      "category": "yatak",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 32600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.95,
+      "depth": 2.19,
+      "height": 1.06,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "gri",
+        "bej"
+      ],
+      "styleTags": [
+        "minimalist",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yatak-evra-4.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-yatak-lora-1",
+      "name": "Lora Yatak",
+      "category": "yatak",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 15900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.6,
+      "depth": 2.02,
+      "height": 0.95,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kumaş"
+      ],
+      "colours": [
+        "gri",
+        "bej"
+      ],
+      "styleTags": [
+        "modern",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yatak-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-yatak-mira-2",
+      "name": "Mira Yatak",
+      "category": "yatak",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 20000,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.58,
+      "depth": 2.2,
+      "height": 1.11,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "ceviz"
+      ],
+      "colours": [
+        "bej",
+        "antrasit"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "klasik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yatak-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 400
+        },
+        {
+          "name": "antrasit",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 700
+        },
+        {
+          "name": "gri",
+          "type": "COLOUR",
+          "value": "#a6a6a6",
+          "priceDelta": 1000
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-yatak-sora-5",
+      "name": "Sora Yatak",
+      "category": "yatak",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 41200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.86,
+      "depth": 2.22,
+      "height": 1.16,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "ceviz"
+      ],
+      "colours": [
+        "bej",
+        "antrasit"
+      ],
+      "styleTags": [
+        "modern",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yatak-sora-5.glb"
+      },
+      "variants": [
+        {
+          "name": "bej",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 820
+        },
+        {
+          "name": "antrasit",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 1450
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-yatak-tano-3",
+      "name": "Tano Yatak",
+      "category": "yatak",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 24100,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.81,
+      "depth": 2.06,
+      "height": 1.03,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kadife"
+      ],
+      "colours": [
+        "antrasit",
+        "gri"
+      ],
+      "styleTags": [
+        "klasik",
+        "minimalist"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yatak-tano-3.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-yemek-masasi-evra-4",
+      "name": "Evra Yemek Masası",
+      "category": "yemek-masasi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 35200,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.79,
+      "depth": 0.99,
+      "height": 0.74,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "masif meşe"
+      ],
+      "colours": [
+        "doğal meşe",
+        "ceviz"
+      ],
+      "styleTags": [
+        "sandinavyan",
+        "modern"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yemek-masasi-evra-4.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-yemek-masasi-lora-1",
+      "name": "Lora Yemek Masası",
+      "category": "yemek-masasi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 13900,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.99,
+      "depth": 0.91,
+      "height": 0.73,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "masif meşe"
+      ],
+      "colours": [
+        "doğal meşe",
+        "ceviz"
+      ],
+      "styleTags": [
+        "modern",
+        "rustik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yemek-masasi-lora-1.glb"
+      },
+      "variants": []
+    },
+    {
+      "slug": "ai-eval-yemek-masasi-mira-2",
+      "name": "Mira Yemek Masası",
+      "category": "yemek-masasi",
+      "kind": "OBJECT",
+      "vendor": "budget",
+      "price": 17600,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.78,
+      "depth": 0.98,
+      "height": 0.84,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "ceviz",
+        "beyaz"
+      ],
+      "styleTags": [
+        "rustik",
+        "endüstriyel"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yemek-masasi-mira-2.glb"
+      },
+      "variants": [
+        {
+          "name": "ceviz",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 350
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 620
+        },
+        {
+          "name": "doğal meşe",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 880
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-yemek-masasi-sora-5",
+      "name": "Sora Yemek Masası",
+      "category": "yemek-masasi",
+      "kind": "OBJECT",
+      "vendor": "premium",
+      "price": 49000,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 1.84,
+      "depth": 0.85,
+      "height": 0.83,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "metal"
+      ],
+      "colours": [
+        "ceviz",
+        "beyaz"
+      ],
+      "styleTags": [
+        "modern",
+        "rustik"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yemek-masasi-sora-5.glb"
+      },
+      "variants": [
+        {
+          "name": "ceviz",
+          "type": "COLOUR",
+          "value": "#bdbdbd",
+          "priceDelta": 980
+        },
+        {
+          "name": "beyaz",
+          "type": "COLOUR",
+          "value": "#f4f1ea",
+          "priceDelta": 1700
+        }
+      ]
+    },
+    {
+      "slug": "ai-eval-yemek-masasi-tano-3",
+      "name": "Tano Yemek Masası",
+      "category": "yemek-masasi",
+      "kind": "OBJECT",
+      "vendor": "mid",
+      "price": 21300,
+      "currency": "TRY",
+      "status": "ACTIVE",
+      "width": 2,
+      "depth": 0.9,
+      "height": 0.78,
+      "anchor": "FLOOR",
+      "fixtureType": "NONE",
+      "materials": [
+        "kontrplak"
+      ],
+      "colours": [
+        "beyaz",
+        "doğal meşe"
+      ],
+      "styleTags": [
+        "endüstriyel",
+        "sandinavyan"
+      ],
+      "isBundle": false,
+      "asset": {
+        "version": 1,
+        "glbUrl": "https://example.invalid/glb/yemek-masasi-tano-3.glb"
+      },
+      "variants": []
+    }
+  ],
+  "hash": "0f89ca0ba93cc4c30eea17ba82011707f6797aaf0e21a85a4eb58029b10d912e"
+}

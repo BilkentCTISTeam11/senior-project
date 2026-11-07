@@ -290,6 +290,22 @@ async function s3(name) {
     await refused('3D asset on a SURFACE', ["INSERT INTO assets_3d (id, product_id, tier, source_format, updated_at) VALUES ('chain-a1', 'chain-surf', 'TIER3_VENDOR_SCAN', 'GLB', now())"], 'assets_3d_object_parent');
     await refused('model request on a SURFACE', ["INSERT INTO model_requests (id, vendor_id, product_id, photos, updated_at) VALUES ('chain-mr1', 'chain-vendor', 'chain-surf', '[]'::jsonb, now())"], 'model_requests_object_parent');
     await refused('opening spec on a SURFACE', ["INSERT INTO product_opening_specs (product_id, opening_type, operation) VALUES ('chain-surf', 'DOOR', 'FIXED')"], 'product_opening_spec_object_only');
+    // CV2-16d0a: the five opening-spec columns (chain-door is a DOOR / SINGLE_LEAF OBJECT; every row below rolls back on refusal)
+    const OSET = (set) => `UPDATE product_opening_specs SET ${set} WHERE product_id = 'chain-door'`;
+    await refused('clear width 0', [OSET('clear_width = 0')], 'opening_spec_ranges');
+    await refused('clear height negative', [OSET('clear_height = -1')], 'opening_spec_ranges');
+    await refused('sill negative', [OSET("opening_type = 'WINDOW', sill_height = -0.1")], 'opening_spec_ranges');
+    await refused('DOOR with a sill', [OSET('sill_height = 0.9')], 'opening_spec_door_sill');
+    await refused('slide depth on SINGLE_LEAF', [OSET('slide_depth = 0.1')], 'opening_spec_sliding_only');
+    await refused('stack hint on SINGLE_LEAF', [OSET("stack_hint = 'LEFT'")], 'opening_spec_sliding_only');
+    await refused('SLIDING slide depth over 0.30', [OSET('operation = \'SLIDING\', slide_depth = 0.31')], 'opening_spec_ranges');
+    await refused('SLIDING slide depth 0', [OSET('operation = \'SLIDING\', slide_depth = 0')], 'opening_spec_ranges');
+    await refused('SLIDING stack hint outside LEFT/RIGHT', [OSET("operation = 'SLIDING', stack_hint = 'UP'")], 'opening_spec_stack_hint');
+    await accepted('DOOR sill 0 with clear size', [OSET('sill_height = 0, clear_width = 0.9, clear_height = 2.1')]);
+    await accepted('SLIDING with depth and stack hint', [OSET("operation = 'SLIDING', slide_depth = 0.12, stack_hint = 'RIGHT'")]);
+    await refused('back to SINGLE_LEAF keeping the slide columns', [OSET("operation = 'SINGLE_LEAF'")], 'opening_spec_sliding_only');
+    await accepted('back to SINGLE_LEAF clearing them', [OSET("operation = 'SINGLE_LEAF', slide_depth = NULL, stack_hint = NULL")]);
+    await accepted('WINDOW row with a sill (no door rule)', ["UPDATE product_opening_specs SET opening_type = 'WINDOW', sill_height = 0.9 WHERE product_id = 'chain-door'", OSET("opening_type = 'DOOR', sill_height = 0")]);
     // commercial shape and dimensions
     for (const [label, set] of [['stock', 'stock = 3'], ['min stock', 'min_stock = 1'], ['lead time', 'lead_time_days = 5'], ['currency', "currency = 'EUR'"], ['negative price', 'price = -1']])
       await refused(`SURFACE ${label}`, [`UPDATE products SET ${set} WHERE id = 'chain-surf'`], 'products_surface_commercial');
@@ -365,6 +381,17 @@ async function s3(name) {
     if (v2 !== v1 + 2) throw new Error(`spec + product update bumped the content version by ${v2 - v1}, expected 2`);
     if (v3 !== v2) throw new Error('a no-op spec update bumped the content version');
     count += 3;
+    {
+      const dv = async () => (await client.query("SELECT content_version AS v FROM products WHERE id = 'chain-door'")).rows[0].v;
+      const d0 = await dv();
+      await client.query("UPDATE product_opening_specs SET clear_width = 0.88 WHERE product_id = 'chain-door'");
+      const d1 = await dv();
+      await client.query("UPDATE product_opening_specs SET clear_width = 0.88 WHERE product_id = 'chain-door'");
+      const d2 = await dv();
+      if (d1 !== d0 + 1) throw new Error(`opening spec update bumped the content version by ${d1 - d0}, expected 1`);
+      if (d2 !== d1) throw new Error('a no-op opening spec update bumped the content version');
+      count += 2;
+    }
     count += await s3ConfigTemplates(client, refused, accepted);
     count += await s3ModularSystems(client, refused, accepted);
   } finally { await client.end(); }

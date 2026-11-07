@@ -1,0 +1,14 @@
+{"batch":"batch-17","scores":[
+{"id":"je7e4eb18","styleCoherence":5,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sade salon, tüm parçalar var; kanepe pencerenin önüne gelmiş, TV karşıda."},
+{"id":"j4b52e4f0","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Halı, sehpa ve koltuk düzenli; modüler kanepe yok, kitaplık köşede değil."},
+{"id":"jbd9d8a85","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Berjerler TV'ye bakıyor, ama istenen ~25 parçadan yarısı yok; çalışma köşesi yemek alanına yakın."},
+{"id":"j65a7c80e","styleCoherence":1,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["WRONG_STYLE","ODD_PRICE_BALANCE","MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Bordo duvar, kömür tavan, loş ışık; sakin açık ton istenmişti. TV ve sehpa yok."},
+{"id":"jaef8722a","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Yalnızca duvar rafı; masa, koltuk ve lamba yok. Toplam fiyat bütçe alt sınırının altında."},
+{"id":"j0ae30b35","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, halı, sehpa ve perde makul; lambader yok ama istenmemiş."},
+{"id":"jda82498b","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Yatak, gardırop, raf var; masa, koltuk, armut koltuk, LED yok. Yatak ile gardırop sıkışık."},
+{"id":"jdbf7dd40","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["CRAMPED","MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Dar stüdyo sıkışık; mutfak, TV, gardırop, masa yok. Bir sandalye yatağın yanında kalmış."},
+{"id":"jdc4981c0","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Tüm parçalar var; sehpa kanepenin önünde değil, çalışma koltuğu masanın ucunda."},
+{"id":"jbcbfe2a0","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Yatak odasında yatak, gardırop, komodin yok; sadece masa ve sandalye, sandalye masaya bakmıyor."},
+{"id":"j53eef456","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Koltuklar sehpadan dışa bakıyor, puf ortada kalmış; seramik yerine meşe zemin, bitki yok."},
+{"id":"j1e2a090c","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masalar düzenli ama sandalyeler seyrek; sahne ve DJ masası görünmüyor."}
+]}

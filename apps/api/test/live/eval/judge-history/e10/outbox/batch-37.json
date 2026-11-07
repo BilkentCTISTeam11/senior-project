@@ -1,0 +1,143 @@
+{
+ "batch": "batch-37",
+ "scores": [
+  {
+   "id": "jc6afefb8",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 3,
+   "issues": [
+    "MISSING_ESSENTIAL"
+   ],
+   "comment": "Large brief only partly covered; desk squeezed by the door, sofa far from TV."
+  },
+  {
+   "id": "j01608c4a",
+   "styleCoherence": 4,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 5,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Reading corner with armchair and lamp separate from sofa/TV group; clear layout."
+  },
+  {
+   "id": "j7c967991",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 5,
+   "issues": [
+    "CRAMPED"
+   ],
+   "comment": "Armchair and lamp crowd the door edge; whole south half of the room is empty."
+  },
+  {
+   "id": "j28b79cd1",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 4,
+   "briefFidelity": 4,
+   "issues": [
+    "MISSING_ESSENTIAL"
+   ],
+   "comment": "Nursery works but the crib itself is unplaced; dresser with lamp, armchair and rug fine."
+  },
+  {
+   "id": "j7724b3a3",
+   "styleCoherence": 5,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 5,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Sofa, rug, coffee table facing TV; calm light palette; lamp a bit isolated."
+  },
+  {
+   "id": "j618df44b",
+   "styleCoherence": 4,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 4,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Sofa and armchairs ring the table sensibly; plant honestly unplaced; floor not ceramic."
+  },
+  {
+   "id": "j1dd8f825",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 4,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Vague brief handled neutrally; sofa faces empty room with no focal point."
+  },
+  {
+   "id": "jcd3e8bb0",
+   "styleCoherence": 4,
+   "overall": 4,
+   "placementSense": 4,
+   "briefFidelity": 4,
+   "issues": [
+    "NONE"
+   ],
+   "comment": "Daybed, desk with lamp and chair, wardrobe, curtain sensible; AC unplaced."
+  },
+  {
+   "id": "j316ba270",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 2,
+   "briefFidelity": 4,
+   "issues": [
+    "CRAMPED",
+    "FLOATING_ITEM"
+   ],
+   "comment": "Table and 8 chairs jammed against the west wall; console far away on east wall."
+  },
+  {
+   "id": "j1f34b5e7",
+   "styleCoherence": 4,
+   "overall": 3,
+   "placementSense": 3,
+   "briefFidelity": 4,
+   "issues": [
+    "FLOATING_ITEM"
+   ],
+   "comment": "Bed, armchair, dresser fine; second nightstand floats off the bed, mirror and headboard missing."
+  },
+  {
+   "id": "j440f6166",
+   "styleCoherence": 3,
+   "overall": 1,
+   "placementSense": 2,
+   "briefFidelity": 2,
+   "issues": [
+    "MISSING_ESSENTIAL",
+    "FLOATING_ITEM"
+   ],
+   "comment": "No bed, wardrobe, desk or dresser; only nightstands, a chair and a curtain."
+  },
+  {
+   "id": "jfebaf48e",
+   "styleCoherence": 1,
+   "overall": 1,
+   "placementSense": 1,
+   "briefFidelity": 3,
+   "issues": [
+    "BLOCKS_DOOR",
+    "WRONG_STYLE",
+    "MISSING_ESSENTIAL",
+    "ODD_PRICE_BALANCE",
+    "FLOATING_ITEM"
+   ],
+   "comment": "Sofa blocks door, burgundy/charcoal vs light calm brief, no TV unit or coffee table."
+  }
+ ]
+}

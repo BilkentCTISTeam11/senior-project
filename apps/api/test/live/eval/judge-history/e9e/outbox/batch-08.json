@@ -1,0 +1,15 @@
+{"batch":"batch-08","scores":[
+{"id":"jd1623cd7","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Yatak, gardirop, masa yok; sadece komodin ve ortada duran koltuk."},
+{"id":"j69ff10ad","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["NONE"],"comment":"Masa kumeleri duzenli ve kapilar acik; sahne ve DJ masasi gorunmuyor."},
+{"id":"j5c287b42","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":2,"issues":["NONE"],"comment":"Oturma grubu TV'den uzak; brief'teki cok sayida parcanin yalniz bir kismi var."},
+{"id":"j6ebdaa2a","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["CRAMPED"],"comment":"Sandalyeler TV unitesine bitisik, berjerler yemek masasina bakiyor; duvar beyaz."},
+{"id":"j5411f4ea","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Sadece ayakkabilik ve tek aplik; konsol, ayna, spot yok, yol 80 cm'ye yakin."},
+{"id":"jd26c62a4","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":1,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfakta mutfak yok; 49k masa ve iki tabure, avize masayla ayni noktada."},
+{"id":"j32e9453c","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Banyoda yalniz plafonyer; klozet, dusakabin, lavabo, makine yok."},
+{"id":"j43ad3767","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Sicak/romantik uyumlu; komodinler yatagin iki yaninda degil, basligi yatagin arkasinda degil."},
+{"id":"jb8dba3a4","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Acik tonlu sakin salon; kanepe-hali-sehpa TV'ye dogru, tum istekler var."},
+{"id":"j8cbbdf94","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Butceye uygun, kanepe-sehpa-TV mantikli; hali butce nedeniyle dürüstce eksik."},
+{"id":"j7c9f2598","styleCoherence":2,"overall":2,"placementSense":3,"briefFidelity":3,"issues":["WRONG_STYLE"],"comment":"Acik mese zemin ve beyaz duvar; koyu ceviz/gri istenmisti. Berjerler yuzunu baska yone donuk."},
+{"id":"jae1aa058","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","ODD_PRICE_BALANCE","FLOATING_ITEM","MISSING_ESSENTIAL"],"comment":"Bordo duvar, kapiyi kapatan 88k kanepe, penceren onunde lambaderler; TV yok."},
+{"id":"j7bd5bfcd","styleCoherence":4,"overall":4,"placementSense":3,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, hali, sehpa var ve uyumlu; grup kuzeye sikismis, oda bos kaliyor."}
+]}
