@@ -28,7 +28,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M14 | 53 | 53 | 937 | 312 | 0 | 0 | 53/53 | Done r940 (Claude) |
 | M15 | 88 | 88 | 77 | 853 | 16 | 0 | 88/88 | Done r80 (Claude) |
 | M16 | 60 | 60 | 376 | 316 | 79 | 0 | 60/60 | Done r378 (Claude) |
-| M17 | 60 | 60 | 93 | 458 | 88 | 0 | 0/60 | Not started |
+| M17 | 60 | 60 | 93 | 458 | 88 | 0 | 60/60 | Done r95 (Claude) |
 | M18 | 60 | 60 | 109 | 551 | 182 | 0 | 0/60 | Not started |
 | M19 | 60 | 60 | 246 | 594 | 19 | 0 | 0/60 | Not started |
 | M20 | 55 | 55 | 277 | 324 | 22 | 0 | 0/55 | Not started |
@@ -270,3 +270,11 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The mesh-edge `mirror` box in frame 14.
 - None of the newer classes appears. The lit nightstand interiors are not luminaires in the taxonomy.
 - Revision **378**: certification was saved separately. Result: 60/60 exactly-65 scopes, 316 positive / 76 class-ignore boxes, `finished=true`.
+
+### M17 (port 8776, r93 → r95)
+
+- All 60 frames were checked one by one.
+- Revision **94**: deleted the 4 `ceiling_fan` boxes (`ceiling_fan_1` in frames 0, 1, 5 and 6). They sat on the long black linear slot diffuser in the ceiling bulkhead, so the grille rule applies.
+- Already consistent: the bamboo planter is `potted_plant`, the Mona Lisa print is `painting_frame`, and the mesh divider is `room_divider`.
+- None of the newer classes appears.
+- Revision **95**: certification was saved separately. Result: 60/60 exactly-65 scopes, 454 positive / 88 class-ignore boxes, `finished=true`.
