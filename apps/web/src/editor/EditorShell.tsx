@@ -211,11 +211,18 @@ export function EditorShell({
       )}
 
       {/* Top-right: running total (FR-DSN-16 "remains visible during editing") + summary (Figma "TopRight"). */}
+      {/* CV3-05a5d: the estimate chip rides with the pill (below it on a phone, to its left from md up, clear of the sheets). */}
+      <div
+        className={cn(
+          'pointer-events-none absolute right-3 z-10 flex flex-col items-end gap-1.5 md:right-8 md:flex-row-reverse md:items-center md:gap-2',
+          readOnly ? 'top-20 md:top-20' : 'top-3 md:top-8',
+        )}
+      >
       <div
         className={cn(
           readOnly
-            ? 'absolute right-3 top-20 z-10 flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:right-8 md:top-20'
-            : 'absolute right-3 top-3 z-10 flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:right-8 md:top-8 md:h-12 md:pl-[18px] md:pr-1.5',
+            ? 'pointer-events-auto flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1'
+            : 'pointer-events-auto flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:h-12 md:pl-[18px] md:pr-1.5',
           FLOAT_SHADOW,
         )}
       >
@@ -237,8 +244,8 @@ export function EditorShell({
           <ArrowRight className="size-4" aria-hidden />
         </button>
       </div>
-
-      <KitchenEstimateChip readOnly={readOnly} />
+      <KitchenEstimateChip />
+      </div>
 
       {/* Notices: save errors, validation badges (FR-DSN-26), elevation wall switcher (FR-DSN-25). */}
       <div className="pointer-events-none absolute left-1/2 top-[68px] z-10 flex w-[min(92vw,640px)] -translate-x-1/2 flex-col items-center gap-1.5 md:top-24">

@@ -12,7 +12,7 @@ import { useCostSummary } from './sheets/CostSheet';
  * total, never added to it (spec §5.3). It appears only when the scene has kitchen modules. It reads the cost summary,
  * whose scene and run lines are frozen during a run drag, so a drag evaluates and renders nothing here.
  */
-export function KitchenEstimateChip({ readOnly }: { readOnly: boolean }) {
+export function KitchenEstimateChip() {
   const { t, i18n } = useTranslation();
   const cost = useCostSummary();
   const openSheet = useEditorStore((s) => s.openSheet);
@@ -28,8 +28,7 @@ export function KitchenEstimateChip({ readOnly }: { readOnly: boolean }) {
       data-testid="running-total-kitchen"
       aria-label={t('editor.kitchen.estimate.chipSr', { low: spokenNumber(i18n.language, range.low), high: spokenNumber(i18n.language, range.high) })}
       className={cn(
-        'absolute right-3 z-10 flex min-h-11 flex-wrap items-center gap-x-1.5 rounded-full bg-ink-50 px-3.5 py-1 text-xs font-semibold md:right-8',
-        readOnly ? 'top-32' : 'top-[3.75rem] md:top-[5.25rem]',
+        'pointer-events-auto flex min-h-11 flex-wrap items-center gap-x-1.5 rounded-full bg-ink-50 px-3.5 py-1 text-xs font-semibold',
         FLOAT_SHADOW,
       )}
     >

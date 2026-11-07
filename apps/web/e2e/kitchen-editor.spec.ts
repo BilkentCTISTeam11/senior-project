@@ -458,3 +458,37 @@ test('option picker: Kapak for the whole kitchen moves the price by exactly the 
   await picker.getByRole('button', { name: 'Kapat', exact: true }).first().click();
   await expect(picker).toBeHidden();
 });
+
+test('05a5d estimate: the chip sits beside the vendor total and moves with Kapak; the cost sheet has the "Mutfak (tahmini)" group and the disclaimer', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { designId } = await setup(page);
+  await page.goto(`/editor/${designId}`);
+  await expect(page.getByTestId('editor')).toBeVisible();
+  // No kitchen yet: no chip. The vendor total is there as before.
+  await expect(page.getByTestId('running-total')).toBeVisible();
+  await expect(page.getByTestId('running-total-kitchen')).toHaveCount(0);
+  const sheet = await createL(page);
+  const chip = page.getByTestId('running-total-kitchen');
+  await expect(chip).toBeVisible();
+  await expect(chip).toContainText(/^\+ Mutfak ~₺[\d.]+–[\d.]+ tahmini\s*KDV dahil$/);
+  const vendorTotal = await page.getByTestId('running-total').textContent();
+  const before = (await chip.textContent())!;
+  await sheet.getByTestId('picker-row-frontFinish').click();
+  const picker = page.getByTestId('kitchen-picker-sheet');
+  await picker.locator('[data-card="lake-green-deep"]').click();
+  await picker.getByRole('button', { name: 'Kapat', exact: true }).first().click();
+  await expect(picker).toBeHidden();
+  await expect(chip).not.toHaveText(before);
+  // The estimate never enters the vendor total.
+  await expect(page.getByTestId('running-total')).toHaveText(vendorTotal!);
+  // The accessible name has spoken amounts, "X ile Y arası" and no dash.
+  const name = (await chip.getAttribute('aria-label'))!;
+  expect(name).toMatch(/yaklaşık [\d.]+ ile [\d.]+ lira arası, KDV dahil/);
+  expect(name).not.toMatch(/[–−]/);
+  await chip.click();
+  const group = page.getByTestId('cost-estimate');
+  await expect(group).toBeVisible();
+  await expect(group.getByTestId('cost-estimate-line').first()).toBeVisible();
+  await expect(group.getByTestId('cost-estimate-range')).toContainText('KDV dahil');
+  await expect(group.getByTestId('cost-estimate-disclaimer')).toHaveText('Fiyatlar Renoda referans oranlarıyla hesaplanan tahminlerdir, bağlayıcı değildir.');
+});

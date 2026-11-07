@@ -40,7 +40,7 @@ afterEach(() => {
 describe('running-total chip', () => {
   it('shows "+ Mutfak ~₺low–high tahmini" with KDV dahil, and a spoken name without dashes or minus', () => {
     load(true);
-    mount(<KitchenEstimateChip readOnly={false} />);
+    mount(<KitchenEstimateChip />);
     expect(chip()!.textContent).toMatch(/^\+ Mutfak ~₺[\d.]+–[\d.]+ tahminiKDV dahil$/);
     const name = chip()!.getAttribute('aria-label')!;
     expect(name).toMatch(/^Mutfak tahmini: yaklaşık [\d.]+ ile [\d.]+ lira arası, KDV dahil\./);
@@ -49,20 +49,20 @@ describe('running-total chip', () => {
 
   it('is absent without kitchen modules, with the flag off, and on a shared (public) cost', () => {
     useEditorStore.getState().load({ designId: 'd', roomId: 'r', name: 'D', version: 1, room: PERF_RUNS_ROOM, scene: emptyScene('r'), products: [], customFurnitureEnabled: true });
-    mount(<KitchenEstimateChip readOnly={false} />);
+    mount(<KitchenEstimateChip />);
     expect(chip()).toBeNull();
     load(false);
-    mount(<KitchenEstimateChip readOnly={false} />);
+    mount(<KitchenEstimateChip />);
     expect(chip()).toBeNull();
     load(true, { currency: 'TRY', surfaceLines: [], lines: [], configuredLines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] } as CostSummary);
-    mount(<KitchenEstimateChip readOnly />);
+    mount(<KitchenEstimateChip />);
     expect(chip()).toBeNull();
   });
 
   it('render count: a run drag evaluates no estimate and renders the chip no more; the drop releases once', () => {
     load(true);
     let renders = 0;
-    mount(<Profiler id="chip" onRender={() => void renders++}><KitchenEstimateChip readOnly={false} /></Profiler>);
+    mount(<Profiler id="chip" onRender={() => void renders++}><KitchenEstimateChip /></Profiler>);
     const settledEvals = costStats.estimates;
     const settledRenders = renders;
     const shown = chip()!.textContent;
