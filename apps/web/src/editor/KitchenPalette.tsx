@@ -11,6 +11,7 @@ import type { ConfigModuleType } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import { PRESS } from './KitchenControls';
 import { dimsOf, useEditorStore } from './editor.store';
+import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 import { insertAtTarget, targetName, useInsertTargets } from './kitchenTargetUi';
 
 const GROUPS: { key: string; types: ConfigModuleType[]; panelOnly?: boolean }[] = [
@@ -27,7 +28,7 @@ export function KitchenPalette() {
   const templates = useEditorStore((s) => s.templates);
   const products = useEditorStore((s) => s.products);
   const insert = useEditorStore((s) => s.kitchenInsert);
-  const scene = useEditorStore((s) => s.scene);
+  const scene = useFrozenDuringRunDrag((s) => s.scene);
   const targets = useInsertTargets();
   const list = useRef<HTMLUListElement>(null);
   const focused = useRef<string | null>(null);
