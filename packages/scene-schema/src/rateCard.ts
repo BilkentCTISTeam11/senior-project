@@ -8,12 +8,13 @@
  * 2026-11-07, stored excl. KDV, spread 1500 bp). New tier numbers are a card change plus a deploy.
  */
 import { z } from 'zod';
-import { ConfigModuleTypeSchema } from './configTemplates';
+import { ConfigModuleTypeSchema, type ConfigContentIssue, type ConfigLineOptions } from './configTemplates';
 
 const Kurus = z.number().int().min(0).max(1_000_000_000);
 /** A tier key of a table: "0".."9" (an option's `tier` is 0..9). */
 const TierKey = z.string().regex(/^[0-9]$/);
-const tierTable = <T extends z.ZodType>(row: T) => z.record(TierKey, row).refine((table) => Object.keys(table).length >= 1, 'at least one tier');
+/** Tier "0" is required: an option without a tier prices as tier 0 (review M4/M-2), so it must never fall to a dearer tier. */
+const tierTable = <T extends z.ZodType>(row: T) => z.record(TierKey, row).refine((table) => Object.hasOwn(table, '0'), 'tier "0" is required');
 
 export const RateModuleSchema = z
   .object({
@@ -26,6 +27,19 @@ export const RateModuleSchema = z
   .strict();
 export type RateModule = z.infer<typeof RateModuleSchema>;
 
+/**
+ * The rate of a tier table: an undefined (or non-finite) tier is tier 0; a tier the table lacks is its highest defined
+ * tier, never 0. A parsed card always has tier "0"; an unparsed hand-built table without any tier throws a clear error.
+ */
+export function tierRate<T>(table: Readonly<Record<string, T>>, tier: number | undefined): T {
+  const wanted = tier === undefined || !Number.isFinite(tier) ? 0 : tier;
+  const exact = table[String(wanted)];
+  if (exact !== undefined) return exact;
+  const keys = Object.keys(table);
+  if (keys.length === 0) throw new RangeError('rate card tier table is empty (parse the card with RateCardV1Schema)');
+  return table[keys.reduce((best, key) => (Number(key) > Number(best) ? key : best))]!;
+}
+
 /** A handle is priced per piece, or per metre of module width (gola, handleless rail). */
 export const RateHandleSchema = z.object({ unit: z.enum(['piece', 'metre']), rateKurus: Kurus }).strict();
 export type RateHandle = z.infer<typeof RateHandleSchema>;
@@ -35,7 +49,7 @@ export const RateCardV1Schema = z
     /** Identity shown with every estimate ("Fiyatlar Kasım 2026 tahminidir"). */
     cardVersion: z.string().min(1).max(64),
     /** ISO date the numbers were approved. */
-    effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    effectiveFrom: z.iso.date(),
     source: z.enum(['renoda', 'vendor-median', 'vendor']),
     /** Half-width of the displayed band in basis points (1500 = ±15 %). */
     spreadBp: z.number().int().min(0).max(10_000),
@@ -121,3 +135,21 @@ export const RENODA_REFERENCE_CARD_V1: RateCardV1 = RateCardV1Schema.parse({
   plinthPerMKurus: tl(350),
   cornicePerMKurus: tl(450),
 });
+
+/**
+ * Price-shape rules a line's option catalogue must meet against a card (write time of an option add, the seed, and, in
+ * CV3-07, the check of a vendor card against the lines it prices). The handle table prices a tier either per piece or
+ * per metre of width; the per-metre rate is only meaningful for a handleless rail, so a handle whose tier resolves to
+ * `metre` must be `handle.gola`, and gola must resolve to `metre` (else a knob at tier 1 would cost 1.100 TL per metre
+ * of width, and options are frozen once stored). CV3-07 note: a vendor card calls this with its own handle table.
+ */
+export function lineOptionsPriceIssues(options: ConfigLineOptions, card: Pick<RateCardV1, 'tiers'>): ConfigContentIssue[] {
+  const issues: ConfigContentIssue[] = [];
+  for (const o of options.handle) {
+    const metre = tierRate(card.tiers.handle, o.tier).unit === 'metre';
+    const gola = o.materialKey === 'handle.gola';
+    if (metre && !gola) issues.push({ path: `handle.${o.id}`, code: 'metre-tier-not-gola' });
+    else if (gola && !metre) issues.push({ path: `handle.${o.id}`, code: 'gola-not-metre' });
+  }
+  return issues;
+}

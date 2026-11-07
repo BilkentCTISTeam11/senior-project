@@ -1,6 +1,6 @@
 /** CV3-05a5a — reference price: integer contract, tiers, goldens of the three market sanity kitchens, opt-in estimate. */
 import { describe, expect, it } from 'vitest';
-import { RateCardV1Schema, RENODA_REFERENCE_CARD_V1 as CARD, type PlacedItem, type RateCardV1 } from '@keyif/scene-schema';
+import { lineOptionsPriceIssues, RateCardV1Schema, RENODA_REFERENCE_CARD_V1 as CARD, type PlacedItem, type RateCardV1 } from '@keyif/scene-schema';
 import { summarizeCost } from '../cost';
 import { CATALOG, LINE, lineMember } from './parts.testkit';
 import { rectRoom, sceneOf } from './runs.testkit';
@@ -34,6 +34,15 @@ describe('RateCardV1', () => {
     expect(bad({ extra: 1 })).toBe(false);
     expect(bad({ tiers: { ...CARD.tiers, worktop: {} } })).toBe(false);
     expect(bad({ tiers: { ...CARD.tiers, carcass: { x: { perMetreKurus: 1 } } } })).toBe(false);
+    // Tier "0" is required in every table (an untiered option prices as tier 0).
+    const without0 = <K extends keyof RateCardV1['tiers']>(kind: K) => {
+      const { '0': _zero, ...rest } = CARD.tiers[kind] as Record<string, unknown>;
+      return { tiers: { ...CARD.tiers, [kind]: rest } };
+    };
+    for (const kind of ['frontFinish', 'handle', 'carcass', 'worktop'] as const) expect(bad(without0(kind))).toBe(false);
+    expect(bad({ effectiveFrom: '2026-13-45' })).toBe(false);
+    expect(bad({ effectiveFrom: '2026-02-30' })).toBe(false);
+    expect(bad({ effectiveFrom: '2026-11-07' })).toBe(true);
     const { BASE: _dropped, ...fewer } = CARD.modules;
     expect(bad({ modules: fewer })).toBe(false);
   });
@@ -42,6 +51,53 @@ describe('RateCardV1', () => {
     expect(CARD.tiers.frontFinish['3']).toEqual({ perM2Kurus: 800_000 });
     expect(CARD.tiers.handle['1']).toEqual({ unit: 'metre', rateKurus: 110_000 });
     expect([CARD.plinthPerMKurus, CARD.cornicePerMKurus]).toEqual([35_000, 45_000]);
+  });
+});
+
+describe('handle unit rule (review M-1)', () => {
+  it('the Renoda line data meets it: gola is the only per-metre handle', () => {
+    expect(lineOptionsPriceIssues(LINE.options, CARD)).toEqual([]);
+    const metre = LINE.options.handle.filter((o) => tierRate(CARD.tiers.handle, o.tier).unit === 'metre').map((o) => o.id);
+    expect(metre).toEqual(['gola']);
+  });
+  it('flags a piece handle at the per-metre tier and gola outside it', () => {
+    const add = (o: object) => ({ ...LINE.options, handle: [...LINE.options.handle, { labelTr: 'x', labelEn: 'x', ...o } as never] });
+    expect(lineOptionsPriceIssues(add({ id: 'knob-brass', materialKey: 'handle.knob-brass', tier: 1 }), CARD)).toEqual([{ path: 'handle.knob-brass', code: 'metre-tier-not-gola' }]);
+    expect(lineOptionsPriceIssues(add({ id: 'gola-2', materialKey: 'handle.gola', tier: 0 }), CARD)).toEqual([{ path: 'handle.gola-2', code: 'gola-not-metre' }]);
+    // an untiered handle is tier 0 (per piece); a tier above the table prices at the highest tier (piece)
+    expect(lineOptionsPriceIssues(add({ id: 'plain' }), CARD)).toEqual([]);
+    expect(lineOptionsPriceIssues(add({ id: 'far', tier: 9 }), CARD)).toEqual([]);
+  });
+});
+
+describe('input bounds (review m-1, m-2)', () => {
+  it('counts are whole numbers 0..100; anything else counts as 0', () => {
+    const drawers = (n: number) => price([mod('d', 'drawer', 0.6, {}, { drawers: n })]).lines[0]!.parts!.handle;
+    expect(drawers(3)).toBe(45_000);
+    for (const bad of [2.5, -1, 101, 1e300, Number.NaN, Infinity]) expect(drawers(bad)).toBe(0);
+    for (const line of price([mod('d', 'drawer', 0.6, {}, { drawers: 2.5 })]).lines) expect(Number.isInteger(line.kurus)).toBe(true);
+  });
+  it('a non-finite size or length throws instead of propagating NaN', () => {
+    expect(() => price([], [worktopLine(Number.NaN, 'oak')])).toThrow(RangeError);
+    expect(() => price([mod('m', 'base', Number.POSITIVE_INFINITY)])).toThrow(RangeError);
+  });
+  it('tierRate on an empty table throws a clear error; a non-finite tier is tier 0', () => {
+    expect(() => tierRate({}, 0)).toThrow(/empty/);
+    expect(tierRate({ '0': 1, '2': 5 }, Number.NaN)).toBe(1);
+  });
+});
+
+describe('tier-0 defaults and hidden options (review m-8, m-9)', () => {
+  it('the renderer slot defaults of the reference line are tier 0, so an unknown id prices as it renders', () => {
+    const tierOf = (kind: 'frontFinish' | 'handle' | 'carcass' | 'worktop', id: string) => optionTier(LINE.options, kind, id);
+    expect([tierOf('frontFinish', 'white-matt'), tierOf('handle', 'bar-steel'), tierOf('carcass', 'white'), tierOf('worktop', 'white-stone')]).toEqual([0, 0, 0, 0]);
+  });
+  it('a hidden option still prices at its tier, so hiding never changes an existing design', () => {
+    const hide = (o: { id: string }) => (o.id === 'lake-green-deep' ? { ...o, hidden: true } : o);
+    const lineOptions = { ...LINE.options, frontFinish: LINE.options.frontFinish.map(hide) };
+    const catalog = new Map([...CATALOG].map(([k, e]) => [k, { ...e, lineOptions }] as const));
+    const item = [mod('m', 'base', 0.6, { front: 'lake-green-deep' })];
+    expect(referencePrice(scene(item), catalog, [], CARD).mid).toBe(price(item).mid);
   });
 });
 
@@ -116,7 +172,7 @@ describe('tiers', () => {
     expect(tier3).toBe(tier2);
     expect(tier3).toBeGreaterThan(one('base', 0.6));
     expect(tierRate({ '0': 1, '2': 5 }, 7)).toBe(5);
-    expect(tierRate({ '1': 4, '2': 5 }, undefined)).toBe(5); // tier 0 absent from the table: highest, not 0
+    expect(tierRate({ '1': 4, '2': 5 }, undefined)).toBe(5); // unparsed table without tier 0 (a parsed card always has it)
     expect(tierRate({ '0': 1, '2': 5 }, 1)).toBe(5);
     expect(tierRate({ '0': 1, '2': 5 }, 0)).toBe(1);
     // a worktop tier above the card's last one

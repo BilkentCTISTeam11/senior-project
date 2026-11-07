@@ -38,7 +38,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["packages/scene-engine/src/runs/structural.ts", "code: 'RUN_LINE_MIXED', itemIds: members.filter((m) => templates?.get(m.item.productId)).map((m) => m.item.id),", "members with a known line (RUN_LINE_MIXED)"],
   ["packages/scene-engine/src/runs/structural.ts", "const entry = lines.size === 1 ? members.map((m) => templates?.get(m.item.productId)).find((e) => e?.lineCarcassKnown) : undefined;", "line plinth height and options (RUN_PLINTH_MISMATCH, RUN_PART_INVALID)"],
   ["packages/scene-engine/src/runs/parts.ts", "const first = l.members.map((m) => templates.get(m.item.productId)).find((e) => e !== undefined);", "run line options and carcass (CV3-04 §3 finishes)"],
-  ["packages/scene-engine/src/runs/referencePrice.ts", "const entry = templates.get(item.productId);", "template tier/size of a configured module for the reference price (CV3-05a5a)"],
+  ["packages/scene-engine/src/runs/referencePrice.ts", "const entry = templates.get(item.productId);", "module type, line options and revision of a configured module; the size comes from item.config (CV3-05a5a)"],
   ["packages/scene-engine/src/runs/runCost.ts", "const lineId = l.members.map((m) => templates.get(m.item.productId)?.lineId).find((id): id is string => id !== undefined);", "run line (CV3-04 §7)"],
   ["packages/scene-engine/src/runs/runCost.ts", "return { guestId, categorySlug: (productId === undefined ? undefined : dims?.get(productId)?.categorySlug) ?? null };", "cutout guest category (CV3-04 §7 cost hook)"],
   ["packages/scene-engine/src/runs/parts.ts", "const entry = templates.get(m.item.productId);", "member template for the shared module plan (CV3-04 §4.2); its size comes from its config"],

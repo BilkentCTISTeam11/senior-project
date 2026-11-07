@@ -8,7 +8,7 @@
  * card's table prices at the highest tier that table defines (never at 0). The card is an argument: deltas and totals
  * must always come from the same card. Joints, cutouts, appliances, installation and delivery are not priced.
  */
-import type { ConfigFinishKind, ConfigLineOptions, RateCardV1, SceneDocument } from '@keyif/scene-schema';
+import { tierRate, type ConfigFinishKind, type ConfigLineOptions, type RateCardV1, type SceneDocument } from '@keyif/scene-schema';
 import type { TemplateCatalog, TemplateCatalogEntry } from '../templateCatalog';
 import type { RunCostLine } from './runCost';
 
@@ -44,13 +44,7 @@ export interface ReferencePriceDelta {
 /** Metres to integer millimetres (the one conversion of the contract). */
 export const toMm = (metres: number): number => Math.round(metres * 1000);
 
-/** The rate of a tier table: undefined tier = tier 0; a tier the table lacks = its highest defined tier. */
-export function tierRate<T>(table: Readonly<Record<string, T>>, tier: number | undefined): T {
-  const exact = table[String(tier ?? 0)];
-  if (exact !== undefined) return exact;
-  const highest = Object.keys(table).reduce((best, key) => (Number(key) > Number(best) ? key : best));
-  return table[highest]!;
-}
+export { tierRate };
 
 /** The tier of a finish option id on a line catalogue (an unknown or unset id prices as tier 0, like it renders as the slot default). */
 export function optionTier(options: ConfigLineOptions, kind: ConfigFinishKind, id: string | undefined): number | undefined {
@@ -77,9 +71,11 @@ export function frontHeightMm(moduleType: string, heightM: number, entry: Pick<T
   return Math.max(0, h - plinth);
 }
 
+/** Counts (doors, drawers, shelves) are bounded: anything but a whole number 0..100 counts as 0 (defence in depth). */
+export const MAX_COUNT = 100;
 const numberOption = (options: Readonly<Record<string, string | number | boolean>>, key: string): number | undefined => {
   const value = options[key];
-  return typeof value === 'number' ? value : undefined;
+  return typeof value === 'number' ? (Number.isSafeInteger(value) && value >= 0 && value <= MAX_COUNT ? value : 0) : undefined;
 };
 
 /** Fronts that carry a handle: `doors + drawers` when the module declares either, else one per 0.6 m of width (min 1). */
@@ -182,6 +178,8 @@ export function referencePrice(
 ): ReferencePrice {
   const lines = [...moduleLines(scene, templates, card), ...runPriceLines(runLines, templates, card)];
   const mid = lines.reduce((sum, line) => sum + line.kurus, 0);
+  // A NaN or infinite size must not reach the UI as "₺NaN".
+  if (!Number.isFinite(mid)) throw new RangeError('referencePrice: non-finite input (size or length)');
   const spread = Math.round((mid * card.spreadBp) / 10_000);
   return { lines, low: mid - spread, mid, high: mid + spread, cardVersion: card.cardVersion };
 }

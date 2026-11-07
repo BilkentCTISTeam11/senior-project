@@ -25,7 +25,9 @@ describe('API cost summaries stay estimate-free', () => {
   it('no API source passes a rate card or reads an estimate', () => {
     for (const file of files(SRC)) {
       const text = readFileSync(file, 'utf8');
-      expect([file, /RENODA_REFERENCE_CARD|RateCardV1|referencePrice\(|summarizeCost\([^;]*\bestimate\b/.test(text)]).toEqual([file, false]);
+      // The reference card is legitimate in the config-line option checks (05a5a); it must not meet a cost summary.
+      const summarises = text.includes('summarizeCost(');
+      expect([file, /referencePrice\(|summarizeCost\([^;]*\bestimate\b/.test(text) || (summarises && /RENODA_REFERENCE_CARD|RateCardV1/.test(text))]).toEqual([file, false]);
     }
   });
 });

@@ -94,6 +94,13 @@ describe('line options merge (add only)', () => {
       for (const o of data[kind]) expect([o.id, typeof o.tier, /^#[0-9a-f]{6}$/.test(o.colourHex ?? '')]).toEqual([o.id, 'number', true]);
   });
 
+  it('CV3-05a5a: a piece handle at the per-metre tier is a conflict of the seed', () => {
+    const data = loadRenodaStandardLine().line.options;
+    const bad = ConfigLineOptionsSchema.parse({ ...data, handle: [...data.handle, { id: 'knob-brass', labelTr: 'x', labelEn: 'x', materialKey: 'handle.knob-brass', tier: 1 }] });
+    expect(mergeLineOptions(data, bad).conflicts).toEqual(['option handle.knob-brass: metre-tier-not-gola (price shape; see the reference card)']);
+    expect(mergeLineOptions(data, data).conflicts).toEqual([]);
+  });
+
   it('is a no-op on the data itself', () => {
     const data = loadRenodaStandardLine().line.options;
     const merged = mergeLineOptions(data, data);
