@@ -702,3 +702,24 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - M41 goblet pieces: all `decoration`. To apply: the sideboard `table_lamp` boxes change to `decoration`.
 - M49 trunk-only artificial palm: stays unlabelled; no change.
 - These fixes join the M04–M08 ignore-region audit and the M01–M11 consistency check. All of it is applied before era5/era6 publication.
+
+## Final sweep results (2026-11-08, Claude)
+
+**Ignore-region audit, M04–M08 (464 regions).**
+- Every region was viewed in padded crops: M04 54, M05 128, M06 53, M07 93, M08 136.
+- They cover mirror reflections (including reflected wall sconces next to the labelled real ones), price cards, acrylic signs, chargers, fabric swatches, frame-edge fragments and distant blurred ceiling fittings.
+- None hides a clearly identifiable newer-class object. No change.
+
+**M01–M11 consistency check (label JSON, then crops).**
+- No tree is labelled `decoration`.
+- **M02 r2339 → r2340:** frames 46–47 (0-based 45–46) had class-ignore `glass_door` boxes on the mesh divider seen in the wardrobe mirror. They became class-ignore `room_divider`; re-certified.
+- **M03 r3189 → r3190:** the tinted mirror panel of the wardrobe door reflects the room and the camera person, but only its reflections were labelled.
+  - Added 6 positive `mirror` boxes, object `m03_wardrobe_mirror`, in 0-based frames 36–40 and 42. A thin edge sliver in frame 43 was skipped.
+  - The storefront class-ignore `glass_door` boxes stay. Re-certified.
+- **M09:** the 2 positive `glass_door` boxes are the real storefront glass door. Kept.
+- **M10 r2721 → r2722:** the only remaining `led_panel`, a class-ignore box on a desk tray in 0-based frame 12, became class-ignore `table`, matching frame 13. Re-certified.
+
+**Owner answers applied.**
+- **M29 r16 → r17:** 25 `m29_sideboard_mirror` boxes (tinted sideboard door glass) became `glass_door`, object `m29_sideboard_glass`. Re-certified.
+- **M41 r2296 → r2297:** all 26 positive and 7 class-ignore `table_lamp` goblet boxes became `decoration`, objects `m41_goblet_1` and `m41_goblet_2`. Re-certified.
+- **M39:** pending. A closer look at frames 45–55 shows the "green wall" may be a printed flower/brick mural rather than real planters, and it is heavily motion-blurred. Confirmation was asked from the owner before adding about 60 boxes.
