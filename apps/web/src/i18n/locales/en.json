@@ -3795,7 +3795,7 @@
   },
   "assetRecess": {
     "title": "Recess depth",
-    "hint": "Metres from the model's bottom-centre base to the underside of its rim.",
+    "hint": "Metres from the model's bottom-centre base to the underside of its rim. For a recessed ceiling spot (circular flange): the model height minus the visible flange thickness, i.e. the distance from the model top down to the flange's top face in the ceiling plane.",
     "current": "Saved: {{value}}",
     "inherit": "Inherit the category default",
     "ordinary": "Ordinary item (0, not recessed)",
@@ -3806,7 +3806,9 @@
     "boundsHint": "Measured model height is {{height}} m; the depth must be smaller.",
     "noBounds": "There is no measured height; the recess depth cannot be saved.",
     "invalidDepth": "Depth must be between 0.005 and 1.5 m and smaller than the model height (a point or comma for decimals).",
-    "needsRectangle": "Confirm the rectangular rim to recess this model.",
+    "needsRectangle": "Confirm the rim shape (rectangular or circular) to recess this model.",
+    "circle": "The model's rim is circular (recessed ceiling spot); I verified it",
+    "circleHint": "Only for ceiling spots: the ring covers the cut-out by 8 mm.",
     "reset": "Reset",
     "saved": "Saved.",
     "adminOnly": "Only an admin can change the recess depth of this version.",
@@ -3814,7 +3816,8 @@
     "summary": {
       "inherit": "inherited",
       "ordinary": "ordinary (0)",
-      "recessed": "{{depth}} m, rectangular"
+      "recessed": "{{depth}} m, rectangular",
+      "recessedCircle": "{{depth}} m, circular (ceiling spot)"
     }
   },
   "vendorModel": {

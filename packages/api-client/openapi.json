@@ -244,7 +244,7 @@
             "type": "string"
           },
           "recessDepth": {
-            "description": "Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005.",
+            "description": "Metres from the normalised bottom-centre base to the underside of the rim (SURFACE sinks). For a CIRCLE ceiling spot (CV2-04g) it is the model height minus the visible flange thickness: the distance from the model top down to the flange top face, which lies in the ceiling plane. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least 0.005.",
             "maximum": 1.5,
             "minimum": 0,
             "type": [
@@ -253,9 +253,10 @@
             ]
           },
           "recessShape": {
-            "description": "Authored flange shape; omitted preserves the stored value.",
+            "description": "Authored flange shape: RECTANGLE or CIRCLE (recessed ceiling spots, CV2-04g); omitted preserves the stored value.",
             "enum": [
               "RECTANGLE",
+              "CIRCLE",
               null
             ],
             "type": [
@@ -396,14 +397,14 @@
             ]
           },
           "recessDepth": {
-            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).",
             "type": [
               "number",
               "null"
             ]
           },
           "recessShape": {
-            "description": "Authored flange shape; only RECTANGLE is admitted.",
+            "description": "Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE \"base to rim underside\" meaning.",
             "type": [
               "string",
               "null"
@@ -6897,14 +6898,14 @@
             ]
           },
           "recessDepth": {
-            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.",
+            "description": "Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).",
             "type": [
               "number",
               "null"
             ]
           },
           "recessShape": {
-            "description": "Authored flange shape; only RECTANGLE is admitted.",
+            "description": "Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE \"base to rim underside\" meaning.",
             "type": [
               "string",
               "null"
@@ -8558,7 +8559,7 @@
             "type": "string"
           },
           "defaultRecessDepth": {
-            "description": "CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets. null clears; omitted preserves.",
+            "description": "CV2-09a1: fallback recess depth in metres (0.005 <= d <= 1.5) for authored RECTANGLE assets (a CIRCLE asset never inherits it: ceiling depth is per asset). null clears; omitted preserves.",
             "maximum": 1.5,
             "type": [
               "number",
@@ -18700,6 +18701,19 @@
       "get": {
         "operationId": "ProductsController_batch_v1",
         "parameters": [
+          {
+            "description": "CV2-04g: `new` (the default) asks for products to place NEW (picker, add, replace, copy): while RECESS_ENABLED is off a product whose current asset has recess shape CIRCLE (a recessed ceiling spot) is left out. Send `saved` to resolve ids already in a saved design or share (always returned, inert while the flag is off).",
+            "in": "query",
+            "name": "placement",
+            "required": false,
+            "schema": {
+              "enum": [
+                "new",
+                "saved"
+              ],
+              "type": "string"
+            }
+          },
           {
             "description": "Comma-separated product ids (max 100), given once",
             "in": "query",

@@ -853,7 +853,7 @@ export function relevelForRoom(
 ): SceneDocument {
   const attached = oldRoom ? reprojectWallItems(oldRoom, newRoom, original, dimsOf(products)) : original;
   const kept = oldRoom ? keepHangingDrops(oldRoom, newRoom, attached, products) : attached;
-  const pinned = hangCurtains(pinFixedItems(newRoom, kept, products), newRoom, products);
+  const pinned = hangCurtains(pinFixedItems(newRoom, kept, products, dimsOf(products)), newRoom, products);
   // The floor relevel is the shared engine step (61-H review 3), also used by `load` and the server's room-save check.
   // CV3-03 §8.3–8.4: it skips run members and their slot guests; their poses are derived for the new room here, carried
   // from the pre-edit poses (M2), before the other guests are carried.
@@ -2111,7 +2111,7 @@ const state: EditorState = {
     // CV3-03 §8.2: run poses are derived (and their guests carried) as the server stores them; not an edit either.
     // Merge with CV3: `liftUnderCeiling`, `settleFloorItems` and `resupportGuests` skip run members and their slot
     // guests, so the run poses derived here stand (the server's `ceilingOverflows` derives runs the same way).
-    const derived = deriveRunPoses(room, pinFixedItems(room, attached, map), dimsOf(map), templates);
+    const derived = deriveRunPoses(room, pinFixedItems(room, attached, map, dimsOf(map)), dimsOf(map), templates);
     const pinned = hangCurtains(liftUnderCeiling(room, derived, map), room, map);
     // 61-H: the guest re-support is the shared engine step, so the server's room-save check (`adaptForLoad`) models
     // exactly this load.

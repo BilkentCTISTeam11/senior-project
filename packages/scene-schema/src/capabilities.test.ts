@@ -20,7 +20,7 @@ const run = KitchenRunSchema.parse({ id: 'r1', kind: 'BASE', wall: { wallId: 'w-
 
 describe('MOD-1a scene capabilities', () => {
   it('modular-v1 is appended after the CV3 keys', () => {
-    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1']);
+    expect(SCENE_CAPABILITIES).toEqual(['custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1']);
   });
 
   it('every capability has a flag', () => {
@@ -28,6 +28,7 @@ describe('MOD-1a scene capabilities', () => {
     expect(Object.keys(SCENE_CAPABILITY_FLAGS).sort()).toEqual([...SCENE_CAPABILITIES].sort());
     expect(SCENE_CAPABILITY_FLAGS['modular-v1']).toBe('MODULAR_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['custom-furniture-v1']).toBe('CUSTOM_FURNITURE_ENABLED');
+    expect(SCENE_CAPABILITY_FLAGS['recess-ceiling-v1']).toBe('RECESS_ENABLED');
     expect(SCENE_CAPABILITY_FLAGS['custom-furniture-v2']).toBe('CUSTOM_FURNITURE_ENABLED');
   });
 
@@ -43,5 +44,17 @@ describe('MOD-1a scene capabilities', () => {
     ).toEqual(['custom-furniture-v1', 'modular-v1']);
     // Older call sites without `compositions` still type-check and work.
     expect(requiredSceneCapabilities({ items: [], kitchenRuns: [run] })).toEqual(['custom-furniture-v1']);
+  });
+
+  it('CV2-04g: recess-ceiling-v1 is required only for the item ids the caller passes (default empty keeps every caller unchanged)', () => {
+    const scene = { ...emptyScene('room'), items: [{ ...item, id: 'spot' }, { ...item, id: 'other' }] };
+    expect(requiredSceneCapabilities(scene)).toEqual([]);
+    expect(requiredSceneCapabilities(scene, new Set())).toEqual([]);
+    expect(requiredSceneCapabilities(scene, new Set(['absent']))).toEqual([]);
+    expect(requiredSceneCapabilities(scene, new Set(['spot']))).toEqual(['recess-ceiling-v1']);
+    // Combined with the CV3 and modular keys, still in SCENE_CAPABILITIES order.
+    expect(
+      requiredSceneCapabilities({ ...scene, kitchenRuns: [run], compositions: [composition] }, new Set(['spot'])),
+    ).toEqual(['custom-furniture-v1', 'modular-v1', 'recess-ceiling-v1']);
   });
 });

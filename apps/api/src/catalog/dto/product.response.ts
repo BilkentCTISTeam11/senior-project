@@ -147,8 +147,8 @@ export class BatchAssetResponse {
   @ApiProperty({ type: Number, nullable: true }) boundsWidth!: number | null;
   @ApiProperty({ type: Number, nullable: true }) boundsDepth!: number | null;
   @ApiProperty({ type: Number, nullable: true }) boundsHeight!: number | null;
-  @ApiProperty({ type: Number, nullable: true, description: 'Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary.' }) recessDepth!: number | null;
-  @ApiProperty({ type: String, nullable: true, description: 'Authored flange shape; only RECTANGLE is admitted.' }) recessShape!: string | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'Raw moderated recess depth (m): null inherits the category fallback, 0 is ordinary. For a CIRCLE ceiling spot it is the model height minus the visible flange thickness (CV2-04g).' }) recessDepth!: number | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning.' }) recessShape!: string | null;
 }
 
 export class AssetVersionResponse {

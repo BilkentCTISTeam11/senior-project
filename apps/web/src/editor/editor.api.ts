@@ -150,14 +150,18 @@ export const useRoom = (id: string | undefined) =>
 /** The batch endpoint answers at most this many ids per request (products.controller `batch`). */
 export const PRODUCTS_BATCH_LIMIT = 100;
 
-export async function fetchProductsBatch(ids: string[]): Promise<EditorProduct[]> {
+/**
+ * CV2-04g: the server hides recessed ceiling spots from new placement while its recess flag is off (the default). Ids that
+ * are already in a saved design (the editor load, a family swap of a placed item) pass `{ saved: true }` and always resolve.
+ */
+export async function fetchProductsBatch(ids: string[], options: { saved?: boolean } = {}): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
   const unique = [...new Set(ids)];
   const chunks: string[][] = [];
   for (let i = 0; i < unique.length; i += PRODUCTS_BATCH_LIMIT) chunks.push(unique.slice(i, i + PRODUCTS_BATCH_LIMIT));
   const pages = await Promise.all(
     chunks.map((chunk) =>
-      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}`, { anonymous: true }),
+      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}${options.saved ? '&placement=saved' : ''}`, { anonymous: true }),
     ),
   );
   return mapEditorAssetUrls(pages.flat());

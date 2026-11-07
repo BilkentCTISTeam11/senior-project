@@ -3789,7 +3789,7 @@
   },
   "assetRecess": {
     "title": "Gömme derinliği",
-    "hint": "Modelin tabanından (alt-orta) gömülü kenarın altına, metre cinsinden.",
+    "hint": "Modelin tabanından (alt-orta) gömülü kenarın altına, metre cinsinden. Tavana gömme spot için (yuvarlak flanş): model yüksekliği eksi görünen flanş kalınlığı, yani model tepesinden tavan düzlemindeki flanşın üst yüzüne olan uzaklık.",
     "current": "Kayıtlı: {{value}}",
     "inherit": "Kategori varsayılanını devral",
     "ordinary": "Sıradan ürün (0, gömülmez)",
@@ -3800,7 +3800,9 @@
     "boundsHint": "Ölçülen model yüksekliği {{height}} m; derinlik bundan küçük olmalı.",
     "noBounds": "Ölçülen yükseklik yok; gömme derinliği kaydedilemez.",
     "invalidDepth": "Derinlik 0,005 ile 1,5 m arasında ve model yüksekliğinden küçük olmalı (ondalık için nokta veya virgül).",
-    "needsRectangle": "Gömmek için dikdörtgen kenarı onaylamalısın.",
+    "needsRectangle": "Gömmek için kenar şeklini (dikdörtgen veya yuvarlak) onaylamalısın.",
+    "circle": "Modelin kenarı yuvarlak (tavana gömme spot); doğruladım",
+    "circleHint": "Yalnızca tavan spotları için: halka montaj deliğini 8 mm örter.",
     "reset": "Geri al",
     "saved": "Kaydedildi.",
     "adminOnly": "Bu sürümün gömme derinliğini yalnızca admin değiştirir.",
@@ -3808,7 +3810,8 @@
     "summary": {
       "inherit": "devralınır",
       "ordinary": "sıradan (0)",
-      "recessed": "{{depth}} m, dikdörtgen"
+      "recessed": "{{depth}} m, dikdörtgen",
+      "recessedCircle": "{{depth}} m, yuvarlak (tavan spotu)"
     }
   },
   "vendorModel": {

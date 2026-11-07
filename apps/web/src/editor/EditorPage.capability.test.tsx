@@ -122,6 +122,8 @@ describe('EditorPage opens a CV3 design editable since 03c (C-F10 read-only stay
     expect(state.designId).toBe('d');
     expect(state.scene!.kitchenRuns).toHaveLength(1);
     expect(state.readOnly).toBe(false);
+    // CV2-04g: the saved design's ids resolve in saved mode (a hidden recessed spot must still load).
+    expect(vi.mocked((await import('./editor.api')).fetchProductsBatch)).toHaveBeenCalledWith(expect.any(Array), { saved: true });
     expect(mocks.shell.props!.saveError ?? null).not.toBe('apiErrors.SCENE_CAPABILITY_REQUIRED');
     act(() => root.unmount());
   });

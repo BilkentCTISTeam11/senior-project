@@ -13,6 +13,7 @@ import {
   isHangingItem,
   capturedOverflows,
   openingsAboveCeiling,
+  effectiveCeilingRecess,
   verticalFit,
   type PlacementIssue,
   type PreviousAnchors,
@@ -120,10 +121,10 @@ export function roomChangeImpact(
   for (const item of next.items) {
     const d = itemDims(item, dims);
     if (!d) continue;
-    const fit = verticalFit(newRoom, next, item, d);
+    const fit = verticalFit(newRoom, next, item, d, effectiveCeilingRecess(next, item, d, newRoom));
     if (!isAboveCeiling(fit)) continue;
     const old = before.get(item.id);
-    const was = old ? verticalFit(oldRoom, scene, old, d) : null;
+    const was = old ? verticalFit(oldRoom, scene, old, d, effectiveCeilingRecess(scene, old, d, oldRoom)) : null;
     if (fit.overflow > Math.max(0, was && !was.belowFloor ? was.overflow : 0) + 1e-6) aboveCeiling.push(item.id);
   }
   const capturedBefore = capturedOverflows(oldRoom, scene);
