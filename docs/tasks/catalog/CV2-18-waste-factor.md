@@ -1,7 +1,13 @@
 # CV2-18 — Waste factor ("fire payı") for surface materials in the design cost
 
-Status: spec rev 1, for architect review. Base: `origin/main` 202a6d57 (live). No code in this document.
+Status: spec rev 2 (owner answers 2026-11-07 and architect findings applied). Base: `origin/main` 202a6d57 (live). No code in this document.
 Line references are to 202a6d57; the implementer must re-verify them before editing.
+
+## Review log
+| Rev | Date | Change |
+|---|---|---|
+| 1 | 2026-11-07 | First spec. |
+| 2 | 2026-11-07 | Owner decisions recorded (§9). Architect findings applied: content-touch trigger (§3.1), cost parity by construction (§3.3), importer column list (§3.6), 2-decimal packs and integer `packs` (§2.4), floor/wall rounding (§2.4), tree-key test (§6.1), release order (§3.4), optional snapshot fields (§3.4), nits (§4.1, §6.2). |
 
 ## 0. Goal and decisions in one paragraph
 
@@ -77,14 +83,14 @@ wastePct = product.surface.wastePct   // vendor override, 0–30, nullable
 
 - **Per-category default = a constant table in `@keyif/scene-engine`** (`surfaceWaste.ts`), keyed by category slug, because the
   engine is shared by web and API and categories carry no numeric config today. This needs no category migration and no admin
-  UI, is reviewable in a PR, and a tuned value ships with the next deploy. (Alternative, a `categories.waste_pct` column with
-  admin editing, is heavier; not recommended for v1, Q3.)
+  UI, is reviewable in a PR, and a tuned value ships with the next deploy. (A `categories.waste_pct` column with
+  admin editing was rejected for v1, decision Q3.)
 - **Per-product override**: nullable `waste_pct` on `product_surface_specs` (vendor edits it in the existing surface spec form).
   `NULL` means "use the category default". `0` is a valid explicit "no waste".
-- The constant table is applied only to M2 surface products. Slugs and values: §8 Q1.
+- The constant table is applied only to M2 surface products. Slugs and values: §9 (approved). The engine clamps the **effective** value (override or default) to 0–30.
 - The category slug of a product is its own leaf. A product moved to another leaf changes default automatically.
 
-### 2.2 Layout/pattern (part B, optional, needs owner go — Q2)
+### 2.2 Layout/pattern (part B, optional; owner: not now)
 The scene has no layout concept (§1.1), so "herringbone/diagonal higher" cannot be derived today. If approved, part B adds an
 optional `layout: 'STRAIGHT' | 'DIAGONAL' | 'HERRINGBONE'` to `MaterialRefSchema` (default absent = STRAIGHT, strict-additive,
 old documents parse unchanged) and an **additive** percentage-point bump on the default only, never on a vendor override:
@@ -101,21 +107,27 @@ LITRE (§3.5). The cost line for paint keeps today's wording (`{quantity} L × p
 Order of operations for an M2 line (replaces `cost.ts:233-234`):
 
 ```
-gross  = line.area × (1 + wastePct/100)
-billed = packM2 ? ceil(gross / packM2 − 1e-9) × packM2          // whole boxes/rolls
-               : ceil(gross × 100 − 1e-9) / 100                  // today's 0.01 m² rounding
-quantity = round2(billed);  total = round2(quantity × unitPrice)
+gross = line.area × (1 + wastePct/100)
+if packM2:  packs = ceil(gross / packM2 − 1e-9)            // integer, stored on the line
+            quantity = round2(packs × packM2)
+else:       quantity = ceil(gross × 100 − 1e-9) / 100        // today's 0.01 m² rounding
+total = round2(quantity × unitPrice)
 ```
 
 - The waste applies to the **summed** area of the line (all walls of that product), then one rounding — fewer boxes than
   rounding per wall, and consistent with how lines group today (`cost.ts:202-223`).
 - `unitPrice` stays "per m²" (the vendor's price unit). The customer pays `billedM2 × price`; the line also reports `packs`.
+- **Floor and wall targets round separately.** The group key is `product:variant:target` (`cost.ts:202`): the same product on the
+  floor and on walls gives two lines, each with its own waste and its own pack rounding (two partial boxes). This is accepted
+  (the editor's model does not share a box between a floor and a wall order) and stated here so it is not "fixed" later.
+  Column and interior-wall faces merge into the WALL line of the same product/variant (`cost.ts:216-225`), so they share its waste
+  and rounding.
 - Vendor price per box is not introduced (vendors price per m² today; changing that is out of scope).
-- `packM2` is a vendor-entered optional number (0.1–50). Without it nothing rounds to boxes, and the UI says nothing about
+- `packM2` is a vendor-entered optional number (0.1–50, **at most 2 decimals**, so `packs × packM2` is exact after `round2`). Without it nothing rounds to boxes, and the UI says nothing about
   boxes. Importer-created products have no `packM2`, so they get waste % only (honest: we do not invent pack sizes).
 
 ### 2.5 User override per surface in the editor
-**Not in v1 (recommended, Q4).** Reasons: lines aggregate several walls under one key (`cost.ts:202`), `MaterialRef` has no room
+**Not in v1 (owner decision Q4).** Reasons: lines aggregate several walls under one key (`cost.ts:202`), `MaterialRef` has no room
 for a number (`scene-schema:351-357`), and an editable percentage invites bypassing the vendor/category value, which then
 differs between the editor and the vendor's inquiry. The line shows the percentage read-only, with the source in a tooltip.
 If wanted later: `MaterialRef.wastePct` (0–30, optional) read before the default, same group-key rule as part B.
@@ -131,22 +143,24 @@ packM2   Float? @map("pack_m2")     // m² per box/roll, null = not sold in pack
 One new migration `<timestamp>_surface_waste_pack`: `ALTER TABLE product_surface_specs ADD COLUMN waste_pct DOUBLE PRECISION,
 ADD COLUMN pack_m2 DOUBLE PRECISION` plus checks:
 `surface_spec_waste_range CHECK (waste_pct IS NULL OR waste_pct BETWEEN 0 AND 30)`,
-`surface_spec_pack_range CHECK (pack_m2 IS NULL OR pack_m2 BETWEEN 0.1 AND 50)`,
+`surface_spec_pack_range CHECK (pack_m2 IS NULL OR (pack_m2 BETWEEN 0.1 AND 50 AND pack_m2 = round(pack_m2::numeric, 2)::double precision))`,
 `surface_spec_waste_pack_m2_only CHECK (price_unit = 'M2' OR (waste_pct IS NULL AND pack_m2 IS NULL))`.
 - Additive and nullable: no backfill, no data change, no table rewrite concern (metadata-only add).
 - Existing rows keep NULL and therefore use the category default (§2.1). Inverse: drop the three constraints and two columns.
-- The existing content-touch trigger (`surface_spec_content_touch_trg`, migration `20261027213000…`) fires on spec updates; the
-  implementer verifies it covers UPDATE OF the new columns (so `content_version`/`updated_at` move when a vendor edits them).
-  If the trigger is column-listed, extend it in the same migration.
+- **Content-touch trigger (required).** `surface_spec_content_touch` (`migrations/20261027213000…/migration.sql:161-171`) compares
+  an explicit column tuple, so a change to only the new columns would not bump `content_version`/`content_updated_at`. The same
+  migration must `CREATE OR REPLACE FUNCTION "surface_spec_content_touch"()` with `NEW.waste_pct, NEW.pack_m2` appended to the
+  NEW tuple **and** `OLD.waste_pct, OLD.pack_m2` to the OLD tuple (trigger `surface_spec_content_touch_trg` is `AFTER UPDATE` with
+  no column list, so it needs no re-creation). The inverse restores the 11-column function.
 - Run only against `keyif_catalog` / `keyif_catalog_e2e` (AGENTS.md). Live apply follows the normal main + deploy flow, after a
   backup; this task does not authorise it.
 
 ### 3.2 Validation and DTOs
 - `apps/api/src/catalog/dto/surface-spec.dto.ts`: `wastePct?: number` `@IsNumber @Min(0) @Max(30)`, `packM2?: number`
   `@IsNumber @Min(0.1) @Max(50)`, both optional/nullable like `coverageM2PerLitre`.
-- `packages/catalog-manifest/src/surface-spec.ts` `surfaceSpecSchema`: same ranges (`.nullable().optional()`); refine: both must be
+- `packages/catalog-manifest/src/surface-spec.ts` `surfaceSpecSchema`: same ranges (`packM2` also 2 decimals, float-safe, e.g. `Math.abs(v*100 − Math.round(v*100)) < 1e-9`) (`.nullable().optional()`); refine: both must be
   absent for `priceUnit = 'LITRE'` (mirrors the paint-shape rule).
-- `surfaceUpdateData` (`apps/api/src/catalog/surface-spec.ts:72-75`): when switching to LITRE, clear `wastePct` and `packM2` next
+- `surfaceUpdateData` (`apps/api/src/catalog/surface-spec.ts:72-75`, the unit-switch `clear` object): when switching to LITRE, clear `wastePct` and `packM2` next
   to the existing `clear` object (the LITRE branch already nulls the texture slots; the M2 branch nulls paint fields).
 - `SurfaceSpecResponse` (`dto/product.response.ts:11-19`): add both as `type: Number, nullable: true`. Regenerate
   `packages/api-client/src/schema.d.ts` with the repo's generator.
@@ -154,28 +168,40 @@ ADD COLUMN pack_m2 DOUBLE PRECISION` plus checks:
 - Importers (CV2-05) need no change: the columns default NULL.
 
 ### 3.3 Engine types (`packages/scene-engine/src/cost.ts`)
-- `PricedProduct.surface` gains `wastePct?: number | null; packM2?: number | null`; `PricedProduct` gains
-  `categorySlug?: string` (optional so existing callers/tests compile; absent = no default = 0 %).
+- `PricedProduct.surface` gains `wastePct?: number | null; packM2?: number | null; categorySlug: string` (required, see parity below;
+  existing tests/fixtures that build `surface` by hand are updated).
 - `SurfaceCostLine` gains `wastePct: number` (effective, 0 for LITRE), no separate billed-area field is added: `quantity` already is the
-  billed quantity and `area` the net area. Add `packs?: number` and `packM2?: number` only when pack rounding applied.
+  billed quantity and `area` the net area. Add `packs?: number` (integer) and `packM2?: number` only when pack rounding applied.
 - `quantity` keeps its meaning (billed quantity) and `total` keeps `quantity × unitPrice`, so every consumer that multiplies those
   stays correct.
 - New pure module `surfaceWaste.ts`: `CATEGORY_WASTE_DEFAULTS`, `effectiveWastePct(surface, categorySlug)`, exported from the package.
-- Callers: API sets `categorySlug: p.category.slug` for SURFACE rows (`designs.service.ts:771-780`); `CostSheet.tsx:26-29` sets
-  `categorySlug: p.categorySlug`. The two constructors must stay identical (single helper preferred if the architect agrees).
+- **Cost parity by construction (required).** Both callers build the surface part of `PricedProduct` through **one exported helper**
+  `pricedSurface(row, categorySlug)` in scene-engine (returns `{priceUnit, coverageM2PerLitre, coats, wastePct, packM2,
+  categorySlug}`); `PricedProduct.surface.categorySlug` is a required key (type `string`), so a caller that forgets it does not
+  compile. `CostSheet.tsx:26-29` calls it with `p.categorySlug`; `designs.service.ts:771-780` calls it with `p.category.slug`.
+  Neither site spreads the row by hand any more. (The `PricedProduct.categorySlug` of rev 1 is dropped in favour of this.)
 
 ### 3.4 Backward compatibility
-- **Stored snapshots** (inquiry `surfaceLines`, stored share cost) lack `wastePct`/`packs`: readers use `line.wastePct ?? 0`
-  and show the legacy line. Nothing rewrites them.
+- **Stored snapshots** (inquiry `surfaceLines`, stored share cost) lack the new fields: in the snapshot reader types `wastePct?`,
+  `packs?` and `packM2?` are optional, readers use `line.wastePct ?? 0`, and the legacy line renders. Nothing rewrites them; sent
+  inquiry snapshots are unchanged (owner Q5).
 - **Existing designs** store no cost; they are recomputed live (§1.5). Their surface totals therefore rise on the next read by the
-  category default (e.g. +10 % for tiles). This is the intended behaviour but a visible price change on saved designs; flagged for
-  the owner in Q5. A kill switch is a single constant (`CATEGORY_WASTE_DEFAULTS = {}`) or an env flag; recommended: no flag.
+  category default (e.g. +10 % for tiles). Owner decision Q5: accepted, applies to all designs including saved ones. No flag.
 - **Old API / new web and the reverse**: the editor computes locally from the product row; an API without the new columns returns
   no `wastePct`/`packM2` → treated as null → category default still applies in the web (the table lives in the engine). A vendor
-  who set an override sees it only after both sides are deployed; deploy API first. The API schema keeps `surfaceLines` as open
+  who set an override sees it only after both sides are deployed; **Release note (mandatory): deploy the API before the web** (put it in the PR description and the deploy checklist). The API schema keeps `surfaceLines` as open
   objects, so older clients ignore new fields.
 - Mobile app: uses prices only for product cards (`apps/mobile/src/catalog/ProductCard.tsx`); it has no surface cost sheet, so
   no change (verify with grep at implementation time).
+
+### 3.6 Importer (CV2-05)
+- Add `'waste_pct'` and `'pack_m2'` to the `product_surface_specs` column list in `apps/worker/src/catalog-import/apply.ts:163-176`
+  (the importer writes NULL for both). The drift guard `apps/worker/test/catalog-import.db-check.ts:467-484` compares each listed
+  contract with `information_schema`: every NOT NULL no-default column must be listed and every listed column must exist. The new
+  columns are nullable, so the guard passes once the migration has run on `keyif_catalog_e2e`. The implementer confirms whether the
+  INSERT builder derives its columns from this array (if so, the two must match).
+- The W1a/W1b pins, counts and plan NOOP are unchanged (the new columns are not part of the manifest record hash); a test proves it
+  (§6.2).
 
 ### 3.5 Rules summary
 - LITRE: `wastePct`, `packM2` must be NULL (DB check, zod refine, DTO clears on unit change).
@@ -199,6 +225,7 @@ Net 8,00 m² + %10 fire payı → 4 kutu (9,60 m²)
 - Lines with `wastePct = 0`, paint (LITRE) and legacy snapshot lines render exactly as today.
 - Source tooltip/`title` on the percentage: "Satıcının belirlediği fire payı" (override) or "Kategori varsayılanı" (default); nothing
   else, no new control, no layout change, no new section.
+- The percentage uses `Intl.NumberFormat('tr-TR', {maximumFractionDigits: 1})` with a `%` prefix: 10 → "%10", 12.5 → "%12,5".
 - Quantity formatting reuses the existing `Intl.NumberFormat('tr-TR', 2 digits)` (`SurfaceCostLines.tsx:38-41`); box count is an integer.
 
 ### 4.2 Turkish copy (new keys in `apps/web/src/i18n/locales/tr.json` under `editor.surfaceProducts`, EN twin if `en.json` is kept in sync)
@@ -224,7 +251,7 @@ Two optional number fields next to the existing tile fields: "Fire payı (%)" (p
 - Door/window netting rules (already netted for walls; reveals and frames are not modelled).
 - Applying waste to non-surface products, runs (worktop/plinth/cornice have their own quantities, CV3-04), configured modules.
 - Changing inquiry message layouts/vendor inbox UI (snapshots just carry the new fields).
-- Part B (layout pattern) until the owner says go (Q2).
+- Part B (layout pattern) until the owner says go (decision Q2: not now).
 
 ## 6. Tests and acceptance
 
@@ -239,13 +266,28 @@ Add `packages/scene-engine/src/surfaceWaste.test.ts` and cases next to `surfaces
 6. Structure/opening netting is unchanged: existing `surfaces.test.ts` expectations still pass; waste applies after netting.
 7. Paint (LITRE): quantity, total and `wastePct = 0` unchanged; a LITRE product carrying a stray `wastePct` is ignored by the engine.
 8. Variant `priceDelta` still added to the unit price; vendor subtotal and `total` equal the sum of line totals (rounded as today).
-9. `wastePct` cap: engine clamps 0–30 defensively.
+9. Clamp: the effective value is clamped to 0–30, including a vendor override of 45 (→ 30) and −3 (→ 0).
+10. Floor and wall rounding: the same product on the floor and on a wall gives two lines, each rounded separately (two pack roundings
+    with `packM2`); a column face of the same product/variant joins the WALL line.
+11. Every key of `CATEGORY_WASTE_DEFAULTS` is a slug of the frozen trees: read `apps/api/prisma/seed/catalog-v2-tree.json` and
+    `catalog-cv216-tree-v1.json` (pattern of `catalog-v2-tree.test.ts` / `catalog-cv216-tree.test.ts`) and assert membership;
+    `boya` is absent from the table.
+12. `packs` is an integer and `quantity === round2(packs × packM2)` for 2-decimal pack sizes (0.33, 1.2, 2.88).
+13. `pricedSurface` returns `categorySlug`; a type test (`// @ts-expect-error`) shows `PricedProduct.surface` without it does not compile.
 
 ### 6.2 API / schema
 - zod: M2 accepts `wastePct 0`, `12.5`, `30`; rejects `-1`, `31`, `NaN`; `packM2` rejects 0.05 and 51; LITRE rejects either field.
 - DTO create/update round-trip incl. `null` to clear; switching M2 → LITRE clears both (`surface-spec.spec.ts` style).
-- Migration test on `keyif_catalog_e2e`: columns exist and are NULL for existing rows; each CHECK refuses a bad row; M2 row with
-  both set passes; LITRE row with `waste_pct` is refused; existing e2e suites that insert surface specs (`catalog-surfaces.e2e.ts:24`,
+- Migration test on `keyif_catalog_e2e`, named cases: `surface_spec_waste_range` refuses 31 and −1; `surface_spec_pack_range` refuses
+  0.05, 51 and 1.234; `surface_spec_waste_pack_m2_only` refuses a LITRE row with `waste_pct` or `pack_m2`; an M2 row with both passes;
+  columns exist and are NULL for existing rows.
+- **Trigger test**: `UPDATE product_surface_specs SET waste_pct = 12` (nothing else) bumps `products.content_version` and
+  `content_updated_at`; so does an update of only `pack_m2`; an update to the same value does not.
+- **Unit-switch path** (`surface-spec.ts:72-75`): an update M2 → LITRE with stored `waste_pct`/`pack_m2` clears both and passes the
+  CHECK.
+- **Importer**: the `catalog-import.db-check.ts` drift guard passes with the new columns; W1a/W1b pins, counts and plan NOOP are
+  unchanged (existing apply/plan assertions re-run without edits).
+- existing e2e suites that insert surface specs (`catalog-surfaces.e2e.ts:24`,
   `product-family-guards.e2e.ts:148`) pass unchanged.
 - `designs.service` e2e: a saved design with a `fayans` floor returns `surfaceLines[0].wastePct = 10` and gross quantity; the same
   design with a vendor override returns the override; an inquiry snapshot contains `wastePct`.
@@ -254,7 +296,8 @@ Add `packages/scene-engine/src/surfaceWaste.test.ts` and cases next to `surfaces
 - `SurfaceCostSheet.test.tsx`: waste row shows "Net 8,00 m² + %10 fire payı = 8,80 m²"; pack variant shows "kutu"; paint line and a
   `wastePct = 0` line render exactly as before; legacy stored `publicCost` line without the field renders as before.
 - Editor/API parity: the same fixture produces identical `surfaceLines` from `summarizeCost` with the web-built and the API-built
-  `PricedProduct` (guards the two constructors, §3.3).
+  `PricedProduct` (both via `pricedSurface`, §3.3). The parity test also covers the **share view**: the public share cost
+  (`publicCost`, `CostSheet.tsx:21`, server-built through the same `catalogFor`) equals the editor's surface lines for the same design.
 - Vendor form: fields appear only for M2; saving sends the numbers; empty input sends `null` (not 0).
 - e2e (existing `surface-paint-cv216.spec.ts` pattern, `apps/web/e2e/`): apply a tile product to the floor, open the cost sheet, see net
   m², waste % and billed m² on mobile and desktop viewports.
@@ -266,7 +309,10 @@ Add `packages/scene-engine/src/surfaceWaste.test.ts` and cases next to `surfaces
 - [ ] Paint cost is byte-identical to before; no waste appears on LITRE lines.
 - [ ] Unknown category: totals identical to before this task.
 - [ ] Old inquiry snapshots and stored share costs still open and render.
-- [ ] Editor total equals the API total for the same design (no drift).
+- [ ] Editor total equals the API total and the share-view (`publicCost`) total for the same design (no drift).
+- [ ] Updating only `waste_pct` or `pack_m2` bumps `content_version`.
+- [ ] Importer column list and drift guard updated; W1a/W1b pins and plan NOOP unchanged.
+- [ ] Release note "deploy API before web" is in the PR.
 - [ ] Migration is additive, reversible, run only on dev/e2e DBs here; typecheck, lint, scene-engine, API and web tests green.
 - [ ] No new UI beyond the cost-line rows, one info line and two vendor fields.
 
@@ -274,40 +320,19 @@ Add `packages/scene-engine/src/surfaceWaste.test.ts` and cases next to `surfaces
 - **18a**: engine (`surfaceWaste.ts`, `cost.ts`), unit tests. Pure, no DB.
 - **18b**: schema, migration, DTO/zod, response, api-client, API wiring (`categorySlug`), API tests.
 - **18c**: web (cost lines, vendor fields, admin read-only, i18n), web tests, e2e.
-- **18d (optional, Q2)**: layout pattern in `MaterialRef` + editor selector + group key + bump table.
+- **18d (optional, owner: not now)**: layout pattern in `MaterialRef` + editor selector + group key + bump table.
 
-## 8. Open questions for the owner (short; recommendation first)
+## 8. Open questions
+None open. All questions of rev 1 are answered in §9.
 
-**Q1. Default waste % per category** (industry rule of thumb: straight lay, ordered in whole boxes):
-
-| Category slug | Recommended | Rationale |
-|---|---|---|
-| `parke` (parquet/laminate) | **7 %** | Typical 5–10 %; plank cut at wall ends, grading out of defects |
-| `zemin-kaplama` (laminate/vinyl click) | **7 %** | Same click-plank logic; fewer defects than solid wood |
-| `fayans` (ceramic/porcelain tile) | **10 %** | 5–10 % straight lay; breakage and cuts around walls, niches and corners; 15 % diagonal |
-| `tas` (natural stone) | **12 %** | Natural variation, shade picking and higher breakage |
-| `duvar-kagidi` (wallpaper) | **12 %** | Pattern matching and full-drop strips; 10–15 % common |
-| `hali-kaplama` (carpet) | **10 %** | Roll width and seams; carpet is cut from the roll |
-| `duvar-kaplama` (panels, lambri, cladding) | **10 %** | Panel cuts and openings |
-| `tavan-kaplama` (ceiling finishes) | **8 %** | Large panels, repeated cuts at edges |
-| `beton-mikrocement` | **5 %** | Applied compound, not cut material; losses are mixing and spillage |
-| `boya` (paint) | **n/a** | Uses coats × coverage, no waste % |
-Pattern bumps for part B: diagonal **+5**, herringbone **+8** points (tile diagonal ≈ 15 %, herringbone parquet ≈ 15 %).
-Maximum allowed override: **30 %**.
-
-**Q2. Layout/pattern (diagonal, herringbone) in the editor now?** Recommended: **no, ship A first**; the vendor override already
-covers a vendor who wants a higher number, and B needs a scene-schema change and a selector.
-
-**Q3. Where do category defaults live?** Recommended: **a code table** (§2.1), tuned by PR. Alternative: a `categories` column with
-an admin screen (more work, not needed for ~10 values).
-
-**Q4. Can the buyer override waste per surface in the editor?** Recommended: **no in v1** (§2.5); show the percentage read-only.
-
-**Q5. Existing saved designs will show higher surface totals (roughly +5–12 %) on next read.** Recommended: **accept** (live
-recompute is how cost already works, and the old number was an understatement). Alternative: apply defaults only to designs saved
-after the deploy (needs a stored flag; not recommended).
-
-**Q6. Pack size in v1?** Recommended: **yes, one optional `packM2`** (vendor-entered); products without it bill by 0.01 m². Alternative:
-skip box rounding and ship waste % only (smaller; loses "you buy whole boxes").
-
-**Q7. Wording** "fire payı" for the percentage and "kutu" for packs. Recommended: keep; the EN twin "waste allowance" / "box".
+## 9. Owner decisions (2026-11-07)
+- **Q1 accepted**: category defaults `parke` 7, `zemin-kaplama` 7, `fayans` 10, `tas` 12, `duvar-kagidi` 12, `hali-kaplama` 10,
+  `duvar-kaplama` 10, `tavan-kaplama` 8, `beton-mikrocement` 5, `boya` n/a (coats × coverage). Override cap 30.
+  Rationale: straight lay in whole boxes; tile 5–10 % (15 % diagonal), wallpaper 10–15 % (pattern match), natural stone higher for
+  breakage and shade picking, carpet by roll width and seams, microcement is an applied compound.
+  Part B bumps (if ever approved): diagonal +5, herringbone +8 points.
+- **Q2 / Q4**: not now. v1 shows the waste % read-only; no per-surface override; layout patterns stay part B.
+- **Q3**: a code table (`surfaceWaste.ts`), tuned by PR.
+- **Q5 accepted**: waste applies to all designs, including saved ones, through the live recompute; sent inquiry snapshots are unchanged.
+- **Q6**: yes. Optional vendor `packM2`, rounded up to whole packs.
+- **Q7**: wording stays "fire payı" and "kutu" (EN twin "waste allowance" / "box").
