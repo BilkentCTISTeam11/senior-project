@@ -301,14 +301,14 @@ sliding door between the two stairs. Walls, the inner wall and level steps belon
 - water_dispenser was seen (0.74) but merged as a `duplicate` of the freezer cluster.
 - Mirror clusters: 15 eligible, 14 below `score`, 9 duplicate, 5 limit. The 0.85 mark threshold is not enough.
 
-Proposed fixes (each needs a spec and the owner's go; not part of M9-1a sign-off):
+Proposed fixes — **approved by the owner 2026-11-07** (each still gets a spec and review; done after the run (a) checklist, then the same room is re-scanned and compared):
 1. Reject mirror (and wall-art) marks whose box lies inside a RoomPlan window or door opening (glass ≠ mirror).
 2. Reserve the mark budget per class or raise the limit, so false mirrors cannot use up the 40 marks
    (curtain lost 14 clusters to `limit`).
 3. Map sink, cushion, decoration and small_appliance to capture keys (or a "Bu ne?" prompt), with tighter thresholds.
 4. Cross-class NMS should prefer the class with more observations, or keep both when classes are far apart
    (water dispenser vs freezer).
-5. Training data: radiators, spotlights, rugs, bins, sconces, wall clocks, glass vs mirror negatives; the owner's
+5. Training data (input for the etiketleme-claude retrain: the 12-store-video model retrained with ~60 models and more classes): radiators, spotlights, rugs, bins, sconces, wall clocks, glass vs mirror negatives; the owner's
    home video (20 min, Downloads) may be viewed for the living room only (owner, 2026-11-07).
 6. Review UX: tapping a suggestion should highlight its box on the review plan (owner could not judge 32
    suggestions without the editor).
