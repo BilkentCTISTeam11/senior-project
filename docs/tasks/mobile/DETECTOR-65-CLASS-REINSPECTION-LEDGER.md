@@ -48,7 +48,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M34 | 60 | 60 | 835 | 384 | 0 | 0 | 60/60 | Done r839 (Claude) |
 | M35 | 60 | 60 | 754 | 412 | 0 | 0 | 60/60 | Done r755 (Claude) |
 | M36 | 60 | 60 | 1044 | 452 | 0 | 0 | 60/60 | Done r1045 (Claude) |
-| M37 | 60 | 60 | 1639 | 704 | 0 | 0 | 0/60 | Not started |
+| M37 | 60 | 60 | 1639 | 704 | 0 | 0 | 60/60 | Done r1640 (Claude) |
 | M38 | 60 | 60 | 219 | 523 | 0 | 58 | 0/60 | Not started |
 | M39 | 90 | 90 | 318 | 1230 | 0 | 132 | 0/90 | Not started |
 | M40 | 90 | 90 | 25 | 1131 | 0 | 166 | 0/90 | Not started |
@@ -507,3 +507,13 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The framed prints are `painting_frame`.
 - None of the newer classes appears.
 - Revision **1045**: certification only. Result: 60/60 exactly-65 scopes, 452 positive / 0 class-ignore boxes, `finished=true`.
+
+### M37 (port 8796, r1639 → r1640)
+
+- All 60 frames were checked one by one. No label change was needed.
+- Already consistent:
+  - The crystal and glass-drop fixtures are `chandelier`.
+  - The mesh is `room_divider`, and the round mirrors are `mirror`.
+  - The leaf prints are `painting_frame`, and the poufs are `stool`.
+- None of the newer classes appears.
+- Revision **1640**: certification only. Result: 60/60 exactly-65 scopes, 704 positive / 0 class-ignore boxes, `finished=true`.
