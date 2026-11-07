@@ -53,7 +53,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M39 | 90 | 90 | 318 | 1230 | 0 | 132 | 90/90 | Done r319 (Claude) |
 | M40 | 90 | 90 | 25 | 1131 | 0 | 166 | 90/90 | Done r26 (Claude) |
 | M41 | 90 | 90 | 2292 | 765 | 81 | 0 | 90/90 | Done r2295 (Claude) |
-| M42 | 60 | 60 | 774 | 453 | 17 | 37 | 0/60 | Not started |
+| M42 | 60 | 60 | 774 | 453 | 17 | 37 | 60/60 | Done r776 (Claude) |
 | M43 | 90 | 90 | 308 | 793 | 147 | 8 | 0/90 | Not started |
 | M44 | 60 | 60 | 751 | 612 | 98 | 45 | 0/60 | Not started |
 | M45 | 60 | 60 | 63 | 503 | 48 | 9 | 0/60 | Not started |
@@ -569,3 +569,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The same-looking pieces on the nightstands are `decoration`.
 - The class-ignore `table_lamp` boxes are reflections in the mirrors.
 - Revision **2295**: certification was saved separately. Result: 90/90 exactly-65 scopes, 769 positive / 81 class-ignore boxes, `finished=true`.
+
+### M42 (port 8801, r774 → r776)
+
+- All 60 frames were checked one by one.
+- Revision **775**: **7 missing boxes added:**
+  - The bamboo in its planter beside the TV unit, frames 20–22, as `potted_plant` `m42_bamboo`.
+  - The glowing cord pendant beside the bed, frames 21, 22 and 25, as `pendant_light` `arka_pendant_light_1`. These are the same object the owner had already boxed in frames 23–24.
+  - The bed headboard in frame 25, as `bed` `arka_bed_1`.
+- Already consistent:
+  - `television` + `tv_unit`, the mesh `room_divider`, and the horse-sculpture `decoration`.
+- Revision **776**: certification was saved separately. Result: 60/60 exactly-65 scopes, 460 positive / 17 class-ignore boxes, 37 ignore regions, `finished=true`.
