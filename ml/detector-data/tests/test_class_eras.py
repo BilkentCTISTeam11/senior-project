@@ -208,3 +208,13 @@ def test_nonregistry_home_requires_created_at_cutoff_and_registry(state):
     metadata['created_at'] = '2026-10-18T12:00:00Z'
     private.write_json(root / 'meta.json', metadata)
     assert len(resolve(private, config, 'E02')[1]('f0')) == 58
+
+
+def test_committed_rollout_timestamps_are_ordered():
+    import re
+    from datetime import datetime
+    from renoda_data import export
+    stamps = [era['served_from'] for era in export.CLASS_ERAS]
+    assert all(re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', s) for s in stamps)
+    parsed = [datetime.fromisoformat(s.replace('Z', '+00:00')) for s in stamps]
+    assert parsed == sorted(parsed) and len(set(parsed)) == len(parsed)

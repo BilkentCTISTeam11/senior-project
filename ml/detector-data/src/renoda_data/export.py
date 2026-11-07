@@ -30,11 +30,10 @@ CLASS_ERAS = [
          served_from='2026-10-18T16:16:13Z', class_count=58, prior_count=48, prefix_sha256=PREFIX_SHA256),
     dict(classes_sha256='15526bcf8b80e4ca6f6acc1842ad1851e226f20a0b45b52514705baa51e5802d', served_from='2026-10-20T09:17:09Z', class_count=61, prior_count=58,
          prefix_sha256='5c9fc907bcdafbaf4a872118477933229b7611fc87e7003637b58abe944676a8'),
-    # Set served_from only after the coordinated all-home era5 snapshot and rollout.
-    dict(classes_sha256='51a2bc5c9450b79413b65654e06d4545de5163e7e4d40761357e6f643dfde82d', served_from=None,
+    # era5/era6 served_from = registry snapshot_at (floored to the second) of the 2026-11-07 coordinated rollout.
+    dict(classes_sha256='51a2bc5c9450b79413b65654e06d4545de5163e7e4d40761357e6f643dfde82d', served_from='2026-11-07T21:47:49Z',
          class_count=62, prior_count=61, prefix_sha256='0f537053e4394efab74bc6ff88cfbe6f0165403e51bf5bcd40ede14aa6d4c2fa'),
-    # Era6 is independently gated; isolated 62-class reviews are not a global rollout.
-    dict(classes_sha256='d31849000f0faa831a968c178f6ff6ae6bfa84c2fcf024d71dc6162f3ce47930', served_from=None,
+    dict(classes_sha256='d31849000f0faa831a968c178f6ff6ae6bfa84c2fcf024d71dc6162f3ce47930', served_from='2026-11-07T21:47:50Z',
          class_count=65, prior_count=62, prefix_sha256='cdea9a1cd33c55d5007ae5c4f34ed57308c4603048b4e619c47a6290048d739f'),
 ]
 
