@@ -8,7 +8,6 @@
  */
 import {
   cornerChangePlan,
-  configuredItemProblem,
   editLimits,
   insertIntoRun,
   isCornerModule,
@@ -46,6 +45,7 @@ import {
 } from '@keyif/scene-engine';
 import { CONFIG_MODULE_ANCHOR, type KitchenRun, type PlacedItem, type PlacedItemConfig, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { buildRunMember } from './buildPlacedItem';
+import { applyLook, applyRunParts, isRefusal, LOOK_KINDS, membersOfRun, modeOf, reconfigure, round4, runIdsOf } from './kitchenLook';
 import type { EditorProduct } from './editor.api';
 import type { EditorState } from './editor.store';
 import {
@@ -162,24 +162,7 @@ const EPS = 1e-6;
 const RUN_EPS = 0.001;
 /** The narrowest filler (`FILLER_RANGE[0]`): a chain end this close to its far limit is at that limit. */
 const FILLER_MIN = 0.03;
-const round4 = (m: number) => Math.round(m * 10000) / 10000 + 0;
 const inRange = (v: number, r: { min: number; max: number }) => v >= r.min - EPS && v <= r.max + EPS;
-const isRefusal = (x: unknown): x is RunRefusal => typeof x === 'object' && x !== null && 'key' in x && !('items' in x);
-
-const LOOK_KINDS = ['frontFinish', 'handle', 'carcass'] as const;
-
-/** The most common value (ties: the first seen). */
-function modeOf(values: readonly (string | undefined)[]): string | undefined {
-  const counts = new Map<string, number>();
-  let best: string | undefined;
-  for (const v of values) {
-    if (v === undefined) continue;
-    const n = (counts.get(v) ?? 0) + 1;
-    counts.set(v, n);
-    if (best === undefined || n > counts.get(best)!) best = v;
-  }
-  return best;
-}
 
 let stepTimer: ReturnType<typeof setTimeout> | null = null;
 let noticeSeq = 0;
@@ -435,12 +418,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
   };
 
   /** A new config for a member at its template's current revision; refused when it does not resolve. */
-  const reconfigured = (e: Env, item: PlacedItem, config: PlacedItemConfig): PlacedItemConfig | RunRefusal => {
-    const entry = e.templates.get(item.productId);
-    if (!entry) return { key: 'editor.kitchen.refuse.config' };
-    const next = { ...config, templateRev: entry.currentRev };
-    return configuredItemProblem({ productId: item.productId, config: next }, e.templates) ? { key: 'editor.kitchen.refuse.config' } : next;
-  };
+  const reconfigured = (e: Env, item: PlacedItem, config: PlacedItemConfig) => reconfigure(e.templates, item, config);
 
   /**
    * A member's width change inside its run: wider ripples the members beyond it, narrower pulls the contiguous chain
@@ -495,11 +473,6 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     const obstacles = runObstacles(layout, runId, scene, e.dims, { room: e.room });
     return obstacleOf(obstacles, changed) ? { key: 'editor.kitchen.refuse.obstacle' } : null;
   };
-
-  const runIdsOf = (scene: SceneDocument, scope: RunScope, kind?: 'BASE' | 'WALL') =>
-    (scene.kitchenRuns ?? []).filter((r) => (scope === 'kitchen' || r.id === scope.runId) && (!kind || r.kind === kind)).map((r) => r.id);
-
-  const membersOfRun = (scene: SceneDocument, runId: string) => scene.items.filter((i) => i.runId === runId && i.slot === undefined && i.config);
 
   const layout0 = (e: Env) => e.layout(e.scene);
 
@@ -931,40 +904,11 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     setLook: (scope, patch) => {
       const e = env();
       if (!enabled() || !e) return fail(RUN_LOCKED);
-      const runIds = new Set(runIdsOf(e.scene, scope));
       let skipped = 0;
       const r = commitRun((scene) => {
-        const items = scene.items.map((item) => {
-          if (item.runId === undefined || !runIds.has(item.runId) || item.slot !== undefined || !item.config) return item;
-          const entry = e.templates.get(item.productId);
-          const payload = entry?.revisions.get(entry.currentRev);
-          if (!entry || !payload) {
-            skipped++;
-            return item;
-          }
-          const kinds = LOOK_KINDS.filter((k) => patch[k] !== undefined && payload.finishKinds.includes(k) && item.config![k] !== patch[k]);
-          if (!kinds.length) return item;
-          const config = reconfigured(e, item, { ...item.config, ...Object.fromEntries(kinds.map((k) => [k, patch[k]])) });
-          if (isRefusal(config)) {
-            skipped++;
-            return item;
-          }
-          return { ...item, config };
-        });
-        // m5: a plinth or cornice in the run's old front colour follows the new front.
-        const kitchenRuns = patch.frontFinish
-          ? scene.kitchenRuns?.map((run) => {
-              if (!runIds.has(run.id)) return run;
-              const oldFront = modeOf(membersOfRun(scene, run.id).map((i) => i.config!.frontFinish));
-              if (oldFront === undefined || oldFront === patch.frontFinish) return run;
-              const next = { ...run };
-              if (run.plinth?.finish === oldFront) next.plinth = { ...run.plinth, finish: patch.frontFinish! };
-              if (run.cornice?.finish === oldFront) next.cornice = { ...run.cornice, finish: patch.frontFinish! };
-              return next.plinth === run.plinth && next.cornice === run.cornice ? run : next;
-            })
-          : scene.kitchenRuns;
-        const same = items.every((i, k) => i === scene.items[k]) && kitchenRuns === scene.kitchenRuns;
-        return same ? scene : { ...scene, items, ...(kitchenRuns ? { kitchenRuns } : {}) };
+        const applied = applyLook(scene, e.templates, scope, patch);
+        skipped = applied.skipped;
+        return applied.scene;
       });
       return r.ok ? { ...r, lookSkipped: skipped } : r;
     },
@@ -972,33 +916,7 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
     setRunParts: (scope, patch) => {
       const e = env();
       if (!enabled() || !e) return fail(RUN_LOCKED);
-      const ids = new Set(runIdsOf(e.scene, scope));
-      return commitRun((scene) => {
-        let changed = false;
-        const kitchenRuns = scene.kitchenRuns?.map((run) => {
-          if (!ids.has(run.id)) return run;
-          const line = membersOfRun(scene, run.id).map((i) => e.templates.get(i.productId)).find((x) => x?.lineCarcassKnown);
-          const next: KitchenRun = { ...run };
-          if (run.kind === 'BASE') {
-            if (patch.worktop !== undefined) next.worktop = { finish: patch.worktop };
-            if (patch.plinth) {
-              const front = modeOf(membersOfRun(scene, run.id).map((i) => i.config!.frontFinish)) ?? DEFAULT_KITCHEN_LOOK.frontFinish;
-              next.plinth = {
-                height: line?.lineCarcass.plinthH ?? run.plinth?.height ?? 0.1,
-                recess: round4(patch.plinth.recess ?? run.plinth?.recess ?? line?.lineCarcass.toeRecess ?? 0.05),
-                finish: patch.plinth.finish ?? run.plinth?.finish ?? front,
-              };
-            }
-          } else if (patch.cornice !== undefined) {
-            if (patch.cornice === null) delete next.cornice;
-            else next.cornice = { height: round4(patch.cornice.height), finish: patch.cornice.finish };
-          }
-          if (JSON.stringify(next) === JSON.stringify(run)) return run;
-          changed = true;
-          return next;
-        });
-        return changed ? { ...scene, kitchenRuns } : scene;
-      });
+      return commitRun((scene) => applyRunParts(scene, e.templates, scope, patch));
     },
 
     setCorner: (vertex, kind, choice, options = {}) => {
