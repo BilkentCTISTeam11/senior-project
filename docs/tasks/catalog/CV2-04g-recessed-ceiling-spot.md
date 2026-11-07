@@ -1,6 +1,6 @@
 # CV2-04g — Recessed ceiling spot ("gömme spot")
 
-Status: SPEC rev 3 (2026-11-07): architect review folded in (rev 2) and owner decisions recorded (rev 3, §10.1, review log §13). Needs a re-review before any code. Base `origin/main` 202a6d57 (the live code).
+Status: SPEC rev 4 (2026-11-07): architect review folded in (rev 2), owner decisions recorded (rev 3, §10.1), re-review fixes (rev 4, review log §13). Needs a re-review before any code. Base `origin/main` 202a6d57 (the live code).
 ClickUp z8tj1hrf0t. Plan source: `CV2-04-openings-and-legacy-products.md` §6; recess platform: `CV2-09-recessed-items.md` and 09a1/09a2/09b1/09b2;
 product line: `CV2-16c1-spot-product.md`, `CV2-16c2-default-spots.md`; glow: `CV2-14-fixture-light-visibility.md`.
 Size L: three implementation slices plus one go-live step (§10.3). No code, database, server or push in this document.
@@ -97,7 +97,7 @@ New pure module `packages/scene-engine/src/recessCeiling.ts` (host query, `ceili
 | Missing/invalid depth or shape | `recess-depth`, `recess-shape` (BLOCK) | as 09a2; no current asset with a positive default is not applicable (category default stays null) |
 | Degenerate hole | `cutout-size` (BLOCK) | `r <= 0` |
 | Two recessed guests overlap | `recess-overlap` (BLOCK) | ring circles on the same plane intersect: `dist < R1 + R2 - RECESS_OVERLAP_EPSILON`; touching is allowed; one BLOCK per pair, no duplicate warning |
-| Recessed guest overlaps **any other CEILING item** | `recess-overlap` (BLOCK) | the ring circle against the other item's footprint polygon `p.corners` (placed entries in `validation.ts`), same plane, same epsilon, touching allowed. Covers PANEL, LINEAR, LED_STRIP, legacy 54-B spots, 16c2 default surface spots and any other ceiling item. `CeilingKornis` rails are included through the same test if a rail is a placed ceiling item, otherwise by a rail-segment test with the same rule (S1 confirms how rails are stored, A6) |
+| Recessed guest overlaps **any other CEILING item** | `recess-overlap` (BLOCK) | the ring circle against the other item's footprint polygon `p.corners` (placed entries in `validation.ts`), same plane, same epsilon, touching allowed. Covers PANEL, LINEAR, LED_STRIP, legacy 54-B spots, 16c2 default surface spots and any other ceiling item. Ceiling curtain rails (`CeilingKornis`) are not placed items: they are `scene.curtainRails` records (`packages/scene-schema/src/index.ts:389-397,582`: `wallIndex`, `offset`, `length`, `height`, `mount`). Each ceiling-mounted rail is turned into its segment along its wall (start at `offset`, `length` long) and tested with the **same rule**: the recessed ring circle against the segment, same plane, same epsilon, touching allowed, BLOCK `recess-overlap`. Wall-mounted rails are ignored. No placed-item branch |
 | Too many holes on one plane | `cutout-limit` (BLOCK) | `RECESS_CEILING_MAX_HOLES = 64` per plane (§5.1); host itemIds = all positive-depth guests of that plane |
 | Opening / wall | existing | wall distance is the margin row; `OPENING_FRAME_COLLISION` (validation.ts:600-640) and `STRUCTURE_COLLISION` (:645-657) already apply to every anchor and stay unchanged |
 
@@ -132,8 +132,9 @@ A tab opened before the deploy would pin a recessed spot flush (it ignores the p
 (`packages/scene-schema/src/capabilities.ts`, header `X-Scene-Capabilities`, `DesignsService.assertSceneCapabilities` at `apps/api/src/rooms/designs.service.ts:574`, 409 `SCENE_CAPABILITY_REQUIRED`, web declaration `apps/web/src/editor/editor.api.ts:237`):
 - New key `recess-ceiling-v1` in `SCENE_CAPABILITIES`; `SCENE_CAPABILITY_FLAGS['recess-ceiling-v1'] = 'RECESS_ENABLED'` (`FeatureFlagKey` gains `'RECESS_ENABLED'`; the existing "every capability has a flag" test covers it).
 - `requiredSceneCapabilities(scene)` cannot know products, so it gains an optional second argument `recessedCeilingItemIds: ReadonlySet<string>` (empty default keeps every current caller and test unchanged). The server computes it from `catalogFor` (eligible CIRCLE guests on a CEILING anchor); the web computes it from the same `productDimsOf`. A scene with at least one such item requires the key, for stored and submitted scenes alike.
+- **The web build declares `recess-ceiling-v1` only when it ships the ceiling-recess code** (the declaration list in `editor.api.ts:237` gains the key in the same change as the engine/render code, never earlier and never from a config value). An old bundle therefore never declares it and can never pass for a scene that needs it. The optional `recessedCeilingItemIds` argument defaults to empty, so every existing caller and test is unchanged.
 - Old tabs get the existing 409 and refresh flow. With the flag off no item is a recessed ceiling guest, so nothing requires the key.
-- Tests: required with a recessed guest, not without, declared by the web build, 409 for an undeclaring client, flag off yields none; sharing copy (`sharing.service.ts`) keeps working.
+- Tests: required with a recessed guest, not without, declared by the new web build and absent from a build list without the code (a test pins the declared list), 409 for an undeclaring client, flag off yields none; sharing copy (`sharing.service.ts`) keeps working.
 
 ## 5. Rendering
 
@@ -151,8 +152,9 @@ no new dependency); a hole is a 32-segment circle of radius `r`. Reasons over re
 | Cost | geometry rebuild on commit, not while dragging (below) | none per move, higher shader cost per fragment |
 | Risk | the flat ceiling currently shares the floor geometry (`floorGeo`) and needs its own geometry; hole polygons must not touch edges (guaranteed by the margin rule) | the 4-hole cap contradicts a lit room |
 
-**Pure builder (S2, unit-tested, in scene-engine).** `ceilingPlaneWithHoles(plane, circles)` lives in `packages/scene-engine/src/ceilingHoles.ts` next to `extrude.ts` and returns `MeshData` (what `planeMesh` returns, `extrude.ts:315`); the web only wraps it in `toGeometry`. Triangulation is engine-side hole bridging on the existing ear clipper, or three's `ShapeUtils.triangulateShape` behind a thin web adapter if the architect prefers (A7); scene-engine stays three-free either way. Conventions pinned by tests:
-- Holes are 32-segment circles of radius `r`, wound opposite to the outer polygon.
+**Pure builder (S2, unit-tested, in scene-engine) and web adapter.** Split in two so scene-engine stays three-free:
+- `ceilingHolePolygons(plane, circles)` in `packages/scene-engine/src/ceilingHoles.ts` (next to `extrude.ts`) returns the plane **outline** (CCW) and the **hole polygons** (CW, 32-segment circles of radius `r`, one per valid guest) and **validates hole/edge clearance** (each hole inside the outline, no hole touching an edge or another hole, otherwise that guest is dropped from the list and reported). No triangulation, no `triangulate` option from `extrude.ts`, no own hole bridging.
+- A thin **web adapter** (`apps/web/src/editor/three/ceilingHoleGeometry.ts`) turns that into a `BufferGeometry` with three's `Shape` (outline) + `holes` + `ShapeGeometry` / `ShapeUtils.triangulateShape` (earcut, already inside three, no new dependency). Conventions pinned by tests:
 - three's `Shape`/`ShapeGeometry` live in the **XY** plane. Map plane coordinates `(x, z)` to shape `(X = x, Y = z)`, triangulate, then emit positions `(x, planeY, z)`: shape Y becomes world **Z** with no negation. That mapping reverses orientation, so winding is re-checked and indices flipped until the normal is `-Y` (faces down, as `planeMesh(poly, y, false)` does for the ceiling).
 - UV = `(x, z)` in metres, identical to `planeMesh` (`extrude.ts:322`), so paint/texture tiling does not shift; a test compares the uv of a vertex far from any hole before and after.
 - Zero circles gives a mesh equal to today's `planeMesh` in area and bounds (test), so a room without recessed guests renders exactly as before.
@@ -164,7 +166,7 @@ disposed on change (`RoomShell.tsx` already disposes its geometries).
 
 **Dragging.** While a recessed spot is dragged or previewed, **holes are frozen**: the geometry is not rebuilt per pointer move; the dragged spot is drawn **uncut** with a ring preview at the candidate position, and its previous hole is closed for the duration (the guest is excluded from the hole list during the drag). Holes rebuild once on commit; cancel restores the old state; undo/redo and load rebuild once.
 
-**Performance budget (acceptance).** One plane with 36 holes rebuilds in p95 < 8 ms and 64 holes < 20 ms in the unit benchmark (machine recorded); no rebuild during a drag (geometry identity unchanged between pointer moves, asserted); a plane with 64 holes stays under 6,000 triangles; no per-frame allocation from the hole path; geometry count returns to baseline after unmount. Numbers are recorded first and become gates after a baseline, as 09b2 D7 did for frame time. If the architect prefers B, §5.1 becomes: add a circle flag to the descriptor
+**Performance budget (acceptance).** One plane with 36 holes rebuilds in p95 < 8 ms and 64 holes < 20 ms in the unit benchmark (machine recorded); no rebuild during a drag (geometry identity unchanged between pointer moves, asserted); a plane with 64 holes stays under 6,000 triangles; no per-frame allocation from the hole path; geometry count returns to baseline after unmount. The **64-hole benchmark (adapter included, machine recorded) is an acceptance item**: if it misses 20 ms the hole circles drop from 32 to **16 segments** (constant `RECESS_HOLE_SEGMENTS`, one place) and the benchmark is re-run; the 8 ms figure for 36 holes is recorded first and becomes a gate after a baseline, as 09b2 D7 did for frame time. If the architect prefers B, §5.1 becomes: add a circle flag to the descriptor
 (`recessMaskContainsPoint` ellipse test, `RECESS_PROGRAM_KEY` v2), raise the ceiling cap via a data texture, install on `shell-ceiling`, dropped tops and frame tops only.
 
 ### 5.2 What is visible
@@ -287,14 +289,14 @@ All seven questions are decided. Q1, Q2 and Q4 to Q7 were decided by the orchest
 
 ### 10.2 Architect checkpoints
 A1 geometry holes vs shader discard (§5.1); A2 hole cap 64 and where the cap error shows; A3 `effectiveCeilingRecess` as the one read for `recessOf`/`pinnedHeight`/`verticalFit` (does any other reader of `fixtures[].recess` exist, e.g. export or AI proposals, `grep recess` found none beyond B10);
-A4 shape x anchor coupling enforced in the engine, not the DB; A5 whether `pinFixedItems` on load must also re-pin spots whose product just gained depth for rooms saved with 54-B values (proposed: yes, it already runs on load); A6 how `CeilingKornis` rails are stored (placed item or rail record) for the overlap rule; A7 `ceilingPlaneWithHoles` triangulation choice (own hole bridging vs three `ShapeUtils`).
+A4 shape x anchor coupling enforced in the engine, not the DB; A5 whether `pinFixedItems` on load must also re-pin spots whose product just gained depth for rooms saved with 54-B values (proposed: yes, it already runs on load); A6 and A7 are closed in rev 4 (rails are `curtainRails` records tested as segments, §3; triangulation is three `ShapeUtils`/`ShapeGeometry` in a web adapter, §5.1).
 
 ### 10.3 Slices (each reviewable on its own)
 
 | Slice | Content | Gate |
 |---|---|---|
 | **S1 engine + data + API** (M) | CHECK migration + inverse, shape constants/DTO/admin control, `recessCeiling.ts`, validation rules incl. ceiling overlap, `effectiveCeilingRecess` + `verticalFit` signature in `mountRules`/`ceilingFit`/`pinFixedItems`/3 callers, scene capability, API picker-hide filter, parity tests | merges with the flag as is; inert without data |
-| **S2 render + editor** (M) | `ceilingPlaneWithHoles` (scene-engine) + RoomShell wiring with frozen drag, closed-can fixtures, web placement refusal while flag off, notices/i18n, picker/drag/copy refusal, hide 54-B field, Playwright with real WebGL | after S1; inert without data |
+| **S2 render + editor** (M) | `ceilingHolePolygons` (scene-engine) + web `ShapeGeometry` adapter + RoomShell wiring with frozen drag, closed-can fixtures, web placement refusal while flag off, notices/i18n, picker/drag/copy refusal, hide 54-B field, Playwright with real WebGL | after S1; inert without data |
 | **S3 asset + importer** (M) | `gen_light.py spot_recessed`, params, `freeze`, object-set fields, worker apply, runner, scratch rehearsal, lumen map entries, runbook wave | can start in parallel with S1/S2 once §2/§6 constants are fixed; needs the ai-server run by the owner |
 | **Go-live step** (S, not code) | flag check, preflight, backup, canary, owner smoke, legacy hide | owner's go per environment |
 
@@ -308,7 +310,7 @@ Rough effort: three implementation slices of medium size (S1 ~2–3 days of agen
 - `recess-clearance` synthetically (depth 0.2 on a flat ceiling), since no real product reaches it.
 - `verticalFit` parity across `validation`, `roomChangeImpact` and `ceilingCheck` (§3).
 - Capability: `requiredSceneCapabilities` with and without recessed ceiling ids; flag-mapping test.
-- `ceilingPlaneWithHoles`: zero holes equals `planeMesh`; hole count; normal `-Y`; uv `(x, z)`; no hole touching an edge; 36 and 64 holes; performance record.
+- `ceilingHolePolygons`: outline and CW holes, clearance validation drops a guest touching an edge or another hole, 36 and 64 holes. Web adapter: zero holes equals `planeMesh` in area and bounds, hole count, normal `-Y`, uv `(x, z)`, 64-hole benchmark with the 16-segment fallback. Rail segment: overlap with a ceiling rail BLOCK, wall-mounted rail ignored, touching passes.
 - Depth: flat ceiling 0.08 pass/fail at 0.0799/0.0801; under a drop of 0.05, 0.13 allowed, 0.131 refused; frame band; free of `fixtures[].recess`.
 - Margin: circle near each wall of a rotated and an L-shaped room, near an area edge from inside and outside, across the frame's open edge (BLOCK `recess-margin`); exact 3 cm threshold with the ring radius.
 - Overlap: touching passes, 1 mm overlap is one BLOCK, no duplicate warning; two planes (flat and drop) with nearby circles do not conflict.
@@ -345,6 +347,7 @@ Slot / washer / LED-profile ceiling recess (L3/L5, 16e5), elliptical masks for o
 
 | Rev | Date | Source | Change |
 |---|---|---|---|
+| 4 | 2026-11-07 | Re-review "revise, then ready" plus coordinator choices | Capability declared by the web build only when it ships the ceiling-recess code, optional `recessedCeilingItemIds` default empty (§4.1). A7 closed: three `ShapeUtils`/`ShapeGeometry` in a web adapter; scene-engine builder only produces outline + hole polygons and validates clearance; own bridging and `extrude.ts triangulate` options removed; 16-segment fallback if the 64-hole benchmark misses 20 ms, benchmark in acceptance (§5.1). A6 closed: rails are `scene.curtainRails` records (`index.ts:389-397,582`), segment overlap test, no placed-item branch (§3). |
 | 3 | 2026-11-07 | Owner and orchestrator decisions | §10.1 became a decisions table. Q3 decided: Ø80, Ø100, Ø120 (three-member family; Ø120: ring H 72, flange 3, depth 0.069, Glow Ø88, cut-out Ø104, 1400 lm, 350 TRY, lumenScale 1.4). Every two-variant statement updated (§0, §2, §5.2, §6, §11). |
 | 2 | 2026-11-07 | Architect review "revise first" plus coordinator decisions | Blocker 1: picker-hide while the flag is off, in S1/S2 (§9.1, B15, §8, §11). Blocker 2: `recess-overlap` against every other CEILING footprint from `p.corners` (§3, §11). Should-fix 3: `verticalFit` gets an explicit `recess` argument; callers `validation.ts:483`, `roomChangeImpact.ts:123,126`, `ceilingCheck.ts:128`; parity test (§3). 4: scene capability `recess-ceiling-v1` mapped to `RECESS_ENABLED` (§4.1). 5: holes frozen while dragging, perf budget, pure builder in scene-engine with the Shape XY to XZ and uv rules (§5.1). 6: exact region definition, overlapping and outside areas, six fixtures (§2). Nits: `recess-clearance` guard-only and tested synthetically; "slab" renamed void/plenum allowance; Q2 marked decided (D12); oblique pixel probe; importer fields to `record_sha256` and `OBJECT_SET_PINS.rec`; `defaultSpotProduct.ts` citation fixed to line 11. Q3 stays open, recommended Ø80 + Ø100. |
 | 1 | 2026-11-07 | First draft | Baseline B1-B18, ceiling host, circle recess, SIZE family, flag rollout. |
