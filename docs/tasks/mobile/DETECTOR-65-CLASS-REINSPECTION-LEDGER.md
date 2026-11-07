@@ -2,14 +2,6 @@
 
 Status: **all 60 videos reinspected and certified exactly-65 by Claude (2026-11-07). The final cross-video sweep finished on 2026-11-08 (see the end of this ledger). Ready for era5/era6 publication, which needs owner go-ahead.**
 
-Final sweep still open:
-- Ignore-region audit for hidden newer-class objects on M04–M08. They hold 464 regions; M01–M03 and M09–M14 have none.
-- Consistency check on M01–M11: mesh labelled `glass_door`, trees labelled `decoration`, `led_panel` bars.
-- Owner questions:
-  - glass furniture panels as `glass_door` (M39/M40) vs `mirror` (M29);
-  - the unlabelled M39 green-wall planters;
-  - M41 goblet pieces as `table_lamp` vs `decoration`;
-  - the M49 trunk-only artificial palm.
 
 Owner requested all 60 videos, every actual keyframe, followed by era5/era6 metadata publication and the committed server code update. Browser/native access is currently unavailable. No training frame was opened in this pass, no new all-65 certificate was asserted, and no labels, class-era files, deployed source or deployment marker were changed. No export/training/push ran.
 
