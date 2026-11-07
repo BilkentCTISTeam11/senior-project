@@ -46,7 +46,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M32 | 60 | 60 | 2081 | 848 | 2 | 0 | 60/60 | Done r2082 (Claude) |
 | M33 | 60 | 60 | 2694 | 505 | 0 | 0 | 60/60 | Done r2695 (Claude) |
 | M34 | 60 | 60 | 835 | 384 | 0 | 0 | 60/60 | Done r839 (Claude) |
-| M35 | 60 | 60 | 754 | 412 | 0 | 0 | 0/60 | Not started |
+| M35 | 60 | 60 | 754 | 412 | 0 | 0 | 60/60 | Done r755 (Claude) |
 | M36 | 60 | 60 | 1044 | 452 | 0 | 0 | 0/60 | Not started |
 | M37 | 60 | 60 | 1639 | 704 | 0 | 0 | 0/60 | Not started |
 | M38 | 60 | 60 | 219 | 523 | 0 | 58 | 0/60 | Not started |
@@ -486,3 +486,13 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - **Instance ids are approximate.** The side of each lamp could not always be told from the view; the ids are for tracking only.
 - Already consistent: the mesh is `room_divider` and the crystal fixtures are `chandelier`.
 - Revision **839**: certification was saved separately. Result: 60/60 exactly-65 scopes, 414 positive / 0 class-ignore boxes, `finished=true`.
+
+### M35 (port 8794, r754 → r755)
+
+- All 60 frames were checked one by one. No label change was needed.
+- Already consistent:
+  - The pink-shade tripod lamps are `floor_lamp`.
+  - The arched vanity mirror is `mirror`, the mesh is `room_divider`, and the glass-door sideboard is `cabinet`.
+  - The domes are `security_camera` and the crystal fixtures are `chandelier`.
+- None of the newer classes appears.
+- Revision **755**: certification only. Result: 60/60 exactly-65 scopes, 412 positive / 0 class-ignore boxes, `finished=true`.
