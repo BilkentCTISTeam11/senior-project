@@ -4416,6 +4416,12 @@
         "insertAfter": "Choose a module to add beside it",
         "adjust": "Adjust",
         "listTitle": "Modules in the runs ({{count}})",
+        "group": {
+          "size": "Dimensions",
+          "position": "Position",
+          "type": "Type",
+          "more": "More options"
+        },
         "runLabel": "Run {{n}}, {{kind}}",
         "kind": {
           "BASE": "Base",

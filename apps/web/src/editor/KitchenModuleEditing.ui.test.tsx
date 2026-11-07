@@ -194,3 +194,50 @@ describe('keys and announcements (§6.4, §6.5)', () => {
     expect(live.textContent).toBe('Köşe modülünün yeri değiştirilemez; köşe türünü Dizi sekmesinden değiştir.');
   });
 });
+
+describe('phone test: close X, list chevron, grouped module sheet', () => {
+  it('the target bar has a 44 px X (common.close) that leaves "Hedef seçin"', async () => {
+    await render(<KitchenPalette />);
+    act(() => s().setKitchenInsert({ productId: 'tpl-cekmeceli-alt' }));
+    const x = container.querySelector<HTMLButtonElement>('[data-testid="kitchen-target-close"]')!;
+    expect(x.getAttribute('aria-label')).toBe('Kapat');
+    expect(x.className).toContain('size-11');
+    expect(x.className).toContain('active:');
+    await click(x);
+    expect(s().kitchenInsert).toBeNull();
+    expect(container.querySelector('[data-testid="kitchen-target-hint"]')).toBeNull();
+  });
+
+  it('"Dizideki modüller" is a toggle with aria-expanded and a chevron that turns', async () => {
+    const { KitchenModuleList } = await import('./KitchenModuleList');
+    await render(<KitchenModuleList />);
+    const toggle = container.querySelector<HTMLButtonElement>('[data-testid="kitchen-module-list-toggle"]')!;
+    const body = container.querySelector<HTMLElement>('[data-testid="kitchen-module-list"]')!;
+    const chevron = toggle.querySelector('svg')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.getAttribute('aria-controls')).toBe(body.id);
+    expect(chevron.getAttribute('class')).toContain('rotate-180');
+    await click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(body.hidden).toBe(true);
+    expect(chevron.getAttribute('class')).not.toContain('rotate-180');
+  });
+
+  it('the module sheet groups its controls: Ölçüler open, the rest collapsed, each a disclosure', async () => {
+    await render(<KitchenModuleSheet id={q(1.7)} />);
+    const group = (k: string) => container.querySelector<HTMLElement>(`[data-testid="kitchen-group-${k}"]`)!;
+    const toggle = (k: string) => group(k).querySelector<HTMLButtonElement>(':scope > h3 > button')!;
+    expect(toggle('size').textContent).toBe('Ölçüler');
+    expect(toggle('size').getAttribute('aria-expanded')).toBe('true');
+    for (const k of ['position', 'more']) {
+      expect(toggle(k).getAttribute('aria-expanded')).toBe('false');
+      expect(document.getElementById(toggle(k).getAttribute('aria-controls')!)!.hidden).toBe(true);
+    }
+    await click(toggle('position'));
+    expect(toggle('position').getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(toggle('position').getAttribute('aria-controls')!)!.hidden).toBe(false);
+    // Every stepper / chip button carries a pressed style.
+    for (const b of container.querySelectorAll('[data-testid="kitchen-width-stepper"] button')) expect(b.className).toContain('active:');
+  });
+});
+

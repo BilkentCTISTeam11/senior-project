@@ -37,7 +37,7 @@ import { KitchenModuleList } from './KitchenModuleList';
 import { KitchenPalette } from './KitchenPalette';
 import { KitchenPlanPicker, wallRefKey } from './KitchenPlanPicker';
 import { selectKitchenPreview, selectSteadyScene } from './kitchenPreview';
-import { ChipRadios, Toggle } from './KitchenControls';
+import { ChipRadios, PRESS, PRESS_DARK, PRESS_ON, Toggle } from './KitchenControls';
 import { Sheet } from './sheets/Sheet';
 
 /** OD6: Solo 70 is preselected (and shown in the summary); the choice stays explicit. */
@@ -289,7 +289,7 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
           <div className="mt-3 flex gap-2">
             <button
               type="button"
-              className="h-11 flex-1 rounded-full border border-ink-200 text-sm font-medium"
+              className={cn('h-11 flex-1 rounded-full border border-ink-200 text-sm font-medium', PRESS)}
               onClick={() => {
                 setDraft(DEFAULT_DRAFT);
                 setStep('pick');
@@ -297,7 +297,7 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
             >
               {t('editor.kitchen.newKitchen')}
             </button>
-            <button type="button" className="h-11 flex-1 rounded-full bg-ink-950 text-sm font-semibold text-ink-50" onClick={onClose}>
+            <button type="button" className={cn('h-11 flex-1 rounded-full bg-ink-950 text-sm font-semibold text-ink-50', PRESS_DARK)} onClick={onClose}>
               {t('common.close')}
             </button>
           </div>
@@ -323,7 +323,7 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
             type="button"
             disabled={!chain || 'refused' in chain}
             onClick={() => setStep('setup')}
-            className="mt-3 h-11 w-full rounded-full bg-ink-950 text-sm font-semibold text-ink-50 disabled:opacity-40"
+            className={cn('mt-3 h-11 w-full rounded-full bg-ink-950 text-sm font-semibold text-ink-50 disabled:opacity-40', PRESS_DARK)}
           >
             {t('editor.kitchen.next')}
           </button>
@@ -492,7 +492,7 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
           ) : null}
         </div>
         <div className="mt-3 flex gap-2">
-          <button type="button" className="h-11 flex-1 rounded-full border border-ink-200 text-sm font-medium" onClick={() => setStep('pick')}>
+          <button type="button" className={cn('h-11 flex-1 rounded-full border border-ink-200 text-sm font-medium', PRESS)} onClick={() => setStep('pick')}>
             {t('catalog.back')}
           </button>
           <button
@@ -500,7 +500,7 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
             data-testid="kitchen-create"
             disabled={!summary || willExceed}
             onClick={create}
-            className="h-11 flex-[2] rounded-full bg-emerald-600 text-sm font-semibold text-white disabled:opacity-40"
+            className={cn('h-11 flex-[2] rounded-full bg-emerald-600 text-sm font-semibold text-white disabled:opacity-40', PRESS_ON)}
           >
             {t('editor.kitchen.create')}
           </button>

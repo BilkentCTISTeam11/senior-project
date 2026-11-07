@@ -3,11 +3,13 @@
  * no vendor and no price. A tap inserts after the selected member (in its run), else starts "Hedef seçin": the 3D
  * view shows "+" chips where the module may go (`KitchenTargetChips`).
  */
+import { X } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { layoutRuns, runKindAccepts } from '@keyif/scene-engine';
 import type { ConfigModuleType } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
+import { PRESS } from './KitchenControls';
 import { dimsOf, useEditorStore } from './editor.store';
 import { insertAtTarget, targetName, useInsertTargets } from './kitchenTargetUi';
 
@@ -88,8 +90,17 @@ export function KitchenPalette() {
         <div className="mb-2 rounded-lg bg-emerald-50 p-2 text-[13px] text-ink-950" data-testid="kitchen-target-hint">
           <div className="flex items-center gap-2">
             <p className="flex-1">{targets.length ? t('editor.kitchen.palette.pickTarget') : t('editor.kitchen.palette.noTarget')}</p>
-            <button type="button" className="h-11 rounded-full border border-ink-200 px-4 text-[13px] font-medium" onClick={() => useEditorStore.getState().setKitchenInsert(null)}>
+            <button type="button" className={cn('h-11 rounded-full border border-ink-200 px-4 text-[13px] font-medium', PRESS)} onClick={() => useEditorStore.getState().setKitchenInsert(null)}>
               {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              aria-label={t('common.close')}
+              data-testid="kitchen-target-close"
+              onClick={() => useEditorStore.getState().setKitchenInsert(null)}
+              className={cn('-mr-1 flex size-11 shrink-0 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100 hover:text-ink-950', PRESS)}
+            >
+              <X className="size-[18px]" aria-hidden />
             </button>
           </div>
           {targets.length > 0 && (
@@ -98,7 +109,7 @@ export function KitchenPalette() {
                 <li key={`${target.runId}:${target.at}:${target.t}`}>
                   <button
                     type="button"
-                    className="min-h-11 w-full rounded-lg border border-emerald-500 bg-white px-3 py-1.5 text-left text-[13px] font-medium"
+                    className={cn('min-h-11 w-full rounded-lg border border-emerald-500 bg-white px-3 py-1.5 text-left text-[13px] font-medium', PRESS)}
                     onClick={() => insertAtTarget(target, insert.productId)}
                   >
                     {targetName(t, target, nameOf)}
@@ -122,6 +133,7 @@ export function KitchenPalette() {
                   onClick={() => pick(item.id)}
                   className={cn(
                     'min-h-11 w-full rounded-lg border px-2 py-1.5 text-left text-[13px] font-medium',
+                    PRESS,
                     insert?.productId === item.id ? 'border-emerald-500 bg-emerald-50' : 'border-ink-200 bg-white hover:bg-ink-100',
                   )}
                 >

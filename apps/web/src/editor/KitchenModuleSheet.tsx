@@ -10,10 +10,11 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { layoutRuns, runKindAccepts } from '@keyif/scene-engine';
 import type { PlacedItemConfig } from '@keyif/scene-schema';
-import { ChipRadios } from './KitchenControls';
+import { ChipRadios, Disclosure, PRESS } from './KitchenControls';
 import { dimsOf, useEditorStore } from './editor.store';
 import { kitchenRefusalText, type ModuleConfigPatch, type RunActionResult } from './kitchen';
 import { runScreenSign } from './kitchenCamera';
+import { cn } from '../lib/cn';
 import { Sheet } from './sheets/Sheet';
 
 const cm = (m: number) => Math.round(m * 100);
@@ -56,7 +57,7 @@ function Stepper({
     list.map((d) => {
       const b = button(d);
       return (
-        <button key={b.key} type="button" className="h-11 min-w-11 rounded-full border border-ink-200 px-2 text-[13px] font-medium" aria-label={b.name} onClick={() => onStep(d)}>
+        <button key={b.key} type="button" className={cn('h-11 min-w-11 rounded-full border border-ink-200 px-2 text-[13px] font-medium', PRESS)} aria-label={b.name} onClick={() => onStep(d)}>
           <span aria-hidden>{b.text}</span>
         </button>
       );
@@ -163,7 +164,8 @@ export function KitchenModuleSheet({ id }: { id: string }) {
       }}
     >
       <Sheet title={products[item.productId]?.name ?? t('editor.kitchen.module.title')} onClose={close} testId="kitchen-module-sheet" stacked>
-        <div className="space-y-4">
+        <div className="space-y-2">
+          <Disclosure title={t('editor.kitchen.module.group.size')} defaultOpen testId="kitchen-group-size">
           <section>
             <h3 id={`${ids}-width`} className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.width')}</h3>
             {(wr.standard?.length ?? 0) > 0 && (
@@ -200,24 +202,6 @@ export function KitchenModuleSheet({ id }: { id: string }) {
               </div>
             )}
           </section>
-          {member && (
-            <section>
-              <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.position')}</h3>
-              <Stepper
-                label={t('editor.kitchen.module.position')}
-                value={`${cm(member.t0)} cm`}
-                valueLabel={t('editor.kitchen.module.positionValue', { cm: cm(member.t0) })}
-                steps={[1, 5]}
-                screenSign={sign}
-                onStep={(d) => {
-                  // The button is named for a side of the screen: map it to `t` with the camera as it is now.
-                  const now = room && scene && runId ? runScreenSign(room, scene, templates, runId) : sign;
-                  report(s().moveModule(id, member.t0 + (d * sign * now) / 100, { coalesce: true }));
-                }}
-                testId="kitchen-position-stepper"
-              />
-            </section>
-          )}
           {hr.max - hr.min > 1e-6 && (
             <section>
               <h3 id={`${ids}-height`} className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.height')}</h3>
@@ -236,6 +220,28 @@ export function KitchenModuleSheet({ id }: { id: string }) {
               <Stepper label={t('editor.kitchen.module.depth')} value={`${cm(config.depth)} cm`} steps={[1]} onStep={(d) => resize({ depth: config.depth + d / 100 }, true)} />
             </section>
           )}
+          </Disclosure>
+          {member && (
+            <Disclosure title={t('editor.kitchen.module.group.position')} testId="kitchen-group-position">
+            <section>
+              <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.position')}</h3>
+              <Stepper
+                label={t('editor.kitchen.module.position')}
+                value={`${cm(member.t0)} cm`}
+                valueLabel={t('editor.kitchen.module.positionValue', { cm: cm(member.t0) })}
+                steps={[1, 5]}
+                screenSign={sign}
+                onStep={(d) => {
+                  // The button is named for a side of the screen: map it to `t` with the camera as it is now.
+                  const now = room && scene && runId ? runScreenSign(room, scene, templates, runId) : sign;
+                  report(s().moveModule(id, member.t0 + (d * sign * now) / 100, { coalesce: true }));
+                }}
+                testId="kitchen-position-stepper"
+              />
+            </section>
+            </Disclosure>
+          )}
+          <Disclosure title={t('editor.kitchen.module.group.more')} testId="kitchen-group-more">
           {Object.entries(payload.options).map(([key, d]) =>
             'values' in d && key !== 'panelOnly' ? (
               <section key={key}>
@@ -274,7 +280,9 @@ export function KitchenModuleSheet({ id }: { id: string }) {
               </section>
             );
           })}
+          </Disclosure>
           {types.length > 0 && (
+            <Disclosure title={t('editor.kitchen.module.group.type')} testId="kitchen-group-type">
             <section>
               <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.changeType')}</h3>
               <ul className="grid grid-cols-2 gap-1.5">
@@ -282,7 +290,7 @@ export function KitchenModuleSheet({ id }: { id: string }) {
                   <li key={pid}>
                     <button
                       type="button"
-                      className="min-h-11 w-full rounded-lg border border-ink-200 bg-white px-2 py-1.5 text-left text-[13px]"
+                      className={cn('min-h-11 w-full rounded-lg border border-ink-200 bg-white px-2 py-1.5 text-left text-[13px]', PRESS)}
                       onClick={() => report(s().changeModuleTemplate(id, pid))}
                     >
                       {products[pid]?.name ?? pid}
@@ -291,6 +299,7 @@ export function KitchenModuleSheet({ id }: { id: string }) {
                 ))}
               </ul>
             </section>
+            </Disclosure>
           )}
           {/* Review mn9: shown here; spoken once, by the announcer (the store's `runNotice`), not by a second live region. */}
           <p className="min-h-5 text-[13px] text-warning-700" data-testid="kitchen-module-notice">

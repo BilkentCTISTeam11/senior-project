@@ -4410,6 +4410,12 @@
         "insertAfter": "Yanına eklenecek modülü seç",
         "adjust": "Ayarla",
         "listTitle": "Dizideki modüller ({{count}})",
+        "group": {
+          "size": "Ölçüler",
+          "position": "Konum",
+          "type": "Tür",
+          "more": "Diğer ayarlar"
+        },
         "runLabel": "Dizi {{n}}, {{kind}}",
         "kind": {
           "BASE": "Alt",

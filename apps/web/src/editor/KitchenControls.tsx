@@ -1,6 +1,14 @@
 /** CV3-05a §6.5: the Mutfak tool's chip radio groups and toggles (shared by the kitchen and module sheets). */
-import { useId, useRef, type KeyboardEvent } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
+
+/** Visible press feedback for the Mutfak sheets' buttons (the editor's `active:` tokens: ink-200 fill, a small squeeze). */
+export const PRESS = 'transition-[transform,background-color] active:scale-95 active:bg-ink-200 motion-reduce:active:scale-100';
+/** A selected chip / filled button pressed: it darkens instead (its fill is not ink). */
+export const PRESS_ON = 'transition-[transform,background-color] active:scale-95 active:bg-emerald-600 motion-reduce:active:scale-100';
+/** A dark (ink-950) button pressed: it lightens a step. */
+export const PRESS_DARK = 'transition-[transform,background-color] active:scale-95 active:bg-ink-700 motion-reduce:active:scale-100';
 
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 
@@ -56,7 +64,7 @@ export function ChipRadios<T extends string>({
             onKeyDown={(e) => onKey(e, index)}
             className={cn(
               'inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border px-4 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-              value === o.value ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-ink-200 bg-ink-50 text-ink-700 hover:bg-ink-100',
+              value === o.value ? cn('border-emerald-500 bg-emerald-500 text-white', PRESS_ON) : cn('border-ink-200 bg-ink-50 text-ink-700 hover:bg-ink-100', PRESS),
             )}
           >
             {o.label}
@@ -81,3 +89,31 @@ export function Toggle({ label, checked, onChange, testId }: { label: string; ch
   );
 }
 
+
+/**
+ * A disclosure section (WAI-ARIA disclosure pattern): a button with `aria-expanded` / `aria-controls` and a chevron that
+ * turns with the state. The body stays mounted (`hidden`) so live regions and ids inside it keep working.
+ */
+export function Disclosure({ title, defaultOpen = false, testId, children }: { title: string; defaultOpen?: boolean; testId?: string; children: ReactNode }) {
+  const id = useId();
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section data-testid={testId}>
+      <h3 className="text-[13px] font-semibold">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          onClick={() => setOpen((v) => !v)}
+          className={cn('flex min-h-11 w-full items-center justify-between rounded-lg px-1 text-left text-[14px] font-semibold text-ink-950', PRESS)}
+        >
+          {title}
+          <ChevronDown className={cn('size-4 shrink-0 text-ink-700 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
+        </button>
+      </h3>
+      <div id={`${id}-body`} hidden={!open} className="space-y-4 pt-1.5">
+        {children}
+      </div>
+    </section>
+  );
+}
