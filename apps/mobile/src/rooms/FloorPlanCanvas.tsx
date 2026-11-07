@@ -194,6 +194,16 @@ const PlanDrawing = memo(function PlanDrawing({ document, closed, invalidEdges =
                 stroke={o.id === highlightObjectId || suggested ? colors.copper[600] : colors.ink[700]}
                 strokeWidth={o.id === highlightObjectId ? 4 : suggested ? 2 : 1} strokeDasharray={suggested ? '4 3' : !o.visible ? '6 4' : undefined} />;
             })}
+            {/* A wall item's footprint is too thin to see: the selected one also gets a 6 px segment along its width. */}
+            {objects.filter((o) => o.id === highlightObjectId && o.anchor === 'WALL').map((o) => {
+              const half = o.width / 2;
+              const c = Math.cos(o.rotationY);
+              const s = Math.sin(o.rotationY);
+              const [x1, y1] = project([o.position.x - half * c, o.position.z + half * s]);
+              const [x2, y2] = project([o.position.x + half * c, o.position.z - half * s]);
+              return <Line key={`wall-highlight-${o.id}`} testID={`captured-wall-highlight-${o.id}`} x1={x1} y1={y1} x2={x2} y2={y2}
+                stroke={colors.copper[600]} strokeWidth={6} strokeLinecap="round" />;
+            })}
             {structures.map((structure) => <Polygon key={structure.id} testID={`structure-footprint-${structure.id}`}
               points={structureCorners(structure).map((p) => project(p).join(',')).join(' ')} fill={colors.ink[950]}
               stroke={structure.id === highlightStructureId ? colors.copper[600] : undefined} strokeWidth={structure.id === highlightStructureId ? 4 : 0} />)}

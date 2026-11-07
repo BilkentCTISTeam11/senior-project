@@ -1,7 +1,7 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { ROOM_CEILING_MIN, ROOM_CEILING_MAX, type RoomDocument } from '@keyif/scene-schema';
 import { ApiError } from '@keyif/api-client';
-import { Share, Text, View } from 'react-native';
+import { AccessibilityInfo, Share, Text, View, type ScrollView } from 'react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye } from 'lucide-react-native';
@@ -18,7 +18,7 @@ import { LevelChangeCard } from '../../capture/LevelChangeCard';
 import { deriveLevel } from '../../capture/levels';
 import { BuildingPartsCard } from '../../capture/BuildingPartsCard';
 import { deriveRoomStructure } from '../../capture/structures';
-import { ObjectCorrections, SuggestedObjects } from '../../capture/ObjectCorrections';
+import { ObjectCorrections, objectKey, SuggestedObjects } from '../../capture/ObjectCorrections';
 import { hintThresholds } from '../../capture/hintThresholds';
 import { validateCapturedOpenings } from '../../rooms/configurator';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
@@ -35,8 +35,35 @@ export default function CaptureReview() {
   const [selectedOpening, setSelectedOpening] = useState<number | null>(null);
   const [selectedObject, setSelectedObject] = useState<number | null>(null);
   const objectsHeader = useRef<Text>(null);
-  const selectOpening = (index: number | null) => { setSelectedObject(null); setSelectedOpening(index); };
-  const selectObject = (index: number | null) => { setSelectedOpening(null); setSelectedObject(index); };
+  const scrollRef = useRef<ScrollView>(null);
+  // The suggestion whose box the plan shows (an objectKey). It is not a selection: it never opens the editor or blocks Save.
+  const [focusedSuggestion, setFocusedSuggestion] = useState<string | null>(null);
+  // Plan visibility, from the scroll offset and layouts (content coordinates). Never auto-scrolls: the owner reviews
+  // many suggestions in a row; a button offers the jump only while the plan is out of view.
+  const metrics = useRef({ offset: 0, viewport: 0, parentY: 0, planY: 0, planHeight: 0 });
+  const [planOffscreen, setPlanOffscreen] = useState(false);
+  const measurePlan = () => {
+    const m = metrics.current;
+    if (!m.viewport || !m.planHeight) return;
+    const top = m.parentY + m.planY;
+    // Off-screen means less than half of the plan is in the viewport.
+    const visible = Math.min(top + m.planHeight, m.offset + m.viewport) - Math.max(top, m.offset);
+    const off = visible < m.planHeight / 2;
+    setPlanOffscreen((current) => current === off ? current : off);
+  };
+  const showPlan = () => {
+    const y = Math.max(0, metrics.current.parentY + metrics.current.planY - spacing[2]);
+    // Reduce Motion: jump without the animation.
+    void Promise.resolve(AccessibilityInfo.isReduceMotionEnabled?.()).catch(() => false)
+      .then((reduce) => scrollRef.current?.scrollTo({ y, animated: !reduce }));
+  };
+  // Only one highlight on the plan: focusing a suggestion drops any selected opening or object.
+  const focusSuggestion = (key: string | null) => {
+    if (key) { setSelectedOpening(null); setSelectedObject(null); }
+    setFocusedSuggestion(key);
+  };
+  const selectOpening = (index: number | null) => { setSelectedObject(null); setFocusedSuggestion(null); setSelectedOpening(index); };
+  const selectObject = (index: number | null) => { setSelectedOpening(null); setFocusedSuggestion(null); setSelectedObject(index); };
   const me = useMe();
   const [serverNeedsUpdate, setServerNeedsUpdate] = useState(false);
   const updateRequired = serverNeedsUpdate || captureConsentRequiredVersion(me.data) > CAPTURE_CONSENT_TEXT_VERSION;
@@ -51,6 +78,9 @@ export default function CaptureReview() {
   if (!input || !derived || !level) return <Redirect href={`/rooms/capture${placementSearch(place)}`} />;
   const convertedIds = [...derived.convertedIds, ...level.convertedIds];
   const suggestedIds = suggestedObjectIndices(meta, input.capturedObjects.length);
+  // Null once the focused row was added or removed: the key then matches no suggestion.
+  const focusedIndex = focusedSuggestion === null ? undefined
+    : suggestedIds.find((index) => objectKey(input.capturedObjects[index]!) === focusedSuggestion);
   const widestWindow = input.openings.reduce((best, opening, index) => opening.type === 'WINDOW'
     && opening.width > hintThresholds.wideWindowMinWidth && (best === null || opening.width > input.openings[best]!.width)
     ? index : best, null as number | null);
@@ -101,7 +131,10 @@ export default function CaptureReview() {
       } else if (reason === 'geometry') {
         toast.show(t('capture.level.serverInvalid'));
       } else if (reason) router.push(`/plans?reason=${reason}`);
-      else toast.show(t('common.error'));
+      else if (error instanceof ApiError && error.code === 'NETWORK_ERROR') {
+        // No response at all (unwrap turns a thrown fetch into this code; every save call goes through it): the review state and the raw scan stay on the phone, so saving again is safe.
+        toast.show(t('capture.saveOffline'));
+      } else toast.show(t('common.error'));
     }
   }
   function ceiling(delta: number) {
@@ -113,17 +146,19 @@ export default function CaptureReview() {
     useCaptureStore.setState({ input: { ...input, ceilingHeight } });
   }
   return (
-    <Screen scroll>
+    <Screen scroll scrollRef={scrollRef}
+      onScroll={(event) => { metrics.current.offset = event.nativeEvent.contentOffset.y; measurePlan(); }}
+      onViewportLayout={(event) => { metrics.current.viewport = event.nativeEvent.layout.height; measurePlan(); }}>
       <AppBar title={t('capture.review')} back safeArea={false} />
-      <View style={{ gap: spacing[4] }}>
+      <View style={{ gap: spacing[4] }} onLayout={(event) => { metrics.current.parentY = event.nativeEvent.layout.y; measurePlan(); }}>
         {updateRequired && <Card><Text testID="capture-update-required" accessibilityRole="alert" accessibilityLiveRegion="assertive" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.updateRequired')}</Text></Card>}
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={document.capturedObjects.filter((_, index) => !convertedIds.includes(index))}
+        <View onLayout={(event) => { metrics.current.planY = event.nativeEvent.layout.y; metrics.current.planHeight = event.nativeEvent.layout.height; measurePlan(); }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden><FloorPlanCanvas document={document} objects={document.capturedObjects.filter((_, index) => !convertedIds.includes(index))}
           suggestedObjectIds={suggestedIds.map((index) => `object-${index}`)}
           structures={derived.structures} ceilingAreas={derived.ceilingAreas}
           raisedAreas={level.level?.enabled && level.area ? [level.area] : []} selectedWall={level.level?.wallIndex}
           highlightStructureId={selectedObject !== null && derived.convertedIds.includes(selectedObject) ? `s-${selectedObject}` : undefined}
           highlightCeilingAreaId={selectedObject !== null && derived.convertedIds.includes(selectedObject) && !derived.structures.some((structure) => structure.id === `s-${selectedObject}`) ? 'c-0' : undefined}
-          highlightObjectId={selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
+          highlightObjectId={focusedIndex !== undefined ? `object-${focusedIndex}` : selectedObject !== null && input.capturedObjects[selectedObject] ? `object-${selectedObject}` : undefined}
           highlightOpeningId={selectedOpening !== null && input.openings[selectedOpening] ? `opening-${selectedOpening}` : undefined} /></View>
         {/* A key for the plan's outlines; the plan itself is hidden from screen readers, which use the lists. */}
         {suggestedIds.length > 0 && <Text testID="capture-plan-legend" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden
@@ -209,7 +244,8 @@ export default function CaptureReview() {
             {t('capture.raiseCeiling')}
           </Button>
         </View>
-        <SuggestedObjects input={input} meta={meta} disabled={!!roomId || saving} objectsHeaderRef={objectsHeader} />
+        <SuggestedObjects input={input} meta={meta} disabled={!!roomId || saving} objectsHeaderRef={objectsHeader}
+          focusedKey={focusedSuggestion} onFocusKey={focusSuggestion} onShowPlan={planOffscreen ? showPlan : undefined} />
         <ObjectCorrections headerRef={objectsHeader} input={input} meta={meta} edited={objectEdited} typeConfirmed={typeConfirmed} disabled={!!roomId || saving}
           selected={selectedObject} onSelect={selectObject} />
         {!!roomId && <Text>{t('capture.roomSaved')}</Text>}

@@ -23,7 +23,7 @@ import { normalizeCapture } from '../capture/normalizeCapture';
 import { captureTransform, sampleScan, sampleScanV2 } from '../capture/sample';
 import { createDesign } from '../rooms/rooms.api';
 import { queryClient } from '../api/queryClient';
-import { AccessibilityInfo, AppState, Platform, Share, type AppStateStatus } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, ScrollView, Share, type AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as summaryStorage from '../capture/summaryStorage';
 import { captureSummaryKey, readCaptureSummaries } from '../capture/summaryStorage';
@@ -1924,6 +1924,153 @@ describe('detected suggestions (M9-1a)', () => {
     await fireEvent.press(screen.getByTestId('capture-suggestion-add-2'));
     expect(screen.getByTestId('capture-counts')).toHaveTextContent(/· 3 furniture items/);
     expect(canvas.mock.calls.at(-1)![0].suggestedObjectIds).toEqual(['object-3']);
+  });
+  it('B1: tapping a suggestion toggles its box on the plan without blocking Save; focus survives other rows and clears with its own', async () => {
+    reviewCapture(detectedScan(), true, 'Detected');
+    const screen = await renderScreen(CaptureReview);
+    const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+    const row = (index: number) => screen.getByTestId(`capture-suggestion-text-${index}`);
+    expect(row(2).props.accessibilityState.selected).toBe(false);
+    expect(row(2)).toHaveTextContent(/wall/);
+    expect(row(3)).toHaveTextContent(/floor/);
+    await fireEvent.press(row(3));
+    expect(row(3).props.accessibilityState.selected).toBe(true);
+    expect(canvas.mock.calls.at(-1)![0].highlightObjectId).toBe('object-3');
+    // A focused suggestion is not a selection: no editor, Save stays enabled.
+    expect(screen.queryByTestId('capture-object-modal')).toBeNull();
+    expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
+    // Removing another row keeps the focus (the key, not the index, is remembered; the index shifts here).
+    await fireEvent.press(screen.getByTestId('capture-suggestion-remove-2'));
+    expect(canvas.mock.calls.at(-1)![0].highlightObjectId).toBe('object-2');
+    expect(row(2).props.accessibilityState.selected).toBe(true);
+    // Tapping again toggles it off.
+    await fireEvent.press(row(2));
+    expect(canvas.mock.calls.at(-1)![0].highlightObjectId).toBeUndefined();
+    // Focus then removing the focused row clears it.
+    await fireEvent.press(row(2));
+    await fireEvent.press(screen.getByTestId('capture-suggestion-remove-2'));
+    expect(canvas.mock.calls.at(-1)![0].highlightObjectId).toBeUndefined();
+  });
+  it('B1: no auto-scroll; a Show on plan button appears for the focused row only while the plan is out of view', async () => {
+    reviewCapture(detectedScan(), true, 'Detected');
+    const screen = await renderScreen(CaptureReview);
+    const up = (start: ReturnType<typeof screen.getByTestId>, test: (props: Record<string, unknown>) => boolean) => {
+      let node: typeof start | null = start;
+      while (node && !test(node.props)) node = node.parent as typeof start | null;
+      return node!;
+    };
+    const scroller = up(screen.getByTestId('capture-name'), (props) => typeof props.onScroll === 'function');
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo' as never).mockImplementation((() => {}) as never);
+    const plan = up(screen.getByTestId('capture-plan-legend', { includeHiddenElements: true }), () => true).parent!.children
+      .map((child) => child as typeof scroller).find((child) => typeof child.props?.onLayout === 'function' && child.props.accessibilityElementsHidden === true)!;
+    await fireEvent(scroller, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 800 } } });
+    await fireEvent(plan, 'layout', { nativeEvent: { layout: { x: 0, y: 100, width: 358, height: 280 } } });
+    await fireEvent.press(screen.getByTestId('capture-suggestion-text-3'));
+    // The plan is in view: no button, and focusing never scrolled.
+    expect(screen.queryByTestId('capture-suggestion-showplan-3')).toBeNull();
+    expect(scrollTo).not.toHaveBeenCalled();
+    await fireEvent.scroll(scroller, { nativeEvent: { contentOffset: { x: 0, y: 1500 } } });
+    expect(scrollTo).not.toHaveBeenCalled();
+    // Only the focused row offers the jump; other rows do not.
+    expect(screen.queryByTestId('capture-suggestion-showplan-2')).toBeNull();
+    const reduce = jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+    await fireEvent.press(screen.getByTestId('capture-suggestion-showplan-3'));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ y: expect.any(Number), animated: true }));
+    // Reduce Motion jumps without animating.
+    reduce.mockResolvedValue(true);
+    await fireEvent.press(screen.getByTestId('capture-suggestion-showplan-3'));
+    await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith({ y: expect.any(Number), animated: false }));
+    reduce.mockRestore();
+    await fireEvent.scroll(scroller, { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+    expect(screen.queryByTestId('capture-suggestion-showplan-3')).toBeNull();
+    scrollTo.mockRestore();
+  });
+  it('B1: selecting an opening clears the suggestion focus, so the plan shows one highlight', async () => {
+    reviewCapture(detectedScan(), true, 'Detected');
+    const screen = await renderScreen(CaptureReview);
+    const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+    await fireEvent.press(screen.getByTestId('capture-suggestion-text-3'));
+    expect(canvas.mock.calls.at(-1)![0].highlightObjectId).toBe('object-3');
+    await fireEvent.press(screen.getByTestId('capture-opening-0'));
+    const last = canvas.mock.calls.at(-1)![0];
+    expect(last.highlightObjectId).toBeUndefined();
+    expect(last.highlightOpeningId).toBe('opening-0');
+    expect(screen.getByTestId('capture-suggestion-text-3').props.accessibilityState.selected).toBe(false);
+  });
+  it('B1: the toggle states its state in role, hint, icon and word; turning it off is announced; focusing clears other selections', async () => {
+    reviewCapture(detectedScan(), true, 'Detected');
+    const queued = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+    const screen = await renderScreen(CaptureReview);
+    const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+    const row = () => screen.getByTestId('capture-suggestion-text-3');
+    expect(row().props.accessibilityRole).toBe('togglebutton');
+    expect(row().props.accessibilityHint).toBe(i18n.t('capture.suggestions.showHint'));
+    expect(row()).toHaveTextContent(/on the floor/);
+    expect(screen.queryByText(i18n.t('capture.suggestions.onPlan'))).toBeNull();
+    // An opening selection is replaced by the suggestion focus: one highlight only.
+    await fireEvent.press(screen.getByTestId('capture-opening-0'));
+    await fireEvent.press(row());
+    const last = canvas.mock.calls.at(-1)![0];
+    expect(last.highlightObjectId).toBe('object-3');
+    expect(last.highlightOpeningId).toBeUndefined();
+    expect(row().props.accessibilityHint).toBe(i18n.t('capture.suggestions.hideHint'));
+    expect(screen.getByText(i18n.t('capture.suggestions.onPlan'))).toBeTruthy();
+    if (Platform.OS === 'ios') {
+      const item = screen.getByTestId('capture-suggestion-add-3').props.accessibilityLabel.replace(/^Add: /, '');
+      await fireEvent.press(row());
+      expect(queued).toHaveBeenLastCalledWith(i18n.t('capture.suggestions.hidden', { item }), { queue: true });
+    }
+    queued.mockRestore();
+  });
+  it('B1: the Show on plan button also appears when less than half of the plan is in view', async () => {
+    reviewCapture(detectedScan(), true, 'Detected');
+    const screen = await renderScreen(CaptureReview);
+    const up = (start: ReturnType<typeof screen.getByTestId>, test: (props: Record<string, unknown>) => boolean) => {
+      let node: typeof start | null = start;
+      while (node && !test(node.props)) node = node.parent as typeof start | null;
+      return node!;
+    };
+    const scroller = up(screen.getByTestId('capture-name'), (props) => typeof props.onScroll === 'function');
+    const plan = up(screen.getByTestId('capture-plan-legend', { includeHiddenElements: true }), () => true).parent!.children
+      .map((child) => child as typeof scroller).find((child) => typeof child.props?.onLayout === 'function' && child.props.accessibilityElementsHidden === true)!;
+    await fireEvent(scroller, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 800 } } });
+    await fireEvent(plan, 'layout', { nativeEvent: { layout: { x: 0, y: 100, width: 358, height: 280 } } });
+    await fireEvent.press(screen.getByTestId('capture-suggestion-text-3'));
+    await fireEvent.scroll(scroller, { nativeEvent: { contentOffset: { x: 0, y: 200 } } });
+    expect(screen.queryByTestId('capture-suggestion-showplan-3')).toBeNull();
+    await fireEvent.scroll(scroller, { nativeEvent: { contentOffset: { x: 0, y: 260 } } });
+    expect(screen.getByTestId('capture-suggestion-showplan-3')).toBeTruthy();
+  });
+  it('B1: selecting an object clears the suggestion focus; the announcement names the item', async () => {
+    reviewCapture(detectedScan(), true, 'Detected');
+    const queued = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+    const screen = await renderScreen(CaptureReview);
+    const canvas = jest.requireMock('../rooms/FloorPlanCanvas').FloorPlanCanvas as jest.Mock;
+    await fireEvent.press(screen.getByTestId('capture-suggestion-text-3'));
+    const item = screen.getByTestId('capture-suggestion-add-3').props.accessibilityLabel.replace(/^Add: /, '');
+    if (Platform.OS === 'ios') expect(queued).toHaveBeenCalledWith(i18n.t('capture.suggestions.shown', { item }), { queue: true });
+    await fireEvent.press(screen.getByTestId('capture-object-0'));
+    expect(canvas.mock.calls.at(-1)![0].highlightObjectId).toBe('object-0');
+    expect(screen.getByTestId('capture-suggestion-text-3').props.accessibilityState.selected).toBe(false);
+    queued.mockRestore();
+  });
+  it.each([
+    ['a network failure (fetch threw, wrapped as NETWORK_ERROR by unwrap)', () => Promise.reject(new TypeError('Network request failed')), 'capture.saveOffline'],
+    ['an HTTP error', () => Promise.resolve({ error: { code: 'INTERNAL', message: 'Server error' }, response: { ok: false, status: 500 } }), 'common.error'],
+  ])('B2: %s shows the matching toast and keeps the review state', async (_name, failure, key) => {
+    reviewCapture(detectedScan(), true, 'Detected');
+    const show = jest.spyOn(toast, 'show').mockImplementation(() => {});
+    (client.POST as jest.Mock).mockImplementationOnce(failure);
+    try {
+      const screen = await renderScreen(CaptureReview);
+      await fireEvent.press(screen.getByTestId('capture-save'));
+      await waitFor(() => expect(show).toHaveBeenCalledWith(i18n.t(key)));
+      expect(i18n.t('capture.saveOffline')).not.toBe(i18n.t('common.error'));
+      expect(useCaptureStore.getState().saving).toBe(false);
+      expect(useCaptureStore.getState().input).not.toBeNull();
+      expect(screen.getByTestId('capture-save').props.accessibilityState.disabled).toBe(false);
+      expect(router.replace).not.toHaveBeenCalled();
+    } finally { show.mockRestore(); }
   });
   it('shows a plan legend only while suggestions exist, hidden from screen readers like the plan', async () => {
     reviewCapture(detectedScan(), true, 'Detected');

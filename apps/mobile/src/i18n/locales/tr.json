@@ -1149,6 +1149,13 @@
       "item": "{{name}}, {{size}} ({{n}}/{{total}})",
       "legend": "Kesik bakır çizgi: öneri · uzun gri kesik çizgi: gizli",
       "state": "öneri, henüz eklenmedi",
+      "surface": { "FLOOR": "zeminde", "WALL": "duvarda", "CEILING": "tavanda" },
+      "shown": "{{item}} planda gösteriliyor",
+      "showPlan": "Planda göster",
+      "showHint": "Planda gösterir",
+      "hideHint": "Planda göstermeyi kapatır",
+      "hidden": "{{item}} plandan gizlendi",
+      "onPlan": "planda",
       "add": "Ekle",
       "remove": "Kaldır",
       "addAll": "Tümünü ekle",
@@ -1173,6 +1180,7 @@
       "TOO_HOT": "Telefonun çok ısındı. Biraz soğumasını bekle, sonra tekrar dene.",
       "TRACKING_LOST": "Tarama odayı takip edemedi. İyi ışıkta, yavaş hareket ederek tekrar dene."
     },
+    "saveOffline": "İnternet bağlantısı yok. Tarama telefonda duruyor; bağlanınca tekrar kaydet.",
     "shareRaw": "Ham taramayı paylaş",
     "native": {
       "cancel": "İptal",

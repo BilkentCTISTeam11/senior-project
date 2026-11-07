@@ -115,3 +115,18 @@ test('draws detector suggestions unfilled with a copper[600] 2 px 4 3 dash, apar
   expect(screen.getByTestId('captured-footprint-object-1').props.strokeDasharray).toBeUndefined();
   expect(screen.getByTestId('captured-footprint-object-2').props.strokeDasharray).toEqual(['6', '4']);
 });
+
+test('a highlighted wall item also gets a 6 px segment along its width; floor items do not', async () => {
+  const document = roomDocument(rectangle(4, 3), 2.7, []);
+  const box = { id: 'wall-item', category: 'climate.radiator', width: 1, depth: 0.1, height: 0.5,
+    position: { x: 2, y: 0.5, z: 0 }, rotationY: 0, visible: true, userCorrected: false, anchor: 'WALL' as const };
+  const floorBox = { ...box, id: 'floor-item', anchor: 'FLOOR' as const };
+  const screen = await render(<FloorPlanCanvas document={document} objects={[box, floorBox]} highlightObjectId="wall-item" />);
+  const segment = screen.getByTestId('captured-wall-highlight-wall-item');
+  expect(segment.props.strokeWidth).toBe(6);
+  expect(Number(segment.props.x2) - Number(segment.props.x1)).toBeGreaterThan(0);
+  expect(segment.props.y1).toBe(segment.props.y2);
+  await screen.rerender(<FloorPlanCanvas document={document} objects={[box, floorBox]} highlightObjectId="floor-item" />);
+  expect(screen.queryByTestId('captured-wall-highlight-wall-item')).toBeNull();
+  expect(screen.queryByTestId('captured-wall-highlight-floor-item')).toBeNull();
+});

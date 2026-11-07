@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { AccessibilityInfo, findNodeHandle, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, View } from 'react-native';
+import { AccessibilityInfo, findNodeHandle, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { Eye } from 'lucide-react-native';
 import type { TFunction } from 'i18next';
 import { captureKeyLabel } from '@keyif/scene-schema';
 import { formatLength } from '../rooms/configurator';
@@ -115,12 +116,12 @@ function ObjectEditor({ index, original, attrs, needsConfirm, disabled, onClose 
  */
 const objectKeys = new WeakMap<object, string>();
 let nextObjectKey = 0;
-function objectKey(object: CaptureObject): string {
+export function objectKey(object: CaptureObject): string {
   let key = objectKeys.get(object);
   if (!key) { key = `o${nextObjectKey++}`; objectKeys.set(object, key); }
   return key;
 }
-function focus(node: Text | null | undefined) {
+function focus(node: Text | View | null | undefined) {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
   const handle = node ? findNodeHandle(node) : null;
   if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
@@ -131,13 +132,17 @@ function focus(node: Text | null | undefined) {
  * are saved. The state is spelled out in text, never shown by colour alone. After Ekle / Kaldır, focus moves to the
  * next suggestion, else this card's header, else the "Eşyalar" header; the result is announced after the move.
  */
-export function SuggestedObjects({ input, meta, disabled, objectsHeaderRef }: {
+export function SuggestedObjects({ input, meta, disabled, objectsHeaderRef, focusedKey = null, onFocusKey, onShowPlan }: {
   input: CaptureRoomInput; meta: CaptureMeta | null; disabled: boolean; objectsHeaderRef?: RefObject<Text | null>;
+  /** The row whose box the plan highlights (an `objectKey`, so it survives other rows being added or removed). */
+  focusedKey?: string | null; onFocusKey?: (key: string | null) => void;
+  /** Given only while the plan is scrolled out of view: the focused row then offers a jump up to it. */
+  onShowPlan?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const indices = suggestedObjectIndices(meta, input.capturedObjects.length);
   const keys = indices.map((index) => objectKey(input.capturedObjects[index]!));
-  const rows = useRef(new Map<string, Text | null>());
+  const rows = useRef(new Map<string, View | null>());
   const header = useRef<Text>(null);
   const pending = useRef<{ target: string; message: string } | null>(null);
   const signature = keys.join('|');
@@ -151,6 +156,7 @@ export function SuggestedObjects({ input, meta, disabled, objectsHeaderRef }: {
   if (!indices.length) return null;
   const total = indices.length;
   const act = (position: number, run: () => boolean, message: string) => {
+    if (keys[position] === focusedKey) onFocusKey?.(null);
     pending.current = { target: keys[position + 1] ?? (total > 1 ? 'header' : 'objects'), message };
     if (!run()) pending.current = null;
   };
@@ -166,10 +172,32 @@ export function SuggestedObjects({ input, meta, disabled, objectsHeaderRef }: {
       });
       // Names often repeat (two chairs): labels and announcements carry the size and the position too.
       const item = t('capture.suggestions.item', { name, size, n: position + 1, total });
-      const row = [t('capture.objects.row', { name, size }), t('capture.suggestions.state')].join(' · ');
-      return <View key={key} testID={`capture-suggestion-${index}`} style={{ gap: spacing[2], borderWidth: 1, borderStyle: 'dashed', borderColor: colors.ink[500], borderRadius: 8, padding: spacing[3] }}>
-        <Text ref={(node) => { if (node) rows.current.set(key, node); else rows.current.delete(key); }}
-          testID={`capture-suggestion-text-${index}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{row}</Text>
+      const surface = object.anchor ? t(`capture.suggestions.surface.${object.anchor}`, { defaultValue: '' }) : '';
+      const row = [t('capture.objects.row', { name, size }), surface, t('capture.suggestions.state')].filter(Boolean).join(' · ');
+      const focused = focusedKey === key;
+      return <View key={key} testID={`capture-suggestion-${index}`} style={{ gap: spacing[2], borderWidth: focused ? 2 : 1, borderStyle: 'dashed', borderColor: focused ? colors.copper[600] : colors.ink[500], borderRadius: 8, padding: spacing[3] }}>
+        {/* The row is a toggle: it shows the box on the plan. The plan itself is aria-hidden, so the toggle's state is
+            spoken here; the "Show on plan" button serves sighted, Switch Control and Voice Control users. */}
+        <Pressable ref={(node) => { if (node) rows.current.set(key, node); else rows.current.delete(key); }}
+          testID={`capture-suggestion-text-${index}`} accessibilityRole="togglebutton" accessibilityLabel={row}
+          accessibilityHint={t(focused ? 'capture.suggestions.hideHint' : 'capture.suggestions.showHint')} accessibilityState={{ selected: focused }}
+          onPress={() => {
+            if (focused) { onFocusKey?.(null); announceQueued(t('capture.suggestions.hidden', { item })); return; }
+            onFocusKey?.(key);
+            announceQueued(t('capture.suggestions.shown', { item }));
+          }} style={{ minHeight: 44, justifyContent: 'center', gap: spacing[1] }}>
+          <Text accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE}>{row}</Text>
+          {/* Not colour alone: an icon and a word mark the row whose box is on the plan. */}
+          {focused && <View accessible={false} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2] }}>
+            <Eye size={16} color={colors.copper[600]} />
+            <Text accessible={false} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.copper[600] }}>{t('capture.suggestions.onPlan')}</Text>
+          </View>}
+        </Pressable>
+        {/* The button unmounts once the plan is in view, so VoiceOver focus returns to the row toggle first. */}
+        {focused && onShowPlan && <Button testID={`capture-suggestion-showplan-${index}`} size="sm" variant="ghost"
+          onPress={() => { onShowPlan(); focus(rows.current.get(key)); }}>
+          {t('capture.suggestions.showPlan')}
+        </Button>}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[3] }}>
           <Button testID={`capture-suggestion-add-${index}`} size="sm" variant="secondary" disabled={disabled}
             accessibilityLabel={t('capture.suggestions.addLabel', { item })}
@@ -187,6 +215,7 @@ export function SuggestedObjects({ input, meta, disabled, objectsHeaderRef }: {
     <Button testID="capture-suggestions-add-all" variant="secondary" disabled={disabled}
       accessibilityLabel={t('capture.suggestions.addAllLabel', { count: total })}
       onPress={() => {
+        onFocusKey?.(null);
         pending.current = { target: 'objects', message: t('capture.suggestions.addedAll', { count: total }) };
         if (!acceptSuggestions(indices)) pending.current = null;
       }}>

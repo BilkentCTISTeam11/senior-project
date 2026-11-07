@@ -1152,6 +1152,13 @@
       "item": "{{name}}, {{size}} ({{n}}/{{total}})",
       "legend": "Short copper dashes: suggestion · long grey dashes: hidden",
       "state": "suggestion, not added yet",
+      "surface": { "FLOOR": "on the floor", "WALL": "on a wall", "CEILING": "on the ceiling" },
+      "shown": "{{item}} shown on the plan",
+      "showPlan": "Show on plan",
+      "showHint": "Shows it on the plan",
+      "hideHint": "Stops showing it on the plan",
+      "hidden": "{{item}} hidden from the plan",
+      "onPlan": "on plan",
       "add": "Add",
       "remove": "Remove",
       "addAll": "Add all",
@@ -1176,6 +1183,7 @@
       "TOO_HOT": "Your phone got too warm. Let it cool down, then try again.",
       "TRACKING_LOST": "The scan lost track of the room. Try again in good light and move slowly."
     },
+    "saveOffline": "No internet connection. The scan is kept on your phone; save again once you are connected.",
     "shareRaw": "Share raw scan",
     "native": {
       "cancel": "Cancel",
