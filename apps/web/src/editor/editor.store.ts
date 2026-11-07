@@ -171,7 +171,9 @@ export type Sheet =
   | 'structures'
   | 'lighting'
   | 'variant'
-  | 'cost';
+  | 'cost'
+  /** Task 59: the issues panel (status button, a pill tap, a manual save refused with PLACEMENT_BLOCKED). */
+  | 'issues';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
 /** Metres. Applied the first time a baseboard is turned on; the height slider then owns it. */
@@ -325,6 +327,16 @@ export interface EditorState {
   /** Scene before a pointer drag, committed to undo history once on release. */
   dragStartScene: SceneDocument | null;
   validation: ValidationResult | null;
+  /**
+   * Task 59: bumped by `load`. The issue notices treat the next validation as a quiet baseline (an opened design
+   * pops no pill; the status button still counts its issues).
+   */
+  loadSeq: number;
+  /**
+   * Task 59: bumped by `markSaved` and `setRoom`, whose revalidation (new save baseline, room relevel) is a new notice
+   * baseline: issues it adds pop no pill.
+   */
+  issueBaselineSeq: number;
   lastSavedAt: number | null;
   lastChangeAt: number | null;
   past: SceneDocument[];
@@ -2083,6 +2095,8 @@ const state: EditorState = {
   dragPointerId: null,
   dragStartScene: null,
   validation: null,
+  loadSeq: 0,
+  issueBaselineSeq: 0,
   lastSavedAt: null,
   lastChangeAt: null,
   past: [],
@@ -2168,6 +2182,7 @@ const state: EditorState = {
       surfaceValidationBaseline,
       customFurnitureBaseline,
       validation: validateEditorScene(room, scene, map, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline),
+      loadSeq: get().loadSeq + 1,
       lastSavedAt: Date.now(),
       lastChangeAt: null,
       draftOpeningId: null,
@@ -3932,6 +3947,7 @@ const state: EditorState = {
           s.room && s.scene
             ? validateEditorScene(s.room, s.scene, s.products, validationBaseline, surfaceValidationBaseline, customFurnitureBaseline)
             : s.validation,
+        issueBaselineSeq: s.issueBaselineSeq + 1,
       };
     }),
   setName: (name) => set({ name, dirty: true }),
@@ -3965,6 +3981,7 @@ const state: EditorState = {
         validation: scene
           ? validateEditorScene(room, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline)
           : s.validation,
+        issueBaselineSeq: s.issueBaselineSeq + 1,
       };
     }),
   addOpeningDraft: (wallIndex, type, along) => {

@@ -5,7 +5,7 @@ import { effectiveProduct } from '@keyif/scene-engine';
 import { PlacementNotice } from './PlacementNotice';
 import { SurfacePlacementUI } from './SurfacePlacementUI';
 import { ArrowRight, Redo2, Save, Undo2 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../catalog/catalog.api';
 import { Alert } from '../components/ui/Alert';
@@ -18,8 +18,8 @@ import { ToolRail } from './chrome/ToolRail';
 import { WalkthroughExit, WalkthroughOverlay } from './chrome/Walkthrough';
 import { WalkthroughControls } from './chrome/WalkthroughControls';
 import { useEditorStore } from './editor.store';
-import { groupIssues, issueText } from './issues';
-import { recessGuestIdsOf } from './recessSelectors';
+import { IssuePills, IssuesStatusButton, useIssueNoticeClock } from './IssueNotices';
+import { IssuesSheet } from './sheets/IssuesSheet';
 import { FloorPlanView } from './FloorPlanView';
 import { CatalogSheet } from './sheets/CatalogSheet';
 import type { EquivalentReference } from './equivalents';
@@ -70,19 +70,8 @@ export function EditorShell({
     return () => window.removeEventListener('keydown', key);
   }, [store.readOnly]);
   const cost = useCostSummary();
-  const validation = useEditorStore((s) => s.validation);
-  // Stacked recess-overlap BLOCKs show once per host; the recess-aware copy applies only to guests that resolve a depth.
-  const sceneItems = store.scene?.items;
-  const recessGuestIds = recessGuestIdsOf(store.scene, store.products);
-  const blocks = useMemo(
-    () =>
-      groupIssues(
-        validation?.issues.filter((i) => i.severity === 'BLOCK') ?? [],
-        (id) => sceneItems?.find((item) => item.id === id)?.parentItemId,
-      ),
-    [validation, sceneItems],
-  );
-  const warnings = validation?.issues.filter((i) => i.severity === 'WARNING') ?? [];
+  // Task 59: issue pills and markers show while an issue is fresh (8 s); the status button and panel list them all.
+  useIssueNoticeClock();
   const mode = store.cameraMode;
   const closeSheet = () => store.openSheet(null);
   // 60-A (B2): `--editor-sheet-h` is the open phone sheet's settled height (0 on md+, where this changes nothing).
@@ -175,16 +164,28 @@ export function EditorShell({
       {/* Top-left: menu + save (Figma "TopLeft"). */}
       {topBar}
       {!readOnly && (
-        <div className="absolute left-3 top-3 z-10 flex items-center gap-3 md:left-8 md:top-8">
+        <div className="absolute left-3 top-3 z-10 flex items-center gap-2 md:left-8 md:top-8 md:gap-3">
           {!readOnly && !walking && <EditorMenu onShare={onShare} />}
+          {/* Task 59 (Q1): on a phone Kaydet is an icon (a dot marks unsaved changes) so the status button fits. */}
           <FloatPill
             onClick={() => void onSave()}
             disabled={!dirty || saving}
+            aria-label={t('common.save')}
             aria-describedby="editor-save-status"
+            data-testid="save-button"
+            className="relative w-11 justify-center px-0 md:w-auto md:justify-start md:pl-[18px] md:pr-5"
           >
             <Save className="size-4" aria-hidden />
-            {t('common.save')}
+            <span className="hidden md:inline">{t('common.save')}</span>
+            {dirty && (
+              <span
+                aria-hidden
+                data-testid="save-dirty-dot"
+                className="absolute right-2 top-2 size-2 rounded-full bg-accent-600 ring-2 ring-ink-50 md:hidden"
+              />
+            )}
           </FloatPill>
+          <IssuesStatusButton />
           <span
             id="editor-save-status"
             className="hidden text-xs text-ink-700 md:inline"
@@ -200,25 +201,33 @@ export function EditorShell({
         className={cn(
           readOnly
             ? 'absolute right-3 top-20 z-10 flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:right-8 md:top-20'
-            : 'absolute right-3 top-3 z-10 flex h-11 items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:right-8 md:top-8 md:h-12 md:pl-[18px] md:pr-1.5',
+            : // Task 59: below md the menu, Kaydet and the status button take 160 px from the left; the total yields first.
+              'absolute right-3 top-3 z-10 flex h-11 max-w-[calc(100%-188px)] items-center rounded-full bg-ink-50 py-1 pl-3.5 pr-1 md:right-8 md:top-8 md:h-12 md:max-w-none md:pl-[18px] md:pr-1.5',
           FLOAT_SHADOW,
         )}
       >
         <button
           type="button"
           onClick={() => store.openSheet('cost')}
-          className="flex items-center gap-2 pr-3 text-base font-semibold md:pr-5 md:text-lg"
+          className="flex min-w-0 items-center gap-2 pr-2 text-base font-semibold md:pr-5 md:text-lg"
           data-testid="running-total"
-          aria-label={t('editor.grandTotal')}
+          aria-label={
+            cost
+              ? t('editor.grandTotalValue', { price: formatPrice(cost.total, cost.currency) })
+              : t('editor.grandTotal')
+          }
         >
-          {cost ? formatPrice(cost.total, cost.currency) : '—'}
+          <span className="truncate">{cost ? formatPrice(cost.total, cost.currency) : '—'}</span>
         </button>
+        {/* Task 59 (Q1): an icon on a phone, the "Özet" pill from md up. */}
         <button
           type="button"
           onClick={() => store.openSheet('cost')}
-          className="flex h-9 items-center gap-2 rounded-full bg-ink-950 px-4 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:px-[18px]"
+          aria-label={t('editor.summary')}
+          data-testid="summary-button"
+          className="flex size-9 shrink-0 items-center justify-center gap-2 rounded-full bg-ink-950 text-sm font-semibold text-ink-50 hover:bg-ink-900 md:h-10 md:w-auto md:px-[18px]"
         >
-          {t('editor.summary')}
+          <span className="hidden md:inline">{t('editor.summary')}</span>
           <ArrowRight className="size-4" aria-hidden />
         </button>
       </div>
@@ -252,26 +261,8 @@ export function EditorShell({
             </Alert>
           </div>
         )}
-        {!readOnly &&
-          mode !== 'FLOOR_PLAN' &&
-          blocks.slice(0, 2).map((i, k) => (
-            <p
-              key={`b${k}`}
-              className="rounded-full bg-danger-600 px-3 py-1 text-xs font-medium text-white shadow"
-            >
-              {issueText(t, i, recessGuestIds)}
-            </p>
-          ))}
-        {!readOnly &&
-          mode !== 'FLOOR_PLAN' &&
-          warnings.slice(0, 2).map((i, k) => (
-            <p
-              key={`w${k}`}
-              className="rounded-full bg-warning-800 px-3 py-1 text-xs font-medium text-white shadow"
-            >
-              {issueText(t, i, recessGuestIds)}
-            </p>
-          ))}
+        {/* Task 59: fresh issues only; each fades after 8 s (hover/focus pauses). Save and room errors above stay. */}
+        {!readOnly && mode !== 'FLOOR_PLAN' && <IssuePills />}
         {mode === 'ELEVATION' && store.room && (
           <div className="pointer-events-auto flex flex-wrap justify-center gap-1.5">
             {store.room.floorPolygon.map((_, i) => (
@@ -328,6 +319,7 @@ export function EditorShell({
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
+      {!readOnly && !walking && store.sheet === 'issues' && <IssuesSheet onClose={closeSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
       {walking ? (

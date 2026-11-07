@@ -3,6 +3,7 @@ import { useEditorStore } from './editor.store';
 import { selectEffectiveCapturedObjects } from './capturedSelectors';
 import { capturedLabel } from './capturedEdits';
 import { shellLabel } from './shellSelection';
+import { useIssueAnnouncement } from './IssueNotices';
 
 export function focusEditorMenu() {
   if (typeof document !== 'undefined')
@@ -26,6 +27,8 @@ export function EditorAnnouncements() {
     const item = s.scene?.items.find((candidate) => candidate.id === s.selectedId);
     return item ? s.products[item.productId]?.name : undefined;
   });
+  // Task 59: new issues get their own polite region, so they never compete with the selection message.
+  const issueMessage = useIssueAnnouncement();
   const captured = objects.find((object) => object.id === capturedId && object.visible);
   const message = captured
     ? t('editor.selectedScanned', { name: capturedLabel(captured, i18n.language) })
@@ -39,8 +42,13 @@ export function EditorAnnouncements() {
             ? t(shellNotice.key, { name: shellNotice.name })
             : '';
   return (
-    <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-      {message}
-    </div>
+    <>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {message}
+      </div>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="issue-announcer">
+        {issueMessage}
+      </div>
+    </>
   );
 }

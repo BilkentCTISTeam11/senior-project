@@ -179,13 +179,13 @@ describe('item toolbar deselect (owner, test 58.2)', () => {
 });
 
 describe('placement notice duration (R4)', () => {
-  it('keeps the 4 s timer for ordinary notices and scales recess copy with its length, capped at 20 s', () => {
-    expect(noticeDuration('editor.surface.noHost', 'x'.repeat(200))).toBe(4000);
-    expect(noticeDuration('editor.recess.reasons.margin', 'short')).toBe(4000);
+  it('keeps the 6 s timer (task 59) for ordinary notices and scales recess copy with its length, capped at 20 s', () => {
+    expect(noticeDuration('editor.surface.noHost', 'x'.repeat(200))).toBe(6000);
+    expect(noticeDuration('editor.recess.reasons.margin', 'short')).toBe(6000);
     expect(noticeDuration('editor.recess.noSpot', 'x'.repeat(150))).toBe(9000);
     expect(noticeDuration('editor.recess.noSpot', 'x'.repeat(5000))).toBe(20000);
     for (const text of [tr.editor.recess.noSpot, tr.editor.recess.noHost, tr.editor.recess.reasons.limit])
-      expect(noticeDuration('editor.recess.x', text)).toBeGreaterThan(4000);
+      expect(noticeDuration('editor.recess.x', text)).toBeGreaterThanOrEqual(6000);
   });
 
   it('a long recess notice is still on screen after 4 s and gone after its scaled time', async () => {

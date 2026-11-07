@@ -4,7 +4,8 @@ import { Link } from 'react-router';
 import { Alert } from '../components/ui/Alert';
 import { useEditorStore } from './editor.store';
 
-const BASE_MS = 4000;
+/** Task 59 (owner Q2): one-off refusals stay 6 s. */
+const BASE_MS = 6000;
 const MS_PER_CHAR = 60;
 const MAX_MS = 20000;
 /** A family swap notice carries a one-tap undo, so it stays long enough to act on (WCAG 2.2.1). */
@@ -17,8 +18,8 @@ export const isFamilySwapNotice = (key: string | null): boolean =>
   key === 'editor.family.variantReset';
 
 /**
- * How long a notice stays: the old 4 s for short messages, longer for the corrective recess copy (about 60 ms per
- * character, at most 20 s, WCAG 2.2.1). Notices of other features keep exactly 4 s.
+ * How long a notice stays: 6 s for short messages (task 59; 4 s before), longer for the corrective recess copy (about 60 ms per
+ * character, at most 20 s, WCAG 2.2.1). Notices of other features keep exactly 6 s.
  */
 export function noticeDuration(key: string, text: string): number {
   if (isFamilySwapNotice(key)) return UNDO_MS;

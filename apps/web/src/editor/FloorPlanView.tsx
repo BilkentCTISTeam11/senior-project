@@ -11,6 +11,7 @@ import {
   wallsOf,
   effectiveProduct,
 } from '@keyif/scene-engine';
+import { useVisibleIssueIds } from './IssueNotices';
 import { useEditorStore } from './editor.store';
 import { formatCm, formatDims } from './measure';
 
@@ -35,6 +36,8 @@ export function FloorPlanView() {
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
 
   const captured = useEditorStore(selectEffectiveCapturedObjects);
+  // Task 59: the red stroke follows the same visibility rule as the 3D marker.
+  const visibleIssues = useVisibleIssueIds();
   if (!room || !scene) return null;
 
   const poly = room.floorPolygon;
@@ -256,9 +259,7 @@ export function FloorPlanView() {
             rotationY: placedItemRotationY(item, poly),
           });
           const sel = item.id === selectedId;
-          const blocked = validation?.issues.some(
-            (i) => i.severity === 'BLOCK' && i.itemIds.includes(item.id),
-          );
+          const blocked = visibleIssues.blocked.has(item.id);
           return (
             <g key={item.id} onClick={readOnly ? undefined : () => select(item.id)} className={readOnly ? undefined : "cursor-pointer"}>
               <polygon

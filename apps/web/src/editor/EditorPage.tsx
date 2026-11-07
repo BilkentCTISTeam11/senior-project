@@ -91,20 +91,23 @@ export function EditorPage() {
     };
   }, [design.data, room.data, loaded, outdatedScene, t]);
 
-  /** Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). */
-  const doSave = async (autosave = false): Promise<string | null> => {
+  /**
+   * Resolves to the error text shown, or null when it saved (61-H: the room form awaits this). `blocked` is true when
+   * the server refused it with PLACEMENT_BLOCKED (task 59: only the manual save paths open the issues panel then).
+   */
+  const runSave = async (autosave = false): Promise<{ message: string | null; blocked: boolean }> => {
     const s = useEditorStore.getState();
-    if (s.readOnly || !s.scene || !s.designId) return t('common.error');
-    if (save.isPending) return t('editor.roomHeight.designSaveBusy');
+    if (s.readOnly || !s.scene || !s.designId) return { message: t('common.error'), blocked: false };
+    if (save.isPending) return { message: t('editor.roomHeight.designSaveBusy'), blocked: false };
     // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
-    if (autosave && s.roomSavePending) return null;
+    if (autosave && s.roomSavePending) return { message: null, blocked: false };
     // CV3 (merge): after a too-large save, autosave stays off until a manual save succeeds (a pending autosave timer
     // is not cleared from here: doSave is read by an effect through doSaveRef, so it must not write the timer ref).
-    if (autosave && autosaveOff.current) return null;
+    if (autosave && autosaveOff.current) return { message: null, blocked: false };
     if (outdated.current) {
       const message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
       setSaveError(message);
-      return message;
+      return { message, blocked: false };
     }
     setSaveError(null);
     let message: string;
@@ -117,8 +120,9 @@ export function EditorPage() {
       });
       s.markSaved(result.version, result.scene, { scene: s.scene, name: s.name });
       autosaveOff.current = false;
-      return null;
+      return { message: null, blocked: false };
     } catch (e) {
+      let blocked = false;
       if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
       else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
         outdated.current = true;
@@ -128,18 +132,23 @@ export function EditorPage() {
         autosaveOff.current = true;
         message = t('apiErrors.PAYLOAD_TOO_LARGE');
       }
-      else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
+      else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED') {
+        blocked = true;
         message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
-      else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
+      } else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
         navigate('/plans', { state: { reason: 'quota' } });
-        return t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
+        return { message: t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) }), blocked: false };
       } else message = toErrorText(t, e);
       setSaveError(message);
-      return message;
+      return { message, blocked };
     }
   };
+  /** Autosave and the 61-H room form's flush: never opens a panel (the room form keeps `sheet === 'room'`). */
+  const doSave = async (autosave = false): Promise<string | null> => (await runSave(autosave)).message;
+  /** Kaydet and Ctrl+S: a PLACEMENT_BLOCKED refusal also opens the issues panel (task 59). */
   const saveNow = async () => {
-    await doSave();
+    const { blocked } = await runSave();
+    if (blocked && !useEditorStore.getState().readOnly) useEditorStore.getState().openSheet('issues');
   };
   // Task 61-H: the room form saves the open design before a room PATCH (the latest doSave, through a ref).
   const doSaveRef = useRef(doSave);
@@ -177,7 +186,7 @@ export function EditorPage() {
   // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Ctrl+D duplicate, Escape closes the open panel
   // (or, with no panel open, clears the selection).
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => editorKeydown(event, () => doSave());
+    const onKey = (event: KeyboardEvent) => editorKeydown(event, () => saveNow());
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps

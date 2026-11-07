@@ -3474,6 +3474,21 @@
     "run": {
       "locked": "Mutfak dizisindeki modüller şimdilik yalnızca silinebilir.",
       "deleteRun": "Bu, mutfak dizisinin son modülü: dizi de silinecek."
+    },
+    "grandTotalValue": "Genel toplam: {{price}}",
+    "issuesPanel": {
+      "title": "Sorunlar",
+      "errors_one": "{{count}} hata",
+      "errors_other": "{{count}} hata",
+      "warnings_one": "{{count}} uyarı",
+      "warnings_other": "{{count}} uyarı",
+      "errorsHeading": "Hatalar ({{count}})",
+      "warningsHeading": "Uyarılar ({{count}})",
+      "empty": "Tasarımda sorun yok",
+      "announce_one": "Yeni sorun: {{list}}",
+      "announce_other": "{{count}} yeni sorun: {{list}}",
+      "openingLabel": "{{type}}, duvar {{n}}",
+      "designLabel": "Tasarım geneli"
     }
   },
   "messages": {
