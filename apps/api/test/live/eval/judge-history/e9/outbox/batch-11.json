@@ -1,0 +1,15 @@
+{"batch":"batch-11","scores":[
+{"id":"j6eb0d625","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo duvar/kömür tavan, sakin açık ton değil; kanepe kapıyı, lambaderler pencereyi kapatıyor."},
+{"id":"j6b5071a6","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Masa/koltuklar batı duvarında toplanmış; toplantı, kitaplık, tahta, bitki, kolon dolapları görünmüyor."},
+{"id":"j881f1897","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Ucuz ve düzenli: kanepe-sehpa-TV hizalı, perde pencerede; halı bütçe nedeniyle yok, gerekçe dürüst."},
+{"id":"j9552c666","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Masalar simetrik gruplanmış; sahne, DJ ve avize listede görünmüyor, sandalye sayısı belirsiz."},
+{"id":"jdfc5cc43","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Masalar kenarlarda, sandalye kümesi dağınık; toplantı masası, kitaplık, tahta, bitki, dolap yok."},
+{"id":"j02f4d2a0","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Berjer-halı-şifonyer-lamba sakin ve düzenli; ama beşik ve oyuncak sepeti yok, odanın odağı eksik."},
+{"id":"j2fc9ada6","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Yatak, gardırop, masa, şifonyer yok; iki komodin ve masasız koltuk anlamsız."},
+{"id":"jcf167d4d","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Ucuz öğrenci salonu: kanepe, yakın sehpa, TV, lambader, perde var; halı yok ama dürüstçe belirtilmiş."},
+{"id":"j599970dd","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Ranza, gardırop, halı yok; stor pencere olmayan batı duvarında, ikinci koltuk masasız."},
+{"id":"jb3f04f20","styleCoherence":3,"overall":1,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Sadece yatak ve duvar rafı; masa, gardırop, koltuk yok, raf yatağın arkasında kalıyor."},
+{"id":"j91153cf9","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu sakin salon; kanepe TV'ye bakıyor, halı ve sehpa grubun altında; kanepe pencere önünde."},
+{"id":"j997086f9","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Dar koridorda dolap yürüme yolunu ~72 cm bırakıyor; konsol, ayna, spot yok, aplik dolabın arkasında."},
+{"id":"j708600cf","styleCoherence":4,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["FLOATING_ITEM","CRAMPED"],"comment":"Koltuk masadan 2,6 m uzakta; gardırop pencereye çok yakın ve kitaplıkla sıkışık; klima/perde yok."}
+]}

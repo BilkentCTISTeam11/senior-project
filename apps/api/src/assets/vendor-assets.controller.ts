@@ -29,7 +29,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
 import { AuditService } from '../audit/audit.service';
 import { AppConfigService } from '../config/app-config.service';
-import { AssetSourceFormat, AssetStatus, AssetTier, Role } from '../generated/prisma/client';
+import { AssetSourceFormat, AssetStatus, AssetTier, type Prisma, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
@@ -39,6 +39,53 @@ import { assertRecessPromotable, editAssetRecess, lockObjectProduct, PromotionTa
 import { AssetRecessDto, AssetRecessResponse } from './recess-metadata.dto';
 
 const MAX_RAW_UPLOAD = 60 * 1024 * 1024; // raw scans can be large before conversion; CON-06 applies to the output
+
+const REVIEW_VIEWS = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const;
+const jsonObject = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+
+/** Only authenticated owner/admin handlers call this; internal keys and lease tokens never leave it. */
+export async function repairReviewMetadata(
+  asset: { id: string; repairSourceAssetId?: string | null; repairMetadata?: unknown },
+  storage: Pick<StorageService, 'presignReviewGet'>,
+) {
+  const metadata = jsonObject(asset.repairMetadata);
+  if (!metadata) return null;
+  const previews: Record<string, unknown> = {};
+  for (const phase of ['before', 'after'] as const) {
+    const manifest = jsonObject(metadata[phase]);
+    if (!manifest || manifest.schemaVersion !== 1 || manifest.phase !== phase || !Array.isArray(manifest.entries) || manifest.entries.length !== 6) continue;
+    const expectedId = phase === 'before' ? asset.repairSourceAssetId ?? asset.id : asset.id;
+    if (manifest.assetId !== expectedId || !/^[a-f0-9]{64}$/.test(String(manifest.inputHash))) continue;
+    const entries: unknown[] = manifest.entries;
+    const ordered = REVIEW_VIEWS.map(view => entries.find(entry => jsonObject(entry)?.view === view));
+    if (ordered.some((value) => {
+      const entry = jsonObject(value);
+      return !entry || entry.width !== 256 || entry.height !== 256 || entry.contentType !== 'image/png'
+        || !/^[a-f0-9]{64}$/.test(String(entry.sha256))
+        || entry.objectKey !== `review/scan-repair/${expectedId}/${phase}/${entry.sha256}-${entry.view}.png`;
+    })) continue;
+    try {
+      previews[phase] = await Promise.all(ordered.map(async value => {
+        const entry = jsonObject(value)!;
+        return { view: entry.view, width: 256, height: 256, contentType: 'image/png', url: await storage.presignReviewGet(entry.objectKey as string, 300) };
+      }));
+    } catch { /* Missing private review storage never exposes public fallback links. */ }
+  }
+  const analysis = jsonObject(metadata.analysis);
+  return {
+    sourceAssetId: asset.repairSourceAssetId ?? asset.id,
+    state: typeof metadata.state === 'string' ? metadata.state : null,
+    analysis: analysis ? { openBase: analysis.openBase, strategy: analysis.strategy, skipReasons: analysis.skipReasons, boundaryEdgeCount: analysis.boundaryEdgeCount, nonManifoldEdgeCount: analysis.nonManifoldEdgeCount } : null,
+    previews,
+  };
+}
+
+export async function assetReviewResponse<T extends { id: string; repairMetadata?: unknown; repairSourceAssetId?: string | null }>(asset: T, storage: Pick<StorageService, 'presignReviewGet'>) {
+  const { repairMetadata: _internal, ...row } = asset;
+  const review = await repairReviewMetadata(asset, storage);
+  return { ...row, ...(review ? { repairReview: review } : {}) };
+}
 
 class ParametricDto {
   @ApiProperty({ required: false, default: true, description: 'Texture the front face with the first product photo' })
@@ -93,7 +140,11 @@ export class VendorAssetsController {
   async list(@VendorId() vendorId: string, @Param('productId', ParseUUIDPipe) productId: string, @CurrentUser() user: AuthUser, @Req() req: Request) {
     const product = await this.owned(productId, vendorId, user, req);
     const assets = await this.prisma.asset3D.findMany({ where: { productId: product.id }, orderBy: { createdAt: 'desc' } });
-    return { budget: this.config.assetBudget, assets };
+    return { budget: this.config.assetBudget, assets: await Promise.all(assets.map(async asset => ({
+      ...await assetReviewResponse(asset, this.storage),
+      repairedAssetId: assets.find(child => child.repairSourceAssetId === asset.id)?.id ?? null,
+      repairedAssetStatus: assets.find(child => child.repairSourceAssetId === asset.id)?.status ?? null,
+    }))) };
   }
 
   @Post('upload')
@@ -119,18 +170,16 @@ export class VendorAssetsController {
       });
     }
 
-    const version = (await this.prisma.asset3D.count({ where: { productId: product.id } })) + 1;
     const rawKey = this.storage.newKey(`products/${product.id}/raw`, format.toLowerCase());
     await this.storage.put(rawKey, file.buffer, file.mimetype || 'application/octet-stream', 'private, max-age=0');
 
-    const asset = await this.prisma.asset3D.create({
+    const asset = await this.allocateVersion(product.id, {
       data: {
         productId: product.id,
         tier: AssetTier.TIER3_VENDOR_SCAN,
         sourceFormat: format,
         rawObjectKey: rawKey,
         status: AssetStatus.PENDING,
-        version,
         fileSize: file.size,
       },
     });
@@ -159,10 +208,9 @@ export class VendorAssetsController {
     @Req() req: Request,
   ) {
     const product = await this.owned(productId, vendorId, user, req);
-    const version = (await this.prisma.asset3D.count({ where: { productId: product.id } })) + 1;
     const photo = dto.usePhoto === false ? null : await this.prisma.productImage.findFirst({ where: { productId: product.id }, orderBy: { sortOrder: 'asc' } });
-    const asset = await this.prisma.asset3D.create({
-      data: { productId: product.id, tier: AssetTier.TIER2_PARAMETRIC, sourceFormat: AssetSourceFormat.GENERATED, status: AssetStatus.PENDING, version },
+    const asset = await this.allocateVersion(product.id, {
+      data: { productId: product.id, tier: AssetTier.TIER2_PARAMETRIC, sourceFormat: AssetSourceFormat.GENERATED, status: AssetStatus.PENDING },
     });
     await this.enqueue(asset.id, {
       type: 'generate-parametric',
@@ -188,7 +236,8 @@ export class VendorAssetsController {
     const product = await this.owned(productId, vendorId, user, req);
     const asset = await this.prisma.asset3D.findFirst({ where: { id: assetId, productId: product.id } });
     if (!asset) throw new BadRequestException({ code: 'NOT_FOUND', message: 'Asset not found.' });
-    return asset;
+    const child = await this.prisma.asset3D.findFirst({ where: { repairSourceAssetId: asset.id }, orderBy: { version: 'desc' }, select: { id: true, status: true } });
+    return { ...await assetReviewResponse(asset, this.storage), repairedAssetId: child?.id ?? null, repairedAssetStatus: child?.status ?? null };
   }
 
   @Post(':assetId/make-current')
@@ -214,7 +263,7 @@ export class VendorAssetsController {
       catch (error) { if (error instanceof RecessMetadataError) throw new BadRequestException({ code: 'RECESS_INVALID', message: 'This version has recess metadata that does not fit its model.', details: { reason: error.reason } }); throw error; }
       try { await setCurrent(tx, product.id, asset.id); }
       catch (error) { if (error instanceof PromotionTargetError) throw invalid(); throw error; }
-      return { ...asset, isCurrent: true };
+      return { ...await assetReviewResponse(asset, this.storage), isCurrent: true };
     });
   }
 
@@ -263,6 +312,15 @@ export class VendorAssetsController {
       });
       throw new ServiceUnavailableException({ code: 'QUEUE_UNAVAILABLE', message: 'The 3D queue is unavailable; upload the file again later.' });
     }
+  }
+
+  /** Same product-row lock as the repair allocator; count+1 is unsafe after deletions/concurrent work. */
+  private allocateVersion(productId: string, args: { data: Omit<Prisma.Asset3DUncheckedCreateInput, 'version'> }) {
+    return this.prisma.$transaction(async tx => {
+      if (!await lockObjectProduct(tx, productId)) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found.' });
+      const maximum = await tx.asset3D.aggregate({ where: { productId }, _max: { version: true } });
+      return tx.asset3D.create({ data: { ...args.data, version: (maximum._max.version ?? 0) + 1 } });
+    });
   }
 
   private async owned(productId: string, vendorId: string, user: AuthUser, req: Request) {

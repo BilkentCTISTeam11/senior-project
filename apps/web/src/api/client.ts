@@ -6,6 +6,7 @@
  */
 import { useAuthStore } from '../auth/auth.store';
 import { requestHostRefresh } from '../embed/bootstrap';
+import { purgeAllResume } from '../editor/ai/aiResume';
 import { isEmbedded } from '../embed/host';
 
 export const API_BASE = '/api/v1';
@@ -21,7 +22,10 @@ const SESSION_ENDED = new Set(['ACCOUNT_SUSPENDED', 'ADMIN_DISABLED', 'VENDOR_ME
 
 /** A24/A14/V19: the account was suspended, the admin disabled or the team member removed mid-session. */
 const endSessionIfRevoked = (code: string | undefined) => {
-  if (SESSION_ENDED.has(code ?? '')) useAuthStore.getState().clear();
+  if (SESSION_ENDED.has(code ?? '')) {
+    purgeAllResume(); // AI-06: a stored AI request must not outlive a revoked session
+    useAuthStore.getState().clear();
+  }
 };
 
 export class ApiError extends Error {

@@ -155,11 +155,12 @@ describe('CV2-16a M2 catalog_cv216_tree (no database)', () => {
       '20261102120000_catalog_cv216_fixture_enum',
       '20261102120100_catalog_cv216_tree',
     ]);
-    expect(migrations.slice(m1 + 2, m1 + 4)).toEqual([
-      '20261102130000_catalog_surface_provenance',
-      '20261103120000_catalog_object_provenance',
-    ]);
-    for (const later of migrations.slice(m1 + 4)) {
+    // Other branches may add unrelated migrations between them (AI-12 `ai_quota_update` is dated 2026-11-02); the provenance
+    // pair stays in this order and no migration after M2 writes a category row.
+    const provenance = ['20261102130000_catalog_surface_provenance', '20261103120000_catalog_object_provenance'];
+    const afterM2 = migrations.slice(m1 + 2);
+    expect(afterM2.filter((name) => provenance.includes(name))).toEqual(provenance);
+    for (const later of afterM2) {
       const body = readFileSync(resolve(__dirname, '../migrations', later, 'migration.sql'), 'utf8')
         .split('\n')
         .filter((line) => !line.startsWith('--'))

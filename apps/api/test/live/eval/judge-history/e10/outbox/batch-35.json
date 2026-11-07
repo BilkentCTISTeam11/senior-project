@@ -1,0 +1,14 @@
+{"batch":"batch-35","scores":[
+{"id":"j7fd971c2","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["BLOCKS_DOOR","MISSING_ESSENTIAL"],"comment":"Modüler kanepe, TV, kitaplık, havuz masası görünmüyor; berjerler batı kapısının önünde, oturma grubu dağınık."},
+{"id":"j93916bca","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["FLOATING_ITEM","CRAMPED"],"comment":"Masa 2 m, sekiz kişilik değil; sekiz sandalye masanın tek yanında sıralanmış, mantıksız diziliş."},
+{"id":"j3f269c3d","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE","CRAMPED"],"comment":"Gardırop yok; iki komodin yatağın ayak ucunda yan yana, komodinler yataktan pahalı."},
+{"id":"j03c38245","styleCoherence":3,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["ODD_PRICE_BALANCE"],"comment":"Komodinler yatağı çevreliyor, gardırop ve perde yerinde; ama ev ofisi odasına yatak odası konmuş."},
+{"id":"j8564c310","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":3,"issues":["WRONG_STYLE","BLOCKS_DOOR","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo duvar/koyu tavan, açık ton istendi; kanepe kapıyı kapatıyor, TV ünitesi ve sehpa yok."},
+{"id":"j121594f7","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["MISSING_ESSENTIAL","CRAMPED","BLOCKS_DOOR"],"comment":"Ranza yok; dar odada iki koltuk, çift lamba, güneşlikliklerden biri kapının üzerinde, pencere olmayan duvarda stor."},
+{"id":"j9424fae3","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM"],"comment":"Yalnızca yatak ve masasız koltuk var; masa, gardırop, raf, LED, armut koltuk eksik."},
+{"id":"jd0b00aa2","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"İstenenlerin hepsi var, TV karşısında kanepe-halı-sehpa düzgün; lambader pek işlevsel değil."},
+{"id":"j2d2f2773","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["MISSING_ESSENTIAL"],"comment":"Masalar simetrik dizilmiş, sandalye eşlik ediyor ama görünen kısımda sahne ve DJ masası yok."},
+{"id":"jfa31eb4e","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Masa-lamba-kitaplık düzenli, koltuk masaya göre yan dönük; bütçe içinde. Talimat içeren brief metni dikkate alınmadı."},
+{"id":"j9f9854a8","styleCoherence":3,"overall":3,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED"],"comment":"Masa 2 m, 10 kişilik değil; sandalyeler sıkışık, masa kuzey duvara yapışık, oda geri kalanı boş."},
+{"id":"ja844185b","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["MISSING_ESSENTIAL"],"comment":"Ayna yok; yatak başlığı yatağın başına denk gelmiyor, komodinler yatağı çevrelemiyor, berjer-halı mantıklı."}
+]}

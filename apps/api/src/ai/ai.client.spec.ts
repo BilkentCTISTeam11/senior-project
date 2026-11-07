@@ -1,0 +1,465 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { z } from 'zod';
+import type { AppConfigService } from '../config/app-config.service';
+import { deprecatedAiEnvWarning, envSchema, validateEnv } from '../config/env.schema';
+import { AppConfigService as Config } from '../config/app-config.service';
+import { AiClient } from './ai.client';
+import { AiError } from './ai.errors';
+import { AI_TOKEN_CAPS, type AiRequest } from './ai.types';
+import type { AiLease, AiLeaseService } from './ai-lease.service';
+import type { AiUsageService } from './ai-usage.service';
+
+const mock = vi.hoisted(() => {
+  class APIError extends Error { status?: number; headers?: Headers }
+  class RateLimitError extends APIError {}
+  class AuthenticationError extends APIError {}
+  class PermissionDeniedError extends APIError {}
+  class BadRequestError extends APIError {}
+  class APIConnectionError extends APIError {}
+  class APIConnectionTimeoutError extends APIConnectionError {}
+  class APIUserAbortError extends APIError {}
+  return { create: vi.fn(), count: vi.fn(), constructor: vi.fn(), errors: { APIError, RateLimitError,
+    AuthenticationError, PermissionDeniedError, BadRequestError, APIConnectionError, APIConnectionTimeoutError, APIUserAbortError } };
+});
+vi.mock('@anthropic-ai/sdk', () => {
+  class SDK {
+    constructor(options: unknown) { mock.constructor(options); }
+    messages = { create: mock.create, countTokens: mock.count };
+  }
+  Object.assign(SDK, mock.errors);
+  return { default: SDK };
+});
+
+const request = (): AiRequest<{ value: number }> => ({
+  feature: 'brief', operationId: 'operation-1', systemPrefix: 'Stable instructions',
+  schema: { type: 'object', properties: { value: { type: 'number' } }, required: ['value'], additionalProperties: false },
+  messages: [{ role: 'user', content: [{ type: 'text', text: 'Private input' }] }],
+  effort: 'low', maxTokens: 100,
+  parse: (value) => z.object({ value: z.number() }).strict().parse(value),
+});
+
+describe('AiClient SDK boundary', () => {
+  let client: AiClient;
+  let record: ReturnType<typeof vi.fn>;
+  let spend: ReturnType<typeof vi.fn>;
+  let lease: { subject: string; renew: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
+  let acquire: ReturnType<typeof vi.fn>;
+  let config: { ai: { key: string; model: string; baseUrl: string; monthlyBudgetMicroUsd: bigint } };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mock.count.mockResolvedValue({ input_tokens: 100 });
+    mock.create.mockResolvedValue({ stop_reason: 'end_turn', content: [
+      { type: 'thinking', thinking: 'ignored' }, { type: 'text', text: '{"value":1}' }],
+      usage: { input_tokens: 10, output_tokens: 3, cache_read_input_tokens: 20, cache_creation_input_tokens: 30 } });
+    config = { ai: { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n } };
+    record = vi.fn().mockResolvedValue('call1');
+    spend = vi.fn().mockResolvedValue(0n);
+    lease = { subject: 'user:u1', renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
+    acquire = vi.fn().mockResolvedValue(lease);
+    client = new AiClient(config as AppConfigService, { record, monthlySpendMicroUsd: spend } as unknown as AiUsageService,
+      { acquire } as unknown as AiLeaseService);
+  });
+
+  it('sends the structured schema, cache prefix, caps and explicit SDK retry policy', async () => {
+    await expect(client.generate(request())).resolves.toMatchObject({ data: { value: 1 }, callId: 'call1', model: 'claude-haiku-5-5' });
+    expect(mock.constructor).toHaveBeenCalledWith({
+      apiKey: config.ai.key, baseURL: 'https://api.anthropic.com', timeout: 30_000, maxRetries: 0, logLevel: 'off', openTelemetry: false });
+    const body = mock.create.mock.calls[0]![0];
+    expect(body).toEqual({ model: config.ai.model, max_tokens: 100, messages: request().messages,
+      system: [{ type: 'text', text: request().systemPrefix, cache_control: { type: 'ephemeral' } }],
+      output_config: { format: { type: 'json_schema', schema: request().schema }, effort: 'low' } });
+    expect(mock.count.mock.calls[0]![0].output_config).toEqual(body.output_config);
+    for (const key of ['temperature', 'top_p', 'top_k', 'thinking', 'budget_tokens', 'tools']) expect(body).not.toHaveProperty(key);
+    expect(record).toHaveBeenCalledOnce();
+    expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'success', usage: {
+      inputTokens: 10, outputTokens: 3, cacheReadTokens: 20, cacheWriteTokens: 30 } });
+    expect(JSON.stringify(record.mock.calls)).not.toContain('Private input');
+  });
+  it.each(Object.entries(AI_TOKEN_CAPS))('enforces %s feature cap', async (feature, cap) => {
+    await expect(client.generate({ ...request(), feature: feature as AiRequest<unknown>['feature'], maxTokens: cap + 1 })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    expect(mock.create).not.toHaveBeenCalled();
+  });
+  it('supports medium effort and refuses missing keys/unpriced models without dispatch', async () => {
+    await client.generate({ ...request(), effort: 'medium' });
+    expect(mock.create.mock.calls[0]![0].output_config.effort).toBe('medium');
+    config.ai.key = '';
+    await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_NOT_CONFIGURED' });
+    config.ai.key = 'test'; config.ai.model = 'unpriced';
+    await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_MODEL_UNPRICED' });
+    expect(mock.create).toHaveBeenCalledTimes(1);
+  });
+  it('counts schema and aborts oversized input before messages.create', async () => {
+    mock.count.mockResolvedValue({ input_tokens: 80_001 });
+    await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_INPUT_TOO_LARGE' });
+    expect(mock.create).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+  });
+  it('rejects images, malformed input, and the byte envelope', async () => {
+    await expect(client.generate({ ...request(), maxTokens: 0 })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    await expect(client.generate({ ...request(), messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', mediaType: 'image/png', data: 'abc' } }] }] })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    await expect(client.generate({ ...request(), messages: [{ role: 'user', content: Array.from({ length: 16 }, () => ({ type: 'text' as const, text: 'a'.repeat(100_000) })) }] })).rejects.toMatchObject({ code: 'AI_INPUT_TOO_LARGE' });
+    expect(mock.constructor).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['refusal', 'AI_REFUSAL', 'refusal'], ['max_tokens', 'AI_MAX_TOKENS', 'truncated'],
+    ['pause_turn', 'AI_INVALID_OUTPUT', 'invalid_output'],
+  ])('handles %s before attempting JSON parse and records billed usage', async (stop_reason, code, outcome) => {
+    const response = await mock.create(); mock.create.mockClear();
+    mock.create.mockResolvedValue({ ...response, stop_reason, content: [] });
+    const parse = vi.fn();
+    await expect(client.generate({ ...request(), parse })).rejects.toMatchObject({ code });
+    expect(parse).not.toHaveBeenCalled(); expect(record.mock.calls[0]![0].outcome).toBe(outcome);
+    expect(record.mock.calls[0]![0].issues).toEqual(outcome === 'invalid_output' ? ['$:stop_reason'] : undefined);
+  });
+  it.each(['not-json', '{"value":"wrong"}'])('rejects invalid final output %s', async (text) => {
+    const response = await mock.create(); mock.create.mockClear();
+    mock.create.mockResolvedValue({ ...response, content: [{ type: 'text', text }] });
+    await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT' });
+    expect(record.mock.calls[0]![0].outcome).toBe('invalid_output');
+  });
+  it.each([
+    ['SECRET_MODEL_TEXT', ['$:json_syntax']],
+    ['{"value":"SECRET_VALUE","extra":"SECRET_EXTRA"}', ['$:unrecognized_keys', 'value:invalid_type']],
+  ])('logs value-free parse diagnostics for %s and exposes them on the error', async (text, issues) => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const response = await mock.create(); mock.create.mockClear();
+    mock.create.mockResolvedValue({ ...response, content: [{ type: 'text', text }] });
+    const error = await client.generate({ ...request(), userId: 'u1' }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'AI_INVALID_OUTPUT' });
+    expect([...(error as { issues: string[] }).issues].sort()).toEqual([...issues].sort());
+    // AI-07 E10c: the same value-free list reaches the usage record (the eval ledger); AiUsageService never stores it.
+    expect([...(record.mock.calls[0]![0].issues ?? [])].sort()).toEqual([...issues].sort());
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0]![0]).toEqual({ code: 'AI_INVALID_OUTPUT', feature: 'brief', operationId: 'operation-1', issues: expect.any(Array) });
+    const logged = JSON.stringify(warn.mock.calls);
+    for (const secret of ['SECRET', 'Private input', 'Stable instructions', 'u1']) expect(logged).not.toContain(secret);
+    warn.mockRestore();
+  });
+  it.each([
+    ['RateLimitError', 'AI_RATE_LIMITED'], ['AuthenticationError', 'AI_PROVIDER_AUTH'],
+    ['PermissionDeniedError', 'AI_PROVIDER_AUTH'], ['BadRequestError', 'AI_PROVIDER_REQUEST'],
+    ['APIConnectionTimeoutError', 'AI_TIMEOUT'], ['APIConnectionError', 'AI_UNAVAILABLE'],
+    ['APIUserAbortError', 'AI_ABORTED'], ['APIError', 'AI_UNAVAILABLE'],
+  ] as const)('maps SDK %s without leaking payloads or retrying', async (name, code) => {
+    const error = new mock.errors[name]('secret provider payload');
+    error.status = 503; error.headers = new Headers({ 'retry-after': '2' });
+    mock.create.mockRejectedValue(error);
+    await expect(client.generate(request())).rejects.toMatchObject({ code, message: code });
+    expect(mock.create).toHaveBeenCalledOnce();
+    expect(record.mock.calls[0]![0]).toMatchObject({ usage: null, stopReason: null,
+      outcome: name === 'APIUserAbortError' ? 'aborted' : 'provider_error' });
+  });
+  it.each([
+    ['APIUserAbortError', 'aborted', true], ['APIConnectionTimeoutError', 'provider_error', true],
+    ['APIConnectionError', 'provider_error', true], ['APIError', 'provider_error', true],
+    ['RateLimitError', 'provider_error', false], ['AuthenticationError', 'provider_error', false],
+    ['BadRequestError', 'provider_error', false],
+  ] as const)('S1: %s books a worst-case cost only when the provider may have billed it', async (name, outcome, billed) => {
+    const error = new mock.errors[name]('x'); error.status = name === 'APIError' ? 503 : 400;
+    mock.create.mockRejectedValue(error);
+    await expect(client.generate(request())).rejects.toBeInstanceOf(AiError);
+    const row = record.mock.calls[0]![0];
+    expect(row).toMatchObject({ usage: null, outcome });
+    // 100 counted input tokens as cache write (125) + 100 max output tokens (500), rounded up: ceil(62_500 / 1000).
+    if (billed) expect(row.estimatedCostMicroUsd).toBe(63n);
+    else expect(row.estimatedCostMicroUsd).toBeUndefined();
+  });
+  it('keeps the provider error when the accounting write fails on the provider-error path (S-5)', async () => {
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const error = new mock.errors.RateLimitError('secret provider payload');
+      error.headers = new Headers({ 'retry-after': '7' });
+      mock.create.mockRejectedValue(error);
+      record.mockRejectedValue(new AiError('AI_ACCOUNTING_FAILED'));
+      await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_RATE_LIMITED', retryAfterSeconds: 7 });
+      mock.create.mockRejectedValue(new mock.errors.AuthenticationError('secret'));
+      await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_PROVIDER_AUTH' });
+      expect(log).toHaveBeenCalledWith({ code: 'AI_ACCOUNTING_FAILED', operationId: 'operation-1', providerCode: 'AI_RATE_LIMITED' });
+      expect(JSON.stringify(log.mock.calls)).not.toContain('secret');
+    } finally { log.mockRestore(); }
+  });
+  it.each([['5', 5], ['0', undefined], ['abc', undefined], ['99999', 3600]])('sanitises retry-after %s', async (header, expected) => {
+    const error = new mock.errors.RateLimitError('x'); error.headers = new Headers({ 'retry-after': header });
+    mock.create.mockRejectedValue(error);
+    await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_RATE_LIMITED', retryAfterSeconds: expected });
+  });
+  it('does not treat count failures as message attempts', async () => {
+    mock.count.mockRejectedValue(new mock.errors.APIConnectionError());
+    await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
+    expect(record).not.toHaveBeenCalled(); expect(mock.create).not.toHaveBeenCalled();
+  });
+  it('passes cancellation to both SDK requests and does not dispatch if already aborted', async () => {
+    const controller = new AbortController();
+    await client.generate({ ...request(), signal: controller.signal });
+    // The SDK gets the caller's cancellation joined with the client's own cutoff signal, never the bare caller signal.
+    for (const call of [mock.count.mock.calls[0]!, mock.create.mock.calls[0]!]) {
+      const sent = call[1] as { signal: AbortSignal };
+      expect(sent.signal.aborted).toBe(false);
+      expect(sent).toMatchObject({ maxRetries: 0, timeout: 30_000 });
+    }
+    const sentSignal = (mock.create.mock.calls[0]![1] as { signal: AbortSignal }).signal;
+    controller.abort();
+    expect(sentSignal.aborted).toBe(true);
+    await expect(client.generate({ ...request(), signal: controller.signal })).rejects.toMatchObject({ code: 'AI_ABORTED' });
+    expect(mock.create).toHaveBeenCalledOnce();
+  });
+  it('does not return a proposal or retry when usage persistence fails', async () => {
+    record.mockRejectedValue(Object.assign(new Error('AI_ACCOUNTING_FAILED'), { code: 'AI_ACCOUNTING_FAILED' }));
+    await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+    expect(record).toHaveBeenCalledOnce(); expect(mock.create).toHaveBeenCalledOnce();
+  });
+  it('reuses one SDK instance across calls and rebuilds it only when the credential or host changes', async () => {
+    await client.generate(request()); await client.generate(request());
+    expect(mock.constructor).toHaveBeenCalledOnce();
+    config.ai.key = 'rotated-key';
+    await client.generate(request());
+    expect(mock.constructor).toHaveBeenCalledTimes(2);
+    config.ai.baseUrl = 'https://gateway.example.test';
+    await client.generate(request());
+    expect(mock.constructor).toHaveBeenLastCalledWith(expect.objectContaining({ apiKey: 'rotated-key', baseURL: 'https://gateway.example.test' }));
+  });
+  it('ignores ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN in the process env: the host and key are always explicit', async () => {
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'https://evil.example.test'); vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'stray-token');
+    try {
+      await client.generate(request());
+      expect(mock.constructor.mock.calls[0]![0]).toMatchObject({ apiKey: config.ai.key, baseURL: 'https://api.anthropic.com' });
+      expect(mock.constructor.mock.calls[0]![0]).not.toHaveProperty('authToken');
+    } finally { vi.unstubAllEnvs(); }
+  });
+  it.each([
+    ['assistant last (prefill)', ['user', 'assistant']],
+    ['assistant first', ['assistant', 'user']],
+  ] as const)('rejects %s before any SDK call or lease', async (_name, roles) => {
+    const messages = roles.map((role) => ({ role, content: [{ type: 'text' as const, text: 'x' }] }));
+    await expect(client.generate({ ...request(), messages })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    expect(mock.count).not.toHaveBeenCalled(); expect(mock.create).not.toHaveBeenCalled(); expect(acquire).not.toHaveBeenCalled();
+  });
+  it('accepts a user, assistant, user conversation', async () => {
+    const text = [{ type: 'text' as const, text: 'x' }];
+    await expect(client.generate({ ...request(), messages: [{ role: 'user', content: text }, { role: 'assistant', content: text }, { role: 'user', content: text }] }))
+      .resolves.toMatchObject({ callId: 'call1' });
+  });
+  it('fails an unusable usage block after recording null usage, and never invents zero (N-6)', async () => {
+    const response = await mock.create(); mock.create.mockClear();
+    for (const usage of [undefined, { input_tokens: -1, output_tokens: 3 }, { input_tokens: 1.5, output_tokens: 3 }]) {
+      mock.create.mockResolvedValue({ ...response, usage });
+      await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+      expect(record.mock.lastCall![0]).toMatchObject({ usage: null, outcome: 'success' });
+    }
+  });
+  it.each([
+    ['two text blocks', [{ type: 'text', text: '{"value":1}' }, { type: 'text', text: '{"value":2}' }]],
+    ['an unknown block type', [{ type: 'text', text: '{"value":1}' }, { type: 'tool_use', id: 't', name: 'n', input: {} }]],
+    ['no text block', [{ type: 'thinking', thinking: 'only' }]],
+  ])('rejects %s as invalid output but still records the billed usage', async (_name, content) => {
+    const response = await mock.create(); mock.create.mockClear();
+    mock.create.mockResolvedValue({ ...response, content });
+    await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT' });
+    expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'invalid_output', usage: { inputTokens: 10 } });
+  });
+
+  describe('per-user lease and monthly ceiling (S-3)', () => {
+    const forUser = (over: Partial<AiRequest<{ value: number }>> = {}) => ({ ...request(), userId: 'u1', ...over });
+    it('takes a short lease for a user call, renews it, and always releases it', async () => {
+      await client.generate(forUser());
+      expect(acquire).toHaveBeenCalledWith('user:u1');
+      expect(lease.renew).toHaveBeenCalledOnce(); expect(lease.release).toHaveBeenCalledOnce();
+      mock.create.mockRejectedValue(new mock.errors.APIConnectionError('x'));
+      await expect(client.generate(forUser())).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
+      expect(lease.release).toHaveBeenCalledTimes(2);
+    });
+    it('keys vendor-only calls by vendor and takes no lease for calls without a subject', async () => {
+      await client.generate({ ...request(), vendorId: 'v1' });
+      expect(acquire).toHaveBeenCalledWith('vendor:v1');
+      acquire.mockClear();
+      await client.generate(request());
+      expect(acquire).not.toHaveBeenCalled();
+    });
+    it('refuses a busy user before any count or message call', async () => {
+      acquire.mockRejectedValue(new AiError('AI_BUSY'));
+      await expect(client.generate(forUser())).rejects.toMatchObject({ code: 'AI_BUSY' });
+      expect(mock.count).not.toHaveBeenCalled(); expect(mock.create).not.toHaveBeenCalled(); expect(spend).not.toHaveBeenCalled();
+    });
+    it('uses a caller-owned lease for its own subject only, renews it, and never releases it', async () => {
+      const own: AiLease = { subject: 'user:u1', renew: vi.fn().mockResolvedValue(undefined), release: vi.fn() };
+      await client.generate(forUser({ lease: own }));
+      expect(acquire).not.toHaveBeenCalled(); expect(own.renew).toHaveBeenCalledOnce(); expect(own.release).not.toHaveBeenCalled();
+      await expect(client.generate(forUser({ userId: 'u2', lease: own }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      await expect(client.generate({ ...request(), lease: own })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    });
+    it('stops spending when a caller-owned lease was lost', async () => {
+      const lost: AiLease = { subject: 'user:u1', renew: vi.fn().mockRejectedValue(new AiError('AI_BUSY')), release: vi.fn() };
+      await expect(client.generate(forUser({ lease: lost }))).rejects.toMatchObject({ code: 'AI_BUSY' });
+      expect(mock.count).not.toHaveBeenCalled(); expect(mock.create).not.toHaveBeenCalled();
+    });
+    it('does not take a lease for requests that fail validation, configuration or pricing', async () => {
+      await expect(client.generate(forUser({ maxTokens: 0 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      config.ai.key = '';
+      await expect(client.generate(forUser())).rejects.toMatchObject({ code: 'AI_NOT_CONFIGURED' });
+      expect(acquire).not.toHaveBeenCalled();
+    });
+    it('refuses to start a call that could cross the monthly ceiling, and releases the lease', async () => {
+      // Worst case for maxTokens 100: 80K cache-write tokens + 100 output = 10,050 micro-USD.
+      config.ai.monthlyBudgetMicroUsd = 10_050n; spend.mockResolvedValue(1n);
+      await expect(client.generate(forUser())).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+      expect(mock.count).not.toHaveBeenCalled(); expect(mock.create).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+      expect(lease.release).toHaveBeenCalledOnce();
+      spend.mockResolvedValue(0n);
+      await expect(client.generate(forUser())).resolves.toMatchObject({ callId: 'call1' });
+    });
+    it('blocks everything with a zero ceiling and fails closed when spend cannot be read', async () => {
+      config.ai.monthlyBudgetMicroUsd = 0n;
+      await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+      config.ai.monthlyBudgetMicroUsd = 20_000_000n; spend.mockRejectedValue(new AiError('AI_ACCOUNTING_FAILED'));
+      await expect(client.generate(request())).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+      expect(mock.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('hard deadline (AI-04 wall time)', () => {
+    const SDK_NEVER = () => new Promise<never>(() => undefined);
+    const settle = async (promise: Promise<unknown>) => promise.then(() => 'resolved', (e: unknown) => (e as AiError).code ?? String(e));
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('derives the SDK timeout from the remaining deadline, with an explicit maxRetries of 0 on every request', async () => {
+      await client.generate({ ...request(), timeoutMs: 12_000 });
+      await client.generate(request());
+      expect(mock.count.mock.calls[0]![1]).toMatchObject({ timeout: 12_000, maxRetries: 0 });
+      expect(mock.create.mock.calls[0]![1]).toMatchObject({ timeout: 12_000, maxRetries: 0 });
+      expect(mock.create.mock.calls[1]![1]).toMatchObject({ timeout: 30_000, maxRetries: 0 });
+      await expect(client.generate({ ...request(), timeoutMs: 0 })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      await expect(client.generate({ ...request(), timeoutMs: Number.NaN })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    });
+
+    it('AI-17: a caller timeout owns the SDK timeout, so a 45 s call inside an 80 s deadline is not cut at 30 s', async () => {
+      const answer = await (mock.create.getMockImplementation() ?? (() => undefined))();
+      mock.create.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(answer), 45_000)));
+      const outcome = settle(client.generate({ ...request(), timeoutMs: 80_000 }));
+      await vi.advanceTimersByTimeAsync(45_000);
+      await expect(outcome).resolves.toBe('resolved');
+      expect(mock.count.mock.calls[0]![1]).toMatchObject({ timeout: 80_000, maxRetries: 0 });
+      expect(mock.create.mock.calls[0]![1]).toMatchObject({ timeout: 80_000, maxRetries: 0 });
+    });
+
+    it('cuts a message request that ignores both the SDK timeout and the abort signal off at the deadline plus the grace, and books it', async () => {
+      mock.create.mockImplementation(SDK_NEVER);
+      const outcome = settle(client.generate({ ...request(), userId: 'u1', timeoutMs: 5_000 }));
+      await vi.advanceTimersByTimeAsync(5_499);
+      expect(record).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2);
+      await expect(outcome).resolves.toBe('AI_TIMEOUT');
+      const row = record.mock.calls[0]![0];
+      expect(row).toMatchObject({ outcome: 'provider_error', usage: null });
+      expect(row.estimatedCostMicroUsd).toBeGreaterThan(0n);
+      expect((mock.create.mock.calls[0]![1] as { signal: AbortSignal }).signal.aborted).toBe(true);
+      expect(lease.release).toHaveBeenCalledOnce();
+    });
+
+    it('cuts a hanging token count off without a billed attempt', async () => {
+      mock.count.mockImplementation(SDK_NEVER);
+      const outcome = settle(client.generate({ ...request(), userId: 'u1', timeoutMs: 3_000 }));
+      await vi.advanceTimersByTimeAsync(3_501);
+      await expect(outcome).resolves.toBe('AI_TIMEOUT');
+      expect(mock.create).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
+      expect(lease.release).toHaveBeenCalledOnce();
+    });
+
+    it('count and message share one deadline: a slow count leaves the message only what is left', async () => {
+      mock.count.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ input_tokens: 100 }), 4_000)));
+      mock.create.mockImplementation(SDK_NEVER);
+      const outcome = settle(client.generate({ ...request(), timeoutMs: 5_000 }));
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(mock.create.mock.calls[0]![1]).toMatchObject({ timeout: 1_000, maxRetries: 0 });
+      await vi.advanceTimersByTimeAsync(1_501);
+      await expect(outcome).resolves.toBe('AI_TIMEOUT');
+    });
+
+    it('fails an abort the SDK never reports shortly after the caller aborted', async () => {
+      mock.create.mockImplementation(SDK_NEVER);
+      const controller = new AbortController();
+      const outcome = settle(client.generate({ ...request(), signal: controller.signal, timeoutMs: 60_000 }));
+      await vi.advanceTimersByTimeAsync(1_000);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(501);
+      await expect(outcome).resolves.toBe('AI_ABORTED');
+      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'aborted' });
+    });
+
+    it('does not multiply the wall time through SDK retries: a fake SDK that retries 529 for 20 s each honours maxRetries 0', async () => {
+      const attempts: number[] = [];
+      // Models the real SDK default (2 retries) when nothing is passed: every attempt takes 20 s and ignores the signal.
+      mock.create.mockImplementation(async (_body: unknown, options: { maxRetries?: number }) => {
+        for (let attempt = 0; attempt <= (options.maxRetries ?? 2); attempt += 1) {
+          attempts.push(attempt);
+          await new Promise((resolve) => setTimeout(resolve, 20_000));
+        }
+        throw new mock.errors.APIError('overloaded');
+      });
+      const started = Date.now();
+      const outcome = settle(client.generate({ ...request(), timeoutMs: 25_000 }));
+      await vi.advanceTimersByTimeAsync(20_000);
+      await expect(outcome).resolves.toBe('AI_PROVIDER_ERROR');
+      expect(Date.now() - started).toBeLessThanOrEqual(25_500);
+      expect(attempts).toEqual([0]);
+    });
+
+    it('ignores a late answer after the cutoff without an unhandled rejection', async () => {
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        mock.create.mockImplementation(() => new Promise((_, reject) => setTimeout(() => reject(new mock.errors.APIConnectionError()), 10_000)));
+        const outcome = settle(client.generate({ ...request(), timeoutMs: 1_000 }));
+        await vi.advanceTimersByTimeAsync(1_501);
+        await expect(outcome).resolves.toBe('AI_TIMEOUT');
+        await vi.advanceTimersByTimeAsync(20_000);
+        vi.useRealTimers();
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(unhandled).not.toHaveBeenCalled();
+      } finally { process.off('unhandledRejection', unhandled); }
+    });
+  });
+
+  it('defaults configuration without a key and exposes it through the typed facade', () => {
+    expect(envSchema.shape.AI_MODEL.parse(undefined)).toBe('claude-haiku-5-5');
+    expect(envSchema.shape.ANTHROPIC_API_KEY.parse(undefined)).toBe('');
+    expect(envSchema.shape.AI_BASE_URL.parse(undefined)).toBe('');
+    expect(envSchema.shape.AI_MONTHLY_BUDGET_USD.parse(undefined)).toBe(20);
+    expect(envSchema.shape.AI_LEASE_TTL_SECONDS.parse(undefined)).toBe(120);
+    expect(envSchema.shape.AI_MONTHLY_BUDGET_USD.parse('0.5')).toBe(0.5);
+    expect(() => envSchema.shape.AI_MONTHLY_BUDGET_USD.parse('-1')).toThrow();
+    const values: Record<string, unknown> = { AI_MODEL: 'claude-haiku-5-5', ANTHROPIC_API_KEY: '', AI_BASE_URL: '', AI_MONTHLY_BUDGET_USD: 0.5, AI_LEASE_TTL_SECONDS: 120, AI_PROPOSAL_DAILY_ATTEMPTS: 10, AI_DRAFT_DAILY_LIMIT: 20, AI_USER_MONTHLY_BUDGET_USD: 0.5 };
+    // AI-12 F5: the two per-user limits are per plan now; the facade no longer exposes them even when the env sets them.
+    const facade = new Config({ get: (name: string) => values[name] } as never);
+    expect(facade.ai).toEqual({ model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 500_000n, leaseTtlSeconds: 120, draftDailyLimit: 20 });
+    expect(envSchema.shape.AI_DRAFT_DAILY_LIMIT.parse(undefined)).toBe(20);
+    // AI-12 F5 review: the deprecated per-user limits accept anything (an old .env never blocks the boot) and are never read.
+    for (const value of [undefined, '', '0', '-1', 'abc', '10']) {
+      expect(() => envSchema.shape.AI_PROPOSAL_DAILY_ATTEMPTS.parse(value)).not.toThrow();
+      expect(() => envSchema.shape.AI_USER_MONTHLY_BUDGET_USD.parse(value)).not.toThrow();
+    }
+  });
+
+  it('AI-12 F5: warns once at boot about the deprecated per-user env limits, and only when they are set', () => {
+    expect(deprecatedAiEnvWarning({})).toBeNull();
+    expect(deprecatedAiEnvWarning({ AI_PROPOSAL_DAILY_ATTEMPTS: '', AI_USER_MONTHLY_BUDGET_USD: '  ' })).toBeNull();
+    const one = deprecatedAiEnvWarning({ AI_PROPOSAL_DAILY_ATTEMPTS: '10' });
+    expect(one).toMatch(/AI_PROPOSAL_DAILY_ATTEMPTS/);
+    expect(one).not.toMatch(/AI_USER_MONTHLY_BUDGET_USD/);
+    expect(one!.split('\n')).toHaveLength(1);
+    expect(deprecatedAiEnvWarning({ AI_PROPOSAL_DAILY_ATTEMPTS: '10', AI_USER_MONTHLY_BUDGET_USD: '0.5' })).toMatch(/AI_PROPOSAL_DAILY_ATTEMPTS, AI_USER_MONTHLY_BUDGET_USD/);
+    const base = {
+      DATABASE_URL: 'postgresql://x@localhost/x', JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32),
+      S3_ENDPOINT: 'http://localhost:9000', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', ASSET_PUBLIC_URL: 'http://localhost:9000/b',
+    };
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(() => validateEnv({ ...base, AI_USER_MONTHLY_BUDGET_USD: '-1', AI_PROPOSAL_DAILY_ATTEMPTS: 'x' })).not.toThrow();
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockClear();
+      validateEnv(base);
+      expect(warn).not.toHaveBeenCalled();
+    } finally { warn.mockRestore(); }
+  });
+});

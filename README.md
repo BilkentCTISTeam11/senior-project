@@ -79,6 +79,14 @@ Accounts after `pnpm seed`: admin `admin@keyif.local` / `admin12345`; vendors `<
 
 CI (`.github/workflows/ci.yml`) runs the first two groups, the generated API client check and an iOS/Android/web bundle of the mobile app on every pull request and on every push to `main`; the browser suites, Maestro and the k6 test are run by hand. Nothing deploys automatically: the demo is updated with `infra/deploy.sh <tag>` on the ai-server (`docs/ops/deploy-ai-server.md`).
 
+### Worker: scan repair (AI-08)
+
+With `BLENDER_MODE=local|docker` the worker analyses vendor scans and may create a repaired, non-current version for admin review. Before/after
+review PNGs are written to a **private** bucket named by `S3_REVIEW_BUCKET` (worker and API; create it yourself, never the public asset bucket).
+Without it the repair still runs but no previews exist; the worker logs a warning at start-up and per job. Timeouts: `REPAIR_TASK_TIMEOUT_MS`,
+`SCAN_CHECKPOINT_TIMEOUT_MS` (see `.env.example`). The Blender scripts are verified on synthetic fixtures with a real Blender:
+`RUN_BLENDER_REPAIR_INTEGRATION=1 BLENDER_MODE=local pnpm --filter @keyif/worker test src/repair/repair.integration.test.ts`.
+
 ## Conventions
 
 - Units: metres; Y-up, right-handed (CON-07). Room/scene documents validate against `@keyif/scene-schema`; the same `@keyif/scene-engine` runs in the browser on every drag and on the server at every save.

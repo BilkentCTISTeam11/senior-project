@@ -7,6 +7,7 @@ import {
   effectiveAnchor,
   toCaptureKey,
   type CapturedObject,
+  type CurtainRail,
   type AnchorType,
   type RoomDocument,
   type SceneDocument,
@@ -123,6 +124,22 @@ const CHAIR_CATEGORIES = new Set(['sandalye', 'tabure', 'bar-taburesi']);
 /** A curtain only makes sense over a window (task 18); flagged as a WARNING, never blocked — a
  *  purely decorative curtain elsewhere is a legitimate choice. */
 export const CURTAIN_CATEGORIES = new Set(['perde']);
+
+/**
+ * AI-07 E6c: how far from its wall a WALL item's centre belongs. A curtain hanging from a rail on its wall (`railAt` at
+ * `along`) is centred on the rod, `CURTAIN_RAIL_STANDOFF` off the wall (`curtainOnRail`); every other wall item has its back
+ * face on the wall (`depth / 2`). Shared by the wall re-attachment (`wallReproject.ts`) and the AI layout solver.
+ */
+export function wallCentreDistance(
+  dims: Pick<ProductDims, 'depth' | 'categorySlug'>,
+  rails: readonly CurtainRail[] | undefined,
+  wallIndex: number | undefined,
+  along: number,
+): number {
+  return CURTAIN_CATEGORIES.has(dims.categorySlug ?? '') && railAt(rails, wallIndex, along) !== null
+    ? CURTAIN_RAIL_STANDOFF
+    : dims.depth / 2;
+}
 const CURTAIN_NOT_ON_RAIL_MESSAGE =
   'A curtain can only hang from a ceiling korniş or a wall rail. Add one over the window first.';
 const CURTAIN_LEGACY_MESSAGE =
@@ -534,23 +551,17 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boole
     } else {
       // The item's back face must sit on the wall line: centre depth/2 from the wall, within tolerance, and not through it.
       const d = signedDistanceToWall(p.fp.cx, p.fp.cz, wall.start, wall.inwardNormal);
-      const expected = p.dims.depth / 2;
-      if (d < expected - ctx.wallTolerance) {
+      // AI-07 E6c: a curtain hanging from a rail on its wall is centred on the rod, CURTAIN_RAIL_STANDOFF off the wall
+      // (`curtainOnRail`), not with its back on the wall. Penetration still uses the back face.
+      const expected = wallCentreDistance(p.dims, scene.curtainRails, p.item.wallIndex, projectAlongWall(p.fp.cx, p.fp.cz, wall));
+      if (d - p.dims.depth / 2 < -ctx.wallTolerance) {
         issues.push({
           code: 'WALL_PENETRATION',
           severity: 'BLOCK',
           itemIds: [p.id],
           message: 'This item goes through the wall.',
         });
-      } else if (
-        d > expected + ctx.wallTolerance &&
-        // 57-D: a curtain on a korniş or rail hangs centred on its rod, the rail standoff out.
-        !(
-          CURTAIN_CATEGORIES.has(p.dims.categorySlug ?? '') &&
-          d <= CURTAIN_RAIL_STANDOFF + ctx.wallTolerance &&
-          railAt(scene.curtainRails, p.item.wallIndex, projectAlongWall(p.fp.cx, p.fp.cz, wall))
-        )
-      ) {
+      } else if (Math.abs(d - expected) > ctx.wallTolerance) {
         // CV2-12b: the back face floats off the wall (e.g. the room grew); WARNING only, the editor re-attaches it.
         issues.push({
           code: 'WALL_ITEM_DETACHED',

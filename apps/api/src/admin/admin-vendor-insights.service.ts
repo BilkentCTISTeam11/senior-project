@@ -86,7 +86,8 @@ export class AdminVendorInsightsService {
         this.prisma.inquiryThread.count({ where: { vendorId, status: InquiryStatus.OPEN } }),
         this.responseTime(vendorId, since),
         quotaUsage(this.prisma, vendorId, vendor.plan, now),
-        this.prisma.asset3D.count({ where: { product: { vendorId }, status: AssetStatus.REJECTED, reviewedAt: { gte: since } } }),
+        // AI-08 repair children are system-made versions, not the vendor's uploads.
+        this.prisma.asset3D.count({ where: { product: { vendorId }, repairSourceAssetId: null, status: AssetStatus.REJECTED, reviewedAt: { gte: since } } }),
         this.prisma.reviewReply.count({ where: { vendorId, status: ReplyStatus.REJECTED, decidedAt: { gte: since } } }),
         this.prisma.vendorAppeal.groupBy({ by: ['status'], where: { vendorId }, _count: { _all: true } }),
         this.lastActivity([{ id: vendor.id, updatedAt: vendor.updatedAt }]),
@@ -190,7 +191,7 @@ export class AdminVendorInsightsService {
         select: { name: true, createdAt: true, contentUpdatedAt: true },
       }),
       this.prisma.asset3D.findMany({
-        where: { product: { vendorId } },
+        where: { product: { vendorId }, repairSourceAssetId: null },
         orderBy: { createdAt: 'desc' },
         take,
         select: { createdAt: true, version: true, product: { select: { name: true } } },

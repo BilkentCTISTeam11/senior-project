@@ -20,5 +20,7 @@ import { AppConfigService } from '../config/app-config.service';
       }),
     }),
   ],
+  // Re-exported so route-level guards in other modules (AiUserThrottlerGuard) can inject the same options and storage.
+  exports: [ThrottlerModule],
 })
 export class RateLimitModule {}

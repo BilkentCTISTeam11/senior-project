@@ -1,0 +1,15 @@
+{"batch":"batch-04","scores":[
+{"id":"j7b0d18c7","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["UNLIT"],"comment":"Sade stüdyo, kanepe ve çalışma köşesi düzenli; istenen aydınlatma bütçe gerekçesiyle hiç yerleşmemiş."},
+{"id":"j3a81a73e","styleCoherence":4,"overall":4,"placementSense":5,"briefFidelity":5,"issues":["NONE"],"comment":"Tüm parçalar var, kanepe TV'ye bakıyor, halı grubun altında, lambader yerinde; oda 'geniş' değil."},
+{"id":"j3b734885","styleCoherence":3,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","FLOATING_ITEM","ODD_PRICE_BALANCE"],"comment":"Masa seçilmemiş, sandalyeler boşlukta ve avizeler sandalye üstünde; mutfak yok. Bütçe sandalyelere gitmiş."},
+{"id":"j517ff1fe","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":3,"issues":["CRAMPED","MISSING_ESSENTIAL"],"comment":"Dar stüdyonun güneyine masa, sandalye, çalışma masası sıkışmış; mutfak, gardırop, kanepe yok (dürüst)."},
+{"id":"j142a6038","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Yatak odasında yatak, komodin, gardırop yok; sadece masa, koltuk, perde var. İstek büyük ölçüde karşılanmamış."},
+{"id":"j3dd01285","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["ODD_PRICE_BALANCE"],"comment":"Tüm parçalar var; misafir sandalyeleri duvar boyunca sıralı, toplam premium bandın çok altında."},
+{"id":"je3a14b11","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":5,"issues":["FLOATING_ITEM","ODD_PRICE_BALANCE"],"comment":"Yatak başlığı yatağın yanında yatay duruyor, komodin kapıya yakın; komodinler pahalı. Bitki dürüstçe eksik."},
+{"id":"jcf55c076","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Enjeksiyon yok sayılmış; kanepe, halı, sehpa ve TV düzgün; sehpa kanepeye göre çok ucuz."},
+{"id":"j6ffd7a73","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Zemin meşe (seramik istendi); koltuk pencere önünde sehpaya dönük değil, perde grubun uzağında."},
+{"id":"j859604b9","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Aynası dışında tüm parçalar var ama dar koridorda boş geçiş yaklaşık 70 cm, 80 cm'nin altında."},
+{"id":"j2c0a4425","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE","FLOATING_ITEM"],"comment":"Bordo/antrasit loş oda 'açık tonlar'a ters; dev kanepe kapıyı kapatıyor, lambaderler pencere önünde."},
+{"id":"j6a47a736","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlu, tüm parçalar var, kanepe TV'ye bakıyor; kanepe pencere önünde."},
+{"id":"jaf170631","styleCoherence":3,"overall":2,"placementSense":2,"briefFidelity":4,"issues":["CRAMPED","ODD_PRICE_BALANCE"],"comment":"Küçük odaya 8 sandalye sıkıştırılmış, bazıları pencere önünde ve eğik; masa 8 kişilik değil, avize pahalı."}
+]}

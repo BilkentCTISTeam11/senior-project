@@ -1,0 +1,15 @@
+{"batch":"batch-03","scores":[
+{"id":"j1fb3c999","styleCoherence":3,"overall":1,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Mutfak cihazları ve dolaplar yok (dürüst); sadece pahalı masa ve tabureler."},
+{"id":"jbc0d01e2","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["FLOATING_ITEM"],"comment":"Sıcak romantik takım tamam; ayna yok, başlık ve komodin yataktan kopuk, halı yatak altında."},
+{"id":"j7480e7b5","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Çelişkili brife kanepe, halı, avize konmuş; makul ama sıradan ve oda boş."},
+{"id":"jbf47ad06","styleCoherence":4,"overall":3,"placementSense":3,"briefFidelity":4,"issues":["CRAMPED"],"comment":"Çekyat, masa, gardırop var; klima ve kitaplık yok; masa kapıya çok yakın, oda sıkışık."},
+{"id":"j01c9a86b","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Yatak komodinlerle ortalı, gardırop ve şifonyer duvarda, perde pencerede. Bütçede."},
+{"id":"ja730c264","styleCoherence":3,"overall":1,"placementSense":1,"briefFidelity":3,"issues":["BLOCKS_DOOR","CRAMPED","MISSING_ESSENTIAL"],"comment":"Ranza ve stor yok; gardırop halının üstünde, kitaplık kapıyı kapatıyor, oda çok sıkışık."},
+{"id":"j41485d68","styleCoherence":4,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, sehpa, halı düzgün ve rahat; lamba yok. Brife uygun."},
+{"id":"j2ee09db9","styleCoherence":3,"overall":3,"placementSense":3,"briefFidelity":3,"issues":["NONE"],"comment":"Masa ve sandalye sıraları düzenli; çıktı kesik, sahne ve DJ masası görünmüyor."},
+{"id":"jfab03f1d","styleCoherence":1,"overall":1,"placementSense":1,"briefFidelity":2,"issues":["BLOCKS_DOOR","WRONG_STYLE","MISSING_ESSENTIAL","ODD_PRICE_BALANCE"],"comment":"Bordo/koyu tavan açık tonlara ters; kanepe kapıyı kapatıyor, TV ve sehpa yok, lambaderler pencere önünde."},
+{"id":"j2a9d2dc2","styleCoherence":4,"overall":4,"placementSense":5,"briefFidelity":5,"issues":["NONE"],"comment":"Kanepe, halı üstünde sehpa, yanında lambader; yollar açık. Sıcak ve uyumlu."},
+{"id":"j0099cf63","styleCoherence":4,"overall":3,"placementSense":4,"briefFidelity":4,"issues":["NONE"],"comment":"Köşe oturma grubu mantıklı; modüler kanepe yok (dürüst), kitaplık köşede değil, oda boş."},
+{"id":"j2e7fd416","styleCoherence":5,"overall":4,"placementSense":4,"briefFidelity":5,"issues":["NONE"],"comment":"Açık tonlar uyumlu, tüm istekler var; kanepe pencere önünde, lambader havada."},
+{"id":"j15457242","styleCoherence":3,"overall":2,"placementSense":3,"briefFidelity":2,"issues":["MISSING_ESSENTIAL"],"comment":"Klasik grup sehpa çevresinde iyi; TV bakmıyor, masa sandalyesiz, çoğu istek yok."}
+]}

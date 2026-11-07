@@ -35,6 +35,8 @@ export function ShareDialog({
   const [error, setError] = useState('');
   const [capturing, setCapturing] = useState(false);
   const mode = useEditorStore((s) => s.cameraMode);
+  // The share image is rendered from the live GL scene: never while an unapplied AI preview is shown.
+  const previewing = useEditorStore((s) => s.aiPreview !== null);
   const data = useSharing(designId);
   const tabs: Tab[] = image ? ['link', 'invite', 'image'] : ['link', 'invite'];
   useEffect(() => {
@@ -277,7 +279,7 @@ export function ShareDialog({
               <p className="mb-3 text-sm">{t('share.imageInfo')}</p>
               <span title={mode === 'FLOOR_PLAN' ? t('share.image3dOnly') : undefined}>
                 <Button
-                  disabled={mode === 'FLOOR_PLAN'}
+                  disabled={mode === 'FLOOR_PLAN' || previewing}
                   loading={capturing}
                   onClick={() =>
                     void act(async () => {

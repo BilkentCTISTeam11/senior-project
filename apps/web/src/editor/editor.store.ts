@@ -5,6 +5,7 @@ import {
   type AnchorType,
   type CurtainRailMount,
   type MaterialRef,
+  type CurtainRail,
   type ExteriorLight,
   effectiveAnchor,
   isColorHex,
@@ -117,6 +118,8 @@ import {
   defaultSpotItemId,
   isDefaultSpot,
 } from '@keyif/scene-engine';
+import { type AiMergeContext, type AiProposal, type AiSelection } from './ai/ai.types';
+import { mergeAiProposal, AiMergeError, newBlockIssues } from './ai/mergeProposal';
 import { buildPlacedItem } from './buildPlacedItem';
 import { placeDecision } from './placementLimit';
 import {
@@ -133,6 +136,7 @@ import {
 } from './runs';
 import { capturedPermissions, clampCapturedMove, withCapturedEdit } from './capturedEdits';
 import { type EditorProduct } from './editor.api';
+import { editorProductIds } from './surfaceProducts';
 import { isPickerMember } from '../catalog/family';
 import { CEILING_RECESS_NOTICE, recessNoticeKey } from './recessNotices';
 import { DEFAULT_DOOR_SIZE, DEFAULT_WINDOW_SIZE } from './openings';
@@ -174,13 +178,16 @@ export type Sheet =
   | 'structures'
   | 'lighting'
   | 'variant'
-  | 'cost';
+  | 'cost'
+  | 'ai';
 
 const UNDO_DEPTH = 30; // FR-DSN-10
 /** Metres. Applied the first time a baseboard is turned on; the height slider then owns it. */
 export const DEFAULT_BASEBOARD_HEIGHT = 0.1;
 export const BASEBOARD_HEIGHT_MIN = 0.04;
 export const BASEBOARD_HEIGHT_MAX = 0.2;
+
+export type AiPhase = 'idle' | 'pending' | 'review';
 
 export type PlacementResult<T = undefined> = { ok: true; value: T } | { ok: false; reason: string };
 export interface SurfacePick {
@@ -342,6 +349,22 @@ export interface EditorState {
   planZoom: number;
   /** Which cm overlays are on: room walls, product dimensions, spacing (per viewer, remembered in localStorage). */
   measurements: MeasurementPrefs;
+  /**
+   * AI-06: `pending` while a proposal request runs, `review` while its result is under review. Both lock editing
+   * (see `AI_LOCK_EXEMPT`); only `ai.store` and the AI panel write these, through `setAiPhase`/`setAiPreview`.
+   */
+  aiPhase: AiPhase;
+  /** The merged scene the review shows in place of `scene` (Viewport, FloorPlanView); never saved, never undone. */
+  aiPreview: SceneDocument | null;
+  aiPreviewValidation: ValidationResult | null;
+  setAiPhase: (phase: AiPhase) => void;
+  setAiPreview: (scene: SceneDocument | null, validation: ValidationResult | null) => void;
+  /** Applies the selected part of a proposal as ONE commit (one undo step); every new or moved item is `origin: 'AI'`. */
+  applyAiProposal: (
+    proposal: AiProposal,
+    selection: AiSelection,
+    context?: AiMergeContext,
+  ) => PlacementResult<{ itemIds: string[]; finishCount: number }>;
   /**
    * CV2-16a: `high` draws panel and linear lights as real area lights (desktop only, remembered in localStorage like
    * `measurements`); `standard` keeps the downward cone. Not offered on touch.
@@ -531,6 +554,12 @@ export interface EditorState {
    * it out again so the procedural style and colour show. One undo step either way.
    */
   setOpeningProduct: (openingId: string, product: { productId: string; variantId?: string } | null) => void;
+  /**
+   * AI-07 E6f: after an approved opening resize (the room PATCH already went through `setRoom`), fits the suggested product and
+   * widens the curtain rails over the old opening span in ONE commit, so one undo takes both back (the room change stays, as
+   * in task 50-A). Locked like every editing action while a proposal is pending or in review.
+   */
+  fitOpeningProduct: (openingId: string, product: { productId: string }, railPatch?: OpeningRailPatch) => void;
   setExteriorLight: (
     patch: Omit<Partial<ExteriorLight>, 'colorTemp'> & {
       /** `null` clears back to the mode's implicit default (daylight white). */
@@ -624,7 +653,18 @@ export interface EditorState {
  * id even if the rail got shorter under it. A curtain off every rail is left where it is
  * (validation blocks it).
  */
-function hangCurtains(
+/** The rail a curtain at `along` metres on its wall hangs from, if any (the span plus a 0.3 m margin). */
+export function railCarrying(
+  rails: readonly CurtainRail[] | undefined,
+  wallIndex: number | undefined,
+  along: number,
+): CurtainRail | undefined {
+  return (rails ?? []).find(
+    (r) => r.wallIndex === wallIndex && along >= r.offset - 0.3 && along <= r.offset + r.length + 0.3,
+  );
+}
+
+export function hangCurtains(
   scene: SceneDocument,
   room: RoomDocument,
   products: Record<string, EditorProduct>,
@@ -654,6 +694,63 @@ function hangCurtains(
     return { ...item, position: { x: hung.x, y: hung.y, z: hung.z } };
   });
   return changed ? { ...scene, items } : scene;
+}
+
+/** The scene with a door/window product fitted into (or, with null, taken out of) an opening's finish (task 50-A). */
+function withOpeningProduct(
+  s: SceneDocument,
+  openingId: string,
+  product: { productId: string; variantId?: string } | null,
+): SceneDocument {
+  const existing = s.openings ?? [];
+  const { productId: _p, variantId: _v, ...rest } = existing.find((o) => o.openingId === openingId) ?? { openingId };
+  const next: OpeningFinish = {
+    ...rest,
+    openingId,
+    ...(product ? { productId: product.productId, ...(product.variantId ? { variantId: product.variantId } : {}) } : {}),
+  };
+  const others = existing.filter((o) => o.openingId !== openingId);
+  // A finish left with nothing but its id is dropped, so taking a product out restores the
+  // scene byte for byte when no style or colour was ever set.
+  return { ...s, openings: Object.keys(next).length > 1 ? [...others, next] : others };
+}
+
+/** AI-07 E6f: the opening's span on its wall before the resize; rails that covered it follow the new opening. */
+export interface OpeningRailPatch {
+  oldSpan: { offset: number; width: number };
+}
+
+/**
+ * AI-07 E6f: the scene after an approved opening resize: the product fitted, and every rail on the opening's wall whose span
+ * covered the old opening (any rail, also one the user made; review M5e) widened to at least `railForWindow` of the resized
+ * opening, never shrunk. Curtains on a widened rail re-hang (`hangCurtains`). `room` is the resized room.
+ */
+export function fitOpeningScene(
+  scene: SceneDocument,
+  room: RoomDocument,
+  openingId: string,
+  product: { productId: string },
+  products: Record<string, EditorProduct>,
+  railPatch?: OpeningRailPatch,
+): SceneDocument {
+  const fitted = withOpeningProduct(scene, openingId, product);
+  const opening = room.openings.find((o) => o.id === openingId && o.type === 'WINDOW');
+  const wall = opening ? wallsOf(room.floorPolygon)[opening.wallIndex] : undefined;
+  if (!railPatch || !opening || !wall || !fitted.curtainRails?.length) return fitted;
+  const { offset, width } = railPatch.oldSpan;
+  let widened = false;
+  const curtainRails = fitted.curtainRails.map((rail) => {
+    const covers = rail.wallIndex === opening.wallIndex && rail.offset <= offset + 1e-6 && rail.offset + rail.length >= offset + width - 1e-6;
+    if (!covers) return rail;
+    const fresh = railForWindow(opening, wall, room, rail.id);
+    const start = Math.min(rail.offset, fresh.offset);
+    const end = Math.max(rail.offset + rail.length, fresh.offset + fresh.length);
+    const height = Math.max(rail.height, fresh.height);
+    if (Math.abs(start - rail.offset) < 1e-6 && Math.abs(end - start - rail.length) < 1e-6 && Math.abs(height - rail.height) < 1e-6) return rail;
+    widened = true;
+    return { ...rail, offset: start, length: end - start, height };
+  });
+  return widened ? hangCurtains({ ...fitted, curtainRails }, room, products) : fitted;
 }
 
 /** 57-D: the ids of the curtains hanging on a rail (`railAt` along their wall). */
@@ -1949,8 +2046,153 @@ function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: str
 /** Reason a root drag frame was refused (a carried recessed guest no longer fits), shown once when the drag ends. */
 let refusedDragNotice: string | null = null;
 
+/**
+ * The pure core of `replaceItem` (also used by the AI review to trial-swap a proposed product): the scene with the item's
+ * product swapped in place, or the reason it is refused. Nothing in the store changes.
+ */
+export function computeReplacement(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: Record<string, EditorProduct>,
+  itemId: string,
+  product: EditorProduct,
+  /** CV2-04g §4: the baselines the ceiling rules validate against; without them (a proposal merge) that one check is skipped. */
+  baselines?: Pick<EditorState, 'validationBaseline' | 'surfaceValidationBaseline' | 'customFurnitureBaseline'>,
+): PlacementResult<SceneDocument> {
+  const item = scene.items.find((i) => i.id === itemId);
+  if (!item) return { ok: false, reason: 'editor.surface.replaceRefused' };
+  if (isRunLocked(scene, itemId)) return { ok: false, reason: RUN_LOCKED };
+  if (isCustomFurnitureItem(item)) return { ok: false, reason: CUSTOM_SWAP_REFUSED };
+  // The swap keeps the item where it is, so the new product must allow that placement (D8).
+  if (!allowedAnchorsOf(product).includes(item.anchor))
+    return { ok: false, reason: 'editor.replaceAnchorRefused' };
+  const replaceFlagOff = ceilingRecessProductRefusal(product);
+  if (replaceFlagOff) return { ok: false, reason: replaceFlagOff };
+  const size = geometricSize(product);
+  // Task 61 (S4): no new too-tall item; one that already was too tall may be swapped for another (not new).
+  const current = effectiveProduct(item, products[item.productId]);
+  if (
+    item.anchor !== 'SURFACE' &&
+    tallerThanRoom(room, size.height) &&
+    !(current && tallerThanRoom(room, geometricSize(current).height))
+  )
+    return { ok: false, reason: 'editor.tooTallForRoom' };
+  // A wall item stays on its wall: back face flush for the new depth, inside the wall's ends for
+  // the new width.
+  let { x, z } = item.position;
+  const walls = wallsOf(room.floorPolygon);
+  let wall =
+    item.anchor === 'WALL' && item.wallIndex !== undefined ? walls[item.wallIndex] : undefined;
+  // A wall item whose wall is unknown (no stored index, or an index the room no longer has) is re-attached to the wall
+  // nearest its back, like the floor -> wall switch does; keeping its old x/z would leave the new depth through the wall.
+  if (item.anchor === 'WALL' && !wall) {
+    wall =
+      nearestMountWall(walls, [x, z], backFaceMidpoint(x, z, item.rotationY, size.depth), size.width) ?? undefined;
+    if (!wall) return { ok: false, reason: 'editor.mount.noWall' };
+  }
+  if (wall) ({ x, z } = wallMountPoint(wall, alongWall(wall, x, z), size));
+  // 57-D: a curtain only ever replaces into a place on a korniş or a rail, and hangs on its rod
+  // (centred at the rail standoff, its top at the rod, the whole curtain on the rail).
+  if (isCurtainProduct(product)) {
+    if (item.anchor !== 'WALL') return { ok: false, reason: 'editor.curtainRail.only' };
+    const rail = wall ? railAt(scene.curtainRails, wall.index, alongWall(wall, x, z)) : null;
+    if (!wall || !rail) return { ok: false, reason: 'editor.curtainRail.needRail' };
+    const hung = curtainOnRail(rail, wall, alongWall(wall, x, z), size.height, railHeight(rail, room), size.width);
+    ({ x, z } = hung);
+  }
+  // Fixed-height items (spots, curtains) keep the ceiling line `pinFixedItems` holds them to (a
+  // curtain on its rail's rod); anything else stays under the lowest ceiling over its new footprint (C7).
+  const pinned = pinnedY(
+    room,
+    scene,
+    { ...item, productId: product.id, position: { x, y: 0, z }, ...(wall ? { wallIndex: wall.index } : {}) },
+    { ...products, [product.id]: product },
+    product,
+    scene.curtainRails,
+    0,
+  );
+  const maxY = Math.max(
+    0,
+    lowestCeilingOver(room, x, z, size, placedItemRotationY(item, room.floorPolygon)) -
+      size.height,
+  );
+  const y =
+    pinned ??
+    (item.anchor === 'CEILING'
+      ? maxY
+      : item.anchor === 'WALL'
+        ? Math.min(item.position.y, maxY)
+        : item.anchor === 'SURFACE' ? item.position.y : floorElevationAt(room, x, z));
+  let next: PlacedItem = {
+    ...item,
+    productId: product.id,
+    assetVersion: product.asset?.version ?? 1,
+    variantId: null,
+    position: { x, y, z },
+    // A wall item faces into the room from its wall (the stored angle can be stale or missing).
+    ...(item.anchor === 'WALL' && wall
+      ? { wallIndex: wall.index, rotationY: normalizeAngle(Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1])) }
+      : {}),
+  };
+  const updatedProducts = { ...products, [product.id]: product };
+  // The whole replacement is proposed first and refused as a whole: a recess refusal carries its own reason,
+  // and nothing is committed (scene, products and history stay as they were).
+  if (item.anchor === 'SURFACE') {
+    const supported = supportGuestDetailed(room, scene.items, updatedProducts, next);
+    if (!supported.ok) return { ok: false, reason: supported.reason ?? 'editor.surface.replaceRefused' };
+    next = supported.item;
+  }
+  let items = carryGuests(
+    scene,
+    { ...scene, items: scene.items.map((i) => (i.id === itemId ? next : i)) },
+    room,
+  ).items;
+  const dimsAfter = dimsOf(updatedProducts);
+  for (const guest of items.filter((i) => i.parentItemId === itemId)) {
+    // Each guest needs the capability that fits it: carriesItems for an ordinary one, acceptsRecessed for a recessed one.
+    const recessedGuest = isRecessGuest(itemDims(guest, dimsAfter));
+    const capable = recessedGuest ? product.acceptsRecessed === true : product.carriesItems;
+    const supported = capable
+      ? supportGuestDetailed(room, items, updatedProducts, guest)
+      : ({ ok: false, reason: recessedGuest ? recessNoticeKey('recess-host-disabled') : null } as const);
+    if (!supported.ok) return { ok: false, reason: supported.reason ?? 'editor.surface.replaceRefused' };
+    items = items.map((i) => (i.id === guest.id ? supported.item : i));
+  }
+  // CV2-04g §4: the ceiling rules run on the replacement before anything is committed.
+  if (baselines && next.anchor === 'CEILING' && isCeilingRecessGuest(itemDims(next, dimsAfter))) {
+    const refusal = ceilingRecessRefusal(room, { ...scene, items }, updatedProducts, itemId, baselines);
+    if (refusal) return { ok: false, reason: refusal };
+  }
+  const isFixture = product.fixtureType !== 'NONE';
+  return {
+    ok: true,
+    value: {
+      ...scene,
+      items,
+      lighting: {
+        ...scene.lighting,
+        ...(!isFixture && scene.lighting.fixtureItemId === itemId ? { fixtureItemId: null } : {}),
+        ...(!isFixture && scene.lighting.fixtures
+          ? { fixtures: scene.lighting.fixtures.filter((fixture) => fixture.itemId !== itemId) }
+          : {}),
+        // CV2-16c2: a replaced default spot is an ordinary item from now on.
+        ...pruneDefaultSpotIds(scene.lighting, new Set([itemId])),
+      },
+    },
+  };
+}
+
 /** All new actions default to editing-only; only this explicit viewer allowlist bypasses the guard. */
 export const VIEWER_ACTIONS = new Set(['load', 'openSheet', 'setSheetSnap', 'setCameraMode', 'setElevationWall', 'enterWalkthrough', 'exitWalkthrough', 'requestCamera', 'setZoomAtLimit', 'toggleMeasurement', 'setOrbiting']);
+
+/** AI-06: the actions of the AI flow itself; they stay callable while a proposal is pending or under review. */
+export const AI_ACTIONS = new Set(['setAiPhase', 'setAiPreview', 'applyAiProposal']);
+/**
+ * Actions that still work while `aiPhase !== 'idle'`: `commit` (every user-facing mutation is itself locked, and
+ * `applyAiProposal` needs it), `markSaved` (a save in flight keeps the editor version current), `addProducts` (the
+ * review's product batch), `setHoveredItem` and `setName` (the name is not part of the scene a proposal was made for).
+ */
+export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit']);
 
 function guardEditing(action: (...args: never[]) => unknown, readOnly: () => boolean, fallback: unknown) {
   return (...args: never[]) => readOnly() ? fallback : action(...args);
@@ -2164,6 +2406,74 @@ const state: EditorState = {
   zoomAtLimit: { in: false, out: false },
   planZoom: 1,
   measurements: readMeasurementsPref(),
+  aiPhase: 'idle',
+  aiPreview: null,
+  aiPreviewValidation: null,
+  setAiPhase: (aiPhase) =>
+    set(
+      aiPhase === 'pending'
+        ? {
+            aiPhase,
+            aiPreview: null,
+            aiPreviewValidation: null,
+            // Nothing the proposal was computed from may change, and nothing may keep a toolbar or a draft on screen.
+            selectedId: null,
+            selectedCapturedId: null,
+            surfacePick: null,
+            replaceTarget: null,
+            deleteTarget: null,
+            structureDrafts: null,
+            placementNotice: null,
+            wallPick: false,
+          }
+        : aiPhase === 'idle'
+          ? { aiPhase, aiPreview: null, aiPreviewValidation: null, selectedId: null }
+          : { aiPhase },
+    ),
+  setAiPreview: (aiPreview, aiPreviewValidation) => set({ aiPreview, aiPreviewValidation }),
+  applyAiProposal: (proposal, selection, context) => {
+    const { room, scene, products, designId, readOnly, aiPhase } = get();
+    if (readOnly || !room || !scene) return { ok: false, reason: 'editor.ai.blocked' };
+    if (proposal.designId !== designId || aiPhase === 'pending') return { ok: false, reason: 'editor.ai.blocked' };
+    let merged: SceneDocument;
+    try {
+      merged = mergeAiProposal({ current: scene, proposal, selection, room, products, ...context });
+    } catch (error) {
+      return {
+        ok: false,
+        reason:
+          error instanceof AiMergeError && error.code === 'PRODUCT_MISSING'
+            ? 'editor.ai.productsMissing'
+            : 'editor.ai.swapFailed',
+      };
+    }
+    if (merged === scene) return { ok: false, reason: 'editor.ai.nothingSelected' };
+    if (editorProductIds(merged, room).some((id) => !products[id]))
+      return { ok: false, reason: 'editor.ai.productsMissing' };
+    const validation = validateEditorScene(
+      room,
+      merged,
+      products,
+      get().validationBaseline,
+      get().surfaceValidationBaseline,
+      get().customFurnitureBaseline,
+    );
+    if (newBlockIssues(get().validation, validation).length > 0)
+      return { ok: false, reason: 'editor.ai.blocked' };
+    set({ aiPhase: 'idle', aiPreview: null, aiPreviewValidation: null, selectedId: null });
+    // ONE commit: one `past` entry, so one undo() restores the previous scene exactly.
+    get().commit(() => merged);
+    // New and moved items are the AI items that are not the very same object as before. AI-20b (architect review 6): an existing
+    // item changed by an approved suggestion is not an applied item (suggestions are counted on their own).
+    const previous = new Map(scene.items.map((item) => [item.id, item]));
+    const suggested = new Set(
+      (proposal.existingSuggestions ?? []).filter((s) => selection.acceptedSuggestions?.has(s.id)).map((s) => s.itemId),
+    );
+    const itemIds = merged.items
+      .filter((item) => item.origin === 'AI' && previous.get(item.id) !== item && !suggested.has(item.id))
+      .map((item) => item.id);
+    return { ok: true, value: { itemIds, finishCount: countFinishChanges(scene, merged) } };
+  },
   lightQuality: readLightQualityPref(),
   draftOpeningId: null,
   structureDrafts: null,
@@ -2247,6 +2557,9 @@ const state: EditorState = {
       draftOpeningId: null,
       replaceTarget: null,
       catalogBranch: null,
+      aiPhase: 'idle',
+      aiPreview: null,
+      aiPreviewValidation: null,
     });
   },
   addProducts: (products) =>
@@ -2426,6 +2739,8 @@ const state: EditorState = {
     ),
   openSheet: (sheet, options) =>
     set((s) => {
+      // While a proposal is pending or under review only the AI panel and the cost summary may open.
+      if (s.aiPhase !== 'idle' && sheet !== null && sheet !== 'ai' && sheet !== 'cost') return s;
       // 61-G: opening the floor sheet selects the floor, as a canvas click on it would.
       const target = !s.readOnly && options?.target
         ? options.target
@@ -2991,127 +3306,12 @@ const state: EditorState = {
   replaceItem: (itemId, product) => {
     const { room, scene, products } = get();
     if (!room || !scene) return { ok: false, reason: 'editor.surface.replaceRefused' };
-    const item = scene.items.find((i) => i.id === itemId);
-    if (!item) return { ok: false, reason: 'editor.surface.replaceRefused' };
-    if (isRunLocked(scene, itemId)) return { ok: false, reason: RUN_LOCKED };
-    if (isCustomFurnitureItem(item)) return { ok: false, reason: CUSTOM_SWAP_REFUSED };
-    // The swap keeps the item where it is, so the new product must allow that placement (D8).
-    if (!allowedAnchorsOf(product).includes(item.anchor))
-      return { ok: false, reason: 'editor.replaceAnchorRefused' };
-    const replaceFlagOff = ceilingRecessProductRefusal(product);
-    if (replaceFlagOff) return { ok: false, reason: replaceFlagOff };
-    const size = geometricSize(product);
-    // Task 61 (S4): no new too-tall item; one that already was too tall may be swapped for another (not new).
-    const current = effectiveProduct(item, products[item.productId]);
-    if (
-      item.anchor !== 'SURFACE' &&
-      tallerThanRoom(room, size.height) &&
-      !(current && tallerThanRoom(room, geometricSize(current).height))
-    )
-      return { ok: false, reason: 'editor.tooTallForRoom' };
-    // A wall item stays on its wall: back face flush for the new depth, inside the wall's ends for
-    // the new width.
-    let { x, z } = item.position;
-    const walls = wallsOf(room.floorPolygon);
-    let wall =
-      item.anchor === 'WALL' && item.wallIndex !== undefined ? walls[item.wallIndex] : undefined;
-    // A wall item whose wall is unknown (no stored index, or an index the room no longer has) is re-attached to the wall
-    // nearest its back, like the floor -> wall switch does; keeping its old x/z would leave the new depth through the wall.
-    if (item.anchor === 'WALL' && !wall) {
-      wall =
-        nearestMountWall(walls, [x, z], backFaceMidpoint(x, z, item.rotationY, size.depth), size.width) ?? undefined;
-      if (!wall) return { ok: false, reason: 'editor.mount.noWall' };
-    }
-    if (wall) ({ x, z } = wallMountPoint(wall, alongWall(wall, x, z), size));
-    // 57-D: a curtain only ever replaces into a place on a korniş or a rail, and hangs on its rod
-    // (centred at the rail standoff, its top at the rod, the whole curtain on the rail).
-    if (isCurtainProduct(product)) {
-      if (item.anchor !== 'WALL') return { ok: false, reason: 'editor.curtainRail.only' };
-      const rail = wall ? railAt(scene.curtainRails, wall.index, alongWall(wall, x, z)) : null;
-      if (!wall || !rail) return { ok: false, reason: 'editor.curtainRail.needRail' };
-      const hung = curtainOnRail(rail, wall, alongWall(wall, x, z), size.height, railHeight(rail, room), size.width);
-      ({ x, z } = hung);
-    }
-    // Fixed-height items (spots, curtains) keep the ceiling line `pinFixedItems` holds them to (a
-    // curtain on its rail's rod); anything else stays under the lowest ceiling over its new footprint (C7).
-    const pinned = pinnedY(
-      room,
-      scene,
-      { ...item, productId: product.id, position: { x, y: 0, z }, ...(wall ? { wallIndex: wall.index } : {}) },
-      { ...products, [product.id]: product },
-      product,
-      scene.curtainRails,
-      0,
-    );
-    const maxY = Math.max(
-      0,
-      lowestCeilingOver(room, x, z, size, placedItemRotationY(item, room.floorPolygon)) -
-        size.height,
-    );
-    const y =
-      pinned ??
-      (item.anchor === 'CEILING'
-        ? maxY
-        : item.anchor === 'WALL'
-          ? Math.min(item.position.y, maxY)
-          : item.anchor === 'SURFACE' ? item.position.y : floorElevationAt(room, x, z));
-    let next: PlacedItem = {
-      ...item,
-      productId: product.id,
-      assetVersion: product.asset?.version ?? 1,
-      variantId: null,
-      position: { x, y, z },
-      // A wall item faces into the room from its wall (the stored angle can be stale or missing).
-      ...(item.anchor === 'WALL' && wall
-        ? { wallIndex: wall.index, rotationY: normalizeAngle(Math.atan2(wall.inwardNormal[0], wall.inwardNormal[1])) }
-        : {}),
-    };
-    const updatedProducts = { ...get().products, [product.id]: product };
-    // The whole replacement is proposed first and refused as a whole: a recess refusal carries its own reason,
-    // and nothing is committed (scene, products and history stay as they were).
-    if (item.anchor === 'SURFACE') {
-      const supported = supportGuestDetailed(room, scene.items, updatedProducts, next);
-      if (!supported.ok) return { ok: false, reason: supported.reason ?? 'editor.surface.replaceRefused' };
-      next = supported.item;
-    }
-    let items = carryGuests(
-      scene,
-      { ...scene, items: scene.items.map((i) => (i.id === itemId ? next : i)) },
-      room,
-    ).items;
-    const dimsAfter = dimsOf(updatedProducts);
-    for (const guest of items.filter((i) => i.parentItemId === itemId)) {
-      // Each guest needs the capability that fits it: carriesItems for an ordinary one, acceptsRecessed for a recessed one.
-      const recessedGuest = isRecessGuest(itemDims(guest, dimsAfter));
-      const capable = recessedGuest ? product.acceptsRecessed === true : product.carriesItems;
-      const supported = capable
-        ? supportGuestDetailed(room, items, updatedProducts, guest)
-        : ({ ok: false, reason: recessedGuest ? recessNoticeKey('recess-host-disabled') : null } as const);
-      if (!supported.ok) return { ok: false, reason: supported.reason ?? 'editor.surface.replaceRefused' };
-      items = items.map((i) => (i.id === guest.id ? supported.item : i));
-    }
-    // CV2-04g §4: the ceiling rules run on the replacement before anything is committed.
-    if (next.anchor === 'CEILING' && isCeilingRecessGuest(itemDims(next, dimsAfter))) {
-      const refusal = ceilingRecessRefusal(room, { ...scene, items }, updatedProducts, itemId, get());
-      if (refusal) return { ok: false, reason: refusal };
-    }
-    const isFixture = product.fixtureType !== 'NONE';
+    const result = computeReplacement(room, scene, products, itemId, product, get());
+    if (!result.ok) return result;
     // The product cache changes only now that the replacement is accepted (a refusal leaves it untouched).
     if (!products[product.id] || (product.resolvedRecessDepth ?? 0) > 0 || product.recessPlacementReason)
       get().addProducts([product]);
-    get().commit((s) => ({
-      ...s,
-      items,
-      lighting: {
-        ...s.lighting,
-        ...(!isFixture && s.lighting.fixtureItemId === itemId ? { fixtureItemId: null } : {}),
-        ...(!isFixture && s.lighting.fixtures
-          ? { fixtures: s.lighting.fixtures.filter((fixture) => fixture.itemId !== itemId) }
-          : {}),
-        // CV2-16c2: a replaced default spot is an ordinary item from now on.
-        ...pruneDefaultSpotIds(s.lighting, new Set([itemId])),
-      },
-    }));
+    get().commit(() => result.value);
     return { ok: true, value: undefined };
   },
   swapFamilyMember: (itemId, product, freshCurrent) => {
@@ -3731,23 +3931,12 @@ const state: EditorState = {
         ],
       };
     }),
-  setOpeningProduct: (openingId, product) =>
-    get().commit((s) => {
-      const existing = s.openings ?? [];
-      const { productId: _p, variantId: _v, ...rest } =
-        existing.find((o) => o.openingId === openingId) ?? { openingId };
-      const next: OpeningFinish = {
-        ...rest,
-        openingId,
-        ...(product
-          ? { productId: product.productId, ...(product.variantId ? { variantId: product.variantId } : {}) }
-          : {}),
-      };
-      const others = existing.filter((o) => o.openingId !== openingId);
-      // A finish left with nothing but its id is dropped, so taking a product out restores the
-      // scene byte for byte when no style or colour was ever set.
-      return { ...s, openings: Object.keys(next).length > 1 ? [...others, next] : others };
-    }),
+  setOpeningProduct: (openingId, product) => get().commit((s) => withOpeningProduct(s, openingId, product)),
+  fitOpeningProduct: (openingId, product, railPatch) => {
+    const { room, products } = get();
+    if (!room) return;
+    get().commit((s) => fitOpeningScene(s, room, openingId, product, products, railPatch));
+  },
   setExteriorLight: (patch, options) => {
     const mutate = (scene: SceneDocument): SceneDocument => {
       const current = scene.lighting.exterior;
@@ -4269,10 +4458,33 @@ const state: EditorState = {
 };
   for (const [name, action] of Object.entries(state)) {
     if (typeof action !== 'function' || VIEWER_ACTIONS.has(name)) continue;
-    Object.assign(state, { [name]: guardEditing(action, () => get().readOnly, name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'duplicateItem' ? { ok: false, reason: 'READ_ONLY' } : name === 'addOpeningDraft' ? null : undefined) });
+    const fallback =
+      name === 'addBundle' ? [] : name === 'addItem' ? '' : name === 'duplicateItem' ? { ok: false, reason: 'READ_ONLY' } : name === 'addOpeningDraft' ? null : name === 'applyAiProposal' ? { ok: false, reason: 'editor.ai.blocked' } : undefined;
+    const lockable = !AI_ACTIONS.has(name) && !AI_LOCK_EXEMPT.has(name);
+    Object.assign(state, {
+      [name]: guardEditing(action, () => get().readOnly || (lockable && get().aiPhase !== 'idle'), fallback),
+    });
   }
   return state;
 });
+
+/** How many finish fields (surfaces, openings, baseboard, light mode) differ between two scenes; for the "applied" line. */
+function countFinishChanges(before: SceneDocument, after: SceneDocument): number {
+  const differs = (a: unknown, b: unknown) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
+  let count = 0;
+  if (differs(before.floor, after.floor)) count++;
+  if (differs(before.ceiling, after.ceiling)) count++;
+  if (differs(before.defaultWall, after.defaultWall)) count++;
+  const wallIndexes = new Set([...before.walls, ...after.walls].map((w) => w.wallIndex));
+  for (const index of wallIndexes)
+    if (differs(before.walls.find((w) => w.wallIndex === index), after.walls.find((w) => w.wallIndex === index))) count++;
+  const openingIds = new Set([...before.openings, ...after.openings].map((o) => o.openingId));
+  for (const id of openingIds)
+    if (differs(before.openings.find((o) => o.openingId === id), after.openings.find((o) => o.openingId === id))) count++;
+  if (differs(before.baseboard, after.baseboard)) count++;
+  if (before.lighting.preset !== after.lighting.preset) count++;
+  return count;
+}
 
 /** B3: after undo/redo the selection stays on what still exists in that scene, else it is cleared. */
 function keptSelection(

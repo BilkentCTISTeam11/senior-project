@@ -2510,6 +2510,57 @@ export interface paths {
         patch: operations["DesignsController_rename_v1"];
         trace?: never;
     };
+    "/api/v1/designs/{id}/ai/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the user accepted a proposal (AI_ACCEPT, once per proposal) */
+        post: operations["AiProposeController_accept_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/ai/alternatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Code-only "başka öner" for one slot of a stored proposal: product ids and prices, no model call, no allowance */
+        post: operations["AiProposeController_alternativesFor_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/ai/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose a scene for this design (never saved). Allow clients at least 75 s. */
+        post: operations["AiProposeController_propose_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs/{id}/check": {
         parameters: {
             query?: never;
@@ -3095,6 +3146,23 @@ export interface paths {
         get: operations["RoomsController_list_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/ai/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn a free-text description into a room draft (the body of POST /rooms/rect or /rooms/polygon). Nothing is saved. */
+        post: operations["RoomDraftController_draft_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4589,6 +4657,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AcceptDto: {
+            /** @description What the user actually applied; absent = the proposal-level counts. */
+            applied?: components["schemas"]["AppliedDto"];
+            requestKey: string;
+        };
         AcceptVendorInviteDto: {
             password: string;
             token: string;
@@ -4624,6 +4697,18 @@ export interface components {
             /** @description Members that customers can see; a family needs two to be shown as one. */
             visibleCount: number;
         };
+        AlternativesDto: {
+            /** @description Product ids already shown; never returned again. */
+            exclude?: string[];
+            /** @description 1..4, default 3 */
+            limit?: number;
+            /** @description TRY per-unit price cap (object and opening slots). */
+            maxUnitPrice?: number;
+            /** @description The key of a stored proposal of this user for this design. */
+            requestKey: string;
+            /** @description A slot of that proposal; pinned slots (p1, p2...) are refused. */
+            slotId: string;
+        };
         /** @enum {string} */
         AnchorType: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
         AnswerDto: {
@@ -4641,6 +4726,16 @@ export interface components {
             note: string;
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
+        AppliedDto: {
+            /** @description Items the user kept when applying the proposal (0..200). */
+            itemCount: number;
+            /** @description AI-20a: existing-item suggestions the user approved (0..200). */
+            suggestionsAccepted?: number;
+            /** @description AI-20a: existing-item suggestions the review offered (0..200). */
+            suggestionsOffered?: number;
+            /** @description TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative). */
+            totalTry: number;
         };
         ApproveAssetDto: {
             /** @description updatedAt of the version as reviewed; a stale value is refused with 409 ASSET_REVISION_STALE. Omitted keeps the unconditional approval. */
@@ -6379,7 +6474,11 @@ export interface components {
         PlanLimitsDto: {
             /** @description AI uses per period */
             aiAllowance?: number;
+            /** @description End user: AI proposals a user may start per UTC day (charged or not) */
+            aiDailyAttempts?: number;
             aiEnabled?: boolean;
+            /** @description End user: ceiling on one user's UTC-month AI spend, US cents */
+            aiMonthlyCostCapCents?: number;
             captureEnabled?: boolean;
             designQuota?: Record<string, never> | null;
             /** @description Vendor: live listings; null = unlimited */
@@ -6417,6 +6516,12 @@ export interface components {
         };
         PreviewDto: {
             limits: components["schemas"]["PlanLimitsDto"];
+        };
+        PriceBandDto: {
+            /** @description TRY, hard ceiling for what the AI adds */
+            max: number;
+            /** @description TRY, advisory lower bound */
+            min: number;
         };
         ProductBatchResponse: {
             acceptsRecessed: boolean;
@@ -6677,6 +6782,31 @@ export interface components {
             id: string;
             slug: string;
         };
+        ProposeDto: {
+            /** @description Consent to move the design's own items; only with mode PLACE_ONLY. */
+            allowMoveManual?: boolean;
+            /** @description Saved-design version the editor scene is based on (as in PUT /designs/:id). */
+            baseVersion: number;
+            /** @description 1..2000 characters after normalisation (raw input up to 8000) */
+            brief: string;
+            /** @description AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY). */
+            existingSuggestions?: boolean;
+            /**
+             * @description AI-15: language of the designer notes (the UI language); default tr.
+             * @enum {string}
+             */
+            locale?: "tr" | "en";
+            /** @enum {string} */
+            mode: "FULL_ROOM" | "PLACE_ONLY" | "PICK_ONLY";
+            /** @description Products the user chose (OBJECT, non-opening, non-bundle). */
+            pinnedProductIds?: string[];
+            /** @description AI-14 F8: absent = no budget (the AI picks what fits the design best). */
+            priceBand?: components["schemas"]["PriceBandDto"];
+            /** @description One per click; reused only for a network retry with exactly the same body. */
+            requestKey: string;
+            /** @description The editor's current SceneDocument; absent means the saved scene. */
+            scene?: Record<string, never>;
+        };
         ProxyBounds: {
             d: number;
             h: number;
@@ -6894,6 +7024,21 @@ export interface components {
             note?: string;
             /** @enum {string} */
             role: "SUPER_ADMIN" | "MODERATOR" | "VENDOR_OPS" | "CONTENT_EDITOR" | "ANALYST";
+        };
+        RoomDraftDto: {
+            /**
+             * @description Language of the summary and of the model's notes.
+             * @default tr
+             * @enum {string}
+             */
+            locale: "tr" | "en";
+            /** @description 3-2000 characters (trimmed), Turkish or English; no control characters except newline. CRLF becomes a newline and a lone CR or a tab becomes a space. */
+            text: string;
+            /**
+             * @description Unit of bare numbers in the text; omitted = the model infers it.
+             * @enum {string}
+             */
+            units?: "m" | "cm";
         };
         RoomResponse: {
             area: number;
@@ -7441,7 +7586,11 @@ export interface components {
         };
         UserEntitlementsResponse: {
             aiAllowanceRemaining: number;
+            /** @description AI proposals the user may start per UTC day */
+            aiDailyAttempts: number;
             aiEnabled: boolean;
+            /** @description Ceiling on the user's UTC-month AI spend, US cents */
+            aiMonthlyCostCapCents: number;
             captureEnabled: boolean;
             designs: components["schemas"]["QuotaLineResponse"];
             placementsPerDesign: components["schemas"]["QuotaLineResponse"];
@@ -11636,6 +11785,77 @@ export interface operations {
             };
         };
     };
+    AiProposeController_accept_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiProposeController_alternativesFor_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlternativesDto"];
+            };
+        };
+        responses: {
+            /** @description AlternativesResponse (see AI-06) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiProposeController_propose_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeDto"];
+            };
+        };
+        responses: {
+            /** @description ProposalResponse (see AI-04) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     DesignsController_check_v1: {
         parameters: {
             query?: never;
@@ -12778,6 +12998,28 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RoomResponse"][];
                 };
+            };
+        };
+    };
+    RoomDraftController_draft_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoomDraftDto"];
+            };
+        };
+        responses: {
+            /** @description RoomDraftResponse (see AI-05) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
