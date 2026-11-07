@@ -251,6 +251,7 @@ The flag was toggled with a new guarded script (scratchpad `part4/flag.sh`, keyi
 | 2 | PASS (download size not logged) | flag on; `GET /api/v1/capture/detector-model` 200; raw scan `model.source` = `downloaded`, version m9-yolox-s-e150, `modelLoadMs` 87. The presigned RustFS GET bypasses the API log, so the 16,598,384 B transfer is inferred from the successful load |
 | 3 | PASS (function) / quality poor | 32 suggestions; owner pressed Tümünü ekle; room 01a1b6bb… saved with 32 `DETECTOR` + 39 `ROOMPLAN` captured objects; worker `room capture checked` NEEDS_USER (2 ASK `OBJECT_WALL_CROSSING`: a RoomPlan stair and a detector freezer) |
 | 4 | FAIL (size) | positions roughly right; sizes are clamped defaults — see the size check below |
+| 6 | PASS | (a) cached model, airplane mode: the scan ran with the detector (raw 1794077875810-…, `model.source` downloaded, 40 marks, limit hit again). (b) cache cleared by a flag-off `/me` at 22:01, flag on, capture opened offline: the app showed `MODEL_MISSING`; the scan completed (raw 1794078380969-…, 37.5 s, 8 RoomPlan objects, 0 detections, 0 marks, `model.classCount` null); after reconnecting the app re-downloaded the model (`detector-model` 200 at 22:06:28). Saving offline shows a generic "Something went wrong"; a clearer offline message is a finding. Note: the dev client loads JS from Metro, so the app must be open before going offline |
 
 Measurements (raw scan 1794066803505-…, salon + kitchen, 240.9 s, ANE `computeUnits: all`):
 
