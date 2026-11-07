@@ -48,6 +48,7 @@ import {
   isHeightAdjustable,
   nearestMountWall,
   pinFixedItems,
+  reconcileOpeningBindings,
   keepHangingDrops,
   liftUnderCeiling,
   resupportGuests,
@@ -599,6 +600,12 @@ export interface EditorState {
    * an edit made while the save was in flight leaves the editor dirty (B7), instead of being marked saved unsaved.
    */
   markSaved: (version: number, savedScene?: SceneDocument, sent?: { scene: SceneDocument; name: string }) => void;
+  /**
+   * CV2-16d0b: the room PATCH rewrote this design on the server (rails and curtains followed a moved window). The editor keeps its own
+   * scene (already reconciled by `setRoom`, with any edit made meanwhile) and takes only the new version, so the next autosave does
+   * not conflict. History is untouched.
+   */
+  adoptDesignVersion: (version: number) => void;
   setName: (name: string) => void;
   /** Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. */
   setRoom: (room: RoomDocument) => void;
@@ -939,6 +946,33 @@ export function recessRootGeometryMapOf(products: Record<string, EditorProduct>)
   return m;
 }
 
+/** How a saved scene is shown under its room (task 43 / 57-D / 61 / CV3-03 §8.2 / CV2-12b): the steps `load` runs, not an edit. */
+function adaptSavedScene(
+  room: RoomDocument,
+  saved: SceneDocument,
+  map: Record<string, EditorProduct>,
+  templates: TemplateCatalog,
+): SceneDocument {
+  // Designs saved before task 43 may hold a spot or curtain pulled down from the ceiling.
+  // CV2-12b: the previous room is unknown here, so only wall items that are detached from their wall (or have no
+  // wall) are put back flush; this is not an edit (not dirty, not undoable) and the baseline stays the saved scene.
+  const attached = repairDetachedWallItems(room, saved, dimsOf(map));
+  // 57-D: curtains back on their rail's rod line (the repair above may have pulled one flush).
+  // Task 61 (S5, owner Q4): a chandelier or wall item saved under a higher ceiling (another design of this room)
+  // goes flush with the ceiling when it pokes through; not dirty, not undoable, baselines from the saved scene.
+  // CV3-03 §8.2: run poses are derived (and their guests carried) as the server stores them; not an edit either.
+  // Merge with CV3: `liftUnderCeiling`, `settleFloorItems` and `resupportGuests` skip run members and their slot
+  // guests, so the run poses derived here stand (the server's `ceilingOverflows` derives runs the same way).
+  const derived = deriveRunPoses(room, pinFixedItems(room, attached, map, dimsOf(map)), dimsOf(map), templates);
+  const pinned = hangCurtains(liftUnderCeiling(room, derived, map), room, map);
+  // 61-H: the guest re-support is the shared engine step, so the server's room-save check (`adaptForLoad`) models
+  // exactly this load.
+  // 61-H review 3: floor items settle on their local floor first (a raised area may have been removed while this
+  // design was closed), as `relevelForRoom` and the server's `adaptForLoad` do.
+  const scene = resupportGuests(room, settleFloorItems(room, pinned), dimsOf(map), recessRootGeometryMapOf(map));
+  return scene;
+}
+
 /**
  * Task 61 (B4): how a scene follows a room edit, shared by `setRoom` (scene and every undo/redo entry) and the room
  * form's impact preview (`roomChangeImpact`). Order: re-attach wall items (CV2-12b) -> keep hanging drops (D1/D4, only
@@ -953,7 +987,9 @@ export function relevelForRoom(
   products: Record<string, EditorProduct>,
   runs?: { templates: TemplateCatalog; runPoses?: EditorFurnitureBaseline['runPoses'] },
 ): SceneDocument {
-  const attached = oldRoom ? reprojectWallItems(oldRoom, newRoom, original, dimsOf(products)) : original;
+  const reprojected = oldRoom ? reprojectWallItems(oldRoom, newRoom, original, dimsOf(products)) : original;
+  // CV2-16d0b: rails and curtains follow their window, finishes of removed openings go; before the rods are re-hung below.
+  const attached = reconcileOpeningBindings(oldRoom, newRoom, reprojected, dimsOf(products)).scene;
   const kept = oldRoom ? keepHangingDrops(oldRoom, newRoom, attached, products) : attached;
   const pinned = hangCurtains(pinFixedItems(newRoom, kept, products, dimsOf(products)), newRoom, products);
   // The floor relevel is the shared engine step (61-H review 3), also used by `load` and the server's room-save check.
@@ -2484,23 +2520,7 @@ const state: EditorState = {
 
   load: ({ designId, roomId, name, version, room, scene: saved, products, readOnly = false, publicCost, templates = new Map(), customFurnitureEnabled = false }) => {
     const map = Object.fromEntries(products.map((p) => [p.id, p]));
-    // Designs saved before task 43 may hold a spot or curtain pulled down from the ceiling.
-    // CV2-12b: the previous room is unknown here, so only wall items that are detached from their wall (or have no
-    // wall) are put back flush; this is not an edit (not dirty, not undoable) and the baseline stays the saved scene.
-    const attached = repairDetachedWallItems(room, saved, dimsOf(map));
-    // 57-D: curtains back on their rail's rod line (the repair above may have pulled one flush).
-    // Task 61 (S5, owner Q4): a chandelier or wall item saved under a higher ceiling (another design of this room)
-    // goes flush with the ceiling when it pokes through; not dirty, not undoable, baselines from the saved scene.
-    // CV3-03 §8.2: run poses are derived (and their guests carried) as the server stores them; not an edit either.
-    // Merge with CV3: `liftUnderCeiling`, `settleFloorItems` and `resupportGuests` skip run members and their slot
-    // guests, so the run poses derived here stand (the server's `ceilingOverflows` derives runs the same way).
-    const derived = deriveRunPoses(room, pinFixedItems(room, attached, map, dimsOf(map)), dimsOf(map), templates);
-    const pinned = hangCurtains(liftUnderCeiling(room, derived, map), room, map);
-    // 61-H: the guest re-support is the shared engine step, so the server's room-save check (`adaptForLoad`) models
-    // exactly this load.
-    // 61-H review 3: floor items settle on their local floor first (a raised area may have been removed while this
-    // design was closed), as `relevelForRoom` and the server's `adaptForLoad` do.
-    const scene = resupportGuests(room, settleFloorItems(room, pinned), dimsOf(map), recessRootGeometryMapOf(map));
+    const scene = adaptSavedScene(room, saved, map, templates);
     const validationBaseline = previousAnchorsOf(saved);
     const surfaceValidationBaseline = previousSurfaceBindingsOf(saved);
     const customFurnitureBaseline = editorFurnitureBaseline(saved, templates);
@@ -4251,6 +4271,7 @@ const state: EditorState = {
             : s.validation,
       };
     }),
+  adoptDesignVersion: (version) => set({ version }),
   setName: (name) => set({ name, dirty: true }),
   setRoom: (room) =>
     set((s) => {
@@ -4411,19 +4432,20 @@ const state: EditorState = {
       Math.abs(o.offset - draft.offset) < 1e-6 && Math.abs(o.width - draft.width) < 1e-6,
     ) ?? (newOpenings.length === 1 ? newOpenings[0] : null);
     if (!confirmed) return;
+    // CV2-16d0b: the finish is re-keyed first. `setRoom` reconciles the scene with the new room and drops any finish whose
+    // opening id is not in it, which would otherwise be the draft's old id.
+    set((s) => ({
+      scene: s.scene ? moveOpeningFinishId(s.scene, draftOpeningId, confirmed.id) : null,
+      past: s.past.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
+      future: s.future.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
+    }));
     get().setRoom(confirmedRoom);
-    set((s) => {
-      const scene = s.scene ? moveOpeningFinishId(s.scene, draftOpeningId, confirmed.id) : null;
-      return {
-        scene,
-        past: s.past.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
-        future: s.future.map((entry) => moveOpeningFinishId(entry, draftOpeningId, confirmed.id)),
-        draftOpeningId: null,
-        validation: scene
-          ? validateEditorScene(confirmedRoom, scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline)
-          : s.validation,
-      };
-    });
+    set((s) => ({
+      draftOpeningId: null,
+      validation: s.scene
+        ? validateEditorScene(confirmedRoom, s.scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline)
+        : s.validation,
+    }));
   },
   clearDraftOpening: () => set({ draftOpeningId: null }),
   setStructureDrafts: (structureDrafts) => set({ structureDrafts }),

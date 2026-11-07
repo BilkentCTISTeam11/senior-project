@@ -30,6 +30,29 @@ export function assertKindUnchanged(product: Pick<Product, 'kind'>, dto: Pick<Up
     });
 }
 
+/**
+ * CV2-16d0a: the cross-field rules of an opening spec that a column CHECK cannot state (the first three also exist as CHECKs, so
+ * the vendor gets a 400 with the field instead of a database error). `outer` is the product's frame-inclusive size.
+ */
+export function openingSpecProblem(
+  spec: Pick<ProductOpeningSpec, 'openingType' | 'operation'> &
+    Partial<Pick<ProductOpeningSpec, 'clearWidth' | 'clearHeight' | 'sillHeight' | 'slideDepth' | 'stackHint'>>,
+  outer: { width: number; height: number },
+): { field: string; reason: string } | null {
+  if (spec.operation !== 'SLIDING' && spec.slideDepth != null) return { field: 'slideDepth', reason: 'SLIDING_ONLY' };
+  if (spec.operation !== 'SLIDING' && spec.stackHint != null) return { field: 'stackHint', reason: 'SLIDING_ONLY' };
+  if (spec.openingType === 'DOOR' && spec.sillHeight != null && spec.sillHeight !== 0)
+    return { field: 'sillHeight', reason: 'DOOR_SILL_ZERO' };
+  if (spec.clearWidth != null && spec.clearWidth > outer.width + 1e-9) return { field: 'clearWidth', reason: 'CLEAR_EXCEEDS_OUTER' };
+  if (spec.clearHeight != null && spec.clearHeight > outer.height + 1e-9) return { field: 'clearHeight', reason: 'CLEAR_EXCEEDS_OUTER' };
+  return null;
+}
+
+function assertOpeningSpec(spec: Parameters<typeof openingSpecProblem>[0], outer: { width: number; height: number }): void {
+  const problem = openingSpecProblem(spec, outer);
+  if (problem) throw new BadRequestException({ code: 'OPENING_SPEC_INVALID', ...problem });
+}
+
 export function assertProductSpecs(dto: CreateProductDto): void {
   assertSurfaceSpec(dto.kind ?? 'OBJECT', dto.surface);
   if (dto.kind === 'SURFACE' && dto.isBundle)
@@ -38,6 +61,7 @@ export function assertProductSpecs(dto: CreateProductDto): void {
     throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'kind' });
   if (dto.opening && (dto.kind === 'SURFACE' || dto.anchorType !== 'WALL'))
     throw new BadRequestException({ code: 'OPENING_SPEC_INVALID' });
+  if (dto.opening) assertOpeningSpec(dto.opening, dto);
 }
 
 export function surfaceUpdateData(
@@ -68,6 +92,12 @@ export function surfaceUpdateData(
     (kind !== 'OBJECT' || (dto.anchorType ?? product.anchorType) !== 'WALL')
   )
     throw new BadRequestException({ code: 'OPENING_SPEC_INVALID' });
+  if (opening || (opening !== null && product.opening && (dto.width !== undefined || dto.height !== undefined))) {
+    // The row as it will be stored: the stored spec with the patch laid over it (a null in the patch clears the column).
+    const next = { ...(product.opening ?? {}), ...(opening ?? {}) } as ProductOpeningSpec;
+    if (next.openingType && next.operation)
+      assertOpeningSpec(next, { width: dto.width ?? product.width, height: dto.height ?? product.height });
+  }
   const clear =
     surface?.priceUnit === 'LITRE'
       ? { colorMapUrl: null, normalMapUrl: null, roughnessMapUrl: null }

@@ -57,6 +57,19 @@ function withLocalDraft<R extends { openings: RoomOpening[]; structureOpenings?:
     : { ...room, openings: [...room.openings, draft] };
 }
 
+/**
+ * CV2-16d0b: a PATCH that moved a window also rewrote the room's designs on the server (rails and curtains followed it, and the
+ * editor's `setRoom` did the same locally). When the open design is one of them, was clean when the PATCH started, was not edited
+ * or saved meanwhile (`canAdopt`), the editor takes the new version only, so its next autosave does not conflict. Otherwise it keeps
+ * its version and the next save resolves it through the normal 409 flow. The local scene is never replaced.
+ */
+function adoptReturnedVersion(result: Pick<RoomView, 'designVersions'>, canAdopt: boolean): void {
+  if (!canAdopt) return;
+  const designId = useEditorStore.getState().designId;
+  const returned = result.designVersions?.find((d) => d.id === designId);
+  if (returned) useEditorStore.getState().adoptDesignVersion(returned.version);
+}
+
 /** Every door/window of the room as the store holds it now. */
 export const allOpeningsOf = (room: { openings: RoomOpening[]; structureOpenings?: StructureOpening[] } | null) =>
   room ? [...room.openings, ...(room.structureOpenings ?? [])] : [];
@@ -82,6 +95,7 @@ export function useOpeningsPersist() {
       onError(t('common.error'));
       return false;
     }
+    const started = useEditorStore.getState();
     try {
       // A drag can update the Zustand room before this panel's render catches up. The current
       // draft is authoritative, including its last offset and any locally edited dimensions.
@@ -100,11 +114,15 @@ export function useOpeningsPersist() {
         },
       });
       qc.setQueryData(['room', roomId], result);
+      const now = useEditorStore.getState();
+      const canAdopt = !started.dirty && now.scene === started.scene && now.version === started.version && now.designId === started.designId;
       if (draft && !keep) useEditorStore.getState().confirmOpeningDraft(result.document);
       else useEditorStore.getState().setRoom(keep && draft ? withLocalDraft(result.document, draft) : result.document);
+      adoptReturnedVersion(result, canAdopt);
       return true;
     } catch (e) {
-      if (isApiError(e) && e.statusCode === 409) {
+      // ROOM_DESIGNS_CHANGED is a routine race (the room itself did not change): no reload, so the user's draft door survives.
+      if (isApiError(e) && e.statusCode === 409 && e.code !== 'ROOM_DESIGNS_CHANGED') {
         let cancelled: boolean;
         try {
           cancelled = await refreshRoom(qc, roomId);
@@ -118,7 +136,9 @@ export function useOpeningsPersist() {
       onError(
         !isApiError(e)
           ? t('common.error')
-          : e.code === 'STRUCTURE_INVALID' // the door/window would sit behind a column or wall (task 40)
+          : e.code === 'ROOM_TOO_MANY_DESIGNS' || e.code === 'ROOM_DESIGNS_CHANGED' // CV2-16d0b: the fan-out to the room's designs
+            ? toErrorText(t, e)
+            : e.code === 'STRUCTURE_INVALID' // the door/window would sit behind a column or wall (task 40)
             ? t('editor.structures.blocksOpening')
             : e.code === 'STRUCTURE_OPENING_INVALID' // task 50-E: junction, fit or overlap in an interior wall
               ? t('editor.structureOpeningInvalid')

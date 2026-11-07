@@ -3,7 +3,9 @@ import {
   type RoomOpening,
   type SceneDocument,
   type StructureOpening,
+  type SwingDirection,
 } from '@keyif/scene-schema';
+import { validateOpeningResize, type OpeningResizeError, type WallSpan } from './openings';
 
 /**
  * Task 50-A: how far a door/window product's frame-inclusive width or height may differ from the
@@ -51,6 +53,124 @@ export function openingProductRefs(
 
 export function openingProductIds(scene: Pick<SceneDocument, 'openings'>): string[] {
   return [...new Set(openingProductRefs(scene).map((r) => r.productId))];
+}
+
+/** CV2-16d0b: two sizes closer than this (1 mm) are the same size. */
+const EXACT_TOLERANCE = 1e-3;
+
+/** What `effectiveFit` needs of a product's opening spec (`ProductOpeningSpec`, CV2-16d0a); null columns mean "as before". */
+export interface OpeningFitSpec {
+  openingType: 'DOOR' | 'WINDOW';
+  operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF' | 'SLIDING' | 'FIXED' | 'TILT_TURN';
+  sillHeight?: number | null;
+  stackHint?: 'LEFT' | 'RIGHT' | null;
+}
+
+export type OpeningFitState = 'EXACT' | 'FIT' | 'RESIZE' | 'TYPE_MISMATCH';
+/** Why the resize patch cannot be applied: `RANGE` is a size outside what an opening can be at all. */
+export type OpeningFitBlock = 'TOO_WIDE' | 'TOO_TALL' | 'OVERLAPS' | 'RANGE';
+
+/** The room around an opening; with it `effectiveFit` also checks the patch (`validateOpeningResize`). */
+export interface OpeningFitContext {
+  wallLength: number;
+  ceilingHeight: number;
+  /** Other openings already on the same wall (not this one). */
+  siblings: readonly WallSpan[];
+}
+
+export interface OpeningFit {
+  state: OpeningFitState;
+  /** Product minus opening, metres. */
+  dWidth: number;
+  dHeight: number;
+  /** What picking the product changes on the opening; null when nothing would change and for `TYPE_MISMATCH`. */
+  patch: {
+    width: number;
+    height: number;
+    offset: number;
+    sillHeight: number;
+    swing?: SwingDirection;
+  } | null;
+  /** The opening has no swing / stack side yet and the product's operation needs one (`patch.swing` carries the default). */
+  needsSwing: boolean;
+  /** Set only with a context: the first reason `patch` is refused (the picker disables the product). */
+  blocked: OpeningFitBlock | null;
+}
+
+const BLOCK_OF: Record<OpeningResizeError, OpeningFitBlock> = {
+  RANGE: 'RANGE',
+  TOO_WIDE: 'TOO_WIDE',
+  TOO_TALL: 'TOO_TALL',
+  OVERLAP: 'OVERLAPS',
+};
+
+/**
+ * CV2-16d0b: how a door/window product relates to an opening, and what picking it changes. Pure: a classifier and a patch builder,
+ * never a render scale (the product is drawn at scale 1, the opening is resized to it).
+ *
+ * - `TYPE_MISMATCH` when the spec's type differs from the opening's; `EXACT` within 1 mm per axis; `FIT` within
+ *   `OPENING_PRODUCT_TOLERANCE`; otherwise `RESIZE`.
+ * - `patch` is the product's outer width/height, recentred on the old opening (`offset' = clamp(offset - dWidth/2, 0, wallLength -
+ *   width')`, only clamped below when no context is given), the spec's sill when set, and a swing when `needsSwing`.
+ * - `needsSwing`: a hinged operation on a door with `swing = NONE`, or a sliding product whose opening has no stack side. INWARD_LEFT /
+ *   INWARD_RIGHT stand for "stacks left/right" on a sliding door (inward/outward is ignored).
+ */
+export function effectiveFit(
+  spec: OpeningFitSpec,
+  product: { width: number; height: number },
+  opening: Pick<RoomOpening, 'type' | 'width' | 'height' | 'sillHeight' | 'swing' | 'offset'>,
+  context?: OpeningFitContext,
+): OpeningFit {
+  const dWidth = product.width - opening.width;
+  const dHeight = product.height - opening.height;
+  if (spec.openingType !== opening.type)
+    return { state: 'TYPE_MISMATCH', dWidth, dHeight, patch: null, needsSwing: false, blocked: null };
+
+  const state: OpeningFitState =
+    Math.abs(dWidth) <= EXACT_TOLERANCE + 1e-9 && Math.abs(dHeight) <= EXACT_TOLERANCE + 1e-9
+      ? 'EXACT'
+      : productFitsOpening(product, opening)
+        ? 'FIT'
+        : 'RESIZE';
+  const hinged = spec.operation === 'SINGLE_LEAF' || spec.operation === 'DOUBLE_LEAF';
+  const needsSwing =
+    opening.swing === 'NONE' && ((hinged && opening.type === 'DOOR') || spec.operation === 'SLIDING');
+  const swing: SwingDirection | undefined = needsSwing
+    ? spec.operation === 'SLIDING' && spec.stackHint === 'RIGHT'
+      ? 'INWARD_RIGHT'
+      : 'INWARD_LEFT'
+    : undefined;
+
+  const upper = context ? Math.max(0, context.wallLength - product.width) : Infinity;
+  const offset = Math.min(upper, Math.max(0, opening.offset - dWidth / 2));
+  const sillHeight = spec.sillHeight ?? opening.sillHeight;
+  const unchanged =
+    state === 'EXACT' &&
+    swing === undefined &&
+    Math.abs(sillHeight - opening.sillHeight) <= EXACT_TOLERANCE &&
+    Math.abs(offset - opening.offset) <= EXACT_TOLERANCE;
+  const patch = unchanged
+    ? null
+    : {
+        width: product.width,
+        height: product.height,
+        offset,
+        sillHeight,
+        ...(swing ? { swing } : {}),
+      };
+  const problem =
+    patch && context
+      ? validateOpeningResize({
+          offset: patch.offset,
+          width: patch.width,
+          height: patch.height,
+          sillHeight: patch.sillHeight,
+          wallLength: context.wallLength,
+          ceilingHeight: context.ceilingHeight,
+          siblings: context.siblings,
+        })
+      : null;
+  return { state, dWidth, dHeight, patch, needsSwing, blocked: problem ? BLOCK_OF[problem] : null };
 }
 
 /** True when a product's frame-inclusive size is within the tolerance of the opening's. */

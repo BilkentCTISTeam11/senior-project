@@ -6296,6 +6296,20 @@
       },
       "OpeningSpecDto": {
         "properties": {
+          "clearHeight": {
+            "description": "Nominal clear passage height, m",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "clearWidth": {
+            "description": "Nominal clear passage width (display and sort only), m",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "openingType": {
             "enum": [
               "DOOR",
@@ -6312,6 +6326,32 @@
               "TILT_TURN"
             ],
             "type": "string"
+          },
+          "sillHeight": {
+            "description": "Sill the product is meant for, m (DOOR: 0 or null)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slideDepth": {
+            "description": "SLIDING only: depth of the surface track in front of the wall, m (0..0.30)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "stackHint": {
+            "description": "SLIDING only: the side the panel stacks to as drawn",
+            "enum": [
+              "LEFT",
+              "RIGHT",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -6322,6 +6362,20 @@
       },
       "OpeningSpecResponse": {
         "properties": {
+          "clearHeight": {
+            "description": "Nominal clear passage height, m",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "clearWidth": {
+            "description": "Nominal clear passage width (display and sort only), m",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "openingType": {
             "enum": [
               "DOOR",
@@ -6341,6 +6395,32 @@
           },
           "productId": {
             "type": "string"
+          },
+          "sillHeight": {
+            "description": "Sill the product is meant for, m (DOOR: 0 or null)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "slideDepth": {
+            "description": "SLIDING only: depth of the surface track in front of the wall, m (0..0.30)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "stackHint": {
+            "description": "SLIDING only: the side the panel stacks to as drawn",
+            "enum": [
+              "LEFT",
+              "RIGHT",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -8808,6 +8888,25 @@
           },
           "designCount": {
             "type": "number"
+          },
+          "designVersions": {
+            "description": "PATCH only: the designs of this room the edit rewrote (rails and curtains followed a moved window) and their new versions.",
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "version"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           },
           "document": {
             "additionalProperties": true,

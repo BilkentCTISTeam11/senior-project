@@ -16,7 +16,8 @@ baseline path stays a guard for future data only.
 
 ## G1 — owner informs Dilara
 
-Pending. Required before 16d0a merges and again before 16d2 merges.
+Closed 2026-11-07. Owner: "dilaralık bir iş yok devam et" — no coordination with Dilara is needed; the gate is
+waived for 16d0a and 16d2.
 
 ## 16d1-lite (gate block + opening-spec writer), 2026-11-07
 
