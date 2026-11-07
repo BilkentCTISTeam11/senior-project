@@ -1,8 +1,8 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { ArrayMinSize, IsBoolean, IsISO8601, ValidateIf, IsArray, IsEnum, IsNumber, IsOptional, IsString, Length, Max, Min } from 'class-validator';
-import { RECESS_MAX_DEPTH, RECESS_MIN_DEPTH } from '@keyif/scene-engine';
+import { ArrayMaxSize, ArrayMinSize, Matches, IsBoolean, IsISO8601, ValidateIf, IsArray, IsEnum, IsNumber, IsOptional, IsString, Length, Max, Min } from 'class-validator';
+import { RECESS_MAX_DEPTH, RECESS_MIN_DEPTH, SOFT_SEAT_MAX_FRACTION, SOFT_SEAT_MIN_FRACTION } from '@keyif/scene-engine';
 import { AdminAreas } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { type AuthUser } from '../auth/auth.types';
@@ -65,6 +65,22 @@ export class RuleDto {
   @Min(RECESS_MIN_DEPTH)
   @Max(RECESS_MAX_DEPTH)
   defaultRecessDepth?: number | null;
+
+  @ApiPropertyOptional({ type: String, isArray: true, description: 'Task 63: guest category slugs a floor host of this category accepts without carriesItems (cushions on a sofa). Omitted preserves; [] clears.' })
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(8)
+  @Matches(/^[a-z0-9]+(-[a-z0-9]+)*$/, { each: true })
+  softHostGuests?: string[];
+
+  @ApiPropertyOptional({ type: Number, nullable: true, minimum: SOFT_SEAT_MIN_FRACTION, maximum: SOFT_SEAT_MAX_FRACTION, description: 'Task 63: seat plane as a fraction of the model height. null clears; omitted preserves.' })
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(SOFT_SEAT_MIN_FRACTION)
+  @Max(SOFT_SEAT_MAX_FRACTION)
+  softHostSeatFraction?: number | null;
 
   @ApiPropertyOptional({ description: 'CV2-09a1: updatedAt of the rule as loaded; a stale value is refused with 409 RULE_REVISION_STALE. Omitted keeps the unconditional write (best effort, no row lock).' })
   @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
@@ -179,9 +195,11 @@ export class AdminPlacementController {
         ...(dto.carriesItems !== undefined ? { carriesItems: dto.carriesItems } : {}),
         ...(dto.acceptsRecessed !== undefined ? { acceptsRecessed: dto.acceptsRecessed } : {}),
         ...(dto.defaultRecessDepth !== undefined ? { defaultRecessDepth: dto.defaultRecessDepth } : {}),
+        ...(dto.softHostGuests !== undefined ? { softHostGuests: [...new Set(dto.softHostGuests)] } : {}),
+        ...(dto.softHostSeatFraction !== undefined ? { softHostSeatFraction: dto.softHostSeatFraction } : {}),
       };
       const rule = await tx.categoryPlacementRule.upsert({ where: { categoryId }, create: { categoryId, ...data }, update: data });
-      await this.audit.record({ actorId: admin.id, action: 'placement.rule_set', targetType: 'category', targetId: categoryId, targetLabel: category.name, metadata: { ...data, carriesItems: rule.carriesItems, acceptsRecessed: rule.acceptsRecessed, defaultRecessDepth: rule.defaultRecessDepth } }, tx);
+      await this.audit.record({ actorId: admin.id, action: 'placement.rule_set', targetType: 'category', targetId: categoryId, targetLabel: category.name, metadata: { ...data, carriesItems: rule.carriesItems, acceptsRecessed: rule.acceptsRecessed, defaultRecessDepth: rule.defaultRecessDepth, softHostGuests: rule.softHostGuests, softHostSeatFraction: rule.softHostSeatFraction } }, tx);
       return rule;
     });
   }

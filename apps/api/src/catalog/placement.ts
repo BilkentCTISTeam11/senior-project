@@ -1,3 +1,4 @@
+import { productPlacement } from '@keyif/scene-engine';
 import { Prisma, type AnchorType } from '../generated/prisma/client';
 
 /**
@@ -9,7 +10,7 @@ import { Prisma, type AnchorType } from '../generated/prisma/client';
 export const PLACEMENT_CATEGORY_SELECT = {
   slug: true,
   placementRule: {
-    select: { allowedAnchors: true, carriesItems: true, acceptsRecessed: true, defaultRecessDepth: true },
+    select: { allowedAnchors: true, carriesItems: true, acceptsRecessed: true, defaultRecessDepth: true, softHostGuests: true, softHostSeatFraction: true },
   },
 } as const;
 
@@ -27,4 +28,14 @@ export function allowsAnchorSql(anchor: AnchorType): Prisma.Sql {
 export function mountableSql(): Prisma.Sql {
   return Prisma.sql`(p.kind = 'OBJECT' AND NOT p.is_bundle
     AND ${allowsAnchorSql('WALL')} AND (${allowsAnchorSql('FLOOR')} OR ${allowsAnchorSql('SURFACE')}))`;
+}
+
+/**
+ * Task 63: placement fields for public cards and product detail. The soft-host capability (cushions on a sofa) is an
+ * editor/validation input, so it is only exposed on the editor batch (`productPlacement` itself), never here.
+ */
+export function publicPlacement(...args: Parameters<typeof productPlacement>) {
+  const { softHostGuests: _guests, softHostSeatFraction: _fraction, ...rest } = productPlacement(...args);
+  void _guests; void _fraction;
+  return rest;
 }

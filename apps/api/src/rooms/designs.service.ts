@@ -801,6 +801,9 @@ export class DesignsService {
         anchorType: p.anchorType,
         allowedAnchors: placement.allowedAnchors,
         carriesItems: placement.carriesItems,
+        softHostGuests: placement.softHostGuests,
+        softHostSeatFraction: placement.softHostSeatFraction,
+        name: p.name,
         categorySlug: p.category.slug,
         // Task 61 review (C2): rod-hung vs flush ceiling fixtures for the headroom warnings, as on the web.
         fixtureType: p.fixtureType,

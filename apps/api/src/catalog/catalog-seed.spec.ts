@@ -187,6 +187,9 @@ describe('category seed upsert', () => {
           defaultFixture: 'NONE',
           allowedAnchors: ['FLOOR'],
           carriesItems: false,
+          // Task 63: a sofa is a frozen soft host (cushions at the seat plane).
+          softHostGuests: ['kirlent'],
+          softHostSeatFraction: 0.5,
         },
       ],
       skipDuplicates: true,

@@ -197,3 +197,23 @@ describe('CV2-09a1 recess capability and fallback depth on the rule PUT', () => 
     expect(sql).not.toContain('recess');
   });
 });
+
+describe('task 63 soft-host fields on the admin rule DTO', () => {
+  it('accepts slugs and a fraction, keeps omission absent, null clears the fraction', async () => {
+    const ok = await parse({ softHostGuests: ['kirlent'], softHostSeatFraction: 0.5 });
+    expect(ok.softHostGuests).toEqual(['kirlent']);
+    expect(ok.softHostSeatFraction).toBe(0.5);
+    const none = await parse({});
+    expect(none.softHostGuests).toBeUndefined();
+    expect(none.softHostSeatFraction).toBeUndefined();
+    expect((await parse({ softHostSeatFraction: null })).softHostSeatFraction).toBeNull();
+    expect((await parse({ softHostGuests: [] })).softHostGuests).toEqual([]);
+  });
+  it.each([
+    { softHostSeatFraction: 0.01 }, { softHostSeatFraction: 1 }, { softHostSeatFraction: 'x' },
+    { softHostGuests: ['Kirlent'] }, { softHostGuests: ['a b'] }, { softHostGuests: 'kirlent' },
+    { softHostGuests: Array.from({ length: 9 }, (_, i) => `s${i}`) },
+  ])('rejects %j', async (extra) => {
+    await expect(parse(extra)).rejects.toThrow();
+  });
+});
