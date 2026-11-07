@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { GripVertical } from 'lucide-react';
 import { useEditorStore } from './editor.store';
 
-/** `label` names the toolbar for assistive technology (S11: `role="toolbar"`). */
-export function FloatingSelectionToolbar({ children, label }: { children: ReactNode; label: string }) {
+/** `label` names the toolbar for assistive technology (S11: `role="toolbar"`); `hint` is its tooltip and description (e.g. a keyboard alternative). */
+export function FloatingSelectionToolbar({ children, label, hint }: { children: ReactNode; label: string; hint?: string }) {
   const { t } = useTranslation();
   const storedPosition = useEditorStore((s) => s.toolbarPosition);
   const setToolbarPosition = useEditorStore((s) => s.setToolbarPosition);
@@ -48,6 +48,8 @@ export function FloatingSelectionToolbar({ children, label }: { children: ReactN
         ref={toolbar}
         role="toolbar"
         aria-label={label}
+        title={hint}
+        aria-description={hint}
         className="pointer-events-auto absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-wrap items-center justify-center gap-1 rounded-lg border border-ink-200 bg-white/95 p-1 shadow-md backdrop-blur"
         style={{
           left: position.x,

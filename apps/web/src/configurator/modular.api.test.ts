@@ -26,6 +26,6 @@ describe('hand-written public modular interfaces match the generated schema', ()
   });
 
   it('the public routes are in the schema', () => {
-    for (const path of ['/api/v1/modular-systems/{slug}', '/api/v1/modular-systems/by-product/{productId}']) expect(schema).toContain(`"${path}": {`);
+    for (const path of ['/api/v1/modular-systems/{slug}', '/api/v1/modular-systems/by-product/{productId}', '/api/v1/modular-systems/by-id/{id}']) expect(schema).toContain(`"${path}": {`);
   });
 });

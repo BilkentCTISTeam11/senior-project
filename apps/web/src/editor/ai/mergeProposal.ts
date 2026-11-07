@@ -9,6 +9,7 @@ import {
 import { isCurtain, type PlacementIssue, type ValidationResult, wallsOf } from '@keyif/scene-engine';
 import { type EditorProduct } from '../editor.api';
 import { computeReplacement, hangCurtains, railCarrying } from '../editor.store';
+import { claimsGroup } from '../modularEditing';
 import { productSurfaceRef } from '../surfaceProducts';
 import { type AiMergeContext, type AiProposal, type AiSelection, type AiSuggestion, FINISHES_SLOT_ID } from './ai.types';
 
@@ -83,6 +84,8 @@ export function suggestionProblem(
     current.items.some((i) => i.parentItemId === s.itemId)
   )
     return 'editor.ai.suggestions.disabled.changed';
+  // MOD-00 §4.6 / MOD-3b: a member of a sofa group is only ever changed through its group, never by a suggestion.
+  if (claimsGroup(item)) return 'editor.ai.suggestions.disabled.changed';
   if (s.action === 'SWAP') {
     const product = s.swap ? products[s.swap.productId] : undefined;
     if (!product || product.available === false) return 'editor.ai.suggestions.disabled.product';
@@ -139,9 +142,15 @@ export function mergeAiProposal(input: MergeInput): SceneDocument {
   const slotOfItem = new Map<string, string>();
   for (const slot of proposal.slots) for (const id of slot.itemIds) slotOfItem.set(id, slot.slotId);
 
-  const newItems = proposal.scene.items.filter((item) => aiIds.has(item.id) && !currentById.has(item.id));
+  // MOD-00 §4.6 / MOD-3b: an AI proposal never moves, replaces or removes a composition member and never claims a group:
+  // proposed moves of members are ignored (the member stays as it is), and new items carrying a `compositionId` are dropped.
+  const newItems = proposal.scene.items.filter(
+    (item) => aiIds.has(item.id) && !currentById.has(item.id) && !claimsGroup(item),
+  );
   const movedItems = allowMove
-    ? proposal.scene.items.filter((item) => aiIds.has(item.id) && currentById.has(item.id))
+    ? proposal.scene.items.filter(
+        (item) => aiIds.has(item.id) && currentById.has(item.id) && !claimsGroup(currentById.get(item.id)) && !claimsGroup(item),
+      )
     : [];
 
   // 1+2: which new items are dropped and which moved items go back, to a fixpoint over `parentItemId`.

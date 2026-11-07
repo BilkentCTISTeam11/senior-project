@@ -73,13 +73,16 @@ export class DbModularCatalogProvider extends ModularCatalogProvider {
       return [{ id: s.id, status: s.status, vendorId: s.vendorId, currentRev: s.publishedRev }];
     });
     if (!systems.length) return new Map();
+    const publishedOf = new Map(rows.map((r) => [r.id, r.publishedRev]));
     const loaded = new Map(systems.map((s) => [s.id, s]));
     const wanted = new Map<string, { systemId: string; rev: number }>();
     const add = (p: { systemId: string; rev: number }) => wanted.set(`${p.systemId}:${p.rev}`, p);
     for (const s of systems)
       if (s.status === 'ACTIVE') {
         add({ systemId: s.id, rev: s.currentRev });
-        for (const p of pins) if (p.systemId === s.id) add(p);
+        // Defence in depth: an ACTIVE system serves pinned revisions only up to what it ever published.
+        const published = publishedOf.get(s.id) ?? s.currentRev;
+        for (const p of pins) if (p.systemId === s.id && p.rev <= published) add(p);
       } else for (const p of storedPins) if (p.systemId === s.id && p.rev <= s.currentRev) add(p);
     const [revisions, mapping] = await Promise.all([
       this.prisma.modularSystemRev.findMany({
