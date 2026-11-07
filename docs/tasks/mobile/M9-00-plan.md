@@ -357,12 +357,22 @@ and `source`. Frames and crops stay in memory and are discarded.
   pinged before the spec.
 - **Custom or designer items with no catalogue match.** A "custom item" box sized by the user, or the fal SAM 3D /
   TRELLIS fallback (M9-1c). This is already the pipeline direction.
+- **Linear fixtures: exposed pipes and cable trunking (owner, 2026-11-07).** Heating, water and gas pipes and
+  cable trunking that run inside the room are shown, because they shape the look and constrain placement, and pipe
+  covers and trunking are sellable products. They are polylines, not boxes: the user marks the start, end and any
+  corner points on a wall or floor with the same raycast as "Ölç", during the scan or at review. Then they pick the
+  type (heating pipe, water pipe, gas pipe, cable trunking) and the diameter or width and the colour. Only numbers are stored (CON-12).
+  The editor draws pipes as cylinders and trunking as thin boxes along the path, and they can be hidden. The
+  detector is not used at first: box detectors are weak on thin, long items, so detection waits for segmentation.
+  It needs new capture keys (`utilities.pipe`, `utilities.cable_trunking`) in the shared registry, so roomplan is
+  pinged before the spec. It comes after the run (a) fixes 1–9 (M9-1a-verification.md).
 
 **Proposed order after the M9-1a phone run:**
 1. M9-1a+ (a) tap-first, with a live AR marker, a detector-hinted size and the "Ölç" tool for objects.
 2. M9-1a+ (b) "Bu ne?" prompt.
 3. Built-in rule (b) for wardrobes, niches and cabinets, together with roomplan.
 4. "Ölç" for openings, with roomplan.
+5. Linear fixtures (pipes, cable trunking), with roomplan for the capture keys.
 
 M9-1b (catalogue match) and M9-1c (generation) run as their own track after the CON-12 carve-out and KVKK review.
 Every step needs its own spec and the owner's go.
