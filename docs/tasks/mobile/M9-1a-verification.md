@@ -313,6 +313,32 @@ Fix 8 (approved with the others): per-class size defaults and ranges for every s
 wall boxes that touch on one surface (the 3-box mirror). Owner note: curtains should be openable, closable and
 foldable in the editor (length and gathered width adjustable); curtains are often layered (outer, sheer, blind).
 
+### Ground truth from the owner's walk-through video (IMG_0943, 176 s, all 352 frames at 2 fps, sub-agent)
+
+Frames were viewed locally only and deleted afterwards (owner permission for his own home videos). The audio was ignored at the owner's request.
+
+| Class | Real | Suggested | Note |
+|---|---|---|---|
+| freezer | 1 (fridge-freezer, also RoomPlan) | 3 | the water dispenser and two non-items |
+| range_hood | 1 | 1 | right class, box too small |
+| air_conditioner | 1 (wall split above the TV) | 3 | the 2 at the balcony door are false; the real one is above the TV |
+| radiator/heater | 5 (3 living, 1 hall niche, 1 kitchen behind a cover) | 1 | model sees radiators as nothing |
+| mirror | 1 (faceted frame, behind the sofa) | 11 | the rest are window, balcony-door, transom and display-cabinet glass |
+| plant | 1 large + 4 small pots, bamboo, a tree, dried flowers in a floor vase | 3 | undercount; vase called a plant |
+| wall_art | 3 hung frames + a woven board (≈12–15 canvases leaning, not hung) | 5 | |
+| chandelier/pendant | 2 (dining LED chandelier, hall pendant) + 1 sconce | 2 | the clock and a spotlight were the hits |
+| curtain | 3 sets (2 outer + sheer with tie-backs, 1 kitchen café curtain) | 3 | layers not represented |
+
+Other items present: sink (double, under the kitchen window), ≈6 kitchen and ≈6–8 living spotlights, 3 rugs
+plus a runner, ≈5 cushions, bins, ≈8 small kitchen appliances, a wall clock, a lit wall niche, and a glass
+display cabinet in the stair partition.
+
+Confusions to target in training and the fixes: glass reflecting the room (windows, door transom: it also mirrors
+the chandelier), glossy lacquer doors, glass-top tables and display cabinets read as mirror or wall art; the real
+mirror reflecting the TV and AC (duplicates); water dispenser read as a freezer; a round wall clock and spotlight
+glare read as chandeliers. Good example timestamps: glass 14–17 s, 49–60 s, 85–88 s, 148–152 s; dispenser
+21.5 s and 105–108 s; clock 36–38 s; spotlight 44–48 s.
+
 ### Analysis from the raw scan
 
 - Classes mapped to `null` were seen but cannot be suggested: cushion 42 raw detections, sink 42,
