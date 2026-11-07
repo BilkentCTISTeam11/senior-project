@@ -114,7 +114,7 @@ test('the wall sheet lists interior walls and columns and paints them (53-C)', a
   await expect(panel.getByRole('button', { name: 'Kolon 1', exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'İç duvar 1', exact: true }).click();
   await panel.getByRole('button', { name: 'Adaçayı', exact: true }).click();
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   await page.getByRole('button', { name: 'Kaydet' }).click();
   await expect
     .poll(async () => {

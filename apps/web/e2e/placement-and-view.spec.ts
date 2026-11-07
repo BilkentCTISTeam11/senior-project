@@ -181,7 +181,7 @@ test('a curtain rail is added over a window and a curtain hangs on it in front o
   const panel = page.getByRole('dialog', { name: 'Kapı & pencere' });
   await panel.getByRole('button', { name: 'Korniş ekle' }).click();
   await expect(panel.getByLabel('Korniş uzunluğu (cm)')).toHaveValue('150');
-  await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
   // Drop the curtain anywhere on wall 2: it snaps onto the rail.
   await store(
     page,

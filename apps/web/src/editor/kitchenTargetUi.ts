@@ -9,7 +9,11 @@ import type { SceneDocument } from '@keyif/scene-schema';
 import { dimsOf, useEditorStore, type EditorState } from './editor.store';
 import { insertTargets, type InsertTarget } from './kitchenTargets';
 
-/** The scene the targets are computed from: held still while a drag or a stepper chain is in progress (mn7). */
+/**
+ * The scene the targets are computed from: held still while a drag or a stepper chain is in progress (mn7).
+ * Note: this selector writes the module-level `held` (a side effect). `insertModule` flushes the chain and validates, so a stale
+ * target gives a refusal or a slightly different place, never a corrupt scene (re-review N4).
+ */
 let held: SceneDocument | null = null;
 const selectTargetScene = (s: Pick<EditorState, 'scene' | 'dragging' | 'runSteps'>): SceneDocument | null => {
   if (!(s.dragging || s.runSteps) || !held) held = s.scene;

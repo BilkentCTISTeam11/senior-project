@@ -74,7 +74,7 @@ test('raised area and placed item level survive save and reload', async ({ page 
   }
   await sheet.getByRole('button', { name: 'Ölçüleri kaydet' }).click();
   await expect(sheet.getByText('Oda ölçüleri güncellendi.')).toBeVisible();
-  await sheet.getByRole('button', { name: 'Vazgeç' }).last().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
   const pickView = async (name: string) => {
     await page.getByRole('button', { name: 'Kamera', exact: true }).click();

@@ -150,7 +150,7 @@ async function settleSilentSwap(page: Page, project: string, selected: string) {
     'aria-checked',
     'true',
   );
-  await sheet.getByRole('button', { name: 'Vazgeç' }).click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 async function productId(page: Page, slug: string) {

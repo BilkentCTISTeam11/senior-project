@@ -74,3 +74,41 @@ it('allows Escape, undo and save with a non-modal sheet focused; modal confirmat
     host.remove();
   }
 });
+
+it('Delete, Backspace and R act only when the body or canvas has focus, not a button', () => {
+  const requestRemoveItem = vi.fn();
+  const rotateItem = vi.fn();
+  useEditorStore.setState({
+    scene: emptyScene('r'),
+    selectedId: 'item-1',
+    dragging: false,
+    readOnly: false,
+    surfacePick: null,
+    deleteTarget: null,
+    wallPick: false,
+    cameraMode: 'ORBIT',
+    requestRemoveItem,
+    rotateItem,
+  } as never);
+  const button = document.createElement('button');
+  const canvas = document.createElement('canvas');
+  document.body.append(button, canvas);
+  const press = (target: HTMLElement, key: string) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'target', { value: target });
+    editorKeydown(event, vi.fn());
+  };
+  try {
+    for (const key of ['Delete', 'Backspace', 'r']) press(button, key);
+    expect(requestRemoveItem).not.toHaveBeenCalled();
+    expect(rotateItem).not.toHaveBeenCalled();
+    press(document.body, 'Delete');
+    press(canvas, 'Backspace');
+    expect(requestRemoveItem).toHaveBeenCalledTimes(2);
+    press(canvas, 'r');
+    expect(rotateItem).toHaveBeenCalledOnce();
+  } finally {
+    button.remove();
+    canvas.remove();
+  }
+});

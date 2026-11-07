@@ -107,12 +107,13 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     e.preventDefault();
     if (e.shiftKey) s.redo();
     else s.undo();
-  } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedId) {
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedId && focusIsFree(target)) {
     e.preventDefault();
     s.requestRemoveItem(s.selectedId);
   } else if (
     e.key.toLowerCase() === 'r' &&
     s.selectedId &&
+    focusIsFree(target) &&
     s.scene?.items.find((i) => i.id === s.selectedId)?.anchor !== 'WALL'
   ) {
     s.rotateItem(s.selectedId, (e.shiftKey ? -1 : 1) * (Math.PI / 12));
