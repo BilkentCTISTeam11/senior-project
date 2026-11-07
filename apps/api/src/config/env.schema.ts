@@ -24,6 +24,11 @@ export const envSchema = z.object({
    * lay out; with no system it is refused (422 COMPOSITION_SYSTEM_UNKNOWN).
    */
   MODULAR_ENABLED: bool.default(false),
+  /**
+   * CV2-16e0a stretchable products and host binding (`item-params-v1`, `item-host-v1`): while false, a new or changed
+   * `params`/`host` on a placed item is refused (422 FEATURE_DISABLED); unchanged stored values stay saveable.
+   */
+  ITEM_PARAMS_ENABLED: bool.default(false),
 
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),

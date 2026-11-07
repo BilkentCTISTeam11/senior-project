@@ -82,7 +82,7 @@ const lineOptions = { frontFinish: [{ id: 'oak', labelTr: 'Meşe', labelEn: 'Oak
 const setup = (
   stored: SceneDocument,
   flags: {
-    custom?: boolean; modular?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
+    custom?: boolean; modular?: boolean; itemParams?: boolean; catalog?: ModularCatalog; raced?: boolean; template?: boolean; lineStatus?: string;
     currentRev?: number; productStatus?: string;
   } = {},
 ) => {
@@ -137,7 +137,13 @@ const setup = (
   const assertUser = vi.fn();
   const config = {
     get: (key: string) =>
-      key === 'CUSTOM_FURNITURE_ENABLED' ? flags.custom ?? false : key === 'MODULAR_ENABLED' ? flags.modular ?? false : false,
+      key === 'CUSTOM_FURNITURE_ENABLED'
+        ? flags.custom ?? false
+        : key === 'MODULAR_ENABLED'
+          ? flags.modular ?? false
+          : key === 'ITEM_PARAMS_ENABLED'
+            ? flags.itemParams ?? false
+            : false,
   } as unknown as AppConfigService;
   const empty = new EmptyModularCatalogProvider();
   const modular = { forScene: vi.fn(async (...args: Parameters<EmptyModularCatalogProvider['forScene']>) => flags.catalog ?? empty.forScene(...args)) };
@@ -207,9 +213,10 @@ describe('custom-furniture flag (CV3-01a Part E)', () => {
   });
 
   it('get reports features.customFurniture from the flag (false by default)', async () => {
-    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false });
-    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false });
-    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true });
+    expect((await setup(plain).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: false });
+    expect((await setup(plain, { custom: true }).service.get('u', 'd')).features).toEqual({ customFurniture: true, modular: false, itemParams: false });
+    expect((await setup(plain, { modular: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: true, itemParams: false });
+    expect((await setup(plain, { itemParams: true }).service.get('u', 'd')).features).toEqual({ customFurniture: false, modular: false, itemParams: true });
   });
 });
 
@@ -221,7 +228,7 @@ describe('save write and limits (CV3-01a-2 review)', () => {
   });
 
   it('save returns features too, so the design cache keeps them', async () => {
-    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false });
+    expect((await save(setup(plain).service, plain)).features).toEqual({ customFurniture: false, modular: false, itemParams: false });
   });
 
   it('refuses more than 400 items before the quota and validation (save and check)', async () => {
@@ -585,5 +592,93 @@ describe('modular compositions (MOD-1a §5)', () => {
     const { service, assertUser } = setup(sofa(), { catalog });
     await save(service, sofa(), MOD);
     expect(assertUser).toHaveBeenCalledWith('u', 'design.place', 2);
+  });
+});
+
+describe('item params and host (CV2-16e0a §2.5)', () => {
+  const PARAMS = new Set(['item-params-v1']);
+  const HOST = new Set(['item-host-v1']);
+  const BOTH = new Set(['item-params-v1', 'item-host-v1']);
+  const sized = (extra: Partial<PlacedItem> = {}): SceneDocument => ({
+    ...emptyScene('room'), items: [item('s1', 1, { params: { width: 1.2 }, ...extra })],
+  });
+  const hosted = sized({ params: undefined, host: { kind: 'RAIL', railId: 'rail-1' } });
+  const details = async (promise: Promise<unknown>) =>
+    promise.then(() => null, (e: { getResponse: () => { code: string; details?: unknown } }) => e.getResponse());
+
+  it('an old scene needs no key and saves with no header, flag off', async () => {
+    const { service, update } = setup(plain);
+    expect(await codeOf(save(service, plain))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['params', sized(), 'item-params-v1'],
+    ['host', hosted, 'item-host-v1'],
+  ])('409 SCENE_CAPABILITY_REQUIRED for %s without the key (stored or submitted), nothing written', async (_label, withKey, key) => {
+    for (const [stored, submitted] of [[plain, withKey], [withKey, plain], [withKey, withKey]] as const) {
+      const { service, update } = setup(stored, { itemParams: true });
+      await expect(save(service, submitted)).rejects.toMatchObject({
+        response: { code: 'SCENE_CAPABILITY_REQUIRED', details: { missing: [key] } },
+      });
+      expect(await codeOf(service.check('u', 'd', submitted))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+      expect(update).not.toHaveBeenCalled();
+    }
+    // The CV3 key does not stand in for it.
+    expect(await codeOf(save(setup(plain, { itemParams: true }).service, withKey, CV3))).toBe('409 SCENE_CAPABILITY_REQUIRED');
+  });
+
+  it('flag off: a new params or host write is 422 FEATURE_DISABLED with the flag in the details; nothing written', async () => {
+    const { service, update } = setup(plain);
+    expect(await details(save(service, sized(), PARAMS))).toMatchObject({
+      code: 'FEATURE_DISABLED', details: { feature: 'item-params-v1', flag: 'ITEM_PARAMS_ENABLED' },
+    });
+    expect(await details(save(service, hosted, HOST))).toMatchObject({
+      code: 'FEATURE_DISABLED', details: { feature: 'item-host-v1', flag: 'ITEM_PARAMS_ENABLED' },
+    });
+    expect(await codeOf(service.check('u', 'd', sized(), PARAMS))).toBe('422 FEATURE_DISABLED');
+    expect(await codeOf(service.check('u', 'd', hosted, HOST))).toBe('422 FEATURE_DISABLED');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('both params and host changed reports item-params-v1 (pinned)', async () => {
+    const both = sized({ host: { kind: 'RAIL', railId: 'rail-1' } });
+    expect(await details(save(setup(plain).service, both, BOTH))).toMatchObject({ details: { feature: 'item-params-v1' } });
+  });
+
+  it('flag off: a changed stored value is refused, an unchanged one (moved, other fields, removed) still saves', async () => {
+    const stored = sized({ host: { kind: 'RAIL', railId: 'rail-1' } });
+    const widened = sized({ params: { width: 1.5 }, host: { kind: 'RAIL', railId: 'rail-1' } });
+    expect(await codeOf(save(setup(stored).service, widened, BOTH))).toBe('422 FEATURE_DISABLED');
+    const rehosted = sized({ host: { kind: 'RAIL', railId: 'rail-2' } });
+    expect(await codeOf(save(setup(stored).service, rehosted, BOTH))).toBe('422 FEATURE_DISABLED');
+    const moved = { ...stored, items: stored.items.map((i) => ({ ...i, position: { ...i.position, z: 1.5 } })) };
+    for (const scene of [stored, moved, plain]) {
+      const { service, update } = setup(stored);
+      expect(await codeOf(save(service, scene, BOTH))).toBe('OK');
+      expect(update).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('flag on: params and host save with the keys; stored values still load either way', async () => {
+    const both = sized({ host: { kind: 'RAIL', railId: 'rail-1' } });
+    const { service, update } = setup(plain, { itemParams: true });
+    expect(await codeOf(save(service, both, BOTH))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+    const off = await setup(both).service.get('u', 'd');
+    expect(off.scene.items[0]).toMatchObject({ params: { width: 1.2 }, host: { kind: 'RAIL', railId: 'rail-1' } });
+    expect(off.features.itemParams).toBe(false);
+  });
+
+  it('host with parentItemId is a PARAM_EXCLUSIVE BLOCK in the check validation (flag on)', async () => {
+    const clash: SceneDocument = {
+      ...emptyScene('room'),
+      items: [item('t', 1), item('s1', 1, { host: { kind: 'RAIL', railId: 'rail-1' }, parentItemId: 't' })],
+    };
+    const { service } = setup(plain, { itemParams: true });
+    const result = await service.check('u', 'd', clash, HOST);
+    expect(result.validation.issues.filter((issue) => issue.code === 'PARAM_EXCLUSIVE')).toMatchObject([
+      { severity: 'BLOCK', itemIds: ['s1'] },
+    ]);
   });
 });

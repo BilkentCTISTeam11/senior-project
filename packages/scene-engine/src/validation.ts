@@ -136,6 +136,30 @@ export const WALL_LENGTH_EPSILON = 1e-6;
  */
 export const WALL_FLUSH_EPSILON = 0.002;
 
+/**
+ * CV2-16e0a (spec 2.3, 6.1): `params` is exclusive with `config`; `host` is exclusive with `runId`, `slot`, `compositionId`
+ * and `parentItemId`. A BLOCK, one issue per offending item, naming the clashing fields.
+ */
+export function itemParamIssues(scene: Pick<SceneDocument, 'items'>): PlacementIssue[] {
+  const issues: PlacementIssue[] = [];
+  for (const item of scene.items) {
+    const clashes: string[] = [];
+    if (item.params !== undefined && item.config !== undefined) clashes.push('params+config');
+    if (item.host !== undefined)
+      for (const key of ['runId', 'slot', 'compositionId', 'parentItemId'] as const)
+        if (item[key] !== undefined) clashes.push(`host+${key}`);
+    if (clashes.length)
+      issues.push({
+        code: 'PARAM_EXCLUSIVE',
+        severity: 'BLOCK',
+        itemIds: [item.id],
+        message: 'A resized item cannot be a configured module, and a hosted item cannot belong to a run, slot, composition or surface.',
+        details: { clashes: clashes.join(',') },
+      });
+  }
+  return issues;
+}
+
 export function productKind(dims: ProductDims, anchor: AnchorType = dims.anchorType): ProductKind {
   const slug = dims.categorySlug ?? '';
   if (anchor === 'FLOOR' && (RUG_CATEGORIES.has(slug) || dims.height <= RUG_MAX_HEIGHT))
@@ -234,7 +258,9 @@ export type IssueCode =
   | 'COMPOSITION_LAYOUT_MISMATCH'
   | 'COMPOSITION_SELF_OVERLAP'
   | 'COMPOSITION_OPEN_END'
-  | 'COMPOSITION_UNEVEN_FLOOR';
+  | 'COMPOSITION_UNEVEN_FLOOR'
+  // CV2-16e0a item params and host (itemParamIssues)
+  | 'PARAM_EXCLUSIVE';
 
 export interface PlacementIssue {
   code: IssueCode;
@@ -1203,6 +1229,7 @@ export function validateScene(
         issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id], message: 'Two wall items overlap.', details: { kind: 'wall' } });
     }
 
+  issues.push(...itemParamIssues(scene));
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
   issues.push(...runIssues(layout));

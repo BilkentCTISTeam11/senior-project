@@ -118,6 +118,9 @@ export const SCENE_FEATURE_CHECKS = {
   // CV3-04: `custom-furniture-v2` (worktops) is CV3 content too; the CV3 check covers it (run once, see below).
   'custom-furniture-v2': 'assertCustomFurniture',
   'modular-v1': 'assertModular',
+  // CV2-16e0a: `params` and `host` share the one flag and the one check (run once, see `assertFeatures`).
+  'item-params-v1': 'assertItemParams',
+  'item-host-v1': 'assertItemParams',
 } as const satisfies Record<SceneCapability, string>;
 
 /**
@@ -175,7 +178,7 @@ export interface DesignSaveResult extends DesignView {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean };
+  features: { customFurniture: boolean; modular: boolean; itemParams: boolean };
 }
 
 /**
@@ -216,7 +219,11 @@ export class DesignsService {
   }
 
   private features(): DesignDetail['features'] {
-    return { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'), modular: this.config.get('MODULAR_ENABLED') };
+    return {
+      customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+      modular: this.config.get('MODULAR_ENABLED'),
+      itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
+    };
   }
 
   /**
@@ -642,6 +649,25 @@ export class DesignsService {
   private assertModular(stored: SceneDocument, scene: SceneDocument): void {
     if (this.config.get('MODULAR_ENABLED')) return;
     if (changedCompositions(stored, scene).length) throw this.featureDisabled('modular-v1', 'Modular furniture is not available yet.');
+  }
+
+  /**
+   * CV2-16e0a §2.5: a new or changed `params` or `host` on an item (compared with the stored item of the same id) needs
+   * `ITEM_PARAMS_ENABLED`; unchanged stored values stay saveable with the flag off, and removing one is no change.
+   * Details carry the flag name as well as the capability key.
+   */
+  private assertItemParams(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('ITEM_PARAMS_ENABLED')) return;
+    const before = new Map(stored.items.map((item) => [item.id, item] as const));
+    const changed = (field: 'params' | 'host') =>
+      scene.items.some((item) => item[field] !== undefined && JSON.stringify(item[field]) !== JSON.stringify(before.get(item.id)?.[field]));
+    const feature = changed('params') ? 'item-params-v1' : changed('host') ? 'item-host-v1' : null;
+    if (!feature) return;
+    throw new UnprocessableEntityException({
+      code: 'FEATURE_DISABLED',
+      message: 'Resizing and binding items is not available yet.',
+      details: { feature, flag: 'ITEM_PARAMS_ENABLED' },
+    });
   }
 
   /**

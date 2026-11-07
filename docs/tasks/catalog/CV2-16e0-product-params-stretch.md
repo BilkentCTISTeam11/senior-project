@@ -157,7 +157,6 @@ host: z.discriminatedUnion('kind', [
   { kind:'RAIL',    railId },                                   // curtain, blind, sold rail accessory
   { kind:'OPENING', openingId, place:'BELOW'|'ABOVE'|'FILL' },  // radiator under window, blind in reveal
   { kind:'WALL',    wallIndex, from, to },                      // span in metres along the wall: skirting, LED at wall/ceiling edge
-  { kind:'ITEM',    itemId },                                   // reserved; not accepted in 16e0 (worktop-to-cabinet is CV3's)
 ]).optional()
 ```
 - The host is **intent**; `position`/`rotationY`/`wallIndex` stay as the cache, like CV3's `runOffset` (ADR-03-1). `validateScene` **trusts the
@@ -353,7 +352,7 @@ All rules are pure functions in `scene-engine/src/hosts.ts`, used identically by
 | `OPENING` `BELOW` (radiator) | wall = the opening's wall, centred on the opening, bottom at the product's mount height, flush to wall | `width <= opening.width` (spec `max` may be smaller) | opening resize/move recentres; removal -> `HOST_LOST` |
 | `OPENING` `FILL` (blind in reveal, later) | inside the reveal | width/height = opening reveal | only after 16d3 |
 | `WALL` span (LED at edge, skirting) | along the wall from `from` to `to`; anchor WALL or CEILING per product | `width = to - from` (stretch drives `to`) | cut at floor-level openings is skirting's own rule (16e4); wall-end clamp |
-| `ITEM` | not accepted in 16e0 | | worktop-to-cabinet is CV3's (see below) |
+| `ITEM` | not in the union; added later (CV3) together with its own capability key | | worktop-to-cabinet is CV3's (see below) |
 
 - **LED strip along an edge.** The proof LED strip is `fixtureType LINEAR` (not `LED_STRIP`), so the existing split applies (a body >= 1.2 m
   gets two lights, `lighting.ts:466`, `:492`; `LINEAR_SPLIT_LENGTH` :167) and stretching changes the light count with no lighting change.
