@@ -67,7 +67,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M53 | 60 | 60 | 99 | 560 | 0 | 205 | 60/60 | Done r100 (Claude) |
 | M54 | 60 | 60 | 78 | 663 | 0 | 177 | 60/60 | Done r79 (Claude) |
 | M55 | 90 | 90 | 126 | 921 | 1 | 162 | 90/90 | Done r127 (Claude) |
-| M56 | 60 | 60 | 117 | 890 | 0 | 172 | 0/60 | Not started |
+| M56 | 60 | 60 | 117 | 890 | 0 | 172 | 60/60 | Done r118 (Claude) |
 | M57 | 60 | 60 | 125 | 682 | 1 | 135 | 0/60 | Not started |
 | M58 | 60 | 60 | 76 | 501 | 0 | 103 | 0/60 | Not started |
 | M59 | 60 | 60 | 232 | 917 | 2 | 136 | 0/60 | Not started |
@@ -666,3 +666,7 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 ### M55 (port 8814, r126 → r127)
 - Sofa/TV-unit showroom. All 90 frames scanned; the red vase with gold glitter stems is `decoration` (artificial ornament, not a plant), spiral staircase has no class, mirror reflections are ignore regions.
 - No geometry changes; certified 90/90 exhaustive (921 positive, 1 class-ignore, 162 regions).
+
+### M56 (port 8815, r117 → r118)
+- Living/dining showroom. All 60 frames scanned; the black tray built into the sofa arm is part of `sofa`, ceramic vases are `decoration`, mirror reflections are ignore regions.
+- No geometry changes; certified 60/60 exhaustive (890 positive, 0 class-ignore, 172 regions).
