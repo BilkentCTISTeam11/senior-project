@@ -671,12 +671,17 @@ describe('--rehearsal: the restored live copy (CV2-05f3, spec 4.11)', () => {
       ['probe', 'bulk', [], /--kind bulk works with/],
       ['verify', 'bulk', [], /--rehearsal works with/],
       ['stage', 'bulk', [], /--rehearsal works with/],
-      ['plan', 'seed', [], /--rehearsal works with --kind bulk, attach, surface or object only/],
+      [
+        'plan',
+        'seed',
+        [],
+        /--rehearsal works with --kind bulk, attach, surface, object or slug-refold only/,
+      ],
       [
         'apply',
         'seed',
         ['--plan-sha256', SHA, '--ack', ACK, '--yes'],
-        /--rehearsal works with --kind bulk, attach, surface or object only/,
+        /--rehearsal works with --kind bulk, attach, surface, object or slug-refold only/,
       ],
     ];
     for (const [mode, kind, extra, text] of cases) {
@@ -685,6 +690,58 @@ describe('--rehearsal: the restored live copy (CV2-05f3, spec 4.11)', () => {
       expect(r.err, `${mode} ${kind}`).toMatch(text);
       expect(r.ran).toBe('');
     }
+  });
+
+  it('CV2-17: slug-refold plan, apply and revert run on the restored copy with the live-rehearsal profile, never on keyif', async () => {
+    putToken();
+    const ROWS = 'b'.repeat(64);
+    const RUN = '33333333-3333-3333-3333-333333333333';
+    const cases: [string, string[]][] = [
+      ['plan', ['--scope', 'importer', '--only', 'ambientcg:tiles071']],
+      ['apply', ['--scope', 'vendor', ...writeArgs]],
+      [
+        'revert',
+        ['--run', RUN, '--rows-sha256', ROWS, '--ack', `${RUN}:${ROWS.slice(0, 12)}`, '--yes'],
+      ],
+    ];
+    for (const [mode, extra] of cases) {
+      // the api is down: a rehearsal skips the api image check like every other rehearsal kind (it writes only the restored copy)
+      const r = await reh(mode, extra, 'slug-refold', { STUB_API_ID: '' });
+      expect(r.code, `${mode}: ${r.err}`).toBe(0);
+      expect(r.ran).toMatch(
+        new RegExp(`importer ${mode} --profile live-rehearsal .*--kind slug-refold`),
+      );
+      expect(r.ran).toContain('-e CATALOG_IMPORT_REHEARSAL=1');
+      expect(r.ran).not.toContain('CATALOG_IMPORT_LIVE');
+      const env = readFileSync(join(root, 'env.log'), 'utf8');
+      expect(env).toContain('DATABASE_URL=postgres://u:p@postgres:5432/keyif_restore_rehearsal');
+      expect(env).not.toMatch(/DATABASE_URL=\S*\/keyif(\?|$)/m);
+      if (mode !== 'plan')
+        expect(r.err).toMatch(
+          new RegExp(`REHEARSAL WRITE \\(${mode}\\) on keyif_restore_rehearsal`),
+        );
+    }
+    // the gates stay: --yes, the digest ack, the revert ack, and no foreign flags
+    const refused: [string, string[], RegExp][] = [
+      ['apply', ['--scope', 'vendor', '--plan-sha256', SHA, '--ack', ACK], /needs --yes/],
+      [
+        'revert',
+        ['--run', RUN, '--rows-sha256', ROWS, '--ack', ACK, '--yes'],
+        /--ack of revert must be/,
+      ],
+      ['plan', ['--scope', 'vendor', '--wave'], /takes --scope, --only/],
+      ['upload', ['--scope', 'vendor'], /works with plan, apply and revert only/],
+    ];
+    for (const [mode, extra, text] of refused) {
+      const r = await reh(mode, extra, 'slug-refold');
+      expect(r.code, mode).toBe(1);
+      expect(r.err, mode).toMatch(text);
+      expect(r.ran).toBe('');
+    }
+    // revert stays slug-refold only, also under --rehearsal
+    const other = await reh('revert', ['--plan-sha256', SHA, '--ack', ACK, '--yes'], 'bulk');
+    expect(other.code).toBe(1);
+    expect(other.ran).toBe('');
   });
 
   it('refuses a live URL it cannot derive the rehearsal URL from', async () => {
@@ -1194,10 +1251,6 @@ describe('--kind slug-refold (CV2-17)', () => {
         /works with plan, apply and revert only/,
       ],
       [['plan', '--kind', 'slug-refold', '--scope', 'vendor', '--wave'], /takes --scope, --only/],
-      [
-        ['plan', '--kind', 'slug-refold', '--scope', 'vendor', '--rehearsal'],
-        /takes --scope, --only/,
-      ],
       [['plan', '--kind', 'slug-refold', '--scope', 'vendor', '--only', 'a b'], /--only must be/],
       [
         [

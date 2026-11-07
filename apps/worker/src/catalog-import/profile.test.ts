@@ -300,8 +300,9 @@ describe('isLiveClass and the live-rehearsal profile', () => {
       'deactivate',
       'reactivate',
       'snapshot',
+      'revert',
     ]);
-    for (const mode of REHEARSAL_MODES)
+    for (const mode of REHEARSAL_MODES.filter((m) => m !== 'revert'))
       for (const kind of ['bulk', 'attach'])
         expect(() =>
           assertRehearsalInvocation('live-rehearsal', mode, kind, [
@@ -333,6 +334,97 @@ describe('isLiveClass and the live-rehearsal profile', () => {
     // other profiles are not restricted by it
     expect(() => assertRehearsalInvocation('live', 'upload', 'seed', ['--metadata'])).not.toThrow();
     expect(() => assertRehearsalInvocation(undefined, 'stage', 'seed', [])).not.toThrow();
+  });
+
+  it('CV2-17: slug-refold plan, apply and revert are allowed on live-rehearsal, pinned to the restored copy', async () => {
+    for (const mode of ['plan', 'apply', 'revert'])
+      expect(() =>
+        assertRehearsalInvocation('live-rehearsal', mode, 'slug-refold', [
+          '--profile',
+          '--scope',
+          '--yes',
+        ]),
+      ).not.toThrow();
+    for (const mode of ['upload', 'snapshot-x', 'local-seed'])
+      expect(() => assertRehearsalInvocation('live-rehearsal', mode, 'slug-refold', [])).toThrow(
+        'unexpected_target',
+      );
+    // the CLI keeps `revert` to the slug-refold kind under live-rehearsal too
+    await expect(
+      run(['revert', '--kind', 'bulk', '--profile', 'live-rehearsal'], { ...rehearsal }),
+    ).rejects.toThrow('invalid_arguments');
+    const e = { ...rehearsal };
+    const base = ['--kind', 'slug-refold', '--profile', 'live-rehearsal'];
+    // never the live database: a rehearsal invocation whose URL names `keyif` is refused before any connection, in every mode
+    const live = { ...e, DATABASE_URL: 'postgres://t:t@postgres:5432/keyif' };
+    const ROWS = 'b'.repeat(64);
+    const RUN = '33333333-3333-3333-3333-333333333333';
+    for (const argv of [
+      ['plan', ...base, '--scope', 'importer'],
+      [
+        'apply',
+        ...base,
+        '--scope',
+        'importer',
+        '--plan-sha256',
+        'a'.repeat(64),
+        '--ack',
+        'a'.repeat(12),
+        '--yes',
+      ],
+      [
+        'revert',
+        ...base,
+        '--run',
+        RUN,
+        '--rows-sha256',
+        ROWS,
+        '--ack',
+        `${RUN}:${ROWS.slice(0, 12)}`,
+        '--yes',
+      ],
+    ])
+      await expect(run(argv, live), argv[0]).rejects.toThrow('unexpected_target');
+    // CATALOG_IMPORT_LIVE next to the rehearsal switch, and the ack gating of live, still refuse
+    await expect(
+      run(['plan', ...base, '--scope', 'importer'], { ...e, CATALOG_IMPORT_LIVE: '1' }),
+    ).rejects.toThrow('unexpected_target');
+    await expect(
+      run(
+        [
+          'apply',
+          ...base,
+          '--scope',
+          'importer',
+          '--plan-sha256',
+          'a'.repeat(64),
+          '--ack',
+          'b'.repeat(12),
+          '--yes',
+        ],
+        e,
+      ),
+    ).rejects.toThrow('unexpected_target');
+    await expect(
+      run(
+        [
+          'revert',
+          ...base,
+          '--run',
+          RUN,
+          '--rows-sha256',
+          ROWS,
+          '--ack',
+          `${RUN}:${'c'.repeat(12)}`,
+          '--yes',
+        ],
+        e,
+      ),
+    ).rejects.toThrow('refold_ack_mismatch');
+    // the rehearsal profile resolves to the restored copy only
+    expect(resolveProfile(e, 'live-rehearsal', { mutating: false }).database).toBe(
+      'keyif_restore_rehearsal',
+    );
   });
 
   it('the CLI applies the allowlist before it reads any input or opens any connection', async () => {
