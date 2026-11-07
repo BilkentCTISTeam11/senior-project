@@ -671,7 +671,7 @@ def evaluate_run(private, run_id, split='val', *, device=None, experiment_factor
             model = experiment.get_model().to(device)
             model.load_state_dict(state['ema'])
             options = dict(iou_sweep=True) if sweep else {}
-            if classes_subset:
+            if classes_subset is not None:
                 options['classes_subset'] = classes_subset
             if marker:
                 options['after_metrics'] = lambda: _finish_test_marker(private, *marker)

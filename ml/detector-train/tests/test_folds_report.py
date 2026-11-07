@@ -9,6 +9,7 @@ from renoda_data.privacy import PrivateRoot
 from renoda_train import cli, folds_report, train
 
 SHA = 'e' * 64
+PREVIOUS = dict(digest=folds_report.names_digest(['class_0']), count=1)
 CODES = [f'M{i:02d}' for i in range(1, 7)]
 
 
@@ -42,7 +43,8 @@ def private(tmp_path, monkeypatch):
     return PrivateRoot(tmp_path.resolve())
 
 
-def add_fold(private, n, *, profile='full', sha=SHA, test=True, state='completed', suffix='v1', val=True):
+def add_fold(private, n, *, profile='full', sha=SHA, test=True, state='completed', suffix='v1', val=True,
+             **ledger):
     export, run_id = f'folds-2026-11-f{n}', f'yolox-folds-2026-11-f{n}-{profile}-{suffix}'
     split = dict(test=CODES[n % 3:n % 3 + 2], val=[CODES[4 + n % 2]])
     split['train'] = [c for c in CODES if c not in split['test'] + split['val']]
@@ -50,7 +52,8 @@ def add_fold(private, n, *, profile='full', sha=SHA, test=True, state='completed
     private.write_json(folder / 'export.json', dict(codes=split, fold=dict(
         manifest_id='folds-2026-11-v1', manifest_sha256=sha, fold_id=f'f{n}', seed=n, group_split={})))
     private.write_json(folder / 'stats.json', dict(dropped=dict(train_vs_test=n, note='x')))
-    private.append_row('runs.jsonl', dict(run_id=run_id, export=export, fold_id=f'f{n}', fold_manifest_sha256=sha))
+    private.append_row('runs.jsonl', dict(run_id=run_id, export=export, fold_id=f'f{n}', fold_manifest_sha256=sha,
+                                           **{**dict(seed=1, git_commit='a' * 40), **ledger}))
     root = private.mkdir('runs', run_id)
     private.write_json(root / 'status.json', dict(state=state, epoch=150))
     if val:
@@ -67,7 +70,7 @@ def five(private, **kwargs):
 
 
 def test_mean_std_and_roles(private):
-    report = folds_report.build_report(private, five(private))
+    report = folds_report.build_report(private, five(private), previous=PREVIOUS)
     test = report['summary']['store_test']['mean_ap50']
     values = [.1, .2, .3, .4, .5]
     assert test['n'] == 5 and math.isclose(test['mean'], .3)
@@ -136,7 +139,7 @@ def test_missing_subset_is_warned(private):
 
 def test_write_report_counts_only_and_cli(private, capsys):
     runs = five(private)
-    summary = folds_report.write_report(private, runs, 'folds-2026-11-v1')
+    summary = folds_report.write_report(private, runs, 'folds-2026-11-v1', previous_classes=PREVIOUS['digest'])
     assert summary['folds'] == 5 and not summary['partial']
     folder = private.path('runs', 'folds-report-folds-2026-11-v1')
     report = json.loads((folder / 'report.json').read_text())
@@ -159,3 +162,42 @@ def test_cli_passes_classes_subset(monkeypatch, private, capsys):
     seen.clear()
     cli.main(['evaluate', '--run', 'r'])
     assert 'classes_subset' not in seen
+
+
+def test_previous_class_list_verification_and_cross_fold_warnings(private, tmp_path):
+    runs = [add_fold(private, 1), add_fold(private, 2, git_commit='b' * 40, seed=2)]
+    report = folds_report.build_report(private, runs, previous=PREVIOUS)
+    assert report['public_val_comparison']['subset_matches_previous'] is True
+    assert {'code commit differs across folds', 'training seed differs across folds'} <= set(report['warnings'])
+    wrong = folds_report.build_report(private, runs[:1], previous=dict(digest='0' * 64, count=None))
+    assert wrong['public_val_comparison']['subset_matches_previous'] is False
+    assert any('do NOT match' in w for w in wrong['warnings'])
+    assert any('not verified' in w for w in folds_report.build_report(private, runs[:1])['warnings'])
+    listing = tmp_path / 'prev.json'
+    listing.write_text(json.dumps(dict(classes=['class_0'])))
+    assert folds_report.load_previous_classes(str(listing)) == PREVIOUS
+    listing.write_text('{"classes":[1]}')
+    with pytest.raises(ValueError, match='PreviousClassesUnreadable'):
+        folds_report.load_previous_classes(str(listing))
+
+
+def test_differing_chosen_score_is_warned(private):
+    runs = [add_fold(private, 1), add_fold(private, 2)]
+    value = private.read_json('runs', runs[1], 'metrics.json')
+    value['scores']['cls'] = value['scores'].pop('obj_cls')
+    value['chosen_score'] = 'cls'
+    private.write_json(private.path('runs', runs[1], 'metrics.json'), value)
+    assert 'chosen score definition differs across folds' in folds_report.build_report(private, runs, previous=PREVIOUS)['warnings']
+
+
+def test_missing_manifest_sha_is_a_clear_error(private):
+    run = add_fold(private, 1)
+    rows = [{k: v for k, v in r.items() if k != 'fold_manifest_sha256'} if r['run_id'] == run else r
+            for r in private.rows('runs.jsonl')]
+    private.write_rows('runs.jsonl', rows)
+    with pytest.raises(ValueError, match='FoldManifestShaMissing'):
+        folds_report.build_report(private, [run])
+
+
+def test_classes_subset_zero_is_an_error(private):
+    assert cli.main(['evaluate', '--run', 'r', '--classes-subset', '0']) == 1

@@ -93,6 +93,7 @@ state_of() { # prints the run state or empty
 export_done() { [ -f "$PRIVATE/exports/$PREFIX-f$1/export.json" ]; }
 fit_state() { state_of "$(run_id_for "$1")"; }
 val_done() { [ -f "$PRIVATE/runs/$(run_id_for "$1")/.folds-val-done" ]; }
+test_pending() { [ -f "$PRIVATE/runs/$(run_id_for "$1")/test/.evaluating" ] && ! test_done "$1"; }
 test_done() { [ -f "$PRIVATE/runs/$(run_id_for "$1")/test/.evaluated" ]; }
 
 if [ "$DRY" = 1 ]; then
@@ -111,7 +112,9 @@ if [ "$DRY" = 1 ]; then
     esac
     if val_done "$n"; then echo "  evaluate val: skip (done)"; else echo "  evaluate val: --classes-subset $SUBSET"; fi
     if [ "$PROFILE" = full ]; then
-      if test_done "$n"; then echo "  evaluate test: skip (evaluated)"; else echo "  evaluate test: once, after val"; fi
+      if test_done "$n"; then echo "  evaluate test: skip (evaluated)"
+      elif test_pending "$n"; then echo "  evaluate test: BLOCKED (.evaluating without .evaluated; owner decision)"
+      else echo "  evaluate test: once, after val"; fi
     else
       echo "  evaluate test: never (pilot)"
     fi
@@ -133,8 +136,15 @@ apps="$("$NVIDIA_SMI" --query-compute-apps=pid --format=csv,noheader 2>/dev/null
 if pgrep -f 'renoda-train (fit|evaluate)|renoda-data (review|export)' >/dev/null 2>&1; then
   die "a train/review/export process is already running" 3
 fi
-[ -f "$MANIFEST" ] || [ -f "$DATA_DIR/$MANIFEST" ] || die "manifest not found"
 [ -d "$DATA_DIR" ] && [ -d "$TRAIN_DIR" ] || die "code directory missing"
+[ -f "$DATA_DIR/$MANIFEST" ] || die "manifest not found in the data dir"
+[ ! -e "$DATA_DIR/.deploy-incomplete" ] && [ ! -e "$TRAIN_DIR/.deploy-incomplete" ] \
+  || die "an interrupted deploy left .deploy-incomplete; redeploy or restore first" 3
+for marker in "$PRIVATE"/runs/*/.active; do
+  [ -e "$marker" ] || continue
+  pid="$(cat "$marker" 2>/dev/null || true)"
+  if [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null; then die "a training run is active" 3; fi
+done
 
 commit_from() { sed -n 's/^commit=\([0-9a-f]\{40\}\)$/\1/p' "$1/.deployed-commit" 2>/dev/null | head -n1; }
 export RENODA_DATA_GIT_COMMIT="${RENODA_DATA_GIT_COMMIT:-$(commit_from "$DATA_DIR")}"
@@ -207,6 +217,9 @@ for n in "${FOLD_LIST[@]}"; do
   if [ "$PROFILE" = full ]; then
     if test_done "$n"; then
       log "step f$n evaluate-test: skip (evaluated)"
+    elif test_pending "$n"; then
+      log "step f$n evaluate-test: BLOCKED, an earlier test evaluation did not finish (.evaluating without .evaluated); owner decision, no automatic retry"
+      exit 1
     else
       # shellcheck disable=SC2086
       step "f$n evaluate-test" "$TRAIN_DIR" $TRAIN_RUN renoda-train evaluate --run "$run" --split test

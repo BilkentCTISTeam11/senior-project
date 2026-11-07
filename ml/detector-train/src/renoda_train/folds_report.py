@@ -4,7 +4,10 @@ Reads only ledger rows, ``status.json``, ``export.json``/``stats.json`` and the 
 files (val: run root, test: ``test/metrics.json``). Never opens frames, labels or ``test.json``.
 """
 
+import hashlib
+import json
 import re
+from pathlib import Path
 
 import numpy as np
 
@@ -33,6 +36,33 @@ def _stats(values):
         return dict(mean=None, std=None, n=0)
     return dict(mean=float(np.mean(values)), std=float(np.std(values, ddof=1)) if len(values) > 1 else None,
                 n=len(values))
+
+
+def names_digest(names):
+    """Same convention as the trainer's class_order_sha256: compact JSON of the ordered class names."""
+    return hashlib.sha256(json.dumps(list(names), separators=(',', ':')).encode()).hexdigest()
+
+
+def _class_names(domain):
+    return [c['name'] for c in domain['classes']] if domain else None
+
+
+def load_previous_classes(value):
+    """A 64-hex class-list digest, or a path to a JSON class list / export.json / model.json."""
+    if value is None:
+        return None
+    if re.fullmatch(r'[0-9a-f]{64}', value):
+        return dict(digest=value, count=None)
+    try:
+        data = json.loads(Path(value).expanduser().read_text())
+    except (OSError, ValueError):
+        raise ValueError('PreviousClassesUnreadable') from None
+    names = data.get('classes') if isinstance(data, dict) else data
+    if (not isinstance(names, list) or not names
+            or not all(isinstance(n, str) or (isinstance(n, dict) and isinstance(n.get('name'), str)) for n in names)):
+        raise ValueError('PreviousClassesUnreadable')
+    names = [n if isinstance(n, str) else n['name'] for n in names]
+    return dict(digest=names_digest(names), count=len(names))
 
 
 def _profile(run_id, export):
@@ -79,7 +109,10 @@ def _fold(private, run_id, partial):
     export = private.path('exports', row['export'])
     manifest = private.read_json(export / 'export.json', default={})
     fold = manifest.get('fold') or {}
-    if (fold.get('fold_id') != row['fold_id'] or fold.get('manifest_sha256') != row['fold_manifest_sha256']
+    sha = row.get('fold_manifest_sha256')
+    if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha) or not isinstance(fold.get('manifest_sha256'), str):
+        raise ValueError('FoldManifestShaMissing')
+    if (fold.get('fold_id') != row['fold_id'] or fold['manifest_sha256'] != sha
             or not isinstance(manifest.get('codes'), dict) or set(manifest['codes']) != set(ROLES)):
         raise ValueError('FoldLedgerMismatch')
     status = private.read_json(root / 'status.json', default={})
@@ -97,12 +130,17 @@ def _fold(private, run_id, partial):
         store_test = None
     if problems and not partial:
         raise ValueError('IncompleteFold')
+    names = _class_names(_domain(val_metrics, 'public-val')) or _class_names(_domain(val_metrics, 'store-val'))
+    subset_n = ((_domain(val_metrics, 'public-val') or {}).get('subset') or {}).get('classes')
     stats = private.read_json(export / 'stats.json', default={})
     dropped = {k: v for k, v in (stats.get('dropped') or {}).items() if isinstance(v, int)}
     return dict(run_id=run_id, export=row['export'], fold_id=row['fold_id'], seed=fold.get('seed'),
                 manifest_id=fold.get('manifest_id'), manifest_sha256=fold['manifest_sha256'],
                 profile=_profile(run_id, row['export']), epochs_done=status.get('epoch'),
-                chosen_score=(val_metrics or {}).get('chosen_score'),
+                chosen_score=(val_metrics or {}).get('chosen_score'), train_seed=row.get('seed'),
+                git_commit=row.get('git_commit'),
+                class_set_sha256=names_digest(names) if names else None,
+                subset_classes_sha256=names_digest(names[:subset_n]) if names and subset_n else None,
                 partial=problems, splits={r: sorted(manifest['codes'][r]) for r in ROLES},
                 group_split=fold.get('group_split'), near_duplicate_drops=dropped,
                 store_test=store_test, store_val=store_val,
@@ -128,7 +166,7 @@ def _per_class(folds, key):
     return out
 
 
-def build_report(private, run_ids, *, partial=False):
+def build_report(private, run_ids, *, partial=False, previous=None):
     if (not run_ids or any(not isinstance(r, str) or not r for r in run_ids)
             or len(set(run_ids)) != len(run_ids)):
         raise ValueError('InvalidFoldRuns')
@@ -154,6 +192,20 @@ def build_report(private, run_ids, *, partial=False):
     warnings = []
     if not subset_n:
         warnings.append('shared-61 public-val figure missing: evaluate with --classes-subset 61')
+    for key, label in (('chosen_score', 'chosen score definition'), ('train_seed', 'training seed'),
+                       ('class_set_sha256', 'class set'), ('git_commit', 'code commit'),
+                       ('subset_classes_sha256', 'shared-subset class names')):
+        if len({f[key] for f in folds}) > 1:
+            warnings.append(f'{label} differs across folds')
+    subset_digests = {f['subset_classes_sha256'] for f in folds if f['subset_classes_sha256']}
+    subset_matches = None
+    if previous is None:
+        warnings.append('shared-subset class names not verified against the previous run (--previous-classes)')
+    elif len(subset_digests) == 1:
+        subset_matches = (next(iter(subset_digests)) == previous['digest']
+                          and previous['count'] in (None, subset_n[0] if subset_n else None))
+        if not subset_matches:
+            warnings.append('shared-subset class names do NOT match the previous run class list')
     if any(f['partial'] for f in folds):
         warnings.append('PARTIAL: some folds are incomplete; aggregates use the folds that have the metric')
     return dict(schema=1, statement=STATEMENT, partial=any(f['partial'] for f in folds),
@@ -163,7 +215,8 @@ def build_report(private, run_ids, *, partial=False):
                                                 store_val=_per_class(folds, 'store_val')),
                 video_role_counts=role_counts,
                 public_val_comparison=dict(previous_run=PREVIOUS_RUN, previous_mean_ap50=PREVIOUS_PUBLIC_VAL_MAP50,
-                                           class_counts=classes, shared_classes=subset_n or [SHARED_CLASSES]),
+                                           class_counts=classes, shared_classes=subset_n or [SHARED_CLASSES],
+                                           subset_matches_previous=subset_matches),
                 caveats=CAVEATS, warnings=warnings)
 
 
@@ -220,12 +273,13 @@ def markdown(report):
     return '\n'.join(lines) + '\n'
 
 
-def write_report(private, run_ids, out, *, partial=False):
+def write_report(private, run_ids, out, *, partial=False, previous_classes=None):
     from .train import safe_name
 
     private.startup()
     name = 'folds-report-' + safe_name(out)
-    report = build_report(private, [safe_name(r) for r in run_ids], partial=partial)
+    report = build_report(private, [safe_name(r) for r in run_ids], partial=partial,
+                          previous=load_previous_classes(previous_classes))
     folder = private.mkdir('runs', name)
     private.write_json(folder / 'report.json', report)
     private.write_text(folder / 'report.md', markdown(report))

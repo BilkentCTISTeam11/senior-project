@@ -469,7 +469,8 @@ def _decode_batch(raw, images, scales, category_ids, *, test_conf=.01, nms_iou=.
 
 def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu', input_size=(640, 640),
                      seed=0, bootstrap=200, allow_eval=False, chosen_score=None, progress=None,
-                     batch_size=8, subset_size=None, iou_sweep=False, after_metrics=None, classes_subset=None):
+                     batch_size=8, subset_size=None, iou_sweep=False, after_metrics=None,
+                     classes_subset=None):
     """Inference/write adapter. All IO stays inside the guarded root, outputs in runs/."""
     from renoda_data.privacy import offline
 
@@ -531,7 +532,8 @@ def evaluate_dataset(private, model, annotation_path, output_dir, *, device='cpu
         scores = {score: evaluate_predictions(coco, [], seed=seed, bootstrap=bootstrap, _prepared=prepared[score],
                                               score_definition=score, split=split, progress=progress,
                                               iou_sweep=iou_sweep,
-                                              **({'classes_subset': classes_subset} if classes_subset else {}))
+                                              **({'classes_subset': classes_subset}
+                                                 if classes_subset is not None else {}))
                   for score in SCORE_DEFINITIONS}
         if chosen_score is None:
             available = [(score, values['splits'].get('public-val', {}).get('mean_ap50'))

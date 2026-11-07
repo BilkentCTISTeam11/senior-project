@@ -148,7 +148,8 @@ def test_dry_run_runs_nothing_and_arguments_are_validated(folds):
 def test_scripts_do_not_use_sudo_or_delete():
     for path in (RUN_FOLDS, DEPLOY):
         code = [line for line in path.read_text().splitlines() if not line.lstrip().startswith('#')]
-        assert not any('sudo' in line or '--delete' in line for line in code)
+        assert not any('sudo' in line for line in code)
+        assert path is RUN_FOLDS or all('--delete-excluded' not in line for line in code)
 
 
 # ---- deploy_detector.sh ---------------------------------------------------------------------------
@@ -175,11 +176,11 @@ def deploy(tmp_path):
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
     script(bin_dir / 'uv', 'echo "uv $*" >> "$HOME/uv.log"; [ -z "${FAKE_UV_FAIL:-}" ] || exit 1; echo "5 passed"')
-    script(tmp_path / 'ssh', 'shift; exec bash -c "$*"')
+    script(tmp_path / 'ssh', 'shift 2; exec bash -c "$*"')
     script(tmp_path / 'scp', '''
-        dest="${3#*:}"; dest="${dest/#\\~/$HOME}"
-        if [ -n "${TAMPER:-}" ]; then t="$(mktemp -d)"; tar -xf "$2" -C "$t"; echo x > "$t/ml/detector-data/evil"; tar -cf "$dest" -C "$t" ml
-        else cp "$2" "$dest"; fi
+        shift 2; dest="${2#*:}"; dest="${dest/#\\~/$HOME}"
+        if [ -n "${TAMPER:-}" ]; then t="$(mktemp -d)"; tar -xf "$1" -C "$t"; echo x > "$t/ml/detector-data/evil"; tar -cf "$dest" -C "$t" ml
+        else cp "$1" "$dest"; fi
     ''')
     env = dict(os.environ, HOME=str(home), PATH=f'{bin_dir}:{os.environ["PATH"]}', DEPLOY_SSH=str(tmp_path / 'ssh'),
                DEPLOY_SCP=str(tmp_path / 'scp'), RENODA_PRIVATE_ROOT=str(home / 'renoda-veri'))
@@ -207,15 +208,16 @@ def test_deploy_end_to_end_backup_copy_only_and_markers(deploy):
     base = deploy.home / 'renoda'
     for d in ('detector-data', 'detector-train'):
         assert (base / d / 'new.txt').read_text() == f'new {d}'
-        assert (base / d / 'old.txt').exists() and (base / d / '.venv/keep').exists()  # copy-only, venv kept
+        assert not (base / d / 'old.txt').exists() and (base / d / '.venv/keep').exists()  # stale removed, venv kept
         assert (base / 'code-backup-b5b23791' / d / 'old.txt').exists()
         assert not (base / 'code-backup-b5b23791' / d / '.venv').exists()
         assert (base / d / '.deployed-commit').read_text().splitlines()[:2] == [f'commit={commit}', f'tree_sha256={tree}']
     assert 'tree sha256 verified' in done.stdout and 'offline uv sync ok' in done.stdout
     assert f'RENODA_DATA_GIT_COMMIT={commit}' in done.stdout
     assert (deploy.home / 'uv.log').read_text().count('UV') == 0 and 'sync --frozen' in (deploy.home / 'uv.log').read_text()
+    assert not list(base.glob('*/.deploy-incomplete')) and not (base / 'detector-data/.deploy-incomplete').exists()
     again = deploy('--backup-label', 'b5b23791')
-    assert again.returncode == 3 and 'backup label already exists' in again.stderr
+    assert again.returncode == 0 and (base / 'code-backup-b5b23791-2').is_dir()
 
 
 def test_deploy_refuses_tree_mismatch_and_changes_nothing(deploy):
@@ -252,6 +254,7 @@ def test_deploy_stops_when_offline_sync_fails(deploy):
 
 def test_deploy_rejects_bad_arguments(deploy):
     assert deploy('--host', 'a b').returncode == 2
+    assert deploy('--host', '-oProxyCommand=x').returncode == 2
     assert subprocess.run([str(DEPLOY), '--repo', str(deploy.repo), '--commit', 'nope'], capture_output=True).returncode == 2
 
 
@@ -267,3 +270,56 @@ def test_deploy_default_backup_label_when_unrecorded_then_from_previous_commit(d
     git(deploy.repo, 'commit', '-qm', 'y')
     assert deploy().returncode == 0
     assert (deploy.home / 'renoda' / f'code-backup-{previous}').is_dir()
+
+
+def test_deploy_delete_replaces_stale_and_keeps_venv(deploy):
+    base = deploy.home / 'renoda'
+    (base / 'detector-data/configs').mkdir(parents=True)
+    (base / 'detector-data/configs/folds-2026-11-f1.yaml').write_text('generated')
+    assert deploy('--backup-label', 'x').returncode == 0
+    assert not (base / 'detector-data/old.txt').exists() and not (base / 'detector-data/configs').exists()
+    assert (base / 'code-backup-x/detector-data/configs/folds-2026-11-f1.yaml').exists()
+    assert (base / 'detector-data/.venv/keep').exists()
+
+
+def test_failed_preflight_leaves_incomplete_marker_and_prints_restore(deploy):
+    done = deploy('--backup-label', 'r', FAKE_UV_FAIL='1')
+    base = deploy.home / 'renoda'
+    assert done.returncode == 3 and 'rsync -a --delete' in done.stderr and 'code-backup-r' in done.stderr
+    assert (base / 'detector-data/.deploy-incomplete').exists() and not (base / 'detector-data/.deployed-commit').exists()
+    assert (base / 'detector-train/.deploy-incomplete').exists()
+
+
+def test_failed_pytest_fails_the_deploy(deploy):
+    script(deploy.home.parent / 'bin/uv', 'case "$1" in sync) exit 0;; *) echo "1 failed"; exit 1;; esac')
+    done = deploy('--backup-label', 'p')
+    assert done.returncode == 3 and 'pytest failed' in done.stderr
+    assert not (deploy.home / 'renoda/detector-data/.deployed-commit').exists()
+
+
+def test_deploy_cleans_old_staging(deploy):
+    old = deploy.home / 'renoda/.deploy-staging/oldtree'
+    old.mkdir(parents=True)
+    (deploy.home / 'renoda/.deploy-staging' / ('f' * 40 + '.tar')).write_text('x')
+    assert deploy('--backup-label', 's').returncode == 0
+    assert not old.exists() and not (deploy.home / 'renoda/.deploy-staging' / ('f' * 40 + '.tar')).exists()
+
+
+def test_run_folds_refuses_incomplete_deploy_active_run_and_pending_test(folds, tmp_path):
+    (tmp_path / 'train/.deploy-incomplete').write_text('x')
+    assert folds('--profile', 'full', '--folds', '1').returncode == 3
+    (tmp_path / 'train/.deploy-incomplete').unlink()
+    run = folds.private / 'runs/other'
+    run.mkdir()
+    (run / '.active').write_text(str(os.getpid()))
+    assert folds('--profile', 'full', '--folds', '1').returncode == 3
+    (run / '.active').unlink()
+    assert folds('--profile', 'full', '--folds', '1').returncode == 0
+    test = folds.private / 'runs/yolox-folds-2026-11-f2-full-v1/test'
+    assert folds('--profile', 'full', '--folds', '2').returncode == 0
+    (test / '.evaluated').unlink()
+    (test / '.evaluating').write_text('{}')
+    before = len(folds.calls())
+    blocked = folds('--profile', 'full', '--folds', '2')
+    assert blocked.returncode == 1 and 'BLOCKED' in blocked.stdout
+    assert not any('--split test' in c for c in folds.calls()[before:])

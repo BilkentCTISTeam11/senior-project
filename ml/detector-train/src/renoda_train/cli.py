@@ -30,6 +30,8 @@ def parser():
     report.add_argument('--runs', required=True, help='comma-separated fold run ids')
     report.add_argument('--out', required=True)
     report.add_argument('--partial', action='store_true', help='allow incomplete folds (marked in the report)')
+    report.add_argument('--previous-classes', help='64-hex class-order digest or path (JSON class list, '
+                        'export.json or model.json) of the previous run, to verify the shared-61 subset')
     commands.add_parser('status')
     return root
 
@@ -37,6 +39,8 @@ def parser():
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
+        if getattr(args, 'classes_subset', None) is not None and args.classes_subset < 1:
+            raise ValueError('InvalidEvaluationConfig')
         with offline():
             private = PrivateRoot()
             private.startup()
@@ -47,11 +51,12 @@ def main(argv=None):
                     options['run_suffix'] = args.run_suffix
                 result = train.fit(private, args.export, args.profile, args.resume, **options)
             elif args.command == 'evaluate':
-                options = {'classes_subset': args.classes_subset} if args.classes_subset else {}
+                options = {'classes_subset': args.classes_subset} if args.classes_subset is not None else {}
                 result = train.evaluate_run(private, args.run, args.split, **options)
             elif args.command == 'folds-report':
                 from . import folds_report
-                result = folds_report.write_report(private, args.runs.split(','), args.out, partial=args.partial)
+                result = folds_report.write_report(private, args.runs.split(','), args.out, partial=args.partial,
+                                                 previous_classes=args.previous_classes)
             else:
                 result = train.status(private)
         print(json.dumps(result, allow_nan=False, separators=(',', ':')), flush=True)
