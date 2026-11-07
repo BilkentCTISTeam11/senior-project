@@ -2,7 +2,7 @@ import { createElement, useCallback, useEffect, useRef, useState, type ReactNode
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { countedPlacements, DEFAULT_SPOT_PRODUCT_ID, defaultSpotLayout } from '@keyif/scene-engine';
-import { type RoomSource } from '@keyif/scene-schema';
+import { decodeComposeDraft, type RoomSource } from '@keyif/scene-schema';
 import { useMe } from '../auth/auth.api';
 import { fetchProductsBatch, type EditorProduct } from './editor.api';
 import { type EditorState, useEditorStore } from './editor.store';
@@ -65,7 +65,7 @@ export function usableDefaultSpot(product: EditorProduct | undefined): product i
 }
 
 /**
- * The editor's single URL-intent consumer (CV2-16c2 §2.2). After load it strips `newRoom`, `place`, `panel` and `focus` in ONE
+ * The editor's single URL-intent consumer (CV2-16c2 §2.2). After load it strips `newRoom`, `place`, `panel`, `focus` and `compose` in ONE
  * replace (a reload or a failed request never replays an intent), then in sequence (1) places the default spots of a new room and
  * (2) places the `place` product. Each step re-checks the store after its fetch.
  */
@@ -73,6 +73,8 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean) 
   const [params, setParams] = useSearchParams();
   const productId = params.get('place');
   const newRoom = params.get('newRoom') === '1';
+  // MOD-3 §3.4: a `?compose=` handoff (the web configurator or the native app) opens the configurator PREFILLED; it never places.
+  const compose = params.get('compose');
   const me = useMe();
   const { t } = useTranslation();
   const [notice, setNotice] = useState<ReactNode>(null);
@@ -83,9 +85,10 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean) 
 
   useEffect(() => {
     if (!loaded) { request.current = null; return; }
-    const place = placementSearch(productId) ? productId! : null;
+    // MOD-3 §3.4: with a `compose` draft the `place` product is only the configurator's entry; nothing is added directly.
+    const place = !compose && placementSearch(productId) ? productId! : null;
     // The account is needed only for the `place` step (its quota); default spots never wait for it.
-    if (!designId || (!place && !newRoom) || (place && !me.data) || request.current?.designId === designId) return;
+    if (!designId || (!place && !newRoom && !compose) || (place && !me.data) || request.current?.designId === designId) return;
     const current = { designId };
     request.current = current;
     const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
@@ -93,9 +96,15 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean) 
     const spots = newRoom && defaultSpotsEligible(useEditorStore.getState(), designId);
     setParams((previous) => {
       const next = new URLSearchParams(previous);
-      for (const key of ['newRoom', 'place', 'panel', 'focus']) next.delete(key);
+      for (const key of ['newRoom', 'place', 'panel', 'focus', 'compose']) next.delete(key);
       return next;
     }, { replace: true });
+    // Decoded under the 2 kB cap (an invalid or oversized link opens nothing) and handed to the sheet; the user places it.
+    if (compose) {
+      const decoded = decodeComposeDraft(compose);
+      if (!decoded.ok) useEditorStore.setState({ placementNotice: 'editor.modular.composeInvalid' });
+      else useEditorStore.getState().openModularSheet({ mode: 'new', draft: decoded.draft });
+    }
     const live = () => mounted.current && request.current === current;
     void (async () => {
       if (spots) {
@@ -124,7 +133,7 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean) 
         if (live()) setNotice(t('common.error'));
       }
     })();
-  }, [designId, loaded, productId, newRoom, me.data, setParams, t]);
+  }, [designId, loaded, productId, newRoom, compose, me.data, setParams, t]);
   const dismissSpots = useCallback(() => setSpotsAdded(0), []);
   // The plan limit for the editor's own placements (duplicate, task 58-A): null is unlimited, undefined not loaded yet.
   const limit: number | null | undefined = me.data ? me.data.entitlements.placementsPerDesign.limit : undefined;

@@ -24,6 +24,8 @@ vi.mock('../catalog/catalog.api', () => ({
 vi.mock('../catalog/categories.api', () => ({ useCategoryTree: mocks.categories }));
 vi.mock('../auth/auth.api', () => ({ useMe: mocks.me }));
 vi.mock('./editor.api', () => ({ fetchProductsBatch: mocks.fetch }));
+vi.mock('../api/client', () => ({ isApiError: () => false }));
+vi.mock('../configurator/modular.api', () => ({ fetchModularByProduct: vi.fn() }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     i18n: { language: 'en' },

@@ -47,3 +47,7 @@ export const fetchModularBySlug = (slug: string, signal?: AbortSignal): Promise<
 
 export const fetchModularByProduct = (productId: string, signal?: AbortSignal): Promise<ModularPublicView> =>
   api<ModularPublicView>(`/modular-systems/by-product/${encodeURIComponent(productId)}`, { auth: false, ...(signal ? { signal } : {}) });
+
+/** `GET /modular-systems/by-id/:id`: the same view as the slug read (ACTIVE only), for a `?compose=` draft that names the system by id. */
+export const fetchModularById = (id: string, signal?: AbortSignal): Promise<ModularPublicView> =>
+  api<ModularPublicView>(`/modular-systems/by-id/${encodeURIComponent(id)}`, { auth: false, ...(signal ? { signal } : {}) });

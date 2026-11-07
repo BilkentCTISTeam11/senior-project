@@ -27,12 +27,17 @@ import type { EquivalentReference } from './equivalents';
 import { useStructureMovePersister } from './useStructureMovePersister';
 import { useOpeningRemovePersister } from './useOpeningsPersist';
 import { CostSheet, useCostSummary } from './sheets/CostSheet';
+import { ModularSheet } from './sheets/ModularSheet';
 import { RoomSheet, VariantSheet } from './sheets/StyleSheets';
 import { Viewport } from './three/Viewport';
 
 /** Bottom offset of the phone bottom row while it rides on a small sheet (the sheet's height already holds the safe area). */
 export const LIFTED_BOTTOM =
   'bottom-[max(0.75rem,env(safe-area-inset-bottom),calc(var(--editor-sheet-h,0px)+0.5rem))]';
+
+/** A new request (another system, another group) remounts the sheet and its draft. */
+const modularSheetKey = (request: NonNullable<ReturnType<typeof useEditorStore.getState>['modularSheet']>): string =>
+  request.mode === 'reconfigure' ? `reconfigure:${request.compositionId}` : `new:${request.systemSlug ?? request.draft?.s ?? ''}`;
 
 export function EditorShell({
   saving = false,
@@ -90,6 +95,8 @@ export function EditorShell({
   const sheetLifted = store.sheet !== null && store.sheetSnap === 'small';
   const walking = mode === 'WALKTHROUGH';
   const readOnly = store.readOnly;
+  // MOD-3 §3.4: the configurator sheet exists only with the flag on (a hidden entry never opens it).
+  const modularOpen = !readOnly && store.modularEnabled && store.modularSheet !== null;
   const replacingCaptured =
     store.replaceTarget?.kind === 'captured'
       ? store.room?.capturedObjects.find((object) => object.id === store.replaceTarget?.id)
@@ -137,7 +144,8 @@ export function EditorShell({
       <EditorAnnouncements />
       {/* Viewport fills the screen; everything else floats above it. */}
       <div className="absolute inset-0">
-        {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : <Viewport />}
+        {/* MOD-3 §3.4: the configurator canvas must hold the only WebGL context, so the Viewport is not mounted while it is open. */}
+        {mode === 'FLOOR_PLAN' ? <FloorPlanView /> : modularOpen ? null : <Viewport />}
       </div>
 
       {shellActionError && !structureMoveError && (
@@ -337,6 +345,7 @@ export function EditorShell({
           store.sheet === 'lighting') && <RoomSheet tab={store.sheet} onClose={closeSheet} />}
       {!readOnly && !walking && store.sheet === 'variant' && <VariantSheet onClose={closeSheet} />}
       {store.sheet === 'cost' && <CostSheet onClose={closeSheet} />}
+      {modularOpen && store.modularSheet && <ModularSheet key={modularSheetKey(store.modularSheet)} request={store.modularSheet} />}
 
       {/* Bottom row: view toggles · customize room · undo/redo — or just "exit tour" while walking. */}
       {walking ? (

@@ -48,6 +48,8 @@ import {
 import { structureSurfaceRef } from '../surfaceProducts';
 import { availableVariants, hasFamily } from '../variants';
 import { FamilyOptionsSection } from './FamilyOptionsSection';
+import { MemberFinishSheet } from './MemberFinishSheet';
+import { useGroupAccess } from '../useGroupAccess';
 import {
   DOOR_STYLES,
   OPENING_COLORS,
@@ -1607,7 +1609,10 @@ export function VariantSheet({ onClose }: { onClose: () => void }) {
   const item = useEditorStore(selectSelectedItem);
   const product = useEditorStore((s) => (item ? s.products[item.productId] : undefined));
   const setVariant = useEditorStore((s) => s.setVariant);
+  const member = useGroupAccess(item?.id) !== null;
   if (!item || !product) return null;
+  // MOD-3 §3.2: a modular group member offers only its system's mapped finishes.
+  if (member) return <MemberFinishSheet item={item} onClose={onClose} />;
   const variants = availableVariants(product);
   const family = hasFamily(product);
   const option = (active: boolean) =>
