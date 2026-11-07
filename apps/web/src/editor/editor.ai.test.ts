@@ -217,7 +217,11 @@ describe('AI-07 E6f fitOpeningProduct', () => {
     expect(rail.height).toBeGreaterThanOrEqual(userRail.height);
     store().undo();
     expect(store().scene!.openings).toEqual(before.openings);
-    expect(store().scene!.curtainRails).toEqual([userRail]);
+    // The room change is not undoable and its reconcile (CV2-16d0b) already moved the user's rail with the window (2.85 / 2.1 ->
+    // 2.75 / 2.3: the window grew by 0.2 about its centre). One undo reverts only the fit step, back to that reconciled rail.
+    const undone = store().scene!.curtainRails!.find((x) => x.id === 'user-rail')!;
+    expect(undone.offset).toBeCloseTo(2.75, 6);
+    expect(undone.length).toBeCloseTo(2.3, 6);
     expect(store().room!.openings.find((o) => o.id === r.openingId)).toMatchObject(r.to);
   });
 
