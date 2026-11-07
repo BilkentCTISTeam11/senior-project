@@ -313,15 +313,21 @@ Fix 8 (approved with the others): per-class size defaults and ranges for every s
 wall boxes that touch on one surface (the 3-box mirror). Owner note: curtains should be openable, closable and
 foldable in the editor (length and gathered width adjustable); curtains are often layered (outer, sheer, blind).
 
+Fix 9 (owner request, 2026-11-07; needs its own spec): curtain details at review. When a curtain is confirmed,
+the owner marks the layer count and types (outer curtain, sheer, blind or sun shade) and the look (colour/pattern,
+tie-back, gathered or flat), and the hardware: rod (korniş) or ceiling rail, with its length. Detection should
+later propose the rod/rail type and its length from the scan (the balcony window and the kitchen window have
+different hardware). The editor then renders the layers and lets the user open, close and fold them.
+
 ### Ground truth from the owner's walk-through video (IMG_0943, 176 s, all 352 frames at 2 fps, sub-agent)
 
 Frames were viewed locally only and deleted afterwards (owner permission for his own home videos). The audio was ignored at the owner's request.
 
 | Class | Real | Suggested | Note |
 |---|---|---|---|
-| freezer | 1 (fridge-freezer, also RoomPlan) | 3 | the water dispenser and two non-items |
+| freezer | 0 (the kitchen fridge-freezer is RoomPlan's refrigerator) | 3 | all false: one is the water dispenser (owner), two are non-items |
 | range_hood | 1 | 1 | right class, box too small |
-| air_conditioner | 1 (wall split above the TV) | 3 | the 2 at the balcony door are false; the real one is above the TV |
+| air_conditioner | 1 (wall split above the TV; owner confirmed it should be found) | 3 | all 3 boxes are at the balcony door and false; the real one is missed |
 | radiator/heater | 5 (3 living, 1 hall niche, 1 kitchen behind a cover) | 1 | model sees radiators as nothing |
 | mirror | 1 (faceted frame, behind the sofa) | 11 | the rest are window, balcony-door, transom and display-cabinet glass |
 | plant | 1 large + 4 small pots, bamboo, a tree, dried flowers in a floor vase | 3 | undercount; vase called a plant |
