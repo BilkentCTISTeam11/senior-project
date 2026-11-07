@@ -69,7 +69,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M55 | 90 | 90 | 126 | 921 | 1 | 162 | 90/90 | Done r127 (Claude) |
 | M56 | 60 | 60 | 117 | 890 | 0 | 172 | 60/60 | Done r118 (Claude) |
 | M57 | 60 | 60 | 125 | 682 | 1 | 135 | 60/60 | Done r126 (Claude) |
-| M58 | 60 | 60 | 76 | 501 | 0 | 103 | 0/60 | Not started |
+| M58 | 60 | 60 | 76 | 501 | 0 | 103 | 60/60 | Done r77 (Claude) |
 | M59 | 60 | 60 | 232 | 917 | 2 | 136 | 0/60 | Not started |
 | M60 | 60 | 60 | 13 | 605 | 0 | 124 | 0/60 | Not started |
 
@@ -674,3 +674,7 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 ### M57 (port 8816, r125 → r126)
 - Living/dining showroom. All 60 frames scanned; gold ewers on the sideboard are `decoration`, round wall mirror labelled with reflections as ignore regions.
 - No geometry changes; certified 60/60 exhaustive (682 positive, 1 class-ignore, 135 regions).
+
+### M58 (port 8817, r76 → r77)
+- Bedroom/living showroom. All 60 frames scanned; pendant_light, linear_light and track_light already labelled in wide views, glass bowls are `decoration`, mirror reflections are ignore regions.
+- No geometry changes; certified 60/60 exhaustive (501 positive, 0 class-ignore, 103 regions).
