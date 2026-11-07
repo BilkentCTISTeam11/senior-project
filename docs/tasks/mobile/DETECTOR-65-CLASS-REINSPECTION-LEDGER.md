@@ -42,7 +42,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M28 | 60 | 60 | 18 | 1225 | 0 | 119 | 60/60 | Done r19 (Claude) |
 | M29 | 60 | 60 | 14 | 515 | 0 | 85 | 60/60 | Done r15 (Claude) |
 | M30 | 60 | 60 | 13 | 595 | 0 | 155 | 60/60 | Done r14 (Claude) |
-| M31 | 60 | 60 | 1364 | 663 | 1 | 0 | 0/60 | Not started |
+| M31 | 60 | 60 | 1364 | 663 | 1 | 0 | 60/60 | Done r1366 (Claude) |
 | M32 | 60 | 60 | 2081 | 848 | 2 | 0 | 0/60 | Not started |
 | M33 | 60 | 60 | 2694 | 505 | 0 | 0 | 0/60 | Not started |
 | M34 | 60 | 60 | 835 | 384 | 0 | 0 | 0/60 | Not started |
@@ -436,3 +436,17 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The mirrored wardrobe doors are `wardrobe` + `mirror`, the round vanity mirror is `mirror`, and the mesh is `room_divider`.
   - 155 ignore regions cover the mirror reflections, price cards and far glimpses.
 - Revision **14**: certification only. Result: 60/60 exactly-65 scopes, 595 positive / 0 class-ignore boxes, 155 ignore regions, `finished=true`.
+
+### M31 (port 8790, r1364 → r1366)
+
+- All 60 frames were checked one by one.
+- Revision **1365**: **7 `pendant_light` boxes added** for the glass-globe drops hanging on long cords at both sides of the headboard.
+  - Frames 10–13 and 15.
+  - The boxes run from the cord top to the globe bottom, matching the owner's existing boxes in frames 14, 16 and 17.
+  - They use the owner's existing objects: `on_pendant_light_1` (right) and `on_pendant_light_2` (left).
+  - In frame 12 the left globe is cut off at the frame edge.
+- Already consistent:
+  - The ceiling domes are `security_camera`.
+  - The track heads on the surface rail are `surface_spotlight`.
+  - The oval wall mirror is `mirror`.
+- Revision **1366**: certification was saved separately. Result: 60/60 exactly-65 scopes, 670 positive / 1 class-ignore box, `finished=true`.
