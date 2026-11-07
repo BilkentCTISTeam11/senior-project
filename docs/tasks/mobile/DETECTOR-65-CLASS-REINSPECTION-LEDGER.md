@@ -33,7 +33,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M19 | 60 | 60 | 246 | 594 | 19 | 0 | 60/60 | Done r247 (Claude) |
 | M20 | 55 | 55 | 277 | 324 | 22 | 0 | 55/55 | Done r279 (Claude) |
 | M21 | 60 | 60 | 2190 | 593 | 0 | 107 | 60/60 | Done r2191 (Claude) |
-| M22 | 60 | 60 | 904 | 533 | 40 | 70 | 0/60 | Not started |
+| M22 | 60 | 60 | 904 | 533 | 40 | 70 | 60/60 | Done r906 (Claude) |
 | M23 | 60 | 60 | 361 | 590 | 127 | 71 | 0/60 | Not started |
 | M24 | 60 | 60 | 170 | 419 | 10 | 30 | 0/60 | Not started |
 | M25 | 60 | 60 | 180 | 486 | 23 | 0 | 0/60 | Not started |
@@ -328,3 +328,18 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - The owner's `on_sink_1` box on the background wall-hung vanity was left as the owner labelled it.
 - None of the newer classes appears.
 - Revision **2191**: certification only. Result: 60/60 exactly-65 scopes, 593 positive / 0 class-ignore boxes, 107 ignore regions, `finished=true`.
+
+### M22 (port 8781, r904 → r906)
+
+- All 60 frames were checked one by one, and all 70 local ignore regions were inspected individually.
+- Revision **905**: **23 ignore regions became positive `wall_sconce` boxes**. Each covered a brass gooseneck lamp with a glass tube fixed to the bed headboard, so the owner's headboard-lamp rule applies.
+  - Frames 6–11, 16–20, 24–30, 34, 53 and 54.
+  - Two objects were created: `m22_sconce_l` and `m22_sconce_r`, one for each side of the bed.
+- **Kept as ignore regions** (the other 47 regions):
+  - Areas seen through the mesh dividers and the price cards.
+  - Background glimpses, and the braided cord pendant seen behind the mesh.
+- Already consistent:
+  - The black mesh is `room_divider`, and the yellow-flower planters are `potted_plant`.
+  - The mirrored wardrobe doors are `wardrobe` + `mirror`.
+  - The rail heads are `track_light`, and the woven baskets are `box`.
+- Revision **906**: certification was saved separately. Result: 60/60 exactly-65 scopes, 556 positive / 40 class-ignore boxes, 47 ignore regions, `finished=true`.
