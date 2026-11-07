@@ -32,7 +32,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M18 | 60 | 60 | 109 | 551 | 182 | 0 | 60/60 | Done r111 (Claude) |
 | M19 | 60 | 60 | 246 | 594 | 19 | 0 | 60/60 | Done r247 (Claude) |
 | M20 | 55 | 55 | 277 | 324 | 22 | 0 | 55/55 | Done r279 (Claude) |
-| M21 | 60 | 60 | 2190 | 593 | 0 | 107 | 0/60 | Not started |
+| M21 | 60 | 60 | 2190 | 593 | 0 | 107 | 60/60 | Done r2191 (Claude) |
 | M22 | 60 | 60 | 904 | 533 | 40 | 70 | 0/60 | Not started |
 | M23 | 60 | 60 | 361 | 590 | 127 | 71 | 0/60 | Not started |
 | M24 | 60 | 60 | 170 | 419 | 10 | 30 | 0/60 | Not started |
@@ -315,3 +315,16 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The ceiling-mounted track heads off a rail are `surface_spotlight`.
 - None of the newer classes appears.
 - Revision **279**: certification only. Result: 55/55 exactly-65 scopes, 324 positive / 22 class-ignore boxes, `finished=true`.
+
+### M21 (port 8780, r2190 → r2191)
+
+- All 60 frames were checked one by one. No label change was needed.
+- This is owner-labelled data: 107 local ignore regions, including on the forest wall mural.
+- Already consistent:
+  - The bamboo planters and the artificial palm are `potted_plant`.
+  - The crystal fixtures are `chandelier`.
+  - The rail heads are `track_light` and the recessed downlights are `spotlight`.
+  - The mesh is `room_divider` and the wall rack is `shelf`.
+- The owner's `on_sink_1` box on the background wall-hung vanity was left as the owner labelled it.
+- None of the newer classes appears.
+- Revision **2191**: certification only. Result: 60/60 exactly-65 scopes, 593 positive / 0 class-ignore boxes, 107 ignore regions, `finished=true`.
