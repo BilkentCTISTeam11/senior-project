@@ -40,7 +40,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M26 | 60 | 60 | 408 | 383 | 83 | 76 | 60/60 | Done r410 (Claude) |
 | M27 | 60 | 60 | 18 | 1035 | 0 | 64 | 60/60 | Done r19 (Claude) |
 | M28 | 60 | 60 | 18 | 1225 | 0 | 119 | 60/60 | Done r19 (Claude) |
-| M29 | 60 | 60 | 14 | 515 | 0 | 85 | 0/60 | Not started |
+| M29 | 60 | 60 | 14 | 515 | 0 | 85 | 60/60 | Done r15 (Claude) |
 | M30 | 60 | 60 | 13 | 595 | 0 | 155 | 0/60 | Not started |
 | M31 | 60 | 60 | 1364 | 663 | 1 | 0 | 0/60 | Not started |
 | M32 | 60 | 60 | 2081 | 848 | 2 | 0 | 0/60 | Not started |
@@ -417,3 +417,13 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - **Kept as the owner labelled it:** the small round mirror-finish elements on the armchair and sofa sides are `mirror`.
 - Already consistent: the bamboo is `potted_plant`, and the white-blossom vase is `decoration`.
 - Revision **19**: certification only. Result: 60/60 exactly-65 scopes, 1,225 positive / 0 class-ignore boxes, 119 ignore regions, `finished=true`.
+
+### M29 (port 8788, r14 → r15)
+
+- All 60 frames were checked one by one. No label change was needed.
+- The video already uses the 65-class set:
+  - The round wall mirror is `m29_mirror`, and the sideboard's mirror-glass door is `m29_sideboard_mirror`.
+  - The reflected content inside the mirrors is covered by ignore regions.
+  - Price cards and the far chair groups are ignore regions.
+- None of the newer classes appears.
+- Revision **15**: certification only. Result: 60/60 exactly-65 scopes, 515 positive / 0 class-ignore boxes, 85 ignore regions, `finished=true`.
