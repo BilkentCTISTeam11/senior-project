@@ -17,6 +17,9 @@ def state5(monkeypatch):
     eras = copy.deepcopy(export.CLASS_ERAS)
     eras[1]['served_from'] = '2026-10-18T12:00:00Z'
     eras[2]['served_from'] = '2026-10-20T12:00:00Z'
+    # Synthetic fixtures model the pre-rollout state independently of the committed rollout timestamps.
+    for era in eras[3:]:
+        era['served_from'] = None
     monkeypatch.setattr(export, 'CLASS_ERAS', eras)
     with synthetic_root() as private:
         yield private, {'owner': {'m01_all_frames_rechecked': False}}
