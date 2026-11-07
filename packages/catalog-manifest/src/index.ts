@@ -6,6 +6,7 @@ export * from './canonical-leaves';
 export * from './names';
 export * from './selection-policy';
 export * from './fixture-policy';
+export * from './opening';
 export * from './reference-dimensions';
 export * from './a09-final';
 export * from './a09-adapter';

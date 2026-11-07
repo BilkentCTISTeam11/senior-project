@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   emptyScene,
   ModularSystemRevPayloadSchema,
@@ -13,6 +13,12 @@ import { AppConfigService } from '../src/config/app-config.service';
 import { type Prisma } from '../src/generated/prisma/client';
 import { ModularCatalogProvider } from '../src/rooms/modular-catalog.provider';
 import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+
+// Each case registers throw-away users; the registration throttle (5/min) is not what this suite tests. The config is
+// read when AppModule is imported, so the switch is set before the imports run (as in admin-foundation.e2e.ts).
+vi.hoisted(() => {
+  process.env.RATE_LIMIT_ENABLED = 'false';
+});
 
 /**
  * MOD-1a §5 against a real database: the modular flag rule, the composition refusals, the capability guard, the
@@ -241,16 +247,19 @@ describe('MOD-1a modular flag, composition refusals and share filter', () => {
     expect((await copy(d)).status).toBe(201);
   });
 
-  it('the public share reports features.modular, keeps a fully published composition and strips one that lost a member', async () => {
+  it('the public share reports features.modular and strips a composition whose system is not ACTIVE or that lost a member', async () => {
     flags.MODULAR_ENABLED = true;
     const whole = await fresh((roomId) => sofa(roomId));
     const share = async (d: { id: string; token: string }) => {
       const created = await t.http().post(`${path}/designs/${d.id}/shares`).set(bearer(d.token)).send({}).expect(201);
       return (await t.http().get(`${path}/public/shares/${created.body.token}`).expect(200)).body;
     };
+    // MOD-1b §6.1: the fixture system is not an ACTIVE row of modular_systems, so even a fully published composition is
+    // dropped and its members stay as plain items (the ACTIVE case is in modular-systems.e2e.ts).
     const kept = await share(whole);
     expect(kept.features).toEqual({ customFurniture: false, modular: true });
-    expect(kept.design.scene.compositions).toEqual([comp()]);
+    expect(kept.design.scene.compositions ?? []).toEqual([]);
+    expect(kept.design.scene.items.map((i: PlacedItem) => i.compositionId)).toEqual([undefined, undefined, undefined]);
     expect(SceneDocumentSchema.safeParse(kept.design.scene).success).toBe(true);
 
     const gone = await fresh((roomId) => sofa(roomId, 0, { k1: { productId: randomUUID() } }));

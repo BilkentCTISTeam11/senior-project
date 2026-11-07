@@ -61,7 +61,7 @@ export interface VendorAssetRecessEdit {
   productId: string;
   assetId: string;
   recessDepth: number | null;
-  recessShape: 'RECTANGLE' | null;
+  recessShape: 'RECTANGLE' | 'CIRCLE' | null;
   expectedUpdatedAt: string;
 }
 

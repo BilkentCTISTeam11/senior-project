@@ -3,7 +3,6 @@ import {
   Heart,
   Mail,
   MessageSquare,
-  Search,
   Sofa,
   User,
 } from 'lucide-react';
@@ -18,9 +17,10 @@ import { UnreadDot } from '../components/ui/UnreadDot';
 import { cn } from '../lib/cn';
 import { useUnreadCount } from '../messaging/messaging.api';
 
+// Phone tab bar = the mobile app's tabs (owner, 2026-11-04): Keşfet · Odalarım · Mesajlar · Profil. Search is reached
+// from the search bar on Keşfet (as in the app) and from the md+ header; the /search route stays.
 const tabs = [
   { to: '/', key: 'nav.discover', Icon: Compass, end: true },
-  { to: '/search', key: 'nav.search', Icon: Search },
   { to: '/rooms', key: 'nav.rooms', Icon: Sofa },
   { to: '/messages', key: 'nav.messages', Icon: MessageSquare },
   { to: '/profile', key: 'nav.profile', Icon: User },
@@ -121,7 +121,7 @@ export function AppLayout() {
         aria-label={t('nav.discover')}
         className="fixed inset-x-0 bottom-0 z-20 border-t border-ink-200 bg-ink-50/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
-        <ul className="grid grid-cols-5">
+        <ul className="grid grid-cols-4">
           {tabs.map(({ to, key, Icon, ...rest }) => (
             <li key={to}>
               <NavLink

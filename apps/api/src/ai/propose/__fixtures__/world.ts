@@ -1,6 +1,6 @@
 import {
   productFitsOpening, roomOpenings, summarizeCost, validateScene, previousAnchorsOf, previousSurfaceBindingsOf,
-  type FixtureDims, type FixtureType, type PricedProduct, type ProductDims,
+  type FixtureDims, type FixtureType, type PricedProduct, type ProductDims, pricedSurface,
 } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type AnchorType, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { readFileSync } from 'node:fs';
@@ -105,7 +105,7 @@ const dimsOf = (p: WorldProduct): ProductDims => ({
 const pricedOf = (p: WorldProduct): PricedProduct => ({
   productId: p.id, name: p.name, price: p.price, currency: 'TRY', vendor: { id: 'v1', slug: 'v1', companyName: 'Vendor' },
   variants: (p.variants ?? []).map((v) => ({ id: v.id, name: v.name, priceDelta: v.delta })),
-  ...(p.surface ? { surface: { priceUnit: p.surface.unit, coverageM2PerLitre: p.surface.unit === 'LITRE' ? 10 : null, coats: 2 } } : {}),
+  ...(p.surface ? { surface: pricedSurface({ priceUnit: p.surface.unit, coverageM2PerLitre: p.surface.unit === 'LITRE' ? 10 : null, coats: 2 }, p.category) } : {}),
   ...(p.opening ? { opening: { openingType: p.opening.type } } : {}),
 });
 

@@ -369,6 +369,8 @@ model VendorProfile {
   platform            PlatformVendor?
   /// CV3-01b: configurable lines this vendor owns (the platform row owns the Renoda line).
   configLines         ConfigLine[]
+  /// MOD-1b: modular systems this vendor owns (for ABO, the import vendor).
+  modularSystems      ModularSystem[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -463,6 +465,8 @@ model Category {
   placementRule CategoryPlacementRule?
   proxyMeshes   ProxyMeshTemplate[]
   fields        CategoryField[]
+  /// MOD-1b: modular systems filed under this category (a `moduler-kanepe` subtree).
+  modularSystems ModularSystem[]
 
   @@index([parentId])
   @@map("categories")
@@ -638,6 +642,8 @@ model ProductSurfaceSpec {
   paintCode String? @map("paint_code")
   coverageM2PerLitre Float? @map("coverage_m2_per_litre")
   coats Int @default(2)
+  wastePct Float? @map("waste_pct")
+  packM2 Float? @map("pack_m2")
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_surface_specs")
 }
@@ -741,6 +747,8 @@ model Product {
   configTemplateRevs   ProductConfigTemplateRev[]
   /// CV2-17: former slugs of this product (each resolves to it; the live slug always wins).
   slugRedirects        ProductSlugRedirect[]
+  /// MOD-1b: the modular system module × finish this product is mapped to (at most one system).
+  modularMappings      ModularSystemProduct[]
 
   @@index([vendorId, status])
   @@index([vendorId, sku])
@@ -975,6 +983,8 @@ model ProductVariant {
   leadTimeDays Int?    @map("lead_time_days")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// MOD-1b: the modular mapping rows naming this variant.
+  modularMappings ModularSystemProduct[]
 
   @@index([productId])
   @@map("product_variants")
@@ -1048,7 +1058,7 @@ model Asset3D {
   heightMap        Json?             @map("height_map")
   /// CV2-09a1: null inherits the category fallback, 0 is explicitly ordinary, positive = metres from the normalised bottom-centre base to the underside of the rim.
   recessDepth      Float?            @map("recess_depth")
-  /// CV2-09a1: authored flange shape; only RECTANGLE is admitted (DB CHECK).
+  /// CV2-09a1: authored flange shape; RECTANGLE or CIRCLE (CV2-04g, ceiling spots) is admitted (DB CHECK).
   recessShape      String?           @map("recess_shape")
   /// AI-08: immutable source identity for one automatic repair attempt.
   repairSourceAssetId String? @map("repair_source_asset_id")
@@ -2073,4 +2083,89 @@ model ProductSlugRedirect {
   @@index([productId], map: "product_slug_redirects_product_id_idx")
   @@index([runId], map: "product_slug_redirects_run_id_idx")
   @@map("product_slug_redirects")
+}
+
+/// MOD-1b: the kind of a modular system. WARDROBE is reserved (refused by `modular_systems_kind_v1` in v1).
+enum ModularSystemKind {
+  SOFA
+  WARDROBE
+}
+
+/// MOD-1b: DRAFT -> ACTIVE, ACTIVE <-> HIDDEN only (`modular_systems_status_path`).
+enum ModularSystemStatus {
+  DRAFT
+  ACTIVE
+  HIDDEN
+}
+
+/// MOD-1b (MOD-00 §3.1): a vendor-owned modular system (a modular sofa series). Its modules, connectors, finishes and
+/// presets live in immutable revisions; `currentRev` names the one new compositions pin. The guards (identity, forward
+/// pointer, status path, delete only while DRAFT) are triggers in 20261105120000_mod_modular_systems.
+model ModularSystem {
+  id               String              @id @default(uuid(7))
+  vendorId         String              @map("vendor_id")
+  slug             String              @unique
+  name             String
+  kind             ModularSystemKind   @default(SOFA)
+  categoryId       String              @map("category_id")
+  status           ModularSystemStatus @default(DRAFT)
+  /// NULL only while DRAFT and before the first revision (`modular_systems_rev_state`).
+  currentRev       Int?                @map("current_rev")
+  /// The highest revision that was ever current while the system was ACTIVE (NULL until first published). Readers who
+  /// cannot see the system as ACTIVE are served revisions up to this one only (`modular_systems_published_rev_*`).
+  publishedRev     Int?                @map("published_rev")
+  /// Compare-and-set token of the admin writes; bumped by the service on every change.
+  contentVersion   Int                 @default(1) @map("content_version")
+  moderatedVersion Int?                @map("moderated_version")
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+
+  vendor          VendorProfile          @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  category        Category               @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  currentRevision ModularSystemRev?      @relation("ModularSystemCurrentRev", fields: [id, currentRev], references: [systemId, rev], onDelete: NoAction, onUpdate: NoAction)
+  revisions       ModularSystemRev[]     @relation("ModularSystemRevisions")
+  products        ModularSystemProduct[]
+
+  @@index([vendorId])
+  @@index([categoryId])
+  @@map("modular_systems")
+}
+
+/// MOD-1b: an immutable revision of a modular system (scene-schema `ModularSystemRevPayloadSchema`, by
+/// `payloadVersion`). UPDATE is refused; DELETE only through the system's cascade.
+model ModularSystemRev {
+  systemId       String   @map("system_id")
+  rev            Int
+  payloadVersion Int      @map("payload_version")
+  payload        Json
+  createdById    String   @map("created_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  system    ModularSystem   @relation("ModularSystemRevisions", fields: [systemId], references: [id], onDelete: Cascade)
+  currentOf ModularSystem[] @relation("ModularSystemCurrentRev")
+
+  @@id([systemId, rev])
+  @@map("modular_system_revs")
+}
+
+/// MOD-1b: module × finish -> product (and variant). Outside the revisions, so adding a finish product needs no new
+/// revision. One system per product and no NULL/variant mix (triggers); the partial uniques are raw SQL.
+model ModularSystemProduct {
+  id        String   @id @default(uuid(7))
+  systemId  String   @map("system_id")
+  moduleKey String   @map("module_key")
+  finishKey String   @map("finish_key")
+  productId String   @map("product_id")
+  variantId String?  @map("variant_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  system  ModularSystem   @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([systemId, moduleKey, finishKey])
+  @@index([productId])
+  @@index([variantId])
+  @@map("modular_system_products")
 }

@@ -24,6 +24,7 @@ import {
   isHangingItem,
   localCeilingOver,
   isHeightAdjustable,
+  isCeilingRecessGuest,
   isRecessGuest,
   maxRecess,
   nearestMountWall,
@@ -381,7 +382,10 @@ function SelectionToolbar({ item, product }: Pick<Props, 'item' | 'product'>) {
         </ToolbarButton>
       )}
       {product.fixtureType === 'SPOT' && <SpotAngleInput item={item} scene={scene} />}
-      {product.fixtureType === 'SPOT' && maxRecess({ ...product, anchor: item.anchor }) > 0 && (
+      {/* CV2-04g §4: a recessed ceiling spot's depth is a product property, so its per-item field is hidden. */}
+      {product.fixtureType === 'SPOT' &&
+        maxRecess({ ...product, anchor: item.anchor }) > 0 &&
+        !isCeilingRecessGuest(itemDims(item, dimsOf(products))) && (
         <SpotRecessInput item={item} product={product} scene={scene} />
       )}
       {/* At the end, so it stays put when the rotate controls hide on the wall (U3). */}

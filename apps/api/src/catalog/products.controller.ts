@@ -43,8 +43,15 @@ export class ProductsController {
   @ApiOperation({ summary: 'Editor lookup: dimensions, price, variants and current 3D asset for a set of product ids' })
   @ApiQuery({ name: 'ids', required: false, description: 'Comma-separated product ids (max 100), given once' })
   @ApiOkResponse({ type: ProductBatchResponse, isArray: true })
+  @ApiQuery({
+    name: 'placement',
+    required: false,
+    enum: ['new', 'saved'],
+    description:
+      'CV2-04g: `new` (the default) asks for products to place NEW (picker, add, replace, copy): while RECESS_ENABLED is off a product whose current asset has recess shape CIRCLE (a recessed ceiling spot) is left out. Send `saved` to resolve ids already in a saved design or share (always returned, inert while the flag is off).',
+  })
   @ApiBadRequestResponse({ type: ApiErrorDto, description: 'IDS_INVALID (ids repeated or not a string)' })
-  batch(@Query('ids') raw: unknown = '') {
+  batch(@Query('ids') raw: unknown = '', @Query('placement') placement?: unknown) {
     // CV3-01b-2 review S2: Express parses `?ids=a&ids=b` into an array; it is a 400, never a TypeError (500).
     if (typeof raw !== 'string') throw new BadRequestException({ code: 'IDS_INVALID', message: 'Send ids once, comma-separated.' });
     const list = raw
@@ -52,7 +59,7 @@ export class ProductsController {
       .map((s) => s.trim())
       .filter(Boolean)
       .slice(0, 100);
-    return this.products.editorBatch(list);
+    return this.products.editorBatch(list, placement === 'saved' ? { placement: 'saved' } : {});
   }
 
   @Public()

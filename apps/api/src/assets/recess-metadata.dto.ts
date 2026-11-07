@@ -23,7 +23,7 @@ export class ZeroOrMinRecessDepth implements ValidatorConstraintInterface {
  * rejected by the global whitelist pipe.
  */
 export class AssetRecessDto {
-  @ApiProperty({ type: Number, nullable: true, minimum: 0, maximum: RECESS_MAX_DEPTH, description: `Metres from the normalised bottom-centre base to the underside of the rim. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least ${RECESS_MIN_DEPTH}.` })
+  @ApiProperty({ type: Number, nullable: true, minimum: 0, maximum: RECESS_MAX_DEPTH, description: `Metres from the normalised bottom-centre base to the underside of the rim (SURFACE sinks). For a CIRCLE ceiling spot (CV2-04g) it is the model height minus the visible flange thickness: the distance from the model top down to the flange top face, which lies in the ceiling plane. null inherits the category fallback; 0 is explicitly ordinary; a positive depth is at least ${RECESS_MIN_DEPTH}.` })
   @Transform(raw)
   @ValidateIf((_object, value) => value !== null)
   @IsNumber({ allowNaN: false, allowInfinity: false })
@@ -38,7 +38,7 @@ export class AssetRecessDto {
   @IsISO8601({ strict: true })
   expectedUpdatedAt!: string;
 
-  @ApiPropertyOptional({ enum: RECESS_SHAPES, nullable: true, description: 'Authored flange shape; omitted preserves the stored value.' })
+  @ApiPropertyOptional({ enum: RECESS_SHAPES, nullable: true, description: 'Authored flange shape: RECTANGLE or CIRCLE (recessed ceiling spots, CV2-04g); omitted preserves the stored value.' })
   @Transform(raw)
   @IsOptional()
   @IsIn(RECESS_SHAPES)

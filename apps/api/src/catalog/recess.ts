@@ -7,6 +7,7 @@ import {
   type RecessResolution,
   type RecessRuleInput,
 } from '@keyif/scene-engine';
+import { Prisma } from '../generated/prisma/client';
 
 /**
  * CV2-09a1 — the one place the API turns a category rule and a product's asset rows into the recess
@@ -69,4 +70,22 @@ export function currentValidatedAssetOf(
         recessShape: asset.recessShape ?? null,
       }
     : null;
+}
+
+/**
+ * CV2-04g §9.1 — picker-hide while `RECESS_ENABLED` is off. A product whose strict current VALIDATED asset has
+ * `recess_shape = 'CIRCLE'` (a recessed ceiling spot) must not be offered: with the flag off it would hang at full height like a
+ * surface spot. RECTANGLE products (sinks, hobs: CV2-09, CV3-06) stay visible as today. A non-current or non-validated asset
+ * never counts. Ids already in a saved design still resolve through `editorBatch?placement=saved`, so existing designs keep
+ * rendering and pricing. SQL form over the alias `p` (products) for the list query; Prisma forms for cards, detail and family.
+ */
+export const CEILING_RECESS_SQL = Prisma.sql`EXISTS (SELECT 1 FROM assets_3d ra WHERE ra.product_id = p.id AND ra.is_current AND ra.status = 'VALIDATED' AND ra.recess_shape = 'CIRCLE')`;
+export const CEILING_RECESS_INPUT = {
+  assets: { some: { isCurrent: true, status: 'VALIDATED', recessShape: 'CIRCLE' } },
+} as const satisfies Prisma.ProductWhereInput;
+export const NOT_CEILING_RECESS_INPUT = { NOT: CEILING_RECESS_INPUT } as const satisfies Prisma.ProductWhereInput;
+
+/** Whether a product row (editor batch shape) has a CIRCLE (recessed ceiling) strict current VALIDATED asset. */
+export function hasCeilingRecess(assets: readonly (CurrentValidatedCandidate & Pick<RecessAssetInput, 'recessShape'>)[] | null | undefined): boolean {
+  return pickCurrentValidated(assets)?.recessShape === 'CIRCLE';
 }

@@ -25,6 +25,8 @@ import {
   type RecessRootGeometryMap,
 } from './recessPlacement';
 import type { RecessPlacementReason } from './recessMetadata';
+import { ceilingRecessIssues, ceilingRecessShapeMismatch } from './recessCeiling';
+import { effectiveCeilingRecess } from './mountRules';
 import {
   clearanceToWalls,
   convexPolygonsOverlap,
@@ -497,7 +499,7 @@ export function itemIssues(p: PlacedEntry, ctx: ItemCheckContext, tooTall: boole
   // local ceiling — flat everywhere except under a dropped ceiling area (task 15). Task 61-H: the one shared
   // predicate (`verticalFit`): the lowest ceiling sampled over the whole footprint (a corner under a dropped area or
   // the ceiling frame counts) plus a recessed spot's slab recess (54-B).
-  const fit = verticalFit(room, scene, { ...p.item, id: p.id }, p.dims);
+  const fit = verticalFit(room, scene, p.item, p.dims, effectiveCeilingRecess(scene, { ...p.item, id: p.id }, p.dims, room));
   if (fit.belowFloor || fit.overflow > 1e-6) {
     // Task 61-H: every above-ceiling case is a BLOCK. `tooTall` only picks the message copy: an item taller than the
     // room anywhere gets TOO_TALL_FOR_ROOM ("remove it, choose a lower one or raise the ceiling").
@@ -947,7 +949,10 @@ export function validateScene(
         const saved = opt.previousSurfaceBindings?.get(p.id);
         const sameBinding = saved?.productId === p.item.productId &&
           saved.parentItemId === host.id && saved.hostProductId === host.item.productId;
-        if (isRecessGuest(p.dims)) {
+        if (isRecessGuest(p.dims) && p.dims.recessShape === 'CIRCLE') {
+          // CV2-04g: a CIRCLE flange only recesses into the ceiling; on a surface it is a loud shape BLOCK, never a cutout.
+          block('recess-shape');
+        } else if (isRecessGuest(p.dims)) {
           // CV2-09a2: a positive-depth guest needs a root that accepts recess (carriesItems is
           // independent), a wall kitchen/vanity unit never does, and the stored y is the derived base.
           recessed.push({ id: p.id, hostId: host.id, corners: p.corners });
@@ -986,6 +991,12 @@ export function validateScene(
       }
     }
 
+    // CV2-04g: a ceiling item whose product resolves a recess depth must be a circular SPOT (the rest is in `ceilingRecessIssues`).
+    if (ceilingRecessShapeMismatch(p))
+      issues.push({
+        code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [p.id],
+        message: 'This item cannot be recessed into the ceiling.', details: { reason: 'recess-shape', host: 'ceiling' },
+      });
     const host = p.anchor === 'SURFACE' ? surfaceHosts.get(p.id) : undefined;
     const own = itemIssues(p, ctx, p.anchor === 'SURFACE' ? host !== undefined && tooTall.has(host) : tooTall.has(p.id));
     if (own.some((i) => i.code === 'VERTICAL_BOUNDARY' || i.code === 'TOO_TALL_FOR_ROOM')) verticalIssueIds.add(p.id);
@@ -1005,6 +1016,9 @@ export function validateScene(
       });
     }
   }
+
+  // CV2-04g: the room ceiling as a virtual recess host (margins, depth, overlaps, hole cap); no cost without a ceiling guest.
+  issues.push(...ceilingRecessIssues(room, scene, placed));
 
   // More than four positive-depth guests on one root: one host-level BLOCK marking the host and all of
   // them (ascending id, whatever the item order); the saved scene never demotes a single sink by id.

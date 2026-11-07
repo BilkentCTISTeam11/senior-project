@@ -21,12 +21,19 @@ describe('totals are summarizeCost over a scratch scene', () => {
     const floor = make('parke', { slotId: 's1', kind: 'SURFACE', surfaceTarget: 'FLOOR', layer: 'FLOOR' });
     const paint = make('boya', { slotId: 's2', kind: 'SURFACE', surfaceTarget: 'WALL', layer: 'WALL' });
     const scene = scratchScene(roomId, [floor, paint]);
-    const priced = new Map([...floor.candidates, ...paint.candidates].map((c) => [c.id, toPriced(c)]));
+    const priced = new Map([
+      ...floor.candidates.map((c) => [c.id, toPriced(c, 'parke')] as const),
+      ...paint.candidates.map((c) => [c.id, toPriced(c, 'boya')] as const),
+    ]);
     const direct = summarizeCost(scene, priced, room);
     expect(proposalTotal(roomId, room, [floor, paint]).total).toBe(direct.total);
     const area = surfaceAreaOf(floor.slot, room);
     const unit = floor.candidates[floor.candidateIndex]!.price;
-    expect(direct.surfaceLines.find((l) => l.target === 'FLOOR')!.total).toBeCloseTo(Math.ceil(area * 100 - 1e-9) / 100 * unit, 1);
+    // CV2-18: a floor carries its category's waste allowance (parke 7 %), so it is billed for more than its area.
+    const floorLine = direct.surfaceLines.find((l) => l.target === 'FLOOR')!;
+    expect(floorLine.wastePct).toBe(7);
+    expect(floorLine.quantity).toBeCloseTo(Math.ceil(area * 1.07 * 100 - 1e-9) / 100, 2);
+    expect(floorLine.total).toBeCloseTo(floorLine.quantity * unit, 1);
     const wallLine = direct.surfaceLines.find((l) => l.target === 'WALL')!;
     expect(wallLine.unit).toBe('LITRE');
     expect(wallLine.quantity).toBeCloseTo(Math.ceil((wallLine.area * 2) / 10 * 10 - 1e-9) / 10, 5);

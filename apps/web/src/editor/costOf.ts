@@ -1,6 +1,7 @@
 import { type CostSummary, type PricedProduct, type RunCostLine, type TemplateCatalog, summarizeCost } from '@keyif/scene-engine';
 import { CONFIG_MODULE_CATEGORY_SLUG, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type EditorProduct } from './editor.api';
+import { pricedEditorSurface } from './surfaceProducts';
 
 /** Client-side mirror of the server summary (same engine): the cost of a scene with the editor's product cache. */
 export function costOf(
@@ -13,7 +14,7 @@ export function costOf(
   const priced = new Map<string, PricedProduct>();
   for (const p of Object.values(products)) {
     priced.set(p.id, {
-      surface: p.kind === 'SURFACE' && p.available ? p.surface ?? undefined : undefined,
+      surface: pricedEditorSurface(p),
       opening: p.available && p.opening ? { openingType: p.opening.openingType } : undefined,
       // CV3-01b: a template product is never priced by its list price or vendor (as on the server). The reserved leaf
       // holds template products only, so it marks one whose line is DRAFT too (served with `configTemplate: null`).

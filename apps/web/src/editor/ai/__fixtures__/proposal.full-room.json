@@ -1126,11 +1126,13 @@
           "name": "Lüks Parke",
           "variantName": null,
           "area": 22.680000000000003,
-          "quantity": 22.68,
+          "quantity": 24.27,
           "unit": "M2",
           "unitPrice": 205,
-          "total": 4649.4,
-          "vendorId": "v1"
+          "total": 4975.35,
+          "vendorId": "v1",
+          "wastePct": 7,
+          "wasteSource": "category"
         },
         {
           "target": "CEILING",
@@ -1143,7 +1145,8 @@
           "unit": "LITRE",
           "unitPrice": 520,
           "total": 2392,
-          "vendorId": "v1"
+          "vendorId": "v1",
+          "wastePct": 0
         },
         {
           "target": "WALL",
@@ -1161,7 +1164,8 @@
           "unit": "LITRE",
           "unitPrice": 520,
           "total": 4940,
-          "vendorId": "v1"
+          "vendorId": "v1",
+          "wastePct": 0
         }
       ],
       "lines": [
@@ -1238,17 +1242,17 @@
           "vendorSlug": "v1",
           "companyName": "Vendor",
           "itemCount": 8,
-          "subtotal": 223381.4
+          "subtotal": 223707.35
         }
       ],
-      "total": 223381.4,
+      "total": 223707.35,
       "itemCount": 8,
       "unpriced": []
     },
     "band": {
       "min": 0,
       "max": 215000,
-      "proposalTotal": 205881.4,
+      "proposalTotal": 206207.35,
       "withinMax": true,
       "belowMin": false,
       "downgrades": [
@@ -1272,7 +1276,7 @@
         }
       ]
     },
-    "addedTotalTry": 205881.4,
+    "addedTotalTry": 206207.35,
     "slots": [
       {
         "slotId": "s1",
@@ -1759,11 +1763,13 @@
           "name": "Lüks Parke",
           "variantName": null,
           "area": 22.680000000000003,
-          "quantity": 22.68,
+          "quantity": 24.27,
           "unit": "M2",
           "unitPrice": 205,
-          "total": 4649.4,
-          "vendorId": "v1"
+          "total": 4975.35,
+          "vendorId": "v1",
+          "wastePct": 7,
+          "wasteSource": "category"
         },
         {
           "target": "CEILING",
@@ -1776,7 +1782,8 @@
           "unit": "LITRE",
           "unitPrice": 520,
           "total": 2392,
-          "vendorId": "v1"
+          "vendorId": "v1",
+          "wastePct": 0
         },
         {
           "target": "WALL",
@@ -1794,7 +1801,8 @@
           "unit": "LITRE",
           "unitPrice": 520,
           "total": 4940,
-          "vendorId": "v1"
+          "vendorId": "v1",
+          "wastePct": 0
         }
       ],
       "lines": [
@@ -1871,17 +1879,17 @@
           "vendorSlug": "v1",
           "companyName": "Vendor",
           "itemCount": 8,
-          "subtotal": 223381.4
+          "subtotal": 223707.35
         }
       ],
-      "total": 223381.4,
+      "total": 223707.35,
       "itemCount": 8,
       "unpriced": []
     },
     "band": {
       "min": 0,
       "max": 215000,
-      "proposalTotal": 205881.4,
+      "proposalTotal": 206207.35,
       "withinMax": true,
       "belowMin": false,
       "downgrades": [
@@ -1905,7 +1913,7 @@
         }
       ]
     },
-    "addedTotalTry": 205881.4,
+    "addedTotalTry": 206207.35,
     "slots": [
       {
         "slotId": "s1",
@@ -2373,11 +2381,13 @@
           "name": "Lüks Parke",
           "variantName": null,
           "area": 22.680000000000003,
-          "quantity": 22.68,
+          "quantity": 24.27,
           "unit": "M2",
           "unitPrice": 205,
-          "total": 4649.4,
-          "vendorId": "v1"
+          "total": 4975.35,
+          "vendorId": "v1",
+          "wastePct": 7,
+          "wasteSource": "category"
         },
         {
           "target": "CEILING",
@@ -2390,7 +2400,8 @@
           "unit": "LITRE",
           "unitPrice": 520,
           "total": 2392,
-          "vendorId": "v1"
+          "vendorId": "v1",
+          "wastePct": 0
         },
         {
           "target": "WALL",
@@ -2408,7 +2419,8 @@
           "unit": "LITRE",
           "unitPrice": 520,
           "total": 4940,
-          "vendorId": "v1"
+          "vendorId": "v1",
+          "wastePct": 0
         }
       ],
       "lines": [
@@ -2485,15 +2497,15 @@
           "vendorSlug": "v1",
           "companyName": "Vendor",
           "itemCount": 8,
-          "subtotal": 223381.4
+          "subtotal": 223707.35
         }
       ],
-      "total": 223381.4,
+      "total": 223707.35,
       "itemCount": 8,
       "unpriced": []
     },
     "band": null,
-    "addedTotalTry": 205881.4,
+    "addedTotalTry": 206207.35,
     "slots": [
       {
         "slotId": "s1",

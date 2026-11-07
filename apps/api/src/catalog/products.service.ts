@@ -19,7 +19,7 @@ import {
 } from './product-families.query';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE } from './public-where';
 import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
-import { assembleRecess, currentValidatedAssetOf } from './recess';
+import { assembleRecess, currentValidatedAssetOf, CEILING_RECESS_INPUT, CEILING_RECESS_SQL, hasCeilingRecess, NOT_CEILING_RECESS_INPUT } from './recess';
 import { resolveVisibleProduct } from './slug-redirect';
 
 export { PUBLIC_WHERE };
@@ -83,6 +83,8 @@ export class ProductsService {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 24;
     const conditions: Prisma.Sql[] = [PUBLIC_WHERE];
+    // CV2-04g §9.1: while the recess flag is off, recessed ceiling spots (CIRCLE) are not offered.
+    if (!this.config.get('RECESS_ENABLED')) conditions.push(Prisma.sql`NOT ${CEILING_RECESS_SQL}`);
     const query = q.q?.trim();
 
     if (query) conditions.push(Prisma.sql`p."searchVector" @@ keyif_search_query(${query})`);
@@ -181,7 +183,7 @@ export class ProductsService {
   async cardsByIds(ids: string[], ctx?: { where: Prisma.Sql }): Promise<ProductCard[]> {
     const [rows, families] = await Promise.all([
       this.prisma.product.findMany({
-        where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT },
+        where: { id: { in: ids }, ...PUBLIC_PRODUCT_INPUT, ...(this.config.get('RECESS_ENABLED') ? {} : NOT_CEILING_RECESS_INPUT) },
         include: {
           vendor: { select: { id: true, slug: true, companyName: true, ...IMPORT_VENDOR_SELECT } },
           surface: { select: { priceUnit: true } },
@@ -362,9 +364,12 @@ export class ProductsService {
    * (task 19) additionally carries its members' own full shape (one level, no nested bundles) so
    * `addBundle` can place each one without a second round trip.
    */
-  async editorBatch(ids: string[]) {
+  async editorBatch(ids: string[], options: { placement?: 'new' | 'saved' } = {}) {
     if (ids.length === 0) return [];
     const recessOn = this.config.get('RECESS_ENABLED');
+    // CV2-04g §9.1: while the recess flag is off a recessed ceiling spot (or a bundle with such a member) is not offered. New
+    // placement is the DEFAULT (fail-safe: hide); a saved design's ids pass `placement=saved` and still resolve it, inert.
+    const hideRecessShaped = options.placement !== 'saved' && !recessOn;
     const memberInclude = {
       surface: true,
       opening: true,
@@ -387,10 +392,13 @@ export class ProductsService {
         },
       },
     });
+    const offered = hideRecessShaped
+      ? rows.filter((p) => !hasCeilingRecess(p.assets) && !p.bundleMembers.some((m) => hasCeilingRecess(m.memberProduct.assets)))
+      : rows;
     // CV2-05v-2a: one grouped query for the requested ids; bundle members and non-members carry null/0.
-    const family = await editorFamilyInfo(this.prisma, rows.map((r) => r.id));
+    const family = await editorFamilyInfo(this.prisma, offered.map((r) => r.id));
     // A bundle's members stay OBJECTs (bundle_members_object_parents); a SURFACE id is returned as itself.
-    return rows.map((p) => ({
+    return offered.map((p) => ({
       ...this.toEditorProduct(p, recessOn),
       // CV3-01b §5: a template product carries its small mutable template facts (not once deleted: it is then unknown
       // to the editor, as to the save path); the §3.3 allow-list makes a platform product of an ACTIVE line available.
@@ -416,7 +424,9 @@ export class ProductsService {
   }
 
   /** `GET /products/:id/family`: the lazy family read (null without an effective family). */
-  familyById(productId: string) {
+  async familyById(productId: string) {
+    // CV2-04g §9.1: no family for a recessed ceiling spot while the flag is off.
+    if (!this.config.get('RECESS_ENABLED') && (await this.prisma.product.count({ where: { id: productId, ...CEILING_RECESS_INPUT } })) > 0) return null;
     return familyForProductId(this.prisma, productId);
   }
 
@@ -427,7 +437,8 @@ export class ProductsService {
     const visible = { status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } as const;
     const resolved = await resolveVisibleProduct(this.prisma, slug);
     const p = resolved ? await this.loadDetail({ id: resolved.id, ...visible }) : null;
-    if (!p) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+    // CV2-04g §9.1: with the flag off a recessed ceiling spot is not offered (a saved design resolves its ids via editorBatch).
+    if (!p || (!this.config.get('RECESS_ENABLED') && hasCeilingRecess(p.assets))) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
     return this.detailOf(p, viewerUserId);
   }
 
@@ -517,6 +528,7 @@ export class ProductsService {
     const { catalogImportVendor: _importVendor, ...vendor } = p.vendor;
     return {
       kind: p.kind,
+      categorySlug: p.category.slug,
       surface: p.surface,
       opening: p.opening,
       id: p.id,

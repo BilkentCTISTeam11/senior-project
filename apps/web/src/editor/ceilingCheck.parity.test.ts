@@ -201,3 +201,26 @@ describe('a legacy design with an item above the ceiling still loads (H3)', () =
     expect(s.validation!.ok).toBe(false);
   });
 });
+
+describe('CV2-04g: a recessed ceiling guest across a ceiling change', () => {
+  const asset = { id: 'a', version: 1, tier: 'TIER_1', glbUrl: 'https://example.test/rec.glb', recessShape: 'CIRCLE', recessDepth: 0.065, boundsHeight: 0.068 };
+  const rec = product('rec', {
+    anchorType: 'CEILING', allowedAnchors: ['CEILING'], categorySlug: 'spot', fixtureType: 'SPOT', width: 0.1, depth: 0.1, height: 0.068,
+    resolvedRecessDepth: 0.065, recessEligible: true, recessPlacementReason: null, asset, currentValidatedAsset: asset,
+  });
+  const pool = { ...products, rec };
+  const guestScene = (ceiling: number) =>
+    sceneOf([{ id: 'g', productId: 'rec', variantId: null, assetVersion: 1, position: { x: 2, y: ceiling - 0.068 + 0.065, z: 2 }, rotationY: 0, anchor: 'CEILING', origin: 'MANUAL' }]);
+
+  it('the room-change impact does not flag a guest when the ceiling changes by less than its depth, and server, relevel and load agree', () => {
+    const scene = guestScene(2.85);
+    const newRoom = roomOf(2.82);
+    expect(roomChangeImpact(roomOf(2.85), newRoom, scene, pool).aboveCeiling).toEqual([]);
+    expect([...ceilingOverflows(newRoom, scene, dimsOf(pool), recessRootGeometryMapOf(pool)).keys()]).toEqual([]);
+    // The relevel re-pins at the product depth (not flush), as the server's adaptForLoad does.
+    const relevelled = relevelForRoom(roomOf(2.85), newRoom, scene, pool);
+    expect(relevelled.items.find((i) => i.id === 'g')!.position.y).toBeCloseTo(2.82 - 0.068 + 0.065, 9);
+    const after = validateEditorScene(newRoom, relevelled, pool, new Map(), new Map(), emptyFurnitureBaseline(), { skipWalkway: true });
+    expect(aboveIds(after.issues)).toEqual([]);
+  });
+});

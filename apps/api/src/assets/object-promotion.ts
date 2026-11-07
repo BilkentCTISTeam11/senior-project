@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { type RecessPlacementReason, recessMetadataIssue } from '@keyif/scene-engine';
+import { type RecessPlacementReason, type RecessShape, recessMetadataIssue } from '@keyif/scene-engine';
 import type { Prisma } from '../generated/prisma/client';
 
 /** Caller holds this product lock until commit, before locking any asset/request row. */
@@ -58,7 +58,7 @@ export function assertRecessPromotable(asset: { recessDepth?: number | null; rec
 export interface AssetRecessEdit {
   recessDepth: number | null;
   /** Omitted preserves the stored shape. */
-  recessShape?: 'RECTANGLE' | null;
+  recessShape?: RecessShape | null;
   expectedUpdatedAt: string;
 }
 

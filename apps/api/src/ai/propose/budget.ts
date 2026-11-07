@@ -1,4 +1,4 @@
-import { ceilingArea, floorArea, summarizeCost, wallArea, wallsArea, type PricedProduct } from '@keyif/scene-engine';
+import { ceilingArea, floorArea, pricedSurface, summarizeCost, wallArea, wallsArea, type PricedProduct } from '@keyif/scene-engine';
 import { emptyScene, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import type { CompactCandidate } from '../candidate-query.types';
 import type { PlanSlot } from './slots';
@@ -55,13 +55,17 @@ export function choicesByTotal(roomId: string, room: RoomDocument, pick: Pick): 
   return ordered.sort((a, b) => a.total - b.total || a.i - b.i).map(({ ch, total }) => ({ ...ch, total }));
 }
 
-export function toPriced(c: CompactCandidate): PricedProduct {
+/**
+ * CV2-18: a surface is priced with the waste default of its category, as the server cost does. The candidate carries no vendor
+ * override or pack size, so a product that has one is estimated here and priced exactly by the final `evaluate`.
+ */
+export function toPriced(c: CompactCandidate, categorySlug: string): PricedProduct {
   return {
     productId: c.id, name: c.name, price: c.price, currency: 'TRY',
     vendor: { id: 'ai-scratch', slug: 'ai-scratch', companyName: 'ai-scratch' },
     variants: c.variants.map((v) => ({ id: v.id, name: v.name, priceDelta: Math.round((v.price - c.price) * 100) / 100 })),
     ...(c.kind === 'SURFACE'
-      ? { surface: { priceUnit: c.priceUnit, coverageM2PerLitre: c.coverageM2PerLitre, coats: c.coats } }
+      ? { surface: pricedSurface({ priceUnit: c.priceUnit, coverageM2PerLitre: c.coverageM2PerLitre, coats: c.coats }, categorySlug) }
       : c.opening ? { opening: { openingType: c.opening.type } } : {}),
   };
 }
@@ -104,7 +108,7 @@ export function scratchScene(roomId: string, picks: readonly Pick[]): SceneDocum
 }
 
 export function proposalTotal(roomId: string, room: RoomDocument, picks: readonly Pick[]): { total: number; unpriced: string[] } {
-  const priced = new Map(picks.map((p) => [candidateOf(p).id, toPriced(candidateOf(p))]));
+  const priced = new Map(picks.map((p) => [candidateOf(p).id, toPriced(candidateOf(p), p.slot.category)]));
   const cost = summarizeCost(scratchScene(roomId, picks), priced, room);
   return { total: cost.total, unpriced: cost.unpriced };
 }

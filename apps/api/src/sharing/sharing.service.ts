@@ -7,7 +7,7 @@ import {
   type SceneDocument,
   SceneDocumentSchema,
 } from '@keyif/scene-schema';
-import { countedPlacements, filterSceneItems } from '@keyif/scene-engine';
+import { countedPlacements, filterSceneItems, surfaceProductIds } from '@keyif/scene-engine';
 import { randomUUID } from 'node:crypto';
 import { ProductsService } from '../catalog/products.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -121,7 +121,9 @@ export class SharingService {
     });
     if (!share) throw missing();
     const storedScene = SceneDocumentSchema.parse(share.design.scene);
-    const ids = [...new Set(storedScene.items.map((i) => i.productId))];
+    // Surface materials (floor/wall/ceiling `MaterialRef.productId`) are priced on the share too (owner-approved 2026-11-07):
+    // same allow-list below as for items; `shareView` then prices only the ids in `publishedIds` (CV2-18 follow-up).
+    const ids = [...new Set([...storedScene.items.map((i) => i.productId), ...surfaceProductIds(storedScene)])];
     const published = await this.prisma.product.findMany({
       // takenDownAt: an admin takedown also removes the product from an already shared link (same rule as PUBLIC_WHERE).
       // CV3-01b §3.3 (third allow-list place): a platform template product of a non-DRAFT line, keyed on the binding.
@@ -137,8 +139,10 @@ export class SharingService {
     // load, the room already read, cost only (03b review m2, security 3).
     const { scene, cost } = await this.designs.shareView(share.designId, storedScene, share.design.room.document, publishedIds);
     // Published products only; a removed module takes its slot guests along and an emptied run goes too (CV3-01a).
-    const shown = filterSceneItems(scene, (i) => publishedIds.has(i.productId));
-    const products = await this.products.editorBatch(published.map((p) => p.id));
+    // MOD-1b §6.1: and only the composition records of ACTIVE systems (the others' members stay as plain items), so an
+    // anonymous viewer never learns a non-public system id.
+    const shown = await this.activeCompositionsOnly(filterSceneItems(scene, (i) => publishedIds.has(i.productId)));
+    const products = await this.products.editorBatch(published.map((p) => p.id), { placement: 'saved' });
     // CV3-01b §5: the pinned revisions and line catalogues the shown configured items need (the viewer has no account).
     const config = await this.configLines.sceneReads(shown.items, products);
     return {
@@ -148,9 +152,34 @@ export class SharingService {
       configRevisions: config.revisions,
       configLines: config.lines,
       // Review C2: the share view lists configured modules (as the editor does) only while custom furniture is on.
-      // MOD-1a: the share view ignores `compositions` until MOD-3 (members render as plain items).
+      // MOD-1a: the share view ignores `compositions` until MOD-3 (members render as plain items); MOD-1b keeps only the
+      // records of ACTIVE systems.
       features: { customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'), modular: this.config.get('MODULAR_ENABLED') },
     };
+  }
+
+  /**
+   * MOD-1b §6.1: drops every composition record whose system is not ACTIVE (unknown, DRAFT or HIDDEN) and strips the
+   * `compositionId` of its members, which stay as plain items. One indexed lookup, only for scenes holding compositions.
+   */
+  private async activeCompositionsOnly<S extends Pick<SceneDocument, 'items' | 'compositions'>>(scene: S): Promise<S> {
+    const comps = scene.compositions ?? [];
+    if (!comps.length && !scene.items.some((item) => item.compositionId !== undefined)) return scene;
+    const ids = [...new Set(comps.map((c) => c.systemId))];
+    const active = new Set(
+      ids.length
+        ? (await this.prisma.modularSystem.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true } })).map((s) => s.id)
+        : [],
+    );
+    const kept = comps.filter((c) => active.has(c.systemId));
+    const keptIds = new Set(kept.map((c) => c.id));
+    const items = scene.items.map((item) => {
+      if (item.compositionId === undefined || keptIds.has(item.compositionId)) return item;
+      const { compositionId: _compositionId, ...rest } = item;
+      return rest;
+    });
+    const { compositions: _compositions, ...rest } = scene;
+    return { ...rest, items, ...(kept.length ? { compositions: kept } : {}) } as S;
   }
 
   /**
@@ -181,6 +210,9 @@ export class SharingService {
         uses: async () => needs.has('modular-v1'),
         message: 'This design uses modular furniture, which is not available yet.',
       },
+      // CV2-04g: a recessed ceiling spot copies like any spot (it renders as a flush spot while the flag is off), so a copy is
+      // never refused for it; the capability only guards stale clients on write (`DesignsService.assertRecessCeilingCapability`).
+      'recess-ceiling-v1': { flag: this.config.get('RECESS_ENABLED'), uses: async () => false, message: 'This design uses recessed ceiling spots, which are not available yet.' },
     };
     for (const feature of SCENE_CAPABILITIES) {
       const { flag, uses, message } = refusals[feature];
