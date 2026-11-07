@@ -52,7 +52,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M38 | 60 | 60 | 219 | 523 | 0 | 58 | 60/60 | Done r220 (Claude) |
 | M39 | 90 | 90 | 318 | 1230 | 0 | 132 | 90/90 | Done r319 (Claude) |
 | M40 | 90 | 90 | 25 | 1131 | 0 | 166 | 90/90 | Done r26 (Claude) |
-| M41 | 90 | 90 | 2292 | 765 | 81 | 0 | 0/90 | Not started |
+| M41 | 90 | 90 | 2292 | 765 | 81 | 0 | 90/90 | Done r2295 (Claude) |
 | M42 | 60 | 60 | 774 | 453 | 17 | 37 | 0/60 | Not started |
 | M43 | 90 | 90 | 308 | 793 | 147 | 8 | 0/90 | Not started |
 | M44 | 60 | 60 | 751 | 612 | 98 | 45 | 0/60 | Not started |
@@ -554,3 +554,18 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The egg-shade lamps on S-shaped stands are `floor_lamp`.
   - The pink-blossom tree is `potted_plant`, and the butterfly print is `painting_frame`.
 - Revision **26**: certification only. Result: 90/90 exactly-65 scopes, 1,131 positive / 0 class-ignore boxes, 166 ignore regions, `finished=true`.
+
+### M41 (port 8800, r2292 → r2295)
+
+- All 90 frames were checked one by one.
+- Revision **2293**:
+  - **Headboard reading lights reclassed.** The owner's `arka_table_lamp_1` boxes (frames 75, 76, 78 and 86) mark a reading light: a rectangular brass plate with a lamp and a blue switch, fixed to the bed's headboard side panel. Under the headboard-lamp rule they became `wall_sconce`, with object `arka_wall_sconce_1`.
+  - **Duplicate deleted.** In frame 66 a second, partial `table_lamp` box sat on the same goblet lamp; it was deleted.
+- Revision **2294**: **5 missing `wall_sconce` boxes added** for the same headboard reading lights:
+  - Frames 68–70, as `m41_wall_sconce_2`.
+  - Frames 73–74, as `arka_wall_sconce_1`.
+- **Kept as the owner labelled them** (open owner question in the final sweep):
+  - The goblet-shaped pieces on the sideboard are `table_lamp`.
+  - The same-looking pieces on the nightstands are `decoration`.
+- The class-ignore `table_lamp` boxes are reflections in the mirrors.
+- Revision **2295**: certification was saved separately. Result: 90/90 exactly-65 scopes, 769 positive / 81 class-ignore boxes, `finished=true`.
