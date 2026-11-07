@@ -55,7 +55,7 @@ Per-home rows below are starting values; `65/total` reports explicit reviewed/ex
 | M41 | 90 | 90 | 2292 | 765 | 81 | 0 | 90/90 | Done r2295 (Claude) |
 | M42 | 60 | 60 | 774 | 453 | 17 | 37 | 60/60 | Done r776 (Claude) |
 | M43 | 90 | 90 | 308 | 793 | 147 | 8 | 90/90 | Done r309 (Claude) |
-| M44 | 60 | 60 | 751 | 612 | 98 | 45 | 0/60 | Not started |
+| M44 | 60 | 60 | 751 | 612 | 98 | 45 | 60/60 | Done r752 (Claude) |
 | M45 | 60 | 60 | 63 | 503 | 48 | 9 | 0/60 | Not started |
 | M46 | 60 | 60 | 207 | 929 | 229 | 0 | 0/60 | Not started |
 | M47 | 120 | 120 | 712 | 1359 | 24 | 102 | 0/120 | Not started |
@@ -590,3 +590,14 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
   - The mirrored wardrobe doors carry the reflected beds and sofas as class-ignore boxes.
 - None of the newer classes appears.
 - Revision **309**: certification only. Result: 90/90 exactly-65 scopes, 793 positive / 147 class-ignore boxes, 8 ignore regions, `finished=true`.
+
+### M44 (port 8803, r751 → r752)
+
+- All 60 frames were checked one by one. No label change was needed.
+- Already consistent:
+  - The white-blossom trees are `potted_plant`.
+  - The silver-globe fixtures are `chandelier`, and the mirrored-frame wall mirrors are `mirror`.
+  - The mesh is `room_divider`, and the face portraits are `painting_frame`.
+  - The far reflected chairs and armchairs are class-ignore.
+- None of the newer classes appears.
+- Revision **752**: certification only. Result: 60/60 exactly-65 scopes, 612 positive / 98 class-ignore boxes, 45 ignore regions, `finished=true`.
