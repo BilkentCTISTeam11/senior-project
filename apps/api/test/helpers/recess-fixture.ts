@@ -54,7 +54,7 @@ export interface RecessWorld {
 /**
  * The suite writes real rows: refuse unless the connection string names an `_e2e` database. The one other
  * accepted target is the throwaway Postgres service container of GitHub Actions CI (database `keyif` on
- * localhost:5432, see .github/workflows/ci.yml), recognised only when GITHUB_ACTIONS and CI are both `true`.
+ * localhost:5432, or 55432 on the self-hosted keyif-ci stack, see .github/workflows/ci.yml and infra/docker-compose.ci.yml), recognised only when GITHUB_ACTIONS and CI are both `true`.
  * Local databases (keyif_catalog, keyif_mobile, keyif_editor, even a local `keyif`) are still refused.
  */
 export function assertE2eDatabase(
@@ -69,7 +69,7 @@ export function assertE2eDatabase(
     env.CI === 'true' &&
     name === 'keyif' &&
     ['localhost', '127.0.0.1'].includes(parsed?.hostname ?? '') &&
-    (parsed?.port || '5432') === '5432';
+    ['5432', '55432'].includes(parsed?.port || '5432');
   if (ephemeralCi) return name;
   throw new Error(
     `recess e2e refuses to run against database "${name}": it must end in _e2e (keyif_catalog_e2e)`,
