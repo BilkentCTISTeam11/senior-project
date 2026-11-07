@@ -240,6 +240,80 @@ B=/private/tmp/claude-501/-Users-ulasctmac-projects-renoda-m9/ee6e8038-d4aa-4d4a
 env $E pnpm detector:register -- $B/m9-yolox-s-e150.aar $B/model.json --activate --expect-database keyif_m9 --yes
 ```
 
+## 4a. Run (a) results — 2026-11-07, owner's iPhone 17 Pro, local backend (keyif_m9)
+
+Network: Mac on home Wi-Fi 192.168.1.107; the phone reaches API/Metro via `ulass-macbook-pro.local`.
+The flag was toggled with a new guarded script (scratchpad `part4/flag.sh`, keyif_m9 only), replacing the lost `flag.mjs`.
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | PASS | flag off (`features` = `{}`); API log had no `detector-model` request; room 01a1b6ad… saved VALIDATED, 0 detector traces; raw scan 1794066020643-… has no `detector` block |
+| 2 | PASS (download size not logged) | flag on; `GET /api/v1/capture/detector-model` 200; raw scan `model.source` = `downloaded`, version m9-yolox-s-e150, `modelLoadMs` 87. The presigned RustFS GET bypasses the API log, so the 16,598,384 B transfer is inferred from the successful load |
+| 3 | PASS (function) / quality poor | 32 suggestions; owner pressed Tümünü ekle; room 01a1b6bb… saved with 32 `DETECTOR` + 39 `ROOMPLAN` captured objects; worker `room capture checked` NEEDS_USER (2 ASK `OBJECT_WALL_CROSSING`: a RoomPlan stair and a detector freezer) |
+| 4 | Open | owner checked items in the app editor (findings below); measured size check pending |
+
+Measurements (raw scan 1794066803505-…, salon + kitchen, 240.9 s, ANE `computeUnits: all`):
+
+| Metric | Value |
+|---|---|
+| Thermal | nominal 140.8 s, fair 100.1 s, no serious/critical |
+| Inference p50 / p95 / max (ms) | 15.7 / 20.5 / 323.5 |
+| Preprocess p95 / post p50 / post p95 (ms) | 2.0 / 102.0 / 121.5 (post-processing dominates; worth profiling) |
+| Model load | 86.9 ms |
+| Frames | 380 seen, 380 inferred, 0 skipped busy; 5,677 detection rows dropped (row cap 3,000) |
+| Marks | **40 of 40 (limit hit)**; 29 eligible clusters dropped by `limit`; 32 reached review (8 not placed) |
+| False suggestions (owner) | at least 18 of 32 wrong or wrong class (see below) |
+
+### Owner findings (kitchen + living room, very cluttered)
+
+Wrong suggestions:
+- Mirror: 15 of 40 marks. Windows, the balcony door glass and the glass beside the door (a side-light) were read
+  as mirrors; the TV-unit front had a mirror where nothing exists. The one real mirror behind the sofa came out
+  as 3 boxes.
+- Wall art at the kitchen window (really a bin and small appliances); wall art and plant behind/under the TV
+  (only the TV unit and TV are there).
+- Freezer: the water dispenser was called a freezer; under the kitchen window it is a cabinet; at the end of the
+  dining table there is nothing.
+- Range hood: shown as a cabinet. The raw scan has a range_hood cluster (0.98, n 7) that was marked, so it
+  was either among the 8 unplaced marks or hidden behind RoomPlan's storage box. Check later.
+- Chandelier at the bottom of the up-stairs is a wall clock; the one right of the balcony door is a spotlight.
+- Air conditioners inside the balcony door frame: none exist.
+- Console behind the dining table is labelled cabinet (RoomPlan); the "dining table" between the sofas is a table.
+- Some items were placed outside the room; boxes are not sized correctly (the kitchen window curtain is the
+  right class but the wrong size and position).
+
+Correct: the kitchen window curtain (class), the tall cabinet, the plant in front of the TV (but several plants
+are there), the mirror behind the sofa (class), the floor step (it has 2 steps), the curtain left of the
+balcony window (class; really 3 layers: outer curtain, sheer and a sun blind).
+
+Missed: the sink, the bin, small appliances, floor items in the kitchen, the vase (detected as a plant),
+radiators (kitchen, under the balcony window, right of the balcony door), rugs, cushions, 2 decorations on the
+coffee table, several wall arts on the console (only 1 shown), the wall clock, a pendant light (wall sconce),
+2 chandeliers, 13 spotlights, the stairs going down, the ceiling level steps, and the shelving unit with a
+sliding door between the two stairs. Walls, the inner wall and level steps belong to the RoomPlan and level tracks.
+
+### Analysis from the raw scan
+
+- Classes mapped to `null` were seen but cannot be suggested: cushion 42 raw detections, sink 42,
+  decoration 18. small_appliance had 15 raw detections but no cluster.
+- Never or barely seen by the model: radiator 0, trash_can 0, pendant_light 0, surface_spotlight 0,
+  spotlight 3 rows (1 cluster, n 1), rug 5 clusters all n = 1 (below `minObservations` 3).
+- water_dispenser was seen (0.74) but merged as a `duplicate` of the freezer cluster.
+- Mirror clusters: 15 eligible, 14 below `score`, 9 duplicate, 5 limit. The 0.85 mark threshold is not enough.
+
+Proposed fixes (each needs a spec and the owner's go; not part of M9-1a sign-off):
+1. Reject mirror (and wall-art) marks whose box lies inside a RoomPlan window or door opening (glass ≠ mirror).
+2. Reserve the mark budget per class or raise the limit, so false mirrors cannot use up the 40 marks
+   (curtain lost 14 clusters to `limit`).
+3. Map sink, cushion, decoration and small_appliance to capture keys (or a "Bu ne?" prompt), with tighter thresholds.
+4. Cross-class NMS should prefer the class with more observations, or keep both when classes are far apart
+   (water dispenser vs freezer).
+5. Training data: radiators, spotlights, rugs, bins, sconces, wall clocks, glass vs mirror negatives; the owner's
+   home video (20 min, Downloads) may be viewed for the living room only (owner, 2026-11-07).
+6. Review UX: tapping a suggestion should highlight its box on the review plan (owner could not judge 32
+   suggestions without the editor).
+7. Post-processing p50 of 102 ms per frame is 6× the inference; profile it.
+
 ## 5. Open points
 - `docs/ops/mobile.md` still names `Keyif.xcworkspace` / `-scheme Keyif`. The generated project is `Renoda`. This is a
   docs fix for later.
