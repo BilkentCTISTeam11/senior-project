@@ -17,6 +17,7 @@ import { isDeadlock, modularMappingViolation, modularPartialUniqueViolation } fr
 import {
   type CreateModularRevisionDto,
   type CreateModularSystemDto,
+  type ModularCandidatesQueryDto,
   type ModularSystemListQueryDto,
   type PutModularMappingDto,
   type UpdateModularSystemDto,
@@ -31,6 +32,8 @@ export const MODULAR_ROOT_CATEGORY_SLUG = 'moduler-kanepe';
 export const MODULAR_REVISION_PAIRS_MAX = 16;
 /** Systems per admin list page. */
 export const MODULAR_LIST_PAGE = 100;
+/** Products per candidates page (MOD-2 §6). */
+export const MODULAR_CANDIDATES_PAGE = 50;
 /** MOD-1b §4: a mapped product's width/depth match the module's nominal footprint within 1 cm (plus float noise). */
 export const FOOTPRINT_TOLERANCE = 0.01 + 1e-9;
 
@@ -72,6 +75,12 @@ const SYSTEM_SELECT = {
   publishedRev: true, contentVersion: true, moderatedVersion: true, createdAt: true, updatedAt: true,
 } as const satisfies Prisma.ModularSystemSelect;
 
+/** The media of a product as the configurator and the admin read it: first image, current VALIDATED asset. One shared definition, so the two selects cannot drift. */
+const PRODUCT_MEDIA_SELECT = {
+  images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
+  assets: { where: { isCurrent: true, status: 'VALIDATED' }, orderBy: { version: 'desc' }, take: 1, select: { glbUrl: true, mobileGlbUrl: true } },
+} as const satisfies Prisma.ProductSelect;
+
 /** §5: the explicit public field set of a mapping entry (never sku, stock, minStock or leadTimeDays). */
 const PUBLIC_MAPPING_SELECT = {
   moduleKey: true,
@@ -79,12 +88,17 @@ const PUBLIC_MAPPING_SELECT = {
   product: {
     select: {
       id: true, name: true, price: true,
-      images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } },
-      assets: { where: { isCurrent: true, status: 'VALIDATED' }, orderBy: { version: 'desc' }, take: 1, select: { glbUrl: true, mobileGlbUrl: true } },
+      ...PRODUCT_MEDIA_SELECT,
     },
   },
   variant: { select: { id: true, name: true, priceDelta: true, available: true } },
 } as const satisfies Prisma.ModularSystemProductSelect;
+
+/** MOD-2 §6: admin-only product fields of a mapping row or a candidate (also for non-public products). */
+const ADMIN_PRODUCT_MEDIA = {
+  price: true,
+  ...PRODUCT_MEDIA_SELECT,
+} as const satisfies Prisma.ProductSelect;
 
 type PublicMappingRow = Prisma.ModularSystemProductGetPayload<{ select: typeof PUBLIC_MAPPING_SELECT }>;
 
@@ -182,12 +196,12 @@ export class ModularSystemsService {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * MODULAR_LIST_PAGE,
         take: MODULAR_LIST_PAGE,
-        select: { ...SYSTEM_SELECT, _count: { select: { products: true } } },
+        select: { ...SYSTEM_SELECT, vendor: { select: { companyName: true } }, _count: { select: { products: true } } },
       }),
       this.prisma.modularSystem.count({ where }),
     ]);
     return {
-      items: items.map(({ _count, ...s }) => ({ ...s, mappingCount: _count.products })),
+      items: items.map(({ _count, vendor, ...s }) => ({ ...s, vendorName: vendor.companyName, mappingCount: _count.products })),
       total,
       page,
       pageSize: MODULAR_LIST_PAGE,
@@ -205,7 +219,7 @@ export class ModularSystemsService {
           orderBy: [{ moduleKey: 'asc' }, { finishKey: 'asc' }],
           select: {
             moduleKey: true, finishKey: true, productId: true, variantId: true,
-            product: { select: { id: true, name: true, width: true, depth: true, height: true, status: true, deletedAt: true, takenDownAt: true } },
+            product: { select: { id: true, name: true, width: true, depth: true, height: true, status: true, deletedAt: true, takenDownAt: true, ...ADMIN_PRODUCT_MEDIA } },
             variant: { select: { id: true, name: true, available: true } },
           },
         },
@@ -213,7 +227,60 @@ export class ModularSystemsService {
     });
     if (!system) throw notFound();
     const { products, ...rest } = system;
-    return { ...rest, mapping: products };
+    return {
+      ...rest,
+      mapping: products.map(({ product: { price, images, assets, ...product }, ...row }) => ({
+        ...row,
+        product: { ...product, ...adminMediaOf({ price, images, assets }) },
+      })),
+    };
+  }
+
+  /**
+   * MOD-2 §6: the mapping picker. The system's vendor's non-deleted products in the system's category subtree (recursive
+   * CTE, as `catalog/products.service.ts`), by name; vendor and category come from the system, never from the query.
+   */
+  async candidates(id: string, query: ModularCandidatesQueryDto) {
+    const system = await this.prisma.modularSystem.findUnique({ where: { id }, select: { vendorId: true, categoryId: true } });
+    if (!system) throw notFound();
+    const page = query.page ?? 1;
+    const subtree = await this.prisma.$queryRaw<{ id: string }[]>`
+      WITH RECURSIVE sub(id, depth) AS (
+        SELECT id, 0 FROM categories WHERE id = ${system.categoryId}
+        UNION
+        SELECT c.id, sub.depth + 1 FROM categories c JOIN sub ON c.parent_id = sub.id WHERE sub.depth < 10
+      ) SELECT DISTINCT id FROM sub`;
+    const where: Prisma.ProductWhereInput = {
+      vendorId: system.vendorId,
+      deletedAt: null,
+      status: { not: 'DELETED' },
+      categoryId: { in: subtree.map((c) => c.id) },
+      ...(query.q ? { name: { contains: query.q, mode: 'insensitive' } } : {}),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.product.findMany({
+        where,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * MODULAR_CANDIDATES_PAGE,
+        take: MODULAR_CANDIDATES_PAGE,
+        select: {
+          id: true, name: true, status: true, width: true, depth: true, ...ADMIN_PRODUCT_MEDIA,
+          variants: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], select: { id: true, name: true, available: true } },
+          modularMappings: { where: { systemId: id }, orderBy: [{ moduleKey: 'asc' }, { finishKey: 'asc' }], take: 1, select: { moduleKey: true, finishKey: true } },
+        },
+      }),
+      this.prisma.product.count({ where }),
+    ]);
+    return {
+      items: rows.map(({ images, assets, price, modularMappings, ...p }) => ({
+        ...p,
+        ...adminMediaOf({ price, images, assets }),
+        ...(modularMappings[0] ? { mappedAt: modularMappings[0] } : {}),
+      })),
+      total,
+      page,
+      pageSize: MODULAR_CANDIDATES_PAGE,
+    };
   }
 
   // ───────────────────────── systems ─────────────────────────
@@ -613,6 +680,17 @@ export class ModularSystemsService {
     return { system: rest, payload: currentRevision.payload, mapping: products.map(publicMappingOf) };
   }
 
+  /** One revision of any system whatever its status (the admin history of a DRAFT system included). */
+  async revision(id: string, rev: number) {
+    if (rev < 1 || rev > 2_147_483_647) throw notFound();
+    const row = await this.prisma.modularSystemRev.findUnique({
+      where: { systemId_rev: { systemId: id, rev } },
+      select: { rev: true, payloadVersion: true, payload: true, createdAt: true },
+    });
+    if (!row) throw notFound();
+    return row;
+  }
+
   /**
    * Immutable revisions by `(systemId, rev)`, flag-independent, for stored designs. Only published revisions are served
    * (`rev <= publishedRev`): a DRAFT system has none, an ACTIVE one has published its current revision, and a revision
@@ -704,6 +782,18 @@ export class ModularSystemsService {
     if (!category || !slugs.includes(MODULAR_ROOT_CATEGORY_SLUG))
       throw new UnprocessableEntityException({ code: 'MODULAR_CATEGORY_INVALID', message: `The category is not ${MODULAR_ROOT_CATEGORY_SLUG} or one of its descendants.` });
   }
+}
+
+/** MOD-2 §6 field names: `price`, `thumbnailUrl`, `glbUrl`, `mobileGlbUrl` of a product row selected with `ADMIN_PRODUCT_MEDIA`. */
+function adminMediaOf(
+  p: { price: Prisma.Decimal; images: { url: string }[]; assets: { glbUrl: string | null; mobileGlbUrl: string | null }[] },
+) {
+  return {
+    price: Number(p.price),
+    thumbnailUrl: p.images[0]?.url ?? null,
+    glbUrl: p.assets[0]?.glbUrl ?? null,
+    mobileGlbUrl: p.assets[0]?.mobileGlbUrl ?? null,
+  };
 }
 
 /** §5's public mapping entry: product `{id, name, price, thumbnail, glb, mobileGlb}` and variant `{id, name, priceDelta, available}`. */
