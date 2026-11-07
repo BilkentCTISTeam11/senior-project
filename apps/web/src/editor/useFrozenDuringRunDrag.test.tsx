@@ -35,3 +35,35 @@ it('holds its value and renders nothing while a run drag runs; the drop releases
   expect(seen).toBe(3);
   act(() => root.unmount());
 });
+
+it('a cancel (runDrag cleared without a drop) releases the freeze too', () => {
+  let seen = -1;
+  function Probe() {
+    seen = useFrozenDuringRunDrag((s) => s.lastChangeAt) ?? -1;
+    return null;
+  }
+  useEditorStore.setState({ lastChangeAt: 0, runDrag: null });
+  const root = createRoot(document.createElement('div'));
+  act(() => root.render(<Probe />));
+  act(() => useEditorStore.setState({ runDrag: {} as never }));
+  act(() => useEditorStore.setState({ lastChangeAt: 5 }));
+  expect(seen).toBe(0);
+  act(() => useEditorStore.getState().cancelRunDrag());
+  expect(seen).toBe(5);
+  act(() => root.unmount());
+});
+
+it('a free item drag (dragging, no runDrag) is not frozen', () => {
+  let seen = -1;
+  function Probe() {
+    seen = useFrozenDuringRunDrag((s) => s.lastChangeAt) ?? -1;
+    return null;
+  }
+  useEditorStore.setState({ lastChangeAt: 0, runDrag: null, dragging: false });
+  const root = createRoot(document.createElement('div'));
+  act(() => root.render(<Probe />));
+  act(() => useEditorStore.setState({ dragging: true, lastChangeAt: 4 }));
+  expect(seen).toBe(4);
+  act(() => useEditorStore.setState({ dragging: false }));
+  act(() => root.unmount());
+});

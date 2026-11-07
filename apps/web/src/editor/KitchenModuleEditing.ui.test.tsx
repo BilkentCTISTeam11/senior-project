@@ -196,11 +196,11 @@ describe('keys and announcements (§6.4, §6.5)', () => {
 });
 
 describe('phone test: close X, list chevron, grouped module sheet', () => {
-  it('the target bar has a 44 px X (common.close) that leaves "Hedef seçin"', async () => {
+  it('the target bar has a 44 px X ("Hedef seçmeyi kapat") that leaves "Hedef seçin"', async () => {
     await render(<KitchenPalette />);
     act(() => s().setKitchenInsert({ productId: 'tpl-cekmeceli-alt' }));
     const x = container.querySelector<HTMLButtonElement>('[data-testid="kitchen-target-close"]')!;
-    expect(x.getAttribute('aria-label')).toBe('Kapat');
+    expect(x.getAttribute('aria-label')).toBe('Hedef seçmeyi kapat'); // not the sheet's own "Kapat" (m7)
     expect(x.className).toContain('size-11');
     expect(x.className).toContain('active:');
     await click(x);

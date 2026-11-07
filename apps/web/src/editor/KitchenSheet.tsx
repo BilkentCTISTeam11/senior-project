@@ -176,7 +176,8 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
     const go = () => {
       const root = document.querySelector<HTMLElement>('[data-testid="kitchen-sheet"]')?.closest<HTMLElement>('[role="dialog"]');
       const row = focusRequest.target === 'sheet' ? null : root?.querySelector<HTMLElement>(`[data-module-row="${focusRequest.target}"] button`);
-      (row ?? root)?.focus();
+      // A row inside a collapsed list is display:none and cannot take focus: the dialog gets it instead.
+      (row && !row.closest('[hidden]') ? row : root)?.focus();
     };
     go();
   }, [focusRequest]);
@@ -500,7 +501,7 @@ export function KitchenSheet({ onClose, onSave }: { onClose: () => void; onSave?
             data-testid="kitchen-create"
             disabled={!summary || willExceed}
             onClick={create}
-            className={cn('h-11 flex-[2] rounded-full bg-emerald-600 text-sm font-semibold text-white disabled:opacity-40', PRESS_ON)}
+            className={cn('h-11 flex-[2] rounded-full bg-emerald-600 text-sm font-semibold text-white disabled:opacity-40', PRESS_ON, 'active:bg-emerald-700')}
           >
             {t('editor.kitchen.create')}
           </button>

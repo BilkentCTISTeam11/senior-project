@@ -67,6 +67,9 @@ export function useRunMemberGesture(itemId: string) {
   useEffect(
     () => () => {
       if (frame.current) cancelAnimationFrame(frame.current);
+      // A host that unmounts mid-drag (the canvas remounts) must not leave the run drag, and the frozen UI, stuck.
+      const d = useEditorStore.getState().runDrag;
+      if (d && press.current && d.pointerId === press.current.pointerId) useEditorStore.getState().cancelRunDrag();
       press.current?.release();
       press.current?.dispose();
     },

@@ -276,6 +276,9 @@ describe('CV3-03 layout and editing operations (§5.2, §5.5)', () => {
     // 3 cm is the range; 4 cm away keeps the gap (a filler-sized gap stays possible), 0.04 is still within the 5 cm default.
     expect(snapAlongRun(layout, 0.6, 1.24, RUN_DRAG_SNAP)).toEqual({ runOffset: 1.24, snappedTo: null });
     expect(snapAlongRun(layout, 0.6, 1.24)).toEqual({ runOffset: 1.2, snappedTo: 'neighbour' });
+    // Inclusive: a gap of exactly 3 cm snaps (float noise on the 0.1 mm grid cannot flip it).
+    expect(snapAlongRun(layout, 0.6, 1.23, RUN_DRAG_SNAP)).toEqual({ runOffset: 1.2, snappedTo: 'neighbour' });
+    expect(snapAlongRun(layout, 0.6, 1.2 + RUN_DRAG_SNAP + 1e-9, RUN_DRAG_SNAP)).toEqual({ runOffset: 1.2, snappedTo: 'neighbour' });
     expect(RUN_DRAG_SNAP).toBe(FILLER_RANGE[0]);
   });
 

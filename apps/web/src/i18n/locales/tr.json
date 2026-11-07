@@ -4434,6 +4434,7 @@
       "plansLeave": "Kaydedilmemiş değişiklikler var. Planlar sayfasına gidersen bunlar kaybolur. Devam edilsin mi?",
       "palette": {
         "title": "Modüller",
+        "closeTargets": "Hedef seçmeyi kapat",
         "pickTarget": "Aşağıdan bir yer seç ya da 3D görünümde + işaretine dokun.",
         "group": {
           "base": "Alt",

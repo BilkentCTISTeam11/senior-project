@@ -749,12 +749,55 @@ describe('magnetic flush snap on a run drag (CV3-05a3 phone test)', () => {
     // Back to 2.223: 2.3 cm from the 50's edge (2.20), inside the range: exactly the edge.
     expect(s().moveRunDrag(2.223)).toMatchObject({ ok: true });
     expect(item(panel).runOffset).toBe(2.2);
-    expect(s().endRunDrag(1)).toEqual({ ok: true, changed: true });
+    // It ends where it started: no undo step (m3), and the scene is the one before the drag.
+    expect(s().endRunDrag(1)).toEqual({ ok: true, changed: false });
     expect(edges(panel)[0] - edges(fifty)[1]).toBeCloseTo(0, 12);
     expect(gaps()).toEqual([]);
     expect(gapIssues()).toEqual([]);
     const nearParts = runPartsFor(s().room, s().scene, s().customFurnitureBaseline.templates!, dimsOf(Object.fromEntries(products.map((p) => [p.id, p]))), s().customFurnitureBaseline.runPoses);
     expect(nearParts.result.runs.get(runOn('w0', 'BASE').id)!.parts).not.toEqual(farParts.result.runs.get(runOn('w0', 'BASE').id)!.parts);
+  });
+
+  it('a drag that returns to its start offset records no undo step and leaves the design clean (m3)', () => {
+    k2();
+    const panel = at('w0', 'BASE', 2.2);
+    const before = s().scene!;
+    const dirty = s().dirty;
+    s().startRunDrag(panel, 1);
+    expect(s().moveRunDrag(2.43)).toMatchObject({ ok: true });
+    expect(s().moveRunDrag(2.223)).toMatchObject({ ok: true }); // snaps back onto the start edge, 2.2
+    expect(item(panel).runOffset).toBe(2.2);
+    expect(s().endRunDrag(1)).toEqual({ ok: true, changed: false });
+    expect(s().scene).toBe(before);
+    expect(s().past.length).toBe(0);
+    expect(s().dirty).toBe(dirty);
+    expect(s().runDrag).toBeNull();
+  });
+
+  it('a refused transient write keeps the real offset and marks the outline invalid (m4)', () => {
+    k2();
+    const panel = at('w0', 'BASE', 2.2);
+    s().startRunDrag(panel, 1);
+    expect(s().moveRunDrag(2.43)).toMatchObject({ ok: true });
+    const realOffset = s().runDrag!.offset;
+    // The geometric refusal keeps the real offset (a limit refusal in `commitRun` takes the same branch).
+    expect(s().moveRunDrag(3.5)).toMatchObject({ ok: false });
+    expect(s().runDrag!.offset).toBe(realOffset);
+    expect(s().runDrag!.invalid).toBe(true);
+    s().cancelRunDrag();
+  });
+
+  it('the hinted layout gives the same parts as a fresh derivation (m10)', () => {
+    k2();
+    const panel = at('w0', 'BASE', 2.2);
+    s().startRunDrag(panel, 1);
+    s().moveRunDrag(2.43);
+    const dims = dimsOf(Object.fromEntries(products.map((p) => [p.id, p])));
+    const base = s().customFurnitureBaseline;
+    const hinted = runPartsFor(s().room, s().scene, base.templates!, dims, base.runPoses);
+    const fresh = runPartsFor(s().room, { ...s().scene! }, base.templates!, dims, base.runPoses); // a copy: no hint
+    expect(fresh.result.runs).toEqual(hinted.result.runs);
+    s().cancelRunDrag();
   });
 
   it('outside the range the gap is kept (a deliberate filler-sized gap); the drop validates once', () => {

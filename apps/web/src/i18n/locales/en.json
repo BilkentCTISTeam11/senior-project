@@ -4440,6 +4440,7 @@
       "plansLeave": "There are unsaved changes. If you go to the plans page they are lost. Continue?",
       "palette": {
         "title": "Modules",
+        "closeTargets": "Stop picking a place",
         "pickTarget": "Pick a place below, or tap a + mark in the 3D view.",
         "group": {
           "base": "Base",

@@ -167,7 +167,7 @@ export function KitchenModuleSheet({ id }: { id: string }) {
         <div className="space-y-2">
           <Disclosure title={t('editor.kitchen.module.group.size')} defaultOpen testId="kitchen-group-size">
           <section>
-            <h3 id={`${ids}-width`} className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.width')}</h3>
+            <h4 id={`${ids}-width`} className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.width')}</h4>
             {(wr.standard?.length ?? 0) > 0 && (
               <ChipRadios
                 labelledBy={`${ids}-width`}
@@ -204,7 +204,7 @@ export function KitchenModuleSheet({ id }: { id: string }) {
           </section>
           {hr.max - hr.min > 1e-6 && (
             <section>
-              <h3 id={`${ids}-height`} className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.height')}</h3>
+              <h4 id={`${ids}-height`} className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.height')}</h4>
               <ChipRadios
                 labelledBy={`${ids}-height`}
                 value={String(config.height)}
@@ -216,7 +216,7 @@ export function KitchenModuleSheet({ id }: { id: string }) {
           )}
           {dr.max - dr.min > 1e-6 && (
             <section>
-              <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.depth')}</h3>
+              <h4 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.depth')}</h4>
               <Stepper label={t('editor.kitchen.module.depth')} value={`${cm(config.depth)} cm`} steps={[1]} onStep={(d) => resize({ depth: config.depth + d / 100 }, true)} />
             </section>
           )}
@@ -224,7 +224,7 @@ export function KitchenModuleSheet({ id }: { id: string }) {
           {member && (
             <Disclosure title={t('editor.kitchen.module.group.position')} testId="kitchen-group-position">
             <section>
-              <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.position')}</h3>
+              <h4 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.position')}</h4>
               <Stepper
                 label={t('editor.kitchen.module.position')}
                 value={`${cm(member.t0)} cm`}
@@ -241,11 +241,12 @@ export function KitchenModuleSheet({ id }: { id: string }) {
             </section>
             </Disclosure>
           )}
+          {(Object.entries(payload.options).some(([key, d]) => 'values' in d && key !== 'panelOnly') || LOOK.some((k) => payload.finishKinds.includes(k))) && (
           <Disclosure title={t('editor.kitchen.module.group.more')} testId="kitchen-group-more">
           {Object.entries(payload.options).map(([key, d]) =>
             'values' in d && key !== 'panelOnly' ? (
               <section key={key}>
-                <h3 id={`${ids}-o-${key}`} className="mb-1.5 text-[13px] font-semibold">{t(`editor.kitchen.option.${key}`, { defaultValue: key })}</h3>
+                <h4 id={`${ids}-o-${key}`} className="mb-1.5 text-[13px] font-semibold">{t(`editor.kitchen.option.${key}`, { defaultValue: key })}</h4>
                 {key === 'blindSide' ? (
                   <p className="text-[13px] text-ink-700">{optionLabel(key, config.options[key] as string)} · {t('editor.kitchen.module.blindSideFollows')}</p>
                 ) : (
@@ -267,7 +268,7 @@ export function KitchenModuleSheet({ id }: { id: string }) {
             const same = runMode(kind);
             return (
               <section key={kind}>
-                <h3 id={`${ids}-l-${kind}`} className="mb-1.5 text-[13px] font-semibold">{t(`editor.kitchen.look.${kind}`)}</h3>
+                <h4 id={`${ids}-l-${kind}`} className="mb-1.5 text-[13px] font-semibold">{t(`editor.kitchen.look.${kind}`)}</h4>
                 <ChipRadios
                   labelledBy={`${ids}-l-${kind}`}
                   value={config[kind] ?? null}
@@ -281,10 +282,11 @@ export function KitchenModuleSheet({ id }: { id: string }) {
             );
           })}
           </Disclosure>
+          )}
           {types.length > 0 && (
             <Disclosure title={t('editor.kitchen.module.group.type')} testId="kitchen-group-type">
             <section>
-              <h3 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.changeType')}</h3>
+              <h4 className="mb-1.5 text-[13px] font-semibold">{t('editor.kitchen.module.changeType')}</h4>
               <ul className="grid grid-cols-2 gap-1.5">
                 {types.map(([pid]) => (
                   <li key={pid}>

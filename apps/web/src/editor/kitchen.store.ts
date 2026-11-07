@@ -1185,7 +1185,9 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
         return result;
       }
       const written = commitRun((scene) => withOffsets(scene, new Map([[d.id, snapped]])), { transient: true, runDrag: next });
-      if (!written.ok || !written.changed) set({ runDrag: next });
+      // A refusal (member limit, placement limit) leaves the scene where it is: the outline turns red and keeps the real offset.
+      if (!written.ok) set({ runDrag: { ...d, invalid: true } });
+      else if (!written.changed) set({ runDrag: next });
       return result;
     },
 
@@ -1195,7 +1197,14 @@ export function createKitchenSlice(set: SetState, get: () => EditorState, deps: 
       if (pointerId !== undefined && pointerId !== d.pointerId) return { ok: true, changed: false };
       const s = get();
       const clear = { dragging: false, dragPointerId: null, dragStartScene: null, runDrag: null } as const;
-      if (!s.room || !s.scene || s.scene === d.start) {
+      const was = d.start.items.find((i) => i.id === d.id)?.runOffset;
+      const now = s.scene?.items.find((i) => i.id === d.id)?.runOffset;
+      // Back at the start offset: no undo step, no dirty flag (the scene is the start in everything but identity).
+      if (!s.room || !s.scene || s.scene === d.start || (was !== undefined && now !== undefined && Math.abs(was - now) <= EPS)) {
+        if (s.scene && s.scene !== d.start) {
+          set({ ...clear, scene: d.start, validation: validate(s.room!, d.start) });
+          return { ok: true, changed: false };
+        }
         set(clear);
         return { ok: true, changed: false };
       }

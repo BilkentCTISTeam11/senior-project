@@ -102,7 +102,7 @@ test('Mutfak: an L from the wall picker, created in one step, saved with Ctrl+S 
   );
   expect(created).toEqual({ base: 2, wall: 2, blocks: [], past: 1 });
   const before = await runsOf(page);
-  await sheet.getByRole('button', { name: 'Kapat' }).first().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).first().click();
   await expect.poll(viewOffset).toBe(0);
   // Ctrl+S, no idle wait: the write declares both scene capabilities.
   const saved = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes(`/api/v1/designs/${designId}`));
@@ -188,7 +188,7 @@ test('module editing: delete with close-up, drag along the run, stepper width wi
   await page.goto(`/editor/${designId}?perf=1`);
   await expect(page.getByTestId('editor')).toBeVisible();
   const sheet = await createL(page);
-  await sheet.getByRole('button', { name: 'Kapat' }).first().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).first().click();
   // Q (wall 1, 4.00 m): L90 | … | sink 80 | … | panel. Delete the sink from its toolbar: the chain after it closes up.
   let q = await qBase(page);
   const sink = q.findIndex((m) => m.type === 'BASE_SINK');
@@ -282,7 +282,7 @@ test('a second finger cancels a module drag and the module returns (mobile)', as
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
   const sheet = await createL(page);
-  await sheet.getByRole('button', { name: 'Kapat' }).first().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).first().click();
   let q = await qBase(page);
   // The end panel goes, so the last module is free to move.
   await store(page, `s.getState().removeModule(${JSON.stringify(q[q.length - 1]!.id)});`);
@@ -344,7 +344,7 @@ test('a finger swiping from an unselected module turns the camera (real OrbitCon
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
   const sheet = await createL(page);
-  await sheet.getByRole('button', { name: 'Kapat' }).first().click();
+  await sheet.getByRole('button', { name: 'Kapat', exact: true }).first().click();
   const q = await qBase(page);
   const target = q[Math.floor(q.length / 2)]!.id;
   await store(page, 's.getState().select(null);');

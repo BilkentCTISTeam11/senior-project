@@ -36,7 +36,8 @@ export function snapAlongRun(
   else if (layout.frame) candidates.push([farLimit(layout) - width, 'wall-end']);
   for (const m of layout.members) candidates.push([m.t1, 'neighbour'], [m.t0 - width, 'neighbour']);
   let best: { runOffset: number; snappedTo: RunSnapKind | null } = { runOffset: Math.max(0, t), snappedTo: null };
-  let distance = threshold + 1e-12;
+  // Inclusive: a gap of exactly `threshold` snaps (1e-6 m absorbs float noise on the 0.1 mm grid).
+  let distance = threshold + 1e-6;
   for (const [value, kind] of candidates) {
     if (value < 0) continue;
     const d = Math.abs(value - t);

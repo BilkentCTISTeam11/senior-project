@@ -96,7 +96,7 @@ export function KitchenPalette() {
             </button>
             <button
               type="button"
-              aria-label={t('common.close')}
+              aria-label={t('editor.kitchen.palette.closeTargets')}
               data-testid="kitchen-target-close"
               onClick={() => useEditorStore.getState().setKitchenInsert(null)}
               className={cn('-mr-1 flex size-11 shrink-0 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100 hover:text-ink-950', PRESS)}
