@@ -1,6 +1,6 @@
 # CV2-04g — Recessed ceiling spot ("gömme spot")
 
-Status: SPEC rev 2 (2026-11-07): architect review "revise first" folded in (review log §13). Needs a re-review before any code. Base `origin/main` 202a6d57 (the live code).
+Status: SPEC rev 3 (2026-11-07): architect review folded in (rev 2) and owner decisions recorded (rev 3, §10.1, review log §13). Needs a re-review before any code. Base `origin/main` 202a6d57 (the live code).
 ClickUp z8tj1hrf0t. Plan source: `CV2-04-openings-and-legacy-products.md` §6; recess platform: `CV2-09-recessed-items.md` and 09a1/09a2/09b1/09b2;
 product line: `CV2-16c1-spot-product.md`, `CV2-16c2-default-spots.md`; glow: `CV2-14-fixture-light-visibility.md`.
 Size L: three implementation slices plus one go-live step (§10.3). No code, database, server or push in this document.
@@ -11,7 +11,7 @@ A recessed spot is a ceiling item whose body sinks into the ceiling, leaving a t
 sink a ceiling spot into the slab by a user-typed amount (54-B) but cuts no hole, validates no margins or overlaps, and knows no
 product-level depth. The CV2-09 recess platform is built and merged but only for SURFACE guests on object hosts, rectangular, max 4 holes,
 behind `RECESS_ENABLED` (off in the repo). 04g adds the **room ceiling as a virtual recess host**, a **circle** shape, a **per-plane hole
-cap large enough for a lit room**, two products (Ø80, Ø100) as a SIZE family, and the importer fields to ship them.
+cap large enough for a lit room**, three products (Ø80, Ø100, Ø120) as one SIZE family, and the importer fields to ship them.
 
 Decisions this spec takes (each is challengeable in the architect review, §10.2):
 1. The hole is drawn by **ceiling geometry with holes**, not by the 09b2 shader discard (§5.1). It removes the 4-cutout cap and the material patching.
@@ -75,13 +75,13 @@ minus the areas. Cases pinned by fixtures (S1):
 
 **Usable depth.** `available(x, z) = (ceilingHeight - planeY) + CEILING_EDGE_THICKNESS - RECESS_CLEARANCE` = **0.08 m on a flat ceiling**,
 `elevation + 0.08` under a drop. The 0.10 term is a **void/plenum allowance** above the ceiling plane (the modelled 10 cm above-ceiling zone, as 54-B uses; a drop adds its own plenum); the slab is not drawn, so the word "slab" is not used for this budget. Rule: `depth <= available`.
-`recess-clearance` **cannot fire for the product depths in this spec** (0.057 / 0.065 against a minimum available of 0.08); it only guards bad data (a later oversize product or crafted metadata) and is tested synthetically.
-The Ø80/Ø100 products (depth 0.057 / 0.065) fit on a flat ceiling and under any drop.
+`recess-clearance` **cannot fire for the product depths in this spec** (0.057 / 0.065 / 0.069 against a minimum available of 0.08); it only guards bad data (a later oversize product or crafted metadata) and is tested synthetically.
+The Ø80/Ø100/Ø120 products (depth 0.057 / 0.065 / 0.069) fit on a flat ceiling and under any drop.
 Open owner question Q4 asks whether to drop the void allowance under a drop (stricter, closer to site practice).
 
 **Circle geometry.** Outer ring radius `R = min(width, depth) / 2` of the strict-current geometry; hole radius `r = R - RECESS_CIRCLE_LIP`
 with `RECESS_CIRCLE_LIP = 0.008` (the flange must cover the cut by 8 mm; the CV2-16 plan seed lists downlight cut-outs 68–205 for Ø 85–225, i.e.
-the same 8 mm lip). So Ø80 cuts Ø64 and Ø100 cuts Ø84. The constant lives once in `recessPlacement.ts` next to B8 and feeds engine, renderer and the
+the same 8 mm lip). So Ø80 cuts Ø64, Ø100 cuts Ø84 and Ø120 cuts Ø104. The constant lives once in `recessPlacement.ts` next to B8 and feeds engine, renderer and the
 listing text.
 
 ## 3. Validation
@@ -124,7 +124,7 @@ Notes:
 - Placement (09b1 pattern): the picker, drag and copy queries run the ceiling rules on the candidate scene before commit and show the
   `editor.recess.reasons.*` notice on refusal. A candidate that would exceed 64 holes is refused before commit.
 - Mobile WebView uses the same web build; recess guests keep their **primary** GLB (no mobile derivative) via `editor.api.ts:205-224`
-  (`resolvedRecessDepth > 0`), which already holds for ceiling guests once the resolver returns a depth. The two assets are small (<= 2k triangles).
+  (`resolvedRecessDepth > 0`), which already holds for ceiling guests once the resolver returns a depth. The three assets are small (<= 2k triangles).
 
 ### 4.1 Scene capability for stale tabs
 
@@ -171,7 +171,7 @@ disposed on change (`RoomShell.tsx` already disposes its geometries).
 
 Through the hole you see the product's cavity: the space above the plane is not drawn (B11), so the asset must be a **closed can**: an open-bottom shell whose
 inner wall and top cap lie above the plane, radius >= `r + 4 mm`, so no ray through the hole reaches the background at any viewing angle (also checked obliquely, §11). The `Glow` lens disc sits inside the can
-(about 8 mm above the plane for Ø80, 10 mm for Ø100), facing -Y, with a matte reflector cone between ring and lens. Seen from below: white ring, dark reflector, lit lens.
+(about 8 mm above the plane for Ø80, 10 mm for Ø100, 12 mm for Ø120), facing -Y, with a matte reflector cone between ring and lens. Seen from below: white ring, dark reflector, lit lens.
 Ceiling hidden or faded above (`RoomShell.tsx:842`): the item fades with it, as every ceiling item does today (54-E).
 
 ### 5.3 Light and glow (CV2-14, 16c2)
@@ -179,7 +179,7 @@ Ceiling hidden or faded above (`RoomShell.tsx:842`): the item fades with it, as 
 - Light: unchanged. The SPOT profile puts the light point 2 cm below the model bottom (`lighting.ts:65-69`), which is below the plane because the face is at `plane - t`.
   The 6-light budget, merge rules (`lighting.ts` merge radius 1.5 m / 0.3 m) and `lumenScale` apply as for surface spots.
 - Glow: the `Glow` mesh convention is unchanged (1/0 emissive, no map glow, no proxy, `fixtureEmission.ts:28`); `verify` keeps the existing Glow rule. The `on` state removes light and glow.
-- Estimate: add the two product ids to `SPOT_LUMEN_BY_PRODUCT_ID` (`defaultSpotProduct.ts:46`) and the canonical `OBJECT_LUMEN_BY_ASSET` (`object-import.ts:188`); an API test already pins the
+- Estimate: add the three product ids to `SPOT_LUMEN_BY_PRODUCT_ID` (`defaultSpotProduct.ts:46`) and the canonical `OBJECT_LUMEN_BY_ASSET` (`object-import.ts:188`); an API test already pins the
   mirror equality for surface spots and is extended. `lumenScale` and the low-light estimate then treat a recessed Ø100 (1000 lm) like the default spot.
 - Shadows: the fixture mesh keeps casting only while lit. Holes do not change shadow casting (the ceiling is a receiver; the sealed-roof stand-in `ShadowCaster geometry={ceilingTopGeo}` stays).
 
@@ -193,22 +193,22 @@ Not blocking.
 **Blender.** Add kind `spot_recessed` to `tools/catalog-cv216/blender/gen_light.py` (`KINDS`, line 34) with its own params block and `--check-params` rules; same
 container, no sudo, bytes pinned by `freeze` on the Mac (16c1 §3). Built objects (Y-up, metres, origin bottom-centre, 32 segments, <= 2,000 triangles, factor-only PBR, matte white
 ring base 0.92 / rough 0.5; `Glow` emissive `[1, 0.93, 0.82]` factor 1):
-`spot-rec-80` Ø80 ring, H 60, flange t 3, depth 0.057, `Glow` Ø52; `spot-rec-100` Ø100 ring, H 68, t 3, depth 0.065, `Glow` Ø70. Both depths are below 0.08 and below the model height.
+`spot-rec-80` Ø80 ring, H 60, flange t 3, depth 0.057, `Glow` Ø52; `spot-rec-100` Ø100 ring, H 68, t 3, depth 0.065, `Glow` Ø70; `spot-rec-120` Ø120 ring, H 72, t 3, depth 0.069, `Glow` Ø88. All depths are below 0.08 and below the model height. `params-04g.json` carries the three assets (the generator is parametric by ring Ø; only the table above differs).
 Generator self-checks (params, not pixels): can radius >= `r + 0.004`, top cap present, lens above the plane line, flange covers the cut by >= 8 mm.
 
 **Family and sizes (as 16c1 §11).** Two ordinary SPOT products in one SIZE family `renoda-blender:spot-recessed` (anchor and default Ø100), one catalogue card with a size picker, each size priced "tahmini".
 `swapFamilyMember` re-pins CEILING items with `pinnedHeight` (16c1 §11.2), so a size swap changes depth and height correctly (test, §11).
-Naming: `Gömme Downlight LED Ø80` / `Ø100`; description states Ø, the cut-out ("montaj deliği Ø64 mm", derived from the constant) and says "gömme spot". The names must **not** contain the substring
+Naming: `Gömme Downlight LED Ø80` / `Ø100` / `Ø120`; description states Ø, the cut-out ("montaj deliği Ø64 / Ø84 / Ø104 mm", derived from the constant) and says "gömme spot". The names must **not** contain the substring
 "Gömme LED Spot" while the legacy dev product exists, because e2e finds it by name (`lighting.spec.ts:116-117`, `placement-and-view.spec.ts:60,99`). No brand token (`brand_name` rule).
 
-**Pricing.** The 16c1 lumen rule `round50(100 + 700*(lumen-400)/2600)` within the `spot` band 100–800: Ø80 (700 lm) = 200, Ø100 (1000 lm) = 250 TRY, shown "Tahmini". No separate band. Q5 asks about a premium.
-Internal photometry (not in listings): 700 lm and 1000 lm, 3000 K, as the surface slim Ø80/Ø100.
+**Pricing.** The 16c1 lumen rule `round50(100 + 700*(lumen-400)/2600)` within the `spot` band 100–800: Ø80 (700 lm) = 200, Ø100 (1000 lm) = 250 TRY, Ø120 (1400 lm) = `round50(100 + 700*(1400-400)/2600)` = `round50(369.2)` = **350 TRY** (the same step as the surface slim Ø120, 16c1 §11.3), all shown "Tahmini". No separate band, no premium (Q5 decided).
+Internal photometry (not in listings): 700, 1000 and **1400 lm**, 3000 K, equal to the surface slim Ø80/Ø100/Ø120. `lumenScale` is therefore 0.7, 1.0 and **1.4** (`defaultSpotProduct.ts:46-83`).
 
 **Importer.** Reuse kind `object` (`BULK_OBJECT`, no new kind, no `rollback.ts` change) with additive set fields:
 - Record gets optional `recess: {depth, shape: 'CIRCLE'}`; `verify` adds `recess_invalid` (depth in 0.005..1.5, `< bounds height`, shape CIRCLE, mount `ceiling`, fixture SPOT, `depth == height - flange` within 1 mm from generator params) and `cavity_open` (params flag).
 - `apply` writes `assets_3d.recess_depth` and `recess_shape` (today only NULL), within the existing transaction; NOOP/CONFLICT logic unchanged.
 - **How the fields reach the identity.** `record_sha256` is `objectRecordSha256(record)` (`object-import.ts`, used at plan time near `:975-994`), a hash of the whole strict record, so the new `recess` field enters every record that carries it. The schema keeps it optional and omits it from the canonical JSON when absent, and a test pins the c1 record hashes unchanged. The new set file `data/object-set-cv216-04g.json` has its own `setSha256`; `verify --kind object` writes `out/verify.json`, which now embeds the recess rules; both are recorded in a new pin `OBJECT_SET_PINS.rec = {setSha256, verifyReportSha256}` beside `c1` (`object-import.ts:48-52`; `freeze` rewrites exactly the marked line). A later depth or shape change alters `record_sha256` (planned as `source_revision_changed` CONFLICT) and the pin; the c1 pin is untouched.
-- Adding a size to an existing family is `family_drift` in the importer (16c1 §11.4), so the size list is decided before freeze (Q3).
+- Adding a size to an existing family is `family_drift` in the importer (16c1 §11.4); the size list is **decided before freeze (owner, Q3: Ø80, Ø100, Ø120)**, so the set holds one family of three members (anchor and default Ø100, sort order by diameter, labels `Ø80 mm`, `Ø100 mm`, `Ø120 mm`, `SIZE` axis), three records, 3 x (GLB + mobile derivative + 2 renders) and the family block in `setSha256`. The family verify rules (strictly increasing diameters, non-decreasing prices 200 / 250 / 350) are tested with all three.
 - Files: `object-import.ts` (+ test), new frozen `data/object-set-cv216-04g.json`, `apps/worker/src/catalog-import/object.ts` (+ test), runner `apps/worker/test/run-catalog-object.cjs`, `infra/catalog-import.sh` wave line, runbook `CV2-05h-ops-runbook.md` §11.
 
 **Hiding the legacy `gomme-led-spot` (T1) after go-live.** Only after: recessed products live, flag on in that environment, canary verified in a real editor session (§10.3), and the owner's go. Hide = the
@@ -271,17 +271,19 @@ Rollback: importer `deactivate` (reversible) removes the product from lists; pla
 
 ## 10. Open questions, size, slices
 
-### 10.1 Owner questions (each with a recommendation)
+### 10.1 Owner decisions (2026-11-07)
 
-| # | Question | Recommendation |
-|---|---|---|
-| Q1 | Is a visible hole worth the work? Alternative "lite": same product with a ring + lens flush with the plane using today's 54-B depth, no hole, no new validation (can ship without any flag). | Full 04g. The cavity and reflector are what separates a gömme spot from a thin surface disc, and margins/overlap checks protect real layouts. Lite stays as a fallback if the schedule matters more. |
-| Q2 | Flag timing. **DECIDED (D12, commit 6fdf23ff): the flag goes on together with CV3-06**; 04g follows with its canary. Not an open question. | Decided. |
-| Q3 | Sizes: **left open for the owner.** Adding a size later needs a new set and hits `family_drift`. The CV2-16 seed lists downlights from Ø85, so Ø80 is slightly below it. | Ø80 + Ø100. |
-| Q4 | Usable depth under a dropped ceiling: void allowance (0.08) plus the drop, or only the drop's plenum? | Allowance plus drop (simple, consistent with 54-B). Stricter plenum-only is a one-line change. |
-| Q5 | Price: the 16c1 lumen rule (200 / 250 TRY) or a premium over surface spots? | Same rule, "tahmini"; a premium is a catalogue note, not code. |
-| Q6 | May new rooms later start with recessed default spots (16c2)? | Not at go-live. Revisit after a 7-day soak; the change is small (§7) and never touches existing designs. |
-| Q7 | Hide the legacy "Gömme LED Spot" (T1) 7 days after the canary, never delete? | Yes; no-op if live has none. |
+All seven questions are decided. Q1, Q2 and Q4 to Q7 were decided by the orchestrator on the recommendations (Q2 by D12); Q3 is the owner's.
+
+| # | Question | Decision | Effect on this spec |
+|---|---|---|---|
+| Q1 | Visible hole or "lite" | **Full version with a visible hole** (orchestrator) | §5 as written; "lite" is dropped |
+| Q2 | Flag timing | **Decided by D12 (commit 6fdf23ff): the flag goes on together with CV3-06**; 04g follows with its canary | §9 order |
+| Q3 | Sizes | **Ø80, Ø100 and Ø120**, three variants in one SIZE family, fixed before the freeze so `family_drift` cannot occur (owner) | §6 products, Blender params, pins, prices, tests (three of each) |
+| Q4 | Usable depth under a drop | **Void/plenum allowance (0.08) plus the drop** (orchestrator) | §2 formula unchanged |
+| Q5 | Price | **The 16c1 lumen rule**: Ø80 200, Ø100 250, **Ø120 350 TRY** (1400 lm, `round50(369.2)`), "tahmini", no premium (orchestrator) | §6 pricing |
+| Q6 | Recessed default spots | **Not at go-live**; revisit after the 7-day soak (orchestrator) | §7 stays an option |
+| Q7 | Legacy "Gömme LED Spot" | **Hide (T1) 7 days after the canary, never delete**; no-op if live has none (orchestrator) | §6 hide step |
 
 ### 10.2 Architect checkpoints
 A1 geometry holes vs shader discard (§5.1); A2 hole cap 64 and where the cap error shows; A3 `effectiveCeilingRecess` as the one read for `recessOf`/`pinnedHeight`/`verticalFit` (does any other reader of `fixtures[].recess` exist, e.g. export or AI proposals, `grep recess` found none beyond B10);
@@ -326,7 +328,7 @@ Rough effort: three implementation slices of medium size (S1 ~2–3 days of agen
 **Web**
 - Unit: hole assignment (no hole for a guest with a BLOCK; one per valid guest; per-plane; dragged guest excluded; geometry identity stable between pointer moves; rebuild on commit/cancel/undo); placement refusal with the `flagOff` notice; store selector memoisation; field hidden for eligible guests only; swap Ø80 to Ø100 re-pins; copy/move refusal notices (TR/EN).
 - Playwright (desktop + mobile emulation, WebGL asserted first, API 3101 / web 5274 / `keyif_catalog_e2e` / Redis 6 only): place a recessed spot flat, in a dropped area, near the area edge (refused), two spots overlapping (refused); pixel probes: hole interior shows the can and lit lens, ring intact, no background colour through the hole, **including an oblique probe (camera about 60 degrees off the ceiling normal, near a room edge)** so a thin can edge cannot leak (negative control: the probes fail when the hole is removed or the can's top cap is deleted); stale-tab test: a tab without the capability gets 409 and refreshes; spot off removes light and glow; undo/redo, reload, ortho and walkthrough; ceiling fade keeps the hole aligned.
-- Lighting: `Lights` tests with recessed ids: same 6-light budget and merge, `lumenScale` 0.7 / 1.0, estimate equals surface spot of the same lumen.
+- Lighting: `Lights` tests with recessed ids: same 6-light budget and merge, `lumenScale` 0.7 / 1.0 / 1.4, estimate equals surface spot of the same lumen.
 - Regression: legacy spot 54-B toolbar e2e, `defaultSpots` suites, 16c2 quota exemption, CV3 sink recess e2e, `surfaceGuestPicking`.
 
 **Importer**
@@ -343,5 +345,6 @@ Slot / washer / LED-profile ceiling recess (L3/L5, 16e5), elliptical masks for o
 
 | Rev | Date | Source | Change |
 |---|---|---|---|
+| 3 | 2026-11-07 | Owner and orchestrator decisions | §10.1 became a decisions table. Q3 decided: Ø80, Ø100, Ø120 (three-member family; Ø120: ring H 72, flange 3, depth 0.069, Glow Ø88, cut-out Ø104, 1400 lm, 350 TRY, lumenScale 1.4). Every two-variant statement updated (§0, §2, §5.2, §6, §11). |
 | 2 | 2026-11-07 | Architect review "revise first" plus coordinator decisions | Blocker 1: picker-hide while the flag is off, in S1/S2 (§9.1, B15, §8, §11). Blocker 2: `recess-overlap` against every other CEILING footprint from `p.corners` (§3, §11). Should-fix 3: `verticalFit` gets an explicit `recess` argument; callers `validation.ts:483`, `roomChangeImpact.ts:123,126`, `ceilingCheck.ts:128`; parity test (§3). 4: scene capability `recess-ceiling-v1` mapped to `RECESS_ENABLED` (§4.1). 5: holes frozen while dragging, perf budget, pure builder in scene-engine with the Shape XY to XZ and uv rules (§5.1). 6: exact region definition, overlapping and outside areas, six fixtures (§2). Nits: `recess-clearance` guard-only and tested synthetically; "slab" renamed void/plenum allowance; Q2 marked decided (D12); oblique pixel probe; importer fields to `record_sha256` and `OBJECT_SET_PINS.rec`; `defaultSpotProduct.ts` citation fixed to line 11. Q3 stays open, recommended Ø80 + Ø100. |
 | 1 | 2026-11-07 | First draft | Baseline B1-B18, ceiling host, circle recess, SIZE family, flag rollout. |
