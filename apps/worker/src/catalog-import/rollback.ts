@@ -55,6 +55,8 @@ const MINIMUM_REFERENCES: Readonly<Record<string, readonly string[]>> = {
     'catalog_source_families',
     // CV2-16b1a: the spec row of a SURFACE product (ON DELETE CASCADE; ignored by the surface rollback, never deleted explicitly).
     'product_surface_specs',
+    // CV2-16d1-lite: the spec row of a seed door/window (ON DELETE CASCADE; ignored by the rollback, never deleted explicitly).
+    'product_opening_specs',
   ],
   assets_3d: ['catalog_source_models'],
   // CV2-16b1a: the thumbnail provenance row of a surface image must show up in the scan too.
@@ -230,6 +232,8 @@ export async function rollback(
           'product_images',
           // CV2-16b1a: a surface product's own spec row goes with it (ON DELETE CASCADE).
           ...(surface ? ['product_surface_specs', 'product_variants'] : []),
+          // CV2-16d1-lite: a seed door/window's own spec row goes with it (ON DELETE CASCADE); without this every door is retained.
+          'product_opening_specs',
         ])) ||
         (surface && (await foreignVariant(client, product.product_id, ownVariants))) ||
         (surface &&

@@ -89,3 +89,85 @@ export function validateFixtureSelection(
   )
     throw new Error('fixture_selection_mismatch');
 }
+
+/**
+ * CV2-16d1-lite (CV2-16d0 §4.1): the eight CC0 doors and windows that `opening_cv2_04` excludes from the pinned 36-row set
+ * are admitted by a NEW pinned source file instead of editing that set (`fixture-sources.json` and its pins stay byte-identical,
+ * so `FIXTURE_SELECTION_EXPECTED` and the r3 freeze are untouched). The balcony model is reclassified from kind `window` to
+ * `door` (owner question 3: balcony doors sit under Kapı). Sizes stay OUTER (the 50-A fit); `nominal` is the clear opening
+ * the public name advertises ("90x210"). `operation` feeds `product_opening_specs.operation`.
+ */
+export const OPENING_FIXTURE_SOURCES_FILE = 'fixture-sources-openings.json';
+/** Raw-bytes sha256 of `data/selection-r2-sources/fixture-sources-openings.json` (prettier-stable; a test recomputes it). */
+export const OPENING_FIXTURE_SOURCES_SHA256 =
+  '769b6a3a82a6708827db2fc8a9e599ca19548352c49f86323c8b294084afb72e';
+export interface OpeningFixtureExpectation {
+  kind: 'door' | 'window';
+  category: 'kapi' | 'pencere';
+  operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF';
+  nominal: { width: number; height: number };
+}
+const door = (width: number, height: number): OpeningFixtureExpectation => ({
+  kind: 'door',
+  category: 'kapi',
+  operation: 'SINGLE_LEAF',
+  nominal: { width, height },
+});
+export const OPENING_FIXTURE_SET: Readonly<Record<string, OpeningFixtureExpectation>> =
+  Object.freeze({
+    'door-flat-anthracite-900x2100': door(0.9, 2.1),
+    'door-flat-oak-900x2100': door(0.9, 2.1),
+    'door-glazed-white-900x2100': door(0.9, 2.1),
+    'door-panel2-white-900x2100': door(0.9, 2.1),
+    'door-panel6-white-900x2100': door(0.9, 2.1),
+    'window-pvc-balcony-900x2200': door(0.9, 2.2),
+    'window-pvc-double-1200x1300': {
+      kind: 'window',
+      category: 'pencere',
+      operation: 'DOUBLE_LEAF',
+      nominal: { width: 1.2, height: 1.3 },
+    },
+    'window-pvc-single-600x1300': {
+      kind: 'window',
+      category: 'pencere',
+      operation: 'SINGLE_LEAF',
+      nominal: { width: 0.6, height: 1.3 },
+    },
+  });
+
+/** True for a name whose legacy `opening_cv2_04` exclusion is lifted by the openings file. */
+export const isLiftedOpeningFixture = (name: string): boolean =>
+  Object.hasOwn(OPENING_FIXTURE_SET, name);
+
+/** The openings file must hold exactly the eight reviewed rows, none excluded; anything else fails closed. */
+export function validateOpeningFixtureRows(
+  rows: {
+    name: string;
+    kind: string;
+    category: string;
+    operation?: string;
+    nominal?: { width: number; height: number };
+    exclusion?: string;
+  }[],
+): void {
+  const names = new Set(rows.map((row) => row.name));
+  if (
+    rows.length !== Object.keys(OPENING_FIXTURE_SET).length ||
+    names.size !== rows.length ||
+    rows.some((row) => {
+      const expected = Object.hasOwn(OPENING_FIXTURE_SET, row.name)
+        ? OPENING_FIXTURE_SET[row.name]
+        : undefined;
+      return (
+        !expected ||
+        row.exclusion !== undefined ||
+        row.kind !== expected.kind ||
+        row.category !== expected.category ||
+        row.operation !== expected.operation ||
+        row.nominal?.width !== expected.nominal.width ||
+        row.nominal?.height !== expected.nominal.height
+      );
+    })
+  )
+    throw new Error('opening_fixture_selection_mismatch');
+}

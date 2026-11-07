@@ -22,6 +22,8 @@ import {
   CategoryRolesSchema,
   HashSchema,
   ManifestSchema,
+  OPENING_OPERATIONS,
+  OPENING_TYPES,
   SelectionSchema,
   type CatalogManifest,
   type CatalogRecord,
@@ -36,6 +38,7 @@ import {
   type SeedDataBytes,
 } from './seed-data';
 export type { SeedDataBytes } from './seed-data';
+import { openingSpecOf } from './opening';
 import { parseStrictJson } from './strict-json';
 import { seedSlug } from './slug';
 import { uuid5 } from './uuid5';
@@ -679,6 +682,13 @@ export const SeedMetadataRecordSchema = z.strictObject({
       .nullable(),
   }),
   recordSha256: HashSchema,
+  /**
+   * CV2-16d1-lite: the `product_opening_specs` row of a door/window (type + operation only; the 16d0a columns stay null).
+   * Absent for every other record, so the pinned seed metadata and its `manifestPartSha256` are unchanged.
+   */
+  opening: z
+    .strictObject({ type: z.enum(OPENING_TYPES), operation: z.enum(OPENING_OPERATIONS) })
+    .optional(),
 });
 export type SeedMetadataRecord = z.infer<typeof SeedMetadataRecordSchema>;
 export const SeedMetadataSchema = z.strictObject({
@@ -723,6 +733,14 @@ export function deriveSeedMetadata(
     const categorySlug = seedCategorySlug(s.productKey, r.categorySlug, verified.defaults);
     const defaults = seedProductDefaults(s.productKey, categorySlug, verified.defaults);
     const licence = r.modelProvenance!.licence;
+    // CV2-16d1-lite: a door/window needs its opening block, a wall anchor and the category's type; cam-bolme (and every
+    // other leaf) must carry none. Refused here, before any metadata exists.
+    openingSpecOf({
+      categorySlug,
+      mount: r.mount,
+      anchorType: ANCHOR_TYPES[r.mount],
+      opening: r.opening,
+    });
     return SeedMetadataRecordSchema.parse({
       productKey: s.productKey,
       modelKey: s.modelKey,
@@ -764,6 +782,7 @@ export function deriveSeedMetadata(
         photoProvenance: r.photoProvenance ?? null,
       },
       recordSha256: sha256(stableJson(r)),
+      ...(r.opening ? { opening: { type: r.opening.type, operation: r.opening.operation } } : {}),
     });
   });
   return {
@@ -1139,6 +1158,17 @@ const IMAGE_EXT_BY_TYPE: Readonly<Record<string, string>> = Object.fromEntries(
  */
 export function assertMetadataDerivations(file: SeedMetadataFile, defaults: SeedImportDefaults) {
   for (const r of file.records) {
+    // CV2-16d1-lite: the committed opening row must still match its category and wall anchor.
+    try {
+      openingSpecOf({
+        categorySlug: r.categorySlug,
+        mount: r.mount,
+        anchorType: r.anchorType,
+        opening: r.opening,
+      });
+    } catch {
+      throw new Error('metadata_derivation_mismatch');
+    }
     need(r.ids.productId === uuid5(r.productKey), 'metadata_derivation_mismatch');
     need(r.ids.assetId === uuid5(`${r.modelKey}:asset:1`), 'metadata_derivation_mismatch');
     const exts = r.images.map((i) => IMAGE_EXT_BY_TYPE[i.contentType]);
@@ -1345,7 +1375,9 @@ function planObjects(
 
 let embeddedRolesCache: CategoryRoles | undefined;
 function embeddedRoles(): CategoryRoles {
-  return (embeddedRolesCache ??= CategoryRolesSchema.parse(parseStrictJson(SEED_DATA.categoryRoles)));
+  return (embeddedRolesCache ??= CategoryRolesSchema.parse(
+    parseStrictJson(SEED_DATA.categoryRoles),
+  ));
 }
 
 /**

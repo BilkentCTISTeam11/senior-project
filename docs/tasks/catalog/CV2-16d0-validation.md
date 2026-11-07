@@ -17,3 +17,17 @@ baseline path stays a guard for future data only.
 ## G1 — owner informs Dilara
 
 Pending. Required before 16d0a merges and again before 16d2 merges.
+
+## 16d1-lite (gate block + opening-spec writer), 2026-11-07
+
+Branch `feat/cv2-16d1-lite`. Evidence (implementer run, re-run by the independent reviewer):
+
+| Check | Result |
+|---|---|
+| catalog-manifest vitest | 775 passed, 4 skipped |
+| worker `src/catalog-import` | 414 passed, 3 skipped |
+| `CV216_SCRATCH_DB=1 CV216_SCRATCH_ENV=<main checkout .env> vitest run src/catalog-import/opening-db.test.ts` | 3/3 PASS on a fresh `keyif_cv216_scratch_*` (57 migrations), dropped afterwards: apply kapi+pencere then rollback leaves no product/spec row (batch ROLLED_BACK); spec row in the product's transaction; OBJECT-only trigger refuses a non-OBJECT parent; cam-bolme gets no row |
+| Reviews | code review FIX FIRST (rollback blocker, z-range) → fixed → re-review SHIP |
+
+Open before any live wave: `OPENING_OUTER_REACH = 0.15` is provisional — confirm against the measured GLBs of the 8 fixtures;
+descriptor/adapter loader, `Glass*` mesh/material measurement, kapi/pencere price defaults and the ACTIVE/DRAFT decision.
