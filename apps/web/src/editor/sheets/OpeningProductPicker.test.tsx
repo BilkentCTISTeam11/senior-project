@@ -27,7 +27,8 @@ const door: EditorProduct = {
   surface: null,
   opening: { productId: '00000000-0000-4000-8000-0000000000d1', openingType: 'DOOR', operation: 'SINGLE_LEAF' },
 };
-const opening = { id: 'o1', type: 'DOOR' as const, width: 0.9, height: 2.1 };
+const opening = { id: 'o1', type: 'DOOR' as const, width: 0.9, height: 2.1, sillHeight: 0, offset: 1, swing: 'NONE' as const };
+const context = { wallLength: 4, ceilingHeight: 2.6, siblings: [] };
 
 let root: Root;
 let container: HTMLDivElement;
@@ -59,27 +60,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderPicker(resize: () => Promise<boolean>, target = opening) {
+type Apply = (product: EditorProduct | null, patch: unknown) => Promise<boolean>;
+async function renderPicker(apply: Apply, target = opening, ctx = context, name = 'Ahşap kapı') {
   await act(async () => {
     root.render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <OpeningProductPicker opening={target} resize={resize} />
+        <OpeningProductPicker opening={target} context={ctx} apply={apply} />
       </QueryClientProvider>,
     );
   });
   await act(async () => {
-    await vi.waitFor(() => expect(container.textContent).toContain('Ahşap kapı'), { timeout: 2000 });
+    await vi.waitFor(() => expect(container.textContent).toContain(name), { timeout: 2000 });
   });
-  return [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Ahşap kapı'))!;
+  return [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(name))!;
 }
 
 it('60-B: a pointer pick of a door lowers the phone openings sheet to small', async () => {
   act(() => useEditorStore.getState().openSheet('openings'));
-  const card = await renderPicker(async () => true);
+  const apply = vi.fn<Apply>(async () => true);
+  const card = await renderPicker(apply);
   await act(async () => {
     card.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
   });
-  expect(useEditorStore.getState().scene!.openings?.[0]?.productId).toBe(door.id);
+  expect(apply).toHaveBeenCalledWith(expect.objectContaining({ id: door.id }), expect.objectContaining({ swing: 'INWARD_LEFT' })); // exact size, but a door with no swing gets one
   expect(useEditorStore.getState().sheetSnap).toBe('small');
 });
 
@@ -95,4 +98,84 @@ it('N1: a sheet switched while the resize was pending is not collapsed', async (
   await act(async () => finish(true));
   expect(useEditorStore.getState().sheet).toBe('lighting');
   expect(useEditorStore.getState().sheetSnap).toBe('half');
+});
+
+const texts = () => container.textContent ?? '';
+const click = async (el: Element) => {
+  await act(async () => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+  });
+};
+const cardOf = (name: string) => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(name))!;
+
+it('shows the nominal clear size on the card and the outer size the fit is judged on', async () => {
+  const framed = { ...door, name: 'Nominal kapı', width: 1.04, height: 2.17, opening: { ...door.opening!, clearWidth: 0.9, clearHeight: 2.1 } };
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.startsWith('/products/batch') ? [framed] : { items: [framed], page: 1, pageSize: 40, total: 1 },
+  );
+  await renderPicker(async () => true, { ...opening, width: 1.04, height: 2.17 }, context, 'Nominal kapı');
+  expect(texts()).toContain('90×210 cm');
+  expect(texts()).toContain('Dış ölçü 104×217 cm');
+  expect(texts()).toContain('Tam uyar');
+});
+
+it('a product of another size is labelled "Oda ölçüsü değişir" and picks with the recentred patch', async () => {
+  const apply = vi.fn<Apply>(async () => true);
+  const card = await renderPicker(apply, { ...opening, width: 0.7 });
+  expect(texts()).toContain('Oda ölçüsü değişir');
+  expect(texts()).toContain('Aşağıdakiler oda ölçüsünü değiştirir.'); // nothing fits, resize cards exist
+  await click(card);
+  expect(apply).toHaveBeenCalledWith(expect.objectContaining({ id: door.id }), expect.objectContaining({ width: 0.9, height: 2.1, offset: expect.closeTo(0.9, 6), sillHeight: 0, swing: 'INWARD_LEFT' }));
+  expect(texts()).not.toContain('Dış ölçü');
+});
+
+it('a balcony door (sill 0) fits a DOOR opening of any sill and the patch sets the sill to 0', async () => {
+  const balcony = { ...door, name: 'Balkon kapısı', width: 1, height: 2.2, opening: { ...door.opening!, sillHeight: 0 } };
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.startsWith('/products/batch') ? [balcony] : { items: [balcony], page: 1, pageSize: 40, total: 1 },
+  );
+  const apply = vi.fn<Apply>(async () => true);
+  const card = await renderPicker(apply, { ...opening, width: 1, height: 2.2, sillHeight: 0.4 }, context, 'Balkon kapısı');
+  expect(texts()).toContain('Yerden yükseklik 0 cm olur');
+  await click(card);
+  expect(apply).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ sillHeight: 0 }));
+});
+
+it('a product the opening cannot take is disabled with the reason, and a window product is never offered for a door', async () => {
+  const wide = { ...door, name: 'Geniş kapı', width: 3, height: 2.1 };
+  const win = { ...door, id: '00000000-0000-4000-8000-0000000000w1', name: 'Pencere ürünü', opening: { ...door.opening!, openingType: 'WINDOW' as const } };
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.startsWith('/products/batch') ? [wide, win] : { items: [wide, win], page: 1, pageSize: 40, total: 2 },
+  );
+  await renderPicker(async () => true, opening, { ...context, wallLength: 2 }, 'Geniş kapı');
+  expect(texts()).toContain('Bu genişlik duvara sığmıyor.');
+  expect((cardOf('Geniş kapı') as HTMLButtonElement).disabled).toBe(true);
+  expect(texts()).not.toContain('Pencere ürünü');
+});
+
+it('loads the next page of the listing past the first 40', async () => {
+  const second = { ...door, id: '00000000-0000-4000-8000-0000000000d2', name: 'İkinci sayfa kapısı' };
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path.startsWith('/products/batch')) return path.includes('d2') ? [door, second] : [door];
+    return path.includes('page=2')
+      ? { items: [second], page: 2, pageSize: 40, total: 41 }
+      : { items: [door], page: 1, pageSize: 40, total: 41 };
+  });
+  await renderPicker(async () => true);
+  expect(texts()).toContain('Daha fazla göster (1 / 41)');
+  await click(cardOf('Daha fazla göster'));
+  await act(async () => {
+    await vi.waitFor(() => expect(texts()).toContain('İkinci sayfa kapısı'), { timeout: 2000 });
+  });
+});
+
+it('names the other designs of the room', async () => {
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <OpeningProductPicker opening={opening} context={context} apply={async () => true} otherDesigns={2} />
+      </QueryClientProvider>,
+    );
+  });
+  expect(texts()).toContain('2 diğer tasarım bu odayı kullanıyor');
 });

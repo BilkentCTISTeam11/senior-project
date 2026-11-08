@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { formatPrice, priceUnitSuffix, type ProductCard as ProductCardData } from '../../catalog/catalog.api';
-import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catalog/family';
+import { type FamilySwatch, familyPickerHidden, isPickerMember, trAblativeSuffix } from '../../catalog/family';
 import { cn } from '../../lib/cn';
 import { FavoriteIconButton } from './FavoriteButton';
 import { IndicativeBadge } from './IndicativeBadge';
@@ -20,7 +20,8 @@ const SWATCH_LIMIT = 6;
 function FamilySwatches({ product }: { product: ProductCardData }) {
   const { t } = useTranslation();
   const family = product.family;
-  if (!family) return null;
+  // CV2-04g S4: a spot family's size is chosen in the editor; the card shows the family "from" price and no swatches.
+  if (!family || familyPickerHidden(family)) return null;
   const swatches = family.swatches.filter((s) => isPickerMember(s.axis)).slice(0, SWATCH_LIMIT);
   if (swatches.length === 0) return null;
   const more = Math.max(0, family.memberCount - swatches.length);

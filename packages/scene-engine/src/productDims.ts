@@ -9,6 +9,7 @@ import type { HeightMap } from './openingCollision';
 import { paramDimsOfSpec } from './paramQuant';
 import { isRecessShape, type RecessPlacementReason } from './recessMetadata';
 import type { RecessRootGeometry } from './recessPlacement';
+import type { OpeningFitSpec } from './openingProducts';
 import type { ProductDims } from './validation';
 
 /** The strict `isCurrent && VALIDATED` asset (09a1 `pickCurrentValidated`); null when there is none. */
@@ -42,6 +43,8 @@ export interface ProductDimsSource extends ProductWithBounds {
   currentValidatedAsset?: CurrentValidatedSource | null;
   /** CV2-16e0b: the product's `product_param_specs` row (null/absent for an ordinary product). */
   paramSpec?: ProductParamSpec | null;
+  /** CV2-16d0c: the product's door/window spec (`ProductOpeningSpec`), null for every other product. */
+  opening?: (Omit<OpeningFitSpec, 'stackHint'> & { stackHint?: string | null; slideDepth?: number | null }) | null;
 }
 
 /**
@@ -78,6 +81,20 @@ export function productDimsOf(source: ProductDimsSource): ProductDims {
     recessAssetVersion: current?.version ?? null,
     // CV2-16e0b: only a product with a spec carries stretch facts (no keys at all otherwise, so old dims stay identical).
     ...paramDimsOfSpec(source.paramSpec),
+    // The outer (frame-inclusive) listing size, not the model bounds: that is what the opening is fitted to.
+    ...(source.opening
+      ? {
+          openingSpec: {
+            openingType: source.opening.openingType,
+            operation: source.opening.operation,
+            sillHeight: source.opening.sillHeight ?? null,
+            stackHint: source.opening.stackHint === 'LEFT' || source.opening.stackHint === 'RIGHT' ? source.opening.stackHint : null,
+            slideDepth: source.opening.slideDepth ?? null,
+            width: source.width,
+            height: source.height,
+          },
+        }
+      : {}),
   };
 }
 

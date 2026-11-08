@@ -52,6 +52,7 @@ import {
   previousAnchorsOf,
   itemParamsBaselineOf,
   previousSurfaceBindingsOf,
+  previousOpeningProductsOf,
   type PricedProduct,
   type ProductDims,
   summarizeCost,
@@ -468,29 +469,39 @@ export class DesignsService {
       const old = previousOpenings.find((r) => r.openingId === ref.openingId);
       return old?.productId !== ref.productId || old?.variantId !== ref.variantId;
     });
-    if (openingRefs.length) {
-      const types = new Map(roomOpenings(roomDoc).map((o) => [o.id, o.type]));
-      const openingRows = await this.prisma.product.findMany({
-        where: { id: { in: openingRefs.map((r) => r.productId) } },
-        include: { opening: true, variants: { select: { id: true } }, vendor: { select: { status: true } } },
-      });
-      for (const ref of openingRefs) {
-        const p = openingRows.find((row) => row.id === ref.productId);
-        if (
-          !p ||
-          p.status !== 'ACTIVE' ||
-          p.deletedAt ||
-          p.takenDownAt ||
-          p.vendor.status !== 'APPROVED' ||
-          p.opening?.openingType !== types.get(ref.openingId) ||
-          (ref.variantId && !p.variants.some((v) => v.id === ref.variantId))
-        )
-          throw new UnprocessableEntityException({
-            code: 'OPENING_PRODUCT_INVALID',
-            field: ref.openingId,
-            message: 'Choose an active door or window product of the same type for this opening.',
-          });
-      }
+    await this.assertOpeningProducts(openingRefs, roomDoc);
+  }
+
+  /**
+   * Task 50-A: a door/window product fitted into an opening must be an active product of the opening's own type (and a variant
+   * of it). Shared by the save rules and the atomic pick (CV2-16d0c); callers pass only the refs that are new or changed.
+   */
+  async assertOpeningProducts(
+    refs: { openingId: string; productId: string; variantId?: string }[],
+    roomDoc: RoomDocument,
+  ): Promise<void> {
+    if (refs.length === 0) return;
+    const types = new Map(roomOpenings(roomDoc).map((o) => [o.id, o.type]));
+    const openingRows = await this.prisma.product.findMany({
+      where: { id: { in: refs.map((r) => r.productId) } },
+      include: { opening: true, variants: { select: { id: true } }, vendor: { select: { status: true } } },
+    });
+    for (const ref of refs) {
+      const p = openingRows.find((row) => row.id === ref.productId);
+      if (
+        !p ||
+        p.status !== 'ACTIVE' ||
+        p.deletedAt ||
+        p.takenDownAt ||
+        p.vendor.status !== 'APPROVED' ||
+        p.opening?.openingType !== types.get(ref.openingId) ||
+        (ref.variantId && !p.variants.some((v) => v.id === ref.variantId))
+      )
+        throw new UnprocessableEntityException({
+          code: 'OPENING_PRODUCT_INVALID',
+          field: ref.openingId,
+          message: 'Choose an active door or window product of the same type for this opening.',
+        });
     }
   }
 
@@ -971,6 +982,10 @@ export class DesignsService {
         recessPlacementReason: resolved.recessPlacementReason,
         currentValidatedAsset: currentValidated,
         paramSpec,
+        // CV2-16d0c: a door/window product carries its spec, so the engine can tell it from an item and judge the fit.
+        opening: p.opening
+          ? { ...p.opening, stackHint: p.opening.stackHint === 'LEFT' || p.opening.stackHint === 'RIGHT' ? p.opening.stackHint : null }
+          : null,
       });
       dims.set(p.id, entry);
       recess.set(p.id, recessFieldsOf(entry));
@@ -1089,6 +1104,8 @@ export class DesignsService {
       previousSurfaceBindings: previousSurfaceBindingsOf(stored),
       // CV2-16e0b: a stretch value kept as stored only warns; a new or changed one blocks.
       previousItemParams: itemParamsBaselineOf(stored),
+      // CV2-16d0c: the stored door/window products, the baseline of DOOR_SLIDE_CLEARANCE.
+      previousOpeningProducts: previousOpeningProductsOf(stored),
       // CV3-03 §6.3: the stored scene's run geometry under the current room, so a room edit on unchanged run content
       // only warns (`runGeometryBaselineOf`).
       previousCustomFurniture: { ...customFurnitureBaselineOf(stored, templates ?? null), geometry: runGeometryBaselineOf(roomDoc, stored, dims, templates) },

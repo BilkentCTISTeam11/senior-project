@@ -19,6 +19,7 @@ import { ensureCounterClockwise, pointInPolygon, wallsOf } from './polygon';
 import {
   RECESS_CEILING_MAX_HOLES,
   RECESS_CIRCLE_LIP,
+  RECESS_CIRCLE_MIN_CUTOUT,
   RECESS_CLEARANCE,
   RECESS_MARGIN,
   RECESS_NUMERIC_EPSILON,
@@ -188,6 +189,18 @@ export const ceilingRecessAvailable = (
   planeY: number,
 ): number => room.ceilingHeight - planeY + CEILING_EDGE_THICKNESS - RECESS_CLEARANCE;
 
+/**
+ * CV2-04g (S2b): the depth a recessed guest may have on a FLAT ceiling (no drop), metres: the 0.10 void allowance minus the 2 cm
+ * clearance. A product deeper than this fits only under a dropped ceiling (Family B, "asma tavan gerektirir").
+ */
+export const RECESS_FLAT_CEILING_ALLOWANCE = CEILING_EDGE_THICKNESS - RECESS_CLEARANCE;
+
+/** Centimetres to one decimal, for the clearance copy and the issue `details` (`8.5` not `8.500000001`). */
+const cmOf = (metres: number): number => Math.round(metres * 1000) / 10;
+
+/** CV2-04g (S2b): the numbers behind a `recess-clearance` failure, in cm. */
+export type CeilingClearanceDetails = { depthCm: number; availableCm: number };
+
 export type CeilingRecessReason =
   'recess-depth' | 'recess-clearance' | 'recess-margin' | 'cutout-size';
 
@@ -205,7 +218,13 @@ export type CeilingRecessGeometry =
       /** Hole radius r. */
       holeRadius: number;
     }
-  | { supported: false; reason: CeilingRecessReason; planeKey?: CeilingPlaneKey };
+  | {
+      supported: false;
+      reason: CeilingRecessReason;
+      planeKey?: CeilingPlaneKey;
+      /** Only for `recess-clearance`: what the product needs and what the plane under it offers. */
+      details?: CeilingClearanceDetails;
+    };
 
 /**
  * Pure geometric core for one ceiling guest, independent of the rest of the scene: depth admission, hole size, usable depth
@@ -228,15 +247,23 @@ export function ceilingRecessGeometry(
     return { supported: false, reason: 'recess-depth' };
   const radius = ceilingRingRadius(dims);
   const holeRadius = ceilingHoleRadius(dims);
-  if (!(holeRadius > 0)) return { supported: false, reason: 'cutout-size' };
+  // S2b: the cut-out floor (the diameter must reach RECESS_CIRCLE_MIN_CUTOUT) subsumes the old `holeRadius > 0` test.
+  if (!(holeRadius * 2 >= RECESS_CIRCLE_MIN_CUTOUT - RECESS_NUMERIC_EPSILON))
+    return { supported: false, reason: 'cutout-size' };
   const host = ceilingRecessHostAt(room, cx, cz, model);
   const fail = (reason: CeilingRecessReason): CeilingRecessGeometry => ({
     supported: false,
     reason,
     planeKey: host.planeKey,
   });
-  if (!(depth <= ceilingRecessAvailable(room, host.planeY) + RECESS_NUMERIC_EPSILON))
-    return fail('recess-clearance');
+  const available = ceilingRecessAvailable(room, host.planeY);
+  if (!(depth <= available + RECESS_NUMERIC_EPSILON))
+    return {
+      supported: false,
+      reason: 'recess-clearance',
+      planeKey: host.planeKey,
+      details: { depthCm: cmOf(depth), availableCm: cmOf(Math.max(0, available)) },
+    };
   const limit = radius + RECESS_MARGIN - RECESS_NUMERIC_EPSILON;
   for (const [a, b] of host.regionSegments)
     if (distancePointToSegment([cx, cz], a, b) < limit) return fail('recess-margin');
@@ -398,7 +425,7 @@ export function ceilingRecessIssues(
   );
   for (const g of guests) {
     const geometry = geometries.get(g.item)!;
-    if (!geometry.supported) block([g.id], geometry.reason);
+    if (!geometry.supported) block([g.id], geometry.reason, geometry.details);
   }
 
   const guestSet = new Set(guests.map((g) => g.item));
@@ -466,6 +493,30 @@ export function ceilingRecessShapeMismatch(entry: Pick<PlacedEntry, 'anchor' | '
  * geometry and no scene walk beyond the CEILING items. Returns the first `details.reason`, or null.
  */
 export function ceilingRecessGuestRefusal(
+  room: CeilingRoom,
+  scene: Pick<SceneDocument, 'items' | 'curtainRails'>,
+  dimsById: ReadonlyMap<string, ProductDims>,
+  guestId: string,
+): string | null {
+  return ceilingRecessGuestRefusalDetail(room, scene, dimsById, guestId)?.reason ?? null;
+}
+
+/** {@link ceilingRecessGuestRefusal} with the clearance numbers (S2b) so the notice can say "X cm gerekiyor, burada Y cm". */
+export function ceilingRecessGuestRefusalDetail(
+  room: CeilingRoom,
+  scene: Pick<SceneDocument, 'items' | 'curtainRails'>,
+  dimsById: ReadonlyMap<string, ProductDims>,
+  guestId: string,
+): { reason: string; details?: CeilingClearanceDetails } | null {
+  const reason = ceilingRecessGuestRefusalCore(room, scene, dimsById, guestId);
+  if (reason === null) return null;
+  if (reason !== 'recess-clearance') return { reason };
+  const guest = scene.items.find((i) => i.id === guestId)!;
+  const g = ceilingRecessGeometry(room, guest, itemDims(guest, dimsById)!);
+  return g.supported ? { reason } : { reason, ...(g.details ? { details: g.details } : {}) };
+}
+
+function ceilingRecessGuestRefusalCore(
   room: CeilingRoom,
   scene: Pick<SceneDocument, 'items' | 'curtainRails'>,
   dimsById: ReadonlyMap<string, ProductDims>,

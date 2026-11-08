@@ -63,6 +63,7 @@ export class ProductCardFamilyResponse implements ProductCardFamily {
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ type: Number, description: 'Visible picker members, this card product included.' }) memberCount!: number;
   @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis' }) axis!: FamilyAxis;
+  @ApiPropertyOptional({ enum: ['ALL', 'EDITOR'], description: 'CV2-04g: where the option picker may appear; EDITOR = the size is chosen in the editor only. Absent (older API) means ALL.' }) pickerScope!: 'ALL' | 'EDITOR';
   @ApiProperty({ type: Number }) priceMin!: number;
   @ApiProperty({ type: Number }) priceMax!: number;
   @ApiProperty({ type: FamilySwatchResponse, isArray: true, description: 'This card product first, then sort order, at most 6.' }) swatches!: FamilySwatchResponse[];
@@ -83,6 +84,7 @@ export class FamilyMemberResponse extends FamilySwatchResponse implements Family
 export class ProductFamilyDetailResponse implements ProductFamilyDetail {
   @ApiProperty({ type: String }) id!: string;
   @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis' }) axis!: FamilyAxis;
+  @ApiPropertyOptional({ enum: ['ALL', 'EDITOR'], description: 'CV2-04g: same value as the card family block.' }) pickerScope!: 'ALL' | 'EDITOR';
   @ApiProperty({ type: FamilyMemberResponse, isArray: true }) members!: FamilyMemberResponse[];
 }
 

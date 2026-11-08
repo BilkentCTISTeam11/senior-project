@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { type TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { type RoomOpening, type StructureOpening } from '@keyif/scene-schema';
-import { isApiError } from '../api/client';
+import { type RoomOpening, type SceneDocument, type StructureOpening, type SwingDirection } from '@keyif/scene-schema';
+import { api, isApiError } from '../api/client';
 import { toErrorText } from '../lib/errorText';
 import {
   type OpeningInput,
@@ -10,6 +11,7 @@ import {
   type StructureOpeningInput,
   useUpdateRoom,
 } from '../rooms/rooms.api';
+import { sceneCapabilityHeaders, type EditorProduct } from './editor.api';
 import { useEditorStore } from './editor.store';
 import { openingAboveCeilingText } from './issues';
 import { refreshRoom } from './refreshRoom';
@@ -188,4 +190,66 @@ export function useOpeningRemovePersister() {
     return () => window.clearTimeout(timer);
   }, [error]);
   return error;
+}
+
+/** CV2-16d0c: what picking a product changes on its opening (metres); the `effectiveFit` patch. */
+export interface OpeningProductPatch {
+  width: number;
+  height: number;
+  offset: number;
+  sillHeight: number;
+  swing?: SwingDirection;
+}
+
+/** Why a pick failed, in the user's words. A transport or server failure changed nothing (the pick is one transaction). */
+export function openingPickErrorText(t: TFunction, e: unknown): string {
+  if (!isApiError(e) || e.statusCode >= 500) return t('editor.openingProducts.pickFailed');
+  if (e.code === 'OPENING_ABOVE_CEILING') return openingAboveCeilingText(t, e.details);
+  if (e.code === 'OPENING_PRODUCT_INVALID') return t('editor.openingProducts.invalid');
+  if (e.code === 'VERSION_CONFLICT' || e.code === 'ROOM_CHANGED') return `${toErrorText(t, e)} ${t('editor.conflictReloadHint')}`;
+  return toErrorText(t, e);
+}
+
+/**
+ * CV2-16d0c (spec §2.5 item 4): fits a door/window product into an opening with one call, `POST /designs/:id/opening-product`: the
+ * opening patch, the fan-out to the room's designs and the product land together on the server or not at all. On success the editor
+ * takes the room, applies the same change to its own scene (so undo works as for any edit) and, when it had no unsaved edit of its own,
+ * takes the server's design as saved (no pointless autosave); with unsaved edits it keeps them and only adopts the new version.
+ */
+export function useApplyOpeningProduct() {
+  const qc = useQueryClient();
+  return async (input: {
+    openingId: string;
+    product: EditorProduct | null;
+    patch?: OpeningProductPatch | null;
+  }): Promise<void> => {
+    const started = useEditorStore.getState();
+    const { designId, roomId } = started;
+    if (!designId || !roomId) throw new Error('no design');
+    const result = await api<{ design: { version: number; scene: SceneDocument }; room: RoomView }>(`/designs/${designId}/opening-product`, {
+      method: 'POST',
+      headers: sceneCapabilityHeaders(),
+      body: {
+        openingId: input.openingId,
+        productId: input.product?.id ?? null,
+        baseVersion: started.version,
+        baseUpdatedAt: qc.getQueryData<RoomView>(['room', roomId])?.updatedAt,
+        ...(input.product && input.patch ? { patch: input.patch } : {}),
+      },
+    });
+    qc.setQueryData(['room', roomId], result.room);
+    qc.setQueryData(['design', designId], (previous: object | undefined) => ({ ...previous, ...result.design }));
+    void qc.invalidateQueries({ queryKey: ['rooms'] });
+    const store = useEditorStore.getState();
+    // The same room and product change, locally. A door/window still being placed stays a draft.
+    const draft = allOpeningsOf(store.room).find((o) => o.id === store.draftOpeningId);
+    store.setRoom(draft ? withLocalDraft(result.room.document, draft) : result.room.document);
+    if (input.product) useEditorStore.getState().addProducts([input.product]);
+    useEditorStore.getState().setOpeningProduct(input.openingId, input.product ? { productId: input.product.id } : null);
+    const now = useEditorStore.getState();
+    const untouched = !started.dirty && now.designId === started.designId && now.version === started.version;
+    if (untouched && now.scene)
+      now.markSaved(result.design.version, result.design.scene, { scene: now.scene, name: now.name });
+    else now.adoptDesignVersion(result.design.version);
+  };
 }

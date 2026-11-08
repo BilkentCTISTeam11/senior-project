@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { productFitsOpening } from '@keyif/scene-engine';
+import { effectiveFit, type OpeningFit, type OpeningFitContext } from '@keyif/scene-engine';
 import { type RoomOpening } from '@keyif/scene-schema';
 import { formatPrice, useInfiniteProducts } from '../../catalog/catalog.api';
 import { Alert } from '../../components/ui/Alert';
@@ -10,29 +10,59 @@ import { cn } from '../../lib/cn';
 import { type EditorProduct, fetchProductsBatch } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { resolveOpeningProduct } from '../openings';
+import { type OpeningProductPatch } from '../useOpeningsPersist';
 
 /** Catalog category per opening type (46a seeds them; `CATEGORY_NAME_EN` names them). */
 const CATEGORY = { DOOR: 'kapi', WINDOW: 'pencere' } as const;
+const PAGE_SIZE = 40;
+
+type FitOpening = Pick<RoomOpening, 'id' | 'width' | 'height' | 'sillHeight' | 'offset' | 'swing'> & { type: 'DOOR' | 'WINDOW' };
+
+const BLOCK_KEY = {
+  RANGE: 'editor.openingSizeInvalid',
+  TOO_WIDE: 'editor.openingSizeTooWide',
+  TOO_TALL: 'editor.openingSizeTooTall',
+  OVERLAPS: 'editor.openingSizeOverlap',
+} as const;
+
+const cm = (metres: number) => Math.round(metres * 100);
+
+/** The size a card shows: the nominal clear size of the spec ("90×210") when it has one, else the outer size. */
+export function nominalSize(product: Pick<EditorProduct, 'width' | 'height' | 'opening'>): { width: number; height: number; nominal: boolean } {
+  const spec = product.opening;
+  return spec?.clearWidth && spec.clearHeight
+    ? { width: cm(spec.clearWidth), height: cm(spec.clearHeight), nominal: true }
+    : { width: cm(product.width), height: cm(product.height), nominal: false };
+}
+
+interface Classified {
+  product: EditorProduct;
+  fit: OpeningFit;
+}
 
 /**
- * Task 50-A, "Ürünle değiştir": the door/window products that fit this opening (frame-inclusive
- * size within `OPENING_PRODUCT_TOLERANCE`), then the ones that don't. Picking either sets the
- * opening's size to the product's, through `resize` (a room PATCH, like the size fields above),
- * and then fits the product into the scene finish.
+ * Task 50-A, "Ürünle değiştir", CV2-16d0c: the door/window products of the opening's type, classified by `effectiveFit` on the
+ * product's outer (frame-inclusive) size: exact, fits within 5 cm, or "oda ölçüsü değişir" (the opening is resized to the product,
+ * recentred, with the product's sill; a blocked resize is shown disabled with its reason). Picking calls `apply`, which is the one
+ * atomic server operation (room patch, the room's other designs and the product together).
  */
 export function OpeningProductPicker({
   opening,
-  resize,
+  context,
+  apply,
+  otherDesigns = 0,
 }: {
-  opening: Pick<RoomOpening, 'id' | 'width' | 'height'> & { type: 'DOOR' | 'WINDOW' };
-  /** Resizes the opening to the product. Resolves false (after showing why) when it cannot. */
-  resize: (size: { width: number; height: number }) => Promise<boolean>;
+  opening: FitOpening;
+  /** The wall, ceiling and neighbours the resize patch is checked against. */
+  context: OpeningFitContext;
+  /** Fits the product (with the patch the fit built; null when nothing changes) or, with a null patch for the current product, removes it. Resolves false (after showing why) when it cannot. */
+  apply: (product: EditorProduct | null, patch: OpeningProductPatch | null) => Promise<boolean>;
+  /** Designs of this room other than the open one: their rails and curtains follow the resize too. */
+  otherDesigns?: number;
 }) {
   const { t } = useTranslation();
   const scene = useEditorStore((s) => s.scene);
   const products = useEditorStore((s) => s.products);
-  const addProducts = useEditorStore((s) => s.addProducts);
-  const setOpeningProduct = useEditorStore((s) => s.setOpeningProduct);
   const collapseSheetAfterPick = useEditorStore((s) => s.collapseSheetAfterPick);
   // 58-C: "Ürünle değiştir" on the shell toolbar opens the sheet with this picker already expanded.
   const [open, setOpen] = useState(() => useEditorStore.getState().openingPickerFor === opening.id);
@@ -42,7 +72,7 @@ export function OpeningProductPicker({
   const [busy, setBusy] = useState<string | null>(null);
   const current = scene ? resolveOpeningProduct(scene, opening, products) : null;
 
-  const listing = useInfiniteProducts({ category: CATEGORY[opening.type], kind: 'OBJECT', has3d: true, pageSize: 40 });
+  const listing = useInfiniteProducts({ category: CATEGORY[opening.type], kind: 'OBJECT', has3d: true, pageSize: PAGE_SIZE });
   const cards = listing.data?.pages.flatMap((page) => page.items) ?? [];
   const ids = cards.map((card) => card.id);
   const batch = useQuery({
@@ -50,23 +80,29 @@ export function OpeningProductPicker({
     queryFn: () => fetchProductsBatch(ids),
     enabled: open && ids.length > 0,
     staleTime: 60_000,
+    // "Daha fazla göster" changes the ids: keep the cards (and the scroll position) while the next page's products load.
+    placeholderData: keepPreviousData,
   });
-  const usable = (batch.data ?? []).filter(
-    (p) => p.available && p.opening?.openingType === opening.type,
-  );
-  const fitting = usable.filter((p) => productFitsOpening(p, opening));
-  const others = usable.filter((p) => !productFitsOpening(p, opening));
+  const classified = useMemo(() => {
+    const rows: Classified[] = [];
+    for (const product of batch.data ?? []) {
+      if (!product.available || product.opening?.openingType !== opening.type) continue;
+      const fit = effectiveFit(product.opening, product, opening, context);
+      if (fit.state !== 'TYPE_MISMATCH') rows.push({ product, fit });
+    }
+    const rank = { EXACT: 0, FIT: 1, RESIZE: 2, TYPE_MISMATCH: 3 } as const;
+    return rows.sort((a, b) => rank[a.fit.state] - rank[b.fit.state]);
+  }, [batch.data, opening, context]);
+  const fitting = classified.filter((c) => !c.fit.blocked && c.fit.state !== 'RESIZE');
+  const resizing = classified.filter((c) => !c.fit.blocked && c.fit.state === 'RESIZE');
+  const blocked = classified.filter((c) => c.fit.blocked);
 
-  const pick = async (product: EditorProduct, pointer: boolean) => {
-    // N1: the sheet this pick started in; a sheet closed or switched during the resize is left alone.
+  const pick = async ({ product, fit }: Classified, pointer: boolean) => {
+    // N1: the sheet this pick started in; a sheet closed or switched during the call is left alone.
     const sheet = useEditorStore.getState().sheet;
     setBusy(product.id);
     try {
-      const sameSize =
-        Math.abs(product.width - opening.width) < 1e-3 && Math.abs(product.height - opening.height) < 1e-3;
-      if (!sameSize && !(await resize({ width: product.width, height: product.height }))) return;
-      addProducts([product]);
-      setOpeningProduct(opening.id, { productId: product.id });
+      if (!(await apply(product, fit.patch))) return;
       setOpen(false);
       // 60-B: a pointer pick lowers the phone sheet so the new door/window shows (keyboard picks do not, S6).
       if (pointer) collapseSheetAfterPick(sheet);
@@ -75,33 +111,66 @@ export function OpeningProductPicker({
     }
   };
 
-  const card = (product: EditorProduct) => (
-    <button
-      key={product.id}
-      type="button"
-      aria-pressed={current?.product.id === product.id}
-      disabled={busy !== null}
-      onClick={(event) => void pick(product, event.detail > 0)}
-      className={cn(
-        'min-w-0 overflow-hidden rounded-xl bg-white text-left ring-2 disabled:opacity-60',
-        current?.product.id === product.id ? 'ring-emerald-500' : 'ring-ink-200',
-      )}
-    >
-      {product.thumbnailUrl ? (
-        <img src={product.thumbnailUrl} alt="" loading="lazy" className="aspect-square w-full object-cover" />
-      ) : (
-        <div aria-hidden className="aspect-square w-full bg-ink-100" />
-      )}
-      <div className="p-2">
-        <p className="text-[13px] font-medium">{product.name}</p>
-        <p className="text-xs text-ink-500">
-          {Math.round(product.width * 100)} × {Math.round(product.height * 100)} cm
-        </p>
-        <p className="mt-1 text-[13px] font-semibold">{formatPrice(product.price, product.currency)}</p>
-      </div>
-    </button>
-  );
+  const card = (row: Classified) => {
+    const { product, fit } = row;
+    const size = nominalSize(product);
+    const disabled = busy !== null || fit.blocked !== null;
+    const sliding = product.opening?.operation === 'SLIDING';
+    return (
+      <button
+        key={product.id}
+        type="button"
+        aria-pressed={current?.product.id === product.id}
+        disabled={disabled}
+        onClick={(event) => void pick(row, event.detail > 0)}
+        className={cn(
+          'min-w-0 overflow-hidden rounded-xl bg-white text-left ring-2 disabled:opacity-60',
+          current?.product.id === product.id ? 'ring-emerald-500' : 'ring-ink-200',
+        )}
+      >
+        {product.thumbnailUrl ? (
+          <img src={product.thumbnailUrl} alt="" loading="lazy" className="aspect-square w-full object-cover" />
+        ) : (
+          <div aria-hidden className="aspect-square w-full bg-ink-100" />
+        )}
+        <div className="p-2">
+          <p className="text-[13px] font-medium">{product.name}</p>
+          <p className="text-xs text-ink-500">
+            {size.width}×{size.height} cm
+            {size.nominal && (
+              <span className="block">
+                {t('editor.openingProducts.outer', { width: cm(product.width), height: cm(product.height) })}
+              </span>
+            )}
+          </p>
+          <p className="mt-1 text-xs text-ink-700">
+            {fit.blocked
+              ? t(BLOCK_KEY[fit.blocked])
+              : fit.state === 'RESIZE'
+                ? t('editor.openingProducts.resizes')
+                : t(`editor.openingProducts.state.${fit.state}`)}
+            {!fit.blocked && fit.patch?.swing && (
+              <span className="block text-ink-500">
+                {sliding
+                  ? t('editor.openingProducts.stackSet', {
+                      side: t(fit.patch.swing.endsWith('RIGHT') ? 'editor.openingProducts.right' : 'editor.openingProducts.left'),
+                    })
+                  : t('editor.openingProducts.swingSet', { swing: t(`rooms.openings.swings.${fit.patch.swing}`) })}
+              </span>
+            )}
+            {/* Only when the pick really changes the sill (a balcony door on a raised-sill opening); an unchanged sill says nothing. */}
+            {!fit.blocked && opening.type === 'DOOR' && fit.patch && Math.abs(fit.patch.sillHeight - opening.sillHeight) > 1e-3 && (
+              <span className="block text-ink-500">{t('editor.openingProducts.sillSet', { cm: cm(fit.patch.sillHeight) })}</span>
+            )}
+          </p>
+          <p className="mt-1 text-[13px] font-semibold">{formatPrice(product.price, product.currency)}</p>
+        </div>
+      </button>
+    );
+  };
 
+  const total = listing.data?.pages[0]?.total ?? 0;
+  const loading = listing.isPending || (ids.length > 0 && batch.isPending);
   return (
     <div className="mt-3 border-t border-ink-200 pt-3">
       {current && (
@@ -110,7 +179,15 @@ export function OpeningProductPicker({
             <span className="text-ink-500">{t('editor.openingProducts.current')}: </span>
             <span className="font-medium">{current.product.name}</span>
           </p>
-          <Button size="sm" variant="ghost" onClick={() => setOpeningProduct(opening.id, null)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy !== null}
+            onClick={() => {
+              setBusy('remove');
+              void apply(null, null).finally(() => setBusy(null));
+            }}
+          >
             {t('editor.openingProducts.remove')}
           </Button>
         </div>
@@ -120,7 +197,10 @@ export function OpeningProductPicker({
       </Button>
       {open && (
         <div className="mt-3 space-y-3">
-          {(listing.isPending || (ids.length > 0 && batch.isPending)) && (
+          {otherDesigns > 0 && (
+            <p className="text-xs text-ink-500">{t('editor.openingProducts.otherDesigns', { count: otherDesigns })}</p>
+          )}
+          {loading && (
             <p role="status" className="text-sm text-ink-500">
               {t('common.loading')}
             </p>
@@ -128,13 +208,27 @@ export function OpeningProductPicker({
           {(listing.isError || batch.isError) && <Alert tone="danger">{t('common.error')}</Alert>}
           {fitting.length > 0 && <div className="grid grid-cols-2 gap-3">{fitting.map(card)}</div>}
           {batch.data && fitting.length === 0 && (
-            <p className="text-sm text-ink-500">{t('editor.openingProducts.noneFit')}</p>
+            <p className="text-sm text-ink-500">
+              {t('editor.openingProducts.noneFit')}
+              {resizing.length > 0 && <> {t('editor.openingProducts.resizeNote')}</>}
+            </p>
           )}
-          {others.length > 0 && (
+          {resizing.length > 0 && (
             <>
               <p className="text-xs text-ink-500">{t('editor.openingProducts.othersResize')}</p>
-              <div className="grid grid-cols-2 gap-3">{others.map(card)}</div>
+              <div className="grid grid-cols-2 gap-3">{resizing.map(card)}</div>
             </>
+          )}
+          {blocked.length > 0 && (
+            <>
+              <p className="text-xs text-ink-500">{t('editor.openingProducts.blocked')}</p>
+              <div className="grid grid-cols-2 gap-3">{blocked.map(card)}</div>
+            </>
+          )}
+          {listing.hasNextPage && (
+            <Button size="sm" variant="secondary" block loading={listing.isFetchingNextPage} onClick={() => void listing.fetchNextPage()}>
+              {t('editor.openingProducts.loadMore', { shown: cards.length, total })}
+            </Button>
           )}
           {listing.data && cards.length === 0 && (
             <p className="text-sm text-ink-500">{t('editor.openingProducts.empty')}</p>

@@ -178,3 +178,16 @@ it('shows the litre unit and "Tahmini" on an importer-bound paint card (CV2-16b1
   expect(plainPrice?.textContent).not.toContain('/');
   expect(plainPrice?.querySelector('[data-testid="price-indicative"]')).toBeNull();
 });
+
+it('CV2-04g S4: pickerScope EDITOR hides the swatches but keeps the family "from" price', async () => {
+  const el = await mount(card({ family: cardFamily({ pickerScope: 'EDITOR' }) }));
+  expect(el.querySelector('[data-testid="card-swatches"]')).toBeNull();
+  expect(el.querySelector('[data-testid="card-price"]')!.textContent).toBe("₺58.900'den");
+});
+
+it('CV2-04g S4: pickerScope ALL, or none at all (older API), keeps the swatches', async () => {
+  const all = await mount(card({ family: cardFamily({ pickerScope: 'ALL' }) }));
+  expect(all.querySelector('[data-testid="card-swatches"]')).not.toBeNull();
+  const none = await mount(card());
+  expect(none.querySelector('[data-testid="card-swatches"]')).not.toBeNull();
+});

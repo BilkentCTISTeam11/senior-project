@@ -15,12 +15,13 @@ import { useEditorStore } from '../editor.store';
 const mocks = vi.hoisted(() => ({
   cards: [] as unknown[],
   fetchProductsBatch: vi.fn(),
+  fetchFamily: vi.fn(),
   addItem: vi.fn(),
   replaceItem: vi.fn(),
 }));
 vi.mock('../../catalog/categories.api', () => ({ useCategoryTree: () => ({ data: [] }) }));
 vi.mock('../../auth/auth.api', () => ({ useMe: () => ({ data: undefined }) }));
-vi.mock('../editor.api', () => ({ fetchProductsBatch: mocks.fetchProductsBatch }));
+vi.mock('../editor.api', () => ({ fetchProductsBatch: mocks.fetchProductsBatch, fetchFamily: mocks.fetchFamily }));
 vi.mock('../../catalog/catalog.api', async (importOriginal) => ({
   ...(await importOriginal<typeof CatalogApi>()),
   useInfiniteProducts: () => ({
@@ -71,6 +72,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   mocks.fetchProductsBatch.mockReset();
+  mocks.fetchFamily.mockReset();
   mocks.addItem.mockReset().mockReturnValue({ ok: true, value: 'x' });
   mocks.replaceItem.mockReset().mockReturnValue({ ok: true, value: undefined });
   useEditorStore.setState({
@@ -156,4 +158,43 @@ it('add mode shows the family card (nothing is hidden)', async () => {
   expect([...host.querySelectorAll('p.line-clamp-2')].map((p) => p.textContent)).toEqual([
     'Kanepe m-gri',
   ]);
+});
+
+it('CV2-04g S4: pickerScope EDITOR keeps the catalogue swatches and a swatch tap still places THAT member', async () => {
+  mocks.cards = [card('m-gri', { family: cardFamily({ pickerScope: 'EDITOR' }) })];
+  const full = { id: 'm-deri', asset: { glbUrl: 'https://x/y.glb', version: 1 }, isBundle: false };
+  mocks.fetchProductsBatch.mockResolvedValue([full]);
+  await render();
+  const swatches = host.querySelector('[data-testid="catalog-swatches"]')!;
+  expect(swatches.querySelectorAll('button')).toHaveLength(5);
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-testid="catalog-swatch-sofa-deri"]')!.click(),
+  );
+  expect(mocks.addItem).toHaveBeenCalledWith(full);
+});
+
+it('CV2-04g S2b: a recessed circle spot is placed with its family siblings as fallback members', async () => {
+  mocks.cards = [card('m-gri', { family: cardFamily({ pickerScope: 'EDITOR' }) })];
+  const spot = {
+    id: 'm-deri',
+    familyId: 'fam-1',
+    asset: { glbUrl: 'https://x/y.glb', version: 1 },
+    currentValidatedAsset: { recessShape: 'CIRCLE' },
+    isBundle: false,
+  };
+  const sibling = { id: 'm-bej', asset: { glbUrl: 'https://x/z.glb', version: 1 } };
+  mocks.fetchFamily.mockResolvedValue({
+    members: [
+      { productId: 'm-deri', available: true, has3d: true, axis: 'SIZE' },
+      { productId: 'm-bej', available: true, has3d: true, axis: 'SIZE' },
+      { productId: 'm-off', available: false, has3d: true, axis: 'SIZE' },
+    ],
+  });
+  mocks.fetchProductsBatch.mockImplementation(async (ids: string[]) => (ids[0] === 'm-deri' ? [spot] : [sibling]));
+  await render();
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-testid="catalog-swatch-sofa-deri"]')!.click(),
+  );
+  expect(mocks.fetchProductsBatch).toHaveBeenCalledWith(['m-bej']);
+  expect(mocks.addItem).toHaveBeenCalledWith(spot, undefined, { fallbackMembers: [sibling] });
 });
