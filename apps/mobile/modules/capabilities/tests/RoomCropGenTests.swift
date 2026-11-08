@@ -123,13 +123,13 @@ func runGenTests() throws {
   check(roomGenTrim(candidates, fixedBytes: 100, cap: 500) == ["a/q1", "b/q0"], "then the next lowest")
   check(roomGenTrim(candidates, fixedBytes: 5000, cap: 500).count == 3, "fixed bytes alone over the cap drops every GEN view")
 
-  // Gate: one running + two waiting, one per 2 s at thermal fair.
+  // Gate: one at a time, one per 1.5 s at nominal, one per 3 s at fair.
   let gate = RoomGenGate()
-  check(gate.acquire(now: 0, fair: false) && gate.acquire(now: 0.1, fair: false) && gate.acquire(now: 0.2, fair: false), "three admitted at nominal")
-  check(!gate.acquire(now: 0.3, fair: false) && gate.dropped == 1, "the fourth is refused")
+  check(gate.acquire(now: 0, fair: false), "first admitted")
+  check(!gate.acquire(now: 2, fair: false) && gate.dropped == 1, "a second while one runs is refused")
   gate.release()
-  check(gate.available(now: 0.4, fair: false) && !gate.available(now: 0.4, fair: true), "fair: not within 2 s of the last admit")
-  check(gate.available(now: 2.3, fair: true) && gate.acquire(now: 2.3, fair: true), "fair: one per 2 s")
+  check(!gate.available(now: 1.0, fair: false) && gate.available(now: 1.6, fair: false), "nominal: one per 1.5 s")
+  check(!gate.available(now: 2.5, fair: true) && gate.available(now: 3.1, fair: true) && gate.acquire(now: 3.1, fair: true), "fair: one per 3 s")
 
   // Ledger: re-plans the slot at commit and writes before recording.
   let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gen-ledger-\(UUID().uuidString)")

@@ -43,6 +43,8 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
   private let genEncoder = DispatchQueue(label: "com.keyif.room-crop-gen-encoder", qos: .utility)
   private let pending = RoomCropPending()
   private let genGate = RoomGenGate()
+  /// Debug A/B switch (launch env M9_GEN_OFF=1): no GEN work at all during the scan.
+  private let genOff = ProcessInfo.processInfo.environment["M9_GEN_OFF"] == "1"
   private let base: URL?
   private let ledger = RoomCropLedger()
   private let genLedger = RoomGenLedger()
@@ -93,14 +95,14 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
       CVPixelBufferGetPlaneCount(buffer) == 2 else { reject(.pixelFormat); return }
     let all = roomCropObjects(live)
     let candidates = all.filter { roomCropEligibleCategories.contains($0.category) }
-    let clusters = clusterBoxes?.peek() ?? []
+    let clusters = genOff ? [] : (clusterBoxes?.peek() ?? [])
     guard !candidates.isEmpty || !clusters.isEmpty else { return }
     let camera = RoomCropCamera(transform: frame.cameraTransform, intrinsics: frame.intrinsics,
       resolution: SIMD2(Float(frame.imageResolution.width), Float(frame.imageResolution.height)))
     var scratch = RoomCropScratch()
     if !candidates.isEmpty && !pending.full { recordMatch(frame, buffer: buffer, live: live, all: all, candidates: candidates, camera: camera, scratch: &scratch) }
     else if !candidates.isEmpty { reject(.pending) }
-    recordGen(frame, buffer: buffer, live: live, all: all, candidates: candidates, clusters: clusters, camera: camera, fair: thermal == .fair, scratch: &scratch)
+    if !genOff { recordGen(frame, buffer: buffer, live: live, all: all, candidates: candidates, clusters: clusters, camera: camera, fair: thermal == .fair, scratch: &scratch) }
   }
 
   /// Unoccluded share of the camera-facing faces, once per object and frame.
@@ -179,8 +181,9 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
                          clusters: [DetectorClusterBox], camera: RoomCropCamera, fair: Bool, scratch: inout RoomCropScratch) {
     let now = CACurrentMediaTime()
     guard genGate.available(now: now, fair: fair) else { rejectGen(.pending); return }
-    let objects = candidates + clusters.map { RoomColorObject(id: $0.clusterId, category: $0.key, transform: $0.transform, size: $0.size) }
-    var best: (object: RoomColorObject, geometry: RoomCropGeometry, visibility: Float, score: Float, azimuth: Float, quadrant: Int, gain: Float)?
+    let objects = candidates + clusters.prefix(RoomGenLimits.maxClusters).map { RoomColorObject(id: $0.clusterId, category: $0.key, transform: $0.transform, size: $0.size) }
+    // Cheap pass (projection only), then occlusion rays for the few best bounds: the per-tick cost stays flat with many objects.
+    var bounded: [(object: RoomColorObject, geometry: RoomCropGeometry, azimuth: Float, quadrant: Int, bound: Float)] = []
     for object in objects {
       let geometry: RoomCropGeometry
       switch roomCropGeometry(object, camera: camera) {
@@ -188,14 +191,25 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
       case .success(let value): geometry = value
       }
       let azimuth = roomCropAzimuthDegrees(object, camera: camera.position), quadrant = roomGenQuadrant(bin: geometry.bin)
-      let kept = genLedger.current(object.id)
-      guard let bound = kept.plan(quadrant: quadrant, azimuth: azimuth, score: roomCropScore(visibility: geometry.frameShare, shortSide: geometry.shortSide)),
-        bound.gain > (best?.gain ?? 0) else { rejectGen(.bin); continue }
-      let share = visibleShare(object, camera: camera, live: live, all: all, scratch: &scratch)
+      guard let bound = genLedger.current(object.id).plan(quadrant: quadrant, azimuth: azimuth,
+        score: roomCropScore(visibility: geometry.frameShare, shortSide: geometry.shortSide)) else { rejectGen(.bin); continue }
+      bounded.append((object, geometry, azimuth, quadrant, bound.gain))
+    }
+    bounded.sort { $0.bound > $1.bound }
+    var best: (object: RoomColorObject, geometry: RoomCropGeometry, visibility: Float, score: Float, azimuth: Float, quadrant: Int, gain: Float)?
+    // Up to `occlusionTests` visible candidates, at most twice that many ray tests: an occluded leader cannot starve the rest.
+    var visible = 0, tested = 0
+    for c in bounded {
+      guard c.bound > (best?.gain ?? 0) else { rejectGen(.bin); continue }
+      guard visible < RoomGenLimits.occlusionTests, tested < RoomGenLimits.occlusionTests * 2 else { break }
+      if scratch.shares[c.object.id] == nil { tested += 1 }
+      let share = visibleShare(c.object, camera: camera, live: live, all: all, scratch: &scratch)
       guard share >= RoomCropLimits.minVisibleShare else { rejectGen(.occluded); continue }
-      let visibility = geometry.frameShare * share, score = roomCropScore(visibility: visibility, shortSide: geometry.shortSide)
-      guard let plan = kept.plan(quadrant: quadrant, azimuth: azimuth, score: score), plan.gain > (best?.gain ?? 0) else { rejectGen(.bin); continue }
-      best = (object, geometry, visibility, score, azimuth, quadrant, plan.gain)
+      visible += 1
+      let visibility = c.geometry.frameShare * share, score = roomCropScore(visibility: visibility, shortSide: c.geometry.shortSide)
+      guard let plan = genLedger.current(c.object.id).plan(quadrant: c.quadrant, azimuth: c.azimuth, score: score),
+        plan.gain > (best?.gain ?? 0) else { rejectGen(.bin); continue }
+      best = (c.object, c.geometry, visibility, score, c.azimuth, c.quadrant, plan.gain)
     }
     guard let best else { return }
     let cropStart = CACurrentMediaTime()
@@ -225,7 +239,8 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
     genQueued += 1
     if clusters.contains(where: { $0.clusterId == best.object.id }) { genClusterIds.insert(best.object.id) }
     let session = self.session, base = self.base!, gate = self.genGate, ledger = self.genLedger, id = best.object.id, score = best.score
-    genEncoder.async { [weak self] in
+    // Encodes at background QoS; commit/discard hops stay utility so the sidecar finalises promptly after the save.
+    genEncoder.async(qos: .background, flags: .enforceQoS) { [weak self] in
       defer { gate.release() }
       let started = CACurrentMediaTime()
       // Sharpness first (cheap, on luma): a blurry view never pays for the colour conversion and the JPEG.

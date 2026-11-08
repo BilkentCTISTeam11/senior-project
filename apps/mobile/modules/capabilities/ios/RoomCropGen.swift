@@ -16,12 +16,17 @@ enum RoomGenLimits {
   static let longSide = 1536
   static let topExtra: Float = 0.30
   static let padding: Float = 0.08
-  static let jpegQualities: [CGFloat] = [0.85, 0.7, 0.55]
+  static let jpegQualities: [CGFloat] = [0.8, 0.55]
   /// The server accepts 1 MB; stay below it.
   static let maxBytes = 1_000_000
-  /// Admitted encodes: one running plus two waiting.
-  static let maxAdmitted = 3
-  static let fairInterval: Double = 2
+  /// Admitted encodes: one at a time (the scan must keep the CPU; RoomPlan aborted under the old 3-deep queue).
+  static let maxAdmitted = 1
+  /// At most one GEN view per this many seconds at thermal nominal, and per `fairInterval` at fair.
+  static let minInterval: Double = 1.5
+  static let fairInterval: Double = 3
+  /// Objects whose occlusion is ray-tested per GEN tick (best geometric bound first); clusters considered per tick.
+  static let occlusionTests = 3
+  static let maxClusters = 20
   /// Whole sidecar of one scan (MATCH + GEN + manifest); the lowest-score GEN views go first.
   static let sidecarCap = 60 * 1024 * 1024
   static let manifestReserve = 512 * 1024
@@ -254,7 +259,7 @@ func roomGenJPEG(_ argb: [UInt8], width: Int, height: Int) -> Data? {
   return nil
 }
 
-/// Admission for GEN encodes: one running and two waiting at most, one per 2 s at thermal `fair`.
+/// Admission for GEN encodes: one at a time, one per `minInterval` (nominal) or `fairInterval` (fair).
 final class RoomGenGate: @unchecked Sendable {
   private let lock = NSLock()
   private var admitted = 0
@@ -262,7 +267,7 @@ final class RoomGenGate: @unchecked Sendable {
   private(set) var dropped = 0
   func acquire(now: Double, fair: Bool) -> Bool {
     lock.lock(); defer { lock.unlock() }
-    guard admitted < RoomGenLimits.maxAdmitted, !fair || now - last >= RoomGenLimits.fairInterval else { dropped += 1; return false }
+    guard admitted < RoomGenLimits.maxAdmitted, now - last >= Self.interval(fair) else { dropped += 1; return false }
     admitted += 1; last = now
     return true
   }
@@ -270,8 +275,9 @@ final class RoomGenGate: @unchecked Sendable {
   /// Cheap pre-check before any geometry or crop work.
   func available(now: Double, fair: Bool) -> Bool {
     lock.lock(); defer { lock.unlock() }
-    return admitted < RoomGenLimits.maxAdmitted && (!fair || now - last >= RoomGenLimits.fairInterval)
+    return admitted < RoomGenLimits.maxAdmitted && now - last >= Self.interval(fair)
   }
+  private static func interval(_ fair: Bool) -> Double { fair ? RoomGenLimits.fairInterval : RoomGenLimits.minInterval }
 }
 
 // MARK: - Detector clusters as boxes
