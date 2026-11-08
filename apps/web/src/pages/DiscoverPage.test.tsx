@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ProductQuery } from '../catalog/catalog.api';
+import { useLocationStore } from '../geo/location.store';
 import { DiscoverPage } from './DiscoverPage';
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   isPlaceholderData: false,
   hasNextPage: false,
   fetchNextPage: vi.fn(),
+  /** Cities that have a store (useAvailableCities); undefined = still loading. */
+  cities: ['Ankara'] as string[] | undefined,
 }));
 vi.mock('../catalog/catalog.api', () => ({
   useInfiniteProducts: (query: ProductQuery) => {
@@ -27,6 +30,9 @@ vi.mock('../catalog/catalog.api', () => ({
       fetchNextPage: mocks.fetchNextPage,
     };
   },
+}));
+vi.mock('../geo/location.api', () => ({
+  useAvailableCities: () => ({ data: mocks.cities, isError: false }),
 }));
 vi.mock('../catalog/categories.api', () => ({
   useCategoryTree: () => ({
@@ -50,7 +56,11 @@ vi.mock('../components/catalog/ProductCard', () => ({
   ),
 }));
 vi.mock('../components/catalog/SearchBar', () => ({ SearchBar: () => null }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { city?: string }) => (values?.city ? `${key}:${values.city}` : key),
+  }),
+}));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root;
@@ -69,6 +79,13 @@ beforeEach(() => {
   mocks.hasNextPage = false;
   mocks.fetchNextPage.mockClear();
   mocks.isPlaceholderData = false;
+  mocks.cities = ['Ankara'];
+  useLocationStore.setState({
+    city: null,
+    district: null,
+    source: null,
+    autoAttempted: false,
+  });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -121,6 +138,53 @@ it('the Montelenebilir chip filters the catalogue together with the category', (
 it('puts the chip right after Tümü, ahead of the category chips', () => {
   const labels = [...host.querySelectorAll('button')].map((b) => b.textContent?.trim());
   expect(labels.slice(0, 3)).toEqual(['catalog.all', 'catalog.mountable', 'Oturma']);
+});
+
+it('filters the product grid by the selected city and clears it from the city chip', () => {
+  act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: 'Ankara', pageSize: 24 });
+  expect(host.textContent).toContain('discover.cityFilter:Ankara');
+
+  click('discover.cityFilter:Ankara');
+  expect(useLocationStore.getState().city).toBeNull();
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: undefined });
+  expect(document.activeElement?.textContent?.trim()).toBe('catalog.all');
+});
+
+it('shows a city-specific empty state and can return to all products', () => {
+  // İzmir has a store, but nothing in it matches (mocked empty page).
+  mocks.cities = ['Ankara', 'İzmir'];
+  act(() => useLocationStore.getState().setLocation('İzmir', null, 'manual'));
+  expect(host.textContent).toContain('discover.emptyCity:İzmir');
+  expect(host.textContent).not.toContain('catalog.empty');
+
+  click('discover.showAll');
+  expect(useLocationStore.getState().city).toBeNull();
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: undefined });
+  expect(document.activeElement?.textContent?.trim()).toBe('catalog.all');
+});
+
+it('combines city, category and mountable filters', () => {
+  act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
+  click('Oturma');
+  click('catalog.mountable');
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({
+    city: 'Ankara',
+    category: 'oturma',
+    mountable: true,
+  });
+});
+
+it('does not show products from the previous location while the city query loads', () => {
+  mocks.items = [{ id: 'old-city', name: 'Old city product' }];
+  renderAgain();
+  expect(host.querySelector('a[href="/products/old-city"]')).not.toBeNull();
+
+  mocks.isPlaceholderData = true;
+  act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
+  expect(host.querySelector('a[href="/products/old-city"]')).toBeNull();
+  expect(host.textContent).toContain('common.loading');
+  expect(host.textContent).not.toContain('discover.emptyCity:Ankara');
 });
 
 // Controlled hook responses model keepPreviousData while the filtered response is delayed.
@@ -230,4 +294,18 @@ it('loads the next page when the sentinel scrolls into view', () => {
   expect(mocks.fetchNextPage).not.toHaveBeenCalled();
   act(() => trigger([{ isIntersecting: true }]));
   expect(mocks.fetchNextPage).toHaveBeenCalledTimes(1);
+});
+
+it('shows the whole catalogue with a note when the chosen city has no store (LOC-05)', () => {
+  act(() => useLocationStore.getState().setLocation('İzmir', null, 'auto'));
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: undefined });
+  expect(host.textContent).toContain('discover.noStoresInCity:İzmir');
+  expect(host.textContent).not.toContain('discover.cityFilter');
+});
+
+it('filters by the chosen city while the city list is still loading', () => {
+  mocks.cities = undefined;
+  act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: 'Ankara' });
+  expect(host.textContent).not.toContain('discover.noStoresInCity');
 });

@@ -15,6 +15,8 @@ import { ReviewsSection } from '../components/catalog/ReviewsSection';
 import { Button } from '../components/ui/Button';
 import { Chip } from '../components/ui/Chip';
 import { familyIsEffective, familyPickerHidden } from '../catalog/family';
+import { locationForCity } from '../geo/locationForCity';
+import { useLocationStore } from '../geo/location.store';
 import { RECESS_FLAT_CEILING_ALLOWANCE } from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
 
@@ -27,6 +29,7 @@ export function ProductPage() {
   const { t } = useTranslation();
   const { slug } = useParams();
   const navigate = useNavigate();
+  const chosenCity = useLocationStore((state) => state.city);
   const product = useProduct(slug);
   // CV2-17: a former slug answers with the product's canonical slug; the address bar then shows the canonical one (history replaced).
   const canonicalSlug = product.isPlaceholderData ? undefined : product.data?.slug;
@@ -57,7 +60,8 @@ export function ProductPage() {
   const variant = p.variants.find((v) => v.id === variantId) ?? null;
   const price = p.price + (variant?.priceDelta ?? 0);
   const image = p.images[imageIndex] ?? p.images[0];
-  const primaryLocation = p.vendor.locations[0];
+  // The store in the user's chosen city when the vendor has one there (LOC-03), else its first store.
+  const primaryLocation = locationForCity(p.vendor.locations, chosenCity);
   // F15: a vendor nobody serves (inquiry switched off) gets no contact action.
   const canInquire = p.vendor.contactPrefs?.inquiry !== false;
   // CV2-16b1a: a surface finish (paint) is applied to a wall in the editor, never placed in a room as an object.

@@ -7,11 +7,8 @@ import { Link, useSearchParams } from 'react-router';
 import { type MapMarker, useMapLocations } from '../catalog/catalog.api';
 import { useCategoryTree } from '../catalog/categories.api';
 import { Chip, ChipRow } from '../components/ui/Chip';
+import { MAP_STYLE_URL } from '../geo/mapStyle';
 
-const MAPTILER_KEY = import.meta.env.VITE_MAPTILER_KEY as string | undefined;
-const STYLE_URL = MAPTILER_KEY
-  ? `https://api.maptiler.com/maps/streets-v2/style.json?key=${MAPTILER_KEY}`
-  : 'https://demotiles.maplibre.org/style.json'; // key-less fallback for local dev
 const TURKEY_CENTER: [number, number] = [32.85, 39.0];
 
 /** Screen 17 — Vendor map [FR-MAP-01/02/03/06]: MapLibre (provider-independent), markers, filters, floating vendor card. */
@@ -37,7 +34,7 @@ export function MapPage() {
     if (!containerRef.current || mapRef.current) return;
     const map = new MapLibreMap({
       container: containerRef.current,
-      style: STYLE_URL,
+      style: MAP_STYLE_URL,
       center: TURKEY_CENTER,
       zoom: 5.2,
       attributionControl: { compact: true },
@@ -111,7 +108,11 @@ export function MapPage() {
         ))}
       </ChipRow>
       <div className="relative flex-1 overflow-hidden rounded-2xl bg-ink-100">
-        <div ref={containerRef} className="absolute inset-0" />
+        {/* maplibre-gl.css sets `.maplibregl-map { position: relative }`, which overrides Tailwind's `absolute` on the
+            map element itself and collapsed it to 0px height. The wrapper takes the absolute box; the map fills it. */}
+        <div className="absolute inset-0">
+          <div ref={containerRef} className="size-full" />
+        </div>
         {markers.data && markers.data.length === 0 && (
           <p className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-ink-50/95 px-3 py-1 text-sm text-ink-700 shadow">
             {t('map.empty')}
