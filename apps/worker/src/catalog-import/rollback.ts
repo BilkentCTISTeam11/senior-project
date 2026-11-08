@@ -648,7 +648,9 @@ export async function changeStatus(
       "SELECT kind,counts FROM catalog_import_batches WHERE ref_batch_id=$1 AND kind IN ('DEACTIVATE','REACTIVATE') ORDER BY created_at,id",
       [b.id],
     );
-    const pending = new Set<string>();
+    // CV2-16d1: a batch created hidden (`counts.initialStatus = 'INACTIVE'`, the opening delta's canary/batch 2) starts with all its
+    // products pending, so `reactivate` is the ACTIVE flip; a later `deactivate` + `reactivate` pair still replays from the events.
+    const pending = new Set<string>(b.counts?.initialStatus === 'INACTIVE' ? boundIds : []);
     for (const e of events.rows)
       for (const id of (e.counts?.productIds ?? []) as string[])
         if (e.kind === 'DEACTIVATE') pending.add(id);

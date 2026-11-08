@@ -67,6 +67,22 @@ export interface ApplyInput {
   /** Bundle-path stage output; omitted for committed metadata, which carries it (`local-seed`). */
   staged?: Readonly<Record<string, StagedRecord>>;
   verifyPublicObject?: HeadVerifier;
+  /**
+   * CV2-16d1: status the created products start in. `ACTIVE` (default) is the seed's behaviour; `INACTIVE` is the hidden-first
+   * apply of the opening delta (tooling flips only ACTIVE <-> INACTIVE afterwards, `rollback.ts`).
+   */
+  initialStatus?: 'ACTIVE' | 'INACTIVE';
+  /**
+   * CV2-16d1: explicit `modelId`s; only those CREATE rows are written, every other row stays planned (the canary). An id the plan
+   * does not know is `only_unknown_model`; a known id that is not CREATE (already imported) is skipped.
+   */
+  only?: readonly string[];
+  /**
+   * CV2-16d1: the second step after a canary. The named batch must be APPLIED and hold exactly the products of `modelIds`
+   * (`canary_batch_mismatch` otherwise); the plan (and so its sha) is recomputed from the database, so the sha passed to this
+   * apply is the one printed by `plan` AFTER the canary (2 NOOP + the rest CREATE), never the canary's own.
+   */
+  afterCanary?: { batchId: string; modelIds: readonly string[] };
 }
 export const INSERT_COLUMNS = {
   users: ['id', 'email', 'password_hash', 'role', 'name', 'email_verified', 'updated_at'],
@@ -237,8 +253,17 @@ export const KIND_INSERT_COLUMNS = {
   // CV2-04g S3: a recessed ceiling downlight (object wave `rec`) writes its recess metadata with the row: the base columns plus the two
   // recess columns (`recess_depth` in metres, `recess_shape` CIRCLE). Every other `assets_3d` write keeps the global contract.
   'assets_3d:object-recess': [...INSERT_COLUMNS.assets_3d, 'recess_depth', 'recess_shape'],
-  // CV2-16d1-lite: the opening spec of a door/window written by the seed path (type + operation only; 16d0a columns stay null).
-  'product_opening_specs:seed': ['product_id', 'opening_type', 'operation'],
+  // CV2-16d1: the opening spec of a door/window written by the seed path, with the 16d0a columns (clear size = nominal, sill, slide depth, stack hint).
+  'product_opening_specs:seed': [
+    'product_id',
+    'opening_type',
+    'operation',
+    'clear_width',
+    'clear_height',
+    'sill_height',
+    'slide_depth',
+    'stack_hint',
+  ],
 } satisfies Record<string, readonly string[]>;
 export type KindContract = keyof typeof KIND_INSERT_COLUMNS;
 /** Timestamp sentinel: `timestamp without time zone` columns hold UTC, written from SQL (never a JS Date). */
@@ -322,6 +347,34 @@ export async function vendorFingerprint(client: pg.Client, vendorProfileId: stri
   );
   return (row.rows[0]?.h ?? null) as string | null;
 }
+/**
+ * CV2-16d1: the canary batch named by `afterCanary` must be an APPLIED SEED batch whose products are exactly the canary models
+ * (resolved to product keys through the plan source). Runs inside the apply transaction, so it cannot race the lock.
+ */
+async function assertCanaryBatch(
+  client: pg.Client,
+  source: PlanSource,
+  canary: { batchId: string; modelIds: readonly string[] },
+) {
+  const keys = canary.modelIds.map(
+    (id) => source.records.find((s) => s.record.modelId === id)?.record.productKey,
+  );
+  if (!canary.modelIds.length || keys.some((k) => !k)) throw new Error('canary_batch_mismatch');
+  const batch = await client.query(
+    'SELECT status::text AS status, kind::text AS kind FROM catalog_import_batches WHERE id=$1',
+    [canary.batchId],
+  );
+  if (batch.rows[0]?.status !== 'APPLIED' || batch.rows[0]?.kind !== 'SEED')
+    throw new Error('canary_batch_mismatch');
+  const held = await client.query(
+    'SELECT product_key FROM catalog_source_products WHERE batch_id=$1 ORDER BY product_key',
+    [canary.batchId],
+  );
+  const expected = [...(keys as string[])].sort();
+  const actual = held.rows.map((r) => r.product_key as string);
+  if (actual.length !== expected.length || actual.some((k, i) => k !== expected[i]))
+    throw new Error('canary_batch_mismatch');
+}
 export async function apply(client: pg.Client, input: ApplyInput) {
   if (
     !input.yes ||
@@ -338,10 +391,19 @@ export async function apply(client: pg.Client, input: ApplyInput) {
     );
   // Spec §2.4 / F6: apply refuses to start unless a planned primary object is publicly reachable with
   // the expected length. It runs before BEGIN so no network I/O happens while the advisory lock is held.
+  const onlyIds = input.only ? new Set(input.only) : null;
+  const modelIdOf = new Map(source.records.map((s) => [s.record.modelKey, s.record.modelId]));
+  if (onlyIds) {
+    const known = new Set(modelIdOf.values());
+    if (onlyIds.size !== input.only!.length || [...onlyIds].some((id) => !known.has(id)))
+      throw new Error('only_unknown_model');
+  }
   const early = await plan(false);
   if (early.planSha256 !== input.planSha256) throw new Error('plan_stale');
   if (early.counts.BLOCK) throw new Error('plan_blocked');
-  const firstCreate = early.records.find((r) => r.class === 'CREATE');
+  const firstCreate = early.records.find(
+    (r) => r.class === 'CREATE' && (!onlyIds || onlyIds.has(modelIdOf.get(r.modelKey)!)),
+  );
   if (firstCreate) {
     if (!input.verifyPublicObject) throw new Error('public_object_preflight_unavailable');
     const first = early.uploadPlan.find((o) => o.key === firstCreate.objectKeys.primary)!;
@@ -365,7 +427,10 @@ export async function apply(client: pg.Client, input: ApplyInput) {
     const current = await plan(true);
     if (current.planSha256 !== input.planSha256) throw new Error('plan_stale');
     if (current.counts.BLOCK) throw new Error('plan_blocked');
-    const creates = current.records.filter((r) => r.class === 'CREATE');
+    if (input.afterCanary) await assertCanaryBatch(client, source, input.afterCanary);
+    const creates = current.records.filter(
+      (r) => r.class === 'CREATE' && (!onlyIds || onlyIds.has(modelIdOf.get(r.modelKey)!)),
+    );
     if (!creates.length) return { batchId: null, counts: current.counts };
     for (const row of creates) {
       const staged = stagedAll[row.modelKey];
@@ -443,7 +508,14 @@ export async function apply(client: pg.Client, input: ApplyInput) {
     for (const v of created) vendorFingerprints[v.id] = (await vendorFingerprint(client, v.id))!;
     await client.query(
       'UPDATE catalog_import_batches SET counts = counts || $2::jsonb WHERE id=$1',
-      [batchId, JSON.stringify({ vendorFingerprints })],
+      [
+        batchId,
+        // CV2-16d1: a hidden-first batch records its initial status so `reactivate` (rollback.ts) knows its products are pending.
+        JSON.stringify({
+          vendorFingerprints,
+          ...(input.initialStatus === 'INACTIVE' ? { initialStatus: 'INACTIVE' } : {}),
+        }),
+      ],
     );
     return { batchId, counts: current.counts };
   });
@@ -536,7 +608,7 @@ export async function insertRecord(
     materials: [],
     colours: [],
     style_tags: [],
-    status: 'ACTIVE',
+    status: input.initialStatus ?? 'ACTIVE',
     is_bundle: false,
     updated_at: SQL_NOW,
   });
@@ -552,7 +624,16 @@ export async function insertRecord(
     await insert(
       client,
       'product_opening_specs',
-      { product_id: m.ids.productId, opening_type: spec.openingType, operation: spec.operation },
+      {
+        product_id: m.ids.productId,
+        opening_type: spec.openingType,
+        operation: spec.operation,
+        clear_width: spec.clearWidth,
+        clear_height: spec.clearHeight,
+        sill_height: spec.sillHeight,
+        slide_depth: spec.slideDepth,
+        stack_hint: spec.stackHint,
+      },
       'product_opening_specs:seed',
     );
   await insert(client, 'assets_3d', {

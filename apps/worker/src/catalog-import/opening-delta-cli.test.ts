@@ -1,0 +1,75 @@
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { cliFailure, run } from './cli.js';
+import { verifiedOpeningScenario } from '../catalog/testing/opening-fixtures.js';
+
+/** CV2-16d1: argument rules of `--delta openings` and its fail-closed pins. All of these stop before any connection is opened. */
+const fail = async (argv: string[], deps = {}) => {
+  try {
+    await run(argv, {}, deps);
+  } catch (error) {
+    return cliFailure(error).code;
+  }
+  return 'no error';
+};
+const dirs: string[] = [];
+afterAll(async () => {
+  for (const dir of dirs) await rm(dir, { recursive: true, force: true });
+});
+
+describe('catalog-import --delta openings (arguments)', () => {
+  it('keeps plain seed refusing --wave / --max-chunks, and refuses delta flags outside apply --delta openings', async () => {
+    expect(await fail(['plan', '--kind', 'seed', '--wave'])).toBe('invalid_arguments');
+    expect(await fail(['apply', '--kind', 'seed', '--max-chunks', '2'])).toBe('invalid_arguments');
+    for (const flag of [
+      ['--hidden'],
+      ['--only', 'door-flat-oak-900x2100'],
+      ['--after-canary', 'b1'],
+    ])
+      expect(await fail(['apply', '--kind', 'seed', '--scratch', '/tmp/x', ...flag])).toBe(
+        'invalid_arguments',
+      );
+    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', '/tmp/x', '--hidden'])).toBe(
+      'invalid_arguments',
+    );
+    expect(await fail(['plan', '--delta', 'other', '--delta-dir', '/tmp/x'])).toBe(
+      'invalid_arguments',
+    );
+    expect(await fail(['plan', '--kind', 'bulk', '--delta', 'openings'])).toBe('invalid_arguments');
+    expect(
+      await fail([
+        'plan',
+        '--delta',
+        'openings',
+        '--delta-dir',
+        '/tmp/x',
+        '--metadata',
+        'embedded',
+      ]),
+    ).toBe('invalid_arguments');
+    expect(
+      await fail(['plan', '--delta', 'openings', '--delta-dir', '/tmp/x', '--scratch', '/tmp/y']),
+    ).toBe('invalid_arguments');
+    expect(
+      await fail(['apply', '--delta', 'openings', '--delta-dir', '/tmp/x', '--only', 'a,a']),
+    ).toBe('invalid_arguments');
+    expect(await fail(['plan', '--delta', 'openings'])).toBe('scratch_required');
+  });
+
+  it('fails closed on the default pins (every slot is a TODO until the freeze commit)', async () => {
+    const { out, input } = await verifiedOpeningScenario();
+    const dir = await mkdtemp(join(tmpdir(), 'opening-delta-'));
+    dirs.push(dir);
+    await mkdir(join(dir, 'objects'));
+    await writeFile(join(dir, 'openings-manifest.json'), out.files.manifest);
+    await writeFile(join(dir, 'openings-selection.json'), out.files.selection);
+    await writeFile(join(dir, 'openings-freeze-report.json'), out.files.freezeReport);
+    await writeFile(join(dir, 'fixture-sources-openings.json'), input.openingsBytes);
+    await writeFile(join(dir, 'fix-openings-receipts.json'), input.receiptsBytes);
+    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir])).toBe(
+      'opening_delta_unpinned',
+    );
+  });
+});
