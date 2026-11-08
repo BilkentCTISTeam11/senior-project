@@ -1,4 +1,4 @@
-import { axisPoint, footprintCorners, interiorWallAxis, structureCorners, raisedAreaCorners, ceilingAreaOutline, wallsOf } from '@keyif/scene-engine';
+import { axisPoint, footprintCorners, interiorWallAxis, isHangingWall, structureCorners, raisedAreaCorners, ceilingAreaOutline, wallsOf } from '@keyif/scene-engine';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -447,8 +447,10 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
               return <G key={structure.id}>
                 {(highlight || structure.id === selectedOpeningHost) && <Polygon testID={`structure-halo-${structure.id}`} points={points} fill={colors.copper[100]} stroke={colors.copper[100]}
                   strokeWidth={14 * k} strokeLinejoin="round" />}
-                <Polygon testID={`structure-footprint-${structure.id}`} points={points} fill={colors.ink[700]}
-                  stroke={highlight ? colors.copper[600] : colors.ink[950]} strokeWidth={highlight ? 4 * k : 1.5 * pt} />
+                {/* P3-2g-i: a wall hanging from the ceiling is a lighter bar with a dashed outline. */}
+                <Polygon testID={`structure-footprint-${structure.id}`} points={points} fill={colors.ink[700]} fillOpacity={isHangingWall(structure) ? 0.35 : undefined}
+                  stroke={highlight ? colors.copper[600] : colors.ink[950]} strokeWidth={highlight ? 4 * k : 1.5 * pt}
+                  strokeDasharray={isHangingWall(structure) ? dash : undefined} />
               </G>;
             })}
             {/* P3-2g §6.3: interior-wall openings after the filled structures, so they draw on top: the span across the

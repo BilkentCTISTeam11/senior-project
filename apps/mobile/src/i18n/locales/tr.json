@@ -1262,6 +1262,8 @@
       "interiorWallLabel": "İ{{n}}",
       "interiorWallRow_one": "İ{{n}} · {{length}} · {{thickness}} cm · {{count}} açıklık",
       "interiorWallRow_other": "İ{{n}} · {{length}} · {{thickness}} cm · {{count}} açıklık",
+      "interiorWallHangs": "tavandan {{drop}} cm",
+      "hangingNoOpenings": "Tavandan sarkan duvara kapı ya da pencere eklenemez.",
       "interiorWallRowPlain": "İ{{n}} · {{length}} · {{thickness}} cm · açıklık yok",
       "interiorWallSpoken_one": "İç duvar {{n}}, {{length}} metre, {{thickness}} santimetre kalınlıkta, {{count}} açıklık",
       "interiorWallSpoken_other": "İç duvar {{n}}, {{length}} metre, {{thickness}} santimetre kalınlıkta, {{count}} açıklık",
@@ -1319,6 +1321,13 @@
         "thicknessPlus": "Kalınlığı 1 cm artır",
         "thicknessStepMinus": "−1 cm",
         "thicknessStepPlus": "+1 cm",
+        "hangs": "Tavandan sarkan duvar",
+        "drop": "Tavandan sarkma: {{value}} cm",
+        "dropMinus": "Sarkmayı 5 cm azalt",
+        "dropPlus": "Sarkmayı 5 cm artır",
+        "dropStepMinus": "−5 cm",
+        "dropStepPlus": "+5 cm",
+        "dropHelp": "Duvar tavandan 10–90 cm sarkar; altında en az 1,80 m boşluk kalmalı. Altına kapı ya da pencere eklenemez.",
         "startMarked": "Başlangıç işaretlendi. Şimdi diğer uca dokun.",
         "summary": "İç duvar: {{length}} m",
         "length": "Uzunluk: {{value}} m",
@@ -1338,6 +1347,7 @@
           "COLUMN": "Duvar bir kolonla çakışıyor.",
           "BLOCKS_OPENING": "Duvar bir kapıyı ya da pencereyi kapatıyor.",
           "DOOR_SWING": "Duvar bir kapının açılmasını engelliyor.",
+          "HEADROOM": "Duvarın altında 1,80 m’den az boşluk kalıyor. Sarkmayı azalt.",
           "SIZE": "Duvarın ölçüsü geçersiz.",
           "JUNCTION": "Bu uç, bir iç duvardaki açıklığa denk geliyor. Önce o açıklığı ya da duvarı kaldır.",
           "OPENING": "Duvar bir iç duvar açıklığıyla çakışıyor."
@@ -1349,7 +1359,13 @@
         "STRUCTURE_SIZE_RANGE": "İç duvar 0,20–30 m uzunluğunda ve 0,05–0,50 m kalınlığında olmalı.",
         "STRUCTURE_OUTSIDE": "Bu iç duvar odanın dışına taşıyor.",
         "STRUCTURE_BLOCKS_OPENING": "Bu iç duvar bir kapıyı ya da pencereyi kapatıyor.",
-        "STRUCTURE_DOOR_SWING": "Bu iç duvar bir kapının açılmasını engelliyor."
+        "STRUCTURE_DOOR_SWING": "Bu iç duvar bir kapının açılmasını engelliyor.",
+        "STRUCTURE_DROP_KIND": "Yalnızca iç duvar tavandan sarkabilir.",
+        "STRUCTURE_DROP_RANGE": "Tavandan sarkan duvar tavandan 10–90 cm sarkmalı.",
+        "STRUCTURE_DROP_HEADROOM": "Duvarın altında 1,80 m’den az boşluk kalıyor (yükseltilmiş zemin ve tavan yüksekliğini kontrol edin)."
+      },
+      "structureWarnings": {
+        "STRUCTURE_HIDDEN_BY_CEILING": "Bu duvar üstündeki alçaltılmış tavandan daha az sarkıyor, bu yüzden görünmüyor."
       },
       "structureOpeningReasons": {
         "STRUCTURE_OPENING_HOST": "Bu açıklığın iç duvarı yok.",

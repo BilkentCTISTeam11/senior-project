@@ -919,7 +919,7 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
     for (let round = 0, issues = issuesNow(); round < 6 && issues.length && !rejected; round++, issues = issuesNow()) {
       const failing = new Map(issues.map((entry) => [entry.openingId, entry.code] as const));
       for (const entry of entries) {
-        const junctions = interiorWallJunctions(entry.structure, entries.map((other) => other.structure));
+        const structuresNow = entries.map((other) => other.structure);
         let moved = false;
         entry.host.placed = entry.host.placed.filter((placed, i) => {
           const code = failing.get(`${entry.structure.id}-${i}`);
@@ -927,6 +927,9 @@ function wallPass({ polygon, walls, ceilingHeight, openings, candidates, pieces,
           // JUNCTION: shift up to 0.10 m away from it, then re-run the sweep, the size floor and FIT (§4.7).
           if (code === 'STRUCTURE_OPENING_JUNCTION' && !shifted.has(placed.candidate)) {
             shifted.add(placed.candidate);
+            // P3-2g-i R7: the junctions this opening meets (a hanging wall only counts when the opening reaches above its underside).
+            const junctions = interiorWallJunctions(entry.structure, structuresNow,
+              { top: (placed.opening.sillHeight ?? 0) + placed.opening.height, ceilingHeight });
             if (shiftOut(entry.host, placed, junctions)) { moved = true; return true; }
           }
           // An accepted host's opening that still fails: the candidate host is not kept.

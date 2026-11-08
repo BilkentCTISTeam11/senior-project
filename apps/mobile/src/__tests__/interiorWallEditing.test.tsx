@@ -100,7 +100,8 @@ describe('P3-2g-f part A: interior-wall helpers', () => {
     const [body] = structureOpeningsPatchBody([opening({ captureConfidence: 'low', kind: 'WINDOW' })]);
     expect(body).toEqual({ id: 'so', structureId: 'w', type: 'DOOR', width: 0.8, height: 2.1, sillHeight: 0, offset: 0.4, swing: 'INWARD_LEFT' });
     expect(structureOpeningsPatchBody([opening({ kind: 'SLIDING_DOOR' })])[0]).toMatchObject({ kind: 'SLIDING_DOOR' });
-    expect(structuresPatchBody([{ ...S1, extra: 1 } as RoomStructure])).toEqual([{ ...S1 }]);
+    // P3-2g-i R3/I4: the stored structure is spread, not rebuilt from a key list (a future field survives a save).
+    expect(structuresPatchBody([{ ...S1, extra: 1 } as RoomStructure])).toEqual([{ ...S1, extra: 1 }]);
   });
   it('field room: the stored walls pass the Save checks; without S1 and S2 the room is still valid', () => {
     const room = { floorPolygon: fixture.floorPolygon, ceilingHeight: fixture.ceilingHeight };

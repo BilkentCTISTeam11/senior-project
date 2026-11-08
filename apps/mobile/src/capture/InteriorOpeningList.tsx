@@ -1,4 +1,4 @@
-import type { StructureIssue, StructureOpeningIssue } from '@keyif/scene-engine';
+import type { StructureIssue, StructureOpeningIssue, StructureWarning } from '@keyif/scene-engine';
 import { effectiveOpeningKind, type OpeningKind, type OpeningType, type RoomStructure, type StructureOpening } from '@keyif/scene-schema';
 import { Pressable, Text, View } from 'react-native';
 import type { TFunction } from 'i18next';
@@ -29,14 +29,15 @@ export interface InteriorSelection { kind: 'wall' | 'opening'; id: string }
  * P3-2g-g C2: an interior wall's row, "İ1 · 1,85 m · 32 cm · açıklık yok" / "İ1 · 2,73 m · 10 cm · 3 açıklık", and its
  * spoken form. Shared by the home sheet and the single-room review.
  */
-function wallRowTexts(t: TFunction, language: string, n: number, wall: Pick<RoomStructure, 'width' | 'depth'>, count: number) {
+function wallRowTexts(t: TFunction, language: string, n: number, wall: Pick<RoomStructure, 'width' | 'depth'> & Partial<Pick<RoomStructure, 'kind' | 'drop'>>, count: number) {
   const thickness = Math.round(wall.depth * 100);
   const length = formatLength(wall.width, language);
-  return {
-    label: t(count ? 'capture.openings.interiorWallRow' : 'capture.openings.interiorWallRowPlain',
-      { n, length: t('configurator.metres', { value: length }), thickness, count }),
-    spoken: t(count ? 'capture.openings.interiorWallSpoken' : 'capture.openings.interiorWallSpokenPlain', { n, length, thickness, count }),
-  };
+  // P3-2g-i: a wall hanging from the ceiling ends its row with "tavandan 40 cm" / "hangs 40 cm".
+  const drop = wall.kind === 'WALL' && wall.drop !== undefined ? t('capture.openings.interiorWallHangs', { drop: Math.round(wall.drop * 100) }) : '';
+  const label = t(count ? 'capture.openings.interiorWallRow' : 'capture.openings.interiorWallRowPlain',
+    { n, length: t('configurator.metres', { value: length }), thickness, count });
+  const spoken = t(count ? 'capture.openings.interiorWallSpoken' : 'capture.openings.interiorWallSpokenPlain', { n, length, thickness, count });
+  return { label: drop ? `${label} · ${drop}` : label, spoken: drop ? `${spoken}, ${drop}` : spoken };
 }
 
 /** A tappable row whose text keeps its own testID (the text itself, as the read-only rows had). */
@@ -60,7 +61,7 @@ function SelectableRow({ testID, textTestID, label, spoken, selected, onPress }:
  * `InteriorWallList` (P3-2g-f).
  */
 export function InteriorOpeningList({ structures, structureOpenings, removedIds, selected = null, onSelect }: {
-  structures: readonly Pick<RoomStructure, 'id' | 'kind' | 'width' | 'depth'>[];
+  structures: readonly (Pick<RoomStructure, 'id' | 'kind' | 'width' | 'depth'> & Partial<Pick<RoomStructure, 'drop'>>)[];
   structureOpenings: readonly InteriorOpening[] | undefined;
   removedIds?: ReadonlySet<string>;
   selected?: InteriorSelection | null;
@@ -129,7 +130,7 @@ export interface WallThicknessControl {
  */
 export function InteriorWallList({
   structures, structureOpenings, numbers, selectedWallId, selectedOpeningId, disabled, browsable = false, status = '',
-  wallIssues = [], openingIssues = [], thickness, onSelectWall, onSelectOpening, onRemoveWall, onRemoveOpening, onKind,
+  wallIssues = [], openingIssues = [], warnings = [], thickness, onSelectWall, onSelectOpening, onRemoveWall, onRemoveOpening, onKind,
 }: {
   structures: readonly RoomStructure[];
   structureOpenings: readonly StructureOpening[];
@@ -145,6 +146,8 @@ export function InteriorWallList({
   /** `validateStructures` / `validateStructureOpenings` issues of the draft, under their rows (they block Save). */
   wallIssues?: readonly StructureIssue[];
   openingIssues?: readonly StructureOpeningIssue[];
+  /** P3-2g-i: `structureWarnings` of the draft (a beam hidden inside a dropped ceiling); they never block Save. */
+  warnings?: readonly StructureWarning[];
   thickness?: WallThicknessControl;
   onSelectWall: (id: string | null) => void;
   onSelectOpening: (id: string | null) => void;
@@ -156,6 +159,7 @@ export function InteriorWallList({
   useAnnouncement(status || null);
   const walls = structures.filter((structure) => structure.kind === 'WALL' && numbers.has(structure.id));
   if (!walls.length && !status && !wallIssues.length && !openingIssues.length) return null;
+  const hangingReason = t('capture.openings.hangingNoOpenings');
   const metres = (value: number) => t('configurator.metres', { value: formatLength(value, i18n.language) });
   const selectable = !disabled || browsable;
   // Issues without a listed row (TOO_MANY_STRUCTURES, a column, an opening without its host) still block Save: they
@@ -188,6 +192,10 @@ export function InteriorWallList({
           onPress={() => onRemoveWall(wall.id)}>{t('capture.openings.interiorWallRemove')}</Button>}
         {selected && thickness && <ThicknessSteps n={n} depth={wall.depth} face={thickness.fixedFace(wall.id)} disabled={disabled}
           onStep={(step) => thickness.onStep(wall.id, step)} onFace={(face) => thickness.onFixedFace(wall.id, face)} />}
+        {selected && wall.drop !== undefined && <Text testID={`capture-interior-wall-hanging-note-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={{ color: colors.ink[700] }}>{hangingReason}</Text>}
+        {warnings.filter((warning) => warning.structureId === wall.id).map((warning) => <Text key={warning.code} testID={`capture-interior-wall-warning-${n}-${warning.code}`}
+          maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(`capture.openings.structureWarnings.${warning.code}`)}</Text>)}
         {issues.map((issue, i) => <Text key={`${issue.code}-${i}`} testID={`capture-interior-wall-issue-${n}-${issue.code}`} maxFontSizeMultiplier={MAX_FONT_SCALE}
           style={{ color: colors.danger }}>{t(`capture.openings.structureReasons.${issue.code}`)}</Text>)}
         {openings.map((opening) => {
@@ -201,9 +209,11 @@ export function InteriorWallList({
             {open && <>
               <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.type')}</Text>
               <ChipRow>
-                {OPENING_KINDS.map((value) => <Chip key={value} testID={`capture-interior-opening-kind-${value}`} active={kind === value} disabled={disabled}
+                {OPENING_KINDS.map((value) => <Chip key={value} testID={`capture-interior-opening-kind-${value}`} active={kind === value} disabled={disabled || wall.drop !== undefined}
                   onPress={() => onKind(opening.id, value)}>{t(`capture.openings.kinds.${value}`)}</Chip>)}
               </ChipRow>
+              {wall.drop !== undefined && <Text testID="capture-interior-opening-hanging-note" maxFontSizeMultiplier={MAX_FONT_SCALE}
+                style={{ color: colors.ink[700] }}>{hangingReason}</Text>}
               <Button testID="capture-interior-opening-remove" size="sm" variant="dangerOutline" disabled={disabled}
                 onPress={() => onRemoveOpening(opening.id)}>{t('capture.openings.interiorOpeningRemove')}</Button>
             </>}

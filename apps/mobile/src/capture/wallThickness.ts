@@ -1,5 +1,5 @@
 import {
-  convexPolygonsOverlap, interiorWallAxis, STRUCTURE_LIMITS, structureCorners, validateStructureOpenings, validateStructures,
+  convexPolygonsOverlap, interiorWallAxis, isHangingWall, STRUCTURE_LIMITS, structureCorners, validateStructureOpenings, validateStructures,
   type StructureIssue, type StructureOpeningIssue,
 } from '@keyif/scene-engine';
 import type { RoomStructure, StructureOpening, Vec2 } from '@keyif/scene-schema';
@@ -92,6 +92,8 @@ export function retrimmedTees(
   const shifts = new Map<string, number>();
   const next = structures.map((other) => {
     if (other.id === before.id || other.kind !== 'WALL' || Math.abs(delta) < 1e-12) return other;
+    // P3-2g-i R7: a full wall and a beam do not share a face, so thickening one never moves the other.
+    if (isHangingWall(other) !== isHangingWall(before)) return other;
     const o = interiorWallAxis(other);
     const across = dot(o.dir, axis.normal);
     if (Math.abs(across) < TEE_COS) return other;
@@ -185,10 +187,10 @@ export function wallThicknessStep(
   // Only the edited wall is checked against the others as they were: the walls `retrimmedTees` moved are square to it
   // (never lying on it), and their own changes went through `validateStructures` above.
   const others = structures.filter((structure) => structure.id !== id);
-  if (others.some((other) => other.kind === 'WALL' && lyingOn(after, other) && !lyingOn(before, other))) {
+  if (others.some((other) => other.kind === 'WALL' && isHangingWall(other) === isHangingWall(after) && lyingOn(after, other) && !lyingOn(before, other))) {
     return { ok: false, reason: { group: 'addWall.reasons', code: 'ON_WALL' } };
   }
-  const columns = others.filter((other) => other.kind === 'COLUMN');
+  const columns = isHangingWall(after) ? [] : others.filter((other) => other.kind === 'COLUMN');
   if (columns.some((column) => convexPolygonsOverlap(structureCorners(after), structureCorners(column))
     && !convexPolygonsOverlap(structureCorners(before), structureCorners(column)))) {
     return { ok: false, reason: { group: 'addWall.reasons', code: 'COLUMN' } };

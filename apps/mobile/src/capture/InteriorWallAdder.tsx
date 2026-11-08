@@ -1,8 +1,9 @@
 import type { RoomDocument, RoomStructure, StructureOpening, Vec2 } from '@keyif/scene-schema';
 import { useState } from 'react';
-import { Modal, ScrollView, Text, View } from 'react-native';
+import { Modal, ScrollView, Switch, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
+import { STRUCTURE_DROP_CAPABILITY, useServerCapability } from '../api/serverCapabilities';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
 import { formatLength } from '../rooms/configurator';
 import { usePlanScrollLock } from '../rooms/planScrollLock';
@@ -13,7 +14,8 @@ import { useAnnouncement } from '../ui/announce';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { newSessionId } from './homeCapture';
 import {
-  NEW_WALL_THICKNESS, newInteriorWall, newInteriorWallReasons, nudgedEnds, snapDirection, snapInteriorPoint, withMarkedLength, type MarkedEnd, type NewWallReason,
+  DEFAULT_DROP_CM, DROP_STEP_CM, maxDropCm, MIN_DROP_CM, NEW_WALL_THICKNESS, newInteriorWall, newInteriorWallReasons, nudgedEnds, snapDirection, snapInteriorPoint,
+  withMarkedLength, type MarkedEnd, type NewWallReason, type StructureCheckRoom,
 } from './interiorWallEdits';
 import type { ReviewOpening } from './OpeningList';
 
@@ -49,11 +51,15 @@ const endAt = (ends: readonly MarkedEnd[], point: Vec2, radius: number): 0 | 1 |
  * active end, the side shift moves both, and a ±1 cm stepper sets the thickness (5–50 cm). Two fingers on the plan stop
  * the sheet's scroll, so the pinch stays on the plan (`usePlanScrollLock`).
  */
-export function InteriorWallAdder({ document, polygon, ceilingHeight, openings, structures, structureOpenings, structureLabels, objects, disabled, onApply, onClose }: {
+export function InteriorWallAdder({ document, polygon, ceilingHeight, raisedAreas, ceilingAreas, ceilingFrame, openings, structures, structureOpenings, structureLabels, objects, disabled, onApply, onClose }: {
   /** The sheet's plan document (outer openings of the draft). */
   document: RoomDocument;
   polygon: Vec2[];
   ceilingHeight: number;
+  /** P3-2g-i: the loaded room's raised floor, dropped ceiling and frame (headroom under a hanging wall); none when absent. */
+  raisedAreas?: RoomDocument['raisedAreas'];
+  ceilingAreas?: RoomDocument['ceilingAreas'];
+  ceilingFrame?: RoomDocument['ceilingFrame'];
   openings: readonly ReviewOpening[];
   /** The draft structures and their openings (the new wall is checked against them). */
   structures: readonly RoomStructure[];
@@ -71,6 +77,11 @@ export function InteriorWallAdder({ document, polygon, ceilingHeight, openings, 
   const [active, setActive] = useState<0 | 1>(1);
   const [nudge, setNudge] = useState(0);
   const [thicknessCm, setThicknessCm] = useState(Math.round(NEW_WALL_THICKNESS * 100));
+  // P3-2g-i: "Tavandan sarkan" is offered only when the server carries `drop` (GET /health `structure-drop@1`).
+  const dropSupported = useServerCapability(STRUCTURE_DROP_CAPABILITY);
+  const [hangsOn, setHangsOn] = useState(false);
+  const [dropChoiceCm, setDropChoiceCm] = useState(DEFAULT_DROP_CM);
+  const hangs = hangsOn && dropSupported;
   const planScroll = usePlanScrollLock();
   const { pinned, showPanel, maxWidth: planMaxWidth } = usePinnedPlan();
   // A fresh id per sheet (stored verbatim by the API, §12 A1).
@@ -90,9 +101,14 @@ export function InteriorWallAdder({ document, polygon, ceilingHeight, openings, 
     setEnds(active === 0 ? [moved, fixed] : [fixed, moved]);
   };
   const thickness = thicknessCm / 100;
-  const wall = ends.length === 2 ? newInteriorWall(polygon, ends[0]!.point, ends[1]!.point, id, thickness) : null;
+  const checkRoom: StructureCheckRoom = { floorPolygon: polygon, ceilingHeight, raisedAreas, ceilingAreas, ceilingFrame };
+  const flat = ends.length === 2 ? newInteriorWall(polygon, ends[0]!.point, ends[1]!.point, id, thickness) : null;
+  // R1: the drop is clamped live, so `h − drop − the highest raised floor under the wall` stays at 1.80 m or more.
+  const maxDrop = maxDropCm(checkRoom, flat);
+  const dropCm = Math.max(MIN_DROP_CM, Math.min(dropChoiceCm, maxDrop));
+  const wall = flat && hangs ? newInteriorWall(polygon, ends[0]!.point, ends[1]!.point, id, thickness, dropCm) : flat;
   const reasons: NewWallReason[] = wall
-    ? newInteriorWallReasons({ floorPolygon: polygon, ceilingHeight }, openings, structures, structureOpenings, wall)
+    ? newInteriorWallReasons(checkRoom, openings, structures, structureOpenings, wall)
     : ends.length === 2 ? ['LENGTH'] : [];
   const length = markedLength(ends);
   const metres = (value: number) => formatLength(value, i18n.language);
@@ -172,6 +188,21 @@ export function InteriorWallAdder({ document, polygon, ceilingHeight, openings, 
               accessibilityLabel={t('capture.openings.addWall.thicknessPlus')}
               onPress={() => setThicknessCm((value) => Math.min(MAX_THICKNESS_CM, value + 1))}>{t('capture.openings.addWall.thicknessStepPlus')}</Button>
           </View>
+          {dropSupported && <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing[2], minHeight: 44 }}>
+            <Switch testID="interior-wall-add-hangs" accessibilityLabel={t('capture.openings.addWall.hangs')} value={hangs} disabled={disabled}
+              onValueChange={setHangsOn} />
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1 }}>{t('capture.openings.addWall.hangs')}</Text>
+          </View>}
+          {hangs && <>
+            <Text testID="interior-wall-add-drop" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.addWall.drop', { value: dropCm })}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
+              <Button testID="interior-wall-add-drop-minus" size="sm" variant="secondary" disabled={disabled || dropCm - DROP_STEP_CM < MIN_DROP_CM}
+                accessibilityLabel={t('capture.openings.addWall.dropMinus')} onPress={() => setDropChoiceCm(dropCm - DROP_STEP_CM)}>{t('capture.openings.addWall.dropStepMinus')}</Button>
+              <Button testID="interior-wall-add-drop-plus" size="sm" variant="secondary" disabled={disabled || dropCm + DROP_STEP_CM > maxDrop}
+                accessibilityLabel={t('capture.openings.addWall.dropPlus')} onPress={() => setDropChoiceCm(dropCm + DROP_STEP_CM)}>{t('capture.openings.addWall.dropStepPlus')}</Button>
+            </View>
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.addWall.dropHelp')}</Text>
+          </>}
           <Text testID="interior-wall-add-nudge" maxFontSizeMultiplier={MAX_FONT_SCALE}>
             {t('capture.openings.addWall.nudge', { value: Math.round(nudge * 100) })}
           </Text>

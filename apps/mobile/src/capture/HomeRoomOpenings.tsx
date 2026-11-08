@@ -1,5 +1,5 @@
 import { ApiError } from '@keyif/api-client';
-import { MAX_STRUCTURES } from '@keyif/scene-engine';
+import { MAX_STRUCTURES, structureWarnings } from '@keyif/scene-engine';
 import { effectiveOpeningKind, kindAllowed, RoomDocumentSchema, toCaptureKey, type OpeningKind, type RoomDocument, type RoomStructure, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
@@ -24,7 +24,7 @@ import { InteriorWallList, WallCandidateList, type WallCandidateRow } from './In
 import { InteriorWallAdder } from './InteriorWallAdder';
 import {
   interiorDraftIssues, interiorOpeningsToCheck, interiorWallNumbers, isWallCandidate, removeInteriorWall, wallFromObject, removeStructureOpening, structureOpeningsPatchBody,
-  structureOpeningWithKind, structuresPatchBody,
+  structureOpeningWithKind, structuresPatchBody, type StructureCheckRoom,
 } from './interiorWallEdits';
 import { addStateOnWall, OpeningEditor, OpeningList, OpeningWallPicker, type AddState, type InteriorCheckRow, type ReviewOpening } from './OpeningList';
 import { mergeReviewOpenings, reconcileToSpan, substituteEditedOpening, type CapturedOpening, type ReconcileSides } from './openingEdits';
@@ -50,6 +50,9 @@ interface Loaded {
   wallNumbers: Map<string, number>;
   /** P3-2g-h A4: the room's dropped ceiling (one at most), drawn on the plan and removable with "Bu bir dolap". */
   ceilingAreas: RoomDocument['ceilingAreas'];
+  /** P3-2g-i: the room's raised floor and ceiling frame, for the headroom and hidden-by-ceiling checks of hanging walls. */
+  raisedAreas: RoomDocument['raisedAreas'];
+  ceilingFrame: RoomDocument['ceilingFrame'];
 }
 
 /** P3-2g-f: the sheet's draft of the interior walls and their openings (removed walls take their openings along). */
@@ -68,6 +71,8 @@ function loadedOf(room: RoomDetail): Loaded | null {
     structureOpenings: parsed.data.structureOpenings ?? [],
     wallNumbers: interiorWallNumbers(parsed.data.structures ?? []),
     ceilingAreas: parsed.data.ceilingAreas,
+    raisedAreas: parsed.data.raisedAreas,
+    ceilingFrame: parsed.data.ceilingFrame,
   };
 }
 const interiorOf = (loaded: Loaded): InteriorDraft => ({ structures: loaded.structures, structureOpenings: loaded.structureOpenings });
@@ -257,13 +262,19 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     </Modal>;
   }
   const input = { floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight };
+  // P3-2g-i: the checks run against the loaded room's raised floor and (unless the sheet removes it) its dropped ceiling.
+  const checkRoom: StructureCheckRoom = {
+    floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight, raisedAreas: loaded.raisedAreas,
+    ceilingAreas: ceilingRemoved ? [] : loaded.ceilingAreas, ceilingFrame: loaded.ceilingFrame,
+  };
+  const wallWarnings = structureWarnings({ ...checkRoom, ceilingAreas: checkRoom.ceilingAreas ?? [], structures: interior.structures });
   // P3-2g §6.3: an opening moved into a structure blocks Save (the PATCH would answer STRUCTURE_INVALID); against the
   // draft structures, so a removed wall no longer conflicts (P3-2g-f §7).
   const issues = [...validateCapturedOpenings(loaded.polygon, draft, loaded.ceilingHeight),
     ...validateOpeningsAgainstStructures(loaded.polygon, draft, interior.structures, loaded.ceilingHeight)];
   // P3-2g-f §12 item 7: when the interior walls are sent, the API's structure checks run here first.
   const interiorIssues = interiorDirty
-    ? interiorDraftIssues({ floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight }, draft, interior.structures, interior.structureOpenings)
+    ? interiorDraftIssues(checkRoom, draft, interior.structures, interior.structureOpenings)
     : { structures: [], openings: [] };
   const blocking = issues.some((issue) => issue.blocking) || interiorIssues.structures.length > 0 || interiorIssues.openings.length > 0;
   const edited = draft.map((opening) => !opening.id
@@ -310,7 +321,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const convertObject = (id: string) => {
     const object = objects.find((candidate) => candidate.id === id);
     if (locked || !object) return;
-    const result = wallFromObject({ floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight }, draft, interior.structures,
+    const result = wallFromObject(checkRoom, draft, interior.structures,
       interior.structureOpenings, object, newSessionId());
     if (!result.ok) {
       setObjectReasons({ id, texts: result.reasons.map((reason) => t(`capture.openings.addWall.reasons.${reason}`)) });
@@ -390,7 +401,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
     if (locked || !wall) return;
     const face = fixedFaceOf(id);
     // The loaded walls let a step back to the stored thickness restore them exactly (the draft is clean again).
-    const result = wallThicknessStep({ floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight }, draft, interior.structures,
+    const result = wallThicknessStep(checkRoom, draft, interior.structures,
       interior.structureOpenings, id, stepCm, face, { structures: loaded.structures, structureOpenings: loaded.structureOpenings });
     if (!result) return;
     if (!result.ok) {
@@ -535,7 +546,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const document: RoomDocument = {
     schemaVersion: 1, source: 'CAPTURE', originClass: 'A', floorPolygon: loaded.polygon, ceilingHeight: loaded.ceilingHeight,
     openings: draft.map((opening, i) => ({ ...opening, id: opening.id ?? `draft-${i}`, sillHeight: opening.sillHeight ?? 0, swing: opening.swing ?? 'NONE' })),
-    capturedObjects: [], raisedAreas: [], ceilingAreas: ceilingRemoved ? [] : loaded.ceilingAreas, structures: interior.structures, structureOpenings: interior.structureOpenings,
+    capturedObjects: [], raisedAreas: loaded.raisedAreas, ceilingAreas: ceilingRemoved ? [] : loaded.ceilingAreas, structures: interior.structures, structureOpenings: interior.structureOpenings,
   } as RoomDocument;
   const highlight = selected !== null && draft[selected] ? document.openings[selected]?.id : undefined;
   const planWall = reviewSelectedWall({ selectedOpening: selected !== null ? draft[selected] : null, adding });
@@ -630,7 +641,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
           onSelect={select} onAddStart={(mode) => { selectInterior(null, null); setAdding({ mode }); }} />
         <InteriorWallList structures={interior.structures} structureOpenings={interior.structureOpenings} numbers={numbers}
           selectedWallId={selectedWallId} selectedOpeningId={selectedInteriorId} disabled={locked} browsable={!saving} status={interiorStatus}
-          wallIssues={interiorIssues.structures} openingIssues={interiorIssues.openings}
+          wallIssues={interiorIssues.structures} openingIssues={interiorIssues.openings} warnings={wallWarnings}
           thickness={{ fixedFace: fixedFaceOf, onStep: stepThickness, onFixedFace: setFixedFace }}
           onSelectWall={(id) => selectInterior(id, null)} onSelectOpening={(id) => selectInterior(null, id)}
           onRemoveWall={removeWall} onRemoveOpening={removeInteriorOpening} onKind={setInteriorKind} />
@@ -674,6 +685,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
         ceilingHeight={loaded.ceilingHeight} openings={draft} index={selected} connectedIds={connectedIds} disabled={locked} objects={planObjects}
         onApply={onApply} onRemove={onRemove} onMerge={onMerge} onAnnounce={setStatus} onClose={() => setSelected(null)} />}
       {addingWall && <InteriorWallAdder document={document} polygon={loaded.polygon} ceilingHeight={loaded.ceilingHeight} openings={draft}
+        raisedAreas={loaded.raisedAreas} ceilingAreas={checkRoom.ceilingAreas} ceilingFrame={loaded.ceilingFrame}
         structures={interior.structures} structureOpenings={interior.structureOpenings} structureLabels={structureLabels} objects={planObjects}
         disabled={locked} onApply={addWall} onClose={() => setAddingWall(false)} />}
       {adding?.opening && <OpeningEditor key="add" polygon={loaded.polygon} ceilingHeight={loaded.ceilingHeight} openings={draft}

@@ -1,6 +1,7 @@
 import {
-  convexPolygonsOverlap, DEFAULT_INTERIOR_WALL_THICKNESS, ensureCounterClockwise, interiorWallAxis, interiorWallFromAttachment, MAX_STRUCTURES,
-  structureCorners, validateStructureOpenings, validateStructures, wallsOf, type StructureIssue, type StructureOpeningIssue, type WallSegment,
+  areaOutline, convexPolygonsOverlap, DEFAULT_INTERIOR_WALL_THICKNESS, ensureCounterClockwise, HANGING_DROP_LIMITS, interiorWallAxis, interiorWallFromAttachment,
+  isHangingWall, MAX_STRUCTURES, MIN_HEADROOM, structureCorners, validateStructureOpenings, validateStructures, wallsOf, type StructureIssue,
+  type StructureOpeningIssue, type WallSegment,
 } from '@keyif/scene-engine';
 import {
   effectiveOpeningKind, kindAllowed, type CapturedObject, type OpeningCaptureConfidence, type OpeningKind, type RoomDocument, type RoomStructure, type StructureOpening, type Vec2,
@@ -90,8 +91,8 @@ export interface StructureCheckRoom {
   floorPolygon: Vec2[]; ceilingHeight: number;
   raisedAreas?: RoomDocument['raisedAreas']; ceilingAreas?: RoomDocument['ceilingAreas']; ceilingFrame?: RoomDocument['ceilingFrame'];
 }
-// TODO(P3-2g-i i3): raisedAreas and ceilingAreas default to none here; they must come from the loaded room once
-// hanging walls can be added on mobile (headroom and hidden-by-ceiling depend on them).
+// P3-2g-i i3: callers pass the loaded room's raisedAreas and ceilingAreas (headroom under a hanging wall and the
+// hidden-by-ceiling note depend on them); only a caller without a loaded room leaves them out.
 export const structureCheckRoom = (room: StructureCheckRoom) => ({
   ceilingHeight: room.ceilingHeight, raisedAreas: room.raisedAreas ?? [], ceilingAreas: room.ceilingAreas ?? [], ceilingFrame: room.ceilingFrame,
 });
@@ -123,10 +124,50 @@ export function structureOpeningsPatchBody(structureOpenings: readonly Structure
   }));
 }
 
-/** The PATCH `structures`: the schema fields only, ids kept (stored verbatim, §12 A1). */
+/**
+ * The PATCH `structures`: each stored structure as it is, ids kept (stored verbatim, §12 A1). P3-2g-i R3/I4: it is spread,
+ * not rebuilt from a key list, so a field such as `drop` survives a save; a structure without `drop` (the switch was
+ * turned off) sends none.
+ */
 export function structuresPatchBody(structures: readonly RoomStructure[]) {
-  return structures.map(({ id, kind, shape, x, z, width, depth, rotationY }) => ({ id, kind, shape, x, z, width, depth, rotationY }));
+  return structures.map((structure) => {
+    const body = { ...structure };
+    if (body.drop === undefined) delete body.drop;
+    return body;
+  });
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * P3-2g-i (i3): walls hanging from the ceiling.
+ * ------------------------------------------------------------------------------------------------------------- */
+
+/** The drop stepper, whole centimetres: 10–90 cm in 5 cm steps, 40 cm to start. */
+export const DROP_STEP_CM = 5;
+export const MIN_DROP_CM = Math.round(HANGING_DROP_LIMITS.min * 100);
+export const MAX_DROP_CM = Math.round(HANGING_DROP_LIMITS.max * 100);
+export const DEFAULT_DROP_CM = 40;
+
+/**
+ * R1: the largest drop (whole 5 cm steps, at most 90 cm) that keeps `h − drop − highest raised floor under the wall ≥ 1.80 m`.
+ * The raised floor is the highest area whose outline (`areaOutline`) overlaps the wall's footprint; without a wall yet,
+ * the highest raised area of the room. Below the 10 cm minimum there is no valid drop (the result is under `MIN_DROP_CM`).
+ */
+export function maxDropCm(room: Pick<StructureCheckRoom, 'ceilingHeight' | 'raisedAreas'>, wall?: Pick<RoomStructure, 'x' | 'z' | 'width' | 'depth' | 'rotationY' | 'shape'> | null): number {
+  const corners = wall ? structureCorners(wall as RoomStructure) : null;
+  const floor = (room.raisedAreas ?? []).reduce((max, area) =>
+    area.elevation > max && (!corners || convexPolygonsOverlap(corners, areaOutline(area))) ? area.elevation : max, 0);
+  const headroom = room.ceilingHeight - MIN_HEADROOM - floor;
+  return Math.min(MAX_DROP_CM, Math.floor((headroom * 100 + 1e-6) / DROP_STEP_CM) * DROP_STEP_CM);
+}
+
+/** The wall with a `drop` of `cm`, or without any when `cm` is null (the switch is off: `drop` is removed explicitly). */
+export function withDrop(wall: RoomStructure, cm: number | null): RoomStructure {
+  const { drop: _drop, ...rest } = wall;
+  return cm === null ? rest : { ...rest, drop: Math.round(cm) / 100 };
+}
+
+/** Wall rows: the drop in whole centimetres, or null for a wall that does not hang. */
+export const dropCmOf = (wall: Pick<RoomStructure, 'kind' | 'drop'>): number | null => isHangingWall(wall) ? Math.round(wall.drop! * 100) : null;
 
 /* ---------------------------------------------------------------------------------------------------------------
  * P3-2g-f part B (f3): add an interior wall from two taps (§5 with §12 items 2–4).
@@ -240,7 +281,14 @@ function wallsAt(walls: readonly WallSegment[], point: Vec2): WallSegment[] {
  * angle gets the capture's corner trim (`trimOf`, with the 2 mm inset); any other end is used as marked
  * (`structureOf`). Null for coincident ends or nothing left after the trims.
  */
-export function newInteriorWall(polygon: readonly Vec2[], start: Vec2, end: Vec2, id: string, thickness = NEW_WALL_THICKNESS): RoomStructure | null {
+export function newInteriorWall(
+  polygon: readonly Vec2[], start: Vec2, end: Vec2, id: string, thickness = NEW_WALL_THICKNESS, dropCm: number | null = null,
+): RoomStructure | null {
+  const wall = builtInteriorWall(polygon, start, end, id, thickness);
+  return wall && dropCm !== null ? withDrop(wall, dropCm) : wall;
+}
+
+function builtInteriorWall(polygon: readonly Vec2[], start: Vec2, end: Vec2, id: string, thickness: number): RoomStructure | null {
   const walls = wallsOf(ensureCounterClockwise(polygon));
   const v = sub(end, start);
   const marked = Math.hypot(v[0], v[1]);
@@ -327,7 +375,7 @@ export function nudgedEnds(
 }
 
 export type NewWallReason =
-  | 'COUNT' | 'LENGTH' | 'OUTSIDE' | 'CROSSING' | 'ON_WALL' | 'COLUMN' | 'BLOCKS_OPENING' | 'DOOR_SWING' | 'SIZE' | 'JUNCTION' | 'OPENING';
+  | 'COUNT' | 'LENGTH' | 'OUTSIDE' | 'CROSSING' | 'ON_WALL' | 'COLUMN' | 'BLOCKS_OPENING' | 'DOOR_SWING' | 'HEADROOM' | 'SIZE' | 'JUNCTION' | 'OPENING';
 const CROSS_MARGIN = 0.01;
 const ON_WALL_SIN = Math.sin((3 * Math.PI) / 180);
 const ON_WALL_OVERLAP = 0.02;
@@ -378,18 +426,22 @@ export function newInteriorWallReasons(
     else if (issue.code === 'STRUCTURE_OUTSIDE') reasons.add('OUTSIDE');
     else if (issue.code === 'STRUCTURE_BLOCKS_OPENING') reasons.add('BLOCKS_OPENING');
     else if (issue.code === 'STRUCTURE_DOOR_SWING') reasons.add('DOOR_SWING');
+    else if (issue.code === 'STRUCTURE_DROP_HEADROOM') reasons.add('HEADROOM');
     else reasons.add('SIZE');
   }
-  if (structures.some((other) => other.kind === 'WALL' && crossesThrough(wall, other))) reasons.add('CROSSING');
-  if (structures.some((other) => other.kind === 'WALL' && lyingOn(wall, other))) reasons.add('ON_WALL');
+  // P3-2g-i R7: a hanging wall may cross a full wall or a column (and the other way round): the three rules below apply
+  // only between two walls that both hang or both stand full height; a column never hangs.
+  const hanging = isHangingWall(wall);
+  if (structures.some((other) => other.kind === 'WALL' && isHangingWall(other) === hanging && crossesThrough(wall, other))) reasons.add('CROSSING');
+  if (structures.some((other) => other.kind === 'WALL' && isHangingWall(other) === hanging && lyingOn(wall, other))) reasons.add('ON_WALL');
   const corners = structureCorners(wall);
-  if (structures.some((other) => other.kind === 'COLUMN' && convexPolygonsOverlap(corners, structureCorners(other)))) reasons.add('COLUMN');
+  if (!hanging && structures.some((other) => other.kind === 'COLUMN' && convexPolygonsOverlap(corners, structureCorners(other)))) reasons.add('COLUMN');
   const key = (issue: StructureOpeningIssue) => `${issue.openingId}:${issue.code}`;
   const before = new Set(validateStructureOpenings({ ceilingHeight: room.ceilingHeight, structures: [...structures], structureOpenings: [...structureOpenings] }).map(key));
   for (const issue of validateStructureOpenings({ ceilingHeight: room.ceilingHeight, structures: next, structureOpenings: [...structureOpenings] })) {
     if (!before.has(key(issue))) reasons.add(issue.code === 'STRUCTURE_OPENING_JUNCTION' ? 'JUNCTION' : 'OPENING');
   }
-  const order: NewWallReason[] = ['COUNT', 'LENGTH', 'OUTSIDE', 'CROSSING', 'ON_WALL', 'COLUMN', 'BLOCKS_OPENING', 'DOOR_SWING', 'SIZE', 'JUNCTION', 'OPENING'];
+  const order: NewWallReason[] = ['COUNT', 'LENGTH', 'OUTSIDE', 'CROSSING', 'ON_WALL', 'COLUMN', 'BLOCKS_OPENING', 'DOOR_SWING', 'HEADROOM', 'SIZE', 'JUNCTION', 'OPENING'];
   return order.filter((reason) => reasons.has(reason));
 }
 
@@ -424,7 +476,7 @@ function objectBar(object: ObjectFootprint): Bar {
 export function isBuiltIntoWall(object: ObjectFootprint & { visible?: boolean }, structures: readonly RoomStructure[]): boolean {
   if (object.visible === false) return false;
   const bar = objectBar(object);
-  return structures.some((structure) => structure.kind === 'WALL' && lyingOn(structure, bar, BUILT_IN_MARGIN));
+  return structures.some((structure) => structure.kind === 'WALL' && !isHangingWall(structure) && lyingOn(structure, bar, BUILT_IN_MARGIN));
 }
 
 /**
@@ -474,7 +526,7 @@ export type ObjectWallResult = { ok: true; structure: RoomStructure; shifted: nu
  * not enough it is refused with the reasons. Then the part B checks (`newInteriorWallReasons`) decide.
  */
 export function wallFromObject(
-  room: { floorPolygon: Vec2[]; ceilingHeight: number }, openings: readonly OuterOpening[],
+  room: StructureCheckRoom, openings: readonly OuterOpening[],
   structures: readonly RoomStructure[], structureOpenings: readonly StructureOpening[], object: ObjectFootprint, id: string,
 ): ObjectWallResult {
   const base = wallOnObject(room.floorPolygon, object, id);
