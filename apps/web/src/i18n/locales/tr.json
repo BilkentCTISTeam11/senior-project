@@ -137,7 +137,10 @@
     "choose": "Konum seç",
     "detecting": "Konum algılanıyor…",
     "detect": "Konumumu otomatik algıla",
-    "pickCity": "Ya da şehir seç"
+    "pickCity": "Ya da şehir seç",
+    "denied": "Konum izni reddedildi. Tarayıcı ayarlarından izin verebilir veya bir şehir seçebilirsin.",
+    "unavailable": "Konumun şu anda alınamıyor. Lütfen tekrar dene veya bir şehir seç.",
+    "unresolved": "Bu konum için Türkiye'de bir şehir bulunamadı. Listeden seçebilirsin."
   },
   "auth": {
     "signIn": "Giriş yap",
@@ -2723,6 +2726,10 @@
   "discover": {
     "signInTitle": "Odalarını kaydet, satıcılara yaz",
     "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
+    "cityFilter": "{{city}} mağazaları",
+    "clearCity": "Filtreyi kaldır: {{city}} mağazaları",
+    "emptyCity": "{{city}} için henüz mağaza yok.",
+    "showAll": "Tüm ürünleri göster",
     "home": {
       "explore": "Keşfet"
     }

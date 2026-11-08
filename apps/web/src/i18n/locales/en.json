@@ -137,7 +137,10 @@
     "choose": "Choose location",
     "detecting": "Detecting location…",
     "detect": "Auto-detect my location",
-    "pickCity": "Or pick a city"
+    "pickCity": "Or pick a city",
+    "denied": "Location permission was denied. Allow it in your browser settings or choose a city.",
+    "unavailable": "Your location is unavailable right now. Try again or choose a city.",
+    "unresolved": "We couldn't find a city in Türkiye for this location. Choose one from the list."
   },
   "auth": {
     "signIn": "Sign in",
@@ -2723,6 +2726,10 @@
   "discover": {
     "signInTitle": "Save rooms and message vendors",
     "signInBody": "Browsing is open to everyone. An account unlocks My Rooms.",
+    "cityFilter": "Stores in {{city}}",
+    "clearCity": "Remove filter: Stores in {{city}}",
+    "emptyCity": "There aren't any stores in {{city}} yet.",
+    "showAll": "Show all products",
     "home": {
       "explore": "Explore"
     }
