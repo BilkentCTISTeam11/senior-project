@@ -222,8 +222,8 @@ describe('CV2-16g3a tables', () => {
       [140, 200, 280].map((w) => prices[g3aAssetId(look, colour, w)]);
     expect(row('santuk-tul', 'ekru')).toEqual([900, 1250, 1700]);
     expect(row('kruse-tul', 'beyaz')).toEqual([1000, 1400, 1900]);
-    expect(row('keten-fon', 'bej')).toEqual([1400, 1900, 2600]);
-    expect(row('kadife-fon', 'gri')).toEqual([1800, 2500, 3400]);
+    expect(row('keten-fon', 'bej')).toEqual([1800, 2200, 2900]);
+    expect(row('kadife-fon', 'gri')).toEqual([2100, 2800, 3600]);
     expect(G3A_PRICE_BAND).toEqual({ min: 500, max: 5000 });
     const mutate = (fn: (p: Record<string, number>) => void) => {
       const copy = { ...prices };
@@ -249,10 +249,12 @@ describe('CV2-16g3a tables', () => {
       if (layer === 'tul') {
         expect(price).toBeGreaterThanOrEqual(2 * 250);
         expect(price).toBeLessThanOrEqual(2 * 1850);
+      } else {
+        expect(price).toBeGreaterThanOrEqual(2 * 900);
+        expect(price).toBeLessThanOrEqual(2 * 2500);
       }
     }
-    // Known: keten-fon 140 (1,400) is below 2 x 900 if the fon band is per panel; the leaf band enforced is 500-5000.
-    expect(g3aReviewedPrices()['perde-keten-fon-bej-140']).toBe(1400);
+    expect(g3aReviewedPrices()['perde-keten-fon-bej-140']).toBe(1800);
   });
 });
 

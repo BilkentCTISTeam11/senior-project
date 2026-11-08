@@ -129,7 +129,7 @@ describe('g3a verifyOpeningDelta (synthetic receipts and GLBs)', () => {
         .productPrices,
     );
     expect(prices[CANARY]).toBe(1250);
-    expect(prices['perde-kadife-fon-zumrut-280']).toBe(3400);
+    expect(prices['perde-kadife-fon-zumrut-280']).toBe(3600);
     // the reviewed copy
     const names = new Map(delta.verified.selected.map((s) => [s.record.modelId, s.record.nameTr]));
     expect(names.get(CANARY)).toBe('Şantuk Tül Perde, Ekru — 200 × 250 cm (çift kanat)');

@@ -47,12 +47,12 @@ const G3A_LOOK_COPY: Readonly<Record<string, G3aLookCopy>> = Object.freeze({
   'keten-fon': {
     nameTr: 'Keten Fon Perde',
     fabricTr: 'Keten görünümlü, hafif ışık geçiren fon kumaş',
-    prices: [1400, 1900, 2600],
+    prices: [1800, 2200, 2900],
   },
   'kadife-fon': {
     nameTr: 'Kadife Fon Perde',
     fabricTr: 'Tok dokulu, parlak tüylü kadife fon kumaş',
-    prices: [1800, 2500, 3400],
+    prices: [2100, 2800, 3600],
   },
 });
 const G3A_COLOUR_TR: Readonly<Record<string, string>> = Object.freeze({
@@ -110,8 +110,7 @@ export function g3aReviewedPrices(): Record<string, number> {
 }
 /**
  * `perde` leaf band of the g3a overlay: CV2-16g section 5 prices a panel (tül 250-1,850, fon 900-2,500) and a G3a product is a PAIR, so the band is
- * twice the union of the two (500-5,000). NOTE: read per layer the fon band is 1,800-5,000 per pair, and keten-fon 140 (1,400) lies below it; the
- * leaf band is the one the overlay and the verifier enforce.
+ * twice the union of the two (500-5,000). Fon pairs are priced at or above 2 x 900 (the per-panel fon floor).
  */
 export const G3A_PRICE_BAND = Object.freeze({ min: 500, max: 5000 });
 /**

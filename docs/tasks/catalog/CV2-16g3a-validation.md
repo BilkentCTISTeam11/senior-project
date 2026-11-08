@@ -19,17 +19,16 @@ test uses synthetic GLBs and receipts. Real receipts, the Mac freeze and the pin
    table values only (`params {look, colour, width, length, heading, fullness}`), receipts are checked for plausibility (hung width ±6 cm, height 2.40–2.75, depth ≤ 0.20,
    min y ≈ 0, ≤ 25,000 triangles) and refuse `dryRun`; generated receipts have `inputGlbSha256` null.
 5. **Families**: 11 SIZE families × 3 (key `sha256("g3a:"+look+":"+colour)[:32]`, default 200), written by the existing `insertOpeningFamilies`, rolled back by `rollbackOpeningFamilies`.
-6. **Prices** (TRY per pair, 140/200/280): santuk-tül 900/1250/1700, kruşe-tül 1000/1400/1900, keten-fon 1400/1900/2600, kadife-fon 1800/2500/3400. Own overlay file
+6. **Prices** (TRY per pair, 140/200/280): santuk-tül 900/1250/1700, kruşe-tül 1000/1400/1900, keten-fon 1800/2200/2900, kadife-fon 2100/2800/3600. Own overlay file
    `seed-import-defaults-curtains-g3a.json` (the g1a overlay is untouched).
 7. **Copy**: e.g. `Şantuk Tül Perde, Ekru — 200 × 250 cm (çift kanat)`; descriptions carry fabric, pile ratio, heading, "Çift kanat tek üründür; kanatlar ayrı konumlandırılamaz." and "Ray dahil değildir.".
 8. **Web / engine tests**: `glassMaterial.test.ts` (a loaded BLEND tül with alpha 0.85 is glass, an opaque sheen fon is not), `curtainG3a.test.ts` (2.0 m pair on the 1.5 m rail of a 1.2 m window: no
    `CURTAIN_NOT_ON_RAIL`; 2.8 m pair is centred, not blocked).
 
-## Decision needed: price band
+## Price band
 
-CV2-16g §5 prices a **panel** (tül 250–1,850, fon 900–2,500) and a G3a product is a **pair**. The overlay's `perde` leaf band is therefore 500–5,000 (twice the union), which
-admits every table price. Read per layer the fon band would be 1,800–5,000 per pair, and **keten-fon 140 (1,400) lies below it**. Nothing was widened silently: the band and
-this note are in `G3A_PRICE_BAND`, the overlay `note` and the runbook; the owner should confirm either 1,400 or a higher price for that one product (or accept the leaf band).
+CV2-16g §5 prices a panel and a G3a product is a pair, so the `perde` leaf band is 500–5,000 per pair (twice the union). Orchestrator decision: fon pairs are priced at or above 2 × 900
+(keten-fon 1800/2200/2900, kadife-fon 2100/2800/3600); tül is unchanged. Every price sits inside the band.
 
 ## g1a stays byte-identical
 
