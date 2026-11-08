@@ -304,6 +304,11 @@ export interface VerifiedSeedInputs {
   selection: Selection;
   defaults: SeedImportDefaults;
   selected: VerifiedSeedRecord[];
+  /**
+   * CV2-16d1: reviewed per-model piece prices (`modelId` -> TRY) of the opening delta. Absent for the seed, whose prices come from
+   * `seedProductDefaults`. `verifyOpeningDelta` validates them (band, multiples of 50, no missing/extra key) before they get here.
+   */
+  priceByModelId?: Readonly<Record<string, number>>;
 }
 
 const text = (bytes: Uint8Array) => Buffer.from(bytes).toString('utf8');
@@ -683,11 +688,22 @@ export const SeedMetadataRecordSchema = z.strictObject({
   }),
   recordSha256: HashSchema,
   /**
-   * CV2-16d1-lite: the `product_opening_specs` row of a door/window (type + operation only; the 16d0a columns stay null).
+   * CV2-16d1-lite / CV2-16d1: the `product_opening_specs` row of a door/window (type, operation and the 16d0a columns).
    * Absent for every other record, so the pinned seed metadata and its `manifestPartSha256` are unchanged.
    */
   opening: z
-    .strictObject({ type: z.enum(OPENING_TYPES), operation: z.enum(OPENING_OPERATIONS) })
+    .strictObject({
+      type: z.enum(OPENING_TYPES),
+      operation: z.enum(OPENING_OPERATIONS),
+      /** CV2-16d1: the clear passage (`clear_width/height`) and the other 16d0a columns; optional ones are absent when NULL. */
+      nominal: z.strictObject({
+        width: z.number().positive().finite(),
+        height: z.number().positive().finite(),
+      }),
+      sillHeight: z.number().nonnegative().finite().optional(),
+      slideDepth: z.number().positive().max(0.3).optional(),
+      stackHint: z.enum(['LEFT', 'RIGHT']).optional(),
+    })
     .optional(),
 });
 export type SeedMetadataRecord = z.infer<typeof SeedMetadataRecordSchema>;
@@ -732,6 +748,10 @@ export function deriveSeedMetadata(
     const objects = recordObjects(s, formats, {});
     const categorySlug = seedCategorySlug(s.productKey, r.categorySlug, verified.defaults);
     const defaults = seedProductDefaults(s.productKey, categorySlug, verified.defaults);
+    const reviewedPrice =
+      verified.priceByModelId && Object.hasOwn(verified.priceByModelId, r.modelId)
+        ? verified.priceByModelId[r.modelId]
+        : undefined;
     const licence = r.modelProvenance!.licence;
     // CV2-16d1-lite: a door/window needs its opening block, a wall anchor and the category's type; cam-bolme (and every
     // other leaf) must carry none. Refused here, before any metadata exists.
@@ -754,7 +774,7 @@ export function deriveSeedMetadata(
       mount: r.mount,
       anchorType: ANCHOR_TYPES[r.mount],
       fixtureType: defaults.fixtureType,
-      price: defaults.price,
+      price: reviewedPrice ?? defaults.price,
       dimensions: r.dimensions,
       scaleEvidence: s.scaleEvidence,
       vendorSlug: vendorFor(verified, r.source),
@@ -782,7 +802,18 @@ export function deriveSeedMetadata(
         photoProvenance: r.photoProvenance ?? null,
       },
       recordSha256: sha256(stableJson(r)),
-      ...(r.opening ? { opening: { type: r.opening.type, operation: r.opening.operation } } : {}),
+      ...(r.opening
+        ? {
+            opening: {
+              type: r.opening.type,
+              operation: r.opening.operation,
+              nominal: r.opening.nominal,
+              ...(r.opening.sillHeight === undefined ? {} : { sillHeight: r.opening.sillHeight }),
+              ...(r.opening.slideDepth === undefined ? {} : { slideDepth: r.opening.slideDepth }),
+              ...(r.opening.stackHint === undefined ? {} : { stackHint: r.opening.stackHint }),
+            },
+          }
+        : {}),
     });
   });
   return {
@@ -887,25 +918,8 @@ export type PlanRecord = z.infer<typeof PlanRecordSchema>;
 
 /* ----------------------------------------------- committed metadata file */
 
-/** Height map as `computeHeightMap` produces it: `n x n` cells, both bounds null (empty) or both numbers. */
-export const HeightMapSchema = z
-  .strictObject({
-    n: z.number().int().min(1).max(64),
-    min: z.array(z.number().finite().nullable()),
-    max: z.array(z.number().finite().nullable()),
-  })
-  .superRefine((map, ctx) => {
-    const cells = map.n * map.n;
-    const bad = (message: string) => ctx.addIssue({ code: 'custom', message });
-    if (map.min.length !== cells || map.max.length !== cells) return bad('height_map_shape');
-    for (let i = 0; i < cells; i++) {
-      const lo = map.min[i];
-      const hi = map.max[i];
-      if ((lo === null) !== (hi === null)) return bad('height_map_cell');
-      if (lo !== null && hi !== null && lo! > hi!) return bad('height_map_cell');
-    }
-  });
-export type HeightMapValue = z.infer<typeof HeightMapSchema>;
+export { HeightMapSchema, type HeightMapValue } from './height-map';
+import { HeightMapSchema, type HeightMapValue } from './height-map';
 
 const BoundsValueSchema = z.strictObject({
   min: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]),

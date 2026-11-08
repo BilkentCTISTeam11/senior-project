@@ -96,7 +96,7 @@ function openingRecord(overrides: Partial<CatalogRecord> = {}): CatalogRecord {
       operation: 'SINGLE_LEAF',
       nominal: { width: 0.9, height: 2.1 },
       glazed: true,
-      glassMeshes: ['GlassPane'],
+      glassMeshes: ['Glass'],
       materialNames: ['Leaf', 'Glass'],
     },
     ...overrides,
@@ -137,14 +137,30 @@ describe('CV2-16d1-lite gate: the opening block', () => {
         operation: 'DOUBLE_LEAF',
         nominal: { width: 1.2, height: 1.3 },
         glazed: true,
-        glassMeshes: ['GlassPane_L', 'GlassPane_R'],
-        materialNames: ['Frame', 'Glass'],
+        glassMeshes: ['Glass', 'GlassFrosted'],
+        materialNames: ['Frame', 'Glass', 'GlassFrosted'],
+        sillHeight: 0.9,
       };
       r.dimensions = { width: 1.3, height: 1.3, depth: 0.22 };
       r.scaleBasis!.values = { width: 1.3, height: 1.3, depth: 0.22 };
       r.primary!.bounds = { min: [-0.65, 0, -0.1], max: [0.65, 1.3, 0.12] };
     });
     expect(gate(window).reasons).toEqual([]);
+    // A window without a sill never reaches the DB as NULL.
+    delete window.opening!.sillHeight;
+    expect(gate(window).reasons).toContain('opening_sill_missing');
+  });
+
+  it('admits a sliding door with a slide depth and stack hint; the schema refuses a deeper one', () => {
+    const sliding = (depth: number) =>
+      edit((r) => {
+        r.opening!.operation = 'SLIDING';
+        r.opening!.slideDepth = depth;
+        r.opening!.stackHint = 'RIGHT';
+      });
+    expect(gate(sliding(0.2)).reasons).toEqual([]);
+    // The schema already refuses a slide depth above the DB limit of 0.30.
+    expect(RecordSchema.safeParse(sliding(0.35)).success).toBe(false);
   });
 
   it('keeps role_unsupported for any other opening source or leaf', () => {
@@ -167,6 +183,17 @@ describe('CV2-16d1-lite gate: the opening block', () => {
     ['opening_glass_missing', (r: CatalogRecord) => (r.opening!.glassMeshes = [])],
     ['opening_glass_unexpected', (r: CatalogRecord) => (r.opening!.glazed = false)],
     ['opening_glass_name', (r: CatalogRecord) => (r.opening!.glassMeshes = ['Pane'])],
+    // CV2-16d1: the glass contract is by MATERIAL name, prefix `Glass`, case-sensitive.
+    ['opening_glass_name', (r: CatalogRecord) => (r.opening!.glassMeshes = ['glass'])],
+    ['opening_glass_not_material', (r: CatalogRecord) => (r.opening!.materialNames = ['Leaf'])],
+    [
+      'opening_glass_unlisted',
+      (r: CatalogRecord) => (r.opening!.materialNames = ['Leaf', 'Glass', 'GlassFrosted']),
+    ],
+    ['opening_sill_invalid', (r: CatalogRecord) => (r.opening!.sillHeight = 0.3)],
+    ['opening_slide_only', (r: CatalogRecord) => (r.opening!.slideDepth = 0.2)],
+    ['opening_slide_only', (r: CatalogRecord) => (r.opening!.stackHint = 'LEFT')],
+    ['opening_sliding_incomplete', (r: CatalogRecord) => (r.opening!.operation = 'SLIDING')],
     ['opening_material_names_missing', (r: CatalogRecord) => (r.opening!.materialNames = [])],
     [
       'opening_origin_rule',
@@ -199,8 +226,9 @@ describe('CV2-16d1-lite gate: the opening block', () => {
           operation: row.operation,
           nominal: row.nominal,
           glazed: true,
-          glassMeshes: ['GlassPane'],
-          materialNames: ['Frame'],
+          glassMeshes: ['Glass'],
+          materialNames: ['Frame', 'Glass'],
+          ...(row.kind === 'window' && row.category === 'pencere' ? { sillHeight: 0.9 } : {}),
         };
         r.dimensions = { width, height, depth };
         r.scaleBasis!.values = { width, height, depth };
@@ -240,26 +268,67 @@ describe('CV2-16d1-lite gate: the opening block', () => {
   });
 });
 
-describe('CV2-16d1-lite opening spec writer rule', () => {
+describe('CV2-16d1 opening spec writer rule', () => {
   const door = { categorySlug: 'kapi', mount: 'wall', anchorType: 'WALL' };
-  it('maps kapi/pencere to type + operation on a WALL anchor', () => {
-    expect(openingSpecOf({ ...door, opening: { type: 'DOOR', operation: 'SINGLE_LEAF' } })).toEqual(
-      {
-        openingType: 'DOOR',
-        operation: 'SINGLE_LEAF',
-      },
-    );
+  const nominal = { width: 0.9, height: 2.1 };
+  it('maps kapi/pencere to type, operation, clear size and the 16d0a columns on a WALL anchor', () => {
+    expect(
+      openingSpecOf({ ...door, opening: { type: 'DOOR', operation: 'SINGLE_LEAF', nominal } }),
+    ).toEqual({
+      openingType: 'DOOR',
+      operation: 'SINGLE_LEAF',
+      clearWidth: 0.9,
+      clearHeight: 2.1,
+      sillHeight: 0,
+      slideDepth: null,
+      stackHint: null,
+    });
     expect(
       openingSpecOf({
         categorySlug: 'pencere',
         mount: 'wall',
         anchorType: 'WALL',
-        opening: { type: 'WINDOW', operation: 'FIXED' },
+        opening: {
+          type: 'WINDOW',
+          operation: 'FIXED',
+          nominal: { width: 1.2, height: 1.3 },
+          sillHeight: 0.9,
+        },
       }),
-    ).toEqual({ openingType: 'WINDOW', operation: 'FIXED' });
+    ).toEqual({
+      openingType: 'WINDOW',
+      operation: 'FIXED',
+      clearWidth: 1.2,
+      clearHeight: 1.3,
+      sillHeight: 0.9,
+      slideDepth: null,
+      stackHint: null,
+    });
+    expect(
+      openingSpecOf({
+        ...door,
+        opening: {
+          type: 'DOOR',
+          operation: 'SLIDING',
+          nominal,
+          slideDepth: 0.2,
+          stackHint: 'LEFT',
+        },
+      }),
+    ).toMatchObject({ slideDepth: 0.2, stackHint: 'LEFT' });
+  });
+  it('never writes a NULL sill for a window', () => {
+    expect(() =>
+      openingSpecOf({
+        categorySlug: 'pencere',
+        mount: 'wall',
+        anchorType: 'WALL',
+        opening: { type: 'WINDOW', operation: 'FIXED', nominal },
+      }),
+    ).toThrow('opening_sill_missing');
   });
   it('refuses a wrong mapping: type, anchor, mount, missing block', () => {
-    const opening = { type: 'DOOR', operation: 'SINGLE_LEAF' } as const;
+    const opening = { type: 'DOOR', operation: 'SINGLE_LEAF', nominal } as const;
     expect(() => openingSpecOf({ ...door, categorySlug: 'pencere', opening })).toThrow(
       'opening_spec_type_mismatch',
     );
@@ -282,7 +351,7 @@ describe('CV2-16d1-lite opening spec writer rule', () => {
       openingSpecOf({
         categorySlug: 'cam-bolme',
         ...floor,
-        opening: { type: 'DOOR', operation: 'SINGLE_LEAF' },
+        opening: { type: 'DOOR', operation: 'SINGLE_LEAF', nominal },
       }),
     ).toThrow('opening_spec_category_unsupported');
   });

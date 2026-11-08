@@ -1,7 +1,7 @@
 /**
- * CV2-16d1-lite: pure rules of the door/window (`opening` role) records. The gate (`gate.ts`) applies
- * `openingBlockViolations`; the importer derives the `product_opening_specs` row with `openingSpecOf`.
- * Only `opening_type` and `operation` are written (the 16d0a columns stay null). `cam-bolme` never gets a row.
+ * CV2-16d1-lite / CV2-16d1: pure rules of the door/window (`opening` role) records. The gate (`gate.ts`) applies
+ * `openingBlockViolations`; the importer derives the `product_opening_specs` row with `openingSpecOf`, which since 16d1 also
+ * carries the 16d0a columns (`clear_width/height` = nominal, `sill_height`, `slide_depth`, `stack_hint`). `cam-bolme` never gets a row.
  */
 import type { CatalogRecord, OpeningBlock } from './schema';
 
@@ -38,6 +38,15 @@ export const OPENING_EPSILON_M = 0.005;
 /** The outer size may exceed the nominal clear size by at most this per axis (frame, jambs, reveal). */
 export const OPENING_MAX_FRAME_M = 0.2;
 export const OPENING_ORIGIN_RULE = 'opening-bottom-centre';
+/** DB CHECK `opening_spec_ranges`: `slide_depth` is in (0, 0.30]. */
+export const OPENING_MAX_SLIDE_DEPTH_M = 0.3;
+
+/**
+ * CV2-16d1 glass contract: a glass primitive is one whose MATERIAL name starts with `Glass`, case-sensitive. Mirrors the web
+ * `glassMaterial.ts` `isGlassName` on the reviewed names (`Glass`, `GlassFrosted`); a test pins the two to one name list. Only real
+ * panes may carry such a name (spacers are `Spacer`, beads `Bead`, frames `Frame`).
+ */
+export const isGlassMaterialName = (name: string): boolean => name.startsWith('Glass');
 
 /** Whether a record is subject to the opening block: a `renoda-fixture` record of a spec-carrying leaf with role `opening`. */
 export function isOpeningFixture(record: Pick<CatalogRecord, 'source' | 'categorySlug' | 'role'>) {
@@ -93,23 +102,59 @@ export function openingBlockViolations(
     )
       fail('opening_z_extent');
   }
-  if (block.glassMeshes.some((name) => !name.startsWith('Glass'))) fail('opening_glass_name');
+  // `glassMeshes` holds the material names of the glass primitives (see `OpeningBlockSchema`).
+  if (block.glassMeshes.some((name) => !isGlassMaterialName(name))) fail('opening_glass_name');
   if (block.glazed && block.glassMeshes.length === 0) fail('opening_glass_missing');
   if (!block.glazed && block.glassMeshes.length > 0) fail('opening_glass_unexpected');
   if (block.materialNames.length === 0) fail('opening_material_names_missing');
+  // The listed glass names must be real materials of the file, and no `Glass*` material may be left unlisted.
+  if (block.glassMeshes.some((name) => !block.materialNames.includes(name)))
+    fail('opening_glass_not_material');
+  if (
+    block.materialNames.some(
+      (name) => isGlassMaterialName(name) && !block.glassMeshes.includes(name),
+    )
+  )
+    fail('opening_glass_unlisted');
+  // 16d0a columns: mirrors of the DB CHECKs, so a bad record fails the gate before any write.
+  if (block.type === 'DOOR' && block.sillHeight !== undefined && block.sillHeight !== 0)
+    fail('opening_sill_invalid');
+  if (block.type === 'WINDOW' && block.sillHeight === undefined) fail('opening_sill_missing');
+  if (
+    block.operation !== 'SLIDING' &&
+    (block.slideDepth !== undefined || block.stackHint !== undefined)
+  )
+    fail('opening_slide_only');
+  if (block.operation === 'SLIDING' && block.slideDepth === undefined)
+    fail('opening_sliding_incomplete');
+  if (block.slideDepth !== undefined && block.slideDepth > OPENING_MAX_SLIDE_DEPTH_M)
+    fail('opening_slide_depth_invalid');
   return codes;
 }
 
-/** The `product_opening_specs` row (type + operation only) of a planned product, or null when the product carries none. */
+/** The input of `openingSpecOf`: the category/anchor of the planned product and its opening block (or its committed metadata shape). */
 export interface OpeningSpecInput {
   categorySlug: string;
   mount: string;
   anchorType: string;
-  opening?: Pick<OpeningBlock, 'type' | 'operation'> | undefined;
+  opening?:
+    | Pick<
+        OpeningBlock,
+        'type' | 'operation' | 'nominal' | 'sillHeight' | 'slideDepth' | 'stackHint'
+      >
+    | undefined;
 }
-export function openingSpecOf(
-  input: OpeningSpecInput,
-): { openingType: OpeningBlock['type']; operation: OpeningBlock['operation'] } | null {
+/** The `product_opening_specs` row of a planned product (nullable columns are `null`, never undefined). */
+export interface OpeningSpecRow {
+  openingType: OpeningBlock['type'];
+  operation: OpeningBlock['operation'];
+  clearWidth: number;
+  clearHeight: number;
+  sillHeight: number | null;
+  slideDepth: number | null;
+  stackHint: 'LEFT' | 'RIGHT' | null;
+}
+export function openingSpecOf(input: OpeningSpecInput): OpeningSpecRow | null {
   const expected = Object.hasOwn(OPENING_CATEGORY_TYPE, input.categorySlug)
     ? OPENING_CATEGORY_TYPE[input.categorySlug]
     : undefined;
@@ -122,5 +167,16 @@ export function openingSpecOf(
   if (input.opening.type !== expected) throw new Error('opening_spec_type_mismatch');
   if (input.anchorType !== 'WALL' || input.mount !== 'wall')
     throw new Error('opening_spec_anchor_not_wall');
-  return { openingType: input.opening.type, operation: input.opening.operation };
+  const o = input.opening;
+  // A window never falls back to the engine's default sill by a NULL (16d1 spec section 3).
+  if (o.type === 'WINDOW' && o.sillHeight === undefined) throw new Error('opening_sill_missing');
+  return {
+    openingType: o.type,
+    operation: o.operation,
+    clearWidth: o.nominal.width,
+    clearHeight: o.nominal.height,
+    sillHeight: o.sillHeight ?? (o.type === 'DOOR' ? 0 : null),
+    slideDepth: o.slideDepth ?? null,
+    stackHint: o.stackHint ?? null,
+  };
 }

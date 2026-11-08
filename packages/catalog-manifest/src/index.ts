@@ -18,3 +18,5 @@ export * from './a09-supplement';
 export * from './a09-additions';
 export * from './selection-r4';
 export * from './live-placement';
+export * from './opening-schemas';
+export { HeightMapSchema, type HeightMapValue } from './height-map';

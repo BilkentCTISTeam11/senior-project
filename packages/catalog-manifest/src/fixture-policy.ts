@@ -106,34 +106,56 @@ export interface OpeningFixtureExpectation {
   category: 'kapi' | 'pencere';
   operation: 'SINGLE_LEAF' | 'DOUBLE_LEAF';
   nominal: { width: number; height: number };
+  /**
+   * CV2-16d1: whether the measured GLB must carry a glass primitive (material name starting `Glass`); a mismatch is
+   * `opening_glass_expectation`. The four glazed models are the ones the architect measured (spec section 1).
+   */
+  glazed: boolean;
+  /** `product_opening_specs.sill_height`: 0 for doors and the balcony door, 0.90 for windows (CV2-16d0 section 2.1). */
+  sillHeight: number;
 }
-const door = (width: number, height: number): OpeningFixtureExpectation => ({
+const door = (width: number, height: number, glazed = false): OpeningFixtureExpectation => ({
   kind: 'door',
   category: 'kapi',
   operation: 'SINGLE_LEAF',
   nominal: { width, height },
+  glazed,
+  sillHeight: 0,
 });
 export const OPENING_FIXTURE_SET: Readonly<Record<string, OpeningFixtureExpectation>> =
   Object.freeze({
     'door-flat-anthracite-900x2100': door(0.9, 2.1),
     'door-flat-oak-900x2100': door(0.9, 2.1),
-    'door-glazed-white-900x2100': door(0.9, 2.1),
+    'door-glazed-white-900x2100': door(0.9, 2.1, true),
     'door-panel2-white-900x2100': door(0.9, 2.1),
     'door-panel6-white-900x2100': door(0.9, 2.1),
-    'window-pvc-balcony-900x2200': door(0.9, 2.2),
+    'window-pvc-balcony-900x2200': door(0.9, 2.2, true),
     'window-pvc-double-1200x1300': {
       kind: 'window',
       category: 'pencere',
       operation: 'DOUBLE_LEAF',
       nominal: { width: 1.2, height: 1.3 },
+      glazed: true,
+      sillHeight: 0.9,
     },
     'window-pvc-single-600x1300': {
       kind: 'window',
       category: 'pencere',
       operation: 'SINGLE_LEAF',
       nominal: { width: 0.6, height: 1.3 },
+      glazed: true,
+      sillHeight: 0.9,
     },
   });
+
+/**
+ * CV2-16d1: the opening kinds the loader accepts and the leaf each one lands in. The balcony arrives as `kind: door` (its
+ * `originalKind: window` is kept as source metadata).
+ */
+export const OPENING_KIND_CATEGORY: Readonly<Record<string, string>> = Object.freeze({
+  door: 'kapi',
+  window: 'pencere',
+});
 
 /** True for a name whose legacy `opening_cv2_04` exclusion is lifted by the openings file. */
 export const isLiftedOpeningFixture = (name: string): boolean =>
