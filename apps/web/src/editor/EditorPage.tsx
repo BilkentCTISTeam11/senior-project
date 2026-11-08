@@ -109,7 +109,7 @@ export function EditorPage() {
     if (s.aiPhase === 'pending') return null;
     if (save.isPending) return t('editor.roomHeight.designSaveBusy');
     // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
-    if (autosave && (s.roomSavePending || s.autosaveHold)) return null;
+    if (autosave && (s.roomSavePending || s.autosaveHold > 0)) return null;
     // CV3 (merge): after a too-large save, autosave stays off until a manual save succeeds (a pending autosave timer
     // is not cleared from here: doSave is read by an effect through doSaveRef, so it must not write the timer ref).
     if (autosave && autosaveOff.current) return null;
@@ -184,7 +184,7 @@ export function EditorPage() {
   const lastChangeAt = useEditorStore((s) => s.lastChangeAt);
   const aiPhase = useEditorStore((s) => s.aiPhase);
   const roomSavePending = useEditorStore((s) => s.roomSavePending);
-  const autosaveHold = useEditorStore((s) => s.autosaveHold);
+  const autosaveHold = useEditorStore((s) => s.autosaveHold > 0);
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);

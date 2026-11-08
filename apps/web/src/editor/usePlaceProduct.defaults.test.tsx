@@ -78,7 +78,7 @@ it('applies wall, floor and spots in one undo step, then two doors outside histo
   expect(state.scene!.openings?.map((o) => o.productId)).toEqual([DEFAULT_DOOR_PRODUCT_ID, DEFAULT_DOOR_PRODUCT_ID]);
   expect(state.past).toHaveLength(1);
   expect(state.dirty).toBe(false);
-  expect(state.autosaveHold).toBe(false);
+  expect(state.autosaveHold).toBe(0);
 
   state.undo();
   const undone = useEditorStore.getState().scene!;

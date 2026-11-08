@@ -103,7 +103,7 @@ describe('EditorPage SCENE_CAPABILITY_REQUIRED', () => {
 
 describe('CV2-19 C: a refused default surface product never leaves the design unsaveable', () => {
   let root: ReturnType<typeof createRoot>;
-  const refused = (field = 'FLOOR') => new ApiError({ statusCode: 422, code: 'SURFACE_PRODUCT_INVALID', message: 'x', field } as never);
+  const refused = (field = 'FLOOR') => new ApiError({ statusCode: 422, code: 'SURFACE_PRODUCT_INVALID', message: 'x', details: { field } });
   beforeEach(() => {
     mocks.mutateAsync.mockReset();
     mocks.design = {};
@@ -156,11 +156,11 @@ describe('CV2-19 C: a refused default surface product never leaves the design un
     vi.useFakeTimers();
     try {
       mocks.mutateAsync.mockResolvedValue({ version: 2, scene: useEditorStore.getState().scene });
-      act(() => useEditorStore.setState({ autosaveHold: true, dirty: true, lastChangeAt: Date.now() }));
+      act(() => useEditorStore.setState({ autosaveHold: 1, dirty: true, lastChangeAt: Date.now() }));
       await act(async () => vi.advanceTimersByTime(3 * 60 * 1000));
       expect(mocks.mutateAsync).not.toHaveBeenCalled();
       // Releasing the hold re-arms the idle timer.
-      act(() => useEditorStore.setState({ autosaveHold: false, lastChangeAt: Date.now() + 1 }));
+      act(() => useEditorStore.setState({ autosaveHold: 0, lastChangeAt: Date.now() + 1 }));
       await act(async () => vi.advanceTimersByTime(3 * 60 * 1000));
       expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
     } finally {

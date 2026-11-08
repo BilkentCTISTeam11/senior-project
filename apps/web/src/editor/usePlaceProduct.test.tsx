@@ -357,13 +357,13 @@ it('starts no door when the save did not settle', async () => {
 
 it('holds autosave during the door sequence and releases it after, also when a door fails', async () => {
   vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
-  const seen: boolean[] = [];
+  const seen: number[] = [];
   arrangeDoors([door('d1')], async () => { seen.push(useEditorStore.getState().autosaveHold); useEditorStore.setState({ dirty: false }); return null; });
   applyDoor.mockImplementation(async () => { seen.push(useEditorStore.getState().autosaveHold); throw new Error('boom'); });
   const view = await mount('?newRoom=1');
   await act(async () => {});
-  expect(seen).toEqual([true, true]);
-  expect(useEditorStore.getState().autosaveHold).toBe(false);
+  expect(seen).toEqual([1, 1]);
+  expect(useEditorStore.getState().autosaveHold).toBe(0);
   view.unmount();
 });
 
@@ -371,13 +371,13 @@ it('retries a busy design save up to 3 times, then leaves the doors procedural',
   vi.useFakeTimers();
   try {
     vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
-    const flush = vi.fn(async () => 'busy');
+    const flush = vi.fn(async () => 'editor.roomHeight.designSaveBusy');
     arrangeDoors([door('d1')], flush);
     const view = await mount('?newRoom=1');
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(flush).toHaveBeenCalledTimes(4);
     expect(applyDoor).not.toHaveBeenCalled();
-    expect(useEditorStore.getState().autosaveHold).toBe(false);
+    expect(useEditorStore.getState().autosaveHold).toBe(0);
     view.unmount();
   } finally {
     vi.useRealTimers();
@@ -387,10 +387,21 @@ it('retries a busy design save up to 3 times, then leaves the doors procedural',
 it('a busy save that clears on the second try still lets the doors run', async () => {
   vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
   let calls = 0;
-  arrangeDoors([door('d1')], async () => (++calls < 2 ? 'busy' : (useEditorStore.setState({ dirty: false }), null)));
+  arrangeDoors([door('d1')], async () => (++calls < 2 ? 'editor.roomHeight.designSaveBusy' : (useEditorStore.setState({ dirty: false }), null)));
   const view = await mount('?newRoom=1');
   await act(async () => { await new Promise((done) => setTimeout(done, 400)); });
   expect(calls).toBe(2);
   expect(applyDoor).toHaveBeenCalledTimes(1);
+  view.unmount();
+});
+
+it('does not retry the flush on a refusal that is not "save busy" (a 409 or 422 text)', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
+  const flush = vi.fn(async () => 'apiErrors.VERSION_CONFLICT');
+  arrangeDoors([door('d1')], flush);
+  const view = await mount('?newRoom=1');
+  await act(async () => { await new Promise((done) => setTimeout(done, 600)); });
+  expect(flush).toHaveBeenCalledTimes(1);
+  expect(applyDoor).not.toHaveBeenCalled();
   view.unmount();
 });

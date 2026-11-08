@@ -41,7 +41,10 @@ export class ApiError extends Error {
     this.statusCode = body.statusCode;
     this.code = body.code;
     this.details = body.details;
-    if (typeof body.field === 'string') this.field = body.field;
+    // The server puts the offending field under `details` (HttpExceptionFilter.toBody); a top-level `field` is accepted too.
+    const detailField = typeof body.details === 'object' && body.details !== null ? (body.details as { field?: unknown }).field : undefined;
+    const field = typeof detailField === 'string' ? detailField : body.field;
+    if (typeof field === 'string') this.field = field;
   }
 }
 

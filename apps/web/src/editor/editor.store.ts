@@ -598,8 +598,8 @@ export interface EditorState {
   flushDesignSave: (() => Promise<string | null>) | undefined;
   /** Task 61-H review 5: a room save (design flush + room PATCH) is running; design autosave waits for it. */
   roomSavePending: boolean;
-  /** CV2-19 C: true while the default-door sequence of a new room runs; autosave waits (a save would race the door POSTs' `baseVersion`). */
-  autosaveHold: boolean;
+  /** CV2-19 C: a counter, > 0 while a default-door sequence of a new room runs; autosave waits (a save would race the door POSTs' `baseVersion`). */
+  autosaveHold: number;
   /**
    * CV2-05v-3b: switches a placed item to a sibling of its product family (colour, material or size option), keeping its
    * id and pose, in ONE undo step. `current` is the freshly fetched present product (defaults to the cached one). The mount
@@ -2983,7 +2983,7 @@ const state: EditorState = {
   placementLimit: undefined,
   flushDesignSave: undefined,
   roomSavePending: false,
-  autosaveHold: false,
+  autosaveHold: 0,
   customFurnitureBaseline: emptyFurnitureBaseline(),
   templates: new Map(),
   customFurnitureEnabled: false,

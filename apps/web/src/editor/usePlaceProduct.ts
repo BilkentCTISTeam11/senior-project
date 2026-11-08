@@ -184,16 +184,20 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean, 
       if (doors.length > 0 && live()) {
         const log = import.meta.env.DEV ? (message: string) => console.info(`[CV2-19] ${message}`) : undefined;
         // Autosave waits while the doors run (its save would race the door POSTs' `baseVersion`); released in finally.
-        useEditorStore.setState({ autosaveHold: true });
+        useEditorStore.setState((s) => ({ autosaveHold: s.autosaveHold + 1 }));
         try {
           const store = useEditorStore.getState();
           if (store.dirty) {
             const flush = store.flushDesignSave;
             let settled = false;
-            // A busy save is retried up to 3 times with a growing pause; any other refusal ends the same way (the doors stay procedural).
+            // Only the "save busy" answer is retried (up to 3 times, growing pause); a 409, a 422 or any other refusal ends it at once
+            // and the doors stay procedural.
+            const busy = t('editor.roomHeight.designSaveBusy');
             for (let attempt = 0; flush && !settled && attempt <= 3 && live(); attempt++) {
               if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 150 * 3 ** (attempt - 1)));
-              settled = (await flush()) === null;
+              const answer = await flush();
+              settled = answer === null;
+              if (!settled && answer !== busy) break;
             }
             if (!settled) {
               log?.('default doors skipped: the design save did not settle');
@@ -212,7 +216,7 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean, 
         } catch {
           // The surfaces are applied and saved; the doors stay procedural.
         } finally {
-          useEditorStore.setState({ autosaveHold: false });
+          useEditorStore.setState((s) => ({ autosaveHold: Math.max(0, s.autosaveHold - 1) }));
         }
       }
     })();
