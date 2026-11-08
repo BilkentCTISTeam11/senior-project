@@ -23,8 +23,9 @@ test('discover, search suggestions, search filters and map hide empty roots', as
   for (const node of empty) await expect(filters.getByRole('button', { name: node.name, exact: true })).toHaveCount(0);
   await page.goto('/map');
   await expect(page.getByRole('heading', { name: 'Mağazalar' })).toBeAttached();
-  await expect(page.getByRole('button', { name: 'Aydınlatma', exact: true })).toBeVisible();
-  for (const node of empty) await expect(page.getByRole('button', { name: node.name, exact: true })).toHaveCount(0);
+  const mapCategories = page.getByLabel('Ürün kategorisi');
+  await expect(mapCategories.locator('option', { hasText: 'Aydınlatma' })).toHaveCount(1);
+  for (const node of empty) await expect(mapCategories.locator('option', { hasText: node.name })).toHaveCount(0);
 });
 
 test('admin edits room-type chips and sees their compact count', async ({ page }) => {

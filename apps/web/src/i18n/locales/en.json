@@ -2869,7 +2869,30 @@
     "cityStoreSummary_other": "{{city}} · {{count}} stores",
     "allStoreSummary_one": "{{count}} store · {{cityCount}} cities",
     "allStoreSummary_other": "{{count}} stores · {{cityCount}} cities",
+    "filters": {
+      "location": "Location",
+      "vendor": "Vendor",
+      "category": "Product category",
+      "allTurkey": "All Türkiye",
+      "allVendors": "All vendors",
+      "allCategories": "All categories",
+      "categoryHint": "Stores selling products in this category",
+      "active": "Active store filters",
+      "remove": "Remove {{filter}} filter",
+      "removeStore": "Remove Only this store filter",
+      "onlyStore": "Only this store",
+      "clear": "Clear filters"
+    },
     "empty": "No locations for this filter.",
+    "noResults": "No stores match these filters.",
+    "results": "Store results",
+    "vendorProducts_one": "{{count}} product from this vendor",
+    "vendorProducts_other": "{{count}} products from this vendor",
+    "storePage": "Store page",
+    "storePageFor": "Store page: {{vendor}}",
+    "directionsTo": "Get directions: {{store}}",
+    "selectStore": "Select {{vendor}} — {{store}} store",
+    "unavailable": "The map is currently unavailable. You can keep using the store list.",
     "directions": "Get directions",
     "showOnMap": "Show on map",
     "showStoreOnMap": "Show on map: {{store}}"
@@ -3912,13 +3935,41 @@
         "A colourful, safe playroom for kids"
       ],
       "examplesByRoom": {
-        "LIVING": ["A calm and airy living room", "A warm living room with a reading corner", "A modern living room for guests"],
-        "BEDROOM": ["A calm bedroom in soft tones", "A warm bedroom with a study corner", "A bright bedroom with lots of storage"],
-        "KIDS": ["A colourful, safe playroom", "A calm kids' room with a desk", "A bright nursery in pastel tones"],
-        "DINING": ["A warm dining room for six", "A bright dining corner in wood tones", "A simple, modern dining room"],
-        "KITCHEN": ["A bright kitchen in white tones", "A warm kitchen with wood details", "A modern kitchen with a small dining spot"],
-        "BATHROOM": ["A clean, bright bathroom", "A warm bathroom in natural tones", "A modern bathroom in grey tones"],
-        "STUDY": ["A quiet study with good light", "A modern home office with storage", "A warm study with a reading chair"]
+        "LIVING": [
+          "A calm and airy living room",
+          "A warm living room with a reading corner",
+          "A modern living room for guests"
+        ],
+        "BEDROOM": [
+          "A calm bedroom in soft tones",
+          "A warm bedroom with a study corner",
+          "A bright bedroom with lots of storage"
+        ],
+        "KIDS": [
+          "A colourful, safe playroom",
+          "A calm kids' room with a desk",
+          "A bright nursery in pastel tones"
+        ],
+        "DINING": [
+          "A warm dining room for six",
+          "A bright dining corner in wood tones",
+          "A simple, modern dining room"
+        ],
+        "KITCHEN": [
+          "A bright kitchen in white tones",
+          "A warm kitchen with wood details",
+          "A modern kitchen with a small dining spot"
+        ],
+        "BATHROOM": [
+          "A clean, bright bathroom",
+          "A warm bathroom in natural tones",
+          "A modern bathroom in grey tones"
+        ],
+        "STUDY": [
+          "A quiet study with good light",
+          "A modern home office with storage",
+          "A warm study with a reading chair"
+        ]
       },
       "band": {
         "title": "Budget for the products to add",

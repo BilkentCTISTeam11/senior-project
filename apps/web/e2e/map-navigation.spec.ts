@@ -16,16 +16,15 @@ test('the catalogue map entry opens the vendor map and returns to the catalogue'
   await expect(page.locator('.maplibregl-canvas')).toBeVisible();
   await expect(page.locator('.maplibregl-marker').first()).toBeAttached();
 
-  // Root category chips on the map page filter the markers and keep the page usable.
-  const rootChip = page.getByRole('button', { name: 'Oturma', exact: true });
-  await rootChip.scrollIntoViewIfNeeded();
-  await rootChip.click();
+  // The labelled category control filters the markers without adding a history step.
+  const category = page.getByLabel('Ürün kategorisi');
+  await category.selectOption({ label: 'Oturma' });
   await expect(page).toHaveURL(/\/map\?category=oturma-grubu$/);
   await expect(page.getByRole('heading', { name: 'Mağazalar', level: 1 })).toBeAttached();
-  await page.getByRole('button', { name: 'Tümü', exact: true }).click();
+  await page.getByRole('button', { name: 'Filtreleri temizle', exact: true }).click();
   await expect(page).toHaveURL(/\/map$/);
 
-  await page.goBack();
+  await page.getByRole('button', { name: 'Geri', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(allChip).toBeVisible();
   expect(errors).toEqual([]);

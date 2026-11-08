@@ -322,6 +322,7 @@ export const useMapLocations = (params: { city?: string; category?: string; vend
         queryFn: () =>
           api<MapMarker[]>(`/map/locations?${toSearchParams(params)}`, { anonymous: true }),
         staleTime: 60_000,
+        placeholderData: keepPreviousData,
       }
     : allMapLocationsQuery;
   return useQuery(options);

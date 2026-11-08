@@ -2869,7 +2869,30 @@
     "cityStoreSummary_other": "{{city}} · {{count}} mağaza",
     "allStoreSummary_one": "{{count}} mağaza · {{cityCount}} şehir",
     "allStoreSummary_other": "{{count}} mağaza · {{cityCount}} şehir",
+    "filters": {
+      "location": "Konum",
+      "vendor": "Satıcı",
+      "category": "Ürün kategorisi",
+      "allTurkey": "Tüm Türkiye",
+      "allVendors": "Tüm satıcılar",
+      "allCategories": "Tüm kategoriler",
+      "categoryHint": "Bu kategoride ürün satan mağazalar",
+      "active": "Etkin mağaza filtreleri",
+      "remove": "{{filter}} filtresini kaldır",
+      "removeStore": "Sadece bu mağaza filtresini kaldır",
+      "onlyStore": "Sadece bu mağaza",
+      "clear": "Filtreleri temizle"
+    },
     "empty": "Bu filtrede konum yok.",
+    "noResults": "Bu filtrelerle mağaza bulunamadı.",
+    "results": "Mağaza sonuçları",
+    "vendorProducts_one": "Satıcının {{count}} ürünü",
+    "vendorProducts_other": "Satıcının {{count}} ürünü",
+    "storePage": "Mağaza sayfası",
+    "storePageFor": "Mağaza sayfası: {{vendor}}",
+    "directionsTo": "Yol tarifi al: {{store}}",
+    "selectStore": "{{vendor}} — {{store}} mağazasını seç",
+    "unavailable": "Harita şu anda kullanılamıyor. Mağaza listesini kullanmaya devam edebilirsin.",
     "directions": "Yol tarifi al",
     "showOnMap": "Haritada göster",
     "showStoreOnMap": "Haritada göster: {{store}}"
@@ -3909,13 +3932,41 @@
         "Çocuklar için renkli ve güvenli bir oyun odası"
       ],
       "examplesByRoom": {
-        "LIVING": ["Sade ve ferah bir oturma odası", "Okuma köşesi olan sıcak bir salon", "Misafir ağırlamaya uygun modern bir salon"],
-        "BEDROOM": ["Yumuşak tonlarda sakin bir yatak odası", "Çalışma köşesi olan sıcak bir yatak odası", "Bol depolamalı aydınlık bir yatak odası"],
-        "KIDS": ["Renkli ve güvenli bir oyun odası", "Çalışma masalı sakin bir çocuk odası", "Pastel tonlarda aydınlık bir bebek odası"],
-        "DINING": ["Altı kişilik sıcak bir yemek odası", "Ahşap tonlarda aydınlık bir yemek köşesi", "Modern ve sade bir yemek odası"],
-        "KITCHEN": ["Beyaz tonlarda aydınlık bir mutfak", "Ahşap detaylı sıcak bir mutfak", "Küçük yemek alanı olan modern bir mutfak"],
-        "BATHROOM": ["Temiz ve aydınlık bir banyo", "Doğal tonlarda sıcak bir banyo", "Gri tonlarda modern bir banyo"],
-        "STUDY": ["Işığı iyi, sakin bir çalışma odası", "Depolamalı modern bir ev ofisi", "Okuma koltuklu sıcak bir çalışma odası"]
+        "LIVING": [
+          "Sade ve ferah bir oturma odası",
+          "Okuma köşesi olan sıcak bir salon",
+          "Misafir ağırlamaya uygun modern bir salon"
+        ],
+        "BEDROOM": [
+          "Yumuşak tonlarda sakin bir yatak odası",
+          "Çalışma köşesi olan sıcak bir yatak odası",
+          "Bol depolamalı aydınlık bir yatak odası"
+        ],
+        "KIDS": [
+          "Renkli ve güvenli bir oyun odası",
+          "Çalışma masalı sakin bir çocuk odası",
+          "Pastel tonlarda aydınlık bir bebek odası"
+        ],
+        "DINING": [
+          "Altı kişilik sıcak bir yemek odası",
+          "Ahşap tonlarda aydınlık bir yemek köşesi",
+          "Modern ve sade bir yemek odası"
+        ],
+        "KITCHEN": [
+          "Beyaz tonlarda aydınlık bir mutfak",
+          "Ahşap detaylı sıcak bir mutfak",
+          "Küçük yemek alanı olan modern bir mutfak"
+        ],
+        "BATHROOM": [
+          "Temiz ve aydınlık bir banyo",
+          "Doğal tonlarda sıcak bir banyo",
+          "Gri tonlarda modern bir banyo"
+        ],
+        "STUDY": [
+          "Işığı iyi, sakin bir çalışma odası",
+          "Depolamalı modern bir ev ofisi",
+          "Okuma koltuklu sıcak bir çalışma odası"
+        ]
       },
       "band": {
         "title": "Eklenecek ürünler için bütçe",
