@@ -675,13 +675,13 @@ describe('--rehearsal: the restored live copy (CV2-05f3, spec 4.11)', () => {
         'plan',
         'seed',
         [],
-        /--rehearsal works with --kind bulk, attach, surface, object or slug-refold only/,
+        /--rehearsal works with --kind bulk, attach, surface, object or slug-refold, or --delta openings, only/,
       ],
       [
         'apply',
         'seed',
         ['--plan-sha256', SHA, '--ack', ACK, '--yes'],
-        /--rehearsal works with --kind bulk, attach, surface, object or slug-refold only/,
+        /--rehearsal works with --kind bulk, attach, surface, object or slug-refold, or --delta openings, only/,
       ],
     ];
     for (const [mode, kind, extra, text] of cases) {
@@ -1344,5 +1344,191 @@ describe('--kind slug-refold (CV2-17)', () => {
       expect(r.err, args.join(' ')).toMatch(text);
       expect(r.ran).toBe('');
     }
+  });
+});
+
+describe('--delta openings (CV2-16g1a)', () => {
+  const sc = () => join(root, 'scratch');
+  const BATCH = '33333333-3333-3333-3333-333333333333';
+  const delta = (mode: string, extra: string[] = [], env: Record<string, string> = {}) =>
+    wrapper([mode, '--delta', 'openings', ...extra], env);
+  const writeArgs = ['--plan-sha256', SHA, '--ack', ACK, '--yes'];
+
+  it('passes the scratch directory to the importer as --delta-dir, never as --scratch, and keeps the live profile', async () => {
+    const plan = await delta('plan', ['--scratch', sc()]);
+    expect(plan.code, plan.err).toBe(0);
+    expect(plan.ran).toMatch(/importer plan --profile live --delta-dir \/scratch --delta openings/);
+    expect(plan.ran).not.toContain('--scratch /scratch');
+    expect(plan.ran).toContain(`-v ${realpathSync(sc())}:/scratch:ro`);
+    expect(plan.ran).not.toContain(':/scratch/out:rw');
+    const report = await delta('report', ['--scratch', sc()]);
+    expect(report.code, report.err).toBe(0);
+  });
+
+  it('verify runs offline (no network) and passes --freeze through', async () => {
+    const r = await delta('verify', ['--scratch', sc(), '--freeze']);
+    expect(r.code, r.err).toBe(0);
+    expect(r.ran).toMatch(/OFFLINE: .*--network none/);
+    expect(r.ran).toContain('--delta openings');
+    expect(r.ran).toContain('--freeze');
+  });
+
+  it('apply: the canary (--hidden --only) and the rest (--hidden --after-canary) pass through; the api image must match', async () => {
+    const canary = await delta('apply', [
+      '--scratch',
+      sc(),
+      ...writeArgs,
+      '--hidden',
+      '--only',
+      'kapi-duz-mese-86',
+    ]);
+    expect(canary.code, canary.err).toBe(0);
+    expect(canary.ran).toContain('--hidden');
+    expect(canary.ran).toContain('--only kapi-duz-mese-86');
+    const rest = await delta('apply', [
+      '--scratch',
+      sc(),
+      ...writeArgs,
+      '--hidden',
+      '--after-canary',
+      BATCH,
+    ]);
+    expect(rest.code, rest.err).toBe(0);
+    expect(rest.ran).toContain(`--after-canary ${BATCH}`);
+    const other = await delta('apply', ['--scratch', sc(), ...writeArgs, '--hidden'], {
+      STUB_SERVING: 'sha256:other',
+    });
+    expect(other.code).toBe(1);
+    expect(other.err).toMatch(/another image/);
+    expect(other.ran).toBe('');
+  });
+
+  it('kill switch and rollback take --batch and no scratch directory', async () => {
+    for (const mode of ['reactivate', 'deactivate', 'rollback']) {
+      const r = await delta(mode, [...writeArgs, '--batch', BATCH]);
+      expect(r.code, `${mode}: ${r.err}`).toBe(0);
+      expect(r.ran).toContain(`--batch ${BATCH}`);
+      expect(r.ran).toContain('--delta openings');
+    }
+    expect((await delta('rollback', writeArgs)).err).toMatch(/needs --batch ID/);
+  });
+
+  it.each([
+    [
+      'another delta',
+      ['plan', '--delta', 'windows', '--scratch', '__S__'],
+      /only accepts 'openings'/,
+    ],
+    [
+      'another kind',
+      ['plan', '--delta', 'openings', '--kind', 'bulk', '--scratch', '__S__'],
+      /seed kind's/,
+    ],
+    ['plan without the delta directory', ['plan', '--delta', 'openings'], /needs --scratch/],
+    [
+      '--hidden outside apply',
+      ['plan', '--delta', 'openings', '--scratch', '__S__', '--hidden'],
+      /belong to apply --delta openings/,
+    ],
+    [
+      '--only outside apply',
+      ['plan', '--delta', 'openings', '--scratch', '__S__', '--only', 'a'],
+      /belong to apply --delta openings/,
+    ],
+    [
+      'a malformed --only',
+      [
+        'apply',
+        '--delta',
+        'openings',
+        '--scratch',
+        '__S__',
+        '--only',
+        'a b',
+        '--plan-sha256',
+        SHA,
+        '--ack',
+        ACK,
+        '--yes',
+      ],
+      /comma-separated list of model ids/,
+    ],
+    [
+      '--only with --after-canary',
+      [
+        'apply',
+        '--delta',
+        'openings',
+        '--scratch',
+        '__S__',
+        '--only',
+        'a',
+        '--after-canary',
+        BATCH,
+        '--plan-sha256',
+        SHA,
+        '--ack',
+        ACK,
+        '--yes',
+      ],
+      /two applies, never one/,
+    ],
+    [
+      '--freeze outside verify',
+      ['plan', '--delta', 'openings', '--scratch', '__S__', '--freeze'],
+      /--freeze belongs to verify/,
+    ],
+    [
+      '--hidden without the delta',
+      [
+        'apply',
+        '--kind',
+        'seed',
+        '--scratch',
+        '__S__',
+        '--hidden',
+        '--plan-sha256',
+        SHA,
+        '--ack',
+        ACK,
+        '--yes',
+      ],
+      /belong to --delta openings/,
+    ],
+    [
+      '--wave',
+      ['plan', '--delta', 'openings', '--scratch', '__S__', '--wave'],
+      /takes no --metadata, --wave/,
+    ],
+    [
+      'upload needs the digest ack',
+      ['stage', '--delta', 'openings', '--scratch', '__S__'],
+      /works with verify, plan/,
+    ],
+  ])('refuses %s', async (_name, args, text) => {
+    const r = await wrapper((args as string[]).map((a) => (a === '__S__' ? sc() : a)));
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(text);
+    expect(r.ran).toBe('');
+  });
+
+  it('the rehearsal accepts the delta for its fixed modes only, and plain seed stays refused', async () => {
+    mkdirSync(join(root, '.config', 'renoda'), { recursive: true });
+    chmodSync(join(root, '.config', 'renoda'), 0o700);
+    const upload = await delta('upload', [
+      '--rehearsal',
+      '--scratch',
+      sc(),
+      '--upload-plan-sha256',
+      SHA,
+      '--ack',
+      ACK,
+      '--yes',
+    ]);
+    expect(upload.code).toBe(1);
+    expect(upload.err).toMatch(/--rehearsal works with plan, report/);
+    const seed = await wrapper(['plan', '--kind', 'seed', '--rehearsal', '--scratch', sc()]);
+    expect(seed.code).toBe(1);
+    expect(seed.err).toMatch(/or --delta openings, only/);
   });
 });

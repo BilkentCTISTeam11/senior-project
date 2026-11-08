@@ -342,7 +342,13 @@ export async function run(
   )
     throw new Error('invalid_arguments');
   // CV2-05f3 (4.11): the restored-live-copy profile runs a fixed set of modes and flags, checked before any input is read.
-  assertRehearsalInvocation(flags.get('--profile'), mode!, kind, flags.keys());
+  // CV2-16g1a: the opening delta is rehearsed under its own pseudo-kind, so a plain seed rehearsal stays refused.
+  assertRehearsalInvocation(
+    flags.get('--profile'),
+    mode!,
+    delta ? 'opening-delta' : kind,
+    flags.keys(),
+  );
   // CV2-16b1a: the throw-away `scratch` profile is the surface and (CV2-16c1) object importers' only (seed, attach and bulk keep their
   // reviewed profiles).
   if (

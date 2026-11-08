@@ -164,6 +164,8 @@ export const REHEARSAL_KINDS: readonly string[] = Object.freeze([
   'object',
   // CV2-17: the slug refold is rehearsed on the restored live copy before the live run.
   'slug-refold',
+  // CV2-16g1a: `--delta openings` (seed kind) is rehearsed on the restored copy; a plain `--kind seed` rehearsal stays refused.
+  'opening-delta',
 ]);
 export const REHEARSAL_REFUSED_FLAGS: readonly string[] = Object.freeze([
   '--purge-objects',

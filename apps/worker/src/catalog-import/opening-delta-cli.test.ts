@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { cliFailure, run } from './cli.js';
+import { REHEARSAL_KINDS, assertRehearsalInvocation } from './profile.js';
 import { verifiedOpeningScenario } from '../catalog/testing/opening-fixtures.js';
 
 /** CV2-16g1a: argument rules of `--delta openings` and its fail-closed pins. All of these stop before any connection is opened. */
@@ -23,11 +24,7 @@ describe('catalog-import --delta openings (arguments)', () => {
   it('keeps plain seed refusing --wave / --max-chunks, and refuses delta flags outside apply --delta openings', async () => {
     expect(await fail(['plan', '--kind', 'seed', '--wave'])).toBe('invalid_arguments');
     expect(await fail(['apply', '--kind', 'seed', '--max-chunks', '2'])).toBe('invalid_arguments');
-    for (const flag of [
-      ['--hidden'],
-      ['--only', 'kapi-duz-mese-86'],
-      ['--after-canary', 'b1'],
-    ])
+    for (const flag of [['--hidden'], ['--only', 'kapi-duz-mese-86'], ['--after-canary', 'b1']])
       expect(await fail(['apply', '--kind', 'seed', '--scratch', '/tmp/x', ...flag])).toBe(
         'invalid_arguments',
       );
@@ -84,5 +81,21 @@ describe('catalog-import --delta openings (arguments)', () => {
     expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir])).toBe(
       'opening_delta_unpinned',
     );
+  });
+});
+
+describe('CV2-16g1a rehearsal kind', () => {
+  it('the delta is rehearsed under its own kind; a plain seed rehearsal stays refused', () => {
+    expect(REHEARSAL_KINDS).toContain('opening-delta');
+    expect(REHEARSAL_KINDS).not.toContain('seed');
+    expect(() =>
+      assertRehearsalInvocation('live-rehearsal', 'apply', 'opening-delta', ['--hidden']),
+    ).not.toThrow();
+    expect(() => assertRehearsalInvocation('live-rehearsal', 'apply', 'seed', [])).toThrow(
+      'unexpected_target',
+    );
+    expect(() =>
+      assertRehearsalInvocation('live-rehearsal', 'upload', 'opening-delta', []),
+    ).toThrow('unexpected_target');
   });
 });
