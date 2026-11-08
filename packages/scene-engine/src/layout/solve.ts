@@ -920,6 +920,7 @@ function solveWith(
             scene,
             fixtures: input.fixtures,
             budget: lightBudget(input.deviceTier ?? 'touch'),
+            capturedLights: false,
           });
     const lit = lights.map((l) => l.itemId);
     return {

@@ -52,6 +52,13 @@ describe('contract property (S1)', () => {
 });
 
 describe('mergeAiProposal', () => {
+  it('keeps cap:<objectId> fixture overrides and capturedLightsOn of the current scene', () => {
+    const lit = { ...current, lighting: { ...current.lighting, capturedLightsOn: false, fixtures: [{ itemId: 'cap:scan-1', on: false, intensity: 1 }, { itemId: 'gone-item', on: false, intensity: 1 }] } };
+    const merged = mergeAiProposal({ current: lit, proposal: proposalOf(), selection: selection(), room, products });
+    expect(merged.lighting.fixtures).toEqual([{ itemId: 'cap:scan-1', on: false, intensity: 1 }]);
+    expect(merged.lighting.capturedLightsOn).toBe(false);
+  });
+
   it('is pure: frozen inputs are not mutated', () => {
     const frozen = deepFreezeForTest(clone(current));
     const proposal = deepFreezeForTest(proposalOf());

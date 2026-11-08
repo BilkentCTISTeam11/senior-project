@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import {
-  CAPTURED_LIGHT_PREFIX,
   DEFAULT_FIXTURE_COLOR,
   DEFAULT_FIXTURE_INTENSITY,
   type DeviceTier,
@@ -67,7 +66,7 @@ export function resolveLights(
 }
 
 /** The real device tier of this session (read once, like `Lights`). */
-const sessionTier = (): DeviceTier =>
+export const sessionTier = (): DeviceTier =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? deviceTier() : 'desktop';
 
 export function useResolvedLights(
@@ -119,7 +118,7 @@ export function shadowSlotsOf(
   if (!areaLights) return new Set(Array.from({ length: interiorShadows }, (_, slot) => slot));
   return new Set(
     resolved
-      .filter((light) => !drawnAsArea(light, true) && !light.itemId.startsWith(CAPTURED_LIGHT_PREFIX))
+      .filter((light) => !drawnAsArea(light, true) && light.captured !== true)
       .slice(0, interiorShadows)
       .map((light) => light.slot),
   );

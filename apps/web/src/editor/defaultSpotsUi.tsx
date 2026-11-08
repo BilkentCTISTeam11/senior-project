@@ -1,15 +1,16 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
 import {
   emittingCapturedLightIds,
+  lightBudget,
   estimateRoomIlluminance,
   isDefaultSpot,
   LOW_LIGHT_LUX,
 } from '@keyif/scene-engine';
 import { cn } from '../lib/cn';
 import { type EditorState, useEditorStore } from './editor.store';
-import { fixtureDimsOf } from './three/fixtureLights';
+import { fixtureDimsOf, sessionTier } from './three/fixtureLights';
 
 export interface LowLight {
   lux: number;
@@ -32,7 +33,16 @@ export function selectLowLight(state: Pick<EditorState, 'room' | 'scene' | 'prod
   const { room, scene, products } = state;
   if (!room || !scene) return NO_LIGHT;
   const signature = scene.items.map((item) => `${item.id}\u0000${item.productId}`).join('\u0001');
-  const key = [scene.lighting, signature, room.floorPolygon, room.openings, products];
+  const key = [
+    scene.lighting,
+    signature,
+    room.floorPolygon,
+    room.openings,
+    products,
+    room.capturedObjects,
+    room.ceilingHeight,
+    scene.capturedEdits,
+  ];
   if (lowLightKey && lowLightKey.every((value, index) => value === key[index]))
     return lowLightValue;
   const estimate = estimateRoomIlluminance(room, scene, fixtureDimsOf(products));
@@ -140,8 +150,19 @@ export function DefaultSpotsControls() {
 }
 
 /** The scanned lights that really emit (visible, not replaced, past the beam guard and the cap), the ones `capturedLightsOn` switches. */
-export const useCapturedLightCount = () =>
-  useEditorStore((s) => (s.room && s.scene ? emittingCapturedLightIds({ room: s.room, scene: s.scene }).length : 0));
+export function useCapturedLightCount(): number {
+  const room = useEditorStore((s) => s.room);
+  const scene = useEditorStore((s) => s.scene);
+  const products = useEditorStore((s) => s.products);
+  // Memoised on the documents: a drag frame that only moves an item still changes `scene`, but nothing here runs for other store keys.
+  return useMemo(
+    () =>
+      room && scene
+        ? emittingCapturedLightIds({ room, scene, fixtures: fixtureDimsOf(products), budget: lightBudget(sessionTier()) }).length
+        : 0,
+    [room, scene, products],
+  );
+}
 
 /** M9-1c2-c: the switch of lights emitted by scanned lamps; independent of "Varsayılan spotlar". Hidden while the design has none. */
 export function CapturedLightsControls() {

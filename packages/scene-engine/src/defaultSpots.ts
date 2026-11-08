@@ -13,6 +13,7 @@ import {
 import { placementCount } from './customFurniture';
 import { distancePointToSegment } from './geometry';
 import {
+  emittingCapturedLights,
   lightBudget,
   litIdsOf,
   resolveExterior,
@@ -350,6 +351,7 @@ function allSpotsLit(room: RoomDocument, points: readonly Vec2[]): boolean {
       scene,
       fixtures: new Map([[DEFAULT_SPOT_PRODUCT_ID, spotDims]]),
       budget: lightBudget('desktop'),
+      capturedLights: false,
     }),
   );
   return lit.size === points.length;
@@ -546,8 +548,8 @@ export function defaultLumenOf(product: Pick<FixtureDims, 'productId' | 'fixture
  * `lumen × intensity × UF × MF / A`. Daylight is never counted. A degenerate room gives 0 (never NaN).
  */
 export function estimateIlluminance(
-  room: Pick<RoomDocument, 'floorPolygon'>,
-  scene: Pick<SceneDocument, 'items' | 'lighting'>,
+  room: Pick<RoomDocument, 'floorPolygon'> & Partial<Pick<RoomDocument, 'ceilingHeight' | 'capturedObjects'>>,
+  scene: Pick<SceneDocument, 'items' | 'lighting'> & Partial<Pick<SceneDocument, 'capturedEdits'>>,
   fixtures: ReadonlyMap<string, Pick<FixtureDims, 'productId' | 'fixtureType'>>,
   lumenOf: (product: Pick<FixtureDims, 'productId' | 'fixtureType'>) => number = defaultLumenOf,
 ): number {
@@ -561,6 +563,17 @@ export function estimateIlluminance(
       continue;
     const value = lumenOf(dims) * (overrides.get(item.id)?.intensity ?? 1);
     if (Number.isFinite(value) && value > 0) lumen += value;
+  }
+  // M9-1c2-c: the scanned lamps that are on count like placed ones (the low-light banner is off with a scanned chandelier lit).
+  if (room.capturedObjects?.length && room.ceilingHeight !== undefined) {
+    const captured = emittingCapturedLights(
+      { room: { ...room, ceilingHeight: room.ceilingHeight, capturedObjects: room.capturedObjects }, scene },
+      { respectSwitches: true },
+    );
+    for (const light of captured) {
+      const value = lumenOf({ productId: light.id, fixtureType: light.fixtureType }) * (overrides.get(light.id)?.intensity ?? 1);
+      if (Number.isFinite(value) && value > 0) lumen += value;
+    }
   }
   return (lumen * UF * MF) / area;
 }
