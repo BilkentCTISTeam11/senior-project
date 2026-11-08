@@ -1,4 +1,5 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
+import type * as GlazedOpeningsModule from './glazedOpenings';
 import { describe, expect, it, vi } from 'vitest';
 import type * as ReactModule from 'react';
 import type * as EditorStoreModule from '../editor.store';
@@ -35,7 +36,7 @@ vi.mock('@react-three/fiber', () => ({
 vi.mock('@react-three/drei', () => ({ Edges: () => null, Line: () => null, useGLTF: vi.fn() }));
 
 vi.mock('./glazedOpenings', async (original) => {
-  const actual = await original<typeof import('./glazedOpenings')>();
+  const actual = await original<typeof GlazedOpeningsModule>();
   return { ...actual, registerOpeningGlass: vi.fn(() => () => {}) };
 });
 
