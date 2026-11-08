@@ -20,6 +20,7 @@ import { ceilingFrameOpenPolygon } from './ceilingAreas';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
 import { raisedAreaCorners } from './raisedAreas';
+import { raisedRiserSegments } from './floorProfile';
 import { structureCorners } from './structures';
 import { clipConvex } from './structureOpenings';
 
@@ -572,39 +573,11 @@ export function extrudeRoom(
   const raisedTops: MeshData[] = [];
   const raisedRisers: MeshData[] = [];
   for (const raised of room.raisedAreas ?? []) {
-    const corners = raisedAreaCorners(raised);
-    raisedTops.push(planeMesh(corners, raised.elevation, true));
-    for (let i = 0; i < corners.length; i++) {
-      const start = corners[i]!;
-      const end = corners[(i + 1) % corners.length]!;
-      const dx = end[0] - start[0];
-      const dz = end[1] - start[1];
-      const length = Math.hypot(dx, dz);
-      const dir: Vec2 = [dx / length, dz / length];
-      // Omit only the portions of this edge that coincide with a room wall.
-      const covered = wallsOf(poly)
-        .flatMap((wall): { from: number; to: number }[] => {
-          const crossStart = dx * (wall.start[1] - start[1]) - dz * (wall.start[0] - start[0]);
-          const crossEnd = dx * (wall.end[1] - start[1]) - dz * (wall.end[0] - start[0]);
-          if (Math.abs(crossStart) > 1e-6 || Math.abs(crossEnd) > 1e-6) return [];
-          const t0 = (wall.start[0] - start[0]) * dir[0] + (wall.start[1] - start[1]) * dir[1];
-          const t1 = (wall.end[0] - start[0]) * dir[0] + (wall.end[1] - start[1]) * dir[1];
-          const from = Math.max(0, Math.min(t0, t1));
-          const to = Math.min(length, Math.max(t0, t1));
-          return to - from > 1e-6 ? [{ from, to }] : [];
-        })
-        .sort((a, b) => a.from - b.from);
-      let cursor = 0;
-      for (const interval of covered) {
-        if (interval.from > cursor + 1e-6) {
-          raisedRisers.push(riserMesh(start, dir, cursor, interval.from, raised.elevation));
-        }
-        cursor = Math.max(cursor, interval.to);
-      }
-      if (length > cursor + 1e-6) {
-        raisedRisers.push(riserMesh(start, dir, cursor, length, raised.elevation));
-      }
-    }
+    raisedTops.push(planeMesh(raisedAreaCorners(raised), raised.elevation, true));
+  }
+  // Omit only the portions of each edge that coincide with a room wall.
+  for (const r of raisedRiserSegments(poly, room.raisedAreas ?? [])) {
+    raisedRisers.push(riserMesh(r.start, r.dir, r.from, r.to, r.elevation));
   }
   const droppedCeilingTops: MeshData[] = [];
   const droppedCeilingRisers: MeshData[] = [];

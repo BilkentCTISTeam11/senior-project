@@ -41,3 +41,5 @@ export * from './capturedEdits';
 
 export * from './proxyPicker';
 export * from './captureChecks';
+
+export * from './floorProfile';
