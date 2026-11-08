@@ -51,6 +51,8 @@ const result = await build({
   alias: {
     // CV2-16g1a: the pure G1a door tables (names) are their own subpath; the longer alias is listed first.
     '@keyif/catalog-manifest/opening-g1a': resolve(root, 'packages/catalog-manifest/src/opening-g1a.ts'),
+    // CV2-16g3a: the pure set registry (g1a doors, g3a curtains) is its own subpath too.
+    '@keyif/catalog-manifest/opening-sets': resolve(root, 'packages/catalog-manifest/src/opening-sets.ts'),
     '@keyif/catalog-manifest': resolve(root, 'packages/catalog-manifest/src/index.ts'),
     '@keyif/jobs': resolve(root, 'packages/jobs/src/index.ts'),
   },

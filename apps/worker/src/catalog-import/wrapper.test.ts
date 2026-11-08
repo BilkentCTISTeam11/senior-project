@@ -1536,6 +1536,91 @@ describe('--delta openings (CV2-16g1a)', () => {
     expect(r.ran).toBe('');
   });
 
+  describe('--set g1a|g3a (CV2-16g3a)', () => {
+    const G3A_CANARY = 'perde-santuk-tul-ekru-200';
+    it('passes --set through every delta mode; the default (no --set) stays g1a', async () => {
+      for (const mode of ['plan', 'report']) {
+        const r = await delta(mode, ['--scratch', sc(), '--set', 'g3a']);
+        expect(r.code, r.err).toBe(0);
+        expect(r.ran).toContain('--set g3a');
+        expect(r.ran).toContain('--delta openings');
+      }
+      const v = await delta('verify', ['--scratch', sc(), '--set', 'g1a']);
+      expect(v.code, v.err).toBe(0);
+      expect(v.ran).toContain('--set g1a');
+      const plain = await delta('plan', ['--scratch', sc()]);
+      expect(plain.ran).not.toContain('--set');
+      for (const mode of ['reactivate', 'deactivate', 'rollback']) {
+        const r = await delta(mode, [...writeArgs, '--batch', BATCH, '--set', 'g3a']);
+        expect(r.code, `${mode}: ${r.err}`).toBe(0);
+        expect(r.ran).toContain('--set g3a');
+      }
+    });
+    it('the g3a canary shape passes; the g1a canary is refused for g3a and the reverse', async () => {
+      const ok = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g3a',
+        '--hidden',
+        '--only',
+        G3A_CANARY,
+      ]);
+      expect(ok.code, ok.err).toBe(0);
+      expect(ok.ran).toContain(`--only ${G3A_CANARY}`);
+      expect(ok.ran).toContain('--set g3a');
+      const rest = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g3a',
+        '--hidden',
+        '--after-canary',
+        BATCH,
+      ]);
+      expect(rest.code, rest.err).toBe(0);
+      for (const [set, only, text] of [
+        ['g3a', 'kapi-duz-mese-86', /exactly the canary perde-santuk-tul-ekru-200/],
+        ['g3a', 'perde-santuk-tul-ekru-140', /exactly the canary perde-santuk-tul-ekru-200/],
+        ['g1a', G3A_CANARY, /exactly the canary kapi-duz-mese-86/],
+      ] as const) {
+        const r = await delta('apply', [
+          '--scratch',
+          sc(),
+          ...writeArgs,
+          '--set',
+          set,
+          '--hidden',
+          '--only',
+          only,
+        ]);
+        expect(r.code).toBe(1);
+        expect(r.err).toMatch(text);
+        expect(r.ran).toBe('');
+      }
+      const noHidden = await delta('apply', [
+        '--scratch',
+        sc(),
+        ...writeArgs,
+        '--set',
+        'g3a',
+        '--only',
+        G3A_CANARY,
+      ]);
+      expect(noHidden.err).toMatch(/needs --hidden/);
+    });
+    it('refuses an unknown set and --set outside --delta openings or surface/object', async () => {
+      const unknown = await delta('plan', ['--scratch', sc(), '--set', 'g2']);
+      expect(unknown.code).toBe(1);
+      expect(unknown.err).toMatch(/--set must be g1a or g3a/);
+      const seed = await wrapper(['plan', '--kind', 'seed', '--scratch', sc(), '--set', 'g3a']);
+      expect(seed.code).toBe(1);
+      expect(seed.err).toMatch(/--set belongs to --kind surface or object, or --delta openings/);
+    });
+  });
+
   it('the rehearsal accepts the delta for its fixed modes only, and plain seed stays refused', async () => {
     mkdirSync(join(root, '.config', 'renoda'), { recursive: true });
     chmodSync(join(root, '.config', 'renoda'), 0o700);

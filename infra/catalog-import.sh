@@ -66,6 +66,8 @@
 #   infra/catalog-import.sh report     --delta openings --scratch DIR
 #   infra/catalog-import.sh deactivate|reactivate|rollback --delta openings --plan-sha256 SHA --ack 12HEX --yes --batch ID
 #   --rehearsal works with plan, report, apply, rollback, deactivate and reactivate on the restored copy (the importer treats it as kind `opening-delta`).
+#   CV2-16g3a: every `--delta openings` mode takes `--set g1a|g3a` (default g1a). `g3a` is the textile set of 33 curtain pairs (132 objects, canary
+#   `perde-santuk-tul-ekru-200`); the live apply shape rules (--hidden, exactly one of --only / --after-canary, --only == the set's canary) apply per set.
 #
 # Slug refold (CV2-17, docs/tasks/catalog/CV2-17-slug-tr-fold.md section 5.1 and 6): `--kind slug-refold` renames the importer surface slugs
 # (`--scope importer`) or the vendor-created product slugs (`--scope vendor`) to the shared Turkish fold, keeping each old slug as a redirect.
@@ -279,7 +281,9 @@ main() {
   if [[ -n "$delta" ]]; then
     [[ -z "$kind" || "$kind" == seed ]] || die "--delta openings is the seed kind's (no --kind $kind)"
     in_list "$mode" "${DELTA_MODES[@]}" || die "--delta openings works with verify, plan, snapshot, upload, apply, report, rollback, deactivate and reactivate only"
-    [[ -z "$metadata$wave$max_chunks$chunk$chunk_products$set_name" ]] || die "--delta openings takes no --metadata, --wave, --max-chunks, --chunk, --chunk-products or --set"
+    [[ -z "$metadata$wave$max_chunks$chunk$chunk_products" ]] || die "--delta openings takes no --metadata, --wave, --max-chunks, --chunk or --chunk-products"
+    # CV2-16g3a: the set registry; `--set g1a|g3a` (default g1a, the importer applies the same default) selects the doors or the curtains.
+    [[ -z "$set_name" || "$set_name" == g1a || "$set_name" == g3a ]] || die "--set must be g1a or g3a with --delta openings"
     if in_list "$mode" verify plan upload apply report; then
       [[ -n "$scratch" ]] || die "$mode --delta openings needs --scratch (the frozen delta directory)"
     fi
@@ -293,7 +297,9 @@ main() {
     if [[ "$mode" == apply && "$rehearsal" -eq 0 ]]; then
       [[ "$hidden" -eq 1 ]] || die "apply --delta openings needs --hidden (the doors are created INACTIVE; reactivate flips them)"
       [[ -n "$only" || -n "$after_canary" ]] || die "apply --delta openings needs exactly one of --only (the canary) and --after-canary BATCHID"
-      [[ -z "$only" || "$only" == kapi-duz-mese-86 ]] || die "--only must be exactly the canary kapi-duz-mese-86"
+      local canary=kapi-duz-mese-86
+      [[ "$set_name" != g3a ]] || canary=perde-santuk-tul-ekru-200
+      [[ -z "$only" || "$only" == "$canary" ]] || die "--only must be exactly the canary $canary of the set"
     fi
     [[ "$freeze" -eq 0 || "$mode" == verify ]] || die "--freeze belongs to verify --delta openings"
   else
@@ -318,7 +324,7 @@ main() {
     [[ "$mode" != revert ]] || die "revert belongs to --kind slug-refold"
   fi
   [[ -z "$max_chunks" || "$max_chunks" =~ ^[1-9][0-9]{0,3}$ ]] || die "--max-chunks must be a positive number"
-  [[ -z "$set_name" || "$kind" == surface || "$kind" == object ]] || die "--set belongs to --kind surface or object"
+  [[ -z "$set_name" || "$kind" == surface || "$kind" == object || -n "$delta" ]] || die "--set belongs to --kind surface or object, or --delta openings"
   if [[ "$kind" == bulk || "$kind" == surface || "$kind" == object ]]; then
     [[ -z "$wave" || "$wave" == __all__ ]] || die "--wave takes no value with --kind $kind (it means the whole wave)"
   else

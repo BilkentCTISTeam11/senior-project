@@ -19,11 +19,10 @@ import {
   DEFAULT_LIMITS,
   evaluateGate,
   ManifestSchema,
-  OPENING_FIXTURE_SET,
-  OPENING_FIXTURE_SOURCES_FILE,
-  OPENING_FIXTURE_SOURCES_SHA256,
   OPENING_KIND_CATEGORY,
   OPENING_ORIGIN_RULE,
+  type OpeningFixtureExpectation,
+  type TextileFixtureExpectation,
   OpeningFreezeReportSchema,
   openingReceiptSha256,
   OpeningReceiptsSchema,
@@ -34,10 +33,10 @@ import {
   ScaleEvidenceInputSchema,
   sha256,
   stableJson,
-  validateOpeningFixtureRows,
   type CatalogManifest,
   type CategoryRoles,
 } from '@keyif/catalog-manifest';
+import { openingSetOf, type OpeningSetName } from '@keyif/catalog-manifest/opening-sets';
 import { buildMobileDerivative, computeHeightMap, readGlb } from '../glb.js';
 import { Descriptor, type InspectionDescriptor } from './descriptor.js';
 import { assertSafeMetadata, FileToken } from './descriptor-input.js';
@@ -49,6 +48,7 @@ import {
 import { inspectImageBuffer, inspectModelBuffer } from './inspect-core.js';
 import {
   buildOpeningRecord,
+  buildTextileRecord,
   measuredOpeningFacts,
   measuredOuterSize,
   openingNameTr,
@@ -87,8 +87,10 @@ export interface OpeningLoaderInput {
   roles: CategoryRoles;
   leaves: readonly string[];
   revision: string;
-  /** Default: the pinned `OPENING_FIXTURE_SOURCES_SHA256`; the freeze commit re-pins both together. */
+  /** Default: the set's pinned `sourcesSha256`; the freeze commit re-pins both together. */
   expectedOpeningsSha256?: string;
+  /** CV2-16g3a: the registered set (`OPENING_SETS`); default `g1a`. A `textile` set (g3a) builds records without an opening block. */
+  set?: OpeningSetName;
 }
 export interface OpeningLoaderOutput {
   manifest: CatalogManifest;
@@ -122,17 +124,16 @@ const sniff = (bytes: Buffer): 'jpeg' | 'png' | 'webp' | null =>
 export async function convertOpeningFixtures(
   input: OpeningLoaderInput,
 ): Promise<OpeningLoaderOutput> {
+  const set = openingSetOf(input.set);
   // 1. pin + strict parse.
-  if (
-    sha256(input.openingsBytes) !== (input.expectedOpeningsSha256 ?? OPENING_FIXTURE_SOURCES_SHA256)
-  )
+  if (sha256(input.openingsBytes) !== (input.expectedOpeningsSha256 ?? set.sourcesSha256))
     throw new Error('opening_sources_pin_mismatch');
   const rows = z
     .array(OpeningSourceRow)
     .parse(parseStrictJson(Buffer.from(input.openingsBytes).toString('utf8')))
     .sort((a, b) => byteCompare(a.name, b.name));
   // 2. the shared selection check, first.
-  validateOpeningFixtureRows(rows);
+  set.validateRows(rows);
   const receipts = OpeningReceiptsSchema.parse(
     JSON.parse(Buffer.from(input.receiptsBytes).toString('utf8')),
   );
@@ -151,6 +152,24 @@ export async function convertOpeningFixtures(
       ? OPENING_KIND_CATEGORY[row.kind]
       : undefined;
     const rule = category ? input.roles[category] : undefined;
+    // CV2-16g3a: a textile row (curtain) has its own branch; it must never take the door/window one below.
+    if (set.kind === 'textile') {
+      if (
+        !category ||
+        category !== row.category ||
+        category !== set.category ||
+        row.mount !== 'wall' ||
+        rule?.role !== 'opening' ||
+        !rule.mounts.includes('wall')
+      )
+        throw new Error('fixture_textile_role_mismatch');
+      return {
+        row,
+        category,
+        expected: set.fixtureSet[row.name]! as
+          OpeningFixtureExpectation | TextileFixtureExpectation,
+      };
+    }
     if (
       !category ||
       category !== row.category ||
@@ -160,7 +179,11 @@ export async function convertOpeningFixtures(
       rule.originRules.wall?.['renoda-fixture'] !== OPENING_ORIGIN_RULE
     )
       throw new Error('fixture_opening_role_mismatch');
-    return { row, category, expected: OPENING_FIXTURE_SET[row.name]! };
+    return {
+      row,
+      category,
+      expected: set.fixtureSet[row.name]! as OpeningFixtureExpectation | TextileFixtureExpectation,
+    };
   });
   const names = normalized.map((n) => n.row.name);
   for (const map of [input.glbs, input.images, receiptByAsset] as ReadonlyMap<string, unknown>[])
@@ -222,6 +245,8 @@ export async function convertOpeningFixtures(
       heightMap: computeHeightMap(await readGlb(glb)),
       mobile: { sha256: mobile.sha256, bytes: mobile.bytes },
     };
+    if (set.kind === 'textile' && primary.glassPrimitiveCount !== 0)
+      throw new Error('textile_glass_name');
     measured.push(measuredOpeningFacts(row.name, primary.bounds));
     evidenceRecords.push({
       source: 'renoda-fixture',
@@ -245,20 +270,20 @@ export async function convertOpeningFixtures(
     schemaVersion: 1,
     kind: 'generator_params',
     provenance:
-      'fix_openings.py measured bounds of the regenerated GLBs (outer size on all axes); the receipts bind each file',
+      set.kind === 'textile'
+        ? 'gen_textile.py measured bounds of the generated GLBs (outer size on all axes); the receipts bind each file'
+        : 'fix_openings.py measured bounds of the regenerated GLBs (outer size on all axes); the receipts bind each file',
     records: evidenceRecords,
   });
   const evidenceContent = stableJson(evidence);
   const evidenceSha = sha256(evidenceContent);
 
-  const records = staged.map((s) =>
-    buildOpeningRecord({
+  const records = staged.map((s) => {
+    const common = {
       modelId: s.row.name,
       familyKey: `renoda-fixture:family:${createHash('sha256').update(s.row.name).digest('hex').slice(0, 32)}`,
-      expected: s.expected,
-      nameTr: openingNameTr(s.row.params),
       fixtureKind: s.row.kind,
-      role: 'opening',
+      role: 'opening' as const,
       primary: s.primary,
       mobile: s.mobile,
       images: s.images.map((image) => {
@@ -269,15 +294,26 @@ export async function convertOpeningFixtures(
       modelProvenance: s.modelProvenance,
       scaleEvidenceSha256: evidenceSha,
       receipt: {
-        path: `out-16g1a/${s.row.name}/receipt.json`,
+        path: `out-16${set.name}/${s.row.name}/receipt.json`,
         sha256: s.receipt.receiptSha256,
-        note: `fix_openings.py transform: ${s.receipt.transform}`,
+        note: `${set.kind === 'textile' ? 'gen_textile.py' : 'fix_openings.py'} transform: ${s.receipt.transform}`,
       },
-    }),
-  );
+    };
+    return set.kind === 'textile'
+      ? buildTextileRecord({
+          ...common,
+          expected: s.expected as TextileFixtureExpectation,
+          nameTr: set.nameTr(s.row.name),
+        })
+      : buildOpeningRecord({
+          ...common,
+          expected: s.expected as OpeningFixtureExpectation,
+          nameTr: openingNameTr(s.row.params),
+        });
+  });
   const sourceArtifacts = [
     {
-      path: OPENING_FIXTURE_SOURCES_FILE,
+      path: set.sourcesFile,
       sha256: sha256(input.openingsBytes),
       kind: 'source_list' as const,
     },
@@ -337,7 +373,10 @@ export async function convertOpeningFixtures(
       metadata: {
         mount: 'wall',
         dimensions: measuredOuterSize(s.primary.bounds),
-        sourceMetadata: { mount: 'opening', fixtureKind: s.row.kind },
+        sourceMetadata: {
+          mount: set.kind === 'textile' ? 'wall' : 'opening',
+          fixtureKind: s.row.kind,
+        },
         modelProvenance: s.modelProvenance,
       },
       primary: { path: pathOf(s.row.name, '.glb'), front: s.primary.front },

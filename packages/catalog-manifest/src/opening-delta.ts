@@ -14,21 +14,18 @@
 import { z } from 'zod';
 import { DEFAULT_LIMITS, evaluateGate } from './gate';
 import { byteCompare, planIdentity, sha256, stableJson } from './identity';
+import { openingFamilyIds } from './opening-g1a';
+import { G3A_RECEIPT_LIMITS } from './opening-g3a';
 import {
-  g1aAssetParts,
-  g1aDescriptionTr,
-  g1aFamilies,
-  g1aNameTr,
-  g1aPriceViolations,
-  g1aSourcesDrift,
-  openingFamilyIds,
-} from './opening-g1a';
-import {
-  OPENING_FIXTURE_SET,
-  OPENING_KIND_CATEGORY,
-  validateOpeningFixtureRows,
-} from './fixture-policy';
-import { OPENING_DEFAULTS_BYTES } from './opening-delta-data';
+  OPENING_SETS,
+  openingSetOf,
+  type OpeningKindSet,
+  type OpeningSet,
+  type OpeningSetName,
+  type TextileKindSet,
+} from './opening-sets';
+import { OPENING_KIND_CATEGORY, type OpeningFixtureExpectation } from './fixture-policy';
+import { OPENING_DEFAULTS_BYTES, OPENING_DEFAULTS_G3A_BYTES } from './opening-delta-data';
 import {
   CategoryRolesSchema,
   ManifestSchema,
@@ -56,6 +53,8 @@ import {
 } from './opening-schemas';
 export * from './opening-schemas';
 export * from './opening-g1a';
+export * from './opening-g3a';
+export * from './opening-sets';
 
 /* ------------------------------------------------------------------- pins */
 
@@ -92,7 +91,28 @@ export const OPENING_DELTA_PINS: Readonly<OpeningDeltaPins> = Object.freeze({
   handoffSha256: 'e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea',
   uploadPlanSha256: '60110f7f522d9f228deb6767bb55e838e5e0b8469fe679ee743eac43e335a5db',
 });
-/** 15 primary GLBs + 15 mobile GLBs + 30 images. */
+/**
+ * CV2-16g3a: the pins of the G3a curtain set. Every slot is `null` until the real generator receipts exist and the Mac freeze fills them in
+ * ONE commit (like g1a); until then `verifyOpeningDelta({ set: 'g3a' })` with the default pins fails closed with `opening_delta_unpinned`.
+ */
+export const OPENING_DELTA_PINS_G3A: Readonly<OpeningDeltaPins> = Object.freeze({
+  openingsSourcesSha256: '7ea442daacdff5655bcc56052993e06353790c109c1c8d24a9bee75523080dbd',
+  defaultsSha256: 'b0ada0d15cfc9410454d9fe5e6bc83c199bd1e364b108a3eaafaacd7868832ec',
+  selectionSha256: 'be59eb9c7ae347a7fbf984d348c87604a5f2f925cc699d22c36ca447e285ee9c',
+  manifestSha256: 'f037b71e3ed46ca9e0447c7c5c3710d14845d7964cfb188fe05d7577610ee7ad',
+  freezeReportSha256: 'bae1260af1f3c41b72597f38b117728553272f566275cc5edb6441da4d74104a',
+  fixReceiptsSha256: 'c0ed38195e02d8a2237c9931f79597ea26b186f4b5ab1709d532b1030fb00d4b',
+  handoffSha256: 'e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea',
+  uploadPlanSha256: '2a9e09f36289986d535425103b6ca3c6888f8bc81ba29606e2df78d64e4933be',
+});
+/** The pins and price overlay bytes of each registered set (`OPENING_SETS`). */
+export const OPENING_SET_PINS: Readonly<Record<OpeningSetName, Readonly<OpeningDeltaPins>>> =
+  Object.freeze({ g1a: OPENING_DELTA_PINS, g3a: OPENING_DELTA_PINS_G3A });
+export const OPENING_SET_DEFAULTS_BYTES: Readonly<Record<OpeningSetName, string>> = Object.freeze({
+  g1a: OPENING_DEFAULTS_BYTES,
+  g3a: OPENING_DEFAULTS_G3A_BYTES,
+});
+/** 15 primary GLBs + 15 mobile GLBs + 30 images (g1a; `OPENING_SETS[set].objectCount` for any set: g3a is 132). */
 export const OPENING_DELTA_OBJECT_COUNT = 60;
 /** The product applied first, hidden (spec rev 2 section 7.3): the flat oak door, leaf 86. */
 export const OPENING_CANARY_MODEL_IDS: readonly string[] = Object.freeze(['kapi-duz-mese-86']);
@@ -116,7 +136,12 @@ export const OpeningDefaultsSchema = z.strictObject({
   revision: z.string().min(1),
   note: z.string().min(1),
   priceRoundingTry: z.literal(50),
-  leaves: z.strictObject({ kapi: LeafSchema, pencere: LeafSchema }),
+  // g1a carries kapi + pencere, g3a carries perde (`loadOpeningDefaults` requires the leaves of the set).
+  leaves: z.strictObject({
+    kapi: LeafSchema.optional(),
+    pencere: LeafSchema.optional(),
+    perde: LeafSchema.optional(),
+  }),
   /** `modelId` (the openings file `name`) -> TRY per piece. Product keys are derived, so they are not the key. */
   productPrices: z.record(z.string(), z.number().int().positive()),
   vendors: z
@@ -140,25 +165,31 @@ export type OpeningDefaults = z.infer<typeof OpeningDefaultsSchema>;
  */
 export function loadOpeningDefaults(
   bytes: Uint8Array | string = OPENING_DEFAULTS_BYTES,
-  expectedModelIds: readonly string[] = Object.keys(OPENING_FIXTURE_SET),
+  expectedModelIds: readonly string[] = Object.keys(OPENING_SETS.g1a.fixtureSet),
+  set: OpeningSet = OPENING_SETS.g1a,
 ): OpeningDefaults {
   const text = typeof bytes === 'string' ? bytes : Buffer.from(bytes).toString('utf8');
   const defaults = OpeningDefaultsSchema.parse(parseStrictJson(text));
+  const leafKeys = Object.keys(defaults.leaves).sort();
+  if (stableJson(leafKeys) !== stableJson(set.kind === 'textile' ? ['perde'] : ['kapi', 'pencere']))
+    throw new Error('opening_defaults_invalid');
   const expected = new Set(expectedModelIds);
   for (const id of expected)
     if (!Object.hasOwn(defaults.productPrices, id)) throw new Error('opening_price_missing');
   for (const [id, price] of Object.entries(defaults.productPrices)) {
     if (!expected.has(id)) throw new Error('opening_price_unknown');
-    const fixture = OPENING_FIXTURE_SET[id];
-    const leaf = fixture ? defaults.leaves[fixture.category] : undefined;
+    const fixture = Object.hasOwn(set.fixtureSet, id) ? set.fixtureSet[id] : undefined;
+    const leaf = fixture
+      ? defaults.leaves[fixture.category as keyof OpeningDefaults['leaves']]
+      : undefined;
     if (!leaf) throw new Error('opening_price_unknown');
     if (price % defaults.priceRoundingTry !== 0) throw new Error('opening_price_invalid');
     if (price < leaf.priceTry.min || price > leaf.priceTry.max)
       throw new Error('opening_price_invalid');
   }
-  // The g1a-specific rules apply when the expected set is the g1a set (tests may inject another id list).
-  if ([...expected].every((id) => g1aAssetParts(id))) {
-    const violation = g1aPriceViolations(defaults.productPrices)[0];
+  // The set-specific rules apply when the expected ids are the set's ids (tests may inject another id list).
+  if ([...expected].every((id) => set.assetIds.includes(id))) {
+    const violation = set.priceViolations(defaults.productPrices)[0];
     if (violation) throw new Error(violation);
   }
   return defaults;
@@ -232,6 +263,8 @@ export function openingDeltaPinned(pins: OpeningDeltaPins): boolean {
   return Object.values(pins).every((value) => value !== null);
 }
 export interface VerifyOpeningDeltaOptions {
+  /** CV2-16g3a: the registered set (`OPENING_SETS`); default `g1a`. Selects the tables, the default pins and the default price overlay. */
+  set?: OpeningSetName;
   /**
    * Freeze mode (the `convert-openings` report): `uploadPlanSha256` may still be `null` and is returned in `hashes.uploadPlan`
    * for pinning. Every other pin stays mandatory, so this is never a way to skip the input checks.
@@ -247,10 +280,13 @@ export interface VerifyOpeningDeltaOptions {
  */
 export function verifyOpeningDelta(
   input: OpeningDeltaBytes,
-  pins: OpeningDeltaPins = OPENING_DELTA_PINS,
-  defaultsBytes: Uint8Array | string = OPENING_DEFAULTS_BYTES,
+  pinsArg?: OpeningDeltaPins,
+  defaultsArg?: Uint8Array | string,
   options: VerifyOpeningDeltaOptions = {},
 ): VerifiedOpeningDelta {
+  const set = openingSetOf(options.set);
+  const pins = pinsArg ?? OPENING_SET_PINS[set.name];
+  const defaultsBytes = defaultsArg ?? OPENING_SET_DEFAULTS_BYTES[set.name];
   need(
     openingDeltaPinned(options.freeze ? { ...pins, uploadPlanSha256: '' } : pins),
     'opening_delta_unpinned',
@@ -270,9 +306,9 @@ export function verifyOpeningDelta(
 
   // 2. strict parses.
   const rows = OpeningSourceRows.parse(parseStrictJson(text(input.openingsSources)));
-  validateOpeningFixtureRows(rows);
+  set.validateRows(rows);
   // The sources file is GENERATED: recompute it from the reviewed tables and refuse any drift.
-  const drift = g1aSourcesDrift(input.openingsSources);
+  const drift = set.sourcesDrift(input.openingsSources);
   if (drift) throw new Error(drift);
   const manifests = z.array(ManifestSchema).parse(parseStrictJson(text(input.manifest)));
   need(
@@ -289,22 +325,23 @@ export function verifyOpeningDelta(
     'input_pin_mismatch:category_roles_stable',
   );
   const leaves = z.array(z.string()).parse(parseStrictJson(SEED_DATA.canonicalLeaves));
-  const overlay = loadOpeningDefaults(defaultsBytes);
+  const overlay = loadOpeningDefaults(defaultsBytes, set.assetIds, set);
   const defaults: SeedImportDefaults = {
     schemaVersion: 1,
     revision: overlay.revision,
     note: overlay.note,
     priceRoundingTry: 50,
-    leaves: {
-      kapi: {
-        fixtureType: overlay.leaves.kapi.fixtureType,
-        priceTry: overlay.leaves.kapi.priceTry,
-      },
-      pencere: {
-        fixtureType: overlay.leaves.pencere.fixtureType,
-        priceTry: overlay.leaves.pencere.priceTry,
-      },
-    },
+    leaves: Object.fromEntries(
+      (['kapi', 'pencere', 'perde'] as const)
+        .filter((key) => overlay.leaves[key])
+        .map((key) => [
+          key,
+          {
+            fixtureType: overlay.leaves[key]!.fixtureType,
+            priceTry: overlay.leaves[key]!.priceTry,
+          },
+        ]),
+    ),
     vendors: overlay.vendors,
   };
   need(
@@ -314,7 +351,7 @@ export function verifyOpeningDelta(
   );
 
   // 3. the selection is exactly the 15 models; the records are the 15 models.
-  const modelIds = Object.keys(OPENING_FIXTURE_SET);
+  const modelIds = [...set.assetIds];
   const selectedIds = selection.records.map((r) => `${r.source}:${r.modelId}`).sort(byteCompare);
   need(
     selectedIds.length === modelIds.length &&
@@ -361,12 +398,14 @@ export function verifyOpeningDelta(
   const selected: VerifiedSeedRecord[] = [];
   const priceByModelId: Record<string, number> = {};
   for (const record of manifest.records) {
-    const expected = Object.hasOwn(OPENING_FIXTURE_SET, record.modelId)
-      ? OPENING_FIXTURE_SET[record.modelId]
+    const expected = Object.hasOwn(set.fixtureSet, record.modelId)
+      ? set.fixtureSet[record.modelId]
       : undefined;
     const row = rowByName.get(record.modelId);
     need(!!expected && !!row, 'opening_selection_mismatch');
-    assertOpeningRecordMatchesSet(record, expected!);
+    if (set.kind === 'textile')
+      assertTextileRecordMatchesSet(record, expected as TextileKindSet['fixtureSet'][string]);
+    else assertOpeningRecordMatchesSet(record, expected as OpeningKindSet['fixtureSet'][string]);
     const identity = planIdentity(record);
     // `familyKey` is the PRODUCT identity key (one per asset: it is the `catalog_source_products` key); the size family that groups
     // the three leaf widths is `g1aFamilyKey(look, finish)` and is written by `apply` from `families` below.
@@ -374,8 +413,7 @@ export function verifyOpeningDelta(
       record.familyKey === `renoda-fixture:family:${sha256(record.modelId).slice(0, 32)}`,
       'family_key_formula_mismatch',
     );
-    const parts = g1aAssetParts(record.modelId);
-    need(!!parts && record.nameTr === g1aNameTr(parts.look, parts.leaf), 'opening_name_mismatch');
+    need(record.nameTr === set.nameTr(record.modelId), 'opening_name_mismatch');
     const gateRow = gateRows.get(`${record.source}:${record.modelId}`);
     need(
       !!gateRow &&
@@ -463,7 +501,7 @@ export function verifyOpeningDelta(
 
   // 5b. the size families: look x finish, exactly the declared leaf widths (the tables are pinned by the sources file's recompute).
   const byModelId = new Map(selected.map((s) => [s.record.modelId, s]));
-  const families: OpeningDeltaFamily[] = g1aFamilies().map((family) => {
+  const families: OpeningDeltaFamily[] = set.families().map((family) => {
     const members = family.members.map((m) => {
       const s = byModelId.get(m.modelId);
       need(!!s, 'opening_family_member_missing');
@@ -491,10 +529,7 @@ export function verifyOpeningDelta(
     'opening_family_member_missing',
   );
   const descriptions = Object.fromEntries(
-    selected.map((s) => {
-      const parts = g1aAssetParts(s.record.modelId)!;
-      return [s.modelKey, g1aDescriptionTr(parts.look, parts.leaf)];
-    }),
+    selected.map((s) => [s.modelKey, set.descriptionTr(s.record.modelId)]),
   );
 
   // 6. the verified input: `hashes` map onto the delta's own pins (no registry/report of the seed exist here).
@@ -518,7 +553,7 @@ export function verifyOpeningDelta(
   const imageFormats = report.imageFormats;
   // 7. the 60 objects, each by key, sha256 and byte size.
   const uploadPlan = planSeedImport({ verified, imageFormats }).uploadPlan;
-  need(uploadPlan.length === OPENING_DELTA_OBJECT_COUNT, 'opening_object_count_mismatch');
+  need(uploadPlan.length === set.objectCount, 'opening_object_count_mismatch');
   const uploadPlanSha256 = sha256(stableJson(uploadPlan));
   need(
     (options.freeze && pins.uploadPlanSha256 === null) ||
@@ -554,13 +589,53 @@ export function verifyOpeningDelta(
 }
 
 /**
+ * CV2-16g3a: the per-record expectations of a textile set (G3a curtains). A curtain record carries NO opening block (the shared
+ * `opening_block_unexpected` rule is the gate's; it is repeated here so the delta fails with the same code before the gate result is compared),
+ * is in category `perde`, role `opening` (the pinned role table's role of the leaf), mount `wall`, and its measured outer size agrees with
+ * the model bounds and with the reviewed hung width / floor length within the receipt limits.
+ */
+export function assertTextileRecordMatchesSet(
+  record: CatalogRecord,
+  expected: TextileKindSet['fixtureSet'][string],
+): void {
+  need(!record.opening, 'opening_block_unexpected');
+  need(!record.originPolicy, 'origin_policy_unexpected');
+  need(
+    record.categorySlug === expected.category &&
+      OPENING_KIND_CATEGORY[expected.kind] === expected.category &&
+      record.role === 'opening' &&
+      record.mount === 'wall',
+    'opening_fixture_mismatch',
+  );
+  const bounds = record.primary?.bounds;
+  const dims = record.dimensions;
+  need(!!bounds && !!dims, 'record_incomplete');
+  need(
+    Math.abs(bounds!.max[0] - bounds!.min[0] - dims!.width) <= OUTER_EQUALS_BOUNDS_M &&
+      Math.abs(bounds!.max[1] - bounds!.min[1] - dims!.height) <= OUTER_EQUALS_BOUNDS_M &&
+      Math.abs(bounds!.max[2] - bounds!.min[2] - dims!.depth) <= OUTER_EQUALS_BOUNDS_M,
+    'opening_outer_not_measured',
+  );
+  const L = G3A_RECEIPT_LIMITS;
+  need(
+    Math.abs(dims!.width - expected.width) <= L.widthTolM &&
+      dims!.height >= L.heightMinM &&
+      dims!.height <= L.heightMaxM &&
+      dims!.depth <= L.depthMaxM,
+    'textile_dimensions_mismatch',
+  );
+  // A curtain must never read as glass (no `Glass`-named material), else the web casts no shadow and fills glass.
+  need(record.primary!.glassPrimitiveCount === 0, 'textile_glass_name');
+}
+
+/**
  * The per-record expectations of `OPENING_FIXTURE_SET`: type from the kind map, category, operation, nominal, glass (by the
  * measured material names), sill, and the outer size equal to the measured model bounds (spec section 2.1: the opening is
  * resized to the product, so a declared size that is not the model's would leave a gap or clip).
  */
 export function assertOpeningRecordMatchesSet(
   record: CatalogRecord,
-  expected: (typeof OPENING_FIXTURE_SET)[string],
+  expected: OpeningFixtureExpectation,
 ): void {
   const block = record.opening;
   need(!!block, 'opening_block_missing');

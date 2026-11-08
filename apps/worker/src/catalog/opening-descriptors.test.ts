@@ -13,6 +13,7 @@ import {
   openingScenario,
   receiptsBytes,
   testRoles,
+  textileParts,
 } from './testing/opening-fixtures.js';
 
 describe('CV2-16g1a convertOpeningFixtures (synthetic GLBs)', () => {
@@ -204,5 +205,82 @@ describe('CV2-16g1a mobile glass and name gating', () => {
     expect(primitiveMaterialNames).toEqual(['GlassFrosted', 'Leaf']);
     expect(glassPrimitiveCount).toBe(1);
     expect(stableJson(rest)).toBe(stableJson(plain));
+  });
+});
+
+describe('CV2-16g3a convertOpeningFixtures: the textile set (g3a)', () => {
+  it('builds an admissible delta of 33 curtain pairs without any opening block', async () => {
+    const out = await convertOpeningFixtures(await openingScenario({}, 'g3a'));
+    expect(out.admissible).toBe(true);
+    expect(out.manifest.records).toHaveLength(33);
+    expect(out.freezeReport.gate).toMatchObject({ seedAdmissible: true, selectedCount: 33 });
+    for (const record of out.manifest.records) {
+      expect(record.categorySlug).toBe('perde');
+      expect(record.role).toBe('opening');
+      expect(record.mount).toBe('wall');
+      expect(record.opening).toBeUndefined();
+      expect(record.primary!.glassPrimitiveCount).toBe(0);
+      expect(record.sourceMetadata).toMatchObject({ mount: 'wall', fixtureKind: 'curtain' });
+      expect(record.modifications?.[0]).toMatchObject({ kind: 'reorigin_trim' });
+      expect(record.modifications?.[0]?.receipt.path).toBe(
+        `out-16g3a/${record.modelId}/receipt.json`,
+      );
+      expect(record.nameTr).toMatch(/ — \d+ × 250 cm \(çift kanat\)$/);
+      const b = record.primary!.bounds;
+      expect(record.dimensions!.width).toBeCloseTo(b.max[0] - b.min[0], 4);
+    }
+    expect(Object.keys(out.freezeReport.stage)).toHaveLength(33);
+    expect(out.freezeReport.measured).toHaveLength(33);
+    expect(out.descriptors).toHaveLength(33);
+    expect(out.descriptors[0]!.metadata).toMatchObject({
+      mount: 'wall',
+      sourceMetadata: { mount: 'wall', fixtureKind: 'curtain' },
+    });
+  });
+
+  it('never takes the door/window branch: a perde role of another kind fails as a textile role mismatch', async () => {
+    const input = await openingScenario({}, 'g3a');
+    const roles = structuredClone(testRoles());
+    roles.perde = { ...roles.perde!, role: 'object' };
+    await expect(convertOpeningFixtures({ ...input, roles })).rejects.toThrow(
+      'fixture_textile_role_mismatch',
+    );
+    const noWall = structuredClone(testRoles());
+    noWall.perde = { ...noWall.perde!, mounts: ['floor'] };
+    await expect(convertOpeningFixtures({ ...input, roles: noWall })).rejects.toThrow(
+      'fixture_textile_role_mismatch',
+    );
+  });
+
+  it('refuses a glass-named material, a wrong sources pin and a missing input', async () => {
+    const id = 'perde-kruse-tul-beyaz-200';
+    await expect(
+      convertOpeningFixtures(
+        await openingScenario({ [id]: textileParts(id, { material: 'Glass' }) }, 'g3a'),
+      ),
+    ).rejects.toThrow('textile_glass_name');
+    await expect(
+      convertOpeningFixtures({
+        ...(await openingScenario({}, 'g3a')),
+        expectedOpeningsSha256: sha256('other'),
+      }),
+    ).rejects.toThrow('opening_sources_pin_mismatch');
+    const input = await openingScenario({}, 'g3a');
+    const glbs = new Map(input.glbs);
+    glbs.delete(id);
+    await expect(convertOpeningFixtures({ ...input, glbs })).rejects.toThrow(
+      'opening_input_set_mismatch',
+    );
+  });
+
+  it('a curtain whose bounds sit off the rod line is not admissible (TEXTILE_ORIGIN_RULES)', async () => {
+    const id = 'perde-keten-fon-bej-140';
+    const out = await convertOpeningFixtures(
+      await openingScenario(
+        { [id]: [{ material: 'Fabric', min: [-0.7, 0.05, -0.06], max: [0.7, 2.6, 0.06] }] },
+        'g3a',
+      ),
+    );
+    expect(out.admissible).toBe(false);
   });
 });

@@ -11,11 +11,15 @@ import {
   OPENING_FIXTURE_SET,
   g1aAssetParts,
   sha256,
+  type TextileFixtureExpectation,
   type CategoryRoles,
 } from '@keyif/catalog-manifest';
 import {
-  OPENING_DELTA_PINS,
+  OPENING_SET_DEFAULTS_BYTES,
+  OPENING_SET_PINS,
+  OPENING_SETS,
   openingReceiptSha256,
+  type OpeningSetName,
   verifyOpeningDelta,
   type OpeningDeltaBytes,
   type OpeningDeltaPins,
@@ -153,6 +157,21 @@ export function openingParts(
   return parts;
 }
 
+/**
+ * CV2-16g3a: parts of a G3a curtain pair that passes the gate: bottom-centre (x centre, min y 0, z centre 0, the rod line), the hung width
+ * of the id, a 2.55 m height (hem to heading top) and 0.12 m of fold depth; ONE fabric material (never a glass-like name).
+ */
+export function textileParts(name: string, options: { material?: string } = {}): GlbPart[] {
+  const expected = OPENING_SETS.g3a.fixtureSet[name]! as TextileFixtureExpectation;
+  return [
+    {
+      material: options.material ?? 'Fabric',
+      min: [-expected.width / 2, 0, -0.06],
+      max: [expected.width / 2, 2.55, 0.06],
+    },
+  ];
+}
+
 export const TEST_HANDOFF: HandoffAttestations = {
   sha256: sha256('synthetic-handoff'),
   abo: 'ABO GLBs: front +Z',
@@ -161,7 +180,8 @@ export const TEST_HANDOFF: HandoffAttestations = {
 
 const data = (name: string) =>
   readFileSync(new URL(`../../../../../packages/catalog-manifest/data/${name}`, import.meta.url));
-export const openingsFileBytes = () => data('selection-r2-sources/opening-sources-g1a.json');
+export const openingsFileBytes = (set: OpeningSetName = 'g1a') =>
+  data(`selection-r2-sources/${OPENING_SETS[set].sourcesFile}`);
 export const testRoles = (): CategoryRoles =>
   CategoryRolesSchema.parse(JSON.parse(data('category-roles.json').toString('utf8')));
 export const testLeaves = (): string[] =>
@@ -169,7 +189,12 @@ export const testLeaves = (): string[] =>
 
 export async function pngImage(shade: number): Promise<Buffer> {
   return sharp({
-    create: { width: 900, height: 900, channels: 3, background: { r: shade, g: 120, b: 80 } },
+    create: {
+      width: 900,
+      height: 900,
+      channels: 3,
+      background: { r: shade % 256, g: 120 + Math.floor(shade / 256), b: 80 },
+    },
   })
     .webp({ quality: 50 })
     .toBuffer();
@@ -198,26 +223,33 @@ export function receiptsBytes(glbs: ReadonlyMap<string, Buffer>): Buffer {
 /** A full, admissible loader input for the 15 reviewed rows; `tweak` may replace any model's parts. */
 export async function openingScenario(
   tweak: Partial<Record<string, GlbPart[]>> = {},
+  set: OpeningSetName = 'g1a',
 ): Promise<OpeningLoaderInput> {
   const glbs = new Map<string, Buffer>();
   const images = new Map<string, { studio: Buffer; room: Buffer }>();
   let shade = 0;
-  for (const name of Object.keys(OPENING_FIXTURE_SET)) {
-    glbs.set(name, await buildOpeningGlb(tweak[name] ?? openingParts(name)));
+  for (const name of OPENING_SETS[set].assetIds) {
+    glbs.set(
+      name,
+      await buildOpeningGlb(
+        tweak[name] ?? (set === 'g3a' ? textileParts(name) : openingParts(name)),
+      ),
+    );
     images.set(name, {
       studio: await pngImage(shade++ * 7 + 10),
       room: await pngImage(shade++ * 7 + 11),
     });
   }
   return {
-    openingsBytes: openingsFileBytes(),
+    openingsBytes: openingsFileBytes(set),
     glbs,
     images,
     receiptsBytes: receiptsBytes(glbs),
     handoff: TEST_HANDOFF,
     roles: testRoles(),
     leaves: testLeaves(),
-    revision: 'cv2-16g1a-test',
+    revision: set === 'g3a' ? 'cv2-16g3a-test' : 'cv2-16g1a-test',
+    set,
   };
 }
 
@@ -237,9 +269,11 @@ export function deltaBytes(out: OpeningLoaderOutput, input: OpeningLoaderInput):
 export function deltaPins(
   bytes: OpeningDeltaBytes,
   uploadPlanSha256: string | null,
+  set: OpeningSetName = 'g1a',
 ): OpeningDeltaPins {
   return {
-    ...OPENING_DELTA_PINS,
+    ...OPENING_SET_PINS[set],
+    defaultsSha256: sha256(OPENING_SET_DEFAULTS_BYTES[set]),
     openingsSourcesSha256: sha256(bytes.openingsSources),
     selectionSha256: sha256(bytes.selection),
     manifestSha256: sha256(bytes.manifest),
@@ -250,11 +284,17 @@ export function deltaPins(
   };
 }
 /** A complete, verified synthetic delta: loader -> bytes -> freeze-mode verify (prints the upload plan pin) -> pinned verify. */
-export async function verifiedOpeningScenario(tweak: Partial<Record<string, GlbPart[]>> = {}) {
-  const input = await openingScenario(tweak);
+export async function verifiedOpeningScenario(
+  tweak: Partial<Record<string, GlbPart[]>> = {},
+  set: OpeningSetName = 'g1a',
+) {
+  const input = await openingScenario(tweak, set);
   const out = await convertOpeningFixtures(input);
   const bytes = deltaBytes(out, input);
-  const frozen = verifyOpeningDelta(bytes, deltaPins(bytes, null), undefined, { freeze: true });
-  const pins = deltaPins(bytes, frozen.hashes.uploadPlan);
-  return { input, out, bytes, pins, delta: verifyOpeningDelta(bytes, pins) };
+  const frozen = verifyOpeningDelta(bytes, deltaPins(bytes, null, set), undefined, {
+    freeze: true,
+    set,
+  });
+  const pins = deltaPins(bytes, frozen.hashes.uploadPlan, set);
+  return { input, out, bytes, pins, delta: verifyOpeningDelta(bytes, pins, undefined, { set }) };
 }

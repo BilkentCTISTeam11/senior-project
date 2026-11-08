@@ -1143,3 +1143,30 @@ order finishes the job. A family any of whose members is in a saved scene, a fav
 
 `--rehearsal` works with `--delta openings` for plan, report, apply, rollback, deactivate and reactivate (the importer treats it as kind `opening-delta`; a plain
 `--kind seed` rehearsal stays refused). Rehearsal writes need HEAD contained in `origin/main`, like live writes.
+
+### 12.5 Sets: `--set g1a|g3a` (CV2-16g3a)
+
+Spec: `CV2-16g3a-curtains.md` rev 2 (§9 overrides §2–§6). The delta is a **set registry** (`OPENING_SETS`, `@keyif/catalog-manifest/opening-sets`); every
+`--delta openings` mode takes `--set g1a|g3a` (default `g1a`, so every command above is unchanged; an unknown set is refused by the wrapper and the importer).
+The live apply shape rules apply **per set**: `--hidden`, exactly one of `--only` / `--after-canary`, and `--only` must equal the set's canary ids.
+
+| | g1a (doors) | g3a (curtains) |
+|---|---|---|
+| kind | `opening` (door/window; writes `product_opening_specs`) | `textile` (category `perde`; **no** opening block, **no** spec row) |
+| assets | 15 (`kapi-<look>-<leaf>`) | 33 (`perde-<look>-<colour>-<cm>`; 4 looks, 11 look × colour pairs, widths 140/200/280, length 250) |
+| families | 5 SIZE of 3 (key `g1a:<look>:<finish>`, default 86) | 11 SIZE of 3 (key `g3a:<look>:<colour>`, default 200) |
+| canary | `kapi-duz-mese-86` | `perde-santuk-tul-ekru-200` |
+| objects | 60 (15 + 15 + 30) | 132 (33 primary + 33 mobile + 66 renders) |
+| sources file | `opening-sources-g1a.json` | `opening-sources-g3a.json` (table values only; measured numbers stay in the receipts) |
+| price overlay | `seed-import-defaults-openings.json` (kapi 4,000–12,000) | `seed-import-defaults-curtains-g3a.json` (perde 500–5,000 per pair, multiples of 50, strictly increasing 140 < 200 < 280) |
+| pins | `OPENING_DELTA_PINS` (filled) | `OPENING_DELTA_PINS_G3A` (**all null**: every g3a mode stops with `opening_delta_unpinned` until the real receipts exist and the freeze commit fills them) |
+| gate | role `opening` row, origin `opening-bottom-centre` | role row `opening`, origin from `TEXTILE_ORIGIN_RULES = { perde: { wall: 'bottom-centre' } }` (code-level, registered set records only; `category-roles.json` untouched) |
+
+g3a commands: the same as 12.2 with `--set g3a` and the canary `perde-santuk-tul-ekru-200`; the delta directory holds `opening-sources-g3a.json` instead of
+`opening-sources-g1a.json`. Freeze: `node packages/catalog-manifest/scripts/generate-opening-sources-g3a.mjs --receipts DIR --receipts-out F` (refuses a
+dry-run receipt, a receipt outside the reviewed width/height/depth/triangle limits, and any sources drift), then `convert-openings ... --set g3a`.
+Family rollback and order (rest batch first) are identical; g1a and g3a batches are independent (rolling one back leaves the other's products and families whole).
+
+A pair is **one product**: its two panels cannot be positioned apart or opened, and rails are not included (the description says so). A pair wider than its rail is
+centred on it (`curtainCentreOnRail`), never blocked. Tül is `BLEND` at alpha 0.85 with no transmission, so the web treats it as glass (no sun shadow); fon is opaque
+with sheen. Canary glance on a phone WebView: one kadife fon (sheen cost) and one tül (blend sorting).

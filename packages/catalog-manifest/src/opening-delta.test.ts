@@ -37,7 +37,7 @@ describe('CV2-16d1 opening delta (package level)', () => {
     expect(Object.hasOwn(shared.leaves, 'kapi')).toBe(false);
     expect(Object.hasOwn(shared.leaves, 'pencere')).toBe(false);
     expect(shared.vendors).toHaveLength(2);
-    expect(OPENING_KIND_CATEGORY).toEqual({ door: 'kapi', window: 'pencere' });
+    expect(OPENING_KIND_CATEGORY).toEqual({ door: 'kapi', window: 'pencere', curtain: 'perde' });
   });
   it('the default pins are filled by the freeze commit; empty inputs fail on a pin, not on unpinned', () => {
     expect(openingDeltaPinned(OPENING_DELTA_PINS)).toBe(true);
