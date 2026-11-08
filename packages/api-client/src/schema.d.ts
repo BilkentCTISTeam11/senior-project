@@ -2367,6 +2367,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/capture/rooms/{roomId}/object-crops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The stored crops of one room (owner only; metadata, never the images) */
+        get: operations["ObjectCropsController_list_v1"];
+        put?: never;
+        post?: never;
+        /** Delete every crop of one room (objects and rows) */
+        delete: operations["ObjectCropsController_deleteAll_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capture/rooms/{roomId}/object-crops/manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the selection metadata of already uploaded crops (M9-1b3) */
+        put: operations["ObjectCropsController_manifest_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/capture/rooms/{roomId}/object-crops/{objectRef}/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload one object crop as a raw JPEG (M9-1b3; at most 200 KB; the same sha256 on the same index is a no-op, another one overwrites) */
+        put: operations["ObjectCropsController_put_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories": {
         parameters: {
             query?: never;
@@ -6526,6 +6578,58 @@ export interface components {
         NotificationPrefsDto: {
             /** @description Channel per event: newInquiry, newMessage, criticalStock, newReview, weeklyReport */
             prefs: Record<string, never>;
+        };
+        ObjectCropDeleteResponse: {
+            deleted: number;
+        };
+        ObjectCropListResponse: {
+            crops: components["schemas"]["ObjectCropResponse"][];
+        };
+        ObjectCropManifestCropDto: {
+            index: number;
+            /** @description Selection metadata from the phone manifest (at most 4 KB). */
+            meta: {
+                [key: string]: unknown;
+            };
+        };
+        ObjectCropManifestDto: {
+            objects: components["schemas"]["ObjectCropManifestObjectDto"][];
+        };
+        ObjectCropManifestObjectDto: {
+            crops: components["schemas"]["ObjectCropManifestCropDto"][];
+            /** Format: uuid */
+            objectRef: string;
+        };
+        ObjectCropManifestResponse: {
+            /** @description Rows whose metadata was set; entries without a stored crop are skipped. */
+            updated: number;
+        };
+        ObjectCropResponse: {
+            azimuthBin: number;
+            bytes: number;
+            /** Format: date-time */
+            createdAt: string;
+            height: number;
+            index: number;
+            meta: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: uuid */
+            objectRef: string;
+            sha256: string;
+            width: number;
+        };
+        ObjectCropStoredResponse: {
+            bytes: number;
+            index: number;
+            /** Format: uuid */
+            objectRef: string;
+            sha256: string;
+            /**
+             * @description unchanged: the same sha256 was already stored at this index (an idempotent retry).
+             * @enum {string}
+             */
+            status: "stored" | "unchanged";
         };
         OnboardingDto: {
             /**
@@ -11560,6 +11664,171 @@ export interface operations {
                 };
             };
             /** @description DETECTOR_DISABLED: no ROOM_DETECTOR flag or no capture in the plan. DETECTOR_NONE: no active model or the private store is off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ObjectCropsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCropListResponse"];
+                };
+            };
+            /** @description CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ObjectCropsController_deleteAll_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCropDeleteResponse"];
+                };
+            };
+            /** @description CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ObjectCropsController_manifest_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObjectCropManifestDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCropManifestResponse"];
+                };
+            };
+            /** @description CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ObjectCropsController_put_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Integer 0-7: the azimuth bin of the view. */
+                "X-Crop-Azimuth-Bin": string;
+            };
+            path: {
+                roomId: string;
+                objectRef: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCropStoredResponse"];
+                };
+            };
+            /** @description CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted. */
             404: {
                 headers: {
                     [name: string]: unknown;

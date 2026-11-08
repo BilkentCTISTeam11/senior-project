@@ -9,6 +9,8 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { CAPTURE_CONSENT_REQUIRED_VERSION } from '../users/consent';
 import { CapabilityClass, RoomSource } from '../generated/prisma/client';
 import { DesignsService } from './designs.service';
+import { ObjectCropsService } from '../capture/object-crops.service';
+const objectCrops = { purgeRoomBestEffort: vi.fn() };
 const document = RoomDocumentSchema.parse({
   schemaVersion: 1,
   source: 'CAPTURE',
@@ -48,7 +50,7 @@ const tx = {
   $executeRaw: vi.fn(),
   userConsent: { findMany: vi.fn(), create: vi.fn() },
   roomOpening: { deleteMany: vi.fn(), createMany: vi.fn() },
-  design: { aggregate: vi.fn(), findMany: vi.fn() },
+  design: { aggregate: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
 };
 const prisma = { ...tx, $transaction: vi.fn() };
 let service: RoomsService;
@@ -62,6 +64,7 @@ beforeEach(async () => {
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
       { provide: DesignsService, useValue: { catalogFor: vi.fn() } },
+      { provide: ObjectCropsService, useValue: objectCrops },
     ],
   }).compile();
   service = module.get(RoomsService);
@@ -264,4 +267,13 @@ it('caps the room extent at 1000 m on either axis (400 POLYGON_INVALID / POLYGON
       code: 'POLYGON_INVALID', details: [{ code: 'POLYGON_TOO_LARGE' }],
     });
   }
+});
+it('remove purges the room\'s object crops after the soft delete (M9-1b3)', async () => {
+  const order: string[] = [];
+  prisma.$transaction.mockImplementation(async () => { order.push('delete'); return []; });
+  objectCrops.purgeRoomBestEffort.mockImplementation(async () => { order.push('purge'); });
+  tx.room.findFirst.mockResolvedValue(record);
+  await service.remove('owner', 'room');
+  expect(order).toEqual(['delete', 'purge']);
+  expect(objectCrops.purgeRoomBestEffort).toHaveBeenCalledWith('owner', 'room');
 });

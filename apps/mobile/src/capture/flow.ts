@@ -3,6 +3,7 @@ import { createDesign } from '../rooms/rooms.api';
 import { createCaptureRoom } from './capture.api';
 import { useSession } from '../auth/session';
 import { upsertCaptureSummary } from './summaryStorage';
+import { uploadObjectCrops } from './objectCropUpload';
 import { suggestedObjectIndices, useCaptureStore } from './store';
 import { validateCapturedOpenings } from '../rooms/configurator';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
@@ -69,6 +70,12 @@ export async function saveCapture(): Promise<string | null> {
       if (useCaptureStore.getState().input !== state.input) return null;
       roomId = room.id;
       useCaptureStore.setState({ roomId });
+      if (principalId && state.rawScanId) {
+        // M9-1b3: after the save only, flagged accounts only (checked inside), never awaited and never failing the save.
+        const keptObjectIds = state.input.capturedObjects.flatMap((_, index) =>
+          convertedIds.includes(index) ? [] : [state.meta?.objects[index]?.sourceId ?? []].flat());
+        void uploadObjectCrops({ roomId, rawScanId: state.rawScanId, ownerKey: principalId, keptObjectIds }).catch(() => {});
+      }
       if (principalId) {
         void upsertCaptureSummary(principalId, {
           roomId, savedAt: Date.now(), hints: state.hints, warnings: state.warnings,

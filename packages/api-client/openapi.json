@@ -6337,6 +6337,179 @@
         ],
         "type": "object"
       },
+      "ObjectCropDeleteResponse": {
+        "properties": {
+          "deleted": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "type": "object"
+      },
+      "ObjectCropListResponse": {
+        "properties": {
+          "crops": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectCropResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "crops"
+        ],
+        "type": "object"
+      },
+      "ObjectCropManifestCropDto": {
+        "properties": {
+          "index": {
+            "maximum": 7,
+            "minimum": 0,
+            "type": "number"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "description": "Selection metadata from the phone manifest (at most 4 KB).",
+            "type": "object"
+          }
+        },
+        "required": [
+          "index",
+          "meta"
+        ],
+        "type": "object"
+      },
+      "ObjectCropManifestDto": {
+        "properties": {
+          "objects": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectCropManifestObjectDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "objects"
+        ],
+        "type": "object"
+      },
+      "ObjectCropManifestObjectDto": {
+        "properties": {
+          "crops": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectCropManifestCropDto"
+            },
+            "type": "array"
+          },
+          "objectRef": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "objectRef",
+          "crops"
+        ],
+        "type": "object"
+      },
+      "ObjectCropManifestResponse": {
+        "properties": {
+          "updated": {
+            "description": "Rows whose metadata was set; entries without a stored crop are skipped.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "updated"
+        ],
+        "type": "object"
+      },
+      "ObjectCropResponse": {
+        "properties": {
+          "azimuthBin": {
+            "type": "number"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "height": {
+            "type": "number"
+          },
+          "index": {
+            "type": "number"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "objectRef": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "objectRef",
+          "index",
+          "sha256",
+          "bytes",
+          "width",
+          "height",
+          "azimuthBin",
+          "meta",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ObjectCropStoredResponse": {
+        "properties": {
+          "bytes": {
+            "type": "number"
+          },
+          "index": {
+            "maximum": 7,
+            "minimum": 0,
+            "type": "number"
+          },
+          "objectRef": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "status": {
+            "description": "unchanged: the same sha256 was already stored at this index (an idempotent retry).",
+            "enum": [
+              "stored",
+              "unchanged"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "objectRef",
+          "index",
+          "sha256",
+          "bytes",
+          "status"
+        ],
+        "type": "object"
+      },
       "OnboardingDto": {
         "properties": {
           "client": {
@@ -17569,6 +17742,274 @@
           }
         ],
         "summary": "The active on-device detector model with a 300 s download link (M9-1a; accounts with ROOM_DETECTOR and capture only)",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
+    "/api/v1/capture/rooms/{roomId}/object-crops": {
+      "delete": {
+        "operationId": "ObjectCropsController_deleteAll_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCropDeleteResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete every crop of one room (objects and rows)",
+        "tags": [
+          "capture"
+        ]
+      },
+      "get": {
+        "operationId": "ObjectCropsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCropListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The stored crops of one room (owner only; metadata, never the images)",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
+    "/api/v1/capture/rooms/{roomId}/object-crops/manifest": {
+      "put": {
+        "operationId": "ObjectCropsController_manifest_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectCropManifestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCropManifestResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the selection metadata of already uploaded crops (M9-1b3)",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
+    "/api/v1/capture/rooms/{roomId}/object-crops/{objectRef}/{index}": {
+      "put": {
+        "operationId": "ObjectCropsController_put_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "roomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "objectRef",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "description": "Integer 0-7: the azimuth bin of the view.",
+            "in": "header",
+            "name": "X-Crop-Azimuth-Bin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCropStoredResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller's room, or it was deleted."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload one object crop as a raw JPEG (M9-1b3; at most 200 KB; the same sha256 on the same index is a no-op, another one overwrites)",
         "tags": [
           "capture"
         ]

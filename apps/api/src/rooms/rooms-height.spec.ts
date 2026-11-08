@@ -4,6 +4,7 @@ import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { emptyScene, RoomDocumentSchema, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type ProductDims } from '@keyif/scene-engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ObjectCropsService } from '../capture/object-crops.service';
 import { RoomsService } from './rooms.service';
 import { DesignsService } from './designs.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -96,6 +97,7 @@ beforeEach(async () => {
       { provide: CAPTURE_CONSENT_REQUIRED_VERSION, useValue: 3 },
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: { add: vi.fn() } },
       { provide: DesignsService, useValue: { catalogFor } },
+      { provide: ObjectCropsService, useValue: { purgeRoomBestEffort: vi.fn() } },
     ],
   }).compile();
   service = module.get(RoomsService);

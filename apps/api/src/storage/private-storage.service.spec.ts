@@ -3,6 +3,7 @@ import {
   DeleteObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutBucketCorsCommand,
   PutBucketPolicyCommand,
   PutObjectCommand,
@@ -122,6 +123,22 @@ describe('PrivateStorageService', () => {
     }
   });
 
+  it('list pages through every key under a prefix that ends in a slash', async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ Contents: [{ Key: 'u/a/rooms/r/crops/o/0.jpg' }], IsTruncated: true, NextContinuationToken: 't1' })
+      .mockResolvedValueOnce({ Contents: [{ Key: 'u/a/rooms/r/crops/o/1.jpg' }], IsTruncated: false });
+    const service = withSend(new PrivateStorageService(OPTIONS), send);
+    expect(await service.list('u/a/rooms/r/crops/')).toEqual(['u/a/rooms/r/crops/o/0.jpg', 'u/a/rooms/r/crops/o/1.jpg']);
+    expect(commands(send)).toEqual([ListObjectsV2Command, ListObjectsV2Command]);
+    expect((send.mock.calls[0]![0] as ListObjectsV2Command).input).toMatchObject({ Bucket: OPTIONS.bucket, Prefix: 'u/a/rooms/r/crops/' });
+    expect((send.mock.calls[1]![0] as ListObjectsV2Command).input.ContinuationToken).toBe('t1');
+    send.mockResolvedValueOnce({ Contents: [{ Key: 'u/a/1' }, { Key: 'u/a/2' }], IsTruncated: false });
+    await expect(service.list('u/a/', 1)).rejects.toThrow('more than 1 objects');
+    await expect(service.list('u/a/rooms/r/crops')).rejects.toThrow('invalid private prefix');
+    await expect(service.list('../x/')).rejects.toThrow('invalid private object key');
+  });
+
   it('is disabled cleanly when the bucket is unset', async () => {
     const service = new PrivateStorageService(null);
     expect(service.enabled).toBe(false);
@@ -131,5 +148,6 @@ describe('PrivateStorageService', () => {
     await expect(service.put('a', Buffer.from('x'), 'text/plain')).rejects.toThrow(PrivateStorageDisabledError);
     await expect(service.head('a')).rejects.toThrow(PrivateStorageDisabledError);
     await expect(service.delete('a')).rejects.toThrow(PrivateStorageDisabledError);
+    await expect(service.list('a/')).rejects.toThrow(PrivateStorageDisabledError);
   });
 });

@@ -111,6 +111,22 @@ public class CapabilitiesModule: Module {
       catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Room scans unavailable") }
     }
 
+    // M9-1b1 object-crop sidecar (test accounts behind ROOM_DETECTOR). Never part of a raw scan, its share or upload.
+    AsyncFunction("objectCropStats") { (ownerKey: String, scanId: String, promise: Promise) in
+      do { promise.resolve(try RoomCropStore.stats(base: RoomCropStore.supportDirectory(), ownerKey: ownerKey, scanId: scanId)) }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Object crops unavailable") }
+    }
+    AsyncFunction("deleteObjectCrops") { (ownerKey: String, promise: Promise) in
+      do { try RoomCropStore.removeOwner(base: RoomCropStore.supportDirectory(), ownerKey: ownerKey); promise.resolve() }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Object crops unavailable") }
+    }
+
+    // M9-1b3 crop upload: one stored crop's bytes (base64, sha256, size) for the flagged upload. Read only.
+    AsyncFunction("readObjectCrop") { (ownerKey: String, scanId: String, file: String, promise: Promise) in
+      do { promise.resolve(try RoomCropReader.read(base: RoomCropStore.supportDirectory(), ownerKey: ownerKey, scanId: scanId, file: file)) }
+      catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Object crop unavailable") }
+    }
+
     Function("getObjectCaptureSupport") { () -> String in self.objectCaptureSupportCache.value }
     AsyncFunction("startObjectCapture") { [self] (labels: [String: String], meta: [String: String], promise: Promise) in
       MainActor.assumeIsolated {

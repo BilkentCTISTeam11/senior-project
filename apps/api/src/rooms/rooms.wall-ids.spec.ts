@@ -4,6 +4,7 @@ import { ROOM_CAPTURE_QUEUE } from '@keyif/jobs';
 import { type RoomDocument, RoomDocumentSchema, type Vec2 } from '@keyif/scene-schema';
 import { interiorWallFromAttachment, wallAttachmentOf } from '@keyif/scene-engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ObjectCropsService } from '../capture/object-crops.service';
 import { RoomsService } from './rooms.service';
 import { DesignsService } from './designs.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -78,6 +79,7 @@ beforeEach(async () => {
       { provide: getQueueToken(ROOM_CAPTURE_QUEUE), useValue: queue },
       // 61-H (merge): the room service checks a room's designs through the designs service.
       { provide: DesignsService, useValue: { catalogFor: vi.fn() } },
+      { provide: ObjectCropsService, useValue: { purgeRoomBestEffort: vi.fn() } },
     ],
   }).compile();
   service = module.get(RoomsService);

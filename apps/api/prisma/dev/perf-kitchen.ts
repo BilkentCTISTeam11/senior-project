@@ -369,7 +369,7 @@ export function devKitchenServices(env: NodeJS.ProcessEnv = process.env) {
     databaseUrl: values.DATABASE_URL,
     lines: new ConfigLinesService(prisma, new AuditService(prisma), config),
     entitlements,
-    rooms: new RoomsService(prisma, entitlements, null as never, captureConsentVersionProvider.useValue, designs),
+    rooms: new RoomsService(prisma, entitlements, null as never, captureConsentVersionProvider.useValue, designs, null as never),
     designs,
   };
 }

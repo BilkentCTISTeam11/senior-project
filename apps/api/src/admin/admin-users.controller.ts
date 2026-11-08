@@ -1,6 +1,7 @@
 import { Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags, IntersectionType } from '@nestjs/swagger';
 import { ArrayMaxSize, IsArray, IsEnum, IsIn, IsOptional, IsString, Length, MaxLength, MinLength } from 'class-validator';
+import { ObjectCropsService } from '../capture/object-crops.service';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { isSuspended } from '../auth/account-status';
@@ -130,6 +131,7 @@ export class AdminUsersController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly mail: MailService,
+    private readonly objectCrops: ObjectCropsService,
   ) {}
 
   private scored(now: Date, filter: UserFilterQuery & { id?: string }) {
@@ -314,7 +316,7 @@ export class AdminUsersController {
       throw new ForbiddenException({ code: 'ADMIN_AREA_FORBIDDEN', message: 'Your admin role does not cover this.' });
     }
     const features = [...new Set(dto.features)].sort();
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // Lock the row so the audited previous set is the one this write replaces.
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${id} FOR UPDATE`;
       const user = await tx.user.findFirst({ where: { id, role: Role.END_USER, deletedAt: null }, select: { name: true, features: true } });
@@ -327,6 +329,9 @@ export class AdminUsersController {
       );
       return { id, features };
     });
+    // M9-1b3: removing ROOM_DETECTOR purges the account's object crops (best effort; the retention sweep is the backstop).
+    if (!features.includes(UserFeature.ROOM_DETECTOR)) await this.objectCrops.purgeUserBestEffort(id);
+    return result;
   }
 
   /** Customers only: vendor accounts have their own decisions (A03/A04), admins are managed on A14. */

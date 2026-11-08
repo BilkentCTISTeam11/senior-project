@@ -4,6 +4,7 @@ import {
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -180,6 +181,25 @@ export class PrivateStorageService implements OnModuleInit {
     assertKey(key);
     const { client, bucket } = this.target();
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+  }
+
+  /**
+   * Every key under `prefix` (all pages). The prefix must end in `/` so it cannot match a sibling. Without `max` the listing is
+   * complete; with `max` it throws when more keys exist (a silent cut-off would make a purge look finished).
+   */
+  async list(prefix: string, max?: number): Promise<string[]> {
+    assertKey(prefix.endsWith('/') ? prefix.slice(0, -1) : prefix);
+    if (!prefix.endsWith('/')) throw new Error(`invalid private prefix (must end in "/"): ${JSON.stringify(prefix)}`);
+    const { client, bucket } = this.target();
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const res = await client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
+      for (const item of res.Contents ?? []) if (item.Key) keys.push(item.Key);
+      if (max !== undefined && keys.length > max) throw new Error(`more than ${max} objects under ${prefix}`);
+      token = res.IsTruncated ? res.NextContinuationToken : undefined;
+    } while (token);
+    return keys;
   }
 
   private target(): { client: S3Client; bucket: string } {

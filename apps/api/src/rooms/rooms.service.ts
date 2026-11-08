@@ -47,6 +47,7 @@ import { randomUUID } from 'node:crypto';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ObjectCropsService } from '../capture/object-crops.service';
 import { DesignsService } from './designs.service';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
@@ -118,6 +119,7 @@ export class RoomsService {
     @InjectQueue(ROOM_CAPTURE_QUEUE) private readonly captureQueue: Queue<ValidateRoomCaptureJob>,
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
     private readonly designs: DesignsService,
+    private readonly objectCrops: ObjectCropsService,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -678,6 +680,8 @@ export class RoomsService {
       }),
       this.prisma.room.update({ where: { id }, data: { deletedAt: now } }),
     ]);
+    // M9-1b3: test-account object crops have no undo window; a failure here never undoes the delete (the sweep retries).
+    await this.objectCrops.purgeRoomBestEffort(userId, id);
   }
 
   // ───────────────────────── internals ─────────────────────────

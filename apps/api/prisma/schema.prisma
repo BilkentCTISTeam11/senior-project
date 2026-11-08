@@ -25,49 +25,50 @@ enum Role {
 }
 
 model User {
-  id             String   @id @default(uuid(7))
-  email          String   @unique
-  passwordHash   String   @map("password_hash")
-  role           Role     @default(END_USER)
-  name           String
-  emailVerified  Boolean  @default(false) @map("email_verified")
-  onboardingSeen Boolean  @default(false) @map("onboarding_seen") // FR-ACC-10
-  onboardingSeenMobile Boolean @default(false) @map("onboarding_seen_mobile")
-  locale         String   @default("tr")
+  id                   String        @id @default(uuid(7))
+  email                String        @unique
+  passwordHash         String        @map("password_hash")
+  role                 Role          @default(END_USER)
+  name                 String
+  emailVerified        Boolean       @default(false) @map("email_verified")
+  onboardingSeen       Boolean       @default(false) @map("onboarding_seen") // FR-ACC-10
+  onboardingSeenMobile Boolean       @default(false) @map("onboarding_seen_mobile")
+  locale               String        @default("tr")
   /// A24 (?F): SUSPENDED blocks sign-in, refresh and every request until `suspendedUntil` (null = until lifted).
-  status         UserStatus @default(ACTIVE)
-  suspendedUntil DateTime? @map("suspended_until")
-  statusReason   String?   @map("status_reason")
-  statusChangedAt DateTime? @map("status_changed_at")
+  status               UserStatus    @default(ACTIVE)
+  suspendedUntil       DateTime?     @map("suspended_until")
+  statusReason         String?       @map("status_reason")
+  statusChangedAt      DateTime?     @map("status_changed_at")
   /// M9-1a: per-account feature flags, set by a SUPER_ADMIN (`PUT /admin/users/:id/features`) and returned by `/me`.
-  features       UserFeature[] @default([])
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
-  deletedAt      DateTime? @map("deleted_at")
+  features             UserFeature[] @default([])
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+  deletedAt            DateTime?     @map("deleted_at")
 
-  designShares DesignShare[]
-  createdCopyInvites DesignCopyInvite[] @relation("CopyInviteCreator")
-  usedCopyInvites DesignCopyInvite[] @relation("CopyInviteUser")
-  vendorProfile VendorProfile?
-  subscriptions UserSubscription[]
-  aiCalls       AiCall[]
+  designShares       DesignShare[]
+  createdCopyInvites DesignCopyInvite[]  @relation("CopyInviteCreator")
+  usedCopyInvites    DesignCopyInvite[]  @relation("CopyInviteUser")
+  vendorProfile      VendorProfile?
+  subscriptions      UserSubscription[]
+  aiCalls            AiCall[]
   aiProposalReceipts AiProposalReceipt[]
-  consents      UserConsent[]
-  tokens        UserToken[]
-  refreshTokens RefreshToken[]
-  rooms         Room[]
-  designs       Design[]
-  inquiries     InquiryThread[]
-  messages      Message[]
-  interactions  InteractionEvent[]
-  favorites     Favorite[]
-  productReviews ProductReview[]
-  storeReviews  StoreReview[]
-  productQuestions ProductQuestion[]
-  vendorDecisions VendorProfile[] @relation("VendorDecidedBy")
-  vendorMembership VendorMember?
-  adminMember   AdminMember?
-  messageReports MessageReport[] @relation("MessageReportReporter")
+  consents           UserConsent[]
+  tokens             UserToken[]
+  refreshTokens      RefreshToken[]
+  rooms              Room[]
+  roomObjectCrops    RoomObjectCrop[]
+  designs            Design[]
+  inquiries          InquiryThread[]
+  messages           Message[]
+  interactions       InteractionEvent[]
+  favorites          Favorite[]
+  productReviews     ProductReview[]
+  storeReviews       StoreReview[]
+  productQuestions   ProductQuestion[]
+  vendorDecisions    VendorProfile[]     @relation("VendorDecidedBy")
+  vendorMembership   VendorMember?
+  adminMember        AdminMember?
+  messageReports     MessageReport[]     @relation("MessageReportReporter")
 
   catalogImportVendor CatalogImportVendor?
 
@@ -1355,28 +1356,29 @@ enum CapabilityClass {
 }
 
 model Room {
-  id             String          @id @default(uuid(7))
-  userId         String?         @map("user_id") // null => platform template (FR-ROOM-05)
-  name           String
-  source         RoomSource
-  originClass    CapabilityClass @default(C) @map("origin_class")
-  isTemplate     Boolean         @default(false) @map("is_template")
-  templateKey    String?         @unique @map("template_key")
+  id            String             @id @default(uuid(7))
+  userId        String?            @map("user_id") // null => platform template (FR-ROOM-05)
+  name          String
+  source        RoomSource
+  originClass   CapabilityClass    @default(C) @map("origin_class")
+  isTemplate    Boolean            @default(false) @map("is_template")
+  templateKey   String?            @unique @map("template_key")
   /// Closed floor polygon [[x,z],...] in metres, counter-clockwise, Y-up world (CON-07).
-  floorPolygon   Json            @map("floor_polygon")
-  ceilingHeight  Float           @map("ceiling_height")
+  floorPolygon  Json               @map("floor_polygon")
+  ceilingHeight Float              @map("ceiling_height")
   /// Client-independent room document (scene-schema RoomDocument v1) — NFR-MNT-01.
-  document       Json
-  captureStatus  RoomCaptureStatus? @map("capture_status")
-  captureReport  Json?            @map("capture_report")
-  schemaVersion  Int             @default(1) @map("schema_version")
-  createdAt      DateTime        @default(now()) @map("created_at")
-  updatedAt      DateTime        @updatedAt @map("updated_at")
-  deletedAt      DateTime?       @map("deleted_at")
+  document      Json
+  captureStatus RoomCaptureStatus? @map("capture_status")
+  captureReport Json?              @map("capture_report")
+  schemaVersion Int                @default(1) @map("schema_version")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+  deletedAt     DateTime?          @map("deleted_at")
 
-  user     User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  openings RoomOpening[]
-  designs  Design[]
+  user        User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  openings    RoomOpening[]
+  designs     Design[]
+  objectCrops RoomObjectCrop[]
 
   @@index([userId])
   @@index([isTemplate])
@@ -1444,6 +1446,38 @@ model DetectorModel {
   createdAt        DateTime             @default(now()) @map("created_at")
 
   @@map("detector_models")
+}
+
+/// M9-1b3: live object crops a ROOM_DETECTOR test account uploads after saving a room (CON-12 test exception). The JPEG
+/// lives in the private bucket at storage_key (u/<user>/rooms/<room>/crops/<objectRef>/<index>.jpg); a row exists only while
+/// that object does (listing == rows). Purged with the room, the account, the flag and a 30-day retention sweep
+/// (migration 20261108120000_room_object_crops repeats the shape rules as CHECKs).
+model RoomObjectCrop {
+  id         String   @id @default(uuid(7))
+  roomId     String   @map("room_id")
+  userId     String   @map("user_id")
+  /// The processed RoomPlan object id (UUID) of the phone's manifest.
+  objectRef  String   @map("object_ref")
+  /// 0-7: at most 8 crops per object.
+  index      Int
+  sha256     String
+  bytes      Int
+  width      Int
+  height     Int
+  /// 0-7 azimuth bin of the view (RoomCropLimits.bins).
+  azimuthBin Int      @map("azimuth_bin")
+  storageKey String   @unique @map("storage_key")
+  /// Per-crop selection metadata from the phone manifest (score, sharpness, visibility, boxInCrop ...).
+  meta       Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, objectRef, index])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("room_object_crops")
 }
 
 model Design {

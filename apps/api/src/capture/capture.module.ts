@@ -1,10 +1,15 @@
 import { Module } from '@nestjs/common';
+import { DetectorAccountGate } from './detector-account-gate';
 import { DetectorModelController } from './detector-model.controller';
 import { DetectorModelService } from './detector-model.service';
+import { ObjectCropsController } from './object-crops.controller';
+import { ObjectCropsService } from './object-crops.service';
 
-/** M9-1a: capture-side services that are not room documents (the on-device detector model download). */
+/** M9-1a/1b3: capture-side services that are not room documents (the detector model download, object crops). */
 @Module({
-  controllers: [DetectorModelController],
-  providers: [DetectorModelService],
+  controllers: [DetectorModelController, ObjectCropsController],
+  providers: [DetectorModelService, DetectorAccountGate, ObjectCropsService],
+  // Rooms purge crops on delete; the admin feature route purges them when ROOM_DETECTOR is removed.
+  exports: [ObjectCropsService],
 })
 export class CaptureModule {}
