@@ -135,3 +135,15 @@ All file:line references are on origin/main d8fbfa9e.
    - There is no ε guard in the effect.
    - Before sign-off, confirm that `poseForFrame`, `top3dDistance` and `targetBox` read only the polygon and `ceilingHeight`.
    - A same polygon with a different ceiling reframes, because the ceiling is in the key.
+
+## G. Owner answers (2026-11-08)
+
+1. Scan rooms also get the new-room defaults, for both surfaces and doors.
+   - The new-room-defaults gate therefore accepts the scan sources as well as TEMPLATE/CONFIGURATOR_*. The other conditions are unchanged: `?newRoom=1`, version 1, no items.
+   - **Default spots keep their own gate unchanged** (scans excluded).
+   - For a scan, the surface default sets only the scene finish. The M9 captured-texture layer stays a separate toggle.
+2. Products approved:
+   - wall: Kar Beyazı (`renoda-paint:kar-beyazi`);
+   - floor: Lamine Görünüm Parke – Açık Meşe Tonu (`polyhaven:laminate-floor-02`);
+   - door: `kapi-amerikan6-beyaz-86`.
+3. Priced baseline for new rooms approved, keeping the indicative ("tahmini") label.
