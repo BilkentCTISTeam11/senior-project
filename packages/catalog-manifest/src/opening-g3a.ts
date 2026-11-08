@@ -112,6 +112,12 @@ export function g3aReviewedPrices(): Record<string, number> {
  * `perde` leaf band of the g3a overlay: CV2-16g section 5 prices a panel (tül 250-1,850, fon 900-2,500) and a G3a product is a PAIR, so the band is
  * twice the union of the two (500-5,000). Fon pairs are priced at or above 2 x 900 (the per-panel fon floor).
  */
+/**
+ * Tül alpha invariant: the generator pins the tül `baseColorFactor` alpha at 0.85 and it MUST stay below `G3A_TUL_ALPHA_MAX` (0.9): the web
+ * counts `transparent && opacity < 0.9` as glass (`isGlassMaterial`), which is what switches the sun shadow off for a sheer fabric.
+ */
+export const G3A_TUL_ALPHA = 0.85;
+export const G3A_TUL_ALPHA_MAX = 0.9;
 export const G3A_PRICE_BAND = Object.freeze({ min: 500, max: 5000 });
 /**
  * Price rules (codes): `opening_price_missing` / `opening_price_unknown` (exactly the 33 ids), `opening_price_invalid` (positive multiple of 50
@@ -277,6 +283,9 @@ export function g3aSourceRowsFromReceipts(
     throw new Error('opening_receipt_mismatch');
   return G3A_ASSET_IDS.map((id) => {
     const receipt = byId.get(id);
+    // A dry-run receipt is refused here so every reader of the receipts (sources script included) refuses it.
+    if (receipt && (receipt.dryRun === true || receipt.imageDigest === 'local-dry-run'))
+      throw new Error('opening_receipt_dry_run');
     if (!receipt || !receiptPlausible(receipt, parts(id).widthCm))
       throw new Error('opening_receipt_mismatch');
     return g3aSourceRow(id);

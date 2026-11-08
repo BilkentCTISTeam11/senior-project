@@ -599,6 +599,7 @@ export function assertTextileRecordMatchesSet(
   expected: TextileKindSet['fixtureSet'][string],
 ): void {
   need(!record.opening, 'opening_block_unexpected');
+  need(!record.originPolicy, 'origin_policy_unexpected');
   need(
     record.categorySlug === expected.category &&
       OPENING_KIND_CATEGORY[expected.kind] === expected.category &&

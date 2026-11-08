@@ -36,6 +36,8 @@ import {
   g3aSourcesDrift,
   validateTextileFixtureRows,
   G3A_PRICE_BAND,
+  G3A_TUL_ALPHA,
+  G3A_TUL_ALPHA_MAX,
   type G3aGeneratorReceipt,
 } from './opening-g3a';
 import { OPENING_SETS, openingSetOf, openingSetOfModel } from './opening-sets';
@@ -329,6 +331,21 @@ describe('CV2-16g3a sources and receipts', () => {
     );
   });
 
+  it('refuses a dry-run receipt when building the rows too (no --receipts-out needed)', () => {
+    const dry = receipts();
+    dry[3] = { ...dry[3]!, dryRun: true };
+    expect(() => g3aSourceRowsFromReceipts(dry)).toThrow('opening_receipt_dry_run');
+    const local = receipts();
+    local[3] = { ...local[3]!, imageDigest: 'local-dry-run' };
+    expect(() => g3aSourceRowsFromReceipts(local)).toThrow('opening_receipt_dry_run');
+  });
+
+  it('keeps the tul alpha below the web glass threshold (0.9)', () => {
+    expect(G3A_TUL_ALPHA).toBe(0.85);
+    expect(G3A_TUL_ALPHA).toBeLessThan(G3A_TUL_ALPHA_MAX);
+    expect(G3A_TUL_ALPHA_MAX).toBe(0.9);
+  });
+
   it('aggregates generated receipts (inputGlbSha256 null) and refuses a dry run', () => {
     const file = g3aOpeningReceipts(receipts());
     expect(file.receipts).toHaveLength(33);
@@ -419,6 +436,16 @@ describe('CV2-16g3a gate: textile-set records', () => {
     expect(gate(withBounds([-0.9, 0, -0.06], [1.1, 2.55, 0.06])).reasons).toContain(
       'primary_origin',
     );
+  });
+
+  it('refuses a declared originPolicy on a textile record (origin_policy_unexpected)', () => {
+    const row = gate(
+      curtainRecord({
+        originPolicy: { policy: 'editor_bbox_bottom_center', a04ReceiptSha256: sha256('a04') },
+      }),
+    );
+    expect(row.reasons).toContain('origin_policy_unexpected');
+    expect(row.admitted).toBe(false);
   });
 
   it('refuses an opening block on a textile record (opening_block_unexpected)', () => {

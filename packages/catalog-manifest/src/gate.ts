@@ -411,6 +411,8 @@ export function evaluateGate(
       const policyBound =
         !!record.originPolicy && bound(record.receipts?.a04, record.originPolicy.a04ReceiptSha256);
       if (record.originPolicy && !policyBound) fail('origin_policy_unbound');
+      // CV2-16g3a: a textile-set record is measured against TEXTILE_ORIGIN_RULES only; a declared policy would bypass it.
+      if (textileSetRecord && record.originPolicy) fail('origin_policy_unexpected');
       const originRule = record.originPolicy
         ? policyBound
           ? ('bottom-centre' as const)
