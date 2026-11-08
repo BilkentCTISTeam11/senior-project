@@ -1,12 +1,26 @@
 import { createElement, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
-import { countedPlacements, DEFAULT_SPOT_PRODUCT_ID, defaultSpotLayout } from '@keyif/scene-engine';
+import {
+  countedPlacements,
+  DEFAULT_DOOR_PRODUCT_ID,
+  DEFAULT_FLOOR_SURFACE_PRODUCT_ID,
+  DEFAULT_SPOT_PRODUCT_ID,
+  DEFAULT_WALL_SURFACE_PRODUCT_ID,
+  defaultSpotLayout,
+} from '@keyif/scene-engine';
 import { decodeComposeDraft, type RoomSource } from '@keyif/scene-schema';
 import { useMe } from '../auth/auth.api';
 import { fetchProductsBatch, type EditorProduct } from './editor.api';
 import { type EditorState, useEditorStore } from './editor.store';
+import {
+  applyDefaultDoors,
+  newRoomDefaultsEligible,
+  usableDefaultDoor,
+  usableSurfaceDefault,
+} from './newRoomDefaults';
 import { placeDecision } from './placementLimit';
+import { type ApplyOpeningProduct } from './newRoomDefaults';
 
 // Task 58-A moved `placeDecision` to `placementLimit.ts` (shared with duplicate); re-exported for existing importers.
 export { placeDecision };
@@ -69,7 +83,7 @@ export function usableDefaultSpot(product: EditorProduct | undefined): product i
  * replace (a reload or a failed request never replays an intent), then in sequence (1) places the default spots of a new room and
  * (2) places the `place` product. Each step re-checks the store after its fetch.
  */
-export function useEditorIntents(designId: string | undefined, loaded: boolean) {
+export function useEditorIntents(designId: string | undefined, loaded: boolean, applyOpeningProduct?: ApplyOpeningProduct) {
   const [params, setParams] = useSearchParams();
   const productId = params.get('place');
   const newRoom = params.get('newRoom') === '1';
@@ -82,6 +96,10 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean) 
   const request = useRef<{ designId: string } | null>(null);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // CV2-19 C: the door defaults use the editor's own pick-product hook (`useApplyOpeningProduct`, handed in by the page); the latest
+  // closure is read when the doors run.
+  const applyRef = useRef(applyOpeningProduct);
+  useEffect(() => { applyRef.current = applyOpeningProduct; });
 
   useEffect(() => {
     if (!loaded) { request.current = null; return; }
@@ -93,7 +111,10 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean) 
     request.current = current;
     const limit = me.data?.entitlements.placementsPerDesign.limit ?? null;
     // The snapshot at consumption: a design that already has items (a saved one, a WebView remount after a save) gets nothing.
-    const spots = newRoom && defaultSpotsEligible(useEditorStore.getState(), designId);
+    // CV2-19 C: the spots keep their own gate; the wall, floor and door defaults share one wider gate (scans included), both read once here.
+    const snapshot = useEditorStore.getState();
+    const spots = newRoom && defaultSpotsEligible(snapshot, designId);
+    const defaults = newRoom && newRoomDefaultsEligible(snapshot, designId);
     setParams((previous) => {
       const next = new URLSearchParams(previous);
       for (const key of ['newRoom', 'place', 'panel', 'focus', 'compose']) next.delete(key);
@@ -107,30 +128,69 @@ export function useEditorIntents(designId: string | undefined, loaded: boolean) 
     }
     const live = () => mounted.current && request.current === current;
     void (async () => {
-      if (spots) {
+      let door: EditorProduct | null = null;
+      if (spots || defaults) {
         try {
-          const [spot] = await fetchProductsBatch([DEFAULT_SPOT_PRODUCT_ID]);
+          const fetched = await fetchProductsBatch([
+            ...(defaults ? [DEFAULT_WALL_SURFACE_PRODUCT_ID, DEFAULT_FLOOR_SURFACE_PRODUCT_ID, DEFAULT_DOOR_PRODUCT_ID] : []),
+            ...(spots ? [DEFAULT_SPOT_PRODUCT_ID] : []),
+          ]);
+          const byId = new Map(fetched.map((product) => [product.id, product]));
           const store = useEditorStore.getState();
-          if (live() && usableDefaultSpot(spot) && defaultSpotsEligible(store, designId)) {
-            const count = store.addDefaultSpots(spot, defaultSpotLayout(store.room!).points);
-            if (count > 0) setSpotsAdded(count);
+          if (live()) {
+            const gate = defaults && newRoomDefaultsEligible(store, designId);
+            const wall = gate && usableSurfaceDefault(byId.get(DEFAULT_WALL_SURFACE_PRODUCT_ID), DEFAULT_WALL_SURFACE_PRODUCT_ID, 'WALL') ? byId.get(DEFAULT_WALL_SURFACE_PRODUCT_ID)! : null;
+            const floor = gate && usableSurfaceDefault(byId.get(DEFAULT_FLOOR_SURFACE_PRODUCT_ID), DEFAULT_FLOOR_SURFACE_PRODUCT_ID, 'FLOOR') ? byId.get(DEFAULT_FLOOR_SURFACE_PRODUCT_ID)! : null;
+            const spot = byId.get(DEFAULT_SPOT_PRODUCT_ID);
+            const spotProduct = spots && usableDefaultSpot(spot) && defaultSpotsEligible(store, designId) ? spot : null;
+            if (wall || floor || spotProduct) {
+              // Step 1: wall + floor (+ spots when their own gate passes) in ONE store step, one undo step.
+              const applied = store.applyNewRoomDefaults({
+                wall,
+                floor,
+                spots: spotProduct ? { product: spotProduct, points: defaultSpotLayout(store.room!).points } : null,
+              });
+              if (applied.spots > 0) setSpotsAdded(applied.spots);
+            }
+            const doorProduct = byId.get(DEFAULT_DOOR_PRODUCT_ID);
+            if (gate && usableDefaultDoor(doorProduct)) door = doorProduct;
           }
         } catch {
-          // No default spots and no error UI: the room simply opens without them.
+          // No defaults and no error UI: the room simply opens as it is.
         }
       }
-      if (!place || !live()) return;
-      try {
-        const [product] = await fetchProductsBatch([place]);
-        const store = useEditorStore.getState();
-        if (!live() || store.designId !== designId || !store.scene) return;
-        const decision = placeDecision(product, countedPlacements(store.scene, store.room), limit);
-        if (decision === 'no3d') setNotice(t('editor.no3dModel'));
-        else if (decision === 'quota') setNotice(createElement('span', null, t('editor.placementLimit'), ' ',
-          createElement(Link, { to: '/plans', state: { reason: 'quota' }, className: 'underline' }, t('placement.viewPlans'))));
-        else store.addItem(product!);
-      } catch {
-        if (live()) setNotice(t('common.error'));
+      if (place && live()) {
+        try {
+          const [product] = await fetchProductsBatch([place]);
+          const store = useEditorStore.getState();
+          if (!live() || store.designId !== designId || !store.scene) return;
+          const decision = placeDecision(product, countedPlacements(store.scene, store.room), limit);
+          if (decision === 'no3d') setNotice(t('editor.no3dModel'));
+          else if (decision === 'quota') setNotice(createElement('span', null, t('editor.placementLimit'), ' ',
+            createElement(Link, { to: '/plans', state: { reason: 'quota' }, className: 'underline' }, t('placement.viewPlans'))));
+          else store.addItem(product!);
+        } catch {
+          if (live()) setNotice(t('common.error'));
+        }
+      }
+      // Steps 2 and 3: the saved design first (the door POST checks `baseVersion`), then each door through the server path, one at a time.
+      if (door && live()) {
+        try {
+          const store = useEditorStore.getState();
+          if (store.dirty) {
+            if (!store.flushDesignSave || (await store.flushDesignSave()) !== null) return;
+          }
+          if (!live() || useEditorStore.getState().dirty || useEditorStore.getState().designId !== designId) return;
+          await applyDefaultDoors({
+            product: door,
+            getState: () => useEditorStore.getState(),
+            apply: (input) => applyRef.current?.(input) ?? Promise.reject(new Error('no apply hook')),
+            live,
+            log: import.meta.env.DEV ? (message) => console.info(`[CV2-19] ${message}`) : undefined,
+          });
+        } catch {
+          // The surfaces are applied and saved; the doors stay procedural.
+        }
       }
     })();
   }, [designId, loaded, productId, newRoom, compose, me.data, setParams, t]);

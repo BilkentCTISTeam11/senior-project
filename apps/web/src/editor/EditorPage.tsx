@@ -12,6 +12,7 @@ import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
 import { useEditorDeepLink } from './useEditorDeepLink';
+import { useApplyOpeningProduct } from './useOpeningsPersist';
 import { useEditorIntents } from './usePlaceProduct';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
@@ -31,6 +32,7 @@ export function EditorPage() {
   const design = useDesign(designId);
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
+  const applyOpeningProduct = useApplyOpeningProduct();
   const store = useEditorStore();
   // CV3-01a (review C-F10): a design that needs a scene capability this build lacks opens read-only, so nothing is
   // edited that could never be saved.
@@ -39,7 +41,7 @@ export function EditorPage() {
   const editable = loaded && !outdatedScene;
   useEditorDeepLink(designId, editable);
   const [shareOpen, setShareOpen] = useState(false);
-  const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable);
+  const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable, applyOpeningProduct);
   // The notice goes once no default spot is left (removed, or the placement undone).
   const liveSpots = useDefaultSpotCount();
   // Task 58-A: duplicate (toolbar and Ctrl+D) reads the same plan limit as the catalogue from the store; undefined
@@ -118,14 +120,19 @@ export function EditorPage() {
     }
     setSaveError(null);
     let message: string;
+    // CV2-19 C: a new-room default surface product the server refuses (delisted since the page loaded) is put back to the built-in
+    // key and the save is retried ONCE, so a stale default can never leave the design dirty and unsaveable.
+    let restored = false;
+    for (;;) {
+    const sent = useEditorStore.getState();
     try {
       const result = await save.mutateAsync({
-        scene: s.scene,
-        baseVersion: s.version,
-        name: s.name,
+        scene: sent.scene!,
+        baseVersion: sent.version,
+        name: sent.name,
         autosave,
       });
-      s.markSaved(result.version, result.scene, { scene: s.scene, name: s.name });
+      sent.markSaved(result.version, result.scene, { scene: sent.scene!, name: sent.name });
       // MOD-3 §3.1: refresh the modular catalogue for the scene the server now holds (a new group's system, its revisions).
       void fetchModularCatalogueForScene(s.designId, result.scene).then((modular) => {
         if (modular) useEditorStore.getState().setModularCatalogue(modular);
@@ -133,6 +140,10 @@ export function EditorPage() {
       autosaveOff.current = false;
       return null;
     } catch (e) {
+      if (!restored && isApiError(e) && e.code === 'SURFACE_PRODUCT_INVALID' && useEditorStore.getState().restoreBuiltinSurfaces()) {
+        restored = true;
+        continue;
+      }
       if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
       else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
         outdated.current = true;
@@ -150,6 +161,7 @@ export function EditorPage() {
       } else message = toErrorText(t, e);
       setSaveError(message);
       return message;
+    }
     }
   };
   const saveNow = async () => {

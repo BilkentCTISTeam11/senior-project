@@ -5,7 +5,13 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fetchProductsBatch } from './editor.api';
 import { useEditorStore } from './editor.store';
-import { DEFAULT_SPOT_PRODUCT_ID, defaultSpotLayout } from '@keyif/scene-engine';
+import {
+  DEFAULT_DOOR_PRODUCT_ID,
+  DEFAULT_FLOOR_SURFACE_PRODUCT_ID,
+  DEFAULT_SPOT_PRODUCT_ID,
+  DEFAULT_WALL_SURFACE_PRODUCT_ID,
+  defaultSpotLayout,
+} from '@keyif/scene-engine';
 import { emptyScene, rectangularRoomPolygon, type RoomDocument } from '@keyif/scene-schema';
 import { placeDecision } from './placementLimit';
 import {
@@ -24,7 +30,7 @@ vi.mock('./editor.api', () => ({ fetchProductsBatch: vi.fn() }));
 const id = '0192f0a1-7c3e-7000-8000-000000000000';
 const product = { asset: { id, version: 1, tier: 'desktop', glbUrl: '/chair.glb' } };
 const addItem = vi.fn();
-const addDefaultSpots = vi.fn(() => 4);
+const applyNewRoomDefaults = vi.fn((_input: unknown) => ({ wall: true, floor: true, spots: 4 }));
 const room = (source: RoomDocument['source'] = 'TEMPLATE'): RoomDocument => ({
   schemaVersion: 1, source, originClass: 'C', floorPolygon: rectangularRoomPolygon(4, 5), ceilingHeight: 2.7,
   openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
@@ -38,7 +44,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
   useEditorStore.setState({
-    designId: 'design', version: 1, readOnly: false, room: room(), scene: emptyScene('r'), addItem, addDefaultSpots,
+    designId: 'design', version: 1, readOnly: false, room: room(), scene: emptyScene('r'), addItem, applyNewRoomDefaults,
   });
 });
 afterEach(() => { document.body.innerHTML = ''; vi.unstubAllEnvs(); });
@@ -53,7 +59,8 @@ it('decides no model, quota at/over the limit, zero, finite and unlimited placem
   expect(placeDecision(product, 500, null)).toBe('place');
   expect(placementSearch('abc')).toBe('');
 });
-function Harness() { const { notice, spotsAdded } = useEditorIntents('design', true); return <div data-spots={spotsAdded}>{notice}</div>; }
+const applyDoor = vi.fn(async (_input: { openingId: string; product: unknown; patch?: unknown }) => undefined);
+function Harness() { const { notice, spotsAdded } = useEditorIntents('design', true, applyDoor); return <div data-spots={spotsAdded}>{notice}</div>; }
 async function mount(search: string) {
   const router = createMemoryRouter([{ path: '/editor/design', element: <Harness /> }], { initialEntries: [`/editor/design${search}`] });
   const element = document.createElement('div'); document.body.appendChild(element);
@@ -125,9 +132,13 @@ it('places the default spots of a new room once, stripping every intent paramete
   view.router.subscribe((state) => navigations.push(state.location.search));
   await act(async () => {});
   expect(fetchProductsBatch).toHaveBeenCalledTimes(1);
-  expect(fetchProductsBatch).toHaveBeenCalledWith([DEFAULT_SPOT_PRODUCT_ID]);
-  expect(addDefaultSpots).toHaveBeenCalledTimes(1);
-  expect(addDefaultSpots).toHaveBeenCalledWith(spotProduct, defaultSpotLayout(room()).points);
+  expect(fetchProductsBatch).toHaveBeenCalledWith([
+    DEFAULT_WALL_SURFACE_PRODUCT_ID, DEFAULT_FLOOR_SURFACE_PRODUCT_ID, DEFAULT_DOOR_PRODUCT_ID, DEFAULT_SPOT_PRODUCT_ID,
+  ]);
+  expect(applyNewRoomDefaults).toHaveBeenCalledTimes(1);
+  expect(applyNewRoomDefaults).toHaveBeenCalledWith({
+    wall: null, floor: null, spots: { product: spotProduct, points: defaultSpotLayout(room()).points },
+  });
   expect(view.router.state.location.search).toBe('?perf=1');
   expect(navigations.length).toBeLessThanOrEqual(1);
   expect(view.element.querySelector('div[data-spots]')?.getAttribute('data-spots')).toBe('4');
@@ -136,30 +147,29 @@ it('places the default spots of a new room once, stripping every intent paramete
 
 it('newRoom + place: the spots first, then the product (counted without the spots)', async () => {
   const order: string[] = [];
-  addDefaultSpots.mockImplementation(() => { order.push('spots'); return 4; });
+  applyNewRoomDefaults.mockImplementation(() => { order.push('spots'); return { wall: false, floor: false, spots: 4 }; });
   addItem.mockImplementation(() => { order.push('product'); });
-  vi.mocked(fetchProductsBatch).mockImplementation(async (ids) => (ids[0] === DEFAULT_SPOT_PRODUCT_ID ? [spotProduct] : [product]) as never);
+  vi.mocked(fetchProductsBatch).mockImplementation(async (ids) => (ids.includes(DEFAULT_SPOT_PRODUCT_ID) ? [spotProduct] : [product]) as never);
   const view = await mount(`?newRoom=1&place=${id}`);
   await act(async () => {});
-  expect(vi.mocked(fetchProductsBatch).mock.calls).toEqual([[[DEFAULT_SPOT_PRODUCT_ID]], [[id]]]);
+  expect(vi.mocked(fetchProductsBatch).mock.calls).toEqual([
+    [[DEFAULT_WALL_SURFACE_PRODUCT_ID, DEFAULT_FLOOR_SURFACE_PRODUCT_ID, DEFAULT_DOOR_PRODUCT_ID, DEFAULT_SPOT_PRODUCT_ID]],
+    [[id]],
+  ]);
   expect(order).toEqual(['spots', 'product']);
   expect(view.router.state.location.search).toBe('');
   view.unmount();
 });
 
 it.each([
-  ['a capture room', () => useEditorStore.setState({ room: room('CAPTURE') })],
   ['a design with items', () => useEditorStore.setState({ scene: { ...emptyScene('r'), items: [{} as never] } })],
   ['a saved design (version 2)', () => useEditorStore.setState({ version: 2 })],
-  ['existing default spot ids', () =>
-    useEditorStore.setState({ scene: { ...emptyScene('r'), lighting: { ...emptyScene('r').lighting, defaultSpotIds: ['x'] } } })],
-  ['VITE_DEFAULT_SPOTS=off', () => vi.stubEnv('VITE_DEFAULT_SPOTS', 'off')],
 ])('refuses %s without fetching, and still strips newRoom', async (_, arrange) => {
   arrange();
   const view = await mount('?newRoom=1');
   await act(async () => {});
   expect(fetchProductsBatch).not.toHaveBeenCalled();
-  expect(addDefaultSpots).not.toHaveBeenCalled();
+  expect(applyNewRoomDefaults).not.toHaveBeenCalled();
   expect(view.router.state.location.search).toBe('');
   view.unmount();
 });
@@ -172,7 +182,7 @@ it.each([
   arrange();
   const view = await mount('?newRoom=1');
   await act(async () => {});
-  expect(addDefaultSpots).not.toHaveBeenCalled();
+  expect(applyNewRoomDefaults).not.toHaveBeenCalled();
   expect(view.element.textContent).toBe('');
   view.unmount();
 });
@@ -183,7 +193,7 @@ it('re-checks the store after the fetch: a design that got items meanwhile gets 
   const view = await mount('?newRoom=1');
   useEditorStore.setState({ scene: { ...emptyScene('r'), items: [{} as never] } });
   await act(async () => { resolve([spotProduct as never]); });
-  expect(addDefaultSpots).not.toHaveBeenCalled();
+  expect(applyNewRoomDefaults).not.toHaveBeenCalled();
   view.unmount();
 });
 
@@ -195,13 +205,13 @@ it('a WebView remount replays the URL: placed again while the server design is s
   // Unsaved: the reloaded design is still empty (version 1) → placing again is correct.
   const again = await mount('?newRoom=1');
   await act(async () => {});
-  expect(addDefaultSpots).toHaveBeenCalledTimes(2);
+  expect(applyNewRoomDefaults).toHaveBeenCalledTimes(2);
   again.unmount();
   // Saved: the reloaded design has the spots (version 2) → nothing.
   useEditorStore.setState({ version: 2, scene: { ...emptyScene('r'), items: [{} as never] } });
   const saved = await mount('?newRoom=1');
   await act(async () => {});
-  expect(addDefaultSpots).toHaveBeenCalledTimes(2);
+  expect(applyNewRoomDefaults).toHaveBeenCalledTimes(2);
   saved.unmount();
 });
 
@@ -210,7 +220,7 @@ it('places default spots before the account has loaded; the place step waits for
   vi.mocked(fetchProductsBatch).mockResolvedValue([spotProduct as never]);
   const view = await mount('?newRoom=1');
   await act(async () => {});
-  expect(addDefaultSpots).toHaveBeenCalledTimes(1);
+  expect(applyNewRoomDefaults).toHaveBeenCalledTimes(1);
   view.unmount();
   vi.clearAllMocks();
   const waiting = await mount(`?place=${id}`);
@@ -218,4 +228,121 @@ it('places default spots before the account has loaded; the place step waits for
   expect(fetchProductsBatch).not.toHaveBeenCalled();
   expect(waiting.router.state.location.search).toBe(`?place=${id}`);
   waiting.unmount();
+});
+
+// ───────────── CV2-19 C: the shared new-room defaults (wall, floor, doors) ─────────────
+const surface = (productId: string, target: 'WALL' | 'FLOOR') => ({
+  id: productId, kind: 'SURFACE', available: true, surface: { targets: [target], priceUnit: target === 'WALL' ? 'LITRE' : 'M2' },
+});
+const wallProduct = surface(DEFAULT_WALL_SURFACE_PRODUCT_ID, 'WALL');
+const floorProduct = surface(DEFAULT_FLOOR_SURFACE_PRODUCT_ID, 'FLOOR');
+const doorProduct = {
+  id: DEFAULT_DOOR_PRODUCT_ID, available: true, width: 1.016, height: 2.106,
+  opening: { productId: DEFAULT_DOOR_PRODUCT_ID, openingType: 'DOOR', operation: 'SINGLE_LEAF', clearWidth: 0.86, clearHeight: 2.0 },
+};
+const door = (idOf: string, offset = 1, wallIndex = 0) => ({
+  id: idOf, wallIndex, type: 'DOOR' as const, width: 0.9, height: 2.1, sillHeight: 0, offset, swing: 'INWARD_LEFT' as const,
+});
+const all = [wallProduct, floorProduct, doorProduct, spotProduct];
+const arrangeDoors = (openings: ReturnType<typeof door>[], flush: () => Promise<string | null> = async () => null) => {
+  useEditorStore.setState({
+    room: { ...room(), openings } as never,
+    flushDesignSave: flush,
+    dirty: false,
+  });
+  applyNewRoomDefaults.mockImplementation(() => { useEditorStore.setState({ dirty: true }); return { wall: true, floor: true, spots: 4 }; });
+};
+
+it('applies wall, floor and spots in ONE store step, then the doors after the save settled', async () => {
+  const order: string[] = [];
+  vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
+  arrangeDoors([door('d1'), door('d2', 2.2)], async () => { order.push('save'); useEditorStore.setState({ dirty: false }); return null; });
+  applyDoor.mockImplementation(async (input) => { order.push(`door:${input.openingId}`); });
+  const view = await mount('?newRoom=1');
+  await act(async () => {});
+  expect(applyNewRoomDefaults).toHaveBeenCalledTimes(1);
+  expect(applyNewRoomDefaults).toHaveBeenCalledWith({
+    wall: wallProduct, floor: floorProduct, spots: { product: spotProduct, points: defaultSpotLayout(room()).points },
+  });
+  expect(order).toEqual(['save', 'door:d1', 'door:d2']);
+  expect(applyDoor.mock.calls[0]![0].product).toBe(doorProduct);
+  view.unmount();
+});
+
+it('a scan room gets the surfaces and the doors but no spots (and the spot is not even fetched)', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
+  arrangeDoors([door('d1')], async () => { useEditorStore.setState({ dirty: false }); return null; });
+  useEditorStore.setState({ room: { ...room('CAPTURE'), openings: [door('d1')] } as never });
+  const view = await mount('?newRoom=1');
+  await act(async () => {});
+  expect(fetchProductsBatch).toHaveBeenCalledWith([DEFAULT_WALL_SURFACE_PRODUCT_ID, DEFAULT_FLOOR_SURFACE_PRODUCT_ID, DEFAULT_DOOR_PRODUCT_ID]);
+  expect(applyNewRoomDefaults).toHaveBeenCalledWith({ wall: wallProduct, floor: floorProduct, spots: null });
+  expect(applyDoor).toHaveBeenCalledTimes(1);
+  view.unmount();
+});
+
+it('with the spots gate closed (existing default spot ids, or ops off) the surfaces and doors still apply, without spots', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
+  arrangeDoors([door('d1')], async () => { useEditorStore.setState({ dirty: false }); return null; });
+  vi.stubEnv('VITE_DEFAULT_SPOTS', 'off');
+  const view = await mount('?newRoom=1');
+  await act(async () => {});
+  expect(applyNewRoomDefaults).toHaveBeenCalledWith({ wall: wallProduct, floor: floorProduct, spots: null });
+  expect(applyDoor).toHaveBeenCalledTimes(1);
+  view.unmount();
+});
+
+it('skips an unavailable or inactive default product and keeps the built-in one', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue([
+    { ...wallProduct, available: false }, floorProduct, { ...doorProduct, available: false },
+  ] as never);
+  arrangeDoors([door('d1')]);
+  const view = await mount('?newRoom=1');
+  await act(async () => {});
+  expect(applyNewRoomDefaults).toHaveBeenCalledWith({ wall: null, floor: floorProduct, spots: null });
+  expect(applyDoor).not.toHaveBeenCalled();
+  view.unmount();
+});
+
+it('a door that does not fit (short interior wall, adjacent window) stays procedural; a fitting one (also in an interior wall) is applied', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
+  const window = { ...door('w1', 1.9), type: 'WINDOW' as const, width: 1, height: 1, sillHeight: 0.9 };
+  arrangeDoors(
+    [door('ok', 1, 2)],
+    async () => { useEditorStore.setState({ dirty: false }); return null; },
+  );
+  // wall 1 hosts the overlap door and a window right next to it.
+  useEditorStore.setState({ room: { ...useEditorStore.getState().room!, openings: [
+    door('overlap', 1, 1), { ...window, wallIndex: 1, offset: 1.9 } as never, door('ok', 1, 2),
+  ],
+  // An interior wall shorter than the 1.016 m door: TOO_WIDE; a 3 m one takes it (structure doors are included).
+  structures: [{ id: 's1', kind: 'WALL', width: 0.95 }, { id: 's2', kind: 'WALL', width: 3 }],
+  structureOpenings: [
+    { id: 'sShort', structureId: 's1', type: 'DOOR', width: 0.8, height: 2.1, sillHeight: 0, offset: 0.05, swing: 'INWARD_LEFT' },
+    { id: 'sWide', structureId: 's2', type: 'DOOR', width: 0.8, height: 2.1, sillHeight: 0, offset: 1, swing: 'INWARD_LEFT' },
+  ] } as never });
+  const view = await mount('?newRoom=1');
+  await act(async () => {});
+  expect(applyDoor.mock.calls.map((c) => c[0].openingId)).toEqual(['ok', 'sWide']);
+  view.unmount();
+});
+
+it('stops the remaining doors on a 409, with no retry', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
+  arrangeDoors([door('d1'), door('d2', 2.2), door('d3', 1, 2)], async () => { useEditorStore.setState({ dirty: false }); return null; });
+  applyDoor.mockImplementation(async () => { throw Object.assign(new Error('conflict'), { statusCode: 409, code: 'VERSION_CONFLICT' }); });
+  const view = await mount('?newRoom=1');
+  await act(async () => {});
+  expect(applyDoor).toHaveBeenCalledTimes(1);
+  view.unmount();
+});
+
+it('starts no door when the save did not settle', async () => {
+  vi.mocked(fetchProductsBatch).mockResolvedValue(all as never);
+  arrangeDoors([door('d1')], async () => 'save failed');
+  const view = await mount('?newRoom=1');
+  await act(async () => {});
+  expect(applyNewRoomDefaults).toHaveBeenCalledTimes(1);
+  expect(applyDoor).not.toHaveBeenCalled();
+  view.unmount();
 });
