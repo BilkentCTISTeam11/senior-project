@@ -235,3 +235,14 @@ interface KitchenFromScanResult {
 5. **Colour.** How reliable is `colorHex` (RoomPlan averages) against the crop colours? CIE76 vs CIEDE2000 and the dE 15 threshold are unvalidated; part 1 of the trial should supply `colorHints`.
 6. **Storage joiners.** The rule "touching (gap <= 0.10 m) base-height `storage.cabinet`" would absorb a sideboard butted to the kitchen. Is a geometric rule enough, or does the trial label `NOT_KITCHEN` by hand?
 7. **Seed data.** Are the 17 template products seeded and ACTIVE in `keyif_m9` (CV3-02c), `available` true? I did not query the DB. `bySeedKey` needs their ids and `currentRev`.
+
+## Catalog-v2 re-review (2026-11-09): APPROVE — implementation notes
+1. Repair retry: at most 3 candidates per box, deterministic (cost, then id); all infeasible → `REMOVED_BY_REPAIR`;
+   the overall 3-pass cap still applies.
+2. Slot boxes left visible (oven, dishwasher, fridge) overlap their modules → captured-overlap BLOCKs. Server save
+   reuses validateScene (designs.service.ts:1082 on main). First implementation test: confirm a PUT with those BLOCKs
+   is accepted; if rejected, hide those boxes and leave the slot pending.
+3. yan-panel height on the 0.01 grid within 0.86–2.40, matched to the fridge height.
+Open-question recommendations accepted: fridge slack at the free end with a yan-panel; `hidden` for consumed boxes;
+sink/oven inference with flags; reject 90° yaw unless the data shows it; CIE76 ΔE 15; geometric storage joiners with
+owner NOT_KITCHEN labels; seed data is a gate (17 templates seeded, ACTIVE, current revision on the target).
