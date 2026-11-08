@@ -75,3 +75,15 @@ calibrate --room <id> [--target 0.95]        # leave-one-object-out t1/m + Clopp
 ```
 No `~/m9-match-data/thresholds.json` (`{"t1","m","version"}`) means every object is `ABSTAIN_UNCALIBRATED` with the ranked candidates and factors listed.
 Material veto runs only when crop and product material probabilities are supplied (none are in v1 `run`). Calibration here is per room.
+
+## M9-1c generation trial (`gen`, spec `docs/tasks/mobile/M9-1c-generation-trial-spec.md`)
+
+```
+gen plan   --room R [--subset id,id,id]       # read-only: DB SELECT; prints the 10 objects, the 3-model subset and the exact $ total
+gen run    --room R [--only sam3d|trellis2|hunyuan] [--retry OBJ=ENDPOINT] --yes   # PAID; key from ~/.config/renoda/fal.env; ledger <data>/gen/ledger.jsonl
+gen fit    --room R [--up OBJ=+Z] [--force]   # trimesh: floor/small-part removal, <=50k tris, yaw from bin + 90 deg snap, uniform scale, bottom-centre
+gen place  --room R [--pick OBJ=sam3d ...] [--yaw OBJ=90]   # local keyif_m9 row + local MinIO asset bucket only; row backed up first
+gen report --room R                           # table + totals; comparison page: `review`, then http://127.0.0.1:3520/gen/R
+gen purge  --room R --yes                     # DELETE payloads/outputs on fal where the API allows
+```
+Extra deps (requirements.txt, offline tool only): trimesh (MIT), scipy (BSD), fast-simplification (MIT).

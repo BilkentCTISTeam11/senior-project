@@ -101,24 +101,26 @@ class S3Reader:
         self._open = opener or urllib.request.urlopen
 
     @classmethod
-    def from_env_file(cls, path: Path = API_ENV, **kw) -> "S3Reader":  # pragma: no cover - reads real .env
+    def from_env_file(cls, path: Path = API_ENV, bucket_var: str = "S3_PRIVATE_BUCKET", **kw) -> "S3Reader":  # pragma: no cover - reads real .env
         env = read_env(path)
-        missing = [k for k in ("S3_ENDPOINT", "S3_PRIVATE_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY") if not env.get(k)]
+        missing = [k for k in ("S3_ENDPOINT", bucket_var, "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY") if not env.get(k)]
         if missing:
             raise ValueError(f"missing {missing} in {path}")
         # The API .env names the Mac's LAN host so the phone can reach MinIO; M9_MATCH_S3_ENDPOINT points the tool at the
         # same server over loopback (still checked by __init__).
         endpoint = os.environ.get("M9_MATCH_S3_ENDPOINT") or env["S3_ENDPOINT"]
-        return cls(endpoint, env["S3_PRIVATE_BUCKET"], env["S3_ACCESS_KEY_ID"], env["S3_SECRET_ACCESS_KEY"], env.get("S3_REGION") or "us-east-1", **kw)
+        return cls(endpoint, env[bucket_var], env["S3_ACCESS_KEY_ID"], env["S3_SECRET_ACCESS_KEY"], env.get("S3_REGION") or "us-east-1", **kw)
 
-    def _sign(self, key: str, now: dt.datetime) -> tuple[str, dict]:
+    def _sign(self, key: str, now: dt.datetime, method: str = "GET", body: bytes = b"", content_type: str | None = None) -> tuple[str, dict]:
         path = "/" + quote(self.bucket, safe="") + "/" + quote(key, safe="/")
         amz = now.strftime("%Y%m%dT%H%M%SZ")
         day = amz[:8]
-        payload = hashlib.sha256(b"").hexdigest()
+        payload = hashlib.sha256(body).hexdigest()
         headers = {"host": self.host, "x-amz-content-sha256": payload, "x-amz-date": amz}
+        if content_type:
+            headers["content-type"] = content_type
         signed = ";".join(sorted(headers))
-        canon = "\n".join(["GET", path, "", "".join(f"{h}:{headers[h]}\n" for h in sorted(headers)), signed, payload])
+        canon = "\n".join([method, path, "", "".join(f"{h}:{headers[h]}\n" for h in sorted(headers)), signed, payload])
         scope = f"{day}/{self.region}/s3/aws4_request"
         sts = "\n".join(["AWS4-HMAC-SHA256", amz, scope, hashlib.sha256(canon.encode()).hexdigest()])
 
@@ -138,3 +140,13 @@ class S3Reader:
                 return resp.read()
         except urllib.error.HTTPError as ex:
             raise RuntimeError(f"GET {key} failed with HTTP {ex.code}") from None
+
+    def put(self, key: str, body: bytes, content_type: str, now: dt.datetime | None = None) -> None:
+        """Minimal SigV4 PUT (single part). Used only by `gen place` for the asset bucket."""
+        path, headers = self._sign(key, now or dt.datetime.now(dt.timezone.utc), "PUT", body, content_type)
+        req = urllib.request.Request(self.base + path, data=body, headers={k: v for k, v in headers.items() if k != "host"}, method="PUT")
+        try:
+            with self._open(req, timeout=60) as resp:
+                resp.read()
+        except urllib.error.HTTPError as ex:
+            raise RuntimeError(f"PUT {key} failed with HTTP {ex.code}") from None

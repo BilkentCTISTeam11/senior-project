@@ -189,7 +189,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'")
+        if "Content-Security-Policy" not in (extra or {}):
+            self.send_header("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -204,6 +205,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._send(403, b"forbidden", "text/plain")
         path = urlsplit(self.path).path
+        if path.startswith("/gen/"):
+            from .gen import web
+
+            return web.handle_get(self, path)
         if path == "/":
             return self._send(200, render_index(list_rooms()).encode())
         m = re.fullmatch(r"/room/([A-Za-z0-9._-]{1,80})", path)
@@ -236,6 +241,10 @@ class Handler(BaseHTTPRequestHandler):
         port = self.server.server_address[1]
         if origin and origin not in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
             return self._send(403, b"forbidden", "text/plain")
+        if urlsplit(self.path).path.startswith("/gen/"):
+            from .gen import web
+
+            return web.handle_post(self, urlsplit(self.path).path)
         if urlsplit(self.path).path != "/label":
             return self._send(404, b"yok", "text/plain")
         n = int(self.headers.get("Content-Length") or 0)

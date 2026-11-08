@@ -1,0 +1,166 @@
+"""Write-ahead spend ledger (spec: Prices / hard guard).
+
+One JSON line per event in <gen>/ledger.jsonl, guarded by an flock on ledger.lock so concurrent workers (threads or processes)
+never over-commit. Order of events for a call: reserve (price committed) -> submitted (request id persisted) -> done|failed,
+or reserve -> released (not spend: 429/5xx, rejected, cancelled while queued). A reserve with neither submitted nor released is
+`pending-unknown` (crash between submit and persist): it stays counted and blocks resubmission until a human appends a
+`submitted` (found the request in fal's dashboard) or `released` (confirmed nothing was accepted) event by hand.
+"""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+BUDGET = 2.00
+EPS = 1e-9
+
+# price per call and the only parameter sets that may be submitted
+ENDPOINTS: dict[str, dict] = {
+    "fal-ai/sam-3/3d-objects": {"price": 0.02, "allowed": {"image_url", "box_prompts", "export_textured_glb", "seed"}, "required": {"image_url", "box_prompts"}, "fixed": {"export_textured_glb": True}},
+    "fal-ai/trellis-2": {"price": 0.25, "allowed": {"image_url", "resolution", "seed"}, "required": {"image_url", "resolution"}, "fixed": {"resolution": 512}},
+    "fal-ai/hunyuan-3d/v3.1/rapid/image-to-3d": {"price": 0.225, "allowed": {"input_image_url", "enable_pbr"}, "required": {"input_image_url", "enable_pbr"}, "fixed": {"enable_pbr": False}},
+}
+
+
+class LedgerRefused(Exception):
+    pass
+
+
+def validate_call(endpoint: str, params: dict) -> float:
+    spec = ENDPOINTS.get(endpoint)
+    if spec is None:
+        raise LedgerRefused(f"endpoint {endpoint!r} is not in the whitelist")
+    extra = set(params) - spec["allowed"]
+    if extra:
+        raise LedgerRefused(f"parameters not allowed for {endpoint}: {sorted(extra)}")
+    missing = spec["required"] - set(params)
+    if missing:
+        raise LedgerRefused(f"missing parameters for {endpoint}: {sorted(missing)}")
+    for k, v in spec["fixed"].items():
+        if params.get(k) != v or type(params.get(k)) is not type(v):
+            raise LedgerRefused(f"{endpoint}: {k} must be {v!r}")
+    return spec["price"]
+
+
+@dataclass
+class Call:
+    id: str
+    object_id: str
+    endpoint: str
+    price: float
+    params: dict = field(default_factory=dict)
+    state: str = "pending-unknown"  # pending-unknown | submitted | released | done | failed
+    request_id: str | None = None
+    urls: dict = field(default_factory=dict)
+    info: dict = field(default_factory=dict)
+    submitted_ts: float | None = None
+
+    @property
+    def counted(self) -> bool:
+        return self.state != "released"
+
+
+def _fold(events: list[dict]) -> dict[str, Call]:
+    calls: dict[str, Call] = {}
+    for e in events:
+        ev = e["event"]
+        if ev == "reserve":
+            calls[e["id"]] = Call(e["id"], e["object_id"], e["endpoint"], float(e["price"]), e.get("params") or {})
+            continue
+        c = calls.get(e["id"])
+        if c is None:
+            continue
+        if ev == "submitted":
+            c.state, c.request_id, c.urls, c.submitted_ts = "submitted", e["request_id"], e.get("urls") or {}, e.get("ts")
+        elif ev == "released":
+            c.state, c.info = "released", {"reason": e.get("reason")}
+        elif ev in ("done", "failed"):
+            c.state, c.info = ev, e.get("info") or {}
+    return calls
+
+
+class Ledger:
+    def __init__(self, path: Path, budget: float = BUDGET, now=time.time):
+        self.path, self.budget, self._now = Path(path), budget, now
+        self.lock_path = self.path.with_name(self.path.name + ".lock")
+
+    @contextlib.contextmanager
+    def _locked(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+    def _events(self) -> list[dict]:
+        if not self.path.is_file():
+            return []
+        return [json.loads(x) for x in self.path.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+    def _append(self, rec: dict) -> None:
+        rec = {"ts": self._now(), **rec}
+        fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def calls(self) -> dict[str, Call]:
+        with self._locked():
+            return _fold(self._events())
+
+    def committed(self) -> float:
+        return round(sum(c.price for c in self.calls().values() if c.counted), 6)
+
+    def begin(self, object_id: str, endpoint: str, params: dict, retry: bool = False) -> tuple[str, Call]:
+        """Decide what to do for (object, endpoint) and, for a new call, reserve the price BEFORE anything is submitted.
+
+        Returns ("submit", call) with the reservation written, ("resume", call) for a persisted request id, or ("done", call).
+        Raises LedgerRefused otherwise.
+        """
+        price = validate_call(endpoint, params)
+        with self._locked():
+            calls = _fold(self._events())
+            mine = [c for c in calls.values() if c.object_id == object_id and c.endpoint == endpoint and c.counted]
+            if any(c.state == "pending-unknown" for c in mine):
+                raise LedgerRefused(f"{object_id}/{endpoint}: pending-unknown reservation; resolve it by hand in {self.path}")
+            live = [c for c in mine if c.state == "submitted"]
+            if live:
+                return "resume", live[-1]
+            if mine and not retry:
+                last = mine[-1]
+                if last.state == "done":
+                    return "done", last
+                raise LedgerRefused(f"{object_id}/{endpoint}: already paid once ({last.state}); pass --retry {object_id}={endpoint} to pay again")
+            committed = sum(c.price for c in calls.values() if c.counted)
+            if committed + price > self.budget + EPS:
+                raise LedgerRefused(f"budget: reserved+spent ${committed:.3f} + ${price:.3f} would exceed ${self.budget:.2f}")
+            cid = uuid.uuid4().hex
+            self._append({"event": "reserve", "id": cid, "object_id": object_id, "endpoint": endpoint, "price": price, "params": _public_params(params)})
+            return "submit", Call(cid, object_id, endpoint, price, params, "pending-unknown")
+
+    def submitted(self, call_id: str, request_id: str, urls: dict) -> None:
+        with self._locked():
+            self._append({"event": "submitted", "id": call_id, "request_id": request_id, "urls": urls})
+
+    def release(self, call_id: str, reason: str) -> None:
+        with self._locked():
+            self._append({"event": "released", "id": call_id, "reason": reason})
+
+    def finish(self, call_id: str, ok: bool, info: dict) -> None:
+        with self._locked():
+            self._append({"event": "done" if ok else "failed", "id": call_id, "info": info})
+
+
+def _public_params(params: dict) -> dict:
+    """The ledger keeps the parameters but not the (signed, short-lived) image URL."""
+    return {k: ("<uploaded>" if k in ("image_url", "input_image_url") else v) for k, v in params.items()}

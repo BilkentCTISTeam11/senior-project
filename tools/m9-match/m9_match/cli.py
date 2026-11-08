@@ -329,6 +329,19 @@ def data_root_runs(room: str, model: str):
     return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
 
 
+def _cmd_gen(a, **kw) -> int:
+    from .gen.cli import cmd_gen
+
+    return cmd_gen(a, **kw)
+
+
+def _gen_errors() -> tuple:
+    from .gen.fal import FalError
+    from .gen.ledger import LedgerRefused
+
+    return (FalError, LedgerRefused)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="m9_match")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -404,13 +417,16 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--scope", choices=["mapped", "leaf"], default="mapped", help="candidate category: nearest mapped ancestor (like a real object) or the product's own category")
     sc.add_argument("--dsn", default=catalog.DEFAULT_DSN)
     sc.add_argument("--compare-room", help="room id whose owner-labelled same/near candidates are placed against the prior")
+    from .gen import cli as gen_cli
+
+    gen_cli.add_parser(sub)
     return p
 
 
 def main(argv=None, **kw) -> int:
     a = build_parser().parse_args(argv)
     try:
-        return {"images": cmd_images, "embed": cmd_embed, "features": cmd_features, "search": cmd_search, "bakeoff": cmd_bakeoff, "run": cmd_run, "families": cmd_families, "merge": cmd_merge, "review": cmd_review, "calibrate": cmd_calibrate, "selfcal": cmd_selfcal}[a.cmd](a, **kw)
-    except (ValueError, imagejob.UrlRejected) as ex:
+        return {"images": cmd_images, "embed": cmd_embed, "features": cmd_features, "search": cmd_search, "bakeoff": cmd_bakeoff, "run": cmd_run, "families": cmd_families, "merge": cmd_merge, "review": cmd_review, "calibrate": cmd_calibrate, "selfcal": cmd_selfcal, "gen": _cmd_gen}[a.cmd](a, **kw)
+    except (ValueError, imagejob.UrlRejected, *_gen_errors()) as ex:
         print(f"error: {ex}", file=sys.stderr)
         return 2

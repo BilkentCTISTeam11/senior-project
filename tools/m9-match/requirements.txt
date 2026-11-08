@@ -3,3 +3,7 @@ numpy==2.5.4
 Pillow==13.0.0
 pg8000==1.31.6
 pytest==9.2.0
+# M9-1c generation trial (offline fit of generated models; none of these ships with the app)
+trimesh==5.2.0          # MIT
+scipy==1.18.1           # BSD-3-Clause (wheel bundles GCC runtime under the GPL runtime exception, LGPL libquadmath)
+fast-simplification==0.2.0  # MIT, quadric decimation for trimesh
