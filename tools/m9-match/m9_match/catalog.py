@@ -41,7 +41,7 @@ class ImageRef:
     product_name: str = ""
 
 
-def check_dsn(dsn: str) -> dict:
+def check_dsn(dsn: str, allowed=None) -> dict:
     """Validate the DSN against the allowlist and return connection parameters."""
     parts = urlsplit(dsn)
     if parts.scheme not in ("postgresql", "postgres"):
@@ -50,8 +50,9 @@ def check_dsn(dsn: str) -> dict:
     if host not in LOOPBACK_HOSTS:
         raise ValueError(f"refusing non-loopback database host {host!r}")
     database = (parts.path or "").lstrip("/")
-    if database not in ALLOWED_DATABASES:
-        raise ValueError(f"refusing database {database!r}; allowed: {sorted(ALLOWED_DATABASES)}")
+    allowed = ALLOWED_DATABASES if allowed is None else allowed
+    if database not in allowed:
+        raise ValueError(f"refusing database {database!r}; allowed: {sorted(allowed)}")
     return {
         "user": unquote(parts.username or ""),
         "password": unquote(parts.password or ""),
@@ -61,8 +62,8 @@ def check_dsn(dsn: str) -> dict:
     }
 
 
-def connect_readonly(dsn: str = DEFAULT_DSN):  # pragma: no cover - needs a database
-    params = check_dsn(dsn)
+def connect_readonly(dsn: str = DEFAULT_DSN, allowed=None):  # pragma: no cover - needs a database
+    params = check_dsn(dsn, allowed)
     import pg8000.native
 
     conn = pg8000.native.Connection(**params)
@@ -113,3 +114,56 @@ def write_manifest(path: Path, refs: Iterable[ImageRef]) -> None:
 
 
 LoadRefs = Callable[[], list[ImageRef]]
+
+
+CANDIDATES_SQL = """
+WITH RECURSIVE tree AS (
+  SELECT id FROM categories WHERE slug = :slug
+  UNION ALL
+  SELECT c.id FROM categories c JOIN tree t ON c.parent_id = t.id
+)
+SELECT p.id, p.name, p.width, p.height, p.depth, cat.slug, fm.family_id
+FROM products p
+JOIN categories cat ON cat.id = p.category_id
+LEFT JOIN product_family_members fm ON fm.product_id = p.id
+WHERE p.status = 'ACTIVE' AND p.category_id IN (SELECT id FROM tree)
+ORDER BY p.id
+"""
+
+
+@dataclass(frozen=True)
+class ProductRef:
+    product_id: str
+    name: str
+    width: float
+    height: float
+    depth: float
+    category_slug: str
+    family_id: str | None = None
+
+
+def fetch_candidates(conn, slug: str) -> list[ProductRef]:
+    """ACTIVE products of the category and all its descendants (read-only SELECT)."""
+    rows = conn.run(CANDIDATES_SQL, slug=slug)
+    return [ProductRef(str(r[0]), str(r[1] or ""), float(r[2] or 0), float(r[3] or 0), float(r[4] or 0), str(r[5]), None if r[6] is None else str(r[6])) for r in rows]
+
+
+def capture_slug_map(ts_path: Path = CATALOG_TS) -> dict[str, str | None]:
+    """Full CAPTURE_CATEGORY_SLUG as {capture key: slug or None}."""
+    text = Path(ts_path).read_text(encoding="utf-8")
+    block = text.split("CAPTURE_CATEGORY_SLUG", 1)[1].split("});", 1)[0]
+    out: dict[str, str | None] = {}
+    for m in re.finditer(r"""['"]?([A-Za-z0-9_.]+)['"]?\s*:\s*(?:'([a-z0-9-]+)'|(null))""", block):
+        out[m.group(1)] = m.group(2)
+    return out
+
+
+def slug_for_capture_key(key: str, mapping: dict[str, str | None]) -> str | None:
+    """Exact key, then dotted ancestors (as catalogCategoryForCaptureKey does); null/unknown -> None."""
+    parts = key.split(".")
+    while parts:
+        k = ".".join(parts)
+        if k in mapping:
+            return mapping[k]
+        parts.pop()
+    return None

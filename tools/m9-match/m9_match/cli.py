@@ -162,6 +162,65 @@ def cmd_bakeoff(a, *, backend_factory=make_backend, out=print) -> int:
     return 0
 
 
+def cmd_run(a, *, backend_factory=make_backend, catalog_conn=None, room_conn=None, crop_source=None, out=print) -> int:
+    from . import engine, roomdata
+    from .run import run_room, thresholds_path
+
+    room_conn = room_conn or roomdata.connect_room_readonly(a.room_dsn)
+    catalog_conn = catalog_conn or catalog.connect_readonly(a.dsn)
+    try:
+        room = roomdata.load_room(room_conn, a.room)
+        crop_source = crop_source or roomdata.S3Reader.from_env_file()
+        backend = backend_factory(a.model, device=a.device)
+        rep = run_room(room, catalog_conn=catalog_conn, crop_source=crop_source, backend=backend, store=EmbeddingStore(a.model),
+                       thresholds=engine.load_thresholds(thresholds_path()), k=a.k)
+    finally:
+        for c in (room_conn, catalog_conn):
+            try:
+                c.close()
+            except Exception:
+                pass
+    from .run import runs_dir
+
+    out(f"{rep['n_matched_objects']}/{rep['n_objects']} objects with crops -> {runs_dir(a.room) / 'report.json'}")
+    return 0
+
+
+def cmd_review(a, *, out=print, serve=True) -> int:
+    from .review import make_server
+
+    srv = make_server(a.host, a.port, Path(a.cache_dir).expanduser() if a.cache_dir else None)
+    out(f"label page on http://{a.host}:{a.port}/ (Ctrl-C to stop)")
+    if not serve:
+        srv.server_close()
+        return 0
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+    return 0
+
+
+def cmd_calibrate(a, *, out=print) -> int:
+    from .calibrate import calibrate
+    from .paths import reports_root, ensure_private_dir
+    from .review import load_report, read_labels
+
+    rep = load_report(a.room)
+    if rep is None:
+        out(f"no report for {a.room}; run `run --room` first")
+        return 1
+    res = calibrate(rep, read_labels(a.room), a.target)
+    d = ensure_private_dir(reports_root())
+    path = d / f"calibration-{a.room}.json"
+    path.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
+    sel, lo = res["selection_on_all_labels"], res["leave_one_object_out"]
+    out(f"labelled objects {res['labelled_objects']}; selection {sel}; LOOO accepted {lo['accepted']}, precision {lo['precision']}, interval {lo['interval']}; report {path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="m9_match")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -208,13 +267,29 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--pairs", help="labelled pairs JSONL: crop, product_id, verdict[, category_slug]")
     b.add_argument("--crops-dir")
     b.add_argument("--device")
+    r = sub.add_parser("run", help="match one saved room (read-only DB + bucket) and write runs/<room>/report.json")
+    r.add_argument("--room", required=True)
+    r.add_argument("--model", choices=sorted(BACKENDS), default="siglip2")
+    r.add_argument("--dsn", default=catalog.DEFAULT_DSN)
+    r.add_argument("--room-dsn", default="postgresql://keyif:keyif@localhost:5432/keyif_m9")
+    r.add_argument("-k", type=int, default=5)
+    r.add_argument("--device")
+
+    v = sub.add_parser("review", help="local label page, loopback only")
+    v.add_argument("--host", default="127.0.0.1")
+    v.add_argument("--port", type=int, default=3520)
+    v.add_argument("--cache-dir")
+
+    c = sub.add_parser("calibrate", help="leave-one-object-out t1/m selection from labels (report only)")
+    c.add_argument("--room", required=True)
+    c.add_argument("--target", type=float, default=0.95)
     return p
 
 
 def main(argv=None, **kw) -> int:
     a = build_parser().parse_args(argv)
     try:
-        return {"images": cmd_images, "embed": cmd_embed, "features": cmd_features, "search": cmd_search, "bakeoff": cmd_bakeoff}[a.cmd](a, **kw)
+        return {"images": cmd_images, "embed": cmd_embed, "features": cmd_features, "search": cmd_search, "bakeoff": cmd_bakeoff, "run": cmd_run, "review": cmd_review, "calibrate": cmd_calibrate}[a.cmd](a, **kw)
     except (ValueError, imagejob.UrlRejected) as ex:
         print(f"error: {ex}", file=sys.stderr)
         return 2

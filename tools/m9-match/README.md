@@ -65,3 +65,13 @@ connection, interval clamped to >= 0.35 s, identifying User-Agent (`M9_USER_AGEN
 No GPL/AGPL. Transitive dependencies of the models file (e.g. numpy, filelock, networkx, sympy BSD, jinja2 BSD, tqdm MPL-2.0/MIT, PyYAML MIT)
 come from the pip resolver; re-run `pip-licenses` after installing them before anything is shipped. Model weights: see `MODELS.md`
 (Apache-2.0 both). Nothing in this tool ships in the app.
+
+## M9-1b4: offline match, label page, calibration
+
+```
+run --room <id> [--model siglip2] [-k 5]     # keyif_m9 + keyif_m9_catalog read-only, crops via loopback S3 GET (apps/api/.env), -> ~/m9-match-data/runs/<id>/report.json
+review [--port 3520]                         # 127.0.0.1 only; Turkish page, no JS; labels append to ~/m9-match-data/labels/<id>.jsonl
+calibrate --room <id> [--target 0.95]        # leave-one-object-out t1/m + Clopper-Pearson; report only (reports/calibration-<id>.json)
+```
+No `~/m9-match-data/thresholds.json` (`{"t1","m","version"}`) means every object is `ABSTAIN_UNCALIBRATED` with the ranked candidates and factors listed.
+Material veto runs only when crop and product material probabilities are supplied (none are in v1 `run`). Calibration here is per room.

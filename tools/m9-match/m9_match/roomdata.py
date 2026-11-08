@@ -1,0 +1,136 @@
+"""Read-only access to one saved room: keyif_m9 (rooms, room_object_crops) and the crop JPEGs in the local private bucket.
+
+Only SELECTs and S3 GETs. Database name and host are allowlisted (loopback only). The S3 endpoint must be loopback too;
+credentials are read from apps/api/.env at call time and never printed or returned in an error message.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import hmac
+import json
+import re
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+from . import catalog
+from .paths import REPO_ROOT
+
+ROOM_DATABASES = frozenset({"keyif_m9"})
+DEFAULT_ROOM_DSN = "postgresql://keyif:keyif@localhost:5432/keyif_m9"
+API_ENV = REPO_ROOT / "apps/api/.env"
+UUIDISH = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+
+ROOM_SQL = "SELECT document FROM rooms WHERE id = :id AND deleted_at IS NULL"
+CROPS_SQL = (
+    'SELECT object_ref, "index", azimuth_bin, storage_key, sha256, width, height, meta '
+    'FROM room_object_crops WHERE room_id = :id ORDER BY object_ref, "index"'
+)
+
+
+@dataclass
+class CropRef:
+    object_ref: str
+    index: int
+    azimuth_bin: int
+    storage_key: str
+    sha256: str
+    width: int
+    height: int
+    meta: dict = field(default_factory=dict)
+
+
+@dataclass
+class RoomData:
+    room_id: str
+    document: dict
+    crops: list[CropRef]
+
+
+def connect_room_readonly(dsn: str = DEFAULT_ROOM_DSN):  # pragma: no cover - needs a database
+    return catalog.connect_readonly(dsn, ROOM_DATABASES)
+
+
+def check_room_dsn(dsn: str) -> dict:
+    return catalog.check_dsn(dsn, ROOM_DATABASES)
+
+
+def load_room(conn, room_id: str) -> RoomData:
+    """conn: anything with pg8000.native's run(sql, **params) -> rows."""
+    if not UUIDISH.match(room_id):
+        raise ValueError("unsafe room id")
+    rows = conn.run(ROOM_SQL, id=room_id)
+    if not rows:
+        raise ValueError(f"room {room_id} not found (or deleted)")
+    doc = rows[0][0]
+    document = json.loads(doc) if isinstance(doc, (str, bytes)) else doc
+    crops = []
+    for r in conn.run(CROPS_SQL, id=room_id):
+        meta = r[7]
+        meta = json.loads(meta) if isinstance(meta, (str, bytes)) else (meta or {})
+        crops.append(CropRef(str(r[0]), int(r[1]), int(r[2]), str(r[3]), str(r[4]), int(r[5]), int(r[6]), meta))
+    return RoomData(room_id, document, crops)
+
+
+def read_env(path: Path = API_ENV) -> dict[str, str]:
+    env: dict[str, str] = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        env[k.strip()] = v.strip().strip("'\"")
+    return env
+
+
+class S3Reader:
+    """Minimal SigV4 GET client (path style) for a loopback S3/MinIO endpoint. No third-party dependency."""
+
+    def __init__(self, endpoint: str, bucket: str, access_key: str, secret_key: str, region: str = "us-east-1", opener=None):
+        parts = urlsplit(endpoint)
+        if parts.scheme not in ("http", "https") or (parts.hostname or "") not in catalog.LOOPBACK_HOSTS:
+            raise ValueError("refusing non-loopback S3 endpoint")
+        self.base = f"{parts.scheme}://{parts.netloc}"
+        self.host = parts.netloc
+        self.bucket, self.region = bucket, region
+        self._ak, self._sk = access_key, secret_key
+        self._open = opener or urllib.request.urlopen
+
+    @classmethod
+    def from_env_file(cls, path: Path = API_ENV, **kw) -> "S3Reader":  # pragma: no cover - reads real .env
+        env = read_env(path)
+        missing = [k for k in ("S3_ENDPOINT", "S3_PRIVATE_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY") if not env.get(k)]
+        if missing:
+            raise ValueError(f"missing {missing} in {path}")
+        return cls(env["S3_ENDPOINT"], env["S3_PRIVATE_BUCKET"], env["S3_ACCESS_KEY_ID"], env["S3_SECRET_ACCESS_KEY"], env.get("S3_REGION") or "us-east-1", **kw)
+
+    def _sign(self, key: str, now: dt.datetime) -> tuple[str, dict]:
+        path = "/" + quote(self.bucket, safe="") + "/" + quote(key, safe="/")
+        amz = now.strftime("%Y%m%dT%H%M%SZ")
+        day = amz[:8]
+        payload = hashlib.sha256(b"").hexdigest()
+        headers = {"host": self.host, "x-amz-content-sha256": payload, "x-amz-date": amz}
+        signed = ";".join(sorted(headers))
+        canon = "\n".join(["GET", path, "", "".join(f"{h}:{headers[h]}\n" for h in sorted(headers)), signed, payload])
+        scope = f"{day}/{self.region}/s3/aws4_request"
+        sts = "\n".join(["AWS4-HMAC-SHA256", amz, scope, hashlib.sha256(canon.encode()).hexdigest()])
+
+        def h(k, m):
+            return hmac.new(k, m.encode(), hashlib.sha256).digest()
+
+        k = h(h(h(h(("AWS4" + self._sk).encode(), day), self.region), "s3"), "aws4_request")
+        sig = hmac.new(k, sts.encode(), hashlib.sha256).hexdigest()
+        headers["Authorization"] = f"AWS4-HMAC-SHA256 Credential={self._ak}/{scope}, SignedHeaders={signed}, Signature={sig}"
+        return path, headers
+
+    def get(self, key: str, now: dt.datetime | None = None) -> bytes:
+        path, headers = self._sign(key, now or dt.datetime.now(dt.timezone.utc))
+        req = urllib.request.Request(self.base + path, headers={k: v for k, v in headers.items() if k != "host"}, method="GET")
+        try:
+            with self._open(req, timeout=20) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as ex:
+            raise RuntimeError(f"GET {key} failed with HTTP {ex.code}") from None
