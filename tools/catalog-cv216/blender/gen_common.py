@@ -925,7 +925,7 @@ def bbox_of(objs):
     return tuple(lo), tuple(hi)
 
 
-def torus_x(name, center, R, r, mat, major=16, minor=6, product=True):
+def torus_x(name, center, R, r, mat, major=16, minor=8, product=True):
     """Ring with its hole axis along x (a curtain ring on a rod): centre-line radius R, tube radius r."""
     bm = bmesh.new()
     rows = []

@@ -228,7 +228,7 @@ def validate_params(p):
         if kind == "sheer":
             _num(f["weaveM"], f"fabrics.{name}.weaveM", 0.001, 0.006)
             _num(f["slub"], f"fabrics.{name}.slub", 0, 1.5)
-            _num(f["baseAlpha"], f"fabrics.{name}.baseAlpha", 0.1, 0.8)
+            _num(f["baseAlpha"], f"fabrics.{name}.baseAlpha", 0.1, 1.0)
             if f["alpha"] != 0.85:
                 raise ParamsError(f"fabrics.{name}.alpha must be exactly 0.85 (the web treats opacity < 0.9 as glass: no shadow)")
         elif kind == "linen":
@@ -720,16 +720,7 @@ def render_twin(kind, fab, name, tex_dir, sheen):
     pr.inputs["Sheen Weight"].default_value = 1.0
     pr.inputs["Sheen Roughness"].default_value = sheen["roughness"]
     pr.inputs["Sheen Tint"].default_value = (*sheen["color"], 1.0)
-    if kind == "linen":  # thin cloth passes some light when the sun is behind it (render only)
-        tr = C.N(nt, "ShaderNodeBsdfTranslucent")
-        nt.links.new(b.outputs["Color"], tr.inputs["Color"])
-        mx = C.N(nt, "ShaderNodeMixShader")
-        mx.inputs[0].default_value = 0.12
-        nt.links.new(pr.outputs[0], mx.inputs[1])
-        nt.links.new(tr.outputs[0], mx.inputs[2])
-        C.finish(nt, out, mx.outputs[0])
-    else:
-        C.finish(nt, out, pr.outputs[0])
+    C.finish(nt, out, pr.outputs[0])  # fon is opaque in the render too: no translucency, no light passage
     return m
 
 
@@ -795,11 +786,12 @@ def build_window_room():
 def render_room(params, hang, seed, samples, path):
     build_window_room()
     rod_scene(**hang)
-    C.world((0.60, 0.74, 1.0), 0.6)
+    C.world((0.60, 0.74, 1.0), 1.0)
     C.add_sun("sun", (0.7, -1.0, -0.65), 14.0, 3.0)
-    C.add_area("fill", (1.6, -3.4, 2.1), (0, 0, 1.2), 3.0, 40, (1.0, 0.95, 0.9))
+    C.add_area("fill", (1.6, -3.4, 2.1), (0, 0, 1.2), 3.0, 110, (1.0, 0.95, 0.9))
+    C.add_area("fill2", (-1.8, -2.6, 2.3), (0, 0, 1.4), 3.0, 70, (1.0, 0.97, 0.93))
     C.camera((0.4, -3.2, 1.5), (0.0, 0.0, 1.3), 30)
-    C.setup_render(params["render"], seed, samples, exposure=0.6)
+    C.setup_render(params["render"], seed, samples, exposure=0.9)
     C.render_to(path)
     C.clear_non_products()
 

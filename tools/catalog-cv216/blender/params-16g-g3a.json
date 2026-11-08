@@ -90,15 +90,15 @@
   "ring": {
     "materialName": "Ring",
     "innerDiameterM": 0.04,
-    "tubeM": 0.0034,
+    "tubeM": 0.0036,
     "pitchM": 0.1,
     "color": [
       0.012,
       0.012,
       0.013
     ],
-    "roughness": 0.4,
-    "metallic": 0.7
+    "roughness": 0.85,
+    "metallic": 0.0
   },
   "carrier": {
     "materialName": "Carrier",
@@ -122,7 +122,7 @@
       "hemMaterialName": "SheerHem",
       "weaveM": 0.0028,
       "slub": 1.0,
-      "baseAlpha": 0.5,
+      "baseAlpha": 0.95,
       "alpha": 0.85
     },
     "kruse-tul": {
@@ -131,7 +131,7 @@
       "hemMaterialName": "GauzeHem",
       "weaveM": 0.0026,
       "slub": 0.0,
-      "baseAlpha": 0.5,
+      "baseAlpha": 0.95,
       "alpha": 0.85
     },
     "keten": {

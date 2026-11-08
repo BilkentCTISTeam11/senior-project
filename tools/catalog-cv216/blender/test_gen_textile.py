@@ -352,7 +352,7 @@ class GenerationTest(unittest.TestCase):
             self.assertLessEqual(abs(rec["rodOffsetZ"]), 0.1, aid)
             self.assertGreaterEqual(rec["panelOverlapM"], 0.0)
             self.assertLessEqual(rec["panelOverlapM"], 0.03)
-        self.assertAlmostEqual(self.receipt(self.IDS["kruse"])["measured"]["headingTopToRingCentre"], 0.0268, places=4)
+        self.assertAlmostEqual(self.receipt(self.IDS["kruse"])["measured"]["headingTopToRingCentre"], params()["ring"]["innerDiameterM"] / 2 + 2 * params()["ring"]["tubeM"], places=4)
         for k in ("santuk", "keten", "kadife"):
             self.assertEqual(self.receipt(self.IDS[k])["measured"]["headingTopToRingCentre"], 0.0)
 
