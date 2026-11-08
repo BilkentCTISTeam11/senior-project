@@ -244,7 +244,8 @@ export async function run(
   if (mode === 'render' && kind !== 'surface') throw new Error('invalid_arguments');
   if (mode === 'freeze' && kind !== 'object') throw new Error('invalid_arguments');
   // CV2-16b1b: the surface wave selector and the derive input of `generate --set w1b` belong to the surface kind only.
-  if (kind !== 'surface' && (flags.has('--set') || flags.has('--input')))
+  // CV2-04g S3: `--set c1|rec` also selects the object wave (`--kind object`).
+  if (kind !== 'surface' && ((flags.has('--set') && kind !== 'object') || flags.has('--input')))
     throw new Error('invalid_arguments');
   if (kind === 'seed' && (flags.has('--max-chunks') || flags.has('--wave')))
     throw new Error('invalid_arguments');

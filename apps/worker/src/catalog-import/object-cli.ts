@@ -10,11 +10,16 @@
  *   upload              object store only (no database)
  *   apply               chunked, canary first (`--max-chunks`, `--after-canary`), halt latch inside every chunk transaction
  *   rollback | deactivate | reactivate   per batch (`--batch`) or the whole wave (`--wave`); never `--purge-objects`
+ *
+ * CV2-04g S3: every mode takes `--set c1|rec` (default `c1`): `rec` selects the recessed ceiling downlight set (its own pin, set file, params
+ * and wave identity; `--wave` of the kill switch then means THAT set's wave). `c1` behaves exactly as before.
  */
 import {
-  loadObjectSet,
+  OBJECT_WAVES,
+  loadObjectWave,
   objectUploadPlanSha256,
   type LoadedObjectSet,
+  type ObjectWave,
 } from '@keyif/catalog-manifest/object-import';
 import { existsSync, readFileSync } from 'node:fs';
 import type { HeadVerifier } from './apply.js';
@@ -68,10 +73,11 @@ export function loadCommittedObjectSet(
     '../../../../packages/catalog-manifest/src/object-import.ts',
     import.meta.url,
   ),
-  load: () => LoadedObjectSet = () => loadObjectSet(),
+  load?: () => LoadedObjectSet,
+  wave: ObjectWave = 'c1',
 ): LoadedObjectSet {
   try {
-    return load();
+    return (load ?? (() => loadObjectWave(wave)))();
   } catch (error) {
     if (!(error instanceof Error) || error.message !== 'object_set_unpinned') throw error;
     const source = (() => {
@@ -81,7 +87,11 @@ export function loadCommittedObjectSet(
         return '';
       }
     })();
-    if (/c1: \{ setSha256: '[a-f0-9]{64}', verifyReportSha256: '[a-f0-9]{64}' \},/.test(source))
+    if (
+      new RegExp(
+        `${wave}: \\{ setSha256: '[a-f0-9]{64}', verifyReportSha256: '[a-f0-9]{64}' \\},`,
+      ).test(source)
+    )
       throw new Error('object_set_unpinned:stale_build', { cause: error });
     throw error;
   }
@@ -111,6 +121,11 @@ export async function runObject(
   const only = (flag: string, ...modes: string[]) => {
     if (flags.has(flag) && !modes.includes(mode)) throw new Error('invalid_arguments');
   };
+  // CV2-04g S3: the object wave (`c1` default, `rec` = the recessed downlights).
+  const setFlag = flags.get('--set') ?? 'c1';
+  if (!(OBJECT_WAVES as readonly string[]).includes(setFlag)) throw new Error('invalid_arguments');
+  const wave = setFlag as ObjectWave;
+  const loadWave = () => deps.objectSet ?? loadCommittedObjectSet(undefined, undefined, wave);
   only('--repo', 'freeze');
   only('--gen', 'freeze');
   only('--max-chunks', 'apply');
@@ -162,22 +177,22 @@ export async function runObject(
         throw new Error('invalid_arguments');
       print({
         ok: true,
-        ...(await freezeObject({ repoRoot: repo, scratch, gen })),
+        ...(await freezeObject({ repoRoot: repo, scratch, gen, wave })),
         // The pin is in the source now; the embedded copy and the worker's view of it follow only after these two steps.
         next: [
           'node packages/catalog-manifest/scripts/generate-seed-data.mjs',
           'pnpm --filter @keyif/catalog-manifest build',
-          'node --import tsx apps/worker/src/catalog-import/cli.ts verify --kind object --scratch <scratch>',
+          `node --import tsx apps/worker/src/catalog-import/cli.ts verify --kind object --set ${wave} --scratch <scratch>`,
         ],
       });
       return 0;
     }
-    print(await verifyObject(scratch, deps.objectSet ?? loadCommittedObjectSet()));
+    print(await verifyObject(scratch, loadWave()));
     return 0;
   }
 
   // The pinned set is loaded before any connection: an unpinned or changed set never opens one.
-  const loaded = deps.objectSet ?? loadCommittedObjectSet();
+  const loaded = loadWave();
   const digest = flags.get('--plan-sha256');
   const mutating = !['plan', 'report', 'snapshot'].includes(mode);
   const target = resolveProfile(env, flags.get('--profile') ?? '', {

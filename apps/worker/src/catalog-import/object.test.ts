@@ -24,6 +24,7 @@ import {
   DEFAULT_SPOT_PRODUCT_ID,
   OBJECT_GENERATOR_IMAGE_DIGEST,
   OBJECT_SIZE_TABLE,
+  OBJECT_SIZE_TABLE_REC,
   loadObjectSet,
   objectIds,
   objectUploadPlan,
@@ -36,6 +37,8 @@ import {
   GENERATOR_SCRIPT_PATH,
   OBJECT_IMPORT_SOURCE_PATH,
   OBJECT_SET_PATH,
+  OBJECT_WAVE_FILES,
+  cavityFacts,
   freezeObject,
   glowFacts,
   objectWaveOf,
@@ -51,7 +54,9 @@ import {
 } from './rollback.js';
 import {
   FIXTURE_IMAGE_DIGEST,
+  FIXTURE_REC_SPOTS,
   FIXTURE_SPOTS,
+  recessedGlb,
   spotGlb,
   unpinnedObjectImportSource,
   writeGenOutput,
@@ -655,5 +660,256 @@ describe('CV2-16c1 contracts, latch and batch kinds (§4)', () => {
     expect(calls.some((s) => /catalog_source_textures WHERE source_product_id/.test(s))).toBe(
       false,
     );
+  });
+});
+
+/* ------------------------------------------------------------------------------- CV2-04g S3: the recessed wave */
+
+const REC_PARAMS_PATH = OBJECT_WAVE_FILES.rec.params;
+const REC_SET_PATH = OBJECT_WAVE_FILES.rec.set;
+/** A repository copy for the `rec` wave: `params-04g.json`, the script and `object-import.ts` with BOTH pin lines at the null placeholder. */
+function repoCopyRec() {
+  const root = temp('repo-rec');
+  for (const rel of [REC_PARAMS_PATH, GENERATOR_SCRIPT_PATH, OBJECT_IMPORT_SOURCE_PATH]) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    copyFileSync(join(repo, rel), join(root, rel));
+  }
+  const source = join(root, OBJECT_IMPORT_SOURCE_PATH);
+  writeFileSync(
+    source,
+    unpinnedObjectImportSource(
+      unpinnedObjectImportSource(readFileSync(source, 'utf8'), 'rec'),
+      'c1',
+    ),
+  );
+  mkdirSync(dirname(join(root, REC_SET_PATH)), { recursive: true });
+  return root;
+}
+async function frozenRec(assets = FIXTURE_REC_SPOTS, root = repoCopyRec()) {
+  const gen = temp('gen-rec');
+  const scratch = temp('scratch-rec');
+  await writeGenOutput(gen, root, assets, {}, 'params-04g.json');
+  const result = await freezeObject({
+    expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+    repoRoot: root,
+    scratch,
+    gen,
+    wave: 'rec',
+  });
+  const sourceText = readFileSync(join(root, OBJECT_IMPORT_SOURCE_PATH), 'utf8');
+  const m = /rec: \{ setSha256: '([a-f0-9]{64})', verifyReportSha256: '([a-f0-9]{64})' \}/.exec(
+    sourceText,
+  )!;
+  const bytes = readFileSync(join(root, REC_SET_PATH), 'utf8');
+  const loaded = loadObjectSet(bytes, { setSha256: m[1]!, verifyReportSha256: m[2]! }, 'rec');
+  return { root, gen, scratch, result, loaded, bytes, sourceText };
+}
+
+describe('CV2-04g S3 cavity facts (the closed-can measurement)', () => {
+  const rec = FIXTURE_REC_SPOTS[1]!.recessed!;
+  it('a closed can has a top cap of about the disc of the can radius; an open can has none', async () => {
+    const closed = await cavityFacts(await recessedGlb(rec));
+    expect(closed!.topRadius).toBeCloseTo(rec.canDiameter / 2, 6);
+    // 24-gon inscribed in the circle: area = n/2 r² sin(2π/n) = 0.9886 of the disc.
+    expect(closed!.topCapArea).toBeGreaterThan(0.98 * Math.PI * (rec.canDiameter / 2) ** 2);
+    expect(closed!.topCapArea).toBeLessThanOrEqual(Math.PI * (rec.canDiameter / 2) ** 2);
+    // The Glow lens height (mean y of its vertices) is the plane (flange) + the lens height above it.
+    expect(closed!.lensY).toBeCloseTo(rec.flange + rec.glowAbove, 6);
+    const deep = FIXTURE_REC_SPOTS.find((a) => a.assetId === 'spot-recd-75')!.recessed!;
+    expect((await cavityFacts(await recessedGlb(deep)))!.lensY).toBeCloseTo(0.073, 6);
+    const open = await cavityFacts(await recessedGlb({ ...rec, noCap: true }));
+    expect(open).not.toBeNull();
+    expect(open!.topCapArea).toBe(0);
+  });
+  it('the silhouette levels: ring Ø at the bottom, flange step, can wall; a cap without a wall or a wrong flange step is cavity_open at freeze', async () => {
+    const f = await cavityFacts(await recessedGlb(rec));
+    const near = (a: number, b: number) => Math.abs(a - b) < 1e-5;
+    expect(f!.levels.some((l) => near(l.y, 0) && near(l.radius, rec.ringDiameter / 2))).toBe(true);
+    expect(
+      f!.levels.some((l) => near(l.y, rec.flange) && near(l.radius, rec.canDiameter / 2)),
+    ).toBe(true);
+    const noWall = await cavityFacts(await recessedGlb({ ...rec, noWall: true }));
+    expect(noWall!.topCapArea).toBeGreaterThan(0);
+    expect(
+      noWall!.levels.some((l) => near(l.y, rec.flange) && near(l.radius, rec.canDiameter / 2)),
+    ).toBe(false);
+    const step = await cavityFacts(await recessedGlb({ ...rec, stepY: rec.flange + 0.005 }));
+    expect(step!.levels.some((l) => near(l.y, rec.flange))).toBe(false);
+    for (const bad of [{ noWall: true }, { stepY: rec.flange + 0.005 }]) {
+      const assets = FIXTURE_REC_SPOTS.map((a, i) =>
+        i === 1 ? { ...a, recessed: { ...a.recessed!, ...bad } } : a,
+      );
+      const failure = await frozenRec(assets).then(
+        () => null,
+        (error: Error & { cause?: unknown }) => error,
+      );
+      expect(failure?.cause).toEqual({ assetId: 'spot-rec-100', violations: ['cavity_open'] });
+    }
+  }, 60_000);
+  it('the primary of the fixture is bottom-centre with the recess depth below the model height', async () => {
+    const facts = await inspectModelBuffer(await recessedGlb(rec), 'primary.glb', {
+      hardReadCap: 16 * 1024 * 1024,
+    });
+    expect(facts.bounds.min[1]).toBeCloseTo(0, 9);
+    expect(facts.bounds.max[1]).toBeCloseTo(rec.height, 6);
+    expect(rec.height - rec.flange).toBeCloseTo(0.065, 9);
+  });
+});
+
+describe('CV2-04g S3 freeze and verify of the rec wave', () => {
+  it('freezes the nine recessed fixtures: record recess, two families, 36 objects, the rec pin line only, the sample sheet; verify passes', async () => {
+    const { result, loaded, scratch, sourceText, bytes } = await frozenRec();
+    expect(result.records).toBe(9);
+    expect(result.objects).toBe(36);
+    expect(loaded.set.setId).toBe('cv216-04g-spots');
+    expect(loaded.set.records.map((r) => [r.assetId, r.price, r.recess])).toEqual([
+      ['spot-rec-80', 200, { depth: 0.057, shape: 'CIRCLE' }],
+      ['spot-rec-100', 250, { depth: 0.065, shape: 'CIRCLE' }],
+      ['spot-rec-120', 350, { depth: 0.069, shape: 'CIRCLE' }],
+      ['spot-rec-150', 550, { depth: 0.073, shape: 'CIRCLE' }],
+      ['spot-rec-200', 800, { depth: 0.077, shape: 'CIRCLE' }],
+      ['spot-recd-60', 100, { depth: 0.085, shape: 'CIRCLE' }],
+      ['spot-recd-75', 150, { depth: 0.095, shape: 'CIRCLE' }],
+      ['spot-recd-90', 200, { depth: 0.105, shape: 'CIRCLE' }],
+      ['spot-recd-110', 300, { depth: 0.12, shape: 'CIRCLE' }],
+    ]);
+    expect(
+      loaded.set.families.map((f) => [f.familyKey, f.anchorAssetId, f.members.length]),
+    ).toEqual([
+      ['renoda-blender:spot-rec', 'spot-rec-100', 5],
+      ['renoda-blender:spot-rec-deep', 'spot-recd-75', 4],
+    ]);
+    // The c1 pin line is untouched (the null placeholder of the copy), only the rec line moved.
+    expect(sourceText).toContain('c1: { setSha256: null, verifyReportSha256: null },');
+    expect(sourceText).toContain(`rec: { setSha256: '${result.setSha256}'`);
+    expect(sha256(bytes)).toBe(result.setSha256);
+    expect(readFileSync(join(scratch, 'out/sample-sheet.html'), 'utf8')).toMatch(
+      /gömme derinliği 65 mm/,
+    );
+    const verified = await verifyObject(scratch, loaded);
+    expect(verified).toMatchObject({ ok: true, records: 9, objects: 36 });
+    expect(sha256(readFileSync(join(scratch, 'out/verify.json'), 'utf8'))).toBe(
+      loaded.verifyReportSha256,
+    );
+    expect(readFileSync(join(scratch, 'out/verify.json'), 'utf8')).toContain('recessRules');
+  }, 120_000);
+  it('a deep (Family B) lens outside 60-100 mm or under the top clearance is refused at freeze', async () => {
+    const shallow = FIXTURE_REC_SPOTS.map((a) =>
+      a.assetId === 'spot-recd-75' ? { ...a, recessed: { ...a.recessed!, glowAbove: 0.04 } } : a,
+    );
+    const failure = await frozenRec(shallow).then(
+      () => null,
+      (error: Error & { cause?: unknown }) => error,
+    );
+    expect(failure?.cause).toEqual({ assetId: 'spot-recd-75', violations: ['cavity_open'] });
+  }, 120_000);
+  it('an open can (no top cap) is refused at freeze as cavity_open; a wrong depth in the params as object_size_table_mismatch', async () => {
+    const open = FIXTURE_REC_SPOTS.map((a, i) =>
+      i === 1 ? { ...a, recessed: { ...a.recessed!, noCap: true } } : a,
+    );
+    const failure = await frozenRec(open).then(
+      () => null,
+      (error: Error & { cause?: unknown }) => error,
+    );
+    expect(failure?.message).toBe('object_freeze_verify_failed');
+    expect(failure?.cause).toEqual({ assetId: 'spot-rec-100', violations: ['cavity_open'] });
+    const root = repoCopyRec();
+    const paramsPath = join(root, REC_PARAMS_PATH);
+    const params = JSON.parse(readFileSync(paramsPath, 'utf8'));
+    params.assets[1].build.recessDepth = 0.066;
+    writeFileSync(paramsPath, JSON.stringify(params));
+    expect(await code(() => frozenRec(FIXTURE_REC_SPOTS, root))).toBe('object_size_table_mismatch');
+    // A second freeze of the same wave is refused (the pin is set), while the c1 wave is unaffected by it.
+    const first = await frozenRec();
+    const again = await code(() =>
+      freezeObject({
+        expectedImageDigest: FIXTURE_IMAGE_DIGEST,
+        repoRoot: first.root,
+        scratch: temp('s2'),
+        gen: first.gen,
+        wave: 'rec',
+      }),
+    );
+    expect(again).toBe('pin_already_set');
+  }, 60_000);
+  it('verify fails a tampered recess depth: the record depth is not height − flange (recess_invalid) once frozen bytes are edited', async () => {
+    const { loaded, scratch } = await frozenRec();
+    const bad = structuredClone(loaded.set);
+    bad.records[1]!.recess!.depth = 0.07;
+    const failure = await verifyObject(scratch, { ...loaded, set: bad }).then(
+      () => null,
+      (error: Error & { cause?: { violations: string[] }[] }) => error,
+    );
+    expect(failure?.message).toBe('object_verify_failed');
+    expect(JSON.stringify(failure?.cause)).toContain('recess_invalid');
+  }, 60_000);
+});
+
+describe('CV2-04g S3 CLI wave selector and the recess insert contract', () => {
+  const quiet = () => vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  it('--set rec loads the pinned rec set (frozen 2026-11-08; a scratch profile without a database target stops before any connection); --set elsewhere is invalid_arguments', async () => {
+    quiet();
+    const c = async (argv: string[]) => code(async () => run(argv, {}));
+    expect(await c(['plan', '--kind', 'object', '--profile', 'scratch', '--set', 'rec'])).toBe(
+      'unexpected_target',
+    );
+    expect(await c(['plan', '--kind', 'object', '--profile', 'scratch', '--set', 'rec2'])).toBe(
+      'invalid_arguments',
+    );
+    expect(await c(['plan', '--kind', 'bulk', '--set', 'rec'])).toBe('invalid_arguments');
+    // The default wave is c1: unchanged (a scratch profile without a database target stops before any connection).
+    expect(await c(['plan', '--kind', 'object', '--profile', 'scratch', '--set', 'c1'])).toBe(
+      'unexpected_target',
+    );
+  });
+  it('a recessed assets_3d row goes through its own contract with the two recess columns; the base contract refuses them', async () => {
+    const base = {
+      id: 'a',
+      product_id: 'p',
+      tier: 'TIER1_TEAM',
+      source_format: 'GLB',
+      raw_object_key: 'k',
+      glb_object_key: 'k',
+      glb_url: 'u',
+      mobile_glb_url: 'm',
+      triangle_count: 1,
+      file_size: 1,
+      bounds_width: 1,
+      bounds_height: 1,
+      bounds_depth: 1,
+      height_map: null,
+      version: 1,
+      status: 'VALIDATED',
+      is_current: true,
+      updated_at: 'x',
+    };
+    expect(KIND_INSERT_COLUMNS['assets_3d:object-recess']).toEqual([
+      ...Object.keys(base),
+      'recess_depth',
+      'recess_shape',
+    ]);
+    const sql: string[] = [];
+    const client = { query: async (q: string) => void sql.push(q) } as unknown as pg.Client;
+    await insert(
+      client,
+      'assets_3d',
+      { ...base, recess_depth: 0.065, recess_shape: 'CIRCLE' },
+      'assets_3d:object-recess',
+    );
+    expect(sql[0]).toMatch(/INSERT INTO "assets_3d" .*"recess_depth","recess_shape"/);
+    await expect(
+      insert(client, 'assets_3d', { ...base, recess_depth: 0.065, recess_shape: 'CIRCLE' }),
+    ).rejects.toThrow('insert_columns_changed');
+    await expect(
+      insert(client, 'assets_3d', { ...base, recess_depth: 0.065 }, 'assets_3d:object-recess'),
+    ).rejects.toThrow('insert_columns_changed');
+    // The base contract (every c1/bulk/seed write) is unchanged: it still takes exactly the 18 columns.
+    await insert(client, 'assets_3d', base);
+  });
+  it('the pinned recessed sizes agree between the table and the fixture generator output', () => {
+    expect(FIXTURE_REC_SPOTS.map((a) => a.assetId)).toEqual(
+      OBJECT_SIZE_TABLE_REC.map((r) => r.assetId),
+    );
+    expect(OBJECT_SIZE_TABLE.length).toBe(9);
   });
 });

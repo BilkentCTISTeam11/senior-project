@@ -234,6 +234,9 @@ export const KIND_INSERT_COLUMNS = {
     'product_id',
     'record_sha256',
   ],
+  // CV2-04g S3: a recessed ceiling downlight (object wave `rec`) writes its recess metadata with the row: the base columns plus the two
+  // recess columns (`recess_depth` in metres, `recess_shape` CIRCLE). Every other `assets_3d` write keeps the global contract.
+  'assets_3d:object-recess': [...INSERT_COLUMNS.assets_3d, 'recess_depth', 'recess_shape'],
   // CV2-16d1-lite: the opening spec of a door/window written by the seed path (type + operation only; 16d0a columns stay null).
   'product_opening_specs:seed': ['product_id', 'opening_type', 'operation'],
 } satisfies Record<string, readonly string[]>;

@@ -1082,6 +1082,36 @@ describe('--kind object (CV2-16c1)', () => {
     expect(one.ran).toContain(`--batch ${CANARY}`);
   });
 
+  it('CV2-04g S3: --set c1|rec selects the object wave and is passed through unchanged; another value is refused', async () => {
+    mkdirSync(join(sc(), 'out'), { recursive: true });
+    const plan = await object('plan', ['--set', 'rec']);
+    expect(plan.code, plan.err).toBe(0);
+    expect(plan.ran).toMatch(/--kind object --set rec/);
+    const canary = await object('apply', [...writeArgs, '--max-chunks', '1', '--set', 'rec']);
+    expect(canary.code, canary.err).toBe(0);
+    expect(canary.ran).toMatch(
+      /--kind object --set rec .*--max-chunks 1|--max-chunks 1 .*--set rec/,
+    );
+    const wave = await object('deactivate', [...writeArgs, '--wave', '--set', 'rec']);
+    expect(wave.code, wave.err).toBe(0);
+    expect(wave.ran).toContain('--set rec');
+    const verify = await object('verify', ['--scratch', sc(), '--set', 'rec']);
+    expect(verify.code, verify.err).toBe(0);
+    expect(verify.ran).toContain('--set rec');
+    const c1 = await object('plan', ['--set', 'c1']);
+    expect(c1.code, c1.err).toBe(0);
+    for (const [args, text] of [
+      [['plan', '--kind', 'object', '--set', 'w1a'], /--set must be c1 or rec with --kind object/],
+      [['plan', '--kind', 'surface', '--set', 'rec'], /--set must be w1a or w1b/],
+      [['plan', '--kind', 'bulk', '--set', 'rec'], /--set belongs to --kind surface or object/],
+    ] as [string[], RegExp][]) {
+      const r = await wrapper(args);
+      expect(r.code, args.join(' ')).toBe(1);
+      expect(r.err).toMatch(text);
+      expect(r.ran).toBe('');
+    }
+  });
+
   it('apply needs the api RUNNING on this image, as the bulk kind', async () => {
     const r = await object('apply', writeArgs, { STUB_API_ID: '' });
     expect(r.code).toBe(1);

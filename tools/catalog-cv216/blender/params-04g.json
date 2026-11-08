@@ -1,0 +1,335 @@
+{
+  "assets": [
+    {
+      "assetId": "spot-rec-80",
+      "build": {
+        "canDiameter": 0.074,
+        "cavityClosed": true,
+        "cutDiameter": 0.064,
+        "flange": 0.003,
+        "glowAbovePlane": 0.008,
+        "glowDiameter": 0.052,
+        "height": 0.06,
+        "openingDiameter": 0.06,
+        "recessDepth": 0.057,
+        "ringDiameter": 0.08,
+        "segments": 32
+      },
+      "kind": "spot_recessed",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Tavana gömme spot (downlight) LED, Ø 80 × 60 mm, beyaz; montaj deliği Ø64 mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Gömme Downlight LED Ø80",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 100,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 700,
+        "watts": 8
+      }
+    },
+    {
+      "assetId": "spot-rec-100",
+      "build": {
+        "canDiameter": 0.094,
+        "cavityClosed": true,
+        "cutDiameter": 0.084,
+        "flange": 0.003,
+        "glowAbovePlane": 0.01,
+        "glowDiameter": 0.07,
+        "height": 0.068,
+        "openingDiameter": 0.076,
+        "recessDepth": 0.065,
+        "ringDiameter": 0.1,
+        "segments": 32
+      },
+      "kind": "spot_recessed",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Tavana gömme spot (downlight) LED, Ø 100 × 68 mm, beyaz; montaj deliği Ø84 mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Gömme Downlight LED Ø100",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 100,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 1000,
+        "watts": 12
+      }
+    },
+    {
+      "assetId": "spot-rec-120",
+      "build": {
+        "canDiameter": 0.114,
+        "cavityClosed": true,
+        "cutDiameter": 0.104,
+        "flange": 0.003,
+        "glowAbovePlane": 0.012,
+        "glowDiameter": 0.088,
+        "height": 0.072,
+        "openingDiameter": 0.092,
+        "recessDepth": 0.069,
+        "ringDiameter": 0.12,
+        "segments": 32
+      },
+      "kind": "spot_recessed",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Tavana gömme spot (downlight) LED, Ø 120 × 72 mm, beyaz; montaj deliği Ø104 mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Gömme Downlight LED Ø120",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 100,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 1400,
+        "watts": 16
+      }
+    },
+    {
+      "assetId": "spot-rec-150",
+      "build": {
+        "canDiameter": 0.144,
+        "cavityClosed": true,
+        "cutDiameter": 0.134,
+        "flange": 0.003,
+        "glowAbovePlane": 0.014,
+        "glowDiameter": 0.114,
+        "height": 0.076,
+        "openingDiameter": 0.128,
+        "recessDepth": 0.073,
+        "ringDiameter": 0.15,
+        "segments": 32
+      },
+      "kind": "spot_recessed",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Tavana gömme spot (downlight) LED, Ø 150 × 76 mm, beyaz; montaj deliği Ø134 mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Gömme Downlight LED Ø150",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 100,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 2000,
+        "watts": 22
+      }
+    },
+    {
+      "assetId": "spot-rec-200",
+      "build": {
+        "canDiameter": 0.194,
+        "cavityClosed": true,
+        "cutDiameter": 0.184,
+        "flange": 0.003,
+        "glowAbovePlane": 0.016,
+        "glowDiameter": 0.158,
+        "height": 0.08,
+        "openingDiameter": 0.17,
+        "recessDepth": 0.077,
+        "ringDiameter": 0.2,
+        "segments": 32
+      },
+      "kind": "spot_recessed",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Tavana gömme spot (downlight) LED, Ø 200 × 80 mm, beyaz; montaj deliği Ø184 mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Gömme Downlight LED Ø200",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 100,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 3000,
+        "watts": 30
+      }
+    },
+    {
+      "assetId": "spot-recd-60",
+      "build": {
+        "baffleCount": 3,
+        "canDiameter": 0.07,
+        "cavityClosed": true,
+        "cutDiameter": 0.06,
+        "flange": 0.003,
+        "glowAbovePlane": 0.06,
+        "glowDiameter": 0.046,
+        "height": 0.088,
+        "openingDiameter": 0.056,
+        "recessDepth": 0.085,
+        "ringDiameter": 0.076,
+        "segments": 32
+      },
+      "kind": "spot_recessed_deep",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Derin ışık kesici gömme spot (downlight) LED, montaj deliği Ø60 mm, dış halka Ø76 mm, derinlik 85 mm, beyaz; asma tavan gerektirir. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Derin Işık Kesici Gömme Spot Ø60",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 60,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 400,
+        "watts": 5
+      }
+    },
+    {
+      "assetId": "spot-recd-75",
+      "build": {
+        "baffleCount": 3,
+        "canDiameter": 0.085,
+        "cavityClosed": true,
+        "cutDiameter": 0.075,
+        "flange": 0.003,
+        "glowAbovePlane": 0.07,
+        "glowDiameter": 0.061,
+        "height": 0.098,
+        "openingDiameter": 0.071,
+        "recessDepth": 0.095,
+        "ringDiameter": 0.091,
+        "segments": 32
+      },
+      "kind": "spot_recessed_deep",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Derin ışık kesici gömme spot (downlight) LED, montaj deliği Ø75 mm, dış halka Ø91 mm, derinlik 95 mm, beyaz; asma tavan gerektirir. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Derin Işık Kesici Gömme Spot Ø75",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 60,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 600,
+        "watts": 7
+      }
+    },
+    {
+      "assetId": "spot-recd-90",
+      "build": {
+        "baffleCount": 3,
+        "canDiameter": 0.1,
+        "cavityClosed": true,
+        "cutDiameter": 0.09,
+        "flange": 0.003,
+        "glowAbovePlane": 0.085,
+        "glowDiameter": 0.076,
+        "height": 0.108,
+        "openingDiameter": 0.086,
+        "recessDepth": 0.105,
+        "ringDiameter": 0.106,
+        "segments": 32
+      },
+      "kind": "spot_recessed_deep",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Derin ışık kesici gömme spot (downlight) LED, montaj deliği Ø90 mm, dış halka Ø106 mm, derinlik 105 mm, beyaz; asma tavan gerektirir. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Derin Işık Kesici Gömme Spot Ø90",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 60,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 800,
+        "watts": 9
+      }
+    },
+    {
+      "assetId": "spot-recd-110",
+      "build": {
+        "baffleCount": 3,
+        "canDiameter": 0.12,
+        "cavityClosed": true,
+        "cutDiameter": 0.11,
+        "flange": 0.003,
+        "glowAbovePlane": 0.1,
+        "glowDiameter": 0.096,
+        "height": 0.123,
+        "openingDiameter": 0.106,
+        "recessDepth": 0.12,
+        "ringDiameter": 0.126,
+        "segments": 32
+      },
+      "kind": "spot_recessed_deep",
+      "listing": {
+        "categorySlug": "spot",
+        "colours": ["beyaz"],
+        "descriptionTr": "Derin ışık kesici gömme spot (downlight) LED, montaj deliği Ø110 mm, dış halka Ø126 mm, derinlik 120 mm, beyaz; asma tavan gerektirir. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+        "materials": ["alüminyum"],
+        "mount": "ceiling",
+        "nameTr": "Derin Işık Kesici Gömme Spot Ø110",
+        "styleTags": ["modern", "minimal"]
+      },
+      "photometry": {
+        "beamDeg": 60,
+        "colorTemp": 3000,
+        "cri": 80,
+        "lumen": 1200,
+        "watts": 13
+      }
+    }
+  ],
+  "blender": "4.2.3",
+  "glow": {
+    "emissive": [1, 0.93, 0.82],
+    "factor": 1
+  },
+  "housing": {
+    "base": 0.92,
+    "metallic": 0,
+    "roughness": 0.5
+  },
+  "licence": {
+    "author": "Renoda",
+    "generator": "gen_light.py (renoda/blender:4.2.3)",
+    "id": "CC0-1.0"
+  },
+  "maxTriangles": 2000,
+  "reflector": {
+    "base": 0.12,
+    "roughness": 0.6
+  },
+  "render": {
+    "engine": "CYCLES",
+    "px": 1024,
+    "samples": 64,
+    "seed": 4001,
+    "threads": 4,
+    "webpQuality": 90
+  },
+  "schemaVersion": 1,
+  "setId": "cv216-04g-spots"
+}
