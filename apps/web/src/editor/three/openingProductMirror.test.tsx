@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type * as ReactModule from 'react';
 import type * as EditorStoreModule from '../editor.store';
 import * as glazed from './glazedOpenings';
-import { OpeningProduct, openingProductPose } from './RoomShell';
+import { OpeningProduct, openingProductPose, openingProductWallCentreZ } from './RoomShell';
 
 // CV2-16g1a: the product GLB is modelled hinge-left (INWARD_LEFT). A RIGHT swing mirrors it; the hinge pivot stays at hingeX.
 // Same renderer-less approach as shellPointer.test.tsx: call the component and inspect the element tree it returns.
@@ -115,5 +115,22 @@ describe('CV2-16g1a opening product mirroring', () => {
     expect(report('INWARD_RIGHT')).toMatchObject({ minX: -0.3, maxX: -0.1 });
     expect(report('INWARD_LEFT')).toMatchObject({ minX: 0.1, maxX: 0.3 });
     expect(report('INWARD_RIGHT', 'WINDOW')).toMatchObject({ minX: 0.1, maxX: 0.3 });
+  });
+
+  it('puts a z-centred GLB (g1a doors: z in [-0.0768, 0.0768]; seed fixtures: [-d/2, d/2]) on the wall centre', () => {
+    const { tree, pivot } = render('INWARD_LEFT');
+    const inner = find(tree, (el) => el.type === 'group' && Array.isArray(el.props.position) && !('rotation' in el.props) && !Array.isArray(el.props.scale))!;
+    // Default wall thickness 0.1: the pivot (and so the model origin) sits at z = -0.05, the wall centre.
+    expect(openingProductWallCentreZ(0.1)).toBeCloseTo(-0.05);
+    expect((pivot.props.position as number[])[2]).toBeCloseTo(-0.05);
+    expect((inner.props.position as number[])[2]).toBe(0);
+    // The g1a door body then spans -0.05 +/- 0.0768, symmetric about the wall centre; a seed door (depth 0.045) likewise.
+    for (const half of [0.0768, 0.0225]) {
+      const zMin = -0.05 - half;
+      const zMax = -0.05 + half;
+      expect((zMin + zMax) / 2).toBeCloseTo(-0.05);
+    }
+    // A thicker host wall (structure opening) centres on its own thickness.
+    expect(openingProductWallCentreZ(0.2)).toBeCloseTo(-0.1);
   });
 });

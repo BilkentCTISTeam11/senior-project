@@ -207,18 +207,28 @@ export function openingProductPose(
   return { hingeX, angle, mirror };
 }
 
+/**
+ * CV2-16g1a: the opening group's frame has z = 0 on the wall's INNER face with +z into the room (OpeningMesh; the wall
+ * body occupies z in [-thickness, 0]). Every opening product GLB (the seeded fixtures and the CV2-16g1a doors) is
+ * modelled z-centred: model z = 0 is the WALL CENTRE, +z toward the room. So the model's origin goes to
+ * z = -wallThickness / 2, and a door leaf turns about that same wall-centre line.
+ */
+export function openingProductWallCentreZ(wallThickness: number): number {
+  return -wallThickness / 2;
+}
+
 export function OpeningProduct({
   opening,
   finish,
   url,
-  depth,
   wallThickness = WALL_THICKNESS,
   leaf = {},
 }: {
   opening: Pick<RoomOpening, 'id' | 'type' | 'width' | 'height' | 'sillHeight'>;
   finish: ResolvedOpeningFinish;
   url: string;
-  depth: number;
+  /** The product's outer depth; kept for callers, no longer used for placement (the model is z-centred). */
+  depth?: number;
   wallThickness?: number;
   leaf?: LeafState;
 }) {
@@ -248,12 +258,13 @@ export function OpeningProduct({
     },
     [openingId, height, designId, mirror],
   );
+  const centreZ = openingProductWallCentreZ(wallThickness);
   // 55-B: an open door product turns as one leaf about its hinge jamb (see OpeningMesh).
   return (
     <ModelErrorBoundary fallback={fallback}>
       <Suspense fallback={fallback}>
-        <group position={[hingeX, 0, 0]} rotation={[0, angle, 0]}>
-          <group position={[-hingeX, -opening.height / 2, -(wallThickness + depth) / 2]}>
+        <group position={[hingeX, 0, centreZ]} rotation={[0, angle, 0]}>
+          <group position={[-hingeX, -opening.height / 2, 0]}>
             {/* CV2-16g1a: door GLBs are modelled hinge-left (INWARD_LEFT). A RIGHT swing mirrors the model about its
                 own centre line (x = 0), so the hinge side follows the toolbar toggle; three.js flips the winding. */}
             <group scale={[mirror ? -1 : 1, 1, 1]}>
