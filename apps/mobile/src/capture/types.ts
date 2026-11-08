@@ -193,7 +193,7 @@ export type CaptureWarning =
   | { code: 'OBJECTS_DROPPED'; params: { count: number } };
 
 /** Development-only setup; native Release ignores this option. */
-export type CaptureProbeSetup = 'off' | 'default' | 'customSession' | 'customSessionRerun';
+export type CaptureProbeSetup = 'off' | 'default' | 'customSession' | 'customSessionRerun' | 'customSessionMesh';
 export interface CaptureProbeConfiguration {
   seconds: number;
   available: boolean;
@@ -222,20 +222,88 @@ export interface CaptureProbeSecond {
   slowSamples: number;
   maxProcessingMs: number;
   maxFrameGapMs: number;
+  /** LV-0b live anchor counts (last 1 Hz read in this second); never vertex data. Absent in LV-0a-era files. */
+  meshAnchors?: number;
+  meshFaces?: number;
+  planeAnchors?: number;
+  planeFloor?: number;
+  planeCeiling?: number;
+  planeOther?: number;
+  anchorReadMs?: number;
+}
+/** LV-0b: p50/p95/max of a duration in milliseconds. */
+export interface CaptureProbeDurationStats { p50: number; p95: number; max: number }
+/** LV-0b depth usefulness (channel B): 1-D world-Y histograms of high-confidence sceneDepth points; no depth values. */
+export interface CaptureProbeDepth {
+  available: boolean;
+  framesUsed: number;
+  pointsUsed: number;
+  /** Frames skipped because the depth or confidence pixel format was not Float32 / OneComponent8. */
+  skippedFormat: number;
+  /** Median angle (degrees) of up-facing normals to +Y, 0.5 degree resolution. */
+  normalAngleP50Deg: number;
+  copyMs: CaptureProbeDurationStats;
+  processMs: CaptureProbeDurationStats;
+  /** 2 cm bins (centre Y, metres) with count >= 200, sorted, at most 60. */
+  upHeights: { y: number; count: number }[];
+  downHeights: { y: number; count: number }[];
+  /** Per processed floor: heaviest up bin within +-10 cm of its Y, minus the floor Y (cm). */
+  floorDeltaCm: number[];
+  /** Up bins relative to the lowest processed floor (cm). */
+  upLevelsCm: { cm: number; count: number }[];
+  /** Down bins relative to the highest substantial down bin, the main ceiling (cm); a ceiling step reads negative. */
+  downLevelsCm: { cm: number; count: number }[];
+}
+/** LV-0b final ARMeshAnchor snapshot (channel A): counts and 1-D area-weighted world-Y histograms only. */
+export interface CaptureProbeMesh {
+  available: boolean;
+  /** True when a mesh anchor reduction took more than 2 s; the totals then cover the finished anchors only. */
+  timedOut: boolean;
+  anchors: number;
+  faces: number;
+  vertices: number;
+  bytes: number;
+  copyMs: number;
+  processMs: number;
+  footprintBeforeMb: number;
+  footprintPeakMb: number;
+  footprintAfterMb: number;
+  classificationAvailable: boolean;
+  /** Face count per ARMeshClassification raw value 0-7 (eight zeros without classification). */
+  classes: number[];
+  upFaces: number;
+  downFaces: number;
+  verticalFaces: number;
+  /** 2 cm bins (centre Y, metres) with area >= 0.05 m2, sorted, at most 60. */
+  upHeights: { y: number; areaM2: number }[];
+  downHeights: { y: number; areaM2: number }[];
+  floorDeltaCm: number[];
+  upLevelsCm: { cm: number; areaM2: number }[];
 }
 export interface CaptureProbe {
   /** DEBUG world-space floor evidence only; never part of review geometry or payload. */
   floors?: { y: number; area: number }[];
-  /** 1 default, 2 injected session, 3 injected session + rerun. */
+  /** 1 default, 2 injected session, 3 injected session + rerun, 4 injected session + mesh rerun. */
   setup: number;
   durationSeconds: number;
   configurations: CaptureProbeConfiguration[];
   rerun: {
-    /** 0 not requested, 1 ran, 2 missing configuration, 3 wrong configuration type. */
+    /**
+     * 0 not requested, 1 ran, 2 missing configuration (old files only), 3 wrong configuration type, 4 mesh unsupported,
+     * 5 configuration never readable (15 s), 6 scan ended before the re-run.
+     */
     status: number;
     sceneDepthSupported: boolean;
     smoothedSceneDepthSupported: boolean;
+    /** Seconds from probe start to the re-run decision. */
+    delaySeconds?: number;
+    /** Raw `sceneReconstruction` values before and as applied (union with RoomPlan's own bits). */
+    sceneReconstructionBefore?: number;
+    sceneReconstructionApplied?: number;
   };
+  /** LV-0b; absent in LV-0a-era files. */
+  depth?: CaptureProbeDepth;
+  mesh?: CaptureProbeMesh;
   seconds: CaptureProbeSecond[];
   pixelBuffer: { available: boolean; format: number; width: number; height: number };
   walls: {

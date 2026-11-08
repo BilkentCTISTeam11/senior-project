@@ -21,7 +21,7 @@ import { scheduleHomeUpload, useHomeCaptureStore } from '../../capture/homeUploa
 import { captureLinkMode, captureReturnTo } from '../../capture/captureLink';
 import { ErrorText } from '../../ui/ErrorText';
 
-const probeSetups: CaptureProbeSetup[] = ['off', 'default', 'customSession', 'customSessionRerun'];
+const probeSetups: CaptureProbeSetup[] = ['off', 'default', 'customSession', 'customSessionRerun', 'customSessionMesh'];
 
 const tips = [
   ['curtains', Eye], ['doors', ChevronRight], ['walk', Compass], ['steps', Box], ['zones', LayoutTemplate],

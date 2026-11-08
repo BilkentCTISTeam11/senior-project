@@ -155,6 +155,7 @@ final class RoomFrameTap {
     #if DEBUG
     let observer = self.observer
     observer?.recordSample(sample)
+    observer?.copyDepth(frame)
     #endif
     // Capture only the sample, never ARFrame. The busy gate is released AFTER the
     // work closure (and its retained pixel buffer) has gone out of scope.
@@ -171,6 +172,11 @@ final class RoomFrameTap {
     }
     queue.async { gate.release() }
   }
+
+  #if DEBUG
+  /// LV-0b: runs probe reductions behind the consumers on the tap's serial queue.
+  nonisolated func probeAsync(_ work: @escaping @Sendable () -> Void) { queue.async(execute: work) }
+  #endif
 
   /// Confirm waits for the final consumer without blocking the main thread.
   func whenIdle(_ completion: @escaping @MainActor () -> Void) {

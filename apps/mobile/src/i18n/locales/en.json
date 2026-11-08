@@ -1386,7 +1386,8 @@
       "off": "Off",
       "default": "Default session",
       "customSession": "Custom session",
-      "customSessionRerun": "Custom session + rerun"
+      "customSessionRerun": "Custom session + rerun",
+      "customSessionMesh": "Custom session + mesh"
     },
     "title": "Scan your room",
     "entryBody": "Capture your room’s walls, openings and existing furniture.",

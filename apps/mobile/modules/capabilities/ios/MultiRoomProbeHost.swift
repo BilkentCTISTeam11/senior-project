@@ -676,7 +676,7 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
     var battery: Double?
     if t - lastBatterySampleT >= 60 { battery = batteryLevel(); lastBatterySampleT = t }
     accumulator.add(t: t, room: currentRoomIndex, phase: phase.rawValue, thermal: thermal,
-                    footprint: Self.physFootprint(), available: UInt64(os_proc_available_memory()), tracking: read?.tracking ?? "none",
+                    footprint: capturePhysFootprint(), available: UInt64(os_proc_available_memory()), tracking: read?.tracking ?? "none",
                     camera: pose?.position, yawDegrees: pose?.yawDegrees, ext: exterior,
                     planes: exterior == nil ? nil : livePlanes.count, battery: battery)
     let dt = lastSampleT.map { max(0, t - $0) } ?? 0
@@ -757,17 +757,6 @@ final class MultiRoomProbeHost: UIViewController, RoomCaptureViewDelegate, RoomC
                                 "frameTimestamp": probeNumber(read.timestamp, scale: 1000), "tracking": read.tracking]
     if stale { extra["stale"] = true }
     return probePoseJSON(read.matrix, extra: extra) ?? NSNull()
-  }
-
-  private static func physFootprint() -> UInt64? {
-    var info = task_vm_info_data_t()
-    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-    let result = withUnsafeMutablePointer(to: &info) {
-      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-      }
-    }
-    return result == KERN_SUCCESS ? info.phys_footprint : nil
   }
 
   // MARK: - Room loop

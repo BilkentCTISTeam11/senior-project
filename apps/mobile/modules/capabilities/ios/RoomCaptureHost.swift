@@ -69,7 +69,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     probeEnabled = probeSetup != .off
     probe = probeEnabled ? ProbeConsumer(setup: probeSetup) : nil
     // Inject an un-run ARSession. RoomPlan owns its initial configuration/run.
-    captureView = probeSetup == .customSession || probeSetup == .customSessionRerun
+    captureView = probeSetup.injectsSession
       ? RoomCaptureView(frame: .zero, arSession: ARSession()) : RoomCaptureView(frame: .zero)
     super.init(nibName: nil, bundle: nil)
     if RoomColorSampler.roomColorSamplingEnabled {
@@ -354,7 +354,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       #if DEBUG
       self.detector?.setOrientation(self.view.window?.windowScene?.interfaceOrientation ?? .portrait)
       self.detector?.start()
-      self.probe?.start(tap: self.frameTap)
+      self.probe?.start(tap: self.frameTap, session: self.captureView.captureSession.arSession) { [weak self] in self?.phase == .scanning }
       #endif
     }
   }
@@ -398,6 +398,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
           guard let self, self.phase == .processing else { return }
           self.frozenLiveRoom = self.latestRoom.close()
           if let live = self.frozenLiveRoom { self.liveWalls = placementWalls(live) }
+          self.probe?.snapshotMesh(session: self.captureView.captureSession.arSession)
           self.captureView.captureSession.stop()
         }
         return
@@ -405,6 +406,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       #endif
       frozenLiveRoom = latestRoom.close()
       if let live = frozenLiveRoom { liveWalls = placementWalls(live) }
+      #if DEBUG
+      probe?.snapshotMesh(session: captureView.captureSession.arSession)
+      #endif
       captureView.captureSession.stop()
     case .preview:
       guard let room = processedRoom, let session = frozenSession else { return }

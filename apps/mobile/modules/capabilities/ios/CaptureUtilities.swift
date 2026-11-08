@@ -277,3 +277,17 @@ func fitRoomWalls(_ matches: [RoomWallMatch]) -> RoomRigidFit? {
   guard values.allSatisfy({ $0.isFinite }) else { return nil }
   return RoomRigidFit(yaw: yaw, translationX: tx, translationY: ty, translationZ: tz, rms: values[4])
 }
+
+#if DEBUG
+/// Process physical memory footprint (bytes) for dev probes; shared by the multi-room and level probes.
+func capturePhysFootprint() -> UInt64? {
+  var info = task_vm_info_data_t()
+  var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+  let result = withUnsafeMutablePointer(to: &info) {
+    $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+      task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+    }
+  }
+  return result == KERN_SUCCESS ? info.phys_footprint : nil
+}
+#endif
