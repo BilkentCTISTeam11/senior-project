@@ -7,9 +7,9 @@ describe('per-key detected sizes (M9-1a fixes A5)', () => {
   it.each([
     // key, anchor, [w, h] below the range, [w, h] above it, depth
     ['decor.plant', 'FLOOR', [0.05, 0.05], [3, 5], 0.5, [0.15, 0.2], [1.5, 2.8]],
-    ['decor.mirror', 'WALL', [0.05, 0.05], [5, 5], 0.03, [0.2, 0.2], [3, 2.5]],
+    ['decor.mirror', 'WALL', [0.05, 0.05], [5, 5], 0.05, [0.2, 0.2], [3, 2.5]],
     ['decor.mirror', 'FLOOR', [0.05, 0.05], [5, 5], 0.05, [0.3, 0.5], [1, 2.2]],
-    ['decor.wall_art', 'WALL', [0.01, 0.01], [5, 5], 0.03, [0.1, 0.1], [3, 2]],
+    ['decor.wall_art', 'WALL', [0.01, 0.01], [5, 5], 0.05, [0.1, 0.1], [3, 2]],
     ['appliances.range_hood', 'WALL', [0.1, 0.01], [5, 5], 0.45, [0.4, 0.1], [1.5, 1.2]],
     ['textiles.curtain', 'WALL', [0.1, 0.1], [9, 9], 0.15, [0.4, 1], [4, 3.2]],
     ['climate.air_conditioner', 'WALL', [0.1, 0.01], [5, 5], 0.25, [0.5, 0.2], [1.4, 0.5]],
@@ -26,7 +26,7 @@ describe('per-key detected sizes (M9-1a fixes A5)', () => {
   });
   it('keeps a measured value inside the range as measured', () => {
     expect(size('decor.plant', 'FLOOR', [0.6, 1.9])).toEqual({ width: 0.6, depth: 0.5, height: 1.9 });
-    expect(size('decor.mirror', 'WALL', [2.2, 1.1])).toEqual({ width: 2.2, depth: 0.03, height: 1.1 });
+    expect(size('decor.mirror', 'WALL', [2.2, 1.1])).toEqual({ width: 2.2, depth: 0.05, height: 1.1 });
     expect(size('appliances.range_hood', 'WALL', [0.62, 0.35])).toEqual({ width: 0.62, depth: 0.45, height: 0.35 });
     expect(size('textiles.curtain', 'WALL', [1.2, 2.2])).toEqual({ width: 1.2, depth: 0.15, height: 2.2 });
   });
@@ -51,5 +51,15 @@ describe('per-key detected sizes (M9-1a fixes A5)', () => {
     expect(size('decor.plant', 'FLOOR', [0.5, 1.9]).height).toBe(1.9);
     expect(size('appliances.range_hood', 'WALL', [0.55, 0.3]).width).toBe(0.55);
     expect(size('textiles.curtain', 'WALL', [1.1, 1.8]).height).toBe(1.8);
+  });
+  // The API rejects width or depth under 5 cm and height under 1 cm (room.dto.ts); the 2026-11-08 save failed on 0.03.
+  it('keeps every side at or above the API minimum for every key and anchor', () => {
+    const keys = ['decor.plant', 'decor.mirror', 'decor.wall_art', 'appliances.range_hood', 'textiles.curtain',
+      'climate.air_conditioner', 'climate.radiator', 'lighting.chandelier', 'lighting.spotlight', 'textiles.rug', 'appliances.freezer'];
+    for (const key of keys) for (const anchor of ['FLOOR', 'WALL', 'CEILING'] as const) for (const m of [[0, 0], [0.01, 0.01], [9, 9]] as const) {
+      const r = detectedMarkSize(key, anchor, 2.6, m);
+      expect(Math.min(r.width, r.depth)).toBeGreaterThanOrEqual(0.05);
+      expect(r.height).toBeGreaterThanOrEqual(0.01);
+    }
   });
 });

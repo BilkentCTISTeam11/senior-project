@@ -53,10 +53,10 @@ interface DetectedSizeSpec {
 const DETECTED_SIZES: Readonly<Record<string, Readonly<Partial<Record<AnchorType | 'ANY', DetectedSizeSpec>>>>> = {
   'decor.plant': { ANY: { size: [0.5, 0.5, 1], width: [0.15, 1.5], height: [0.2, 2.8] } },
   'decor.mirror': {
-    WALL: { size: [0.6, 0.03, 0.9], width: [0.2, 3], height: [0.2, 2.5] },
+    WALL: { size: [0.6, 0.05, 0.9], width: [0.2, 3], height: [0.2, 2.5] },
     FLOOR: { size: [0.6, 0.05, 1.6], width: [0.3, 1], height: [0.5, 2.2] },
   },
-  'decor.wall_art': { ANY: { size: [0.6, 0.03, 0.5], width: [0.1, 3], height: [0.1, 2] } },
+  'decor.wall_art': { ANY: { size: [0.6, 0.05, 0.5], width: [0.1, 3], height: [0.1, 2] } },
   'appliances.range_hood': { ANY: { size: [0.6, 0.45, 0.6], width: [0.4, 1.5], height: [0.1, 1.2] } },
   'textiles.curtain': { ANY: { size: [1.4, 0.15, 2.4], width: [0.4, 4], height: [1, 3.2] } },
   'climate.air_conditioner': {
@@ -75,7 +75,7 @@ export function detectedMarkSize(key: string, anchor: AnchorType, ceiling: numbe
   const spec = FLAT_DETECTED_KEYS.includes(key) ? undefined : DETECTED_SIZES[key]?.[anchor] ?? DETECTED_SIZES[key]?.ANY;
   if (spec) {
     const within = (value: number, [min, max]: readonly [number, number]) => Math.max(0.05, Math.min(max, Math.max(min, value)));
-    return { width: within(measured[0], spec.width), depth: spec.size[1], height: Math.min(within(measured[1], spec.height), ceiling) };
+    return { width: within(measured[0], spec.width), depth: Math.max(0.05, spec.size[1]), height: Math.min(within(measured[1], spec.height), ceiling) };
   }
   const base = markSize(key, anchor, ceiling);
   const fit = (value: number, reference: number) => Math.max(0.05, Math.min(reference * 2, Math.max(reference * 0.5, value)));
