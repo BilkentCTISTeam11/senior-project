@@ -1,0 +1,5 @@
+# Core (tests, image job, colour, search). Licences are listed in README.md.
+numpy==2.5.4
+Pillow==13.0.0
+pg8000==1.31.6
+pytest==9.2.0

@@ -1,0 +1,9 @@
+[project]
+name = "m9-match"
+version = "0.1.0"
+description = "M9-1b2 offline catalogue features, image job and bake-off (no service, no network except the throttled image fetch)"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
