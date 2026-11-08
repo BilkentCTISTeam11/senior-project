@@ -647,6 +647,42 @@ func homeCapturePreviewBounds(_ points: [SIMD3<Double>]) -> (min: SIMD3<Double>,
   return (low, high)
 }
 
+/// P3-2l F1: the preview camera's elevation above the horizontal plane through the orbit target stays within these
+/// bounds (degrees), so the home is never seen from below nor flipped over the top.
+let homeCapturePreviewMinElevationDegrees = 10.0
+let homeCapturePreviewMaxElevationDegrees = 85.0
+
+/// Moves `eye` about `target` on the vertical plane through both so the elevation of `eye - target` lies within
+/// [`min`, `max`] degrees. Distance and azimuth are kept; an `eye` already in range (or a non-finite or zero-length
+/// offset) is returned unchanged. Straight above or below has no azimuth: the +z side is used.
+func homeCapturePreviewClampElevation(eye: SIMD3<Double>, target: SIMD3<Double>,
+                                      min lowDegrees: Double = homeCapturePreviewMinElevationDegrees,
+                                      max highDegrees: Double = homeCapturePreviewMaxElevationDegrees) -> SIMD3<Double> {
+  let offset = eye - target
+  let distance = simd_length(offset)
+  guard offset.x.isFinite, offset.y.isFinite, offset.z.isFinite, distance.isFinite, distance > 1e-9,
+        lowDegrees <= highDegrees else { return eye }
+  let horizontal = (offset.x * offset.x + offset.z * offset.z).squareRoot()
+  let elevation = atan2(offset.y, horizontal) * 180 / .pi
+  // 0.01 degrees of slack: a Float round trip of a clamped eye must not clamp again (no redraw loop).
+  if elevation >= lowDegrees - 0.01 && elevation <= highDegrees + 0.01 { return eye }
+  let clamped = Swift.min(Swift.max(elevation, lowDegrees), highDegrees) * .pi / 180
+  let azimuth = horizontal > 1e-9 ? SIMD2<Double>(offset.x, offset.z) / horizontal : SIMD2<Double>(0, 1)
+  let newHorizontal = distance * cos(clamped)
+  return target + SIMD3<Double>(azimuth.x * newHorizontal, distance * sin(clamped), azimuth.y * newHorizontal)
+}
+
+/// P3-2l F1: two-finger pan moves the orbit target; its height stays between the floor and the top of the shown
+/// bounds (x and z are free). A non-finite target is returned unchanged.
+func homeCapturePreviewClampTarget(_ target: SIMD3<Double>, floorY: Double, ceilingY: Double) -> SIMD3<Double> {
+  guard target.y.isFinite, floorY.isFinite, ceilingY.isFinite, floorY <= ceilingY else { return target }
+  // 1e-4 m of slack, for the same reason as the elevation.
+  if target.y >= floorY - 1e-4 && target.y <= ceilingY + 1e-4 { return target }
+  var result = target
+  result.y = Swift.min(Swift.max(target.y, floorY), ceilingY)
+  return result
+}
+
 private func homeCapturePreviewFinite(_ matrix: simd_double4x4) -> Bool {
   [matrix.columns.0, matrix.columns.1, matrix.columns.2, matrix.columns.3].allSatisfy {
     $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.w.isFinite

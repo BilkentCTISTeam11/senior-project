@@ -1,4 +1,5 @@
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import { Dimensions, Keyboard } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { interiorWallAxis, validateStructureOpenings, validateStructures } from '@keyif/scene-engine';
 import { RoomDocumentSchema, type RoomStructure, type StructureOpening, type Vec2 } from '@keyif/scene-schema';
@@ -205,20 +206,77 @@ describe('P3-2g-f part B: "İç duvar ekle" in the openings sheet', () => {
     const [, , , , interior] = jest.mocked(saveRoomOpenings).mock.calls[0]!;
     expect(interior!.structures!.at(-1)).toMatchObject({ kind: 'WALL', depth: 0.12, width: 1.5 });
   });
-  it('P3-2g-g C3/R10: both plans zoom, and two fingers on either stop its sheet\'s scroll', async () => {
+  it('P3-2l F2 (R3): in portrait both plans are pinned outside their scroll view, zoomable, with no scroll lock', async () => {
     const screen = await open();
-    expect(homePlan()).toMatchObject({ zoomable: true });
-    expect(screen.getByTestId('home-openings-scroll').props.scrollEnabled).toBe(true);
-    await act(() => { homePlan().onMultiTouch!(true); });
-    expect(screen.getByTestId('home-openings-scroll').props.scrollEnabled).toBe(false);
-    await act(() => { homePlan().onMultiTouch!(false); });
-    expect(screen.getByTestId('home-openings-scroll').props.scrollEnabled).toBe(true);
+    expect(homePlan()).toMatchObject({ zoomable: true, onMultiTouch: undefined });
+    expect(screen.getByTestId('home-openings-plan-panel')).toBeTruthy();
+    expect(within(screen.getByTestId('home-openings-scroll')).queryByTestId('home-openings-plan-panel')).toBeNull();
+    expect(screen.getByTestId('home-openings-scroll').props.scrollEnabled).toBeUndefined();
+    // R4: the help is the first thing in the scroll content.
+    expect(within(screen.getByTestId('home-openings-scroll')).getByTestId('capture-openings-plan-help')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('home-openings-add-interior-wall'));
-    expect(screen.getByTestId('interior-wall-add-scroll').props.scrollEnabled).toBe(true);
-    await act(() => { adderPlan().onMultiTouch!(true); });
-    expect(screen.getByTestId('interior-wall-add-scroll').props.scrollEnabled).toBe(false);
-    await act(() => { adderPlan().onMultiTouch!(false); });
-    expect(screen.getByTestId('interior-wall-add-scroll').props.scrollEnabled).toBe(true);
+    expect(adderPlan()).toMatchObject({ zoomable: true, onMultiTouch: undefined });
+    expect(screen.getByTestId('interior-wall-add-plan-panel')).toBeTruthy();
+    expect(within(screen.getByTestId('interior-wall-add-scroll')).queryByTestId('interior-wall-add-plan-panel')).toBeNull();
+    expect(screen.getByTestId('interior-wall-add-scroll').props.scrollEnabled).toBeUndefined();
+    expect(within(screen.getByTestId('interior-wall-add-scroll')).getByTestId('interior-wall-add-help')).toBeTruthy();
+  });
+  it('P3-2l F2: selecting an interior wall row still highlights it on the pinned plan', async () => {
+    const screen = await open();
+    expect(screen.getByTestId('home-openings-plan-panel')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('capture-interior-wall-row-2'));
+    expect(homePlan().highlightStructureId).toBe(fixture.structures[1]!.id);
+  });
+  it('P3-2l F2: the pinned panels are hidden while the keyboard is shown and come back after it hides', async () => {
+    const handlers: Record<string, (() => void)[]> = {};
+    const listen = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, handler: () => void) => {
+      (handlers[event] ??= []).push(handler);
+      return { remove: jest.fn() };
+    }) as never);
+    const emit = (event: string) => act(() => { handlers[event]!.forEach((handler) => handler()); });
+    const screen = await open();
+    expect(screen.getByTestId('home-openings-plan-panel')).toBeTruthy();
+    await emit('keyboardWillShow');
+    expect(screen.queryByTestId('home-openings-plan-panel')).toBeNull();
+    await emit('keyboardDidHide');
+    expect(screen.getByTestId('home-openings-plan-panel')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('home-openings-add-interior-wall'));
+    expect(screen.getByTestId('interior-wall-add-plan-panel')).toBeTruthy();
+    await emit('keyboardWillShow');
+    expect(screen.queryByTestId('interior-wall-add-plan-panel')).toBeNull();
+    await emit('keyboardDidHide');
+    expect(screen.getByTestId('interior-wall-add-plan-panel')).toBeTruthy();
+    listen.mockRestore();
+  });
+  it('P3-2l F2 (R1): the width cap is 40% of the window height, 30% under 700 pt', async () => {
+    const maxWidthOf = (screen: Awaited<ReturnType<typeof open>>) => {
+      const style = screen.getByTestId('home-openings-plan-panel').children[0] as unknown as { props: { style: { maxWidth: number } } };
+      return style.props.style.maxWidth;
+    };
+    const tall = jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
+    expect(maxWidthOf(await open())).toBeCloseTo(0.4 * 844 * 1.25, 6);
+    tall.mockReturnValue({ width: 375, height: 667, scale: 2, fontScale: 1 });
+    try { expect(maxWidthOf(await open())).toBeCloseTo(0.3 * 667 * 1.25, 6); } finally { tall.mockRestore(); }
+  });
+  it('P3-2g-g C3/R10 + P3-2l F2 (R1/R3): in landscape the plans stay in the scroll and two fingers stop its scroll', async () => {
+    const spy = jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 844, height: 390, scale: 3, fontScale: 1 });
+    try {
+      const screen = await open();
+      expect(screen.queryByTestId('home-openings-plan-panel')).toBeNull();
+      expect(homePlan()).toMatchObject({ zoomable: true });
+      expect(screen.getByTestId('home-openings-scroll').props.scrollEnabled).toBe(true);
+      await act(() => { homePlan().onMultiTouch!(true); });
+      expect(screen.getByTestId('home-openings-scroll').props.scrollEnabled).toBe(false);
+      await act(() => { homePlan().onMultiTouch!(false); });
+      expect(screen.getByTestId('home-openings-scroll').props.scrollEnabled).toBe(true);
+      await fireEvent.press(screen.getByTestId('home-openings-add-interior-wall'));
+      expect(screen.queryByTestId('interior-wall-add-plan-panel')).toBeNull();
+      expect(screen.getByTestId('interior-wall-add-scroll').props.scrollEnabled).toBe(true);
+      await act(() => { adderPlan().onMultiTouch!(true); });
+      expect(screen.getByTestId('interior-wall-add-scroll').props.scrollEnabled).toBe(false);
+      await act(() => { adderPlan().onMultiTouch!(false); });
+      expect(screen.getByTestId('interior-wall-add-scroll').props.scrollEnabled).toBe(true);
+    } finally { spy.mockRestore(); }
   });
   it('EN texts', () => {
     const en = i18n.getFixedT('en');

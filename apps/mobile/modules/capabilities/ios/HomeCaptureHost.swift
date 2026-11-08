@@ -949,11 +949,57 @@ private func homeCapturePreviewFloat(_ m: simd_double4x4) -> simd_float4x4 {
 /// The merged 3D preview: flat-coloured boxes and floor slabs from the in-memory box model, orbit/pinch/pan through
 /// SceneKit's camera control, a level control when the home has more than one story, a status line and "Devam".
 /// It only draws numbers: no file, image or export; the SCNView is hidden from VoiceOver.
+/// P3-2l F1: keeps the preview camera above the floor. SceneKit calls `updateAtTime` only for frames that are drawn
+/// (the view does not render continuously); the check itself runs on the main thread, coalesced, and the camera is touched only when it is out of range: the orbit
+/// target's height is clamped to the shown bounds, then the elevation of the eye above the target to 10-85 degrees.
+private final class HomeCapturePreviewOrbitLimiter: NSObject, SCNSceneRendererDelegate {
+  weak var sceneView: SCNView?
+  private let lock = NSLock()
+  private var range: (floorY: Double, ceilingY: Double)?
+  private var correctionPending = false
+
+  func setRange(floorY: Double, ceilingY: Double) {
+    lock.lock(); range = (floorY, ceilingY); lock.unlock()
+  }
+
+  /// Render thread: touches no SceneKit state, only schedules one coalesced check on the main thread.
+  func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+    lock.lock()
+    let armed = range != nil && !correctionPending
+    if armed { correctionPending = true }
+    lock.unlock()
+    guard armed else { return }
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated { self?.correct() }
+    }
+  }
+
+  /// Main thread: reads the live values again and writes only when out of range by more than the tolerance.
+  @MainActor
+  private func correct() {
+    lock.lock(); correctionPending = false; let range = self.range; lock.unlock()
+    guard let range, let view = sceneView, let node = view.pointOfView else { return }
+    let controller = view.defaultCameraController
+    let target = SIMD3<Double>(Double(controller.target.x), Double(controller.target.y), Double(controller.target.z))
+    let eye = SIMD3<Double>(node.simdPosition)
+    let newTarget = homeCapturePreviewClampTarget(target, floorY: range.floorY, ceilingY: range.ceilingY)
+    // The view keeps its direction: the eye moves with a corrected target.
+    let newEye = homeCapturePreviewClampElevation(eye: eye + (newTarget - target), target: newTarget)
+    guard newEye.x.isFinite, newEye.y.isFinite, newEye.z.isFinite,
+          newTarget.x.isFinite, newTarget.y.isFinite, newTarget.z.isFinite else { return }
+    if simd_length(newEye - eye) < 1e-4 && simd_length(newTarget - target) < 1e-4 { return }
+    node.simdPosition = SIMD3<Float>(newEye)
+    node.simdLook(at: SIMD3<Float>(newTarget), up: SIMD3<Float>(0, 1, 0), localFront: SIMD3<Float>(0, 0, -1))
+    controller.target = SCNVector3(SIMD3<Float>(newTarget))
+  }
+}
+
 @MainActor
 private final class HomeCapturePreviewPanel: UIView {
   let continueButton = UIButton(type: .system)
   private let sceneView = SCNView(frame: .zero, options: nil)
   private let cameraNode = SCNNode()
+  private let orbitLimiter = HomeCapturePreviewOrbitLimiter()
   private let model: HomeCapturePreviewModel
   /// One flattened node per room and opacity: its story (nil: none) and whether it is in the unplaced strip.
   private var roomNodes: [(story: Int?, unplaced: Bool, node: SCNNode)] = []
@@ -979,6 +1025,8 @@ private final class HomeCapturePreviewPanel: UIView {
     sceneView.accessibilityElementsHidden = true
     sceneView.isAccessibilityElement = false
     sceneView.scene = buildScene()
+    orbitLimiter.sceneView = sceneView
+    sceneView.delegate = orbitLimiter // Held here: SCNView keeps its delegate weakly.
     addSubview(sceneView)
 
     let summaryLabel = UILabel(), statusLabel = UILabel()
@@ -1075,6 +1123,7 @@ private final class HomeCapturePreviewPanel: UIView {
   /// R7: drops the scene and leaves the view hierarchy.
   func releaseScene() {
     pauseRendering()
+    sceneView.delegate = nil
     sceneView.scene = nil
     sceneView.removeFromSuperview()
     roomNodes.removeAll()
@@ -1232,7 +1281,12 @@ private final class HomeCapturePreviewPanel: UIView {
     cameraNode.simdPosition = centre + simd_normalize(SIMD3<Float>(1, 1, 1)) * distance
     cameraNode.simdLook(at: centre)
     sceneView.pointOfView = cameraNode
-    sceneView.defaultCameraController.target = SCNVector3(centre)
+    let controller = sceneView.defaultCameraController
+    controller.target = SCNVector3(centre)
+    // First line of defence (elevation above the horizontal, degrees); the limiter's per-frame check is the guarantee.
+    controller.minimumVerticalAngle = Float(homeCapturePreviewMinElevationDegrees)
+    controller.maximumVerticalAngle = Float(homeCapturePreviewMaxElevationDegrees)
+    orbitLimiter.setRange(floorY: bounds.min.y, ceilingY: bounds.max.y)
   }
 }
 

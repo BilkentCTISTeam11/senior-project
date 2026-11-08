@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
 import { formatLength } from '../rooms/configurator';
 import { usePlanScrollLock } from '../rooms/planScrollLock';
+import { usePinnedPlan } from '../rooms/pinnedPlan';
 import { colors, spacing } from '../theme';
 import { AppBar, Button, Chip } from '../ui';
 import { useAnnouncement } from '../ui/announce';
@@ -71,6 +72,7 @@ export function InteriorWallAdder({ document, polygon, ceilingHeight, openings, 
   const [nudge, setNudge] = useState(0);
   const [thicknessCm, setThicknessCm] = useState(Math.round(NEW_WALL_THICKNESS * 100));
   const planScroll = usePlanScrollLock();
+  const { pinned, showPanel, maxWidth: planMaxWidth } = usePinnedPlan();
   // A fresh id per sheet (stored verbatim by the API, §12 A1).
   const [id] = useState(() => newSessionId());
   const onFreePoint = (raw: Vec2, metresPerPoint: number) => {
@@ -118,21 +120,25 @@ export function InteriorWallAdder({ document, polygon, ceilingHeight, openings, 
     if (onApply(wall)) onClose();
   };
   const placed = ends.length === 2;
+  // The plan is decorative for VoiceOver (P3-2f §6); the steppers below are its accessible part.
+  const planView = <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+          <FloorPlanCanvas document={document} objects={objects} wallNumbers zoomable onMultiTouch={pinned ? undefined : planScroll.onMultiTouch}
+            structures={wall ? [...structures, wall] : [...structures]} structureOpenings={[...structureOpenings]} structureLabels={structureLabels}
+            highlightStructureId={wall?.id} onFreePoint={onFreePoint}
+            freeMarks={ends.map((end, i) => ({ point: end.point, snapped: end.snap !== null, label: String(i + 1) }))}
+            activeFreeMark={placed ? active : undefined}
+            freeLength={wall ? { text: t('configurator.metres', { value: metres(wall.width) }), halfThickness: thickness / 2 } : undefined} />
+        </View>;
   return <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
     <GestureHandlerRootView style={{ flex: 1 }}>
       <View testID="interior-wall-add-sheet" accessibilityViewIsModal style={{ flex: 1, backgroundColor: colors.ink[50] }}>
         <AppBar title={t('capture.openings.addWall.title')} back onBack={onClose} />
-        <ScrollView testID="interior-wall-add-scroll" scrollEnabled={planScroll.scrollEnabled} keyboardShouldPersistTaps="handled"
+        {showPanel && <View testID="interior-wall-add-plan-panel" style={{ alignItems: 'center', paddingHorizontal: spacing.gutter, paddingTop: spacing[2] }}>
+          <View style={{ width: '100%', maxWidth: planMaxWidth }}>{planView}</View>
+        </View>}
+        <ScrollView testID="interior-wall-add-scroll" scrollEnabled={pinned ? undefined : planScroll.scrollEnabled} keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: spacing.gutter, gap: spacing[3] }}>
-          {/* The plan is decorative for VoiceOver (P3-2f §6); the steppers below are its accessible part. */}
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
-            <FloorPlanCanvas document={document} objects={objects} wallNumbers zoomable onMultiTouch={planScroll.onMultiTouch}
-              structures={wall ? [...structures, wall] : [...structures]} structureOpenings={[...structureOpenings]} structureLabels={structureLabels}
-              highlightStructureId={wall?.id} onFreePoint={onFreePoint}
-              freeMarks={ends.map((end, i) => ({ point: end.point, snapped: end.snap !== null, label: String(i + 1) }))}
-              activeFreeMark={placed ? active : undefined}
-              freeLength={wall ? { text: t('configurator.metres', { value: metres(wall.width) }), halfThickness: thickness / 2 } : undefined} />
-          </View>
+          {!pinned && planView}
           <Text testID="interior-wall-add-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: '600' }}>{t('capture.openings.addWall.help')}</Text>
           <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.addWall.helpMore')}</Text>
           {!!status && <Text testID="interior-wall-add-status" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{status}</Text>}

@@ -9,6 +9,7 @@ import { FloorPlanCanvas } from '../rooms/FloorPlanCanvas';
 import { changeCapturedObjectType } from '../rooms/rooms.api';
 import { formatLength, MAX_OPENINGS, validateCapturedOpenings, validateOpeningsAgainstStructures } from '../rooms/configurator';
 import { usePlanScrollLock } from '../rooms/planScrollLock';
+import { usePinnedPlan } from '../rooms/pinnedPlan';
 import { colors, radii, spacing } from '../theme';
 import { AppBar, Button, Spinner } from '../ui';
 import { announce } from '../ui/announce';
@@ -164,6 +165,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const [saving, setSaving] = useState(false);
   // P3-2g-g C3/R10: the plan zooms; two fingers on it stop the sheet's scroll.
   const planScroll = usePlanScrollLock();
+  const { pinned, showPanel, maxWidth: planMaxWidth } = usePinnedPlan();
   const mounted = useRef(true);
   /** The opening the editor was opened on (P3-2f6c: a merge without an id checks it is still there). */
   const openedWith = useRef<ReviewOpening | undefined>(undefined);
@@ -564,25 +566,30 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
       reason: t(level === 'low' ? 'capture.openings.lowConfidence' : 'capture.openings.mediumConfidence'),
     };
   });
+  // The plan is decorative for VoiceOver: every plan action has a list path (P3-2f §6).
+  const planView = <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+        <FloorPlanCanvas document={document} highlightOpeningId={highlight} objects={mainPlanObjects} highlightObjectId={selectedObjectId ?? undefined} wallNumbers
+          zoomable onMultiTouch={pinned ? undefined : planScroll.onMultiTouch}
+          ceilingAreas={document.ceilingAreas} highlightCeilingAreaId={ceilingSelected && ceilingArea && !ceilingRemoved ? ceilingArea.id : undefined}
+          structures={interior.structures} structureOpenings={interior.structureOpenings} structureLabels={structureLabels}
+          highlightStructureId={highlightWall} highlightStructureOpeningId={selectedInteriorId ?? undefined} selectedWall={planWall} wallStart={planWall}
+          fixedFace={selectedWall ? { structureId: selectedWall.id, face: fixedFaceOf(selectedWall.id) } : undefined}
+          onWall={adding && !adding.opening && !locked
+            ? (wallIndex, along) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex, along, undefined, 'plan')) : undefined} />
+  </View>;
+  const helpText = <Text testID="capture-openings-plan-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.planHelp')}</Text>;
   return <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={requestClose}>
     <GestureHandlerRootView style={{ flex: 1 }}>
     <View testID="home-openings-sheet" accessibilityViewIsModal style={{ flex: 1, backgroundColor: colors.ink[50] }}>
       {header}
-      <ScrollView testID="home-openings-scroll" scrollEnabled={planScroll.scrollEnabled} keyboardShouldPersistTaps="handled"
+      {showPanel && <View testID="home-openings-plan-panel" style={{ alignItems: 'center', paddingHorizontal: spacing.gutter, paddingTop: spacing[2] }}>
+        <View style={{ width: '100%', maxWidth: planMaxWidth }}>{planView}</View>
+      </View>}
+      <ScrollView testID="home-openings-scroll" scrollEnabled={pinned ? undefined : planScroll.scrollEnabled} keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: spacing.gutter, gap: spacing[4] }}>
-        {/* The plan is decorative for VoiceOver: every plan action has a list path (P3-2f §6). */}
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
-          <FloorPlanCanvas document={document} highlightOpeningId={highlight} objects={mainPlanObjects} highlightObjectId={selectedObjectId ?? undefined} wallNumbers
-            zoomable onMultiTouch={planScroll.onMultiTouch}
-            ceilingAreas={document.ceilingAreas} highlightCeilingAreaId={ceilingSelected && ceilingArea && !ceilingRemoved ? ceilingArea.id : undefined}
-            structures={interior.structures} structureOpenings={interior.structureOpenings} structureLabels={structureLabels}
-            highlightStructureId={highlightWall} highlightStructureOpeningId={selectedInteriorId ?? undefined} selectedWall={planWall} wallStart={planWall}
-            fixedFace={selectedWall ? { structureId: selectedWall.id, face: fixedFaceOf(selectedWall.id) } : undefined}
-            onWall={adding && !adding.opening && !locked
-              ? (wallIndex, along) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex, along, undefined, 'plan')) : undefined} />
-        </View>
-        <Text testID="capture-openings-plan-help" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.planHelp')}</Text>
-        {/* P3-2f6a: the wall picker sits right under the plan, so its numbers and the rows are on one screen. */}
+        {pinned && helpText}
+        {!pinned && planView}
+        {!pinned && helpText}
         {adding && !adding.opening && <OpeningWallPicker polygon={loaded.polygon} mode={adding.mode} noRoomWall={adding.noRoomWall} disabled={locked}
           onPick={(wallIndex) => setAdding(addStateOnWall(input, draft, adding.mode, wallIndex, undefined, undefined, 'list'))} onCancel={() => setAdding(null)} />}
         {mismatches.length > 0 && <View testID="home-openings-width-mismatches" style={{ gap: spacing[2] }}>

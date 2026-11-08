@@ -54,6 +54,7 @@ struct HomeCaptureTests {
     phases()
     previewPhases()
     previewModel()
+    previewOrbitLimits()
     try store()
     print("HomeCaptureTests: all checks passed")
   }
@@ -573,6 +574,73 @@ struct HomeCaptureTests {
     }
     samePlacement(placed[1]?.placement, truthB)
     print("Home capture preview model: OK")
+  }
+
+  // MARK: - Preview orbit limits (P3-2l F1)
+
+  static func elevationDegrees(_ eye: SIMD3<Double>, _ target: SIMD3<Double>) -> Double {
+    let o = eye - target
+    return atan2(o.y, (o.x * o.x + o.z * o.z).squareRoot()) * 180 / .pi
+  }
+
+  static func azimuth(_ eye: SIMD3<Double>, _ target: SIMD3<Double>) -> Double { atan2(eye.z - target.z, eye.x - target.x) }
+
+  static func previewOrbitLimits() {
+    let target = SIMD3<Double>(1, 0.5, -2)
+    func eye(elevation: Double, azimuthDegrees: Double = 40, distance: Double = 7) -> SIMD3<Double> {
+      let e = elevation * .pi / 180, a = azimuthDegrees * .pi / 180
+      return target + SIMD3(distance * cos(e) * cos(a), distance * sin(e), distance * cos(e) * sin(a))
+    }
+    // Inside the range: unchanged, bit for bit (the camera is not touched).
+    for elevation in [10.0, 35.26, 60, 85] {
+      let inside = eye(elevation: elevation)
+      check(homeCapturePreviewClampElevation(eye: inside, target: target) == inside, "in range \(elevation) unchanged")
+    }
+    // Below and above: clamped to the bounds, distance and azimuth kept.
+    for (elevation, expected) in [(-30.0, 10.0), (0, 10), (9, 10), (86, 85), (89.9, 85)] {
+      for azimuthDegrees in [40.0, -130, 200] {
+        let outside = eye(elevation: elevation, azimuthDegrees: azimuthDegrees)
+        let result = homeCapturePreviewClampElevation(eye: outside, target: target)
+        check(near(elevationDegrees(result, target), expected, 1e-9), "\(elevation) clamps to \(expected)")
+        check(near(simd_length(result - target), 7, 1e-9), "distance kept")
+        check(near(azimuth(result, target), azimuth(outside, target), 1e-9), "azimuth kept")
+      }
+    }
+    // Custom bounds.
+    let custom = homeCapturePreviewClampElevation(eye: eye(elevation: 5), target: target, min: 20, max: 60)
+    check(near(elevationDegrees(custom, target), 20, 1e-9), "custom minimum")
+    // Straight above and straight below: finite, on the bounds, distance kept.
+    let above = homeCapturePreviewClampElevation(eye: target + SIMD3(0, 4, 0), target: target)
+    check(near(elevationDegrees(above, target), 85, 1e-9) && near(simd_length(above - target), 4, 1e-9), "straight above")
+    let below = homeCapturePreviewClampElevation(eye: target + SIMD3(0, -4, 0), target: target)
+    check(near(elevationDegrees(below, target), 10, 1e-9) && near(simd_length(below - target), 4, 1e-9), "straight below")
+    // Degenerate input is returned unchanged.
+    check(homeCapturePreviewClampElevation(eye: target, target: target) == target, "eye on the target")
+    let nan = SIMD3<Double>(.nan, 1, 1)
+    check(homeCapturePreviewClampElevation(eye: nan, target: target).x.isNaN, "non-finite eye unchanged")
+
+    // Target clamp: only y moves, into [floor, ceiling].
+    let low = homeCapturePreviewClampTarget(SIMD3(3, -2, 4), floorY: -1.4, ceilingY: 3)
+    check(low == SIMD3(3, -1.4, 4), "target below the floor is lifted to it")
+    let high = homeCapturePreviewClampTarget(SIMD3(3, 9, 4), floorY: -1.4, ceilingY: 3)
+    check(high == SIMD3(3, 3, 4), "target above the top is lowered to it")
+    let mid = SIMD3<Double>(3, 1, 4)
+    check(homeCapturePreviewClampTarget(mid, floorY: -1.4, ceilingY: 3) == mid, "target in range unchanged")
+    check(homeCapturePreviewClampTarget(SIMD3(0, .nan, 0), floorY: 0, ceilingY: 1).y.isNaN, "non-finite target unchanged")
+    check(homeCapturePreviewClampTarget(mid, floorY: 5, ceilingY: 1) == mid, "inverted range ignored")
+    // Float round trip: a clamped result stored as Float and fed back changes nothing (no redraw loop).
+    for elevation in [-30.0, 3, 89.9] {
+      let once = homeCapturePreviewClampElevation(eye: eye(elevation: elevation), target: target)
+      let rounded = SIMD3<Double>(SIMD3<Float>(once)), roundedTarget = SIMD3<Double>(SIMD3<Float>(target))
+      check(homeCapturePreviewClampElevation(eye: rounded, target: roundedTarget) == rounded, "elevation round trip \(elevation)")
+    }
+    let clampedY = homeCapturePreviewClampTarget(SIMD3(3, -2, 4), floorY: -1.4, ceilingY: 3)
+    let roundedY = SIMD3<Double>(SIMD3<Float>(clampedY))
+    check(homeCapturePreviewClampTarget(roundedY, floorY: -1.4, ceilingY: 3) == roundedY, "target round trip")
+    // A pan below the floor, then the elevation: the order the preview applies them in.
+    let pannedTarget = homeCapturePreviewClampTarget(SIMD3(0, -5, 0), floorY: 0, ceilingY: 2.5)
+    let fixed = homeCapturePreviewClampElevation(eye: SIMD3(4, -3, 4), target: pannedTarget)
+    check(pannedTarget.y == 0 && elevationDegrees(fixed, pannedTarget) >= 10 - 1e-9, "pan under the floor ends above it")
   }
 
   // MARK: - Store and bridge validation
