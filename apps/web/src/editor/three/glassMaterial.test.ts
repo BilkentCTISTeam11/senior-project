@@ -118,22 +118,27 @@ describe('isGlassMaterial on loaded curtain materials (CV2-16g3a)', () => {
     buffers: [{ byteLength: 36 }],
   };
   /** A binary GLB (JSON chunk + one triangle in the BIN chunk), so the loader needs no network or DOM. */
-  const glb = () => {
-    const json = Buffer.from(JSON.stringify(gltf));
-    const jsonPadded = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 0x20)]);
-    const bin = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
-    const header = Buffer.alloc(12);
-    header.write('glTF', 0, 'latin1');
-    header.writeUInt32LE(2, 4);
-    header.writeUInt32LE(12 + 8 + jsonPadded.length + 8 + bin.length, 8);
-    const chunk = (type: string, body: Buffer) => {
-      const head = Buffer.alloc(8);
-      head.writeUInt32LE(body.length, 0);
-      head.write(type, 4, 'latin1');
-      return Buffer.concat([head, body]);
-    };
-    const all = Buffer.concat([header, chunk('JSON', jsonPadded), chunk('BIN\0', bin)]);
-    return all.buffer.slice(all.byteOffset, all.byteOffset + all.length);
+  const glb = (): ArrayBuffer => {
+    const enc = new TextEncoder();
+    const json = enc.encode(JSON.stringify(gltf));
+    const jsonPad = (4 - (json.length % 4)) % 4;
+    const bin = new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+    const jsonLen = json.length + jsonPad;
+    const total = 12 + 8 + jsonLen + 8 + bin.length;
+    const out = new Uint8Array(total);
+    const view = new DataView(out.buffer);
+    out.set(enc.encode('glTF'), 0);
+    view.setUint32(4, 2, true);
+    view.setUint32(8, total, true);
+    view.setUint32(12, jsonLen, true);
+    out.set(enc.encode('JSON'), 16);
+    out.set(json, 20);
+    out.fill(0x20, 20 + json.length, 20 + jsonLen);
+    const binAt = 20 + jsonLen;
+    view.setUint32(binAt, bin.length, true);
+    out.set([0x42, 0x49, 0x4e, 0x00], binAt + 4);
+    out.set(bin, binAt + 8);
+    return out.buffer;
   };
   const load = () =>
     new Promise<{ scene: Group }>((resolve, reject) =>
