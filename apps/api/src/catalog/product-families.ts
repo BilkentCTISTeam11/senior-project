@@ -90,10 +90,11 @@ export function familyUnionAxis(axes: readonly unknown[]): FamilyAxisName {
 }
 
 /**
- * CV2-04g S4: leaf category slugs whose SIZE families are chosen in the editor only (recessed and surface spots: the
- * size is a fit question that depends on the ceiling). A rename of one of these slugs fails the seed test.
+ * CV2-04g S4 / CV2-16g1a: leaf category slugs whose SIZE families are chosen in the editor only (recessed and surface spots: the
+ * size is a fit question that depends on the ceiling; doors, windows and curtains: the size is the opening's, so the leaf width is
+ * picked where the opening is). A rename of one of these slugs fails the seed test.
  */
-export const EDITOR_ONLY_FAMILY_CATEGORIES: readonly string[] = ['spot'];
+export const EDITOR_ONLY_FAMILY_CATEGORIES: readonly string[] = ['spot', 'kapi', 'pencere', 'perde'];
 
 /** Where a family's option picker appears: everywhere (`ALL`) or only in the editor (`EDITOR`). */
 export type FamilyPickerScope = 'ALL' | 'EDITOR';

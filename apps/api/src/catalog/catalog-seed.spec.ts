@@ -22,7 +22,8 @@ describe('catalog seed validation', () => {
   it('lists every editor-only family category slug in the category tree (a rename fails here, not silently in the pickers)', () => {
     const slugs = new Set(fixture().categories.map((c) => c.slug));
     expect(EDITOR_ONLY_FAMILY_CATEGORIES.length).toBeGreaterThan(0);
-    expect(EDITOR_ONLY_FAMILY_CATEGORIES).toContain('spot');
+    for (const slug of ['spot', 'kapi', 'pencere', 'perde'])
+      expect(EDITOR_ONLY_FAMILY_CATEGORIES).toContain(slug);
     for (const slug of EDITOR_ONLY_FAMILY_CATEGORIES) expect(slugs.has(slug), slug).toBe(true);
   });
 
