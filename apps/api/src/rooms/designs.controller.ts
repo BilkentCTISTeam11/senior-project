@@ -1,4 +1,4 @@
-import { applyDecorators, Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { applyDecorators, Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -6,6 +6,7 @@ import {
   ApiCreatedResponse,
   ApiHeader,
   ApiNoContentResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiPayloadTooLargeResponse,
@@ -15,13 +16,24 @@ import {
   ApiTags,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { type Response } from 'express';
 import { parseSceneCapabilities, SCENE_CAPABILITIES_HEADER } from '@keyif/scene-schema';
 import { IsBoolean, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Min } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
 import { DesignsService } from './designs.service';
-import { DesignCheckResponse, DesignDetailResponse, DesignResponse, ErrorResponse } from './dto/room.response';
+import { RoomsService } from './rooms.service';
+import { ApplyOpeningProductDto } from './dto/opening-product.dto';
+import {
+  DesignCheckResponse,
+  DesignDetailResponse,
+  DesignModularCatalogueResponse,
+  DesignResponse,
+  ErrorResponse,
+  OpeningProductResponse,
+} from './dto/room.response';
 
 /** CV3-01a Part D: the scene capabilities the client can round-trip; absent means none. Node lower-cases header names. */
 const CAPABILITIES = SCENE_CAPABILITIES_HEADER.toLowerCase();
@@ -88,7 +100,10 @@ class RenameDto {
 @CustomerOnly()
 @Controller('designs')
 export class DesignsController {
-  constructor(private readonly designs: DesignsService) {}
+  constructor(
+    private readonly designs: DesignsService,
+    private readonly rooms: RoomsService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'My designs, optionally for one room (FR-DSN-12)' })
@@ -110,6 +125,26 @@ export class DesignsController {
   @ApiOkResponse({ type: DesignDetailResponse })
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.designs.get(user.id, id);
+  }
+
+  @Get(':id/modular-catalogue')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'The modular systems this design\'s stored scene needs, as the save validates them (flag on only)',
+    description:
+      'Owner-only. Exactly what a save loads for the stored scene: ACTIVE systems, and non-ACTIVE systems the scene already pins up to ' +
+      'their published revision. Mapping rows carry the public fields only. Cache-Control: private, no-store.',
+  })
+  @ApiOkResponse({ type: DesignModularCatalogueResponse })
+  @ApiNotFoundResponse({ type: ErrorResponse, description: 'NOT_FOUND (flag off, or not your design)' })
+  async modularCatalogue(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const view = await this.designs.modularCatalogue(user.id, id);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return view;
   }
 
   @Put(':id')
@@ -136,6 +171,28 @@ export class DesignsController {
     @Headers(CAPABILITIES) capabilities?: string,
   ) {
     return this.designs.check(user.id, id, dto.scene, parseSceneCapabilities(capabilities));
+  }
+
+  @Post(':id/opening-product')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'CV2-16d0c: fit a door/window product into an opening atomically: the opening patch (recentred resize, sill, swing), the ' +
+      'fan-out to every design of the room and the product on this design land together or not at all',
+  })
+  @ApiOkResponse({ type: OpeningProductResponse })
+  @ApiBadRequestResponse({ type: ErrorResponse, description: 'OPENING_ABOVE_CEILING, OPENING_OVERLAP and the other room PATCH refusals' })
+  @ApiConflictResponse({
+    type: ErrorResponse,
+    description: 'VERSION_CONFLICT (details.currentVersion), ROOM_CHANGED, ROOM_DESIGNS_CHANGED; nothing is written',
+  })
+  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'OPENING_PRODUCT_INVALID, OPENING_PRODUCT_BLOCKED (details.issues: a sliding door that would block an item), ROOM_TOO_MANY_DESIGNS' })
+  applyOpeningProduct(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ApplyOpeningProductDto,
+  ) {
+    return this.rooms.applyOpeningProduct(user.id, id, dto);
   }
 
   @Patch(':id')

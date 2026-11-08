@@ -293,6 +293,47 @@
         ],
         "type": "object"
       },
+      "ApplyOpeningProductDto": {
+        "properties": {
+          "baseUpdatedAt": {
+            "description": "The room's updatedAt the client loaded; mismatch gives 409 ROOM_CHANGED.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "baseVersion": {
+            "description": "Version of the design the client loaded; mismatch gives 409 VERSION_CONFLICT and nothing is written.",
+            "type": "number"
+          },
+          "openingId": {
+            "description": "A door or window of the design's room (outer or interior wall).",
+            "type": "string"
+          },
+          "patch": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OpeningProductPatchDto"
+              }
+            ],
+            "description": "What the pick changes on the opening; omitted when the product already fits as is."
+          },
+          "productId": {
+            "description": "The product to fit; null clears the opening's product (the patch is then ignored).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "openingId",
+          "productId",
+          "baseVersion"
+        ],
+        "type": "object"
+      },
       "ApproveAssetDto": {
         "properties": {
           "expectedUpdatedAt": {
@@ -3182,6 +3223,70 @@
           "customFurniture",
           "modular",
           "itemParams"
+        ],
+        "type": "object"
+      },
+      "DesignModularCatalogueResponse": {
+        "properties": {
+          "systems": {
+            "items": {
+              "$ref": "#/components/schemas/DesignModularSystemResponse"
+            },
+            "type": "array"
+          },
+          "visibleProductIds": {
+            "description": "The ids of the stored scene's products the reader may see (what a save validates against).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "systems",
+          "visibleProductIds"
+        ],
+        "type": "object"
+      },
+      "DesignModularSystemResponse": {
+        "properties": {
+          "currentRev": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mapping": {
+            "description": "The public mapping fields only; publicly visible products only.",
+            "items": {
+              "$ref": "#/components/schemas/ModularPublicMappingResponse"
+            },
+            "type": "array"
+          },
+          "revisions": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "description": "Revision payloads by revision number: the pinned ones and the current one (non-ACTIVE systems: pinned, up to the published revision).",
+            "type": "object"
+          },
+          "status": {
+            "description": "A system that is not ACTIVE reports its published revision as `currentRev`.",
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "HIDDEN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "currentRev",
+          "revisions",
+          "mapping"
         ],
         "type": "object"
       },
@@ -6294,6 +6399,68 @@
         ],
         "type": "object"
       },
+      "OpeningProductPatchDto": {
+        "properties": {
+          "height": {
+            "description": "metres",
+            "type": "number"
+          },
+          "offset": {
+            "description": "distance from the wall start, metres",
+            "type": "number"
+          },
+          "sillHeight": {
+            "description": "metres",
+            "type": "number"
+          },
+          "swing": {
+            "enum": [
+              "NONE",
+              "INWARD_LEFT",
+              "INWARD_RIGHT",
+              "OUTWARD_LEFT",
+              "OUTWARD_RIGHT"
+            ],
+            "type": "string"
+          },
+          "width": {
+            "description": "metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "width",
+          "height",
+          "offset",
+          "sillHeight"
+        ],
+        "type": "object"
+      },
+      "OpeningProductResponse": {
+        "properties": {
+          "design": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DesignDetailResponse"
+              }
+            ],
+            "description": "The design as a save returns it (new version, validation, cost)."
+          },
+          "room": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RoomResponse"
+              }
+            ],
+            "description": "The room after the patch; `designVersions` lists the other designs it rewrote."
+          }
+        },
+        "required": [
+          "design",
+          "room"
+        ],
+        "type": "object"
+      },
       "OpeningSpecDto": {
         "properties": {
           "clearHeight": {
@@ -6923,6 +7090,14 @@
           "memberCount": {
             "description": "Visible picker members, this card product included.",
             "type": "number"
+          },
+          "pickerScope": {
+            "description": "CV2-04g: where the option picker may appear; EDITOR = the size is chosen in the editor only. Absent (older API) means ALL.",
+            "enum": [
+              "ALL",
+              "EDITOR"
+            ],
+            "type": "string"
           },
           "priceMax": {
             "type": "number"
@@ -7779,6 +7954,14 @@
               "$ref": "#/components/schemas/FamilyMemberResponse"
             },
             "type": "array"
+          },
+          "pickerScope": {
+            "description": "CV2-04g: same value as the card family block.",
+            "enum": [
+              "ALL",
+              "EDITOR"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -18351,6 +18534,129 @@
         ]
       }
     },
+    "/api/v1/designs/{id}/modular-catalogue": {
+      "get": {
+        "description": "Owner-only. Exactly what a save loads for the stored scene: ACTIVE systems, and non-ACTIVE systems the scene already pins up to their published revision. Mapping rows carry the public fields only. Cache-Control: private, no-store.",
+        "operationId": "DesignsController_modularCatalogue_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignModularCatalogueResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "NOT_FOUND (flag off, or not your design)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The modular systems this design's stored scene needs, as the save validates them (flag on only)",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/api/v1/designs/{id}/opening-product": {
+      "post": {
+        "operationId": "DesignsController_applyOpeningProduct_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyOpeningProductDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningProductResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "OPENING_ABOVE_CEILING, OPENING_OVERLAP and the other room PATCH refusals"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT (details.currentVersion), ROOM_CHANGED, ROOM_DESIGNS_CHANGED; nothing is written"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "OPENING_PRODUCT_INVALID, OPENING_PRODUCT_BLOCKED (details.issues: a sliding door that would block an item), ROOM_TOO_MANY_DESIGNS"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CV2-16d0c: fit a door/window product into an opening atomically: the opening patch (recentred resize, sill, swing), the fan-out to every design of the room and the product on this design land together or not at all",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
     "/api/v1/designs/{id}/shares": {
       "get": {
         "operationId": "SharingController_listShares_v1",
@@ -19049,6 +19355,48 @@
         "summary": "Store locations of approved vendors as markers (FR-MAP-01), optional city/category filters (FR-MAP-02)",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/modular-systems/by-id/{id}": {
+      "get": {
+        "operationId": "ModularSystemsController_byId_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModularPublicViewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND (flag off, unknown or not ACTIVE)"
+          }
+        },
+        "summary": "An ACTIVE system by id, with its payload and visible mapping (flag on only); same body as the slug read",
+        "tags": [
+          "modular-systems"
         ]
       }
     },

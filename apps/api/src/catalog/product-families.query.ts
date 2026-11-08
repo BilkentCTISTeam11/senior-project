@@ -10,10 +10,12 @@ import {
   FAMILY_MAX_MEMBERS,
   FAMILY_MEMBER_NOT_BUNDLE_MESSAGE,
   FAMILY_PICKER_AXES,
+  familyPickerScopeOf,
   familyUnionAxis,
   isOrdinalLabel,
   isPickerMember,
   type FamilyAxisName,
+  type FamilyPickerScope,
 } from './product-families';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_WHERE, publicWhere } from './public-where';
 
@@ -90,6 +92,8 @@ export interface ProductCardFamily {
   memberCount: number;
   /** `familyUnionAxis` over the visible picker members. */
   axis: FamilyAxisName;
+  /** CV2-04g S4: where a size picker may appear (`EDITOR` = only in the editor); an absent value (older API) means `ALL`. */
+  pickerScope: FamilyPickerScope;
   priceMin: number;
   priceMax: number;
   /** This card's product first, then `sort_order`, at most `FAMILY_SWATCH_LIMIT`. */
@@ -112,6 +116,8 @@ export interface FamilyMember extends FamilySwatch {
 export interface ProductFamilyDetail {
   id: string;
   axis: FamilyAxisName;
+  /** CV2-04g S4: same value as the card block, from the same helper. */
+  pickerScope: FamilyPickerScope;
   members: FamilyMember[];
 }
 
@@ -180,6 +186,8 @@ export interface FamilyMemberRow {
   height: number;
   anchorType: AnchorType;
   allowedAnchors: AnchorType[];
+  /** CV2-04g S4: the slug of the member's category (the leaf it is filed in), for `familyPickerScopeOf`. */
+  categorySlug: string;
   thumbnailUrl: string | null;
   has3d: boolean;
   /** The product itself is publicly visible (PUBLIC_WHERE). */
@@ -208,6 +216,7 @@ export function toMemberRow(record: MemberRecord): FamilyMemberRow | null {
     height: p.height,
     anchorType: p.anchorType,
     allowedAnchors,
+    categorySlug: p.category.slug,
     thumbnailUrl: p.images[0]?.url ?? null,
     has3d: pickCurrentValidated(p.assets) !== null,
     visible: p.status === 'ACTIVE' && p.deletedAt === null && p.takenDownAt === null,
@@ -263,6 +272,7 @@ export function cardFamilyOf(familyId: string, members: readonly FamilyMemberRow
     id: familyId,
     memberCount: members.length,
     axis: familyUnionAxis(members.map((m) => m.axis)),
+    pickerScope: familyPickerScopeOf(members),
     priceMin: Math.min(...prices),
     priceMax: Math.max(...prices),
     swatches: ordered.slice(0, FAMILY_SWATCH_LIMIT).map((m) => toSwatch(m, matching === null || matching.has(m.productId))),
@@ -275,6 +285,7 @@ export function familyDetailOf(familyId: string, members: readonly FamilyMemberR
   return {
     id: familyId,
     axis: familyUnionAxis(members.map((m) => m.axis)),
+    pickerScope: familyPickerScopeOf(members),
     members: all.map((m) => ({
       ...toSwatch(m, true),
       selected: m.productId === selectedProductId,

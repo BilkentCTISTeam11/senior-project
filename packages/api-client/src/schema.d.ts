@@ -2613,6 +2613,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/designs/{id}/modular-catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The modular systems this design's stored scene needs, as the save validates them (flag on only)
+         * @description Owner-only. Exactly what a save loads for the stored scene: ACTIVE systems, and non-ACTIVE systems the scene already pins up to their published revision. Mapping rows carry the public fields only. Cache-Control: private, no-store.
+         */
+        get: operations["DesignsController_modularCatalogue_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/designs/{id}/opening-product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CV2-16d0c: fit a door/window product into an opening atomically: the opening patch (recentred resize, sill, swing), the fan-out to every design of the room and the product on this design land together or not at all */
+        post: operations["DesignsController_applyOpeningProduct_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/designs/{id}/shares": {
         parameters: {
             query?: never;
@@ -2863,6 +2900,23 @@ export interface paths {
         };
         /** Store locations of approved vendors as markers (FR-MAP-01), optional city/category filters (FR-MAP-02) */
         get: operations["VendorsPublicController_locations_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modular-systems/by-id/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An ACTIVE system by id, with its payload and visible mapping (flag on only); same body as the slug read */
+        get: operations["ModularSystemsController_byId_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4737,6 +4791,22 @@ export interface components {
             /** @description TRY total of the applied selection (AI-20a: accepted suggestion deltas included, so it may be negative). */
             totalTry: number;
         };
+        ApplyOpeningProductDto: {
+            /**
+             * Format: date-time
+             * @description The room's updatedAt the client loaded; mismatch gives 409 ROOM_CHANGED.
+             */
+            baseUpdatedAt?: string;
+            /** @description Version of the design the client loaded; mismatch gives 409 VERSION_CONFLICT and nothing is written. */
+            baseVersion: number;
+            /** @description A door or window of the design's room (outer or interior wall). */
+            openingId: string;
+            /** @description What the pick changes on the opening; omitted when the product already fits as is. */
+            patch?: components["schemas"]["OpeningProductPatchDto"];
+            /** @description The product to fit; null clears the opening's product (the patch is then ignored). */
+            productId: string | null;
+            variantId?: string;
+        };
         ApproveAssetDto: {
             /** @description updatedAt of the version as reviewed; a stale value is refused with 409 ASSET_REVISION_STALE. Omitted keeps the unconditional approval. */
             expectedUpdatedAt?: string;
@@ -5635,6 +5705,28 @@ export interface components {
             /** @description MOD modular furniture (compositions) is enabled in this environment (MODULAR_ENABLED). */
             modular: boolean;
         };
+        DesignModularCatalogueResponse: {
+            systems: components["schemas"]["DesignModularSystemResponse"][];
+            /** @description The ids of the stored scene's products the reader may see (what a save validates against). */
+            visibleProductIds: string[];
+        };
+        DesignModularSystemResponse: {
+            currentRev: number;
+            id: string;
+            /** @description The public mapping fields only; publicly visible products only. */
+            mapping: components["schemas"]["ModularPublicMappingResponse"][];
+            /** @description Revision payloads by revision number: the pinned ones and the current one (non-ACTIVE systems: pinned, up to the published revision). */
+            revisions: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /**
+             * @description A system that is not ACTIVE reports its published revision as `currentRev`.
+             * @enum {string}
+             */
+            status: "DRAFT" | "ACTIVE" | "HIDDEN";
+        };
         DesignResponse: {
             /** Format: date-time */
             createdAt: string;
@@ -6445,6 +6537,24 @@ export interface components {
             /** @description metres */
             width: number;
         };
+        OpeningProductPatchDto: {
+            /** @description metres */
+            height: number;
+            /** @description distance from the wall start, metres */
+            offset: number;
+            /** @description metres */
+            sillHeight: number;
+            /** @enum {string} */
+            swing?: "NONE" | "INWARD_LEFT" | "INWARD_RIGHT" | "OUTWARD_LEFT" | "OUTWARD_RIGHT";
+            /** @description metres */
+            width: number;
+        };
+        OpeningProductResponse: {
+            /** @description The design as a save returns it (new version, validation, cost). */
+            design: components["schemas"]["DesignDetailResponse"];
+            /** @description The room after the patch; `designVersions` lists the other designs it rewrote. */
+            room: components["schemas"]["RoomResponse"];
+        };
         OpeningSpecDto: {
             /** @description Nominal clear passage height, m */
             clearHeight?: number | null;
@@ -6607,6 +6717,11 @@ export interface components {
             id: string;
             /** @description Visible picker members, this card product included. */
             memberCount: number;
+            /**
+             * @description CV2-04g: where the option picker may appear; EDITOR = the size is chosen in the editor only. Absent (older API) means ALL.
+             * @enum {string}
+             */
+            pickerScope?: "ALL" | "EDITOR";
             priceMax: number;
             priceMin: number;
             /** @description This card product first, then sort order, at most 6. */
@@ -6788,6 +6903,11 @@ export interface components {
             axis: components["schemas"]["FamilyAxis"];
             id: string;
             members: components["schemas"]["FamilyMemberResponse"][];
+            /**
+             * @description CV2-04g: same value as the card family block.
+             * @enum {string}
+             */
+            pickerScope?: "ALL" | "EDITOR";
         };
         ProductImageResponse: {
             height: number | null;
@@ -12032,6 +12152,88 @@ export interface operations {
             };
         };
     };
+    DesignsController_modularCatalogue_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesignModularCatalogueResponse"];
+                };
+            };
+            /** @description NOT_FOUND (flag off, or not your design) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    DesignsController_applyOpeningProduct_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyOpeningProductDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpeningProductResponse"];
+                };
+            };
+            /** @description OPENING_ABOVE_CEILING, OPENING_OVERLAP and the other room PATCH refusals */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description VERSION_CONFLICT (details.currentVersion), ROOM_CHANGED, ROOM_DESIGNS_CHANGED; nothing is written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description OPENING_PRODUCT_INVALID, OPENING_PRODUCT_BLOCKED (details.issues: a sliding door that would block an item), ROOM_TOO_MANY_DESIGNS */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     SharingController_listShares_v1: {
         parameters: {
             query?: never;
@@ -12485,6 +12687,36 @@ export interface operations {
                 };
             };
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ModularSystemsController_byId_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModularPublicViewResponse"];
+                };
+            };
+            /** @description NOT_FOUND (flag off, unknown or not ACTIVE) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

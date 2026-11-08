@@ -148,3 +148,38 @@ describe('product screen with a family (CV2-05v-4)', () => {
     expect(useProduct).toHaveBeenCalledWith('sofa-bej');
   });
 });
+
+describe('product screen pickerScope (CV2-04g S4)', () => {
+  it('hides the picker for an EDITOR family and shows the editor note and the opened product', async () => {
+    useProduct.mockReturnValue({ data: detail({ family: { ...FAMILY, pickerScope: 'EDITOR' } as ProductDetail['family'] }) });
+    const screen = await render(wrap(<ProductScreen />));
+    expect(screen.queryByTestId('family-picker')).toBeNull();
+    expect(screen.getByTestId('family-size-in-editor')).toBeTruthy();
+    expect(screen.getByText('Boyut, yerleştirdikten sonra editörde seçilir.')).toBeTruthy();
+    expect(screen.getByTestId('product-price').props.children).toBe('58.900 ₺');
+  });
+
+  it('keeps the picker for ALL and for a family without pickerScope', async () => {
+    useProduct.mockReturnValue({ data: detail({ family: { ...FAMILY, pickerScope: 'ALL' } as ProductDetail['family'] }) });
+    expect((await render(wrap(<ProductScreen />))).queryByTestId('family-picker')).not.toBeNull();
+    useProduct.mockReturnValue({ data: detail() });
+    const older = await render(wrap(<ProductScreen />));
+    expect(older.queryByTestId('family-picker')).not.toBeNull();
+    expect(older.queryByTestId('family-size-in-editor')).toBeNull();
+  });
+
+  it('says "asma tavan gerektirir" for a deep recessed spot', async () => {
+    useProduct.mockReturnValue({
+      data: detail({
+        category: { id: 'cat', slug: 'spot', name: 'Spot', parent: null },
+        categorySlug: 'spot',
+        currentValidatedAsset: { recessShape: 'CIRCLE' } as ProductDetail['currentValidatedAsset'],
+        resolvedRecessDepth: 0.095,
+        family: { ...FAMILY, pickerScope: 'EDITOR' } as ProductDetail['family'],
+      }),
+    });
+    const screen = await render(wrap(<ProductScreen />));
+    expect(JSON.stringify(screen.toJSON())).toContain('asma tavan gerektirir');
+  });
+});
+

@@ -1,10 +1,23 @@
 import { handleCapturedKey } from './capturedKeyboard';
 import { focusEditorMenu } from './capturedAccessibility';
+import { GROUP_NUDGE } from './modularEditing';
 import { useEditorStore } from './editor.store';
 import { walkExitsOnKey, walkLock } from './three/walkLock';
 
+/** Arrow key → direction on the floor (x right, z towards the viewer at the default camera). */
+const GROUP_NUDGE_KEYS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
 export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   const s = useEditorStore.getState();
+  // MOD-3 §3.4: the configurator sheet owns the keyboard (its own Cmd/Ctrl+Z history, Escape and Delete); only the save
+  // shortcut still reaches the design, so the browser's own "save page" never opens over the editor.
+  if (s.modularSheet && !s.readOnly && s.modularEnabled) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      void doSave();
+    }
+    return;
+  }
   if (s.dragging) {
     if (e.key === 'Escape' && s.dragPointerId !== null) {
       e.preventDefault();
@@ -60,6 +73,13 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     e.preventDefault();
     if (s.selectedShell.kind === 'opening') s.askRemoveOpening(s.selectedShell.id);
     else useEditorStore.setState({ placementNotice: `editor.shell.cannotDelete.${s.selectedShell.kind}` });
+  } else if (s.selectedCompositionId && s.selectedId && !s.sheet && e.key in GROUP_NUDGE_KEYS && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    // MOD-3 §2.2: the non-drag alternative of moving a modular group (WCAG 2.5.7): an arrow key moves it 5 cm on the floor plan.
+    e.preventDefault();
+    // One step per press (a held key repeats), and never while a toolbar button has focus (arrows move between its buttons).
+    if (e.repeat || (document.activeElement as HTMLElement | null)?.closest?.('[role="toolbar"]')) return;
+    const [dx, dz] = GROUP_NUDGE_KEYS[e.key]!;
+    s.nudgeComposition(dx * GROUP_NUDGE, dz * GROUP_NUDGE);
   } else if (
     e.key.toLowerCase() === 'r' &&
     s.selectedId &&
