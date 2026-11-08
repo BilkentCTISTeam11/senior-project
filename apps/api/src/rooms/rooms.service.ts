@@ -1,7 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { ROOM_CAPTURE_QUEUE, ROOM_CAPTURE_JOB_OPTIONS, type ValidateRoomCaptureJob } from '@keyif/jobs';
 import { Queue } from 'bullmq';
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import {
   retypeCapturedObject,
   RetypeCapturedObjectError,
@@ -48,6 +48,7 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { ConsentType, CapabilityClass, type Prisma, type Room, RoomSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ObjectCropsService } from '../capture/object-crops.service';
+import { StorageService } from '../storage/storage.service';
 import { DesignsService } from './designs.service';
 import { CAPTURE_COLOR_CONSENT_VERSION, CAPTURE_CONSENT_LATEST_VERSION, CAPTURE_CONSENT_REQUIRED_VERSION, isCurrentConsent, LEGACY_CAPTURE_CONSENT_VERSION } from '../users/consent';
 import {
@@ -120,6 +121,8 @@ export class RoomsService {
     @Inject(CAPTURE_CONSENT_REQUIRED_VERSION) private readonly requiredConsentVersion: number,
     private readonly designs: DesignsService,
     private readonly objectCrops: ObjectCropsService,
+    // M9-1c: builds generatedModel.url on the way out. Optional so positional test/dev constructions keep working.
+    @Optional() private readonly storage?: StorageService,
   ) {}
 
   async listMine(userId: string): Promise<RoomView[]> {
@@ -1016,8 +1019,26 @@ export class RoomsService {
     });
   }
 
+  /** M9-1c: the stored `generatedModel.key` becomes a fetchable `url` (ASSET_PUBLIC_URL + key); never persisted. */
+  private withGeneratedUrls(document: RoomDocument): RoomDocument {
+    const storage = this.storage;
+    if (!document.capturedObjects.some((o) => o.generatedModel)) return document;
+    if (!storage) {
+      this.log.warn('generatedModel present but StorageService is not injected; url omitted, editor shows the proxy');
+      return document;
+    }
+    return {
+      ...document,
+      capturedObjects: document.capturedObjects.map((o) =>
+        o.generatedModel
+          ? { ...o, generatedModel: { ...o.generatedModel, url: storage.publicUrlFor(o.generatedModel.key) } }
+          : o,
+      ),
+    };
+  }
+
   private view(room: Room, designCount: number, includeReport = false): RoomView {
-    const document = RoomDocumentSchema.parse(room.document);
+    const document = this.withGeneratedUrls(RoomDocumentSchema.parse(room.document));
     const poly = document.floorPolygon;
     const area =
       Math.abs(

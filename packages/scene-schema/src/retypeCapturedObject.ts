@@ -33,6 +33,8 @@ export function retypeCapturedObject(object: CapturedObject, key: string): Captu
   }
   if (object.category === key) return object;
   const next = { ...object, category: key, userCorrected: true };
+  // M9-1c: a generated GLB of one kind is wrong for another.
+  delete next.generatedModel;
   const anchor = effectiveAnchor(object);
   if (definition.allowedAnchors.includes(anchor)) {
     next.anchor = anchor;

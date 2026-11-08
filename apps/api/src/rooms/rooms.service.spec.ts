@@ -277,3 +277,39 @@ it('remove purges the room\'s object crops after the soft delete (M9-1b3)', asyn
   expect(order).toEqual(['delete', 'purge']);
   expect(objectCrops.purgeRoomBestEffort).toHaveBeenCalledWith('owner', 'room');
 });
+
+// M9-1c: server-owned generatedModel on a captured object.
+const GEN_KEY = 'gen/0a1b2c3d-0000-4000-8000-000000000001/0a1b2c3d-0000-4000-8000-000000000002.glb';
+const generatedSofa = {
+  id: 'sofa', category: 'seating.sofa', width: 2, depth: 1, height: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0,
+  visible: true, userCorrected: false, generatedModel: { key: GEN_KEY, source: 'SAM3D', fit: 'UNIFORM' },
+};
+const genRecord = () => ({ ...record, document: { ...document, capturedObjects: [generatedSofa] } });
+const storedDocument = () => tx.room.updateMany.mock.calls.at(-1)?.[0].data.document as { capturedObjects: { generatedModel?: unknown }[] };
+
+it('returns generatedModel.url built from the public asset URL, key kept, nothing stored', async () => {
+  (service as unknown as { storage: unknown }).storage = { publicUrlFor: (key: string) => `http://assets.test/b/${key}` };
+  tx.room.findFirst.mockResolvedValue(genRecord());
+  const view = await service.getOwned('owner', 'room');
+  expect(view.document.capturedObjects[0]?.generatedModel).toEqual({ key: GEN_KEY, source: 'SAM3D', fit: 'UNIFORM', url: `http://assets.test/b/${GEN_KEY}` });
+  expect(genRecord().document.capturedObjects[0]?.generatedModel).not.toHaveProperty('url');
+});
+it('retype to another category drops generatedModel; the same category keeps it; unrelated PATCH keeps it', async () => {
+  tx.room.findFirst.mockResolvedValue(genRecord());
+  await service.retypeCapturedObject('owner', 'room', 'sofa', 'seating.chair');
+  expect(storedDocument().capturedObjects[0]).not.toHaveProperty('generatedModel');
+  tx.room.updateMany.mockClear();
+  await service.retypeCapturedObject('owner', 'room', 'sofa', 'seating.sofa');
+  expect(tx.room.updateMany).not.toHaveBeenCalled(); // unchanged category is a no-op that keeps the object as stored
+  await service.update('owner', 'room', { ceilingHeight: 2.8 });
+  expect(storedDocument().capturedObjects[0]?.generatedModel).toEqual({ key: GEN_KEY, source: 'SAM3D', fit: 'UNIFORM' });
+});
+it('share copy and template creation drop captured objects, so generatedModel never leaves the owner', async () => {
+  const persisted: { capturedObjects: unknown[] }[] = [];
+  tx.room.create.mockImplementation(async ({ data }) => { persisted.push(data.document); return { ...record, ...data }; });
+  await service.copyDocument(tx as never, 'other', { ...genRecord(), name: 'n' } as never, new Map());
+  tx.room.findFirst.mockResolvedValue({ ...genRecord(), isTemplate: true, templateKey: 'k' });
+  await service.createFromTemplate('owner', { templateKey: 'k' } as never);
+  expect(persisted).toHaveLength(2);
+  for (const doc of persisted) expect(doc.capturedObjects).toEqual([]);
+});

@@ -110,6 +110,19 @@ export const SurfaceColorsSchema = z.object({
   walls: z.array(z.object({ wallIndex: z.number().int().nonnegative(), colorHex: ColorHexSchema })).max(40).optional(),
 });
 
+/**
+ * M9-1c: a generated GLB for a captured object. Server-owned: no input DTO accepts it. `key` is a bucket key, never a
+ * URL; the API adds `url` (ASSET_PUBLIC_URL + key) on the way out, so `url` is response-only and never stored.
+ */
+export const GENERATED_MODEL_KEY = /^gen\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.glb$/;
+export const GeneratedModelSchema = z.object({
+  key: z.string().regex(GENERATED_MODEL_KEY),
+  source: z.enum(['SAM3D', 'TRELLIS2', 'HUNYUAN3D']),
+  fit: z.enum(['UNIFORM', 'BOX']),
+  url: z.string().url().optional(),
+});
+export type GeneratedModel = z.infer<typeof GeneratedModelSchema>;
+
 export const CapturedObjectSchema = z.object({
   id: z.string().min(1),
   category: z.string().min(1),
@@ -125,6 +138,7 @@ export const CapturedObjectSchema = z.object({
   userCorrected: z.boolean().default(false),
   colorHex: ColorHexSchema.optional(),
   textureUrl: z.string().url().optional(),
+  generatedModel: GeneratedModelSchema.optional(),
 });
 export type CapturedObject = z.infer<typeof CapturedObjectSchema>;
 

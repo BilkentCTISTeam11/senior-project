@@ -74,3 +74,19 @@ describe('captured object additive v1 contract', () => {
     }
   });
 });
+
+describe('generatedModel (M9-1c)', () => {
+  const key = 'gen/0a1b2c3d-0000-4000-8000-000000000001/0a1b2c3d-0000-4000-8000-000000000002.glb';
+  const generatedModel = { key, source: 'SAM3D', fit: 'UNIFORM' } as const;
+  it('is optional and round-trips through the room document', () => {
+    const next = { ...room, capturedObjects: [{ ...object, generatedModel }] };
+    expect(RoomDocumentSchema.parse(next)).toEqual(next);
+    expect(CapturedObjectSchema.parse(object)).not.toHaveProperty('generatedModel');
+  });
+  it('rejects a bad key, source or fit', () => {
+    for (const bad of [
+      { ...generatedModel, key: 'https://x/y.glb' }, { ...generatedModel, key: 'gen/a/b.glb' }, { ...generatedModel, key: `/${key}` },
+      { ...generatedModel, key: key.replace('.glb', '.obj') }, { ...generatedModel, source: 'FAL' }, { ...generatedModel, fit: 'STRETCH' },
+    ]) expect(CapturedObjectSchema.safeParse({ ...object, generatedModel: bad }).success).toBe(false);
+  });
+});

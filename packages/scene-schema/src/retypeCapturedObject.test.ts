@@ -89,3 +89,12 @@ it('keeps the scan rule for a legacy object without source: an incompatible anch
     userCorrected: true,
   });
 });
+it('M9-1c: a category change drops generatedModel; the no-op keeps the object (and the field) as is', () => {
+  const generated = CapturedObjectSchema.parse({
+    ...object,
+    category: 'seating.sofa',
+    generatedModel: { key: 'gen/0a1b2c3d-0000-4000-8000-000000000001/0a1b2c3d-0000-4000-8000-000000000002.glb', source: 'SAM3D', fit: 'UNIFORM' },
+  });
+  expect(retypeCapturedObject(generated, 'seating.chair')).not.toHaveProperty('generatedModel');
+  expect(retypeCapturedObject(generated, 'seating.sofa')).toBe(generated);
+});
