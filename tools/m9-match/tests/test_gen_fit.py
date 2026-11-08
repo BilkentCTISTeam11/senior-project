@@ -39,11 +39,14 @@ def test_height_dominant_for_seating_and_appliances():
     assert abs(ext_of(meshes)[0][1] - 1.0) < 1e-6 and rep["scale"] == pytest.approx(0.25)
 
 
-def test_uniform_when_any_axis_is_off_by_more_than_15_percent():
-    _, rep = F.fit_meshes([box((2, 1, 2))], category="storage.cabinet", box=BOX, azimuth_bin=0, up="+Y")  # depth 2x too large after scale
-    assert rep["fit"] == "UNIFORM" and rep["aspect_error"]["d"] == pytest.approx(1.0, abs=1e-6)
+def test_model_never_exceeds_the_proxy_box_and_is_fitted_to_it():
+    # depth 2x too large relative to width: the tightest axis (depth) sets the scale, nothing leaves the box
+    meshes, rep = F.fit_meshes([box((2, 1, 2))], category="storage.cabinet", box=BOX, azimuth_bin=0, up="+Y")
+    e = ext_of(meshes)[0]
+    assert e[0] <= BOX["w"] + 1e-9 and e[1] <= BOX["h"] + 1e-9 and e[2] <= BOX["d"] + 1e-9
+    assert rep["fit"] == "BOX" and rep["distortion_over_tolerance"] is True
     _, rep = F.fit_meshes([box((2, 1, 1.1))], category="storage.cabinet", box=BOX, azimuth_bin=0, up="+Y")
-    assert rep["fit"] == "BOX"
+    assert rep["fit"] == "BOX" and rep["distortion_over_tolerance"] is False
 
 
 def test_yaw_from_bin_then_snap_to_ninety():

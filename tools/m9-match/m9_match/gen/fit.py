@@ -297,8 +297,10 @@ def fit_meshes(meshes: list, *, category: str, box: dict, azimuth_bin: int, up: 
     lo, hi = allv.min(axis=0), allv.max(axis=0)
     ext = hi - lo
     dom = dominant_axis(category)
-    target = box["w"] if dom == "width" else box["h"]
-    s = target / max(ext[0] if dom == "width" else ext[1], 1e-9)
+    # Owner rule (2026-11-08): the scanned proxy box is the boundary; a generated model never leaves it. Scale uniformly
+    # by the tightest axis so every axis fits, then the editor stretches it to the exact box (fit BOX). The per-axis
+    # error below is how much that stretch distorts the generated proportions.
+    s = float(min(box[k] / max(ext[i], 1e-9) for i, k in ((0, "w"), (1, "h"), (2, "d"))))
     shift = np.array([-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2])
     for m in meshes:
         m.apply_translation(shift)
@@ -306,7 +308,7 @@ def fit_meshes(meshes: list, *, category: str, box: dict, azimuth_bin: int, up: 
     fext = ext * s
     err = {"w": fext[0] / box["w"] - 1, "h": fext[1] / box["h"] - 1, "d": fext[2] / box["d"] - 1}
     rep.update({"dominant_axis": dom, "scale": round(float(s), 6), "aspect_error": {k: round(float(v), 4) for k, v in err.items()},
-                "fit": "BOX" if all(abs(v) <= BOX_TOLERANCE for v in err.values()) else "UNIFORM",
+                "fit": "BOX", "distortion_over_tolerance": any(abs(v) > BOX_TOLERANCE for v in err.values()),
                 "fitted_extents_m": [round(float(v), 4) for v in fext], "fitted_tris": sum(len(m.faces) for m in meshes), "texture_kind": texture_kind(meshes)})
     return meshes, rep
 

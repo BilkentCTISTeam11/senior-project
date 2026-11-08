@@ -20,7 +20,7 @@ from .report import read_picks
 
 THREE = "https://cdn.jsdelivr.net/npm/three@0.170.0"
 IMPORT_MAP = json.dumps({"imports": {"three": f"{THREE}/build/three.module.js", "three/addons/": f"{THREE}/examples/jsm/"}})
-SLOTS = [(V2_ENDPOINT, ""), (V2_ENDPOINT, "v2")] + [(e, "") for e in ENDPOINT_SOURCE if e != V2_ENDPOINT]  # v1 and v2 side by side
+SLOTS = [(V2_ENDPOINT, ""), (V2_ENDPOINT, "v2")]  # SAM 3D v1 and v2 side by side (owner 2026-11-08: TRELLIS/Hunyuan dropped)
 SLUGS = {endpoint_slug(e, v): pick_key(e, v) for e, v in SLOTS}
 OBJ = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,79}")
 
