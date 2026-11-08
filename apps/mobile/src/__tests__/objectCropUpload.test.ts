@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
-import { cropFiles, cropsFlagged, uploadObjectCrops, type CropUploadDeps } from '../capture/objectCropUpload';
+import { cropFiles, cropsFlagged, pairSavedObjects, uploadObjectCrops, type CropUploadDeps } from '../capture/objectCropUpload';
 import { objectCropStats } from '../capture/objectCrops';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
@@ -9,6 +9,8 @@ jest.mock('../capture/objectCrops', () => ({ objectCropStats: jest.fn() }));
 
 const A = '0198F1A2-3B4C-7D5E-8F60-123456789ABC';
 const B = '0198F1A2-3B4C-7D5E-8F60-123456789ABD';
+const SAVED_A = '3ae7c38f-3abd-4157-8cb4-b4e4b4401574';
+const keptA = new Map([[A.toLowerCase(), SAVED_A]]);
 const manifest = {
   version: 1, scanId: 'scan',
   objects: [
@@ -31,7 +33,7 @@ function deps(overrides: Partial<CropUploadDeps> = {}) {
   } satisfies CropUploadDeps;
   return d;
 }
-const job = { roomId: 'room', rawScanId: 'scan', ownerKey: 'owner', keptObjectIds: [A.toLowerCase()] };
+const job = { roomId: 'room', rawScanId: 'scan', ownerKey: 'owner', keptObjects: keptA };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -41,16 +43,32 @@ beforeEach(() => {
 });
 
 describe('cropFiles', () => {
-  it('keeps only crops of kept objects, lower-cases ids and takes the index from the file name', () => {
-    const files = cropFiles(manifest, [A.toLowerCase()]);
-    expect(files.map((f) => [f.objectId, f.index, f.azimuthBin])).toEqual([[A.toLowerCase(), 0, 1], [A.toLowerCase(), 1, 4]]);
+  it('keeps only crops of kept objects, renames them to the saved id and takes the index from the file name', () => {
+    const files = cropFiles(manifest, keptA);
+    expect(files.map((f) => [f.objectId, f.index, f.azimuthBin, f.file])).toEqual([[SAVED_A, 0, 1, `${A}/0.jpg`], [SAVED_A, 1, 4, `${A}/1.jpg`]]);
     expect(files[0]!.meta).toEqual({ azimuthBin: 1, score: 0.9 });
   });
   it('ignores malformed entries (path outside the object folder, bad bin, bad shape)', () => {
     const bad = { objects: [{ objectId: A, crops: [{ file: `${B}/0.jpg`, azimuthBin: 1 }, { file: `${A}/9.jpg`, azimuthBin: 1 }, { file: `${A}/../x.jpg`, azimuthBin: 1 }, { file: `${A}/0.jpg`, azimuthBin: 8 }] }, 'x'] };
-    expect(cropFiles(bad, [A])).toEqual([]);
-    expect(cropFiles(null, [A])).toEqual([]);
-    expect(cropFiles({ objects: 5 }, [A])).toEqual([]);
+    expect(cropFiles(bad, keptA)).toEqual([]);
+    expect(cropFiles(null, keptA)).toEqual([]);
+    expect(cropFiles({ objects: 5 }, keptA)).toEqual([]);
+  });
+});
+
+describe('pairSavedObjects', () => {
+  it('pairs by position, skips objects without a RoomPlan id and lower-cases both ids', () => {
+    const pairs = pairSavedObjects(
+      [{ sourceId: A, category: 'seating.sofa' }, { sourceId: undefined, category: 'lighting.lamp' }, { sourceId: B, category: 'tables.table' }],
+      { capturedObjects: [{ id: 'S1', category: 'seating.sofa' }, { id: 'S2', category: 'lighting.lamp' }, { id: 'S3', category: 'tables.table' }] });
+    expect([...pairs]).toEqual([[A.toLowerCase(), 's1'], [B.toLowerCase(), 's3']]);
+  });
+  it('pairs nothing on a count or category mismatch or a missing document', () => {
+    const sent = [{ sourceId: A, category: 'seating.sofa' }, { sourceId: B, category: 'tables.table' }];
+    expect(pairSavedObjects(sent, { capturedObjects: [{ id: 'S1', category: 'seating.sofa' }] }).size).toBe(0);
+    expect(pairSavedObjects(sent, { capturedObjects: [{ id: 'S1', category: 'seating.sofa' }, { id: 'S2', category: 'seating.chair' }] }).size).toBe(0);
+    expect(pairSavedObjects(sent, { capturedObjects: [{ id: 'S1', category: 'seating.sofa' }, { id: 7, category: 'tables.table' }] }).size).toBe(0);
+    expect(pairSavedObjects(sent, undefined).size).toBe(0);
   });
 });
 
@@ -75,14 +93,14 @@ describe('uploadObjectCrops', () => {
     expect(await uploadObjectCrops(job, d)).toEqual({ skipped: null, uploaded: 2, failed: 0 });
     expect(d.put).toHaveBeenCalledTimes(2);
     const [roomId, crop, bytes] = (d.put as jest.Mock).mock.calls[0] as unknown as [string, { objectId: string; index: number; azimuthBin: number }, Uint8Array];
-    expect([roomId, crop.objectId, crop.index, crop.azimuthBin]).toEqual(['room', A.toLowerCase(), 0, 1]);
+    expect([roomId, crop.objectId, crop.index, crop.azimuthBin]).toEqual(['room', SAVED_A, 0, 1]);
     expect(Buffer.from(bytes).toString()).toBe(`${A}/0.jpg`);
-    expect(d.manifest).toHaveBeenCalledWith('room', { objects: [{ objectRef: A.toLowerCase(), crops: [{ index: 0, meta: { azimuthBin: 1, score: 0.9 } }, { index: 1, meta: { azimuthBin: 4, score: 0.7 } }] }] });
+    expect(d.manifest).toHaveBeenCalledWith('room', { objects: [{ objectRef: SAVED_A, crops: [{ index: 0, meta: { azimuthBin: 1, score: 0.9 } }, { index: 1, meta: { azimuthBin: 4, score: 0.7 } }] }] });
   });
   it('retries a network error or 5xx with backoff, and succeeds', async () => {
     const put = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ status: 503 }).mockResolvedValue({ status: 200 });
     const d = deps({ put });
-    const result = await uploadObjectCrops({ ...job, keptObjectIds: [A] }, d);
+    const result = await uploadObjectCrops({ ...job, keptObjects: new Map([[A.toLowerCase(), SAVED_A]]) }, d);
     expect(result.uploaded).toBe(2);
     expect(put).toHaveBeenCalledTimes(4);
     expect(d.sleep).toHaveBeenNthCalledWith(1, 1000);

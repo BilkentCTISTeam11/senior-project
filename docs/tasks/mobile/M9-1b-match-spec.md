@@ -155,7 +155,8 @@ next to the detector in `RoomCaptureHost.installDetector` (line ~106) only when 
 home path.
 
 **Per frame, on the shared consumer queue (budget: p95 <= 8 ms, no pixel conversion unless a crop wins).**
-- Stop completely at thermal `fair` (4a measured 100 s of fair in a 241 s scan, so expect crops from the cooler part).
+- Pause at thermal `serious` or worse. (Rev 3, 2026-11-08: the first M9-1b1 phone scan spent 200 of 321 s at `fair`; a stop
+  at `fair` left crops for 7 of 41 objects while the recorder's own cost stayed at p95 2.4 ms, so `fair` keeps recording.)
 - Read the live room with `room.peek()` like the sampler, take the cached `roomColorObjects(live)` whose capture key has a
   non-null catalogue slug. Geometry is live and un-reseated, which is consistent with the frames being projected.
 - New `roomCropProjectCorners`: project the 8 box corners with the sampler's maths but **no 5-95 % clipping** (only `z < 0`). Clip in
@@ -233,6 +234,10 @@ Constraints from the RoomPlan window so the later merge with `feature/p3-0-home-
   `CROPS_DISABLED`.
 - **Room-owner check:** `rooms` row with `id = :roomId, userId = caller, deletedAt: null` (as `designs.service.ts` line 277 does);
   otherwise 404.
+- **`objectRef` is the saved room object id** (rev 3, 2026-11-08). The phone records crops under RoomPlan identifiers, but the
+  server gives every captured object a new UUID on create. After the save the phone pairs the objects it sent with
+  `room.document.capturedObjects` by position (the server keeps the order), and uploads nothing if the count or any category
+  differs. The first phone scan uploaded under RoomPlan ids, so `run` found no crops for any object.
 - **Storage.** Key `u/<userId>/rooms/<roomId>/crops/<objectRef>/<index>.jpg` via `PrivateStorageService.put`. New migration
   `room_object_crops` (room id, object ref, index, key, bytes, `sha256`, `meta jsonb`, `created_at`, unique on
   `(room_id, object_ref, index)`). **Idempotent retries:** the same `sha256` on the same index returns 200 without writing; a different
@@ -331,6 +336,6 @@ All parts: local commits only, no push, no live DB; network only for the throttl
 
 ## 7. Open decisions for the owner
 
-1. Recorder stops at thermal `fair`: accept fewer crops late in a warm scan, or allow a lighter mode there? Decide after M9-1b1 data.
+1. ~~Recorder stops at thermal `fair`~~ Decided 2026-11-08 from the first scan's data: record at `fair`, pause at `serious`.
 2. Round 2 data: which other room or home (the 4-storey home needs the joint home spec first).
 3. Fewer than 59 accepted matches in round 2: a third batch, or accept the estimate for the first test.

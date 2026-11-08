@@ -9,6 +9,7 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import os
 import re
 import urllib.error
 import urllib.request
@@ -105,7 +106,10 @@ class S3Reader:
         missing = [k for k in ("S3_ENDPOINT", "S3_PRIVATE_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY") if not env.get(k)]
         if missing:
             raise ValueError(f"missing {missing} in {path}")
-        return cls(env["S3_ENDPOINT"], env["S3_PRIVATE_BUCKET"], env["S3_ACCESS_KEY_ID"], env["S3_SECRET_ACCESS_KEY"], env.get("S3_REGION") or "us-east-1", **kw)
+        # The API .env names the Mac's LAN host so the phone can reach MinIO; M9_MATCH_S3_ENDPOINT points the tool at the
+        # same server over loopback (still checked by __init__).
+        endpoint = os.environ.get("M9_MATCH_S3_ENDPOINT") or env["S3_ENDPOINT"]
+        return cls(endpoint, env["S3_PRIVATE_BUCKET"], env["S3_ACCESS_KEY_ID"], env["S3_SECRET_ACCESS_KEY"], env.get("S3_REGION") or "us-east-1", **kw)
 
     def _sign(self, key: str, now: dt.datetime) -> tuple[str, dict]:
         path = "/" + quote(self.bucket, safe="") + "/" + quote(key, safe="/")

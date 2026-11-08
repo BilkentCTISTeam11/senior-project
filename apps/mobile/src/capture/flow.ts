@@ -3,7 +3,7 @@ import { createDesign } from '../rooms/rooms.api';
 import { createCaptureRoom } from './capture.api';
 import { useSession } from '../auth/session';
 import { upsertCaptureSummary } from './summaryStorage';
-import { uploadObjectCrops } from './objectCropUpload';
+import { pairSavedObjects, uploadObjectCrops } from './objectCropUpload';
 import { suggestedObjectIndices, useCaptureStore } from './store';
 import { validateCapturedOpenings } from '../rooms/configurator';
 import { CAPTURE_CONSENT_TEXT_VERSION } from '../i18n';
@@ -72,9 +72,11 @@ export async function saveCapture(): Promise<string | null> {
       useCaptureStore.setState({ roomId });
       if (principalId && state.rawScanId) {
         // M9-1b3: after the save only, flagged accounts only (checked inside), never awaited and never failing the save.
-        const keptObjectIds = state.input.capturedObjects.flatMap((_, index) =>
-          convertedIds.includes(index) ? [] : [state.meta?.objects[index]?.sourceId ?? []].flat());
-        void uploadObjectCrops({ roomId, rawScanId: state.rawScanId, ownerKey: principalId, keptObjectIds }).catch(() => {});
+        // Uploaded under the saved object ids; the server keeps the order of `remaining`.
+        const sent = payloadInput.capturedObjects.flatMap((object, index) =>
+          convertedIds.includes(index) ? [] : [{ sourceId: state.meta?.objects[index]?.sourceId, category: object.category }]);
+        const keptObjects = pairSavedObjects(sent, room.document);
+        void uploadObjectCrops({ roomId, rawScanId: state.rawScanId, ownerKey: principalId, keptObjects }).catch(() => {});
       }
       if (principalId) {
         void upsertCaptureSummary(principalId, {

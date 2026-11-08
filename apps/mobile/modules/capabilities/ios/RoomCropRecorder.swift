@@ -22,7 +22,8 @@ private final class RoomCropPending: @unchecked Sendable {
 /// detector feature is on (mode != .off), so flag-off scans never create it or any directory.
 /// On the shared tap queue it does geometry and, for at most one winning object per frame, a vImage downscale of
 /// that region and a sharpness check (budget p95 <= 8 ms). RGB conversion, rotation, JPEG and disk writes run on its
-/// own bounded serial queue. Never retains the sample or its pixel buffer. Stops while thermal state is fair or worse.
+/// own bounded serial queue. Never retains the sample or its pixel buffer. Pauses while thermal state is serious or worse
+/// (the 11-08 scan spent 200 of 321 s at fair, which a fair stop turned into 7 of 41 objects; its cost is p95 2.4 ms).
 final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
   private let room: LiveRoomMailbox
   private let orientation: @Sendable () -> DetectorOrientation
@@ -59,7 +60,8 @@ final class RoomCropRecorder: RoomFrameConsumer, @unchecked Sendable {
     let start = CACurrentMediaTime()
     defer { cost.add((CACurrentMediaTime() - start) * 1000) }
     guard !isClosed, base != nil else { return }
-    guard ProcessInfo.processInfo.thermalState == .nominal else { reject(.thermal); return }
+    let thermal = ProcessInfo.processInfo.thermalState
+    guard thermal == .nominal || thermal == .fair else { reject(.thermal); return }
     guard case .normal = frame.trackingState else { reject(.tracking); return }
     guard let live = room.peek() else { return }
     let buffer = frame.capturedImage

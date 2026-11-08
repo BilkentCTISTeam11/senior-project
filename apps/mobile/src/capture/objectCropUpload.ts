@@ -52,20 +52,43 @@ export function cropsFlagged(me: Pick<Me, 'entitlements'> & { features?: readonl
   return !!me?.features?.includes('ROOM_DETECTOR') && !!me.entitlements.captureEnabled;
 }
 
-/** The crops of the manifest that belong to the objects kept in the saved room (ids compared case-insensitively). */
-export function cropFiles(manifest: unknown, keptObjectIds: readonly string[]): CropFile[] {
-  const kept = new Set(keptObjectIds.map((id) => id.toLowerCase()));
+/**
+ * Pairs each RoomPlan object id kept in the saved room with the id the server gave that object. The server assigns new
+ * ids on create and keeps the order, so `sent[i]` is `saved[i]`. Any count or category mismatch pairs nothing: crops
+ * are then not uploaded rather than attached to the wrong object.
+ */
+export function pairSavedObjects(
+  sent: readonly { sourceId?: string | null; category: string }[],
+  document: unknown,
+): Map<string, string> {
+  const pairs = new Map<string, string>();
+  const saved = (document as { capturedObjects?: unknown } | null | undefined)?.capturedObjects;
+  if (!Array.isArray(saved) || saved.length !== sent.length) return pairs;
+  for (let i = 0; i < sent.length; i++) {
+    const object = saved[i] as { id?: unknown; category?: unknown } | null;
+    if (typeof object?.id !== 'string' || object.category !== sent[i]!.category) return new Map();
+  }
+  sent.forEach((object, i) => { if (object.sourceId) pairs.set(object.sourceId.toLowerCase(), (saved[i] as { id: string }).id.toLowerCase()); });
+  return pairs;
+}
+
+/**
+ * The crops of the manifest that belong to the objects kept in the saved room. `kept` maps the RoomPlan id (the local
+ * crop folder, compared case-insensitively) to the saved room object id, which is the id the crops are uploaded under.
+ */
+export function cropFiles(manifest: unknown, kept: ReadonlyMap<string, string>): CropFile[] {
   const objects = (manifest as { objects?: unknown } | null)?.objects;
   if (!Array.isArray(objects)) return [];
   const files: CropFile[] = [];
   for (const object of objects as { objectId?: unknown; crops?: unknown }[]) {
-    if (typeof object?.objectId !== 'string' || !kept.has(object.objectId.toLowerCase()) || !Array.isArray(object.crops)) continue;
+    const savedId = typeof object?.objectId === 'string' ? kept.get(object.objectId.toLowerCase()) : undefined;
+    if (!savedId || !Array.isArray(object.crops)) continue;
     for (const crop of object.crops as Record<string, unknown>[]) {
       const match = typeof crop?.file === 'string' ? FILE.exec(crop.file) : null;
       const bin = crop?.azimuthBin;
-      if (!match || match[1]!.toLowerCase() !== object.objectId.toLowerCase() || typeof bin !== 'number' || !Number.isInteger(bin) || bin < 0 || bin > 7) continue;
+      if (!match || match[1]!.toLowerCase() !== (object.objectId as string).toLowerCase() || typeof bin !== 'number' || !Number.isInteger(bin) || bin < 0 || bin > 7) continue;
       const { file: _file, ...meta } = crop;
-      files.push({ objectId: object.objectId.toLowerCase(), index: Number(match[2]), file: crop.file as string, azimuthBin: bin, meta });
+      files.push({ objectId: savedId, index: Number(match[2]), file: crop.file as string, azimuthBin: bin, meta });
     }
   }
   return files;
@@ -105,7 +128,7 @@ const defaultDeps: CropUploadDeps = {
 };
 
 export async function uploadObjectCrops(
-  job: { roomId: string; rawScanId: string | null; ownerKey: string; keptObjectIds: readonly string[] },
+  job: { roomId: string; rawScanId: string | null; ownerKey: string; keptObjects: ReadonlyMap<string, string> },
   deps: CropUploadDeps = defaultDeps,
 ): Promise<CropUploadResult> {
   const result: CropUploadResult = { skipped: null, uploaded: 0, failed: 0 };
@@ -114,7 +137,7 @@ export async function uploadObjectCrops(
     if (!deps.flagged()) return { ...result, skipped: 'off' };
     const stats = await objectCropStats(job.ownerKey, job.rawScanId);
     if (!stats) return { ...result, skipped: 'unsupported' };
-    const files = cropFiles(stats.manifest, job.keptObjectIds);
+    const files = cropFiles(stats.manifest, job.keptObjects);
     if (!files.length) return { ...result, skipped: 'none' };
     const stored: CropFile[] = [];
     for (const crop of files) {
