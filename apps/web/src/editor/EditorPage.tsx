@@ -12,6 +12,7 @@ import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
 import { useEditorDeepLink } from './useEditorDeepLink';
+import { useApplyOpeningProduct } from './useOpeningsPersist';
 import { useEditorIntents } from './usePlaceProduct';
 import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
@@ -31,6 +32,7 @@ export function EditorPage() {
   const design = useDesign(designId);
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
+  const applyOpeningProduct = useApplyOpeningProduct();
   const store = useEditorStore();
   // CV3-01a (review C-F10): a design that needs a scene capability this build lacks opens read-only, so nothing is
   // edited that could never be saved.
@@ -39,7 +41,7 @@ export function EditorPage() {
   const editable = loaded && !outdatedScene;
   useEditorDeepLink(designId, editable);
   const [shareOpen, setShareOpen] = useState(false);
-  const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable);
+  const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable, applyOpeningProduct);
   // The notice goes once no default spot is left (removed, or the placement undone).
   const liveSpots = useDefaultSpotCount();
   // Task 58-A: duplicate (toolbar and Ctrl+D) reads the same plan limit as the catalogue from the store; undefined
@@ -107,7 +109,7 @@ export function EditorPage() {
     if (s.aiPhase === 'pending') return null;
     if (save.isPending) return t('editor.roomHeight.designSaveBusy');
     // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
-    if (autosave && s.roomSavePending) return null;
+    if (autosave && (s.roomSavePending || s.autosaveHold > 0)) return null;
     // CV3 (merge): after a too-large save, autosave stays off until a manual save succeeds (a pending autosave timer
     // is not cleared from here: doSave is read by an effect through doSaveRef, so it must not write the timer ref).
     if (autosave && autosaveOff.current) return null;
@@ -118,38 +120,50 @@ export function EditorPage() {
     }
     setSaveError(null);
     let message: string;
-    try {
-      const result = await save.mutateAsync({
-        scene: s.scene,
-        baseVersion: s.version,
-        name: s.name,
-        autosave,
-      });
-      s.markSaved(result.version, result.scene, { scene: s.scene, name: s.name });
-      // MOD-3 §3.1: refresh the modular catalogue for the scene the server now holds (a new group's system, its revisions).
-      void fetchModularCatalogueForScene(s.designId, result.scene).then((modular) => {
-        if (modular) useEditorStore.getState().setModularCatalogue(modular);
-      });
-      autosaveOff.current = false;
-      return null;
-    } catch (e) {
-      if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
-      else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
-        outdated.current = true;
-        message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
+    // CV2-19 C: a new-room default surface product the server refuses (delisted since the page loaded) is put back to the built-in
+    // key (only the target the refusal names) and the save is retried, once per target, so a stale default can never leave the design dirty and unsaveable.
+    const restored = new Set<string>();
+    for (;;) {
+      const sent = useEditorStore.getState();
+      try {
+        const result = await save.mutateAsync({
+          scene: sent.scene!,
+          baseVersion: sent.version,
+          name: sent.name,
+          autosave,
+        });
+        sent.markSaved(result.version, result.scene, { scene: sent.scene!, name: sent.name });
+        // MOD-3 §3.1: refresh the modular catalogue for the scene the server now holds (a new group's system, its revisions).
+        void fetchModularCatalogueForScene(s.designId, result.scene).then((modular) => {
+          if (modular) useEditorStore.getState().setModularCatalogue(modular);
+        });
+        autosaveOff.current = false;
+        return null;
+      } catch (e) {
+        // Cause-specific: only the ref whose target the refusal names, and each target once (the server names one target per refusal).
+        if (isApiError(e) && e.code === 'SURFACE_PRODUCT_INVALID' && (e.field === 'FLOOR' || e.field === 'WALL') && !restored.has(e.field)
+          && useEditorStore.getState().restoreBuiltinSurfaces(e.field)) {
+          restored.add(e.field);
+          continue;
+        }
+        if (isApiError(e) && e.code === 'VERSION_CONFLICT') message = t('editor.conflict');
+        else if (isApiError(e) && e.code === 'SCENE_CAPABILITY_REQUIRED') {
+          outdated.current = true;
+          message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
+        }
+        else if (isApiError(e) && (e.code === 'PAYLOAD_TOO_LARGE' || e.statusCode === 413)) {
+          autosaveOff.current = true;
+          message = t('apiErrors.PAYLOAD_TOO_LARGE');
+        }
+        else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
+          message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
+        else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
+          navigate('/plans', { state: { reason: 'quota' } });
+          return t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
+        } else message = toErrorText(t, e);
+        setSaveError(message);
+        return message;
       }
-      else if (isApiError(e) && (e.code === 'PAYLOAD_TOO_LARGE' || e.statusCode === 413)) {
-        autosaveOff.current = true;
-        message = t('apiErrors.PAYLOAD_TOO_LARGE');
-      }
-      else if (isApiError(e) && e.code === 'PLACEMENT_BLOCKED')
-        message = t('editor.blockedSave', { reason: blockedSaveReason(t, e.details) ?? t('apiErrors.PLACEMENT_BLOCKED') });
-      else if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') {
-        navigate('/plans', { state: { reason: 'quota' } });
-        return t('apiErrors.QUOTA_EXCEEDED', { defaultValue: toErrorText(t, e) });
-      } else message = toErrorText(t, e);
-      setSaveError(message);
-      return message;
     }
   };
   const saveNow = async () => {
@@ -170,16 +184,17 @@ export function EditorPage() {
   const lastChangeAt = useEditorStore((s) => s.lastChangeAt);
   const aiPhase = useEditorStore((s) => s.aiPhase);
   const roomSavePending = useEditorStore((s) => s.roomSavePending);
+  const autosaveHold = useEditorStore((s) => s.autosaveHold > 0);
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
-    if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt && !roomSavePending && aiPhase !== 'pending')
+    if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt && !roomSavePending && !autosaveHold && aiPhase !== 'pending')
       timer.current = window.setTimeout(() => void doSave(true), AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, lastChangeAt, roomSavePending, aiPhase]);
+  }, [dirty, lastChangeAt, roomSavePending, autosaveHold, aiPhase]);
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!useEditorStore.getState().readOnly && useEditorStore.getState().dirty)

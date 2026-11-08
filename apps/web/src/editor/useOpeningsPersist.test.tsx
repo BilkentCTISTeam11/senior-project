@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { emptyScene, rectangularRoomPolygon, type RoomDocument, type RoomOpening } from '@keyif/scene-schema';
 import { useEditorStore } from './editor.store';
 import { ApiError } from '../api/client';
-import { allOpeningsOf, useOpeningRemovePersister, useOpeningsPersist } from './useOpeningsPersist';
+import { allOpeningsOf, useApplyOpeningProduct, useOpeningRemovePersister, useOpeningsPersist } from './useOpeningsPersist';
+import type { EditorProduct } from './editor.api';
 
 vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: () => {} },
@@ -200,4 +201,48 @@ it('ROOM_DESIGNS_CHANGED keeps the draft door and does not reload the room', asy
   expect(apiGet).not.toHaveBeenCalled();
   expect(useEditorStore.getState().draftOpeningId).toBe('draft');
   expect(useEditorStore.getState().room!.openings.map((o) => o.id)).toContain('draft');
+});
+
+// ───────────── CV2-19 C: useApplyOpeningProduct ─────────────
+const applyHolder: { apply: ReturnType<typeof useApplyOpeningProduct> | null } = { apply: null };
+function ApplyProbe() {
+  const apply = useApplyOpeningProduct();
+  useEffect(() => {
+    applyHolder.apply = apply;
+  });
+  return null;
+}
+const DOOR_PRODUCT = { id: '00000000-0000-4000-8000-0000000000d1' } as EditorProduct;
+const serverAnswer = (version = 2) => ({ design: { version, scene: emptyScene('r') }, room: { id: 'r', updatedAt: 'later', document: room } });
+
+it('a default door (history: false) adds no undo entry and stays clean', async () => {
+  await mount(<ApplyProbe />);
+  apiGet.mockResolvedValue(serverAnswer());
+  const steps = useEditorStore.getState().past.length;
+  await act(async () => {
+    await applyHolder.apply!({ openingId: 'door', product: DOOR_PRODUCT, patch: null, history: false });
+  });
+  const state = useEditorStore.getState();
+  expect(state.past).toHaveLength(steps);
+  expect(state.dirty).toBe(false);
+  expect(state.version).toBe(2);
+  expect(state.scene!.openings?.[0]?.productId).toBe(DOOR_PRODUCT.id);
+});
+
+it('writes nothing to the store when the editor moved to another design while the call ran (switch or unmount)', async () => {
+  await mount(<ApplyProbe />);
+  let answer!: (value: unknown) => void;
+  apiGet.mockReturnValue(new Promise((done) => { answer = done; }));
+  const pending = applyHolder.apply!({ openingId: 'door', product: DOOR_PRODUCT, patch: null, history: false });
+  useEditorStore.getState().load({ designId: 'other', roomId: 'r2', name: 'O', version: 5, room, scene: emptyScene('r2'), products: [] });
+  const before = useEditorStore.getState();
+  await act(async () => {
+    answer(serverAnswer(9));
+    await pending;
+  });
+  const after = useEditorStore.getState();
+  expect(after.designId).toBe('other');
+  expect(after.version).toBe(5);
+  expect(after.scene).toBe(before.scene);
+  expect(after.room).toBe(before.room);
 });

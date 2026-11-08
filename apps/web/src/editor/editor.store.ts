@@ -40,6 +40,9 @@ import {
   alongWall,
   backFaceMidpoint,
   BASEBOARD_THICKNESS_MAX,
+  BUILTIN_FLOOR_KEY,
+  BUILTIN_WALL_KEY,
+  NEW_ROOM_SURFACE_PRODUCT_IDS,
   BASEBOARD_THICKNESS_MIN,
   ceilingElevationAt,
   clampFootprintToPolygon,
@@ -595,6 +598,8 @@ export interface EditorState {
   flushDesignSave: (() => Promise<string | null>) | undefined;
   /** Task 61-H review 5: a room save (design flush + room PATCH) is running; design autosave waits for it. */
   roomSavePending: boolean;
+  /** CV2-19 C: a counter, > 0 while a default-door sequence of a new room runs; autosave waits (a save would race the door POSTs' `baseVersion`). */
+  autosaveHold: number;
   /**
    * CV2-05v-3b: switches a placed item to a sibling of its product family (colour, material or size option), keeping its
    * id and pose, in ONE undo step. `current` is the freshly fetched present product (defaults to the cached one). The mount
@@ -662,6 +667,11 @@ export interface EditorState {
    */
   setOpeningProduct: (openingId: string, product: { productId: string; variantId?: string } | null) => void;
   /**
+   * CV2-19 C: the same change outside history (no undo step, no dirty): applied to the scene AND to every undo/redo entry, so an undo of an
+   * earlier step keeps the product the (room-level, server-side) default door fit already made.
+   */
+  setOpeningProductQuiet: (openingId: string, product: { productId: string; variantId?: string } | null) => void;
+  /**
    * AI-07 E6f: after an approved opening resize (the room PATCH already went through `setRoom`), fits the suggested product and
    * widens the curtain rails over the old opening span in ONE commit, so one undo takes both back (the room change stays, as
    * in task 50-A). Locked like every editing action while a proposal is pending or in review.
@@ -695,6 +705,22 @@ export interface EditorState {
    * ceiling, lamp entries at 3000 K, `lighting.defaultSpotIds` and `defaultSpotsOn: true`. Returns how many were placed.
    */
   addDefaultSpots: (product: EditorProduct, points: readonly (readonly [number, number])[]) => number;
+  /**
+   * CV2-19 C: the new-room defaults in ONE commit (one undo step): the default wall and floor catalogue products (keeping the scene's
+   * built-in keys as the MaterialRef fallback) and, when `spots` is given, the default ceiling spots. A ref that already carries a
+   * product is kept. Door products go through the server path (`useApplyOpeningProduct`), never through here.
+   */
+  applyNewRoomDefaults: (input: {
+    wall?: EditorProduct | null;
+    floor?: EditorProduct | null;
+    spots?: { product: EditorProduct; points: readonly (readonly [number, number])[] } | null;
+  }) => { wall: boolean; floor: boolean; spots: number };
+  /**
+   * CV2-19 C: the autosave fallback. Puts the built-in keys back for every wall/floor ref that still names a new-room default product
+   * (the server refused it) AND whose target the refusal names (`target`), outside history, keeping the scene dirty so the retry saves it.
+   * False when nothing of that target was stale.
+   */
+  restoreBuiltinSurfaces: (target: 'FLOOR' | 'WALL') => boolean;
   /** CV2-16c2: the "Varsayılan spotlar" switch; off keeps the spots placed and priced, without light or glow. One commit. */
   setDefaultSpotsOn: (on: boolean) => void;
   /** CV2-16c2: "Varsayılan spotları kaldır": removes every default spot in one commit. */
@@ -2731,6 +2757,52 @@ const MODULAR_RESULT_ACTIONS = new Set([
 
 /** AI-06: the actions of the AI flow itself; they stay callable while a proposal is pending or under review. */
 export const AI_ACTIONS = new Set(['setAiPhase', 'setAiPreview', 'applyAiProposal']);
+/** CV2-16c2: the placed default ceiling spots for `points` (empty when the product has no model). */
+function defaultSpotItems(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: Record<string, EditorProduct>,
+  product: EditorProduct,
+  points: readonly (readonly [number, number])[],
+): PlacedItem[] {
+  if (points.length === 0 || !product.asset?.glbUrl) return [];
+  const prefix = newId();
+  return points.map(([x, z], index) => {
+    const position = { x, y: 0, z };
+    return {
+      id: defaultSpotItemId(prefix, index),
+      productId: product.id,
+      variantId: null,
+      assetVersion: product.asset?.version ?? 1,
+      position: {
+        x,
+        y: pinnedY(room, scene, { id: 'default-spot', productId: product.id, position, anchor: 'CEILING' }, { ...products, [product.id]: product }, product, undefined, 0) ?? 0,
+        z,
+      },
+      rotationY: 0,
+      anchor: 'CEILING',
+      origin: 'MANUAL',
+    } satisfies PlacedItem;
+  });
+}
+
+/** The scene with the default spots, their lighting entries and the design-wide switch added. */
+function withDefaultSpots(s: SceneDocument, items: PlacedItem[]): SceneDocument {
+  return {
+    ...s,
+    items: [...s.items, ...items],
+    lighting: {
+      ...s.lighting,
+      fixtures: [
+        ...(s.lighting.fixtures ?? []),
+        ...items.map((item) => ({ itemId: item.id, on: true, intensity: 1, colorTemp: DEFAULT_SPOT_COLOR_TEMP })),
+      ],
+      defaultSpotIds: [...(s.lighting.defaultSpotIds ?? []), ...items.map((item) => item.id)],
+      defaultSpotsOn: true,
+    },
+  };
+}
+
 /**
  * Actions that still work while `aiPhase !== 'idle'`: `commit` (every user-facing mutation is itself locked, and
  * `applyAiProposal` needs it), `markSaved` (a save in flight keeps the editor version current), `addProducts` (the
@@ -2911,6 +2983,7 @@ const state: EditorState = {
   placementLimit: undefined,
   flushDesignSave: undefined,
   roomSavePending: false,
+  autosaveHold: 0,
   customFurnitureBaseline: emptyFurnitureBaseline(),
   templates: new Map(),
   customFurnitureEnabled: false,
@@ -4587,6 +4660,11 @@ const state: EditorState = {
       };
     }),
   setOpeningProduct: (openingId, product) => get().commit((s) => withOpeningProduct(s, openingId, product)),
+  setOpeningProductQuiet: (openingId, product) =>
+    set((s) => {
+      const apply = (scene: SceneDocument) => withOpeningProduct(scene, openingId, product);
+      return { scene: s.scene ? apply(s.scene) : s.scene, past: s.past.map(apply), future: s.future.map(apply) };
+    }),
   fitOpeningProduct: (openingId, product, railPatch) => {
     const { room, products } = get();
     if (!room) return;
@@ -4781,41 +4859,51 @@ const state: EditorState = {
     }),
   addDefaultSpots: (product, points) => {
     const { room, scene } = get();
-    if (!room || !scene || points.length === 0 || !product.asset?.glbUrl) return 0;
-    const prefix = newId();
-    const items: PlacedItem[] = points.map(([x, z], index) => {
-      const position = { x, y: 0, z };
-      return {
-        id: defaultSpotItemId(prefix, index),
-        productId: product.id,
-        variantId: null,
-        assetVersion: product.asset?.version ?? 1,
-        position: {
-          x,
-          y:
-            pinnedY(room, scene, { id: 'default-spot', productId: product.id, position, anchor: 'CEILING' }, { ...get().products, [product.id]: product }, product, undefined, 0) ?? 0,
-          z,
-        },
-        rotationY: 0,
-        anchor: 'CEILING',
-        origin: 'MANUAL',
-      };
-    });
+    if (!room || !scene) return 0;
+    const items = defaultSpotItems(room, scene, get().products, product, points);
+    if (items.length === 0) return 0;
     get().addProducts([product]);
-    get().commit((s) => ({
-      ...s,
-      items: [...s.items, ...items],
-      lighting: {
-        ...s.lighting,
-        fixtures: [
-          ...(s.lighting.fixtures ?? []),
-          ...items.map((item) => ({ itemId: item.id, on: true, intensity: 1, colorTemp: DEFAULT_SPOT_COLOR_TEMP })),
-        ],
-        defaultSpotIds: [...(s.lighting.defaultSpotIds ?? []), ...items.map((item) => item.id)],
-        defaultSpotsOn: true,
-      },
-    }));
+    get().commit((s) => withDefaultSpots(s, items));
     return items.length;
+  },
+  applyNewRoomDefaults: ({ wall, floor, spots }) => {
+    const { room, scene } = get();
+    if (!room || !scene) return { wall: false, floor: false, spots: 0 };
+    // CV2-19 C: only the untouched built-ins are replaced: a ref with a product, another key or per-wall overrides is left alone.
+    const wallRef: MaterialRef | null =
+      wall && scene.walls.length === 0 && !scene.defaultWall.productId && scene.defaultWall.key === BUILTIN_WALL_KEY
+        ? { key: BUILTIN_WALL_KEY, productId: wall.id }
+        : null;
+    const floorRef: MaterialRef | null =
+      floor && !scene.floor.productId && scene.floor.key === BUILTIN_FLOOR_KEY ? { key: BUILTIN_FLOOR_KEY, productId: floor.id } : null;
+    const items = spots ? defaultSpotItems(room, scene, get().products, spots.product, spots.points) : [];
+    if (!wallRef && !floorRef && items.length === 0) return { wall: false, floor: false, spots: 0 };
+    get().addProducts([...(wallRef && wall ? [wall] : []), ...(floorRef && floor ? [floor] : []), ...(items.length > 0 && spots ? [spots.product] : [])]);
+    // ONE commit, so one undo step reverts the wall, the floor and the spots together.
+    get().commit((s) => {
+      let next = s;
+      if (wallRef) next = { ...next, defaultWall: wallRef, walls: [] };
+      if (floorRef) next = { ...next, floor: floorRef };
+      return items.length > 0 ? withDefaultSpots(next, items) : next;
+    });
+    return { wall: !!wallRef, floor: !!floorRef, spots: items.length };
+  },
+  restoreBuiltinSurfaces: (target) => {
+    const { scene } = get();
+    if (!scene) return false;
+    const stale = (ref: MaterialRef | undefined) => !!ref?.productId && NEW_ROOM_SURFACE_PRODUCT_IDS.includes(ref.productId);
+    const floor = target === 'FLOOR' && stale(scene.floor);
+    const wall = target === 'WALL' && (stale(scene.defaultWall) || scene.walls.some((w) => stale(w.material)));
+    if (!floor && !wall) return false;
+    const next: SceneDocument = {
+      ...scene,
+      floor: floor ? { key: BUILTIN_FLOOR_KEY } : scene.floor,
+      defaultWall: wall && stale(scene.defaultWall) ? { key: BUILTIN_WALL_KEY } : scene.defaultWall,
+      walls: wall ? scene.walls.map((w) => (stale(w.material) ? { ...w, material: { key: BUILTIN_WALL_KEY } } : w)) : scene.walls,
+    };
+    // Outside history: the stale refs are repaired in place and the scene stays dirty for the retry (a repair is not an edit to undo).
+    set({ scene: next, dirty: true, lastChangeAt: Date.now() });
+    return true;
   },
   setDefaultSpotsOn: (on) =>
     get().commit((s) => {

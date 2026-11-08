@@ -8,9 +8,18 @@ import { cn } from '../../lib/cn';
 import { catalogQueryKey, readSurfaceNav, type SurfaceMemoryKey, writeSurfaceNav } from '../catalogMemory';
 import { fetchProductsBatch, type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
+import { libraryTabHidden, SHOW_BUILTIN_FINISHES } from '../builtinFinishes';
+import { materialByKey } from '../materials';
 import { productSurfaceRef, resolveSurface, type SurfaceTarget } from '../surfaceProducts';
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { useCatalogScrollMemory, useSheetScrollBox } from './useCatalogScrollMemory';
+
+/** Same cache policy as the product catalogue (60-D): a reopen restores its pages without a refetch burst. */
+const SURFACE_CATALOG_CACHE = { staleTime: 5 * 60_000, gcTime: 30 * 60_000 } as const;
+
+/** The catalogue listing query of a surface target; the hide-library probe and the Katalog tab share it, so one cache entry serves both. */
+const surfaceCatalogQuery = (target: SurfaceTarget, q?: string) =>
+  ({ kind: 'SURFACE', surfaceTarget: target, q: q || undefined, pageSize: 24 }) as const;
 
 interface Props {
   target: SurfaceTarget;
@@ -23,6 +32,11 @@ interface MemoryProps {
   memoryKey?: SurfaceMemoryKey;
   /** 60-F (S4): false for a picker inside a card of a multi-card sheet, where restoring a scroll would move the cards. */
   scrollMemory?: boolean;
+  /**
+   * CV2-19 C: this picker may hide its Kütüphane (built-in) tab while the catalogue has products for its target. Only the floor and
+   * wall pickers opt in; the ceiling, the structure finishes and any other user keep the library. Off with `SHOW_BUILTIN_FINISHES`.
+   */
+  hideLibrary?: boolean;
 }
 
 /**
@@ -36,9 +50,23 @@ export function SurfacePicker({
   onPick,
   memoryKey = target,
   scrollMemory = true,
+  hideLibrary = false,
   children,
 }: Props & MemoryProps & { children: ReactNode }) {
   const { t } = useTranslation();
+  // CV2-19 C: the probe is the catalogue tab's unfiltered query (`surfaceCatalogQuery`, one definition), so it costs no extra request once the tab is open.
+  const probeOn = hideLibrary && !SHOW_BUILTIN_FINISHES;
+  const probe = useInfiniteProducts(surfaceCatalogQuery(target), { ...SURFACE_CATALOG_CACHE, enabled: probeOn });
+  const libraryHidden = libraryTabHidden({
+    hideLibrary,
+    target,
+    catalogCount: probe.data ? (probe.data.pages[0]?.items.length ?? 0) : null,
+    catalogError: probe.isError,
+    show: SHOW_BUILTIN_FINISHES,
+  });
+  // While the probe is still loading nothing hidden can be decided: open the catalogue (no flash of the library, no tab bar yet).
+  const probing = probeOn && probe.isPending && probe.fetchStatus === 'fetching';
+  const catalogOnly = libraryHidden || probing;
   const [segment, setSegmentState] = useState<'library' | 'catalog'>(
     () => readSurfaceNav(memoryKey).segment ?? (current.productId ? 'catalog' : 'library'),
   );
@@ -51,8 +79,17 @@ export function SurfacePicker({
   const products = useEditorStore((s) => s.products);
   const resolved = resolveSurface(current, products, target);
   const segments = ['library', 'catalog'] as const;
+  // The remembered segment never opens a hidden tab.
+  const activeSegment = catalogOnly ? 'catalog' : segment;
+  const builtinName = !current.productId && !resolved.product ? t(`editor.materials.${materialByKey(current.key).nameKey}`) : null;
   return (
     <div>
+      {catalogOnly && builtinName && !probing && (
+        <p data-testid="surface-current-builtin" className="mb-3 text-xs text-ink-600">
+          {t('editor.surfaceProducts.currentBuiltin', { name: builtinName })}
+        </p>
+      )}
+      {!catalogOnly && (
       <div
         role="tablist"
         aria-label={t('editor.surfaceProducts.source')}
@@ -87,8 +124,9 @@ export function SurfacePicker({
           </button>
         ))}
       </div>
+      )}
       {/* 60-F review: the tab may open on Kütüphane (remembered) while a catalogue product is applied: name it. */}
-      {segment === 'library' && resolved.product && (
+      {activeSegment === 'library' && resolved.product && (
         <p data-testid="surface-current-product" className="mb-3 text-xs text-ink-600">
           {t('editor.surfaceProducts.current', { name: resolved.product.name })}
         </p>
@@ -98,8 +136,8 @@ export function SurfacePicker({
           {t('editor.surfaceProducts.unavailable')}
         </p>
       )}
-      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${segment}`}>
-        {segment === 'library' ? (
+      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={catalogOnly ? undefined : `${id}-${segment}`}>
+        {activeSegment === 'library' ? (
           children
         ) : (
           <SurfaceCatalog
@@ -115,23 +153,20 @@ export function SurfacePicker({
   );
 }
 
-/** Same cache policy as the product catalogue (60-D): a reopen restores its pages without a refetch burst. */
-const SURFACE_CATALOG_CACHE = { staleTime: 5 * 60_000, gcTime: 30 * 60_000 } as const;
-
 function SurfaceCatalog({
   target,
   current,
   onPick,
   memoryKey,
   scrollMemory,
-}: Props & Required<MemoryProps>) {
+}: Props & Required<Omit<MemoryProps, "hideLibrary">>) {
   const { t } = useTranslation();
   const [q, setQState] = useState(() => readSurfaceNav(memoryKey).q ?? '');
   const setQ = (value: string) => {
     setQState(value);
     writeSurfaceNav(memoryKey, { q: value });
   };
-  const query = { kind: 'SURFACE', surfaceTarget: target, q: q || undefined, pageSize: 24 } as const;
+  const query = surfaceCatalogQuery(target, q);
   const listing = useInfiniteProducts(query, SURFACE_CATALOG_CACHE);
   const pages = listing.data?.pages ?? [];
   // 60-F B2: one batch query per listing page, so a new page never re-keys (and blanks) the cards already shown.
