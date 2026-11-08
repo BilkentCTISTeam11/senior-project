@@ -125,13 +125,15 @@ def run_room(
             body = crop_source.get(c.storage_key)
             if hashlib_sha(body) != c.sha256:
                 raise RuntimeError(f"crop {c.storage_key}: sha256 differs from the database row")
-            fn = f"{c.index}.jpg"
+            # MATCH keeps the historic "<index>.jpg"; every other kind is prefixed so a GEN and a MATCH crop with the same index never overwrite each other
+            stem = str(c.index) if c.kind == "MATCH" else f"{c.kind.lower()}-{c.index}"
+            fn = f"{stem}.jpg"
             (odir / fn).write_bytes(body)
             im = Image.open(io.BytesIO(body))
             im.load()
             imgs.append(tight_crop(im.convert("RGB"), (c.meta or {}).get("boxInCrop")))
             bins.append(c.azimuth_bin)
-            files.append({"index": c.index, "file": f"crops/{obj['id']}/{fn}", "azimuth_bin": c.azimuth_bin})
+            files.append({"index": c.index, "kind": c.kind, "key": stem, "file": f"crops/{obj['id']}/{fn}", "azimuth_bin": c.azimuth_bin})
         vecs = l2_normalise(backend.embed_images(imgs))
         pids = {c.product_id for c in cands}
         sel = [(r, i) for i, r in enumerate(gallery_rows) if r.product_id in pids]

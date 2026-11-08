@@ -1,4 +1,4 @@
-"""python -m m9_match <images|embed|features|search|bakeoff|run|families|merge|review|calibrate|selfcal> ..."""
+"""python -m m9_match <images|embed|features|search|bakeoff|run|families|merge|review|calibrate|selfcal|gen|trial> ..."""
 from __future__ import annotations
 
 import argparse
@@ -335,6 +335,12 @@ def _cmd_gen(a, **kw) -> int:
     return cmd_gen(a, **kw)
 
 
+def _cmd_trial(a, **kw) -> int:
+    from .trial.cli import cmd_trial
+
+    return cmd_trial(a, **kw)
+
+
 def _gen_errors() -> tuple:
     from .gen.fal import FalError
     from .gen.ledger import LedgerRefused
@@ -420,13 +426,16 @@ def build_parser() -> argparse.ArgumentParser:
     from .gen import cli as gen_cli
 
     gen_cli.add_parser(sub)
+    from .trial import cli as trial_cli
+
+    trial_cli.add_parser(sub)
     return p
 
 
 def main(argv=None, **kw) -> int:
     a = build_parser().parse_args(argv)
     try:
-        return {"images": cmd_images, "embed": cmd_embed, "features": cmd_features, "search": cmd_search, "bakeoff": cmd_bakeoff, "run": cmd_run, "families": cmd_families, "merge": cmd_merge, "review": cmd_review, "calibrate": cmd_calibrate, "selfcal": cmd_selfcal, "gen": _cmd_gen}[a.cmd](a, **kw)
+        return {"images": cmd_images, "embed": cmd_embed, "features": cmd_features, "search": cmd_search, "bakeoff": cmd_bakeoff, "run": cmd_run, "families": cmd_families, "merge": cmd_merge, "review": cmd_review, "calibrate": cmd_calibrate, "selfcal": cmd_selfcal, "gen": _cmd_gen, "trial": _cmd_trial}[a.cmd](a, **kw)
     except (ValueError, imagejob.UrlRejected, *_gen_errors()) as ex:
         print(f"error: {ex}", file=sys.stderr)
         return 2

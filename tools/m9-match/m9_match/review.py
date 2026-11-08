@@ -140,7 +140,7 @@ def render_room(report: dict, labels: list[dict]) -> str:
         b = o["box"]
         parts.append(f'<p class="muted">{_f(b["w"],2)} × {_f(b["h"],2)} × {_f(b["d"],2)} m · renk {_e(o.get("colorHex"))} · kanıt {o["evidence"]["crops"]} kare / {o["evidence"]["bins"]} açı'
                      f' · karar {_e(o["decision"])} / {_e(o.get("abstain_code"))} · olurdu: {_e(o.get("would_be"))}</p>')
-        parts.append('<div class="crops">' + "".join(f'<a href="/crop/{_e(room)}/{_e(oid)}/{int(c["index"])}" target="_blank"><img src="/crop/{_e(room)}/{_e(oid)}/{int(c["index"])}" alt="kırpma"></a>' for c in o["crops"]) + "</div>")
+        parts.append('<div class="crops">' + "".join(f'<a href="/crop/{_e(room)}/{_e(oid)}/{_e(c.get("key", c["index"]))}" target="_blank"><img src="/crop/{_e(room)}/{_e(oid)}/{_e(c.get("key", c["index"]))}" alt="kırpma"></a>' for c in o["crops"]) + "</div>")
         parts.append('<div class="cands">')
         for c in o["candidates"]:
             pid, d = c["product_id"], c["dims"]
@@ -215,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             rep = load_report(m.group(1))
             return self._send(200, render_room(rep, read_labels(m.group(1))).encode()) if rep else self._send(404, b"yok", "text/plain")
-        m = re.fullmatch(r"/crop/([A-Za-z0-9._-]{1,80})/([A-Za-z0-9._-]{1,80})/(\d{1,2})", path)
+        m = re.fullmatch(r"/crop/([A-Za-z0-9._-]{1,80})/([A-Za-z0-9._-]{1,80})/((?:gen-)?\d{1,2})", path)
         if m:
             p = data_root() / "runs" / m.group(1) / "crops" / m.group(2) / f"{m.group(3)}.jpg"
             return self._send(200, p.read_bytes(), "image/jpeg") if p.is_file() else self._send(404, b"yok", "text/plain")
