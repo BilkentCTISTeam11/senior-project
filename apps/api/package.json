@@ -22,6 +22,7 @@
     "seed:bootstrap": "tsx prisma/seed-bootstrap.ts",
     "detector:register": "tsx src/scripts/detector-register.ts",
     "crops:purge": "tsx src/scripts/crops-purge.ts",
+    "m9:trial": "tsx src/scripts/m9-trial/cli.ts",
     "config-line:seed": "nest build && node dist/config-lines/seed/cli.js",
     "generate:fixture-models": "tsx prisma/seed/generateFixtureModels.ts",
     "generate:building-elements": "tsx prisma/seed/generateBuildingElementModels.ts",
