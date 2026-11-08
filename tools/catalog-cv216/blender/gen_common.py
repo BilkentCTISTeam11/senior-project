@@ -151,11 +151,15 @@ def _compact(doc, binary):
     return bytes(out)
 
 
-def patch_glb(data, material_textures, glass_volume, generator):
+def patch_glb(data, material_textures, glass_volume, generator, overrides=None):
     """Embed baked textures and glass volume into an exported GLB; the exporter's own images/textures are stripped first.
 
-    `material_textures`: {materialName: {"baseColor": (bytes, mime), "orm": (bytes, mime), "normal": (bytes, mime)}}.
-    `glass_volume`: {"thickness": m, "attenuationDistance": m, "attenuationColor": [r, g, b]} applied to every `Glass*` material.
+    `material_textures`: {materialName: {"baseColor": (bytes, mime), "orm": (bytes, mime), "normal": (bytes, mime)}}; `orm` and `normal`
+    may be left out (a base-colour-only material, e.g. a sheer fabric), then the pbr factors come from `overrides`.
+    `glass_volume`: {"thickness": m, "attenuationDistance": m, "attenuationColor": [r, g, b]} applied to every `Glass*` material
+    (None: no glass volume at all, as for textiles).
+    `overrides` (None keeps the door behaviour byte for byte): {materialName: {"alphaMode": "BLEND"|"OPAQUE", "alpha": a, "doubleSided": bool,
+    "pbr": {...pbrMetallicRoughness keys...}, "extensions": {...}}}. With overrides, `extensionsUsed` is recomputed from the materials.
     Empty top-level arrays are never written (glTF requires minItems 1).
     """
     doc, binary = parse_glb(data)
@@ -196,18 +200,44 @@ def patch_glb(data, material_textures, glass_volume, generator):
         mat = materials[name]
         pbr = mat.setdefault("pbrMetallicRoughness", {})
         base = add_image(tex["baseColor"][0], tex["baseColor"][1], f"{name}_basecolor")
-        orm = add_image(tex["orm"][0], tex["orm"][1], f"{name}_orm")
-        nrm = add_image(tex["normal"][0], tex["normal"][1], f"{name}_normal")
         pbr["baseColorTexture"] = {"index": base}
         pbr["baseColorFactor"] = [1.0, 1.0, 1.0, 1.0]
-        pbr["metallicRoughnessTexture"] = {"index": orm}
-        pbr["metallicFactor"] = 1.0
-        pbr["roughnessFactor"] = 1.0
-        mat["occlusionTexture"] = {"index": orm}
-        mat["normalTexture"] = {"index": nrm, "scale": 1.0}
+        if "orm" in tex:
+            orm = add_image(tex["orm"][0], tex["orm"][1], f"{name}_orm")
+            pbr["metallicRoughnessTexture"] = {"index": orm}
+            pbr["metallicFactor"] = 1.0
+            pbr["roughnessFactor"] = 1.0
+            mat["occlusionTexture"] = {"index": orm}
+        if "normal" in tex:
+            nrm = add_image(tex["normal"][0], tex["normal"][1], f"{name}_normal")
+            mat["normalTexture"] = {"index": nrm, "scale": 1.0}
+    for name in sorted(overrides or {}):
+        if name not in materials:
+            raise ValueError(f"patch_glb: override for material {name} not in the GLB")
+        ov, mat = overrides[name], materials[name]
+        pbr = mat.setdefault("pbrMetallicRoughness", {})
+        pbr.update(ov.get("pbr", {}))
+        if "alpha" in ov:
+            col = list(pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1.0]))
+            col[3] = ov["alpha"]
+            pbr["baseColorFactor"] = col
+        if ov.get("alphaMode", "OPAQUE") == "OPAQUE":
+            mat.pop("alphaMode", None)
+        else:
+            mat["alphaMode"] = ov["alphaMode"]
+        mat.pop("alphaCutoff", None)
+        if ov.get("doubleSided"):
+            mat["doubleSided"] = True
+        else:
+            mat.pop("doubleSided", None)
+        mat.pop("extensions", None)
+        if ov.get("extensions"):
+            mat["extensions"] = ov["extensions"]
     used = set(doc.get("extensionsUsed", []))
+    if overrides is not None:
+        used = {e for m in materials.values() for e in m.get("extensions", {})}
     for name, mat in materials.items():
-        if name.startswith("Glass"):
+        if glass_volume is not None and name.startswith("Glass"):
             ext = mat.setdefault("extensions", {})
             ext["KHR_materials_volume"] = {
                 "thicknessFactor": glass_volume["thickness"],
@@ -808,6 +838,116 @@ def export_glb(objects, path):
         export_extras=False,
         export_animations=False,
     )
+
+
+# ---- render-room materials shared by the door and textile generators ----------------------------------
+
+
+def plaster_mat():
+    m, nt, out = newmat("plaster_r")
+    oc = obj_coord(nt)
+    n1 = noise(nt, mapping(nt, oc, (1, 1, 1)), 2.0, 4, 0.6)
+    n2 = noise(nt, mapping(nt, oc, (1, 1, 1)), 350.0, 3, 0.6)
+    color = (0.66, 0.62, 0.56, 1)
+    col = mixc(nt, math_(nt, "MULTIPLY", n1, 0.25), color, (color[0] * 0.88, color[1] * 0.88, color[2] * 0.87, 1))
+    pr = principled(nt, Base_Color=col, Roughness=0.88, Normal=bump(nt, n2, 0.35, 0.0006))
+    finish(nt, out, pr.outputs[0])
+    return m
+
+
+def parquet_mat():
+    m, nt, out = newmat("parquet_r")
+    oc = obj_coord(nt)
+    pm = mapping(nt, oc, (1, 1, 1), (0, 0, 0), (0, 0, math.pi / 2))
+    br = N(nt, "ShaderNodeTexBrick", offset=0.0, offset_frequency=2, squash=1.0, squash_frequency=2)
+    br.inputs["Color1"].default_value = (0.23, 0.125, 0.055, 1)
+    br.inputs["Color2"].default_value = (0.34, 0.205, 0.10, 1)
+    br.inputs["Mortar"].default_value = (0.01, 0.007, 0.005, 1)
+    br.inputs["Scale"].default_value = 1.0
+    br.inputs["Mortar Size"].default_value = 0.0015
+    br.inputs["Mortar Smooth"].default_value = 0.25
+    br.inputs["Bias"].default_value = 0.0
+    br.inputs["Brick Width"].default_value = 1.2
+    br.inputs["Row Height"].default_value = 0.19
+    nt.links.new(pm, br.inputs["Vector"])
+    gp = mapping(nt, oc, (3.0, 140.0, 1.0), (0, 0, 0), (0, 0, math.pi / 2))
+    wv = N(nt, "ShaderNodeTexWave", wave_type="BANDS", bands_direction="Y", wave_profile="SIN")
+    wv.inputs["Scale"].default_value = 1.0
+    wv.inputs["Distortion"].default_value = 6.0
+    wv.inputs["Detail"].default_value = 2.0
+    nt.links.new(gp, wv.inputs["Vector"])
+    col = mixc(nt, math_(nt, "MULTIPLY", wv.outputs["Fac"], 0.35), br.outputs["Color"], (0.2, 0.11, 0.05, 1))
+    pr = principled(nt, Base_Color=col, Roughness=0.38, Normal=bump(nt, br.outputs["Fac"], 0.5, 0.0015))
+    pr.inputs["Coat Weight"].default_value = 0.15
+    finish(nt, out, pr.outputs[0])
+    return m
+
+
+# ---- textile helpers (CV2-16g3a) ----------------------------------------------------------------------
+
+
+def png_encode(arr_u8):
+    """Deterministic 8-bit PNG (RGB or RGBA) of an (h, w, c) uint8 array with image rows BOTTOM-UP (Blender order; the file is written top-down).
+    Sub filter + zlib level 9; no metadata chunks."""
+    import zlib  # noqa: PLC0415
+
+    import numpy as np  # noqa: PLC0415
+
+    a = np.ascontiguousarray(arr_u8[::-1])
+    h, w, c = a.shape
+    sub = a.copy()
+    sub[:, 1:, :] = (a[:, 1:, :].astype(np.int16) - a[:, :-1, :].astype(np.int16)).astype(np.uint8)
+    raw = np.concatenate([np.ones((h, 1), dtype=np.uint8), sub.reshape(h, w * c)], axis=1).tobytes()
+
+    def chunk(tag, body):
+        crc = zlib.crc32(tag + body) & 0xFFFFFFFF
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6 if c == 4 else 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+
+
+def shift_xyz(ob, dx, dy, dz):
+    """Translate the mesh data (not the object) and re-quantise to 0.1 micron so exact extremes stay exact."""
+    for v in ob.data.vertices:
+        v.co = Vector((round(v.co.x + dx, 7) + 0.0, round(v.co.y + dy, 7) + 0.0, round(v.co.z + dz, 7) + 0.0))
+    ob.data.update()
+
+
+def bbox_of(objs):
+    """((minx, miny, minz), (maxx, maxy, maxz)) of the meshes' vertices (objects are at identity transform)."""
+    lo, hi = [1e9] * 3, [-1e9] * 3
+    for ob in objs:
+        for v in ob.data.vertices:
+            for i in range(3):
+                lo[i] = min(lo[i], v.co[i])
+                hi[i] = max(hi[i], v.co[i])
+    return tuple(lo), tuple(hi)
+
+
+def torus_x(name, center, R, r, mat, major=16, minor=8, product=True):
+    """Ring with its hole axis along x (a curtain ring on a rod): centre-line radius R, tube radius r."""
+    bm = bmesh.new()
+    rows = []
+    for i in range(major):
+        a = 2 * math.pi * i / major
+        rows.append([bm.verts.new((r * math.sin(2 * math.pi * j / minor), (R + r * math.cos(2 * math.pi * j / minor)) * math.cos(a),
+                                   (R + r * math.cos(2 * math.pi * j / minor)) * math.sin(a))) for j in range(minor)])
+    for i in range(major):
+        for j in range(minor):
+            bm.faces.new((rows[i][j], rows[i][(j + 1) % minor], rows[(i + 1) % major][(j + 1) % minor], rows[(i + 1) % major][j]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bmesh.ops.translate(bm, verts=bm.verts, vec=center)
+    return make_obj(name, bm, mat, product, smooth=True, sharp_angle=3.2)
+
+
+def add_sun(name, direction, power, angle_deg=2.5, color=(1.0, 0.95, 0.86)):
+    ld = bpy.data.lights.new(name, "SUN")
+    ld.energy, ld.color, ld.angle = power, color, math.radians(angle_deg)
+    ob = bpy.data.objects.new(name, ld)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.rotation_euler = Vector(direction).normalized().to_track_quat("-Z", "Y").to_euler()
+    return ob
 
 
 # ---- render rig -------------------------------------------------------------------------------------------------
