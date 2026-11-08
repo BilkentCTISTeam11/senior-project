@@ -90,20 +90,73 @@ def _ext(mesh) -> np.ndarray:
 
 
 def drop_planes(comps: list) -> tuple[list, int]:
-    """Remove floor/backdrop planes: flat components that are much larger than the rest of the object."""
-    flat = [c for c in comps if _ext(c).min() < FLAT_RATIO * max(_ext(c).max(), 1e-9)]
-    solid = [c for c in comps if c not in flat]
-    if not flat or not solid:
+    """Remove floor/backdrop planes: flat components that are much larger than the rest of the object.
+    Works on anything with `.bounds` (2x3) and `.area`; identity-based (never Trimesh __eq__, which hashes geometry)."""
+    flat_ids = {id(c) for c in comps if _ext(c).min() < FLAT_RATIO * max(_ext(c).max(), 1e-9)}
+    solid = [c for c in comps if id(c) not in flat_ids]
+    if not flat_ids or not solid:
         return comps, 0
     lo = np.min([c.bounds[0] for c in solid], axis=0)
     hi = np.max([c.bounds[1] for c in solid], axis=0)
     core = hi - lo
-    dropped = [c for c in flat if np.any(_ext(c) > BACKDROP_FACTOR * np.maximum(core, 1e-9))]
-    return [c for c in comps if all(c is not d for d in dropped)], len(dropped)
+    dropped = {id(c) for c in comps if id(c) in flat_ids and np.any(_ext(c) > BACKDROP_FACTOR * np.maximum(core, 1e-9))}
+    return [c for c in comps if id(c) not in dropped], len(dropped)
+
+
+class _Part:
+    """One connected component of a mesh, as face labels only (no submesh is built until it is kept)."""
+
+    __slots__ = ("mesh_index", "label", "area", "bounds")
+
+    def __init__(self, mesh_index: int, label: int, area: float, bounds: np.ndarray):
+        self.mesh_index, self.label, self.area, self.bounds = mesh_index, label, area, bounds
+
+
+def _parts(meshes: list) -> tuple[list, list]:
+    """Connected components by face adjacency on a position-merged copy (UV/normal seams do not split a part), so a
+    500k-triangle GLB with unshared vertices costs one label array instead of hundreds of thousands of submeshes."""
+    import trimesh
+
+    parts, labels_per_mesh = [], []
+    for mi, m in enumerate(meshes):
+        if len(m.faces) == 0:
+            labels_per_mesh.append(np.zeros(0, dtype=np.int64))
+            continue
+        merged = trimesh.Trimesh(vertices=m.vertices, faces=m.faces, process=False)
+        merged.merge_vertices(merge_tex=True, merge_norm=True)
+        labels = trimesh.graph.connected_component_labels(merged.face_adjacency, node_count=len(merged.faces)).astype(np.int64)
+        labels_per_mesh.append(labels)
+        n = int(labels.max()) + 1
+        area = np.bincount(labels, weights=m.area_faces, minlength=n)
+        tri = m.vertices[m.faces]  # (F, 3, 3)
+        flo, fhi = tri.min(axis=1), tri.max(axis=1)
+        lo = np.full((n, 3), np.inf)
+        hi = np.full((n, 3), -np.inf)
+        np.minimum.at(lo, labels, flo)
+        np.maximum.at(hi, labels, fhi)
+        parts += [_Part(mi, k, max(float(area[k]), 1e-12), np.stack([lo[k], hi[k]])) for k in range(n)]
+    return parts, labels_per_mesh
+
+
+def _keep_parts(meshes: list, kept: list, labels_per_mesh: list) -> list:
+    out = []
+    for mi, m in enumerate(meshes):
+        want = np.array(sorted({p.label for p in kept if p.mesh_index == mi}), dtype=np.int64)
+        if not len(want):
+            continue
+        mask = np.isin(labels_per_mesh[mi], want)
+        if not mask.all():
+            m = m.copy()
+            m.update_faces(mask)
+            m.remove_unreferenced_vertices()
+        out.append(m)
+    return out
 
 
 def keep_by_area(comps: list, cover: float = AREA_COVER) -> tuple[list, int]:
     areas = np.array([max(float(c.area), 1e-12) for c in comps])
+    if not len(areas):
+        return [], 0
     order = np.argsort(-areas)
     total, run, keep = areas.sum(), 0.0, []
     for i in order:
@@ -187,7 +240,7 @@ def phi_deg(bin_: int) -> float:
     return (bin_ + 0.5) * 45.0
 
 
-def fit_meshes(meshes: list, *, category: str, box: dict, azimuth_bin: int, up: str = "auto", yaw_override_deg: float = 0.0) -> tuple[list, dict]:
+def fit_meshes(meshes: list, *, category: str, box: dict, azimuth_bin: int, up: str = "gltf", yaw_override_deg: float = 0.0) -> tuple[list, dict]:
     """Pure function over trimesh meshes (so tests can use synthetic ones)."""
     import trimesh
 
@@ -197,8 +250,12 @@ def fit_meshes(meshes: list, *, category: str, box: dict, azimuth_bin: int, up: 
     rep["texture_kind_raw"] = texture_kind(meshes)
     allv = np.vstack([m.vertices for m in meshes])
     raw_ext = allv.max(axis=0) - allv.min(axis=0)
+    guess, finding = guess_up(raw_ext, box)
+    rep["axes_finding"] = {**finding, "proportion_guess": guess}
     if up == "auto":
-        up, rep["axes_finding"] = guess_up(raw_ext, box)
+        up = guess
+    elif up == "gltf":  # default: glTF is Y-up; the proportion guess is kept only as a hint for the owner's check
+        up = "+Y"
     else:
         rep["axes_finding"] = {"raw_extents": [round(float(v), 4) for v in raw_ext], "chosen": up, "forced": True}
     rep["up_axis"] = up
@@ -207,11 +264,11 @@ def fit_meshes(meshes: list, *, category: str, box: dict, azimuth_bin: int, up: 
     for m in meshes:
         m.apply_transform(R)
 
-    comps = [c for m in meshes for c in (m.split(only_watertight=False) if len(m.faces) > 1 else [m])]
-    comps, n_planes = drop_planes(comps)
-    comps, n_small = keep_by_area(comps)
-    rep["components"] = {"kept": len(comps), "planes_dropped": n_planes, "small_dropped": n_small}
-    meshes, was_decimated, why = decimate(comps)
+    parts, labels = _parts(meshes)
+    kept, n_planes = drop_planes(parts)
+    kept, n_small = keep_by_area(kept)
+    rep["components"] = {"total": len(parts), "kept": len(kept), "planes_dropped": n_planes, "small_dropped": n_small}
+    meshes, was_decimated, why = decimate(_keep_parts(meshes, kept, labels))
     rep["decimated"] = was_decimated
     if why:
         rep["decimation_note"] = why
@@ -223,7 +280,18 @@ def fit_meshes(meshes: list, *, category: str, box: dict, azimuth_bin: int, up: 
     snap = snap_delta(_yaw_of_min_rect(allv[:, [0, 2]]))
     for m in meshes:
         m.apply_transform(_rot(snap, [0, 1, 0]))
-    rep.update({"phi_deg": phi_deg(azimuth_bin), "yaw_override_deg": yaw_override_deg, "snap_deg": round(snap, 3)})
+    # The bin is +-22.5 deg coarse and single-view depth is weak, so the snap can land a quarter turn off: keep the
+    # quarter turn whose footprint proportion (w:d) is closer to the captured box's. Front/back stays as phi put it.
+    allv = np.vstack([m.vertices for m in meshes])
+    ex = allv.max(axis=0) - allv.min(axis=0)
+    want = np.log(max(box["w"], 1e-6) / max(box["d"], 1e-6))
+    as_is = abs(np.log(max(ex[0], 1e-6) / max(ex[2], 1e-6)) - want)
+    turned = abs(np.log(max(ex[2], 1e-6) / max(ex[0], 1e-6)) - want)
+    quarter = bool(turned + 1e-9 < as_is)
+    if quarter:
+        for m in meshes:
+            m.apply_transform(_rot(90.0, [0, 1, 0]))
+    rep.update({"phi_deg": phi_deg(azimuth_bin), "yaw_override_deg": yaw_override_deg, "snap_deg": round(snap, 3), "quarter_turn": quarter})
 
     allv = np.vstack([m.vertices for m in meshes])
     lo, hi = allv.min(axis=0), allv.max(axis=0)
@@ -256,7 +324,7 @@ def find_model(d: Path) -> Path | None:
     return None
 
 
-def fit_dir(d: Path, *, category: str, box: dict, azimuth_bin: int, up: str = "auto", yaw_override_deg: float = 0.0, now=time.time) -> dict:
+def fit_dir(d: Path, *, category: str, box: dict, azimuth_bin: int, up: str = "gltf", yaw_override_deg: float = 0.0, now=time.time) -> dict:
     """Fit the raw output in `d` and write fitted.glb + fit.json next to it."""
     from .common import write_json, write_private
 

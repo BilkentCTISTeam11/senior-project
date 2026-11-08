@@ -133,3 +133,13 @@ def test_vertex_colour_mesh_is_still_decimated():
     sphere.visual.vertex_colors = np.tile([10, 200, 10, 255], (len(sphere.vertices), 1))
     meshes, rep = F.fit_meshes([sphere], category="decor.plant", box={"w": 1, "h": 1, "d": 1}, azimuth_bin=0, up="+Y")
     assert rep["decimated"] and rep["fitted_tris"] <= 50_000 and (np.asarray(meshes[0].visual.vertex_colors)[:, :3] == [10, 200, 10]).all()
+
+
+def test_quarter_turn_picks_footprint_closer_to_box():
+    import trimesh
+    from m9_match.gen.fit import fit_meshes
+    m = trimesh.creation.box(extents=[0.4, 1.0, 1.6])  # long along z, the box is long along x
+    m.apply_translation([0, 0.5, 0])
+    _, rep = fit_meshes([m], category="storage.cabinet", box={"w": 1.6, "h": 1.0, "d": 0.4}, azimuth_bin=7, up="+Y")
+    assert rep["quarter_turn"] is True
+    assert abs(rep["aspect_error"]["d"]) < 0.05 and abs(rep["aspect_error"]["w"]) < 0.05

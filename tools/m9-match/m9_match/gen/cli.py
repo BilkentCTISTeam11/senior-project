@@ -91,7 +91,7 @@ def cmd_gen(a, *, room_conn=None, client=None, crop_source=None, s3=None, write_
                 if not (d / "call.json").is_file() or (not a.force and (d / "fit.json").is_file()):
                     continue
                 try:
-                    r = fit_dir(d, category=o["category"], box=o["box"], azimuth_bin=o["azimuth_bin"], up=ups.get(o["object_id"], "auto"), now=clock)
+                    r = fit_dir(d, category=o["category"], box=o["box"], azimuth_bin=o["azimuth_bin"], up=ups.get(o["object_id"], "gltf"), now=clock)
                     out(f"{o['object_id'][:8]} {ENDPOINT_SOURCE[ep]}: {r['raw_tris']}>{r['fitted_tris']} tris, {r['fit']}, aspect {r['aspect_error']}, up {r['up_axis']}, snap {r['snap_deg']}, {r['texture_kind']}")
                 except (ValueError, OSError) as ex:
                     failed += 1
@@ -174,7 +174,7 @@ def add_parser(sub) -> None:
     p.add_argument("--yes", action="store_true")
     p = gs.add_parser("fit", help="fit raw outputs to the captured boxes (trimesh)")
     common(p)
-    p.add_argument("--up", action="append", default=[], help="OBJECT=+Y|-Y|+Z|-Z|+X|-X: force the model's up axis (default auto)")
+    p.add_argument("--up", action="append", default=[], help="OBJECT=+Y|-Y|+Z|-Z|+X|-X: force the model's up axis, or auto = proportion guess (default +Y, glTF)")
     p.add_argument("--force", action="store_true", help="refit outputs that already have fit.json")
     p = gs.add_parser("place", help="upload chosen fitted.glb to the local asset bucket and set generatedModel in the keyif_m9 room row")
     common(p)
