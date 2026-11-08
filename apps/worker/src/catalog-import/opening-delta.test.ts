@@ -24,22 +24,10 @@ const code = (fn: () => unknown) => {
 };
 
 describe('CV2-16g1a verifyOpeningDelta (spike: shared pins untouched)', () => {
-  it('fails closed while the pin slots are unfilled (the default pins)', async () => {
+  it('the default pins are all filled (freeze commit) and refuse data that is not the frozen set', async () => {
     const { bytes } = await verifiedOpeningScenario();
-    expect(code(() => verifyOpeningDelta(bytes))).toBe('opening_delta_unpinned');
-    expect(
-      Object.entries(OPENING_DELTA_PINS)
-        .filter(([, v]) => v === null)
-        .map(([k]) => k),
-    ).toEqual([
-      'openingsSourcesSha256',
-      'selectionSha256',
-      'manifestSha256',
-      'freezeReportSha256',
-      'fixReceiptsSha256',
-      'handoffSha256',
-      'uploadPlanSha256',
-    ]);
+    expect(Object.values(OPENING_DELTA_PINS).filter((v) => v === null)).toEqual([]);
+    expect(code(() => verifyOpeningDelta(bytes))).toMatch(/^input_pin_mismatch:/);
   });
 
   it('verifies the 15 synthetic records and plans 15 CREATE with 60 pinned objects, no shared pin involved', async () => {

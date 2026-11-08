@@ -68,7 +68,7 @@ describe('catalog-import --delta openings (arguments)', () => {
     expect(await fail(['plan', '--delta', 'openings'])).toBe('scratch_required');
   });
 
-  it('fails closed on the default pins (every slot is a TODO until the freeze commit)', async () => {
+  it('refuses non-frozen data against the committed pins (no opening_delta_unpinned any more)', async () => {
     const { out, input } = await verifiedOpeningScenario();
     const dir = await mkdtemp(join(tmpdir(), 'opening-delta-'));
     dirs.push(dir);
@@ -78,8 +78,8 @@ describe('catalog-import --delta openings (arguments)', () => {
     await writeFile(join(dir, 'openings-freeze-report.json'), out.files.freezeReport);
     await writeFile(join(dir, 'opening-sources-g1a.json'), input.openingsBytes);
     await writeFile(join(dir, 'fix-openings-receipts.json'), input.receiptsBytes);
-    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir])).toBe(
-      'opening_delta_unpinned',
+    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir])).toMatch(
+      /^input_pin_mismatch:/,
     );
   });
 });

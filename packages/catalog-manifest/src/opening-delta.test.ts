@@ -39,8 +39,8 @@ describe('CV2-16d1 opening delta (package level)', () => {
     expect(shared.vendors).toHaveLength(2);
     expect(OPENING_KIND_CATEGORY).toEqual({ door: 'kapi', window: 'pencere' });
   });
-  it('the default pins are an unfilled TODO list, so the verifier fails closed', () => {
-    expect(openingDeltaPinned(OPENING_DELTA_PINS)).toBe(false);
+  it('the default pins are filled by the freeze commit; empty inputs fail on a pin, not on unpinned', () => {
+    expect(openingDeltaPinned(OPENING_DELTA_PINS)).toBe(true);
     expect(OPENING_DELTA_OBJECT_COUNT).toBe(60);
     const empty = new Uint8Array();
     expect(() =>
@@ -51,6 +51,6 @@ describe('CV2-16d1 opening delta (package level)', () => {
         openingsSources: empty,
         fixReceipts: empty,
       }),
-    ).toThrow('opening_delta_unpinned');
+    ).toThrow(/^input_pin_mismatch:/);
   });
 });

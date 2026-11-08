@@ -83,21 +83,14 @@ export interface OpeningDeltaPins {
  * exist (spec section 6, step 1); until then `verifyOpeningDelta` with the default pins fails closed with `opening_delta_unpinned`.
  */
 export const OPENING_DELTA_PINS: Readonly<OpeningDeltaPins> = Object.freeze({
-  // TODO(16d1-freeze): re-pin after `fix_openings.py` measured the regenerated GLBs (declaredDimensions rewritten; equals OPENING_FIXTURE_SOURCES_SHA256 then).
-  openingsSourcesSha256: null,
+  openingsSourcesSha256: 'd76738031fffb232fc933ce0d56ff727245adc9b6b179756bcb6cdb5aec72420',
   defaultsSha256: 'b393b6012198c537f1226e843c4624b512e6777e6ba2decacabbc9ba72ceb63b',
-  // TODO(16d1-freeze): raw sha256 of the frozen selection file.
-  selectionSha256: null,
-  // TODO(16d1-freeze): raw sha256 of the frozen openings-manifest.json.
-  manifestSha256: null,
-  // TODO(16d1-freeze): raw sha256 of the frozen openings-freeze-report.json.
-  freezeReportSha256: null,
-  // TODO(16d1-freeze): raw sha256 of the fix_openings.py receipts file.
-  fixReceiptsSha256: null,
-  // TODO(16d1-freeze): sha256 of docs/tasks/catalog/CV2-03-assets-handoff.md as read at freeze time.
-  handoffSha256: null,
-  // TODO(16d1-freeze): uploadPlanSha256 of the 60 objects.
-  uploadPlanSha256: null,
+  selectionSha256: 'c1fedef9d6ad45b0410076113cf25ed67e6bbd5189747098dd4bbebc58c9f6e9',
+  manifestSha256: '9bf1b1d4e7bfefec9281e9314f3e505770f0df219ee9a8955032295c62a36507',
+  freezeReportSha256: 'b4076145c50c89db55948093ee0253f62d0816ee2e40f169fa9c5b124ecb9590',
+  fixReceiptsSha256: '8300eb50c2f2c5756313ae9a6c4dd646c56ed2e503f7641e66c16ee880859f0c',
+  handoffSha256: 'e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea',
+  uploadPlanSha256: '60110f7f522d9f228deb6767bb55e838e5e0b8469fe679ee743eac43e335a5db',
 });
 /** 15 primary GLBs + 15 mobile GLBs + 30 images. */
 export const OPENING_DELTA_OBJECT_COUNT = 60;

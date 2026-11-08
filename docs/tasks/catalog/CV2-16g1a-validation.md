@@ -56,10 +56,25 @@ Run in `/Users/ulasctmac/projects/wt-16g1a-imp` after `pnpm install --offline`, 
 
 The API response shapes did not change, so the OpenAPI export and `@keyif/api-client` were not regenerated.
 
-## Left for the freeze step
+## Freeze evidence (Mac, 2026-11-08)
 
-- Frozen receipts of the final generator run: `generate-opening-sources-g1a.mjs --receipts DIR --receipts-out fix-openings-receipts.json` (must reproduce the committed
-  `opening-sources-g1a.json` byte for byte, otherwise the leaf table in `opening-g1a-core.ts` and the sha constant change in the same commit).
-- `convert-openings` with `--image-dir` files named `<assetId>-studio.webp` / `<assetId>-room.webp` (the generator writes `studio.webp` / `room.webp` per folder: copy/rename).
-- Fill `OPENING_DELTA_PINS` (all `null` now), run the dry-run test with `G1A_OUT` (15 assets), then the live sequence of runbook §12.
-- Canary gates (spec §7.6): frosted glass on a physical phone; oblique pervaz/hole gap.
+Generator output: pinned image `renoda/blender:4.2.3`, `imageDigest` `sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163` in all 15 receipts. Double run byte-identical: 60 files equal
+(`/private/tmp/claude-501/g1a-run1.sha`, verified with `shasum -a 256 -c`: 60 OK). Params `render.px` 1024 (768 px renders failed the gate with `images_not_distinct`, minImageShortEdge 800), `paramsSha256`
+`3309b4b42167260c1aa479d5cd575f1293163c621d31f1732d487e30616de61c`, `scriptSha256` `7193456d8631ebfba6b5bc2a40630921dffbc9c75afaedc9b7b7b9223b99c433` (= sha256 of gen_opening.py + gen_common.py as `script_sha()`).
+
+1. Receipts: 15 of 15 blender 4.2.3, `dryRun` false, one imageDigest, scriptSha256 and paramsSha256 equal to the committed files; every output sha and byte count equals its receipt.
+2. `node scripts/generate-opening-sources-g1a.mjs --receipts <frozen-src> --out ... --receipts-out ...`: byte-identical to the committed `opening-sources-g1a.json` (sha `d76738031fffb232fc933ce0d56ff727245adc9b6b179756bcb6cdb5aec72420`); receipts file sha `8300eb50c2f2c5756313ae9a6c4dd646c56ed2e503f7641e66c16ee880859f0c`.
+3. `convert-openings --root /private/tmp/claude-501/g1a-freeze --openings in/opening-sources-g1a.json --glb-dir in/glb --image-dir in/img --receipts in/fix-openings-receipts.json --handoff in/handoff.md --roles in/roles.json --leaves in/leaves.json --out-dir out --revision cv2-16g1a-doors-1`
+   (no `--mobile-dir`: mobile GLBs derived with `buildMobileDerivative`): admissible, 0 blockers, 60 objects, **uploadBytes 24,242,262** (primary 19.4 MB class, mobile, 30 WebP at 1024 px).
+   Handoff `CV2-03-assets-handoff.md` (untracked, read-only copy) sha `e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea`.
+4. `verify --delta openings --freeze` printed `uploadPlan` `60110f7f522d9f228deb6767bb55e838e5e0b8469fe679ee743eac43e335a5db` (60 objects, each key with sha256 and bytes). Pins filled in `OPENING_DELTA_PINS`:
+   selection `c1fedef9d6ad45b0410076113cf25ed67e6bbd5189747098dd4bbebc58c9f6e9`, manifest `9bf1b1d4e7bfefec9281e9314f3e505770f0df219ee9a8955032295c62a36507`,
+   freezeReport `b4076145c50c89db55948093ee0253f62d0816ee2e40f169fa9c5b124ecb9590`, plus the sources, receipts, handoff and uploadPlan shas above. `verify --delta openings` without `--freeze` now passes (no `opening_delta_unpinned`).
+5. Tests: `G1A_OUT=<frozen-src>` dry-run 16 passed; catalog-manifest 843 passed (4 skipped), tsc clean; worker 931 passed (14 skipped), tsc clean, only `pipeline.test.ts` and `usdz.integration.test.ts` fail (environment, as before).
+   The three "default pins are unfilled" tests now assert the pins are filled and non-frozen data fails with `input_pin_mismatch:*`.
+6. The frozen working directory `/private/tmp/claude-501/g1a-freeze/out` (with `objects/<sha256>`, the 60 files to upload) is kept for the R2 upload step.
+
+## Left after the freeze
+
+- PR/merge, then the live sequence of runbook section 12 (each gate an owner go).
+- Canary gates (spec 7.6): frosted glass on a physical phone; oblique pervaz/hole gap.
