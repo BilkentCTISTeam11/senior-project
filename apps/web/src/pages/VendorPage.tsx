@@ -49,9 +49,10 @@ export function VendorPage() {
                 {l.address}, {l.district ? `${l.district}, ` : ''}
                 {l.city}
               </p>
-              {l.latitude !== null && (
+              {l.latitude !== null && l.longitude !== null && (
                 <Link
-                  to={`/map?vendor=${v.slug}`}
+                  to={`/map?vendor=${encodeURIComponent(v.slug)}&location=${encodeURIComponent(l.id)}`}
+                  aria-label={t('map.showStoreOnMap', { store: l.name })}
                   className="text-sm text-emerald-600 hover:underline"
                 >
                   {t('map.showOnMap')}

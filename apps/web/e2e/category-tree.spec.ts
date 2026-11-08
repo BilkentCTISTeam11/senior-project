@@ -22,7 +22,7 @@ test('discover, search suggestions, search filters and map hide empty roots', as
   await expect(filters.getByRole('button', { name: 'Aydınlatma', exact: true })).toBeVisible();
   for (const node of empty) await expect(filters.getByRole('button', { name: node.name, exact: true })).toHaveCount(0);
   await page.goto('/map');
-  await expect(page.getByRole('heading', { name: 'Satıcı konumları' })).toBeAttached();
+  await expect(page.getByRole('heading', { name: 'Mağazalar' })).toBeAttached();
   await expect(page.getByRole('button', { name: 'Aydınlatma', exact: true })).toBeVisible();
   for (const node of empty) await expect(page.getByRole('button', { name: node.name, exact: true })).toHaveCount(0);
 });

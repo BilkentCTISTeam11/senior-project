@@ -4,9 +4,10 @@ import { Navigation, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
-import { type MapMarker, useMapLocations } from '../catalog/catalog.api';
+import { type MapMarker, useAllMapLocations, useMapLocations } from '../catalog/catalog.api';
 import { useCategoryTree } from '../catalog/categories.api';
 import { Chip, ChipRow } from '../components/ui/Chip';
+import { PageHeader } from '../components/ui/PageHeader';
 import { MAP_STYLE_URL } from '../geo/mapStyle';
 
 const TURKEY_CENTER: [number, number] = [32.85, 39.0];
@@ -19,6 +20,7 @@ export function MapPage() {
   const category = params.get('category') ?? undefined;
   const vendor = params.get('vendor') ?? undefined;
   const markers = useMapLocations({ city, category, vendor });
+  const allMarkers = useAllMapLocations();
   const categories = useCategoryTree();
   const [selected, setSelected] = useState<MapMarker | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -69,6 +71,12 @@ export function MapPage() {
 
   // A single result (e.g. arriving from a product's vendor block, FR-MAP-03) is shown without a tap.
   const shown = selected ?? (markers.data?.length === 1 ? markers.data[0]! : null);
+  const companyName = allMarkers.data?.find((marker) => marker.vendor.slug === vendor)?.vendor
+    .companyName;
+  const title = vendor && companyName ? t('map.vendorTitle', { companyName }) : t('map.title');
+  const subtitle = city
+    ? t('map.subtitleCity', { city, count: markers.data?.length ?? 0 })
+    : t('map.subtitleAll', { count: markers.data?.length ?? 0 });
 
   const setFilter = (key: string, value?: string) => {
     const next = new URLSearchParams(params);
@@ -80,7 +88,13 @@ export function MapPage() {
 
   return (
     <section className="flex h-[calc(100dvh-8.5rem)] flex-col md:h-[calc(100dvh-8rem)]">
-      <h1 className="sr-only">{t('map.title')}</h1>
+      <PageHeader
+        title={title}
+        subtitle={subtitle}
+        subtitleLive
+        back
+        backLabel={t('common.back')}
+      />
       <ChipRow className="mb-3">
         <Chip
           active={!category && !city && !vendor}

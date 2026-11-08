@@ -1,4 +1,9 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  type UseQueryOptions,
+} from '@tanstack/react-query';
 import { api } from '../api/client';
 import { type ProductCardFamily, type ProductFamilyDetail } from './family';
 
@@ -303,12 +308,30 @@ export const useVendor = (slug: string | undefined) =>
     enabled: Boolean(slug),
   });
 
-export const useMapLocations = (params: { city?: string; category?: string; vendor?: string }) =>
+const allMapLocationsQuery = {
+  queryKey: ['map', 'locations', 'all'] as const,
+  queryFn: () => api<MapMarker[]>('/map/locations', { anonymous: true }),
+  staleTime: 5 * 60 * 1000,
+};
+
+export const useMapLocations = (params: { city?: string; category?: string; vendor?: string }) => {
+  const filtered = Boolean(params.city || params.category || params.vendor);
+  const options: UseQueryOptions<MapMarker[]> = filtered
+    ? {
+        queryKey: ['map', params],
+        queryFn: () =>
+          api<MapMarker[]>(`/map/locations?${toSearchParams(params)}`, { anonymous: true }),
+        staleTime: 60_000,
+      }
+    : allMapLocationsQuery;
+  return useQuery(options);
+};
+
+/** Shared unfiltered store list used by store-finder entry points and location choices. */
+export const useAllMapLocations = <T = MapMarker[]>(select?: (rows: MapMarker[]) => T) =>
   useQuery({
-    queryKey: ['map', params],
-    queryFn: () =>
-      api<MapMarker[]>(`/map/locations?${toSearchParams(params)}`, { anonymous: true }),
-    staleTime: 60_000,
+    ...allMapLocationsQuery,
+    select,
   });
 
 export const formatPrice = (value: number, currency = 'TRY'): string =>

@@ -12,7 +12,7 @@ test('the catalogue map entry opens the vendor map and returns to the catalogue'
   await mapLink.scrollIntoViewIfNeeded();
   await mapLink.click();
   await expect(page).toHaveURL(/\/map$/);
-  await expect(page.getByRole('heading', { name: 'Satıcı konumları', level: 1 })).toBeAttached();
+  await expect(page.getByRole('heading', { name: 'Mağazalar', level: 1 })).toBeAttached();
   await expect(page.locator('.maplibregl-canvas')).toBeVisible();
   await expect(page.locator('.maplibregl-marker').first()).toBeAttached();
 
@@ -21,7 +21,7 @@ test('the catalogue map entry opens the vendor map and returns to the catalogue'
   await rootChip.scrollIntoViewIfNeeded();
   await rootChip.click();
   await expect(page).toHaveURL(/\/map\?category=oturma-grubu$/);
-  await expect(page.getByRole('heading', { name: 'Satıcı konumları', level: 1 })).toBeAttached();
+  await expect(page.getByRole('heading', { name: 'Mağazalar', level: 1 })).toBeAttached();
   await page.getByRole('button', { name: 'Tümü', exact: true }).click();
   await expect(page).toHaveURL(/\/map$/);
 

@@ -66,7 +66,7 @@ test.describe('discovery: catalog, search, product, vendor, map', () => {
 
   test('vendor map renders markers and a details card (FR-MAP-01/03)', async ({ page }) => {
     await page.goto('/map');
-    await expect(page.getByRole('heading', { name: 'Satıcı konumları' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Mağazalar' })).toBeVisible();
     // MapLibre adds its marker class to the custom element itself.
     const markers = page.locator('button.maplibregl-marker');
     await expect(markers.first()).toBeVisible({ timeout: 15_000 });

@@ -35,7 +35,14 @@ async function mount(back: boolean | string, historyIdx: number | null) {
     act(async () => {
       element.querySelector<HTMLButtonElement>('button[aria-label="common.back"]')!.click();
     });
-  return { router, click, cleanup: () => { act(() => root.unmount()); element.remove(); } };
+  return {
+    router,
+    click,
+    cleanup: () => {
+      act(() => root.unmount());
+      element.remove();
+    },
+  };
 }
 
 it('goes back in history when there is an earlier app entry', async () => {
@@ -57,4 +64,29 @@ it('falls back to home when back is true and there is no history entry', async (
   await click();
   expect(router.state.location.pathname).toBe('/');
   cleanup();
+});
+
+it('renders an optional subtitle and visible back label', async () => {
+  window.history.replaceState({ idx: 0 }, '');
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/credits',
+        element: (
+          <PageHeader title="Stores" subtitle="Türkiye · 2" subtitleLive back backLabel="Back" />
+        ),
+      },
+    ],
+    { initialEntries: ['/credits'] },
+  );
+  const element = document.createElement('div');
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  await act(async () => root.render(<RouterProvider router={router} />));
+  expect(element.querySelector('h1')?.textContent).toBe('Stores');
+  expect(element.textContent).toContain('Türkiye · 2');
+  expect(element.querySelector('[role="status"]')?.getAttribute('aria-live')).toBe('polite');
+  expect(element.querySelector('button')?.textContent).toContain('Back');
+  act(() => root.unmount());
+  element.remove();
 });

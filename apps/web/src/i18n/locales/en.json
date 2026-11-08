@@ -125,6 +125,7 @@
   },
   "nav": {
     "discover": "Discover",
+    "stores": "Stores",
     "search": "Search",
     "rooms": "My Rooms",
     "favorites": "Favorites",
@@ -2857,10 +2858,21 @@
     "popular": "Popular searches"
   },
   "map": {
-    "title": "Vendor locations",
+    "title": "Stores",
+    "vendorTitle": "{{companyName}} stores",
+    "subtitleAll_one": "All Türkiye · {{count}} store",
+    "subtitleAll_other": "All Türkiye · {{count}} stores",
+    "subtitleCity_one": "{{city}} · {{count}} store",
+    "subtitleCity_other": "{{city}} · {{count}} stores",
+    "viewStores": "View stores on map",
+    "cityStoreSummary_one": "{{city}} · {{count}} store",
+    "cityStoreSummary_other": "{{city}} · {{count}} stores",
+    "allStoreSummary_one": "{{count}} store · {{cityCount}} cities",
+    "allStoreSummary_other": "{{count}} stores · {{cityCount}} cities",
     "empty": "No locations for this filter.",
     "directions": "Get directions",
-    "showOnMap": "Show on map"
+    "showOnMap": "Show on map",
+    "showStoreOnMap": "Show on map: {{store}}"
   },
   "vendorPublic": {
     "listings": "{{count}} products",

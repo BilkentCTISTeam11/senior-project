@@ -125,6 +125,7 @@
   },
   "nav": {
     "discover": "Keşfet",
+    "stores": "Mağazalar",
     "search": "Ara",
     "rooms": "Odalarım",
     "favorites": "Favorilerim",
@@ -2857,10 +2858,21 @@
     "popular": "Popüler aramalar"
   },
   "map": {
-    "title": "Satıcı konumları",
+    "title": "Mağazalar",
+    "vendorTitle": "{{companyName}} mağazaları",
+    "subtitleAll_one": "Tüm Türkiye · {{count}} mağaza",
+    "subtitleAll_other": "Tüm Türkiye · {{count}} mağaza",
+    "subtitleCity_one": "{{city}} · {{count}} mağaza",
+    "subtitleCity_other": "{{city}} · {{count}} mağaza",
+    "viewStores": "Mağazaları haritada gör",
+    "cityStoreSummary_one": "{{city}} · {{count}} mağaza",
+    "cityStoreSummary_other": "{{city}} · {{count}} mağaza",
+    "allStoreSummary_one": "{{count}} mağaza · {{cityCount}} şehir",
+    "allStoreSummary_other": "{{count}} mağaza · {{cityCount}} şehir",
     "empty": "Bu filtrede konum yok.",
     "directions": "Yol tarifi al",
-    "showOnMap": "Haritada göster"
+    "showOnMap": "Haritada göster",
+    "showStoreOnMap": "Haritada göster: {{store}}"
   },
   "vendorPublic": {
     "listings": "{{count}} ürün",
