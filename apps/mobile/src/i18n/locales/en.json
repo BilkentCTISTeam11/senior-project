@@ -425,6 +425,12 @@
     "quota": "Rooms used: {{used}} / {{limit}} on the {{plan}} plan",
     "newRoom": "New room",
     "yourRooms": "Your rooms",
+    "homeSections": {
+      "plain": "Other rooms",
+      "summary": "{{rooms}} rooms · {{floors}} floors",
+      "openHome": "Open home {{name}}, {{rooms}} rooms, {{floors}} floors",
+      "openings": "Openings and walls"
+    },
     "savedDesigns": "Saved designs",
     "emptyRooms": "No rooms yet",
     "emptyRoomsBody": "Start with a template to create your first room.",
@@ -472,6 +478,22 @@
       "hours": "{{count}} hr ago",
       "days": "{{count}} d ago"
     }
+  },
+  "homes": {
+    "summary": "{{rooms}} rooms · {{floors}} floors",
+    "loadError": "The home could not be loaded.",
+    "changed": "The home changed elsewhere. It was reloaded; try again.",
+    "renameHome": "Rename home",
+    "renameFloor": "Rename floor",
+    "renameFloorNamed": "Rename floor {{name}}",
+    "roomActions": "Actions for {{name}}",
+    "openings": "Openings and walls",
+    "openInEditor": "Open in editor",
+    "invalidRoom": "This room can't be opened",
+    "area": "{{area}} m²",
+    "doorLinks": "{{count}} door links",
+    "noRooms": "No rooms on this floor.",
+    "renamed": "Renamed to {{name}}"
   },
   "messages": {
     "vendorPendingEmpty": "Customers can write to you once your store is approved",
@@ -1280,6 +1302,25 @@
       "interiorWallRemovedWithOpenings_other": "Interior wall {{n}} and its {{count}} openings removed",
       "interiorOpeningRemoved": "Opening removed from interior wall {{n}}",
       "interiorWallsNote": "You can remove an interior wall that is really a passage, change a wall's thickness and choose the kinds of its openings. Add new openings in the editor.",
+      "wallHeight": {
+        "value": "Drop: {{cm}} cm",
+        "less": "−{{step}} cm",
+        "more": "+{{step}} cm",
+        "lessLabel": "Interior wall {{n}}: hang {{step}} cm less, currently {{cm}} cm",
+        "moreLabel": "Interior wall {{n}}: hang {{step}} cm more, currently {{cm}} cm",
+        "full": "Make full height",
+        "fullLabel": "Interior wall {{n}}: make full height",
+        "hang": "Make hanging",
+        "hangLabel": "Interior wall {{n}}: make it hang from the ceiling",
+        "noHeadroom": "There is no room to hang this wall: at least 1.80 m of headroom must stay under it (check the raised floor and the ceiling height).",
+        "hangNeedsNoOpenings": "A wall with a door or passage can't be made hanging.",
+        "limitMin": "It must hang at least {{cm}} cm.",
+        "limitMax": "It can hang at most {{cm}} cm.",
+        "limitHeadroom": "It can hang at most {{cm}} cm here: at least 1.80 m of headroom must stay under it.",
+        "changed": "Interior wall {{n}} now hangs {{cm}} cm from the ceiling. Remember to save.",
+        "madeFull": "Interior wall {{n}} is now full height. Remember to save.",
+        "refused": "The wall height was not changed. {{reason}}"
+      },
       "wallThickness": {
         "value": "Thickness: {{cm}} cm",
         "thinner": "−{{step}} cm",

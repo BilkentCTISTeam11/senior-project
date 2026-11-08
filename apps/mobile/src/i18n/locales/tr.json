@@ -422,6 +422,12 @@
     "quota": "{{plan}} planında kullanılan oda: {{used}} / {{limit}}",
     "newRoom": "Yeni oda",
     "yourRooms": "Odaların",
+    "homeSections": {
+      "plain": "Diğer odalar",
+      "summary": "{{rooms}} oda · {{floors}} kat",
+      "openHome": "Evi aç: {{name}}, {{rooms}} oda, {{floors}} kat",
+      "openings": "Açıklıklar ve duvarlar"
+    },
     "savedDesigns": "Kayıtlı tasarımlar",
     "emptyRooms": "Henüz oda yok",
     "emptyRoomsBody": "İlk odanı bir şablonla oluştur.",
@@ -469,6 +475,22 @@
       "hours": "{{count}} sa önce",
       "days": "{{count}} gün önce"
     }
+  },
+  "homes": {
+    "summary": "{{rooms}} oda · {{floors}} kat",
+    "loadError": "Ev yüklenemedi.",
+    "changed": "Ev başka bir yerde değişti. Yeniden yüklendi; tekrar dene.",
+    "renameHome": "Evi yeniden adlandır",
+    "renameFloor": "Katı yeniden adlandır",
+    "renameFloorNamed": "{{name}} katını yeniden adlandır",
+    "roomActions": "{{name}} için işlemler",
+    "openings": "Açıklıklar ve duvarlar",
+    "openInEditor": "Editörde aç",
+    "invalidRoom": "Bu oda açılamıyor",
+    "area": "{{area}} m²",
+    "doorLinks": "{{count}} kapı bağlantısı",
+    "noRooms": "Bu katta oda yok.",
+    "renamed": "{{name}} olarak yeniden adlandırıldı"
   },
   "messages": {
     "vendorPendingEmpty": "Mağazanız onaylandıktan sonra müşteriler size yazabilir",
@@ -1277,6 +1299,25 @@
       "interiorWallRemovedWithOpenings_other": "İç duvar {{n}} ve {{count}} açıklığı kaldırıldı",
       "interiorOpeningRemoved": "İç duvar {{n}} üzerindeki açıklık kaldırıldı",
       "interiorWallsNote": "Geçiş olan bir iç duvarı kaldırabilir, bir duvarın kalınlığını değiştirebilir, açıklıklarının türünü seçebilirsin. Yeni açıklıkları editörde ekle.",
+      "wallHeight": {
+        "value": "Tavandan sarkma: {{cm}} cm",
+        "less": "−{{step}} cm",
+        "more": "+{{step}} cm",
+        "lessLabel": "İç duvar {{n}}: {{step}} cm daha az sarksın, şu an {{cm}} cm",
+        "moreLabel": "İç duvar {{n}}: {{step}} cm daha fazla sarksın, şu an {{cm}} cm",
+        "full": "Tam boy yap",
+        "fullLabel": "İç duvar {{n}}: tam boy yap",
+        "hang": "Tavandan sarkan yap",
+        "hangLabel": "İç duvar {{n}}: tavandan sarkan yap",
+        "noHeadroom": "Bu duvarı sarkıtmak için yer yok: altında en az 1,80 m geçiş yüksekliği kalmalı (yükseltilmiş zemine ve tavan yüksekliğine bak).",
+        "hangNeedsNoOpenings": "Kapısı ya da geçişi olan duvar tavandan sarkan yapılamaz.",
+        "limitMin": "En az {{cm}} cm sarkmalı.",
+        "limitMax": "En fazla {{cm}} cm sarkabilir.",
+        "limitHeadroom": "Burada en fazla {{cm}} cm sarkabilir: altında en az 1,80 m geçiş yüksekliği kalmalı.",
+        "changed": "İç duvar {{n}} artık tavandan {{cm}} cm sarkıyor. Kaydetmeyi unutma.",
+        "madeFull": "İç duvar {{n}} artık tam boy. Kaydetmeyi unutma.",
+        "refused": "Duvar yüksekliği değişmedi. {{reason}}"
+      },
       "wallThickness": {
         "value": "Kalınlık: {{cm}} cm",
         "thinner": "−{{step}} cm",

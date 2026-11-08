@@ -1,3 +1,5 @@
+jest.mock('../capture/HomeRoomOpenings', () => ({ HomeRoomOpenings: () => null }));
+jest.mock('../capture/homeCapture.api', () => ({ useHomes: () => ({ data: [], isError: false }) }));
 jest.mock('../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: { unread: 0 } }) }));
 import { render } from '@testing-library/react-native';
 import DiscoverScreen from '../app/(tabs)/index';

@@ -30,6 +30,7 @@ export async function refreshRooms() {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: roomsKey }),
     queryClient.invalidateQueries({ queryKey: designsKey }),
+    queryClient.invalidateQueries({ queryKey: ['homes', 'list'], exact: true }),
     queryClient.invalidateQueries({ queryKey: ['me'] }),
   ]);
 }

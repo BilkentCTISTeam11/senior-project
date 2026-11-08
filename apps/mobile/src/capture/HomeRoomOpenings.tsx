@@ -23,13 +23,14 @@ import { newSessionId } from './homeCapture';
 import { InteriorWallList, WallCandidateList, type WallCandidateRow } from './InteriorOpeningList';
 import { InteriorWallAdder } from './InteriorWallAdder';
 import {
-  interiorDraftIssues, interiorOpeningsToCheck, interiorWallNumbers, isWallCandidate, removeInteriorWall, wallFromObject, removeStructureOpening, structureOpeningsPatchBody,
+  DEFAULT_DROP_CM, interiorDraftIssues, interiorOpeningsToCheck, interiorWallNumbers, isWallCandidate, removeInteriorWall, wallFromObject, removeStructureOpening, structureOpeningsPatchBody,
   structureOpeningWithKind, structuresPatchBody, type StructureCheckRoom,
 } from './interiorWallEdits';
 import { addStateOnWall, OpeningEditor, OpeningList, OpeningWallPicker, type AddState, type InteriorCheckRow, type ReviewOpening } from './OpeningList';
 import { mergeReviewOpenings, reconcileToSpan, substituteEditedOpening, type CapturedOpening, type ReconcileSides } from './openingEdits';
 import { reviewSelectedWall } from './openingReview';
-import { defaultFixedFace, wallThicknessStep, type WallFace } from './wallThickness';
+import { defaultFixedFace, dropRangeCm, wallHeightStep, wallThicknessStep, type HeightChange, type WallFace } from './wallThickness';
+import { STRUCTURE_DROP_CAPABILITY, useServerCapability } from '../api/serverCapabilities';
 
 /** API opening errors with a `capture.openings.reasons` text (P3-2f §5.4); others fall back to `common.error`. */
 const API_REASONS: Record<string, string> = {
@@ -138,6 +139,8 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  // P3-2e e2: "Tavandan sarkan yap" is offered only when the server carries `drop` (GET /health `structure-drop@1`).
+  const dropSupported = useServerCapability(STRUCTURE_DROP_CAPABILITY);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [draft, setDraft] = useState<ReviewOpening[]>([]);
@@ -421,6 +424,25 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
       ? t('capture.openings.wallThickness.changedJoined', { n, cm, walls: joined.join(', ') })
       : t('capture.openings.wallThickness.changed', { n, cm }));
   };
+  /** P3-2e e2 (R4): one drop step, "Tam boy yap" or "Tavandan sarkan yap", re-validated; a refusal keeps the wall and says why. */
+  const changeHeight = (id: string, change: HeightChange) => {
+    const wall = interior.structures.find((structure) => structure.id === id);
+    if (locked || !wall) return;
+    const result = wallHeightStep(checkRoom, draft, interior.structures, interior.structureOpenings, id, change,
+      { structures: loaded.structures, structureOpenings: loaded.structureOpenings });
+    if (!result) return;
+    if (!result.ok) {
+      const text = t('capture.openings.wallHeight.refused', { reason: t(`capture.openings.${result.reason.group}.${result.reason.code}`) });
+      if (text === interiorStatus) announce(text);
+      else setInteriorStatus(text);
+      return;
+    }
+    setInterior({ structures: result.structures, structureOpenings: result.structureOpenings });
+    const n = wallNumber(id);
+    setInteriorStatus(result.dropCm === null
+      ? t('capture.openings.wallHeight.madeFull', { n })
+      : t('capture.openings.wallHeight.changed', { n, cm: result.dropCm }));
+  };
   const setFixedFace = (id: string, face: WallFace) => {
     if (locked) return;
     setFixedFaces((current) => new Map(current).set(id, face));
@@ -643,6 +665,13 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
           selectedWallId={selectedWallId} selectedOpeningId={selectedInteriorId} disabled={locked} browsable={!saving} status={interiorStatus}
           wallIssues={interiorIssues.structures} openingIssues={interiorIssues.openings} warnings={wallWarnings}
           thickness={{ fixedFace: fixedFaceOf, onStep: stepThickness, onFixedFace: setFixedFace }}
+          height={{
+            canHang: dropSupported,
+            range: (id) => dropRangeCm(checkRoom, interior.structures.find((structure) => structure.id === id)!),
+            onStep: (id, stepCm) => changeHeight(id, { stepCm }),
+            onFull: (id) => changeHeight(id, { dropCm: null }),
+            onHang: (id) => changeHeight(id, { dropCm: DEFAULT_DROP_CM }),
+          }}
           onSelectWall={(id) => selectInterior(id, null)} onSelectOpening={(id) => selectInterior(null, id)}
           onRemoveWall={removeWall} onRemoveOpening={removeInteriorOpening} onKind={setInteriorKind} />
         <Button testID="home-openings-add-interior-wall" block variant="secondary" disabled={locked || interior.structures.length >= MAX_STRUCTURES}

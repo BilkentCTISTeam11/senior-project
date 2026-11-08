@@ -16,6 +16,7 @@ export const ImageIcon = Icon;
 export const Box = Icon;
 
 export const PencilRuler = Icon;
+export const Pencil = Icon;
 export const LayoutTemplate = Icon;
 export const Share2 = Icon;
 export const X = Icon;

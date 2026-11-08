@@ -3,7 +3,10 @@ import {
   type StructureIssue, type StructureOpeningIssue,
 } from '@keyif/scene-engine';
 import type { RoomStructure, StructureOpening, Vec2 } from '@keyif/scene-schema';
-import { lyingOn, structureCheckRoom, type StructureCheckRoom } from './interiorWallEdits';
+import {
+  dropCmOf, lyingOn, MAX_DROP_CM, maxDropCm, MIN_DROP_CM, newInteriorWallReasons, structureCheckRoom, withDrop, type NewWallReason,
+  type StructureCheckRoom,
+} from './interiorWallEdits';
 import type { CapturedOpening } from './openingEdits';
 
 /**
@@ -222,3 +225,70 @@ function snapped<T extends { structures: RoomStructure[]; structureOpenings: Str
     }),
   };
 }
+
+/**
+ * P3-2e e2 (R4): the height of a saved interior wall in the home openings sheet. `{ stepCm }` moves a hanging wall's
+ * drop by ±5 cm within 10 cm to the room's headroom limit (`maxDropCm` over the raised floor under the wall);
+ * `{ dropCm: null }` makes it full height again; `{ dropCm: n }` makes a full wall hang `n` cm (clamped to the
+ * headroom). Only the wall's `drop` changes: its length, thickness and position stay, so no neighbour is re-trimmed
+ * (a full wall and a hanging wall never share a face, `retrimmedTees`). The new wall is checked with the add-wall
+ * rules against the list WITHOUT it (`newInteriorWallReasons`, as a new wall of its kind), then against the room's
+ * checks; only reasons the change brings refuse it, so a room that already had one can still be edited. A change back
+ * to the stored drop returns the stored wall itself, so the draft equals the loaded room again.
+ */
+export type HeightChange = { stepCm: number } | { dropCm: number | null };
+export type HeightResult =
+  | { ok: true; structures: RoomStructure[]; structureOpenings: StructureOpening[]; dropCm: number | null }
+  | { ok: false; reason: ThicknessRefusal };
+
+export function wallHeightStep(
+  room: StructureCheckRoom, openings: readonly OuterOpening[],
+  structures: readonly RoomStructure[], structureOpenings: readonly StructureOpening[], id: string, change: HeightChange,
+  stored?: { structures: readonly RoomStructure[]; structureOpenings: readonly StructureOpening[] },
+): HeightResult | null {
+  const before = structures.find((structure) => structure.id === id);
+  if (!before || before.kind !== 'WALL') return null;
+  const current = dropCmOf(before);
+  const limit = Math.min(MAX_DROP_CM, maxDropCm(room, before));
+  let target: number | null;
+  if ('stepCm' in change) {
+    if (current === null) return null;
+    target = current + change.stepCm;
+    if (target < MIN_DROP_CM || target > Math.max(limit, current)) return null;
+  } else if (change.dropCm === null) {
+    if (current === null) return null;
+    target = null;
+  } else {
+    if (current !== null) return null;
+    // A door or window cannot go in a hanging wall; the wall's own openings would leave their host.
+    if (structureOpenings.some((opening) => opening.structureId === id)) return { ok: false, reason: { group: 'addWall.reasons', code: 'OPENING' } };
+    if (limit < MIN_DROP_CM) return { ok: false, reason: { group: 'addWall.reasons', code: 'HEADROOM' } };
+    target = Math.min(Math.max(Math.round(change.dropCm), MIN_DROP_CM), limit);
+  }
+  const original = stored?.structures.find((structure) => structure.id === id);
+  const after = original && dropCmOf(original) === target && JSON.stringify(withDrop(original, null)) === JSON.stringify(withDrop(before, null))
+    ? original : withDrop(before, target);
+  const others = structures.filter((structure) => structure.id !== id);
+  // COUNT and LENGTH are limits on adding a wall; an existing wall (0.20 m or more) is not subject to them here.
+  // Reasons are compared as (code, scope) pairs, the scope being the other wall, outer opening or interior-wall opening
+  // involved, so a same-code reason caused by the change (a crossing with another wall) still refuses.
+  const keysOf = (wall: RoomStructure): string[] => {
+    const run = (list: readonly RoomStructure[], outer: readonly OuterOpening[], inner: readonly StructureOpening[], scope: string, only?: readonly NewWallReason[]) =>
+      newInteriorWallReasons(room, outer, list, inner, wall)
+        .filter((reason) => reason !== 'COUNT' && reason !== 'LENGTH' && (!only || only.includes(reason))).map((reason) => `${reason}:${scope}`);
+    return [
+      ...newInteriorWallReasons(room, openings, others, structureOpenings, wall).filter((reason) => reason !== 'COUNT' && reason !== 'LENGTH').map((reason) => `${reason}:`),
+      ...others.flatMap((other) => run([other], [], [], `wall ${other.id}`, ['CROSSING', 'ON_WALL', 'COLUMN'])),
+      ...openings.flatMap((outer, i) => run(others, [outer], structureOpenings, `outer ${outer.id ?? i}`, ['BLOCKS_OPENING', 'DOOR_SWING'])),
+      ...structureOpenings.flatMap((inner) => run(others, openings, [inner], `inner ${inner.id}`, ['OPENING', 'JUNCTION'])),
+    ];
+  };
+  const known = new Set(keysOf(before));
+  const added = keysOf(after).find((key) => !known.has(key));
+  if (added) return { ok: false, reason: { group: 'addWall.reasons', code: added.split(':')[0]! } };
+  return { ok: true, structures: structures.map((structure) => structure.id === id ? after : structure), structureOpenings: [...structureOpenings], dropCm: target };
+}
+
+/** The drop stepper's range for a hanging wall: the smallest and the largest drop it may have, or `max` below `min` when no headroom is left. */
+export const dropRangeCm = (room: StructureCheckRoom, wall: RoomStructure): { min: number; max: number } =>
+  ({ min: MIN_DROP_CM, max: Math.min(MAX_DROP_CM, maxDropCm(room, wall)) });

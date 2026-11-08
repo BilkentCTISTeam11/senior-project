@@ -20,6 +20,15 @@ export type HomeConnectionView = HomeDetail['connections'][number];
 export type UpdateSpaceBody = JsonBody<ApiPaths['/api/v1/homes/{id}/spaces/{spaceId}']['patch']>;
 
 export const homeKey = (id: string) => ['homes', id] as const;
+export const homesKey = ['homes', 'list'] as const;
+export type HomeSummary = JsonOk<ApiPaths['/api/v1/homes']['get'], 200>[number];
+
+/**
+ * P3-2e R2: `GET /homes` runs the server's sweep (a write on a read path), so it is cached for 60 s and not refetched
+ * on every tab focus. `refreshRooms` invalidates it after any room or home edit.
+ */
+export const useHomes = (enabled = true) =>
+  useQuery({ queryKey: homesKey, queryFn: () => unwrap<HomeSummary[]>(client.GET('/api/v1/homes')), enabled, staleTime: 60_000 });
 
 /** 201 created or 200 replay: both resolve with the original ids. */
 export function postCaptureHomeRoom(body: CaptureHomeRoomBody): Promise<CaptureHomeRoomResult> {
@@ -35,6 +44,7 @@ export const useHome = (homeId: string | null | undefined) =>
   useQuery({ queryKey: homeKey(homeId ?? ''), queryFn: () => fetchHome(homeId!), enabled: !!homeId });
 
 async function afterHomeEdit(homeId: string) {
+  // `refreshRooms` invalidates only the exact homes list, so the detail is refetched once, here.
   await Promise.all([queryClient.invalidateQueries({ queryKey: homeKey(homeId) }), refreshRooms()]);
 }
 /** Chip change and "move to level"; the server hands the space to the user (captureManaged = false, R4). */
@@ -42,8 +52,14 @@ export async function updateHomeSpace(homeId: string, spaceId: string, body: Upd
   await unwrap(client.PATCH('/api/v1/homes/{id}/spaces/{spaceId}', { params: { path: { id: homeId, spaceId } }, body }));
   await afterHomeEdit(homeId);
 }
-export async function renameHomeLevel(homeId: string, levelId: string, name: string) {
-  await unwrap(client.PATCH('/api/v1/homes/{id}/levels/{levelId}', { params: { path: { id: homeId, levelId } }, body: { name } }));
+/** Renames the home itself; a stale `baseUpdatedAt` answers 409 HOME_CHANGED (the caller reloads). */
+export async function renameHome(homeId: string, name: string, baseUpdatedAt: string) {
+  await unwrap(client.PATCH('/api/v1/homes/{id}', { params: { path: { id: homeId } }, body: { name, baseUpdatedAt } }));
+  await afterHomeEdit(homeId);
+}
+/** `baseUpdatedAt` (the home's `updatedAt`) guards the write: stale answers 409 HOME_CHANGED. */
+export async function renameHomeLevel(homeId: string, levelId: string, name: string, baseUpdatedAt?: string) {
+  await unwrap(client.PATCH('/api/v1/homes/{id}/levels/{levelId}', { params: { path: { id: homeId, levelId } }, body: { name, ...(baseUpdatedAt ? { baseUpdatedAt } : {}) } }));
   await afterHomeEdit(homeId);
 }
 export async function renameHomeRoom(homeId: string, roomId: string, name: string) {

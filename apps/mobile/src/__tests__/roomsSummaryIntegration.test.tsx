@@ -14,6 +14,7 @@ import * as summaryStorage from '../capture/summaryStorage';
 import { deleteRoom, useRoom } from '../rooms/rooms.api';
 import { readCaptureSummaries, upsertCaptureSummary } from '../capture/summaryStorage';
 import i18n from '../i18n';
+jest.mock('../capture/HomeRoomOpenings', () => ({ HomeRoomOpenings: () => null }));
 jest.mock('../capabilities', () => ({ capabilityClass: 'A' }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), DELETE: jest.fn() }, useMe: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, Redirect: () => null, useFocusEffect: jest.fn((callback: () => void) => jest.requireActual('react').useEffect(callback, [callback])) }));

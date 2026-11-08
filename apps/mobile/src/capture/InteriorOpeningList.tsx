@@ -8,7 +8,7 @@ import { colors, radii, spacing } from '../theme';
 import { Button, Card, Chip, ChipRow } from '../ui';
 import { useAnnouncement } from '../ui/announce';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
-import { interiorWallNumbers } from './interiorWallEdits';
+import { DROP_STEP_CM, dropCmOf, interiorWallNumbers, MAX_DROP_CM } from './interiorWallEdits';
 import { OPENING_KINDS } from './openingEdits';
 import { steppedThicknessCm, THICKNESS_STEPS, type WallFace } from './wallThickness';
 
@@ -120,6 +120,17 @@ export interface WallThicknessControl {
   onFixedFace: (id: string, face: WallFace) => void;
 }
 
+/** P3-2e e2 (R4): the selected wall's height control in the saved-room sheet (the drop stepper, full height, make hanging). */
+export interface WallHeightControl {
+  /** "Tavandan sarkan yap" is offered only when the server carries `drop` (`structure-drop@1`). */
+  canHang: boolean;
+  /** The wall's drop range in cm; `max < min` means no headroom is left. */
+  range: (id: string) => { min: number; max: number };
+  onStep: (id: string, stepCm: number) => void;
+  onFull: (id: string) => void;
+  onHang: (id: string) => void;
+}
+
 /**
  * P3-2g-f §3/§4: "İç duvarlar" of the home review's openings sheet. One row per WALL structure ("İ1 · 2,73 m ·
  * 3 açıklık"), its openings indented beneath it. A tapped wall row is selected (the plan highlights it) and offers
@@ -130,7 +141,7 @@ export interface WallThicknessControl {
  */
 export function InteriorWallList({
   structures, structureOpenings, numbers, selectedWallId, selectedOpeningId, disabled, browsable = false, status = '',
-  wallIssues = [], openingIssues = [], warnings = [], thickness, onSelectWall, onSelectOpening, onRemoveWall, onRemoveOpening, onKind,
+  wallIssues = [], openingIssues = [], warnings = [], thickness, height, onSelectWall, onSelectOpening, onRemoveWall, onRemoveOpening, onKind,
 }: {
   structures: readonly RoomStructure[];
   structureOpenings: readonly StructureOpening[];
@@ -149,6 +160,7 @@ export function InteriorWallList({
   /** P3-2g-i: `structureWarnings` of the draft (a beam hidden inside a dropped ceiling); they never block Save. */
   warnings?: readonly StructureWarning[];
   thickness?: WallThicknessControl;
+  height?: WallHeightControl;
   onSelectWall: (id: string | null) => void;
   onSelectOpening: (id: string | null) => void;
   onRemoveWall: (id: string) => void;
@@ -192,6 +204,7 @@ export function InteriorWallList({
           onPress={() => onRemoveWall(wall.id)}>{t('capture.openings.interiorWallRemove')}</Button>}
         {selected && thickness && <ThicknessSteps n={n} depth={wall.depth} face={thickness.fixedFace(wall.id)} disabled={disabled}
           onStep={(step) => thickness.onStep(wall.id, step)} onFace={(face) => thickness.onFixedFace(wall.id, face)} />}
+        {selected && height && <HeightControls n={n} wall={wall} hasOpenings={openings.length > 0} control={height} disabled={disabled} />}
         {selected && wall.drop !== undefined && <Text testID={`capture-interior-wall-hanging-note-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE}
           style={{ color: colors.ink[700] }}>{hangingReason}</Text>}
         {warnings.filter((warning) => warning.structureId === wall.id).map((warning) => <Text key={warning.code} testID={`capture-interior-wall-warning-${n}-${warning.code}`}
@@ -256,6 +269,46 @@ function ThicknessSteps({ n, depth, face, disabled, onStep, onFace }: {
         accessibilityLabel={t('capture.openings.wallThickness.fixedFaceLabel', { face: value })} onPress={() => onFace(value)}>{String(value)}</Chip>)}
     </View>
     <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.wallThickness.help')}</Text>
+  </View>;
+}
+
+/**
+ * P3-2e e2 (R4): a hanging wall shows "Tavandan sarkma: 40 cm", the −5/+5 cm steps (disabled at a limit, with the
+ * reason in view) and "Tam boy yap"; a full wall without openings shows "Tavandan sarkan yap" (with the capability).
+ * With no headroom for any drop the steps and the button are disabled and the headroom reason is shown.
+ */
+function HeightControls({ n, wall, hasOpenings, control, disabled }: {
+  n: number; wall: RoomStructure; hasOpenings: boolean; control: WallHeightControl; disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const cm = dropCmOf(wall);
+  const { min, max } = control.range(wall.id);
+  const noRoom = max < min;
+  if (cm === null) {
+    if (!control.canHang) return null;
+    if (hasOpenings) return <Text testID={`capture-interior-wall-hang-reason-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.wallHeight.hangNeedsNoOpenings')}</Text>;
+    return <View testID={`capture-interior-wall-height-${n}`} style={{ gap: spacing[2] }}>
+      <Button testID={`capture-interior-wall-hang-${n}`} size="sm" variant="secondary" disabled={disabled || noRoom}
+        accessibilityLabel={t('capture.openings.wallHeight.hangLabel', { n })} onPress={() => control.onHang(wall.id)}>{t('capture.openings.wallHeight.hang')}</Button>
+      {noRoom && <Text testID={`capture-interior-wall-drop-reason-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('capture.openings.wallHeight.noHeadroom')}</Text>}
+    </View>;
+  }
+  const lessOff = cm - DROP_STEP_CM < min, moreOff = cm + DROP_STEP_CM > max;
+  const limit = noRoom ? t('capture.openings.wallHeight.noHeadroom')
+    : moreOff ? t(max < MAX_DROP_CM ? 'capture.openings.wallHeight.limitHeadroom' : 'capture.openings.wallHeight.limitMax', { cm: Math.max(max, cm) }) : lessOff ? t('capture.openings.wallHeight.limitMin', { cm: min }) : '';
+  return <View testID={`capture-interior-wall-height-${n}`} style={{ gap: spacing[2] }}>
+    <Text testID={`capture-interior-wall-drop-value-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('capture.openings.wallHeight.value', { cm })}</Text>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
+      <Button testID={`capture-interior-wall-drop-minus-${n}`} size="sm" variant="secondary" disabled={disabled || noRoom || lessOff}
+        accessibilityLabel={t('capture.openings.wallHeight.lessLabel', { n, step: DROP_STEP_CM, cm })}
+        onPress={() => control.onStep(wall.id, -DROP_STEP_CM)}>{t('capture.openings.wallHeight.less', { step: DROP_STEP_CM })}</Button>
+      <Button testID={`capture-interior-wall-drop-plus-${n}`} size="sm" variant="secondary" disabled={disabled || noRoom || moreOff}
+        accessibilityLabel={t('capture.openings.wallHeight.moreLabel', { n, step: DROP_STEP_CM, cm })}
+        onPress={() => control.onStep(wall.id, DROP_STEP_CM)}>{t('capture.openings.wallHeight.more', { step: DROP_STEP_CM })}</Button>
+    </View>
+    {!!limit && <Text testID={`capture-interior-wall-drop-reason-${n}`} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{limit}</Text>}
+    <Button testID={`capture-interior-wall-full-${n}`} size="sm" variant="secondary" disabled={disabled}
+      accessibilityLabel={t('capture.openings.wallHeight.fullLabel', { n })} onPress={() => control.onFull(wall.id)}>{t('capture.openings.wallHeight.full')}</Button>
   </View>;
 }
 
