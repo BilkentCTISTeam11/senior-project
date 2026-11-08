@@ -1395,12 +1395,36 @@ describe('--delta openings (CV2-16g1a)', () => {
     ]);
     expect(rest.code, rest.err).toBe(0);
     expect(rest.ran).toContain(`--after-canary ${BATCH}`);
-    const other = await delta('apply', ['--scratch', sc(), ...writeArgs, '--hidden'], {
-      STUB_SERVING: 'sha256:other',
-    });
+    const other = await delta(
+      'apply',
+      ['--scratch', sc(), ...writeArgs, '--hidden', '--only', 'kapi-duz-mese-86'],
+      {
+        STUB_SERVING: 'sha256:other',
+      },
+    );
     expect(other.code).toBe(1);
     expect(other.err).toMatch(/another image/);
     expect(other.ran).toBe('');
+  });
+
+  it.each([
+    ['without --hidden (live)', ['--only', 'kapi-duz-mese-86'], /needs --hidden/],
+    ['with neither --only nor --after-canary', ['--hidden'], /exactly one of --only/],
+    [
+      'with a --only that is not the canary',
+      ['--hidden', '--only', 'kapi-duz-mese-76'],
+      /exactly the canary/,
+    ],
+    [
+      'with the canary plus another id',
+      ['--hidden', '--only', 'kapi-duz-mese-86,kapi-duz-mese-76'],
+      /exactly the canary/,
+    ],
+  ])('refuses a live apply %s', async (_name, extra, text) => {
+    const r = await delta('apply', ['--scratch', sc(), ...writeArgs, ...(extra as string[])]);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(text);
+    expect(r.ran).toBe('');
   });
 
   it('kill switch and rollback take --batch and no scratch directory', async () => {

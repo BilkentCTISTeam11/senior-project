@@ -2,6 +2,7 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { describe, expect, it, vi } from 'vitest';
 import type * as ReactModule from 'react';
 import type * as EditorStoreModule from '../editor.store';
+import * as glazed from './glazedOpenings';
 import { OpeningProduct, openingProductPose } from './RoomShell';
 
 // CV2-16g1a: the product GLB is modelled hinge-left (INWARD_LEFT). A RIGHT swing mirrors it; the hinge pivot stays at hingeX.
@@ -27,11 +28,22 @@ vi.mock('../editor.store', async (original) => {
     ),
   };
 });
-vi.mock('@react-three/fiber', () => ({ useThree: () => ({ camera: { position: {} }, gl: {} }), useFrame: vi.fn() }));
+vi.mock('@react-three/fiber', () => ({
+  useThree: () => ({ camera: { position: {} }, gl: {} }),
+  useFrame: vi.fn(),
+}));
 vi.mock('@react-three/drei', () => ({ Edges: () => null, Line: () => null, useGLTF: vi.fn() }));
 
+vi.mock('./glazedOpenings', async (original) => {
+  const actual = await original<typeof import('./glazedOpenings')>();
+  return { ...actual, registerOpeningGlass: vi.fn(() => () => {}) };
+});
+
 type Props = Record<string, unknown> & { children?: ReactNode };
-function find(node: ReactNode, match: (el: ReactElement<Props>) => boolean): ReactElement<Props> | null {
+function find(
+  node: ReactNode,
+  match: (el: ReactElement<Props>) => boolean,
+): ReactElement<Props> | null {
   if (!isValidElement(node)) return null;
   const el = node as ReactElement<Props>;
   if (match(el)) return el;
@@ -42,8 +54,8 @@ function find(node: ReactNode, match: (el: ReactElement<Props>) => boolean): Rea
   return null;
 }
 
-function render(swing: string, open = false) {
-  const opening = { id: 'o', type: 'DOOR' as const, width: 1, height: 2.1, sillHeight: 0 };
+function render(swing: string, open = false, type: 'DOOR' | 'WINDOW' = 'DOOR') {
+  const opening = { id: 'o', type, width: 1, height: 2.1, sillHeight: 0 };
   const finish = {} as never;
   const tree = (OpeningProduct as unknown as (p: object) => ReactElement)({
     opening,
@@ -52,9 +64,12 @@ function render(swing: string, open = false) {
     depth: 0.15,
     leaf: { swing, open },
   });
-  const pivot = find(tree, (el) => el.type === 'group' && Array.isArray(el.props.position) && 'rotation' in el.props)!;
+  const pivot = find(
+    tree,
+    (el) => el.type === 'group' && Array.isArray(el.props.position) && 'rotation' in el.props,
+  )!;
   const mirror = find(tree, (el) => el.type === 'group' && Array.isArray(el.props.scale))!;
-  return { pivot, mirror };
+  return { tree, pivot, mirror };
 }
 
 describe('CV2-16g1a opening product mirroring', () => {
@@ -79,5 +94,26 @@ describe('CV2-16g1a opening product mirroring', () => {
     expect(openingProductPose('NONE', true, 1).angle).toBe(0);
     const { pivot } = render('INWARD_RIGHT', true);
     expect((pivot.props.rotation as number[])[1]).toBeCloseTo(Math.PI / 2);
+  });
+  it('never mirrors a window product, even with a RIGHT swing (the hinge stays at +width/2)', () => {
+    const { pivot, mirror } = render('INWARD_RIGHT', false, 'WINDOW');
+    expect(mirror.props.scale).toEqual([1, 1, 1]);
+    expect((pivot.props.position as number[])[0]).toBe(0.5);
+    expect(openingProductPose('INWARD_RIGHT', false, 1, 'WINDOW').mirror).toBe(false);
+  });
+  it('reports the glass bounds flipped about x = 0 for a mirrored door and unchanged otherwise', () => {
+    const register = vi.mocked(glazed.registerOpeningGlass);
+    const bounds = { minX: 0.1, maxX: 0.3, minY: 0.5, maxY: 1.5 };
+    const report = (swing: string, type: 'DOOR' | 'WINDOW' = 'DOOR') => {
+      register.mockClear();
+      const { tree } = render(swing, false, type);
+      const model = find(tree, (el) => typeof el.props.onGlass === 'function')!;
+      (model.props.onGlass as (g: unknown) => void)({ bounds });
+      const arg = register.mock.calls[0]![1] as { bounds: { minX: number; maxX: number } };
+      return arg.bounds;
+    };
+    expect(report('INWARD_RIGHT')).toMatchObject({ minX: -0.3, maxX: -0.1 });
+    expect(report('INWARD_LEFT')).toMatchObject({ minX: 0.1, maxX: 0.3 });
+    expect(report('INWARD_RIGHT', 'WINDOW')).toMatchObject({ minX: 0.1, maxX: 0.3 });
   });
 });

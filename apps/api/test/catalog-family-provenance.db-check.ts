@@ -672,16 +672,43 @@ describe('catalog_source_families', () => {
     });
   });
 
-  it('allows only the abo source and an existing batch/family', async () => {
+  it('allows only the abo, renoda-blender and renoda-fixture sources (20261108120000) and an existing batch/family', async () => {
     await tx(async (c) => {
       const { row } = await seeded(c);
+      // renoda-fixture (the CV2-16g1a door size families) is accepted on its OWN anchor: a renoda-fixture source product
+      const fx = await anchor(c);
+      const fixtureProduct = await newProduct(c);
+      const fixtureKey = `renoda-fixture:family:${hex32()}`;
+      await newSourceProduct(c, fx.batch, fixtureProduct.productId, {
+        source: 'renoda-fixture',
+        product_key: fixtureKey,
+      });
+      await put(
+        c,
+        'catalog_source_families',
+        row({
+          source: 'renoda-fixture',
+          product_key: fixtureKey,
+          anchor_product_id: fixtureProduct.productId,
+          family_id: await newFamily(c),
+        }),
+      );
+      // still refused for the abo anchor's key under another source label (the composite FK names the source), and for foreign sources
       await rejectedInsert(
         c,
         'catalog_source_families',
         row({ source: 'renoda-fixture' }),
-        '23514',
-        'catalog_source_families_source_check',
+        '23503',
+        'catalog_source_families_source_key_anchor_fkey',
       );
+      for (const source of ['renoda-paint', 'ambientcg', 'polyhaven', 'renoda-sam3d'])
+        await rejectedInsert(
+          c,
+          'catalog_source_families',
+          row({ source }),
+          '23514',
+          'catalog_source_families_source_check',
+        );
       await rejectedInsert(
         c,
         'catalog_source_families',

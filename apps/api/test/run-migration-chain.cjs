@@ -363,6 +363,29 @@ async function s3(name) {
       ...OCLEAN('chain-spot-d'),
     ]);
     await refused('size family of a surface source', [OBATCH, PRODUCT('chain-spot-e', 'OBJECT'), OSOURCE('renoda-blender:spot-e', 'chain-spot-e'), ...FAMILY('e', 'renoda-paint', 'renoda-blender:spot-e', 'chain-spot-e')], 'catalog_source_families_source_check');
+    // CV2-16g1a (20261108120000): catalog_source_families also accepts renoda-fixture (the door size families, on their anchor's source
+    // product); every other source is still refused, and the CHECK keeps its name and its single {source} conkey.
+    const FKEY = `renoda-fixture:family:${'b'.repeat(32)}`;
+    const FSOURCE = (pid) => `INSERT INTO catalog_source_products (id, batch_id, source, product_key, product_id) VALUES ('chain-osp-${pid}', 'chain-obatch', 'renoda-fixture', '${FKEY}', '${pid}')`;
+    await accepted('renoda-fixture size family on its anchor', [
+      OBATCH,
+      PRODUCT('chain-door-f', 'OBJECT'),
+      FSOURCE('chain-door-f'),
+      ...FAMILY('f', 'renoda-fixture', FKEY, 'chain-door-f'),
+      "DELETE FROM catalog_source_families WHERE id = 'chain-sf-f'",
+      "DELETE FROM product_families WHERE id = 'chain-fam-f'",
+      ...OCLEAN('chain-door-f'),
+    ]);
+    await refused('size family of an ambientcg source', [OBATCH, PRODUCT('chain-door-g', 'OBJECT'), FSOURCE('chain-door-g'), ...FAMILY('g', 'ambientcg', FKEY, 'chain-door-g')], 'catalog_source_families_source_check');
+    await refused('size family of a renoda-paint source (after 20261108120000)', [OBATCH, PRODUCT('chain-door-h', 'OBJECT'), FSOURCE('chain-door-h'), ...FAMILY('h', 'renoda-paint', FKEY, 'chain-door-h')], 'catalog_source_families_source_check');
+    {
+      const def = await client.query("SELECT c.conname, pg_get_constraintdef(c.oid) AS def, (SELECT array_agg(a.attname::text) FROM pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)) AS cols FROM pg_constraint c WHERE c.conrelid = 'catalog_source_families'::regclass AND c.contype = 'c'");
+      const rows = def.rows;
+      if (rows.length !== 1 || rows[0].conname !== 'catalog_source_families_source_check' || JSON.stringify(rows[0].cols) !== '["source"]'
+        || !/renoda-fixture/.test(rows[0].def) || !/renoda-blender/.test(rows[0].def) || !/'abo'/.test(rows[0].def))
+        throw new Error('S3: catalog_source_families_source_check is not the single {source} CHECK allowing abo, renoda-blender and renoda-fixture: ' + JSON.stringify(rows));
+      console.log('ok    S3 catalog_source_families_source_check (conkey {source}) allows abo, renoda-blender, renoda-fixture');
+    }
     await accepted('remove the M5 batch again', ["DELETE FROM catalog_import_batches WHERE id = 'chain-obatch'"]);
     await accepted('remove the M4 rows again', ["DELETE FROM catalog_source_textures WHERE id = 'chain-t3'", "DELETE FROM catalog_source_products WHERE id = 'chain-sp'", "DELETE FROM catalog_import_batches WHERE id = 'chain-batch'"]);
     // content version: spec change +1, with a product column +2, no-op 0

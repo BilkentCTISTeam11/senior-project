@@ -334,6 +334,17 @@ export async function run(
   if (flags.has('--only')) onlyIds(flags.get('--only')!);
   // The canary (`--only`) and the step after it (`--after-canary`) are two applies with two plan shas, never one.
   if (flags.has('--only') && flags.has('--after-canary')) throw new Error('invalid_arguments');
+  // CV2-16g1a live safety: outside a rehearsal an opening-delta apply is always hidden-first and always one of the two canary steps:
+  // `--hidden --only <the canary ids, exactly>` or `--hidden --after-canary <batch>`. Nothing else reaches a non-rehearsal database.
+  if (delta && mode === 'apply' && flags.get('--profile') !== 'live-rehearsal') {
+    if (!flags.has('--hidden') || flags.has('--only') === flags.has('--after-canary'))
+      throw new Error('invalid_arguments');
+    if (
+      flags.has('--only') &&
+      JSON.stringify(onlyIds(flags.get('--only')!)) !== JSON.stringify(OPENING_CANARY_MODEL_IDS)
+    )
+      throw new Error('invalid_arguments');
+  }
   // `--freeze` (verify --delta openings only) lets the upload-plan pin be unfilled so it can be printed for pinning.
   if (flags.has('--freeze') && (!delta || mode !== 'verify')) throw new Error('invalid_arguments');
   if (

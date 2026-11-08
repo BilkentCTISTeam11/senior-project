@@ -184,19 +184,11 @@ describe('CV2-16g1a verifyOpeningDelta (spike: shared pins untouched)', () => {
       return code(() => loadOpeningDefaults(JSON.stringify(copy)));
     };
     expect(run(() => undefined)).toBeNull();
-    expect(run((d) => delete d.productPrices['kapi-duz-mese-86'])).toBe(
-      'opening_price_missing',
-    );
+    expect(run((d) => delete d.productPrices['kapi-duz-mese-86'])).toBe('opening_price_missing');
     expect(run((d) => (d.productPrices['door-extra'] = 5000))).toBe('opening_price_unknown');
-    expect(run((d) => (d.productPrices['kapi-duz-mese-86'] = 5525))).toBe(
-      'opening_price_invalid',
-    );
-    expect(run((d) => (d.productPrices['kapi-duz-mese-86'] = 3950))).toBe(
-      'opening_price_invalid',
-    );
-    expect(run((d) => (d.productPrices['kapi-duz-mese-86'] = 12050))).toBe(
-      'opening_price_invalid',
-    );
+    expect(run((d) => (d.productPrices['kapi-duz-mese-86'] = 5525))).toBe('opening_price_invalid');
+    expect(run((d) => (d.productPrices['kapi-duz-mese-86'] = 3950))).toBe('opening_price_invalid');
+    expect(run((d) => (d.productPrices['kapi-duz-mese-86'] = 12050))).toBe('opening_price_invalid');
     // within a look the prices must strictly increase with the leaf width
     expect(run((d) => (d.productPrices['kapi-duz-mese-96'] = 4500))).toBe(
       'opening_price_not_increasing',

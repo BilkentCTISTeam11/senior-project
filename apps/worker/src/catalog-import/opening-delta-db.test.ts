@@ -263,12 +263,48 @@ describe.skipIf(!enabled)('CV2-16g1a opening delta on a scratch database', () =>
     });
     expect(await scalar('SELECT count(*)::int c FROM products')).toBe(15);
     await expectFamilies(result.batchId!);
-    const rolled = await rollback(db, {
+    const ackAll = {
       batchId: result.batchId!,
       planSha256: plan.planSha256,
       yes: true,
       target,
-    });
+    };
+    const someMember = delta.verified.selected[0]!.ids.productId;
+    // 1. a foreign member in a family: the rollback refuses (fail closed) and changes nothing
+    await q(
+      `INSERT INTO products (id,kind,vendor_id,category_id,name,slug,description,price,currency,width,depth,height,anchor_type,fixture_type,materials,colours,style_tags,status,is_bundle,updated_at)
+       SELECT 'foreign-extra',kind,vendor_id,category_id,'Foreign','foreign-extra','',price,currency,width,depth,height,anchor_type,fixture_type,materials,colours,style_tags,status,is_bundle,updated_at
+         FROM products WHERE id=$1`,
+      [someMember],
+    );
+    await q(
+      `INSERT INTO product_family_members (product_id,family_id,label,axis,is_default,sort_order)
+       SELECT 'foreign-extra',family_id,'Foreign','SIZE',false,9 FROM product_family_members WHERE product_id=$1`,
+      [someMember],
+    );
+    await expect(rollback(db, ackAll)).rejects.toThrow('opening_family_foreign_member');
+    expect(await scalar('SELECT count(*)::int c FROM products')).toBe(16);
+    expect(await scalar('SELECT count(*)::int c FROM product_families')).toBe(5);
+    await q("DELETE FROM product_family_members WHERE product_id='foreign-extra'");
+    await q("DELETE FROM products WHERE id='foreign-extra'");
+    // 2. the keep branch: a member referenced from outside (a favourite) keeps its family whole and every product of the batch
+    await q(
+      "INSERT INTO users (id,email,password_hash,role,name,email_verified,updated_at) VALUES ('fav-user','fav@example.invalid','x','END_USER','Fav',true,(now() AT TIME ZONE 'UTC'))",
+    );
+    await q("INSERT INTO favorites (id,user_id,product_id) VALUES ('fav-1','fav-user',$1)", [
+      someMember,
+    ]);
+    const kept = await rollback(db, ackAll);
+    // only the favourited member's family (3 products) is kept whole; the other four families and their 12 products go
+    expect(kept.retained).toHaveLength(3);
+    expect(kept.removed).toHaveLength(12);
+    expect(await scalar('SELECT count(*)::int c FROM product_families')).toBe(1);
+    expect(await scalar('SELECT count(*)::int c FROM catalog_source_families')).toBe(1);
+    expect(await scalar('SELECT count(*)::int c FROM products')).toBe(3);
+    await q("DELETE FROM favorites WHERE id='fav-1'");
+    await q("DELETE FROM users WHERE id='fav-user'");
+    // 3. unreferenced again: the retried rollback (the batch stays APPLIED while something is retained) removes the rest
+    const rolled = await rollback(db, ackAll);
     expect(rolled.retained).toEqual([]);
     expect(await scalar('SELECT count(*)::int c FROM product_families')).toBe(0);
     expect(await scalar('SELECT count(*)::int c FROM product_family_members')).toBe(0);

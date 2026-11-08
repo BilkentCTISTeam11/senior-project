@@ -13,7 +13,8 @@ import { sha256, stableJson } from './identity';
 /** One `fix_openings.py` receipt per asset (the `ObjectReceiptSchema` pattern; spec section 2.0). */
 export const OpeningReceiptSchema = z.strictObject({
   assetId: z.string().min(1),
-  inputGlbSha256: HashSchema,
+  /** `null` = a generated asset (CV2-16g1a: Blender builds it from `paramsSha256` alone, there is no input GLB). */
+  inputGlbSha256: HashSchema.nullable(),
   outputGlbSha256: HashSchema,
   scriptSha256: HashSchema,
   paramsSha256: HashSchema,

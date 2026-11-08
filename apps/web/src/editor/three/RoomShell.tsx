@@ -187,16 +187,19 @@ function FadingSurfaceMesh({ geometry, materialKey, wall, onFinished }: { geomet
  */
 /**
  * 55-B / CV2-16g1a: where an opening product's leaf pivots. The hinge sits at `hingeX` (RIGHT swings: +width/2); an open
- * leaf turns 90 degrees about it; a RIGHT swing also mirrors the (hinge-left) model.
+ * leaf turns 90 degrees about it; a RIGHT swing of a DOOR also mirrors the (hinge-left) model.
  */
 export function openingProductPose(
   swingIn: string | undefined,
   open: boolean | undefined,
   width: number,
+  type: 'DOOR' | 'WINDOW' = 'DOOR',
 ): { hingeX: number; angle: number; mirror: boolean } {
   const swing = swingIn ?? 'NONE';
-  const mirror = swing.endsWith('RIGHT');
-  const hingeX = mirror ? width / 2 : -width / 2;
+  const rightHinged = swing.endsWith('RIGHT');
+  // Only door models are modelled hinge-left and mirrored for a right swing; a window product is never mirrored.
+  const mirror = rightHinged && type === 'DOOR';
+  const hingeX = rightHinged ? width / 2 : -width / 2;
   const angle =
     open && swing !== 'NONE'
       ? (hingeX < 0 ? -1 : 1) * (swing.startsWith('OUTWARD') ? -1 : 1) * (Math.PI / 2)
@@ -224,7 +227,7 @@ export function OpeningProduct({
   // its sun-shadow stand-in. Re-reported for each design, since loading one drops every report.
   const openingId = opening.id;
   const height = opening.height;
-  const { hingeX, angle, mirror } = openingProductPose(leaf.swing, leaf.open, opening.width);
+  const { hingeX, angle, mirror } = openingProductPose(leaf.swing, leaf.open, opening.width, opening.type);
   const designId = useEditorStore((s) => s.designId);
   const unregisterGlass = useRef<(() => void) | null>(null);
   const onGlass = useCallback(

@@ -275,10 +275,21 @@ describe('CV2-16g1a aggregated opening receipts', () => {
     expect(out.receipts.map((r) => r.assetId)).toEqual([...G1A_ASSET_IDS].sort());
     for (const r of out.receipts) {
       expect(r.outputGlbSha256).toBe(sha256(r.assetId));
-      expect(r.inputGlbSha256).toBe(r.paramsSha256);
+      expect(r.inputGlbSha256).toBeNull();
+      expect(r.image).toBe('renoda/blender:4.2.3');
       expect(r.receiptSha256).toMatch(/^[a-f0-9]{64}$/);
     }
     expect(g1aOpeningReceipts([...full()].reverse())).toEqual(out);
+  });
+  it('takes the image from the receipt blender version and refuses dry-run receipts', () => {
+    const other = full().map((r) => ({ ...r, blender: '4.3.0' }));
+    expect(g1aOpeningReceipts(other).receipts[0]!.image).toBe('renoda/blender:4.3.0');
+    const dry = full();
+    dry[0] = { ...dry[0]!, dryRun: true };
+    expect(code(() => g1aOpeningReceipts(dry))).toBe('opening_receipt_dry_run');
+    const local = full();
+    local[1] = { ...local[1]!, imageDigest: 'local-dry-run' };
+    expect(code(() => g1aOpeningReceipts(local))).toBe('opening_receipt_dry_run');
   });
   it('refuses a receipt without exactly one GLB output', () => {
     const bad = full();

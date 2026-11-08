@@ -96,7 +96,7 @@ export const OPENING_DELTA_PINS: Readonly<OpeningDeltaPins> = Object.freeze({
   fixReceiptsSha256: null,
   // TODO(16d1-freeze): sha256 of docs/tasks/catalog/CV2-03-assets-handoff.md as read at freeze time.
   handoffSha256: null,
-  // TODO(16d1-freeze): uploadPlanSha256 of the 32 objects.
+  // TODO(16d1-freeze): uploadPlanSha256 of the 60 objects.
   uploadPlanSha256: null,
 });
 /** 15 primary GLBs + 15 mobile GLBs + 30 images. */

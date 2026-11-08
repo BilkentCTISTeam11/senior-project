@@ -356,12 +356,19 @@ async function rollbackOpeningFamilies(client: pg.Client, refs: ReferenceMap, ba
     [batchId],
   );
   for (const family of rows.rows) {
-    const ids = (
+    // Fail closed: every member must be a product of the delta itself (it has a `renoda-fixture` source product). A foreign member someone added
+    // to the family is never detached or left behind by this rollback; the operator resolves it first.
+    const members = (
       await client.query(
-        'SELECT product_id FROM product_family_members WHERE family_id=$1 ORDER BY product_id FOR UPDATE',
+        `SELECT m.product_id, (sp.id IS NOT NULL) AS own
+           FROM product_family_members m
+           LEFT JOIN catalog_source_products sp ON sp.product_id=m.product_id AND sp.source='renoda-fixture'
+          WHERE m.family_id=$1 ORDER BY m.product_id FOR UPDATE OF m`,
         [family.family_id],
       )
-    ).rows.map((r) => r.product_id as string);
+    ).rows as { product_id: string; own: boolean }[];
+    if (members.some((m) => !m.own)) throw new Error('opening_family_foreign_member');
+    const ids = members.map((m) => m.product_id);
     const inScenes = await scenesReferencing(client, ids);
     let keep = false;
     for (const id of ids)
@@ -387,7 +394,10 @@ async function rollbackOpeningFamilies(client: pg.Client, refs: ReferenceMap, ba
       continue;
     }
     await client.query('DELETE FROM catalog_source_families WHERE id=$1', [family.id]);
-    await client.query('DELETE FROM product_family_members WHERE family_id=$1', [family.family_id]);
+    await client.query(
+      'DELETE FROM product_family_members WHERE family_id=$1 AND product_id=ANY($2::text[])',
+      [family.family_id, ids],
+    );
     await client.query('DELETE FROM product_families WHERE id=$1', [family.family_id]);
     removed.push(family.family_id as string);
   }

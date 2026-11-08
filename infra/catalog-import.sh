@@ -289,6 +289,12 @@ main() {
     [[ "$hidden$only$after_canary" == 0 || "$mode" == apply ]] || die "--hidden, --only and --after-canary belong to apply --delta openings"
     [[ -z "$only" || "$only" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,255}(,[A-Za-z0-9][A-Za-z0-9._-]{0,255})*$ ]] || die "--only must be a comma-separated list of model ids"
     [[ -z "$only" || -z "$after_canary" ]] || die "--only (the canary) and --after-canary are two applies, never one"
+    # Live safety: outside a rehearsal an apply is hidden-first and exactly one canary step (the canary id is fixed; the importer re-checks it).
+    if [[ "$mode" == apply && "$rehearsal" -eq 0 ]]; then
+      [[ "$hidden" -eq 1 ]] || die "apply --delta openings needs --hidden (the doors are created INACTIVE; reactivate flips them)"
+      [[ -n "$only" || -n "$after_canary" ]] || die "apply --delta openings needs exactly one of --only (the canary) and --after-canary BATCHID"
+      [[ -z "$only" || "$only" == kapi-duz-mese-86 ]] || die "--only must be exactly the canary kapi-duz-mese-86"
+    fi
     [[ "$freeze" -eq 0 || "$mode" == verify ]] || die "--freeze belongs to verify --delta openings"
   else
     [[ "$hidden" -eq 0 && "$freeze" -eq 0 ]] || die "--hidden and --freeze belong to --delta openings"

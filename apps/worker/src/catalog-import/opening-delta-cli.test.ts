@@ -99,3 +99,22 @@ describe('CV2-16g1a rehearsal kind', () => {
     ).toThrow('unexpected_target');
   });
 });
+
+describe('CV2-16g1a live apply shape (importer side)', () => {
+  const base = ['apply', '--delta', 'openings', '--delta-dir', '/tmp/x', '--profile', 'live'];
+  it.each([
+    ['without --hidden', ['--only', 'kapi-duz-mese-86']],
+    ['with neither --only nor --after-canary', ['--hidden']],
+    ['with a --only that is not the canary', ['--hidden', '--only', 'kapi-duz-mese-76']],
+    ['with the canary and another id', ['--hidden', '--only', 'kapi-duz-mese-86,kapi-duz-mese-76']],
+  ])('refuses %s', async (_name, extra) => {
+    expect(await fail([...base, ...extra])).toBe('invalid_arguments');
+  });
+  it('lets the canary and the after-canary shapes through to the next check (the missing delta files)', async () => {
+    for (const extra of [
+      ['--hidden', '--only', 'kapi-duz-mese-86'],
+      ['--hidden', '--after-canary', 'b1'],
+    ])
+      expect(await fail([...base, ...extra])).not.toBe('invalid_arguments');
+  });
+});

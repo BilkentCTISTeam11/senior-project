@@ -24,6 +24,14 @@ GLB pins and the live wave are the freeze step (below).
 The stops are modelled for INWARD swings. An OUTWARD swing shows the leaf against the wrong face. The mirrored model of a RIGHT swing is exact only for the
 rendered geometry; it is not a different asset, so the hand never reaches the product table.
 
+## Review-round changes
+
+- `db-check` and migration chain: `catalog-family-provenance.db-check.ts` now expects `renoda-fixture` accepted on its own anchor and `renoda-paint`/`ambientcg`/`polyhaven`/`renoda-sam3d` refused. It is NOT run here: its reviewed runner works on `keyif_catalog_e2e` and a `cv2_05v6a_` scratch DB, which this task may not use. `apps/api/test/run-migration-chain.cjs` (S3, throw-away `chain_<hex>` databases, dropped by the script) gained accept/refuse cases and a name/conkey assertion for `20261108120000`: all 7 stages PASS, S3 182 cases.
+- Live safety: outside `--rehearsal`, `apply --delta openings` needs `--hidden` and exactly one of `--only` (must equal the canary `kapi-duz-mese-86`) and `--after-canary`; enforced in `infra/catalog-import.sh` and in the importer CLI.
+- Receipts: `inputGlbSha256` is `null` for a generated asset (explicit marker in `OpeningReceiptSchema`); `image` is `renoda/blender:<blender version of the receipt>`; a dry-run receipt (`dryRun` or `imageDigest` `local-dry-run`) is refused.
+- Only door products are mirrored (windows never); the glass bounds flip is tested.
+- Rollback of a delta family refuses (`opening_family_foreign_member`) when a member has no `renoda-fixture` source product, instead of detaching it. The keep branch is tested with a favourite on a member (a scene reference goes through the same scan).
+
 ## Renderers of opening products checked
 
 - `RoomShell.tsx` is the only place an opening product GLB is placed on a wall (two call sites, both `OpeningProduct`).
@@ -40,7 +48,7 @@ Run in `/Users/ulasctmac/projects/wt-16g1a-imp` after `pnpm install --offline`, 
 |---|---|---|
 | catalog-manifest | `pnpm exec vitest run` + `tsc --noEmit` | 28 files, 840+ tests passed (new: `opening-g1a.test.ts` 30+, rewritten `opening.test.ts` section); typecheck clean |
 | worker | `pnpm exec vitest run` + `tsc --noEmit` | all pass except `pipeline.test.ts` and `usdz.integration.test.ts` (environment: they need a worker env / native binary; they fail identically without this change) |
-| worker scratch DB | `CV216_SCRATCH_DB=1 CV216_SCRATCH_ENV=<env with DATABASE_URL> vitest run src/catalog-import/opening-delta-db.test.ts` | 2 tests passed on `keyif_cv216_scratch_<hex>` (dropped afterwards): canary 1 hidden, rest 14 hidden, 5 `product_families` / 15 members / 5 `catalog_source_families` (renoda-fixture), re-apply writes nothing, 15 NOOP, rollback rest-first leaves 0 family rows, a single 15-product run writes the 5 families itself |
+| worker scratch DB | `CV216_SCRATCH_DB=1 CV216_SCRATCH_ENV=/private/tmp/claude-501/ci.env pnpm exec vitest run src/catalog-import/opening-delta-db.test.ts` (run after the review fixes; each test creates `keyif_cv216_scratch_<hex>`, applies all migrations, drops it; none left afterwards) | 2 tests passed on `keyif_cv216_scratch_<hex>` (dropped afterwards): canary 1 hidden, rest 14 hidden, 5 `product_families` / 15 members / 5 `catalog_source_families` (renoda-fixture), re-apply writes nothing, 15 NOOP, rollback rest-first leaves 0 family rows (**roll back the rest batch first**; canary first only retains the canary product), a foreign family member makes the rollback refuse (`opening_family_foreign_member`), a favourite on a member keeps that family whole (3 products retained, the other 12 removed) and the retried rollback then removes the rest, a single 15-product run writes the 5 families itself |
 | worker wrapper | `vitest run src/catalog-import/wrapper.test.ts` | 84 tests passed (new `--delta openings` block) |
 | api | `vitest run src/catalog/product-families src/catalog/catalog-seed` | 62 passed |
 | web | `vitest run src/editor/three/openingProductMirror.test.tsx src/pages/ProductPage.family.test.tsx` | 3 + 6 passed |
