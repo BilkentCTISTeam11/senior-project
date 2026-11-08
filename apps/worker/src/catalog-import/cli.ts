@@ -16,8 +16,10 @@ import {
 import {
   OPENING_CANARY_MODEL_IDS,
   verifyOpeningDelta,
+  type OpeningDeltaFamily,
   type OpeningDeltaPins,
 } from '@keyif/catalog-manifest/opening-delta';
+import { OPENING_FIXTURE_SOURCES_FILE } from '@keyif/catalog-manifest';
 import { apply, type StagedRecord } from './apply.js';
 import { runAttach } from './attach-cli.js';
 import type { AttachDeps } from './attach-inputs.js';
@@ -144,11 +146,14 @@ const requireScratch = (flags: Map<string, string>) => {
 interface PlanSources {
   plan: PlanInput;
   staged: Record<string, StagedRecord> | undefined;
+  /** CV2-16g1a: the delta's reviewed product copy and size families (absent on every other kind). */
+  descriptions?: Readonly<Record<string, string>>;
+  families?: readonly OpeningDeltaFamily[];
   bytesOf: (object: SeedObject) => Promise<Buffer>;
 }
 /**
  * CV2-16d1: the opening seed delta. `--delta-dir DIR` holds the frozen files (`openings-manifest.json`, `openings-selection.json`,
- * `openings-freeze-report.json`, `fixture-sources-openings.json`, `fix-openings-receipts.json`) and `objects/<sha256>` for the 32
+ * `openings-freeze-report.json`, `opening-sources-g1a.json`, `fix-openings-receipts.json`) and `objects/<sha256>` for the 60
  * objects. Everything is verified by `verifyOpeningDelta` against `OPENING_DELTA_PINS` (fail closed while a pin slot is unfilled);
  * no shared seed pin is read or edited.
  */
@@ -161,7 +166,7 @@ async function loadOpeningDelta(flags: Map<string, string>, deps: CliDeps) {
       manifest: await read('openings-manifest.json'),
       selection: await read('openings-selection.json'),
       freezeReport: await read('openings-freeze-report.json'),
-      openingsSources: await read('fixture-sources-openings.json'),
+      openingsSources: await read(OPENING_FIXTURE_SOURCES_FILE),
       fixReceipts: await read('fix-openings-receipts.json'),
     },
     deps.openingPins,
@@ -179,6 +184,8 @@ async function openingDeltaSources(
   return {
     plan: { verified: delta.verified, imageFormats: delta.imageFormats },
     staged: delta.staged as Record<string, StagedRecord>,
+    descriptions: delta.descriptions,
+    families: delta.families,
     bytesOf: async (object) => {
       if (!needBytes) throw new Error('bundle_required');
       return readRegular(join(dir, 'objects', object.sha256), 64 * 1024 * 1024);
@@ -516,6 +523,8 @@ export async function run(
         toolCommit: toolCommit(flags, env),
         staged: sources.staged,
         verifyPublicObject: publicVerifier(target.profile),
+        ...(sources.descriptions ? { descriptions: sources.descriptions } : {}),
+        ...(sources.families ? { families: sources.families } : {}),
         ...(flags.has('--hidden') ? { initialStatus: 'INACTIVE' as const } : {}),
         ...(flags.has('--only') ? { only: onlyIds(flags.get('--only')!) } : {}),
         ...(flags.has('--after-canary')

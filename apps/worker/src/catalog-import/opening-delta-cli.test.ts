@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { cliFailure, run } from './cli.js';
 import { verifiedOpeningScenario } from '../catalog/testing/opening-fixtures.js';
 
-/** CV2-16d1: argument rules of `--delta openings` and its fail-closed pins. All of these stop before any connection is opened. */
+/** CV2-16g1a: argument rules of `--delta openings` and its fail-closed pins. All of these stop before any connection is opened. */
 const fail = async (argv: string[], deps = {}) => {
   try {
     await run(argv, {}, deps);
@@ -25,7 +25,7 @@ describe('catalog-import --delta openings (arguments)', () => {
     expect(await fail(['apply', '--kind', 'seed', '--max-chunks', '2'])).toBe('invalid_arguments');
     for (const flag of [
       ['--hidden'],
-      ['--only', 'door-flat-oak-900x2100'],
+      ['--only', 'kapi-duz-mese-86'],
       ['--after-canary', 'b1'],
     ])
       expect(await fail(['apply', '--kind', 'seed', '--scratch', '/tmp/x', ...flag])).toBe(
@@ -63,7 +63,7 @@ describe('catalog-import --delta openings (arguments)', () => {
         '--delta-dir',
         '/tmp/x',
         '--only',
-        'door-flat-oak-900x2100',
+        'kapi-duz-mese-86',
         '--after-canary',
         'b1',
       ]),
@@ -79,7 +79,7 @@ describe('catalog-import --delta openings (arguments)', () => {
     await writeFile(join(dir, 'openings-manifest.json'), out.files.manifest);
     await writeFile(join(dir, 'openings-selection.json'), out.files.selection);
     await writeFile(join(dir, 'openings-freeze-report.json'), out.files.freezeReport);
-    await writeFile(join(dir, 'fixture-sources-openings.json'), input.openingsBytes);
+    await writeFile(join(dir, 'opening-sources-g1a.json'), input.openingsBytes);
     await writeFile(join(dir, 'fix-openings-receipts.json'), input.receiptsBytes);
     expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir])).toBe(
       'opening_delta_unpinned',

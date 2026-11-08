@@ -15,14 +15,14 @@ import {
   testRoles,
 } from './testing/opening-fixtures.js';
 
-describe('CV2-16d1 convertOpeningFixtures (synthetic GLBs)', () => {
-  it('builds an admissible delta for the eight reviewed rows from measured facts', async () => {
+describe('CV2-16g1a convertOpeningFixtures (synthetic GLBs)', () => {
+  it('builds an admissible delta for the 15 reviewed G1a doors from measured facts', async () => {
     const out = await convertOpeningFixtures(await openingScenario());
     expect(out.admissible).toBe(true);
-    expect(out.manifest.records).toHaveLength(8);
-    expect(out.freezeReport.gate).toMatchObject({ seedAdmissible: true, selectedCount: 8 });
-    // Identical synthetic geometry shares a sha; the real 32 are checked through the upload plan in the delta test.
-    expect(out.objects.size).toBeGreaterThan(8);
+    expect(out.manifest.records).toHaveLength(15);
+    expect(out.freezeReport.gate).toMatchObject({ seedAdmissible: true, selectedCount: 15 });
+    // Identical synthetic geometry shares a sha; the real 60 are checked through the upload plan in the delta test.
+    expect(out.objects.size).toBeGreaterThan(15);
     for (const record of out.manifest.records) {
       const expected = OPENING_FIXTURE_SET[record.modelId]!;
       expect(record.categorySlug).toBe(expected.category);
@@ -31,7 +31,7 @@ describe('CV2-16d1 convertOpeningFixtures (synthetic GLBs)', () => {
       // Glass = a primitive whose MATERIAL name starts with Glass; the mesh is `Cube`.
       expect(record.primary!.meshNames).toEqual(['Cube']);
       expect(record.opening!.glazed).toBe(expected.glazed);
-      expect(record.opening!.glassMeshes).toEqual(expected.glazed ? ['Glass'] : []);
+      expect(record.opening!.glassMeshes).toEqual(expected.glazed ? ['GlassFrosted'] : []);
       expect(record.primary!.glassPrimitiveCount).toBe(expected.glazed ? 1 : 0);
       expect(record.opening!.sillHeight).toBe(expected.sillHeight);
       // The outer size is the measured bounds, never the file's declaredDimensions.
@@ -42,12 +42,22 @@ describe('CV2-16d1 convertOpeningFixtures (synthetic GLBs)', () => {
         depth: Math.round((b.max[2] - b.min[2]) * 1e4) / 1e4,
       });
       expect(record.modifications?.[0]).toMatchObject({ kind: 'reorigin_trim' });
-      expect(record.nameTr).toMatch(/\d+x\d+$/);
+      expect(record.nameTr).toMatch(/— \d+ cm$/);
+      expect(record.nameTr).not.toMatch(/\b(Sol|Sağ)\b/);
     }
-    // Hand-checked Turkish names (nominal in the name, no brands).
+    // Hand-checked Turkish names (leaf in the name, no hand, no brands).
     const names = Object.fromEntries(out.manifest.records.map((r) => [r.modelId, r.nameTr]));
-    expect(names['door-panel2-white-900x2100']).toBe('Beyaz Lake 2 Panel Oda Kapısı 90x210');
-    expect(names['window-pvc-balcony-900x2200']).toBe('PVC Balkon Kapısı 90x220');
+    expect(names['kapi-amerikan6-beyaz-86']).toBe(
+      'Amerikan Panel Kapı 6 Panel, Beyaz Saten — 86 cm',
+    );
+    expect(names['kapi-yarimcam-beyaz-96']).toBe(
+      'Yarım Camlı Amerikan Panel Kapı, Beyaz Saten — 96 cm',
+    );
+    expect(
+      out.manifest.records.every(
+        (r) => r.familyKey === `renoda-fixture:family:${sha256(r.modelId).slice(0, 32)}`,
+      ),
+    ).toBe(true);
     expect(out.freezeReport.measured.every((m) => Math.abs(m.xCentre) < 1e-6 && m.yMin === 0)).toBe(
       true,
     );
@@ -92,71 +102,67 @@ describe('CV2-16d1 convertOpeningFixtures (synthetic GLBs)', () => {
       'fixture_opening_role_mismatch',
     );
     const objectRole = structuredClone(testRoles());
-    objectRole.pencere!.role = 'object';
+    objectRole.kapi!.role = 'object';
     await expect(convertOpeningFixtures({ ...scenario, roles: objectRole })).rejects.toThrow(
       'fixture_opening_role_mismatch',
     );
   });
 
   it('fails the glazed expectation from measured material names (no glass primitive on a glazed model)', async () => {
-    const name = 'door-glazed-white-900x2100';
+    const name = 'kapi-yarimcam-beyaz-86';
     const scenario = await openingScenario({ [name]: openingParts(name, { glass: false }) });
     await expect(convertOpeningFixtures(scenario)).rejects.toThrow('opening_glass_expectation');
     // and the reverse: glass on a model that must not have any
-    const flat = 'door-flat-oak-900x2100';
+    const flat = 'kapi-duz-mese-86';
     const reverse = await openingScenario({ [flat]: openingParts(flat, { glass: true }) });
     await expect(convertOpeningFixtures(reverse)).rejects.toThrow('opening_glass_expectation');
   });
 
   it('is case-sensitive: a material called "glass" is not glass', async () => {
-    const name = 'door-glazed-white-900x2100';
+    const name = 'kapi-yarimcam-beyaz-86';
     const parts = openingParts(name).map((p) =>
-      p.material === 'Glass' ? { ...p, material: 'glass' } : p,
+      p.material === 'GlassFrosted' ? { ...p, material: 'glass' } : p,
     );
     await expect(convertOpeningFixtures(await openingScenario({ [name]: parts }))).rejects.toThrow(
       'opening_glass_expectation',
     );
   });
 
-  it('reports z-extent failures of the old geometry: origin at the outer face, sill reaching +0.265', async () => {
-    const win = 'window-pvc-double-1200x1300';
+  it('reports z-extent failures: a door whose origin sits at the outer face fails the gate', async () => {
+    const door = 'kapi-duz-mese-86';
     const outerFace = await convertOpeningFixtures(
-      await openingScenario({ [win]: openingParts(win, { zShift: 0.05, sillReach: 0.27 }) }),
+      await openingScenario({ [door]: openingParts(door, { zShift: 0.3 }) }),
     );
     expect(outerFace.admissible).toBe(false);
     const row = outerFace.freezeReport.gate as { records: { id: string; reasons: string[] }[] };
-    expect(row.records.find((r) => r.id === `renoda-fixture:${win}`)!.reasons).toContain(
+    expect(row.records.find((r) => r.id === `renoda-fixture:${door}`)!.reasons).toContain(
       'opening_z_extent',
     );
-    const long = await convertOpeningFixtures(
-      await openingScenario({ [win]: openingParts(win, { sillReach: 0.265 }) }),
-    );
-    expect(long.admissible).toBe(false);
-    // trimmed: reach 0.16 passes (the default parts)
+    // centred on the wall (the default parts) passes
     expect((await convertOpeningFixtures(await openingScenario())).admissible).toBe(true);
   });
 
-  it('refuses a receipt that does not bind the GLB, and an input set that is not the eight rows', async () => {
+  it('refuses a receipt that does not bind the GLB, and an input set that is not the 15 rows', async () => {
     const scenario = await openingScenario();
     const other = new Map(scenario.glbs);
     other.set(
-      'door-flat-oak-900x2100',
-      await buildOpeningGlb(openingParts('door-flat-oak-900x2100', { zShift: 0.01 })),
+      'kapi-duz-mese-86',
+      await buildOpeningGlb(openingParts('kapi-duz-mese-86', { zShift: 0.01 })),
     );
     await expect(convertOpeningFixtures({ ...scenario, glbs: other })).rejects.toThrow(
       'opening_receipt_mismatch',
     );
     const fewer = new Map(scenario.glbs);
-    fewer.delete('door-flat-oak-900x2100');
+    fewer.delete('kapi-duz-mese-86');
     await expect(
       convertOpeningFixtures({ ...scenario, glbs: fewer, receiptsBytes: receiptsBytes(fewer) }),
     ).rejects.toThrow('opening_input_set_mismatch');
   });
 });
 
-describe('CV2-16d1 mobile glass and name gating', () => {
+describe('CV2-16g1a mobile glass and name gating', () => {
   it('refuses a mobile derivative that lost its glass primitive', async () => {
-    const name = 'door-glazed-white-900x2100';
+    const name = 'kapi-yarimcam-beyaz-86';
     const scenario = await openingScenario();
     const mobileGlbs = new Map<string, Buffer>();
     for (const [n] of scenario.glbs)
@@ -175,7 +181,7 @@ describe('CV2-16d1 mobile glass and name gating', () => {
   });
 
   it('mesh/material names are measured only on request: other sources keep byte-identical facts', async () => {
-    const glb = await buildOpeningGlb(openingParts('door-glazed-white-900x2100'));
+    const glb = await buildOpeningGlb(openingParts('kapi-yarimcam-beyaz-86'));
     const plain = await inspectModelBuffer(glb, 'x.glb');
     expect(Object.keys(plain).sort()).toEqual(
       [
@@ -194,8 +200,8 @@ describe('CV2-16d1 mobile glass and name gating', () => {
     const { meshNames, materialNames, primitiveMaterialNames, glassPrimitiveCount, ...rest } =
       named;
     expect(meshNames).toEqual(['Cube']);
-    expect(materialNames).toEqual(['Glass', 'Leaf']);
-    expect(primitiveMaterialNames).toEqual(['Glass', 'Leaf']);
+    expect(materialNames).toEqual(['GlassFrosted', 'Leaf']);
+    expect(primitiveMaterialNames).toEqual(['GlassFrosted', 'Leaf']);
     expect(glassPrimitiveCount).toBe(1);
     expect(stableJson(rest)).toBe(stableJson(plain));
   });

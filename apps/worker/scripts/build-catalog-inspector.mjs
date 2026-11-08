@@ -49,6 +49,8 @@ const result = await build({
   sourcemap: false,
   logLevel: 'silent',
   alias: {
+    // CV2-16g1a: the pure G1a door tables (names) are their own subpath; the longer alias is listed first.
+    '@keyif/catalog-manifest/opening-g1a': resolve(root, 'packages/catalog-manifest/src/opening-g1a.ts'),
     '@keyif/catalog-manifest': resolve(root, 'packages/catalog-manifest/src/index.ts'),
     '@keyif/jobs': resolve(root, 'packages/jobs/src/index.ts'),
   },

@@ -64,7 +64,7 @@ describe('catalog convert-openings (CLI, synthetic GLBs)', () => {
       '--out-dir',
       'out',
       '--revision',
-      'cv2-16d1-cli-test',
+      'cv2-16g1a-cli-test',
     ]);
     spy.mockRestore();
     expect(code).toBe(0);
@@ -96,7 +96,7 @@ describe('catalog convert-openings (CLI, synthetic GLBs)', () => {
       ...pins,
       uploadPlanSha256: frozen.hashes.uploadPlan,
     });
-    expect(delta.verified.selected).toHaveLength(8);
+    expect(delta.verified.selected).toHaveLength(15);
   });
 
   it('refuses unknown flags and a missing flag', async () => {

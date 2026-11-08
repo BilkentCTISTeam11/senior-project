@@ -15,6 +15,7 @@ export default defineConfig({
   // `slug-refold` (CV2-17) is the refold planner: importer-only (it embeds the frozen surface sets through `surface-import`).
   // `tr-fold` (CV2-17) is the shared Turkish slug fold: the API loads it, so it has zero imports and embeds nothing.
   // `opening-delta` (CV2-16d1) is the opening seed-delta verifier and price overlay: importer-only (it embeds the seed data through `seed-import`).
+  // `opening-g1a` (CV2-16g1a) is the G1a door tables, copy, prices, families and sources builder: pure, embeds nothing (the inspector and the sources script load it).
   // `r4-freeze` is the CV2-05f2d freeze/acceptance core: local tooling only (it embeds the seed data through `bulk-import`), so the freeze code stays out of `dist/index.*`.
   entry: [
     'src/index.ts',
@@ -30,6 +31,7 @@ export default defineConfig({
     'src/tr-fold.ts',
     'src/slug-refold.ts',
     'src/opening-delta.ts',
+    'src/opening-g1a.ts',
   ],
   format: ['esm', 'cjs'],
   // Every entry is self-contained (as the CJS output always was): ESM code splitting would move the seed data that `seed-import` and

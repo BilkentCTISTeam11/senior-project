@@ -3,8 +3,8 @@
  * MEASURED facts of the GLB (names, bounds), never from the openings file's declared sizes, and from the reviewed expectation of
  * `OPENING_FIXTURE_SET`. No file, network or database access, so it is unit-tested with synthetic facts.
  *
- * Reusable by the later G1/G2 waves: nothing here is tied to the eight legacy models except the name tables, which fail closed
- * (`opening_name_unmapped`) so a new style must be added deliberately.
+ * Reusable by the later G1/G2 waves: nothing here is tied to one wave except the name table, which fails closed
+ * (`opening_name_unmapped`) so a new look must be added deliberately.
  */
 import {
   AXIS_MAPPING,
@@ -17,6 +17,7 @@ import {
   type OpeningBlock,
   type OpeningFixtureExpectation,
 } from '@keyif/catalog-manifest';
+import { g1aNameTr } from '@keyif/catalog-manifest/opening-g1a';
 
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const sortedUnique = (values: readonly string[]) => [...new Set(values)].sort(byName);
@@ -70,44 +71,13 @@ export function measuredOpeningFacts(modelId: string, bounds: AssetFacts['bounds
   };
 }
 
-const DOOR_STYLE: Readonly<Record<string, string>> = Object.freeze({
-  flat: 'Düz',
-  panel2: '2 Panel',
-  panel6: '6 Panel',
-  glazed: 'Camlı',
-});
-const DOOR_FINISH: Readonly<Record<string, string>> = Object.freeze({
-  oak: 'Meşe Desenli',
-  anthracite: 'Antrasit',
-  white: 'Beyaz Lake',
-});
-const WINDOW_STYLE: Readonly<Record<string, string>> = Object.freeze({
-  balcony: 'PVC Balkon Kapısı',
-  double: 'PVC Çift Kanatlı Pencere',
-  single: 'PVC Tek Kanatlı Pencere',
-});
 /**
- * Turkish public name from the reviewed `params` and the nominal size ("Beyaz Lake 2 Panel Oda Kapısı 90x210"); no brand token.
- * An unknown style or finish fails closed so a new look is a reviewed table change.
+ * Turkish public name of a G1a door from its reviewed `params` (look + leaf), "Amerikan Panel Kapı 6 Panel, Beyaz Saten — 86 cm"; no
+ * hand (chosen in the editor) and no brand token. An unknown look or leaf fails closed (`opening_name_unmapped`), so a new look is a
+ * reviewed table change in `opening-g1a.ts`.
  */
-export function openingNameTr(
-  kind: 'door' | 'window',
-  params: Record<string, unknown>,
-  nominal: { width: number; height: number },
-  originalKind?: string,
-): string {
-  const size = `${Math.round(nominal.width * 100)}x${Math.round(nominal.height * 100)}`;
-  const style = String(params.style);
-  if (kind === 'window' || originalKind === 'window') {
-    if (!Object.hasOwn(WINDOW_STYLE, style)) throw new Error('opening_name_unmapped');
-    return `${WINDOW_STYLE[style]} ${size}`;
-  }
-  const finish = String(params.finish);
-  if (!Object.hasOwn(DOOR_STYLE, style) || !Object.hasOwn(DOOR_FINISH, finish))
-    throw new Error('opening_name_unmapped');
-  // "Düz" is the plain slab: the finish carries the name.
-  const look = style === 'flat' ? '' : ` ${DOOR_STYLE[style]}`;
-  return `${DOOR_FINISH[finish]}${look} Oda Kapısı ${size}`;
+export function openingNameTr(params: Record<string, unknown>): string {
+  return g1aNameTr(String(params.look), Number(params.leaf));
 }
 
 export interface OpeningRecordInput {

@@ -25,11 +25,16 @@ import { buildOpeningBlock, measuredOuterSize } from './opening-record.js';
  */
 const OUT = process.env.G1A_OUT;
 const MOBILE = { maxTriangles: 25_000, maxTexturePx: 1024 } as const;
-const dirs = OUT && existsSync(OUT) ? readdirSync(OUT).filter((d) => d.startsWith('kapi-')).sort() : [];
+const dirs =
+  OUT && existsSync(OUT)
+    ? readdirSync(OUT)
+        .filter((d) => d.startsWith('kapi-'))
+        .sort()
+    : [];
 
 describe.skipIf(!OUT)('CV2-16g G1a doors through the worker and gate', () => {
-  it('has the 30 assets', () => {
-    expect(dirs.length).toBe(30);
+  it('has the 15 assets (hand L only; the right swing is mirrored at render)', () => {
+    expect(dirs.length).toBe(15);
   });
   for (const id of dirs) {
     it(
@@ -39,7 +44,9 @@ describe.skipIf(!OUT)('CV2-16g G1a doors through the worker and gate', () => {
         const receipt = JSON.parse(readFileSync(resolve(OUT!, id, 'receipt.json'), 'utf8'));
         const glazed = id.includes('yarimcam');
         const primary = await inspectModelBuffer(bytes, `${id}.glb`, { names: true });
-        expect(assetFactsViolations(primary, 'primary', 'opening-bottom-centre', DEFAULT_LIMITS)).toEqual([]);
+        expect(
+          assetFactsViolations(primary, 'primary', 'opening-bottom-centre', DEFAULT_LIMITS),
+        ).toEqual([]);
         expect(primary.triangles).toBeLessThanOrEqual(20_000);
 
         const outer = measuredOuterSize(primary.bounds);
@@ -52,7 +59,14 @@ describe.skipIf(!OUT)('CV2-16g G1a doors through the worker and gate', () => {
         expect(outer.height - nominal.height).toBeLessThanOrEqual(OPENING_MAX_FRAME_M);
 
         const block = buildOpeningBlock(
-          { kind: 'door', category: 'kapi', operation: 'SINGLE_LEAF', nominal, glazed, sillHeight: 0 },
+          {
+            kind: 'door',
+            category: 'kapi',
+            operation: 'SINGLE_LEAF',
+            nominal,
+            glazed,
+            sillHeight: 0,
+          },
           primary,
         );
         const record = {
@@ -65,18 +79,27 @@ describe.skipIf(!OUT)('CV2-16g G1a doors through the worker and gate', () => {
           opening: block,
         } as unknown as CatalogRecord;
         expect(openingBlockViolations(record, 'opening-bottom-centre')).toEqual([]);
-        for (const name of block.materialNames) expect(webLooksGlass(name)).toBe(isGlassMaterialName(name));
+        for (const name of block.materialNames)
+          expect(webLooksGlass(name)).toBe(isGlassMaterialName(name));
         expect(block.glassMeshes).toEqual(glazed ? ['GlassFrosted'] : []);
 
-        const derived = (await buildMobileDerivative(await readGlb(bytes), MOBILE, bytes.length)).buffer;
+        const derived = (await buildMobileDerivative(await readGlb(bytes), MOBILE, bytes.length))
+          .buffer;
         const mobile = await inspectModelBuffer(derived, `${id}.mobile.glb`, { names: true });
-        expect(assetFactsViolations(mobile, 'mobile', 'opening-bottom-centre', DEFAULT_LIMITS, primary)).toEqual([]);
+        expect(
+          assetFactsViolations(mobile, 'mobile', 'opening-bottom-centre', DEFAULT_LIMITS, primary),
+        ).toEqual([]);
         expect(dimsMatch(boundsSize(mobile), outer, DEFAULT_LIMITS)).toBe(true);
         expect(mobile.maxTexturePx).toBeLessThanOrEqual(1024);
         // the glass survives the derivation: same glass material names, still glass by the gate rule
-        expect(mobile.primitiveMaterialNames?.filter(isGlassMaterialName)).toEqual(glazed ? ['GlassFrosted'] : []);
+        expect(mobile.primitiveMaterialNames?.filter(isGlassMaterialName)).toEqual(
+          glazed ? ['GlassFrosted'] : [],
+        );
         const mdoc = await readGlb(derived);
-        const ext = mdoc.getRoot().listMaterials().find((m) => m.getName() === 'GlassFrosted');
+        const ext = mdoc
+          .getRoot()
+          .listMaterials()
+          .find((m) => m.getName() === 'GlassFrosted');
         if (glazed) {
           expect(ext?.getExtension('KHR_materials_transmission')).toBeTruthy();
           expect(ext?.getExtension('KHR_materials_volume')).toBeTruthy();

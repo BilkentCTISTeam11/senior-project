@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { argon2id } from 'hash-wasm';
 import type pg from 'pg';
+import type { OpeningDeltaFamily } from '@keyif/catalog-manifest/opening-delta';
 import { openingSpecOf, sha256, stableJson } from '@keyif/catalog-manifest';
 import {
   HeightMapSchema,
@@ -83,6 +84,15 @@ export interface ApplyInput {
    * apply is the one printed by `plan` AFTER the canary (2 NOOP + the rest CREATE), never the canary's own.
    */
   afterCanary?: { batchId: string; modelIds: readonly string[] };
+  /** CV2-16g1a: `modelKey -> description` (the seed path writes none; the opening delta supplies reviewed copy). */
+  descriptions?: Readonly<Record<string, string>>;
+  /**
+   * CV2-16g1a: the SIZE families of the opening delta. After the products of a run are written, every family whose members ALL exist
+   * (written by this run or an earlier one) and that has no row yet is written in the same transaction: `product_families`,
+   * `product_family_members` (anchor default) and the `catalog_source_families` provenance row. A canary run therefore writes none of the
+   * families whose members it does not complete; hidden/INACTIVE status needs no family handling (it is per product).
+   */
+  families?: readonly OpeningDeltaFamily[];
 }
 export const INSERT_COLUMNS = {
   users: ['id', 'email', 'password_hash', 'role', 'name', 'email_verified', 'updated_at'],
@@ -500,6 +510,12 @@ export async function apply(client: pg.Client, input: ApplyInput) {
         stagedAll[row.modelKey]!,
       );
     }
+    const familiesWritten = await insertOpeningFamilies(
+      client,
+      input.families ?? [],
+      batchId,
+      creates,
+    );
     // Baseline for rollback's "has a person touched this vendor?" test (any column of profile or user).
     const created = current.vendors.filter(
       (v) => v.state === 'absent' && creates.some((r) => r.vendorSlug === v.slug),
@@ -516,6 +532,7 @@ export async function apply(client: pg.Client, input: ApplyInput) {
           ...(input.initialStatus === 'INACTIVE' ? { initialStatus: 'INACTIVE' } : {}),
           // CV2-16d1: after a canary the plan counts say CREATE 8 while only some rows were written; `created` is what this batch wrote.
           ...(input.only || input.initialStatus === 'INACTIVE' ? { created: creates.length } : {}),
+          ...(familiesWritten.length ? { openingFamilies: familiesWritten } : {}),
         }),
       ],
     );
@@ -571,6 +588,62 @@ export async function createImporterVendor(
   });
   return { userId };
 }
+/**
+ * CV2-16g1a (spec rev 2 section 7.4): writes the opening delta's size families whose members all exist now and that are not written yet.
+ * Same tables, provenance shape and DB triggers as the object path's `insertObjectFamily`; `catalog_source_families.source` is
+ * `renoda-fixture` (migration 20261108120000). Idempotent: a family that already has its provenance row is skipped, a family with a
+ * member still missing (a canary run) is left for the run that creates the member. Returns the family keys written.
+ */
+async function insertOpeningFamilies(
+  client: pg.Client,
+  families: readonly OpeningDeltaFamily[],
+  batchId: string,
+  creates: readonly { modelKey: string }[],
+): Promise<string[]> {
+  const written: string[] = [];
+  const createdNow = new Set(creates.map((c) => c.modelKey));
+  for (const family of families) {
+    // Only a family this run touched can have become complete.
+    if (!family.members.some((m) => createdNow.has(m.modelKey))) continue;
+    const have = await client.query(
+      'SELECT id FROM products WHERE id=ANY($1::text[]) ORDER BY id',
+      [family.members.map((m) => m.productId)],
+    );
+    if (have.rowCount !== family.members.length) continue;
+    const existing = await client.query(
+      'SELECT 1 FROM catalog_source_families WHERE id=$1 OR family_id=$2',
+      [family.sourceFamilyId, family.familyId],
+    );
+    if (existing.rowCount) continue;
+    const vendor = await client.query('SELECT vendor_id FROM products WHERE id=$1', [
+      family.anchorProductId,
+    ]);
+    await insert(client, 'product_families', {
+      id: family.familyId,
+      vendor_id: vendor.rows[0].vendor_id,
+    });
+    for (const m of family.members)
+      await insert(client, 'product_family_members', {
+        product_id: m.productId,
+        family_id: family.familyId,
+        label: m.label,
+        axis: family.axis,
+        colour_hex: null,
+        is_default: m.isDefault,
+        sort_order: m.sortOrder,
+      });
+    await insert(client, 'catalog_source_families', {
+      id: family.sourceFamilyId,
+      batch_id: batchId,
+      source: family.anchorProductKey.slice(0, family.anchorProductKey.indexOf(':')),
+      product_key: family.anchorProductKey,
+      family_id: family.familyId,
+      anchor_product_id: family.anchorProductId,
+    });
+    written.push(family.familyKey);
+  }
+  return written;
+}
 export async function insertRecord(
   client: pg.Client,
   entry: PlanSource['records'][number],
@@ -599,7 +672,7 @@ export async function insertRecord(
     category_id: category,
     name: m.publicName,
     slug: m.slug,
-    description: '',
+    description: input.descriptions?.[m.modelKey] ?? '',
     price: m.price,
     currency: 'TRY',
     width: m.dimensions.width,

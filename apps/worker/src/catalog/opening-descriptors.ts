@@ -1,7 +1,7 @@
 /**
  * CV2-16d1 (spec section 2.1): the `renoda-fixture` opening loader. Turns the pinned openings file plus the (regenerated) GLBs
  * and renders into a delta manifest, selection, scale evidence, freeze report and descriptors. Modelled on `convertFixtures`
- * (`descriptors.ts`) for openings only, and reusable: the later G1/G2 waves feed the same function a different openings file
+ * (`descriptors.ts`) for openings only (CV2-16g1a: the 15 G1a doors), and reusable: the later G1/G2 waves feed the same function a different openings file
  * and expectation set.
  *
  * What it enforces, in order:
@@ -20,6 +20,7 @@ import {
   evaluateGate,
   ManifestSchema,
   OPENING_FIXTURE_SET,
+  OPENING_FIXTURE_SOURCES_FILE,
   OPENING_FIXTURE_SOURCES_SHA256,
   OPENING_KIND_CATEGORY,
   OPENING_ORIGIN_RULE,
@@ -255,12 +256,7 @@ export async function convertOpeningFixtures(
       modelId: s.row.name,
       familyKey: `renoda-fixture:family:${createHash('sha256').update(s.row.name).digest('hex').slice(0, 32)}`,
       expected: s.expected,
-      nameTr: openingNameTr(
-        s.row.kind as 'door' | 'window',
-        s.row.params,
-        s.expected.nominal,
-        s.row.originalKind,
-      ),
+      nameTr: openingNameTr(s.row.params),
       fixtureKind: s.row.kind,
       role: 'opening',
       primary: s.primary,
@@ -273,7 +269,7 @@ export async function convertOpeningFixtures(
       modelProvenance: s.modelProvenance,
       scaleEvidenceSha256: evidenceSha,
       receipt: {
-        path: `out-16d1/${s.row.name}/receipt.json`,
+        path: `out-16g1a/${s.row.name}/receipt.json`,
         sha256: s.receipt.receiptSha256,
         note: `fix_openings.py transform: ${s.receipt.transform}`,
       },
@@ -281,7 +277,7 @@ export async function convertOpeningFixtures(
   );
   const sourceArtifacts = [
     {
-      path: 'fixture-sources-openings.json',
+      path: OPENING_FIXTURE_SOURCES_FILE,
       sha256: sha256(input.openingsBytes),
       kind: 'source_list' as const,
     },

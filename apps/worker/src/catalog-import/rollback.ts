@@ -194,6 +194,9 @@ export async function rollback(
     // CV2-16c1 rev 5 §11.10 item 3: the size families of an object batch first, before `anchorsWithSiblings`; every member id handled
     // there (removed or retained) is left out of the generic loop below.
     const families = object ? await rollbackObjectFamilies(client, refs, input.batchId) : null;
+    // CV2-16g1a: the opening delta's size families (SEED batch, source `renoda-fixture`) go before any product of the batch.
+    const openingFamilies =
+      !object && !surface ? await rollbackOpeningFamilies(client, refs, input.batchId) : null;
     const products = await client.query(
       'SELECT p.id,p.product_id FROM catalog_source_products p JOIN products t ON t.id=p.product_id WHERE p.batch_id=$1 ORDER BY p.product_id FOR UPDATE OF t',
       [input.batchId],
@@ -311,13 +314,25 @@ export async function rollback(
       : {};
     // A retained family keeps the batch APPLIED even when it has no own product (security re-review #5). An object batch always records its
     // family outcome (re-review #1: the detached product ids), also when it becomes ROLLED_BACK.
-    const keepApplied = retained.length > 0 || (families?.familiesRetained.length ?? 0) > 0;
+    const keepApplied =
+      retained.length > 0 ||
+      (families?.familiesRetained.length ?? 0) > 0 ||
+      (openingFamilies?.retained.length ?? 0) > 0;
+    // A seed batch without opening families keeps the exact result shape of before.
+    const openingResult = openingFamilies?.touched
+      ? {
+          openingFamiliesRemoved: openingFamilies.removed,
+          openingFamiliesRetained: openingFamilies.retained,
+        }
+      : {};
     if (keepApplied || families)
       await client.query(
         'UPDATE catalog_import_batches SET counts = counts || $2::jsonb WHERE id=$1',
         [
           b.id,
-          JSON.stringify({ rollback: { removed, retained, anchorHasSiblings, ...familyResult } }),
+          JSON.stringify({
+            rollback: { removed, retained, anchorHasSiblings, ...familyResult, ...openingResult },
+          }),
         ],
       );
     if (!keepApplied)
@@ -325,8 +340,58 @@ export async function rollback(
         "UPDATE catalog_import_batches SET status='ROLLED_BACK',rolled_back_at=now() WHERE id=$1",
         [b.id],
       );
-    return { removed, retained, anchorHasSiblings, ...familyResult };
+    return { removed, retained, anchorHasSiblings, ...familyResult, ...openingResult };
   });
+}
+/**
+ * CV2-16g1a: removes the opening delta's size families created by this batch (`catalog_source_families` rows with source `renoda-fixture`):
+ * provenance row, then the members, then the family. A family any of whose members is referenced beyond the importer's own rows (a saved
+ * scene, a favourite, ...) is kept whole, so the generic loop below retains those products through their family membership.
+ */
+async function rollbackOpeningFamilies(client: pg.Client, refs: ReferenceMap, batchId: string) {
+  const removed: string[] = [];
+  const retained: string[] = [];
+  const rows = await client.query(
+    "SELECT id,family_id FROM catalog_source_families WHERE batch_id=$1 AND source='renoda-fixture' ORDER BY id FOR UPDATE",
+    [batchId],
+  );
+  for (const family of rows.rows) {
+    const ids = (
+      await client.query(
+        'SELECT product_id FROM product_family_members WHERE family_id=$1 ORDER BY product_id FOR UPDATE',
+        [family.family_id],
+      )
+    ).rows.map((r) => r.product_id as string);
+    const inScenes = await scenesReferencing(client, ids);
+    let keep = false;
+    for (const id of ids)
+      if (
+        inScenes.has(id) ||
+        (await referenced(client, refs, 'products', id, [
+          'catalog_source_products',
+          'catalog_source_models',
+          'catalog_source_families',
+          'product_family_members',
+          'assets_3d',
+          'product_images',
+          'product_opening_specs',
+        ])) ||
+        (await childReferenced(client, refs, 'assets_3d', id)) ||
+        (await childReferenced(client, refs, 'product_images', id))
+      ) {
+        keep = true;
+        break;
+      }
+    if (keep) {
+      retained.push(family.family_id as string);
+      continue;
+    }
+    await client.query('DELETE FROM catalog_source_families WHERE id=$1', [family.id]);
+    await client.query('DELETE FROM product_family_members WHERE family_id=$1', [family.family_id]);
+    await client.query('DELETE FROM product_families WHERE id=$1', [family.family_id]);
+    removed.push(family.family_id as string);
+  }
+  return { removed, retained, touched: rows.rowCount! > 0 };
 }
 /**
  * CV2-16c1 rev 5 §11.10 items 1 and 3: the family-first step of an object batch's rollback. Per `catalog_source_families` row of the batch,

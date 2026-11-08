@@ -13,6 +13,7 @@ import {
   g1aFamilies,
   g1aFamilyKey,
   g1aNameTr,
+  g1aOpeningReceipts,
   g1aPriceViolations,
   g1aReviewedPrices,
   g1aSourceRowsFromReceipts,
@@ -20,6 +21,7 @@ import {
   g1aSourcesDrift,
   openingFamilyIds,
   type G1aGeneratorReceipt,
+  type G1aGeneratorReceiptFull,
 } from './opening-delta';
 import { sha256 } from './identity';
 import { OPENING_FIXTURE_SET, OPENING_FIXTURE_SOURCES_SHA256 } from './fixture-policy';
@@ -255,5 +257,32 @@ describe('CV2-16g1a names and copy', () => {
       expect(text).not.toMatch(/\b(Sol|Sağ)\b/);
     }
     expect(G1A_LOOKS['yarimcam-beyaz']!.glassTr).toBe('buzlu temperli cam');
+  });
+});
+
+describe('CV2-16g1a aggregated opening receipts', () => {
+  const full = (): G1aGeneratorReceiptFull[] =>
+    receipts().map((r) => ({
+      ...r,
+      blender: '4.2.3',
+      imageDigest: `sha256:${'a'.repeat(64)}`,
+      paramsSha256: 'b'.repeat(64),
+      scriptSha256: 'c'.repeat(64),
+      outputs: [{ path: `${r.assetId}.glb`, sha256: sha256(r.assetId), bytes: 10 }],
+    }));
+  it('builds one self-hashed OpeningReceipt per asset, sorted, bound to the GLB sha', () => {
+    const out = g1aOpeningReceipts(full());
+    expect(out.receipts.map((r) => r.assetId)).toEqual([...G1A_ASSET_IDS].sort());
+    for (const r of out.receipts) {
+      expect(r.outputGlbSha256).toBe(sha256(r.assetId));
+      expect(r.inputGlbSha256).toBe(r.paramsSha256);
+      expect(r.receiptSha256).toMatch(/^[a-f0-9]{64}$/);
+    }
+    expect(g1aOpeningReceipts([...full()].reverse())).toEqual(out);
+  });
+  it('refuses a receipt without exactly one GLB output', () => {
+    const bad = full();
+    bad[0] = { ...bad[0]!, outputs: [] };
+    expect(code(() => g1aOpeningReceipts(bad))).toBe('opening_receipt_mismatch');
   });
 });

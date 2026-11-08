@@ -23,7 +23,7 @@ const code = (fn: () => unknown) => {
   return null;
 };
 
-describe('CV2-16d1 verifyOpeningDelta (spike: shared pins untouched)', () => {
+describe('CV2-16g1a verifyOpeningDelta (spike: shared pins untouched)', () => {
   it('fails closed while the pin slots are unfilled (the default pins)', async () => {
     const { bytes } = await verifiedOpeningScenario();
     expect(code(() => verifyOpeningDelta(bytes))).toBe('opening_delta_unpinned');
@@ -42,12 +42,12 @@ describe('CV2-16d1 verifyOpeningDelta (spike: shared pins untouched)', () => {
     ]);
   });
 
-  it('verifies the eight synthetic records and plans 8 CREATE with 32 pinned objects, no shared pin involved', async () => {
+  it('verifies the 15 synthetic records and plans 15 CREATE with 60 pinned objects, no shared pin involved', async () => {
     const { delta } = await verifiedOpeningScenario();
-    expect(delta.verified.selected).toHaveLength(8);
+    expect(delta.verified.selected).toHaveLength(15);
     const plan = planSeedImport({ verified: delta.verified, imageFormats: delta.imageFormats });
     // No snapshot: every record BLOCKs on the missing category, but the plan is fully derived.
-    expect(plan.records).toHaveLength(8);
+    expect(plan.records).toHaveLength(15);
     expect(plan.uploadPlan).toHaveLength(OPENING_DELTA_OBJECT_COUNT);
     expect(plan.vendors.map((v) => v.slug)).toEqual(['renoda-studyo']);
     expect(plan.inputs.defaultsSha256).toBe(OPENING_DELTA_PINS.defaultsSha256);
@@ -64,7 +64,8 @@ describe('CV2-16d1 verifyOpeningDelta (spike: shared pins untouched)', () => {
       ]),
     );
     expect(prices).toEqual(loadOpeningDefaults().productPrices);
-    expect(Object.values(prices).reduce((a, b) => a + b, 0)).toBe(56_250); // the eight prices of spec section 4 add to 56,250
+    // 5 looks x (76 + 86 + 96): the 15 prices of spec section 3.5 add to 95,500
+    expect(Object.values(prices).reduce((a, b) => a + b, 0)).toBe(95_500);
   });
 
   it('edits no shared pin: the shared data files still hash to their pins', () => {
@@ -129,7 +130,7 @@ describe('CV2-16d1 verifyOpeningDelta (spike: shared pins untouched)', () => {
     const manifest = JSON.parse(out.files.manifest) as {
       records: { modelId: string; opening: { glazed: boolean; glassMeshes: string[] } }[];
     }[];
-    const door = manifest[0]!.records.find((r) => r.modelId === 'door-glazed-white-900x2100')!;
+    const door = manifest[0]!.records.find((r) => r.modelId === 'kapi-yarimcam-beyaz-86')!;
     door.opening.glazed = false;
     door.opening.glassMeshes = [];
     const file = Buffer.from(stableJson(manifest));
@@ -148,7 +149,7 @@ describe('CV2-16d1 verifyOpeningDelta (spike: shared pins untouched)', () => {
         mobile: { primitiveMaterialNames: string[]; glassPrimitiveCount: number };
       }[];
     }[];
-    const door = manifest[0]!.records.find((r) => r.modelId === 'door-glazed-white-900x2100')!;
+    const door = manifest[0]!.records.find((r) => r.modelId === 'kapi-yarimcam-beyaz-86')!;
     door.mobile.primitiveMaterialNames = ['Leaf'];
     door.mobile.glassPrimitiveCount = 0;
     const file = Buffer.from(stableJson(manifest));
@@ -183,22 +184,25 @@ describe('CV2-16d1 verifyOpeningDelta (spike: shared pins untouched)', () => {
       return code(() => loadOpeningDefaults(JSON.stringify(copy)));
     };
     expect(run(() => undefined)).toBeNull();
-    expect(run((d) => delete d.productPrices['door-flat-oak-900x2100'])).toBe(
+    expect(run((d) => delete d.productPrices['kapi-duz-mese-86'])).toBe(
       'opening_price_missing',
     );
     expect(run((d) => (d.productPrices['door-extra'] = 5000))).toBe('opening_price_unknown');
-    expect(run((d) => (d.productPrices['door-flat-oak-900x2100'] = 5525))).toBe(
+    expect(run((d) => (d.productPrices['kapi-duz-mese-86'] = 5525))).toBe(
       'opening_price_invalid',
     );
-    expect(run((d) => (d.productPrices['door-flat-oak-900x2100'] = 3950))).toBe(
+    expect(run((d) => (d.productPrices['kapi-duz-mese-86'] = 3950))).toBe(
       'opening_price_invalid',
     );
-    expect(run((d) => (d.productPrices['door-flat-oak-900x2100'] = 12050))).toBe(
+    expect(run((d) => (d.productPrices['kapi-duz-mese-86'] = 12050))).toBe(
       'opening_price_invalid',
     );
-    // a window price inside the kapi band but outside the pencere band
-    expect(run((d) => (d.productPrices['window-pvc-single-600x1300'] = 9500))).toBe(
-      'opening_price_invalid',
+    // within a look the prices must strictly increase with the leaf width
+    expect(run((d) => (d.productPrices['kapi-duz-mese-96'] = 4500))).toBe(
+      'opening_price_not_increasing',
+    );
+    expect(run((d) => (d.productPrices['kapi-amerikan6-beyaz-76'] = 6000))).toBe(
+      'opening_price_not_increasing',
     );
     expect(Object.keys(base.productPrices).sort()).toEqual(Object.keys(OPENING_FIXTURE_SET).sort());
     void deltaPins;
