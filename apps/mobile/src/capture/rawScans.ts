@@ -5,6 +5,7 @@ import type { Me } from '@keyif/api-client';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { purgeCaptureSummaries } from './summaryStorage';
+import './objectCrops';
 import { useCaptureStore } from './store';
 
 export interface RawScanRecord {

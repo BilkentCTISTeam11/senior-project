@@ -117,7 +117,11 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       }
     }
     #endif
+    // M9-1b1 object crops (test accounts behind ROOM_DETECTOR): only with the detector on, single-room capture only.
+    let recorder = RoomCropRecorder(room: latestRoom, orientation: { [weak consumer] in consumer?.currentOrientation ?? .portrait })
+    cropRecorder = recorder; frameTap.register(recorder)
   }
+  private var cropRecorder: RoomCropRecorder?
 
   // RoomCaptureViewDelegate inherits NSCoding. Capture controllers are intentionally never restored.
   required init?(coder: NSCoder) { return nil }
@@ -502,6 +506,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       end(.failure("PROCESSING_FAILED")); return
     }
     let rawScan = try? RoomScanStore.save(ownerKey, json: result)
+    cropRecorder?.commit(live: frozenLiveRoom, processed: room, ownerKey: ownerKey, scanId: rawScan?["id"] as? String)
     if rawScan == nil { NSLog("Room scan could not be stored; continuing to review") }
     end(.success(result, rawScan: rawScan))
   }
@@ -685,6 +690,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     #if DEBUG
     detectorOverlay?.stop(); detectorOverlay = nil
     #endif
+    cropRecorder?.discard(); cropRecorder = nil
     if let sampler = colorSampler { frameTap.clearColorSampler(sampler) }
     clearMarkMode(); marks.removeAll(); colorMarks.offer([]); frozenLiveRoom = nil
     undoTimer?.invalidate(); undoTimer = nil

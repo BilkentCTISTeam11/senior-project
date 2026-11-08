@@ -294,6 +294,7 @@ own look comes from M9-B2 instead.
 These are not specced yet. Each part gets its own spec and architect review, and roomplan is pinged before any
 RoomPlan capture change. Everything stores geometry only (CON-12): a point or box, the surface, yaw, a category key
 and `source`. Frames and crops stay in memory and are discarded.
+(Test-account exception, owner 2026-11-07: object crops, never full frames, may be stored and uploaded for `ROOM_DETECTOR` accounts; see `M9-1b-match-spec.md` C1 "CON-12 wording".)
 
 - **Built-in wardrobes (approved):**
   - (a) a user "gömülü" toggle on storage objects;

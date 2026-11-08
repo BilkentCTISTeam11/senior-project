@@ -67,5 +67,94 @@ struct RoomScanStoreTests {
     var legacy = raw; legacy.removeValue(forKey: "marks")
     assert(RoomScanStore.summary(legacy) == ["walls": 2, "openings": 2, "objects": 1, "marks": 0])
     print("PASS: owner validation, filename parsing, expiry/future boundaries, per-owner and device caps")
+    try objectCropSidecar(now: now, day: day)
+  }
+
+  /// M9-1b1 sidecar: outside room-scans/, lazy directories, commit/move, delete/deleteAll/prune sweep, owner clear.
+  static func objectCropSidecar(now: Int64, day: Int64) throws {
+    let base = URL(fileURLWithPath: "/tmp/keyif-m9-1b1-crops-" + UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: base) }
+    let fm = FileManager.default
+    func exists(_ path: String) -> Bool { fm.fileExists(atPath: base.appendingPathComponent(path).path) }
+    let session = UUID().uuidString, live = UUID().uuidString, processed = UUID().uuidString, owner = "customer_1"
+    let ownerHash = try RoomCropStore.ownerFolderName(owner)
+    let scanId = "\(now)-\(UUID().uuidString)"
+    // Guarantee 4 (store side): registering a session and the read/delete/sweep paths create no directory.
+    RoomCropStore.register(session: session)
+    _ = try RoomCropStore.stats(base: base, ownerKey: owner, scanId: scanId)
+    try RoomCropStore.removeScan(base: base, ownerKey: owner, scanId: scanId)
+    try RoomCropStore.removeOwner(base: base, ownerKey: owner)
+    RoomCropStore.discard(base: base, session: session)
+    RoomCropStore.sweep(base: base, keeping: [:])
+    let emptyBase = try fm.contentsOfDirectory(atPath: base.path)
+    assert(emptyBase.isEmpty, "no sidecar directory before the first crop")
+    // Guarantee 1 (store side): neither root is under room-scans/, and crop files never parse as raw scans.
+    assert(RoomCropStore.rootName != "room-scans" && RoomCropStore.tmpName != "room-scans")
+    for name in ["0.jpg", "manifest.json", scanId + ".jpg"] { assert(RoomScanStore.parseName(name) == nil) }
+    let jpeg = Data([0xFF, 0xD8, 0xFF, 0xD9])
+    for bin in [0, 3] { try RoomCropStore.writeTmp(base: base, session: session, liveId: live, bin: bin, data: jpeg) }
+    let orphanLive = UUID().uuidString
+    try RoomCropStore.writeTmp(base: base, session: session, liveId: orphanLive, bin: 1, data: jpeg)
+    assert(exists("object-crops-tmp/\(session)/\(live)/3.jpg") && !exists("object-crops"))
+    for invalid in [(session, "../x", 0), (session, live, 8), ("not-a-uuid", live, 0)] {
+      do { try RoomCropStore.writeTmp(base: base, session: invalid.0, liveId: invalid.1, bin: invalid.2, data: jpeg); assertionFailure("invalid tmp key") } catch {}
+    }
+    let stale = UUID().uuidString
+    try RoomCropStore.writeTmp(base: base, session: stale, liveId: live, bin: 0, data: jpeg)
+    RoomCropStore.sweep(base: base, keeping: [:])
+    assert(!exists("object-crops-tmp/\(stale)") && exists("object-crops-tmp/\(session)"), "stale tmp swept, active session kept")
+    let moved = try RoomCropStore.commit(base: base, session: session, ownerKey: owner, scanId: scanId,
+      objects: [RoomCropStore.Object(liveId: live, processedId: processed, crops: [RoomCropStore.Crop(bin: 3, meta: ["azimuthBin": 3]),
+        RoomCropStore.Crop(bin: 0, meta: ["azimuthBin": 0]), RoomCropStore.Crop(bin: 5, meta: ["azimuthBin": 5])])],
+      extra: ["recorder": ["queued": 2]])
+    RoomCropStore.unregister(session: session)
+    assert(moved == 2, "missing tmp file (bin 5) skipped")
+    let scanPath = "object-crops/\(ownerHash)/\(scanId)"
+    assert(exists(scanPath + "/\(processed)/0.jpg") && exists(scanPath + "/\(processed)/1.jpg") && exists(scanPath + "/manifest.json"))
+    assert(!exists("object-crops-tmp/\(session)"), "tmp cleared after the move (unmatched object dropped)")
+    let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: base.appendingPathComponent(scanPath + "/manifest.json"))) as! [String: Any]
+    let rows = manifest["objects"] as! [[String: Any]]
+    assert(manifest["scanId"] as? String == scanId && rows.count == 1)
+    assert((rows[0]["crops"] as! [[String: Any]]).map { $0["file"] as! String } == ["\(processed)/0.jpg", "\(processed)/1.jpg"])
+    assert((rows[0]["crops"] as! [[String: Any]]).map { $0["azimuthBin"] as! Int } == [0, 3], "crops numbered in bin order")
+    let stats = try RoomCropStore.stats(base: base, ownerKey: owner, scanId: scanId)
+    assert(stats["objects"] as? Int == 1 && stats["crops"] as? Int == 2 && (stats["bytes"] as? Int ?? 0) > 8)
+    let backup = try base.appendingPathComponent("object-crops").resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+    assert(backup == true, "sidecar root excluded from backup")
+    // delete: the raw scan's sidecar goes with it.
+    try RoomCropStore.removeScan(base: base, ownerKey: owner, scanId: scanId)
+    assert(!exists(scanPath))
+    // prune: sidecars whose raw scan was removed or no longer exists are swept; kept ones stay.
+    let keptScan = "\(now)-\(UUID().uuidString)", prunedScan = "\(now - 15 * day)-\(UUID().uuidString)", goneScan = "\(now - 1)-\(UUID().uuidString)"
+    for id in [keptScan, prunedScan, goneScan] {
+      let s = UUID().uuidString
+      RoomCropStore.register(session: s)
+      try RoomCropStore.writeTmp(base: base, session: s, liveId: live, bin: 0, data: jpeg)
+      try RoomCropStore.commit(base: base, session: s, ownerKey: owner, scanId: id,
+        objects: [RoomCropStore.Object(liveId: live, processedId: processed, crops: [RoomCropStore.Crop(bin: 0, meta: [:])])], extra: [:])
+      RoomCropStore.unregister(session: s)
+    }
+    let entries = [keptScan, prunedScan, goneScan].map { id in
+      RoomScanStore.Entry(owner: ownerHash, name: id + ".json", epochMillis: RoomScanStore.parseName(id + ".json")!.epochMillis)
+    }
+    let removed = RoomScanStore.pruningKeys(entries, now: now)
+    assert(removed == Set([entries[1].key]))
+    let keeping = RoomScanStore.sidecarKeeping(entries, removed: removed, exists: { $0 != entries[2].key })
+    assert(keeping == [ownerHash: [keptScan]])
+    let otherOwner = try RoomCropStore.ownerFolderName("other")
+    try fm.createDirectory(at: base.appendingPathComponent("object-crops/\(otherOwner)/\(keptScan)"), withIntermediateDirectories: true)
+    let unreadOwner = try RoomCropStore.ownerFolderName("unread")
+    try fm.createDirectory(at: base.appendingPathComponent("object-crops/\(unreadOwner)/\(keptScan)"), withIntermediateDirectories: true)
+    RoomCropStore.sweep(base: base, keeping: keeping, preserving: [unreadOwner])
+    assert(exists("object-crops/\(ownerHash)/\(keptScan)/manifest.json"))
+    assert(!exists("object-crops/\(ownerHash)/\(prunedScan)") && !exists("object-crops/\(ownerHash)/\(goneScan)"), "pruned/missing scans swept")
+    assert(!exists("object-crops/\(otherOwner)"), "owner without raw scans swept")
+    assert(exists("object-crops/\(unreadOwner)/\(keptScan)"), "unlisted owner preserved")
+    // deleteAll without a cutoff and sign-out both clear the owner's sidecars.
+    try RoomCropStore.removeOwner(base: base, ownerKey: owner)
+    assert(!exists("object-crops/\(ownerHash)"))
+    do { try RoomCropStore.removeOwner(base: base, ownerKey: "../x"); assertionFailure("invalid owner") } catch RoomScanStoreError.invalidOwner {}
+    print("PASS: object-crop sidecar outside room-scans, lazy dirs, commit/manifest, delete, prune sweep, owner clear")
   }
 }

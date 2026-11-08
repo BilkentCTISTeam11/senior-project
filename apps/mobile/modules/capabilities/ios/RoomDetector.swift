@@ -86,6 +86,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   func setOrientation(_ value: UIInterfaceOrientation) {
     lock.lock(); orientation = DetectorOrientation(value); lock.unlock()
   }
+  /// Read on the tap queue by the crop recorder; the host sets it on layout like the detector's own input.
+  var currentOrientation: DetectorOrientation { lock.lock(); defer { lock.unlock() }; return orientation }
   private var active: Bool { lock.lock(); defer { lock.unlock() }; return !stopped }
   private func thermal(_ state: ProcessInfo.ThermalState, at now: Double) {
     if let since = thermalSince { thermalSeconds[thermalState, default: 0] += max(0, now - since) }

@@ -1,0 +1,97 @@
+"""M9-1b1 source guards for the object-crop sidecar (CON-12 test exception, single-room capture only)."""
+from pathlib import Path
+import re
+import unittest
+
+CAPABILITIES = Path(__file__).resolve().parents[1]
+MOBILE = CAPABILITIES.parents[1]
+IOS = CAPABILITIES / 'ios'
+TOKENS = ('RoomCropRecorder', 'RoomCropStore', 'object-crops')
+SKIP = {'node_modules', 'Pods', 'build', '.expo', 'DerivedData'}
+
+
+def sources():
+    for path in MOBILE.rglob('*'):
+        if path.is_file() and not SKIP.intersection(path.parts) and path.suffix in {'.swift', '.ts', '.tsx', '.m', '.mm', '.h'}:
+            yield path
+
+
+def function_body(text, name):
+    start = text.index('func ' + name)
+    brace = text.index('{', start)
+    depth = 0
+    for index in range(brace, len(text)):
+        depth += {'{': 1, '}': -1}.get(text[index], 0)
+        if depth == 0:
+            return text[brace:index + 1]
+    raise AssertionError('unbalanced ' + name)
+
+
+class RoomCropGuardTests(unittest.TestCase):
+    def test_home_and_multi_room_files_never_reference_crops(self):
+        # Guarantee 3: the home-capture ledger (Home*, MultiRoomProbe*) never picks up the recorder or its store.
+        for path in sources():
+            if path.name.startswith(('Home', 'MultiRoomProbe')):
+                text = path.read_text(encoding='utf-8')
+                for token in TOKENS:
+                    self.assertNotIn(token, text, f'{token} in {path}')
+
+    def test_recorder_is_only_constructed_by_the_single_room_host(self):
+        users = sorted(p.name for p in sources() if 'RoomCropRecorder(' in p.read_text(encoding='utf-8'))
+        self.assertEqual(users, ['RoomCaptureHost.swift'])
+        host = (IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8')
+        self.assertEqual(host.count('RoomCropRecorder('), 1)
+
+    def test_flag_off_never_constructs_the_recorder(self):
+        # Guarantee 4: construction sits after installDetector's `.off` guard; init and tap path create no directory.
+        host = (IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8')
+        body = function_body(host, 'installDetector(')
+        self.assertLess(body.index('guard mode != .off else { return }'), body.index('RoomCropRecorder('))
+        recorder = (IOS / 'RoomCropRecorder.swift').read_text(encoding='utf-8')
+        self.assertNotIn('createDirectory', recorder)
+        self.assertNotIn('writeTmp', function_body(recorder, 'commit('))
+        init = recorder[recorder.index('  init(room:'):recorder.index('  deinit')]
+        self.assertNotIn('RoomCropStore.write', init)
+        store = (IOS / 'RoomCropStore.swift').read_text(encoding='utf-8')
+        for name in ('stats(', 'removeScan(', 'removeOwner(', 'discard(', 'sweep(', 'register(session'):
+            self.assertNotIn('makeDirectory', function_body(store, name), name)
+
+    def test_teardown_discards_the_recorder(self):
+        host = (IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8')
+        body = function_body(host, 'tearDown(')
+        self.assertIn('cropRecorder?.discard(); cropRecorder = nil', body)
+        recorder = (IOS / 'RoomCropRecorder.swift').read_text(encoding='utf-8')
+        self.assertIn('RoomCropStore.discard', function_body(recorder, 'discard('))
+
+    def test_raw_scan_share_and_json_exclude_crops(self):
+        # Guarantee 1: the share URL is only `<id>.json` under room-scans/; the raw-scan JSON gets no crop key.
+        store = (IOS / 'RoomScanStore.swift').read_text(encoding='utf-8')
+        self.assertIn('return try file(ownerKey, id: id).absoluteString', function_body(store, 'fileURL('))
+        self.assertIn('folder.appendingPathComponent(id + ".json")', function_body(store, 'file('))
+        self.assertIn('appendingPathComponent("room-scans"', store)
+        self.assertNotIn('object-crops', store)
+        crop_store = (IOS / 'RoomCropStore.swift').read_text(encoding='utf-8')
+        self.assertIn('static let rootName = "object-crops"', crop_store)
+        self.assertIn('static let tmpName = "object-crops-tmp"', crop_store)
+        host = (IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8')
+        complete = function_body(host, 'completeScan(')
+        for line in complete.splitlines():
+            if re.search(r'result\[', line):
+                self.assertNotRegex(line.lower(), 'crop', line)
+        # The commit runs after the JSON is written and is passed nothing but ids.
+        self.assertLess(complete.index('RoomScanStore.save('), complete.index('cropRecorder?.commit('))
+
+    def test_sidecar_follows_raw_scan_deletion(self):
+        store = (IOS / 'RoomScanStore.swift').read_text(encoding='utf-8')
+        self.assertIn('RoomCropStore.removeScan', function_body(store, 'delete('))
+        delete_all = function_body(store, 'deleteAll(')
+        self.assertIn('RoomCropStore.removeScan', delete_all)
+        self.assertIn('RoomCropStore.removeOwner', delete_all)
+        self.assertIn('RoomCropStore.sweep', function_body(store, 'pruneLocked('))
+        # validateOwner(_:) keeps its signature and throwing behaviour (HomeCaptureStore calls it on p3-0).
+        self.assertIn('static func validateOwner(_ ownerKey: String) throws {\n'
+                      '    guard matches(ownerKey, "^[A-Za-z0-9_-]{1,64}$") else { throw RoomScanStoreError.invalidOwner }\n  }', store)
+
+
+if __name__ == '__main__':
+    unittest.main()
