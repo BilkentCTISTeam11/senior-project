@@ -46,6 +46,17 @@
     "vendorPortal": "Satıcı Paneli",
     "admin": "Yönetim"
   },
+  "location": {
+    "title": "Konum seç",
+    "choose": "Konum seç",
+    "selected": "Seçili konum: {{city}}",
+    "detecting": "Konum algılanıyor…",
+    "detect": "Konumumu bul",
+    "pickCity": "Ya da şehir seç",
+    "denied": "Konum izni reddedildi. Ayarlardan izin verebilir veya bir şehir seçebilirsin.",
+    "unavailable": "Konumun şu anda alınamıyor. Lütfen tekrar dene veya bir şehir seç.",
+    "unresolved": "Bu konum için Türkiye'de bir şehir bulunamadı. Listeden seçebilirsin."
+  },
   "auth": {
     "signIn": "Giriş yap",
     "signOut": "Çıkış yap",
@@ -196,7 +207,12 @@
   },
   "discover": {
     "signInTitle": "Odalarını kaydet, satıcılara yaz",
-    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar."
+    "signInBody": "Göz atmak herkese açık. Hesap, Odalarım'ı açar.",
+    "cityFilter": "{{city}} mağazaları",
+    "clearCityFilter": "{{city}} mağazaları, konum filtresini temizle",
+    "emptyCity": "{{city}} için henüz mağaza yok",
+    "emptyCityBody": "Tüm ürünleri görmek için konum filtresini kaldırabilirsin.",
+    "showAll": "Tümünü göster"
   },
   "catalog": {
     "indicative": "Tahmini",

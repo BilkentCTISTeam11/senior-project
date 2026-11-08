@@ -29,6 +29,13 @@ const config: ExpoConfig = {
     'expo-router',
     'expo-image',
     'expo-localization',
+    [
+      'expo-location',
+      {
+        locationWhenInUsePermission:
+          'Renoda uses your location to show stores in your city.',
+      },
+    ],
     'expo-secure-store',
     'expo-web-browser',
     '@maplibre/maplibre-react-native',
