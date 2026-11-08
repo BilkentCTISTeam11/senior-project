@@ -2730,6 +2730,7 @@
     "clearCity": "Remove filter: Stores in {{city}}",
     "emptyCity": "There aren't any stores in {{city}} yet.",
     "showAll": "Show all products",
+    "noStoresInCity": "No stores in {{city}} yet — showing all products.",
     "home": {
       "explore": "Explore"
     }

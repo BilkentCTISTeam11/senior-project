@@ -13,6 +13,7 @@ jest.mock('../rooms/rooms.api', () => ({ useRooms: () => ({ data: [], isError: f
 
 jest.mock('../api/client', () => ({ useMe: () => ({ data: undefined, isError: false }) }));
 jest.mock('../location/LocationPicker', () => ({ LocationPicker: () => null }));
+jest.mock('../location/location.api', () => ({ useAvailableCities: () => ({ data: [], isSuccess: true, isError: false }) }));
 jest.mock('../catalog/catalog', () => ({
   ...jest.requireActual('../catalog/catalog'),
   useCategories: () => ({ data: [], isError: false }),

@@ -11,6 +11,8 @@ import { ProductGrid } from '../components/catalog/ProductCard';
 import { SearchBar } from '../components/catalog/SearchBar';
 import { Button } from '../components/ui/Button';
 import { Chip, ChipRow } from '../components/ui/Chip';
+import { useAvailableCities } from '../geo/location.api';
+import { cityWithStores } from '../geo/locationForCity';
 import { useLocationStore } from '../geo/location.store';
 
 /**
@@ -24,6 +26,15 @@ export function DiscoverPage() {
   const authed = useIsAuthenticated();
   const city = useLocationStore((state) => state.city);
   const clearLocation = useLocationStore((state) => state.clear);
+  // LOC-05: filter only by a city that has a store. A detected city without one (or a failed cities request) shows
+  // the whole catalogue with a note, never an empty Discover. While the city list loads, the chosen city is used.
+  const citiesWithStores = useAvailableCities();
+  const filterCity = citiesWithStores.data
+    ? cityWithStores(city, citiesWithStores.data)
+    : citiesWithStores.isError
+      ? undefined
+      : (city ?? undefined);
+  const cityHasNoStores = Boolean(city) && Boolean(citiesWithStores.data) && !filterCity;
   const [category, setCategory] = useState<string | undefined>();
   const section = useRef<HTMLElement>(null);
   // "Montelenebilir" (CV2-07b D11): local like the category, combined with it in one query.
@@ -31,13 +42,13 @@ export function DiscoverPage() {
   const categories = useCategoryTree();
   const products = useInfiniteProducts({
     category,
-    city: city ?? undefined,
+    city: filterCity,
     mountable: mountable || undefined,
     pageSize: 24,
   });
   const home = useHome();
   const mountableLoading = mountable && products.isPlaceholderData;
-  const cityLoading = Boolean(city) && products.isPlaceholderData;
+  const cityLoading = Boolean(filterCity) && products.isPlaceholderData;
   // Offset pages can overlap when rows change between requests; show each product once.
   const items = useMemo(() => {
     const seen = new Set<string>();
@@ -119,16 +130,22 @@ export function DiscoverPage() {
         </Link>
       </ChipRow>
 
-      {city && (
+      {cityHasNoStores && (
+        <p className="text-sm text-ink-500">
+          <MapPin className="mr-1 inline size-3.5 -translate-y-px" aria-hidden />
+          {t('discover.noStoresInCity', { city })}
+        </p>
+      )}
+      {filterCity && (
         <div className="flex">
           <button
             type="button"
             onClick={clearLocationFilter}
-            aria-label={t('discover.clearCity', { city })}
+            aria-label={t('discover.clearCity', { city: filterCity })}
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-sm font-medium text-emerald-700 hover:bg-emerald-100"
           >
             <MapPin className="size-3.5" aria-hidden />
-            {t('discover.cityFilter', { city })}
+            {t('discover.cityFilter', { city: filterCity })}
             <X className="size-3.5" aria-hidden />
           </button>
         </div>
@@ -140,9 +157,9 @@ export function DiscoverPage() {
       {products.isError && <p className="text-danger-600">{t('common.error')}</p>}
       {visibleItems &&
         visibleItems.length === 0 &&
-        (city ? (
+        (filterCity ? (
           <div className="space-y-3 rounded-2xl border border-ink-200 bg-ink-50 px-5 py-6 text-center">
-            <p className="text-ink-700">{t('discover.emptyCity', { city })}</p>
+            <p className="text-ink-700">{t('discover.emptyCity', { city: filterCity })}</p>
             <Button variant="secondary" size="sm" onClick={clearLocationFilter}>
               {t('discover.showAll')}
             </Button>

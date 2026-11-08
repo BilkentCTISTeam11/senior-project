@@ -12,3 +12,13 @@ export function locationForCity<T extends { city: string }>(
   }
   return locations[0];
 }
+
+/**
+ * LOC-05: the city to filter Discover by. The chosen city when some store is there (returned in the stores' own
+ * spelling), else undefined, so a user whose city has no store yet sees the whole catalogue instead of an empty page.
+ */
+export function cityWithStores(city: string | null | undefined, citiesWithStores: readonly string[]): string | undefined {
+  if (!city) return undefined;
+  const wanted = fold(city);
+  return citiesWithStores.find((candidate) => fold(candidate) === wanted);
+}

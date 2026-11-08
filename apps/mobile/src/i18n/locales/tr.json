@@ -212,7 +212,8 @@
     "clearCityFilter": "{{city}} mağazaları, konum filtresini temizle",
     "emptyCity": "{{city}} için henüz mağaza yok",
     "emptyCityBody": "Tüm ürünleri görmek için konum filtresini kaldırabilirsin.",
-    "showAll": "Tümünü göster"
+    "showAll": "Tümünü göster",
+    "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor."
   },
   "catalog": {
     "indicative": "Tahmini",

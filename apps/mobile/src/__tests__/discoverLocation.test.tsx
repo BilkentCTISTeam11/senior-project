@@ -16,6 +16,8 @@ jest.mock('../location/LocationPicker', () => ({
     return <MockText>location-picker</MockText>;
   },
 }));
+const mockCities: { data: string[]; isSuccess: boolean; isError: boolean } = { data: ['Ankara'], isSuccess: true, isError: false };
+jest.mock('../location/location.api', () => ({ useAvailableCities: () => mockCities }));
 jest.mock('../catalog/ProductCard', () => ({ ProductCard: () => null }));
 jest.mock('../catalog/catalog', () => ({
   flattenProductPages: () => [],
@@ -40,6 +42,7 @@ beforeAll(async () => i18n.changeLanguage('tr'));
 
 beforeEach(() => {
   jest.clearAllMocks();
+  Object.assign(mockCities, { data: ['Ankara'], isSuccess: true, isError: false });
   useLocationStore.setState({
     city: 'Ankara',
     district: null,
@@ -61,4 +64,19 @@ it('clears the city filter and returns the query to all products', async () => {
   fireEvent.press(screen.getByTestId('discover-city-filter'));
   await waitFor(() => expect(useLocationStore.getState().city).toBeNull());
   expect(mockProducts).toHaveBeenLastCalledWith({ category: undefined, city: undefined });
+});
+
+it('shows the whole catalogue with a note when the chosen city has no store (LOC-05)', async () => {
+  useLocationStore.setState({ city: 'İzmir', source: 'auto' });
+  const screen = await render(<DiscoverScreen />);
+  expect(mockProducts).toHaveBeenLastCalledWith({ category: undefined, city: undefined });
+  expect(screen.getByTestId('discover-no-stores-in-city')).toHaveTextContent(/İzmir için henüz mağaza yok; tüm ürünler gösteriliyor/);
+  expect(screen.queryByTestId('discover-city-filter')).toBeNull();
+});
+
+it('filters by the chosen city while the city list is still loading', async () => {
+  Object.assign(mockCities, { data: [], isSuccess: false, isError: false });
+  const screen = await render(<DiscoverScreen />);
+  expect(mockProducts).toHaveBeenLastCalledWith({ category: undefined, city: 'Ankara' });
+  expect(screen.queryByTestId('discover-no-stores-in-city')).toBeNull();
 });

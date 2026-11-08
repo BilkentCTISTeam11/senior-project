@@ -2730,6 +2730,7 @@
     "clearCity": "Filtreyi kaldır: {{city}} mağazaları",
     "emptyCity": "{{city}} için henüz mağaza yok.",
     "showAll": "Tüm ürünleri göster",
+    "noStoresInCity": "{{city}} için henüz mağaza yok; tüm ürünler gösteriliyor.",
     "home": {
       "explore": "Keşfet"
     }

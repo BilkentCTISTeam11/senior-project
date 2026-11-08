@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   isPlaceholderData: false,
   hasNextPage: false,
   fetchNextPage: vi.fn(),
+  /** Cities that have a store (useAvailableCities); undefined = still loading. */
+  cities: ['Ankara'] as string[] | undefined,
 }));
 vi.mock('../catalog/catalog.api', () => ({
   useInfiniteProducts: (query: ProductQuery) => {
@@ -28,6 +30,9 @@ vi.mock('../catalog/catalog.api', () => ({
       fetchNextPage: mocks.fetchNextPage,
     };
   },
+}));
+vi.mock('../geo/location.api', () => ({
+  useAvailableCities: () => ({ data: mocks.cities, isError: false }),
 }));
 vi.mock('../catalog/categories.api', () => ({
   useCategoryTree: () => ({
@@ -74,6 +79,7 @@ beforeEach(() => {
   mocks.hasNextPage = false;
   mocks.fetchNextPage.mockClear();
   mocks.isPlaceholderData = false;
+  mocks.cities = ['Ankara'];
   useLocationStore.setState({
     city: null,
     district: null,
@@ -146,6 +152,8 @@ it('filters the product grid by the selected city and clears it from the city ch
 });
 
 it('shows a city-specific empty state and can return to all products', () => {
+  // İzmir has a store, but nothing in it matches (mocked empty page).
+  mocks.cities = ['Ankara', 'İzmir'];
   act(() => useLocationStore.getState().setLocation('İzmir', null, 'manual'));
   expect(host.textContent).toContain('discover.emptyCity:İzmir');
   expect(host.textContent).not.toContain('catalog.empty');
@@ -286,4 +294,18 @@ it('loads the next page when the sentinel scrolls into view', () => {
   expect(mocks.fetchNextPage).not.toHaveBeenCalled();
   act(() => trigger([{ isIntersecting: true }]));
   expect(mocks.fetchNextPage).toHaveBeenCalledTimes(1);
+});
+
+it('shows the whole catalogue with a note when the chosen city has no store (LOC-05)', () => {
+  act(() => useLocationStore.getState().setLocation('İzmir', null, 'auto'));
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: undefined });
+  expect(host.textContent).toContain('discover.noStoresInCity:İzmir');
+  expect(host.textContent).not.toContain('discover.cityFilter');
+});
+
+it('filters by the chosen city while the city list is still loading', () => {
+  mocks.cities = undefined;
+  act(() => useLocationStore.getState().setLocation('Ankara', null, 'manual'));
+  expect(mocks.query.mock.lastCall?.[0]).toMatchObject({ city: 'Ankara' });
+  expect(host.textContent).not.toContain('discover.noStoresInCity');
 });

@@ -215,7 +215,8 @@
     "clearCityFilter": "Stores in {{city}}, clear location filter",
     "emptyCity": "There aren't any stores in {{city}} yet",
     "emptyCityBody": "Clear the location filter to see all products.",
-    "showAll": "Show all"
+    "showAll": "Show all",
+    "noStoresInCity": "No stores in {{city}} yet — showing all products."
   },
   "catalog": {
     "indicative": "Estimate",
