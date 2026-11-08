@@ -92,8 +92,8 @@ def list_rooms() -> list[str]:
 
 CSS = """body{font:15px system-ui,sans-serif;margin:1rem auto;max-width:1100px;padding:0 1rem;background:#fafafa;color:#222}
 .obj{background:#fff;border:1px solid #ddd;border-radius:8px;padding:1rem;margin:1rem 0}
-.crops img{height:150px;margin:2px;border-radius:4px}.cands{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.6rem}
-.cand{border:1px solid #ccc;border-radius:6px;padding:.5rem;width:200px;font-size:13px}.cand img{width:100%;height:120px;object-fit:contain;background:#eee}
+.crops img{height:220px;margin:2px;border-radius:4px}.cands{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.6rem}
+.cand{border:1px solid #ccc;border-radius:6px;padding:.5rem;width:240px;font-size:13px}.cand img{width:100%;height:160px;object-fit:contain;background:#eee}.cand .thumbs{display:flex;flex-wrap:wrap;gap:2px;margin-top:2px}.cand .thumbs img{width:54px;height:54px}
 .ok{color:#0a7a2f}.bad{color:#b3261e}.muted{color:#666}button{margin:2px 2px 0 0;padding:.3rem .5rem;cursor:pointer}
 .legend{background:#fff8e1;border:1px solid #e6d9a8;border-radius:6px;padding:.5rem .7rem;font-size:13px}.fam{font-size:12px;color:#555}
 .done{background:#e6f4ea}.mark{font-weight:bold}form{display:inline}"""
@@ -140,11 +140,14 @@ def render_room(report: dict, labels: list[dict]) -> str:
         b = o["box"]
         parts.append(f'<p class="muted">{_f(b["w"],2)} × {_f(b["h"],2)} × {_f(b["d"],2)} m · renk {_e(o.get("colorHex"))} · kanıt {o["evidence"]["crops"]} kare / {o["evidence"]["bins"]} açı'
                      f' · karar {_e(o["decision"])} / {_e(o.get("abstain_code"))} · olurdu: {_e(o.get("would_be"))}</p>')
-        parts.append('<div class="crops">' + "".join(f'<img src="/crop/{_e(room)}/{_e(oid)}/{int(c["index"])}" alt="kırpma">' for c in o["crops"]) + "</div>")
+        parts.append('<div class="crops">' + "".join(f'<a href="/crop/{_e(room)}/{_e(oid)}/{int(c["index"])}" target="_blank"><img src="/crop/{_e(room)}/{_e(oid)}/{int(c["index"])}" alt="kırpma"></a>' for c in o["crops"]) + "</div>")
         parts.append('<div class="cands">')
         for c in o["candidates"]:
             pid, d = c["product_id"], c["dims"]
-            img = f'<img src="/product-image/{_e(c["image_ids"][0])}" alt="">' if c.get("image_ids") else "<div class='muted'>görsel yok</div>"
+            ids = c.get("image_ids") or []
+            img = (f'<a href="/product-image/{_e(ids[0])}" target="_blank"><img src="/product-image/{_e(ids[0])}" alt=""></a>'
+                   + ('<div class="thumbs">' + "".join(f'<a href="/product-image/{_e(i)}" target="_blank"><img src="/product-image/{_e(i)}" alt=""></a>' for i in ids[1:8]) + "</div>" if len(ids) > 1 else "")
+                   ) if ids else "<div class='muted'>görsel yok</div>"
             g = c["gates"]
             vet = ", ".join(c["vetoes"]) or "yok"
             parts.append(
