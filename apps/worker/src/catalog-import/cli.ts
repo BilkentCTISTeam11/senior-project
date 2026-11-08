@@ -13,6 +13,13 @@ import {
   type SeedObject,
   type VerifiedSeedInputs,
 } from '@keyif/catalog-manifest/seed-import';
+import {
+  OPENING_CANARY_MODEL_IDS,
+  verifyOpeningDelta,
+  type OpeningDeltaFamily,
+  type OpeningDeltaPins,
+} from '@keyif/catalog-manifest/opening-delta';
+import { OPENING_FIXTURE_SOURCES_FILE } from '@keyif/catalog-manifest';
 import { apply, type StagedRecord } from './apply.js';
 import { runAttach } from './attach-cli.js';
 import type { AttachDeps } from './attach-inputs.js';
@@ -54,6 +61,8 @@ export interface CliDeps extends AttachDeps, BulkDeps, SurfaceDeps, ObjectDeps {
   committedMetadata?: string | null;
   /** Committed height-map bytes for the same binding (default: the embedded file). */
   committedHeightMaps?: string | null;
+  /** CV2-16d1: synthetic pins for the opening delta (the CLI itself always uses `OPENING_DELTA_PINS`). */
+  openingPins?: OpeningDeltaPins;
 }
 
 const MODES = [
@@ -78,7 +87,14 @@ const MODES = [
   // CV2-17: `revert --kind slug-refold` only.
   'revert',
 ];
-const BOOLEAN_FLAGS = new Set(['--yes', '--purge-objects', '--self-check', '--smoke']);
+const BOOLEAN_FLAGS = new Set([
+  '--yes',
+  '--purge-objects',
+  '--self-check',
+  '--smoke',
+  '--hidden',
+  '--freeze',
+]);
 
 function parseFlags(args: string[]) {
   const flags = new Map<string, string>();
@@ -130,14 +146,60 @@ const requireScratch = (flags: Map<string, string>) => {
 interface PlanSources {
   plan: PlanInput;
   staged: Record<string, StagedRecord> | undefined;
+  /** CV2-16g1a: the delta's reviewed product copy and size families (absent on every other kind). */
+  descriptions?: Readonly<Record<string, string>>;
+  families?: readonly OpeningDeltaFamily[];
   bytesOf: (object: SeedObject) => Promise<Buffer>;
 }
+/**
+ * CV2-16d1: the opening seed delta. `--delta-dir DIR` holds the frozen files (`openings-manifest.json`, `openings-selection.json`,
+ * `openings-freeze-report.json`, `opening-sources-g1a.json`, `fix-openings-receipts.json`) and `objects/<sha256>` for the 60
+ * objects. Everything is verified by `verifyOpeningDelta` against `OPENING_DELTA_PINS` (fail closed while a pin slot is unfilled);
+ * no shared seed pin is read or edited.
+ */
+async function loadOpeningDelta(flags: Map<string, string>, deps: CliDeps) {
+  const dir = flags.get('--delta-dir');
+  if (!dir || !dir.startsWith('/')) throw new Error('scratch_required');
+  const read = (name: string) => readRegular(join(dir, name), 64 * 1024 * 1024);
+  const delta = verifyOpeningDelta(
+    {
+      manifest: await read('openings-manifest.json'),
+      selection: await read('openings-selection.json'),
+      freezeReport: await read('openings-freeze-report.json'),
+      openingsSources: await read(OPENING_FIXTURE_SOURCES_FILE),
+      fixReceipts: await read('fix-openings-receipts.json'),
+    },
+    deps.openingPins,
+    undefined,
+    { freeze: flags.has('--freeze') },
+  );
+  return { dir, delta };
+}
+async function openingDeltaSources(
+  flags: Map<string, string>,
+  deps: CliDeps,
+  needBytes: boolean,
+): Promise<PlanSources> {
+  const { dir, delta } = await loadOpeningDelta(flags, deps);
+  return {
+    plan: { verified: delta.verified, imageFormats: delta.imageFormats },
+    staged: delta.staged as Record<string, StagedRecord>,
+    descriptions: delta.descriptions,
+    families: delta.families,
+    bytesOf: async (object) => {
+      if (!needBytes) throw new Error('bundle_required');
+      return readRegular(join(dir, 'objects', object.sha256), 64 * 1024 * 1024);
+    },
+  };
+}
+
 /** Where plan inputs come from: the committed metadata (`--metadata embedded`) or the verified scratch set. */
 async function planSources(
   flags: Map<string, string>,
   deps: CliDeps,
   needBytes: boolean,
 ): Promise<PlanSources> {
+  if (flags.get('--delta') === 'openings') return openingDeltaSources(flags, deps, needBytes);
   if (flags.get('--metadata') === 'embedded' || deps.metadata) {
     const metadata = deps.metadata ?? loadSeedMetadata();
     return {
@@ -211,6 +273,16 @@ const count = (text: string, min: number) => {
   return Number(text);
 };
 const print = (value: unknown) => console.log(JSON.stringify(value));
+/** `--only a,b`: explicit modelIds, no empty or duplicate entry. */
+const onlyIds = (text: string) => {
+  const ids = text.split(',');
+  if (
+    ids.some((id) => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(id)) ||
+    new Set(ids).size !== ids.length
+  )
+    throw new Error('invalid_arguments');
+  return ids;
+};
 
 export async function run(
   argv: string[],
@@ -249,8 +321,45 @@ export async function run(
     throw new Error('invalid_arguments');
   if (kind === 'seed' && (flags.has('--max-chunks') || flags.has('--wave')))
     throw new Error('invalid_arguments');
+  // CV2-16d1: the opening delta rides on the seed kind (batch kind SEED, so rollback/report work unchanged). `--hidden` (created
+  // INACTIVE), `--only` (explicit modelIds, the canary) and `--after-canary` belong to `apply --delta openings` only.
+  const delta = flags.get('--delta');
+  if (delta !== undefined && (kind !== 'seed' || delta !== 'openings' || flags.has('--metadata')))
+    throw new Error('invalid_arguments');
+  if (
+    (flags.has('--hidden') || flags.has('--only') || flags.has('--after-canary')) &&
+    (!delta || mode !== 'apply')
+  )
+    throw new Error('invalid_arguments');
+  if (flags.has('--only')) onlyIds(flags.get('--only')!);
+  // The canary (`--only`) and the step after it (`--after-canary`) are two applies with two plan shas, never one.
+  if (flags.has('--only') && flags.has('--after-canary')) throw new Error('invalid_arguments');
+  // CV2-16g1a live safety: outside a rehearsal an opening-delta apply is always hidden-first and always one of the two canary steps:
+  // `--hidden --only <the canary ids, exactly>` or `--hidden --after-canary <batch>`. Nothing else reaches a non-rehearsal database.
+  if (delta && mode === 'apply' && flags.get('--profile') !== 'live-rehearsal') {
+    if (!flags.has('--hidden') || flags.has('--only') === flags.has('--after-canary'))
+      throw new Error('invalid_arguments');
+    if (
+      flags.has('--only') &&
+      JSON.stringify(onlyIds(flags.get('--only')!)) !== JSON.stringify(OPENING_CANARY_MODEL_IDS)
+    )
+      throw new Error('invalid_arguments');
+  }
+  // `--freeze` (verify --delta openings only) lets the upload-plan pin be unfilled so it can be printed for pinning.
+  if (flags.has('--freeze') && (!delta || mode !== 'verify')) throw new Error('invalid_arguments');
+  if (
+    delta &&
+    (flags.has('--scratch') || mode === 'stage' || mode === 'generate' || mode === 'local-seed')
+  )
+    throw new Error('invalid_arguments');
   // CV2-05f3 (4.11): the restored-live-copy profile runs a fixed set of modes and flags, checked before any input is read.
-  assertRehearsalInvocation(flags.get('--profile'), mode!, kind, flags.keys());
+  // CV2-16g1a: the opening delta is rehearsed under its own pseudo-kind, so a plain seed rehearsal stays refused.
+  assertRehearsalInvocation(
+    flags.get('--profile'),
+    mode!,
+    delta ? 'opening-delta' : kind,
+    flags.keys(),
+  );
   // CV2-16b1a: the throw-away `scratch` profile is the surface and (CV2-16c1) object importers' only (seed, attach and bulk keep their
   // reviewed profiles).
   if (
@@ -268,6 +377,18 @@ export async function run(
   if (kind === 'surface') return runSurface(mode!, flags, env, deps);
   // CV2-16c1: the object importer (16c spots); `freeze` is its Mac-only mode.
   if (kind === 'object') return runObject(mode!, flags, env, deps);
+
+  // ---- CV2-16d1: `verify --delta openings` (no database, no storage): the pre-flight and the source of the upload-plan pin ----
+  if (mode === 'verify' && delta) {
+    const { delta: checked } = await loadOpeningDelta(flags, deps);
+    print({
+      ok: true,
+      hashes: checked.hashes,
+      selected: checked.verified.selected.length,
+      uploadBytes: checked.report.uploadBytes,
+    });
+    return 0;
+  }
 
   // ---- modes that never open a database connection ----
   if (mode === 'verify' || mode === 'stage' || mode === 'generate') {
@@ -334,7 +455,13 @@ export async function run(
   const remoteAssets = flags.get('--assets') === 'remote';
   if (mode === 'local-seed' && !deps.metadata && flags.get('--profile') !== 'local-catalog')
     throw new Error('unexpected_target');
-  if (mode === 'apply' && !flags.get('--scratch') && !deps.metadata && !flags.has('--metadata'))
+  if (
+    mode === 'apply' &&
+    !delta &&
+    !flags.get('--scratch') &&
+    !deps.metadata &&
+    !flags.has('--metadata')
+  )
     throw new Error('scratch_required');
   // local-seed without --yes is a plan only: a read-only session (review m7).
   const mutating =
@@ -413,6 +540,18 @@ export async function run(
         toolCommit: toolCommit(flags, env),
         staged: sources.staged,
         verifyPublicObject: publicVerifier(target.profile),
+        ...(sources.descriptions ? { descriptions: sources.descriptions } : {}),
+        ...(sources.families ? { families: sources.families } : {}),
+        ...(flags.has('--hidden') ? { initialStatus: 'INACTIVE' as const } : {}),
+        ...(flags.has('--only') ? { only: onlyIds(flags.get('--only')!) } : {}),
+        ...(flags.has('--after-canary')
+          ? {
+              afterCanary: {
+                batchId: flags.get('--after-canary')!,
+                modelIds: OPENING_CANARY_MODEL_IDS,
+              },
+            }
+          : {}),
       });
       print({ batchId: result.batchId, counts: result.counts });
       return result.counts.CONFLICT ? 3 : 0;
@@ -545,6 +684,10 @@ const CODE_PREFIXES = [
   'origin_',
   // CV2-17
   'refold_',
+  // CV2-16d1
+  'opening_',
+  'only_',
+  'fixture_',
 ];
 export function cliFailure(error: unknown): { code: string; exitCode: number } {
   const message = error instanceof Error ? error.message : '';

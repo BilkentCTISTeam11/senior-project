@@ -17,6 +17,7 @@ const reviews = vi.hoisted(() => ({
   refIds: [] as string[],
   onlyOnePickerMember: false,
   scope: undefined as 'ALL' | 'EDITOR' | undefined,
+  category: undefined as string | undefined,
   deep: false,
 }));
 vi.mock('../components/catalog/FavoriteButton', () => ({ FavoriteToggleButton: () => null }));
@@ -69,7 +70,7 @@ const detail = (slug: string): ProductDetail => {
       ratingCount: 0,
       locations: [],
     },
-    category: { id: 'c', slug: 'kanepe', name: 'Kanepe', parent: null },
+    category: { id: 'c', slug: reviews.category ?? 'kanepe', name: 'Kanepe', parent: null },
     otherFromVendor: [],
     // CV2-04g S4: a deep recessed spot (Family B) as the API resolves it with the flag on.
     ...(reviews.deep
@@ -191,6 +192,18 @@ it('CV2-04g S4: pickerScope ALL, and a response without pickerScope (older API),
   const older = await mount('/p/sofa-gri');
   expect(older.container.querySelectorAll('[role="radiogroup"]').length).toBeGreaterThan(0);
   expect(older.container.querySelectorAll('[data-testid="family-size-in-editor"]').length).toBe(0);
+});
+
+it('CV2-16g1a: a door family (kapi, EDITOR) hides the picker, says the size is chosen in the editor and never "asma tavan gerektirir"', async () => {
+  reviews.scope = 'EDITOR';
+  reviews.category = 'kapi';
+  const { container } = await mount('/p/sofa-deri');
+  expect(container.querySelector('[role="radiogroup"]')).toBeNull();
+  expect(container.querySelector('[data-testid="family-size-in-editor"]')!.textContent).toBe(
+    'Boyut, yerleştirdikten sonra editörde seçilir.',
+  );
+  expect(container.querySelector('[data-testid="needs-drop"]')).toBeNull();
+  reviews.category = undefined;
 });
 
 it('CV2-04g S4: a Family B spot says "asma tavan gerektirir" next to its dimensions', async () => {

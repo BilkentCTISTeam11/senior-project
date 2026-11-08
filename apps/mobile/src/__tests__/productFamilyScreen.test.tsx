@@ -168,6 +168,23 @@ describe('product screen pickerScope (CV2-04g S4)', () => {
     expect(older.queryByTestId('family-size-in-editor')).toBeNull();
   });
 
+  it.each(['kapi', 'pencere', 'perde'])(
+    'CV2-16g1a: a %s family (EDITOR) hides the picker, shows the editor note and no ceiling note',
+    async (slug) => {
+      useProduct.mockReturnValue({
+        data: detail({
+          category: { id: 'cat', slug, name: slug, parent: null },
+          categorySlug: slug,
+          family: { ...FAMILY, pickerScope: 'EDITOR' } as ProductDetail['family'],
+        }),
+      });
+      const screen = await render(wrap(<ProductScreen />));
+      expect(screen.queryByTestId('family-picker')).toBeNull();
+      expect(screen.getByText('Boyut, yerleştirdikten sonra editörde seçilir.')).toBeTruthy();
+      expect(JSON.stringify(screen.toJSON())).not.toContain('asma tavan gerektirir');
+    },
+  );
+
   it('says "asma tavan gerektirir" for a deep recessed spot', async () => {
     useProduct.mockReturnValue({
       data: detail({

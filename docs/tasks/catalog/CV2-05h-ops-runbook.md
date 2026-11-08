@@ -1088,3 +1088,58 @@ The c1 wave and its latch are independent: `--set c1` (default) commands and `--
 Rehearsal on a restored copy (`--rehearsal`, G-B1 pattern of 11.1 step 5) works with `--set rec` unchanged: `plan`, `apply --max-chunks 1`, `report`,
 `deactivate --wave`, `reactivate --wave`, `deactivate` then `rollback --batch`; drop the copy. Local rehearsal on a scratch database (no store, no ports; **`CV204G_ENV_FILE=<path to a .env with DATABASE_URL` is required when the worktree has no `.env`** of its own):
 `CV204G_ENV_FILE=<env> node apps/worker/test/run-catalog-object-rec.cjs` (fixture set; `CV204G_REAL_SCRATCH=<dir>` for the real one).
+
+## 12. Opening delta: the G1a doors (`--delta openings`, CV2-16g1a; **untested on the server**)
+
+Spec: `CV2-16g1a-door-import.md` rev 2 (§7 overrides §2–§5). 15 OBJECT products of `renoda-studyo` in `kapi` (SINGLE_LEAF doors, mount wall; 5 looks × leaf 76/86/96,
+hand `L` only: the right-hand swing is the same model mirrored by the editor) in **5 SIZE families of 3** (one per look × finish, default leaf 86). Batch
+kind `SEED` (rollback/report/kill switch work unchanged); the delta's pins (`OPENING_DELTA_PINS`) are separate from the seed pins. 60 objects under
+`catalog/...` (15 primary GLBs, 15 mobile GLBs, 30 WebP). Every command is `infra/catalog-import.sh <mode> --delta openings ...`; the delta directory
+(`openings-manifest.json`, `openings-selection.json`, `openings-freeze-report.json`, `opening-sources-g1a.json`, `fix-openings-receipts.json`, `objects/<sha256>`)
+is passed as `--scratch DIR`, mounted read-only and handed to the importer as `--delta-dir /scratch`. **Until the freeze commit fills `OPENING_DELTA_PINS`,
+every mode stops with `opening_delta_unpinned`.**
+
+### 12.1 Order of events (each gate is a separate owner go)
+
+| step | gate | what |
+|---|---|---|
+| 1 | | ai-server (owner's pane, `--network none`): generator on `renoda/blender:4.2.3`, twice, compare the sha of every output; scp to the Mac |
+| 2 | | Mac freeze: `generate-opening-sources-g1a.mjs --receipts DIR --receipts-out F` (sources + aggregated receipts), `convert-openings` (manifest, selection, freeze report, `objects/`), `verify --delta openings --freeze` prints the upload-plan pin; one commit fills `OPENING_DELTA_PINS` and `OPENING_FIXTURE_SOURCES_SHA256` |
+| 3 | G-D1 | PR (migration `20261108120000_catalog_family_fixture_source`, worker, wrapper, data) merged to `main`, `infra/deploy.sh origin/main`; backup, restore rehearsal |
+| 4 | G-P | `verify --delta openings`, `plan` (15 CREATE) — plan only |
+| 5 | G-R1 | `upload`, public HEAD fact, `report` |
+| 6 | G-B1 | rehearsal copy: `apply --hidden --only kapi-duz-mese-86`, `plan`, `apply --hidden --after-canary`, `report`, `reactivate`, `deactivate`, `rollback` (12.3); drop the copy |
+| 7 | G-A1 | live: backup, canary `apply --hidden --only kapi-duz-mese-86`; owner glance (editor: place the door, flip the hinge side, oblique pervaz/hole gap); on a **physical phone** the frosted glass of `kapi-yarimcam-beyaz-86` (fallback: alpha-only glass, which changes the 3 yarimcam primary and 3 mobile GLB pins); `plan`, `apply --hidden --after-canary BATCHID`; `report`; `reactivate` per batch |
+
+### 12.2 Commands
+
+```bash
+infra/catalog-import.sh verify   --delta openings --scratch DIR [--freeze]      # offline; --freeze prints the upload-plan pin
+infra/catalog-import.sh plan     --delta openings --scratch DIR
+infra/catalog-import.sh upload   --delta openings --scratch DIR --upload-plan-sha256 SHA --ack 12HEX --yes
+infra/catalog-import.sh apply    --delta openings --scratch DIR --plan-sha256 P  --ack 12HEX --yes --hidden --only kapi-duz-mese-86          # canary (1 product, no family yet)
+infra/catalog-import.sh plan     --delta openings --scratch DIR                                                                              # P2: 1 NOOP + 14 CREATE
+infra/catalog-import.sh apply    --delta openings --scratch DIR --plan-sha256 P2 --ack 12HEX --yes --hidden --after-canary BATCHID          # 14 products + the 5 families
+infra/catalog-import.sh report   --delta openings --scratch DIR
+infra/catalog-import.sh reactivate --delta openings --plan-sha256 BATCH_PLAN_SHA --ack 12HEX --yes --batch BATCHID                          # per batch: canary, then rest
+```
+
+`--hidden` creates the products INACTIVE; `--only` and `--after-canary` are two applies with two plan shas (the canary's own sha is `plan_stale` after the
+canary). `apply` needs the api RUNNING on this image (the new editor-only picker scope for `kapi` must already serve before the ACTIVE flip).
+
+### 12.3 Families, kill switch and rollback
+
+The families are written by `apply` in the same transaction as the products, **once all three members exist**: the canary writes none (its siblings are not
+there yet), the `--after-canary` batch writes all five (the canary product joins its family there). `catalog_source_families` rows use source `renoda-fixture`
+(migration `20261108120000`, additive: it widens the CHECK from `abo, renoda-blender` to include `renoda-fixture`) and belong to the batch that completed the family.
+Status follows the products (a family has none). A re-apply of the same plan writes nothing.
+
+Rollback order: **`rollback --batch REST` first** (it removes its families, their members and its 14 products), then `rollback --batch CANARY`. Rolling the
+canary back first retains its product (it is still a member of a family the rest batch owns) and reports it in `retained`; nothing is lost and the other
+order finishes the job. A family any of whose members is in a saved scene, a favourite or another reference is kept whole and its products are retained
+(`deactivate` first, as for the object families).
+
+### 12.4 Rehearsal
+
+`--rehearsal` works with `--delta openings` for plan, report, apply, rollback, deactivate and reactivate (the importer treats it as kind `opening-delta`; a plain
+`--kind seed` rehearsal stays refused). Rehearsal writes need HEAD contained in `origin/main`, like live writes.

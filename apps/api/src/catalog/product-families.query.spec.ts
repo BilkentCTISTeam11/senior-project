@@ -232,6 +232,19 @@ describe('pickerScope (CV2-04g S4)', () => {
     expect(familyPickerScopeOf([])).toBe('ALL');
   });
 
+  it.each(['kapi', 'pencere', 'perde'])(
+    'CV2-16g1a: a SIZE family whose every member is in %s is EDITOR on the card and the detail; a colour family there keeps its picker',
+    (categorySlug) => {
+      const sizes = spotSizes(3, { categorySlug, label: '86 cm' });
+      expect(cardFamilyOf('f1', sizes, 's0', null)!.pickerScope).toBe('EDITOR');
+      expect(familyDetailOf('f1', sizes, 's0').pickerScope).toBe('EDITOR');
+      const colours = spotSizes(3, { categorySlug, axis: 'COLOUR', colourHex: '#112233' });
+      expect(cardFamilyOf('f1', colours, 's0', null)!.pickerScope).toBe('ALL');
+      const mixed = [...sizes, row('x', { axis: 'SIZE', colourHex: null, categorySlug: 'masa' })];
+      expect(familyDetailOf('f1', mixed, 's0').pickerScope).toBe('ALL');
+    },
+  );
+
   it('ignores a withdrawn requested row on the by-id route (only visible members count)', () => {
     const members = spotSizes(2);
     const withdrawn = row('w', { axis: 'SIZE', colourHex: null, categorySlug: 'masa', visible: false });

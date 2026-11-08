@@ -12,8 +12,16 @@ import {
 describe('observed ABO processed status vocabulary', () => {
   it.each([
     ['ok', undefined, 'ok'],
-    ['error', 'Could not simplify asset to 25000 triangles without losing topology', 'budget_failed'],
-    ['error', 'Could not simplify asset to 50000 triangles without losing topology', 'budget_failed'],
+    [
+      'error',
+      'Could not simplify asset to 25000 triangles without losing topology',
+      'budget_failed',
+    ],
+    [
+      'error',
+      'Could not simplify asset to 50000 triangles without losing topology',
+      'budget_failed',
+    ],
     ['error', 'Could not simplify asset to 25000 triangles', 'unknown'],
     ['error', 'primary 5295000 bytes > budget', 'budget_failed'],
     ['error', 'Could not read model', 'unknown'],

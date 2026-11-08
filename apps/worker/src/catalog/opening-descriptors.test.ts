@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+import {
+  OPENING_FIXTURE_SET,
+  OPENING_FIXTURE_SOURCES_SHA256,
+  sha256,
+  stableJson,
+} from '@keyif/catalog-manifest';
+import { inspectModelBuffer } from './inspect-core.js';
+import { convertOpeningFixtures } from './opening-descriptors.js';
+import {
+  buildOpeningGlb,
+  openingParts,
+  openingScenario,
+  receiptsBytes,
+  testRoles,
+} from './testing/opening-fixtures.js';
+
+describe('CV2-16g1a convertOpeningFixtures (synthetic GLBs)', () => {
+  it('builds an admissible delta for the 15 reviewed G1a doors from measured facts', async () => {
+    const out = await convertOpeningFixtures(await openingScenario());
+    expect(out.admissible).toBe(true);
+    expect(out.manifest.records).toHaveLength(15);
+    expect(out.freezeReport.gate).toMatchObject({ seedAdmissible: true, selectedCount: 15 });
+    // Identical synthetic geometry shares a sha; the real 60 are checked through the upload plan in the delta test.
+    expect(out.objects.size).toBeGreaterThan(15);
+    for (const record of out.manifest.records) {
+      const expected = OPENING_FIXTURE_SET[record.modelId]!;
+      expect(record.categorySlug).toBe(expected.category);
+      expect(record.role).toBe('opening');
+      expect(record.mount).toBe('wall');
+      // Glass = a primitive whose MATERIAL name starts with Glass; the mesh is `Cube`.
+      expect(record.primary!.meshNames).toEqual(['Cube']);
+      expect(record.opening!.glazed).toBe(expected.glazed);
+      expect(record.opening!.glassMeshes).toEqual(expected.glazed ? ['GlassFrosted'] : []);
+      expect(record.primary!.glassPrimitiveCount).toBe(expected.glazed ? 1 : 0);
+      expect(record.opening!.sillHeight).toBe(expected.sillHeight);
+      // The outer size is the measured bounds, never the file's declaredDimensions.
+      const b = record.primary!.bounds;
+      expect(record.dimensions).toEqual({
+        width: Math.round((b.max[0] - b.min[0]) * 1e4) / 1e4,
+        height: Math.round((b.max[1] - b.min[1]) * 1e4) / 1e4,
+        depth: Math.round((b.max[2] - b.min[2]) * 1e4) / 1e4,
+      });
+      expect(record.modifications?.[0]).toMatchObject({ kind: 'reorigin_trim' });
+      expect(record.nameTr).toMatch(/— \d+ cm$/);
+      expect(record.nameTr).not.toMatch(/\b(Sol|Sağ)\b/);
+    }
+    // Hand-checked Turkish names (leaf in the name, no hand, no brands).
+    const names = Object.fromEntries(out.manifest.records.map((r) => [r.modelId, r.nameTr]));
+    expect(names['kapi-amerikan6-beyaz-86']).toBe(
+      'Amerikan Panel Kapı 6 Panel, Beyaz Saten — 86 cm',
+    );
+    expect(names['kapi-yarimcam-beyaz-96']).toBe(
+      'Yarım Camlı Amerikan Panel Kapı, Beyaz Saten — 96 cm',
+    );
+    expect(
+      out.manifest.records.every(
+        (r) => r.familyKey === `renoda-fixture:family:${sha256(r.modelId).slice(0, 32)}`,
+      ),
+    ).toBe(true);
+    expect(out.freezeReport.measured.every((m) => Math.abs(m.xCentre) < 1e-6 && m.yMin === 0)).toBe(
+      true,
+    );
+  });
+
+  it('pins the openings file and runs validateOpeningFixtureRows first', async () => {
+    const scenario = await openingScenario();
+    expect(sha256(scenario.openingsBytes)).toBe(OPENING_FIXTURE_SOURCES_SHA256);
+    await expect(
+      convertOpeningFixtures({ ...scenario, openingsBytes: Buffer.from('[]') }),
+    ).rejects.toThrow('opening_sources_pin_mismatch');
+    const rows = JSON.parse(Buffer.from(scenario.openingsBytes).toString('utf8')) as Record<
+      string,
+      unknown
+    >[];
+    const loader = (mutated: unknown[]) => {
+      const bytes = Buffer.from(JSON.stringify(mutated));
+      return convertOpeningFixtures({
+        ...scenario,
+        openingsBytes: bytes,
+        expectedOpeningsSha256: sha256(bytes),
+      });
+    };
+    await expect(loader(rows.slice(1))).rejects.toThrow('opening_fixture_selection_mismatch');
+    await expect(loader([...rows, rows[0]])).rejects.toThrow('opening_fixture_selection_mismatch');
+    await expect(
+      loader(rows.map((r, i) => (i ? r : { ...r, exclusion: 'opening_cv2_04' }))),
+    ).rejects.toThrow('opening_fixture_selection_mismatch');
+    await expect(loader(rows.map((r, i) => (i ? r : { ...r, kind: 'window' })))).rejects.toThrow(
+      'opening_fixture_selection_mismatch',
+    );
+    await expect(
+      loader(rows.map((r, i) => (i ? r : { ...r, operation: 'FIXED' }))),
+    ).rejects.toThrow('opening_fixture_selection_mismatch');
+  });
+
+  it('refuses a role row that is not opening / opening-bottom-centre', async () => {
+    const scenario = await openingScenario();
+    const roles = structuredClone(testRoles());
+    roles.kapi!.originRules.wall!['renoda-fixture'] = 'back-bottom';
+    await expect(convertOpeningFixtures({ ...scenario, roles })).rejects.toThrow(
+      'fixture_opening_role_mismatch',
+    );
+    const objectRole = structuredClone(testRoles());
+    objectRole.kapi!.role = 'object';
+    await expect(convertOpeningFixtures({ ...scenario, roles: objectRole })).rejects.toThrow(
+      'fixture_opening_role_mismatch',
+    );
+  });
+
+  it('fails the glazed expectation from measured material names (no glass primitive on a glazed model)', async () => {
+    const name = 'kapi-yarimcam-beyaz-86';
+    const scenario = await openingScenario({ [name]: openingParts(name, { glass: false }) });
+    await expect(convertOpeningFixtures(scenario)).rejects.toThrow('opening_glass_expectation');
+    // and the reverse: glass on a model that must not have any
+    const flat = 'kapi-duz-mese-86';
+    const reverse = await openingScenario({ [flat]: openingParts(flat, { glass: true }) });
+    await expect(convertOpeningFixtures(reverse)).rejects.toThrow('opening_glass_expectation');
+  });
+
+  it('is case-sensitive: a material called "glass" is not glass', async () => {
+    const name = 'kapi-yarimcam-beyaz-86';
+    const parts = openingParts(name).map((p) =>
+      p.material === 'GlassFrosted' ? { ...p, material: 'glass' } : p,
+    );
+    await expect(convertOpeningFixtures(await openingScenario({ [name]: parts }))).rejects.toThrow(
+      'opening_glass_expectation',
+    );
+  });
+
+  it('reports z-extent failures: a door whose origin sits at the outer face fails the gate', async () => {
+    const door = 'kapi-duz-mese-86';
+    const outerFace = await convertOpeningFixtures(
+      await openingScenario({ [door]: openingParts(door, { zShift: 0.3 }) }),
+    );
+    expect(outerFace.admissible).toBe(false);
+    const row = outerFace.freezeReport.gate as { records: { id: string; reasons: string[] }[] };
+    expect(row.records.find((r) => r.id === `renoda-fixture:${door}`)!.reasons).toContain(
+      'opening_z_extent',
+    );
+    // centred on the wall (the default parts) passes
+    expect((await convertOpeningFixtures(await openingScenario())).admissible).toBe(true);
+  });
+
+  it('refuses a receipt that does not bind the GLB, and an input set that is not the 15 rows', async () => {
+    const scenario = await openingScenario();
+    const other = new Map(scenario.glbs);
+    other.set(
+      'kapi-duz-mese-86',
+      await buildOpeningGlb(openingParts('kapi-duz-mese-86', { zShift: 0.01 })),
+    );
+    await expect(convertOpeningFixtures({ ...scenario, glbs: other })).rejects.toThrow(
+      'opening_receipt_mismatch',
+    );
+    const fewer = new Map(scenario.glbs);
+    fewer.delete('kapi-duz-mese-86');
+    await expect(
+      convertOpeningFixtures({ ...scenario, glbs: fewer, receiptsBytes: receiptsBytes(fewer) }),
+    ).rejects.toThrow('opening_input_set_mismatch');
+  });
+});
+
+describe('CV2-16g1a mobile glass and name gating', () => {
+  it('refuses a mobile derivative that lost its glass primitive', async () => {
+    const name = 'kapi-yarimcam-beyaz-86';
+    const scenario = await openingScenario();
+    const mobileGlbs = new Map<string, Buffer>();
+    for (const [n] of scenario.glbs)
+      mobileGlbs.set(
+        n,
+        n === name
+          ? await buildOpeningGlb(openingParts(name, { glass: false }))
+          : scenario.glbs.get(n)!,
+      );
+    await expect(convertOpeningFixtures({ ...scenario, mobileGlbs })).rejects.toThrow(
+      'opening_mobile_glass_mismatch',
+    );
+    // the same glass in the mobile file passes
+    const ok = await convertOpeningFixtures({ ...scenario, mobileGlbs: scenario.glbs });
+    expect(ok.admissible).toBe(true);
+  });
+
+  it('mesh/material names are measured only on request: other sources keep byte-identical facts', async () => {
+    const glb = await buildOpeningGlb(openingParts('kapi-yarimcam-beyaz-86'));
+    const plain = await inspectModelBuffer(glb, 'x.glb');
+    expect(Object.keys(plain).sort()).toEqual(
+      [
+        'path',
+        'sha256',
+        'bytes',
+        'triangles',
+        'maxTexturePx',
+        'unreadableTexture',
+        'pbr',
+        'bounds',
+        'origin',
+      ].sort(),
+    );
+    const named = await inspectModelBuffer(glb, 'x.glb', { names: true });
+    const { meshNames, materialNames, primitiveMaterialNames, glassPrimitiveCount, ...rest } =
+      named;
+    expect(meshNames).toEqual(['Cube']);
+    expect(materialNames).toEqual(['GlassFrosted', 'Leaf']);
+    expect(primitiveMaterialNames).toEqual(['GlassFrosted', 'Leaf']);
+    expect(glassPrimitiveCount).toBe(1);
+    expect(stableJson(rest)).toBe(stableJson(plain));
+  });
+});
