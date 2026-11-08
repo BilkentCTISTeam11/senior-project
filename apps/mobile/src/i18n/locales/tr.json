@@ -879,6 +879,12 @@
       "OUTWARD_RIGHT": "Dışa, sağ menteşe"
     }
   },
+  "modular": {
+    "configure": "Yapılandır",
+    "configureA11y": "{{name}} ürününü yapılandır",
+    "unavailable": "Yapılandırıcı kullanılamıyor",
+    "unavailableBody": "Bu ürün şu anda yapılandırılamıyor."
+  },
   "productPreview": {
     "loading": "3D model yükleniyor…",
     "error": "3D önizleme yüklenemedi.",

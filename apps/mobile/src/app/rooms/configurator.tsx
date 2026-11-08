@@ -30,7 +30,7 @@ const formSignature = (values: unknown[]) => JSON.stringify(values);
 /** An empty or still-carried freeform plan is not the user's work, so it never makes the AI card ask before a draft. */
 const freeformSignature = (plan: FreeformPlan, carried: FreeformPlan | null) => canCarryOver(plan, carried) ? null : [plan.points, plan.closed, plan.openings];
 export default function RoomConfigurator() {
-  const { place, ai } = useLocalSearchParams<{ place?: string; ai?: string }>();
+  const { place, compose, ai } = useLocalSearchParams<{ place?: string; compose?: string; ai?: string }>();
   // The "Describe it" entry on the New room screen; plain "Build room" never shows the AI card.
   const aiEntry = ai === '1';
   const { t, i18n } = useTranslation();
@@ -217,7 +217,7 @@ export default function RoomConfigurator() {
       setCreatedRoom(room);
       const design = await createDesign(room.id, room.name);
       // CV2-16c2: the new room opens with its default ceiling spots.
-      setDestination(`/editor/${design.id}${newRoomEditorSearch(place)}`);
+      setDestination(`/editor/${design.id}${newRoomEditorSearch(place, compose)}`);
     } catch (value) {
       if (value instanceof ApiError && value.code === 'QUOTA_EXCEEDED') { setDestination('/plans?reason=quota'); return; }
       if (value instanceof ApiError && value.code === 'POLYGON_INVALID') {
@@ -236,7 +236,7 @@ export default function RoomConfigurator() {
     if (!createdRoom && warnings.length) setConfirm({ message: t('configurator.shortWalls', { walls: warnings.map((i) => i + 1).join(', ') }), action: () => { void save(); } });
     else void save();
   }
-  if (status !== 'authenticated') return <Redirect href={{ pathname: '/auth/gate', params: { feature: 'rooms', returnTo: aiEntry ? aiConfiguratorPath(place) : `/rooms/configurator${placementSearch(place)}` } }} />;
+  if (status !== 'authenticated') return <Redirect href={{ pathname: '/auth/gate', params: { feature: 'rooms', returnTo: aiEntry ? aiConfiguratorPath(place, compose) : `/rooms/configurator${placementSearch(place, compose)}` } }} />;
   return <Screen padded={false}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
     <AppBar title={t(aiEntry ? 'rooms.routes.ai.title' : 'rooms.buildRoom')} back safeArea={false} />
     <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, gap: 16 }}>

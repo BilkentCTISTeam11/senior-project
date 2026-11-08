@@ -2758,6 +2758,9 @@
       "more": "Daha fazla sonuç"
     },
     "mountableBadge": "Duvara monte",
+    "modularBadge": "Modüler",
+    "modularPart": "Bu ürün <b>{{name}}</b> modüler serisinin parçası",
+    "configure": "Yapılandır",
     "emptyMountable": "Bu seçimde duvara monte edilebilen ürün yok.",
     "modelViewerHint": "Döndürmek için sürükle · yakınlaştırmak için kaydır",
     "modelHd": "HD",

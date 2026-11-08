@@ -106,7 +106,9 @@ BEGIN
       -- Linen covers three of the four modules: the corner is missing, so the group finish "Linen" is partial.
       ('laf-loveseat-linen',  'Cfg Left-Facing Loveseat, Linen',  1.388, 0.991, 0.989, 31000),
       ('armless-chair-linen', 'Cfg Armless Chair, Linen',         0.674, 1.020, 1.058, 22000),
-      ('raf-loveseat-linen',  'Cfg Right-Facing Loveseat, Linen', 1.388, 0.991, 0.989, 30000)
+      ('raf-loveseat-linen',  'Cfg Right-Facing Loveseat, Linen', 1.388, 0.991, 0.989, 30000),
+      -- MOD-4: a plain product of the same vendor that no system maps (no "Cfg", so the admin candidate search ignores it)
+      ('plain-stool-dove', 'Plain Stool, Dove', 0.45, 0.45, 0.45, 9000)
     ) AS t(suffix, name, w, d, h, price)
   LOOP
     INSERT INTO products (id, vendor_id, category_id, name, slug, price, width, depth, height, status, updated_at,

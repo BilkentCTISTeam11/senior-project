@@ -1,4 +1,4 @@
-import { Box, BrickWall } from 'lucide-react';
+import { Box, BrickWall, Sofa } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -134,6 +134,11 @@ export function ProductCardView({
             {product.mountable && (
               <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[11px] font-semibold text-ink-700">
                 <BrickWall className="size-3" aria-hidden /> {t('catalog.mountableBadge')}
+              </span>
+            )}
+            {product.modular && (
+              <span data-testid="card-modular-badge" className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[11px] font-semibold text-ink-700">
+                <Sofa className="size-3" aria-hidden /> {t('catalog.modularBadge')}
               </span>
             )}
           </div>

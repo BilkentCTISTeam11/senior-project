@@ -11,7 +11,7 @@ import { colors, spacing, typography } from '../../theme';
 import { AppBar, Card, Screen } from '../../ui';
 
 export default function NewRoom() {
-  const { place } = useLocalSearchParams<{ place?: string }>();
+  const { place, compose } = useLocalSearchParams<{ place?: string; compose?: string }>();
   const { t } = useTranslation();
   const me = useMe();
   const entry = captureEntry(
@@ -25,7 +25,7 @@ export default function NewRoom() {
       <Redirect
         href={{
           pathname: '/auth/gate',
-          params: { feature: 'rooms', returnTo: `/rooms/new${placementSearch(place)}` },
+          params: { feature: 'rooms', returnTo: `/rooms/new${placementSearch(place, compose)}` },
         }}
       />
     );
@@ -39,7 +39,7 @@ export default function NewRoom() {
           accessibilityRole="button"
           accessibilityLabel={t('rooms.buildRoom')}
           accessibilityHint={t('rooms.buildRoomBody')}
-          onPress={() => router.push(`/rooms/configurator${placementSearch(place)}`)}
+          onPress={() => router.push(`/rooms/configurator${placementSearch(place, compose)}`)}
           style={{ minHeight: 44 }}
         >
           <Card
@@ -73,7 +73,7 @@ export default function NewRoom() {
             accessibilityRole="button"
             accessibilityLabel={t('rooms.routes.ai.title')}
             accessibilityHint={t('rooms.routes.ai.body')}
-            onPress={() => router.push(aiConfiguratorPath(place))}
+            onPress={() => router.push(aiConfiguratorPath(place, compose))}
             style={{ minHeight: 44 }}
           >
             <Card
@@ -107,7 +107,7 @@ export default function NewRoom() {
           accessibilityRole="button"
           accessibilityLabel={t('rooms.useTemplate')}
           accessibilityHint={t('rooms.useTemplateBody')}
-          onPress={() => router.replace(`/rooms/templates${placementSearch(place)}`)}
+          onPress={() => router.replace(`/rooms/templates${placementSearch(place, compose)}`)}
           style={{ minHeight: 44 }}
         >
           <Card
@@ -145,7 +145,7 @@ export default function NewRoom() {
               router.push(
                 entry === 'premium'
                   ? '/plans?reason=capture'
-                  : `/rooms/capture${placementSearch(place)}`,
+                  : `/rooms/capture${placementSearch(place, compose)}`,
               )
             }
             style={{ minHeight: 44 }}

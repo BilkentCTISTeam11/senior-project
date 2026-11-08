@@ -701,6 +701,101 @@ describe('MOD-1b modular systems', () => {
     });
   });
 
+  // ───────────────────────── MOD-4 §2: the per-product `modular` field ─────────────────────────
+
+  describe('product modular field (MOD-4)', () => {
+    const spy = () => vi.spyOn(t.prisma.modularSystemProduct, 'findMany');
+    const surfaces = async (productId: string, slug: string) => {
+      const name = (await t.prisma.product.findUniqueOrThrow({ where: { id: productId } })).name;
+      const list = await t.http().get(`${api}/products`).query({ q: name, pageSize: 48 }).expect(200);
+      const batch = await t.http().get(`${api}/products/batch`).query({ ids: productId, placement: 'saved' }).expect(200);
+      const detail = await t.http().get(`${api}/products/${slug}`).expect(200);
+      return {
+        list: list.body.items.find((i: { id: string }) => i.id === productId),
+        batch: batch.body.find((i: { id: string }) => i.id === productId),
+        detail: detail.body,
+      };
+    };
+
+    it('flag off: null everywhere and no modular query is made', async () => {
+      const { dove } = await bagley({ active: true });
+      const pid = dove.get('corner')!;
+      const slug = (await t.prisma.product.findUniqueOrThrow({ where: { id: pid } })).slug;
+      const s = spy();
+      const r = await surfaces(pid, slug);
+      expect(r.list.modular).toBeNull();
+      expect(r.batch.modular).toBeNull();
+      expect(r.detail.modular).toBeNull();
+      expect(s).not.toHaveBeenCalled();
+      s.mockRestore();
+    });
+
+    it('batch: a mapped product that is inactive or from an unapproved vendor gets modular null', async () => {
+      flags.MODULAR_ENABLED = true;
+      const { dove } = await bagley({ active: true });
+      const [inactive, visible] = [dove.get('corner')!, dove.get('armless-chair')!];
+      const batch = async (ids: string[]) => {
+        const res = await t.http().get(`${api}/products/batch`).query({ ids: ids.join(','), placement: 'saved' }).expect(200);
+        return new Map<string, unknown>(res.body.map((b: { id: string; modular: unknown }) => [b.id, b.modular]));
+      };
+      await t.prisma.product.update({ where: { id: inactive }, data: { status: 'INACTIVE' } });
+      const a = await batch([inactive, visible]);
+      expect(a.get(inactive)).toBeNull();
+      expect(a.get(visible)).not.toBeNull();
+      await t.prisma.product.update({ where: { id: inactive }, data: { status: 'ACTIVE' } });
+      // An unapproved vendor's product is not public either.
+      await t.prisma.vendorProfile.update({ where: { id: vendor.id }, data: { status: 'PENDING' } });
+      try {
+        expect((await batch([visible])).get(visible)).toBeNull();
+      } finally {
+        await t.prisma.vendorProfile.update({ where: { id: vendor.id }, data: { status: 'APPROVED' } });
+      }
+      expect((await batch([visible])).get(visible)).not.toBeNull();
+    });
+
+    it('ACTIVE: set on list, batch and detail with one query per page; DRAFT and HIDDEN are null with the same shape as a plain product', async () => {
+      flags.MODULAR_ENABLED = true;
+      const { id, dove } = await bagley({ active: true });
+      const pid = dove.get('corner')!;
+      const row = await t.prisma.modularSystem.findUniqueOrThrow({ where: { id } });
+      const slug = (await t.prisma.product.findUniqueOrThrow({ where: { id: pid } })).slug;
+      const want = { systemId: id, slug: row.slug, name: row.name };
+
+      const s = spy();
+      const name = (await t.prisma.product.findUniqueOrThrow({ where: { id: pid } })).name;
+      const list = await t.http().get(`${api}/products`).query({ q: name, pageSize: 48 }).expect(200);
+      expect(list.body.items.find((i: { id: string }) => i.id === pid).modular).toEqual(want);
+      expect(s).toHaveBeenCalledTimes(1); // one query for the page, not one per card
+      s.mockClear();
+      const batch = await t.http().get(`${api}/products/batch`).query({ ids: [...dove.values()].join(','), placement: 'saved' }).expect(200);
+      expect(batch.body).toHaveLength(dove.size);
+      expect(batch.body.every((b: { modular: { systemId: string } | null }) => b.modular?.systemId === id)).toBe(true);
+      expect(s).toHaveBeenCalledTimes(1); // N products, one query
+      s.mockClear();
+      const detail = await t.http().get(`${api}/products/${slug}`).expect(200);
+      expect(detail.body.modular).toEqual(want);
+      expect(s.mock.calls.length).toBeLessThanOrEqual(2); // the product, plus one for its otherFromVendor cards page
+      s.mockRestore();
+
+      // A plain product (no mapping) is the reference for the shape of the payload.
+      const plain = await product('corner');
+      const plainSlug = (await t.prisma.product.findUniqueOrThrow({ where: { id: plain } })).slug;
+      const reference = await surfaces(plain, plainSlug);
+      expect(reference.list.modular).toBeNull();
+      const draft = await bagley();
+      const draftProduct = [...draft.dove.values()][0]!;
+      await patch(id, { contentVersion: await version(id), status: 'HIDDEN' }).expect(200);
+      for (const target of [pid, draftProduct]) {
+        const targetSlug = (await t.prisma.product.findUniqueOrThrow({ where: { id: target } })).slug;
+        const got = await surfaces(target, targetSlug);
+        for (const k of ['list', 'batch', 'detail'] as const) {
+          expect(got[k].modular).toBeNull();
+          expect(Object.keys(got[k]).sort()).toEqual(Object.keys(reference[k]).sort());
+        }
+      }
+    });
+  });
+
   // ───────────────────────── designs with the DB provider ─────────────────────────
 
   describe('designs with the DB provider', () => {

@@ -88,6 +88,12 @@ export class ProductFamilyDetailResponse implements ProductFamilyDetail {
   @ApiProperty({ type: FamilyMemberResponse, isArray: true }) members!: FamilyMemberResponse[];
 }
 
+export class ProductModularResponse {
+  @ApiProperty({ type: String }) systemId!: string;
+  @ApiProperty({ type: String }) slug!: string;
+  @ApiProperty({ type: String, description: 'The system single name, shown as is in both locales.' }) name!: string;
+}
+
 export class ProductCardResponse implements ProductCard {
   @ApiProperty({ enum: ProductKind }) kind!: ProductKind;
   @ApiProperty({ type: String }) id!: string;
@@ -116,6 +122,7 @@ export class ProductCardResponse implements ProductCard {
   @ApiProperty({ type: ProductVendorResponse }) vendor!: ProductVendorResponse;
   @ApiProperty({ type: ProductCategoryResponse }) category!: ProductCategoryResponse;
   @ApiProperty({ type: ProductCardFamilyResponse, nullable: true, description: 'Colour/material/size siblings; null without a family or with fewer than two visible members.' }) family!: ProductCardFamilyResponse | null;
+  @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
 }
 
 export class ProductFacetsResponse implements PageFacets {
@@ -211,6 +218,7 @@ export class ProductBatchResponse {
   @ApiProperty({ type: String, nullable: true, description: 'Family of this product; also set for a withdrawn (inactive or taken down) placed sibling so a design can swap out of it.' }) familyId!: string | null;
   @ApiProperty({ enum: FamilyAxis, enumName: 'FamilyAxis', nullable: true }) familyAxis!: FamilyAxis | null;
   @ApiProperty({ type: Number, description: 'Visible picker members of the family; 0 without a family.' }) familyMemberCount!: number;
+  @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
 }
 
 export class ProductDetailImageResponse {
@@ -310,4 +318,5 @@ export class ProductDetailResponse {
   @ApiProperty({ type: ProductCardResponse, isArray: true })
   otherFromVendor!: ProductCardResponse[];
   @ApiProperty({ type: ProductFamilyDetailResponse, nullable: true, description: 'Visible members of this product family (the requested one flagged selected), or null.' }) family!: ProductFamilyDetailResponse | null;
+  @ApiProperty({ type: ProductModularResponse, nullable: true, description: 'ACTIVE modular system this product is a module of (MOD-4); null otherwise, and always null while MODULAR_ENABLED is off.' }) modular!: ProductModularResponse | null;
 }

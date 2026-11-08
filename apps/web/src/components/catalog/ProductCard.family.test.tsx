@@ -34,6 +34,7 @@ const card = (over: Partial<ProductCard> = {}): ProductCard => ({
   vendor: { id: 'v', slug: 'v', companyName: 'Lâl' },
   category: { id: 'c', slug: 'kanepe', name: 'Kanepe' },
   family: cardFamily(),
+  modular: null,
   ...over,
 });
 
@@ -177,6 +178,14 @@ it('shows the litre unit and "Tahmini" on an importer-bound paint card (CV2-16b1
   const plainPrice = plain.querySelector('[data-testid="card-price"]');
   expect(plainPrice?.textContent).not.toContain('/');
   expect(plainPrice?.querySelector('[data-testid="price-indicative"]')).toBeNull();
+});
+
+it('MOD-4: the shop card shows the Modüler badge only for a modular product', async () => {
+  const modular = { systemId: 's1', slug: 'bagley', name: 'Bagley' };
+  const on = await mount(card({ family: null, modular }));
+  expect(on.querySelector('[data-testid="card-modular-badge"]')!.textContent).toContain('Modüler');
+  const off = await mount(card({ family: null, modular: null }));
+  expect(off.querySelector('[data-testid="card-modular-badge"]')).toBeNull();
 });
 
 it('CV2-04g S4: pickerScope EDITOR hides the swatches but keeps the family "from" price', async () => {
