@@ -125,6 +125,7 @@ export class HomeCaptureService {
         elevation: placed ? dto.elevation! : 0,
         captureKey: dto.captureKey,
         captureManaged: true,
+        placed,
         captureAnchorX: originShift[0],
         captureAnchorZ: originShift[1],
       },
@@ -153,7 +154,7 @@ export class HomeCaptureService {
       const keys = [...new Set([...spaceKeys, ...dto.connections.flatMap((c) => [c.a.captureKey, c.b.captureKey])])];
       const rows = keys.length === 0 ? [] : await tx.homeSpace.findMany({
         where: { homeId, captureKey: { in: keys }, ...LIVE_SPACE },
-        select: { id: true, roomId: true, captureKey: true, captureManaged: true, captureAnchorX: true, captureAnchorZ: true, levelId: true, x: true, z: true, rotationY: true, elevation: true },
+        select: { id: true, roomId: true, captureKey: true, captureManaged: true, captureAnchorX: true, captureAnchorZ: true, levelId: true, x: true, z: true, rotationY: true, elevation: true, placed: true },
       });
       const byKey = new Map(rows.map((r) => [r.captureKey!, r]));
       const missing = keys.find((k) => !byKey.has(k));
@@ -181,8 +182,8 @@ export class HomeCaptureService {
         if (!level)
           throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'A space’s levelElevation matches no level of the home or the body.', details: { captureKey: s.captureKey } });
         const p = capturePlacement({ x: s.x!, z: s.z!, rotationY: s.rotationY! }, [row.captureAnchorX, row.captureAnchorZ]);
-        const next = { levelId: level.id, x: p.x, z: p.z, rotationY: p.rotationY, elevation: s.elevation! };
-        if (next.levelId !== row.levelId || !same(next.x, row.x) || !same(next.z, row.z) || !same(next.rotationY, row.rotationY) || !same(next.elevation, row.elevation))
+        const next = { levelId: level.id, x: p.x, z: p.z, rotationY: p.rotationY, elevation: s.elevation!, placed: true };
+        if (!row.placed || next.levelId !== row.levelId || !same(next.x, row.x) || !same(next.z, row.z) || !same(next.rotationY, row.rotationY) || !same(next.elevation, row.elevation))
           await tx.homeSpace.update({ where: { id: row.id }, data: next });
       }
 

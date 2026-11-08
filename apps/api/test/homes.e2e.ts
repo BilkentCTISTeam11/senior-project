@@ -106,6 +106,29 @@ describe('homes', () => {
     expect(await t.prisma.home.count({ where: { userId: u.id } })).toBe(1);
   });
 
+  it('P3-3 placed flag: moving an unplaced space without a position keeps placed:false; with a position it places it', async () => {
+    const u = await premium();
+    const a = await rect(u, 'Salon');
+    const b = await rect(u, 'Mutfak');
+    const c = await rect(u, 'Yatak');
+    await t.prisma.homeSpace.updateMany({ where: { id: { in: [b.spaceId, c.spaceId] } }, data: { placed: false } });
+    const keep = await move(u, a.homeId, b.id, {}, 200);
+    expect(keep.spaces.find((s: { id: string }) => s.id === b.spaceId)).toMatchObject({ placed: false, x: 0, z: 0 });
+    const placed = await move(u, a.homeId, c.id, { x: 5 }, 200);
+    expect(placed.spaces.find((s: { id: string }) => s.id === c.spaceId)).toMatchObject({ placed: true, x: 5 });
+  });
+
+  it('P3-3 placed flag: a PATCH of levelId/elevation/kind alone keeps an unplaced space unplaced; x/z/rotationY place it', async () => {
+    const u = await premium();
+    const a = await rect(u, 'Salon');
+    await t.prisma.homeSpace.update({ where: { id: a.spaceId }, data: { placed: false } });
+    const patch = async (body: Record<string, unknown>) =>
+      (await t.http().patch(`${api}/homes/${a.homeId}/spaces/${a.spaceId}`).set(bearer(u.accessToken)).send(body).expect(200)).body;
+    const flag = (h: { spaces: { id: string; placed: boolean }[] }) => h.spaces.find((s) => s.id === a.spaceId)!.placed;
+    expect(flag(await patch({ elevation: 0.1, kind: 'CORRIDOR' }))).toBe(false);
+    expect(flag(await patch({ rotationY: 0.5 }))).toBe(true);
+  });
+
   it('moves a single-room home’s room into another home; entrances are cleaned and designs follow', async () => {
     const u = await premium();
     const a = await rect(u, 'Salon');

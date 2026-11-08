@@ -44,3 +44,4 @@ export * from './proxyPicker';
 export * from './captureChecks';
 
 export * from './floorProfile';
+export * from './homePlan';

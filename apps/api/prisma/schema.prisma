@@ -1297,6 +1297,10 @@ model HomeSpace {
   captureKey     String? @unique @db.Uuid @map("capture_key")
   /// P3-2: placed by the capture layout; any user edit of the space (PATCH, move) clears it.
   captureManaged Boolean @default(false) @map("capture_managed")
+  /// P3-3: false while the space sits at the home origin because a capture upload was `placed: false` and no layout has
+  /// placed it yet; any write of x, z or rotationY (capture layout, PATCH, move) sets it true. An unplaced space's x/z may
+  /// drift from the origin through afterRoomDocument origin compensation; clients must use `placed`, never the position.
+  placed Boolean @default(true) @map("placed")
   /// P3-2: where the submitted capture polygon's origin sits in the stored room frame (room-local metres), so a later
   /// capture layout given in the submitted frame can be compensated; room edits (B4) accumulate their origin shift.
   captureAnchorX Float   @default(0) @map("capture_anchor_x")

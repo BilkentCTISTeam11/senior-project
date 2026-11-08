@@ -5536,6 +5536,8 @@ export interface components {
             id: string;
             kind: components["schemas"]["SpaceKind"];
             levelId: string;
+            /** @description False while the space sits at the home origin because a capture upload was unplaced and no layout has placed it yet */
+            placed: boolean;
             room: components["schemas"]["HomeSpaceRoomResponse"];
             roomType: components["schemas"]["RoomType"] | null;
             /** @description Radians about +Y */

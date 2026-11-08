@@ -74,6 +74,8 @@ export interface HomeSpaceView {
   z: number;
   rotationY: number;
   elevation: number;
+  /** P3-3: false while a capture upload's `placed: false` space still sits at the home origin (no layout placed it). */
+  placed: boolean;
   room: HomeSpaceRoomView;
 }
 
@@ -330,6 +332,7 @@ export class HomesService {
     });
   }
 
+  // Read-only: unlike `list`, GET /homes/:id never calls `sweepUser` (P3-3a: reading a home must not change any state).
   async get(userId: string, id: string, db: Tx = this.prisma): Promise<HomeDetailView> {
     const home = await db.home.findFirst({
       where: { id, userId, deletedAt: null, spaces: { some: LIVE_SPACE } },
@@ -364,6 +367,7 @@ export class HomesService {
           z: s.z,
           rotationY: s.rotationY,
           elevation: s.elevation,
+          placed: s.placed,
           room: {
             id: s.room.id,
             name: s.room.name,
@@ -485,6 +489,9 @@ export class HomesService {
           ...(input.z !== undefined ? { z: input.z } : {}),
           ...(input.rotationY !== undefined ? { rotationY: input.rotationY } : {}),
           ...(input.elevation !== undefined ? { elevation: input.elevation } : {}),
+          // P3-3: an explicit position is a placement. An edit of levelId/elevation/kind alone keeps placed:false on
+          // purpose; P3-3d places such a space manually.
+          ...(input.x !== undefined || input.z !== undefined || input.rotationY !== undefined ? { placed: true } : {}),
           // P3-2 R4: a user edit takes the space out of the capture layout's hands.
           captureManaged: false,
         },
@@ -551,6 +558,8 @@ export class HomesService {
           z: input.z ?? 0,
           rotationY: input.rotationY ?? 0,
           elevation: input.elevation ?? 0,
+          // Only a given position is a placement; otherwise the space keeps its current flag (an unplaced one stays so).
+          placed: input.x !== undefined || input.z !== undefined || input.rotationY !== undefined ? true : space.placed,
           // P3-2 R4/R6: the row keeps its captureKey, but a later capture layout leaves it alone.
           captureManaged: false,
         },

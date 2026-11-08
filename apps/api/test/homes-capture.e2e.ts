@@ -153,6 +153,27 @@ describe('homes capture', () => {
     expect((await post(u, body({ captureKey: 'not-a-uuid' })).expect(400)).body.code).toBe('VALIDATION_FAILED');
   });
 
+  it('P3-3 placed flag: GET /homes/:id reads placed:false until a layout PUT or a space PATCH places the space', async () => {
+    const u = await user();
+    const k1 = randomUUID();
+    const k2 = randomUUID();
+    const first = await save(u, body({ captureKey: k1 }));
+    const unplaced = await save(u, body({ captureKey: k2, homeId: first.homeId, placed: false, x: undefined, z: undefined, rotationY: undefined, elevation: undefined }));
+    const flags = async () => Object.fromEntries((await home(u, first.homeId)).spaces.map((s: { id: string; placed: boolean }) => [s.id, s.placed]));
+    expect(await flags()).toEqual({ [first.spaceId]: true, [unplaced.spaceId]: false });
+    // A layout that keeps it unplaced changes nothing; one that places it at the very origin still flips the flag.
+    await layout(u, first.homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(k1), { captureKey: k2, placed: false }], connections: [] }).expect(200);
+    expect((await flags())[unplaced.spaceId]).toBe(false);
+    await layout(u, first.homeId, { levels: [{ elevation: 0, name: 'Zemin kat' }], spaces: [place(k1), place(k2)], connections: [] }).expect(200);
+    expect((await flags())[unplaced.spaceId]).toBe(true);
+    // A space PATCH of x/z places a space as well.
+    const k3 = randomUUID();
+    const third = await save(u, body({ captureKey: k3, homeId: first.homeId, placed: false, x: undefined, z: undefined, rotationY: undefined, elevation: undefined }));
+    expect((await flags())[third.spaceId]).toBe(false);
+    await t.http().patch(`${api}/homes/${first.homeId}/spaces/${third.spaceId}`).set(bearer(u.accessToken)).send({ x: 5, z: 2 }).expect(200);
+    expect((await flags())[third.spaceId]).toBe(true);
+  });
+
   // ───────────────────────── idempotency ─────────────────────────
 
   it('a replay returns the original ids and writes no room, consent row or quota use; also without homeId after later rooms', async () => {

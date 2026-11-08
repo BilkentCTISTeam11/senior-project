@@ -143,7 +143,7 @@ describe('HomeCaptureService.captureRoom (§5.2)', () => {
 
 describe('HomeCaptureService.captureLayout (§5.3)', () => {
   const space = (id: string, captureKey: string, extra: Record<string, unknown> = {}) => ({
-    id, roomId: `room-${id}`, captureKey, captureManaged: true, captureAnchorX: 0, captureAnchorZ: 0, levelId: 'ground', x: 0, z: 0, rotationY: 0, elevation: 0, ...extra,
+    id, roomId: `room-${id}`, captureKey, captureManaged: true, captureAnchorX: 0, captureAnchorZ: 0, levelId: 'ground', x: 0, z: 0, rotationY: 0, elevation: 0, placed: true, ...extra,
   });
   const body = (extra: Partial<CaptureLayoutDto> = {}): CaptureLayoutDto => ({
     levels: [{ elevation: 0, name: 'Zemin kat' }],
@@ -172,7 +172,7 @@ describe('HomeCaptureService.captureLayout (§5.3)', () => {
       { kind: 'connection', ref: 'connections[0]', code: 'OPENING_IN_USE' },
     ]);
     expect(tx.homeSpace.update).toHaveBeenCalledTimes(1);
-    expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'a' }, data: { levelId: 'ground', x: 3, z: 0, rotationY: 0, elevation: 0 } });
+    expect(tx.homeSpace.update).toHaveBeenCalledWith({ where: { id: 'a' }, data: { levelId: 'ground', x: 3, z: 0, rotationY: 0, elevation: 0, placed: true } });
     expect(tx.homeConnection.createMany).not.toHaveBeenCalled();
   });
 
