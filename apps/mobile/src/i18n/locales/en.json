@@ -46,6 +46,17 @@
     "vendorPortal": "Vendor Portal",
     "admin": "Admin"
   },
+  "location": {
+    "title": "Choose location",
+    "choose": "Choose location",
+    "selected": "Selected location: {{city}}",
+    "detecting": "Detecting location…",
+    "detect": "Find my location",
+    "pickCity": "Or pick a city",
+    "denied": "Location permission was denied. Allow it in settings or choose a city.",
+    "unavailable": "Your location is unavailable right now. Try again or choose a city.",
+    "unresolved": "We couldn't find a city in Türkiye for this location. Choose one from the list."
+  },
   "auth": {
     "signIn": "Sign in",
     "signOut": "Sign out",
@@ -199,7 +210,13 @@
   },
   "discover": {
     "signInTitle": "Save rooms and message vendors",
-    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms."
+    "signInBody": "Browsing is open to everyone. An account unlocks My Rooms.",
+    "cityFilter": "Stores in {{city}}",
+    "clearCityFilter": "Stores in {{city}}, clear location filter",
+    "emptyCity": "There aren't any stores in {{city}} yet",
+    "emptyCityBody": "Clear the location filter to see all products.",
+    "showAll": "Show all",
+    "noStoresInCity": "No stores in {{city}} yet — showing all products."
   },
   "catalog": {
     "indicative": "Estimate",

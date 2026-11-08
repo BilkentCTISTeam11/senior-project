@@ -193,7 +193,7 @@ export function openingProductPose(
   swingIn: string | undefined,
   open: boolean | undefined,
   width: number,
-  type: 'DOOR' | 'WINDOW' = 'DOOR',
+  type: string = 'DOOR',
 ): { hingeX: number; angle: number; mirror: boolean } {
   const swing = swingIn ?? 'NONE';
   const rightHinged = swing.endsWith('RIGHT');
