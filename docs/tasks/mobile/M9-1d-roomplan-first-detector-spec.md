@@ -1,6 +1,6 @@
 # M9-1d: RoomPlan-first detector (vote labels on RoomPlan boxes, depth-position the rest) (rev 2, 2026-11-09)
 
-Status: architect FIX FIRST applied 2026-11-09; awaiting re-check. No code is changed by this document. Paths are relative to
+Status: architect re-check text fixes applied 2026-11-09; ready (SHIP pending owner answers O11, O14). No code is changed by this document. Paths are relative to
 `apps/mobile/modules/capabilities/ios/` (Swift, "ios/") or `apps/mobile/src/` (TS) unless stated.
 Raw scan used as evidence: the owner's `~/Downloads/1794174131448-86946717-C89A-452F-93BE-8D9E0F83F2BD.json`
 (own home, 301 s, read for structure and numbers only).
@@ -15,7 +15,7 @@ Owner-approved direction:
    bathtub, fireplace, television, stairs) the RoomPlan box is the only geometry. The detector creates no box for them; it votes a
    sub-type label (wardrobe, TV unit, kitchen cabinet, sideboard) onto the RoomPlan object.
 2. For classes RoomPlan cannot see, keep detector boxes but position them from LiDAR depth, with at least 3 observations from
-   sufficiently different viewpoints, and reject points beyond walls or outside the footprint (this catches reflections).
+   sufficiently different viewpoints, and reject points beyond walls or outside the footprint (this catches reflections seen from several viewpoints by triangulation; on the depth path a reflection lands on the mirror wall, see B4).
 3. Review screen: suggestions still need approval ("Önerilen eşyalar"); low-confidence ones default to off.
 
 ## 2. Current behaviour (verified in code) and what the scan shows
@@ -107,9 +107,9 @@ Two sources, both visible in the saved scan (marks are listed by n, size, world 
 ### A1c Detector marks inside RoomPlan boxes (source (b))
 At snapshot, against the frozen live RoomPlan objects (same frame as the cluster positions), for every non-flat detector mark (not `textiles.rug` and the other `FLAT_DETECTED_KEYS`;
 curtains and wall art are tested only against their wall box, not furniture):
-- point strictly inside a RoomPlan box (3D, grown by 0.05 m): `reason: insideRoomPlan`, not a mark. With plane placement the y is the floor, so a plant ON a table or sofa is
-  indistinguishable from one inside it: such a mark is kept but forced tier `low` (`reason` stays eligible, `overlap: "roomPlan"`). Once Part B gives a depth y, a point inside the box is rejected
-  and a point on its top face is a legitimate item on furniture.
+- point strictly inside a RoomPlan box (3D, grown by 0.05 m). With plane placement the y is the floor, so a plant ON a table or sofa is
+  indistinguishable from one inside it. **Before Part B, every mark whose point lies inside a RoomPlan box is tier `low` (kept, `overlap: "roomPlan"`), never rejected.** Only once Part B gives a depth y is a point
+  inside the box rejected (`insideRoomPlan`), while a point on its top face is a legitimate item on furniture. (`insideRoomPlan` as a reject reason therefore exists only in B-live.)
 - point within 0.15 m outside a box edge: tier `low`.
 - TS safety net in `normalizeCapture` (both sets exist in processed coordinates): a DETECTOR floor object whose footprint centre lies inside a ROMPLAN object's footprint gets the same `low` tier.
 - Log RoomPlan boxes with zero detector support: `roomPlanVotes[]` carries `visibleFrames` and `reason: noSupport`, plus `stats.votes.unsupportedObjects` (distinguishes "never seen" from "seen, nothing detected").
@@ -184,7 +184,7 @@ wall art, mirror, range hood, air conditioner, radiator...). Gate before any Par
   (`depth: {raw: .., smoothed: ..}` scalars) so the choice is made from data. Per-detection cost is two small reductions.
 - Reading cost: the depth map is small (ARKit LiDAR depth is on the order of 256 x 192 Float32 plus a confidence map; verify on device). Copy it inside
   `FrameSample.init` on the main thread (one memcpy of a few hundred KB, no `ARFrame`/`CVPixelBuffer` reference leaves the call, matching
-  `docs/tasks/mobile/M8-02-frame-tap-probe.md:57,167`), prefer `smoothedSceneDepth ?? sceneDepth`. Median over the box is then a few hundred strided reads on the
+  `docs/tasks/mobile/M8-02-frame-tap-probe.md:57,167`), keep raw and smoothed as separate candidates (measured in shadow mode, no default; see below). The near-mode statistic over the box (B1) is then a few hundred strided reads on the
   utility queue; negligible next to 17 ms inference and the 97 ms `post`. Acceptance: tap-consumer p95 does not grow by more than 5 ms.
   The depth map is aligned with `capturedImage` at a lower resolution (assumption, verify): map normalised box coordinates, never pixel indices.
 
@@ -208,8 +208,8 @@ the track: camera moved >= 0.4 m from every counted view, or ray direction diffe
   and half the chandeliers of a real scan; a tier is the cheaper error.
 - Footprint: `P.xz` inside `PlacementRoom.contains` (polygon, `SurfacePlacement.swift:170-172`) or within 0.15 m of an edge for wall-hugging keys
   (the 0.30 m margin in `planeIntersections` is for plane hits and too loose for a depth point); `P.y` between floor - 0.1 and ceiling + 0.1.
-  Anything beyond a wall, or out of the footprint, is rejected as `beyondWall`/`outside`. A reflection is a stable virtual point behind the mirror, so it
-  converges (passes views and residual) and fails the footprint: this is the mirror rule.
+  Anything beyond a wall, or out of the footprint, is rejected as `beyondWall`/`outside`. This does NOT catch reflections on the depth path: LiDAR returns the mirror surface, so a reflection's `P`
+  lies on the mirror wall and passes. Only the triangulated virtual point `T` (B3) converges behind the wall and fails the footprint; reflections are therefore handled by B4's 2D veto plus the `T` cross-check.
 - Doors/windows: a point beyond a live opening's plane (lamp seen through a window) is `outside` as well; keep the TS 0.5 m rule (`normalizeCapture.ts:471`) as a backstop.
 
 ### B3 Triangulation fallback (no depth, or depth invalid for the box)
@@ -260,7 +260,7 @@ vote differs from its current category as "Dolap -> Gardırop (önerilen)" with 
 
 CON-12: no camera images and no meshes are stored (`docs/tasks/mobile/M9-00-plan.md:59`); raw scans are "geometry JSON only" (`RoomScanStore.swift:9`).
 **No depth map, depth patch, confidence map or pixel buffer is stored, logged or sent.** Per detection only scalars derived from depth are kept
-(median, valid share, pixel count) plus the derived world point and camera position. The sample copy of the depth map (B0) lives for one consumer call.
+(near-mode depth, `q50`, `nearShare`, valid share, pixel count) plus the derived world point and camera position. The sample copy of the depth map (B0) lives for one consumer call.
 Docs and consent that must change with this: `docs/tasks/mobile/M9-1a-2-security-review.md:31` states the detector block holds "no pixels, crops or depth"; it must now say that
 depth-derived scalars, world points of detections, **camera poses (the phone's trajectory through the home)**, intrinsics and live RoomPlan object snapshots are stored. Raw scans stay on the phone (14-day retention,
 `RoomScanStore.swift`) but can be exported by share. The consent text (`CAPTURE_CONSENT_TEXT_VERSION = 3`, `i18n/index.ts:12`) needs a new wording and version 4 if the owner considers the trajectory new data (O13).
@@ -269,13 +269,13 @@ Raw scan `version` stays 2; all new members are optional and ignored by older re
 | Where | Member | Content |
 |---|---|---|
 | `detector.settings` | `vote`, `depth` | the A2/B2 thresholds used, so a replay uses the scan's own numbers |
-| `detector.roomPlanVotes[]` | `id` (processed identifier), `category`, `frames`, `bins`, `keys[{key,n,weight,maxScore}]`, `conflicts[{key,n,weight}]`, `winner{key,share,n,bins,tier}`/`null`, `reason`, `agrees` | label vote per RoomPlan object |
-| `detector.clusters[]` | RoomPlan classes no longer appear. New: `placement` (`depth`/`triangulation`/`plane`), `evidence{views,spreadDeg,baselineM,residualM,depthMedian,depthValid,hang}`, reasons `views`,`residual`,`beyondWall`,`outside`,`offWall` | track result |
-| `detector.observations[]` | `{t,cls,score,P,d,validShare,cam}` | numeric depth evidence, <= 1500 rows |
+| `detector.roomPlanVotes[]` | `id` (processed identifier), `category`, `frames`, `bins`, `keys[{key,n,weight,maxScore}]`, `conflicts[{key,n,weight}]`, `winner{key,share,n,bins,tier}`/`null`, `visibleFrames`, `reason` (incl. `noSupport`), `agrees` | label vote per RoomPlan object |
+| `detector.clusters[]` | RoomPlan classes no longer appear. New: `placement` (`depth`/`triangulation`/`plane`), `evidence{views,spreadDeg,baselineM,residualM,depthNear,q50,nearShare,depthValid,hang}`, reasons `views`,`residual`,`beyondWall`,`outside`,`offWall`,`tiny`,`insideRoomPlan`,`reflection`,`tooLow`,`floating` | track result |
+| `detector.observations[]` | `{t,cls,score,position,d,q50,nearShare,validShare,cam}` (`position` = world point, so the fit applies) | numeric depth evidence, <= 1000 rows |
 | `detector.poses`, `camera`, `liveObjects`, `voteRows` | see A4 | replay inputs |
-| `detector.stats` | `depth{...}`, `votes{frames,detections,unmatched,suppressedRoomPlan}`, `tracks{kept,rejected by reason}` | counters |
+| `detector.stats` | `depth{...}`, `votes{frames,detections,unmatched,suppressedRoomPlan,orphanFrames,unsupportedObjects}`, `tracks{kept,rejected by reason}` | counters |
 | `marks[]` (detected) | `placement`, `tier`, `evidence` | read by `normalizeCapture`; `CaptureMark` in `capture/types.ts:76-97` gains optional members |
-| `CaptureMeta.objects[i]` | `detectorVote`, `tier` | memory only |
+| `CaptureMeta` | `objects[i].tier`; `labelSuggestions[]` `{index,key,tier,share,n}` (own row type, C1) | memory only |
 
 Detector-only objects keep `source: 'DETECTOR'` and `sourceId: det:<clusterId>`. The server `RoomDocument` and API are unchanged (no migration): votes and tiers
 never leave the phone unless the user accepts a relabel, which is an ordinary category edit.
@@ -314,7 +314,7 @@ the tests):
   mirror guard, winner thresholds and tiers, `agrees`.
 - `RoomDetectorTests.swift`: a RoomPlan-class detection creates no cluster (A1); non-RoomPlan clusters unchanged; bounded JSON stays < 1 MB with the new members; live->processed vote mapping with a fit.
 - Part B (synthetic): depth median with holes/low confidence, back-projection round trip with `placementImageRay` (`SurfacePlacement.swift:89`), track admission by viewpoint, residual
-  limit, footprint reject for a point 0.3 m behind a wall, virtual-point-behind-mirror scenario (converges, rejected), ceiling hang, triangulation fallback, plane fallback forced `low`.
+  limit, footprint reject for a point 0.3 m behind a wall, triangulated virtual point behind a mirror (`T` converges behind the wall, rejected; the depth point `P` on the wall is NOT rejected by the footprint), ceiling hang, triangulation fallback, plane fallback forced `low`.
   Mirror with LiDAR on the mirror plane (the real case): depth `P` on the wall passes the footprint, the 2D veto removes single-view reflections, and the triangulation cross-check rejects a 3-view reflection (`T` 0.8 m behind the wall); a real mirror with depth on the plane is kept. Near-mode statistic: a box with 80 % background pixels gives the object depth, not the wall; ceiling `tooLow`; floor `floating`; views/spread failure gives `low`, not a reject.
 - Part A additions: split-cluster re-merge (the n=20/n=5 plant and n=49/n=9 curtain shapes), `tiny` gate (0.02 x 0.06 m), plant inside/at a RoomPlan sofa box (`insideRoomPlan`/`low`), rug under a table exempt, `noSupport` and `orphan` counters, score floor 0.5, `detectorBoundedJSON` thins the new members and never returns nil while optional members remain, `detectorApplyFit` on `observations`.
 - Guard tests stay green: `DetectorReleaseGuardTests.py`, `RoomCropGuardTests.py` (extend: no depth member or buffer in raw scans or sidecar files).
@@ -344,7 +344,7 @@ Phone acceptance (ROOM_DETECTOR account, Release build, raw scan exported each r
 - Votes need the RoomPlan box to be right; a wrong RoomPlan box yields no or a wrong vote. Accepted: the owner decided the RoomPlan box is the only geometry.
 - Class noise (bed/table/chair around sofas) makes the vote conservative; expect many objects to get no label. Cheaper and safer than wrong labels.
 - Stricter acceptance lowers recall of real items (plants with n=3 in the owner's scan, scores 0.71 to 0.81). They move to the `low` group rather than disappearing.
-- Real mirrors could be lost if depth is trusted; B4 prevents it at the cost of weaker mirror-specific rejection.
+- Depth cannot reject mirror reflections (LiDAR sees the mirror surface); only the 2D veto and triangulation can, so single-position reflections can survive as `low`. Real mirrors are kept because depth never moves or rejects them (B4).
 - Thresholds are starting values from one scan; the exported A4 data exists to tune them offline.
 
 ## 12. Parts, order, size
