@@ -10,3 +10,6 @@ fast-simplification==0.2.0  # MIT, quadric decimation for trimesh
 # M9-1c input/texture v2 (offline tool, not shipped)
 opencv-python-headless==5.0.0.93  # Apache-2.0 (wheel also bundles LGPL FFmpeg libs, not GPL); fastNlMeans denoise
 spandrel==0.4.2           # MIT, loads Real-ESRGAN x4plus (weights BSD-3-Clause, sha256-pinned in enhance.py); SAM 2.1 hiera-small via transformers (Apache-2.0, revision pinned)
+# M9-1c2-b multi-view texture (offline tool, not shipped): off-screen depth/UV rasterisation on the Mac GPU; a numpy rasteriser is the fallback
+moderngl==5.13.0  # MIT
+glcontext==3.1.0  # MIT (moderngl's context backend; macOS CGL standalone context)

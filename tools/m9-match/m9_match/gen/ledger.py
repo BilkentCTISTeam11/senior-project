@@ -32,6 +32,19 @@ class LedgerRefused(Exception):
     pass
 
 
+class KillSwitch(LedgerRefused):
+    """The STOP file (next to the ledger) exists or M9_GEN_STOP is set: no new reservation, hence no new paid submit."""
+
+
+def kill_switch_reason(ledger_path) -> str | None:
+    stop = Path(ledger_path).with_name("STOP")
+    if stop.exists():
+        return f"kill switch: {stop} exists (remove it to allow new submits)"
+    if os.environ.get("M9_GEN_STOP", "") not in ("", "0"):
+        return "kill switch: M9_GEN_STOP is set"
+    return None
+
+
 def validate_call(endpoint: str, params: dict) -> float:
     spec = ENDPOINTS.get(endpoint)
     if spec is None:
@@ -64,6 +77,7 @@ class Call:
     info: dict = field(default_factory=dict)
     submitted_ts: float | None = None
     variant: str = ""
+    reserved_ts: float | None = None
 
     @property
     def counted(self) -> bool:
@@ -75,7 +89,7 @@ def _fold(events: list[dict]) -> dict[str, Call]:
     for e in events:
         ev = e["event"]
         if ev == "reserve":
-            calls[e["id"]] = Call(e["id"], e["object_id"], e["endpoint"], float(e["price"]), e.get("params") or {}, variant=e.get("variant") or "")
+            calls[e["id"]] = Call(e["id"], e["object_id"], e["endpoint"], float(e["price"]), e.get("params") or {}, variant=e.get("variant") or "", reserved_ts=e.get("ts"))
             continue
         c = calls.get(e["id"])
         if c is None:
@@ -93,6 +107,9 @@ class Ledger:
     def __init__(self, path: Path, budget: float = BUDGET, now=time.time):
         self.path, self.budget, self._now = Path(path), budget, now
         self.lock_path = self.path.with_name(self.path.name + ".lock")
+        # Extra refusals evaluated inside begin() under the same lock, AFTER the base rules: callables (calls, price, now, object_id) that
+        # raise LedgerRefused. `gen watch` adds the per-room and the daily cap here; they can only make begin() stricter.
+        self.guards: list = []
 
     @contextlib.contextmanager
     def _locked(self):
@@ -122,6 +139,10 @@ class Ledger:
         with self._locked():
             return _fold(self._events())
 
+    def peek(self) -> dict[str, Call]:
+        """Read-only view for dry runs: no lock file, no directory, nothing created."""
+        return _fold(self._events())
+
     def committed(self) -> float:
         return round(sum(c.price for c in self.calls().values() if c.counted), 6)
 
@@ -147,9 +168,14 @@ class Ledger:
                 if last.state == "done":
                     return "done", last
                 raise LedgerRefused(f"{object_id}/{endpoint}{'@' + variant if variant else ''}: already paid once ({last.state}); pass --retry {object_id}={endpoint}{'@' + variant if variant else ''} to pay again")
+            why = kill_switch_reason(self.path)
+            if why:
+                raise KillSwitch(why)
             committed = sum(c.price for c in calls.values() if c.counted)
             if committed + price > self.budget + EPS:
                 raise LedgerRefused(f"budget: reserved+spent ${committed:.3f} + ${price:.3f} would exceed ${self.budget:.2f}")
+            for guard in self.guards:
+                guard(calls, price, self._now(), object_id)
             cid = uuid.uuid4().hex
             self._append({"event": "reserve", "id": cid, "object_id": object_id, "endpoint": endpoint, "price": price, "params": _public_params(params), **({"variant": variant} if variant else {})})
             return "submit", Call(cid, object_id, endpoint, price, params, "pending-unknown", variant=variant)
@@ -170,3 +196,32 @@ class Ledger:
 def _public_params(params: dict) -> dict:
     """The ledger keeps the parameters but not the (signed, short-lived) image URL."""
     return {k: ("<uploaded>" if k in ("image_url", "input_image_url", "mask_urls") else v) for k, v in params.items()}
+
+
+def day_start(now: float) -> float:
+    """Local midnight before `now` (the daily cap resets with the owner's day)."""
+    t = time.localtime(now)
+    return time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+
+
+def room_cap_guard(object_ids, cap: float):
+    ids = set(object_ids)
+
+    def guard(calls, price, now, object_id):
+        if object_id not in ids:
+            return
+        spent = sum(c.price for c in calls.values() if c.counted and c.object_id in ids)
+        if spent + price > cap + EPS:
+            raise LedgerRefused(f"room cap: ${spent:.3f} already committed for this room + ${price:.3f} would exceed ${cap:.2f}")
+
+    return guard
+
+
+def daily_cap_guard(cap: float):
+    def guard(calls, price, now, object_id):
+        since = day_start(now)
+        spent = sum(c.price for c in calls.values() if c.counted and (c.reserved_ts or 0) >= since)
+        if spent + price > cap + EPS:
+            raise LedgerRefused(f"daily cap: ${spent:.3f} committed today + ${price:.3f} would exceed ${cap:.2f}")
+
+    return guard

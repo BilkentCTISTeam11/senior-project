@@ -81,6 +81,8 @@ def best_crop(crops) -> tuple[object, float]:
 def rank_objects(room: RoomData, times: dict | None = None) -> tuple[list[Pick], list[dict]]:
     by_obj: dict[str, list] = {}
     for c in room.crops:
+        if getattr(c, "kind", "MATCH") != "MATCH":
+            continue  # GEN photos belong to the full-room plan (fullplan.py)
         by_obj.setdefault(c.object_ref, []).append(c)
     ranked, skipped = [], []
     for o in room.document.get("capturedObjects", []):

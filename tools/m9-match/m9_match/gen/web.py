@@ -112,6 +112,32 @@ def append_yaw(room_id: str, object_id: str, deg: int, now=time.time) -> dict:
     return rec
 
 
+VIEW_FILE = re.compile(r"gen-[0-3]\.jpg|overlay\.jpg")
+
+
+def _gen_views_html(room_id: str, oid: str, root) -> str:
+    """M9-1c2: every GEN photo of the object, then the model rendered from the best view's camera over that photo, and the
+    multi-view coverage. SAM 3D only (no other endpoint is shown)."""
+    vd = root / oid / "views"
+    if not vd.is_dir():
+        return ""
+    mv = read_json(root / oid / "multiview.json", {})
+    out = []
+    for i in range(4):
+        if (vd / f"gen-{i}.jpg").is_file():
+            meta = read_json(vd / f"gen-{i}.json", {})
+            rej = next((v.get("rejected") for v in mv.get("views", []) if v.get("name") == f"gen-{i}"), None)
+            out.append(f'<div class="crop"><img src="/gen/{_e(room_id)}/view/{_e(oid)}/gen-{i}.jpg" alt="foto {i}"><div class="muted">GEN {i} · çeyrek {_e(meta.get("quadrant"))} · {_e(meta.get("azimuthDeg"))}°'
+                       f'{(" · REDDEDİLDİ: " + _e(rej)) if rej else ""}</div></div>')
+    if (vd / "overlay.jpg").is_file():
+        out.append(f'<div class="crop"><img src="/gen/{_e(room_id)}/view/{_e(oid)}/overlay.jpg" alt="bindirme"><div class="muted">model, {_e(mv.get("overlay_view"))} kamerasından fotoğrafın üstünde</div></div>')
+    if mv:
+        cov = mv.get("coverage")
+        out.append(f'<div class="card"><b>Çok açılı doku</b><div class="muted">kapsama {"-" if cov is None else f"{100 * cov:.0f}%"} · {_e(mv.get("views_used"))}/{_e(mv.get("views_total"))} görüntü kullanıldı · '
+                   f'{_e(mv.get("source"))} · pozlama: {_e(mv.get("exposure_method"))}{" · uygulanmadı: " + _e(mv.get("reason")) if mv.get("applied") is False else ""}</div></div>')
+    return "".join(out)
+
+
 def render_page(room_id: str, plan: dict) -> str:
     cur = latest_pick(read_picks(room_id))
     yaws = read_yaws(room_id)
@@ -126,6 +152,7 @@ def render_page(room_id: str, plan: dict) -> str:
         if (root / oid / "input_v2.jpg").is_file():
             iv = read_json(root / oid / "input_v2.json", {})
             parts.append(f'<div class="crop"><img src="/gen/{_e(room_id)}/crop2/{_e(oid)}" alt="iyileştirilmiş"><div class="muted">iyileştirilmiş (v2): {_e(iv.get("size_original"))}→{_e(iv.get("size_enhanced"))} px · parlaklık {_e(iv.get("luma_before"))}→{_e(iv.get("luma_enhanced_final"))} · maske {_e(iv.get("mask_coverage"))}{"" if iv.get("mask_used") else " (kutu)"}</div></div>')
+        parts.append(_gen_views_html(room_id, oid, root))
         for slug, key in SLUGS.items():
             ep, var = split_pick(key)
             d = root / oid / slug
@@ -168,6 +195,12 @@ def handle_get(h, path: str) -> None:
     m = re.fullmatch(r"/gen/([A-Za-z0-9_][A-Za-z0-9._-]{0,79})/(crop2?)/([A-Za-z0-9_][A-Za-z0-9._-]{0,79})", path)
     if m and load_plan(m.group(1)):
         p = gen_root() / m.group(1) / m.group(3) / ("input_v2.jpg" if m.group(2) == "crop2" else "input.jpg")
+        if p.is_file() and is_inside(p, gen_root()):
+            return send(200, p.read_bytes(), "image/jpeg")
+        return send(404, b"yok", "text/plain")
+    m = re.fullmatch(r"/gen/([A-Za-z0-9_][A-Za-z0-9._-]{0,79})/view/([A-Za-z0-9_][A-Za-z0-9._-]{0,79})/([a-z0-9.-]{1,16})", path)
+    if m and load_plan(m.group(1)) and VIEW_FILE.fullmatch(m.group(3)):
+        p = gen_root() / m.group(1) / m.group(2) / "views" / m.group(3)
         if p.is_file() and is_inside(p, gen_root()):
             return send(200, p.read_bytes(), "image/jpeg")
         return send(404, b"yok", "text/plain")

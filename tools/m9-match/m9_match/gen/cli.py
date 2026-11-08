@@ -60,6 +60,11 @@ def cmd_enhance(a, plan: dict, *, out=print) -> int:
 def cmd_gen(a, *, room_conn=None, client=None, crop_source=None, s3=None, write_conn=None, ledger=None, out=print, sleep=time.sleep, clock=time.time) -> int:
     sub = a.gen_cmd
     variant = getattr(a, "variant", "") or ""
+    if sub == "watch":
+        from .watch import cmd_watch
+
+        return cmd_watch(a, room_conn=room_conn, client=client, crops=crop_source, write_conn=write_conn, s3=s3, ledger=ledger, out=out, sleep=sleep, clock=clock)
+
     if sub == "plan" and variant:
         plan = load_plan_file(a.room, None)
         calls = v2_calls(plan)
@@ -252,6 +257,14 @@ def add_parser(sub) -> None:
     common(p)
     p.add_argument("--pick", action="append", default=[], help="OBJECT=sam3d|trellis2|hunyuan (default: SAM 3D for all)")
     p.add_argument("--yaw", action="append", default=[], help="OBJECT=90: extra yaw in 90 degree steps (refits that object)")
+    p.add_argument("--room-dsn", default=DEFAULT_ROOM_DSN)
+    p = gs.add_parser("watch", help="unattended full-room pipeline for one account (PAID unless --dry-run): GEN photos -> SAM 3D -> fit -> multi-view texture -> place")
+    p.add_argument("--owner-email", required=True, help="the account whose rooms are watched, e.g. m9-detector@keyif.local")
+    p.add_argument("--once", action="store_true", help="one poll, then exit")
+    p.add_argument("--dry-run", action="store_true", help="read the database and print plan + caps; never spends, writes the database, the bucket or any file")
+    p.add_argument("--lifetime-usd", type=float, default=None, help="backstop on the TOTAL in the ledger (default $10, or env M9_GEN_LIFETIME_USD)")
+    p.add_argument("--poll-s", type=float, default=15.0)
+    p.add_argument("--quiet-s", type=float, default=20.0, help="seconds without a new GEN crop before a room counts as finished")
     p.add_argument("--room-dsn", default=DEFAULT_ROOM_DSN)
     p = gs.add_parser("report", help="cost/time/quality table and room totals")
     common(p)

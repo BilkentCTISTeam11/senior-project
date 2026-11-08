@@ -25,6 +25,11 @@ DEFAULT_ROOM_DSN = "postgresql://keyif:keyif@localhost:5432/keyif_m9"
 API_ENV = REPO_ROOT / "apps/api/.env"
 UUIDISH = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 
+CROPS_KIND_SQL = (
+    'SELECT object_ref, "index", azimuth_bin, storage_key, sha256, width, height, meta, kind '
+    'FROM room_object_crops WHERE room_id = :id ORDER BY object_ref, kind, "index"'
+)
+KIND_COLUMN_SQL = "SELECT 1 FROM information_schema.columns WHERE table_name = 'room_object_crops' AND column_name = 'kind'"
 ROOM_SQL = "SELECT document FROM rooms WHERE id = :id AND deleted_at IS NULL"
 CROPS_SQL = (
     'SELECT object_ref, "index", azimuth_bin, storage_key, sha256, width, height, meta '
@@ -42,6 +47,7 @@ class CropRef:
     width: int
     height: int
     meta: dict = field(default_factory=dict)
+    kind: str = "MATCH"  # MATCH (catalogue-match crops) | GEN (M9-1c2 generation photos)
 
 
 @dataclass
@@ -59,6 +65,12 @@ def check_room_dsn(dsn: str) -> dict:
     return catalog.check_dsn(dsn, ROOM_DATABASES)
 
 
+def has_kind_column(conn) -> bool:
+    """True once the M9-1c2 migration (room_object_crops.kind) has been applied to this database."""
+    rows = conn.run(KIND_COLUMN_SQL)
+    return bool(rows) and len(rows[0]) == 1 and rows[0][0] == 1
+
+
 def load_room(conn, room_id: str) -> RoomData:
     """conn: anything with pg8000.native's run(sql, **params) -> rows."""
     if not UUIDISH.match(room_id):
@@ -69,10 +81,11 @@ def load_room(conn, room_id: str) -> RoomData:
     doc = rows[0][0]
     document = json.loads(doc) if isinstance(doc, (str, bytes)) else doc
     crops = []
-    for r in conn.run(CROPS_SQL, id=room_id):
+    has_kind = has_kind_column(conn)
+    for r in conn.run(CROPS_KIND_SQL if has_kind else CROPS_SQL, id=room_id):
         meta = r[7]
         meta = json.loads(meta) if isinstance(meta, (str, bytes)) else (meta or {})
-        crops.append(CropRef(str(r[0]), int(r[1]), int(r[2]), str(r[3]), str(r[4]), int(r[5]), int(r[6]), meta))
+        crops.append(CropRef(str(r[0]), int(r[1]), int(r[2]), str(r[3]), str(r[4]), int(r[5]), int(r[6]), meta, str(r[8]) if has_kind else "MATCH"))
     return RoomData(room_id, document, crops)
 
 

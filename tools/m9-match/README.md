@@ -61,6 +61,8 @@ connection, interval clamped to >= 0.35 s, identifying User-Agent (`M9_USER_AGEN
 | tokenizers | 0.23.3 | Apache-2.0 | models |
 | sentencepiece | 0.2.3 | Apache-2.0 | models |
 | protobuf | 7.36.2 | BSD-3-Clause | models |
+| moderngl | 5.13.0 | MIT | gen multi-view texture (M9-1c2-b) |
+| glcontext | 3.1.0 | MIT | moderngl backend |
 
 No GPL/AGPL. Transitive dependencies of the models file (e.g. numpy, filelock, networkx, sympy BSD, jinja2 BSD, tqdm MPL-2.0/MIT, PyYAML MIT)
 come from the pip resolver; re-run `pip-licenses` after installing them before anything is shipped. Model weights: see `MODELS.md`

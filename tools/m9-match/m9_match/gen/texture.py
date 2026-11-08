@@ -136,8 +136,9 @@ def transfer(tex: np.ndarray, labels: np.ndarray, crop_px: np.ndarray) -> tuple[
     return res, rec
 
 
-def apply_dir(d: Path, *, now=None) -> dict:
-    """Texture v2 for the model in `d` (fit.json + fitted.glb there). Keeps the plain fit as fitted_v1.glb."""
+def apply_dir(d: Path, *, now=None, base: Path | None = None) -> dict:
+    """Texture v2 for the model in `d` (fit.json + fitted.glb there). Keeps the plain fit as fitted_v1.glb.
+    `base`: start from this GLB (the multi-view bake) instead of fitted_v1.glb; the result is still written to fitted.glb."""
     import trimesh
     from PIL import Image
     from .common import read_json, write_json, write_private
@@ -151,7 +152,7 @@ def apply_dir(d: Path, *, now=None) -> dict:
         if not (d / "fitted.glb").is_file():
             raise ValueError(f"{d}: no fitted.glb")
         shutil.copyfile(d / "fitted.glb", v1)
-    meshes = load_geometries(v1)
+    meshes = load_geometries(base or v1)
     crop_px, src = load_crop_pixels(d)
     cam = camera_dir(fit)
     recs, changed = [], False
@@ -167,7 +168,7 @@ def apply_dir(d: Path, *, now=None) -> dict:
         if rec["applied"]:
             mat.baseColorTexture = Image.fromarray(new)
             changed = True
-    glb = export_glb(meshes) if changed else v1.read_bytes()
+    glb = export_glb(meshes) if changed else (base or v1).read_bytes()
     write_private(d / "fitted.glb", glb)
     first = next((r for r in recs if r.get("applied")), recs[0] if recs else {})
     fit["texture_v2"] = {**first, "crop_source": src, "camera_dir": [round(float(v), 4) for v in cam], "thresholds_deg": {"seen": SEEN_DEG, "unseen": UNSEEN_DEG},
