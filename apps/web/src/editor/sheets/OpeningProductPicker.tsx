@@ -41,6 +41,41 @@ interface Classified {
 }
 
 /**
+ * The door/window products of the opening's type classified against it (the picker's list). `batchEnabled` loads the product details:
+ * the picker passes "expanded"; the door chips pass true to learn, without opening the picker, whether any product can be fitted.
+ */
+export function useOpeningCandidates(opening: FitOpening, context: OpeningFitContext, batchEnabled: boolean, enabled = true) {
+  const listing = useInfiniteProducts({ category: CATEGORY[opening.type], kind: 'OBJECT', has3d: true, pageSize: PAGE_SIZE }, { enabled });
+  const cards = listing.data?.pages.flatMap((page) => page.items) ?? [];
+  const ids = cards.map((card) => card.id);
+  const batch = useQuery({
+    queryKey: ['editor-opening-products', ids],
+    queryFn: () => fetchProductsBatch(ids),
+    enabled: enabled && batchEnabled && ids.length > 0,
+    staleTime: 60_000,
+    // "Daha fazla göster" changes the ids: keep the cards (and the scroll position) while the next page's products load.
+    placeholderData: keepPreviousData,
+  });
+  const classified = useMemo(() => {
+    const rows: Classified[] = [];
+    for (const product of batch.data ?? []) {
+      if (!product.available || product.opening?.openingType !== opening.type) continue;
+      const fit = effectiveFit(product.opening, product, opening, context);
+      if (fit.state !== 'TYPE_MISMATCH') rows.push({ product, fit });
+    }
+    const rank = { EXACT: 0, FIT: 1, RESIZE: 2, TYPE_MISMATCH: 3 } as const;
+    return rows.sort((a, b) => rank[a.fit.state] - rank[b.fit.state]);
+  }, [batch.data, opening, context]);
+  const fitting = classified.filter((c) => !c.fit.blocked && c.fit.state !== 'RESIZE');
+  const resizing = classified.filter((c) => !c.fit.blocked && c.fit.state === 'RESIZE');
+  const blocked = classified.filter((c) => c.fit.blocked);
+  return { listing, cards, batch, classified, fitting, resizing, blocked };
+}
+
+/** CV2-19 C: whether at least one catalogue product can be fitted into the opening (a resize that is not refused counts). */
+export const hasFittableCandidate = (classified: readonly Classified[]): boolean => classified.some((c) => !c.fit.blocked);
+
+/**
  * Task 50-A, "Ürünle değiştir", CV2-16d0c: the door/window products of the opening's type, classified by `effectiveFit` on the
  * product's outer (frame-inclusive) size: exact, fits within 5 cm, or "oda ölçüsü değişir" (the opening is resized to the product,
  * recentred, with the product's sill; a blocked resize is shown disabled with its reason). Picking calls `apply`, which is the one
@@ -72,30 +107,7 @@ export function OpeningProductPicker({
   const [busy, setBusy] = useState<string | null>(null);
   const current = scene ? resolveOpeningProduct(scene, opening, products) : null;
 
-  const listing = useInfiniteProducts({ category: CATEGORY[opening.type], kind: 'OBJECT', has3d: true, pageSize: PAGE_SIZE });
-  const cards = listing.data?.pages.flatMap((page) => page.items) ?? [];
-  const ids = cards.map((card) => card.id);
-  const batch = useQuery({
-    queryKey: ['editor-opening-products', ids],
-    queryFn: () => fetchProductsBatch(ids),
-    enabled: open && ids.length > 0,
-    staleTime: 60_000,
-    // "Daha fazla göster" changes the ids: keep the cards (and the scroll position) while the next page's products load.
-    placeholderData: keepPreviousData,
-  });
-  const classified = useMemo(() => {
-    const rows: Classified[] = [];
-    for (const product of batch.data ?? []) {
-      if (!product.available || product.opening?.openingType !== opening.type) continue;
-      const fit = effectiveFit(product.opening, product, opening, context);
-      if (fit.state !== 'TYPE_MISMATCH') rows.push({ product, fit });
-    }
-    const rank = { EXACT: 0, FIT: 1, RESIZE: 2, TYPE_MISMATCH: 3 } as const;
-    return rows.sort((a, b) => rank[a.fit.state] - rank[b.fit.state]);
-  }, [batch.data, opening, context]);
-  const fitting = classified.filter((c) => !c.fit.blocked && c.fit.state !== 'RESIZE');
-  const resizing = classified.filter((c) => !c.fit.blocked && c.fit.state === 'RESIZE');
-  const blocked = classified.filter((c) => c.fit.blocked);
+  const { listing, cards, batch, fitting, resizing, blocked } = useOpeningCandidates(opening, context, open);
 
   const pick = async ({ product, fit }: Classified, pointer: boolean) => {
     // N1: the sheet this pick started in; a sheet closed or switched during the call is left alone.
@@ -170,7 +182,7 @@ export function OpeningProductPicker({
   };
 
   const total = listing.data?.pages[0]?.total ?? 0;
-  const loading = listing.isPending || (ids.length > 0 && batch.isPending);
+  const loading = listing.isPending || (cards.length > 0 && batch.isPending);
   return (
     <div className="mt-3 border-t border-ink-200 pt-3">
       {current && (

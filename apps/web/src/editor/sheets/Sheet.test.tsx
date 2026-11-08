@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type * as BuiltinFinishes from '../builtinFinishes';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -9,6 +10,8 @@ import { surfaceRoom, surfaceScene } from '../surfaceProducts.fixtures';
 import { Sheet } from './Sheet';
 import { RoomSheet } from './StyleSheets';
 
+// CV2-19 C: these tests drive the Kütüphane tab; the built-ins are shown with the master switch on.
+vi.mock('../builtinFinishes', async (original) => ({ ...(await original<typeof BuiltinFinishes>()), SHOW_BUILTIN_FINISHES: true }));
 vi.mock('../../api/client', () => ({ api: vi.fn(async () => ({ items: [], page: 1, pageSize: 24, total: 0 })) }));
 vi.mock('../../lib/device', () => ({ deviceTier: () => 'desktop', isTouchFirst: () => false }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

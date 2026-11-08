@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Moon, Sun, Trash2 } from 'lucide-react';
 import {
@@ -10,6 +10,7 @@ import {
   isDefaultSpot,
   lightBudget,
   NIGHT_PRESET,
+  type OpeningFitContext,
   resolveExterior,
   railMount,
   railOverWindow,
@@ -37,7 +38,8 @@ import { cn } from '../../lib/cn';
 import { deviceTier } from '../../lib/device';
 import { resolveLights, shadowSlotsOf } from '../three/fixtureLights';
 import { DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
-import { OpeningProductPicker } from './OpeningProductPicker';
+import { SHOW_BUILTIN_FINISHES } from '../builtinFinishes';
+import { hasFittableCandidate, OpeningProductPicker, useOpeningCandidates } from './OpeningProductPicker';
 import { RailCmField } from './RailCmField';
 import {
   CEILING_MATERIALS,
@@ -187,7 +189,7 @@ function FloorTab() {
   const current = useEditorStore((s) => s.scene?.floor);
   const setFloor = useEditorStore((s) => s.setFloor);
   if (!current) return null;
-  return <SurfacePicker target="FLOOR" current={current} onPick={setFloor}>
+  return <SurfacePicker target="FLOOR" current={current} onPick={setFloor} hideLibrary>
     <LibraryScrollMemory memoryKey="FLOOR" />
     <Swatches items={FLOOR_MATERIALS} current={current.productId ? '' : current.key} onPick={setFloor} />
   </SurfacePicker>;
@@ -427,7 +429,7 @@ function BaseboardSection() {
 /** The wall/structure material picker of the "Duvar ve tavan" sheet (every wall chip shares its WALL memory). */
 function WallSurfacePicker({ current, onPick }: { current: MaterialRef; onPick: (material: string | MaterialRef) => void }) {
   return (
-    <SurfacePicker target="WALL" current={current} onPick={onPick}>
+    <SurfacePicker target="WALL" current={current} onPick={onPick} hideLibrary>
       <WallMaterialPicker memoryKey="WALL" current={current.productId ? '' : current.key} onPick={onPick} />
     </SurfacePicker>
   );
@@ -453,6 +455,40 @@ function CeilingPicker() {
       <WallMaterialPicker memoryKey="CEILING" current={current.productId ? '' : key} onPick={setCeiling} />
     </SurfacePicker>
   );
+}
+
+/**
+ * The procedural shape and colour choices of an opening card. A fitted product brings its own look, so they step aside (CV2-16d).
+ * CV2-19 C: with `SHOW_BUILTIN_FINISHES` off they are also hidden for a DOOR that has at least one catalogue product that can be fitted
+ * (the product picker is the way to choose its look). A door with no fitting product, a draft being placed, and every window keep them.
+ */
+function OpeningLook({
+  opening,
+  context,
+  fitted,
+  isDraft,
+  children,
+}: {
+  opening: AnyOpening;
+  context: OpeningFitContext;
+  fitted: boolean;
+  isDraft: boolean;
+  children: ReactNode;
+}) {
+  const probe = !SHOW_BUILTIN_FINISHES && opening.type === 'DOOR' && !fitted && !isDraft;
+  // Stable inputs: the parent builds a new object each render; the classification only depends on these values.
+  const siblingsKey = JSON.stringify(context.siblings.map((x) => [x.offset, x.width]));
+  /* eslint-disable react-hooks/exhaustive-deps */
+  const stableContext = useMemo(() => context, [context.wallLength, context.ceilingHeight, siblingsKey]);
+  const stableOpening = useMemo(
+    () => ({ ...opening, type: 'DOOR' as const }),
+    [opening.id, opening.width, opening.height, opening.sillHeight, opening.offset, opening.swing],
+  );
+  /* eslint-enable react-hooks/exhaustive-deps */
+  const { classified } = useOpeningCandidates(stableOpening, stableContext, true, probe);
+  if (fitted) return null;
+  if (probe && hasFittableCandidate(classified)) return null;
+  return <>{children}</>;
 }
 
 const NEW_OPENING_TYPES = ['DOOR', 'WINDOW'] as const;
@@ -734,11 +770,20 @@ function OpeningsTab() {
     TOO_TALL: 'editor.openingSizeTooTall',
     OVERLAP: 'editor.openingSizeOverlap',
   } as const;
+  /** CV2-19 A: a fitted product fixes the opening's width and height (the model is a fixed size); only the sill (windows) stays free. */
+  const isFitted = (o: AnyOpening): boolean => resolveOpeningProduct(scene, o, products) !== null;
   const commitSize = async (o: AnyOpening) => {
     const draft = sizeDrafts[o.id];
     if (!draft || !sizeChanged(o)) return; // nothing typed: nothing to send
     const fail = (message: string) => setSizeStatus({ id: o.id, tone: 'danger', message });
     setSizeStatus(null);
+    if (isFitted(o)) {
+      const saved = sizeDraftOf(o);
+      if (draft.width !== saved.width || draft.height !== saved.height) {
+        fail(t('editor.openingSizeFitted'));
+        return;
+      }
+    }
     const width = fromCm(draft.width);
     const height = fromCm(draft.height);
     const sillHeight = o.type === 'WINDOW' ? fromCm(draft.sillHeight) : 0;
@@ -870,7 +915,8 @@ function OpeningsTab() {
             const styleNs = o.type === 'DOOR' ? 'editor.doorStyles' : 'editor.windowStyles';
             const isDraft = o.id === draftOpeningId;
             // A fitted product brings its own look: the procedural shape/colour choices step aside.
-            const fitted = resolveOpeningProduct(scene, o, products) !== null;
+            const fitted = isFitted(o);
+            const fittedProduct = fitted ? resolveOpeningProduct(scene, o, products)!.product : null;
             return (
               <section
                 key={o.id}
@@ -925,7 +971,8 @@ function OpeningsTab() {
                       inputMode="decimal"
                       min="30"
                       max="600"
-                      value={draftFor(o).width}
+                      value={fitted ? cm(o.width) : draftFor(o).width}
+                      disabled={fitted}
                       onChange={(e) => setDraftField(o, 'width', e.target.value)}
                     />
                     <Field
@@ -935,7 +982,8 @@ function OpeningsTab() {
                       inputMode="decimal"
                       min="30"
                       max="600"
-                      value={draftFor(o).height}
+                      value={fitted ? cm(o.height) : draftFor(o).height}
+                      disabled={fitted}
                       onChange={(e) => setDraftField(o, 'height', e.target.value)}
                     />
                     {o.type === 'WINDOW' && (
@@ -951,6 +999,12 @@ function OpeningsTab() {
                       />
                     )}
                   </div>
+                  {fitted && <p className="mt-1 text-xs text-ink-500">{t('editor.openingSizeFitted')}</p>}
+                  {fittedProduct && (Math.abs(fittedProduct.width - o.width) > 0.001 || Math.abs(fittedProduct.height - o.height) > 0.001) && (
+                    <p role="status" className="mt-1 text-xs text-warning-600">
+                      {t('editor.openingSizeMisfit', { w: cm(fittedProduct.width), h: cm(fittedProduct.height) })}
+                    </p>
+                  )}
                   {sizeStatus?.id === o.id && (
                     <Alert tone={sizeStatus.tone} className="mt-2">
                       {sizeStatus.message}
@@ -976,7 +1030,13 @@ function OpeningsTab() {
                     onSave={(swing) => void persist(allOpenings.map((x) => (x.id === o.id ? { ...o, swing } : x)))}
                   />
                 )}
-                {o.type !== 'OPENING' && !fitted && (
+                <OpeningLook
+                  opening={o}
+                  context={{ wallLength: hostLength(o), ceilingHeight: room.ceilingHeight, siblings: siblingsOf(o) }}
+                  fitted={fitted}
+                  isDraft={isDraft}
+                >
+                {o.type !== 'OPENING' && (
                   <>
                     <p className="mt-2 text-xs text-ink-500">{t('editor.shape')}</p>
                     <ChipRow className="mt-1">
@@ -992,7 +1052,6 @@ function OpeningsTab() {
                     </ChipRow>
                   </>
                 )}
-                {!fitted && (
                 <>
                 <p className="mt-2 text-xs text-ink-500">{t('editor.color')}</p>
                 <div className="mt-1 flex flex-wrap gap-2">
@@ -1013,7 +1072,7 @@ function OpeningsTab() {
                   ))}
                 </div>
                 </>
-                )}
+                </OpeningLook>
                 {!isDraft && o.type === 'WINDOW' && !inInteriorWall(o) && (
                   <CurtainRailControls window={o} />
                 )}

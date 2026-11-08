@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_FLOOR_SURFACE_PRODUCT_ID, DEFAULT_WALL_SURFACE_PRODUCT_ID } from '@keyif/scene-engine';
 import { emptyScene, rectangularRoomPolygon } from '@keyif/scene-schema';
 import { ApiError } from '../api/client';
 import { useEditorStore } from './editor.store';
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   room: {} as { data?: unknown },
   modularCatalogue: vi.fn(async (): Promise<unknown> => null),
 }));
+vi.mock('./useOpeningsPersist', () => ({ useApplyOpeningProduct: () => vi.fn() }));
 vi.mock('react-router', () => ({ useParams: () => ({ designId: 'd' }), useNavigate: () => vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
@@ -96,6 +98,93 @@ describe('EditorPage SCENE_CAPABILITY_REQUIRED', () => {
     act(() => useEditorStore.setState({ dirty: true, lastChangeAt: Date.now() + 1 }));
     await act(async () => vi.advanceTimersByTime(3 * 60 * 1000));
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('CV2-19 C: a refused default surface product never leaves the design unsaveable', () => {
+  let root: ReturnType<typeof createRoot>;
+  const refused = (field = 'FLOOR') => new ApiError({ statusCode: 422, code: 'SURFACE_PRODUCT_INVALID', message: 'x', details: { field } });
+  beforeEach(() => {
+    mocks.mutateAsync.mockReset();
+    mocks.design = {};
+    mocks.room = {};
+    const scene = emptyScene('r');
+    useEditorStore.getState().load({
+      designId: 'd', roomId: 'r', name: 'D', version: 1, products: [], room: roomDoc as never,
+      scene: {
+        ...scene,
+        floor: { key: 'floor/oak-light', productId: DEFAULT_FLOOR_SURFACE_PRODUCT_ID },
+        defaultWall: { key: 'wall/paint-white', productId: DEFAULT_WALL_SURFACE_PRODUCT_ID },
+      },
+    });
+    useEditorStore.setState({ dirty: true });
+    root = createRoot(document.createElement('div'));
+    act(() => root.render(<EditorPage />));
+  });
+  afterEach(() => act(() => root.unmount()));
+
+  it('on a 422 SURFACE_PRODUCT_INVALID restores the built-in keys and retries the save once, which then settles', async () => {
+    mocks.mutateAsync.mockRejectedValueOnce(refused());
+    mocks.mutateAsync.mockImplementationOnce(async () => ({ version: 2, scene: useEditorStore.getState().scene }));
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+    const retried = mocks.mutateAsync.mock.calls[1]![0].scene;
+    expect(retried.floor).toEqual({ key: 'floor/oak-light' });
+    expect(retried.defaultWall.productId).toBe(DEFAULT_WALL_SURFACE_PRODUCT_ID); // the refusal named the floor only
+    const state = useEditorStore.getState();
+    expect(state.dirty).toBe(false);
+    expect(state.version).toBe(2);
+    expect(mocks.shell.props!.saveError ?? null).toBeNull();
+  });
+
+  it('retries only once: a second refusal surfaces as the save error', async () => {
+    mocks.mutateAsync.mockRejectedValue(refused());
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+    expect(mocks.shell.props!.saveError).toBeTruthy();
+  });
+
+  it('does not touch a refusal that is not about a default product', async () => {
+    useEditorStore.getState().restoreBuiltinSurfaces('FLOOR');
+    useEditorStore.getState().restoreBuiltinSurfaces('WALL');
+    mocks.mutateAsync.mockRejectedValue(refused());
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('autosave waits while the default-door sequence holds it, so a user edit meanwhile cannot race a door POST (no VERSION_CONFLICT)', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.mutateAsync.mockResolvedValue({ version: 2, scene: useEditorStore.getState().scene });
+      act(() => useEditorStore.setState({ autosaveHold: 1, dirty: true, lastChangeAt: Date.now() }));
+      await act(async () => vi.advanceTimersByTime(3 * 60 * 1000));
+      expect(mocks.mutateAsync).not.toHaveBeenCalled();
+      // Releasing the hold re-arms the idle timer.
+      act(() => useEditorStore.setState({ autosaveHold: 0, lastChangeAt: Date.now() + 1 }));
+      await act(async () => vi.advanceTimersByTime(3 * 60 * 1000));
+      expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is cause-specific: a refusal about the CEILING, with default floor and wall refs present, reverts nothing and does not retry', async () => {
+    mocks.mutateAsync.mockRejectedValue(refused('CEILING'));
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+    const scene = useEditorStore.getState().scene!;
+    expect(scene.floor.productId).toBe(DEFAULT_FLOOR_SURFACE_PRODUCT_ID);
+    expect(scene.defaultWall.productId).toBe(DEFAULT_WALL_SURFACE_PRODUCT_ID);
+  });
+
+  it('a WALL refusal reverts the wall only; the floor default stays', async () => {
+    mocks.mutateAsync.mockRejectedValueOnce(refused('WALL'));
+    mocks.mutateAsync.mockImplementationOnce(async () => ({ version: 2, scene: useEditorStore.getState().scene }));
+    await act(async () => (mocks.shell.props!.onSave as () => Promise<void>)());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
+    const scene = useEditorStore.getState().scene!;
+    expect(scene.defaultWall).toEqual({ key: 'wall/paint-white' });
+    expect(scene.floor.productId).toBe(DEFAULT_FLOOR_SURFACE_PRODUCT_ID);
   });
 });
 

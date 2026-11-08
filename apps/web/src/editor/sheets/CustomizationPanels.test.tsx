@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type * as BuiltinFinishes from '../builtinFinishes';
 // Task 60-F: the ceiling under the "Duvar ve tavan" sheet, the baseboard in "Odayı özelleştir", and the surface
 // pickers' memory (tab, search, group, scroll) with auto-loading pages.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -16,6 +17,8 @@ import { CEILING_MATERIALS } from '../materials';
 import { oak, surfaceRoom, surfaceScene } from '../surfaceProducts.fixtures';
 import { RoomSheet, type RoomTab } from './StyleSheets';
 
+// CV2-19 C: these tests drive the Kütüphane tab; the built-ins are shown with the master switch on.
+vi.mock('../builtinFinishes', async (original) => ({ ...(await original<typeof BuiltinFinishes>()), SHOW_BUILTIN_FINISHES: true }));
 vi.mock('../../api/client', async (original) => ({
   ...(await original<typeof ApiClient>()),
   api: vi.fn(),

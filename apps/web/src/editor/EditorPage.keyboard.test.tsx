@@ -9,6 +9,7 @@ import type * as ReactI18next from 'react-i18next';
 import type { EditorProduct } from './editor.api';
 import { handleCapturedKey } from './capturedKeyboard';
 
+vi.mock('./useOpeningsPersist', () => ({ useApplyOpeningProduct: () => vi.fn() }));
 vi.mock('react-router', () => ({
   useParams: () => ({ designId: 'loading-design' }),
   useNavigate: () => vi.fn(),

@@ -23,6 +23,7 @@ import { hintThresholds } from '../../capture/hintThresholds';
 import { validateCapturedOpenings } from '../../rooms/configurator';
 import { FloorPlanCanvas } from '../../rooms/FloorPlanCanvas';
 import { placementSearch } from '../../rooms/placement';
+import { newRoomEditorSearch } from '../../editor/bridge';
 import { MAX_FONT_SCALE } from '../../ui/fontScale';
 import { announceError } from '../../ui/announceError';
 import { colors, spacing } from '../../theme';
@@ -78,7 +79,7 @@ export default function CaptureReview() {
       const designId = await saveCapture();
       if (designId) {
         discardCapture();
-        router.replace(`/editor/${designId}${placementSearch(place, compose)}`);
+        router.replace(`/editor/${designId}${newRoomEditorSearch(place, compose)}`);
       }
     } catch (error) {
       const reason = captureErrorRoute(error);
