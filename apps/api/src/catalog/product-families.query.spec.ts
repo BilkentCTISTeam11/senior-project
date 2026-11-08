@@ -14,7 +14,7 @@ import {
   type FamilyMemberRow,
   type ProductFamilyDb,
 } from './product-families.query';
-import { FAMILY_MAX_MEMBERS, type FamilyAxisName } from './product-families';
+import { FAMILY_MAX_MEMBERS, familyPickerScopeOf, type FamilyAxisName } from './product-families';
 
 const db = (member: { productId: string } | null) => {
   const findUnique = vi.fn().mockResolvedValue(member);
@@ -43,7 +43,7 @@ describe('assertFamilyMemberNotBundle (CV2-05v-2c vendor PATCH preflight)', () =
 
 const row = (id: string, o: Partial<FamilyMemberRow> = {}): FamilyMemberRow => ({
   familyId: 'f1', productId: id, slug: `slug-${id}`, label: `Renk ${id}`, axis: 'COLOUR', colourHex: '#112233', isDefault: false, sortOrder: 0,
-  price: 100, currency: 'TRY', width: 1, depth: 1, height: 1, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], thumbnailUrl: null, has3d: true, visible: true, ...o,
+  price: 100, currency: 'TRY', width: 1, depth: 1, height: 1, anchorType: 'FLOOR', allowedAnchors: ['FLOOR'], categorySlug: 'kanepe', thumbnailUrl: null, has3d: true, visible: true, ...o,
 });
 
 describe('familyChip (photo exactly for ordinal labels)', () => {
@@ -202,5 +202,39 @@ describe('vendorFamilyContexts (CV2-05v-3c vendor read-only line)', () => {
       ['b', { id: 'f1', label: 'Bej', memberCount: 4 }],
       ['c', { id: 'f2', label: 'Büyük', memberCount: 2 }],
     ]);
+  });
+});
+
+describe('pickerScope (CV2-04g S4)', () => {
+  const spotSizes = (n: number, o: Partial<FamilyMemberRow> = {}) =>
+    Array.from({ length: n }, (_, i) => row(`s${i}`, { axis: 'SIZE', colourHex: null, label: `Ø${60 + i * 15}`, categorySlug: 'spot', sortOrder: i, ...o }));
+
+  it('is EDITOR for a SIZE family whose every visible member is a spot, on the card and on the detail from the same helper', () => {
+    const members = spotSizes(4);
+    expect(cardFamilyOf('f1', members, 's0', null)!.pickerScope).toBe('EDITOR');
+    expect(familyDetailOf('f1', members, 's0').pickerScope).toBe('EDITOR');
+  });
+
+  it('is ALL for a colour family inside spot, for other categories and for a mixed-category family', () => {
+    const colours = spotSizes(3, { axis: 'COLOUR', colourHex: '#112233' });
+    expect(cardFamilyOf('f1', colours, 's0', null)!.pickerScope).toBe('ALL');
+    expect(familyDetailOf('f1', colours, 's0').pickerScope).toBe('ALL');
+    const elsewhere = spotSizes(3, { categorySlug: 'masa' });
+    expect(cardFamilyOf('f1', elsewhere, 's0', null)!.pickerScope).toBe('ALL');
+    const mixed = [...spotSizes(2), row('x', { axis: 'SIZE', colourHex: null, categorySlug: 'masa' })];
+    expect(cardFamilyOf('f1', mixed, 's0', null)!.pickerScope).toBe('ALL');
+    expect(familyDetailOf('f1', mixed, 's0').pickerScope).toBe('ALL');
+  });
+
+  it('is ALL for a COLOUR_SIZE family in spot (the union axis must be exactly SIZE) and for an empty list', () => {
+    const both = [...spotSizes(2), row('c', { axis: 'COLOUR', categorySlug: 'spot' })];
+    expect(cardFamilyOf('f1', both, 's0', null)!.pickerScope).toBe('ALL');
+    expect(familyPickerScopeOf([])).toBe('ALL');
+  });
+
+  it('ignores a withdrawn requested row on the by-id route (only visible members count)', () => {
+    const members = spotSizes(2);
+    const withdrawn = row('w', { axis: 'SIZE', colourHex: null, categorySlug: 'masa', visible: false });
+    expect(familyDetailOf('f1', members, 'w', withdrawn).pickerScope).toBe('EDITOR');
   });
 });

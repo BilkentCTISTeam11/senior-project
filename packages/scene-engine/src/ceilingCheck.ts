@@ -12,7 +12,8 @@ import { isAboveCeiling, liftUnderCeiling, localCeilingOver, verticalFit, type F
 import { itemDims } from './itemDims';
 import { effectiveCeilingRecess, pinFixedItems } from './mountRules';
 import { floorElevationAt } from './raisedAreas';
-import { isRecessGuest, recessPlacement, type RecessRootGeometryMap } from './recessPlacement';
+import { ceilingRecessGeometry, type CeilingClearanceDetails } from './recessCeiling';
+import { isCeilingRecessGuest, isRecessGuest, recessPlacement, type RecessRootGeometryMap } from './recessPlacement';
 import { surfaceHostOf, surfaceItemIndex } from './surfaceBindings';
 import { itemSurfaceSupport, surfaceGuestBase } from './surfacePlacement';
 import { SURFACE_BASE_TOLERANCE } from './surfaceSupport';
@@ -154,6 +155,45 @@ export function capturedOverflows(room: RoomDocument, scene: Pick<SceneDocument,
   return out;
 }
 
+/** CV2-04g (S2b): why a placed recessed spot no longer holds under a ceiling: the drop under it got too shallow or moved away. */
+export interface RecessDropFailure {
+  reason: 'recess-clearance' | 'recess-margin';
+  details?: CeilingClearanceDetails;
+}
+
+/**
+ * CV2-04g (S2b): the recessed ceiling spots of a design whose own ceiling check fails under `room` because of the ceiling
+ * itself: `recess-clearance` (the drop shrank or vanished: the plane under the spot offers less than its depth) or `recess-margin`
+ * (an area moved or narrowed so the ring is within 3 cm of an edge). Other reasons (overlap, depth, size) do not depend on the
+ * ceiling and are not reported. Keyed by item id. The ONE predicate the room form's impact (`roomChangeImpact`) and the server's
+ * room-save gate (`newCeilingOffenders`) share; nothing is clamped or moved.
+ */
+export function recessDropFailures(room: RoomDocument, scene: SceneDocument, dims: Dims): Map<string, RecessDropFailure> {
+  const out = new Map<string, RecessDropFailure>();
+  for (const item of scene.items) {
+    if (item.anchor !== 'CEILING' || item.parentItemId !== undefined) continue;
+    const d = itemDims(item, dims);
+    if (!d || !isCeilingRecessGuest(d)) continue;
+    const geometry = ceilingRecessGeometry(room, item, d);
+    if (geometry.supported) continue;
+    if (geometry.reason === 'recess-clearance')
+      out.set(item.id, { reason: 'recess-clearance', ...(geometry.details ? { details: geometry.details } : {}) });
+    else if (geometry.reason === 'recess-margin') out.set(item.id, { reason: 'recess-margin' });
+  }
+  return out;
+}
+
+/** The recessed spots that a room edit newly leaves without their drop ("new": a spot already failing under the old room is not blamed on the edit). */
+export function newRecessDropOffenders(
+  oldRoom: RoomDocument,
+  newRoom: RoomDocument,
+  scene: SceneDocument,
+  dims: Dims,
+): string[] {
+  const before = recessDropFailures(oldRoom, scene, dims);
+  return [...recessDropFailures(newRoom, scene, dims).keys()].filter((id) => !before.has(id));
+}
+
 /**
  * Items and captured objects of one design that a room edit puts above the ceiling, or further above it ("new or
  * worse": a legacy offender may be improved by raising the ceiling without being fixed in full).
@@ -165,7 +205,7 @@ export function newCeilingOffenders(
   dims: Dims,
   rootGeometry?: RecessRootGeometryMap,
   templates?: TemplateCatalog | null,
-): { items: string[]; captured: string[] } {
+): { items: string[]; captured: string[]; recessSpots: string[] } {
   const worse = (before: Map<string, number>, after: Map<string, number>) =>
     [...after].filter(([id, overflow]) => overflow > Math.max(0, before.get(id) ?? 0) + 1e-6).map(([id]) => id);
   return {
@@ -174,6 +214,8 @@ export function newCeilingOffenders(
       ceilingOverflows(newRoom, scene, dims, rootGeometry, templates),
     ),
     captured: worse(capturedOverflows(oldRoom, scene), capturedOverflows(newRoom, scene)),
+    // CV2-04g (S2b): a recessed spot left without its drop is refused like an item above the ceiling.
+    recessSpots: newRecessDropOffenders(oldRoom, newRoom, scene, dims),
   };
 }
 

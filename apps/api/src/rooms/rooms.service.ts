@@ -624,7 +624,7 @@ export class RoomsService {
   /**
    * 61-H (owner Q1/Q2): refuses a room edit that puts an item or a visible scanned object of any live design of this room
    * above the ceiling, or further above it (`newCeilingOffenders`: the validator's predicate on the editor's load
-   * pipeline). One catalogue query for all designs (architect 2); the caller loads them once (`loadRoomDesigns`) and holds the race guard.
+   * pipeline), and (CV2-04g S2b) one that leaves a recessed ceiling spot without its drop (`recessSpotIds`; nothing is clamped). One catalogue query for all designs (architect 2); the caller loads them once (`loadRoomDesigns`) and holds the race guard.
    */
   private async assertDesignsFit(
     roomId: string,
@@ -637,7 +637,7 @@ export class RoomsService {
     const { dims, templates } = await loaded.catalog();
     const offenders = designs
       .map((d) => ({ id: d.id, name: d.name, ...newCeilingOffenders(current, next, d.scene, dims, undefined, templates) }))
-      .filter((d) => d.items.length > 0 || d.captured.length > 0);
+      .filter((d) => d.items.length > 0 || d.captured.length > 0 || d.recessSpots.length > 0);
     if (offenders.length === 0) return;
     this.log.log({ event: 'room.ceiling_check.refused', roomId, designs: offenders.length });
     throw new BadRequestException({
@@ -647,7 +647,7 @@ export class RoomsService {
         count: offenders.length,
         designs: offenders
           .slice(0, MAX_LISTED_DESIGNS)
-          .map((d) => ({ id: d.id, name: d.name, itemIds: d.items, capturedIds: d.captured })),
+          .map((d) => ({ id: d.id, name: d.name, itemIds: d.items, capturedIds: d.captured, recessSpotIds: d.recessSpots })),
       },
     });
   }
