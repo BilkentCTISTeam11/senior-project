@@ -1,6 +1,6 @@
 # M01–M60 65-class reinspection ledger
 
-Status: **all 60 videos reinspected and certified exactly-65 by Claude (2026-11-07). The final cross-video sweep finished on 2026-11-08 (see the end of this ledger). Ready for era5/era6 publication, which needs owner go-ahead.**
+Status: **all 60 videos reinspected and certified exactly-65 by Claude (2026-11-07). The final cross-video sweep finished on 2026-11-08 (see the end of this ledger). **Published on 2026-11-07/08 (see "Publication" at the end).**
 
 
 Owner requested all 60 videos, every actual keyframe, followed by era5/era6 metadata publication and the committed server code update. Browser/native access is currently unavailable. No training frame was opened in this pass, no new all-65 certificate was asserted, and no labels, class-era files, deployed source or deployment marker were changed. No export/training/push ran.
@@ -715,3 +715,62 @@ Codex's Computer Use access could not be restored. The owner told the orchestrat
 - **M29 r16 → r17:** 25 `m29_sideboard_mirror` boxes (tinted sideboard door glass) became `glass_door`, object `m29_sideboard_glass`. Re-certified.
 - **M41 r2296 → r2297:** all 26 positive and 7 class-ignore `table_lamp` goblet boxes became `decoration`, objects `m41_goblet_1` and `m41_goblet_2`. Re-certified.
 - **M39:** the owner confirmed on 2026-11-08 that the "green wall" in frames 45–55 is a printed flower/brick mural. It stays unlabelled, like a painting's content, and M39 stays certified at r319.
+
+## Publication (owner go-ahead 2026-11-08; orchestrator %32)
+
+Runbook: `DETECTOR-65-PUBLICATION-RUNBOOK.md`. An independent architect accepted it with changes, and the changes were applied. Each code change was approved by independent code review.
+
+**Backup.** `~/renoda-veri/.tmp/pub65-20261107T214404Z/`, mode 700:
+- 313 label, meta, frames, dropped and class-era files, with sha256 verified (0 mismatches);
+- the `class-eras/` registries;
+- the deployed code without `.venv`;
+- a restart inventory without credentials.
+
+**Pre-checks.**
+- 61 homes, all with `meta.json` and all present in era4.
+- Exhaustive fields are valid for the export scope override.
+- Latest `created_at` is 2026-10-16.
+
+**Quiesce.** The 61 verified review processes (M01–M60 and E01) were stopped with TERM. Locks dropped to 0, and the label/meta hash set was compared at each boundary.
+
+**Snapshots.**
+- era5: staged 62-class package (51a2bc5c…), 61 homes, 4,090 reviewed frames.
+  - Registry sha256 `fcd66ba5b842577d9fe68a2a0a929cb630259388842464b6a89fd4c838f42fc0`, sourced from era4.
+  - **T5 = 2026-11-07T21:47:49Z**.
+- era6: staged 65-class package with era5 served at T5.
+  - Registry sha256 `a3a5e56de921aa98560ed18f35c3cfe9cc1ca26282af886ee1ade935b3042653`, sourced from era5.
+  - **T6 = 2026-11-07T21:47:50Z**.
+- Inputs were unchanged across both snapshots. Staged and final `export.py` differ only in comments and the era6 timestamp.
+
+**Combined code.** Branch `feature/detector-65-rollout`, local only:
+- the folds work, which already contained the wall-sconce code;
+- this ledger;
+- fixtures pinned to the pre-rollout state;
+- `CLASS_ERAS` served_from T5/T6 plus an ordering guard test;
+- deploy/run_folds preflight fixes.
+
+The preflight fixes:
+- The ai-server tmux server keeps a `renoda-data review` argv and blocked every pgrep guard. The guard now skips only `ps comm = "tmux: server"`.
+- `uv` is added to PATH.
+- Deploy pytest receives the commit env.
+- detector-train script tests skip `deploy_detector.sh` where `ml/tools` is not shipped.
+
+**Deploy.**
+- Attempt 1 stopped at the tree-hash check, because macOS tar added `._` files. Nothing was changed.
+- Attempt 2 replaced the code, but the server pytest failed. The code stayed marked `.deploy-incomplete` and `.deployed-commit` was not written.
+- Final: `deploy_detector.sh --commit 70eb4c2836010c88c93de088e5fa492a0fc97cc8`, run with `COPYFILE_DISABLE=1`.
+  - Tree sha256 `d8e69911…8570`, verified on the Mac, in staging and after the copy.
+  - Offline uv sync passed; detector-data 373 passed, detector-train 249 passed / 11 skipped.
+  - `.deployed-commit` = 70eb4c28 in both dirs. Code backups: `code-backup-b5b23791` (the original) and `code-backup-rollout65-retry`.
+
+**Services.**
+- All 61 were restarted from the inventory on the deployed code, with no PYTHONPATH override.
+- Three hit `PipelineBusy` during the simultaneous start and were restarted one at a time. All 61 are listening.
+
+**Verification.**
+- Installed `classes.json` is d3184900… (65 classes).
+- All 61 `labels.json` label dicts are identical to the backup.
+- All 4,090 M frames keep an exact-65 exhaustive scope.
+- `latest_classes(require_served=True)` resolves to 65 classes.
+- Read-only `era_decision` gives `frozen_era5_sizes_plus_era6` for all 61 homes.
+- No export or training ran.
