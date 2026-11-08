@@ -579,3 +579,59 @@ describe('P3-2g-f part C: capturedObjectVisibility and structure ids', () => {
     await expect(service.update('owner', 'room', { structures: legacy.structures })).rejects.toMatchObject({ response: { code: 'STRUCTURE_ID_DUPLICATE' } });
   });
 });
+describe('LV-5c: ceiling step in the room document', () => {
+  const step = { id: 'step', x: 0, z: 0, width: 4, depth: 4, elevation: 0.3, polygon: [[0, 0], [4, 4], [0, 4]], split: { a: [0, 0], b: [4, 4], side: 1 } };
+  const withStep = () => tx.room.findFirst.mockResolvedValue({ ...record, document: RoomDocumentSchema.parse({ ...document, ceilingAreas: [step] }) });
+  const writtenDocument = () => tx.room.updateMany.mock.calls.at(-1)?.[0].data.document;
+  const sorted = (poly: number[][]) => [...poly].sort((p, q) => p[0]! - q[0]! || p[1]! - q[1]!);
+
+  it('re-derives the region when only a wall changes and keeps the line fixed', async () => {
+    withStep();
+    await service.update('owner', 'room', { floorPolygon: [[0, 0], [3, 0], [3, 4], [0, 4]] });
+    const area = writtenDocument().ceilingAreas[0];
+    expect(area.split).toEqual(step.split);
+    expect(sorted(area.polygon)).toEqual(sorted([[0, 0], [3, 3], [3, 4], [0, 4]]));
+    expect([area.x, area.z, area.width, area.depth]).toEqual([0, 0, 3, 4]);
+  });
+
+  it('shifts the outline and the line with a new polygon origin', async () => {
+    withStep();
+    await service.update('owner', 'room', { floorPolygon: [[5, 6], [9, 6], [9, 10], [5, 10]] });
+    const area = writtenDocument().ceilingAreas[0];
+    expect(area.split).toEqual(step.split);
+    expect(sorted(area.polygon)).toEqual(sorted(step.polygon));
+  });
+
+  it('keeps the stored step for a stale rectangle, but an explicit empty list removes it', async () => {
+    withStep();
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 4, depth: 4.0005, elevation: 0.3 }] });
+    expect(writtenDocument().ceilingAreas[0].split).toEqual(step.split);
+    withStep();
+    await service.update('owner', 'room', { ceilingAreas: [] });
+    expect(writtenDocument().ceilingAreas).toEqual([]);
+    withStep();
+    await service.update('owner', 'room', { ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 3, depth: 4, elevation: 0.3 }] });
+    expect(writtenDocument().ceilingAreas[0].split).toBeUndefined();
+  });
+
+  it('rejects a step line that no longer crosses the room with CEILING_SPLIT_INVALID', async () => {
+    withStep();
+    await expect(service.update('owner', 'room', { floorPolygon: [[0, 0], [1, 0], [1, 0.2], [0, 0.2]] })).rejects.toMatchObject({
+      response: { code: 'CEILING_AREA_INVALID', details: expect.arrayContaining([expect.objectContaining({ code: 'CEILING_SPLIT_INVALID' })]) },
+    });
+  });
+
+  it('rejects a second ceiling area before deriving anything', async () => {
+    await expect(
+      service.update('owner', 'room', { ceilingAreas: [{ ...step, id: 'a' }, { ...step, id: 'b' }] }),
+    ).rejects.toMatchObject({ response: { code: 'CEILING_AREA_INVALID', message: 'Only one dropped ceiling area is supported.' } });
+  });
+
+  it('rejects a free polygon whose rectangle is not its bounding box', async () => {
+    await expect(
+      service.update('owner', 'room', {
+        ceilingAreas: [{ id: 'p', x: 0, z: 0, width: 2, depth: 4, elevation: 0.3, polygon: [[0, 0], [4, 0], [4, 4], [0, 4]] }],
+      }),
+    ).rejects.toMatchObject({ response: { details: expect.arrayContaining([expect.objectContaining({ code: 'CEILING_POLYGON_INVALID' })]) } });
+  });
+});

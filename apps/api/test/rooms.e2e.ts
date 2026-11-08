@@ -277,6 +277,95 @@ describe('rooms and designs', () => {
       .expect(200);
   });
 
+  it('LV-5c: derives a diagonal ceiling step on the server, shifts it, re-derives it on wall edits and guards stale clients', async () => {
+    const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
+    const roomId = rooms.body[0].id as string;
+    const patch = (body: Record<string, unknown>) =>
+      t.http().patch(`/api/v1/rooms/${roomId}`).set(bearer(token)).send(body);
+    const rect = (w: number, d: number, ox = 0, oz = 0) => [
+      [ox, oz],
+      [ox + w, oz],
+      [ox + w, oz + d],
+      [ox, oz + d],
+    ];
+    const area = (poly: number[][]) =>
+      Math.abs(poly.reduce((sum, [x1, z1], i) => {
+        const [x2, z2] = poly[(i + 1) % poly.length]!;
+        return sum + x1! * z2! - x2! * z1!;
+      }, 0)) / 2;
+
+    // A client polygon and bounding rectangle are replaced by the derived ones (room sent at a non-origin offset).
+    const created = await patch({
+      floorPolygon: rect(4, 3, 10, 20),
+      raisedAreas: [],
+      ceilingAreas: [
+        {
+          id: 'step',
+          x: 0,
+          z: 0,
+          width: 1,
+          depth: 1,
+          elevation: 0.3,
+          polygon: [[0, 0], [1, 0], [0, 1]],
+          split: { a: [10, 20], b: [14, 23], side: 1 },
+        },
+      ],
+    }).expect(200);
+    const step = created.body.document.ceilingAreas[0];
+    expect(step.split).toEqual({ a: [0, 0], b: [4, 3], side: 1 });
+    expect(area(step.polygon)).toBeCloseTo(6, 6);
+    expect([step.x, step.z, step.width, step.depth]).toEqual([0, 0, 4, 3]);
+
+    // An invalid split is a 400 with a stable code.
+    const invalid = await patch({
+      ceilingAreas: [{ ...step, split: { a: [30, 30], b: [31, 31], side: 1 } }],
+    }).expect(400);
+    expect(invalid.body.code).toBe('CEILING_AREA_INVALID');
+    expect(invalid.body.details).toContainEqual(
+      expect.objectContaining({ code: 'CEILING_SPLIT_INVALID', areaId: 'step' }),
+    );
+
+    // Re-anchoring the polygon moves nothing relative to the room.
+    const shifted = await patch({ floorPolygon: rect(4, 3, 30, 40) }).expect(200);
+    expect(shifted.body.document.ceilingAreas[0].split).toEqual(step.split);
+    expect(shifted.body.document.ceilingAreas[0].polygon).toEqual(step.polygon);
+
+    // A wall edit re-derives the region; the line stays where it was.
+    const narrower = await patch({ floorPolygon: rect(3, 3) }).expect(200);
+    const resized = narrower.body.document.ceilingAreas[0];
+    expect(resized.split).toEqual({ a: [0, 0], b: [4, 3], side: 1 });
+    expect(area(resized.polygon)).toBeCloseTo(5.625, 6);
+    expect([resized.x, resized.z, resized.width, resized.depth]).toEqual([0, 0, 3, 3]);
+
+    // A resize that leaves the line outside the room is rejected.
+    const gone = await patch({ floorPolygon: rect(1, 0.2), openings: [] }).expect(400);
+    expect(gone.body.code).toBe('CEILING_AREA_INVALID');
+    expect(gone.body.details).toContainEqual(expect.objectContaining({ code: 'CEILING_SPLIT_INVALID' }));
+
+    // Stale client: same id and rectangle (within 1 mm) but no split/polygon keeps the stored step.
+    const stale = await patch({
+      ceilingAreas: [{ id: 'step', x: 0.0004, z: 0, width: 3, depth: 3, elevation: 0.25 }],
+    }).expect(200);
+    expect(stale.body.document.ceilingAreas[0].split).toEqual(resized.split);
+    expect(stale.body.document.ceilingAreas[0].polygon).toEqual(resized.polygon);
+    expect(stale.body.document.ceilingAreas[0].elevation).toBe(0.25);
+
+    // Any other rectangle is a user edit and wins.
+    const edited = await patch({
+      ceilingAreas: [{ id: 'step', x: 0, z: 0, width: 2, depth: 3, elevation: 0.25 }],
+    }).expect(200);
+    expect(edited.body.document.ceilingAreas[0].split).toBeUndefined();
+    expect(edited.body.document.ceilingAreas[0].polygon).toBeUndefined();
+
+    // An explicit empty list still removes a stored step.
+    await patch({ ceilingAreas: [{ ...resized, x: 0, z: 0 }] }).expect(200);
+    const cleared = await patch({ ceilingAreas: [] }).expect(200);
+    expect(cleared.body.document.ceilingAreas).toEqual([]);
+
+    // Restore the original room for the tests below.
+    await patch({ floorPolygon: rect(4, 3), raisedAreas: [], ceilingAreas: [], ceilingFrame: null }).expect(200);
+  });
+
   it('stores columns and interior walls, keeps them through a polygon re-anchor and rejects bad ones (task 40)', async () => {
     const rooms = await t.http().get('/api/v1/rooms').set(bearer(token)).expect(200);
     const roomId = rooms.body[0].id as string;

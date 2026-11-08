@@ -9,6 +9,7 @@ import {
   type RoomDocument,
   RoomDocumentSchema,
   CeilingAreaSchema,
+  type CeilingArea,
   CeilingFrameSchema,
   RaisedAreaSchema,
   RoomStructureSchema,
@@ -20,6 +21,8 @@ import {
   captureStatus,
   captureFingerprint,
   captureReportView,
+  deriveSplitRegion,
+  footprintInsidePolygon,
   type CaptureReport,
   type CaptureStatus,
   ensureCounterClockwise,
@@ -260,21 +263,21 @@ export class RoomsService {
       : current.openings;
     // Existing areas are already origin-relative; move them into a new polygon input's frame
     // before buildDocument applies that input's origin shift.
-    const shiftIntoNewFrame = <T extends { x: number; z: number }>(areas: T[]): T[] =>
-      areas.map((area) => ({
-        ...area,
-        x: area.x + Math.min(...polygon.map(([x]) => x)),
-        z: area.z + Math.min(...polygon.map(([, z]) => z)),
-      }));
+    const newMinX = Math.min(...polygon.map(([x]) => x));
+    const newMinZ = Math.min(...polygon.map(([, z]) => z));
+    const shiftIntoNewFrame = <T extends ShiftableArea>(areas: T[]): T[] =>
+      areas.map((area) => shiftArea(area, newMinX, newMinZ, false));
     const raisedAreasInput =
       dto.raisedAreas !== undefined
         ? dto.raisedAreas
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.raisedAreas)
           : current.raisedAreas;
+    // LV-5c stale-client guard: stored areas, expressed in the frame the incoming areas are sent in.
+    const storedCeilingAreas = dto.floorPolygon ? shiftIntoNewFrame(current.ceilingAreas) : current.ceilingAreas;
     const ceilingAreasInput =
       dto.ceilingAreas !== undefined
-        ? dto.ceilingAreas
+        ? keepStoredCeilingSteps(dto.ceilingAreas, storedCeilingAreas)
         : dto.floorPolygon
           ? shiftIntoNewFrame(current.ceilingAreas)
           : current.ceilingAreas;
@@ -673,11 +676,43 @@ export class RoomsService {
         details,
       });
     }
-    const ceilingAreas = parsedCeilingAreas.data.map((area) => ({
-      ...area,
-      x: round(area.x - minX),
-      z: round(area.z - minZ),
-    }));
+    // Checked before any per-area derive; same code and message as validateCeilingAreas.
+    if (parsedCeilingAreas.data.length > 1) {
+      const message = 'Only one dropped ceiling area is supported.';
+      throw new BadRequestException({
+        code: 'CEILING_AREA_INVALID',
+        message,
+        details: [{ code: 'TOO_MANY_CEILING_AREAS', message }],
+      });
+    }
+    // LV-5c: shift outline and step line with x/z, then re-derive a step's region from the (shifted)
+    // room outline: client polygon and bounding rectangle are never trusted for a `split` area. A
+    // step that no longer fits keeps its line and fails validateCeilingAreas (CEILING_SPLIT_INVALID).
+    const ceilingAreas = parsedCeilingAreas.data.map((input) => {
+      const area = shiftArea(input, -minX, -minZ);
+      if (!area.split) return area;
+      const derived = deriveSplitRegion(shifted, area.split);
+      if (!derived.ok) {
+        const { polygon: _clientPolygon, ...rest } = area;
+        return rest;
+      }
+      // Round to 1e-6, unless that would push a vertex outside the room (a chord end sits on a wall).
+      const snap = (n: number) => Math.round(n * 1e6) / 1e6;
+      const rounded = derived.polygon.map(([x, z]) => [snap(x), snap(z)] as Vec2);
+      const polygon = footprintInsidePolygon(rounded, shifted) ? rounded : derived.polygon;
+      const xs = polygon.map(([x]) => x);
+      const zs = polygon.map(([, z]) => z);
+      const x = Math.min(...xs);
+      const z = Math.min(...zs);
+      return {
+        ...area,
+        polygon,
+        x,
+        z,
+        width: snap(Math.max(...xs) - x),
+        depth: snap(Math.max(...zs) - z),
+      };
+    });
     // A client removes the frame by sending `null`; zod's `.optional()` only accepts `undefined`.
     const parsedCeilingFrame = CeilingFrameSchema.optional().safeParse(
       ceilingFrameInput === null ? undefined : ceilingFrameInput,
@@ -895,6 +930,53 @@ function openingRow(o: RoomDocument['openings'][number]) {
 }
 
 const round = (n: number): number => Math.round(n * 1000) / 1000;
+
+interface ShiftableArea {
+  x: number;
+  z: number;
+  polygon?: Vec2[];
+  split?: { a: Vec2; b: Vec2; side: 1 | -1 };
+}
+
+/** Moves an area, its outline and its step line by (dx, dz); rounded to mm like the area rectangle unless `rounded` is false. */
+function shiftArea<T extends ShiftableArea>(area: T, dx: number, dz: number, rounded = true): T {
+  const r = (n: number) => (rounded ? round(n) : n);
+  const move = ([x, z]: Vec2): Vec2 => [r(x + dx), r(z + dz)];
+  return {
+    ...area,
+    x: r(area.x + dx),
+    z: r(area.z + dz),
+    ...(area.polygon ? { polygon: area.polygon.map(move) } : {}),
+    ...(area.split ? { split: { ...area.split, a: move(area.split.a), b: move(area.split.b) } } : {}),
+  };
+}
+
+/**
+ * LV-5c stale-client guard. An old web tab or draft re-sends a step area as its bounding rectangle,
+ * without `split`/`polygon`. When an incoming area has the same id and the same rectangle (within
+ * 1 mm) as a stored step area, the stored `split`/`polygon` is kept (the incoming elevation wins).
+ * Any other difference is a user edit. Only matched ids are touched: an explicit empty list still
+ * removes every area.
+ */
+function keepStoredCeilingSteps(incoming: unknown, stored: readonly CeilingArea[]): unknown {
+  if (!Array.isArray(incoming)) return incoming;
+  const near = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) <= 0.001 + 1e-9;
+  return incoming.map((item: unknown) => {
+    if (typeof item !== 'object' || item === null) return item;
+    const area = item as Record<string, unknown>;
+    if (area.split !== undefined || area.polygon !== undefined) return item;
+    const match = stored.find(
+      (s) =>
+        s.split !== undefined &&
+        s.id === area.id &&
+        near(area.x, s.x) &&
+        near(area.z, s.z) &&
+        near(area.width, s.width) &&
+        near(area.depth, s.depth),
+    );
+    return match ? { ...area, polygon: match.polygon, split: match.split } : item;
+  });
+}
 
 /**
  * P3-2f §3.4: a sent opening kind must be allowed for its type; runs after the geometry checks of `buildDocument`.

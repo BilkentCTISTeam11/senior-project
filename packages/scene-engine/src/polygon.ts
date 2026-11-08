@@ -89,6 +89,28 @@ export function validatePolygon(polygon: readonly Vec2[]): PolygonIssue[] {
   }
   if (issues.length > 0) return issues;
 
+  // A zero-width spike (A→B→A'): two consecutive edges fold back on each other.
+  for (let i = 0; i < n; i++) {
+    const a = polygon[(i + n - 1) % n]!;
+    const b = polygon[i]!;
+    const c = polygon[(i + 1) % n]!;
+    const e1x = b[0] - a[0];
+    const e1z = b[1] - a[1];
+    const e2x = c[0] - b[0];
+    const e2z = c[1] - b[1];
+    const cross = e1x * e2z - e1z * e2x;
+    const dot = e1x * e2x + e1z * e2z;
+    if (dot < 0 && Math.abs(cross) <= 1e-9 * Math.hypot(e1x, e1z) * Math.hypot(e2x, e2z)) {
+      issues.push({
+        code: 'SELF_INTERSECTING',
+        message: 'Two walls fold back on each other.',
+        edgeA: (i + n - 1) % n,
+        edgeB: i,
+      });
+    }
+  }
+  if (issues.length > 0) return issues;
+
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       // Skip adjacent edges (they share a vertex by construction).

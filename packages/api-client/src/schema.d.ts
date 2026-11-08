@@ -4620,6 +4620,13 @@ export interface components {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                };
                 width: number;
                 x: number;
                 z: number;
@@ -4771,6 +4778,13 @@ export interface components {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                };
                 width: number;
                 x: number;
                 z: number;
@@ -5007,6 +5021,13 @@ export interface components {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                };
                 width: number;
                 x: number;
                 z: number;
@@ -5156,6 +5177,13 @@ export interface components {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                };
                 width: number;
                 x: number;
                 z: number;
@@ -6832,6 +6860,13 @@ export interface components {
                 depth: number;
                 elevation: number;
                 id: string;
+                polygon?: number[][];
+                split?: {
+                    a: number[];
+                    b: number[];
+                    /** @enum {number} */
+                    side: 1 | -1;
+                };
                 width: number;
                 x: number;
                 z: number;

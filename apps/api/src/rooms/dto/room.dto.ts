@@ -33,6 +33,39 @@ import {
 } from '@keyif/scene-schema';
 import { CapabilityClass, OpeningType, SwingDirection } from '../../generated/prisma/client';
 
+/**
+ * LV-5c: one dropped-ceiling area. `polygon` is the true outline (room coordinates, CCW) and `split` a
+ * straight ceiling step (line a-b, `side` = sign of cross(b - a, p - a) of the lower region). The
+ * server re-derives `polygon` and the bounding x/z/width/depth from `split`; client values are not trusted.
+ */
+const CEILING_AREA_ITEM_SCHEMA: SchemaObject = {
+  type: 'object',
+  required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
+  properties: {
+    id: { type: 'string' },
+    x: { type: 'number' },
+    z: { type: 'number' },
+    width: { type: 'number' },
+    depth: { type: 'number' },
+    elevation: { type: 'number' },
+    polygon: {
+      type: 'array',
+      minItems: 3,
+      maxItems: 64,
+      items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+    },
+    split: {
+      type: 'object',
+      required: ['a', 'b', 'side'],
+      properties: {
+        a: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        b: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        side: { type: 'number', enum: [1, -1] },
+      },
+    },
+  },
+};
+
 export class OpeningInputDto {
   @ApiPropertyOptional({
     description:
@@ -183,18 +216,7 @@ class RoomBaseDto {
     description:
       'At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: CEILING_AREA_ITEM_SCHEMA,
   })
   @Allow()
   ceilingAreas?: unknown;
@@ -302,18 +324,7 @@ export class UpdateRoomDto {
   @ApiPropertyOptional({
     description: 'Replaces the dropped ceiling rectangle (empty array removes it)',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: CEILING_AREA_ITEM_SCHEMA,
   })
   @Allow()
   ceilingAreas?: unknown;
@@ -459,18 +470,7 @@ export class CaptureRoomDto {
     description:
       'At most one axis-aligned dropped ceiling rectangle, in metres; elevation is how far it drops',
     type: 'array',
-    items: {
-      type: 'object',
-      required: ['id', 'x', 'z', 'width', 'depth', 'elevation'],
-      properties: {
-        id: { type: 'string' },
-        x: { type: 'number' },
-        z: { type: 'number' },
-        width: { type: 'number' },
-        depth: { type: 'number' },
-        elevation: { type: 'number' },
-      },
-    },
+    items: CEILING_AREA_ITEM_SCHEMA,
   })
   @Allow()
   ceilingAreas?: unknown;

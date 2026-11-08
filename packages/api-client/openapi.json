@@ -672,6 +672,52 @@
                 "id": {
                   "type": "string"
                 },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": "object"
+                },
                 "width": {
                   "type": "number"
                 },
@@ -1203,6 +1249,52 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": "object"
                 },
                 "width": {
                   "type": "number"
@@ -2031,6 +2123,52 @@
                 "id": {
                   "type": "string"
                 },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": "object"
+                },
                 "width": {
                   "type": "number"
                 },
@@ -2375,6 +2513,52 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": "object"
                 },
                 "width": {
                   "type": "number"
@@ -8748,6 +8932,52 @@
                 },
                 "id": {
                   "type": "string"
+                },
+                "polygon": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "maxItems": 64,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "split": {
+                  "properties": {
+                    "a": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "b": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "side": {
+                      "enum": [
+                        1,
+                        -1
+                      ],
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b",
+                    "side"
+                  ],
+                  "type": "object"
                 },
                 "width": {
                   "type": "number"

@@ -181,20 +181,41 @@ export const CapturedObjectSchema = z.object({
 });
 export type CapturedObject = z.infer<typeof CapturedObjectSchema>;
 
-/** One axis-aligned raised floor rectangle. x/z are its minimum corner in room coordinates. */
-export const RaisedAreaSchema = z.object({
+/**
+ * Shared base of a raised-floor / dropped-ceiling area. x/z/width/depth are the minimum corner and
+ * size of the (bounding) rectangle in room coordinates. When `polygon` is set it is the true
+ * outline (room coordinates, CCW, simple), and the rectangle fields are its bounding rectangle.
+ * LV-5c: only dropped-ceiling areas may carry a polygon until LV-4 lands for raised areas.
+ */
+const AreaBaseSchema = z.object({
   id: z.string().min(1),
   x: z.number().finite(),
   z: z.number().finite(),
   width: z.number().finite().positive(),
   depth: z.number().finite().positive(),
   elevation: z.number().finite().positive(),
+  polygon: z.array(Vec2Schema).min(3).max(64).optional(),
 });
+
+/** One raised floor area. Axis-aligned rectangle (x/z = minimum corner); `polygon` is not yet supported. */
+export const RaisedAreaSchema = AreaBaseSchema;
 export type RaisedArea = z.infer<typeof RaisedAreaSchema>;
 
-/** Same rectangle shape as `RaisedAreaSchema`, for a positioned dropped-ceiling area (task 15). */
-export const CeilingAreaSchema = RaisedAreaSchema;
-export type CeilingArea = RaisedArea;
+/**
+ * LV-5c: a straight ceiling step. `a`/`b` are two points on the step line (room coordinates);
+ * `side` is the sign of cross(b - a, p - a) for points p in the lower region. The server derives
+ * the region polygon from the room outline and the line; client polygon values are not trusted.
+ */
+export const CeilingSplitSchema = z.object({
+  a: Vec2Schema,
+  b: Vec2Schema,
+  side: z.union([z.literal(1), z.literal(-1)]),
+});
+export type CeilingSplit = z.infer<typeof CeilingSplitSchema>;
+
+/** A positioned dropped-ceiling area (task 15): a rectangle, a free `polygon`, or a `split` region. */
+export const CeilingAreaSchema = AreaBaseSchema.extend({ split: CeilingSplitSchema.optional() });
+export type CeilingArea = z.infer<typeof CeilingAreaSchema>;
 
 /**
  * Whole-room "asma tavan"/tray-ceiling border (task 15 follow-up): a band of `width` metres drops

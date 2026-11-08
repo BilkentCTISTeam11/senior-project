@@ -16,7 +16,7 @@ export {
   BASEBOARD_THICKNESS_MIN,
   DEFAULT_BASEBOARD_THICKNESS,
 } from '@keyif/scene-schema';
-import { ceilingFrameOpenPolygon } from './ceilingAreas';
+import { ceilingAreaOutline, ceilingFrameOpenPolygon } from './ceilingAreas';
 import { offsetPolygon } from './offset';
 import { ensureCounterClockwise, pointInPolygon, signedArea, wallsOf } from './polygon';
 import { raisedAreaCorners } from './raisedAreas';
@@ -582,7 +582,7 @@ export function extrudeRoom(
   const droppedCeilingTops: MeshData[] = [];
   const droppedCeilingRisers: MeshData[] = [];
   for (const dropped of room.ceilingAreas ?? []) {
-    const corners = raisedAreaCorners(dropped);
+    const corners = ensureCounterClockwise(ceilingAreaOutline(dropped));
     const droppedY = h - dropped.elevation;
     droppedCeilingTops.push(planeMesh(corners, droppedY, false));
     for (let i = 0; i < corners.length; i++) {
@@ -591,6 +591,7 @@ export function extrudeRoom(
       const dx = end[0] - start[0];
       const dz = end[1] - start[1];
       const length = Math.hypot(dx, dz);
+      if (length < 1e-9) continue; // a zero-length edge has no direction and no riser
       const dir: Vec2 = [dx / length, dz / length];
       // Omit only the portions of this edge that coincide with a room wall (same as raisedRisers).
       const covered = wallsOf(poly)

@@ -1,18 +1,22 @@
 import { MIN_HEADROOM, HEADROOM_EPSILON } from './headroom';
 import {
+  type CeilingArea,
   type CeilingFrame,
-  type RaisedArea,
   type RoomDocument,
   type Vec2,
 } from '@keyif/scene-schema';
 import { footprintInsidePolygon } from './geometry';
 import { offsetPolygon } from './offset';
-import { ensureCounterClockwise, pointInPolygon } from './polygon';
-import { raisedAreaCorners } from './raisedAreas';
+import { ensureCounterClockwise, pointInPolygon, polygonArea, validatePolygon } from './polygon';
+import { areaOutline, raisedAreaCorners } from './raisedAreas';
+import { clipConvex } from './structureOpenings';
+import { deriveSplitRegion } from './ceilingSplit';
 
 export type CeilingAreaIssueCode =
   | 'TOO_MANY_CEILING_AREAS'
   | 'CEILING_AREA_OUTSIDE'
+  | 'CEILING_POLYGON_INVALID'
+  | 'CEILING_SPLIT_INVALID'
   | 'CEILING_ELEVATION_RANGE'
   | 'CEILING_HEADROOM'
   | 'CEILING_FLOOR_HEADROOM_CONFLICT'
@@ -26,9 +30,26 @@ export interface CeilingAreaIssue {
   areaId?: string;
 }
 
-/** True if two axis-aligned rectangles (in the same x/z room frame) overlap at all. */
-function rectanglesOverlap(a: RaisedArea, b: RaisedArea): boolean {
-  return a.x < b.x + b.width && a.x + a.width > b.x && a.z < b.z + b.depth && a.z + a.depth > b.z;
+/** Smallest area (m²) a dropped region, or the piece of the room a step leaves, may have. */
+const MIN_REGION_AREA = 0.05;
+/** Shortest allowed step line (metres). */
+const MIN_SPLIT_LENGTH = 0.1;
+
+/** LV-5c: a dropped-ceiling area's outline: its polygon, or the rectangle corners. */
+export function ceilingAreaOutline(
+  area: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth'> & { polygon?: readonly Vec2[] },
+): Vec2[] {
+  return areaOutline(area);
+}
+
+/** True if the area outline and the axis-aligned rectangle overlap with positive area. */
+function outlineOverlapsRectangle(
+  outline: readonly Vec2[],
+  rect: Pick<CeilingArea, 'x' | 'z' | 'width' | 'depth'>,
+): boolean {
+  const subject = ensureCounterClockwise(outline);
+  const clipped = clipConvex(subject, raisedAreaCorners(rect));
+  return clipped.length >= 3 && polygonArea(clipped) > 1e-9;
 }
 
 /**
@@ -84,7 +105,51 @@ export function validateCeilingAreas(
     });
   }
   for (const area of room.ceilingAreas) {
-    if (!footprintInsidePolygon(raisedAreaCorners(area), room.floorPolygon)) {
+    const outline = ceilingAreaOutline(area);
+    if (area.polygon) {
+      const shape = validatePolygon(area.polygon);
+      const xs = area.polygon.map(([x]) => x);
+      const zs = area.polygon.map(([, z]) => z);
+      const minX = Math.min(...xs);
+      const minZ = Math.min(...zs);
+      // The rectangle fields must be the polygon's bounding box (within 1 mm).
+      const boxMismatch =
+        Math.abs(area.x - minX) > 0.001 ||
+        Math.abs(area.z - minZ) > 0.001 ||
+        Math.abs(area.width - (Math.max(...xs) - minX)) > 0.001 ||
+        Math.abs(area.depth - (Math.max(...zs) - minZ)) > 0.001;
+      if (shape.length > 0 || polygonArea(area.polygon) < MIN_REGION_AREA || boxMismatch) {
+        issues.push({
+          code: 'CEILING_POLYGON_INVALID',
+          message: 'The dropped ceiling outline must be a simple shape of at least 0.05 m² that matches its bounding rectangle.',
+          areaId: area.id,
+        });
+      }
+    }
+    if (area.split) {
+      const length = Math.hypot(area.split.b[0] - area.split.a[0], area.split.b[1] - area.split.a[1]);
+      const derived = length < MIN_SPLIT_LENGTH ? null : deriveSplitRegion(room.floorPolygon, area.split);
+      if (!derived || !derived.ok) {
+        issues.push({
+          code: 'CEILING_SPLIT_INVALID',
+          message:
+            derived && !derived.ok
+              ? derived.reason
+              : 'The ceiling step line must be at least 0.10 m long.',
+          areaId: area.id,
+        });
+      } else if (
+        polygonArea(derived.polygon) < MIN_REGION_AREA ||
+        derived.restArea < MIN_REGION_AREA
+      ) {
+        issues.push({
+          code: 'CEILING_SPLIT_INVALID',
+          message: 'Both sides of the ceiling step must be at least 0.05 m².',
+          areaId: area.id,
+        });
+      }
+    }
+    if (!footprintInsidePolygon(outline, room.floorPolygon)) {
       issues.push({
         code: 'CEILING_AREA_OUTSIDE',
         message: 'The dropped ceiling area must lie completely inside the room.',
@@ -106,7 +171,7 @@ export function validateCeilingAreas(
       });
     }
     for (const floor of room.raisedAreas) {
-      if (!rectanglesOverlap(area, floor)) continue;
+      if (!outlineOverlapsRectangle(outline, floor)) continue;
       if (room.ceilingHeight - area.elevation - floor.elevation < MIN_HEADROOM - HEADROOM_EPSILON) {
         issues.push({
           code: 'CEILING_FLOOR_HEADROOM_CONFLICT',
@@ -153,9 +218,11 @@ export function ceilingElevationAt(
   z: number,
 ): number {
   for (const area of room.ceilingAreas) {
-    if (x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth) {
-      return room.ceilingHeight - area.elevation;
-    }
+    // With a polygon the outline alone decides; the rectangle is only its bounding box.
+    const under = area.polygon
+      ? pointInPolygon([x, z], area.polygon)
+      : x >= area.x && x <= area.x + area.width && z >= area.z && z <= area.z + area.depth;
+    if (under) return room.ceilingHeight - area.elevation;
   }
   if (room.ceilingFrame) {
     const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);

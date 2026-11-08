@@ -4,6 +4,7 @@ export * from './geometry';
 export * from './headroom';
 export * from './raisedAreas';
 export * from './ceilingAreas';
+export * from './ceilingSplit';
 export * from './structures';
 export * from './extrude';
 export * from './validation';

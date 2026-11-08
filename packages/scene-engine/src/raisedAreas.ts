@@ -4,7 +4,11 @@ import { footprintCorners, footprintInsidePolygon, type Footprint } from './geom
 import { pointInPolygon, segmentsIntersect } from './polygon';
 
 export type RaisedAreaIssueCode =
-  'TOO_MANY_RAISED_AREAS' | 'RAISED_AREA_OUTSIDE' | 'RAISED_ELEVATION_RANGE' | 'RAISED_HEADROOM';
+  | 'TOO_MANY_RAISED_AREAS'
+  | 'RAISED_AREA_OUTSIDE'
+  | 'RAISED_ELEVATION_RANGE'
+  | 'RAISED_HEADROOM'
+  | 'RAISED_POLYGON_UNSUPPORTED';
 
 export interface RaisedAreaIssue {
   code: RaisedAreaIssueCode;
@@ -13,13 +17,23 @@ export interface RaisedAreaIssue {
 }
 
 /** Four corners in counter-clockwise XZ order. */
-export function raisedAreaCorners(area: RaisedArea): Vec2[] {
+export function raisedAreaCorners(area: Pick<RaisedArea, 'x' | 'z' | 'width' | 'depth'>): Vec2[] {
   return [
     [area.x, area.z],
     [area.x + area.width, area.z],
     [area.x + area.width, area.z + area.depth],
     [area.x, area.z + area.depth],
   ];
+}
+
+/**
+ * LV-5c: the outline of a raised or dropped-ceiling area, counter-clockwise: its `polygon` when it
+ * has one, otherwise the rectangle corners. The single footprint helper for both area kinds.
+ */
+export function areaOutline(
+  area: Pick<RaisedArea, 'x' | 'z' | 'width' | 'depth'> & { polygon?: readonly Vec2[] },
+): Vec2[] {
+  return area.polygon ? area.polygon.map(([x, z]) => [x, z] as Vec2) : raisedAreaCorners(area);
 }
 
 export function validateRaisedAreas(
@@ -33,6 +47,13 @@ export function validateRaisedAreas(
     });
   }
   for (const area of room.raisedAreas) {
+    if (area.polygon) {
+      issues.push({
+        code: 'RAISED_POLYGON_UNSUPPORTED',
+        message: 'A raised floor area must be a rectangle.',
+        areaId: area.id,
+      });
+    }
     if (!footprintInsidePolygon(raisedAreaCorners(area), room.floorPolygon)) {
       issues.push({
         code: 'RAISED_AREA_OUTSIDE',

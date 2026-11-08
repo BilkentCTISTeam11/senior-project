@@ -11,6 +11,7 @@ import {
   type SceneDocument,
 } from '@keyif/scene-schema';
 import { ceilingElevationAt } from './ceilingAreas';
+import { footprintCorners } from './geometry';
 import { CEILING_EDGE_THICKNESS } from './extrude';
 import { railAt } from './curtainRails';
 import { geometricSize, type ProductWithBounds } from './geometricSize';
@@ -74,7 +75,7 @@ export function recessOf(
  */
 export function pinnedHeight(
   room: RoomDocument,
-  item: Pick<PlacedItem, 'position' | 'anchor'> & Partial<Pick<PlacedItem, 'wallIndex'>>,
+  item: Pick<PlacedItem, 'position' | 'anchor'> & Partial<Pick<PlacedItem, 'wallIndex' | 'rotationY'>>,
   product: HeightProduct,
   recess = 0,
   rails?: readonly CurtainRail[],
@@ -89,9 +90,23 @@ export function pinnedHeight(
     const rail = railAt(rails, item.wallIndex, along);
     if (rail) return Math.max(0, rail.height - geometricSize(product).height);
   }
+  // LV-5c: an item straddling a ceiling step is held to the lowest ceiling under its footprint.
+  // Known limit: only the centre and the four corners are sampled, so a non-convex low region
+  // narrower than the item (and not containing a corner) can be missed.
+  const footprint = footprintCorners({
+    cx: item.position.x,
+    cz: item.position.z,
+    width: geometricSize(product).width,
+    depth: geometricSize(product).depth,
+    rotationY: item.rotationY ?? 0,
+  });
+  const localCeiling = Math.min(
+    ceilingElevationAt(room, item.position.x, item.position.z),
+    ...footprint.map(([x, z]) => ceilingElevationAt(room, x, z)),
+  );
   return Math.max(
     0,
-    ceilingElevationAt(room, item.position.x, item.position.z) -
+    localCeiling -
       geometricSize(product).height +
       Math.max(0, Math.min(maxRecess({ ...product, anchor: item.anchor }), recess)),
   );
