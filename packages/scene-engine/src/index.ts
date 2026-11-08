@@ -59,3 +59,4 @@ export * from './carcass';
 export * from './runs';
 export * from './defaultSpots';
 export * from './compositions';
+export * from './kitchenFromScan';

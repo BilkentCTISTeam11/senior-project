@@ -1,0 +1,314 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`owner room 01a1bd1f (real scan, owner labels of 2026-11-09) > golden: runs, item configs and summary 1`] = `
+{
+  "items": [
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.6,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 0.86,
+        "options": {
+          "hinge": "L",
+        },
+        "templateRev": 1,
+        "width": 0.8,
+      },
+      "id": "kit-w6-base-m0",
+      "productId": "tpl-alt-dolap",
+      "runOffset": 0,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.6,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 0.86,
+        "options": {
+          "hinge": "L",
+        },
+        "templateRev": 1,
+        "width": 0.5,
+      },
+      "id": "kit-w6-base-m1",
+      "productId": "tpl-alt-dolap",
+      "runOffset": 0.8,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.6,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 0.86,
+        "options": {},
+        "templateRev": 1,
+        "width": 0.6,
+      },
+      "id": "kit-w6-base-m2",
+      "productId": "tpl-firin-alti",
+      "runOffset": 1.3,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.6,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 0.86,
+        "options": {},
+        "templateRev": 1,
+        "width": 0.8,
+      },
+      "id": "kit-w6-base-m3",
+      "productId": "tpl-cekmeceli-alt",
+      "runOffset": 1.9,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.6,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 0.86,
+        "options": {
+          "hinge": "L",
+        },
+        "templateRev": 1,
+        "width": 0.5,
+      },
+      "id": "kit-w6-base-m4",
+      "productId": "tpl-alt-dolap",
+      "runOffset": 2.7,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.35,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 0.9,
+        "options": {
+          "hinge": "L",
+        },
+        "templateRev": 1,
+        "width": 1.2,
+      },
+      "id": "kit-w6-wall-m0",
+      "productId": "tpl-ust-dolap",
+      "runOffset": 0,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.35,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 0.9,
+        "options": {
+          "hinge": "L",
+        },
+        "templateRev": 1,
+        "width": 1.2,
+      },
+      "id": "kit-w6-wall-m1",
+      "productId": "tpl-ust-dolap",
+      "runOffset": 1.2,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.6,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 0.86,
+        "options": {
+          "hinge": "R",
+        },
+        "templateRev": 1,
+        "width": 0.6,
+      },
+      "id": "kit-w7-base-m0",
+      "productId": "tpl-evye-alti",
+      "runOffset": 0.6,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.6,
+        "frontFinish": "grey-light",
+        "height": 0.86,
+        "options": {},
+        "templateRev": 1,
+        "width": 0.04,
+      },
+      "id": "kit-w7-base-m1",
+      "productId": "tpl-alt-dolgu",
+      "runOffset": 1.2,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.6,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 0.86,
+        "options": {},
+        "templateRev": 1,
+        "width": 0.6,
+      },
+      "id": "kit-w7-base-m2",
+      "productId": "tpl-bulasik-makinesi-kapagi",
+      "runOffset": 1.24,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.6,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 0.86,
+        "options": {
+          "hinge": "L",
+        },
+        "templateRev": 1,
+        "width": 0.4,
+      },
+      "id": "kit-w7-base-m3",
+      "productId": "tpl-alt-dolap",
+      "runOffset": 1.84,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.6,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 2.13,
+        "options": {},
+        "templateRev": 1,
+        "width": 0.6,
+      },
+      "id": "kit-w7-base-m4",
+      "productId": "tpl-buzdolabi-boy",
+      "runOffset": 2.24,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.6,
+        "height": 2.13,
+        "options": {},
+        "templateRev": 1,
+        "width": 0.018,
+      },
+      "id": "kit-w7-base-m5",
+      "productId": "tpl-yan-panel",
+      "runOffset": 2.84,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.35,
+        "frontFinish": "grey-light",
+        "handle": "bar-steel",
+        "height": 0.9,
+        "options": {
+          "hinge": "R",
+        },
+        "templateRev": 1,
+        "width": 0.6,
+      },
+      "id": "kit-w7-wall-m0",
+      "productId": "tpl-ust-dolap",
+      "runOffset": 0,
+    },
+    {
+      "config": {
+        "carcass": "white",
+        "depth": 0.35,
+        "frontFinish": "grey-light",
+        "height": 0.9,
+        "options": {
+          "doors": 0,
+          "panelOnly": true,
+        },
+        "templateRev": 1,
+        "width": 0.11,
+      },
+      "id": "kit-w7-wall-m1",
+      "productId": "tpl-ust-dolgu",
+      "runOffset": 0.6,
+    },
+  ],
+  "kitchenRuns": [
+    {
+      "corners": {
+        "end": "kit-w7-base",
+      },
+      "fixedEnd": "END",
+      "id": "kit-w6-base",
+      "inset": 0,
+      "kind": "BASE",
+      "plinth": {
+        "finish": "grey-light",
+        "height": 0.1,
+        "recess": 0.05,
+      },
+      "wall": {
+        "wallId": "w6",
+      },
+      "worktop": {
+        "finish": "white-stone",
+      },
+    },
+    {
+      "fixedEnd": "END",
+      "id": "kit-w6-wall",
+      "inset": 0.4,
+      "kind": "WALL",
+      "wall": {
+        "wallId": "w6",
+      },
+    },
+    {
+      "corners": {
+        "start": "kit-w6-base",
+      },
+      "fixedEnd": "START",
+      "id": "kit-w7-base",
+      "inset": 0,
+      "kind": "BASE",
+      "plinth": {
+        "finish": "grey-light",
+        "height": 0.1,
+        "recess": 0.05,
+      },
+      "wall": {
+        "wallId": "w7",
+      },
+      "worktop": {
+        "finish": "white-stone",
+      },
+    },
+    {
+      "fixedEnd": "START",
+      "id": "kit-w7-wall",
+      "inset": 0,
+      "kind": "WALL",
+      "wall": {
+        "wallId": "w7",
+      },
+    },
+  ],
+  "summary": {
+    "matched": 3,
+    "maxAbsErrCm": 17.8,
+    "partial": 6,
+    "unmatched": 6,
+  },
+}
+`;
