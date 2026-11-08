@@ -101,7 +101,7 @@ Bands: kapi 4,000-12,000; pencere 3,000-9,000. All multiples of 50.
 | window-pvc-double-1200x1300 | 6,500 | 2-leaf PVC window 1.2 x 1.3 m, double glazing, standard profile: mid-size, mid-band. |
 | window-pvc-single-600x1300 | 3,500 | Small 1-leaf PVC window 0.6 x 1.3 m: smallest unit, bottom of the window band. |
 
-Sanity: sums to 54,250 TRY for one of each. Prices are "tahmini" like the rest of the seed (indicative); they enter design totals and vendor inquiry lines (`opening:<id>`), so they are user-visible. These are proposals, not market data checked against current vendor price lists (Q3).
+Sanity: sums to 56,250 TRY for one of each. Prices are "tahmini" like the rest of the seed (indicative); they enter design totals and vendor inquiry lines (`opening:<id>`), so they are user-visible. These are proposals, not market data checked against current vendor price lists (Q3).
 
 ## 5. DRAFT batch, canary, ACTIVE flip
 
