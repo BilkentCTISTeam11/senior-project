@@ -7,7 +7,9 @@ import { requireEmbeddedGlb } from './glb-budget.js';
 import { inspectionError } from './errors.js';
 import sharp from 'sharp';
 import {
+  byteCompare,
   DEFAULT_LIMITS,
+  isGlassMaterialName,
   sha256,
   safeRelativePath,
   type AssetFacts,
@@ -145,6 +147,10 @@ export async function inspectModelBuffer(
     .getRoot()
     .listMeshes()
     .flatMap((mesh) => mesh.listPrimitives());
+  // CV2-16d1: names measured from the file (sorted, de-duplicated). Glass = a primitive whose MATERIAL name starts with `Glass`.
+  const names = (values: (string | null | undefined)[]) =>
+    [...new Set(values.filter((v): v is string => !!v))].sort(byteCompare);
+  const primitiveMaterialNames = names(primitives.map((p) => p.getMaterial()?.getName()));
   return {
     path,
     sha256: sha256(buffer),
@@ -163,6 +169,22 @@ export async function inspectModelBuffer(
     },
     bounds: computeBounds(doc),
     origin: 'measured_bounds',
+    meshNames: names(
+      doc
+        .getRoot()
+        .listMeshes()
+        .map((m) => m.getName()),
+    ),
+    materialNames: names(
+      doc
+        .getRoot()
+        .listMaterials()
+        .map((m) => m.getName()),
+    ),
+    primitiveMaterialNames,
+    glassPrimitiveCount: primitives.filter((p) =>
+      isGlassMaterialName(p.getMaterial()?.getName() ?? ''),
+    ).length,
   };
 }
 export async function inspectImageInProcess(

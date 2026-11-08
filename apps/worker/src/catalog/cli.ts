@@ -35,6 +35,7 @@ import { IS_INSPECTOR_BUNDLE } from './runtime.js';
 import { Descriptor } from './descriptor.js';
 import { writeDescriptors } from './descriptor-io.js';
 import { runA09Mode } from './a09-cli.js';
+import { runConvertOpenings } from './opening-cli.js';
 async function execute(argv: string[]): Promise<number> {
   const mode = argv[0];
   const flags = new Map<string, string>();
@@ -170,6 +171,15 @@ async function execute(argv: string[]): Promise<number> {
     ]);
     return descriptorErrors.length || records.some((r) => r.facts.errors?.length) ? 2 : 0;
   }
+  if (mode === 'convert-openings')
+    return runConvertOpenings({
+      root,
+      take,
+      finishFlags: () => {
+        if (flags.size) throw new Error('unknown_cli_flags');
+      },
+      load,
+    });
   if (mode === 'a09-parse' || mode === 'a09-descriptors' || mode === 'a09-dry-run')
     return runA09Mode(mode, {
       root,
