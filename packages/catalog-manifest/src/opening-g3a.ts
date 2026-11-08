@@ -230,9 +230,11 @@ export interface G3aGeneratorReceipt {
   outputs: { path: string; sha256: string; bytes: number }[];
   dryRun?: boolean;
   measured: {
-    width: number;
-    height: number;
-    depth: number;
+    /** The generator writes the measured bounds as `outer`; the flat width/height/depth form is accepted as well. */
+    outer?: { width: number; height: number; depth: number };
+    width?: number;
+    height?: number;
+    depth?: number;
     min: [number, number, number];
     max: [number, number, number];
     rodOffsetZ: number;
@@ -250,7 +252,13 @@ export const G3A_RECEIPT_LIMITS = Object.freeze({
   maxTriangles: 25_000,
 });
 function receiptPlausible(r: G3aGeneratorReceipt, widthCm: number): boolean {
-  const m = r.measured;
+  const { measured: raw } = r;
+  const m = {
+    ...raw,
+    width: raw.outer?.width ?? raw.width ?? Number.NaN,
+    height: raw.outer?.height ?? raw.height ?? Number.NaN,
+    depth: raw.outer?.depth ?? raw.depth ?? Number.NaN,
+  };
   const L = G3A_RECEIPT_LIMITS;
   const finite = [
     m.width,

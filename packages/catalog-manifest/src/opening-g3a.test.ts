@@ -285,6 +285,24 @@ describe('CV2-16g3a sources and receipts', () => {
   };
   const receipts = () => G3A_ASSET_IDS.map((id) => receipt(id));
 
+  it('accepts the measured bounds in the generator shape (measured.outer)', () => {
+    const rs = G3A_ASSET_IDS.map((id) => {
+      const r = receipt(id);
+      const { width, height, depth, ...rest } = r.measured;
+      return {
+        ...r,
+        measured: { ...rest, outer: { width: width!, height: height!, depth: depth! } },
+      };
+    });
+    expect(g3aSourcesBytes(g3aSourceRowsFromReceipts(rs))).toBe(g3aExpectedSourcesBytes());
+    const bad = rs.map((r, i) =>
+      i === 0
+        ? { ...r, measured: { ...r.measured, outer: { width: 9, height: 2.55, depth: 0.1 } } }
+        : r,
+    );
+    expect(() => g3aSourceRowsFromReceipts(bad)).toThrow('opening_receipt_mismatch');
+  });
+
   it('the committed sources file is exactly the table recompute (drift refused)', () => {
     const file = data('selection-r2-sources/opening-sources-g3a.json').toString('utf8');
     expect(file).toBe(g3aExpectedSourcesBytes());

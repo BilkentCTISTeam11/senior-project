@@ -74,11 +74,13 @@ describe('g3a registry', () => {
     expect(set.canaryModelIds).toEqual([CANARY]);
     expect(set.families()).toHaveLength(11);
   });
-  it('fails closed while its pins are unfilled, and an unknown set is refused', async () => {
-    expect(Object.values(OPENING_DELTA_PINS_G3A).every((v) => v === null)).toBe(true);
+  it('has every pin filled (freeze commit), refuses non-frozen data, and an unknown set is refused', async () => {
+    expect(Object.values(OPENING_DELTA_PINS_G3A).every((v) => /^[0-9a-f]{64}$/.test(v ?? ''))).toBe(
+      true,
+    );
     const { bytes } = await verifiedOpeningScenario({}, 'g3a');
-    expect(code(() => verifyOpeningDelta(bytes, undefined, undefined, { set: 'g3a' }))).toBe(
-      'opening_delta_unpinned',
+    expect(code(() => verifyOpeningDelta(bytes, undefined, undefined, { set: 'g3a' }))).toMatch(
+      /^input_pin_mismatch:/,
     );
     expect(
       code(() => verifyOpeningDelta(bytes, undefined, undefined, { set: 'g9' as 'g1a' })),

@@ -153,7 +153,7 @@ describe('CV2-16g3a --set (importer side)', () => {
     ])
       expect(await fail([...base, ...extra])).not.toBe('invalid_arguments');
   });
-  it('verifies against the g3a pins (all unfilled) and stops with opening_delta_unpinned', async () => {
+  it('verifies against the g3a pins (filled) and refuses non-frozen data', async () => {
     const { out, input } = await verifiedOpeningScenario({}, 'g3a');
     const dir = await mkdtemp(join(tmpdir(), 'opening-delta-g3a-'));
     dirs.push(dir);
@@ -163,8 +163,8 @@ describe('CV2-16g3a --set (importer side)', () => {
     await writeFile(join(dir, 'openings-freeze-report.json'), out.files.freezeReport);
     await writeFile(join(dir, 'opening-sources-g3a.json'), input.openingsBytes);
     await writeFile(join(dir, 'fix-openings-receipts.json'), input.receiptsBytes);
-    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir, '--set', 'g3a'])).toBe(
-      'opening_delta_unpinned',
+    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir, '--set', 'g3a'])).toMatch(
+      /^input_pin_mismatch:/,
     );
     // the same directory under the default set reads the g1a sources file, which is absent
     expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir])).not.toBe(

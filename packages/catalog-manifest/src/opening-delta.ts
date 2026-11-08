@@ -96,14 +96,14 @@ export const OPENING_DELTA_PINS: Readonly<OpeningDeltaPins> = Object.freeze({
  * ONE commit (like g1a); until then `verifyOpeningDelta({ set: 'g3a' })` with the default pins fails closed with `opening_delta_unpinned`.
  */
 export const OPENING_DELTA_PINS_G3A: Readonly<OpeningDeltaPins> = Object.freeze({
-  openingsSourcesSha256: null,
-  defaultsSha256: null,
-  selectionSha256: null,
-  manifestSha256: null,
-  freezeReportSha256: null,
-  fixReceiptsSha256: null,
-  handoffSha256: null,
-  uploadPlanSha256: null,
+  openingsSourcesSha256: '7ea442daacdff5655bcc56052993e06353790c109c1c8d24a9bee75523080dbd',
+  defaultsSha256: 'b0ada0d15cfc9410454d9fe5e6bc83c199bd1e364b108a3eaafaacd7868832ec',
+  selectionSha256: 'be59eb9c7ae347a7fbf984d348c87604a5f2f925cc699d22c36ca447e285ee9c',
+  manifestSha256: 'f037b71e3ed46ca9e0447c7c5c3710d14845d7964cfb188fe05d7577610ee7ad',
+  freezeReportSha256: 'bae1260af1f3c41b72597f38b117728553272f566275cc5edb6441da4d74104a',
+  fixReceiptsSha256: 'c0ed38195e02d8a2237c9931f79597ea26b186f4b5ab1709d532b1030fb00d4b',
+  handoffSha256: 'e789b7ad066cd7026bfead76fa665e8d3db91fcab7fad263eb84087c54ef90ea',
+  uploadPlanSha256: '2a9e09f36289986d535425103b6ca3c6888f8bc81ba29606e2df78d64e4933be',
 });
 /** The pins and price overlay bytes of each registered set (`OPENING_SETS`). */
 export const OPENING_SET_PINS: Readonly<Record<OpeningSetName, Readonly<OpeningDeltaPins>>> =

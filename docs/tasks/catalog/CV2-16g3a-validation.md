@@ -50,7 +50,26 @@ Run in `/Users/ulasctmac/projects/wt-16g3a-imp` after `pnpm install --frozen-loc
 
 The API response shapes did not change (no controller, DTO or OpenAPI edit), so the OpenAPI export and `@keyif/api-client` were not regenerated.
 
-## Still to do (freeze step, after the generator receipts exist)
+## Freeze evidence (Mac, 2026-11-09)
 
-`generate-opening-sources-g3a.mjs --receipts DIR --receipts-out F`, `convert-openings --set g3a`, `verify --delta openings --set g3a --freeze`, then one commit filling `OPENING_DELTA_PINS_G3A`
-(+ the g3a frozen data), the `perde` picker scope check (already `EDITOR_ONLY_FAMILY_CATEGORIES` since 16g1a), rehearsal G-B1 and the live canary G-A1.
+Generator output: pinned image `renoda/blender:4.2.3`, `imageDigest` `sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163` in all 33 receipts. Double run byte-identical: 132 files equal
+(`/private/tmp/claude-501/g3a-run1.sha`, `shasum -a 256 -c`: 132 OK). `scriptSha256` `3abb0939ac319fba14528082f800ac3a89fb5ebc13b809e1ac3d21f08aa3df08` (= sha256 of gen_textile.py + gen_common.py as `script_sha()`),
+`paramsSha256` `604d558214e130ff6b7aa789dfcc8ce4d67ef1b9a65cc4107ed6469023041b21` (params-16g-g3a.json). Frozen source: `/private/tmp/claude-501/g3a-frozen-src/<assetId>/{<assetId>.glb, studio.webp, room.webp, receipt.json}` (read-only).
+
+1. Receipts: 33 of 33 blender 4.2.3, `dryRun` false, one imageDigest, scriptSha256 and paramsSha256 equal to the committed files; every output sha and byte count equals its receipt.
+2. `node packages/catalog-manifest/scripts/generate-opening-sources-g3a.mjs --receipts <frozen-src> --out ... --receipts-out ...`: byte-identical to the committed `opening-sources-g3a.json` (sha `7ea442daacdff5655bcc56052993e06353790c109c1c8d24a9bee75523080dbd`); receipts file sha `c0ed38195e02d8a2237c9931f79597ea26b186f4b5ab1709d532b1030fb00d4b`.
+   Fix found here: the generator writes the measured bounds as `measured.outer{width,height,depth}` (and `hungWidth`), while `G3aGeneratorReceipt` read flat `measured.width/height/depth`, so every real receipt failed `opening_receipt_mismatch`. `receiptPlausible` now reads `outer` first and accepts the flat form too (test added; the plausibility limits are unchanged).
+3. `convert-openings --root /private/tmp/claude-501/g3a-freeze --openings in/opening-sources-g3a.json --glb-dir in/glb --image-dir in/img --receipts in/fix-openings-receipts.json --handoff in/handoff.md --roles in/roles.json --leaves in/leaves.json --out-dir out --revision cv2-16g3a-curtains-1 --set g3a`
+   (`roles.json` = `category-roles.json`, `leaves.json` = `canonical-leaves.json`, `handoff.md` = `CV2-03-assets-handoff.md` sha `e789b7ad...`; renders copied as `<id>-studio.webp` / `<id>-room.webp`; no `--mobile-dir`: mobile GLBs derived with `buildMobileDerivative`):
+   admissible, 0 blockers, 132 objects, **uploadBytes 46,382,256**.
+4. `verify --delta openings --set g3a --freeze` printed `uploadPlan` `2a9e09f36289986d535425103b6ca3c6888f8bc81ba29606e2df78d64e4933be` (132 objects). Pins filled in `OPENING_DELTA_PINS_G3A`:
+   sources `7ea442da...`, defaults `b0ada0d15cfc9410454d9fe5e6bc83c199bd1e364b108a3eaafaacd7868832ec`, selection `be59eb9c7ae347a7fbf984d348c87604a5f2f925cc699d22c36ca447e285ee9c`,
+   manifest `f037b71e3ed46ca9e0447c7c5c3710d14845d7964cfb188fe05d7577610ee7ad`, freezeReport `bae1260af1f3c41b72597f38b117728553272f566275cc5edb6441da4d74104a`, receipts `c0ed3819...`, handoff `e789b7ad...`, uploadPlan above.
+   `verify --delta openings --set g3a` without `--freeze` passes; g1a verify output is unchanged (uploadPlan `60110f7f...`, 15 selected, 24,242,262 bytes).
+5. Tests: no `G3A_OUT` dry-run test exists for g3a (g1a only). catalog-manifest 863 passed (4 skipped), tsc clean, `seed-data:check` clean; worker 964 passed (16 skipped), tsc clean, only `pipeline.test.ts` and `usdz.integration.test.ts` fail (environment, as before); root `pnpm lint` clean.
+   The two "g3a pins are unfilled" tests now assert the pins are filled and non-frozen data fails with `input_pin_mismatch:*`.
+6. The frozen working directory `/private/tmp/claude-501/g3a-freeze/out` (with `objects/<sha256>`, the 132 files to upload) is kept for the R2 upload step.
+
+## Left after the freeze
+
+PR/merge, rehearsal G-B1 and the live canary G-A1 (runbook section 12 / 12.5; each gate an owner go).
