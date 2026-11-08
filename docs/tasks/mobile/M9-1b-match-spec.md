@@ -348,6 +348,22 @@ All parts: local commits only, no push, no live DB; network only for the throttl
   or `near`; `shape` is not correct but is reported (objects and rank) for a later "reuse shape, regenerate material" path; `unsure`
   is never correct (it stays in the accepted denominator, as before).
 
+**rev 3: catalogue prior (2026-11-08).** The owner's labels give too few positives to calibrate (2 `near` so far), so
+`m9_match selfcal --model {siglip2,dinov2} [--max-queries 3000] [--seed S] [--scope mapped|leaf]` builds a STARTING threshold from
+catalogue photos alone: one image of a product (sort_order != 0 preferred, deterministic by seed, stratified over category slugs) is the
+stand-in for a phone crop. Gallery = all catalogue images except those with the query image's sha256; per product `s_app` = max cosine
+over its remaining images (one crop, so the median over crops is that single value). Candidates use the engine's category rule (nearest
+mapped ancestor plus descendants, `fetch_candidates`) and `size_gate` with the query product's own dimensions as the box. Positive = the
+query product or any member of its shared-photo family; the decision is `engine.decide` (margin against the best candidate of a
+different family). `(t1, m)` is swept on a 0.005 grid and the loosest point (smallest t1, then m) whose one-sided 95 % Clopper-Pearson
+lower bound on precision is >= 0.95, with at least 30 accepts, is the prior; per-category precision, correct-vs-wrong top-1 score
+quantiles and the placement of a labelled room's `same`/`near` candidates are reported. Output: `calibration/prior-<model>.json`
+(mode 0600) with `prior_t1` / `prior_m`, `calibrated: false` and the per-query records; the keys are deliberately not `t1` / `m`, the
+engine never reads the file, `thresholds.json` is not written and the engine keeps abstaining (NOT_CALIBRATED) until real calibration
+exists. Caveats: optimistic in two ways (studio photos are cleaner than phone crops; the size box is the product's own, so the gate is
+easier than a scan) and pessimistic in one (visually identical listings that do not share a photo count as wrong, though the owner
+would label them `near`). The prior is therefore only a starting point and a comparison baseline for phone-crop scores.
+
 ## 7. Open decisions for the owner
 
 1. ~~Recorder stops at thermal `fair`~~ Decided 2026-11-08 from the first scan's data: record at `fair`, pause at `serious`.

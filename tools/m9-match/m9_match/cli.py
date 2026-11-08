@@ -1,4 +1,4 @@
-"""python -m m9_match <images|embed|features|search|bakeoff|run|families|merge|review|calibrate> ..."""
+"""python -m m9_match <images|embed|features|search|bakeoff|run|families|merge|review|calibrate|selfcal> ..."""
 from __future__ import annotations
 
 import argparse
@@ -256,6 +256,79 @@ def cmd_calibrate(a, *, out=print) -> int:
     return 0
 
 
+def cmd_selfcal(a, *, conn=None, out=print) -> int:
+    from . import selfcal
+    from .calibrate import clopper_pearson
+    from .families import load_families
+
+    store = EmbeddingStore(a.model)
+    rows, matrix = store.load()
+    if not len(rows):
+        out(f"no embeddings for {a.model}")
+        return 1
+    fams = load_families()
+    fam_map = {} if fams is None else fams["map"]
+    own = conn is None
+    conn = conn or catalog.connect_readonly(a.dsn)
+    try:
+        parent_of = {str(r[0]): (None if r[1] is None else str(r[1])) for r in conn.run("SELECT c.slug, p.slug FROM categories c LEFT JOIN categories p ON p.id = c.parent_id")}
+        mapping = catalog.capture_slug_map()
+        resolved = {s: selfcal.resolve_scope(s, parent_of, mapping, a.scope) for s in {r.category_slug for r in rows}}
+        queries = selfcal.build_queries(rows, a.max_queries, a.seed, {s for s, v in resolved.items() if v})
+        records, stats = selfcal.run_queries(rows, matrix, queries, candidates_for=lambda slug: catalog.fetch_candidates(conn, slug), fam_map=fam_map,
+                                             mapping=mapping, parent_of=parent_of, scope=a.scope)
+    finally:
+        if own:
+            conn.close()
+    stats["slugs_without_size_rule"] = sorted(s for s, v in resolved.items() if not v)
+    summary = selfcal.summarize(records, stats)
+    meta = store.meta() or {}
+    body = selfcal.prior_body(a.model, summary, seed=a.seed, max_queries=a.max_queries, scope=a.scope,
+                              families_sha=None if fams is None else fams["info"]["sha256"], model_version=f"{meta.get('model_id')}@{meta.get('revision')}")
+    body["records"] = records
+    sel = summary["selection"]
+    if a.compare_room:
+        from .review import load_report, read_labels
+
+        rep = load_report(a.compare_room)
+        rp = data_root_runs(a.compare_room, a.model)
+        if rp is not None:
+            rep = rp
+        if rep is not None:
+            body["room_comparison"] = {"room": a.compare_room, "rows": selfcal.compare_room(rep, read_labels(a.compare_room), sel and sel["t1"], sel and sel["m"])}
+    path = selfcal.write_prior(a.model, body)
+    out(f"{a.model}: PRIOR (not calibrated) queries {summary['queries']}/{len(queries)} top-1 {summary['top1_accuracy']:.4f} scope={a.scope}")
+    out(f"  no size rule {stats['no_size_rule']}, no candidates {stats['no_candidates']}; hero queries {summary['hero_queries']}")
+    if sel:
+        out(f"  chosen prior t1={sel['t1']} m={sel['m']} accepted {sel['accepted']} ({sel['accept_rate']:.3f}) precision {sel['precision']:.4f} lower95 {sel['interval']['one_sided_lower_95']:.4f}")
+    else:
+        out("  no grid point reaches the target lower bound")
+    mx = summary["selection_max_accept"]
+    if mx:
+        out(f"  max-accept point with lower95>=0.95: t1={mx['t1']} m={mx['m']} accept {mx['accept_rate']:.3f} precision {mx['precision']:.4f} lower95 {mx['interval']['one_sided_lower_95']:.4f}")
+    out("  frontier (t1 -> smallest m, accept rate): " + "; ".join(f"{f['t1']}->{f['m']},{None if f['accept_rate'] is None else round(f['accept_rate'], 3)}" for f in summary["frontier"]))
+    bp = summary["best_precision_point"]
+    if not sel and bp:
+        out(f"  best precision with >= {selfcal.MIN_ACCEPTED} accepts: t1={bp['t1']} m={bp['m']} accepted {bp['accepted']} precision {bp['precision']:.4f}")
+    pe = summary["selection_point_estimate_rule"]
+    if pe:
+        out(f"  (calibrate.select point-estimate rule would pick t1={pe['t1']} m={pe['m']} accepted {pe['accepted']} precision {pe['precision']:.4f})")
+    out(f"  top-1 score correct {summary['score_correct_top1']}\n  top-1 score wrong   {summary['score_wrong_top1']}")
+    for root, v in (summary.get("precision_by_root_category") or {}).items():
+        out(f"  {root:22s} q={v['queries']:4d} top1={v['top1_accuracy']:.3f} accepted={v['accepted']:4d} precision={v['precision']}")
+    for r in (body.get("room_comparison") or {}).get("rows", []):
+        out(f"  room {a.compare_room[:8]} owner-near: {r}")
+    out(f"  -> {path}")
+    return 0
+
+
+def data_root_runs(room: str, model: str):
+    from .paths import data_root
+
+    p = data_root() / "runs" / room / f"report-{model}.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="m9_match")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -323,13 +396,21 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("calibrate", help="leave-one-object-out t1/m selection from labels (report only)")
     c.add_argument("--room", required=True)
     c.add_argument("--target", type=float, default=0.95)
+
+    sc = sub.add_parser("selfcal", help="catalogue self-calibration PRIOR from catalogue photos (never the engine's thresholds)")
+    sc.add_argument("--model", choices=sorted(BACKENDS), required=True)
+    sc.add_argument("--max-queries", type=int, default=3000)
+    sc.add_argument("--seed", type=int, default=0)
+    sc.add_argument("--scope", choices=["mapped", "leaf"], default="mapped", help="candidate category: nearest mapped ancestor (like a real object) or the product's own category")
+    sc.add_argument("--dsn", default=catalog.DEFAULT_DSN)
+    sc.add_argument("--compare-room", help="room id whose owner-labelled same/near candidates are placed against the prior")
     return p
 
 
 def main(argv=None, **kw) -> int:
     a = build_parser().parse_args(argv)
     try:
-        return {"images": cmd_images, "embed": cmd_embed, "features": cmd_features, "search": cmd_search, "bakeoff": cmd_bakeoff, "run": cmd_run, "families": cmd_families, "merge": cmd_merge, "review": cmd_review, "calibrate": cmd_calibrate}[a.cmd](a, **kw)
+        return {"images": cmd_images, "embed": cmd_embed, "features": cmd_features, "search": cmd_search, "bakeoff": cmd_bakeoff, "run": cmd_run, "families": cmd_families, "merge": cmd_merge, "review": cmd_review, "calibrate": cmd_calibrate, "selfcal": cmd_selfcal}[a.cmd](a, **kw)
     except (ValueError, imagejob.UrlRejected) as ex:
         print(f"error: {ex}", file=sys.stderr)
         return 2
