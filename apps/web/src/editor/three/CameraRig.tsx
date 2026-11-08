@@ -387,7 +387,13 @@ export function CameraRig({ room, mode }: { room: RoomDocument; mode: CameraMode
     }
     frame('reset');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, elevationWall, bounds, lightingMode]);
+  }, [mode, elevationWall, bounds]);
+  // CV2-19 B (owner): opening or closing the lighting sheet keeps the camera where it is, so no lighting frame was made and nothing
+  // moved: the phone snap effect below must not reframe either (it would fly the camera at the first snap change). The sun handle stays
+  // reachable by orbiting; `maxDistance` still allows the zoom-out the lighting frame needed.
+  useEffect(() => {
+    if (lightingMode) userMovedSinceFrame.current = true;
+  }, [lightingMode]);
   // 60-C: a phone lighting sheet that settles at another height reframes into the new visible area, unless the user
   // has moved the camera since the last lighting frame. Opening and closing the panel are the effect above.
   const seenLightingSnap = useRef(phoneLightingSnap);

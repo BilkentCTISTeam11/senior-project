@@ -69,6 +69,18 @@ describe('camera reset only on a real change of the room shape', () => {
     render(makeRoom(), 'DOLLHOUSE');
     expect(reframed()).toBe(true);
   });
+  it('opening or closing the lighting sheet keeps the camera: no flight', () => {
+    act(() => void useEditorStore.setState({ sheet: 'lighting' }));
+    expect(reframed()).toBe(false);
+    act(() => void useEditorStore.setState({ sheet: null }));
+    expect(reframed()).toBe(false);
+  });
+  it('an elevation wall change still re-frames', () => {
+    render(makeRoom(), 'ELEVATION');
+    park();
+    act(() => void useEditorStore.setState({ elevationWall: 1 }));
+    expect(reframed()).toBe(true);
+  });
   it('a different room id with the same polygon re-frames', () => {
     act(() => void useEditorStore.setState({ roomId: 'r2' }));
     expect(reframed()).toBe(true);
