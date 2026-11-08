@@ -1,0 +1,43 @@
+{
+  "leaves": {
+    "kapi": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 12000,
+        "min": 4000
+      },
+      "priceUnit": "PIECE"
+    },
+    "pencere": {
+      "fixtureType": "NONE",
+      "priceTry": {
+        "max": 9000,
+        "min": 3000
+      },
+      "priceUnit": "PIECE"
+    }
+  },
+  "note": "Indicative piece prices (TRY, incl. frame) for the CV2-16d1 opening delta, proposed in docs/tasks/catalog/CV2-16d1-adapter.md section 4 (owner confirms). Own pin in OPENING_DELTA_PINS; the shared seed-import-defaults*.json files are untouched. productPrices is keyed by modelId (the openings file `name`) and each price must sit inside its leaf band and be a multiple of 50; the delta verifier refuses a missing or extra key.",
+  "priceRoundingTry": 50,
+  "productPrices": {
+    "door-flat-anthracite-900x2100": 5750,
+    "door-flat-oak-900x2100": 5500,
+    "door-glazed-white-900x2100": 9000,
+    "door-panel2-white-900x2100": 8000,
+    "door-panel6-white-900x2100": 9500,
+    "window-pvc-balcony-900x2200": 8500,
+    "window-pvc-double-1200x1300": 6500,
+    "window-pvc-single-600x1300": 3500
+  },
+  "revision": "cv2-16d1-openings-1",
+  "schemaVersion": 1,
+  "vendors": [
+    {
+      "description": "Renoda tarafından üretilen 3D modeller ve stüdyo görselleri.",
+      "email": "renoda-studyo@renoda.invalid",
+      "name": "Renoda Stüdyo",
+      "slug": "renoda-studyo",
+      "sources": ["renoda-fixture"]
+    }
+  ]
+}

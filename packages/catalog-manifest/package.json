@@ -67,6 +67,12 @@
       "require": "./dist/object-import.cjs",
       "default": "./dist/object-import.js"
     },
+    "./opening-delta": {
+      "types": "./dist/opening-delta.d.ts",
+      "import": "./dist/opening-delta.js",
+      "require": "./dist/opening-delta.cjs",
+      "default": "./dist/opening-delta.js"
+    },
     "./data/renoda-standard-line.v1.json": "./data/renoda-standard-line.v1.json",
     "./slug-refold": {
       "types": "./dist/slug-refold.d.ts",
