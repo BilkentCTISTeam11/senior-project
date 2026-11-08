@@ -100,7 +100,7 @@ it('width and height are enabled without a product and disabled with one, showin
   expect(inputs().every((i) => !i.disabled)).toBe(true);
   expect(container.textContent).not.toContain('Ölçü ürüne bağlı');
   fit();
-  const [w, h] = inputs();
+  const [w, h] = inputs() as [HTMLInputElement, HTMLInputElement];
   expect(w.disabled).toBe(true);
   expect(h.disabled).toBe(true);
   expect(w.value).toBe('90');
@@ -109,7 +109,7 @@ it('width and height are enabled without a product and disabled with one, showin
 });
 
 it('commitSize refuses a size change on a fitted opening and sends nothing', () => {
-  type(inputs()[1], '250'); // typed before the product was fitted
+  type(inputs()[1]!, '250'); // typed before the product was fitted
   fit();
   vi.mocked(api).mockClear();
   submit();
@@ -119,15 +119,15 @@ it('commitSize refuses a size change on a fitted opening and sends nothing', () 
 
 it('the opening position (offset) stays editable in the plan state of a fitted opening', () => {
   fit();
-  expect(useEditorStore.getState().room.openings[0].offset).toBe(1);
+  expect(useEditorStore.getState().room!.openings[0]!.offset).toBe(1);
   expect(() => useEditorStore.getState().setOpeningProduct('o1', { productId: DOOR_ID })).not.toThrow();
   // The size form is the only thing locked: no offset input is disabled by the fitted state.
   expect(container.querySelectorAll('input:not([type="number"]):disabled').length).toBe(0);
 });
 
 it('fitting a product clears the stale size draft', async () => {
-  type(inputs()[1], '250');
-  expect(inputs()[1].value).toBe('250');
+  type(inputs()[1]!, '250');
+  expect(inputs()[1]!.value).toBe('250');
   const card = await vi.waitFor(() => {
     const b = [...container.querySelectorAll('button')].find((x) => x.textContent?.includes('Ahşap kapı'));
     if (!b) throw new Error('no card');
@@ -137,6 +137,6 @@ it('fitting a product clears the stale size draft', async () => {
     card.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
   });
   await act(async () => {});
-  expect(inputs()[1].value).toBe('210');
+  expect(inputs()[1]!.value).toBe('210');
   expect(container.querySelector('form button[type="submit"]')!.hasAttribute('disabled')).toBe(true);
 });

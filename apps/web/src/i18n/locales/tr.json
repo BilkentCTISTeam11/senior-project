@@ -3761,6 +3761,7 @@
       "library": "Kütüphane",
       "catalog": "Katalog",
       "current": "Uygulanan ürün: {{name}}",
+      "currentBuiltin": "Mevcut: {{name}}",
       "unavailable": "Ürün artık satışta değil",
       "search": "Yüzey malzemesi ara",
       "variants": "Ürün seçenekleri",

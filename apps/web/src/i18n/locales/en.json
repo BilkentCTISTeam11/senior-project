@@ -3763,6 +3763,7 @@
       "library": "Library",
       "catalog": "Catalog",
       "current": "Applied product: {{name}}",
+      "currentBuiltin": "Current: {{name}}",
       "unavailable": "This product is no longer available",
       "search": "Search surface materials",
       "variants": "Product variants",
