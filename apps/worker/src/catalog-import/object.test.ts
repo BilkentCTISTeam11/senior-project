@@ -847,11 +847,11 @@ describe('CV2-04g S3 freeze and verify of the rec wave', () => {
 
 describe('CV2-04g S3 CLI wave selector and the recess insert contract', () => {
   const quiet = () => vi.spyOn(console, 'log').mockImplementation(() => undefined);
-  it('--set rec loads the rec set (null pin until the ai-server run: object_set_unpinned); --set elsewhere is invalid_arguments', async () => {
+  it('--set rec loads the pinned rec set (frozen 2026-11-08; a scratch profile without a database target stops before any connection); --set elsewhere is invalid_arguments', async () => {
     quiet();
     const c = async (argv: string[]) => code(async () => run(argv, {}));
     expect(await c(['plan', '--kind', 'object', '--profile', 'scratch', '--set', 'rec'])).toBe(
-      'object_set_unpinned',
+      'unexpected_target',
     );
     expect(await c(['plan', '--kind', 'object', '--profile', 'scratch', '--set', 'rec2'])).toBe(
       'invalid_arguments',

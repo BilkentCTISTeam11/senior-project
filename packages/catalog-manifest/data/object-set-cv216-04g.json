@@ -1,0 +1,1040 @@
+{
+  "families": [
+    {
+      "anchorAssetId": "spot-rec-100",
+      "axis": "SIZE",
+      "familyKey": "renoda-blender:spot-rec",
+      "members": [
+        {
+          "assetId": "spot-rec-80",
+          "label": "Ø80 mm",
+          "sortOrder": 0
+        },
+        {
+          "assetId": "spot-rec-100",
+          "label": "Ø100 mm",
+          "sortOrder": 1
+        },
+        {
+          "assetId": "spot-rec-120",
+          "label": "Ø120 mm",
+          "sortOrder": 2
+        },
+        {
+          "assetId": "spot-rec-150",
+          "label": "Ø150 mm",
+          "sortOrder": 3
+        },
+        {
+          "assetId": "spot-rec-200",
+          "label": "Ø200 mm",
+          "sortOrder": 4
+        }
+      ]
+    },
+    {
+      "anchorAssetId": "spot-recd-75",
+      "axis": "SIZE",
+      "familyKey": "renoda-blender:spot-rec-deep",
+      "members": [
+        {
+          "assetId": "spot-recd-60",
+          "label": "Ø60 mm",
+          "sortOrder": 0
+        },
+        {
+          "assetId": "spot-recd-75",
+          "label": "Ø75 mm",
+          "sortOrder": 1
+        },
+        {
+          "assetId": "spot-recd-90",
+          "label": "Ø90 mm",
+          "sortOrder": 2
+        },
+        {
+          "assetId": "spot-recd-110",
+          "label": "Ø110 mm",
+          "sortOrder": 3
+        }
+      ]
+    }
+  ],
+  "records": [
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-rec-80",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Tavana gömme spot (downlight) LED, Ø 80 × 60 mm, beyaz; montaj deliği Ø64 mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.08,
+        "height": 0.06,
+        "width": 0.08
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+        "receipt": {
+          "assetId": "spot-rec-80",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 14352,
+              "path": "spot-rec-80.glb",
+              "sha256": "28bcd6e48ce6c6db58fa7f9f900c0d18f152d5aa9fab9ffadc18a23ad0c106e7"
+            },
+            {
+              "bytes": 32690,
+              "path": "studio.webp",
+              "sha256": "6e8a8104c7b49b07980250e92eafc43fa1820b4ba9214a26ffe2849cad9b696e"
+            },
+            {
+              "bytes": 218278,
+              "path": "lit.webp",
+              "sha256": "dc6b9aceb716ce368afe67fcdf6e215be5e1e3bd753a5a2165576a15293972f3"
+            }
+          ],
+          "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+          "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+        },
+        "receiptSha256": "fac78c057db24830f114707b1e5f8d4c13597ad0651dd734f4579a705dfce60d",
+        "script": "gen_light.py",
+        "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+      },
+      "images": [
+        {
+          "bytes": 32690,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "6e8a8104c7b49b07980250e92eafc43fa1820b4ba9214a26ffe2849cad9b696e",
+          "width": 1024
+        },
+        {
+          "bytes": 218278,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "dc6b9aceb716ce368afe67fcdf6e215be5e1e3bd753a5a2165576a15293972f3",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 7544,
+        "sha256": "feb7b904276f593b81658ce2d49a1d460e412baa05117fda9dbb5520e2d49fc0",
+        "triangles": 384
+      },
+      "mount": "ceiling",
+      "nameTr": "Gömme Downlight LED Ø80",
+      "price": 200,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.03999999910593033,
+            0.05999999865889549,
+            0.03999999910593033
+          ],
+          "min": [
+            -0.03999999910593033,
+            0,
+            -0.03999999910593033
+          ]
+        },
+        "bytes": 14352,
+        "sha256": "28bcd6e48ce6c6db58fa7f9f900c0d18f152d5aa9fab9ffadc18a23ad0c106e7",
+        "triangles": 384
+      },
+      "productKey": "renoda-blender:spot-rec-80",
+      "recess": {
+        "depth": 0.057,
+        "shape": "CIRCLE"
+      },
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-rec-100",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Tavana gömme spot (downlight) LED, Ø 100 × 68 mm, beyaz; montaj deliği Ø84 mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.1,
+        "height": 0.068,
+        "width": 0.1
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+        "receipt": {
+          "assetId": "spot-rec-100",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 14344,
+              "path": "spot-rec-100.glb",
+              "sha256": "5c6109910efebc4ac1852c31323ee93372f6292884329cfcd7df4516fc021043"
+            },
+            {
+              "bytes": 21682,
+              "path": "studio.webp",
+              "sha256": "131cb878e55830ec4967881154511e59aea98b9c77d9619da20f38d22d4d4585"
+            },
+            {
+              "bytes": 185824,
+              "path": "lit.webp",
+              "sha256": "bec62ff887e8f26aa3f34b38eee496ce776487e7ae60f53281b2f837bcd6b1cd"
+            }
+          ],
+          "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+          "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+        },
+        "receiptSha256": "ea24155a541a7595d53ac3e61d91fe9865a81f1a8455773a57541fe0765566e3",
+        "script": "gen_light.py",
+        "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+      },
+      "images": [
+        {
+          "bytes": 21682,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "131cb878e55830ec4967881154511e59aea98b9c77d9619da20f38d22d4d4585",
+          "width": 1024
+        },
+        {
+          "bytes": 185824,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "bec62ff887e8f26aa3f34b38eee496ce776487e7ae60f53281b2f837bcd6b1cd",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 7520,
+        "sha256": "83fe23943f6704771fa53692dcf064405a919204e8513d22192eff23257bf576",
+        "triangles": 384
+      },
+      "mount": "ceiling",
+      "nameTr": "Gömme Downlight LED Ø100",
+      "price": 250,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.05000000074505806,
+            0.06800000369548798,
+            0.05000000074505806
+          ],
+          "min": [
+            -0.05000000074505806,
+            0,
+            -0.05000000074505806
+          ]
+        },
+        "bytes": 14344,
+        "sha256": "5c6109910efebc4ac1852c31323ee93372f6292884329cfcd7df4516fc021043",
+        "triangles": 384
+      },
+      "productKey": "renoda-blender:spot-rec-100",
+      "recess": {
+        "depth": 0.065,
+        "shape": "CIRCLE"
+      },
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-rec-120",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Tavana gömme spot (downlight) LED, Ø 120 × 72 mm, beyaz; montaj deliği Ø104 mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.12,
+        "height": 0.072,
+        "width": 0.12
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+        "receipt": {
+          "assetId": "spot-rec-120",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 14344,
+              "path": "spot-rec-120.glb",
+              "sha256": "df00ebd2a5272405fa37346b3f179401ce7e347e8e6d505f521b8d29579286f8"
+            },
+            {
+              "bytes": 15516,
+              "path": "studio.webp",
+              "sha256": "a4c50157008f77605a8f6e2be20a3185844ae43bb1101fed0084f589f6dd63ef"
+            },
+            {
+              "bytes": 167008,
+              "path": "lit.webp",
+              "sha256": "2082188871042df52165c58aca953d9c30a2ae00b35c2c202da2be1685e51905"
+            }
+          ],
+          "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+          "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+        },
+        "receiptSha256": "c83d80e4cfde455e9f20f482f2b233ec401d9fa0b3c5e382043c6ef26f9b43d6",
+        "script": "gen_light.py",
+        "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+      },
+      "images": [
+        {
+          "bytes": 15516,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "a4c50157008f77605a8f6e2be20a3185844ae43bb1101fed0084f589f6dd63ef",
+          "width": 1024
+        },
+        {
+          "bytes": 167008,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "2082188871042df52165c58aca953d9c30a2ae00b35c2c202da2be1685e51905",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 7476,
+        "sha256": "c556556ed4cea1733d739dc67c67fc16e3e8338abdcb571b1f5ddea7cefee900",
+        "triangles": 384
+      },
+      "mount": "ceiling",
+      "nameTr": "Gömme Downlight LED Ø120",
+      "price": 350,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.05999999865889549,
+            0.07199999690055847,
+            0.05999999865889549
+          ],
+          "min": [
+            -0.05999999865889549,
+            0,
+            -0.05999999865889549
+          ]
+        },
+        "bytes": 14344,
+        "sha256": "df00ebd2a5272405fa37346b3f179401ce7e347e8e6d505f521b8d29579286f8",
+        "triangles": 384
+      },
+      "productKey": "renoda-blender:spot-rec-120",
+      "recess": {
+        "depth": 0.069,
+        "shape": "CIRCLE"
+      },
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-rec-150",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Tavana gömme spot (downlight) LED, Ø 150 × 76 mm, beyaz; montaj deliği Ø134 mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.15,
+        "height": 0.076,
+        "width": 0.15
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+        "receipt": {
+          "assetId": "spot-rec-150",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 14344,
+              "path": "spot-rec-150.glb",
+              "sha256": "d9f7c4f223e1b39aa73217c36237fe95378595058cdf4b34a6b1c21c87836302"
+            },
+            {
+              "bytes": 11470,
+              "path": "studio.webp",
+              "sha256": "da7b6a8a6d2a85857c035d3ddc362da9ee5101f9ccadad8c35bad3234a1db743"
+            },
+            {
+              "bytes": 166788,
+              "path": "lit.webp",
+              "sha256": "58882d92b10cbcf0d158768ab8ac7364b6256babc5dce2230329970b6c92f9ba"
+            }
+          ],
+          "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+          "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+        },
+        "receiptSha256": "7bdfc8748ccc5193703695b8dea5ab76f539b2c6fd101ee1e505a53a6a001926",
+        "script": "gen_light.py",
+        "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+      },
+      "images": [
+        {
+          "bytes": 11470,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "da7b6a8a6d2a85857c035d3ddc362da9ee5101f9ccadad8c35bad3234a1db743",
+          "width": 1024
+        },
+        {
+          "bytes": 166788,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "58882d92b10cbcf0d158768ab8ac7364b6256babc5dce2230329970b6c92f9ba",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 7420,
+        "sha256": "9be699ca55946a4e59845cf325ed5935deccbfb65539b96dfac78923e59ced1b",
+        "triangles": 384
+      },
+      "mount": "ceiling",
+      "nameTr": "Gömme Downlight LED Ø150",
+      "price": 550,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.07500000298023224,
+            0.07599999755620956,
+            0.07500000298023224
+          ],
+          "min": [
+            -0.07500000298023224,
+            0,
+            -0.07500000298023224
+          ]
+        },
+        "bytes": 14344,
+        "sha256": "d9f7c4f223e1b39aa73217c36237fe95378595058cdf4b34a6b1c21c87836302",
+        "triangles": 384
+      },
+      "productKey": "renoda-blender:spot-rec-150",
+      "recess": {
+        "depth": 0.073,
+        "shape": "CIRCLE"
+      },
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-rec-200",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Tavana gömme spot (downlight) LED, Ø 200 × 80 mm, beyaz; montaj deliği Ø184 mm. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.2,
+        "height": 0.08,
+        "width": 0.2
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+        "receipt": {
+          "assetId": "spot-rec-200",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 14340,
+              "path": "spot-rec-200.glb",
+              "sha256": "89a78eea6af071f2e4dbb05f73c89ce56a79e79549f0ef37360fdcf5216166e8"
+            },
+            {
+              "bytes": 8828,
+              "path": "studio.webp",
+              "sha256": "7566354a9c2d308c9f75686b87f7e859379315dd489489cbcc0ac5f2717254bc"
+            },
+            {
+              "bytes": 141714,
+              "path": "lit.webp",
+              "sha256": "a5a1621027a44b771d5e2f159eb63c57681ae59a3f75f554475d6e1a66f93b45"
+            }
+          ],
+          "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+          "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+        },
+        "receiptSha256": "d816177ffbf5b739ebf32706611595874acf3ec2bdcb0e67db1cdedd6b8d6bb5",
+        "script": "gen_light.py",
+        "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+      },
+      "images": [
+        {
+          "bytes": 8828,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "7566354a9c2d308c9f75686b87f7e859379315dd489489cbcc0ac5f2717254bc",
+          "width": 1024
+        },
+        {
+          "bytes": 141714,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "a5a1621027a44b771d5e2f159eb63c57681ae59a3f75f554475d6e1a66f93b45",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 7488,
+        "sha256": "9cad754a25251ab90fe60a8621bc684acde0de3ac22920fb716c1e2b50af912a",
+        "triangles": 384
+      },
+      "mount": "ceiling",
+      "nameTr": "Gömme Downlight LED Ø200",
+      "price": 800,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.10000000149011612,
+            0.07999999821186066,
+            0.10000000149011612
+          ],
+          "min": [
+            -0.10000000149011612,
+            0,
+            -0.10000000149011612
+          ]
+        },
+        "bytes": 14340,
+        "sha256": "89a78eea6af071f2e4dbb05f73c89ce56a79e79549f0ef37360fdcf5216166e8",
+        "triangles": 384
+      },
+      "productKey": "renoda-blender:spot-rec-200",
+      "recess": {
+        "depth": 0.077,
+        "shape": "CIRCLE"
+      },
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-recd-60",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Derin ışık kesici gömme spot (downlight) LED, montaj deliği Ø60 mm, dış halka Ø76 mm, derinlik 85 mm, beyaz; asma tavan gerektirir. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.076,
+        "height": 0.088,
+        "width": 0.076
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+        "receipt": {
+          "assetId": "spot-recd-60",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 20108,
+              "path": "spot-recd-60.glb",
+              "sha256": "c03052f7825cc3e55066089fe3eeebbe724de0937d00b7f5b8403cfebb0e179a"
+            },
+            {
+              "bytes": 26312,
+              "path": "studio.webp",
+              "sha256": "f3c5e290e0ae232eba939d8f5e9f7e87874dea2fe58aa03c4775780a166740ac"
+            },
+            {
+              "bytes": 185940,
+              "path": "lit.webp",
+              "sha256": "8f46f4ca96c073c5fcd0b20805d9da304a734b7de4ae204f37c1d9b5d725c213"
+            }
+          ],
+          "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+          "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+        },
+        "receiptSha256": "833c0a668e1511b3578099d272cde1d24d6a50f419c540f909a861397d2ff3aa",
+        "script": "gen_light.py",
+        "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+      },
+      "images": [
+        {
+          "bytes": 26312,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "f3c5e290e0ae232eba939d8f5e9f7e87874dea2fe58aa03c4775780a166740ac",
+          "width": 1024
+        },
+        {
+          "bytes": 185940,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "8f46f4ca96c073c5fcd0b20805d9da304a734b7de4ae204f37c1d9b5d725c213",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 8500,
+        "sha256": "1f452fb76b844917f7bac44ff8cb7d55cc3746ef036f97b108b3902eaf497618",
+        "triangles": 576
+      },
+      "mount": "ceiling",
+      "nameTr": "Derin Işık Kesici Gömme Spot Ø60",
+      "price": 100,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.03799999877810478,
+            0.08799999952316284,
+            0.03799999877810478
+          ],
+          "min": [
+            -0.03799999877810478,
+            0,
+            -0.03799999877810478
+          ]
+        },
+        "bytes": 20108,
+        "sha256": "c03052f7825cc3e55066089fe3eeebbe724de0937d00b7f5b8403cfebb0e179a",
+        "triangles": 576
+      },
+      "productKey": "renoda-blender:spot-recd-60",
+      "recess": {
+        "depth": 0.085,
+        "shape": "CIRCLE"
+      },
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-recd-75",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Derin ışık kesici gömme spot (downlight) LED, montaj deliği Ø75 mm, dış halka Ø91 mm, derinlik 95 mm, beyaz; asma tavan gerektirir. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.091,
+        "height": 0.098,
+        "width": 0.091
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+        "receipt": {
+          "assetId": "spot-recd-75",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 20112,
+              "path": "spot-recd-75.glb",
+              "sha256": "71172ed532fb61649d5e0426dceb3c241c4d8f390b7eb12e2f41453266b924b1"
+            },
+            {
+              "bytes": 23608,
+              "path": "studio.webp",
+              "sha256": "b32648fcee394637345a96e2243aa0cac39c23986a94fca74ec4d64ca1e1e15b"
+            },
+            {
+              "bytes": 165268,
+              "path": "lit.webp",
+              "sha256": "3bc224bd87c8e8c6b8d01d8f59629f2a9e3c83b48b1f94555336b76ef9a51080"
+            }
+          ],
+          "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+          "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+        },
+        "receiptSha256": "60199d43a0125b8401f3fac58010442cb5608fdbddc7ba885caa500b3035a740",
+        "script": "gen_light.py",
+        "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+      },
+      "images": [
+        {
+          "bytes": 23608,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "b32648fcee394637345a96e2243aa0cac39c23986a94fca74ec4d64ca1e1e15b",
+          "width": 1024
+        },
+        {
+          "bytes": 165268,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "3bc224bd87c8e8c6b8d01d8f59629f2a9e3c83b48b1f94555336b76ef9a51080",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 8452,
+        "sha256": "c4b4054b8f235ef89df3d24f2937942b1d25b691cbd7115b98b5d250f0673b89",
+        "triangles": 576
+      },
+      "mount": "ceiling",
+      "nameTr": "Derin Işık Kesici Gömme Spot Ø75",
+      "price": 150,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.045499999076128006,
+            0.09799999743700027,
+            0.045499999076128006
+          ],
+          "min": [
+            -0.045499999076128006,
+            0,
+            -0.045499999076128006
+          ]
+        },
+        "bytes": 20112,
+        "sha256": "71172ed532fb61649d5e0426dceb3c241c4d8f390b7eb12e2f41453266b924b1",
+        "triangles": 576
+      },
+      "productKey": "renoda-blender:spot-recd-75",
+      "recess": {
+        "depth": 0.095,
+        "shape": "CIRCLE"
+      },
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-recd-90",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Derin ışık kesici gömme spot (downlight) LED, montaj deliği Ø90 mm, dış halka Ø106 mm, derinlik 105 mm, beyaz; asma tavan gerektirir. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.106,
+        "height": 0.108,
+        "width": 0.106
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+        "receipt": {
+          "assetId": "spot-recd-90",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 20100,
+              "path": "spot-recd-90.glb",
+              "sha256": "6e449e8045e30731b642cd5013f43af43b24117f01dc6bf9c494fc006ce5c731"
+            },
+            {
+              "bytes": 21198,
+              "path": "studio.webp",
+              "sha256": "2b55f023e882a4da427c63d64718a380fa9da44c93a15f72973cab34a9aca842"
+            },
+            {
+              "bytes": 145996,
+              "path": "lit.webp",
+              "sha256": "e61802d2f1caa84ea519d40743de4e1205d31b97335e1bcacfe3fafbbc0bda4d"
+            }
+          ],
+          "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+          "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+        },
+        "receiptSha256": "c21a198b17adc8e956750665c92c55b75cbac5f50fedfa74dc6a3c31ff0f1d96",
+        "script": "gen_light.py",
+        "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+      },
+      "images": [
+        {
+          "bytes": 21198,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "2b55f023e882a4da427c63d64718a380fa9da44c93a15f72973cab34a9aca842",
+          "width": 1024
+        },
+        {
+          "bytes": 145996,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "e61802d2f1caa84ea519d40743de4e1205d31b97335e1bcacfe3fafbbc0bda4d",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 8452,
+        "sha256": "b48f4d3e14001e58de7c3b7f8c72905eb206a86d0420ac40a74af8f2ad355333",
+        "triangles": 576
+      },
+      "mount": "ceiling",
+      "nameTr": "Derin Işık Kesici Gömme Spot Ø90",
+      "price": 200,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.05299999937415123,
+            0.1080000028014183,
+            0.05299999937415123
+          ],
+          "min": [
+            -0.05299999937415123,
+            0,
+            -0.05299999937415123
+          ]
+        },
+        "bytes": 20100,
+        "sha256": "6e449e8045e30731b642cd5013f43af43b24117f01dc6bf9c494fc006ce5c731",
+        "triangles": 576
+      },
+      "productKey": "renoda-blender:spot-recd-90",
+      "recess": {
+        "depth": 0.105,
+        "shape": "CIRCLE"
+      },
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    },
+    {
+      "anchorType": "CEILING",
+      "assetId": "spot-recd-110",
+      "categorySlug": "spot",
+      "colours": [
+        "beyaz"
+      ],
+      "descriptionTr": "Derin ışık kesici gömme spot (downlight) LED, montaj deliği Ø110 mm, dış halka Ø126 mm, derinlik 120 mm, beyaz; asma tavan gerektirir. Renoda Stüdyo tasarımıdır. Fiyat tahminidir; kesin fiyat için teklif isteyin.",
+      "dims": {
+        "depth": 0.126,
+        "height": 0.123,
+        "width": 0.126
+      },
+      "fixtureType": "SPOT",
+      "generator": {
+        "image": "renoda/blender:4.2.3",
+        "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+        "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+        "receipt": {
+          "assetId": "spot-recd-110",
+          "blender": "4.2.3",
+          "imageDigest": "sha256:4747ba54bfa368706eb50f062e91326ad2f4e9e31d1646cd6e0187e36ab8b163",
+          "outputs": [
+            {
+              "bytes": 20104,
+              "path": "spot-recd-110.glb",
+              "sha256": "77bbea509b0a3ca2af52ca1d39f40151d3b07589845896a88b30dfaa4aee00f4"
+            },
+            {
+              "bytes": 16772,
+              "path": "studio.webp",
+              "sha256": "11da011ea14d7cb44003ad049601ffbdc608454d339e57e7eff0b45dcfb84c70"
+            },
+            {
+              "bytes": 124044,
+              "path": "lit.webp",
+              "sha256": "eb4fea8bf5fb19237494af83ed6b20a5ff7aef193bd1c656e1776567f1396e3c"
+            }
+          ],
+          "paramsSha256": "fffcc405199fd2b6643ce536f777a54daa77b7c99a967752889715d73d92d98f",
+          "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+        },
+        "receiptSha256": "8271c68477b0b3af5ab4bdbb9af05f5b431bf3ac9a6c87f0d69c84a197d5c1ef",
+        "script": "gen_light.py",
+        "scriptSha256": "6378c6833e79762946d89f2aa4d41fb05909a88ad84cb8424bd0a28783e52571"
+      },
+      "images": [
+        {
+          "bytes": 16772,
+          "format": "webp",
+          "height": 1024,
+          "role": "studio_render",
+          "sha256": "11da011ea14d7cb44003ad049601ffbdc608454d339e57e7eff0b45dcfb84c70",
+          "width": 1024
+        },
+        {
+          "bytes": 124044,
+          "format": "webp",
+          "height": 1024,
+          "role": "room_render",
+          "sha256": "eb4fea8bf5fb19237494af83ed6b20a5ff7aef193bd1c656e1776567f1396e3c",
+          "width": 1024
+        }
+      ],
+      "licence": {
+        "attribution": "Renoda — CC0-1.0",
+        "id": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "materials": [
+        "alüminyum"
+      ],
+      "mobile": {
+        "bytes": 8488,
+        "sha256": "894149762af3ce0d5f8c7c949795a312737012986faad61f2b046a3fdca97957",
+        "triangles": 576
+      },
+      "mount": "ceiling",
+      "nameTr": "Derin Işık Kesici Gömme Spot Ø110",
+      "price": 300,
+      "primary": {
+        "bounds": {
+          "max": [
+            0.06300000101327896,
+            0.12300000339746475,
+            0.06300000101327896
+          ],
+          "min": [
+            -0.06300000101327896,
+            0,
+            -0.06300000101327896
+          ]
+        },
+        "bytes": 20104,
+        "sha256": "77bbea509b0a3ca2af52ca1d39f40151d3b07589845896a88b30dfaa4aee00f4",
+        "triangles": 576
+      },
+      "productKey": "renoda-blender:spot-recd-110",
+      "recess": {
+        "depth": 0.12,
+        "shape": "CIRCLE"
+      },
+      "source": "renoda-blender",
+      "styleTags": [
+        "modern",
+        "minimal"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "setId": "cv216-04g-spots",
+  "vendorSlug": "renoda-studyo"
+}

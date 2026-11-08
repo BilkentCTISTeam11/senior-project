@@ -54,7 +54,7 @@ export const OBJECT_SET_PINS: Readonly<{ c1: ObjectSetPin; rec: ObjectSetPin }> 
   c1: { setSha256: '85328db11fe18f4c9f5f844c255a77c777be0c00bd2c30c6d04e642633510f1d', verifyReportSha256: '2c03a6304b610ab4878f12f110c92f511b00076ba2d9c48751b9d23ee667a22f' },
   // OBJECT_SET_PIN_REC (CV2-04g S3: the `freeze --kind object --set rec` mode rewrites exactly the next line; null until the ai-server run)
   // prettier-ignore
-  rec: { setSha256: null, verifyReportSha256: null },
+  rec: { setSha256: '8ca269d4c5b4a5128261c6600b2a57f57ef32e68c4e86a5572b076cbf5abfe03', verifyReportSha256: 'ed64f71e1bcb63109717bd53b8da2c7706bc1612578fc1c68a0f30091197c420' },
 });
 
 /* -------------------------------------------------------------- constants */

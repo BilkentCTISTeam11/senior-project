@@ -406,11 +406,17 @@ describe('CV2-04g S3 frozen c1 set and pins are untouched', () => {
     );
     expect(loadObjectWave('c1').verifyReportSha256).toBe(OBJECT_SET_PINS.c1.verifyReportSha256);
   });
-  it('the rec pin is the null placeholder until the ai-server run is frozen; the embedded copy follows the data file (or is null)', () => {
+  it('the rec pin is the frozen 2026-11-08 set; the embedded copy follows the data file (or is null)', () => {
     const file = new URL('../data/object-set-cv216-04g.json', import.meta.url);
     if (existsSync(file)) {
       expect(OBJECT_SET_REC_BYTES).toBe(readFileSync(file, 'utf8'));
       expect(sha256(OBJECT_SET_REC_BYTES!)).toBe(OBJECT_SET_PINS.rec.setSha256);
+      // Frozen 2026-11-08 from the owner-approved ai-server run (paramsSha256 fffcc405...).
+      expect(OBJECT_SET_PINS.rec).toEqual({
+        setSha256: '8ca269d4c5b4a5128261c6600b2a57f57ef32e68c4e86a5572b076cbf5abfe03',
+        verifyReportSha256: 'ed64f71e1bcb63109717bd53b8da2c7706bc1612578fc1c68a0f30091197c420',
+      });
+      expect(loadObjectWave('rec').verifyReportSha256).toBe(OBJECT_SET_PINS.rec.verifyReportSha256);
       expect(loadObjectWave('rec').set.records.map((r) => r.assetId)).toEqual(
         OBJECT_SIZE_TABLE_REC.map((r) => r.assetId),
       );
@@ -431,7 +437,9 @@ describe('CV2-04g S3 frozen c1 set and pins are untouched', () => {
     expect(rec.split('\n').filter((l, i) => l !== source.split('\n')[i])).toHaveLength(1);
     const c1 = pinObjectSetSource(source, a, b);
     expect(c1).toContain(`c1: { setSha256: '${a}', verifyReportSha256: '${b}' },`);
-    expect(c1).toContain('rec: { setSha256: null, verifyReportSha256: null },');
+    expect(c1).toContain(
+      `rec: { setSha256: '${OBJECT_SET_PINS.rec.setSha256}', verifyReportSha256: '${OBJECT_SET_PINS.rec.verifyReportSha256}' },`,
+    );
     expect(code(() => pinObjectSetSource('no marker', a, b, 'rec'))).toBe('pin_marker_missing');
   });
 });
