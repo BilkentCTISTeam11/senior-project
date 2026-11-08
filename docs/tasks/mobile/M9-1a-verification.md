@@ -371,6 +371,58 @@ Proposed fixes — **approved by the owner 2026-11-07** (each still gets a spec 
    suggestions without the editor).
 7. Post-processing p50 of 102 ms per frame is 6× the inference; profile it.
 
+## 4b. Re-scan after fixes A+B — 2026-11-08, same kitchen + living room
+
+Build: d668ce69 + c18bf378 (Debug, iPhone 17 Pro, ANE, probe off). Raw scan `1794122979885-E47B7511-…` (259 s,
+507 frames). Owner verdict: **"beklentimi karşıladı"**; placement and the gaps below remain.
+
+### Save failure (fixed)
+- "Something went wrong" on save: `POST /rooms/capture` → 400 `VALIDATION_FAILED`, `capturedObjects.N.depth must not
+  be less than 0.05` for 7 accepted wall mirrors / wall art. Cause: the A5 per-key table used 0.03 m depth; the DTO
+  needs width/depth ≥ 0.05 m (height ≥ 0.01 m). Reproduced locally from the raw scan, fixed in 576880b6 with a guard
+  test over every key and anchor. The owner's scan was saved from the raw scan with every suggestion accepted
+  (room "Salon 2. tarama (tüm öneriler)") so it could be judged in the editor; two diagnostic rooms were deleted.
+
+### Numbers vs first scan
+
+| | 2026-11-07 | 2026-11-08 |
+|---|---|---|
+| Marks | 40 (limit hit) | 35 |
+| Mirrors | 15 | 3 (key cap) |
+| Rejected by opening rule / key cap / wall merge | – | 21 / 44 / 39 |
+| Inference p50 / post p50 | 15.7 / 102 ms | 15.8 / 101 ms |
+
+Phone targets: water dispenser ✅, AC above TV ✅, hood ≥ 50 cm ✅ (90 × 106, too tall), curtains ≥ 1 m ✅,
+mirrors ≤ 2 ❌ (3), 220 cm mirror one box ⚠️ (one box but 2.93 × 2.19 m — merge overshoots), plant ≥ 1.8 m ❌ (max 1.24).
+
+### Owner findings in the editor
+Correct: dining-table chandelier (position too), sink, water dispenser, kitchen spotlight (1 of 13), kitchen curtain
+(slightly right), curtain right of the balcony door, chairs ("harika dizilmiş"), wall art by the door (wrong place).
+
+Wrong or missing:
+- **False classes:** 2 ceiling fans by the door (none in the home); 2 freezers (none — the kitchen one is a cabinet;
+  false in both scans); 2 chandeliers by the door where there is 1 smaller one, both misplaced; plant in the middle
+  of the kitchen; wall art inside the mirror (reflection); TV-unit upper module taken as wall art (the TV unit is one
+  piece); "mirror" on the console is several pieces of wall art, some standing upright on the console.
+- **Placement:** wall art by the door (interior-wall feature absent on this branch), range hood shifted out of the
+  kitchen towards the console, plants in front of the TV unit shifted (one onto the nesting table), balcony-window
+  curtain overlaps the glass instead of starting at its left edge, mirror shifted, rug in front of the stairs misplaced.
+- **Missed:** rug under the sofa set, kitchen rug, sofa cushions, 12 of 13 spotlights, 10 of 16 plants (6 suggested,
+  6 more lost to the default key cap 6), cabinet above the fridge (RoomPlan, intermittent), cabinet right of the
+  entrance (RoomPlan), stairs going down (RoomPlan / LV track).
+- **Type:** the table between the sofas is a coffee/side table, not a dining table (RoomPlan classification).
+- Ignore: the table between the stairs is temporary.
+
+### Next fixes (proposal, not started)
+- C1 per-key caps: plant 16, curtain 10; freezer and ceiling_fan off until the retrain (both false in two scans).
+- C2 wall merge cap: a merged box may not exceed the largest member by more than ~1.5× per side (mirror 2.93 m).
+- C3 suppress wall art / mirror centred inside an accepted mirror box (reflections).
+- C4 same-class ceiling duplicates within ~1.2 m (two chandeliers by the door).
+- C5 placement: hood / wall art / curtain shifts — re-check `detectorWallLocal` reseating; interior walls arrive
+  with the RoomPlan merge from main, so re-test after it. Floor-item drift (plants) — check the floor-hit centroid.
+- Training gaps for etiketleme-claude (add to the list in 4a item 5): TV-unit upper module, hanging basket (negative
+  for chandelier), rugs, cushions, recessed spotlights, art leaning on furniture, cabinet vs freezer negatives.
+
 ## 5. Open points
 - `docs/ops/mobile.md` still names `Keyif.xcworkspace` / `-scheme Keyif`. The generated project is `Renoda`. This is a
   docs fix for later.
