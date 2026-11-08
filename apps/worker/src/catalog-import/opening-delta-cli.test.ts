@@ -118,3 +118,57 @@ describe('CV2-16g1a live apply shape (importer side)', () => {
       expect(await fail([...base, ...extra])).not.toBe('invalid_arguments');
   });
 });
+
+describe('CV2-16g3a --set (importer side)', () => {
+  const base = ['apply', '--delta', 'openings', '--delta-dir', '/tmp/x', '--profile', 'live'];
+  const g3a = 'perde-santuk-tul-ekru-200';
+  it('refuses an unknown set, and --set without --delta or on a non-seed kind', async () => {
+    expect(
+      await fail(['plan', '--delta', 'openings', '--delta-dir', '/tmp/x', '--set', 'g2']),
+    ).toBe('invalid_arguments');
+    expect(await fail(['plan', '--kind', 'seed', '--scratch', '/tmp/x', '--set', 'g3a'])).toBe(
+      'invalid_arguments',
+    );
+    expect(await fail(['plan', '--kind', 'bulk', '--scratch', '/tmp/x', '--set', 'g3a'])).toBe(
+      'invalid_arguments',
+    );
+  });
+  it.each([
+    ['the g1a canary under g3a', ['--set', 'g3a', '--hidden', '--only', 'kapi-duz-mese-86']],
+    ['another g3a width', ['--set', 'g3a', '--hidden', '--only', 'perde-santuk-tul-ekru-140']],
+    [
+      'the g3a canary plus another id',
+      ['--set', 'g3a', '--hidden', '--only', `${g3a},perde-santuk-tul-ekru-140`],
+    ],
+    ['the g3a canary under g1a', ['--set', 'g1a', '--hidden', '--only', g3a]],
+    ['the g3a canary without --hidden', ['--set', 'g3a', '--only', g3a]],
+    ['neither --only nor --after-canary', ['--set', 'g3a', '--hidden']],
+  ])('refuses %s', async (_name, extra) => {
+    expect(await fail([...base, ...extra])).toBe('invalid_arguments');
+  });
+  it('lets the g3a canary and after-canary shapes through to the next check, which stops closed on the unpinned g3a set', async () => {
+    for (const extra of [
+      ['--set', 'g3a', '--hidden', '--only', g3a],
+      ['--set', 'g3a', '--hidden', '--after-canary', 'b1'],
+    ])
+      expect(await fail([...base, ...extra])).not.toBe('invalid_arguments');
+  });
+  it('verifies against the g3a pins (all unfilled) and stops with opening_delta_unpinned', async () => {
+    const { out, input } = await verifiedOpeningScenario({}, 'g3a');
+    const dir = await mkdtemp(join(tmpdir(), 'opening-delta-g3a-'));
+    dirs.push(dir);
+    await mkdir(join(dir, 'objects'));
+    await writeFile(join(dir, 'openings-manifest.json'), out.files.manifest);
+    await writeFile(join(dir, 'openings-selection.json'), out.files.selection);
+    await writeFile(join(dir, 'openings-freeze-report.json'), out.files.freezeReport);
+    await writeFile(join(dir, 'opening-sources-g3a.json'), input.openingsBytes);
+    await writeFile(join(dir, 'fix-openings-receipts.json'), input.receiptsBytes);
+    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir, '--set', 'g3a'])).toBe(
+      'opening_delta_unpinned',
+    );
+    // the same directory under the default set reads the g1a sources file, which is absent
+    expect(await fail(['plan', '--delta', 'openings', '--delta-dir', dir])).not.toBe(
+      'opening_delta_unpinned',
+    );
+  });
+});

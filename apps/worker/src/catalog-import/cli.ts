@@ -14,12 +14,12 @@ import {
   type VerifiedSeedInputs,
 } from '@keyif/catalog-manifest/seed-import';
 import {
-  OPENING_CANARY_MODEL_IDS,
+  openingSetOf,
   verifyOpeningDelta,
   type OpeningDeltaFamily,
   type OpeningDeltaPins,
+  type OpeningSet,
 } from '@keyif/catalog-manifest/opening-delta';
-import { OPENING_FIXTURE_SOURCES_FILE } from '@keyif/catalog-manifest';
 import { apply, type StagedRecord } from './apply.js';
 import { runAttach } from './attach-cli.js';
 import type { AttachDeps } from './attach-inputs.js';
@@ -61,7 +61,7 @@ export interface CliDeps extends AttachDeps, BulkDeps, SurfaceDeps, ObjectDeps {
   committedMetadata?: string | null;
   /** Committed height-map bytes for the same binding (default: the embedded file). */
   committedHeightMaps?: string | null;
-  /** CV2-16d1: synthetic pins for the opening delta (the CLI itself always uses `OPENING_DELTA_PINS`). */
+  /** CV2-16d1: synthetic pins for the opening delta (the CLI itself always uses the set's reviewed pins: `OPENING_SET_PINS`). */
   openingPins?: OpeningDeltaPins;
 }
 
@@ -153,11 +153,20 @@ interface PlanSources {
 }
 /**
  * CV2-16d1: the opening seed delta. `--delta-dir DIR` holds the frozen files (`openings-manifest.json`, `openings-selection.json`,
- * `openings-freeze-report.json`, `opening-sources-g1a.json`, `fix-openings-receipts.json`) and `objects/<sha256>` for the 60
- * objects. Everything is verified by `verifyOpeningDelta` against `OPENING_DELTA_PINS` (fail closed while a pin slot is unfilled);
+ * `openings-freeze-report.json`, the set's sources file (`opening-sources-g1a.json` / `opening-sources-g3a.json`), `fix-openings-receipts.json`)
+ * and `objects/<sha256>` for the set's objects (g1a 60, g3a 132; `--set g1a|g3a`, default g1a). Everything is verified by `verifyOpeningDelta` against `OPENING_DELTA_PINS` (fail closed while a pin slot is unfilled);
  * no shared seed pin is read or edited.
  */
+/** CV2-16g3a: the registered set of `--set` (default g1a); an unknown name is `invalid_arguments`. */
+function deltaSetOf(flags: Map<string, string>): OpeningSet {
+  try {
+    return openingSetOf(flags.get('--set'));
+  } catch {
+    throw new Error('invalid_arguments');
+  }
+}
 async function loadOpeningDelta(flags: Map<string, string>, deps: CliDeps) {
+  const set = deltaSetOf(flags);
   const dir = flags.get('--delta-dir');
   if (!dir || !dir.startsWith('/')) throw new Error('scratch_required');
   const read = (name: string) => readRegular(join(dir, name), 64 * 1024 * 1024);
@@ -166,12 +175,12 @@ async function loadOpeningDelta(flags: Map<string, string>, deps: CliDeps) {
       manifest: await read('openings-manifest.json'),
       selection: await read('openings-selection.json'),
       freezeReport: await read('openings-freeze-report.json'),
-      openingsSources: await read(OPENING_FIXTURE_SOURCES_FILE),
+      openingsSources: await read(set.sourcesFile),
       fixReceipts: await read('fix-openings-receipts.json'),
     },
     deps.openingPins,
     undefined,
-    { freeze: flags.has('--freeze') },
+    { freeze: flags.has('--freeze'), set: set.name },
   );
   return { dir, delta };
 }
@@ -317,7 +326,12 @@ export async function run(
   if (mode === 'freeze' && kind !== 'object') throw new Error('invalid_arguments');
   // CV2-16b1b: the surface wave selector and the derive input of `generate --set w1b` belong to the surface kind only.
   // CV2-04g S3: `--set c1|rec` also selects the object wave (`--kind object`).
-  if (kind !== 'surface' && ((flags.has('--set') && kind !== 'object') || flags.has('--input')))
+  // CV2-16g3a: `--set g1a|g3a` also selects the set of `--delta openings` (seed kind).
+  if (
+    kind !== 'surface' &&
+    ((flags.has('--set') && kind !== 'object' && !(kind === 'seed' && flags.has('--delta'))) ||
+      flags.has('--input'))
+  )
     throw new Error('invalid_arguments');
   if (kind === 'seed' && (flags.has('--max-chunks') || flags.has('--wave')))
     throw new Error('invalid_arguments');
@@ -332,6 +346,7 @@ export async function run(
   )
     throw new Error('invalid_arguments');
   if (flags.has('--only')) onlyIds(flags.get('--only')!);
+  const deltaSet = delta ? deltaSetOf(flags) : undefined;
   // The canary (`--only`) and the step after it (`--after-canary`) are two applies with two plan shas, never one.
   if (flags.has('--only') && flags.has('--after-canary')) throw new Error('invalid_arguments');
   // CV2-16g1a live safety: outside a rehearsal an opening-delta apply is always hidden-first and always one of the two canary steps:
@@ -341,7 +356,7 @@ export async function run(
       throw new Error('invalid_arguments');
     if (
       flags.has('--only') &&
-      JSON.stringify(onlyIds(flags.get('--only')!)) !== JSON.stringify(OPENING_CANARY_MODEL_IDS)
+      JSON.stringify(onlyIds(flags.get('--only')!)) !== JSON.stringify(deltaSet!.canaryModelIds)
     )
       throw new Error('invalid_arguments');
   }
@@ -548,7 +563,7 @@ export async function run(
           ? {
               afterCanary: {
                 batchId: flags.get('--after-canary')!,
-                modelIds: OPENING_CANARY_MODEL_IDS,
+                modelIds: deltaSetOf(flags).canaryModelIds,
               },
             }
           : {}),

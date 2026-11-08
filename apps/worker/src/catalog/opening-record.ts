@@ -16,6 +16,7 @@ import {
   type ImageFacts,
   type OpeningBlock,
   type OpeningFixtureExpectation,
+  type TextileFixtureExpectation,
 } from '@keyif/catalog-manifest';
 import { g1aNameTr } from '@keyif/catalog-manifest/opening-g1a';
 
@@ -126,6 +127,55 @@ export function buildOpeningRecord(input: OpeningRecordInput): CatalogRecord {
     images: input.images,
     modelProvenance: input.modelProvenance,
     opening: buildOpeningBlock(input.expected, input.primary),
+    modifications: [
+      {
+        kind: 'reorigin_trim',
+        receipt: { path: input.receipt.path, sha256: input.receipt.sha256 },
+        note: input.receipt.note,
+      },
+    ],
+  };
+}
+
+export interface TextileRecordInput extends Omit<OpeningRecordInput, 'expected'> {
+  expected: TextileFixtureExpectation;
+}
+/**
+ * CV2-16g3a: the full record of a textile-set product (a G3a curtain pair): the same measured outer size, receipt and provenance as an
+ * opening record but NO `opening` block (the gate refuses one: `opening_block_unexpected`), mount `wall` and the glass contract of a
+ * curtain (no primitive material may be named like glass: `textile_glass_name`). Role is the leaf's role in the pinned table (`opening`).
+ */
+export function buildTextileRecord(input: TextileRecordInput): CatalogRecord {
+  const dimensions = measuredOuterSize(input.primary.bounds);
+  if (!input.primary.primitiveMaterialNames || !input.primary.materialNames)
+    throw new Error('opening_facts_names_missing');
+  if (input.primary.primitiveMaterialNames.some(isGlassMaterialName))
+    throw new Error('textile_glass_name');
+  return {
+    source: 'renoda-fixture',
+    familyKey: input.familyKey,
+    modelId: input.modelId,
+    selectedSeed: true,
+    status: 'ok',
+    categorySlug: input.expected.category,
+    role: input.role,
+    mount: 'wall',
+    privateSourceName: input.modelId,
+    nameTr: input.nameTr,
+    dimensions,
+    axisMapping: AXIS_MAPPING,
+    scaleBasis: {
+      kind: 'generator_params',
+      values: dimensions,
+      axisOrder: AXIS_MAPPING,
+      evidenceSha256: input.scaleEvidenceSha256,
+    },
+    sourceMetadata: { mount: 'wall', fixtureKind: input.fixtureKind },
+    facts: 'inspected',
+    primary: input.primary,
+    mobile: input.mobile,
+    images: input.images,
+    modelProvenance: input.modelProvenance,
     modifications: [
       {
         kind: 'reorigin_trim',

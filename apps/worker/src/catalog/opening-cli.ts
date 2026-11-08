@@ -5,18 +5,16 @@
  * freeze commit fills into `OPENING_DELTA_PINS` (raw file shas; the upload plan sha comes from the importer's `verify --delta openings --freeze`).
  *
  *   convert-openings --root R --openings F --glb-dir D --image-dir D --receipts F --handoff F --roles F --leaves F
- *                    --out-dir D --revision X [--mobile-dir D] [--image-ext webp]
+ *                    --out-dir D --revision X [--mobile-dir D] [--image-ext webp] [--set g1a|g3a]
+ *
+ * CV2-16g3a: `--set` (default g1a) selects the registered set (`OPENING_SETS`); `g3a` is the textile set of 33 curtain pairs (no opening block).
  */
 import { mkdir, open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import {
-  CategoryRolesSchema,
-  OPENING_FIXTURE_SET,
-  sha256,
-  stableJson,
-} from '@keyif/catalog-manifest';
+import { CategoryRolesSchema, sha256, stableJson } from '@keyif/catalog-manifest';
+import { openingSetOf } from '@keyif/catalog-manifest/opening-sets';
 import { descriptorJsonl } from './descriptors.js';
 import { parseJson } from './errors.js';
 import { normalizedPath, readUnderRoot, writeOutputs } from './inspect.js';
@@ -56,12 +54,14 @@ export async function runConvertOpenings(cli: OpeningCliContext): Promise<number
   const revision = take('--revision');
   const mobileDir = take('--mobile-dir', true);
   const imageExt = take('--image-ext', true) || 'webp';
+  const setName = take('--set', true) || undefined;
   cli.finishFlags();
+  const set = openingSetOf(setName);
   if (!/^(webp|png|jpg|jpeg)$/.test(imageExt)) throw new Error('invalid_cli_flag');
 
   const read = async (dir: string, file: string) =>
     readUnderRoot(root, normalizedPath(root, `${dir}/${file}`), { hardReadCap: 64 * 1024 * 1024 });
-  const names = Object.keys(OPENING_FIXTURE_SET);
+  const names = [...set.assetIds];
   const glbs = new Map<string, Buffer>();
   const mobileGlbs = new Map<string, Buffer>();
   const images = new Map<string, { studio: Buffer; room: Buffer }>();
@@ -93,6 +93,7 @@ export async function runConvertOpenings(cli: OpeningCliContext): Promise<number
     roles: roleTable,
     leaves,
     revision,
+    set: set.name,
   });
 
   const out2 = normalizedPath(root, outDir);

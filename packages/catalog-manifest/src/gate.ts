@@ -19,6 +19,7 @@ import {
 } from './schema';
 import { byteCompare, planIdentity, sha256, stableJson } from './identity';
 import { isOpeningFixture, openingBlockViolations } from './opening';
+import { isTextileSetRecord, TEXTILE_ORIGIN_RULES } from './opening-g3a-core';
 
 export const SCALE_TOLERANCE = 0.05;
 export const SCALE_ABS_FLOOR_M = 0.005;
@@ -286,7 +287,14 @@ export function evaluateGate(
       // CV2-16d1-lite: `role_unsupported` is lifted only for `renoda-fixture` doors/windows (kapi, pencere; role `opening`
       // in the table AND on the record); they must then pass the `opening` block below. Every other non-object stays refused.
       const openingFixture = isOpeningFixture(record) && mapping?.role === 'opening';
-      if (!openingFixture && (record.role !== 'object' || mapping?.role !== 'object'))
+      // CV2-16g3a: and for records of a registered textile set (G3a curtains) in category `perde` only (an allowlist of one); they carry
+      // NO opening block (`opening_block_unexpected` refuses one) and are measured against `TEXTILE_ORIGIN_RULES`.
+      const textileSetRecord = isTextileSetRecord(record) && mapping?.role === 'opening';
+      if (
+        !openingFixture &&
+        !textileSetRecord &&
+        (record.role !== 'object' || mapping?.role !== 'object')
+      )
         fail('role_unsupported');
       if (mapping && (!mapping.mounts.includes(record.mount) || mapping.role !== record.role))
         fail('category_role_mismatch');
@@ -407,7 +415,9 @@ export function evaluateGate(
         ? policyBound
           ? ('bottom-centre' as const)
           : undefined
-        : mapping?.originRules[record.mount]?.[record.source];
+        : textileSetRecord
+          ? TEXTILE_ORIGIN_RULES[record.categorySlug]?.[record.mount]
+          : mapping?.originRules[record.mount]?.[record.source];
       if (!originRule && !record.originPolicy) fail('origin_rule_missing');
       for (const code of openingBlockViolations(
         record,

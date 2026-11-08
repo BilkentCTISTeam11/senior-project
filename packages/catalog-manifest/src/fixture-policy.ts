@@ -141,6 +141,8 @@ export const OPENING_FIXTURE_SET: Readonly<Record<string, OpeningFixtureExpectat
 export const OPENING_KIND_CATEGORY: Readonly<Record<string, string>> = Object.freeze({
   door: 'kapi',
   window: 'pencere',
+  // CV2-16g3a: a curtain row of a textile set lands in `perde` (no opening block; `opening-descriptors.ts` has its own branch).
+  curtain: 'perde',
 });
 
 /**

@@ -947,7 +947,7 @@ describe('package entries and sizes (R2-3)', () => {
         const text = readFileSync(dist(name), 'utf8');
         for (const marker of embeddedMarkers) expect(text).not.toContain(marker);
         expect(text).not.toContain('SEED_IMPORT_PINS');
-        expect(statSync(dist(name)).size).toBeLessThan(190_000); // CV2-16d1: +2.7 KB (glass contract, 16d0a columns, kind map), 179.1 -> 181.8 KB; CV2-05f1b/05f3: code growth (gate profile, additions, r4 loaders, families universe), not embedded data; CV2-16d1-lite: +7.4 KB (opening rules, pinned opening fixture set), 171.5 -> 179.1 KB
+        expect(statSync(dist(name)).size).toBeLessThan(195_000); // CV2-16g3a: +~5 KB in index.cjs (G3a curtain tables, textile origin rule and set test used by the gate), 186 -> 191.8 KB; CV2-16d1: +2.7 KB (glass contract, 16d0a columns, kind map), 179.1 -> 181.8 KB; CV2-05f1b/05f3: code growth (gate profile, additions, r4 loaders, families universe), not embedded data; CV2-16d1-lite: +7.4 KB (opening rules, pinned opening fixture set), 171.5 -> 179.1 KB
       }
     },
   );

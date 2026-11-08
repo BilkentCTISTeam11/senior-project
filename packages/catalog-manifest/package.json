@@ -79,6 +79,18 @@
       "require": "./dist/opening-g1a.cjs",
       "default": "./dist/opening-g1a.js"
     },
+    "./opening-sets": {
+      "types": "./dist/opening-sets.d.ts",
+      "import": "./dist/opening-sets.js",
+      "require": "./dist/opening-sets.cjs",
+      "default": "./dist/opening-sets.js"
+    },
+    "./opening-g3a": {
+      "types": "./dist/opening-g3a.d.ts",
+      "import": "./dist/opening-g3a.js",
+      "require": "./dist/opening-g3a.cjs",
+      "default": "./dist/opening-g3a.js"
+    },
     "./data/renoda-standard-line.v1.json": "./data/renoda-standard-line.v1.json",
     "./slug-refold": {
       "types": "./dist/slug-refold.d.ts",
