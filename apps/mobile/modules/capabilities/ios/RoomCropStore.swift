@@ -4,12 +4,15 @@ import Foundation
 /// M9-1b1 object-crop sidecar (test accounts behind ROOM_DETECTOR only). It lives outside `room-scans/`, so
 /// `RoomScanStore.list/fileURL` and the raw-scan share never see it:
 ///   Application Support/object-crops-tmp/<session>/<liveObjectId>/<bin>.jpg           (during a scan)
-///   Application Support/object-crops/<sha256(owner)>/<scanId>/<processedObjectId>/<n>.jpg + manifest.json
+///   Application Support/object-crops-tmp/<session>/<liveObjectId>/g-<slot>.jpg        (M9-1c2 GEN views, slot q0-q3 / s0-s1)
+///   Application Support/object-crops/<sha256(owner)>/<scanId>/<processedObjectId>/<n>.jpg + gen-<n>.jpg + manifest.json
+/// A detector cluster uses its clusterId as both ids; its manifest row carries `sourceId` "det:<clusterId>".
 /// Both roots use `.complete` protection and are excluded from backup. Directories are created only on the first write.
 /// Lock order: RoomScanStore's lock may be held when this store's lock is taken, never the reverse.
 enum RoomCropStore {
   static let tmpName = "object-crops-tmp"
   static let rootName = "object-crops"
+  static let manifestReserve = RoomGenLimits.manifestReserve
   private static let lock = NSLock()
   private static var activeSessions = Set<String>()
 
@@ -17,10 +20,21 @@ enum RoomCropStore {
     let bin: Int
     let meta: [String: Any]
   }
+  /// One GEN view: `slot` names its tmp file, `meta` is the per-view metadata without `file`/`index`.
+  struct GenCrop {
+    let slot: String
+    let quadrant: Int
+    let score: Float
+    let meta: [String: Any]
+  }
   struct Object {
     let liveId: String
     let processedId: String
     let crops: [Crop]
+    var gen: [GenCrop] = []
+    /// Detector clusters only: "det:<clusterId>".
+    var sourceId: String? = nil
+    var coveredQuadrants: [Int] = []
   }
 
   static func supportDirectory() throws -> URL {
@@ -75,6 +89,19 @@ enum RoomCropStore {
     try data.write(to: url, options: [.atomic, .completeFileProtection])
   }
 
+  /// Writes one tmp GEN view (`slot` q0-q3 or s0-s1).
+  static func writeTmpGen(base: URL, session: String, liveId: String, slot: String, data: Data) throws {
+    guard validId(session), validId(liveId), RoomGenSlots.validSlot(slot), data.count <= RoomGenLimits.maxBytes else { throw RoomScanStoreError.notFound }
+    let root = try child(base, tmpName)
+    if !FileManager.default.fileExists(atPath: root.path) { try makeDirectory(root, excludeFromBackup: true) }
+    let folder = try child(child(root, session), liveId)
+    try makeDirectory(folder)
+    let url = folder.appendingPathComponent("g-\(slot).jpg")
+    guard isCapturePathContained(url, in: folder) else { throw RoomScanStoreError.notFound }
+    try data.write(to: url, options: [.atomic, .completeFileProtection])
+  }
+  private static func fileSize(_ url: URL) -> Int { (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
+
   /// Moves the matched objects' tmp crops into the owner's scan folder with a manifest, then clears the session tmp.
   @discardableResult
   static func commit(base: URL, session: String, ownerKey: String, scanId: String, objects: [Object], extra: [String: Any]) throws -> Int {
@@ -85,16 +112,42 @@ enum RoomCropStore {
     defer { try? removeIfPresent(tmp) }
     let root = try child(base, rootName)
     let scan = try child(child(root, owner), scanId)
+    // Sidecar cap: MATCH files stay; the lowest-score GEN views beyond the cap are dropped before anything is moved.
+    var fixed = Self.manifestReserve
+    for object in objects where validId(object.liveId) && validId(object.processedId) {
+      for crop in object.crops {
+        let source = try child(tmp, object.liveId).appendingPathComponent("\(crop.bin).jpg")
+        if isCapturePathContained(source, in: tmp) { fixed += fileSize(source) }
+      }
+    }
+    var genSizes: [(key: String, bytes: Int, score: Float)] = []
+    for object in objects where validId(object.liveId) && validId(object.processedId) {
+      for crop in object.gen where RoomGenSlots.validSlot(crop.slot) {
+        let source = try child(tmp, object.liveId).appendingPathComponent("g-\(crop.slot).jpg")
+        if isCapturePathContained(source, in: tmp), FileManager.default.fileExists(atPath: source.path) {
+          genSizes.append((object.liveId + "/" + crop.slot, fileSize(source), crop.score))
+        }
+      }
+    }
+    let dropped = roomGenTrim(genSizes, fixedBytes: fixed, cap: RoomGenLimits.sidecarCap)
     var rows: [[String: Any]] = []
-    var moved = 0
+    var moved = 0, genMoved = 0
+    let genDropped = dropped.count
     for object in objects where validId(object.liveId) && validId(object.processedId) {
       var crops: [[String: Any]] = []
+      var folder: URL?
+      func targetFolder() throws -> URL {
+        if let folder { return folder }
+        if moved + genMoved == 0 && !FileManager.default.fileExists(atPath: root.path) { try makeDirectory(root, excludeFromBackup: true) }
+        let made = try child(scan, object.processedId)
+        try makeDirectory(made)
+        folder = made
+        return made
+      }
       for crop in object.crops.sorted(by: { $0.bin < $1.bin }) {
         let source = try child(tmp, object.liveId).appendingPathComponent("\(crop.bin).jpg")
         guard isCapturePathContained(source, in: tmp), FileManager.default.fileExists(atPath: source.path) else { continue }
-        if moved == 0 && !FileManager.default.fileExists(atPath: root.path) { try makeDirectory(root, excludeFromBackup: true) }
-        let folder = try child(scan, object.processedId)
-        try makeDirectory(folder)
+        let folder = try targetFolder()
         let name = "\(crops.count).jpg"
         let target = folder.appendingPathComponent(name)
         guard isCapturePathContained(target, in: folder) else { continue }
@@ -105,14 +158,38 @@ enum RoomCropStore {
         crops.append(meta)
         moved += 1
       }
-      if !crops.isEmpty { rows.append(["objectId": object.processedId, "crops": crops]) }
+      var gen: [[String: Any]] = []
+      for crop in object.gen where RoomGenSlots.validSlot(crop.slot) && !dropped.contains(object.liveId + "/" + crop.slot) {
+        let source = try child(tmp, object.liveId).appendingPathComponent("g-\(crop.slot).jpg")
+        guard isCapturePathContained(source, in: tmp), FileManager.default.fileExists(atPath: source.path) else { continue }
+        let folder = try targetFolder()
+        let name = "gen-\(gen.count).jpg"
+        let target = folder.appendingPathComponent(name)
+        guard isCapturePathContained(target, in: folder) else { continue }
+        try removeIfPresent(target)
+        try FileManager.default.moveItem(at: source, to: target)
+        var meta = crop.meta
+        meta["file"] = object.processedId + "/" + name
+        meta["index"] = gen.count
+        gen.append(meta)
+        genMoved += 1
+      }
+      if !crops.isEmpty || !gen.isEmpty {
+        // Quadrants whose own best view survived the cap trim.
+        let keptSlots = Set(object.gen.filter { !dropped.contains(object.liveId + "/" + $0.slot) }.map(\.slot))
+        let covered = object.coveredQuadrants.filter { keptSlots.contains(RoomGenSlots.primary($0)) }
+        var row: [String: Any] = ["objectId": object.processedId, "crops": crops, "gen": gen, "quadrantsCovered": covered]
+        if let sourceId = object.sourceId { row["sourceId"] = sourceId; row["source"] = "DETECTOR" } else { row["source"] = "ROOMPLAN" }
+        rows.append(row)
+      }
     }
-    guard moved > 0 else { return 0 }
+    guard moved + genMoved > 0 else { return 0 }
     var manifest = extra
-    manifest["version"] = 1; manifest["scanId"] = scanId; manifest["objects"] = rows
+    manifest["version"] = 2; manifest["scanId"] = scanId; manifest["objects"] = rows
+    manifest["gen"] = ["views": genMoved, "droppedForCap": genDropped, "capBytes": RoomGenLimits.sidecarCap]
     let data = try JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys])
     try data.write(to: scan.appendingPathComponent("manifest.json"), options: [.atomic, .completeFileProtection])
-    return moved
+    return moved + genMoved
   }
 
   static func discard(base: URL, session: String) {

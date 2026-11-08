@@ -7,6 +7,7 @@ import { queryClient } from '../api/queryClient';
 import { useSession } from '../auth/session';
 import { API_URL } from '../config';
 import { objectCropStats } from './objectCrops';
+import type { CaptureFrame } from './types';
 
 /**
  * M9-1b3: uploads the object crops of a saved room to the private store (test accounts behind ROOM_DETECTOR only, CON-12
@@ -14,15 +15,27 @@ import { objectCropStats } from './objectCrops';
  * after the room save succeeded, never throws, never blocks the save, and keeps the local crops (they follow the raw scan's
  * own retention). Retries are in process (3 attempts per request); a killed app does not resume.
  */
+export interface GenUploadResult {
+  /** `network`: not on an unmetered Wi-Fi path, the GEN pass did not start. */
+  skipped: 'network' | 'owner' | null;
+  uploaded: number;
+  /** Views the server already held with the same sha256 (a resumed upload). */
+  unchanged: number;
+  failed: number;
+}
 export interface CropUploadResult {
   skipped: 'off' | 'unsupported' | 'none' | 'owner' | null;
   uploaded: number;
   failed: number;
+  /** Present only when the manifest holds generation views. */
+  gen?: GenUploadResult;
 }
 interface CropFile {
+  kind: 'MATCH' | 'GEN';
   objectId: string;
   index: number;
   file: string;
+  /** MATCH: the 45-degree bin 0-7; GEN: the 90-degree quadrant 0-3 (sent as `X-Crop-Azimuth-Bin`). */
   azimuthBin: number;
   meta: Record<string, unknown>;
 }
@@ -33,20 +46,29 @@ interface ReadCrop {
 }
 interface CropReadModule {
   readObjectCrop?: (ownerKey: string, scanId: string, file: string) => Promise<ReadCrop>;
+  isOnWifi?: () => Promise<boolean>;
 }
 export interface CropUploadDeps {
   now: () => number;
   sleep: (ms: number) => Promise<void>;
-  put: (roomId: string, crop: CropFile, bytes: Uint8Array) => Promise<{ status: number; code?: string }>;
-  manifest: (roomId: string, body: { objects: { objectRef: string; crops: { index: number; meta: Record<string, unknown> }[] }[] }) => Promise<void>;
+  put: (roomId: string, crop: CropFile, bytes: Uint8Array) => Promise<{ status: number; code?: string; unchanged?: boolean }>;
+  manifest: (roomId: string, body: ManifestBody) => Promise<void>;
   read: (ownerKey: string, scanId: string, file: string) => Promise<ReadCrop | null>;
   owner: () => string | undefined;
   flagged: () => boolean;
+  /** GEN photos go on Wi-Fi only. true / false, or null when the device cannot tell (the pass then runs). Absent = null. */
+  wifi?: () => Promise<boolean | null>;
+}
+export interface ManifestBody {
+  objects: { objectRef: string; crops: { kind?: 'MATCH' | 'GEN'; index: number; meta: Record<string, unknown> }[] }[];
 }
 
 const ATTEMPTS = 3;
 const BACKOFF_MS = [1000, 3000];
 const FILE = /^([0-9A-Fa-f-]{36})\/([0-7])\.jpg$/;
+const GEN_FILE = /^([0-9A-Fa-f-]{36})\/gen-([0-3])\.jpg$/;
+const GEN_PARALLEL = 3;
+const GEN_PER_OBJECT = 4;
 
 export function cropsFlagged(me: Pick<Me, 'entitlements'> & { features?: readonly string[] } | undefined): boolean {
   return !!me?.features?.includes('ROOM_DETECTOR') && !!me.entitlements.captureEnabled;
@@ -76,19 +98,54 @@ export function pairSavedObjects(
  * The crops of the manifest that belong to the objects kept in the saved room. `kept` maps the RoomPlan id (the local
  * crop folder, compared case-insensitively) to the saved room object id, which is the id the crops are uploaded under.
  */
+/**
+ * A manifest row is kept by `sourceId` ("det:<clusterId>" for a detector cluster) or, without one, by its RoomPlan id.
+ * Both are compared lower-case against the keys of `pairSavedObjects`.
+ */
+function keptId(object: { objectId?: unknown; sourceId?: unknown } | null | undefined, kept: ReadonlyMap<string, string>): string | undefined {
+  const key = typeof object?.sourceId === 'string' ? object.sourceId : object?.objectId;
+  return typeof key === 'string' ? kept.get(key.toLowerCase()) : undefined;
+}
+
 export function cropFiles(manifest: unknown, kept: ReadonlyMap<string, string>): CropFile[] {
   const objects = (manifest as { objects?: unknown } | null)?.objects;
   if (!Array.isArray(objects)) return [];
   const files: CropFile[] = [];
   for (const object of objects as { objectId?: unknown; crops?: unknown }[]) {
-    const savedId = typeof object?.objectId === 'string' ? kept.get(object.objectId.toLowerCase()) : undefined;
+    const savedId = keptId(object, kept);
     if (!savedId || !Array.isArray(object.crops)) continue;
     for (const crop of object.crops as Record<string, unknown>[]) {
       const match = typeof crop?.file === 'string' ? FILE.exec(crop.file) : null;
       const bin = crop?.azimuthBin;
       if (!match || match[1]!.toLowerCase() !== (object.objectId as string).toLowerCase() || typeof bin !== 'number' || !Number.isInteger(bin) || bin < 0 || bin > 7) continue;
       const { file: _file, ...meta } = crop;
-      files.push({ objectId: savedId, index: Number(match[2]), file: crop.file as string, azimuthBin: bin, meta });
+      files.push({ kind: 'MATCH', objectId: savedId, index: Number(match[2]), file: crop.file as string, azimuthBin: bin, meta });
+    }
+  }
+  return files;
+}
+
+/**
+ * The generation views of the manifest that belong to kept objects (at most 4 per object), uploaded under the saved object
+ * id. Each view's metadata gets the room `frame` (ARKit world -> room) so the Mac can place the camera in room coordinates.
+ */
+export function genFiles(manifest: unknown, kept: ReadonlyMap<string, string>, frame?: CaptureFrame): CropFile[] {
+  const objects = (manifest as { objects?: unknown } | null)?.objects;
+  if (!Array.isArray(objects)) return [];
+  const files: CropFile[] = [];
+  for (const object of objects as { objectId?: unknown; sourceId?: unknown; gen?: unknown }[]) {
+    const savedId = keptId(object, kept);
+    if (!savedId || typeof object.objectId !== 'string' || !Array.isArray(object.gen)) continue;
+    const seen = new Set<number>();
+    for (const view of object.gen as Record<string, unknown>[]) {
+      const match = typeof view?.file === 'string' ? GEN_FILE.exec(view.file) : null;
+      const quadrant = view?.quadrant;
+      const index = match ? Number(match[2]) : -1;
+      if (!match || match[1]!.toLowerCase() !== object.objectId.toLowerCase() || seen.has(index) || seen.size >= GEN_PER_OBJECT
+        || typeof quadrant !== 'number' || !Number.isInteger(quadrant) || quadrant < 0 || quadrant > 3) continue;
+      seen.add(index);
+      const { file: _file, index: _index, ...meta } = view;
+      files.push({ kind: 'GEN', objectId: savedId, index, file: view.file as string, azimuthBin: quadrant, meta: { ...meta, ...(frame ? { frame } : {}) } });
     }
   }
   return files;
@@ -107,17 +164,19 @@ const defaultDeps: CropUploadDeps = {
   async put(roomId, crop, bytes) {
     const token = await useSession.getState().getValidAccessToken();
     if (!token) return { status: 401 };
-    const url = `${API_URL.replace(/\/api\/v1\/?$/, '')}/api/v1/capture/rooms/${roomId}/object-crops/${crop.objectId}/${crop.index}`;
+    const route = crop.kind === 'GEN' ? `gen/${crop.index}` : String(crop.index);
+    const url = `${API_URL.replace(/\/api\/v1\/?$/, '')}/api/v1/capture/rooms/${roomId}/object-crops/${crop.objectId}/${route}`;
     const response = await fetchWithoutNativeCacheBuster(url, {
       method: 'PUT',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg', 'X-Crop-Azimuth-Bin': String(crop.azimuthBin) },
       body: bytes as unknown as BodyInit,
     });
-    const body: { code?: string } | null = await response.json().catch(() => null);
-    return { status: response.status, code: body?.code };
+    const body: { code?: string; status?: string } | null = await response.json().catch(() => null);
+    return { status: response.status, code: body?.code, unchanged: body?.status === 'unchanged' };
   },
   async manifest(roomId, body) {
-    await client.PUT('/api/v1/capture/rooms/{roomId}/object-crops/manifest', { params: { path: { roomId } }, body });
+    // GEN entries carry `kind`; the generated client type may predate it.
+    await client.PUT('/api/v1/capture/rooms/{roomId}/object-crops/manifest', { params: { path: { roomId } }, body: body as never });
   },
   async read(ownerKey, scanId, file) {
     const native = Platform.OS === 'ios' ? requireOptionalNativeModule<CropReadModule>('KeyifCapabilities') : null;
@@ -125,10 +184,15 @@ const defaultDeps: CropUploadDeps = {
   },
   owner: () => useSession.getState().principal?.id,
   flagged: () => cropsFlagged(queryClient.getQueryData<Me>(['me'])),
+  async wifi() {
+    const native = Platform.OS === 'ios' ? requireOptionalNativeModule<CropReadModule>('KeyifCapabilities') : null;
+    // A probe that fails is not Wi-Fi (GEN photos are large; never fall back to cellular). No native module: nothing to upload anyway.
+    return native?.isOnWifi ? await native.isOnWifi().catch(() => false) : null;
+  },
 };
 
 export async function uploadObjectCrops(
-  job: { roomId: string; rawScanId: string | null; ownerKey: string; keptObjects: ReadonlyMap<string, string> },
+  job: { roomId: string; rawScanId: string | null; ownerKey: string; keptObjects: ReadonlyMap<string, string>; frame?: CaptureFrame },
   deps: CropUploadDeps = defaultDeps,
 ): Promise<CropUploadResult> {
   const result: CropUploadResult = { skipped: null, uploaded: 0, failed: 0 };
@@ -138,7 +202,8 @@ export async function uploadObjectCrops(
     const stats = await objectCropStats(job.ownerKey, job.rawScanId);
     if (!stats) return { ...result, skipped: 'unsupported' };
     const files = cropFiles(stats.manifest, job.keptObjects);
-    if (!files.length) return { ...result, skipped: 'none' };
+    const views = genFiles(stats.manifest, job.keptObjects, job.frame);
+    if (!files.length && !views.length) return { ...result, skipped: 'none' };
     const stored: CropFile[] = [];
     for (const crop of files) {
       // Sign-out or an account switch stops the upload; the sidecar is removed by the session subscription.
@@ -161,9 +226,54 @@ export async function uploadObjectCrops(
       for (const crop of stored) byObject.set(crop.objectId, [...(byObject.get(crop.objectId) ?? []), { index: crop.index, meta: crop.meta }]);
       await deps.manifest(job.roomId, { objects: [...byObject].map(([objectRef, crops]) => ({ objectRef, crops })) }).catch(() => {});
     }
+    // The GEN pass is separate and comes after MATCH; whatever it does never changes the MATCH result above.
+    if (views.length) result.gen = await uploadGenViews(job, views, deps);
   } catch {
     // Best effort: a failure here never reaches the save.
   }
   return result;
 }
 
+
+/**
+ * M9-1c2-a: the generation views, 3 in parallel, Wi-Fi only. Resumable by construction: a PUT of bytes the server already
+ * holds (same sha256) answers `unchanged`, so running the pass again after an interruption only sends what is missing.
+ */
+async function uploadGenViews(
+  job: { roomId: string; rawScanId: string | null; ownerKey: string },
+  views: CropFile[],
+  deps: CropUploadDeps,
+): Promise<GenUploadResult> {
+  const gen: GenUploadResult = { skipped: null, uploaded: 0, unchanged: 0, failed: 0 };
+  const wifi = await (deps.wifi?.() ?? Promise.resolve(null)).catch(() => null);
+  if (wifi === false) return { ...gen, skipped: 'network' };
+  const stored: CropFile[] = [];
+  let stop = false;
+  let next = 0;
+  const work = async () => {
+    while (!stop && next < views.length) {
+      const crop = views[next++]!;
+      if (deps.owner() !== job.ownerKey) { gen.skipped = 'owner'; stop = true; return; }
+      const read = await deps.read(job.ownerKey, job.rawScanId!, crop.file).catch(() => null);
+      if (!read) { gen.failed++; continue; }
+      let done = false;
+      for (let attempt = 0; attempt < ATTEMPTS && !done && !stop; attempt++) {
+        if (attempt > 0) await deps.sleep(BACKOFF_MS[attempt - 1]!);
+        // A sign-out or account switch during the backoff must not send one more photo under the new session.
+        if (deps.owner() !== job.ownerKey) { gen.skipped = 'owner'; stop = true; break; }
+        const answer = await deps.put(job.roomId, crop, decode(read.base64)).catch(() => ({ status: 0 }) as { status: number; code?: string; unchanged?: boolean });
+        if (answer.status === 200) { done = true; if (answer.unchanged) gen.unchanged++; else gen.uploaded++; break; }
+        if (answer.status === 401 || answer.status === 404) { stop = true; break; }
+        if (answer.status >= 400 && answer.status < 500 && answer.status !== 429) break; // a bad view: do not retry
+      }
+      if (done) stored.push(crop); else gen.failed++;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(GEN_PARALLEL, views.length) }, work));
+  if (stored.length && deps.owner() === job.ownerKey) {
+    const byObject = new Map<string, { kind: 'GEN'; index: number; meta: Record<string, unknown> }[]>();
+    for (const crop of stored) byObject.set(crop.objectId, [...(byObject.get(crop.objectId) ?? []), { kind: 'GEN', index: crop.index, meta: crop.meta }]);
+    await deps.manifest(job.roomId, { objects: [...byObject].map(([objectRef, crops]) => ({ objectRef, crops })) }).catch(() => {});
+  }
+  return gen;
+}

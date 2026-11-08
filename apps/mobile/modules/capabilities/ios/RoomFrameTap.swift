@@ -8,6 +8,7 @@ import UIKit
 /// utility queue owns consumption; consumers MUST NOT retain this sample or buffer.
 final class FrameSample: @unchecked Sendable {
   let ambientColorTemperature: CGFloat?
+  let ambientIntensity: CGFloat?
   let timestamp: TimeInterval
   let cameraTransform: simd_float4x4
   let intrinsics: simd_float3x3
@@ -19,6 +20,7 @@ final class FrameSample: @unchecked Sendable {
 
   init(frame: ARFrame) {
     ambientColorTemperature = frame.lightEstimate?.ambientColorTemperature
+    ambientIntensity = frame.lightEstimate?.ambientIntensity
     timestamp = frame.timestamp
     cameraTransform = frame.camera.transform
     intrinsics = frame.camera.intrinsics

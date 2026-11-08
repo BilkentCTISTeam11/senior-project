@@ -275,6 +275,8 @@ struct DetectorCluster {
   var positionOverride: SIMD3<Float>?
   var sizeOverride: SIMD2<Float>?
   var viewOverride: SIMD2<Float>?
+  /// Minted at the cluster's first fuse and never changed (a wall merge keeps its lead's id); `det:<clusterId>` is the saved object's sourceId.
+  var clusterId = UUID().uuidString.lowercased()
   var position: SIMD3<Float> {
     positionOverride ?? SIMD3(median(points.map(\.x)), median(points.map(\.y)), median(points.map(\.z)))
   }
@@ -526,7 +528,7 @@ func detectorRoomMark(_ cluster: DetectorCluster, liveWalls: [RoomWallSnapshot])
   guard let key = cluster.entry.key,
     let hit = detectorSurfaceHit(surface: cluster.surface, surfaceId: cluster.surfaceId, position: cluster.position, liveWalls: liveWalls) else { return nil }
   let mark = RoomMark(key: key, hit: hit, position: hit.worldPoint, arDeltaCm: nil, origin: .detected,
-    size: cluster.size, score: cluster.maxScore, observations: cluster.n, view: cluster.view)
+    size: cluster.size, score: cluster.maxScore, observations: cluster.n, view: cluster.view, clusterId: cluster.clusterId)
   return mark.isFinite ? mark : nil
 }
 func detectorFuse(_ clusters: inout [DetectorCluster], cls: String, entry: RoomDetectorClass,

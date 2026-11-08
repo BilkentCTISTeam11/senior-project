@@ -100,3 +100,24 @@ it('clears the previous owner sidecars on sign-out and account switch, not on to
   await expect(objectCropStats('bob', 'scan')).resolves.toBeNull();
   await expect(deleteObjectCrops('bob')).resolves.toBeUndefined();
 });
+
+it('keeps GEN views out of the raw-scan share, the ledger and the home path (CON-12)', () => {
+  // The normalised payload and meta carry only ids and the room frame: no GEN file, path, byte or camera pose.
+  const raw = sampleScanV2();
+  raw.marks = [{ key: 'decor.plant', anchor: 'FLOOR', surface: 'floor', position: [2.5, 0, 2], method: 'detector', reseated: true, origin: 'detected', size: [0.5, 0.8], score: 0.9, n: 5, clusterId: '5f0c2f6e-7a3b-4c1d-9e2a-0b1c2d3e4f50' }];
+  const { input, meta } = normalizeCapture(raw);
+  for (const value of [input, meta]) expect(JSON.stringify(value)).not.toMatch(/gen-\d|cameraToWorld|boxToWorld|\.jpg|image\/jpeg/);
+  expect(JSON.stringify(input)).not.toMatch(/det:/);
+  // Swift: the raw-scan store, its share URL and the serializer never mention the GEN files or the crop store.
+  for (const name of ['RoomScanStore.swift', 'RoomCaptureSerializer.swift']) {
+    expect(readFileSync(join(ios, name), 'utf8')).not.toMatch(/gen-|RoomGen|RoomCropGen|writeTmp|RoomCropRecorder/);
+  }
+  // The GEN reader only resolves gen-0..3 inside the owner's own scan folder, and the upload module is the only TS user of the GEN route.
+  expect(readFileSync(join(ios, 'RoomCropReader.swift'), 'utf8')).toContain('(?:[0-7]|gen-[0-3])');
+  const routes = files(src).filter((path) => /`gen\/\$\{crop\.index\}`/.test(readFileSync(path, 'utf8')));
+  expect(routes.map((path) => path.slice(src.length + 1))).toEqual(['capture/objectCropUpload.ts']);
+  // Multi-room and home capture never reference the GEN recorder (the Python guard checks the Swift side by token).
+  for (const name of readdirSync(ios).filter((n) => /^(Home|MultiRoomProbe)/.test(n))) {
+    expect(readFileSync(join(ios, name), 'utf8')).not.toMatch(/RoomGen|RoomCropGen|DetectorClusterMailbox/);
+  }
+});

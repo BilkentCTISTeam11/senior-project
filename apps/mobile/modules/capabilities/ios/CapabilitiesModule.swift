@@ -127,6 +127,11 @@ public class CapabilitiesModule: Module {
       catch { promise.reject((error as? RoomScanStoreError)?.code ?? "NOT_FOUND", "Object crop unavailable") }
     }
 
+    // M9-1c2-a: GEN photos upload on an unmetered Wi-Fi path only.
+    AsyncFunction("isOnWifi") { (promise: Promise) in
+      NetworkProbe.isOnWifi { promise.resolve($0) }
+    }
+
     Function("getObjectCaptureSupport") { () -> String in self.objectCaptureSupportCache.value }
     AsyncFunction("startObjectCapture") { [self] (labels: [String: String], meta: [String: String], promise: Promise) in
       MainActor.assumeIsolated {

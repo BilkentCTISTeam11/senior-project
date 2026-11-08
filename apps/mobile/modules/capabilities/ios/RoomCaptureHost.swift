@@ -118,7 +118,7 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
     }
     #endif
     // M9-1b1 object crops (test accounts behind ROOM_DETECTOR): only with the detector on, single-room capture only.
-    let recorder = RoomCropRecorder(room: latestRoom, orientation: { [weak consumer] in consumer?.currentOrientation ?? .portrait })
+    let recorder = RoomCropRecorder(room: latestRoom, clusters: consumer.clusterMailbox, orientation: { [weak consumer] in consumer?.currentOrientation ?? .portrait })
     cropRecorder = recorder; frameTap.register(recorder)
   }
   private var cropRecorder: RoomCropRecorder?
@@ -506,7 +506,9 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       end(.failure("PROCESSING_FAILED")); return
     }
     let rawScan = try? RoomScanStore.save(ownerKey, json: result)
-    cropRecorder?.commit(live: frozenLiveRoom, processed: room, ownerKey: ownerKey, scanId: rawScan?["id"] as? String)
+    // Only the clusters that became detected marks of this scan keep their GEN views.
+    let markClusters = Set(finiteMarks.filter { $0.origin == .detected }.compactMap(\.clusterId))
+    cropRecorder?.commit(live: frozenLiveRoom, processed: room, ownerKey: ownerKey, scanId: rawScan?["id"] as? String, detectedClusterIds: markClusters)
     if rawScan == nil { NSLog("Room scan could not be stored; continuing to review") }
     end(.success(result, rawScan: rawScan))
   }

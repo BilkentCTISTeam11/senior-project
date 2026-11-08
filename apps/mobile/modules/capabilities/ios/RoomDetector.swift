@@ -74,6 +74,9 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   private var thermalState = "nominal"
   private var thermalObserver: NSObjectProtocol?
   var deliver: (@Sendable (DetectorOverlayResult) -> Void)?
+  /// Read-only latest cluster boxes (M9-1c2); the crop recorder is the second consumer after the marking.
+  let clusterMailbox = DetectorClusterMailbox()
+  private var ceilingHeight: Float = 2.6
 
   private let modelVersion: String?
   /// `modelVersion` pins the downloaded model JS considers current; nil accepts the newest cached one.
@@ -218,6 +221,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
           }
           frameDetections.append(row)
         }
+        if let snapshot { publishClusterBoxes(walls: snapshot.walls, height: snapshot.ceiling - snapshot.floor) }
         let postMs = (CACurrentMediaTime() - postStart) * 1000
         post.append(postMs)
         frameLog.append(frame: inferred, rows: [["t": t, "n": decoded.count, "ms": ms, "preprocess": preprocessMs, "post": postMs]])
@@ -225,6 +229,26 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
         if active { deliver?(DetectorOverlayResult(timestamp: t, sensor: geometry.sensor, boxes: overlay, frames: inferred, p95: detectorPercentile(inference, 0.95), count: decoded.count, status: status)) }
       } catch { /* Detection failure cannot fail or stop RoomPlan. */ }
     }
+  }
+  /// On `queue`: the best markable clusters (at most 60) as world boxes for the crop recorder. Clusters whose wall cannot be
+  /// resolved, structures and openings have none.
+  private func publishClusterBoxes(walls: [RoomWallSnapshot], height: Float) {
+    if height.isFinite, height > 1.5, height < 6 { ceilingHeight = height }
+    var boxes: [DetectorClusterBox] = []
+    for index in detectorRankOrder(clusters) {
+      let c = clusters[index]
+      guard let key = c.entry.key, c.reason(manual: [], slots: 1) == "eligible" else { continue }
+      var normal: SIMD3<Float>?
+      if c.surface == "wall" {
+        guard let hit = detectorSurfaceHit(surface: c.surface, surfaceId: c.surfaceId, position: c.position, liveWalls: walls) else { continue }
+        normal = hit.normal
+      }
+      guard let box = detectorClusterBox(clusterId: c.clusterId, key: key, surface: c.surface, position: c.position, size: c.size, view: c.view,
+        wallNormal: normal, ceilingHeight: ceilingHeight, confidence: c.maxScore, observations: c.n) else { continue }
+      boxes.append(box)
+      if boxes.count >= 60 { break }
+    }
+    clusterMailbox.offer(boxes)
   }
   /// Call only after stopping and draining the tap. Queue barrier then snapshots all numeric state:
   /// the bounded raw-scan block and the eligible clusters (by score) that become detected marks.
@@ -240,6 +264,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
         var row: [String: Any] = ["cls": c.cls, "key": c.entry.key ?? "", "n": c.n, "maxScore": c.maxScore,
           "position": [c.position.x, c.position.y, c.position.z], "size": [c.size.x, c.size.y], "surface": c.surface, "wouldMark": reason == "eligible", "reason": reason]
         if let id = c.surfaceId { row["surfaceId"] = id }
+        row["clusterId"] = c.clusterId
         if c.merged {
           row["mergedFrom"] = c.mergedFrom
           // The lead's own observation before the merge, so a replay can rebuild the merge (fixes C2).
@@ -268,6 +293,7 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
   }
   func stop() {
     lock.lock(); stopped = true; ready = false; lock.unlock()
+    clusterMailbox.close()
     finishSampling()
     queue.async { [self] in
       if let leased { DetectorModelLease.release(leased) }; leased = nil

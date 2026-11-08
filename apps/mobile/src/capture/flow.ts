@@ -76,7 +76,7 @@ export async function saveCapture(): Promise<string | null> {
         const sent = payloadInput.capturedObjects.flatMap((object, index) =>
           convertedIds.includes(index) ? [] : [{ sourceId: state.meta?.objects[index]?.sourceId, category: object.category }]);
         const keptObjects = pairSavedObjects(sent, room.document);
-        void uploadObjectCrops({ roomId, rawScanId: state.rawScanId, ownerKey: principalId, keptObjects }).catch(() => {});
+        void uploadObjectCrops({ roomId, rawScanId: state.rawScanId, ownerKey: principalId, keptObjects, ...(state.meta?.frame ? { frame: state.meta.frame } : {}) }).catch(() => {});
       }
       if (principalId) {
         void upsertCaptureSummary(principalId, {

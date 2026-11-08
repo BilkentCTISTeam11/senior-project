@@ -49,6 +49,7 @@ function sanitizeAttributes(value: CaptureAttributes | undefined): CaptureAttrib
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
+const CLUSTER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const finite = (n: number) => Number.isFinite(n);
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 /** A detected floor or ceiling box farther than this outside the floor polygon is dropped, not clamped (fixes C4). */
@@ -480,7 +481,9 @@ export function normalizeCapture(raw: CaptureResult): {
       // No id (the server mints it) and no rawCategory (the classifier skips it).
       detectedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}),
         category: mark.key, source: 'DETECTOR', anchor: mark.anchor, ...size, position, rotationY, visible: true, userCorrected: false });
-      detectedMeta.push({ detected: true, suggested: true, method: mark.method, reseated: mark.reseated });
+      // `det:<clusterId>` ties the saved object to the GEN photos the phone took of that cluster (M9-1c2).
+      const clusterId = typeof mark.clusterId === 'string' && CLUSTER_ID.test(mark.clusterId) ? mark.clusterId.toLowerCase() : undefined;
+      detectedMeta.push({ detected: true, suggested: true, method: mark.method, reseated: mark.reseated, ...(clusterId ? { sourceId: `det:${clusterId}` } : {}) });
       continue;
     }
     capturedObjects.push({ ...(normalizedColor(mark.colorHex) ? { colorHex: normalizedColor(mark.colorHex) } : {}), category: mark.key, source: 'MANUAL', anchor: mark.anchor, ...size,
@@ -585,5 +588,5 @@ export function normalizeCapture(raw: CaptureResult): {
     capturedObjects: input.capturedObjects.map((o, i) => ({ ...o, id: String(i) })),
   });
   if (!validated.success) throw new CaptureNormalizationError('INVALID_SCAN');
-  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings } };
+  return { input, warnings, meta: { objects: meta.objects.slice(0, 150), openings: meta.openings, frame: { rotation, minX, minZ, floorY } } };
 }

@@ -407,3 +407,16 @@ def test_second_watch_instance_refuses(tmp_path, monkeypatch):
         with pytest.raises(LedgerRefused):
             with Wt.single_instance():
                 pass
+
+
+def test_views_without_fit_are_not_projected(tmp_path, monkeypatch):
+    import json
+    import numpy as np
+    from PIL import Image
+    from m9_match.gen import mvrun
+    monkeypatch.setattr(mvrun, "views_dir", lambda room, oid: tmp_path)
+    Image.fromarray(np.zeros((8, 8, 3), np.uint8)).save(tmp_path / "gen-0.jpg")
+    (tmp_path / "gen-0.json").write_text(json.dumps({"fitApplied": False}))
+    notes = []
+    assert mvrun.load_views("r", {"object_id": "o", "views": [{"index": 0}]}, notes=notes) == []
+    assert "fitApplied false" in notes[0]

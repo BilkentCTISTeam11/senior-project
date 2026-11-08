@@ -56,6 +56,10 @@ def load_views(room_id: str, o: dict, *, mask_fn=None, notes: list | None = None
         jp = d / f"gen-{v['index']}.jpg"
         if not meta or not jp.is_file():
             continue
+        if meta.get("fitApplied") is False:  # pose still in the live ARKit frame, room in the processed frame: skip
+            if notes is not None:
+                notes.append(f"gen-{v['index']}: fitApplied false, pose not in the room frame; view not projected")
+            continue
         try:
             img = np.asarray(Image.open(jp).convert("RGB"))
             mask = _mask_for(d, v["index"], img, meta, mask_fn or default_mask_fn)

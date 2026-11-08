@@ -234,8 +234,13 @@ final class RoomCropLedger: @unchecked Sendable {
 /// Live -> processed object ids exactly as `RoomColorSampler.result`: wall match, rigid fit, object match.
 func roomCropProcessedIds(live: [RoomColorObject], processed: [RoomColorObject], liveWalls: [RoomWallSnapshot],
                           processedWalls: [RoomWallSnapshot]) -> [String: String] {
+  roomCropLiveToProcessed(live: live, processed: processed, liveWalls: liveWalls, processedWalls: processedWalls).ids
+}
+/// The same mapping plus the rigid fit it used (nil without one), so GEN poses can move into the processed frame.
+func roomCropLiveToProcessed(live: [RoomColorObject], processed: [RoomColorObject], liveWalls: [RoomWallSnapshot],
+                             processedWalls: [RoomWallSnapshot]) -> (ids: [String: String], fit: RoomRigidFit?) {
   let fit = fitRoomWalls(matchRoomWalls(live: liveWalls, processed: processedWalls))
-  return roomColorObjectMatches(live: live, processed: processed, fit: fit)
+  return (roomColorObjectMatches(live: live, processed: processed, fit: fit), fit)
 }
 
 /// Rotation from sensor pixels to upright pixels (no scale), same convention as `DetectorGeometry`.
@@ -259,13 +264,26 @@ struct RoomCropRegion: Equatable {
 }
 
 /// `box` is in full-resolution pixels; the region is padded by 8 % per side, clipped to the plane and evened for 4:2:0.
+/// `topExtra` (GEN crops) grows the region by that share of the box extent towards the upright top, `up` being the sensor-pixel
+/// step that points there (`roomCropUpDirection`).
 func roomCropRegion(box: CGRect, resolution: SIMD2<Float>, planeWidth: Int, planeHeight: Int,
-                    padding: Float = RoomCropLimits.padding, longSide: Int = RoomCropLimits.longSide) -> RoomCropRegion? {
+                    padding: Float = RoomCropLimits.padding, longSide: Int = RoomCropLimits.longSide,
+                    topExtra: Float = 0, up: SIMD2<Int> = SIMD2(0, -1)) -> RoomCropRegion? {
   guard resolution.x > 0, resolution.y > 0, planeWidth >= 4, planeHeight >= 4, box.width > 0, box.height > 0, longSide >= 2 else { return nil }
   let sx = CGFloat(planeWidth) / CGFloat(resolution.x), sy = CGFloat(planeHeight) / CGFloat(resolution.y)
   let plane = CGRect(x: box.minX * sx, y: box.minY * sy, width: box.width * sx, height: box.height * sy)
-  let padded = plane.insetBy(dx: -plane.width * CGFloat(padding), dy: -plane.height * CGFloat(padding))
-    .intersection(CGRect(x: 0, y: 0, width: planeWidth, height: planeHeight))
+  var grown = plane.insetBy(dx: -plane.width * CGFloat(padding), dy: -plane.height * CGFloat(padding))
+  if topExtra > 0 {
+    let dx = plane.width * CGFloat(topExtra), dy = plane.height * CGFloat(topExtra)
+    switch (up.x, up.y) {
+    case (0, -1): grown = CGRect(x: grown.minX, y: grown.minY - dy, width: grown.width, height: grown.height + dy)
+    case (0, 1): grown = CGRect(x: grown.minX, y: grown.minY, width: grown.width, height: grown.height + dy)
+    case (-1, 0): grown = CGRect(x: grown.minX - dx, y: grown.minY, width: grown.width + dx, height: grown.height)
+    case (1, 0): grown = CGRect(x: grown.minX, y: grown.minY, width: grown.width + dx, height: grown.height)
+    default: break
+    }
+  }
+  let padded = grown.intersection(CGRect(x: 0, y: 0, width: planeWidth, height: planeHeight))
   guard !padded.isNull else { return nil }
   let x0 = Int(floor(padded.minX / 2)) * 2, y0 = Int(floor(padded.minY / 2)) * 2
   let x1 = min(planeWidth / 2 * 2, Int(ceil(padded.maxX / 2)) * 2), y1 = min(planeHeight / 2 * 2, Int(ceil(padded.maxY / 2)) * 2)

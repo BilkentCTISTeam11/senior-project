@@ -25,6 +25,7 @@ func uuid(_ n: Int) -> String { String(format: "00000000-0000-0000-0000-%012d", 
 @main
 struct RoomCropTests {
   static func main() throws {
+    try runGenTests()
     // Unclipped projector: centre, behind the camera, partly outside the image.
     let front = object(uuid(1), at: SIMD3(0, 0, -2), size: SIMD3(0.6, 0.6, 0.6))
     let corners = roomCropProjectCorners(front, camera: camera())

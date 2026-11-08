@@ -149,7 +149,7 @@ export function removeObject(index: number): boolean {
   if (!input || roomId || saving || !Number.isInteger(index) || !input.capturedObjects[index] || !isPlacedCaptureObject(input.capturedObjects[index])) return false;
   useCaptureStore.setState({
     input: { ...input, capturedObjects: input.capturedObjects.filter((_, i) => i !== index) },
-    meta: { openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), openings: meta?.openings ?? [], objects: input.capturedObjects.flatMap((_, i) => i === index ? [] : [meta?.objects[i] ?? {}]) },
     objectEdited: input.capturedObjects.flatMap((_, i) => i === index ? [] : [!!objectEdited[i]]),
     level: level?.sourceIndex === undefined ? level : level.sourceIndex === index
       ? { ...level, sourceIndex: undefined, enabled: false } : { ...level, sourceIndex: level.sourceIndex > index ? level.sourceIndex - 1 : level.sourceIndex },
@@ -200,7 +200,7 @@ export function removeOpening(index: number): boolean {
   if (!input || roomId || saving || !Number.isInteger(index) || !input.openings[index]) return false;
   useCaptureStore.setState({
     input: { ...input, openings: input.openings.filter((_, i) => i !== index) },
-    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) => i === index ? [] : [meta?.openings[i] ?? {}]) },
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) => i === index ? [] : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? [] : [!!openingEdited[i]]),
   });
   return true;
@@ -215,7 +215,7 @@ export function splitOpening(index: number, split: OpeningSplit): boolean {
   useCaptureStore.setState({
     // Source remainder stays at its index; the new door follows it. Never re-sort.
     input: { ...input, openings: input.openings.flatMap((value, i) => i === index ? parts : [value]) },
-    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === index ? [{ ...meta?.openings[i] }, { ...meta?.openings[i] }] : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? [true, true] : [!!openingEdited[i]]),
   });
@@ -232,7 +232,7 @@ export function applyOpeningCorrection(index: number, draft: CapturedOpening, sp
   const changed = !!split || Object.keys(draft).some((key) => !Object.is(draft[key as keyof CapturedOpening], input.openings[index]![key as keyof CapturedOpening]));
   useCaptureStore.setState({
     input: { ...input, openings: input.openings.flatMap((value, i) => i === index ? parts.map((part) => ({ ...part })) : [value]) },
-    meta: { objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
+    meta: { ...(meta?.frame ? { frame: meta.frame } : {}), objects: meta?.objects ?? [], openings: input.openings.flatMap((_, i) =>
       i === index ? parts.map(() => ({ ...meta?.openings[i] })) : [meta?.openings[i] ?? {}]) },
     openingEdited: input.openings.flatMap((_, i) => i === index ? parts.map(() => changed || !!openingEdited[i]) : [!!openingEdited[i]]),
   });

@@ -92,6 +92,8 @@ export interface CaptureMark {
   n?: number;
   /** Detected only: the mean horizontal viewing direction (x, z) in world space. */
   view?: [number, number];
+  /** Detected only: the on-device cluster's stable id (a UUID); the saved object's `sourceId` is `det:<clusterId>`. */
+  clusterId?: string;
 }
 export interface ManualMarkMeta {
   manual?: true;
@@ -136,9 +138,21 @@ export interface CapturedObjectMeta extends ManualMarkMeta {
   attributes?: CaptureAttributes;
   story?: number;
 }
+/**
+ * The ARKit world -> room transform `normalizeCapture` applied: rotate x/z by `-rotation`, subtract (`minX`, `minZ`),
+ * y minus `floorY`; every object's `rotationY` got `+ rotation`. GEN photo metadata carries it so the Mac maps camera
+ * poses into room coordinates.
+ */
+export interface CaptureFrame {
+  rotation: number;
+  minX: number;
+  minZ: number;
+  floorY: number;
+}
 export interface CaptureMeta {
   objects: CapturedObjectMeta[];
   openings: (ManualMarkMeta & { confidence?: Confidence })[];
+  frame?: CaptureFrame;
 }
 export type CaptureRoomInput = Omit<CaptureRoomBody, 'name' | 'consent' | 'floorPolygon'> & {
   floorPolygon: Vec2[];

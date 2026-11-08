@@ -6,7 +6,7 @@ import unittest
 CAPABILITIES = Path(__file__).resolve().parents[1]
 MOBILE = CAPABILITIES.parents[1]
 IOS = CAPABILITIES / 'ios'
-TOKENS = ('RoomCropRecorder', 'RoomCropStore', 'object-crops')
+TOKENS = ('RoomCropRecorder', 'RoomCropStore', 'object-crops', 'RoomGen', 'RoomCropGen', 'DetectorClusterMailbox')
 SKIP = {'node_modules', 'Pods', 'build', '.expo', 'DerivedData'}
 
 
@@ -91,6 +91,30 @@ class RoomCropGuardTests(unittest.TestCase):
         # validateOwner(_:) keeps its signature and throwing behaviour (HomeCaptureStore calls it on p3-0).
         self.assertIn('static func validateOwner(_ ownerKey: String) throws {\n'
                       '    guard matches(ownerKey, "^[A-Za-z0-9_-]{1,64}$") else { throw RoomScanStoreError.invalidOwner }\n  }', store)
+
+    def test_gen_views_stay_in_the_sidecar(self):
+        # M9-1c2-a: GEN files are written only by the recorder through the crop store, never by raw-scan, share or serializer code.
+        gen_tokens = ('writeTmpGen', 'RoomGenLedger', 'RoomGenView', 'gen-', 'g-\\(')
+        allowed = {'RoomCropRecorder.swift', 'RoomCropStore.swift', 'RoomCropGen.swift', 'RoomCropReader.swift', 'RoomCropSelection.swift'}
+        for path in IOS.glob('*.swift'):
+            if path.name in allowed:
+                continue
+            text = path.read_text(encoding='utf-8')
+            for token in gen_tokens:
+                self.assertNotIn(token, text, f'{token} in {path.name}')
+        recorder = (IOS / 'RoomCropRecorder.swift').read_text(encoding='utf-8')
+        self.assertEqual(recorder.count('RoomCropStore.writeTmpGen'), 1)
+        self.assertNotIn('createDirectory', (IOS / 'RoomCropGen.swift').read_text(encoding='utf-8'))
+        store = (IOS / 'RoomCropStore.swift').read_text(encoding='utf-8')
+        self.assertNotIn('makeDirectory', function_body(store, 'writeTmpGen(').replace('try makeDirectory(root, excludeFromBackup: true)', '').replace('try makeDirectory(folder)', ''))
+        # Single-room only: the cluster mailbox is read by the recorder, which only the single-room host constructs.
+        host = (IOS / 'RoomCaptureHost.swift').read_text(encoding='utf-8')
+        self.assertEqual(host.count('clusters: consumer.clusterMailbox'), 1)
+        # The raw-scan JSON gets no GEN key; only the mark's cluster id (a UUID) travels with the marks.
+        complete = function_body(host, 'completeScan(')
+        for line in complete.splitlines():
+            if re.search(r'result\[', line):
+                self.assertNotRegex(line, r'(?i)gen|cluster')
 
 
 if __name__ == '__main__':
