@@ -1,4 +1,4 @@
-import { axisPoint, footprintCorners, interiorWallAxis, structureCorners, raisedAreaCorners, wallsOf } from '@keyif/scene-engine';
+import { axisPoint, footprintCorners, interiorWallAxis, structureCorners, raisedAreaCorners, ceilingAreaOutline, wallsOf } from '@keyif/scene-engine';
 import type { RoomDocument, Vec2 } from '@keyif/scene-schema';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -488,7 +488,7 @@ export function FloorPlanCanvas({ document, freeform = false, closed = true, inv
               return <Line testID={`structure-fixed-face-${host.id}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={colors.copper[600]} strokeWidth={7 * k} strokeLinecap="butt" />;
             })()}
             {ceilingAreas.map((area) => <Polygon key={area.id} testID={`ceiling-footprint-${area.id}`}
-              points={raisedAreaCorners(area).map((p) => project(p).join(',')).join(' ')} fill="none"
+              points={ceilingAreaOutline(area).map((p) => project(p).join(',')).join(' ')} fill="none"
               stroke={area.id === highlightCeilingAreaId ? colors.copper[600] : colors.ink[700]} strokeWidth={(area.id === highlightCeilingAreaId ? 4 : 2) * k} strokeDasharray={dash} />)}
             {/* P3-2f8a (R6): the selected wall's halo before every wall body, so it never covers a neighbour at a corner. */}
             {haloEnds && <G>

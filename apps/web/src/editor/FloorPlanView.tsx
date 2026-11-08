@@ -1,6 +1,7 @@
 import { selectEffectiveCapturedObjects } from './capturedSelectors';
 import { useTranslation } from 'react-i18next';
 import {
+  ceilingAreaOutline,
   ceilingFrameOpenPolygon,
   doorSwingPolygon,
   footprintCorners,
@@ -11,6 +12,7 @@ import {
   wallsOf,
 } from '@keyif/scene-engine';
 import { useEditorStore } from './editor.store';
+import { labelPoint } from './polygonLabel';
 import { formatCm, formatDims } from './measure';
 
 /**
@@ -98,13 +100,14 @@ export function FloorPlanView() {
             </text>
           </g>
         ))}
-        {room.ceilingAreas.map((dropped) => (
+        {room.ceilingAreas.map((dropped) => {
+          const outline = ceilingAreaOutline(dropped);
+          // A polygon's label sits at a point inside it, a rectangle's at its centre.
+          const [labelX, labelZ] = dropped.polygon ? labelPoint(outline) : [dropped.x + dropped.width / 2, dropped.z + dropped.depth / 2];
+          return (
           <g key={dropped.id} data-testid="ceiling-area-plan">
-            <rect
-              x={dropped.x}
-              y={dropped.z}
-              width={dropped.width}
-              height={dropped.depth}
+            <polygon
+              points={outline.map((p) => p.join(',')).join(' ')}
               fill="#c9d8e8"
               fillOpacity={0.7}
               stroke="#3a5f86"
@@ -112,8 +115,8 @@ export function FloorPlanView() {
               strokeDasharray="0.15 0.1"
             />
             <text
-              x={dropped.x + dropped.width / 2}
-              y={dropped.z + dropped.depth / 2}
+              x={labelX}
+              y={labelZ}
               fontSize={0.2}
               textAnchor="middle"
               dominantBaseline="middle"
@@ -122,7 +125,8 @@ export function FloorPlanView() {
               {t('editor.ceilingArea.planLabel', { height: Math.round(dropped.elevation * 100) })}
             </text>
           </g>
-        ))}
+          );
+        })}
         {room.ceilingFrame &&
           (() => {
             const open = ceilingFrameOpenPolygon(room.floorPolygon, room.ceilingFrame);

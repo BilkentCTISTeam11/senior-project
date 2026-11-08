@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  deriveSplitRegion,
   openingsOverlap,
   polygonArea,
   remapWallSpans,
@@ -15,7 +16,7 @@ import {
   type RaisedAreaIssue,
   type StructureIssue,
 } from '@keyif/scene-engine';
-import { type CeilingFrame, type RaisedArea, type RoomDocument, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
+import { type CeilingArea, type CeilingFrame, type RaisedArea, type RoomDocument, type RoomOpening, type Vec2 } from '@keyif/scene-schema';
 import { isApiError } from '../../api/client';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
@@ -26,9 +27,12 @@ import { useEditorStore } from '../editor.store';
 import { toOpeningInput } from '../openingInput';
 import { resizeOpenings } from '../resizeOpenings';
 import { toErrorText } from '../../lib/errorText';
+import { CeilingStepPicker, StepGoneAlert, type StepDraft } from './CeilingStepPicker';
 
 const cm = (m: number) => String(Math.round(m * 100));
 type AreaDraft = {
+  /** A free outline (no step line) has no rectangle fields: it is kept as saved and only its drop is edited. */
+  source?: CeilingArea;
   id: string;
   x: string;
   z: string;
@@ -36,7 +40,8 @@ type AreaDraft = {
   depth: string;
   elevation: string;
 };
-const toDraft = (area: RaisedArea): AreaDraft => ({
+const toDraft = (area: RaisedArea & Partial<Pick<CeilingArea, 'polygon'>>): AreaDraft => ({
+  ...(area.polygon ? { source: area as CeilingArea } : {}),
   id: area.id,
   x: cm(area.x),
   z: cm(area.z),
@@ -66,6 +71,14 @@ function parseArea(draft: AreaDraft): RaisedArea | null {
   };
 }
 
+/** A rectangle draft parses from its fields; a free outline keeps its polygon and takes only the edited drop. */
+function parseAreaDraft(draft: AreaDraft): CeilingArea | null {
+  if (!draft.source) return parseArea(draft);
+  const elevation = Number(draft.elevation) / 100;
+  if (draft.elevation.trim() === '' || !Number.isFinite(elevation) || elevation <= 0) return null;
+  return { ...draft.source, elevation };
+}
+
 // Whole-room ceiling frame ("asma tavan", task 15 follow-up): a border of `width` around the
 // room's own walls drops by `elevation`, automatically following the room's shape — no position or
 // size of its own, unlike a positioned ceiling/floor area.
@@ -87,7 +100,63 @@ function parseFrame(draft: FrameDraft): CeilingFrame | null {
 // One "Alçak tavan alanı" section covers both dropped-ceiling styles (task 15 follow-up, second
 // redesign): a positioned rectangle, or a whole-room frame — never both at once, so this is a
 // single draft with a `mode` tag rather than two independent ones.
-type CeilingDropDraft = { mode: 'area'; area: AreaDraft } | { mode: 'frame'; frame: FrameDraft };
+// A diagonal step (LV-5c) is a third mode: its draft is the two line points, the dropping side and the drop.
+type CeilingDropDraft =
+  | { mode: 'area'; area: AreaDraft }
+  | { mode: 'frame'; frame: FrameDraft }
+  | { mode: 'step'; step: StepDraft };
+const defaultStepDraft = (): StepDraft => ({ id: crypto.randomUUID(), a: null, b: null, side: null, elevation: '15' });
+
+/** The draft for a saved ceiling area: a step line round-trips as a step, everything else as before. */
+function draftFromCeilingArea(area: CeilingArea): CeilingDropDraft {
+  if (area.split) {
+    return {
+      mode: 'step',
+      step: {
+        id: area.id,
+        // The saved line is kept exactly: it is only snapped when the user moves a point.
+        a: { p: area.split.a },
+        b: { p: area.split.b },
+        side: area.split.side,
+        elevation: cm(area.elevation),
+      },
+    };
+  }
+  return { mode: 'area', area: toDraft(area) };
+}
+function initialDropDraft(document: RoomDocument | null | undefined): CeilingDropDraft | null {
+  if (document?.ceilingFrame) return { mode: 'frame', frame: toFrameDraft(document.ceilingFrame) };
+  if (document?.ceilingAreas[0]) return draftFromCeilingArea(document.ceilingAreas[0]);
+  return null;
+}
+
+/**
+ * The area a step draft stands for on `floorPolygon`: the region and bounding rectangle the server derives from the
+ * same line. `null` while the draft is incomplete or its drop is not a positive number; `'split'` when the line no
+ * longer cuts the room into two pieces.
+ */
+function parseStep(draft: StepDraft, floorPolygon: readonly Vec2[]): CeilingArea | null | 'split' {
+  const elevation = Number(draft.elevation) / 100;
+  if (!draft.a || !draft.b) return null;
+  // The line is checked before the side: a line that does not cut the room is reported whether or not a side is chosen.
+  const region = deriveSplitRegion(floorPolygon, { a: draft.a.p, b: draft.b.p, side: draft.side ?? 1 });
+  if (!region.ok) return 'split';
+  if (!draft.side) return null;
+  const split = { a: draft.a.p, b: draft.b.p, side: draft.side };
+  if (draft.elevation.trim() === '' || !Number.isFinite(elevation) || elevation <= 0) return null;
+  const xs = region.polygon.map((p) => p[0]);
+  const zs = region.polygon.map((p) => p[1]);
+  return {
+    id: draft.id,
+    x: Math.min(...xs),
+    z: Math.min(...zs),
+    width: Math.max(...xs) - Math.min(...xs),
+    depth: Math.max(...zs) - Math.min(...zs),
+    elevation,
+    polygon: region.polygon,
+    split,
+  };
+}
 const defaultAreaDraft = (xs: number[], zs: number[]): AreaDraft => ({
   id: crypto.randomUUID(),
   x: '0',
@@ -160,17 +229,14 @@ export function DimensionsTab() {
     room?.raisedAreas[0] ? toDraft(room.raisedAreas[0]) : null,
   );
   const [serverAreaIssues, setServerAreaIssues] = useState<{ code: string; message: string }[]>([]);
-  const [ceilingDropDraft, setCeilingDropDraft] = useState<CeilingDropDraft | null>(() => {
-    if (room?.ceilingFrame) return { mode: 'frame', frame: toFrameDraft(room.ceilingFrame) };
-    if (room?.ceilingAreas[0]) return { mode: 'area', area: toDraft(room.ceilingAreas[0]) };
-    return null;
-  });
+  const [ceilingDropDraft, setCeilingDropDraft] = useState<CeilingDropDraft | null>(() => initialDropDraft(room));
   const [serverCeilingAreaIssues, setServerCeilingAreaIssues] = useState<
     { code: string; message: string }[]
   >([]);
   const [serverFrameIssues, setServerFrameIssues] = useState<{ code: string; message: string }[]>(
     [],
   );
+  const [focusStep, setFocusStep] = useState(false);
   const [saved, setSaved] = useState(false);
   const [movedOpenings, setMovedOpenings] = useState(0);
   const [draftCancelled, setDraftCancelled] = useState(false);
@@ -221,7 +287,12 @@ export function DimensionsTab() {
       setFieldError(t('editor.raisedArea.invalidNumbers'));
       return;
     }
-    const dropped = ceilingDropDraft?.mode === 'area' ? parseArea(ceilingDropDraft.area) : null;
+    const step = ceilingDropDraft?.mode === 'step' ? parseStep(ceilingDropDraft.step, floorPolygon) : null;
+    const dropped = ceilingDropDraft?.mode === 'area' ? parseAreaDraft(ceilingDropDraft.area) : step && step !== 'split' ? step : null;
+    if (ceilingDropDraft?.mode === 'step' && !dropped) {
+      setFieldError(t(step === 'split' ? 'editor.ceilingStep.errors.CEILING_SPLIT_INVALID' : 'editor.ceilingStep.invalidNumbers'));
+      return;
+    }
     if (ceilingDropDraft?.mode === 'area' && !dropped) {
       setFieldError(t('editor.ceilingArea.invalidNumbers'));
       return;
@@ -274,13 +345,7 @@ export function DimensionsTab() {
       setPolygon(result.document.floorPolygon);
       setWallCm(wallsOf(result.document.floorPolygon).map((w) => cm(w.length)));
       setAreaDraft(result.document.raisedAreas[0] ? toDraft(result.document.raisedAreas[0]) : null);
-      setCeilingDropDraft(
-        result.document.ceilingFrame
-          ? { mode: 'frame', frame: toFrameDraft(result.document.ceilingFrame) }
-          : result.document.ceilingAreas[0]
-            ? { mode: 'area', area: toDraft(result.document.ceilingAreas[0]) }
-            : null,
-      );
+      setCeilingDropDraft(initialDropDraft(result.document));
       setSaved(true);
       setMovedOpenings(resized?.moved ?? 0);
       setName(null);
@@ -302,8 +367,7 @@ export function DimensionsTab() {
           setPolygon(next);
           setWallCm(wallsOf(next).map((wall) => cm(wall.length)));
           setAreaDraft(refreshed.raisedAreas[0] ? toDraft(refreshed.raisedAreas[0]) : null);
-          setCeilingDropDraft(refreshed.ceilingFrame ? { mode: 'frame', frame: toFrameDraft(refreshed.ceilingFrame) }
-            : refreshed.ceilingAreas[0] ? { mode: 'area', area: toDraft(refreshed.ceilingAreas[0]) } : null);
+          setCeilingDropDraft(initialDropDraft(refreshed));
         }
         setFieldError(`${reset ? t('editor.roomFieldsReset') : toErrorText(t, error)}${cancelled ? ` ${t('editor.draftOpeningCancelled')}` : ''}`);
         return;
@@ -357,8 +421,14 @@ export function DimensionsTab() {
         })
       : [];
   const displayAreaIssues = [...raisedIssues, ...serverAreaIssues];
+  const stepResult = ceilingDropDraft?.mode === 'step' ? parseStep(ceilingDropDraft.step, nextPolygon() ?? room.floorPolygon) : null;
+  const stepDoesNotFit = stepResult === 'split';
   const parsedCeilingArea =
-    ceilingDropDraft?.mode === 'area' ? parseArea(ceilingDropDraft.area) : null;
+    ceilingDropDraft?.mode === 'area'
+      ? parseAreaDraft(ceilingDropDraft.area)
+      : stepResult && stepResult !== 'split'
+        ? stepResult
+        : null;
   const parsedFrame = ceilingDropDraft?.mode === 'frame' ? parseFrame(ceilingDropDraft.frame) : null;
   const combinedCeilingIssues =
     (parsedCeilingArea || parsedFrame) && Number.isFinite(draftCeiling)
@@ -374,6 +444,18 @@ export function DimensionsTab() {
     ...combinedCeilingIssues.filter((i) => !i.code.startsWith('CEILING_FRAME')),
     ...serverCeilingAreaIssues,
   ];
+  // The step's line no longer fits the room (an edit here, or the server's 400): move it or remove it, never drop it silently.
+  const savedStepId = room.ceilingAreas[0]?.split ? room.ceilingAreas[0].id : null;
+  const isSavedStep = ceilingDropDraft?.mode === 'step' && ceilingDropDraft.step.id === savedStepId;
+  const stepGone =
+    ceilingDropDraft?.mode === 'step' &&
+    ((stepDoesNotFit && isSavedStep) || displayCeilingAreaIssues.some((i) => i.code === 'CEILING_SPLIT_INVALID'));
+  // A free outline that the new room no longer holds (the server shifts it rigidly): only removing it is offered.
+  const outlineGone =
+    ceilingDropDraft?.mode === 'area' &&
+    Boolean(ceilingDropDraft.area.source) &&
+    displayCeilingAreaIssues.some((i) => i.code === 'CEILING_AREA_OUTSIDE' || i.code === 'CEILING_POLYGON_INVALID');
+  const stepIssues = displayCeilingAreaIssues.filter((i) => i.code !== 'CEILING_SPLIT_INVALID');
   const displayFrameIssues = [
     ...combinedCeilingIssues.filter((i) => i.code.startsWith('CEILING_FRAME')),
     ...serverFrameIssues,
@@ -524,32 +606,42 @@ export function DimensionsTab() {
             role="radiogroup"
             aria-label={t('editor.ceilingArea.mode')}
           >
-            {(['area', 'frame'] as const).map((mode) => (
+            {(['area', 'frame', 'step'] as const).map((mode) => (
               <Button
                 key={mode}
                 type="button"
                 size="sm"
                 variant={ceilingDropDraft.mode === mode ? 'primary' : 'secondary'}
-                aria-pressed={ceilingDropDraft.mode === mode}
+                role="radio"
+                aria-checked={ceilingDropDraft.mode === mode}
                 onClick={() => {
                   if (ceilingDropDraft.mode === mode) return;
+                  setFocusStep(mode === 'step');
                   setServerCeilingAreaIssues([]);
                   setServerFrameIssues([]);
                   setCeilingDropDraft(
                     mode === 'area'
                       ? { mode: 'area', area: defaultAreaDraft(xs, zs) }
-                      : { mode: 'frame', frame: defaultFrameDraft() },
+                      : mode === 'frame'
+                        ? { mode: 'frame', frame: defaultFrameDraft() }
+                        : { mode: 'step', step: defaultStepDraft() },
                   );
                 }}
               >
-                {t(mode === 'area' ? 'editor.ceilingArea.modeArea' : 'editor.ceilingArea.modeFrame')}
+                {t(
+                  mode === 'area'
+                    ? 'editor.ceilingArea.modeArea'
+                    : mode === 'frame'
+                      ? 'editor.ceilingArea.modeFrame'
+                      : 'editor.ceilingArea.modeStep',
+                )}
               </Button>
             ))}
           </div>
         )}
         {ceilingDropDraft?.mode === 'area' && (
           <div className="grid min-w-0 grid-cols-2 gap-3">
-            {areaKeys.map((key) => (
+            {areaKeys.filter((key) => !ceilingDropDraft.area.source || key === 'elevation').map((key) => (
               <Field
                 key={key}
                 className="min-w-0"
@@ -574,8 +666,60 @@ export function DimensionsTab() {
         {ceilingDropDraft?.mode === 'area' && !parsedCeilingArea && (
           <Alert tone="danger">{t('editor.ceilingArea.invalidNumbers')}</Alert>
         )}
-        {ceilingDropDraft?.mode === 'area' &&
+        {outlineGone && (
+          <Alert tone="danger">
+            <p>{t('editor.ceilingArea.outlineGone')}</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="mt-2"
+              onClick={() => {
+                setServerCeilingAreaIssues([]);
+                setCeilingDropDraft(null);
+              }}
+            >
+              {t('editor.ceilingArea.remove')}
+            </Button>
+          </Alert>
+        )}
+        {ceilingDropDraft?.mode === 'area' && !outlineGone &&
           displayCeilingAreaIssues.map((issue, index) => (
+            <Alert key={`${issue.code}-${index}`} tone="danger">
+              {t(`editor.ceilingArea.errors.${issue.code}`, { defaultValue: issue.message })}
+            </Alert>
+          ))}
+        {ceilingDropDraft?.mode === 'step' && (
+          <CeilingStepPicker
+            floorPolygon={nextPolygon() ?? room.floorPolygon}
+            draft={ceilingDropDraft.step}
+            autoFocus={focusStep}
+            showFitError={!isSavedStep}
+            onChange={(step) => {
+              setServerCeilingAreaIssues([]);
+              setCeilingDropDraft({ mode: 'step', step });
+            }}
+          />
+        )}
+        {ceilingDropDraft?.mode === 'step' && stepGone && (
+          <StepGoneAlert
+            onMove={() => {
+              // Move: keep the side and the drop, draw the line again (as a new step, so it is not "the saved one").
+              setServerCeilingAreaIssues([]);
+              setFocusStep(true);
+              setCeilingDropDraft({ mode: 'step', step: { ...ceilingDropDraft.step, id: crypto.randomUUID(), a: null, b: null } });
+            }}
+            onRemove={() => {
+              setServerCeilingAreaIssues([]);
+              setCeilingDropDraft(null);
+            }}
+          />
+        )}
+        {ceilingDropDraft?.mode === 'step' && !stepGone && !stepDoesNotFit && !parsedCeilingArea && ceilingDropDraft.step.a && ceilingDropDraft.step.b && ceilingDropDraft.step.side && (
+          <Alert tone="danger">{t('editor.ceilingStep.invalidNumbers')}</Alert>
+        )}
+        {ceilingDropDraft?.mode === 'step' &&
+          stepIssues.map((issue, index) => (
             <Alert key={`${issue.code}-${index}`} tone="danger">
               {t(`editor.ceilingArea.errors.${issue.code}`, { defaultValue: issue.message })}
             </Alert>
@@ -654,6 +798,7 @@ export function DimensionsTab() {
         disabled={Boolean(
           (areaDraft && (!parsedArea || raisedIssues.length > 0)) ||
             (ceilingDropDraft?.mode === 'area' && !parsedCeilingArea) ||
+            (ceilingDropDraft?.mode === 'step' && (!parsedCeilingArea || stepGone)) ||
             (ceilingDropDraft?.mode === 'frame' && !parsedFrame) ||
             combinedCeilingIssues.length > 0 ||
             (openingPlan && (openingPlan.tooWide > 0 || openingPlan.overlapping > 0)),

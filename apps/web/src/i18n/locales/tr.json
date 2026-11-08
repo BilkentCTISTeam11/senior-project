@@ -3031,13 +3031,40 @@
       "mode": "Tavan biçimi",
       "modeArea": "Özel alan",
       "modeFrame": "Tüm oda (çerçeve)",
+      "modeStep": "Çapraz basamak",
+      "outlineGone": "Serbest çizimli alçak tavan alanı artık odaya uymuyor",
       "errors": {
         "TOO_MANY_CEILING_AREAS": "En fazla bir alçak tavan alanı eklenebilir.",
         "CEILING_AREA_OUTSIDE": "Alçak tavan alanı tamamen odanın içinde olmalı.",
         "CEILING_ELEVATION_RANGE": "İniş miktarı 2 ile 100 cm arasında olmalı.",
         "CEILING_HEADROOM": "Alçak tavanın altında en az 180 cm boşluk kalmalı.",
         "CEILING_FLOOR_HEADROOM_CONFLICT": "Yükseltilmiş zemin ile alçak tavan çakıştığı yerde en az 180 cm boşluk kalmalı.",
-        "CEILING_AREA_SCHEMA": "Alçak tavan alanının ölçüleri geçersiz."
+        "CEILING_AREA_SCHEMA": "Alçak tavan alanının ölçüleri geçersiz.",
+        "CEILING_SPLIT_INVALID": "Basamak çizgisi odaya uymuyor.",
+        "CEILING_POLYGON_INVALID": "Alçak tavan alanının ana hatları geçersiz."
+      }
+    },
+    "ceilingStep": {
+      "tapHint": "Basamak çizgisinin iki ucuna dokun.",
+      "pickSide": "Alçak tarafı seç: planda 1 veya 2 numaralı parça.",
+      "planLabel": "Tavan basamağı planı",
+      "side": "Alçak taraf",
+      "sideOption": "Parça {{n}} ({{area}} m²)",
+      "drop": "Tavan ne kadar alçalıyor (cm)",
+      "fromCorner": "{{n}}. nokta: {{corner}}. köşeye uzaklık (cm)",
+      "pointOpen": "{{n}}. nokta duvarda değil.",
+      "redraw": "Çizgiyi yeniden çiz",
+      "move": "Çizgiyi taşı",
+      "remove": "Basamağı kaldır",
+      "invalidNumbers": "İki nokta, alçak taraf ve sıfırdan büyük bir iniş miktarı gerekli.",
+      "placePoint": "{{n}}. noktayı duvar ve mesafeyle gir",
+      "wall": "Duvar",
+      "wallOption": "Duvar {{n}}",
+      "distanceFromStart": "Duvarın başlangıç köşesinden mesafe (cm)",
+      "place": "Noktayı yerleştir",
+      "errors": {
+        "NO_SPLIT": "Bu çizgi odayı ikiye ayırmıyor",
+        "CEILING_SPLIT_INVALID": "Çapraz basamak artık odaya sığmıyor"
       }
     },
     "ceilingFrame": {

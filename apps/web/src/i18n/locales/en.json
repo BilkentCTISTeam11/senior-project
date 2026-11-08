@@ -3031,13 +3031,40 @@
       "mode": "Ceiling style",
       "modeArea": "Custom area",
       "modeFrame": "Whole room (frame)",
+      "modeStep": "Diagonal step",
+      "outlineGone": "The free-form dropped ceiling area no longer fits the room",
       "errors": {
         "TOO_MANY_CEILING_AREAS": "Only one dropped ceiling area is supported.",
         "CEILING_AREA_OUTSIDE": "The dropped ceiling area must lie completely inside the room.",
         "CEILING_ELEVATION_RANGE": "The drop must be between 2 and 100 cm.",
         "CEILING_HEADROOM": "At least 180 cm of headroom is required under the dropped ceiling.",
         "CEILING_FLOOR_HEADROOM_CONFLICT": "The raised floor and the dropped ceiling need at least 180 cm of headroom where they overlap.",
-        "CEILING_AREA_SCHEMA": "The dropped ceiling area dimensions are invalid."
+        "CEILING_AREA_SCHEMA": "The dropped ceiling area dimensions are invalid.",
+        "CEILING_SPLIT_INVALID": "The step line does not fit the room.",
+        "CEILING_POLYGON_INVALID": "The dropped ceiling area outline is invalid."
+      }
+    },
+    "ceilingStep": {
+      "tapHint": "Tap the two ends of the step line.",
+      "pickSide": "Choose the lower side: piece 1 or 2 on the plan.",
+      "planLabel": "Ceiling step plan",
+      "side": "Lower side",
+      "sideOption": "Piece {{n}} ({{area}} m²)",
+      "drop": "How far the ceiling drops (cm)",
+      "fromCorner": "Point {{n}}: distance from corner {{corner}} (cm)",
+      "pointOpen": "Point {{n}} is not on a wall.",
+      "redraw": "Redraw the line",
+      "move": "Move the line",
+      "remove": "Remove the step",
+      "invalidNumbers": "Two points, a lower side and a positive drop are required.",
+      "placePoint": "Enter point {{n}} by wall and distance",
+      "wall": "Wall",
+      "wallOption": "Wall {{n}}",
+      "distanceFromStart": "Distance from the wall's start corner (cm)",
+      "place": "Place point",
+      "errors": {
+        "NO_SPLIT": "This line does not divide the room in two",
+        "CEILING_SPLIT_INVALID": "The diagonal step no longer fits the room"
       }
     },
     "ceilingFrame": {
