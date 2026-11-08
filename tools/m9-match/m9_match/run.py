@@ -1,6 +1,7 @@
 """`run --room <id>`: read a saved room, apply gates, embed crops, rank, write runs/<roomId>/report.json (spec C5)."""
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import os
@@ -84,12 +85,15 @@ def run_room(
     out_dir: Path | None = None,
     k: int = 5,
     now=time.time,
+    families: dict | None = None,
+    model_key: str | None = None,
 ) -> dict:
     from PIL import Image
 
     out_dir = out_dir or runs_dir(room.room_id)
     slug_map = slug_map if slug_map is not None else catalog.capture_slug_map()
     colours = colours if colours is not None else colours_from_features()
+    fam_map = (families or {}).get("map") or {}
     objects = [o for o in room.document.get("capturedObjects", []) if o.get("visible", True)]
     by_obj: dict[str, list] = {}
     for c in room.crops:
@@ -112,6 +116,8 @@ def run_room(
             if slug not in cand_cache:
                 cand_cache[slug] = catalog.fetch_candidates(catalog_conn, slug)
             cands = cand_cache[slug]
+            if fam_map:
+                cands = [c if c.family_id else dataclasses.replace(c, family_id=fam_map.get(c.product_id)) for c in cands]
         # save crops for the label page, embed them tightly
         odir = ensure_private_dir(Path(out_dir) / "crops" / str(obj["id"]))
         imgs, bins, files = [], [], []
@@ -151,16 +157,77 @@ def run_room(
         "model": version,
         "model_meta": {k2: meta.get(k2) for k2 in ("model_id", "revision", "dim")},
         "thresholds": None if thresholds is None else {"t1": thresholds.t1, "m": thresholds.m, "version": thresholds.version},
+        "families": None if not families else families["info"],
         "n_objects": len(objects),
         "n_matched_objects": len(report_objects),
         "skipped_objects": skipped,
         "objects": report_objects,
     }
-    path = Path(out_dir) / REPORT_NAME
+    write_report(Path(out_dir) / REPORT_NAME, report)
+    if model_key:
+        write_report(Path(out_dir) / f"report-{model_key}.json", report)
+    return report
+
+
+def write_report(path: Path, report: dict) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(report, indent=2, ensure_ascii=False, default=float), encoding="utf-8")
     os.replace(tmp, path)
-    return report
+
+
+MERGE_ORDER = ("siglip2", "dinov2")
+
+
+def merge_reports(reports: dict[str, dict]) -> dict:
+    """Merge per-model reports of one room for labelling. Per object: the first model's candidates, then the others'; a product
+    found by several models appears once with found_by 'a+b'. Family duplicates (across models too) are hidden under the
+    candidate that stays and listed in its family_members. Ranks are per primary model, recomputed after dedupe."""
+    keys = [k for k in MERGE_ORDER if k in reports] + sorted(k for k in reports if k not in MERGE_ORDER)
+    if len(keys) < 2:
+        raise ValueError("merge needs at least two per-model reports")
+    first = reports[keys[0]]
+    for k in keys[1:]:
+        if [o["object_id"] for o in reports[k]["objects"]] != [o["object_id"] for o in first["objects"]]:
+            raise ValueError(f"report-{k} covers different objects than report-{keys[0]}")
+    objects = []
+    for i, base in enumerate(first["objects"]):
+        merged: list[dict] = []
+        by_pid: dict[str, dict] = {}
+        by_fam: dict[str, dict] = {}
+        before = after = 0
+        for k in keys:
+            o = reports[k]["objects"][i]
+            for c in o["candidates"]:
+                before += 1 + len(c.get("family_members", []))
+                if c["product_id"] in by_pid:
+                    by_pid[c["product_id"]]["found_by"] += f"+{k}"
+                    continue
+                fid = c.get("family_id")
+                if fid and fid in by_fam:
+                    host = by_fam[fid]
+                    members = host.setdefault("family_members", [])
+                    for m in [{"product_id": c["product_id"], "name": c.get("name")}] + c.get("family_members", []):
+                        if m["product_id"] != host["product_id"] and m["product_id"] not in {x["product_id"] for x in members}:
+                            members.append(m)
+                    continue
+                row = {**c, "found_by": k}
+                merged.append(row)
+                by_pid[row["product_id"]] = row
+                if fid:
+                    by_fam[fid] = row
+        counter: dict[str, int] = {}
+        for row in merged:
+            g = row["found_by"].split("+")[0]
+            counter[g] = counter.get(g, 0) + 1
+            row["rank"] = counter[g]
+        after = len(merged)
+        objects.append({**base, "candidates": merged, "n_candidates_before_dedupe": before, "n_candidates_after_dedupe": after})
+    return {
+        **{k: v for k, v in first.items() if k != "objects"},
+        "model": "+".join(keys) + " (merged for labelling)",
+        "merged_from": {k: {"model": reports[k].get("model"), "created_at": reports[k].get("created_at"), "families": reports[k].get("families")} for k in keys},
+        "objects": objects,
+    }
 
 
 def hashlib_sha(body: bytes) -> str:

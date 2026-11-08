@@ -242,7 +242,7 @@ def test_loopback_only_bind_and_label_append(world, data_home):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         page = urllib.request.urlopen(f"http://127.0.0.1:{port}/room/R").read().decode()
-        assert "Aynı" in page and "Değil" in page and "Emin değilim" in page and "Hiçbiri" in page
+        assert all(t in page for t in ("Birebir aynı", "Çok benzer", "Şekil aynı, kaplama farklı", "Değil", "Emin değilim", "Hiçbiri"))
         assert "http://" not in page.replace(f"http://127.0.0.1:{port}", "") and "<script" not in page
         oid = rep["objects"][0]["object_id"]
         img = urllib.request.urlopen(f"http://127.0.0.1:{port}/crop/R/{oid}/0")
@@ -312,3 +312,136 @@ def test_calibrate_command_writes_report_only(world, data_home, capsys):
     review.append_label("R", oid, "pa", "same", engine_version="e", thresholds_version=None)
     assert main(["calibrate", "--room", "R"]) == 0
     assert (data_home / "reports" / "calibration-R.json").is_file() and not (data_home / "thresholds.json").exists()
+
+
+# ---- derived families, graded labels, merge
+from m9_match import families as fam  # noqa: E402
+from m9_match.run import merge_reports  # noqa: E402
+
+
+def test_families_union_find_transitive_and_deterministic():
+    pairs = [("a", "s1"), ("b", "s1"), ("b", "s2"), ("c", "s2"), ("d", "s3"), ("e", "s4"), ("f", "s4"), ("a", "s9")]
+    fams = fam.build_families(pairs)
+    members = sorted(f["members"] for f in fams)
+    assert members == [["a", "b", "c"], ["e", "f"]]  # a-b via s1, b-c via s2; d alone is not listed
+    assert all(f["reason"] == "shared_image" and f["id"] == fam.family_id(f["members"]) and f["id"].startswith("fam-") for f in fams)
+    assert fam.build_families(list(reversed(pairs))) == fams
+
+
+def test_families_file_roundtrip_private(data_home):
+    path = fam.write_families(fam.build_families([("a", "x"), ("b", "x")]))
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    loaded = fam.load_families(path)
+    assert loaded["map"]["a"] == loaded["map"]["b"] and len(loaded["info"]["sha256"]) == 64
+    assert fam.load_families(path.with_name("nope.json")) is None
+
+
+def test_dedupe_keeps_best_and_recomputes_rank():
+    rows = [{"product_id": p, "name": p.upper(), "family_id": f, "rank": i} for i, (p, f) in enumerate([("a", "F"), ("b", "F"), ("c", None), ("d", "G"), ("e", None), ("f", "G")], 1)]
+    kept, hidden = fam.dedupe_family_candidates(rows)
+    assert [r["product_id"] for r in kept] == ["a", "c", "d", "e"] and [r["rank"] for r in kept] == [1, 2, 3, 4] and hidden == 2
+    assert kept[0]["family_members"] == [{"product_id": "b", "name": "B"}] and "family_members" not in kept[1]
+
+
+def test_engine_dedupes_before_k_and_margin_uses_next_family():
+    vecs = {"a": unit(1, 0, 0), "b": unit(1, 0.01, 0), "c": unit(1, 0.9, 0), "d": unit(0, 1, 0)}
+    cands = [P("a", fam="F"), P("b", fam="F"), P("c"), P("d")]
+    r = match(cands, vecs, engine.Thresholds(0.9, 0.05), k=2)
+    assert [c["product_id"] for c in r["candidates"]] == ["a", "c"] and r["candidates"][0]["family_members"][0]["product_id"] == "b"
+    assert r["decision"] == engine.DECIDED and r["product_id"] == "a" and r["n_family_hidden"] == 1 and r["n_topk_duplicates_removed"] == 1
+    # without the family, the duplicate b makes it ambiguous
+    assert match([P("a"), P("b"), P("c")], vecs, engine.Thresholds(0.9, 0.05))["abstain_code"] == "AMBIGUOUS"
+
+
+def test_run_room_uses_derived_family_when_db_has_none(world, data_home):
+    room, cat_conn, src, store, be = world
+    fams = {"map": {"pa": "fam-x", "pb": "fam-x"}, "info": {"sha256": "h" * 64, "version": 1, "n_families": 1, "n_products": 2}}
+    rep = run_room(room, catalog_conn=cat_conn, crop_source=src, backend=be, store=store, slug_map=catalog.capture_slug_map(), families=fams, model_key="stub")
+    sofa = rep["objects"][0]
+    assert len(sofa["candidates"]) == 1 and sofa["candidates"][0]["family_members"][0]["product_id"] in ("pa", "pb")
+    assert rep["families"]["sha256"] == "h" * 64 and (data_home / "runs" / "R" / "report-stub.json").is_file()
+    assert run_room(room, catalog_conn=cat_conn, crop_source=src, backend=be, store=store, slug_map=catalog.capture_slug_map())["families"] is None
+
+
+def test_label_reader_maps_v1_same_to_near(data_home):
+    p = review.label_path("R")
+    base = {"room_id": "R", "object_id": "o", "engine_version": "e", "thresholds_version": None}
+    rows = [{**base, "product_id": "p1", "verdict": "same", "label_version": 1}, {**base, "product_id": "p2", "verdict": "different", "label_version": 1},
+            {**base, "product_id": "p3", "verdict": "same"}, {**base, "product_id": "p4", "verdict": "same", "label_version": 2}]
+    p.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    got = {l["product_id"]: l["verdict"] for l in review.read_labels("R")}
+    assert got == {"p1": "near", "p2": "different", "p3": "near", "p4": "same"}
+    assert review.LABEL_VERSION == 2
+    assert review.append_label("R", "o", "p5", "shape", engine_version="e", thresholds_version=None)["label_version"] == 2
+    assert len(p.read_text().splitlines()) == 5 and json.loads(p.read_text().splitlines()[0])["verdict"] == "same"  # file itself untouched
+    with pytest.raises(ValueError):
+        review.append_label("R", "o", "p6", "aynı", engine_version="e", thresholds_version=None)
+
+
+def test_calibrate_near_counts_correct_and_shape_reported():
+    rep, labels = _synth_report()
+    base = cal.calibrate(rep, labels)["selection_on_all_labels"]
+    near = [{**l, "verdict": "near" if l["verdict"] == "same" else l["verdict"]} for l in labels]
+    assert cal.calibrate(rep, near)["selection_on_all_labels"] == base
+    shape = [{**l, "verdict": "shape" if l["verdict"] == "same" else l["verdict"]} for l in labels]
+    res = cal.calibrate(rep, shape)
+    assert res["selection_on_all_labels"] is None
+    s = res["shape"]
+    assert s["objects_with_shape_label"] == 10 and s["labels"][0]["rank"] is None  # synthetic candidates carry no rank
+    assert res["correct_means"] == ["same", "near"]
+    unsure = [{**l, "verdict": "unsure" if l["verdict"] == "same" else l["verdict"]} for l in labels]
+    assert cal.calibrate(rep, unsure)["selection_on_all_labels"] is None  # unsure is never correct
+
+
+def test_page_five_buttons_family_line_and_hidden_member_refused(world, data_home):
+    room, cat_conn, src, store, be = world
+    fams = {"map": {"pa": "fam-x", "pb": "fam-x"}, "info": {"sha256": "h" * 64}}
+    rep = run_room(room, catalog_conn=cat_conn, crop_source=src, backend=be, store=store, slug_map=catalog.capture_slug_map(), families=fams)
+    sofa = rep["objects"][0]
+    shown = sofa["candidates"][0]["product_id"]
+    hidden = sofa["candidates"][0]["family_members"][0]["product_id"]
+    html = review.render_room(rep, [])
+    assert html.count('name="verdict" value="same"') == 1 and all(f'value="{v}"' in html for v in ("same", "near", "shape", "different", "unsure", "none"))
+    assert "aynı aile: 2 ürün" in html and "class='legend'" in html
+    merged = merge_reports({"siglip2": rep, "dinov2": rep})
+    assert "siglip2+dinov2" in review.render_room(merged, [])
+    srv = review.make_server("127.0.0.1", 0)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        def post(pid):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/label", data=f"room=R&object={sofa['object_id']}&product={pid}&verdict=near".encode(), method="POST")
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, *a, **k): return None
+            try:
+                return urllib.request.build_opener(NoRedirect).open(req).status
+            except urllib.error.HTTPError as ex:
+                return ex.code
+        assert post(shown) == 303 and post(hidden) == 400
+    finally:
+        srv.shutdown(); srv.server_close()
+
+
+def _cand(pid, rank, fid=None, members=None):
+    return {"product_id": pid, "name": pid, "rank": rank, "family_id": fid, "s_app_median": 0.5, **({"family_members": members} if members else {})}
+
+
+def test_merge_found_by_family_dedupe_across_models_and_ranks():
+    base = {"room_id": "R", "model": "m", "engine_version": "e", "created_at": 1, "model_meta": {}, "n_objects": 1, "n_matched_objects": 1, "objects": []}
+    s = {**base, "objects": [{"object_id": "o", "candidates": [_cand("a", 1, "F"), _cand("b", 2)]}]}
+    d = {**base, "objects": [{"object_id": "o", "candidates": [_cand("b", 1), _cand("a2", 2, "F"), _cand("z", 3)]}]}
+    m = merge_reports({"dinov2": d, "siglip2": s})
+    c = m["objects"][0]["candidates"]
+    assert [(x["product_id"], x["found_by"], x["rank"]) for x in c] == [("a", "siglip2", 1), ("b", "siglip2+dinov2", 2), ("z", "dinov2", 1)]
+    assert c[0]["family_members"] == [{"product_id": "a2", "name": "a2"}]
+    assert m["objects"][0]["n_candidates_before_dedupe"] == 5 and m["objects"][0]["n_candidates_after_dedupe"] == 3
+    with pytest.raises(ValueError):
+        merge_reports({"siglip2": s})
+
+
+def test_calibrate_carries_hidden_family_member_label_to_representative():
+    from m9_match.calibrate import _label
+    cur = {("o1", "p-hidden"): "near", ("o1", "p-own"): "different"}
+    assert _label(cur, "o1", {"product_id": "p-rep", "family_members": [{"product_id": "p-hidden", "name": "x"}]}) == "near"
+    assert _label(cur, "o1", {"product_id": "p-own", "family_members": [{"product_id": "p-hidden", "name": "x"}]}) == "different"
+    assert _label(cur, "o1", {"product_id": "p-none"}) is None

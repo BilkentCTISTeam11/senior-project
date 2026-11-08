@@ -17,9 +17,20 @@ from .imagejob import IMAGE_ID_RE, ImageCache
 from .paths import data_root, ensure_private_dir
 
 HOST, PORT = "127.0.0.1", 3520
-VERDICTS = {"same": "Aynı", "different": "Değil", "unsure": "Emin değilim"}
+VERDICTS = {
+    "same": "Birebir aynı",
+    "near": "Çok benzer (%95'e yakın)",
+    "shape": "Şekil aynı, kaplama farklı",
+    "different": "Değil",
+    "unsure": "Emin değilim",
+}
+LEGEND = (
+    "<b>Birebir aynı</b>: aynı ürün. <b>Çok benzer (%95'e yakın)</b>: şekil, renk ve doku neredeyse aynı; kabul edilebilir. "
+    "<b>Şekil aynı, kaplama farklı</b>: biçim tutuyor ama renk/malzeme farklı. <b>Değil</b>: başka bir ürün. "
+    "<b>Emin değilim</b>: karar veremedim. <b>Hiçbiri</b> (nesne başına): listede uygun ürün yok."
+)
 SAFE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
-LABEL_VERSION = 1
+LABEL_VERSION = 2
 
 
 def labels_dir() -> Path:
@@ -33,8 +44,8 @@ def label_path(room_id: str) -> Path:
 
 
 def append_label(room_id: str, object_id: str, product_id: str | None, verdict: str, *, engine_version: str, thresholds_version: str | None, now=time.time) -> dict:
-    """verdict: same|different|unsure for a candidate, none for 'Hiçbiri' (product_id None)."""
-    if verdict not in ("same", "different", "unsure", "none"):
+    """verdict: same|near|shape|different|unsure for a candidate, none for 'Hiçbiri' (product_id None)."""
+    if verdict not in (*VERDICTS, "none"):
         raise ValueError("bad verdict")
     if (verdict == "none") != (product_id is None):
         raise ValueError("'none' takes no product; the others need one")
@@ -48,11 +59,18 @@ def append_label(room_id: str, object_id: str, product_id: str | None, verdict: 
     return rec
 
 
+def normalise_label(rec: dict) -> dict:
+    """Version-1 rows: `same` meant "very similar, may reach 95 %", i.e. v2 `near`. Other v1 verdicts are unchanged."""
+    if int(rec.get("label_version") or 1) < 2 and rec.get("verdict") == "same":
+        return {**rec, "verdict": "near", "verdict_as_written": "same"}
+    return rec
+
+
 def read_labels(room_id: str) -> list[dict]:
     p = label_path(room_id)
     if not p.is_file():
         return []
-    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+    return [normalise_label(json.loads(x)) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
 def latest(labels: list[dict]) -> dict:
@@ -77,6 +95,7 @@ CSS = """body{font:15px system-ui,sans-serif;margin:1rem auto;max-width:1100px;p
 .crops img{height:150px;margin:2px;border-radius:4px}.cands{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.6rem}
 .cand{border:1px solid #ccc;border-radius:6px;padding:.5rem;width:200px;font-size:13px}.cand img{width:100%;height:120px;object-fit:contain;background:#eee}
 .ok{color:#0a7a2f}.bad{color:#b3261e}.muted{color:#666}button{margin:2px 2px 0 0;padding:.3rem .5rem;cursor:pointer}
+.legend{background:#fff8e1;border:1px solid #e6d9a8;border-radius:6px;padding:.5rem .7rem;font-size:13px}.fam{font-size:12px;color:#555}
 .done{background:#e6f4ea}.mark{font-weight:bold}form{display:inline}"""
 
 
@@ -97,15 +116,26 @@ def _btn(room, oid, pid, verdict, label, current) -> str:
     )
 
 
+def _family_line(members) -> str:
+    if not members:
+        return ""
+    names = "; ".join(_e(m.get("name") or m.get("product_id")) for m in members[:6])
+    more = f" (+{len(members) - 6})" if len(members) > 6 else ""
+    return f'<div class="fam" title="{names}">aynı aile: {len(members) + 1} ürün (gizlenen {len(members)}){more}</div>'
+
+
+from .calibrate import _label  # noqa: E402  (same carry-over rule as calibration)
+
+
 def render_room(report: dict, labels: list[dict]) -> str:
     room = report["room_id"]
     cur = latest(labels)
-    parts = [f"<h1>Oda {_e(room)}</h1><p><a href='/'>Odalar</a> · model {_e(report.get('model'))} · motor {_e(report.get('engine_version'))}"
+    parts = [f"<h1>Oda {_e(room)}</h1><p class='legend'>{LEGEND}</p><p><a href='/'>Odalar</a> · model {_e(report.get('model'))} · motor {_e(report.get('engine_version'))}"
              f" · {'eşik yok (kalibre değil)' if not report.get('thresholds') else 'eşikler: ' + _e(report['thresholds'])}</p>"]
     for o in report["objects"]:
         oid = o["object_id"]
         none_cur = cur.get((oid, None))
-        decided = none_cur or any(cur.get((oid, c["product_id"])) for c in o["candidates"])
+        decided = none_cur or any(_label(cur, oid, c) for c in o["candidates"])
         parts.append(f'<div class="obj{" done" if decided else ""}" id="o-{_e(oid)}"><h3>{_e(o["category"])} <span class="muted">({_e(o.get("rawCategory"))})</span></h3>')
         b = o["box"]
         parts.append(f'<p class="muted">{_f(b["w"],2)} × {_f(b["h"],2)} × {_f(b["d"],2)} m · renk {_e(o.get("colorHex"))} · kanıt {o["evidence"]["crops"]} kare / {o["evidence"]["bins"]} açı'
@@ -118,13 +148,16 @@ def render_room(report: dict, labels: list[dict]) -> str:
             g = c["gates"]
             vet = ", ".join(c["vetoes"]) or "yok"
             parts.append(
-                f'<div class="cand">{img}<div><b>#{c["rank"]}</b> {_e(c["name"])}</div>'
-                f'<div class="muted">{_f(d["w"],2)} × {_f(d["h"],2)} × {_f(d["d"],2)} m</div>'
+                f'<div class="cand">{img}<div><b>#{c["rank"]}</b> {_e(c["name"])}'
+                + (f' <span class="muted">[{_e(c["found_by"])}]</span>' if c.get("found_by") else "")
+                + "</div>"
+                + _family_line(c.get("family_members"))
+                + f'<div class="muted">{_f(d["w"],2)} × {_f(d["h"],2)} × {_f(d["d"],2)} m</div>'
                 f'<div>benzerlik medyan {_f(c["s_app_median"])} · en iyi 3 {_f(c["best3_mean"])}</div>'
                 f'<div>boyut <span class="{"ok" if g["size"]["passed"] else "bad"}">{"geçti" if g["size"]["passed"] else _e(g["size"].get("code"))}</span>'
                 f' · yüz <span class="{"ok" if g["facet"]["passed"] else "bad"}">{"geçti" if g["facet"]["passed"] else _e(",".join(g["facet"]["conflicts"]))}</span></div>'
                 f'<div>renk dE {_f(c["colour"].get("dE2000"),1)} ({_e(c["colour"].get("mode"))}) · veto: {_e(vet)}</div>'
-                + "".join(_btn(room, oid, pid, v, lab, cur.get((oid, pid))) for v, lab in VERDICTS.items())
+                + "".join(_btn(room, oid, pid, v, lab, _label(cur, oid, c)) for v, lab in VERDICTS.items())
                 + "</div>"
             )
         parts.append("</div>" + _btn(room, oid, None, "none", "Hiçbiri", none_cur) + "</div>")

@@ -1,4 +1,4 @@
-"""python -m m9_match <images|embed|features|search|bakeoff> ..."""
+"""python -m m9_match <images|embed|features|search|bakeoff|run|families|merge|review|calibrate> ..."""
 from __future__ import annotations
 
 import argparse
@@ -164,6 +164,7 @@ def cmd_bakeoff(a, *, backend_factory=make_backend, out=print) -> int:
 
 def cmd_run(a, *, backend_factory=make_backend, catalog_conn=None, room_conn=None, crop_source=None, out=print) -> int:
     from . import engine, roomdata
+    from .families import load_families
     from .run import run_room, thresholds_path
 
     room_conn = room_conn or roomdata.connect_room_readonly(a.room_dsn)
@@ -172,8 +173,11 @@ def cmd_run(a, *, backend_factory=make_backend, catalog_conn=None, room_conn=Non
         room = roomdata.load_room(room_conn, a.room)
         crop_source = crop_source or roomdata.S3Reader.from_env_file()
         backend = backend_factory(a.model, device=a.device)
+        fams = load_families()
+        if fams is None:
+            out("families: null (no features/families.json; run `families`); candidates are not deduplicated")
         rep = run_room(room, catalog_conn=catalog_conn, crop_source=crop_source, backend=backend, store=EmbeddingStore(a.model),
-                       thresholds=engine.load_thresholds(thresholds_path()), k=a.k)
+                       thresholds=engine.load_thresholds(thresholds_path()), k=a.k, families=fams, model_key=a.model)
     finally:
         for c in (room_conn, catalog_conn):
             try:
@@ -183,6 +187,34 @@ def cmd_run(a, *, backend_factory=make_backend, catalog_conn=None, room_conn=Non
     from .run import runs_dir
 
     out(f"{rep['n_matched_objects']}/{rep['n_objects']} objects with crops -> {runs_dir(a.room) / 'report.json'}")
+    return 0
+
+
+def cmd_families(a, *, out=print) -> int:
+    from . import families
+
+    fams = families.build_families(families.read_pairs())
+    path = families.write_families(fams)
+    out(f"{len(fams)} families, {sum(len(f['members']) for f in fams)} products in multi-member families -> {path}")
+    return 0
+
+
+def cmd_merge(a, *, out=print) -> int:
+    from .run import MERGE_ORDER, merge_reports, runs_dir, write_report
+
+    d = runs_dir(a.room)
+    reps = {}
+    for key in a.models or [m for m in MERGE_ORDER if (d / f"report-{m}.json").is_file()]:
+        p = d / f"report-{key}.json"
+        if not p.is_file():
+            out(f"missing {p}; run `run --room {a.room} --model {key}` first")
+            return 1
+        reps[key] = json.loads(p.read_text(encoding="utf-8"))
+    merged = merge_reports(reps)
+    write_report(d / "report.json", merged)
+    before = sum(o.get("n_candidates_before_dedupe", 0) for o in merged["objects"])
+    after = sum(o.get("n_candidates_after_dedupe", 0) for o in merged["objects"])
+    out(f"merged {sorted(reps)} -> {d / 'report.json'}; candidates {before} -> {after}")
     return 0
 
 
@@ -212,7 +244,10 @@ def cmd_calibrate(a, *, out=print) -> int:
     if rep is None:
         out(f"no report for {a.room}; run `run --room` first")
         return 1
-    res = calibrate(rep, read_labels(a.room), a.target)
+    from .families import load_families
+
+    fams = load_families()
+    res = calibrate(rep, read_labels(a.room), a.target, families=None if fams is None else fams["map"])
     d = ensure_private_dir(reports_root())
     path = d / f"calibration-{a.room}.json"
     path.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -275,6 +310,11 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("-k", type=int, default=5)
     r.add_argument("--device")
 
+    sub.add_parser("families", help="derive product families from shared catalogue images -> features/families.json")
+    mg = sub.add_parser("merge", help="merge runs/<room>/report-<model>.json into report.json for labelling")
+    mg.add_argument("--room", required=True)
+    mg.add_argument("--models", nargs="+", choices=sorted(BACKENDS), help="default: every report-<model>.json present")
+
     v = sub.add_parser("review", help="local label page, loopback only")
     v.add_argument("--host", default="127.0.0.1")
     v.add_argument("--port", type=int, default=3520)
@@ -289,7 +329,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None, **kw) -> int:
     a = build_parser().parse_args(argv)
     try:
-        return {"images": cmd_images, "embed": cmd_embed, "features": cmd_features, "search": cmd_search, "bakeoff": cmd_bakeoff, "run": cmd_run, "review": cmd_review, "calibrate": cmd_calibrate}[a.cmd](a, **kw)
+        return {"images": cmd_images, "embed": cmd_embed, "features": cmd_features, "search": cmd_search, "bakeoff": cmd_bakeoff, "run": cmd_run, "families": cmd_families, "merge": cmd_merge, "review": cmd_review, "calibrate": cmd_calibrate}[a.cmd](a, **kw)
     except (ValueError, imagejob.UrlRejected) as ex:
         print(f"error: {ex}", file=sys.stderr)
         return 2

@@ -14,6 +14,7 @@ import numpy as np
 
 from .colour import DominantColour, colour_compare
 from .embed import score_products
+from .families import dedupe_family_candidates
 from .gates import size_gate
 
 ENGINE_VERSION = "m9-match-engine-1"
@@ -193,7 +194,12 @@ def match_object(
     rows.sort(key=lambda r: (not r["gates"]["passed"], r["s_app_median"] is None, -(r["s_app_median"] or 0.0), r["product_id"]))
     for i, r in enumerate(rows, 1):
         r["rank"] = i
-    out["candidates"] = rows[:k]
+    old_top = [r["product_id"] for r in rows[:k]]
+    shown, hidden = dedupe_family_candidates(rows)  # one row per family, ranks recomputed; k = distinct families
+    out["candidates"] = shown[:k]
+    kept_ids = {r["product_id"] for r in shown}
+    out["n_family_hidden"] = hidden
+    out["n_topk_duplicates_removed"] = sum(pid not in kept_ids for pid in old_top)  # rows the old top-k would have wasted on duplicates
     out["n_gate_passed"] = sum(r["gates"]["passed"] for r in rows)
 
     # what the rule says, whether or not thresholds exist

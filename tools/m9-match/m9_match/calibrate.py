@@ -39,7 +39,22 @@ def clopper_pearson(k: int, n: int, alpha: float = 0.05) -> dict:
     return {"k": k, "n": n, "lower": lower(alpha / 2), "upper": upper(alpha / 2), "one_sided_lower_95": lower(alpha)}
 
 
-def object_records(report: dict, labels: list[dict]) -> list[dict]:
+CORRECT = ("same", "near")  # owner's rule: correct = same or nearly same; shape/different/unsure/none are not
+
+
+def _label(cur: dict, oid: str, c: dict) -> str | None:
+    """The candidate's own label; else a label given to a hidden member of its shared-photo family (labelled before the
+    family dedupe), since those members share the photos the label judged."""
+    own = cur.get((oid, c["product_id"]))
+    if own is not None:
+        return own
+    for m in c.get("family_members") or []:
+        if (oid, m["product_id"]) in cur:
+            return cur[(oid, m["product_id"])]
+    return None
+
+
+def object_records(report: dict, labels: list[dict], families: dict | None = None) -> list[dict]:
     """One record per labelled object: eligible candidates (score, label) sorted best first, family and the object's capture family."""
     cur: dict[tuple, str] = {}
     for l in labels:
@@ -58,7 +73,7 @@ def object_records(report: dict, labels: list[dict]) -> list[dict]:
             "object_id": oid,
             "family": o.get("category"),
             "none": cur.get((oid, None)) == "none",
-            "eligible": [{"product_id": c["product_id"], "s": c["s_app_median"], "family_id": c.get("family_id"), "label": cur.get((oid, c["product_id"]))} for c in el],
+            "eligible": [{"product_id": c["product_id"], "s": c["s_app_median"], "family_id": c.get("family_id") or (families or {}).get(c["product_id"]), "label": _label(cur, oid, c)} for c in el],
         })
     return objs
 
@@ -72,7 +87,7 @@ def accept_at(rec: dict, t1: float, m: float) -> dict | None:
     if not d["accept"]:
         return None
     c = next(x for x in el if x["product_id"] == d["product_id"])
-    return {"product_id": c["product_id"], "correct": c["label"] == "same", "labelled": c["label"] is not None}
+    return {"product_id": c["product_id"], "correct": c["label"] in CORRECT, "labelled": c["label"] is not None}
 
 
 def evaluate(recs: list[dict], t1: float, m: float) -> dict:
@@ -112,8 +127,21 @@ def looo(recs: list[dict], target: float = TARGET) -> dict:
             "match_share": accepted / len(recs) if recs else None, "folds_without_selection": no_sel, "interval": clopper_pearson(correct, accepted), "folds": folds}
 
 
-def calibrate(report: dict, labels: list[dict], target: float = TARGET) -> dict:
-    recs = object_records(report, labels)
+def shape_report(report: dict, labels: list[dict]) -> dict:
+    """Objects with a `shape` label (same shape, different finish) and the rank of that candidate: feeds 'reuse shape, regenerate material'."""
+    cur: dict[tuple, str] = {}
+    for l in labels:
+        cur[(l["object_id"], l["product_id"])] = l["verdict"]
+    rows = []
+    for o in report["objects"]:
+        for c in o["candidates"]:
+            if cur.get((o["object_id"], c["product_id"])) == "shape":
+                rows.append({"object_id": o["object_id"], "product_id": c["product_id"], "rank": c.get("rank")})
+    return {"objects_with_shape_label": len({r["object_id"] for r in rows}), "labels": rows}
+
+
+def calibrate(report: dict, labels: list[dict], target: float = TARGET, families: dict | None = None) -> dict:
+    recs = object_records(report, labels, families)
     full = select(recs, target)
     per_family = {}
     if full:
@@ -123,6 +151,8 @@ def calibrate(report: dict, labels: list[dict], target: float = TARGET) -> dict:
         "report_only": True,
         "target_precision": target,
         "labelled_objects": len(recs),
+        "correct_means": list(CORRECT),
+        "shape": shape_report(report, labels),
         "objects_labelled_none": sum(bool(r.get("none")) for r in recs),
         "selection_on_all_labels": full,
         "leave_one_object_out": looo(recs, target),

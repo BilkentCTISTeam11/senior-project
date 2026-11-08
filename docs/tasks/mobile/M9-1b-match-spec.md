@@ -334,6 +334,20 @@ set consistency, style tie-break.
 
 All parts: local commits only, no push, no live DB; network only for the throttled image fetch in M9-1b2 after the owner's go.
 
+**rev 3 (2026-11-08): derived families and graded labels.**
+- *Families.* `product_family_members` is empty for the imported ABO products, so `m9_match families` derives families into
+  `~/m9-match-data/features/families.json`: union-find over products that share any image sha256 (transitive; embedding similarity never
+  merges, colour variants with their own photos stay separate). Id = `fam-` + 12 hex of sha256 of the sorted members, reason
+  `shared_image`. `run` uses the DB `family_id` first, else the derived one (file absent -> `families: null`, behaviour unchanged); the
+  report records the file's sha256. Per object only the best-ranked member of a family is shown (`family_members` lists the hidden
+  others, ranks recomputed, k = distinct families), and `decide()` skips a same-family second candidate for the margin. Calibration uses
+  the same logic. `run` also writes `report-<model>.json`; `m9_match merge --room` rebuilds the labelling report (`found_by`, family
+  dedupe across models).
+- *Labels (label_version 2).* `same` Birebir aynı, `near` Çok benzer (%95'e yakın), `shape` Şekil aynı kaplama farklı, `different`,
+  `unsure`, plus per-object `none`. Version-1 `same` is read as `near` (owner: it meant "very similar"). Calibration `correct` = `same`
+  or `near`; `shape` is not correct but is reported (objects and rank) for a later "reuse shape, regenerate material" path; `unsure`
+  is never correct (it stays in the accepted denominator, as before).
+
 ## 7. Open decisions for the owner
 
 1. ~~Recorder stops at thermal `fair`~~ Decided 2026-11-08 from the first scan's data: record at `fair`, pause at `serious`.
