@@ -2681,6 +2681,14 @@
               }
             ]
           },
+          "paramSpec": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParamSpecDto"
+              }
+            ],
+            "description": "CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it)."
+          },
           "price": {
             "example": 18999.9,
             "type": "number"
@@ -6597,6 +6605,209 @@
         ],
         "type": "object"
       },
+      "ParamAxisDto": {
+        "properties": {
+          "axis": {
+            "enum": [
+              "width",
+              "depth",
+              "height"
+            ],
+            "type": "string"
+          },
+          "default": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "min": {
+            "type": "number"
+          },
+          "mode": {
+            "enum": [
+              "SCALE",
+              "REPEAT"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "axis",
+          "min",
+          "max",
+          "step",
+          "default",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "ParamKitResponse": {
+        "properties": {
+          "capEndLen": {
+            "type": "number"
+          },
+          "capStartLen": {
+            "type": "number"
+          },
+          "nodes": {
+            "items": {
+              "enum": [
+                "CapStart",
+                "Middle",
+                "CapEnd"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sliceLen": {
+            "type": "number"
+          },
+          "triangles": {
+            "description": "{capStart, middle, capEnd} triangle counts",
+            "type": "object"
+          },
+          "uniformCrossSection": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "capStartLen",
+          "sliceLen",
+          "capEndLen",
+          "nodes",
+          "triangles",
+          "uniformCrossSection"
+        ],
+        "type": "object"
+      },
+      "ParamSpecDto": {
+        "properties": {
+          "axes": {
+            "description": "Exactly one axis in 16e0.",
+            "items": {
+              "$ref": "#/components/schemas/ParamAxisDto"
+            },
+            "type": "array"
+          },
+          "basePrice": {
+            "default": 0,
+            "description": "Fixed part, TRY, at most 2 decimals.",
+            "type": "number"
+          },
+          "hostKinds": {
+            "items": {
+              "enum": [
+                "RAIL",
+                "OPENING",
+                "WALL"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxSlices": {
+            "default": 64,
+            "description": "REPEAT slice cap, at most 128.",
+            "type": "number"
+          },
+          "minBillable": {
+            "default": 0,
+            "type": "number"
+          },
+          "openEnabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "priceUnit": {
+            "default": "PIECE",
+            "enum": [
+              "PIECE",
+              "METRE",
+              "M2",
+              "SLICE"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "axes"
+        ],
+        "type": "object"
+      },
+      "ParamSpecResponse": {
+        "properties": {
+          "axes": {
+            "description": "Exactly one axis in 16e0.",
+            "items": {
+              "$ref": "#/components/schemas/ParamAxisDto"
+            },
+            "type": "array"
+          },
+          "basePrice": {
+            "default": 0,
+            "description": "Fixed part, TRY, at most 2 decimals.",
+            "type": "number"
+          },
+          "hostKinds": {
+            "items": {
+              "enum": [
+                "RAIL",
+                "OPENING",
+                "WALL"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParamKitResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxSlices": {
+            "default": 64,
+            "description": "REPEAT slice cap, at most 128.",
+            "type": "number"
+          },
+          "minBillable": {
+            "default": 0,
+            "type": "number"
+          },
+          "openEnabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "priceUnit": {
+            "default": "PIECE",
+            "enum": [
+              "PIECE",
+              "METRE",
+              "M2",
+              "SLICE"
+            ],
+            "type": "string"
+          },
+          "revision": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "axes",
+          "kit",
+          "revision"
+        ],
+        "type": "object"
+      },
       "ParametricDto": {
         "properties": {
           "usePhoto": {
@@ -6979,6 +7190,17 @@
               }
             ]
           },
+          "paramSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParamSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product)."
+          },
           "price": {
             "type": "number"
           },
@@ -7042,6 +7264,7 @@
           "kind",
           "surface",
           "opening",
+          "paramSpec",
           "id",
           "slug",
           "name",
@@ -7703,6 +7926,17 @@
             },
             "type": "array"
           },
+          "paramSpec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParamSpecResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CV2-16e0b: stretch spec of a resizable OBJECT (null for an ordinary product)."
+          },
           "price": {
             "type": "number"
           },
@@ -7770,6 +8004,7 @@
           "categorySlug",
           "surface",
           "opening",
+          "paramSpec",
           "id",
           "slug",
           "name",
@@ -10466,6 +10701,14 @@
                 "type": "null"
               }
             ]
+          },
+          "paramSpec": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParamSpecDto"
+              }
+            ],
+            "description": "CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it)."
           },
           "price": {
             "example": 18999.9,

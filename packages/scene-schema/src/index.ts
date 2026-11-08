@@ -21,6 +21,7 @@ import {
   noReservedOptionKeys,
 } from './configPrimitives';
 import { CompositionSchema, MODULAR_LIMITS } from './modular';
+import { PARAM_MAX_M } from './paramSpec';
 
 export * from './configPrimitives';
 export * from './modular';
@@ -312,12 +313,6 @@ export const PlacedItemSlotSchema = z
   .object({ hostItemId: z.string().min(1).max(64), key: ConfigOptionIdSchema })
   .strict();
 export type PlacedItemSlot = z.infer<typeof PlacedItemSlotSchema>;
-
-/**
- * CV2-16e0a: schema-level hard ceilings (metres) for a stored `params` value, so a scene can never carry absurd sizes.
- * The per-product range (`product_param_specs`, 16e0b) is the real rule.
- */
-export const PARAM_MAX_M = { width: 12, depth: 4, height: 4 } as const;
 
 /**
  * CV2-16e0a: the chosen size of a stretchable product (the value, not intent: a clamp or snap is persisted here).
@@ -691,4 +686,5 @@ export * from './taxonomy/catalog';
 
 export * from './retypeCapturedObject';
 export * from './capabilities';
+export * from './paramSpec';
 export * from './configTemplates';

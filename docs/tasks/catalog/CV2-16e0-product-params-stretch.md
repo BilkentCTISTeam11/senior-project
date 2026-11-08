@@ -432,7 +432,7 @@ The API fills a `paramSpecs` map from the catalogue snapshot (as `designs.servic
 - Existing placed items when a spec changes: values are clamped on load with a `PARAM_OUT_OF_RANGE` WARNING and the clamped value is persisted
   (never auto-restored).
 
-The shared `ProductParamSpec`/`Kit` zod schema lives in 16e0b (API, importer and engine import it from there).
+The database CHECKs are a floor (range order, step grid, axis ceilings); the zod schema is the rule. The shared `ProductParamSpec`/`Kit` zod schema lives in 16e0b (API, importer and engine import it from there).
 
 ## 8. Slice plan
 
@@ -445,7 +445,7 @@ Each part is one spec-sized, reviewable PR (architect then code/web/API/security
 | **16e0c** cost + snapshot | M | `CostLine` fields, snapshot whitelist, vendor inbox, web ThreadPage, mobile DesignSnapshotCard, price display, round-trip test | 16e0b |
 | **16e0d** kit runtime | M | `kitPlan`, `StretchKitMesh`, decode/merge, refcounted cache, raw viewers, thumbnails, perf harness, generated fixture kits | 16e0b |
 | **16e0e** editor | M | end handles, snap, one-history-entry drag, sheet fields (touch), copy, price line, duplicate, Playwright (LED strip case) | 16e0c, 16e0d |
-| **16e0f** importer + gate | S-M | overlay, worker `kit` derivation and checks, mismatch gate, same-transaction write, receipt pin | 16e0b (parallel to d) |
+| **16e0f** importer + gate | S-M | overlay, worker `kit` derivation and checks, mismatch gate, same-transaction write, receipt pin; `tools/ops/owner-import/core.mts` must learn `product_param_specs` (table, spec row copy, revision) | 16e0b (parallel to d) |
 | **16e0g1** hosts: OPENING + WALL | M | `hosts.ts`, chain position, exemption from reproject, re-keying, `HOST_*`, Unhost, radiator-follows-window Playwright | 16e0b, 16e0e |
 | **16e0g2** hosts: RAIL | S-M | RAIL host, no height duplication, fan-out loader | g1, 16d0b |
 | **16e0h** proof kits + seed pins | M | Blender authoring of the LINEAR LED strip and the radiator kits (assets window), licence records, seed pins | 16e0f; before the acceptance run |

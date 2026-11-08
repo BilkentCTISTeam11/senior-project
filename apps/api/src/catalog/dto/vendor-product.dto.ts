@@ -1,4 +1,5 @@
 import { SurfaceSpecDto, OpeningSpecDto } from './surface-spec.dto';
+import { ParamSpecDto } from './param-spec.dto';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -118,6 +119,11 @@ export class CreateProductDto {
   @ValidateNested()
   @Type(() => OpeningSpecDto)
   opening?: OpeningSpecDto | null;
+  @ApiPropertyOptional({ type: ParamSpecDto, description: 'CV2-16e0b: resize settings of a stretchable OBJECT; needs ITEM_PARAMS_ENABLED. Set or replace only (never cleared once placed designs may rely on it).' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ParamSpecDto)
+  paramSpec?: ParamSpecDto;
 
   @ApiProperty({ example: 'Nordic üçlü kanepe' })
   @IsString()

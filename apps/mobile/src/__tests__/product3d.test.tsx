@@ -73,6 +73,7 @@ const product: ProductDetail = {
   categorySlug: 'sandalye',
   surface: null,
   opening: null,
+  paramSpec: null,
   id: 'chair',
   slug: 'chair',
   name: 'Chair',

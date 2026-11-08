@@ -21,6 +21,10 @@ export function costOf(
       ...(p.configTemplate || p.categorySlug === CONFIG_MODULE_CATEGORY_SLUG
         ? { configTemplate: { lineId: p.configTemplate?.lineId ?? '' } }
         : {}),
+      // CV2-16e0b: plumbed from the catalogue like the server does; priced from 16e0c on.
+      ...(p.paramSpec
+        ? { paramSpec: { priceUnit: p.paramSpec.priceUnit, basePrice: p.paramSpec.basePrice, minBillable: p.paramSpec.minBillable, revision: p.paramSpec.revision } }
+        : {}),
       productId: p.id,
       name: p.name,
       price: p.price,

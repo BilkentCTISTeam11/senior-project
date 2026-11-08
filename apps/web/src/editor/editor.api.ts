@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   requiredSceneCapabilities,
   SCENE_CAPABILITIES_HEADER,
+  type ProductParamSpec,
   type RoomDocument,
   type SceneCapability,
   type SceneDocument,
@@ -32,6 +33,8 @@ export interface EditorProduct {
   kind?: 'OBJECT' | 'SURFACE';
   surface?: SurfaceSpec | null;
   opening?: OpeningSpec | null;
+  /** CV2-16e0b: the stretch spec of a resizable product (null/absent for an ordinary one). Inert until ITEM_PARAMS_ENABLED. */
+  paramSpec?: ProductParamSpec | null;
   id: string;
   slug: string;
   name: string;

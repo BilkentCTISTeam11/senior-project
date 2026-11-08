@@ -123,6 +123,11 @@ const setup = (
           ? { id: 'platform', slug: 'renoda-standart-seri', companyName: 'Renoda Standart Seri', status: 'SUSPENDED', platform: { vendorId: 'platform' } }
           : { id: 'v', slug: 'v', companyName: 'V', status: 'APPROVED', platform: null },
         status: flags.productStatus ?? 'ACTIVE', deletedAt: null, takenDownAt: null, variants: [], categoryId: 'cat-module',
+        // CV2-16e0b: the module has a resize spec, so a params/host write is judged by the spec rules, not "no spec".
+        paramSpec: {
+          productId: 'module', axes: [{ axis: 'width', min: 0.5, max: 5, step: 0.01, default: 1, mode: 'SCALE' }], openEnabled: false,
+          priceUnit: 'METRE', basePrice: 0, minBillable: 0, hostKinds: ['RAIL'], kit: null, maxSlices: 64, revision: 1,
+        },
         ...(flags.template
           ? { configTemplate: { lineId: 'line', moduleType: 'BASE', currentRev: flags.currentRev ?? 1, line: { status: flags.lineStatus ?? 'ACTIVE' } } }
           : { configTemplate: null }),
@@ -680,5 +685,21 @@ describe('item params and host (CV2-16e0a §2.5)', () => {
     expect(result.validation.issues.filter((issue) => issue.code === 'PARAM_EXCLUSIVE')).toMatchObject([
       { severity: 'BLOCK', itemIds: ['s1'] },
     ]);
+  });
+
+  it('CV2-16e0b: the catalogue spec rules reach the server check (new BLOCK, kept WARNING, off-step WARNING, kind WARNING/BLOCK)', async () => {
+    const issues = async (stored: SceneDocument, submitted: SceneDocument) => {
+      const { service } = setup(stored, { itemParams: true });
+      return (await service.check('u', 'd', submitted, BOTH)).validation.issues
+        .filter((i) => /^(PARAM_|HOST_)/.test(i.code) && i.code !== 'PARAM_EXCLUSIVE')
+        .map((i) => `${i.code}:${i.severity}`);
+    };
+    const tooWide = sized({ params: { width: 9 } });
+    expect(await issues(plain, tooWide)).toEqual(['PARAM_OUT_OF_RANGE:BLOCK']);
+    expect(await issues(tooWide, tooWide)).toEqual(['PARAM_OUT_OF_RANGE:WARNING']);
+    expect(await issues(plain, sized({ params: { width: 1.234 } }))).toEqual(['PARAM_OFF_STEP:WARNING']);
+    expect(await issues(plain, sized({ params: { width: 1.2 }, host: { kind: 'WALL', wallIndex: 0, from: 0, to: 1 } }))).toEqual(['HOST_KIND_NOT_ALLOWED:BLOCK']);
+    expect(await issues(plain, sized({ params: { depth: 0.2 } }))).toEqual(['PARAM_NOT_ALLOWED:BLOCK']);
+    expect(await issues(plain, sized({ params: { width: 1.2 } }))).toEqual([]);
   });
 });

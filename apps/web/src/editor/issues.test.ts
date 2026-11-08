@@ -98,6 +98,8 @@ const ISSUE_CODES = {
   COMPOSITION_LAYOUT_MISMATCH: true, COMPOSITION_SELF_OVERLAP: true, COMPOSITION_OPEN_END: true, COMPOSITION_UNEVEN_FLOOR: true,
   OPENING_PRODUCT_MISFIT: true, OPENING_PRODUCT_TYPE_MISMATCH: true, OPENING_PRODUCT_AS_ITEM: true, DOOR_SLIDE_CLEARANCE: true,
   PARAM_EXCLUSIVE: true,
+  // CV2-16e0b catalogue-dependent param rules.
+  PARAM_NOT_ALLOWED: true, PARAM_OUT_OF_RANGE: true, PARAM_OFF_STEP: true, HOST_KIND_NOT_ALLOWED: true,
 } as const satisfies Record<IssueCode, true>;
 
 describe('issue texts (CV3-03c phone round 2)', () => {

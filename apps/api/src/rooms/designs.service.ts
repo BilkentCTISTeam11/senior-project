@@ -2,6 +2,7 @@ import { publicContactPrefs } from '../catalog/contact-prefs';
 import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
 import { assembleRecess } from '../catalog/recess';
 import { AppConfigService } from '../config/app-config.service';
+import { paramSpecOf } from '../catalog/param-spec';
 import {
   BadRequestException,
   ConflictException,
@@ -49,6 +50,7 @@ import {
   recessedCeilingItemIds,
   recessFieldsOf,
   previousAnchorsOf,
+  itemParamsBaselineOf,
   previousSurfaceBindingsOf,
   previousOpeningProductsOf,
   type PricedProduct,
@@ -925,6 +927,7 @@ export class DesignsService {
           include: {
             surface: true,
             opening: true,
+            paramSpec: true,
             vendor: { select: { id: true, slug: true, companyName: true, status: true, ...PLATFORM_BINDING_SELECT } },
             category: { select: PLACEMENT_CATEGORY_SELECT },
             variants: { select: { id: true, name: true, priceDelta: true } },
@@ -959,6 +962,7 @@ export class DesignsService {
       const { currentValidated, ...resolved } = assembleRecess({ enabled: recessOn, isBundle: p.isBundle, rule: p.category.placementRule, assets: p.assets });
       // The one mapping to engine dims, shared with the web editor (`productDimsOf`). The query already
       // returns only the strict current VALIDATED row, so it is both the geometry and the recess source.
+      const paramSpec = paramSpecOf(p.paramSpec);
       const entry = productDimsOf({
         id: p.id,
         width: p.width,
@@ -977,6 +981,7 @@ export class DesignsService {
         recessEligible: resolved.recessEligible,
         recessPlacementReason: resolved.recessPlacementReason,
         currentValidatedAsset: currentValidated,
+        paramSpec,
         // CV2-16d0c: a door/window product carries its spec, so the engine can tell it from an item and judge the fit.
         opening: p.opening
           ? { ...p.opening, stackHint: p.opening.stackHint === 'LEFT' || p.opening.stackHint === 'RIGHT' ? p.opening.stackHint : null }
@@ -989,6 +994,8 @@ export class DesignsService {
         opening: visible && p.opening ? { openingType: p.opening.openingType } : undefined,
         // CV3-01b §6.2: a template product is never priced by its list price or vendor (summarizeCost leaves it unpriced).
         ...(p.configTemplate ? { configTemplate: { lineId: p.configTemplate.lineId } } : {}),
+        // CV2-16e0b: plumbing for 16e0c; `summarizeCost` does not read it yet.
+        ...(paramSpec ? { paramSpec: { priceUnit: paramSpec.priceUnit, basePrice: paramSpec.basePrice, minBillable: paramSpec.minBillable, revision: paramSpec.revision } } : {}),
         productId: p.id,
         name: p.name,
         price: Number(p.price),
@@ -1095,6 +1102,8 @@ export class DesignsService {
     return {
       previousAnchors: previousAnchorsOf(stored),
       previousSurfaceBindings: previousSurfaceBindingsOf(stored),
+      // CV2-16e0b: a stretch value kept as stored only warns; a new or changed one blocks.
+      previousItemParams: itemParamsBaselineOf(stored),
       // CV2-16d0c: the stored door/window products, the baseline of DOOR_SLIDE_CLEARANCE.
       previousOpeningProducts: previousOpeningProductsOf(stored),
       // CV3-03 §6.3: the stored scene's run geometry under the current room, so a room edit on unchanged run content

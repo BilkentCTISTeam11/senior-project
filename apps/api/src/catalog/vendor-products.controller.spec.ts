@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import type { Request } from 'express';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../auth/auth.types';
+import type { AppConfigService } from '../config/app-config.service';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { StorageService } from '../storage/storage.service';
@@ -39,7 +40,7 @@ function fixture(rows: Row[]) {
   } as unknown as PrismaService;
   const entitlements = { forVendor: vi.fn(async () => ({})), assertVendor: vi.fn(async () => undefined) } as unknown as EntitlementsService;
   const tenant = { assertOwned: vi.fn((row: unknown) => row) } as unknown as TenantService;
-  const controller = new VendorProductsController(prisma, tenant, {} as StorageService, entitlements);
+  const controller = new VendorProductsController(prisma, tenant, {} as StorageService, entitlements, { get: () => false } as unknown as AppConfigService);
   return { controller, findMany, count, prisma, entitlements };
 }
 const user = { id: 'u' } as AuthUser;

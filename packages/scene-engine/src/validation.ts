@@ -55,6 +55,8 @@ import { CURTAIN_RAIL_STANDOFF, railAt } from './curtainRails';
 import { footprintOverlapsOpening, type HeightMap } from './openingCollision';
 import { HEADROOM_BOTTOM, isHangingItem, tallerThanRoom, verticalFit } from './ceilingFit';
 import { itemDims, itemRootGeometry } from './itemDims';
+import { paramSpecIssues, type ItemParamsBaseline } from './paramValidation';
+import type { ParamDims } from './paramQuant';
 import { customFurnitureIssues, issueKey, templateIssues, type CustomFurnitureBaseline } from './customFurniture';
 import type { TemplateCatalog } from './templateCatalog';
 import { compositionReport, structuralCompositionIssues, type ModularBaseline, type ModularCatalog } from './compositions';
@@ -109,6 +111,10 @@ export interface ProductDims {
   recessEligible?: boolean;
   recessAssetId?: string | null;
   recessAssetVersion?: number | null;
+  /** CV2-16e0b: stretch axes, kit and spec facts of a product with a `paramSpec` (see `ParamDims`). */
+  paramAxes?: ParamDims['paramAxes'];
+  kit?: ParamDims['kit'];
+  paramMeta?: ParamDims['paramMeta'];
   /**
    * CV2-16d0c: set when the product has a door/window spec (`ProductOpeningSpec`): its type and operation, the sliding track and stack
    * side, and the outer size the opening is fitted to. Present means the product belongs in an opening, not in the room as an item
@@ -292,7 +298,12 @@ export type IssueCode =
   | 'COMPOSITION_OPEN_END'
   | 'COMPOSITION_UNEVEN_FLOOR'
   // CV2-16e0a item params and host (itemParamIssues)
-  | 'PARAM_EXCLUSIVE';
+  | 'PARAM_EXCLUSIVE'
+  // CV2-16e0b catalogue-dependent param rules (paramSpecIssues)
+  | 'PARAM_NOT_ALLOWED'
+  | 'PARAM_OUT_OF_RANGE'
+  | 'PARAM_OFF_STEP'
+  | 'HOST_KIND_NOT_ALLOWED';
 
 export interface PlacementIssue {
   code: IssueCode;
@@ -360,6 +371,11 @@ export interface ValidationOptions {
    */
   visibleProductIds?: ReadonlySet<string>;
   /**
+   * CV2-16e0b: the stored scene's params/host (`itemParamsBaselineOf`); a value kept as stored is a WARNING, a new or
+   * changed one a BLOCK. Absent = every value counts as new.
+   */
+  previousItemParams?: ItemParamsBaseline;
+  /**
    * CV2-16d0c: the stored scene's door/window products by opening id (`previousOpeningProductsOf`), the baseline of
    * `DOOR_SLIDE_CLEARANCE`: a sliding product that is new or changed on its opening may BLOCK, an unchanged one only warns.
    * Absent means no baseline, so it only warns.
@@ -370,7 +386,7 @@ export interface ValidationOptions {
 const DEFAULTS: Required<
   Omit<
     ValidationOptions,
-    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousOpeningProducts'
+    'previousAnchors' | 'previousSurfaceBindings' | 'recessRootGeometry' | 'previousCustomFurniture' | 'templates' | 'runParts' | 'modular' | 'previousModular' | 'visibleProductIds' | 'previousItemParams' | 'previousOpeningProducts'
   >
 > = {
   walkwayWidth: 0.6,
@@ -1283,6 +1299,7 @@ export function validateScene(
     }
 
   issues.push(...itemParamIssues(scene));
+  issues.push(...paramSpecIssues(scene, products, opt.previousItemParams));
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
   issues.push(...runIssues(layout));

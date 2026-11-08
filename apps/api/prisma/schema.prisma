@@ -661,6 +661,37 @@ model ProductOpeningSpec {
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@map("product_opening_specs")
 }
+/// CV2-16e0b: how a stretchable OBJECT is billed (spec 4.1). M2 needs two axes and is rejected by the API until then.
+enum ParamPriceUnit {
+  PIECE
+  METRE
+  M2
+  SLICE
+}
+/// CV2-16e0b: the host kinds a stretchable product may bind to (the `PlacedItem.host` kinds).
+enum ParamHostKind {
+  RAIL
+  OPENING
+  WALL
+}
+/// CV2-16e0b (spec 2.2): the stretch spec of an OBJECT product, 1:1. `axes` holds exactly one axis in 16e0
+/// ({axis, min, max, step, default, mode}); `kit` is worker-derived (never hand-typed); `revision` is bumped by a trigger on
+/// any change. The shared zod contract is ProductParamSpecSchema in @keyif/scene-schema. Raw SQL in migration
+/// 20261107200000_product_param_specs adds the CHECKs and triggers (OBJECT only, shape, revision, content touch).
+model ProductParamSpec {
+  productId   String         @id @map("product_id")
+  axes        Json
+  openEnabled Boolean        @default(false) @map("open_enabled")
+  priceUnit   ParamPriceUnit @default(PIECE) @map("price_unit")
+  basePrice   Decimal        @default(0) @map("base_price") @db.Decimal(12, 2)
+  minBillable Float          @default(0) @map("min_billable")
+  hostKinds   ParamHostKind[] @map("host_kinds")
+  kit         Json?
+  maxSlices   Int            @default(64) @map("max_slices")
+  revision    Int            @default(1)
+  product     Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@map("product_param_specs")
+}
 model Product {
   id           String        @id @default(uuid(7))
   vendorId     String        @map("vendor_id")
@@ -724,6 +755,8 @@ model Product {
   kind ProductKind @default(OBJECT)
   surface ProductSurfaceSpec?
   opening ProductOpeningSpec?
+  /// CV2-16e0b: the stretch spec (OBJECT only).
+  paramSpec ProductParamSpec?
 
   vendor          VendorProfile      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   category        Category           @relation(fields: [categoryId], references: [id])

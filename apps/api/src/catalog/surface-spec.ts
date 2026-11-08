@@ -2,11 +2,13 @@ import {
   type Product,
   type ProductSurfaceSpec,
   type ProductOpeningSpec,
+  type ProductParamSpec,
   type Prisma,
 } from '../generated/prisma/client';
 import { type CreateProductDto, type UpdateProductDto } from './dto/vendor-product.dto';
 import { BadRequestException } from '@nestjs/common';
 import { surfaceSpecProblem } from '@keyif/catalog-manifest/surface-spec';
+import { assertParamSpec, paramSpecData } from './param-spec';
 
 /** CV2-16b1a §3: the rules live in `@keyif/catalog-manifest/surface-spec` (shared with the importer); these are the same objects. */
 export { surfaceSpecSchema, surfaceSpecProblem } from '@keyif/catalog-manifest/surface-spec';
@@ -55,6 +57,7 @@ function assertOpeningSpec(spec: Parameters<typeof openingSpecProblem>[0], outer
 
 export function assertProductSpecs(dto: CreateProductDto): void {
   assertSurfaceSpec(dto.kind ?? 'OBJECT', dto.surface);
+  assertParamSpec(dto.kind ?? 'OBJECT', dto.isBundle ?? false, dto.paramSpec);
   if (dto.kind === 'SURFACE' && dto.isBundle)
     throw new BadRequestException({ code: 'SURFACE_SPEC_INVALID', field: 'isBundle' });
   if (dto.surface && dto.kind !== 'SURFACE')
@@ -65,13 +68,14 @@ export function assertProductSpecs(dto: CreateProductDto): void {
 }
 
 export function surfaceUpdateData(
-  product: Product & { surface: ProductSurfaceSpec | null; opening: ProductOpeningSpec | null },
+  product: Product & { surface: ProductSurfaceSpec | null; opening: ProductOpeningSpec | null; paramSpec?: ProductParamSpec | null },
   dto: UpdateProductDto,
 ) {
   assertKindUnchanged(product, dto);
   const {
     surface,
     opening,
+    paramSpec,
     variants: _variants,
     bundleMembers: _members,
     isBundle: _bundle,
@@ -112,7 +116,12 @@ export function surfaceUpdateData(
     litre ? { ...nextSpec, wastePct: surface?.wastePct ?? null, packM2: surface?.packM2 ?? null } : nextSpec,
     product.status === 'ACTIVE',
   );
-  const specs: Pick<Prisma.ProductUpdateInput, 'surface' | 'opening'> = {
+  // CV2-16e0b: the same rules as create, judged on the bundle flag the product will have after this update.
+  const nextParam = assertParamSpec(kind, dto.isBundle ?? product.isBundle, paramSpec, product.paramSpec?.kit);
+  if (product.paramSpec && (dto.isBundle ?? product.isBundle))
+    throw new BadRequestException({ code: 'PARAM_SPEC_INVALID', field: 'isBundle', message: 'A resizable listing cannot become a bundle.' });
+  const specs: Pick<Prisma.ProductUpdateInput, 'surface' | 'opening' | 'paramSpec'> = {
+    paramSpec: nextParam ? { upsert: { create: paramSpecData(nextParam), update: paramSpecData(nextParam) } } : undefined,
     // The kind never changes, so a spec is only ever created or updated here, never deleted (the database refuses it).
     surface:
       kind === 'SURFACE' && surface

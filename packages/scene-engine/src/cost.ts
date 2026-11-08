@@ -3,7 +3,7 @@
  * grand total. Captured objects are never priced (FR-SCAN-10). Pure function; the server
  * computes the authoritative figures from the catalog at save/inquiry time.
  */
-import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { type ParamPriceUnit, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingProductRefs, roomOpenings } from './openingProducts';
 import { ceilingArea, floorArea, structureArea, surfaceReferences, wallArea } from './surfaces';
 import type { TemplateCatalog } from './templateCatalog';
@@ -25,6 +25,19 @@ export interface PricedProduct {
   variants: { id: string; name: string; priceDelta: number }[];
   /** CV3-01b: set when the product is a configurable template; it is never priced by its list price or vendor. */
   configTemplate?: { lineId: string };
+  /**
+   * CV2-16e0b: the pricing slice of the product's `product_param_specs` row. Plumbing only: `summarizeCost` does not read it
+   * until 16e0c (a params item is priced as a piece exactly as before).
+   */
+  paramSpec?: PricedParamSpec;
+}
+
+/** The pricing facts of a param spec (spec 4.1). */
+export interface PricedParamSpec {
+  priceUnit: ParamPriceUnit;
+  basePrice: number;
+  minBillable: number;
+  revision: number;
 }
 
 export interface CostLine {

@@ -1,6 +1,7 @@
 import type { Request } from 'express';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../auth/auth.types';
+import type { AppConfigService } from '../config/app-config.service';
 import type { EntitlementsService } from '../entitlements/entitlements.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { StorageService } from '../storage/storage.service';
@@ -25,6 +26,7 @@ function controller(objectKey: string) {
     tenant as unknown as TenantService,
     storage as unknown as StorageService,
     {} as EntitlementsService,
+    { get: () => false } as unknown as AppConfigService,
   );
   const run = () =>
     c.deleteImage(
