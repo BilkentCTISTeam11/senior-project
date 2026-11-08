@@ -185,7 +185,26 @@ function FadingSurfaceMesh({ geometry, materialKey, wall, onFinished }: { geomet
  * so it is set down on the opening's sill and centred in the wall's thickness. Until the model
  * has loaded, or if it fails, the procedural frame stands in.
  */
-function OpeningProduct({
+/**
+ * 55-B / CV2-16g1a: where an opening product's leaf pivots. The hinge sits at `hingeX` (RIGHT swings: +width/2); an open
+ * leaf turns 90 degrees about it; a RIGHT swing also mirrors the (hinge-left) model.
+ */
+export function openingProductPose(
+  swingIn: string | undefined,
+  open: boolean | undefined,
+  width: number,
+): { hingeX: number; angle: number; mirror: boolean } {
+  const swing = swingIn ?? 'NONE';
+  const mirror = swing.endsWith('RIGHT');
+  const hingeX = mirror ? width / 2 : -width / 2;
+  const angle =
+    open && swing !== 'NONE'
+      ? (hingeX < 0 ? -1 : 1) * (swing.startsWith('OUTWARD') ? -1 : 1) * (Math.PI / 2)
+      : 0;
+  return { hingeX, angle, mirror };
+}
+
+export function OpeningProduct({
   opening,
   finish,
   url,
@@ -205,6 +224,7 @@ function OpeningProduct({
   // its sun-shadow stand-in. Re-reported for each design, since loading one drops every report.
   const openingId = opening.id;
   const height = opening.height;
+  const { hingeX, angle, mirror } = openingProductPose(leaf.swing, leaf.open, opening.width);
   const designId = useEditorStore((s) => s.designId);
   const unregisterGlass = useRef<(() => void) | null>(null);
   const onGlass = useCallback(
@@ -214,38 +234,39 @@ function OpeningProduct({
       if (!glass) return;
       // The model sits on the opening's sill (y −height/2 here); shut, the leaf adds no x offset.
       const b = glass.bounds;
+      // The bounds come from the unmirrored model; a mirrored (RIGHT) product shows them flipped about x = 0.
+      const minX = b && (mirror ? -b.maxX : b.minX);
+      const maxX = b && (mirror ? -b.minX : b.maxX);
       unregisterGlass.current = registerOpeningGlass(
         openingId,
-        { bounds: b && { minX: b.minX, maxX: b.maxX, minY: b.minY - height / 2, maxY: b.maxY - height / 2 } },
+        { bounds: b && { minX: minX!, maxX: maxX!, minY: b.minY - height / 2, maxY: b.maxY - height / 2 } },
         designId,
       );
     },
-    [openingId, height, designId],
+    [openingId, height, designId, mirror],
   );
   // 55-B: an open door product turns as one leaf about its hinge jamb (see OpeningMesh).
-  const swing = leaf.swing ?? 'NONE';
-  const hingeX = swing.endsWith('RIGHT') ? opening.width / 2 : -opening.width / 2;
-  const angle =
-    leaf.open && swing !== 'NONE'
-      ? (hingeX < 0 ? -1 : 1) * (swing.startsWith('OUTWARD') ? -1 : 1) * (Math.PI / 2)
-      : 0;
   return (
     <ModelErrorBoundary fallback={fallback}>
       <Suspense fallback={fallback}>
         <group position={[hingeX, 0, 0]} rotation={[0, angle, 0]}>
           <group position={[-hingeX, -opening.height / 2, -(wallThickness + depth) / 2]}>
-            <Model
-              url={url}
-              variantValue={null}
-              fixture={false}
-              emission={{ on: false, color: DEFAULT_FIXTURE_COLOR, strength: 0, brightness: 1 }}
-              touch={false}
-              cutouts={[]}
-              // Task 57-B: seed window GLBs carry a solid frame box over the whole opening, which would
-              // block every ray through the glass. The shadow comes from `openingFrameCaster` instead.
-              castShadows={false}
-              onGlass={onGlass}
-            />
+            {/* CV2-16g1a: door GLBs are modelled hinge-left (INWARD_LEFT). A RIGHT swing mirrors the model about its
+                own centre line (x = 0), so the hinge side follows the toolbar toggle; three.js flips the winding. */}
+            <group scale={[mirror ? -1 : 1, 1, 1]}>
+              <Model
+                url={url}
+                variantValue={null}
+                fixture={false}
+                emission={{ on: false, color: DEFAULT_FIXTURE_COLOR, strength: 0, brightness: 1 }}
+                touch={false}
+                cutouts={[]}
+                // Task 57-B: seed window GLBs carry a solid frame box over the whole opening, which would
+                // block every ray through the glass. The shadow comes from `openingFrameCaster` instead.
+                castShadows={false}
+                onGlass={onGlass}
+              />
+            </group>
           </group>
         </group>
       </Suspense>
