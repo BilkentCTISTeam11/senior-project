@@ -7,3 +7,6 @@ pytest==9.2.0
 trimesh==5.2.0          # MIT
 scipy==1.18.1           # BSD-3-Clause (wheel bundles GCC runtime under the GPL runtime exception, LGPL libquadmath)
 fast-simplification==0.2.0  # MIT, quadric decimation for trimesh
+# M9-1c input/texture v2 (offline tool, not shipped)
+opencv-python-headless==5.0.0.93  # Apache-2.0 (wheel also bundles LGPL FFmpeg libs, not GPL); fastNlMeans denoise
+spandrel==0.4.2           # MIT, loads Real-ESRGAN x4plus (weights BSD-3-Clause, sha256-pinned in enhance.py); SAM 2.1 hiera-small via transformers (Apache-2.0, revision pinned)

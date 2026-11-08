@@ -56,8 +56,10 @@ def prepare_input(jpeg: bytes, box_in_crop, margin: float = MARGIN) -> tuple[byt
     return buf.getvalue(), prompt, out.size
 
 
-def build_payload(endpoint: str, image_url: str, box_prompt: dict) -> dict:
+def build_payload(endpoint: str, image_url: str, box_prompt: dict, mask_url: str | None = None) -> dict:
     if endpoint == SAM3:
+        if mask_url:  # input v2: the SAM 2.1 object mask replaces the box prompt
+            return {"image_url": image_url, "mask_urls": [mask_url], "export_textured_glb": True, "seed": SEED}
         return {"image_url": image_url, "box_prompts": [dict(box_prompt, object_id=1)], "export_textured_glb": True, "seed": SEED}
     if endpoint == TRELLIS:
         return {"image_url": image_url, "resolution": 512, "seed": SEED}
@@ -67,10 +69,10 @@ def build_payload(endpoint: str, image_url: str, box_prompt: dict) -> dict:
 
 
 class Runner:
-    def __init__(self, room_id: str, plan: dict, *, client, ledger: Ledger, crop_source, retry: set[str] | None = None, only: str | None = None,
+    def __init__(self, room_id: str, plan: dict, *, client, ledger: Ledger, crop_source, retry: set[str] | None = None, only: str | None = None, variant: str = "",
                  workers: int = MAX_IN_FLIGHT, poll_interval: float = 3.0, max_poll: float = MAX_POLL_S, clock=time.time, sleep=time.sleep, out=print):
         self.room_id, self.plan, self.client, self.ledger, self.crops = safe(room_id), plan, client, ledger, crop_source
-        self.retry, self.only = retry or set(), only
+        self.retry, self.only, self.variant = retry or set(), only, variant
         self.workers = max(1, min(int(workers), MAX_IN_FLIGHT))
         self.poll_interval, self.max_poll, self.clock, self.sleep, self.out = poll_interval, max_poll, clock, sleep, out
         self._input_locks: dict[str, threading.Lock] = {}
@@ -81,7 +83,38 @@ class Runner:
     def _object(self, oid: str) -> dict:
         return next(o for o in self.plan["objects"] if o["object_id"] == oid)
 
+    def ensure_input_v2(self, oid: str) -> dict:
+        """Input v2: enhanced crop + SAM 2.1 mask (built offline, then uploaded once; free)."""
+        from .enhance import write_v2_files
+
+        with self._guard:
+            lock = self._input_locks.setdefault(oid + "@v2", threading.Lock())
+        with lock:
+            d = room_dir(self.room_id) / safe(oid)
+            d.mkdir(mode=0o700, exist_ok=True)
+            meta = read_json(d / "input_v2.json")
+            if meta and meta.get("file_url") and self.clock() - float(meta.get("uploaded_at") or 0) < INPUT_MAX_AGE_S:
+                return meta
+            if not (meta and (d / "input_v2.jpg").is_file() and hashlib.sha256((d / "input_v2.jpg").read_bytes()).hexdigest() == meta.get("sha256")):
+                if (d / "input.jpg").is_file():
+                    base = (d / "input.jpg").read_bytes()
+                else:
+                    o = self._object(oid)
+                    body = self.crops.get(o["crop_key"])
+                    if hashlib.sha256(body).hexdigest() != o["crop_sha256"]:
+                        raise RuntimeError(f"crop for {oid}: sha256 differs from the database row")
+                    base = prepare_input(body, o.get("box_in_crop"))[0]
+                meta = write_v2_files(d, base)
+            t0 = self.clock()
+            meta["file_url"] = self.client.upload((d / "input_v2.jpg").read_bytes(), "image/jpeg", f"{oid}-v2.jpg")
+            meta["mask_url"] = self.client.upload((d / "mask_v2.png").read_bytes(), "image/png", f"{oid}-v2-mask.png") if meta.get("mask_used") and (d / "mask_v2.png").is_file() else None
+            meta.update({"upload_s": round(self.clock() - t0, 3), "uploaded_at": self.clock()})
+            write_json(d / "input_v2.json", meta)
+            return meta
+
     def ensure_input(self, oid: str) -> dict:
+        if self.variant == "v2":
+            return self.ensure_input_v2(oid)
         with self._guard:
             lock = self._input_locks.setdefault(oid, threading.Lock())
         with lock:
@@ -104,12 +137,12 @@ class Runner:
 
     # -- one call ----------------------------------------------------------------------------------------------------
     def run_call(self, oid: str, endpoint: str) -> dict:
-        key = f"{oid}={endpoint}"
-        rec: dict = {"object_id": oid, "endpoint": endpoint}
+        key = f"{oid}={endpoint}" + (f"@{self.variant}" if self.variant else "")
+        rec: dict = {"object_id": oid, "endpoint": endpoint, **({"variant": self.variant} if self.variant else {})}
         try:
             inp = self.ensure_input(oid)
-            payload = build_payload(endpoint, inp["file_url"], inp["box_prompt"])
-            action, call = self.ledger.begin(oid, endpoint, payload, retry=(key in self.retry))
+            payload = build_payload(endpoint, inp["file_url"], inp["box_prompt"], inp.get("mask_url"))
+            action, call = self.ledger.begin(oid, endpoint, payload, retry=(key in self.retry), variant=self.variant)
         except LedgerRefused as ex:
             return {**rec, "status": "refused", "error": str(ex)}
         except (FalError, RuntimeError, OSError) as ex:
@@ -176,13 +209,13 @@ class Runner:
         t_end = self.clock()
         inf = (st.get("metrics") or {}).get("inference_time")
         meta = {
-            "status": "ok", "request_id": rid, "endpoint": call.endpoint, "price": call.price, "params": call.params, "seed": call.params.get("seed"),
+            "status": "ok", "request_id": rid, "endpoint": call.endpoint, "variant": call.variant, "price": call.price, "params": call.params, "seed": call.params.get("seed"),
             "t_submit": t_submit, "t_first_in_progress": t_first_run, "t_completed": t_done, "t_downloaded": t_end,
             "queue_wait_s": None if t_first_run is None else round(t_first_run - t_submit, 3),
             "run_s": None if inf is None else round(float(inf), 3), "poll_to_complete_s": round(t_done - t_submit, 3), "download_s": round(t_end - t_dl0, 3),
             "bytes": nbytes, "files": files, "upload_s": inp.get("upload_s"), "ts_input_uploaded": inp.get("uploaded_at"),
         }
-        write_json(call_dir(self.room_id, call.object_id, call.endpoint) / "call.json", meta)
+        write_json(call_dir(self.room_id, call.object_id, call.endpoint, call.variant) / "call.json", meta)
         self.ledger.finish(call.id, True, {"request_id": rid, "bytes": nbytes})
         return meta
 
@@ -197,7 +230,7 @@ class Runner:
         return {"status": "timeout", **info}
 
     def _download(self, call, result: dict) -> tuple[list[dict], int]:
-        d = call_dir(self.room_id, call.object_id, call.endpoint)
+        d = call_dir(self.room_id, call.object_id, call.endpoint, call.variant)
         write_json(d / "result.json", _scrub(result))
         wanted = pick_outputs(call.endpoint, result)
         if not wanted:

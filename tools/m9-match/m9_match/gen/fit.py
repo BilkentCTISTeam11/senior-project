@@ -352,9 +352,9 @@ def find_model(d: Path) -> Path | None:
     return None
 
 
-def fit_dir(d: Path, *, category: str, box: dict, azimuth_bin: int, up: str = "gltf", yaw_override_deg: float = 0.0, now=time.time) -> dict:
+def fit_dir(d: Path, *, category: str, box: dict, azimuth_bin: int, up: str = "gltf", yaw_override_deg: float = 0.0, now=time.time, texture_v2: bool = True) -> dict:
     """Fit the raw output in `d` and write fitted.glb + fit.json next to it."""
-    from .common import write_json, write_private
+    from .common import read_json, write_json, write_private
 
     src = find_model(d)
     if src is None:
@@ -364,10 +364,19 @@ def fit_dir(d: Path, *, category: str, box: dict, azimuth_bin: int, up: str = "g
     out, rep = fit_meshes(meshes, category=category, box=box, azimuth_bin=azimuth_bin, up=up, yaw_override_deg=yaw_override_deg)
     glb = export_glb(out)
     write_private(d / "fitted.glb", glb)
-    rep["raw_bytes"] = sum(p.stat().st_size for p in d.iterdir() if p.is_file() and p.name not in ("fitted.glb", "fit.json", "call.json", "result.json"))
+    write_private(d / "fitted_v1.glb", glb)  # the plain fit; texture v2 (below) rewrites fitted.glb from it
+    rep["raw_bytes"] = sum(p.stat().st_size for p in d.iterdir() if p.is_file() and p.name not in ("fitted.glb", "fitted_v1.glb", "fit.json", "call.json", "result.json"))
     rep["fitted_bytes"] = len(glb)
     rep["source_file"] = src.name
     rep["fit_s"] = round(now() - t0, 3)
     rep["fitted_at"] = now()
     write_json(d / "fit.json", rep)
+    if texture_v2:
+        from .texture import apply_dir
+
+        try:
+            apply_dir(d)
+        except FileNotFoundError:  # no crop next to the model (synthetic tests): the plain fit stays
+            pass
+        rep = read_json(d / "fit.json")
     return rep

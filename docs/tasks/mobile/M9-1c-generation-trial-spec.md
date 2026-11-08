@@ -127,3 +127,28 @@ resubmit. Headroom is $0.375, so at most one TRELLIS or one Hunyuan retry fits.
   category change drops it, without one keeps it; other capturedObjects rewrites keep it; templates/shares drop it;
   API returns the built URL; editor falls back on load error and honours UNIFORM vs BOX.
 - Place: writes only the named objects, backup exists, idempotent re-place.
+
+## Rev 3: quality layers (2026-11-08)
+Owner decision 2026-11-08: SAM 3D (`fal-ai/sam-3/3d-objects`) only; TRELLIS 2 and Hunyuan are dropped. Measured problems (room
+01a1bb98): crops 190-410 px, dim crops (centre luma 71-91), 2 of 8 textures ~4x darker than the crop (unseen faces filled dark),
+2 chairs failed in fal with HTTP 422 (empty segmentation from the box prompt).
+
+- **Variant as ledger unit.** The ledger unit is (object, endpoint, variant). `variant = "v2"` is a NEW paid call (no `--retry`
+  needed) in the same $2.00 budget; outputs go to `<object>/fal-ai__sam-3__3d-objects@v2/`, v1 stays untouched. `variant v2`
+  is allowed for SAM 3D only. SAM 3D params: `image_url` plus exactly one of `box_prompts` | `mask_urls`.
+- **Input v2** (`gen enhance`, offline, `m9_match/gen/enhance.py`; records in `<object>/input_v2.json`): A. exposure to median luma
+  118 on the central half (gamma-aware, gain 0.8-2.2) + gray-world white balance (+-15 %) + fastNlMeans denoise (opencv-python-
+  headless, Apache-2.0; PIL median fallback) + unsharp mask. B. short side < 768 px: 2x/4x Real-ESRGAN x4plus (BSD-3-Clause
+  weights, `~/m9-match-data/models/`, URL + sha256 pinned) via spandrel (MIT) on mps/cpu, Lanczos fallback recorded, long side
+  <= 1536. C. SAM 2.1 hiera-small (`facebook/sam2.1-hiera-small`, Apache-2.0, revision ee5bba1d82bb8749febdf90f45e84b687142ba03)
+  prompted by the box (crop minus 3 % margin) + centre point; largest component, holes filled, dilated 2 px; sent as
+  `mask_urls` (PNG, uploaded like the image) instead of `box_prompts`. Coverage < 5 % or > 95 % (or SAM 2.1 failure) falls back
+  to `box_prompts` on the enhanced image and records why.
+- **Texture v2** (`gen texture`, also run by `gen fit` and the `place` refit; `m9_match/gen/texture.py`): seen texels = faces
+  within 75 deg of the camera direction (+Z rotated by phi + yaw override + snap + quarter turn), unseen > 100 deg. CIELAB
+  mean/std transfer of the seen texels to the masked crop's object pixels (L gain 0.7-1.8, chroma spread 0.5-2); unseen texels
+  with L < 0.5 x seen median blended 70 % toward the seen median colour. `fitted_v1.glb` keeps the plain fit, `fitted.glb` is
+  texture v2; `fit.json.texture_v2` holds luma before/after and seen/unseen fractions.
+- **CLI.** `gen plan --room R --variant v2` (cost, no write), `gen run --room R --variant v2 [--yes]`, `--retry O=sam3d@v2`,
+  `gen enhance`, `gen texture`, picks/`place --pick O=sam3d@v2`. The comparison page shows original crop, enhanced input and
+  v1/v2 cards side by side from the photo angle; the yaw buttons apply to both.

@@ -6,7 +6,7 @@ import json
 import time
 from pathlib import Path
 
-from .common import ENDPOINT_SOURCE, call_dir, endpoint_slug, read_json, room_dir
+from .common import ENDPOINT_SOURCE, V2_ENDPOINT, call_dir, endpoint_slug, pick_key, read_json, room_dir
 from .ledger import Ledger
 
 
@@ -27,19 +27,19 @@ def build_report(room_id: str, plan: dict, ledger: Ledger, now=time.time) -> dic
     rows = []
     for o in plan["objects"]:
         oid = o["object_id"]
-        for ep in ENDPOINT_SOURCE:
-            d = call_dir(room_id, oid, ep) if (room_dir(room_id) / oid / endpoint_slug(ep)).exists() else None
+        for ep, var in [(e, "") for e in ENDPOINT_SOURCE] + [(V2_ENDPOINT, "v2")]:
+            d = call_dir(room_id, oid, ep, var) if (room_dir(room_id) / oid / endpoint_slug(ep, var)).exists() else None
             if d is None:
                 continue
             call, fit = read_json(d / "call.json"), read_json(d / "fit.json")
             if not call:
                 continue
             ts_ready = (fit or {}).get("fitted_at")
-            pl = placed.get(oid) if placed.get(oid, {}).get("endpoint") == ep else None
+            pl = placed.get(oid) if placed.get(oid, {}).get("endpoint") == pick_key(ep, var) else None
             ts_end = (pl or {}).get("placed_at") or ts_ready
             t0 = _epoch(o.get("crop_created_at"))
             rows.append({
-                "object_id": oid, "category": o["category"], "endpoint": ep, "usd": call.get("price"), "queue_wait_s": call.get("queue_wait_s"), "run_s": call.get("run_s"),
+                "object_id": oid, "category": o["category"], "endpoint": pick_key(ep, var), "usd": call.get("price"), "queue_wait_s": call.get("queue_wait_s"), "run_s": call.get("run_s"),
                 "download_s": call.get("download_s"), "fit_s": (fit or {}).get("fit_s"), "upload_s": (pl or {}).get("upload_s"), "raw_tris": (fit or {}).get("raw_tris"),
                 "fitted_tris": (fit or {}).get("fitted_tris"), "raw_bytes": (fit or {}).get("raw_bytes", call.get("bytes")), "fitted_bytes": (fit or {}).get("fitted_bytes"),
                 "aspect_error": (fit or {}).get("aspect_error"), "max_aspect_error": None if not fit else max(abs(v) for v in fit["aspect_error"].values()),
@@ -53,8 +53,9 @@ def build_report(room_id: str, plan: dict, ledger: Ledger, now=time.time) -> dic
     n_calls: dict[str, int] = {}
     for c in committed.values():
         if c.counted:
-            spent[c.endpoint] = round(spent.get(c.endpoint, 0) + c.price, 6)
-            n_calls[c.endpoint] = n_calls.get(c.endpoint, 0) + 1
+            k = pick_key(c.endpoint, c.variant)
+            spent[k] = round(spent.get(k, 0) + c.price, 6)
+            n_calls[k] = n_calls.get(k, 0) + 1
     n_room = len(plan["objects"])
     proj = {}
     for ep, tot in spent.items():
@@ -86,7 +87,7 @@ def render_summary(rep: dict) -> str:
         L.append(f"  {ep}: {v['calls']} call(s), ${v['per_item_usd']:.3f}/item, ~${v['projected_room_usd']:.2f}/room" + (" (extrapolated)" if v["extrapolated"] else ""))
     L.append(f"{'object':9}{'endpoint':12}{'usd':>6}{'queue':>7}{'run':>7}{'dl':>6}{'tris':>14}{'MB':>6}{'asp%':>6} fit     texture")
     for r in rep["rows"]:
-        short = ENDPOINT_SOURCE.get(r["endpoint"], r["endpoint"])
+        short = ENDPOINT_SOURCE.get(r["endpoint"].partition("@")[0], r["endpoint"]) + ("@v2" if r["endpoint"].endswith("@v2") else "")
         mb = (r["fitted_bytes"] or 0) / 1e6
         asp = "-" if r["max_aspect_error"] is None else f"{100 * r['max_aspect_error']:.0f}"
         L.append(f"{r['object_id'][:8]:9}{short:12}{r['usd'] or 0:6.3f}{_f(r['queue_wait_s']):>7}{_f(r['run_s']):>7}{_f(r['download_s']):>6}{str(r['raw_tris']) + '>' + str(r['fitted_tris']):>14}{mb:6.1f}{asp:>6} {r['fit'] or '-':7} {r['texture_kind'] or '-'}")

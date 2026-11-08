@@ -29,12 +29,31 @@ def room_dir(room_id: str) -> Path:
     return ensure_private_dir(gen_root() / safe(room_id))
 
 
-def call_dir(room_id: str, object_id: str, endpoint: str) -> Path:
-    return ensure_private_dir(room_dir(room_id) / safe(object_id) / endpoint_slug(endpoint))
+def call_dir(room_id: str, object_id: str, endpoint: str, variant: str = "") -> Path:
+    return ensure_private_dir(room_dir(room_id) / safe(object_id) / endpoint_slug(endpoint, variant))
 
 
-def endpoint_slug(endpoint: str) -> str:
-    return endpoint.replace("/", "__")
+VARIANTS = ("", "v2")  # "" = v1 (original crop + box prompt); "v2" = enhanced crop + SAM 2.1 mask, SAM 3D only
+V2_ENDPOINT = "fal-ai/sam-3/3d-objects"
+
+
+def endpoint_slug(endpoint: str, variant: str = "") -> str:
+    """Call directory name; a variant adds a suffix (fal-ai__sam-3__3d-objects@v2) so v1 outputs stay for comparison."""
+    if variant not in VARIANTS:
+        raise ValueError(f"unknown variant {variant!r}")
+    return endpoint.replace("/", "__") + (f"@{variant}" if variant else "")
+
+
+def split_pick(key: str) -> tuple[str, str]:
+    """"fal-ai/sam-3/3d-objects@v2" -> (endpoint, "v2"); a plain endpoint -> (endpoint, "")."""
+    ep, _, var = key.partition("@")
+    if var not in VARIANTS:
+        raise ValueError(f"unknown variant in {key!r}")
+    return ep, var
+
+
+def pick_key(endpoint: str, variant: str = "") -> str:
+    return endpoint + (f"@{variant}" if variant else "")
 
 
 def resolve_endpoint(name: str) -> str:

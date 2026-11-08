@@ -15,12 +15,13 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 from ..paths import is_inside
-from .common import ENDPOINT_SOURCE, endpoint_slug, gen_root, read_json, room_dir, SAFE
+from .common import ENDPOINT_SOURCE, V2_ENDPOINT, endpoint_slug, gen_root, pick_key, read_json, room_dir, split_pick, SAFE
 from .report import read_picks
 
 THREE = "https://cdn.jsdelivr.net/npm/three@0.170.0"
 IMPORT_MAP = json.dumps({"imports": {"three": f"{THREE}/build/three.module.js", "three/addons/": f"{THREE}/examples/jsm/"}})
-SLUGS = {endpoint_slug(e): e for e in ENDPOINT_SOURCE}
+SLOTS = [(V2_ENDPOINT, ""), (V2_ENDPOINT, "v2")] + [(e, "") for e in ENDPOINT_SOURCE if e != V2_ENDPOINT]  # v1 and v2 side by side
+SLUGS = {endpoint_slug(e, v): pick_key(e, v) for e, v in SLOTS}
 OBJ = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,79}")
 
 VIEWER_JS = """import * as THREE from 'three';
@@ -74,7 +75,7 @@ def latest_pick(picks: list[dict]) -> dict:
 
 
 def append_pick(room_id: str, object_id: str, endpoint: str | None, now=time.time) -> dict:
-    if endpoint is not None and endpoint not in ENDPOINT_SOURCE:
+    if endpoint is not None and split_pick(endpoint)[0] not in ENDPOINT_SOURCE:
         raise ValueError("bad endpoint")
     rec = {"ts": now(), "iso": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now())), "room_id": room_id, "object_id": object_id, "endpoint": endpoint}
     with open(room_dir(room_id) / "picks.jsonl", "a", encoding="utf-8") as f:
@@ -116,26 +117,33 @@ def render_page(room_id: str, plan: dict) -> str:
     yaws = read_yaws(room_id)
     root = room_dir(room_id)
     parts = [f"<h1>Üretilen modeller · oda {_e(room_id)}</h1><p class='muted'>Kırpma solda. Model, fotoğrafın çekildiği açıdan gösterilir: yönü doğruysa fotoğraftakiyle aynı tarafı görürsün. "
-             "Değilse “Yön” düğmeleriyle 90°'lik adımlarla çevir (modelin bu nesne için tüm çıktılarına uygulanır). Sonra en iyi çıktıyı seç ya da “Hiçbiri”.</p>"]
+             "Değilse “Yön” düğmeleriyle 90°'lik adımlarla çevir (modelin bu nesne için tüm çıktılarına, v1 ve v2 dahil, uygulanır). Sonra en iyi çıktıyı seç ya da “Hiçbiri”.</p>"]
     for o in plan["objects"]:
         oid = o["object_id"]
         parts.append(f'<div class="obj" id="o-{_e(oid)}"><h3>{_e(o["category"])} <span class="muted">{_e(oid[:8])} · {o["box"]["w"]:.2f}×{o["box"]["h"]:.2f}×{o["box"]["d"]:.2f} m</span></h3><div class="row">')
         if (root / oid / "input.jpg").is_file():
-            parts.append(f'<div class="crop"><img src="/gen/{_e(room_id)}/crop/{_e(oid)}" alt="kırpma"></div>')
-        for slug, ep in SLUGS.items():
+            parts.append(f'<div class="crop"><img src="/gen/{_e(room_id)}/crop/{_e(oid)}" alt="kırpma"><div class="muted">özgün kırpma</div></div>')
+        if (root / oid / "input_v2.jpg").is_file():
+            iv = read_json(root / oid / "input_v2.json", {})
+            parts.append(f'<div class="crop"><img src="/gen/{_e(room_id)}/crop2/{_e(oid)}" alt="iyileştirilmiş"><div class="muted">iyileştirilmiş (v2): {_e(iv.get("size_original"))}→{_e(iv.get("size_enhanced"))} px · parlaklık {_e(iv.get("luma_before"))}→{_e(iv.get("luma_enhanced_final"))} · maske {_e(iv.get("mask_coverage"))}{"" if iv.get("mask_used") else " (kutu)"}</div></div>')
+        for slug, key in SLUGS.items():
+            ep, var = split_pick(key)
             d = root / oid / slug
             if not (d / "fitted.glb").is_file():
                 continue
             fit = read_json(d / "fit.json", {})
             call = read_json(d / "call.json", {})
-            mark = ' class="mark"' if cur.get(oid) == ep else ""
+            mark = ' class="mark"' if cur.get(oid) == key else ""
+            tv = fit.get("texture_v2") or {}
+            tex = f' · doku parlaklık {tv.get("luma_median_before")}→{tv.get("luma_median_after")}' if tv.get("applied") else ""
+            label = ENDPOINT_SOURCE[ep] + (" v2" if var else (" v1" if ep == V2_ENDPOINT else ""))
             parts.append(
-                f'<div class="card"><div data-glb="/gen/{_e(room_id)}/model/{_e(oid)}/{_e(slug)}" data-phi="{float(fit.get("phi_deg") or 0):.1f}" data-yaw="{(int(yaws.get(oid, 0)) - int(fit.get("yaw_override_deg") or 0)) % 360}"></div><b>{_e(ENDPOINT_SOURCE[ep])}</b> · ${call.get("price", 0):.3f}'
-                f'<div class="muted">{fit.get("fitted_tris")} üçgen · {(fit.get("fitted_bytes") or 0) / 1e6:.1f} MB · {_e(fit.get("texture_kind"))}<br>'
+                f'<div class="card"><div data-glb="/gen/{_e(room_id)}/model/{_e(oid)}/{_e(slug)}" data-phi="{float(fit.get("phi_deg") or 0):.1f}" data-yaw="{(int(yaws.get(oid, 0)) - int(fit.get("yaw_override_deg") or 0)) % 360}"></div><b>{_e(label)}</b> · ${call.get("price", 0):.3f}'
+                f'<div class="muted">{fit.get("fitted_tris")} üçgen · {(fit.get("fitted_bytes") or 0) / 1e6:.1f} MB · {_e(fit.get("texture_kind"))}{_e(tex)}<br>'
                 f'oran hatası w {100 * fit["aspect_error"]["w"]:+.0f}% h {100 * fit["aspect_error"]["h"]:+.0f}% d {100 * fit["aspect_error"]["d"]:+.0f}% · {_e(fit.get("fit"))}</div>'
                 f'<form method="post" action="/gen/pick"><input type="hidden" name="room" value="{_e(room_id)}"><input type="hidden" name="object" value="{_e(oid)}">'
-                f'<input type="hidden" name="endpoint" value="{_e(ep)}"><button{mark}>Bunu seç</button></form></div>' if fit.get("aspect_error") else
-                f'<div class="card"><b>{_e(ENDPOINT_SOURCE[ep])}</b><div class="muted">henüz fit edilmedi</div></div>')
+                f'<input type="hidden" name="endpoint" value="{_e(key)}"><button{mark}>Bunu seç</button></form></div>' if fit.get("aspect_error") else
+                f'<div class="card"><b>{_e(label)}</b><div class="muted">henüz fit edilmedi</div></div>')
         yaw_buttons = "".join(
             f'<form method="post" action="/gen/yaw"><input type="hidden" name="room" value="{_e(room_id)}"><input type="hidden" name="object" value="{_e(oid)}">'
             f'<input type="hidden" name="deg" value="{d}"><button{" class=mark" if yaws.get(oid, 0) == d else ""}>{d}°</button></form>' for d in YAWS)
@@ -157,9 +165,9 @@ def handle_get(h, path: str) -> None:
     if m:
         plan = load_plan(m.group(1))
         return send(200, render_page(m.group(1), plan).encode(), extra=csp) if plan else send(404, b"yok", "text/plain")
-    m = re.fullmatch(r"/gen/([A-Za-z0-9_][A-Za-z0-9._-]{0,79})/crop/([A-Za-z0-9_][A-Za-z0-9._-]{0,79})", path)
+    m = re.fullmatch(r"/gen/([A-Za-z0-9_][A-Za-z0-9._-]{0,79})/(crop2?)/([A-Za-z0-9_][A-Za-z0-9._-]{0,79})", path)
     if m and load_plan(m.group(1)):
-        p = gen_root() / m.group(1) / m.group(2) / "input.jpg"
+        p = gen_root() / m.group(1) / m.group(3) / ("input_v2.jpg" if m.group(2) == "crop2" else "input.jpg")
         if p.is_file() and is_inside(p, gen_root()):
             return send(200, p.read_bytes(), "image/jpeg")
         return send(404, b"yok", "text/plain")
@@ -189,9 +197,13 @@ def handle_post(h, path: str) -> None:
         except ValueError:
             return send(400, b"bad", "text/plain")
         return send(303, b"", "text/plain", {"Location": f"/gen/{room}#o-{oid}"})
-    if ep is not None and ep not in ENDPOINT_SOURCE:
+    try:
+        pe = split_pick(ep) if ep is not None else None
+    except ValueError:
         return send(400, b"bad", "text/plain")
-    if ep is not None and not (gen_root() / room / oid / endpoint_slug(ep) / "fitted.glb").is_file():
+    if pe is not None and pe[0] not in ENDPOINT_SOURCE:
+        return send(400, b"bad", "text/plain")
+    if pe is not None and not (gen_root() / room / oid / endpoint_slug(*pe) / "fitted.glb").is_file():
         return send(400, b"bad", "text/plain")
     try:
         append_pick(room, oid, ep)

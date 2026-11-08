@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .. import catalog
 from ..roomdata import ROOM_DATABASES, check_room_dsn
-from .common import ENDPOINT_SOURCE, call_dir, read_json, room_dir, safe, write_json, write_private
+from .common import ENDPOINT_SOURCE, call_dir, read_json, room_dir, safe, split_pick, write_json, write_private
 from .fit import fit_dir
 
 KEY_RE = re.compile(r"^gen/[0-9a-f-]{36}/[0-9a-f-]{36}\.glb$")
@@ -69,7 +69,7 @@ def place(room_id: str, picks: dict[str, str], *, plan: dict, conn, s3, yaw: dic
     for oid, ep in picks.items():
         if oid not in objs:
             raise ValueError(f"object {oid} is not in the plan")
-        if ep not in ENDPOINT_SOURCE:
+        if split_pick(ep)[0] not in ENDPOINT_SOURCE:
             raise ValueError(f"unknown endpoint {ep!r}")
     # optional yaw override: refit the pick with an extra rotation (90 deg steps)
     for oid, deg in (yaw or {}).items():
@@ -78,10 +78,10 @@ def place(room_id: str, picks: dict[str, str], *, plan: dict, conn, s3, yaw: dic
         if float(deg) % 90 != 0:
             raise ValueError("--yaw is in 90 degree steps")
         o = objs[oid]
-        fit_dir(call_dir(room_id, oid, picks[oid]), category=o["category"], box=o["box"], azimuth_bin=o["azimuth_bin"], yaw_override_deg=float(deg), now=now)
+        fit_dir(call_dir(room_id, oid, *split_pick(picks[oid])), category=o["category"], box=o["box"], azimuth_bin=o["azimuth_bin"], yaw_override_deg=float(deg), now=now)
     glbs = {}
     for oid, ep in picks.items():
-        d = call_dir(room_id, oid, ep)
+        d = call_dir(room_id, oid, *split_pick(ep))
         fit = read_json(d / "fit.json")
         if not (d / "fitted.glb").is_file() or not fit:
             raise ValueError(f"{oid}/{ep}: no fitted.glb; run `gen fit` first")
@@ -122,9 +122,9 @@ def place(room_id: str, picks: dict[str, str], *, plan: dict, conn, s3, yaw: dic
                     raise ValueError(f"room id {room_id!r} does not make a valid asset key")
                 s3.put(key, body, CONTENT_TYPE)
                 uploaded = True
-            o["generatedModel"] = {"key": key, "source": ENDPOINT_SOURCE[picks[oid]], "fit": fit["fit"]}
+            o["generatedModel"] = {"key": key, "source": ENDPOINT_SOURCE[split_pick(picks[oid])[0]], "fit": fit["fit"]}
             placed[oid] = {"key": key, "sha256": sha, "endpoint": picks[oid], "placed_at": now(), "upload_s": round(now() - t0, 3), "bytes": len(body)}
-            report[oid] = {"key": key, "uploaded": uploaded, "fit": fit["fit"], "source": ENDPOINT_SOURCE[picks[oid]]}
+            report[oid] = {"key": key, "uploaded": uploaded, "fit": fit["fit"], "source": ENDPOINT_SOURCE[split_pick(picks[oid])[0]]}
         changed = [o for o in picks if (next(x for x in doc["capturedObjects"] if str(x.get("id")) == o).get("generatedModel")) != next(x for x in new_doc["capturedObjects"] if str(x.get("id")) == o)["generatedModel"]]
         for a, b in zip(doc["capturedObjects"], new_doc["capturedObjects"]):  # nothing but the named objects' generatedModel may differ
             if str(a.get("id")) in picks:
