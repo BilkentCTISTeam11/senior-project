@@ -184,7 +184,7 @@ export async function convertOpeningFixtures(
     if (receipt.outputGlbSha256 !== sha256(glb)) throw new Error('opening_receipt_mismatch');
     const { front, modelProvenance } = fixtureProvenance(input.handoff, row.licence);
     const primary = {
-      ...(await inspectModelBuffer(glb, pathOf(row.name, '.glb'))),
+      ...(await inspectModelBuffer(glb, pathOf(row.name, '.glb'), { names: true })),
       front,
     };
     keep(glb);
@@ -192,9 +192,18 @@ export async function convertOpeningFixtures(
       input.mobileGlbs?.get(row.name) ??
       (await buildMobileDerivative(await readGlb(glb), MOBILE_BUDGET, glb.length)).buffer;
     const mobile = {
-      ...(await inspectModelBuffer(mobileBytes, pathOf(row.name, '.mobile.glb'))),
+      ...(await inspectModelBuffer(mobileBytes, pathOf(row.name, '.mobile.glb'), {
+        names: true,
+      })),
       front,
     };
+    // The mobile derivative must keep the primary's glass (same primitive material names and glass count).
+    if (
+      JSON.stringify(mobile.primitiveMaterialNames) !==
+        JSON.stringify(primary.primitiveMaterialNames) ||
+      mobile.glassPrimitiveCount !== primary.glassPrimitiveCount
+    )
+      throw new Error('opening_mobile_glass_mismatch');
     keep(mobileBytes);
     const images = [] as Awaited<ReturnType<typeof inspectImageBuffer>>[];
     for (const [role, bytes] of [

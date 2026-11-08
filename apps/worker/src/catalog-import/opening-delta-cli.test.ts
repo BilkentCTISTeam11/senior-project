@@ -55,6 +55,19 @@ describe('catalog-import --delta openings (arguments)', () => {
     expect(
       await fail(['apply', '--delta', 'openings', '--delta-dir', '/tmp/x', '--only', 'a,a']),
     ).toBe('invalid_arguments');
+    expect(
+      await fail([
+        'apply',
+        '--delta',
+        'openings',
+        '--delta-dir',
+        '/tmp/x',
+        '--only',
+        'door-flat-oak-900x2100',
+        '--after-canary',
+        'b1',
+      ]),
+    ).toBe('invalid_arguments');
     expect(await fail(['plan', '--delta', 'openings'])).toBe('scratch_required');
   });
 

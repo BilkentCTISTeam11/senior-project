@@ -64,7 +64,7 @@ describe('CV2-16d1 verifyOpeningDelta (spike: shared pins untouched)', () => {
       ]),
     );
     expect(prices).toEqual(loadOpeningDefaults().productPrices);
-    expect(Object.values(prices).reduce((a, b) => a + b, 0)).toBe(56_250); // the spec says 54,250; its eight prices add to 56,250;
+    expect(Object.values(prices).reduce((a, b) => a + b, 0)).toBe(56_250); // the eight prices of spec section 4 add to 56,250
   });
 
   it('edits no shared pin: the shared data files still hash to their pins', () => {
@@ -138,6 +138,39 @@ describe('CV2-16d1 verifyOpeningDelta (spike: shared pins untouched)', () => {
     );
     // the gate (glass material present but unlisted) or the expectation check stops it; either way it never verifies
     expect(['gate_recompute_mismatch', 'opening_glass_expectation']).toContain(reason);
+  });
+
+  it('refuses a mobile file that lost the primary glass (re-pinned manifest)', async () => {
+    const { bytes, pins, out } = await verifiedOpeningScenario();
+    const manifest = JSON.parse(out.files.manifest) as {
+      records: {
+        modelId: string;
+        mobile: { primitiveMaterialNames: string[]; glassPrimitiveCount: number };
+      }[];
+    }[];
+    const door = manifest[0]!.records.find((r) => r.modelId === 'door-glazed-white-900x2100')!;
+    door.mobile.primitiveMaterialNames = ['Leaf'];
+    door.mobile.glassPrimitiveCount = 0;
+    const file = Buffer.from(stableJson(manifest));
+    expect(
+      code(() =>
+        verifyOpeningDelta({ ...bytes, manifest: file }, { ...pins, manifestSha256: sha(file) }),
+      ),
+    ).toBe('opening_mobile_glass_mismatch');
+  });
+
+  it('image formats are an enum (jpeg|png|webp)', async () => {
+    const { bytes, pins, out } = await verifiedOpeningScenario();
+    const report = JSON.parse(out.files.freezeReport) as { imageFormats: Record<string, string> };
+    const first = Object.keys(report.imageFormats)[0]!;
+    report.imageFormats[first] = 'gif';
+    const file = Buffer.from(stableJson(report));
+    expect(() =>
+      verifyOpeningDelta(
+        { ...bytes, freezeReport: file },
+        { ...pins, freezeReportSha256: sha(file) },
+      ),
+    ).toThrow();
   });
 
   it('validates the price overlay: band, multiples of 50, missing and extra keys', () => {

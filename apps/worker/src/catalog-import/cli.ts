@@ -325,6 +325,8 @@ export async function run(
   )
     throw new Error('invalid_arguments');
   if (flags.has('--only')) onlyIds(flags.get('--only')!);
+  // The canary (`--only`) and the step after it (`--after-canary`) are two applies with two plan shas, never one.
+  if (flags.has('--only') && flags.has('--after-canary')) throw new Error('invalid_arguments');
   // `--freeze` (verify --delta openings only) lets the upload-plan pin be unfilled so it can be printed for pinning.
   if (flags.has('--freeze') && (!delta || mode !== 'verify')) throw new Error('invalid_arguments');
   if (

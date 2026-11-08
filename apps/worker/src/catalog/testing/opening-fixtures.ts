@@ -35,7 +35,7 @@ export interface GlbPart {
   max: Vec;
 }
 
-/** A GLB with one mesh and one box primitive per part, each with its own named PBR material. */
+/** A GLB with one mesh (materials get distinct colours so the mobile derivative's dedup keeps them apart, like real materials) and one box primitive per part, each with its own named PBR material. */
 export async function buildOpeningGlb(parts: GlbPart[], meshName = 'Cube'): Promise<Buffer> {
   const doc = new Document();
   const buffer = doc.createBuffer();
@@ -82,7 +82,7 @@ export async function buildOpeningGlb(parts: GlbPart[], meshName = 'Cube'): Prom
     if (!material) {
       material = doc
         .createMaterial(part.material)
-        .setBaseColorFactor([0.8, 0.8, 0.8, 1])
+        .setBaseColorFactor([0.2 + 0.1 * materials.size, 0.5, 0.8 - 0.1 * materials.size, 1])
         .setRoughnessFactor(0.6)
         .setMetallicFactor(0);
       materials.set(part.material, material);

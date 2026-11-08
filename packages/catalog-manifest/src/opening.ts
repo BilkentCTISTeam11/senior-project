@@ -48,6 +48,52 @@ export const OPENING_MAX_SLIDE_DEPTH_M = 0.3;
  */
 export const isGlassMaterialName = (name: string): boolean => name.startsWith('Glass');
 
+/**
+ * Mirror of the web `glassMaterial.ts` `isGlassName` (word based, folds case, a glass word followed by a frame word is the frame).
+ * This package cannot import the web app, so the rule is copied here and `glass-name.agreement.test.ts` (worker) asserts the two are
+ * equal on a name list. The gate requires `webLooksGlass(name) === isGlassMaterialName(name)` for every material of an opening model,
+ * so the web renders as glass exactly what the importer calls glass (`glass`, `WindowGlass` and `GlassFrame` are refused).
+ */
+const WEB_GLASS_WORDS = new Set(['glass', 'glazing', 'glazed', 'pane', 'panes', 'cam', 'cami']);
+const WEB_FRAME_WORDS = new Set([
+  'frame',
+  'frames',
+  'framing',
+  'border',
+  'trim',
+  'edge',
+  'handle',
+  'seal',
+  'gasket',
+  'cerceve',
+  'çerçeve',
+  'kasa',
+  'kenar',
+]);
+export function webNameWords(name: string): string[] {
+  return name
+    .replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1 $2')
+    .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2')
+    .split(/[^\p{L}\d]+|(?<=\p{L})(?=\d)|(?<=\d)(?=\p{L})/u)
+    .filter(Boolean)
+    .map((w) =>
+      w
+        .toLowerCase()
+        .replace(/ı/g, 'i')
+        .replace(/i\u0307/g, 'i'),
+    );
+}
+export function webLooksGlass(name: string): boolean {
+  const words = webNameWords(name);
+  const glass = words.findIndex(
+    (w) => WEB_GLASS_WORDS.has(w) || w.startsWith('glass') || w.startsWith('glaz'),
+  );
+  if (glass < 0) return false;
+  return !words.slice(glass + 1).some((w) => WEB_FRAME_WORDS.has(w));
+}
+/** A window's sill must be above the floor and reachable in a storey: (0, 1.5] m. */
+export const OPENING_MAX_WINDOW_SILL_M = 1.5;
+
 /** Whether a record is subject to the opening block: a `renoda-fixture` record of a spec-carrying leaf with role `opening`. */
 export function isOpeningFixture(record: Pick<CatalogRecord, 'source' | 'categorySlug' | 'role'>) {
   return (
@@ -120,6 +166,15 @@ export function openingBlockViolations(
   if (block.type === 'DOOR' && block.sillHeight !== undefined && block.sillHeight !== 0)
     fail('opening_sill_invalid');
   if (block.type === 'WINDOW' && block.sillHeight === undefined) fail('opening_sill_missing');
+  // A window sill of 0 is a door; above 1.5 m the window sits against the 2.6 m ceiling (market windows run 0.8-1.2 m, bathrooms to 1.5 m).
+  if (
+    block.type === 'WINDOW' &&
+    block.sillHeight !== undefined &&
+    (block.sillHeight <= 0 || block.sillHeight > OPENING_MAX_WINDOW_SILL_M)
+  )
+    fail('opening_sill_invalid');
+  if (block.materialNames.some((name) => webLooksGlass(name) !== isGlassMaterialName(name)))
+    fail('opening_glass_name_divergent');
   if (
     block.operation !== 'SLIDING' &&
     (block.slideDepth !== undefined || block.stackHint !== undefined)

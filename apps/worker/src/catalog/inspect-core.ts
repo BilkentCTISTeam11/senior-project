@@ -23,6 +23,11 @@ export interface InspectionOptions {
   hardReadCap?: number;
   maxInputPixels?: number;
   timeoutMs?: number;
+  /**
+   * CV2-16d1: also measure mesh/material names and the glass primitive count. Opening loader only: every other caller leaves it off, so
+   * the facts (and the record hashes built from them) of ABO/SAM/A09 inspections stay byte-identical.
+   */
+  names?: boolean;
 }
 async function readUnderRootUnchecked(
   root: string,
@@ -169,22 +174,26 @@ export async function inspectModelBuffer(
     },
     bounds: computeBounds(doc),
     origin: 'measured_bounds',
-    meshNames: names(
-      doc
-        .getRoot()
-        .listMeshes()
-        .map((m) => m.getName()),
-    ),
-    materialNames: names(
-      doc
-        .getRoot()
-        .listMaterials()
-        .map((m) => m.getName()),
-    ),
-    primitiveMaterialNames,
-    glassPrimitiveCount: primitives.filter((p) =>
-      isGlassMaterialName(p.getMaterial()?.getName() ?? ''),
-    ).length,
+    ...(options.names
+      ? {
+          meshNames: names(
+            doc
+              .getRoot()
+              .listMeshes()
+              .map((m) => m.getName()),
+          ),
+          materialNames: names(
+            doc
+              .getRoot()
+              .listMaterials()
+              .map((m) => m.getName()),
+          ),
+          primitiveMaterialNames,
+          glassPrimitiveCount: primitives.filter((p) =>
+            isGlassMaterialName(p.getMaterial()?.getName() ?? ''),
+          ).length,
+        }
+      : {}),
   };
 }
 export async function inspectImageInProcess(

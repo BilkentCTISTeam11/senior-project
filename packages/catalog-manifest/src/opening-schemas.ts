@@ -44,7 +44,7 @@ export const OpeningFreezeReportSchema = z.strictObject({
   schemaVersion: z.literal(1),
   gate: z.unknown(),
   /** image sha256 -> `jpeg|png|webp` (magic bytes, cross-checked by the loader). */
-  imageFormats: z.record(HashSchema, z.string()),
+  imageFormats: z.record(HashSchema, z.enum(['jpeg', 'png', 'webp'])),
   /** modelId -> the stage facts `apply` needs (height map and the concrete mobile file). */
   stage: z.record(
     z.string(),

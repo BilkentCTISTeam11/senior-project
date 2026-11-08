@@ -392,6 +392,20 @@ export function verifyOpeningDelta(
         staged.mobile.bytes === (record.mobile as { bytes: number }).bytes,
       'stage_mobile_mismatch',
     );
+    // The mobile file must carry the same glass as the primary (a simplified derivative that lost its pane would render opaque).
+    const mobileFacts = record.mobile as {
+      primitiveMaterialNames?: string[];
+      glassPrimitiveCount?: number;
+    };
+    need(
+      !!mobileFacts.primitiveMaterialNames &&
+        mobileFacts.glassPrimitiveCount !== undefined &&
+        record.primary!.glassPrimitiveCount !== undefined &&
+        stableJson(mobileFacts.primitiveMaterialNames) ===
+          stableJson(record.primary!.primitiveMaterialNames) &&
+        mobileFacts.glassPrimitiveCount === record.primary!.glassPrimitiveCount,
+      'opening_mobile_glass_mismatch',
+    );
     for (const image of record.images)
       need(Object.hasOwn(report.imageFormats, image.sha256), 'image_format_unsupported');
     priceByModelId[record.modelId] = overlay.productPrices[record.modelId]!;

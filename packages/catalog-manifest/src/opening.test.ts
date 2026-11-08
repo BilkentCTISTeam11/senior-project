@@ -146,6 +146,14 @@ describe('CV2-16d1-lite gate: the opening block', () => {
       r.primary!.bounds = { min: [-0.65, 0, -0.1], max: [0.65, 1.3, 0.12] };
     });
     expect(gate(window).reasons).toEqual([]);
+    // A window sill of 0 (that is a door) or above 1.5 m is refused.
+    for (const sill of [0, 1.6]) {
+      window.opening!.sillHeight = sill;
+      expect(gate(window).reasons, String(sill)).toContain('opening_sill_invalid');
+    }
+    window.opening!.sillHeight = 1.5;
+    expect(gate(window).reasons).toEqual([]);
+    window.opening!.sillHeight = 0.9;
     // A window without a sill never reaches the DB as NULL.
     delete window.opening!.sillHeight;
     expect(gate(window).reasons).toContain('opening_sill_missing');
@@ -191,6 +199,22 @@ describe('CV2-16d1-lite gate: the opening block', () => {
       (r: CatalogRecord) => (r.opening!.materialNames = ['Leaf', 'Glass', 'GlassFrosted']),
     ],
     ['opening_sill_invalid', (r: CatalogRecord) => (r.opening!.sillHeight = 0.3)],
+    // CV2-16d1: the web renders as glass exactly what the prefix rule calls glass
+    [
+      'opening_glass_name_divergent',
+      (r: CatalogRecord) => (r.opening!.materialNames = ['Leaf', 'Glass', 'WindowGlass']),
+    ],
+    [
+      'opening_glass_name_divergent',
+      (r: CatalogRecord) => (r.opening!.materialNames = ['Leaf', 'Glass', 'glass']),
+    ],
+    [
+      'opening_glass_name_divergent',
+      (r: CatalogRecord) => {
+        r.opening!.glassMeshes = ['Glass', 'GlassFrame'];
+        r.opening!.materialNames = ['Leaf', 'Glass', 'GlassFrame'];
+      },
+    ],
     ['opening_slide_only', (r: CatalogRecord) => (r.opening!.slideDepth = 0.2)],
     ['opening_slide_only', (r: CatalogRecord) => (r.opening!.stackHint = 'LEFT')],
     ['opening_sliding_incomplete', (r: CatalogRecord) => (r.opening!.operation = 'SLIDING')],

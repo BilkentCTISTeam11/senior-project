@@ -3,7 +3,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OPENING_CANARY_MODEL_IDS } from '@keyif/catalog-manifest/opening-delta';
+import {
+  OPENING_CANARY_MODEL_IDS,
+  loadOpeningDefaults,
+} from '@keyif/catalog-manifest/opening-delta';
 import { planSeedImport, planSourceOf, type PlanInput } from '@keyif/catalog-manifest/seed-import';
 import { verifiedOpeningScenario } from '../catalog/testing/opening-fixtures.js';
 import { apply, type ApplyInput } from './apply.js';
@@ -179,6 +182,21 @@ describe.skipIf(!enabled)('CV2-16d1 opening delta on a scratch database (the spi
       await scalar("SELECT count(*)::int c FROM catalog_import_vendors WHERE slug='renoda-studyo'"),
     ).toBe(1);
 
+    // the batches say how many rows they wrote (the plan counts after a canary still say CREATE 8)
+    const created = async (id: string) =>
+      (await q("SELECT counts->>'created' AS c FROM catalog_import_batches WHERE id=$1", [id]))
+        .rows[0].c;
+    expect([await created(canary.batchId!), await created(rest.batchId!)]).toEqual(['2', '6']);
+    // the stored price is the reviewed overlay price of each model, not the hash-derived one
+    const prices = loadOpeningDefaults().productPrices;
+    for (const s of delta.verified.selected)
+      expect(
+        Number(
+          (await q('SELECT price FROM products WHERE id=$1', [s.ids.productId])).rows[0].price,
+        ),
+        s.record.modelId,
+      ).toBe(prices[s.record.modelId]);
+
     // the third plan is 8 NOOP
     const third = await planNow();
     expect(third.counts).toEqual({ CREATE: 0, NOOP: 8, CONFLICT: 0, BLOCK: 0 });
@@ -201,7 +219,8 @@ describe.skipIf(!enabled)('CV2-16d1 opening delta on a scratch database (the spi
     expect(await scalar("SELECT count(*)::int c FROM products WHERE status='ACTIVE'")).toBe(8);
 
     // rollback removes every product and spec row (no design references them)
-    for (const id of [rest.batchId!, canary.batchId!]) {
+    // the canary batch first (it owns the importer vendor), then the rest
+    for (const id of [canary.batchId!, rest.batchId!]) {
       const result = await rollback(db, await ack(id));
       expect(result.retained).toEqual([]);
     }

@@ -514,6 +514,8 @@ export async function apply(client: pg.Client, input: ApplyInput) {
         JSON.stringify({
           vendorFingerprints,
           ...(input.initialStatus === 'INACTIVE' ? { initialStatus: 'INACTIVE' } : {}),
+          // CV2-16d1: after a canary the plan counts say CREATE 8 while only some rows were written; `created` is what this batch wrote.
+          ...(input.only || input.initialStatus === 'INACTIVE' ? { created: creates.length } : {}),
         }),
       ],
     );

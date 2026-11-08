@@ -3,7 +3,9 @@ import {
   OPENING_FIXTURE_SET,
   OPENING_FIXTURE_SOURCES_SHA256,
   sha256,
+  stableJson,
 } from '@keyif/catalog-manifest';
+import { inspectModelBuffer } from './inspect-core.js';
 import { convertOpeningFixtures } from './opening-descriptors.js';
 import {
   buildOpeningGlb,
@@ -149,5 +151,52 @@ describe('CV2-16d1 convertOpeningFixtures (synthetic GLBs)', () => {
     await expect(
       convertOpeningFixtures({ ...scenario, glbs: fewer, receiptsBytes: receiptsBytes(fewer) }),
     ).rejects.toThrow('opening_input_set_mismatch');
+  });
+});
+
+describe('CV2-16d1 mobile glass and name gating', () => {
+  it('refuses a mobile derivative that lost its glass primitive', async () => {
+    const name = 'door-glazed-white-900x2100';
+    const scenario = await openingScenario();
+    const mobileGlbs = new Map<string, Buffer>();
+    for (const [n] of scenario.glbs)
+      mobileGlbs.set(
+        n,
+        n === name
+          ? await buildOpeningGlb(openingParts(name, { glass: false }))
+          : scenario.glbs.get(n)!,
+      );
+    await expect(convertOpeningFixtures({ ...scenario, mobileGlbs })).rejects.toThrow(
+      'opening_mobile_glass_mismatch',
+    );
+    // the same glass in the mobile file passes
+    const ok = await convertOpeningFixtures({ ...scenario, mobileGlbs: scenario.glbs });
+    expect(ok.admissible).toBe(true);
+  });
+
+  it('mesh/material names are measured only on request: other sources keep byte-identical facts', async () => {
+    const glb = await buildOpeningGlb(openingParts('door-glazed-white-900x2100'));
+    const plain = await inspectModelBuffer(glb, 'x.glb');
+    expect(Object.keys(plain).sort()).toEqual(
+      [
+        'path',
+        'sha256',
+        'bytes',
+        'triangles',
+        'maxTexturePx',
+        'unreadableTexture',
+        'pbr',
+        'bounds',
+        'origin',
+      ].sort(),
+    );
+    const named = await inspectModelBuffer(glb, 'x.glb', { names: true });
+    const { meshNames, materialNames, primitiveMaterialNames, glassPrimitiveCount, ...rest } =
+      named;
+    expect(meshNames).toEqual(['Cube']);
+    expect(materialNames).toEqual(['Glass', 'Leaf']);
+    expect(primitiveMaterialNames).toEqual(['Glass', 'Leaf']);
+    expect(glassPrimitiveCount).toBe(1);
+    expect(stableJson(rest)).toBe(stableJson(plain));
   });
 });
