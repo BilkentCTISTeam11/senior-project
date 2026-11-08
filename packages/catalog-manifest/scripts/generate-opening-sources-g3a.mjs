@@ -13,6 +13,8 @@
  * `--receipts-out FILE` (with --receipts) also writes the delta's aggregated receipts file (`g3aOpeningReceipts`, the `fixReceiptsSha256` input) and
  * prints its sha256; a dry-run receipt is refused (`opening_receipt_dry_run`).
  */
+import console from 'node:console';
+import process from 'node:process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
