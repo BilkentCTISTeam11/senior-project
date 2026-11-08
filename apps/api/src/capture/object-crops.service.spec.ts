@@ -11,7 +11,7 @@ const REF = '0198f1a2-3b4c-7d5e-8f60-123456789abc';
 function harness(opts: { allowed?: boolean; storageOn?: boolean; room?: boolean } = {}) {
   const rows = new Map<string, Record<string, unknown>>();
   const bucket = new Map<string, Buffer>();
-  const rk = (w: { roomId: string; objectRef: string; index: number }) => `${w.roomId}/${w.objectRef}/${w.index}`;
+  const rk = (w: { roomId: string; objectRef: string; index: number; kind?: string }) => `${w.roomId}/${w.objectRef}/${w.kind === 'GEN' ? 'gen-' : ''}${w.index}`;
   const state = { allowed: opts.allowed ?? true, room: opts.room ?? true, failUpsert: false };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const prisma: Record<string, any> = {
@@ -20,18 +20,18 @@ function harness(opts: { allowed?: boolean; storageOn?: boolean; room?: boolean 
     room: { findFirst: vi.fn(async () => (state.room ? { id: ROOM } : null)) },
     roomObjectCrop: {
       findUnique: vi.fn(async ({ where }) => {
-        const row = rows.get(rk(where.roomId_objectRef_index));
+        const row = rows.get(rk(where.roomId_objectRef_kind_index));
         return row ? { id: rk(row as never), meta: null, createdAt: new Date(0), ...row } : null;
       }),
       update: vi.fn(async ({ where, data }) => {
-        const row = [...rows.entries()].find(([k]) => k === where.id || (where.roomId_objectRef_index && k === rk(where.roomId_objectRef_index)));
+        const row = [...rows.entries()].find(([k]) => k === where.id || (where.roomId_objectRef_kind_index && k === rk(where.roomId_objectRef_kind_index)));
         if (row) Object.assign(row[1], data);
         return row?.[1];
       }),
-      count: vi.fn(async ({ where }) => [...rows.values()].filter((r) => r.roomId === where.roomId).length),
+      count: vi.fn(async ({ where }) => [...rows.values()].filter((r) => r.roomId === where.roomId && (!where.kind || (r.kind ?? 'MATCH') === where.kind)).length),
       upsert: vi.fn(async ({ where, create, update }) => {
         if (state.failUpsert) throw new Error('db down');
-        const key = rk(where.roomId_objectRef_index);
+        const key = rk(where.roomId_objectRef_kind_index);
         rows.set(key, rows.has(key) ? { ...rows.get(key), ...update } : { ...create });
         return rows.get(key);
       }),
@@ -49,7 +49,7 @@ function harness(opts: { allowed?: boolean; storageOn?: boolean; room?: boolean 
         const base = where?.AND ? where.AND[0] : where;
         for (const [key, row] of [...rows]) {
           if (skip.includes(row.storageKey as string)) continue;
-          const hit = !base || Object.keys(base).length === 0 || (base.roomId && row.roomId === base.roomId) || (base.userId && row.userId === base.userId) || (base.id && base.id.in.includes(key)) || (base.objectRef && row.objectRef === base.objectRef && row.index === base.index);
+          const hit = !base || Object.keys(base).length === 0 || (base.roomId && row.roomId === base.roomId) || (base.userId && row.userId === base.userId) || (base.id && base.id.in.includes(key)) || (base.objectRef && row.objectRef === base.objectRef && row.index === base.index && (row.kind ?? 'MATCH') === (base.kind ?? 'MATCH'));
           if (hit) { rows.delete(key); count++; }
         }
         return { count };
@@ -110,7 +110,7 @@ describe('ObjectCropsService', () => {
 
   it('stores one crop under the room prefix and records sha256, size and bin', async () => {
     const jpeg = tinyJpeg(448, 300);
-    expect(await put(h, jpeg, 3, 5)).toEqual({ objectRef: REF, index: 3, sha256: sha256Hex(jpeg), bytes: jpeg.length, status: 'stored' });
+    expect(await put(h, jpeg, 3, 5)).toEqual({ objectRef: REF, kind: 'MATCH', index: 3, sha256: sha256Hex(jpeg), bytes: jpeg.length, status: 'stored' });
     const key = cropStorageKey(USER, ROOM, REF, 3);
     expect(h.bucket.get(key)).toEqual(jpeg);
     expect(h.storage.put).toHaveBeenCalledWith(key, jpeg, 'image/jpeg', { metadata: { sha256: sha256Hex(jpeg) } });
@@ -257,6 +257,108 @@ describe('ObjectCropsService', () => {
     expect(where.OR[0]).toEqual({ createdAt: { lt: new Date('2026-10-09T00:00:00Z') } });
     expect(JSON.stringify(where)).toContain('ROOM_DETECTOR');
     expect(JSON.stringify(where)).toContain('deletedAt');
+  });
+
+  describe('GEN crops (M9-1c2)', () => {
+    const putGen = (body = tinyJpeg(), index = 0, bin = 2, ref = REF) => h.service.putCrop(USER, ROOM, ref, index, bin, body, 'GEN');
+    const genKey = (index: number) => `u/${USER}/rooms/${ROOM}/crops/${REF}/gen-${index}.jpg`;
+
+    it('cropStorageKey: MATCH unchanged, GEN is gen-<index>.jpg under the same crops prefix', () => {
+      expect(cropStorageKey(USER, ROOM, REF, 3)).toBe(`u/${USER}/rooms/${ROOM}/crops/${REF}/3.jpg`);
+      expect(cropStorageKey(USER, ROOM, REF, 3, 'MATCH')).toBe(`u/${USER}/rooms/${ROOM}/crops/${REF}/3.jpg`);
+      expect(cropStorageKey(USER, ROOM, REF, 3, 'GEN')).toBe(genKey(3));
+    });
+
+    it('stores a GEN photo (up to 1 MB) beside a MATCH crop of the same index, keyed by kind', async () => {
+      const big = tinyJpeg(800, 600, 500_000);
+      expect(big.length).toBeGreaterThan(204_800);
+      expect(await putGen(big, 1, 3)).toMatchObject({ index: 1, status: 'stored', bytes: big.length });
+      await put(h, tinyJpeg(), 1, 5);
+      expect(h.bucket.get(genKey(1))).toEqual(big);
+      expect(h.bucket.has(cropStorageKey(USER, ROOM, REF, 1))).toBe(true);
+      expect(h.rows.size).toBe(2);
+      expect(h.prisma.roomObjectCrop.upsert.mock.calls[0]![0].create).toMatchObject({ kind: 'GEN', index: 1, azimuthBin: 3, storageKey: genKey(1) });
+      expect(h.prisma.roomObjectCrop.upsert.mock.calls[0]![0].where).toEqual({ roomId_objectRef_kind_index: { roomId: ROOM, objectRef: REF, kind: 'GEN', index: 1 } });
+    });
+
+    it('refuses GEN over 1 MB, index 4, quadrant 4, non-JPEG; MATCH still refuses over 200 KB and bin 8', async () => {
+      await expect(putGen(tinyJpeg(64, 48, 1_048_576))).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
+      await expect(putGen(tinyJpeg(), 4)).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
+      await expect(putGen(tinyJpeg(), 0, 4)).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
+      await expect(putGen(Buffer.from('nope'))).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
+      await expect(put(h, tinyJpeg(64, 48, 204_800))).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
+      await expect(put(h, tinyJpeg(), 0, 8)).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
+      expect(h.storage.put).not.toHaveBeenCalled();
+    });
+
+    it('flag off, other room: 404 for GEN as well', async () => {
+      h.state.allowed = false;
+      await expect(putGen()).rejects.toMatchObject({ response: { code: 'CROPS_DISABLED' } });
+      h.state.allowed = true; h.state.room = false;
+      await expect(putGen()).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
+    });
+
+    it('the same sha256 is unchanged, another overwrites; a failed object write restores the old GEN row', async () => {
+      const a = tinyJpeg();
+      await putGen(a, 0, 1);
+      expect((await putGen(a, 0, 2)).status).toBe('unchanged');
+      expect(h.rows.get(`${ROOM}/${REF}/gen-0`)!.azimuthBin).toBe(2);
+      h.storage.put.mockRejectedValueOnce(new Error('bucket down'));
+      await expect(putGen(tinyJpeg(64, 48, 9), 0, 3)).rejects.toThrow('bucket down');
+      expect(h.rows.get(`${ROOM}/${REF}/gen-0`)).toMatchObject({ sha256: sha256Hex(a), azimuthBin: 2 });
+      h.storage.put.mockRejectedValueOnce(new Error('bucket down'));
+      await expect(putGen(tinyJpeg(), 2)).rejects.toThrow('bucket down');
+      expect(h.rows.has(`${ROOM}/${REF}/gen-2`)).toBe(false);
+    });
+
+    it('caps are per kind: 400 GEN and 200 MATCH independently', async () => {
+      for (let i = 0; i < 400; i++) h.rows.set(`${ROOM}/g${i}/gen-0`, { roomId: ROOM, objectRef: `g${i}`, kind: 'GEN', index: 0 });
+      await expect(putGen()).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
+      expect((await put(h)).status).toBe('stored'); // 400 GEN rows do not count against MATCH
+      const h2 = harness();
+      for (let i = 0; i < 200; i++) h2.rows.set(`${ROOM}/o${i}/0`, { roomId: ROOM, objectRef: `o${i}`, index: 0 });
+      expect((await h2.service.putCrop(USER, ROOM, REF, 0, 1, tinyJpeg(), 'GEN')).status).toBe('stored');
+      await expect(put(h2)).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
+    });
+
+    it('manifest: kind selects the row, meta cap 8 KB for GEN and 4 KB for MATCH, GEN index above 3 refused', async () => {
+      await putGen(tinyJpeg(), 1);
+      await put(h, tinyJpeg(), 1);
+      const meta = { quadrant: 1, pad: 'y'.repeat(6000) };
+      expect(await h.service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ kind: 'GEN', index: 1, meta }, { index: 1, meta: { m: 1 } }] }] })).toEqual({ updated: 2 });
+      expect(h.rows.get(`${ROOM}/${REF}/gen-1`)!.meta).toEqual(meta);
+      expect(h.rows.get(`${ROOM}/${REF}/1`)!.meta).toEqual({ m: 1 });
+      await expect(h.service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ index: 1, meta }] }] })).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
+      await expect(h.service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ kind: 'GEN', index: 1, meta: { x: 'y'.repeat(9000) } }] }] })).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
+      await expect(h.service.setManifest(USER, ROOM, { objects: [{ objectRef: REF, crops: [{ kind: 'GEN', index: 4, meta: {} }] }] })).rejects.toMatchObject({ response: { code: 'INVALID_CROP' } });
+    });
+
+    it('list returns kind and the GEN key joins the listing == rows invariant; deleteAll and purgeUser remove gen keys', async () => {
+      await putGen(tinyJpeg(), 0);
+      await put(h, tinyJpeg(), 0);
+      const listed = await h.service.list(USER, ROOM);
+      expect(listed.crops.map((c) => [c.kind, c.index])).toEqual(expect.arrayContaining([['GEN', 0], ['MATCH', 0]]));
+      expect([...h.bucket.keys()].sort()).toEqual(listed.crops.map((c) => cropStorageKey(USER, ROOM, c.objectRef, c.index, c.kind)).sort());
+      expect(await h.service.deleteAll(USER, ROOM)).toEqual({ deleted: 2 });
+      expect(h.bucket.size + h.rows.size).toBe(0);
+      await putGen(tinyJpeg(), 3);
+      h.bucket.set(`u/${USER}/rooms/other/crops/z/gen-1.jpg`, Buffer.from('x'));
+      h.bucket.set('u/someone-else/rooms/r/crops/x/gen-0.jpg', Buffer.from('keep'));
+      await h.service.purgeUser(USER);
+      expect([...h.bucket.keys()]).toEqual(['u/someone-else/rooms/r/crops/x/gen-0.jpg']);
+      expect(h.rows.size).toBe(0);
+      await putGen(tinyJpeg(), 2);
+      expect(await h.service.purgeAll()).toBe(1);
+      expect([...h.bucket.keys()].some((k) => k.includes('/gen-'))).toBe(false);
+    });
+
+    it('the retention sweep deletes a GEN row by its stored key', async () => {
+      await putGen(tinyJpeg(), 0);
+      h.prisma.roomObjectCrop.findMany.mockResolvedValueOnce([{ id: 'x', storageKey: genKey(0) }] as never).mockResolvedValueOnce([]);
+      h.prisma.roomObjectCrop.deleteMany.mockImplementationOnce(async () => ({ count: 1 }));
+      expect(await h.service.sweep(new Date())).toEqual({ removed: 1, failed: 0 });
+      expect(h.bucket.has(genKey(0))).toBe(false);
+    });
   });
 
   it('does not need a registered detector model: the gate is the only dependency of the crop path', async () => {

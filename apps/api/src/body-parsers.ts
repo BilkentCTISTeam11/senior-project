@@ -17,10 +17,13 @@ const express = createRequire(createRequire(__filename).resolve('@nestjs/platfor
 const DESIGN_ROUTE = /^\/api\/v1\/designs\/[0-9a-fA-F-]{36}(\/check)?$/;
 /** Exactly `PUT /api/v1/capture/rooms/:roomId/object-crops/:objectRef/:index`: one object crop as a raw JPEG (M9-1b3). */
 const CROP_ROUTE = /^\/api\/v1\/capture\/rooms\/[0-9a-fA-F-]{36}\/object-crops\/[0-9a-fA-F-]{36}\/\d{1,2}$/;
+/** M9-1c2: `.../object-crops/:objectRef/gen/:index`, a generation photo (raw JPEG up to 1 MB). */
+const GEN_CROP_ROUTE = /^\/api\/v1\/capture\/rooms\/[0-9a-fA-F-]{36}\/object-crops\/[0-9a-fA-F-]{36}\/gen\/\d{1,2}$/;
 export const CROP_BODY_LIMIT = 204_800;
+export const GEN_CROP_BODY_LIMIT = 1_048_576;
 
 export function isCropBodyRoute(method: string, path: string): boolean {
-  return method === 'PUT' && CROP_ROUTE.test(path);
+  return method === 'PUT' && (CROP_ROUTE.test(path) || GEN_CROP_ROUTE.test(path));
 }
 
 export const DEFAULT_BODY_LIMIT = 100 * 1024;
@@ -63,6 +66,7 @@ export function configureBodyParsers(app: INestApplication): void {
   // M9-1b3: the crop route only. A declared Content-Length over 200 KB is refused before any body byte is read; the raw
   // parser's own limit covers a chunked body. Other content types on this route leave `req.body` unset (the handler answers 400).
   const cropRaw = express.raw({ type: 'image/jpeg', limit: CROP_BODY_LIMIT });
+  const genCropRaw = express.raw({ type: 'image/jpeg', limit: GEN_CROP_BODY_LIMIT });
   app.use(function cropBodyParser(req: Request, res: Response, next: NextFunction) {
     if (!isCropBodyRoute(req.method, req.path)) return next();
     // Parsing runs before the auth guard: no bearer token, no buffering (the guard still validates the token itself).
@@ -72,11 +76,12 @@ export function configureBodyParsers(app: INestApplication): void {
     }
     const declared = Number(req.headers['content-length']);
     const tooLarge = () => res.status(413).json({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' });
-    if (Number.isFinite(declared) && declared > CROP_BODY_LIMIT) {
+    const isGen = GEN_CROP_ROUTE.test(req.path);
+    if (Number.isFinite(declared) && declared > (isGen ? GEN_CROP_BODY_LIMIT : CROP_BODY_LIMIT)) {
       tooLarge();
       return;
     }
-    cropRaw(req, res, (err?: unknown) => {
+    (isGen ? genCropRaw : cropRaw)(req, res, (err?: unknown) => {
       if ((err as { type?: string } | undefined)?.type === 'entity.too.large') {
         tooLarge();
         return;

@@ -1458,13 +1458,15 @@ model RoomObjectCrop {
   userId     String   @map("user_id")
   /// The processed RoomPlan object id (UUID) of the phone's manifest.
   objectRef  String   @map("object_ref")
-  /// 0-7: at most 8 crops per object.
+  /// MATCH (catalogue-match crops, index 0-7, <= 200 KB) or GEN (generation photos, index 0-3, <= 1 MB); CHECKs in the migration.
+  kind       String   @default("MATCH")
+  /// MATCH 0-7, GEN 0-3.
   index      Int
   sha256     String
   bytes      Int
   width      Int
   height     Int
-  /// 0-7 azimuth bin of the view (RoomCropLimits.bins).
+  /// MATCH 0-7 azimuth bin; GEN 0-3 quadrant.
   azimuthBin Int      @map("azimuth_bin")
   storageKey String   @unique @map("storage_key")
   /// Per-crop selection metadata from the phone manifest (score, sharpness, visibility, boxInCrop ...).
@@ -1474,7 +1476,7 @@ model RoomObjectCrop {
   room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([roomId, objectRef, index])
+  @@unique([roomId, objectRef, kind, index])
   @@index([userId])
   @@index([createdAt])
   @@map("room_object_crops")

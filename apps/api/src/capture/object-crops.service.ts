@@ -5,12 +5,10 @@ import { PrivateStorageService } from '../storage/private-storage.service';
 import { DetectorAccountGate } from './detector-account-gate';
 import { type ObjectCropListResponse, type ObjectCropManifestDto, type ObjectCropStoredResponse } from './dto/object-crops.dto';
 import {
-  CROP_BINS,
-  CROP_MAX_BYTES,
-  CROP_MAX_PER_ROOM,
-  CROP_META_MAX_BYTES,
   CROP_MAX_SIDE,
   CROP_RETENTION_DAYS,
+  type CropKind,
+  cropLimits,
   cropStorageKey,
   inspectJpeg,
   roomCropPrefix,
@@ -70,23 +68,27 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
     if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
   }
 
-  async putCrop(userId: string, roomId: string, objectRef: string, index: number, azimuthBin: number, body: Buffer): Promise<ObjectCropStoredResponse> {
+  async putCrop(userId: string, roomId: string, objectRef: string, index: number, azimuthBin: number, body: Buffer, kind: CropKind = 'MATCH'): Promise<ObjectCropStoredResponse> {
     await this.assertRoom(userId, roomId);
-    if (!Number.isInteger(azimuthBin) || azimuthBin < 0 || azimuthBin >= CROP_BINS) throw badCrop(`azimuth bin must be an integer 0-${CROP_BINS - 1}`);
-    if (body.length < 1 || body.length > CROP_MAX_BYTES) throw badCrop('the crop is empty or larger than 200 KB');
+    const limits = cropLimits(kind);
+    const label = kind === 'GEN' ? '1 MB' : '200 KB';
+    if (!Number.isInteger(index) || index < 0 || index >= limits.maxPerObject) throw badCrop(`index must be 0-${limits.maxPerObject - 1}`);
+    if (!Number.isInteger(azimuthBin) || azimuthBin < 0 || azimuthBin >= limits.bins) throw badCrop(`azimuth bin must be an integer 0-${limits.bins - 1}`);
+    if (body.length < 1 || body.length > limits.maxBytes) throw badCrop(`the crop is empty or larger than ${label}`);
     const size = inspectJpeg(body);
     if (!size) throw badCrop('the body is not a JPEG');
     if (size.width > CROP_MAX_SIDE || size.height > CROP_MAX_SIDE) throw badCrop(`a crop side is longer than ${CROP_MAX_SIDE} px`);
     const sha256 = sha256Hex(body);
 
-    const existing = await this.prisma.roomObjectCrop.findUnique({ where: { roomId_objectRef_index: { roomId, objectRef, index } } });
+    const where = { roomId_objectRef_kind_index: { roomId, objectRef, kind, index } };
+    const existing = await this.prisma.roomObjectCrop.findUnique({ where });
     if (existing?.sha256 === sha256) {
       // An idempotent retry; only a changed azimuth bin is written (the image is the same).
       if (existing.azimuthBin !== azimuthBin) await this.prisma.roomObjectCrop.update({ where: { id: existing.id }, data: { azimuthBin } });
-      return { objectRef, index, sha256, bytes: body.length, status: 'unchanged' };
+      return { objectRef, kind, index, sha256, bytes: body.length, status: 'unchanged' };
     }
 
-    const key = cropStorageKey(userId, roomId, objectRef, index);
+    const key = cropStorageKey(userId, roomId, objectRef, index, kind);
     const data = { userId, sha256, bytes: body.length, width: size.width, height: size.height, azimuthBin, storageKey: key, createdAt: new Date() };
     // The row first, under a lock on the room's row: the cap count, the "room not deleted" check and the write are one unit, so
     // concurrent uploads cannot pass the cap together and a room deleted meanwhile is refused. A crop that lands after a
@@ -94,13 +96,13 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
     await this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM rooms WHERE id = ${roomId} AND user_id = ${userId} AND deleted_at IS NULL FOR UPDATE`;
       if (!locked.length) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
-      const current = await tx.roomObjectCrop.findUnique({ where: { roomId_objectRef_index: { roomId, objectRef, index } }, select: { id: true } });
-      if (!current && (await tx.roomObjectCrop.count({ where: { roomId } })) >= CROP_MAX_PER_ROOM) {
-        throw badCrop(`a room keeps at most ${CROP_MAX_PER_ROOM} crops`);
+      const current = await tx.roomObjectCrop.findUnique({ where, select: { id: true } });
+      if (!current && (await tx.roomObjectCrop.count({ where: { roomId, kind } })) >= limits.maxPerRoom) {
+        throw badCrop(`a room keeps at most ${limits.maxPerRoom} ${kind} crops`);
       }
       await tx.roomObjectCrop.upsert({
-        where: { roomId_objectRef_index: { roomId, objectRef, index } },
-        create: { roomId, objectRef, index, ...data },
+        where,
+        create: { roomId, objectRef, kind, index, ...data },
         // A different image invalidates the old selection metadata.
         update: { ...data, meta: Prisma.DbNull },
       });
@@ -108,26 +110,26 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
     try {
       await this.storage.put(key, body, 'image/jpeg', { metadata: { sha256 } });
     } catch (error) {
-      await this.rollback(roomId, objectRef, index, key, existing);
+      await this.rollback(roomId, objectRef, kind, index, key, existing);
       throw error;
     }
-    return { objectRef, index, sha256, bytes: body.length, status: 'stored' };
+    return { objectRef, kind, index, sha256, bytes: body.length, status: 'stored' };
   }
 
   /** The object write failed after the row was written: put the row back as it was (the old object is untouched) or drop it. */
-  private async rollback(roomId: string, objectRef: string, index: number, key: string, previous: Awaited<ReturnType<PrismaService['roomObjectCrop']['findUnique']>>): Promise<void> {
-    const where = { roomId_objectRef_index: { roomId, objectRef, index } };
+  private async rollback(roomId: string, objectRef: string, kind: CropKind, index: number, key: string, previous: Awaited<ReturnType<PrismaService['roomObjectCrop']['findUnique']>>): Promise<void> {
+    const where = { roomId_objectRef_kind_index: { roomId, objectRef, kind, index } };
     try {
       if (!previous) {
-        await this.prisma.roomObjectCrop.deleteMany({ where: { roomId, objectRef, index } });
+        await this.prisma.roomObjectCrop.deleteMany({ where: { roomId, objectRef, kind, index } });
         return;
       }
-      const { id: _id, roomId: _r, objectRef: _o, index: _i, meta, ...rest } = previous;
+      const { id: _id, roomId: _r, objectRef: _o, kind: _k, index: _i, meta, ...rest } = previous;
       await this.prisma.roomObjectCrop.update({ where, data: { ...rest, meta: (meta ?? Prisma.DbNull) as Prisma.InputJsonValue } });
     } catch (error) {
       // Cannot restore: fail closed, no row that describes bytes the bucket does not hold.
       this.log.warn({ event: 'object_crops.rollback_failed', roomId, err: (error as Error).message });
-      await this.prisma.roomObjectCrop.deleteMany({ where: { roomId, objectRef, index } }).catch(() => undefined);
+      await this.prisma.roomObjectCrop.deleteMany({ where: { roomId, objectRef, kind, index } }).catch(() => undefined);
       await this.storage.delete(key).catch(() => undefined);
     }
   }
@@ -137,9 +139,12 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
     let updated = 0;
     for (const object of dto.objects) {
       for (const crop of object.crops) {
-        if (Buffer.byteLength(JSON.stringify(crop.meta)) > CROP_META_MAX_BYTES) throw badCrop('crop metadata is larger than 4 KB');
+        const kind: CropKind = crop.kind ?? 'MATCH';
+        const limits = cropLimits(kind);
+        if (crop.index >= limits.maxPerObject) throw badCrop(`${kind} crop index must be 0-${limits.maxPerObject - 1}`);
+        if (Buffer.byteLength(JSON.stringify(crop.meta)) > limits.metaMaxBytes) throw badCrop(`crop metadata is larger than ${kind === 'GEN' ? '8' : '4'} KB`);
         const result = await this.prisma.roomObjectCrop.updateMany({
-          where: { roomId, userId, objectRef: object.objectRef.toLowerCase(), index: crop.index },
+          where: { roomId, userId, objectRef: object.objectRef.toLowerCase(), kind, index: crop.index },
           data: { meta: crop.meta as Prisma.InputJsonValue },
         });
         updated += result.count;
@@ -152,11 +157,12 @@ export class ObjectCropsService implements OnApplicationBootstrap, OnApplication
     await this.assertRoom(userId, roomId);
     const rows = await this.prisma.roomObjectCrop.findMany({
       where: { roomId, userId },
-      orderBy: [{ objectRef: 'asc' }, { index: 'asc' }],
+      orderBy: [{ objectRef: 'asc' }, { kind: 'asc' }, { index: 'asc' }],
     });
     return {
       crops: rows.map((r) => ({
         objectRef: r.objectRef,
+        kind: r.kind as CropKind,
         index: r.index,
         sha256: r.sha256,
         bytes: r.bytes,

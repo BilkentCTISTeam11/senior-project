@@ -14,7 +14,7 @@ import {
   ObjectCropManifestResponse,
   ObjectCropStoredResponse,
 } from './dto/object-crops.dto';
-import { CROP_BINS, CROP_MAX_BYTES, CROP_MAX_PER_OBJECT } from './object-crops';
+import { CROP_BINS, CROP_MAX_BYTES, CROP_MAX_PER_OBJECT, GEN_BINS, GEN_MAX_BYTES, GEN_MAX_PER_OBJECT } from './object-crops';
 import { ObjectCropsService } from './object-crops.service';
 
 const NOT_FOUND = 'CROPS_DISABLED: no ROOM_DETECTOR flag, no capture in the plan or the private store is off. NOT_FOUND: not the caller\'s room, or it was deleted.';
@@ -72,6 +72,36 @@ export class ObjectCropsController {
     }
     const bin = azimuthBin !== undefined && /^\d$/.test(azimuthBin) ? Number(azimuthBin) : NaN;
     return this.crops.putCrop(user.id, roomId, objectRef.toLowerCase(), index, bin, body);
+  }
+
+  // M9-1c2: generation photos (up to 4 per object, 1 MB each); the same raw parser with a 1 MB limit.
+  @Throttle({ default: { limit: 2400, ttl: 3_600_000 } })
+  @ThrottlePerUser(600, 3_600_000)
+  @Header('Cache-Control', 'no-store')
+  @Put(':objectRef/gen/:index')
+  @ApiOperation({ summary: 'Upload one generation photo as a raw JPEG (M9-1c2; at most 1 MB, index 0-3; same sha256 is a no-op)' })
+  @ApiConsumes('image/jpeg')
+  @ApiBody({ schema: { type: 'string', format: 'binary' } })
+  @ApiHeader({ name: 'X-Crop-Azimuth-Bin', required: true, description: `Integer 0-${GEN_BINS - 1}: the quadrant of the view.` })
+  @ApiOkResponse({ type: ObjectCropStoredResponse })
+  @ApiNotFoundResponse({ type: ApiErrorDto, description: NOT_FOUND })
+  putGen(
+    @CurrentUser() user: AuthUser,
+    @Param('roomId', ParseUUIDPipe) roomId: string,
+    @Param('objectRef', ParseUUIDPipe) objectRef: string,
+    @Param('index', ParseIntPipe) index: number,
+    @Headers('x-crop-azimuth-bin') azimuthBin: string | undefined,
+    @Req() req: Request,
+  ) {
+    if (index < 0 || index >= GEN_MAX_PER_OBJECT) {
+      throw new BadRequestException({ code: 'INVALID_CROP', message: `index must be 0-${GEN_MAX_PER_OBJECT - 1}` });
+    }
+    const body: unknown = req.body;
+    if (!Buffer.isBuffer(body) || body.length < 1 || body.length > GEN_MAX_BYTES) {
+      throw new BadRequestException({ code: 'INVALID_CROP', message: 'send the photo as a non-empty image/jpeg body of at most 1 MB' });
+    }
+    const bin = azimuthBin !== undefined && /^\d$/.test(azimuthBin) ? Number(azimuthBin) : NaN;
+    return this.crops.putCrop(user.id, roomId, objectRef.toLowerCase(), index, bin, body, 'GEN');
   }
 
   @Throttle({ default: { limit: 600, ttl: 3_600_000 } })

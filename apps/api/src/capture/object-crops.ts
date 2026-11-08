@@ -10,11 +10,25 @@ export const CROP_MAX_SIDE = 4096;
 export const CROP_META_MAX_BYTES = 4096;
 export const CROP_BINS = 8;
 
+/** M9-1c2: GEN crops are generation photos (full-room scan): up to 4 per object (one per quadrant), 1 MB each. */
+export type CropKind = 'MATCH' | 'GEN';
+export const CROP_KINDS: readonly CropKind[] = ['MATCH', 'GEN'];
+export const GEN_MAX_BYTES = 1_048_576;
+export const GEN_MAX_PER_OBJECT = 4;
+export const GEN_MAX_PER_ROOM = 400;
+export const GEN_META_MAX_BYTES = 8192;
+export const GEN_BINS = 4;
+
+export const cropLimits = (kind: CropKind) =>
+  kind === 'GEN'
+    ? { maxBytes: GEN_MAX_BYTES, maxPerObject: GEN_MAX_PER_OBJECT, maxPerRoom: GEN_MAX_PER_ROOM, metaMaxBytes: GEN_META_MAX_BYTES, bins: GEN_BINS }
+    : { maxBytes: CROP_MAX_BYTES, maxPerObject: CROP_MAX_PER_OBJECT, maxPerRoom: CROP_MAX_PER_ROOM, metaMaxBytes: CROP_META_MAX_BYTES, bins: CROP_BINS };
+
 export const UUID_LOWER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const roomCropPrefix = (userId: string, roomId: string): string => `u/${userId}/rooms/${roomId}/crops/`;
-export const cropStorageKey = (userId: string, roomId: string, objectRef: string, index: number): string =>
-  `${roomCropPrefix(userId, roomId)}${objectRef}/${index}.jpg`;
+export const cropStorageKey = (userId: string, roomId: string, objectRef: string, index: number, kind: CropKind = 'MATCH'): string =>
+  `${roomCropPrefix(userId, roomId)}${objectRef}/${kind === 'GEN' ? 'gen-' : ''}${index}.jpg`;
 
 export const sha256Hex = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
 

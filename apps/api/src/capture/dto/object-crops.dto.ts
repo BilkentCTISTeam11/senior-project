@@ -1,11 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsInt, IsObject, IsUUID, Max, Min, ValidateNested } from 'class-validator';
-import { CROP_BINS, CROP_MAX_PER_OBJECT, CROP_MAX_PER_ROOM } from '../object-crops';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsObject, IsOptional, IsUUID, Max, Min, ValidateNested } from 'class-validator';
+import { CROP_KINDS, CROP_MAX_PER_OBJECT, CROP_MAX_PER_ROOM, GEN_MAX_PER_OBJECT, type CropKind } from '../object-crops';
 
 export class ObjectCropStoredResponse {
   @ApiProperty({ format: 'uuid' }) objectRef!: string;
-  @ApiProperty({ minimum: 0, maximum: CROP_MAX_PER_OBJECT - 1 }) index!: number;
+  @ApiProperty({ enum: CROP_KINDS }) kind!: CropKind;
+  @ApiProperty({ minimum: 0, maximum: CROP_MAX_PER_OBJECT - 1, description: 'MATCH 0-7, GEN 0-3.' }) index!: number;
   @ApiProperty() sha256!: string;
   @ApiProperty() bytes!: number;
   @ApiProperty({ enum: ['stored', 'unchanged'], description: 'unchanged: the same sha256 was already stored at this index (an idempotent retry).' })
@@ -14,6 +15,7 @@ export class ObjectCropStoredResponse {
 
 export class ObjectCropResponse {
   @ApiProperty({ format: 'uuid' }) objectRef!: string;
+  @ApiProperty({ enum: CROP_KINDS }) kind!: CropKind;
   @ApiProperty() index!: number;
   @ApiProperty() sha256!: string;
   @ApiProperty() bytes!: number;
@@ -33,11 +35,15 @@ export class ObjectCropDeleteResponse {
 }
 
 export class ObjectCropManifestCropDto {
+  @ApiProperty({ enum: CROP_KINDS, required: false, default: 'MATCH' })
+  @IsOptional() @IsIn(CROP_KINDS as unknown as string[])
+  kind?: CropKind;
+
   @ApiProperty({ minimum: 0, maximum: CROP_MAX_PER_OBJECT - 1 })
   @IsInt() @Min(0) @Max(CROP_MAX_PER_OBJECT - 1)
   index!: number;
 
-  @ApiProperty({ type: 'object', additionalProperties: true, description: 'Selection metadata from the phone manifest (at most 4 KB).' })
+  @ApiProperty({ type: 'object', additionalProperties: true, description: 'Selection metadata from the phone manifest (at most 4 KB for MATCH, 8 KB for GEN).' })
   @IsObject()
   meta!: Record<string, unknown>;
 }
@@ -46,7 +52,7 @@ export class ObjectCropManifestObjectDto {
   @ApiProperty({ format: 'uuid' }) @IsUUID() objectRef!: string;
 
   @ApiProperty({ type: [ObjectCropManifestCropDto] })
-  @IsArray() @ArrayMaxSize(CROP_BINS) @ValidateNested({ each: true }) @Type(() => ObjectCropManifestCropDto)
+  @IsArray() @ArrayMaxSize(CROP_MAX_PER_OBJECT + GEN_MAX_PER_OBJECT) @ValidateNested({ each: true }) @Type(() => ObjectCropManifestCropDto)
   crops!: ObjectCropManifestCropDto[];
 }
 

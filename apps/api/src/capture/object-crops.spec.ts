@@ -21,6 +21,7 @@ describe('keys', () => {
     const ref = '0198f1a2-3b4c-7d5e-8f60-123456789abc';
     expect(roomCropPrefix('U', 'R')).toBe('u/U/rooms/R/crops/');
     expect(cropStorageKey('U', 'R', ref, 3)).toBe(`u/U/rooms/R/crops/${ref}/3.jpg`);
+    expect(cropStorageKey('U', 'R', ref, 3, 'GEN')).toBe(`u/U/rooms/R/crops/${ref}/gen-3.jpg`);
     expect(UUID_LOWER.test(ref)).toBe(true);
     expect(UUID_LOWER.test(ref.toUpperCase())).toBe(false);
   });
