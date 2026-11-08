@@ -86,3 +86,55 @@ tests in scene-engine.
 Test account behind ROOM_DETECTOR only; GEN crops private and purgeable; crops go to fal (owner approved 2026-11-08);
 generated GLBs in the local bucket under random keys. KVKK text, consent and purge of generated models before any
 non-test use.
+
+## Rev 2 (2026-11-08) — architect review applied (supersedes rev 1 where they differ)
+
+### Contracts shared by the implementers
+- **Detector object ids.** `RoomDetector` mints a stable `clusterId` (UUID) at a cluster's first fuse and exposes a
+  read-only cluster mailbox `(clusterId, key, worldCenter, size, anchor, confidence)` like `LiveRoomMailbox`; the crop
+  recorder is a second consumer. `snapshot()` carries `clusterId` onto each mark (`detectorRoomMark` → mark JSON);
+  `normalizeCapture` sets `meta.objects[i].sourceId = "det:<clusterId>"` for detected objects. `pairSavedObjects`
+  pairs detected objects the same way (count + category + order; check in `flow.ts` that `sent` covers every object
+  posted, in the order the server stores them). GEN crops of a cluster that never became a mark are dropped at commit.
+- **Frame.** `normalizeCapture` returns `meta.frame = {rotation, minX, minZ, floorY}` (ARKit world → room: rotate XZ
+  by −rotation, subtract (minX, minZ), y − floorY; `rotationY += rotation`). It goes into every GEN crop's meta so the
+  Mac maps camera poses into room coordinates.
+- **GEN crop meta (≤ 8 KB):** `kind:"GEN"`, `quadrant` 0–3, `azimuthDeg`, `cameraToWorld` (16 floats, upright camera
+  convention), `intrinsics {fx, fy, cx, cy, width, height}` in the final upright crop pixels (crop: fx' = fx·s,
+  cx' = (cx − x0)·s …; then the rotation mapping, e.g. 90° CW: fx'' = fy', fy'' = fx', cx'' = H − cy', cy'' = cx';
+  verified by a projected-corner round trip test), `boxToWorld` (16 floats) + `boxSize`, `objectRectInCrop`
+  (normalised, the projected box without the +30 % top), `lightEstimate {ambientIntensity, colorTemperature}`,
+  `frameTime`, `sharpness`, `visibility`, `frame` (above).
+- **API:** `room_object_crops.kind` `MATCH|GEN` (default MATCH; per-kind CHECKs: index 0–7 / 0–3, bytes ≤ 200 KB /
+  ≤ 1 MB, azimuth_bin 0–7 / 0–3, storage key `…/<index>.jpg` / `…/gen-<index>.jpg` with MATCH byte-identical); unique
+  `(room_id, object_ref, kind, index)`; route `PUT /api/v1/capture/rooms/:roomId/object-crops/:objectRef/gen/:index`
+  (header `X-Crop-Azimuth-Bin` = quadrant); manifest entries carry `kind`; list returns `kind`; per-room cap MATCH 200 +
+  GEN 400; meta cap 8 KB for GEN. Purge/sweep/account deletion already match `/crops/`; tests added for GEN.
+
+### Changes to 1c2-a (phone)
+- GEN encode: ≤ 1 in flight, ≤ 2 pending, ~20–30 ms off the tap budget. Thermal: GEN runs at nominal, is rate-limited
+  to one encode per 2 s at `fair` (the last two scans spent most of their time at fair), pauses at serious.
+- Sidecar cap 60 MB per scan; drop lowest-score GEN views beyond it.
+- SAM 2.1 / masks use `objectRectInCrop` (the box only), so things on top stay in the photo for texture but do not leak
+  into the generated shape.
+- GEN upload is a separate pass after MATCH: 3 in parallel, Wi-Fi only, resumable (`unchanged` by sha256).
+- Coverage fallback: if a quadrant has no usable view, the next-best view of a neighbouring quadrant is kept; the
+  manifest records quadrants covered.
+
+### Changes to 1c2-b (Mac)
+- Projection with `moderngl` (MIT) off-screen (fallback `pyrender`, MIT); no Blender. Depth bias against acne; reject
+  a view whose projected silhouette vs its SAM 2.1 mask IoU < 0.5 (ARKit drift); Gaussian feather at view borders.
+- Per-category skip rules with the reason in the report: structures; rugs, curtains and flat wall items (wall art,
+  mirrors) get a textured flat proxy (box with the best view projected) instead of SAM 3D.
+- First run keeps coverage % and one overlay per object; SigLIP QA and per-camera renders are deferred.
+
+### Changes to 1c2-c (lights)
+- Captured-light candidates are built from `capturedObjects` (visible, `lighting.*`, not replaced) after the item
+  candidates and sort after all of them, so products and legacy `fixtureItemId` keep the slots; `castShadow: false`.
+- Profiles: chandelier → CHANDELIER, pendant → PENDANT, spotlight → SPOT (never the RECESS_ENABLED path), sconce →
+  SCONCE, floor/table lamp → FLOOR_LAMP/TABLE_LAMP (use the closest existing profiles if a name differs).
+- `capturedFixtureOn(scene, objectId)` reads the existing `lighting.fixtures[]` override map keyed `cap:<objectId>`
+  plus `capturedLightsOn !== false`; ids `cap:<id>` in lit-id/glow lookups. Default spots never switch captured lights;
+  a captured SPOT within 0.3 m XZ of an enabled default spot is skipped. At most 6 captured lights, nearest the room
+  centre first; fixed slot pool in `Lights.tsx`.
+- Chandelier/pendant emitter: box bottom centre from the measured box (not the ceiling anchor point).
