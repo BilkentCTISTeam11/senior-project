@@ -136,10 +136,12 @@ struct RoomDetectorTests {
     let thirtyNine = (0..<39).map { DetectorManualPoint(key: "lighting.spotlight", position: SIMD3(Float($0), 9, 9)) }
     // The fan scores highest but is below its 0.85 threshold, so it never takes the one remaining slot.
     let farChandelier = cluster(chandelier, "ceiling", nil, SIMD3(3, 2.7, 3), score: 0.8)
-    assert(detectorMarkReasons([fanHigh, farChandelier], manual: thirtyNine, liveWalls: []) == ["score", "eligible"])
-    // Manual marks come first in the 40 limit.
+    assert(detectorMarkReasons([fanHigh, farChandelier], manual: thirtyNine, liveWalls: [], limit: 40) == ["score", "eligible"])
+    // Manual marks come first in the limit (default detectorMarkLimit = 60).
     let forty = (0..<40).map { DetectorManualPoint(key: "lighting.spotlight", position: SIMD3(Float($0), 9, 9)) }
-    assert(detectorMarkReasons([farChandelier], manual: forty, liveWalls: []) == ["limit"])
+    assert(detectorMarkReasons([farChandelier], manual: forty, liveWalls: [], limit: 40) == ["limit"])
+    let sixty = (0..<detectorMarkLimit).map { DetectorManualPoint(key: "lighting.spotlight", position: SIMD3(Float($0), 9, 9)) }
+    assert(detectorMarkReasons([farChandelier], manual: forty, liveWalls: []) == ["eligible"] && detectorMarkReasons([farChandelier], manual: sixty, liveWalls: []) == ["limit"])
     // Manual proximity covers the key's family: a manual pendant suppresses a detected chandelier; a mirror does not.
     assert(farChandelier.reason(manual: [DetectorManualPoint(key: "lighting.pendant", position: SIMD3(3.2, 2.6, 3))], slots: 40) == "manualProximity")
     assert(farChandelier.reason(manual: [DetectorManualPoint(key: "decor.mirror", position: SIMD3(3.2, 2.6, 3))], slots: 40) == "eligible")
@@ -153,7 +155,7 @@ struct RoomDetectorTests {
     let twin = cluster(lamp, "ceiling", nil, SIMD3(3, 2.7, 3), score: 0.8)
     assert(detectorMarkReasons([farChandelier, twin], manual: [], liveWalls: []) == ["eligible", "duplicate"])
     // A duplicate takes no slot.
-    assert(detectorMarkReasons([near, farChandelier, cluster(lamp, "ceiling", nil, SIMD3(-3, 2.7, 0), score: 0.7)], manual: thirtyNine, liveWalls: []) == ["eligible", "duplicate", "limit"])
+    assert(detectorMarkReasons([near, farChandelier, cluster(lamp, "ceiling", nil, SIMD3(-3, 2.7, 0), score: 0.7)], manual: thirtyNine, liveWalls: [], limit: 40) == ["eligible", "duplicate", "limit"])
     // Walls compare by the resolved live wall: a corner's two walls are never duplicates; a re-identified wall is.
     let wallA = RoomWallSnapshot(identifier: UUID().uuidString, x: 0, y: 1.35, z: 0, yaw: 0, width: 4, height: 2.7, depth: 0.1)
     let wallB = RoomWallSnapshot(identifier: UUID().uuidString, x: 2, y: 1.35, z: 2, yaw: .pi / 2, width: 4, height: 2.7, depth: 0.1)
@@ -166,7 +168,7 @@ struct RoomDetectorTests {
     assert(detectorMarkReasons([onA, staleId], manual: [], liveWalls: [wallA, wallB]) == ["eligible", "duplicate"])
     // A wall cluster without a live wall is `unplaceable` before the limit and takes no slot.
     let lost = cluster(mirrorClass, "wall", UUID().uuidString, SIMD3(0, 1.5, 5), score: 0.99)
-    assert(detectorMarkReasons([lost, farChandelier], manual: thirtyNine, liveWalls: [wallA]) == ["unplaceable", "eligible"])
+    assert(detectorMarkReasons([lost, farChandelier], manual: thirtyNine, liveWalls: [wallA], limit: 40) == ["unplaceable", "eligible"])
     // M9-1a fixes part A (A0-A5). Wall A: centre (0, 1.35, 0), yaw 0, so world x = local x and local y = world y - 1.35.
     do {
       func wallBox(_ e: RoomDetectorClass, _ wall: RoomWallSnapshot, x: Float, y: Float = 1.5, z: Float = 0, size: SIMD2<Float> = SIMD2(0.5, 0.4),
@@ -215,16 +217,16 @@ struct RoomDetectorTests {
       let nearReal = wallBox(art, wallA, x: 0.9, score: 0.88)
       assert(detectorMarkReasons([wallBox(glass, wallA, x: 0.55, score: 0.99), nearReal], manual: [], liveWalls: [wallA], liveOpenings: [parented]) == ["opening", "eligible"])
       assert(detectorMarkReasons([wallBox(glass, wallA, x: 0.55, score: 0.99), nearReal], manual: [], liveWalls: [wallA]) == ["eligible", "duplicate"])
-      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0.55, score: 0.99), nearReal], manual: thirtyNine, liveWalls: [wallA], liveOpenings: [parented]) == ["opening", "eligible"])
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0.55, score: 0.99), nearReal], manual: thirtyNine, liveWalls: [wallA], liveOpenings: [parented], limit: 40) == ["opening", "eligible"])
       // A2: the cap is per capture key, not per class; keyLimit takes no global slot and the manual marks do not count.
       let spots = (0..<8).map { ceilingAt(spot, Float($0) * 1.5) }
       assert(detectorMarkReasons(spots, manual: [], liveWalls: []) == Array(repeating: "eligible", count: 6) + ["keyLimit", "keyLimit"])
       assert(detectorMarkReasons(spots, manual: [], liveWalls: [], keyLimits: ["lighting.spotlight": 20]) == Array(repeating: "eligible", count: 8))
       assert(detectorMarkReasons(spots, manual: [], liveWalls: [], keyLimits: ["lighting.spotlight": 3]).filter { $0 == "keyLimit" }.count == 5)
       let tail = ceilingAt(hang, 20, score: 0.8)
-      assert(detectorMarkReasons(spots + [tail], manual: manualOf(36, "decor.mirror"), liveWalls: [], keyLimits: ["lighting.spotlight": 3]) == Array(repeating: "eligible", count: 3) + Array(repeating: "keyLimit", count: 5) + ["eligible"])
+      assert(detectorMarkReasons(spots + [tail], manual: manualOf(36, "decor.mirror"), liveWalls: [], keyLimits: ["lighting.spotlight": 3], limit: 40) == Array(repeating: "eligible", count: 3) + Array(repeating: "keyLimit", count: 5) + ["eligible"])
       assert(detectorMarkReasons(Array(spots.prefix(4)), manual: manualOf(2, "lighting.spotlight"), liveWalls: [], keyLimits: ["lighting.spotlight": 3]) == ["eligible", "eligible", "eligible", "keyLimit"])
-      assert(detectorMarkReasons(Array(spots.prefix(2)), manual: manualOf(40, "decor.mirror"), liveWalls: [], keyLimits: ["lighting.spotlight": 1]) == ["limit", "limit"])
+      assert(detectorMarkReasons(Array(spots.prefix(2)), manual: manualOf(40, "decor.mirror"), liveWalls: [], keyLimits: ["lighting.spotlight": 1], limit: 40) == ["limit", "limit"])
       let shared = [ceilingAt(spot, 0), ceilingAt(surfaceSpot, 2), ceilingAt(spot, 4), ceilingAt(surfaceSpot, 6)]
       assert(detectorMarkReasons(shared, manual: [], liveWalls: [], keyLimits: ["lighting.spotlight": 2]) == ["eligible", "eligible", "keyLimit", "keyLimit"])
       // A keyLimit cluster is kept, so a lower neighbour of another class still counts as its duplicate.
@@ -241,7 +243,8 @@ struct RoomDetectorTests {
       assert(detectorRankOrder([sharp, ceilingAt(hang, 5, score: 0.9, n: 3), steady, ceilingAt(hang, 9, score: 0.9, n: 3)]) == [2, 0, 1, 3])
       assert(detectorMarkReasons([sharp, steady], manual: [], liveWalls: []) == ["duplicate", "eligible"])
       // Same family merges as before; a different family needs a wall box IoU >= 0.5; floor and ceiling use the family only.
-      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(art, wallA, x: 0.1, score: 0.88)], manual: [], liveWalls: [wallA]) == ["eligible", "duplicate"])
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(art, wallA, x: 0.1, score: 0.88)], manual: [], liveWalls: [wallA]) == ["eligible", "reflection"]) // C3: centred inside the mirror
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(art, wallA, x: 0.3, score: 0.88)], manual: [], liveWalls: [wallA]) == ["eligible", "duplicate"]) // same family, outside the box
       assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(radiator, wallA, x: 0.1, score: 0.88)], manual: [], liveWalls: [wallA]) == ["eligible", "duplicate"]) // IoU 0.67
       assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(radiator, wallA, x: 0.2, score: 0.88)], manual: [], liveWalls: [wallA]) == ["eligible", "eligible"]) // IoU 0.43
       assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(radiator, wallA, x: 0.0, size: SIMD2(2, 1.5), score: 0.88)], manual: [], liveWalls: [wallA]) == ["eligible", "eligible"])
@@ -287,7 +290,9 @@ struct RoomDetectorTests {
       assert(detectorMarkReasons(Array(pieces.prefix(2)), manual: [], liveWalls: [wallA]) == ["observations", "observations"])
       let weak = [wallBox(glass, wallA, x: 0, score: 0.7), wallBox(glass, wallA, x: 0.5, score: 0.7)]
       assert(detectorMarkReasons(weak, manual: [], liveWalls: [wallA]) == ["score", "score"])
-      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.5, score: 0.7, n: 1)], manual: [], liveWalls: [wallA]) == ["eligible", "merged"])
+      // C2: a weak fragment beside an eligible box no longer stretches it; one inside its extent still joins.
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.5, score: 0.7, n: 1)], manual: [], liveWalls: [wallA]) == ["eligible", "observations"])
+      assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.05, size: SIMD2(0.3, 0.3), score: 0.7, n: 1)], manual: [], liveWalls: [wallA]) == ["eligible", "merged"])
       // A fragment that failed for another reason (here a manual mark next to it) does not join.
       let nearManual = [DetectorManualPoint(key: "decor.mirror", position: SIMD3(0.5, 1.5, 0.2))]
       assert(detectorMarkReasons([wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.5, n: 1)], manual: nearManual, liveWalls: [wallA]) == ["eligible", "observations"])
@@ -295,7 +300,7 @@ struct RoomDetectorTests {
       let far = wallBox(glass, wallA, x: 1.8)
       assert(detectorMarkReasons(trio + [far], manual: [], liveWalls: [wallA], keyLimits: ["decor.mirror": 1]) == ["eligible", "merged", "merged", "keyLimit"])
       assert(detectorMarkReasons(trio + [far], manual: [], liveWalls: [wallA], keyLimits: ["decor.mirror": 2]) == ["eligible", "merged", "merged", "eligible"])
-      assert(detectorMarkReasons(trio + [far], manual: thirtyNine, liveWalls: [wallA], keyLimits: ["decor.mirror": 1]) == ["eligible", "merged", "merged", "limit"])
+      assert(detectorMarkReasons(trio + [far], manual: thirtyNine, liveWalls: [wallA], keyLimits: ["decor.mirror": 1], limit: 40) == ["eligible", "merged", "merged", "limit"])
       // The merged view is the n-weighted mean of the members' views; a reflection inside an opening never joins.
       let viewed = detectorMarkPlan([wallBox(glass, wallA, x: 0, view: SIMD2(0, 1)), wallBox(glass, wallA, x: 0.5, view: SIMD2(0, 1))], manual: [], liveWalls: [wallA]).clusters[0]
       assert(viewed.view == SIMD2(0, 1) && detectorRoomMark(viewed, liveWalls: [wallA])?.view == SIMD2(0, 1))
@@ -318,6 +323,33 @@ struct RoomDetectorTests {
       let straddle = [wallBox(glass, wallA, x: -0.65, size: wide), wallBox(glass, wallA, x: 0.65, size: wide)]
       assert(detectorMarkReasons(straddle, manual: [], liveWalls: [wallA]) == ["eligible", "merged"])
       assert(detectorMarkReasons(straddle, manual: [], liveWalls: [wallA], liveOpenings: [parented]) == ["opening", "merged"])
+      // C2: eligible members set the merged extent; a weak fragment outside it is not absorbed and never stretches the box.
+      let core = [wallBox(glass, wallA, x: 0), wallBox(glass, wallA, x: 0.5)]
+      let weakTail = wallBox(glass, wallA, x: 1.0, n: 1)
+      let coreTail = detectorMarkPlan(core + [weakTail], manual: [], liveWalls: [wallA])
+      assert(coreTail.reasons == ["eligible", "merged", "observations"] && abs(coreTail.clusters[0].size.x - 1.0) < 1e-4)
+      let inner = wallBox(glass, wallA, x: 0.25, size: SIMD2(0.3, 0.3), n: 1)
+      let coreInner = detectorMarkPlan(core + [inner], manual: [], liveWalls: [wallA])
+      assert(coreInner.reasons == ["eligible", "merged", "merged"] && abs(coreInner.clusters[0].size.x - 1.0) < 1e-4 && coreInner.clusters[0].n == 7)
+      // C2: two wholes 0.4 m apart, bridged only by a taller weak fragment that is dropped, stay apart.
+      let bridged = [wallBox(glass, wallA, x: 0.25), wallBox(glass, wallA, x: 1.15), wallBox(glass, wallA, x: 0.7, size: SIMD2(0.6, 1.0), n: 1)]
+      assert(detectorMarkReasons(bridged, manual: [], liveWalls: [wallA], keyLimits: ["decor.mirror": 5]) == ["eligible", "eligible", "observations"])
+      // C3: wall art centred inside a mirror that took a slot is a reflection, even when it ranks above the mirror.
+      let artC3 = RoomDetectorClass(cls: "painting_frame", key: "decor.wall_art", name: "Tablo", anchors: ["WALL"], roomPlanDuplicate: false)
+      let bigMirror = wallBox(glass, wallA, x: 0, size: SIMD2(1.2, 2), n: 4)
+      let reflected = wallBox(artC3, wallA, x: 0.3, y: 1.6, size: SIMD2(0.6, 0.5), score: 0.99, n: 10)
+      assert(detectorMarkReasons([reflected, bigMirror], manual: [], liveWalls: [wallA]) == ["reflection", "eligible"])
+      assert(detectorMarkReasons([wallBox(artC3, wallA, x: 1.2, score: 0.99), bigMirror], manual: [], liveWalls: [wallA]) == ["eligible", "eligible"])
+      assert(detectorMarkReasons([wallBox(artC3, wallB, x: 2, z: 0.3, score: 0.99), bigMirror], manual: [], liveWalls: [wallA, wallB]) == ["eligible", "eligible"])
+      // A merged mirror's union box is the one that suppresses (art centred in the union, outside every member).
+      let halves = [wallBox(glass, wallA, x: -0.3, size: SIMD2(0.6, 1.2)), wallBox(glass, wallA, x: 0.35, size: SIMD2(0.6, 1.2))]
+      assert(detectorMarkReasons(halves + [wallBox(artC3, wallA, x: 0.02, size: SIMD2(0.2, 0.2), score: 0.99, n: 10)], manual: [], liveWalls: [wallA]) == ["eligible", "merged", "reflection"])
+      // Only wall art: a radiator inside the mirror box stays; a mirror that lost its slot suppresses nothing.
+      let radiatorC3 = RoomDetectorClass(cls: "radiator", key: "climate.radiator", name: "Radyatör", anchors: ["WALL"], roomPlanDuplicate: false)
+      assert(detectorMarkReasons([wallBox(radiatorC3, wallA, x: 0.3, y: 1.6, score: 0.99), bigMirror], manual: [], liveWalls: [wallA]) == ["eligible", "eligible"])
+      assert(detectorMarkReasons([reflected, bigMirror], manual: [], liveWalls: [wallA], keyLimits: ["decor.mirror": 1, "decor.wall_art": 6], limit: 1) == ["reflection", "eligible"]) // mirrors take slots first
+      let edgeArt = wallBox(artC3, wallA, x: 0.5, y: 1.6, size: SIMD2(0.3, 0.3), score: 0.99, n: 10) // inside the capped mirror's box, 0.51 m from its centre: only a mirror that took a slot suppresses
+      assert(detectorMarkPlan([edgeArt, bigMirror, wallBox(glass, wallA, x: 2.5, score: 0.99, n: 10)], manual: [], liveWalls: [wallA], keyLimits: ["decor.mirror": 1]).reasons == ["eligible", "keyLimit", "eligible"])
       // Key limits: only short lowercase keys, at most 128 entries.
       let longKey = String(repeating: "a", count: 65)
       assert(detectorKeyLimitsFromJSON(#"{"ok.key_1-x":3,"Upper.case":3,"has space":3,"semi;colon":3,"":3,"\#(longKey)":3,"\#(String(repeating: "b", count: 64))":2}"#) == ["ok.key_1-x": 3, String(repeating: "b", count: 64): 2])

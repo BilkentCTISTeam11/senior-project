@@ -22,7 +22,8 @@ export const DETECTOR_CLASSES: Readonly<Record<string, string | null>> = {
   cabinet: 'storage.cabinet',
   bathtub: 'bathroom.bathtub',
   combi_boiler: 'climate.combi_boiler',
-  ceiling_fan: 'climate.ceiling_fan',
+  // Off until the retrain (fixes C1): false in both 2026-11 home scans (troffers, a chandelier by the door).
+  ceiling_fan: null,
   heater: 'climate.heater',
   coat_rack: 'entrance.coat_rack',
   small_appliance: 'appliances.small',
@@ -47,7 +48,8 @@ export const DETECTOR_CLASSES: Readonly<Record<string, string | null>> = {
   shower: 'bathroom.shower_enclosure',
   water_heater: 'climate.water_heater',
   fan: 'climate.fan',
-  freezer: 'appliances.freezer',
+  // Off until the retrain (fixes C1): every freezer in both 2026-11 home scans was a cabinet or a water dispenser.
+  freezer: null,
   room_divider: 'decor.room_divider',
   glass_door: null,
   kitchen_units: null,
@@ -75,13 +77,11 @@ export function detectorThreshold(cls: string): number {
 }
 /**
  * Raised for the classes that misfired in the office field test (M8-01b-field-results §3, §5) and can still
- * qualify: troffers became ceiling_fan (up to 0.98); screens and boards became microwave; windows, whiteboards
+ * qualify (ceiling_fan, once raised for troffers, is now off): screens and boards became microwave; windows, whiteboards
  * and screens became mirror or painting_frame. RoomPlan duplicates and unmapped classes never qualify and are
  * not listed. Every suggestion still needs an explicit "Ekle"; the owner's raw scans set the final values.
  */
 export const DETECTOR_THRESHOLDS: Readonly<Record<string, number>> = {
-  ceiling_fan: 0.85,
-  freezer: 0.85,
   microwave: 0.85,
   mirror: 0.85,
   painting_frame: 0.85,
@@ -93,10 +93,13 @@ export const DETECTOR_THRESHOLDS: Readonly<Record<string, number>> = {
 export const GLASS_PRONE_CLASSES: readonly string[] = ['mirror', 'painting_frame', 'air_conditioner', 'chandelier'];
 /** One capture key (not one class) gives at most this many suggestions per scan; native clamps overrides to [1, 40]. */
 export const DETECTOR_KEY_LIMIT_DEFAULT = 6;
-/** Realistic counts per room (run (a), 2026-11-07): one real mirror produced 15 marks; freezers were all false. */
+/**
+ * Realistic counts per room: one real mirror produced 15 marks (2026-11-07); the 2026-11-08 home has 16 plants and
+ * lost 6 of them to the default cap, and more curtain panels than 6 (fixes C1).
+ */
 export const DETECTOR_KEY_LIMITS: Readonly<Record<string, number>> = {
-  'lighting.spotlight': 20, 'decor.mirror': 3, 'appliances.freezer': 2, 'appliances.range_hood': 2,
-  'utilities.water_dispenser': 2, 'climate.air_conditioner': 4, 'climate.ceiling_fan': 3,
+  'lighting.spotlight': 20, 'decor.plant': 16, 'textiles.curtain': 10, 'decor.mirror': 3, 'appliances.range_hood': 2,
+  'utilities.water_dispenser': 2, 'climate.air_conditioner': 4,
 };
 /** Overrides only; native applies the default of 6 to every other key. */
 export function detectorKeyLimitsJSON(): string {

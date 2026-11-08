@@ -350,9 +350,16 @@ func detectorLiveWall(_ hit: SurfaceHit, liveWalls: [RoomWallSnapshot]) -> RoomW
 let detectorMergeKeys: [String: SIMD2<Float>] = ["decor.mirror": SIMD2(3, 2.5), "decor.wall_art": SIMD2(3, 2), "textiles.curtain": SIMD2(4, 3.2),
   "climate.radiator": SIMD2(2.5, 1), "appliances.range_hood": SIMD2(1.5, 1.2)]
 let detectorMergeGap: Float = 0.10
+/// Suggestions per scan (manual marks hold the first slots). 40 → 60 after the 2026-11-08 home scan (16 plants, fixes C1).
+let detectorMarkLimit = 60
+let detectorMirrorKey = "decor.mirror"
+let detectorReflectionKey = "decor.wall_art"
 /// Merges same-key wall boxes on one resolved live wall whose local rectangles overlap or lie within 10 cm. Eligible
 /// clusters always join; a fragment that failed only `observations` or `score` joins when the merged n >= 3 and the merged
-/// max score reaches the threshold. The merged cluster replaces the best-ranked member; the others are `absorbed`.
+/// max score reaches the threshold. When a component has eligible members, only they set the merged extent: a weak
+/// fragment joins only if it lies inside that extent (plus the gap), so a chain of noisy fragments cannot stretch one mirror
+/// to 2.9 m (fixes C2); weak fragments outside it are left as they are. The merged cluster replaces the best-ranked member;
+/// the others are `absorbed`.
 func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout Set<Int>, manual: [DetectorManualPoint],
                             liveWalls: [RoomWallSnapshot], liveOpenings: [RoomOpeningSnapshot]) {
   struct Candidate { let index: Int; let hit: SurfaceHit; let rect: CGRect; let whole: Bool }
@@ -378,9 +385,8 @@ func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout
   let rank = detectorRankOrder(clusters)
   let position = Dictionary(uniqueKeysWithValues: rank.enumerated().map { ($1, $0) })
   let tolerance = CGFloat(detectorMergeGap) + 1e-4
-  for id in groupOrder {
-    let items = groups[id] ?? []
-    guard items.count > 1 else { continue }
+  /// Groups of boxes that overlap or lie within the gap, transitively; each group in input order.
+  func connected(_ items: [Candidate]) -> [[Candidate]] {
     var parent = Array(items.indices)
     func root(_ i: Int) -> Int { var i = i; while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }; return i }
     for i in items.indices { for j in items.indices where j > i {
@@ -390,7 +396,21 @@ func detectorMergeWallBoxes(_ clusters: inout [DetectorCluster], absorbed: inout
     } }
     var components: [Int: [Candidate]] = [:]
     for i in items.indices { components[root(i), default: []].append(items[i]) }
-    for member in components.values.sorted(by: { $0[0].index < $1[0].index }) where member.count > 1 {
+    return components.values.sorted(by: { $0[0].index < $1[0].index })
+  }
+  for id in groupOrder {
+    let items = groups[id] ?? []
+    guard items.count > 1 else { continue }
+    var members: [[Candidate]] = []
+    for component in connected(items) where component.count > 1 {
+      let wholes = component.filter(\.whole)
+      guard !wholes.isEmpty else { members.append(component); continue }
+      // Weak fragments outside the wholes' extent drop out; connectivity is rebuilt without them, so two wholes joined
+      // only through a dropped fragment stay apart.
+      let extent = wholes.dropFirst().reduce(wholes[0].rect) { $0.union($1.rect) }.insetBy(dx: -tolerance, dy: -tolerance)
+      members += connected(component.filter { $0.whole || extent.contains($0.rect) }).filter { $0.count > 1 && $0.contains(where: \.whole) }
+    }
+    for member in members {
       let ordered = member.sorted { position[$0.index]! < position[$1.index]! }
       let lead = ordered.first(where: \.whole) ?? ordered[0]
       let n = ordered.reduce(0) { $0 + clusters[$1.index].n }
@@ -423,9 +443,12 @@ struct DetectorMarkPlan { let reasons: [String]; let clusters: [DetectorCluster]
 /// on the same resolved surface within the cluster radius of a kept one becomes `duplicate` when both share a taxonomy
 /// family, or, on a wall, their local boxes overlap with IoU >= 0.5); then the global limit, in which the manual marks hold
 /// the first slots, and the per-key cap (`keyLimit`, default 6; manual marks do not count). `limit` wins over `keyLimit`.
-/// None of `unplaceable`, `opening`, `duplicate`, `keyLimit` or `merged` takes a global slot.
+/// Mirror clusters are visited before every other key (rank order within each group, fixes C3). A `decor.wall_art` wall
+/// cluster whose wall-local centre lies inside the box of a mirror that took a slot, on the same live wall, is a
+/// `reflection`; it is checked after `opening` and before `duplicate`, and is never kept.
+/// None of `unplaceable`, `opening`, `duplicate`, `keyLimit`, `merged` or `reflection` takes a global slot.
 func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot],
-                      liveOpenings: [RoomOpeningSnapshot] = [], keyLimits: [String: Int] = [:], limit: Int = 40) -> DetectorMarkPlan {
+                      liveOpenings: [RoomOpeningSnapshot] = [], keyLimits: [String: Int] = [:], limit: Int = detectorMarkLimit) -> DetectorMarkPlan {
   var clusters = input, absorbed = Set<Int>()
   detectorMergeWallBoxes(&clusters, absorbed: &absorbed, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings)
   var reasons = Array(repeating: "", count: clusters.count)
@@ -434,7 +457,11 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
   var kept: [(kind: PlacementSurfaceKind, wall: UUID?, position: SIMD3<Float>, family: Substring, box: CGRect?)] = []
   var slots = max(0, limit - manual.count)
   var perKey: [String: Int] = [:]
-  for index in detectorRankOrder(clusters) where !absorbed.contains(index) {
+  // Mirrors that took a slot; they are visited first so a reflection can never outrank its mirror (fixes C3).
+  var mirrorBoxes: [(wall: UUID, box: CGRect)] = []
+  let ranked = detectorRankOrder(clusters)
+  let order = ranked.filter { clusters[$0].entry.key == detectorMirrorKey } + ranked.filter { clusters[$0].entry.key != detectorMirrorKey }
+  for index in order where !absorbed.contains(index) {
     let cluster = clusters[index]
     var reason = cluster.reason(manual: manual, slots: 1)
     if reason == "eligible" {
@@ -447,6 +474,9 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
         if cluster.entry.glassProne == true, let wall = detectorLiveWall(hit, liveWalls: liveWalls),
           detectorInOpening(hit.local, wall: wall, openings: liveOpenings) {
           reason = "opening"
+        } else if key == detectorReflectionKey, let wall = hit.surfaceId,
+          mirrorBoxes.contains(where: { $0.wall == wall && $0.box.contains(CGPoint(x: CGFloat(hit.local.x), y: CGFloat(hit.local.y))) }) {
+          reason = "reflection"
         } else if kept.contains(where: { other in
           other.kind == hit.kind && other.wall == hit.surfaceId && simd_distance(other.position, position) <= radius
             && (other.family == family || ((other.box.flatMap { a in box.map { detectorIoU(a, $0) } } ?? 0) >= 0.5))
@@ -456,7 +486,10 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
           kept.append((hit.kind, hit.surfaceId, position, family, box))
           if slots <= 0 { reason = "limit" }
           else if perKey[key, default: 0] >= (keyLimits[key] ?? detectorDefaultKeyLimit) { reason = "keyLimit" }
-          else { slots -= 1; perKey[key, default: 0] += 1 }
+          else {
+            slots -= 1; perKey[key, default: 0] += 1
+            if key == detectorMirrorKey, let wall = hit.surfaceId, let box { mirrorBoxes.append((wall, box)) }
+          }
         }
       } else { reason = "unplaceable" }
     }
@@ -465,7 +498,7 @@ func detectorMarkPlan(_ input: [DetectorCluster], manual: [DetectorManualPoint],
   return DetectorMarkPlan(reasons: reasons, clusters: clusters)
 }
 func detectorMarkReasons(_ clusters: [DetectorCluster], manual: [DetectorManualPoint], liveWalls: [RoomWallSnapshot],
-                         liveOpenings: [RoomOpeningSnapshot] = [], keyLimits: [String: Int] = [:], limit: Int = 40) -> [String] {
+                         liveOpenings: [RoomOpeningSnapshot] = [], keyLimits: [String: Int] = [:], limit: Int = detectorMarkLimit) -> [String] {
   detectorMarkPlan(clusters, manual: manual, liveWalls: liveWalls, liveOpenings: liveOpenings, keyLimits: keyLimits, limit: limit).reasons
 }
 /// The cluster's live surface as a hit for the shared mark reseat: floor +Y, ceiling -Y, a wall its own normal.
@@ -534,6 +567,7 @@ func detectorApplyFit(rows: [[String: Any]], fit: RoomRigidFit?) -> [[String: An
   return rows.map { row in
     var result = apply(row)
     if let placed = row["placed"] as? [String: Any] { result["placed"] = apply(placed) }
+    if let lead = row["lead"] as? [String: Any] { result["lead"] = apply(lead) }
     return result
   }
 }

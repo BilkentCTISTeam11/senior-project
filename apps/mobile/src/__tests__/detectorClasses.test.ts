@@ -37,8 +37,8 @@ it.each(['tr', 'en'] as const)('marks the glass-prone classes in the %s JSON and
 });
 it('sends per-key caps as overrides in native bounds, with the shared spotlight key raised', () => {
   expect(JSON.parse(detectorKeyLimitsJSON())).toEqual({
-  'lighting.spotlight': 20, 'decor.mirror': 3, 'appliances.freezer': 2, 'appliances.range_hood': 2,
-  'utilities.water_dispenser': 2, 'climate.air_conditioner': 4, 'climate.ceiling_fan': 3,
+  'lighting.spotlight': 20, 'decor.plant': 16, 'textiles.curtain': 10, 'decor.mirror': 3, 'appliances.range_hood': 2,
+  'utilities.water_dispenser': 2, 'climate.air_conditioner': 4,
 });
   for (const [key, cap] of Object.entries(DETECTOR_KEY_LIMITS)) {
     expect(Object.values(DETECTOR_CLASSES)).toContain(key);

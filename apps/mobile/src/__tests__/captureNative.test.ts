@@ -154,8 +154,8 @@ it.each(['ane', 'gpu'] as const)('passes detector %s and its taxonomy only in de
   expect(options.detector).toBe(detector);
   expect(JSON.parse(options.detectorClasses)).toHaveLength(61);
   expect(JSON.parse(options.detectorKeyLimits)).toEqual({
-  'lighting.spotlight': 20, 'decor.mirror': 3, 'appliances.freezer': 2, 'appliances.range_hood': 2,
-  'utilities.water_dispenser': 2, 'climate.air_conditioner': 4, 'climate.ceiling_fan': 3,
+  'lighting.spotlight': 20, 'decor.plant': 16, 'textiles.curtain': 10, 'decor.mirror': 3, 'appliances.range_hood': 2,
+  'utilities.water_dispenser': 2, 'climate.air_conditioner': 4,
 });
 });
 it.each([true, false])('omits detector options when off (dev=%s)', async (dev) => {

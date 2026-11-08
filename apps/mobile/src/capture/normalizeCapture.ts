@@ -51,6 +51,8 @@ function sanitizeAttributes(value: CaptureAttributes | undefined): CaptureAttrib
 
 const finite = (n: number) => Number.isFinite(n);
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+/** A detected floor or ceiling box farther than this outside the floor polygon is dropped, not clamped (fixes C4). */
+export const DETECTED_OUTSIDE_MAX = 0.5;
 function checkMatrix(m: CaptureTransform) {
   if (m.length !== 16 || !m.every(finite)) throw new CaptureNormalizationError('INVALID_SCAN');
 }
@@ -463,6 +465,12 @@ export function normalizeCapture(raw: CaptureResult): {
       } else if (view && length > 1e-6) {
         xz = [point[0] + view[0] / length * size.depth / 2, point[1] + view[1] / length * size.depth / 2];
       }
+    }
+    // A detected floor or ceiling box well beyond the floor (a lamp seen through the door) is not this room's: the clamp
+    // would pull it onto the boundary (fixes C4). Manual marks and wall boxes keep the clamp.
+    if (detected && (mark.anchor === 'FLOOR' || mark.anchor === 'CEILING') && !pointInPolygon(xz, floorPolygon)
+      && Math.min(...floorPolygon.map((p, i) => segmentDistance(xz, p, floorPolygon[(i + 1) % floorPolygon.length]!))) > DETECTED_OUTSIDE_MAX + 1e-6) {
+      drop(); continue;
     }
     const inside = clampPoint(xz);
     if (!inside) { drop(); continue; }

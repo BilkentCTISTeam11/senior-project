@@ -146,6 +146,19 @@ describe('normalizer: detected marks', () => {
     expect(both.warnings).toContainEqual({ code: 'DETECTED_DROPPED', params: { count: 1 } });
   });
 
+  it('drops a detected floor or ceiling box more than 0.5 m outside the room, but clamps a nearer one and a manual mark (fixes C4)', () => {
+    const inside = normalizeCapture(scan([])).input.capturedObjects.length;
+    const { input, warnings } = normalizeCapture(scan([
+      detected('lighting.chandelier', 'CEILING', [2.5, 2.7, 4.6], [0.5, 0.5]),
+      detected('lighting.chandelier', 'CEILING', [2.5, 2.7, 4.4], [0.5, 0.5]),
+      detected('decor.plant', 'FLOOR', [5.8, 0, 2], [0.4, 1]),
+      manual('lighting.chandelier', 'CEILING', [2.5, 2.7, 6]),
+    ]));
+    expect(warnings).toContainEqual({ code: 'DETECTED_DROPPED', params: { count: 2 } });
+    expect(input.capturedObjects.filter((object) => object.source === 'DETECTOR')).toHaveLength(1);
+    expect(input.capturedObjects).toHaveLength(inside + 2);
+  });
+
   it('keeps payloads without origin (and origin manual) as MANUAL', () => {
     const { input, meta } = normalizeCapture(scan([
       manual('climate.radiator', 'WALL', [2, 0.5, 0]),
@@ -175,7 +188,7 @@ describe('per-class thresholds', () => {
     for (const row of rows) expect(row.threshold).toBe(detectorThreshold(row.cls));
     for (const row of rows) expect(row.threshold).toBeGreaterThanOrEqual(0.5);
     expect(DETECTOR_DEFAULT_THRESHOLD).toBe(0.7);
-    expect(Object.keys(DETECTOR_THRESHOLDS).sort()).toEqual(['ceiling_fan', 'freezer', 'microwave', 'mirror', 'painting_frame']);
+    expect(Object.keys(DETECTOR_THRESHOLDS).sort()).toEqual(['microwave', 'mirror', 'painting_frame']);
     for (const cls of Object.keys(DETECTOR_THRESHOLDS)) {
       const row = rows.find((candidate) => candidate.cls === cls)!;
       expect(row.key).not.toBeNull();

@@ -238,7 +238,12 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
         var row: [String: Any] = ["cls": c.cls, "key": c.entry.key ?? "", "n": c.n, "maxScore": c.maxScore,
           "position": [c.position.x, c.position.y, c.position.z], "size": [c.size.x, c.size.y], "surface": c.surface, "wouldMark": reason == "eligible", "reason": reason]
         if let id = c.surfaceId { row["surfaceId"] = id }
-        if c.merged { row["mergedFrom"] = c.mergedFrom }
+        if c.merged {
+          row["mergedFrom"] = c.mergedFrom
+          // The lead's own observation before the merge, so a replay can rebuild the merge (fixes C2).
+          let lead = clusters[index]
+          row["lead"] = ["n": lead.n, "size": [lead.size.x, lead.size.y], "position": [lead.position.x, lead.position.y, lead.position.z]]
+        }
         return row
       }
       let thresholds = Dictionary(classes.values.filter { $0.markThreshold != detectorDefaultMarkScore }.map { ($0.cls, $0.markThreshold) }, uniquingKeysWith: { first, _ in first })
@@ -246,8 +251,8 @@ final class RoomDetector: RoomFrameConsumer, @unchecked Sendable {
       func latency(_ values: [Double]) -> [String: Any] {
         ["p50": detectorPercentile(values, 0.5) as Any? ?? NSNull(), "p95": detectorPercentile(values, 0.95) as Any? ?? NSNull(), "max": values.max() as Any? ?? NSNull()]
       }
-      let json = detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.7, "placementScore": 0.5, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": detectorDefaultMarkScore, "markThresholds": thresholds, "keyLimits": keyLimits, "keyLimitDefault": detectorDefaultKeyLimit, "glassProneClasses": glassProne, "manualProximity": 0.5, "markLimit": 40, "maxFrames": 1500, "maxDetectionRows": 3000],
-        "stats": ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking, "liveOpenings": liveOpenings.filter(\.isFinite).count, "openingRejected": reasons.filter { $0 == "opening" }.count, "preprocess": latency(preprocessing), "inference": latency(inference), "post": latency(post), "frameRowsDropped": frameLog.rowsDropped, "detectionRowsDropped": detectionLog.rowsDropped, "thermalSeconds": thermalSeconds, "modelLoadMs": loadMs],
+      let json = detectorBoundedJSON(["model": modelInfo, "settings": ["score": 0.25, "nmsIoU": 0.5, "overlayScore": 0.7, "placementScore": 0.5, "maxDetections": 20, "ceilingRadius": 0.35, "wallRadius": 0.4, "floorRadius": 0.6, "minObservations": 3, "markScore": detectorDefaultMarkScore, "markThresholds": thresholds, "keyLimits": keyLimits, "keyLimitDefault": detectorDefaultKeyLimit, "glassProneClasses": glassProne, "manualProximity": 0.5, "markLimit": detectorMarkLimit, "maxFrames": 1500, "maxDetectionRows": 3000],
+        "stats": ["framesSeen": seen, "inferred": inferred, "skippedBusy": skippedBusy, "unplacedTracking": unplacedTracking, "liveOpenings": liveOpenings.filter(\.isFinite).count, "openingRejected": reasons.filter { $0 == "opening" }.count, "reflectionRejected": reasons.filter { $0 == "reflection" }.count, "preprocess": latency(preprocessing), "inference": latency(inference), "post": latency(post), "frameRowsDropped": frameLog.rowsDropped, "detectionRowsDropped": detectionLog.rowsDropped, "thermalSeconds": thermalSeconds, "modelLoadMs": loadMs],
         "placementDebug": placementDebug.json, "status": status as Any? ?? NSNull(), "frames": frameLog.rows, "detections": detectionLog.rows, "clusters": rows])
       completion(DetectorSnapshot(json: json, eligible: eligible))
     }

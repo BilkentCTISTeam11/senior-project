@@ -578,8 +578,8 @@ final class RoomCaptureHost: UIViewController, RoomCaptureViewDelegate, RoomCapt
       #if DEBUG
       self.probe?.didProcess()
       #endif
-      // Manual marks keep the first of the 40 slots; the snapshot already counted them.
-      self.marks.append(contentsOf: self.detectedMarks.prefix(max(0, 40 - self.marks.count)))
+      // Manual marks keep the first of the detectorMarkLimit slots; the snapshot already counted them.
+      self.marks.append(contentsOf: self.detectedMarks.prefix(max(0, detectorMarkLimit - self.marks.count)))
       self.detectedMarks.removeAll()
       self.reseatMarks(processedResult)
       self.processedRoom = processedResult

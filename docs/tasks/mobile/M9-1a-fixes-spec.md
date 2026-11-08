@@ -142,6 +142,55 @@ Numbers only (CON-12; the test-phase carve-out does not apply to M9-1a).
   yok. Tarama telefonda duruyor; bağlanınca tekrar kaydet." and EN equivalent.
 - HTTP errors keep today's message. Verify the review state survives (test).
 
+## C. After the 2026-11-08 re-scan (rev 3 — owner: "sıradaki işlere devam edelim")
+
+Evidence: `M9-1a-verification.md` §4b (owner's editor review of raw scan `1794122979885-…`). Each item is checked with
+the replay harness on both raw scans (11-07 and 11-08) before any phone run.
+
+### C1. Per-key caps and two disabled classes (JS only)
+- `DETECTOR_KEY_LIMITS`: `decor.plant` 16 (16 real plants; 6 more were lost to the default cap 6), `textiles.curtain` 10.
+- `freezer` and `ceiling_fan` map to `null` in `DETECTOR_CLASSES` (no suggestion; raw rows still recorded). Both were
+  false in every case of both scans (kitchen cabinet → freezer; troffers / door chandelier → ceiling fan). Their entries
+  in `DETECTOR_KEY_LIMITS` and `DETECTOR_THRESHOLDS` go. A `null` class is never fused into a mark cluster, so it no
+  longer absorbs a water dispenser as a cross-class duplicate. Re-enable after the etiketleme retrain.
+- The global mark limit stays 40.
+
+### C2. Eligible members set the merge extent (Swift, `detectorMergeWallBoxes`) — as implemented after review
+The 220 × 120 cm mirror merged to 2.93 × 2.19 m: weak fragments (n 1–2, below the mirror threshold) chained the union
+outwards; the eligible members alone span 1.23 m. A relative growth cap was rejected in review (two equal halves are
+already ~2.1×). Rule: when a connected component has eligible ("whole") members, a weak fragment joins only if its rect
+lies inside the wholes' union ± the 0.10 m gap; connectivity is then rebuilt without the dropped fragments, so two wholes
+joined only through one stay apart. A component of weak fragments only keeps the old rule (per-key union cap).
+Raw-scan rows of a merged cluster now carry `lead` (its own n, size, position; fit-applied) so a replay can rebuild the
+merge — the 11-08 scan cannot verify C2 because the lead row already held the merged size.
+
+### C3. Reflections (Swift, `detectorMarkPlan`) — as implemented after review
+`decor.mirror` clusters are visited first (rank order within each group). A `decor.wall_art` wall cluster whose
+wall-local centre lies inside the box (merged box included) of a mirror that took a slot, on the same live wall, is
+`reflection`: checked after `opening`, before `duplicate`, never kept, takes no slot. Other keys (radiator, AC, TV) are
+not affected. Side effect: a mirror now wins a cross-class duplicate against a higher-ranked non-mirror box.
+Stat `reflectionRejected`. The global mark limit is `detectorMarkLimit = 60` (was 40) in the plan, the host's
+`prefix` and the settings log; the API object cap (150) drops detected objects first.
+
+### C4. Detected floor/ceiling marks far outside the room (JS, `normalizeCapture`)
+`clampPoint` pulls any point outside the floor polygon onto the boundary. A chandelier detected ~2 m beyond the
+entrance door was pulled to the door wall (owner: "kapı önünde 2 avize"). For `origin: 'detected'` FLOOR and CEILING
+marks only: if the point is more than 0.5 m outside the polygon, drop it (counted in `DETECTED_DROPPED`); within 0.5 m
+the clamp stays. Manual marks and WALL marks are unchanged.
+
+### C tests
+- JS: caps and null mappings; normalizer drops a detected ceiling mark 0.6 m outside, keeps one 0.4 m outside
+  (clamped) and keeps a manual one 2 m outside (clamped).
+- Swift: merge refused when a side would exceed 1.5 × the largest member; mirror-inside reflection; a wall art next to
+  (not inside) a mirror stays; the reflection does not apply across walls.
+- Replay both scans: no wall art inside a kept mirror; plants ≥ 10; no global `limit` rejections at 60.
+- Replay result 2026-11-08: plants 6 → 11, curtains 6 → 10, wall art 6 → 3 (1 reflection), freezer/fan 0, limit 0;
+  mirrors stay 3 (one is wall art on the console — training).
+
+### C out of scope (later)
+Wall-item shifts from missing interior walls (re-test after main's RoomPlan merge), floor-item drift (plants), rugs,
+cushions, spotlight recall, TV upper module (training), RoomPlan cabinets and stairs.
+
 ## Tests
 **Swift** (`modules/capabilities/tests/RoomDetectorTests.swift`):
 - A1:
